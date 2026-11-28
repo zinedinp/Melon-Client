@@ -913,6 +913,7 @@ mod unifont_tests {
         unihex.load_text(hex).unwrap();
         Font {
             glyphs: GlyphMap::default(),
+            ascii: Box::new([None; 128]),
             faces: HashMap::new(),
             unihex: vec![Lazy::ready(unihex)],
             dynamic: RefCell::default(),

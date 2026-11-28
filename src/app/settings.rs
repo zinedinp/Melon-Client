@@ -24,6 +24,15 @@ impl RunningState {
         if let Err(e) = self.renderer.set_present(self.env.config.vsync, requested) {
             melon_base::warn!("Present mode not changed: {e:#}");
         }
+        #[cfg(feature = "hdr")]
+        {
+            self.renderer
+                .set_light_gains(light_gains(&self.env.config.hdr.gains));
+            self.renderer.set_output(super::hdr::output_settings(
+                &self.env.config.hdr,
+                &self.env.hdr,
+            ));
+        }
         let fullscreen = self
             .env
             .config
@@ -58,7 +67,8 @@ impl RunningState {
         config.save(self.env.assets.game_dir());
         let rescale = config.gui_scale != old.gui_scale;
         let display = (config.vsync, config.present_mode, config.fullscreen)
-            != (old.vsync, old.present_mode, old.fullscreen);
+            != (old.vsync, old.present_mode, old.fullscreen)
+            || config.hdr != old.hdr;
         if config.sound_device != old.sound_device {
             self.env.audio.set_device(&config.sound_device);
             self.env.audio.play_click();
@@ -150,5 +160,18 @@ impl RunningState {
             return Some(limit.map_or(60, |l| l.min(60)));
         }
         limit
+    }
+}
+
+/// Full HDR's light groups, percent to factors.
+#[cfg(feature = "hdr")]
+fn light_gains(groups: &melon_settings::options::LightGroups) -> melon_render::LightGains {
+    let factor = |percent: u32| percent as f32 / 100.0;
+    melon_render::LightGains {
+        sky: factor(groups.sky),
+        celestial: factor(groups.celestial),
+        block: factor(groups.block),
+        glow: factor(groups.glow),
+        particles: factor(groups.particles),
     }
 }

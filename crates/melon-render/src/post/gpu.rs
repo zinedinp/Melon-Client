@@ -151,6 +151,9 @@ pub(crate) struct Post {
     blit: Option<pipeline::Pass>,
     /// Whether `main` was drawn into since the snapshot was copied.
     pub main_dirty: Cell<bool>,
+    /// Where the main image rests between passes: the swapchain's
+    /// `PRESENT_SRC_KHR`, or an attachment for the HDR output's scene image.
+    pub main_layout: vk::ImageLayout,
     /// The chains' own targets still hold nothing defined.
     pub needs_init: Cell<bool>,
     /// The chains the last frame ran, for [`Self::running`].
@@ -222,6 +225,7 @@ impl Post {
             blocks: None,
             blit: None,
             main_dirty: Cell::new(true),
+            main_layout: vk::ImageLayout::PRESENT_SRC_KHR,
             needs_init: Cell::new(false),
             last_running: RefCell::default(),
         })
@@ -491,11 +495,7 @@ impl Post {
     ) -> Option<(&'a Target, Image, vk::ImageLayout)> {
         let screen = self.screen.as_ref()?;
         match dest {
-            Dest::Main => Some((
-                screen.main_targets.get(main.1)?,
-                main.0,
-                vk::ImageLayout::PRESENT_SRC_KHR,
-            )),
+            Dest::Main => Some((screen.main_targets.get(main.1)?, main.0, self.main_layout)),
             Dest::Outline => {
                 let outline = screen.outline.as_ref()?;
                 Some((&outline.target, outline.image, READABLE))

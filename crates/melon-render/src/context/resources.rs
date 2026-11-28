@@ -120,5 +120,10 @@ pub(super) fn swapchain(
         depth_sampled: false,
         depth: DepthImage::default(),
         framebuffers: Vec::new(),
+        rest: vk::ImageLayout::PRESENT_SRC_KHR,
+        ui_framebuffer: vk::Framebuffer::null(),
+        outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
+            numerobis::vulkan::swapchain::Encoding::Unorm,
+        )],
     }
 }

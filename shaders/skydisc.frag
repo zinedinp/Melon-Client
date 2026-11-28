@@ -19,4 +19,6 @@ void main() {
         linear_fog_value(frag_fog.x, 0.0, sky_end),
         linear_fog_value(frag_fog.y, sky_end, sky_end));
     out_color = vec4(mix(pc.ambient.rgb, g.fog_color.rgb, value * g.fog_color.a), 1.0);
+    // Full HDR's sky gain, 1 in SDR.
+    out_color.rgb *= g.light_gain.x;
 }

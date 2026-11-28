@@ -36,14 +36,18 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 crossbeam-channel = "0.5.17"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 glam = "0.34.3"
+# Colour ground truth: the HDR output's curves, gamut and metadata.
+keinbonus = { version = "^0.1.2", default-features = false, features = ["display"] }
+# HDR screenshots as OpenEXR (`hdr`).
+exr = "1.74.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "0.2.1"
-miraculix = "0.7.1"
+majestix-vk = "^0.3.0"
+miraculix = "^0.7.1"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
-numerobis = { version = "0.6.0", default-features = false, features = ["vulkan"] }
+numerobis = { version = "^0.7.0", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
 png = "0.18.1"
 pumpkin = { package = "pumpkin-core", git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
@@ -73,7 +77,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls", "jso
 uuid = { version = "1.29.3", features = ["v3", "v4", "v5"] }
 windows-sys = "0.61.2"
 winit = "0.30.13"
-zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.clippy]
 # Every `unsafe {}` says why it holds.
@@ -82,12 +86,12 @@ undocumented_unsafe_blocks = "warn"
 [dependencies]
 melon-assets = { path = "crates/melon-assets" }
 melon-audio = { path = "crates/melon-audio" }
-melon-base = { path = "crates/melon-base" }
+melon-base = { path = "crates/melon-base", default-features = false }
 melon-core = { path = "crates/melon-core" }
-melon-gui = { path = "crates/melon-gui" }
+melon-gui = { path = "crates/melon-gui", default-features = false }
 melon-net = { path = "crates/melon-net" }
 melon-protocol = { path = "crates/melon-protocol" }
-melon-render = { path = "crates/melon-render" }
+melon-render = { path = "crates/melon-render", default-features = false }
 melon-settings = { path = "crates/melon-settings" }
 melon-world = { path = "crates/melon-world" }
 anyhow.workspace = true
@@ -111,6 +115,16 @@ serde_json.workspace = true
 uuid.workspace = true
 winit.workspace = true
 numerobis.workspace = true
+keinbonus.workspace = true
+exr = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+
+[features]
+default = ["hdr"]
+# HDR output: wide colour spaces, HDR metadata, the display's own values,
+# full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
+# Without it Melon draws SDR only.
+hdr = ["melon-base/hdr", "melon-render/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
 
 [profile.dev]
 opt-level = 1

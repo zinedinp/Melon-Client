@@ -114,9 +114,11 @@ entries! {
     VisualizeChunksOnServer = "minecraft":"visualize_chunks_on_server", Renderer, true;
     VisualizeSkyLightSections = "minecraft":"visualize_sky_light_sections", Renderer, true;
     ChunkSectionVisibility = "minecraft":"chunk_section_visibility", Renderer, true;
-    // Melon's own: the frame's time per phase, the GPU's per pass, the
-    // connection, sound and threads, terrain draws, and the time of day.
+    // Melon's own: the frame's time in short and per CPU phase, the GPU's
+    // per pass, the connection, sound and threads, terrain draws, and the
+    // time of day.
     FrameProfile = "melon":"frame_profile", Text, true;
+    FrameProfileDetail = "melon":"frame_profile_detail", Text, true;
     GpuPasses = "melon":"gpu_passes", Text, true;
     Subsystems = "melon":"subsystems", Text, true;
     TerrainDraws = "melon":"terrain_draws", Text, true;
@@ -228,7 +230,6 @@ impl Profile {
                 PlayerSectionPosition,
                 SimplePerformanceImpactors,
                 FrameProfile,
-                GpuPasses,
                 Subsystems,
             ]),
             Profile::Performance => {
@@ -238,6 +239,7 @@ impl Profile {
                     Memory,
                     SimplePerformanceImpactors,
                     FrameProfile,
+                    FrameProfileDetail,
                     GpuPasses,
                     Subsystems,
                 ]);

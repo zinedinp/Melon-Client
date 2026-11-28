@@ -49,6 +49,9 @@ pub enum ScreenAction {
     Dialog(crate::screens::dialog::DialogRequest),
     /// The pause menu's World Options: opened by the app, which knows the world.
     OpenWorldOptions,
+    /// The HDR info's re-query: the display, OS and compositor asked again,
+    /// and a new swapchain.
+    RequeryDisplay,
     /// World Options' Apply Changes, then back.
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
 }
@@ -153,6 +156,8 @@ pub struct ScreenContext<'a> {
     pub account_dir: &'a Path,
     pub scale: GuiScale,
     pub modifiers: Modifiers,
+    /// What the HDR screens show.
+    pub hdr: &'a crate::screens::options::hdr_status::HdrStatus,
 }
 
 impl ScreenContext<'_> {

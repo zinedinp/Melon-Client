@@ -306,7 +306,14 @@ mod tests {
             assert_eq!(unorm8(x), (x * 255.0).round() as u8, "{x}");
             x = f32::from_bits(x.to_bits() + 97);
         }
-        for v in [-1.0, 1.5, f32::NAN, 0.5 / 255.0, 127.5 / 255.0, f32::MIN_POSITIVE] {
+        for v in [
+            -1.0,
+            1.5,
+            f32::NAN,
+            0.5 / 255.0,
+            127.5 / 255.0,
+            f32::MIN_POSITIVE,
+        ] {
             assert_eq!(unorm8(v), (v.clamp(0.0, 1.0) * 255.0).round() as u8, "{v}");
         }
         for w in [0.0, 0.03125, 2.5, 2.53125, 4095.97, 1e9, f32::INFINITY] {

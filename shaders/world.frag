@@ -143,4 +143,8 @@ void main() {
     }
     out_color = apply_fog(vec4(albedo * lighting, tex.a * frag_color.a), frag_fog);
 #endif
+#ifdef HDR_GAIN
+    // Full HDR: the light group's gain (`g.light_gain`, 1 in SDR).
+    out_color.rgb *= HDR_GAIN;
+#endif
 }

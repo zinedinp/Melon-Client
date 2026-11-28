@@ -195,10 +195,9 @@ impl Renderer {
         view_proj: Mat4,
         light: &DrawLight,
     ) -> bool {
-        let (Some(indirect), Some(pass)) = (
-            &self.indirect,
-            &self.pipelines.translucent_terrain_indirect,
-        ) else {
+        let (Some(indirect), Some(pass)) =
+            (&self.indirect, &self.pipelines.translucent_terrain_indirect)
+        else {
             return false;
         };
         if !indirect.sorted_ready() {
@@ -225,7 +224,13 @@ impl Renderer {
                 &[set],
                 &[],
             );
-            self.push_world(cmd, layout, view_proj, Vec3::ZERO, &light.fogged(FogInput::Chunk));
+            self.push_world(
+                cmd,
+                layout,
+                view_proj,
+                Vec3::ZERO,
+                &light.fogged(FogInput::Chunk),
+            );
         }
         for run in runs {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.

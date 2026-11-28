@@ -12,7 +12,8 @@ use melon_world::fog::FogData;
 use melon_world::lightmap::{self, LightmapParams};
 use numerobis::elem::Pod;
 
-/// `Globals` in `globals.glsl`, std140: eight `vec4`s and the lightmap.
+/// `Globals` in `globals.glsl`, std140: nine `vec4`s, the lightmap and full
+/// HDR's block light gain.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Globals {
@@ -30,11 +31,49 @@ pub struct Globals {
     pub glint: [f32; 4],
     /// xy: the size of the frame in pixels (vanilla `ScreenSize`).
     pub screen: [f32; 4],
+    /// Full HDR's light groups on the encoded colour ([`LightGains`]).
+    pub light_gain: [f32; 4],
     /// [`lightmap_table`].
     pub lightmap: [[u32; 4]; 64],
+    /// [`block_gain_table`].
+    pub block_gain: [[u32; 4]; 32],
 }
 
-const _: () = assert!(std::mem::size_of::<Globals>() == 8 * 16 + 1024);
+const _: () = assert!(std::mem::size_of::<Globals>() == 9 * 16 + 1024 + 512);
+
+/// Full HDR's light groups, each a factor on its SDR light (1: as SDR).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightGains {
+    /// The sky's colour and the sunrise glow.
+    pub sky: f32,
+    /// The sun, the moon and the stars.
+    pub celestial: f32,
+    /// Block light: lit surfaces near light sources, and the sources.
+    pub block: f32,
+    /// Lightning and additive glowing parts (eyes).
+    pub glow: f32,
+    pub particles: f32,
+}
+
+impl Default for LightGains {
+    fn default() -> Self {
+        Self {
+            sky: 1.0,
+            celestial: 1.0,
+            block: 1.0,
+            glow: 1.0,
+            particles: 1.0,
+        }
+    }
+}
+
+/// A light factor as one on the encoded colour the shaders write.
+fn encoded(gain: f32) -> f32 {
+    gain.max(0.0).powf(1.0 / 2.2)
+}
+
+/// Every [`block_gain_table`] entry 1.
+const NO_BLOCK_GAIN: [[u32; 4]; 32] = [[0x3C00_3C00; 4]; 32];
 // SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
 unsafe impl Pod for Globals {}
 
@@ -85,9 +124,51 @@ impl Globals {
             view_up: [up.x, up.y, up.z, 0.0],
             glint: [melon_world::glint::millis(), 1.0, 0.0, 0.0],
             screen: [1.0, 1.0, 0.0, 0.0],
+            light_gain: [1.0; 4],
             lightmap: lightmap_table(light),
+            block_gain: NO_BLOCK_GAIN,
         }
     }
+
+    /// Full HDR's light groups on top of `light`.
+    pub fn with_gains(&mut self, gains: &LightGains, light: &LightmapParams) {
+        self.light_gain = [
+            encoded(gains.sky),
+            encoded(gains.celestial),
+            encoded(gains.glow),
+            encoded(gains.particles),
+        ];
+        self.block_gain = block_gain_table(light, gains.block);
+    }
+}
+
+/// Full HDR's block light: a factor per lightmap entry (as
+/// [`lightmap_table`] lays them out), half floats, eight to an element.
+/// `gain` lifts the block light's share of the entry's light, more toward
+/// level 15: nights and caves, not daylight.
+pub fn block_gain_table(light: &LightmapParams, gain: f32) -> [[u32; 4]; 32] {
+    if gain == 1.0 {
+        return NO_BLOCK_GAIN;
+    }
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let mut table = [[0; 4]; 32];
+    for sky in 0..16u8 {
+        for block in 0..16u8 {
+            let total = luma(lightmap::sample(block, sky, light));
+            let without = luma(lightmap::sample(0, sky, light));
+            let share = if total > 0.0 {
+                ((total - without) / total).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let ramp = (f32::from(block) / 15.0).powi(2);
+            let factor = encoded(1.0 + (gain - 1.0) * share * ramp);
+            let half = u32::from(keinbonus::half::from_f64(f64::from(factor)));
+            let at = usize::from(sky) * 16 + usize::from(block);
+            table[at / 8][(at / 2) % 4] |= half << (16 * (at % 2));
+        }
+    }
+    table
 }
 
 /// Vanilla's lightmap texture (`lightmap.fsh` into an RGBA8 target): the
@@ -247,8 +328,23 @@ mod tests {
     use melon_core::math::angle::Rotation;
 
     #[test]
-    fn the_blocks_size_is_eight_vec4s_and_the_lightmap() {
-        assert_eq!(std::mem::size_of::<Globals>(), 8 * 16 + 64 * 16);
+    fn the_blocks_size_is_nine_vec4s_the_lightmap_and_the_block_gain() {
+        assert_eq!(std::mem::size_of::<Globals>(), 9 * 16 + 64 * 16 + 32 * 16);
+    }
+
+    #[test]
+    fn block_gain_lifts_torch_light_at_night_not_daylight() {
+        let light = LightmapParams::overworld([1.0; 3], 0.5);
+        let table = block_gain_table(&light, 4.0);
+        let entry = |block: usize, sky: usize| {
+            let at = sky * 16 + block;
+            let word = table[at / 8][(at / 2) % 4] >> (16 * (at % 2));
+            keinbonus::half::to_f64(word as u16)
+        };
+        assert!(entry(15, 0) > 1.5, "a torch at night: {}", entry(15, 0));
+        assert!((entry(15, 15) - 1.0).abs() < 0.01, "daylight: {}", entry(15, 15));
+        assert!((entry(0, 0) - 1.0).abs() < 1e-3, "darkness");
+        assert_eq!(block_gain_table(&light, 1.0), NO_BLOCK_GAIN);
     }
 
     #[test]
@@ -261,7 +357,11 @@ mod tests {
         };
         for (block, sky) in [(0, 0), (15, 0), (0, 15), (7, 3), (15, 15)] {
             let want = lightmap::sample(block, sky, &light).map(melon_world::mesh::unorm8);
-            assert_eq!(entry(block, sky), [want[0], want[1], want[2], 255], "{block} {sky}");
+            assert_eq!(
+                entry(block, sky),
+                [want[0], want[1], want[2], 255],
+                "{block} {sky}"
+            );
         }
         assert_eq!(entry(15, 15), [255; 4], "daylight is white");
     }

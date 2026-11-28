@@ -1811,7 +1811,9 @@ mod tests {
             return;
         };
         // Flat, block, special and per-pose (`display_context`) definitions.
-        for key in ["diamond", "bow", "stone", "trident", "spyglass", "shield", "chest"] {
+        for key in [
+            "diamond", "bow", "stone", "trident", "spyglass", "shield", "chest",
+        ] {
             let fast = ItemModel::held_poses(
                 &root,
                 key,
@@ -1829,7 +1831,10 @@ mod tests {
             assert_eq!(fast.texture, slow.texture, "{key}");
             assert_eq!(fast.parts.len(), slow.parts.len(), "{key}");
             for (a, b) in fast.parts.iter().zip(&slow.parts) {
-                assert!(a.sheet == b.sheet && a.translucent == b.translucent, "{key}");
+                assert!(
+                    a.sheet == b.sheet && a.translucent == b.translucent,
+                    "{key}"
+                );
                 assert_eq!(a.meshes, b.meshes, "{key}");
             }
         }

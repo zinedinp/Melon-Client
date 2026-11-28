@@ -20,6 +20,12 @@ const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world.frag.spv
 const SCROLL_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_scroll.frag.spv"));
 const SKY_DISC_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skydisc.vert.spv"));
 const SKY_DISC_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skydisc.frag.spv"));
+const CELESTIAL_FRAG_SPV: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/world_celestial.frag.spv"));
+const LIGHTNING_FRAG_SPV: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/world_lightning.frag.spv"));
+const SKY_GLOW_FRAG_SPV: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/world_sky_glow.frag.spv"));
 /// `world.frag` without `discard`.
 const SOLID_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_solid.frag.spv"));
 const CUTOUT_TERRAIN_FRAG_SPV: &[u8] =
@@ -372,11 +378,7 @@ pub unsafe fn create(
                 .color_write_mask(vk::ColorComponentFlags::RGBA)
                 .blend_enable(false),
         ),
-        Mode::SkyGlow => (
-            vk::CullModeFlags::NONE,
-            sky_depth(),
-            translucent_blend(),
-        ),
+        Mode::SkyGlow => (vk::CullModeFlags::NONE, sky_depth(), translucent_blend()),
         Mode::Outline => (
             vk::CullModeFlags::NONE,
             super::depth_disabled(),
@@ -559,6 +561,9 @@ pub unsafe fn create(
                 Mode::Clouds => CLOUDS_FRAG_SPV,
                 Mode::Weather => WEATHER_FRAG_SPV,
                 Mode::SkyDisc => SKY_DISC_FRAG_SPV,
+                Mode::Celestial => CELESTIAL_FRAG_SPV,
+                Mode::Lightning => LIGHTNING_FRAG_SPV,
+                Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
                 Mode::Crumbling => CRUMBLING_FRAG_SPV,
                 Mode::Outline => OUTLINE_FRAG_SPV,
                 Mode::WaterMask => WATER_MASK_FRAG_SPV,

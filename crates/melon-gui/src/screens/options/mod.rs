@@ -4,6 +4,9 @@ pub mod accessibility;
 pub mod chat;
 pub mod controls;
 pub mod debug;
+#[cfg(feature = "hdr")]
+pub mod hdr;
+pub mod hdr_status;
 pub mod keybinds;
 pub mod language;
 pub mod melon;

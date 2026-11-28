@@ -99,7 +99,9 @@ impl EditServerScreen {
         // `onAdd`: a blank name saves as the default one.
         let mut name = self.value(Id::Name);
         if name.is_empty() {
-            ctx.lang.get("selectServer.defaultName").clone_into(&mut name);
+            ctx.lang
+                .get("selectServer.defaultName")
+                .clone_into(&mut name);
         }
         server_list::upsert(
             ctx.game_dir,

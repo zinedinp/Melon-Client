@@ -3,9 +3,10 @@
 use ash::vk;
 
 use crate::pipeline::world::{Geometry, Layouts, Mode};
-use crate::{PassStart, Pipelines, create_render_pass, pipeline};
+use crate::{PassStart, Pipelines, pipeline};
 
 /// The main pass in each way a frame starts it.
+#[derive(Clone, Copy)]
 pub(crate) struct RenderPasses {
     /// [`PassStart::Clear`]: the usual one, and what pipelines are built in.
     pub clear: vk::RenderPass,
@@ -34,13 +35,24 @@ impl RenderPasses {
     }
 }
 
+/// The passes with the colour resting in `rest`: `PRESENT_SRC_KHR` drawing
+/// into the swapchain, `COLOR_ATTACHMENT_OPTIMAL` into the HDR output's scene image.
 pub(super) unsafe fn create_render_passes(
     device: &ash::Device,
     surface_format: vk::Format,
     depth_format: vk::Format,
+    rest: vk::ImageLayout,
 ) -> anyhow::Result<RenderPasses> {
     // SAFETY: `device` is live, and the infos name only its own live handles.
-    let pass = |start| unsafe { create_render_pass(device, surface_format, depth_format, start) };
+    let pass = |start| unsafe {
+        melon_base::gfx::vk_util::create_render_pass_resting(
+            device,
+            surface_format,
+            depth_format,
+            start,
+            rest,
+        )
+    };
     Ok(RenderPasses {
         clear: pass(PassStart::Clear)?,
         overwrite: pass(PassStart::Overwrite)?,

@@ -238,7 +238,8 @@ pub enum PassStart {
     Picture,
 }
 
-/// The scene's render pass: one colour and one depth attachment, loaded as `start` says.
+/// The scene's render pass: one colour and one depth attachment, loaded as
+/// `start` says, the colour resting in `PRESENT_SRC_KHR` (the swapchain's).
 ///
 /// # Safety
 ///
@@ -248,6 +249,32 @@ pub unsafe fn create_render_pass(
     format: vk::Format,
     depth_format: vk::Format,
     start: PassStart,
+) -> anyhow::Result<vk::RenderPass> {
+    // SAFETY: the caller's promise, passed on.
+    unsafe {
+        create_render_pass_resting(
+            device,
+            format,
+            depth_format,
+            start,
+            vk::ImageLayout::PRESENT_SRC_KHR,
+        )
+    }
+}
+
+/// [`create_render_pass`] with the colour resting in `rest` between passes
+/// (`COLOR_ATTACHMENT_OPTIMAL` for an image of the renderer's own). Passes
+/// differing only in it are compatible: pipelines serve both.
+///
+/// # Safety
+///
+/// `device` must be live.
+pub unsafe fn create_render_pass_resting(
+    device: &ash::Device,
+    format: vk::Format,
+    depth_format: vk::Format,
+    start: PassStart,
+    rest: vk::ImageLayout,
 ) -> anyhow::Result<vk::RenderPass> {
     let load_op = match start {
         PassStart::Clear | PassStart::SceneSplit | PassStart::Picture => {
@@ -266,14 +293,14 @@ pub unsafe fn create_render_pass(
         .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
         .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
         .initial_layout(if resume {
-            vk::ImageLayout::PRESENT_SRC_KHR
+            rest
         } else {
             vk::ImageLayout::UNDEFINED
         })
         .final_layout(if start == PassStart::Picture {
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
         } else {
-            vk::ImageLayout::PRESENT_SRC_KHR
+            rest
         });
     let depth_attachment = vk::AttachmentDescription::default()
         .format(depth_format)

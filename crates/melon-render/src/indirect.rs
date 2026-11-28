@@ -609,7 +609,9 @@ impl DrawBuffers {
             gather_pass(gathered, pass, world, chunks, meshes);
         }
         gathered.total = gathered.commands.len() as u32;
-        gather_sections(gathered, &world.sections, |block| meshes.block_buffer(block));
+        gather_sections(gathered, &world.sections, |block| {
+            meshes.block_buffer(block)
+        });
         gather_sorted(gathered, world, vertices, indices);
     }
 
@@ -1013,7 +1015,10 @@ mod tests {
             first,
             count,
         };
-        assert_eq!(gathered.runs[Pass::Solid as usize][1..], [run(0, 1, 2), run(2, 3, 4)]);
+        assert_eq!(
+            gathered.runs[Pass::Solid as usize][1..],
+            [run(0, 1, 2), run(2, 3, 4)]
+        );
         assert_eq!(gathered.runs[Pass::Cutout as usize], [run(0, 7, 5)]);
         assert_eq!(gathered.total, 12);
     }

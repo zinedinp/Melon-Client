@@ -5,6 +5,7 @@ use super::world_resources::WorldResources;
 use super::{DebugFrame, InWorld};
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
+use melon_gui::hud::debug_entries::Entry;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::overlay::{OverlayDraw, OverlayKind, OverlayTextures};
 use melon_render::Renderer;
@@ -204,6 +205,13 @@ impl InWorld {
             return;
         }
         let entries = self.debug.entries();
+        let lines_of = |entry: Entry, make: &dyn Fn() -> Vec<String>| {
+            if entries.is_enabled(entry) {
+                make()
+            } else {
+                Vec::new()
+            }
+        };
         // `getGpuUtilization`: the GPU's time over the frame's.
         let gpu_ms = renderer.gpu_last_frame().0;
         let gpu_utilization = (gpu_ms > 0.0 && frame.frame_seconds > 0.0)
@@ -225,9 +233,13 @@ impl InWorld {
             render: frame.render,
             mesh: self.level.mesh_stats(),
             mesh_memory: renderer.mesh_memory(),
-            profile: self.profiler.lines(),
-            gpu_profile: renderer.gpu_profile(),
-            subsystems: self.subsystems.lines().to_vec(),
+            // Each only when its entry shows: the lines take formatting.
+            profile: lines_of(Entry::FrameProfile, &|| {
+                self.profiler.summary(renderer.gpu_smoothed())
+            }),
+            profile_detail: lines_of(Entry::FrameProfileDetail, &|| self.profiler.lines()),
+            gpu_profile: lines_of(Entry::GpuPasses, &|| renderer.gpu_profile()),
+            subsystems: lines_of(Entry::Subsystems, &|| self.subsystems.lines().to_vec()),
             day: self.clocks.environment(0.0).day,
             day_time: self.clocks.environment(0.0).day_time,
             extras: {

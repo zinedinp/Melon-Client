@@ -380,6 +380,11 @@ impl GpuTimer {
         self.count_every = every;
     }
 
+    /// The frame's GPU time and each pass's, smoothed, in the order first seen.
+    pub(super) fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
+        (self.total_ms, &self.phases)
+    }
+
     /// F3's lines: the frame's GPU time, then each pass with its share.
     pub(super) fn lines(&self) -> Vec<String> {
         if self.pools.is_empty() {

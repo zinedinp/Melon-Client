@@ -50,6 +50,31 @@ fn main() {
     // The menu background blur: a full-screen triangle, one axis per run.
     compile_shader("../../shaders/blur.vert", &out_dir, "vertex");
     compile_shader("../../shaders/blur.frag", &out_dir, "fragment");
+    // The HDR output pass, one variant per swapchain encoding, its stages
+    // in `hdr/`. The vertex half is the blur's full-screen triangle.
+    for stage in ["params", "decode", "pq", "expand", "tone", "compose", "gamut", "encode"] {
+        println!("cargo:rerun-if-changed=../../shaders/hdr/{stage}.glsl");
+    }
+    for (name, define) in [
+        ("output_pq.frag", "ENCODE_PQ"),
+        ("output_hlg.frag", "ENCODE_HLG"),
+        ("output_scrgb.frag", "ENCODE_SCRGB"),
+        ("output_srgb.frag", "ENCODE_SRGB"),
+        ("output_linear.frag", "ENCODE_LINEAR"),
+        ("output_gamma22.frag", "ENCODE_GAMMA22"),
+    ] {
+        compile_variant(
+            "../../shaders/output.frag",
+            &out_dir,
+            "fragment",
+            name,
+            &[define],
+        );
+    }
+    // Full HDR's frame statistics for the HDR10+ curve.
+    compile_shader("../../shaders/hdr_stats.comp", &out_dir, "compute");
+    // A screenshot's UI layer laid over the scene image.
+    compile_shader("../../shaders/output_merge.frag", &out_dir, "fragment");
     println!("cargo:rerun-if-changed=../../shaders/lightmap.glsl");
     println!("cargo:rerun-if-changed=../../shaders/globals.glsl");
     println!("cargo:rerun-if-changed=../../shaders/fog.glsl");
@@ -100,6 +125,14 @@ fn main() {
     );
     compile_shader("../../shaders/occlusion.comp", &out_dir, "compute");
     compile_shader("../../shaders/world.frag", &out_dir, "fragment");
+    // Full HDR's light groups that draw with the plain world shader.
+    for (name, gain) in [
+        ("world_celestial.frag", "HDR_GAIN=g.light_gain.y"),
+        ("world_lightning.frag", "HDR_GAIN=g.light_gain.z"),
+        ("world_sky_glow.frag", "HDR_GAIN=g.light_gain.x"),
+    ] {
+        compile_variant("../../shaders/world.frag", &out_dir, "fragment", name, &[gain]);
+    }
     compile_variant(
         "../../shaders/world.frag",
         &out_dir,

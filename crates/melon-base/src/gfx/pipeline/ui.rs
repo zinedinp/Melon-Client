@@ -166,10 +166,12 @@ pub unsafe fn create(
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_COLOR)
             .src_alpha_blend_factor(vk::BlendFactor::ONE)
             .dst_alpha_blend_factor(vk::BlendFactor::ZERO),
+        // Alpha kept: the HDR output's UI layer stays premultiplied, so
+        // the scene shows through as it does under the SDR image's add.
         BlendMode::Additive => attachment
             .src_color_blend_factor(vk::BlendFactor::ONE)
             .dst_color_blend_factor(vk::BlendFactor::ONE)
-            .src_alpha_blend_factor(vk::BlendFactor::ONE)
+            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE),
         BlendMode::Vignette => attachment
             .src_color_blend_factor(vk::BlendFactor::ZERO)

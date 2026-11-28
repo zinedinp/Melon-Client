@@ -8,10 +8,16 @@ description = "The Melon client's Vulkan renderer: device, swapchain, textures, 
 repository.workspace = true
 license.workspace = true
 
+[features]
+default = ["hdr"]
+# Full HDR's 16-bit float scene, its HDR10+ statistics and HDR screenshots.
+hdr = ["melon-base/hdr"]
+
 [dependencies]
 melon-assets = { path = "../melon-assets" }
-melon-base = { path = "../melon-base" }
+melon-base = { path = "../melon-base", default-features = false }
 melon-world = { path = "../melon-world" }
+keinbonus.workspace = true
 anyhow.workspace = true
 ash.workspace = true
 glam.workspace = true

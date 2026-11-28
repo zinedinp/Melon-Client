@@ -536,7 +536,10 @@ impl Renderer {
             }
         }
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_set_viewport(cmd, 0, &[viewport((0.0, 1.0))]) };
+        unsafe {
+            self.device
+                .cmd_set_viewport(cmd, 0, &[viewport((0.0, 1.0))])
+        };
     }
 
     /// The [`LineDraw`](crate::LineDraw)s of `style`, through

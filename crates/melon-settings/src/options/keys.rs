@@ -28,6 +28,11 @@ pub(super) fn clamped<T: FromStr + PartialOrd>(value: &str, min: T, max: T) -> O
     })
 }
 
+/// A light group's percent, within [`GAIN_RANGE`].
+fn gain(value: &str) -> Option<u32> {
+    clamped(value, GAIN_RANGE.0, GAIN_RANGE.1)
+}
+
 pub(super) fn flag(value: &str) -> bool {
     value == "true"
 }
@@ -250,6 +255,101 @@ pub(super) const KEYS: &[OptionKey] = &[
         name: "speakerLayout",
         read: |c, v| c.speaker_layout = SpeakerLayout::from_id(v.trim_matches('"')),
         write: |c| c.speaker_layout.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrOutput",
+        read: |c, v| c.hdr.output = HdrOutput::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.output.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrMode",
+        read: |c, v| c.hdr.mode = HdrMode::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.mode.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrDepth",
+        read: |c, v| c.hdr.depth = OutputDepth::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.depth.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrPeak",
+        read: |c, v| c.hdr.peak = clamped(v, 0, 10_000).unwrap_or(c.hdr.peak),
+        write: |c| c.hdr.peak.to_string(),
+    },
+    OptionKey {
+        name: "hdrPaperWhite",
+        read: |c, v| {
+            c.hdr.paper_white = clamped(v, 0, PAPER_WHITE_RANGE.1).unwrap_or(c.hdr.paper_white)
+        },
+        write: |c| c.hdr.paper_white.to_string(),
+    },
+    OptionKey {
+        name: "hdrUiBrightness",
+        read: |c, v| {
+            let (min, max) = UI_BRIGHTNESS_RANGE;
+            c.hdr.ui_brightness = clamped(v, min, max).unwrap_or(c.hdr.ui_brightness);
+        },
+        write: |c| c.hdr.ui_brightness.to_string(),
+    },
+    OptionKey {
+        name: "hdrGamut",
+        read: |c, v| c.hdr.gamut = Gamut::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.gamut.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrToneMap",
+        read: |c, v| c.hdr.tone_map = ToneMapping::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.tone_map.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrExpansion",
+        read: |c, v| c.hdr.expansion = Expansion::from_id(v.trim_matches('"')),
+        write: |c| c.hdr.expansion.id().to_owned(),
+    },
+    OptionKey {
+        name: "hdrMetadata",
+        read: |c, v| c.hdr.metadata = flag(v),
+        write: |c| c.hdr.metadata.to_string(),
+    },
+    OptionKey {
+        name: "hdrShotHdrPng",
+        read: |c, v| c.hdr.screenshots.hdr_png = flag(v),
+        write: |c| c.hdr.screenshots.hdr_png.to_string(),
+    },
+    OptionKey {
+        name: "hdrShotSdrPng",
+        read: |c, v| c.hdr.screenshots.sdr_png = flag(v),
+        write: |c| c.hdr.screenshots.sdr_png.to_string(),
+    },
+    OptionKey {
+        name: "hdrShotExr",
+        read: |c, v| c.hdr.screenshots.exr = flag(v),
+        write: |c| c.hdr.screenshots.exr.to_string(),
+    },
+    OptionKey {
+        name: "hdrGainSky",
+        read: |c, v| c.hdr.gains.sky = gain(v).unwrap_or(c.hdr.gains.sky),
+        write: |c| c.hdr.gains.sky.to_string(),
+    },
+    OptionKey {
+        name: "hdrGainCelestial",
+        read: |c, v| c.hdr.gains.celestial = gain(v).unwrap_or(c.hdr.gains.celestial),
+        write: |c| c.hdr.gains.celestial.to_string(),
+    },
+    OptionKey {
+        name: "hdrGainBlock",
+        read: |c, v| c.hdr.gains.block = gain(v).unwrap_or(c.hdr.gains.block),
+        write: |c| c.hdr.gains.block.to_string(),
+    },
+    OptionKey {
+        name: "hdrGainGlow",
+        read: |c, v| c.hdr.gains.glow = gain(v).unwrap_or(c.hdr.gains.glow),
+        write: |c| c.hdr.gains.glow.to_string(),
+    },
+    OptionKey {
+        name: "hdrGainParticles",
+        read: |c, v| c.hdr.gains.particles = gain(v).unwrap_or(c.hdr.gains.particles),
+        write: |c| c.hdr.gains.particles.to_string(),
     },
     OptionKey {
         name: "presentMode",

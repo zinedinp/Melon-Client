@@ -373,7 +373,12 @@ impl GizmoMesh {
         let white = renderer.white_texture();
         let [opaque, see_through] = &mut self.lines;
         let view = (camera, forward.as_dvec3());
-        line_segments(gizmos, origin, view, [&mut opaque.scratch, &mut see_through.scratch]);
+        line_segments(
+            gizmos,
+            origin,
+            view,
+            [&mut opaque.scratch, &mut see_through.scratch],
+        );
         for slot in &mut self.lines {
             slot.update_from_scratch(renderer, origin);
         }
@@ -424,7 +429,12 @@ impl GizmoMesh {
         let origin = camera.floor().as_ivec3();
         let [opaque, see_through] = &mut self.lines;
         let view = (camera, forward.as_dvec3());
-        line_segments(gizmos, origin, view, [&mut opaque.scratch, &mut see_through.scratch]);
+        line_segments(
+            gizmos,
+            origin,
+            view,
+            [&mut opaque.scratch, &mut see_through.scratch],
+        );
         opaque.update_from_scratch(renderer, origin);
         lines.extend(opaque.lines(LineStyle::Hud));
     }

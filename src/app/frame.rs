@@ -20,6 +20,8 @@ impl RunningState {
         let dt = now.duration_since(self.last_frame);
         self.last_frame = now;
         self.env.gui_assets.sync_font(&mut self.renderer);
+        // A getter, no query: the swapchain may have been made anew.
+        self.env.hdr.output = self.renderer.current_output();
         if let Some(resources) = &mut self.world_resources {
             crate::game::sync_head_objects(&self.env.gui_assets.font, &mut resources.players);
         }
@@ -120,7 +122,8 @@ impl RunningState {
             screen.draw(&mut ui, &env.ctx(scale));
         }
 
-        if self.screenshots.begin_frame(true) {
+        let capture_free = self.capture_for.is_none() && !self.renderer.capture_pending();
+        if self.screenshots.begin_frame(capture_free) {
             self.renderer.request_capture();
         }
         let frame = Frame {
@@ -134,9 +137,12 @@ impl RunningState {
         if let Err(e) = self.renderer.render(&frame) {
             self.device_lost |= render_failed(&e);
         }
-        let renderer = &mut self.renderer;
-        self.screenshots
-            .end_frame(self.env.assets.game_dir(), || renderer.take_capture());
+        collect_captures(
+            &mut self.capture_for,
+            &mut self.renderer,
+            &mut self.screenshots,
+            (self.env.assets.game_dir(), self.env.config.hdr.screenshots),
+        );
     }
 
     /// The benchmark is done: its results, the world saved, the game ends.
@@ -256,7 +262,9 @@ impl RunningState {
             white: gui.white,
             tooltip: gui.tooltip,
         };
-        let icon_path = if blocked {
+        // One capture at a time: the renderer reads it back frames later.
+        let capture_free = self.capture_for.is_none() && !self.renderer.capture_pending();
+        let icon_path = if blocked || !capture_free {
             None
         } else {
             self.world_icon.due(world, now)
@@ -312,7 +320,7 @@ impl RunningState {
             self.draw_list.clear();
             self.renderer.request_capture();
         }
-        let probe_shot = if icon_path.is_none() {
+        let probe_shot = if capture_free && icon_path.is_none() {
             melon_core::probe::screenshot_due()
         } else {
             None
@@ -320,7 +328,7 @@ impl RunningState {
         if probe_shot.is_some() {
             self.renderer.request_capture();
         }
-        let screenshot_free = icon_path.is_none() && probe_shot.is_none();
+        let screenshot_free = capture_free && icon_path.is_none() && probe_shot.is_none();
         if self.screenshots.begin_frame(screenshot_free) {
             self.renderer.request_capture();
         }
@@ -338,21 +346,16 @@ impl RunningState {
         }
         world.recycle(scene);
         if let Some(path) = probe_shot {
-            if let Some(image) = self.renderer.take_capture()
-                && let Err(e) = image.save(&path)
-            {
-                melon_base::warn!("Tester: {} not written: {e}", path.display());
-            }
-        } else if let Some(path) = icon_path
-            && let Some(image) = self.renderer.take_capture()
-        {
-            // Only when the icon asked for the frame: otherwise it is a
-            // screenshot's, taken below.
-            super::world_icon::save(&path, &image);
+            self.capture_for = Some(CaptureFor::Probe(path));
+        } else if let Some(path) = icon_path {
+            self.capture_for = Some(CaptureFor::Icon(path));
         }
-        let renderer = &mut self.renderer;
-        self.screenshots
-            .end_frame(self.env.assets.game_dir(), || renderer.take_capture());
+        collect_captures(
+            &mut self.capture_for,
+            &mut self.renderer,
+            &mut self.screenshots,
+            (self.env.assets.game_dir(), self.env.config.hdr.screenshots),
+        );
         let waits = self.renderer.last_waits();
         world.profiler.mark_split(
             "render",
@@ -423,4 +426,61 @@ fn menu_blur(
         radius: MENU_BACKGROUND_BLURRINESS,
         ui_split: draw_list.seal(),
     })
+}
+
+/// What a capture on its way back is for, besides a screenshot.
+pub(super) enum CaptureFor {
+    /// The world's `icon.png`.
+    Icon(std::path::PathBuf),
+    /// The tester's screenshot.
+    Probe(std::path::PathBuf),
+}
+
+impl CaptureFor {
+    /// Writes `capture` where it belongs, off the render thread.
+    fn save(self, capture: melon_render::FrameCapture) {
+        let spawned = std::thread::Builder::new()
+            .name("capture".to_owned())
+            .spawn(move || {
+                let Some(image) = capture.into_rgba() else {
+                    return;
+                };
+                match self {
+                    Self::Icon(path) => super::world_icon::save(&path, &image),
+                    Self::Probe(path) => {
+                        if let Err(e) = image.save(&path) {
+                            melon_base::warn!("Tester: {} not written: {e}", path.display());
+                        }
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            melon_base::warn!("capture not written: {e}");
+        }
+    }
+}
+
+/// Hands out a capture that came back from the GPU: to the world icon or
+/// the tester (`capture_for`), else to the screenshot waiting for it.
+fn collect_captures(
+    capture_for: &mut Option<CaptureFor>,
+    renderer: &mut melon_render::Renderer,
+    screenshots: &mut super::screenshot::Screenshots,
+    (game_dir, files): (&std::path::Path, melon_settings::options::ScreenshotFiles),
+) {
+    if let Some(owner) = capture_for.take() {
+        match renderer.take_capture() {
+            Some(capture) => {
+                #[cfg(feature = "hdr")]
+                drop(renderer.take_capture_hdr());
+                owner.save(capture);
+            }
+            None if renderer.capture_pending() => *capture_for = Some(owner),
+            None => {}
+        }
+    }
+    let pending = renderer.capture_pending();
+    screenshots.end_frame(game_dir, pending, || {
+        super::screenshot::Shot::take(renderer, files)
+    });
 }

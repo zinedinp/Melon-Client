@@ -15,15 +15,25 @@ use ash::vk;
 use image::RgbaImage;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+/// The scene's format in full HDR.
+const HDR_SCENE_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+
 impl Renderer {
-    pub fn new(window: &winit::window::Window, enable_validation: bool) -> anyhow::Result<Self> {
+    /// A renderer for `window`; `hdr_scene` draws the scene in 16-bit
+    /// float for full HDR, every pipeline built for it (so only at start).
+    pub fn new(
+        window: &winit::window::Window,
+        enable_validation: bool,
+        hdr_scene: bool,
+    ) -> anyhow::Result<Self> {
         // SAFETY: the renderer makes every handle itself, so the module's rules start out true.
-        unsafe { Self::new_inner(window, enable_validation) }
+        unsafe { Self::new_inner(window, enable_validation, hdr_scene) }
     }
 
     pub(super) unsafe fn new_inner(
         window: &winit::window::Window,
         enable_validation: bool,
+        hdr_scene: bool,
     ) -> anyhow::Result<Self> {
         residency::warm_up();
         // SAFETY: `device` is live, and the infos name only its own live handles.
@@ -34,6 +44,8 @@ impl Renderer {
             debug,
             labels,
             api,
+            extensions,
+            color_spaces,
             // SAFETY: `device` is live, and the infos name only its own live handles.
         } = unsafe { instance::create(&entry, display, enable_validation) }?;
         let (surface_loader, surface) =
@@ -43,7 +55,8 @@ impl Renderer {
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let gpu = unsafe { device::pick(&instance, api, &surface_loader, surface) }?;
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let features = unsafe { features::probe(&instance, gpu.physical, api, features::GAME) };
+        let features =
+            unsafe { features::probe(&instance, gpu.physical, api, &extensions, features::GAME) };
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let (raw_device, _) = unsafe { device::create(&instance, &gpu, &features) }?;
         // SAFETY: made just now from `features.plan` on `gpu.physical`, with one
@@ -67,13 +80,48 @@ impl Renderer {
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let depth_format = unsafe { find_depth_format(&instance, gpu.physical) }?;
         let surface_format = choose_surface_format(&surface_loader, gpu.physical, surface)?.format;
+        // Full HDR's scene: 16-bit float, which every device draws, blends and samples.
+        let hdr_scene = cfg!(feature = "hdr") && hdr_scene && {
+            let wanted = vk::FormatFeatureFlags::COLOR_ATTACHMENT
+                | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND
+                | vk::FormatFeatureFlags::SAMPLED_IMAGE
+                | vk::FormatFeatureFlags::TRANSFER_SRC;
+            // SAFETY: `instance` is live, and the physical device is its own.
+            unsafe {
+                instance.get_physical_device_format_properties(gpu.physical, HDR_SCENE_FORMAT)
+            }
+            .optimal_tiling_features
+            .contains(wanted)
+        };
+        let scene_format = if hdr_scene {
+            melon_base::info!("renderer: full HDR, the scene in {HDR_SCENE_FORMAT:?}");
+            HDR_SCENE_FORMAT
+        } else {
+            surface_format
+        };
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let passes =
-            unsafe { pipelines::create_render_passes(&device, surface_format, depth_format) }?;
-        let post = super::post::gpu::Post::new(&layer, &queue, surface_format)?;
+        let passes = unsafe {
+            pipelines::create_render_passes(
+                &device,
+                scene_format,
+                depth_format,
+                vk::ImageLayout::PRESENT_SRC_KHR,
+            )
+        }?;
+        // The same passes for the HDR output's scene image, which rests as an attachment.
+        // SAFETY: `device` is live, and the infos name only its own live handles.
+        let offscreen_passes = unsafe {
+            pipelines::create_render_passes(
+                &device,
+                scene_format,
+                depth_format,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            )
+        }?;
+        let post = super::post::gpu::Post::new(&layer, &queue, scene_format)?;
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let pictures =
-            unsafe { super::picture::Pictures::new(&device, surface_format, depth_format) }?;
+            unsafe { super::picture::Pictures::new(&device, scene_format, depth_format) }?;
 
         let globals = super::globals::GlobalBuffers::new(&layer, &ring)?;
         // The glint is white until a world's resources bind theirs.
@@ -145,7 +193,7 @@ impl Renderer {
         let blur = unsafe {
             blur::Blur::new(
                 &layer,
-                surface_format,
+                scene_format,
                 passes.clear,
                 layouts.texture,
                 &descriptor_pools,
@@ -231,13 +279,20 @@ impl Renderer {
         }?
         .supported_usage_flags
         .contains(vk::ImageUsageFlags::TRANSFER_SRC);
-        let swapchain = resources::swapchain(window_extent, surface_format, depth_format, can_copy);
+        let swapchain = resources::swapchain(window_extent, scene_format, depth_format, can_copy);
         // SAFETY: `surface` is the instance's, outlives the presenter (dropped
         // first in `Drop`), and `device_pick` chose a family that presents to it.
         let presenter = unsafe {
             majestix_vk::Presenter::new(&layer, &entry, surface, &ring, swapchain.present_config())
         }?;
 
+        let output = super::output::OutputPass::new(&layer)?;
+        #[cfg(feature = "hdr")]
+        let hdr_stats = if hdr_scene {
+            Some(super::hdr_stats::HdrStats::new(&layer, &ring)?)
+        } else {
+            None
+        };
         let mut renderer = Self {
             _entry: entry,
             instance,
@@ -255,6 +310,7 @@ impl Renderer {
             ring: Some(ring),
             presenter: Some(presenter),
             passes,
+            pass_sets: [passes, offscreen_passes],
             post,
             blur,
             pipeline_cache,
@@ -267,6 +323,15 @@ impl Renderer {
             pack_outline: None,
             capture: Default::default(),
             pictures,
+            output,
+            #[cfg(feature = "hdr")]
+            hdr_stats,
+            light_gains: super::globals::LightGains::default(),
+            surface_info: super::output::SurfaceInfo {
+                color_spaces,
+                hdr_scene,
+                ..Default::default()
+            },
             sky_cube,
             meshes,
             quad_meshes,
@@ -287,6 +352,15 @@ impl Renderer {
         };
 
         renderer.swapchain.depth_sampled = renderer.occlusion.is_some();
+        renderer.surface_info.hdr_metadata = renderer
+            .presenter
+            .as_ref()
+            .is_some_and(majestix_vk::Presenter::hdr_metadata_supported);
+        renderer.surface_info.offered = renderer.surface_formats();
+        renderer.surface_info.local_dimming = renderer
+            .presenter
+            .as_ref()
+            .and_then(majestix_vk::Presenter::local_dimming_supported);
 
         renderer.textures.white = renderer.load_texture(&white)?;
         melon_base::info!(

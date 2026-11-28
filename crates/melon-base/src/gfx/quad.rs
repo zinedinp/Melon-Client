@@ -240,7 +240,13 @@ impl DrawList {
         uvs: [[f32; 2]; 4],
         color: [f32; 4],
     ) {
-        self.push_corners(texture, corners, uvs, [unorm8(color); 4], self.current_program);
+        self.push_corners(
+            texture,
+            corners,
+            uvs,
+            [unorm8(color); 4],
+            self.current_program,
+        );
     }
 
     /// `push_rect` after `transform` (splash text).

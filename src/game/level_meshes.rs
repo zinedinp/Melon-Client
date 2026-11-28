@@ -929,9 +929,9 @@ impl CulledColumns {
             self.translucent.counts(),
             self.sections.counts(),
         ];
-        lists
-            .iter()
-            .fold((0, 0), |(v, d), &(vertices, draws)| (v + vertices, d + draws))
+        lists.iter().fold((0, 0), |(v, d), &(vertices, draws)| {
+            (v + vertices, d + draws)
+        })
     }
 }
 
@@ -1267,7 +1267,11 @@ fn faces_camera(group: usize, origin: DVec3, y: usize, eye: DVec3, min_y: i32) -
     let Some(&[x, y_step, z]) = terrain::GROUP_NORMALS.get(group) else {
         return true;
     };
-    let margin = if group < Direction::ALL.len() { 0.0 } else { 1.0 };
+    let margin = if group < Direction::ALL.len() {
+        0.0
+    } else {
+        1.0
+    };
     let size = f64::from(SECTION_SIZE);
     let min = DVec3::new(
         origin.x,
@@ -1625,7 +1629,10 @@ mod tests {
             let expanded = meshes.visible_sections(&culler, true);
             let mut from_chunks = Layers::default();
             for (layer, list) in [&chunks.solid, &chunks.cutout].into_iter().enumerate() {
-                for draw in list.iter().filter_map(|d| d.cull.map(|c| (c.slot, d.range))) {
+                for draw in list
+                    .iter()
+                    .filter_map(|d| d.cull.map(|c| (c.slot, d.range)))
+                {
                     let out = &mut from_chunks[layer];
                     match out.last_mut() {
                         Some((slot, ranges)) if *slot == draw.0 => {
@@ -1656,7 +1663,10 @@ mod tests {
             assert_eq!(chunks.count.vertices, expanded.count.vertices);
             assert_eq!(chunks.count.draws, expanded.count.draws);
             assert_eq!(chunks.translucent, expanded.translucent);
-            meshes.recycle((chunks.solid, chunks.cutout, chunks.translucent), chunks.sections);
+            meshes.recycle(
+                (chunks.solid, chunks.cutout, chunks.translucent),
+                chunks.sections,
+            );
         }
     }
 

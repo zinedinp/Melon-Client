@@ -14,12 +14,14 @@ use melon_world::entity::player::{Arm, PlayerModelPart, ShownParts};
 
 mod chat;
 mod choices;
+mod hdr;
 mod keys;
 #[cfg(test)]
 mod tests;
 
 pub use chat::*;
 pub use choices::*;
+pub use hdr::*;
 use keys::*;
 pub use melon_world::level::ChunkBuilder;
 pub use melon_world::particle::ParticleStatus;
@@ -102,6 +104,8 @@ pub struct Config {
     pub debug_gui_scale: i32,
     /// How frames are presented; anything but `Auto` overrides `vsync`.
     pub present_mode: PresentMode,
+    /// The HDR output (Melon's own).
+    pub hdr: HdrSettings,
     /// `Options.framerateLimit`; [`MAX_FPS_RANGE`]'s top is unlimited.
     pub max_fps: u32,
     pub inactivity_fps_limit: InactivityFpsLimit,
@@ -175,6 +179,7 @@ impl Default for Config {
             pause_on_lost_focus: true,
             debug_gui_scale: 0,
             present_mode: PresentMode::Auto,
+            hdr: HdrSettings::default(),
             max_fps: MAX_FPS_DEFAULT,
             inactivity_fps_limit: InactivityFpsLimit::Afk,
             gamma: GAMMA_DEFAULT,

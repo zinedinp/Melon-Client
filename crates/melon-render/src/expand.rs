@@ -278,7 +278,11 @@ impl Expand {
         }
         let record = (RECORD_WORDS * 4) as u64;
         let bytes = self.dirty.len() as u64 * record;
-        if slot.staging.as_ref().is_none_or(|s| (s.size() as u64) < bytes) {
+        if slot
+            .staging
+            .as_ref()
+            .is_none_or(|s| (s.size() as u64) < bytes)
+        {
             if let Some(old) = slot.staging.take() {
                 // SAFETY: frame `frame`'s fence signalled, so the GPU is done copying from it.
                 unsafe { old.destroy(device) };
@@ -523,7 +527,10 @@ pub(super) mod tests {
         assert_eq!(layer_draws(&ends, 0b111_0101), (2, 10));
         let mut big = [0; FACINGS];
         big[FACINGS - 1] = QUADS_PER_DRAW * 2 + 1;
-        assert_eq!(layer_draws(&big, 1 << (FACINGS - 1)), (3, QUADS_PER_DRAW * 2 + 1));
+        assert_eq!(
+            layer_draws(&big, 1 << (FACINGS - 1)),
+            (3, QUADS_PER_DRAW * 2 + 1)
+        );
     }
 
     #[test]
@@ -549,7 +556,10 @@ pub(super) mod tests {
             ],
         };
         let words = record_words(&record, |mesh| (mesh.0 == 1).then_some(100));
-        assert_eq!(words[..4], [(-32i32).cast_unsigned(), (-64i32).cast_unsigned(), 48, 80]);
+        assert_eq!(
+            words[..4],
+            [(-32i32).cast_unsigned(), (-64i32).cast_unsigned(), 48, 80]
+        );
         assert_eq!(words[4..16], [100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         assert_eq!(words[16..], [0; 12], "the cutout mesh is gone");
     }

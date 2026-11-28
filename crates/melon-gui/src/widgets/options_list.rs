@@ -44,6 +44,12 @@ pub trait OptionEntry: Copy + 'static {
     /// The caption: `OptionInstance`'s caption function.
     fn label(self, config: &Config, lang: &Lang) -> String;
 
+    /// [`Self::label`] with what the screen context knows besides the
+    /// options (the HDR screen's "Auto" values).
+    fn label_in(self, ctx: &ScreenContext) -> String {
+        self.label(ctx.config, ctx.lang)
+    }
+
     /// Whether it can be used at all (the narrator can't).
     fn enabled(self) -> bool {
         true
@@ -307,7 +313,8 @@ impl<O: OptionEntry> OptionsList<O> {
         self.options.iter().find_map(|(_, c)| c.widget().cursor())
     }
 
-    pub fn draw(&self, ui: &mut Ui, config: &Config) {
+    pub fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
+        let config = ctx.config;
         ui.list_background(self.top, self.bottom);
         ui.clip(Rect::new(0.0, self.top, ui.width, self.bottom - self.top));
         for (section, y) in self.sections.iter().zip(&self.header_y) {
@@ -318,7 +325,7 @@ impl<O: OptionEntry> OptionsList<O> {
         }
         let mut tooltip = None;
         for (option, control) in &self.options {
-            let label = option.label(config, ui.lang);
+            let label = option.label_in(ctx);
             let hovered = match control {
                 Control::Slider(s) => {
                     s.draw_labeled(ui, &label);
@@ -411,7 +418,7 @@ impl<O: OptionEntry> Screen for OptionsSubScreen<O> {
 
     fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         ui.menu_background();
-        self.list.draw(ui, ctx.config);
+        self.list.draw(ui, ctx);
         let title = ui.tr(self.title);
         ui.title(title, Self::LAYOUT.title_y());
         self.done.draw(ui);

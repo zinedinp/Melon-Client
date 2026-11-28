@@ -21,9 +21,15 @@ layout(std140, set = 3, binding = 0) uniform Globals {
     vec4 glint;
     // xy: the size of the frame in pixels (vanilla `ScreenSize`).
     vec4 screen;
+    // Full HDR's light groups, factors on the encoded colour: the sky, the
+    // sun, moon and stars, lightning and glowing parts, particles. 1 in SDR.
+    vec4 light_gain;
     // The lightmap texture: RGBA8 at block level + 16 * sky level, four to
     // an element (see `lightmap.glsl`).
     uvec4 lightmap[64];
+    // Full HDR's block light: a half-float factor per lightmap entry, eight
+    // to an element. 1 in SDR.
+    uvec4 block_gain[32];
 } g;
 
 #endif

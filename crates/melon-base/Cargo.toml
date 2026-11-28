@@ -8,6 +8,12 @@ description = "What the Melon client and the Melon launcher share: accounts, fol
 repository = "https://github.com/zinedinp/Melon-Client"
 license = "GPL-3.0"
 
+[features]
+default = ["hdr"]
+# Wide colour spaces and HDR metadata on the instance and device, and the
+# display's HDR values from the OS.
+hdr = []
+
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true

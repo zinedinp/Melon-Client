@@ -40,6 +40,8 @@ void main() {
     frag_light = lit ? vec2(0.0) : vec2(-1.0);
     vec3 light = lit ? sample_lightmap(vec2(in_light) / 16.0) : vec3(1.0);
     frag_color = vec4(in_color.rgb * light, in_color.a * pc.ambient.a);
+    // Full HDR's particle gain, 1 in SDR.
+    frag_color.rgb *= g.light_gain.w;
     if (pc.view.z == 1.0) {
         frag_fog = fog_distances(pos + pc.offset.xyz);
     } else if (pc.view.z == 2.0) {

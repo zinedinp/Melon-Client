@@ -966,7 +966,10 @@ mod tests {
             screen.layout(427.0, 240.0);
             let (general, multiplayer) = screen.headers;
             let first_row = |id| screen.widgets.widget(id).rect().y;
-            assert_eq!(general - 4.0 + HEADER_H + ROW_GAP, first_row(Id::DefaultGameMode));
+            assert_eq!(
+                general - 4.0 + HEADER_H + ROW_GAP,
+                first_row(Id::DefaultGameMode)
+            );
             assert_eq!(multiplayer - 4.0 + HEADER_H + ROW_GAP, first_row(Id::Lan));
             // `LinearLayout.spacing(8)` and `padding(8)` between the grids.
             let rules_bottom = first_row(Id::GameRules) + BUTTON_H;

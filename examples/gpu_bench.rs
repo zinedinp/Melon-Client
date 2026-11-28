@@ -88,7 +88,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 winit::window::Fullscreen::Borderless(largest)
             })),
     )?;
-    let mut renderer = Renderer::new(&window, std::env::var_os("MELON_VALIDATION").is_some())?;
+    let mut renderer = Renderer::new(&window, std::env::var_os("MELON_VALIDATION").is_some(), false)?;
     let requested =
         std::env::var("MELON_BENCH_PRESENT")
             .ok()
@@ -347,7 +347,10 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                     .elapsed()
                     .saturating_sub(waits.gpu + waits.acquire + waits.present);
                 if let Some(world) = scene.world {
-                    meshes.recycle((world.chunks, world.cutout, world.translucent), world.sections);
+                    meshes.recycle(
+                        (world.chunks, world.cutout, world.translucent),
+                        world.sections,
+                    );
                 }
                 if frame >= WARMUP {
                     let mut sample = Sample::parse(&renderer.gpu_profile());
@@ -372,7 +375,10 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
             drawn.count.draws,
             drawn.count.vertices,
         );
-        meshes.recycle((drawn.solid, drawn.cutout, drawn.translucent), drawn.sections);
+        meshes.recycle(
+            (drawn.solid, drawn.cutout, drawn.translucent),
+            drawn.sections,
+        );
         for mesh in atmosphere_meshes {
             renderer.free_mesh(mesh);
         }

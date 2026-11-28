@@ -94,8 +94,9 @@ impl Renderer {
             .as_ref()
             .filter(|_| self.swapchain.depth_sampled)
             .map(|&(image, _)| image);
-        self.post
-            .resize(self.swapchain.extent, &self.swapchain.views, depth)
+        self.post.main_layout = self.swapchain.rest;
+        let views = self.main_views();
+        self.post.resize(self.swapchain.extent, &views, depth)
     }
 
     /// The chains this frame runs, in order: the outline's when an outlined entity is drawn
@@ -352,7 +353,7 @@ impl Renderer {
             vk::AccessFlags2::TRANSFER_WRITE,
         );
         let (present, src, dst) = (
-            vk::ImageLayout::PRESENT_SRC_KHR,
+            self.post.main_layout,
             vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             vk::ImageLayout::TRANSFER_DST_OPTIMAL,
         );

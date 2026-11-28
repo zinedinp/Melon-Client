@@ -160,7 +160,7 @@ impl Gpu {
         let queues = [queue_info];
         // The game's features, so the layer checks the chain it builds.
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let features = unsafe { features::probe(&instance, physical, api, features::GAME) };
+        let features = unsafe { features::probe(&instance, physical, api, &[], features::GAME) };
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let device = unsafe { device::create_with(&instance, physical, &queues, &features) }?;
 
@@ -1587,7 +1587,10 @@ fn expanded_draws_match_the_gathered_ones() {
                 };
                 assert_eq!(read(offsets.2), offset, "offset {at}");
                 assert_eq!(
-                    read(bounds.2).iter().map(|f| f.to_bits()).collect::<Vec<_>>(),
+                    read(bounds.2)
+                        .iter()
+                        .map(|f| f.to_bits())
+                        .collect::<Vec<_>>(),
                     bound.map(f32::to_bits),
                     "bounds {at}"
                 );
@@ -1600,7 +1603,8 @@ fn expanded_draws_match_the_gathered_ones() {
             want.len()
         );
         assert!(
-            want.iter().any(|(c, ..)| c.index_count == QUADS_PER_DRAW * 6),
+            want.iter()
+                .any(|(c, ..)| c.index_count == QUADS_PER_DRAW * 6),
             "a layer cut into draws"
         );
         frame(&mut expand, &list);
@@ -1627,5 +1631,557 @@ fn expanded_draws_match_the_gathered_ones() {
         messages.is_empty(),
         "Vulkan validation:\n{}",
         messages.join("\n")
+    );
+}
+
+/// The HDR output pass against keinbonus: grey levels of the scene image,
+/// some under a half-covering white UI layer, expanded, or (full HDR, in
+/// 16-bit float and above 1) rolled off or clipped, coded into HDR10, HLG,
+/// scRGB, BT.2020 linear, FreeSync 2 and Display P3 on the GPU and read back,
+/// with the SDR image a screenshot takes.
+#[test]
+fn the_output_pass_codes_as_keinbonus_does() {
+    use super::output::{OutputPass, OutputSettings, SCENE_HEADROOM, ToneCurve};
+    use keinbonus::hdr::itm::MethodC;
+    use keinbonus::transfer::Curve;
+    use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Scope};
+    use numerobis::vulkan::swapchain::{Encoding, Output, Precision};
+
+    let _serial = serial();
+    messages().clear();
+    let plain = OutputSettings {
+        paper_white: 203.0,
+        peak: 1000.0,
+        ..OutputSettings::default()
+    };
+    // Strong expansion: SDR white to the peak, from 70 % SDR.
+    let expanded = OutputSettings {
+        expansion: MethodC::derive(1.0, 100.0 * 0.7f64.powf(2.4), 1000.0 * 100.0 / 203.0, 100.0),
+        ..plain.clone()
+    };
+    assert!(expanded.expansion.is_some(), "Method C for 203 to 1000 cd/m²");
+    let rolled = OutputSettings {
+        tone: Some(ToneCurve::Bt2390 {
+            source_peak: 203.0 * SCENE_HEADROOM,
+        }),
+        ..plain.clone()
+    };
+    let clipped = OutputSettings {
+        tone: Some(ToneCurve::Clip(1000.0)),
+        ..plain.clone()
+    };
+    // HDR10+ for a scene up to eight times the paper white.
+    let dynamic = OutputSettings {
+        tone: Some(ToneCurve::Hdr10Plus),
+        ..plain.clone()
+    };
+    let mut curve = keinbonus::hdr::formats::Hdr10Plus::from_maxrgb(203.0 * 8.0, 300.0, &[]);
+    curve.fit_basic_curve(1000.0, super::output::ANCHORS);
+    // The sRGB curve, beyond 1 as the shader extends it.
+    let decode = |e: f64| {
+        if e > 0.040_45 {
+            ((e + 0.055) / 1.055).powf(2.4)
+        } else {
+            e / 12.92
+        }
+    };
+    // What keinbonus says the first channel of grey `enc` becomes, under a
+    // white UI layer covering `ui`.
+    let expected = |output: Output, settings: &OutputSettings, enc: f64, ui: f64| -> f64 {
+        let mut lin = decode(enc);
+        if let Some(c) = &settings.expansion
+            && lin * 100.0 >= c.sdr_inflection
+        {
+            lin = c.inverse_tone_map(lin * 100.0) * c.k1 / 100.0;
+        }
+        lin = match settings.tone {
+            Some(ToneCurve::Bt2390 { source_peak }) => {
+                let eetf = keinbonus::hdr::Eetf::new(0.0, source_peak, 0.0, settings.peak);
+                eetf.apply_nits([lin * settings.paper_white; 3])[0] / settings.paper_white
+            }
+            Some(ToneCurve::Clip(nits)) => lin.min(nits / settings.paper_white),
+            // Grey: max(R, G, B) is the light itself.
+            Some(ToneCurve::Hdr10Plus) => {
+                let x = (lin * settings.paper_white / curve.scene_peak()).min(1.0);
+                curve.tone_curve(x) * settings.peak / settings.paper_white
+            }
+            None => lin,
+        };
+        if ui > 0.0 {
+            lin = Curve::Srgb.decode(Curve::Srgb.encode(lin) * (1.0 - ui) + ui);
+        }
+        let nits = lin * settings.paper_white;
+        match output {
+            Output::Hdr10(_) => Curve::Pq.encode(nits / 10_000.0),
+            Output::Hlg(_) => {
+                let scene = keinbonus::hdr::hlg_inverse_ootf(
+                    [nits; 3],
+                    settings.peak,
+                    [0.2627, 0.6780, 0.0593],
+                );
+                Curve::Hlg.encode(scene[0])
+            }
+            Output::ScRgb | Output::Bt2020Linear => nits / 80.0,
+            Output::DisplayNative => (nits / settings.peak).clamp(0.0, 1.0).powf(1.0 / 2.2),
+            _ => Curve::Srgb.encode(lin),
+        }
+    };
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let mem_props = gpu
+            .instance
+            .get_physical_device_memory_properties(gpu.physical);
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let device = gpu.device.clone();
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let mut pass = OutputPass::new(&layer).expect("output pass");
+        let extent = vk::Extent2D {
+            width: 4,
+            height: 4,
+        };
+        let (ten, float) = (
+            vk::Format::A2B10G10R10_UNORM_PACK32,
+            vk::Format::R16G16B16A16_SFLOAT,
+        );
+        let (sdr, hdr) = (vk::Format::B8G8R8A8_UNORM, float);
+        let hdr10 = Output::Hdr10(Precision::Bits10);
+        // Half covered, as 8 bits store it.
+        const HALF: f64 = 128.0 / 255.0;
+        let cases = [
+            (hdr10, ten, &plain, 0.0, sdr),
+            (hdr10, ten, &plain, HALF, sdr),
+            (hdr10, ten, &expanded, 0.0, sdr),
+            (Output::Hlg(Precision::Bits10), ten, &plain, 0.0, sdr),
+            (Output::ScRgb, float, &plain, 0.0, sdr),
+            (Output::ScRgb, float, &plain, HALF, sdr),
+            (Output::ScRgb, float, &expanded, 0.0, sdr),
+            (Output::Bt2020Linear, float, &plain, 0.0, sdr),
+            (
+                Output::DisplayNative,
+                vk::Format::A2R10G10B10_UNORM_PACK32,
+                &plain,
+                0.0,
+                sdr,
+            ),
+            (
+                Output::DisplayP3(Encoding::Unorm),
+                vk::Format::R8G8B8A8_UNORM,
+                &plain,
+                0.0,
+                sdr,
+            ),
+            (hdr10, ten, &rolled, 0.0, hdr),
+            (hdr10, ten, &rolled, HALF, hdr),
+            (hdr10, ten, &clipped, 0.0, hdr),
+            (Output::ScRgb, float, &rolled, 0.0, hdr),
+            (hdr10, ten, &dynamic, 0.0, hdr),
+        ];
+        for (output, format, settings, ui_cover, scene_format) in cases {
+            pass.settings = settings.clone();
+            pass.dynamic = (settings.tone == Some(ToneCurve::Hdr10Plus)).then(|| curve.clone());
+            // Full HDR's scene goes beyond 1, to three times SDR white encoded.
+            let scale = if scene_format == hdr { 3.0 } else { 1.0 };
+            let target = layer
+                .create_image(&ImageDesc::d2(
+                    format,
+                    extent.width,
+                    extent.height,
+                    vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+                ))
+                .expect("target");
+            pass.ensure_pipeline(format, output, None).expect("pipeline");
+            pass.make_targets(scene_format, extent, &[target])
+                .expect("targets");
+            let (scene, ui, sdr_image) = {
+                let t = pass.targets.as_ref().expect("made");
+                (t.scene, t.ui, t.sdr.as_ref().map(|s| s.0))
+            };
+            assert_eq!(sdr_image.is_some(), scene_format == hdr, "an SDR image for full HDR");
+            let texel = if format == vk::Format::R16G16B16A16_SFLOAT { 8 } else { 4 };
+            let size = u64::from(extent.width * extent.height) * texel;
+            for v in [0u8, 1, 10, 64, 128, 200, 255] {
+                let (buffer, memory) = super::create_buffer(
+                    &device,
+                    &mem_props,
+                    size,
+                    vk::BufferUsageFlags::TRANSFER_DST,
+                    super::Place::READBACK,
+                )
+                .expect("readback");
+                let frame = frames.begin().expect("frame");
+                let mut rec = frame.record().expect("record");
+                let written = Scope::new(
+                    vk::PipelineStageFlags2::CLEAR,
+                    vk::AccessFlags2::TRANSFER_WRITE,
+                );
+                let to_clear = |image| {
+                    ImageBarrier::whole(
+                        image,
+                        Scope::NONE,
+                        written,
+                        vk::ImageLayout::UNDEFINED,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    )
+                };
+                rec.barrier(&Barriers {
+                    images: &[to_clear(scene), to_clear(ui)],
+                    ..Barriers::default()
+                });
+                // As the scene image stores it.
+                let enc = if scene_format == hdr {
+                    keinbonus::half::to_f64(keinbonus::half::from_f64(f64::from(v) / 255.0 * scale))
+                } else {
+                    f64::from(v) / 255.0
+                };
+                let grey = enc as f32;
+                // White, premultiplied.
+                let cover = ui_cover as f32;
+                for (image, color) in [(scene, [grey, grey, grey, 1.0]), (ui, [cover; 4])] {
+                    rec.clear_color_image(
+                        image,
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        vk::ClearColorValue { float32: color },
+                        &[image.whole()],
+                    );
+                }
+                let cleared = |image| {
+                    ImageBarrier::whole(
+                        image,
+                        written,
+                        Scope::new(
+                            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+                            vk::AccessFlags2::SHADER_SAMPLED_READ,
+                        ),
+                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                    )
+                };
+                rec.barrier(&Barriers {
+                    images: &[cleared(scene), cleared(ui)],
+                    ..Barriers::default()
+                });
+                pass.record(
+                    &mut rec,
+                    (0, target),
+                    extent,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                );
+                rec.barrier(&Barriers {
+                    memory: &[majestix_vk::MemoryBarrier {
+                        src: Scope::new(
+                            vk::PipelineStageFlags2::ALL_COMMANDS,
+                            vk::AccessFlags2::MEMORY_WRITE,
+                        ),
+                        dst: Scope::new(
+                            vk::PipelineStageFlags2::COPY,
+                            vk::AccessFlags2::TRANSFER_READ,
+                        ),
+                    }],
+                    ..Barriers::default()
+                });
+                device.cmd_copy_image_to_buffer(
+                    rec.raw(),
+                    target.raw(),
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    buffer,
+                    &[vk::BufferImageCopy {
+                        image_subresource: vk::ImageSubresourceLayers {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            mip_level: 0,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        },
+                        image_extent: vk::Extent3D {
+                            width: extent.width,
+                            height: extent.height,
+                            depth: 1,
+                        },
+                        ..Default::default()
+                    }],
+                );
+                // A screenshot: the UI layer laid over the scene image.
+                let region = vk::BufferImageCopy {
+                    image_subresource: vk::ImageSubresourceLayers {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        mip_level: 0,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    },
+                    image_extent: vk::Extent3D {
+                        width: extent.width,
+                        height: extent.height,
+                        depth: 1,
+                    },
+                    ..Default::default()
+                };
+                let merged = (ui_cover > 0.0 || sdr_image.is_some()).then(|| {
+                    super::create_buffer(
+                        &device,
+                        &mem_props,
+                        u64::from(extent.width * extent.height) * 4,
+                        vk::BufferUsageFlags::TRANSFER_DST,
+                        super::Place::READBACK,
+                    )
+                    .expect("merged readback")
+                });
+                // An HDR screenshot: what the display gets, as scRGB.
+                #[cfg(feature = "hdr")]
+                let hdr_shot = pass.record_hdr_shot(&mut rec, extent).expect("HDR shot");
+                #[cfg(feature = "hdr")]
+                let hdr_copy = hdr_shot.as_ref().map(|shot| {
+                    let (buffer, memory) = super::create_buffer(
+                        &device,
+                        &mem_props,
+                        u64::from(extent.width * extent.height) * 8,
+                        vk::BufferUsageFlags::TRANSFER_DST,
+                        super::Place::READBACK,
+                    )
+                    .expect("HDR shot readback");
+                    rec.barrier(&Barriers {
+                        images: &[ImageBarrier::whole(
+                            shot.image,
+                            Scope::new(
+                                vk::PipelineStageFlags2::ALL_COMMANDS,
+                                vk::AccessFlags2::MEMORY_WRITE,
+                            ),
+                            Scope::new(
+                                vk::PipelineStageFlags2::COPY,
+                                vk::AccessFlags2::TRANSFER_READ,
+                            ),
+                            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        )],
+                        ..Barriers::default()
+                    });
+                    device.cmd_copy_image_to_buffer(
+                        rec.raw(),
+                        shot.image.raw(),
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        buffer,
+                        &[region],
+                    );
+                    (buffer, memory)
+                });
+                if let Some((merged, _)) = merged {
+                    let shot = match sdr_image {
+                        Some(image) => {
+                            assert!(pass.record_sdr(&mut rec, extent), "full HDR's SDR image");
+                            image
+                        }
+                        None => {
+                            pass.record_merge(&mut rec, extent);
+                            scene
+                        }
+                    };
+                    rec.barrier(&Barriers {
+                        images: &[ImageBarrier::whole(
+                            shot,
+                            Scope::new(
+                                vk::PipelineStageFlags2::ALL_COMMANDS,
+                                vk::AccessFlags2::MEMORY_WRITE,
+                            ),
+                            Scope::new(
+                                vk::PipelineStageFlags2::COPY,
+                                vk::AccessFlags2::TRANSFER_READ,
+                            ),
+                            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        )],
+                        ..Barriers::default()
+                    });
+                    device.cmd_copy_image_to_buffer(
+                        rec.raw(),
+                        shot.raw(),
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        merged,
+                        &[region],
+                    );
+                }
+                let recorded = rec.finish().expect("finish");
+                frame
+                    .submit(&queue, [recorded], &[], &[])
+                    .expect("submit");
+                layer.wait_idle().expect("idle");
+                #[cfg(feature = "hdr")]
+                if let (Some(shot), Some((buffer, memory))) = (hdr_shot, hdr_copy) {
+                    let ptr = device
+                        .map_memory(memory, 0, 8, vk::MemoryMapFlags::empty())
+                        .expect("map");
+                    let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), 2);
+                    let got = keinbonus::half::to_f64(u16::from_le_bytes([bytes[0], bytes[1]]));
+                    device.unmap_memory(memory);
+                    device.destroy_buffer(buffer, None);
+                    vk_util::free_memory(&device, memory);
+                    pass.retire_shot(shot);
+                    let want = expected(Output::ScRgb, settings, enc, ui_cover);
+                    assert!(
+                        (got - want).abs() <= (want.abs() * 2e-3).max(1e-4) * 1.01,
+                        "{output:?}'s HDR shot of grey {enc}: GPU {got}, keinbonus {want}"
+                    );
+                }
+                if let Some((merged, merged_memory)) = merged {
+                    let ptr = device
+                        .map_memory(merged_memory, 0, 4, vk::MemoryMapFlags::empty())
+                        .expect("map");
+                    let blue = *ptr.cast::<u8>();
+                    device.unmap_memory(merged_memory);
+                    device.destroy_buffer(merged, None);
+                    vk_util::free_memory(&device, merged_memory);
+                    // The SDR image's blend: the scene, clipped at white,
+                    // under white at `ui_cover`.
+                    let want = (255.0 * (enc.min(1.0) * (1.0 - ui_cover) + ui_cover)).round();
+                    assert!(
+                        (f64::from(blue) - want).abs() <= 1.0,
+                        "screenshot of grey {enc}: GPU {blue}, SDR {want}"
+                    );
+                }
+                let ptr = device
+                    .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
+                    .expect("map");
+                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), 8);
+                let (got, step) = match format {
+                    vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2R10G10B10_UNORM_PACK32 => {
+                        let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                        (f64::from(word & 0x3FF) / 1023.0, 1.0 / 1023.0)
+                    }
+                    vk::Format::R16G16B16A16_SFLOAT => {
+                        let half = u16::from_le_bytes([bytes[0], bytes[1]]);
+                        let value = keinbonus::half::to_f64(half);
+                        (value, (value.abs() * 2e-3).max(1e-4))
+                    }
+                    _ => (f64::from(bytes[0]) / 255.0, 1.0 / 255.0),
+                };
+                device.unmap_memory(memory);
+                device.destroy_buffer(buffer, None);
+                vk_util::free_memory(&device, memory);
+                let want = expected(output, settings, enc, ui_cover);
+                assert!(
+                    (got - want).abs() <= step * 1.01,
+                    "{output:?} grey {enc} (UI {ui_cover}, expanded {}, tone {:?}): GPU {got}, keinbonus {want}",
+                    settings.expansion.is_some(),
+                    settings.tone
+                );
+            }
+            pass.release_targets();
+            layer.retire(target);
+        }
+        pass.destroy();
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// Full HDR's frame statistics: a 16-bit float scene image of one light,
+/// counted on the GPU, read back in the slot's next frame as the HDR10+
+/// curve's scene peak.
+#[cfg(feature = "hdr")]
+#[test]
+fn the_frame_statistics_count_the_scene_image() {
+    use super::hdr_stats::HdrStats;
+    use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Scope, ViewDesc};
+
+    let _serial = serial();
+    messages().clear();
+    // Encoded 2: (2.055 / 1.055)^2.4 times a 203 cd/m² paper white.
+    let paper_white = 203.0;
+    let nits = ((2.0f64 + 0.055) / 1.055).powf(2.4) * paper_white;
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let mut stats = HdrStats::new(&layer, &frames).expect("statistics");
+        let extent = vk::Extent2D {
+            width: 16,
+            height: 16,
+        };
+        let scene = layer
+            .create_image(&ImageDesc::d2(
+                vk::Format::R16G16B16A16_SFLOAT,
+                extent.width,
+                extent.height,
+                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
+            ))
+            .expect("scene");
+        let view = layer.create_image_view(&ViewDesc::d2(scene)).expect("view");
+        stats.bind(view).expect("sets");
+        let mut curve = None;
+        for _ in 0..2 {
+            let frame = frames.begin().expect("frame");
+            curve = stats.read(&frame, 1000.0);
+            let mut rec = frame.record().expect("record");
+            let written = Scope::new(
+                vk::PipelineStageFlags2::CLEAR,
+                vk::AccessFlags2::TRANSFER_WRITE,
+            );
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    scene,
+                    Scope::NONE,
+                    written,
+                    vk::ImageLayout::UNDEFINED,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            rec.clear_color_image(
+                scene,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::ClearColorValue {
+                    float32: [2.0, 1.0, 0.5, 1.0],
+                },
+                &[scene.whole()],
+            );
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    scene,
+                    written,
+                    Scope::new(
+                        vk::PipelineStageFlags2::COMPUTE_SHADER,
+                        vk::AccessFlags2::SHADER_SAMPLED_READ,
+                    ),
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            stats.record(&mut rec, &frame, scene, extent, paper_white as f32);
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        }
+        layer.wait_idle().expect("idle");
+        let frame = frames.begin().expect("frame");
+        let last = stats.read(&frame, 1000.0);
+        drop(frame);
+        layer.wait_idle().expect("idle");
+        stats.destroy();
+        layer.retire(view);
+        layer.retire(scene);
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
+        let curve = last.or(curve).expect("counted");
+        // Within the PQ step holding it (1/128 of PQ, under 8 % of the light there).
+        let peak = curve.scene_peak();
+        assert!(peak >= nits * 0.99 && peak <= nits * 1.1, "peak {peak}, light {nits}");
+        assert!(!curve.bezier_curve_anchors.is_empty(), "above 1000 cd/m²: rolled off");
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:
+{}",
+        messages.join("
+")
     );
 }

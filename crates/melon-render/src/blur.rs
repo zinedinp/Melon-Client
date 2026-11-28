@@ -417,7 +417,7 @@ impl Renderer {
         );
         rec.barrier(&Barriers {
             images: &[
-                ImageBarrier::whole(image, drawn, read, vk::ImageLayout::PRESENT_SRC_KHR, src),
+                ImageBarrier::whole(image, drawn, read, self.swapchain.rest, src),
                 ImageBarrier::whole(targets.copy, Scope::NONE, written, undefined, dst),
             ],
             ..Barriers::default()

@@ -4,7 +4,7 @@
 use super::Renderer;
 use ash::vk;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
-use numerobis::vulkan::swapchain::{Encoding, Output, Pacing, PresentMode};
+use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
 impl super::Swapchain {
     /// What the presenter makes swapchains with: UNORM, as vanilla's GL
@@ -18,8 +18,9 @@ impl super::Swapchain {
                 Pacing::Uncapped
             },
             requested: self.requested,
-            outputs: vec![Output::Sdr(Encoding::Unorm)],
+            outputs: self.outputs.clone(),
             usage: vk::ImageUsageFlags::TRANSFER_SRC,
+            local_dimming: true,
         }
     }
 }
@@ -28,14 +29,12 @@ impl Renderer {
     /// The views, depth buffer, framebuffers and what is sized with them,
     /// for `presenter`'s swapchain.
     pub(super) unsafe fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
-        let Some((extent, format, _, mode)) = presenter.current() else {
+        let Some((extent, format, output, mode)) = presenter.current() else {
             return Ok(());
         };
-        anyhow::ensure!(
-            format == self.swapchain.format,
-            "the swapchain came in {format:?}, the render passes were made for {:?}",
-            self.swapchain.format
-        );
+        // Anything but the scene's own SDR format goes through the output
+        // pass: the frame draws into a scene image of the renderer's own.
+        let offscreen = format != self.swapchain.format || !matches!(output, Output::Sdr(_));
         if let Some(asked) = self.swapchain.requested
             && asked != mode
         {
@@ -48,19 +47,46 @@ impl Renderer {
         unsafe { self.destroy_swapchain_resources() };
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
-        self.swapchain.can_copy = presenter
-            .usage()
-            .contains(vk::ImageUsageFlags::TRANSFER_SRC);
-        let layer = &self.layer.device;
+        self.passes = self.pass_sets[usize::from(offscreen)];
+        self.swapchain.rest = if offscreen {
+            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
+        } else {
+            vk::ImageLayout::PRESENT_SRC_KHR
+        };
         let images: Vec<vk::Image> = presenter.images().iter().map(|i| i.raw()).collect();
-
-        let mut views = Vec::with_capacity(images.len());
-        for &image in presenter.images() {
-            views.push(layer.create_image_view(&ViewDesc::d2(image))?);
+        if offscreen {
+            let cache = self
+                .pipeline_cache
+                .as_ref()
+                .map(super::pipeline_cache::PipelineCache::handle);
+            self.output.build(self.swapchain.format, presenter, cache)?;
+            #[cfg(feature = "hdr")]
+            if let (Some(stats), Some(targets)) = (&mut self.hdr_stats, &self.output.targets) {
+                stats.bind(targets.scene_view)?;
+            }
+            // The scene image is the renderer's own: always copyable.
+            self.swapchain.can_copy = true;
+            self.swapchain.images = images;
+            melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
+            if self.output.settings.metadata.is_some()
+                && !matches!(output, Output::Hdr10(_) | Output::ScRgb | Output::Bt2020Linear)
+            {
+                melon_base::warn!("renderer: HDR metadata asked for, but the swapchain fell back to {output:?}");
+            }
+        } else {
+            self.swapchain.can_copy = presenter
+                .usage()
+                .contains(vk::ImageUsageFlags::TRANSFER_SRC);
+            let layer = &self.layer.device;
+            let mut views = Vec::with_capacity(images.len());
+            for &image in presenter.images() {
+                views.push(layer.create_image_view(&ViewDesc::d2(image))?);
+            }
+            // Kept at once, so a failure below leaves them to the next rebuild.
+            self.swapchain.views = views;
+            self.swapchain.images = images;
         }
-        // Kept at once, so a failure below leaves them to the next rebuild.
-        self.swapchain.views = views;
-        self.swapchain.images = images;
+        let layer = &self.layer.device;
 
         // Transient unless a post chain or culling reads it.
         let sampled = self.swapchain.depth_sampled;
@@ -89,8 +115,8 @@ impl Renderer {
         self.swapchain.depth = super::DepthImage(Some((depth, depth_view)));
         let depth_view = depth_view.raw();
 
-        let mut framebuffers = Vec::with_capacity(self.swapchain.views.len());
-        for view in &self.swapchain.views {
+        let mut framebuffers = Vec::with_capacity(self.swapchain.images.len());
+        for view in self.main_views() {
             let attachments = [view.raw(), depth_view];
             let fb_info = vk::FramebufferCreateInfo::default()
                 .render_pass(self.passes.clear)
@@ -102,6 +128,17 @@ impl Renderer {
             framebuffers.push(unsafe { self.device.create_framebuffer(&fb_info, None) }?);
         }
         self.swapchain.framebuffers = framebuffers;
+        if let Some(ui_view) = self.output.targets.as_ref().map(|t| t.ui_view.raw()) {
+            let attachments = [ui_view, depth_view];
+            let fb_info = vk::FramebufferCreateInfo::default()
+                .render_pass(self.passes.clear)
+                .attachments(&attachments)
+                .width(extent.width)
+                .height(extent.height)
+                .layers(1);
+            // SAFETY: `device` is live, and the infos name only its own live handles.
+            self.swapchain.ui_framebuffer = unsafe { self.device.create_framebuffer(&fb_info, None) }?;
+        }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.occlusion {
             // SAFETY: `device` is live, and the infos name only its own live handles.
@@ -133,6 +170,11 @@ impl Renderer {
         // SAFETY: made by this device, and no frame in flight uses it any more.
         unsafe { self.blur.destroy_targets(&self.device) };
         self.post.release_sized();
+        self.output.release_targets();
+        #[cfg(feature = "hdr")]
+        if let Some(stats) = &mut self.hdr_stats {
+            stats.unbind();
+        }
         if let Some(occlusion) = &mut self.occlusion {
             // SAFETY: made by this device, and no frame in flight uses it any more.
             unsafe { occlusion.release_sized(&self.device) };
@@ -142,6 +184,11 @@ impl Renderer {
             unsafe { self.device.destroy_framebuffer(fb, None) };
         }
         self.swapchain.framebuffers.clear();
+        let ui = std::mem::replace(&mut self.swapchain.ui_framebuffer, vk::Framebuffer::null());
+        if ui != vk::Framebuffer::null() {
+            // SAFETY: made by this device, and no frame in flight uses it any more.
+            unsafe { self.device.destroy_framebuffer(ui, None) };
+        }
         let layer = &self.layer.device;
         for view in self.swapchain.views.drain(..) {
             layer.retire(view);
@@ -175,6 +222,53 @@ impl Renderer {
             presenter.set_config(config);
         }
         Ok(())
+    }
+
+    /// Full HDR's light groups (SDR and light HDR leave them at 1).
+    pub fn set_light_gains(&mut self, gains: super::globals::LightGains) {
+        self.light_gains = gains;
+    }
+
+    /// The HDR output: what to ask the presenter for, and how the output
+    /// pass codes it. A new swapchain follows when the outputs change.
+    pub fn set_output(&mut self, settings: super::output::OutputSettings) {
+        if settings == self.output.settings {
+            return;
+        }
+        let outputs_changed = settings.wishes != self.swapchain.outputs;
+        self.swapchain.outputs.clone_from(&settings.wishes);
+        if let Some(presenter) = &mut self.presenter {
+            if outputs_changed {
+                presenter.set_config(self.swapchain.present_config());
+            }
+            presenter.set_hdr_metadata(settings.metadata);
+        }
+        self.output.settings = settings;
+    }
+
+    /// The frame's colour attachments, one per swapchain image: the
+    /// swapchain's own, or the HDR output's scene image for each.
+    pub(super) fn main_views(&self) -> Vec<majestix_vk::ImageView> {
+        match &self.output.targets {
+            Some(t) => vec![t.scene_view; self.swapchain.images.len()],
+            None => self.swapchain.views.clone(),
+        }
+    }
+
+    /// The image the frame draws into for swapchain image `index`.
+    pub(super) fn main_image(&self, swapchain_image: majestix_vk::Image) -> majestix_vk::Image {
+        self.output
+            .targets
+            .as_ref()
+            .map_or(swapchain_image, |t| t.scene)
+    }
+
+    /// [`Self::main_image`] as a raw handle, by swapchain image index.
+    pub(super) fn main_raw(&self, index: usize) -> vk::Image {
+        match &self.output.targets {
+            Some(t) => t.scene.raw(),
+            None => self.swapchain.images[index],
+        }
     }
 
     /// The present mode in use, for F3: `fifo`, `immediate` or `mailbox`.

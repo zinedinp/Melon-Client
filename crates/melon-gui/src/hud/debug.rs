@@ -54,8 +54,10 @@ pub struct DebugContext<'a> {
     pub mesh: melon_world::level::MeshStats,
     /// Bytes of GPU mesh memory allocated and in use.
     pub mesh_memory: (u64, u64),
-    /// the game's `FrameProfiler::lines`.
+    /// The frame in short: CPU, GPU, the largest phases and passes, the waits.
     pub profile: Vec<String>,
+    /// Every CPU phase (the game's `FrameProfiler::lines`).
+    pub profile_detail: Vec<String>,
     /// The GPU's time per pass ([`melon_render::Renderer::gpu_profile`]).
     pub gpu_profile: Vec<String>,
     /// `Minecraft.getGpuUtilization`: the GPU's busy share of a frame, in
@@ -224,6 +226,9 @@ impl DebugLines {
             }
             Entry::SimplePerformanceImpactors => self.lines(&extras.impactors),
             Entry::FrameProfile => self.group("melon:frame_profile", context.profile.clone()),
+            Entry::FrameProfileDetail => {
+                self.group("melon:frame_profile_detail", context.profile_detail.clone());
+            }
             Entry::GpuPasses => self.group("melon:gpu_passes", context.gpu_profile.clone()),
             Entry::Subsystems => self.group("melon:subsystems", context.subsystems.clone()),
             Entry::TerrainDraws => self.line(format!(

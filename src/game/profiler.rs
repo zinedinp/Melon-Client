@@ -156,6 +156,43 @@ impl FrameProfiler {
     }
 
     /// F3's lines.
+    /// F3's short form: the frame with CPU and GPU, the three largest CPU
+    /// phases and GPU passes, and the waits.
+    pub fn summary(&self, gpu: Option<(f32, &[(&'static str, f32)])>) -> Vec<String> {
+        let gpu_ms = gpu.map_or(String::new(), |(ms, _)| format!(", GPU {ms:.2}"));
+        let mut lines = vec![format!(
+            "Frame: {:.2} ms: CPU {:.2}{gpu_ms}",
+            self.interval_ms, self.frame_ms
+        )];
+        let largest = |phases: &[(&'static str, f32)]| {
+            let mut sorted: Vec<_> = phases.to_vec();
+            sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+            sorted
+                .iter()
+                .take(3)
+                .map(|(name, ms)| format!("{name} {ms:.2}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let working: Vec<_> = self
+            .phases
+            .iter()
+            .copied()
+            .filter(|(name, _)| !WAITS.contains(name))
+            .collect();
+        lines.push(format!("  CPU: {}", largest(&working)));
+        lines.push(format!(
+            "  waits: GPU {:.2}, acquire {:.2}, present {:.2}",
+            self.phase("gpu wait"),
+            self.phase("acquire wait"),
+            self.phase("present")
+        ));
+        if let Some((_, passes)) = gpu {
+            lines.push(format!("  GPU: {}", largest(passes)));
+        }
+        lines
+    }
+
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!(
             "Frame: {:.2} ms ({:.2} ms CPU in the frame)",

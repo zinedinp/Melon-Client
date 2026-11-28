@@ -15,6 +15,9 @@ mod gpu_timer;
 mod indirect;
 mod mesh_arena;
 mod occlusion;
+#[cfg(feature = "hdr")]
+mod hdr_stats;
+pub mod output;
 pub mod pack_outline;
 pub mod pack_shaders;
 mod picture;
@@ -29,6 +32,10 @@ mod swapchain;
 #[cfg(test)]
 mod vk_check;
 
+pub use globals::LightGains;
+pub use capture::FrameCapture;
+#[cfg(feature = "hdr")]
+pub use capture::HdrCapture;
 pub use gpu_timer::PassStats;
 use melon_base::gfx::quad;
 use melon_base::gfx::residency::Residency;
@@ -109,7 +116,11 @@ pub struct Renderer {
     ring: Option<majestix_vk::Frames>,
     /// The swapchain; lent out while a frame is rendered.
     presenter: Option<majestix_vk::Presenter>,
+    /// The passes in use: `pass_sets[0]` into the swapchain, `[1]` into the HDR output's scene image.
     passes: context::RenderPasses,
+    /// Full HDR's light groups.
+    light_gains: globals::LightGains,
+    pass_sets: [context::RenderPasses; 2],
     /// Post effect chains.
     post: post::gpu::Post,
     /// The menu background blur.
@@ -163,6 +174,13 @@ pub struct Renderer {
     capture: capture::Capture,
     /// Targets of [`PictureDraw`]s.
     pictures: picture::Pictures,
+    /// The Vulkan side of HDR, for the HDR screen.
+    surface_info: output::SurfaceInfo,
+    /// The HDR output pass, used while the swapchain isn't the scene's SDR.
+    output: output::OutputPass,
+    /// Full HDR's frame statistics for the HDR10+ curve.
+    #[cfg(feature = "hdr")]
+    hdr_stats: Option<hdr_stats::HdrStats>,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
@@ -195,6 +213,13 @@ struct Swapchain {
     /// One depth buffer shared by every framebuffer.
     depth: DepthImage,
     framebuffers: Vec<vk::Framebuffer>,
+    /// The HDR output's UI layer and the depth buffer; null without it.
+    ui_framebuffer: vk::Framebuffer,
+    /// Where the frame's colour rests between passes: `PRESENT_SRC_KHR` in
+    /// the swapchain, `COLOR_ATTACHMENT_OPTIMAL` in the HDR output's scene image.
+    rest: vk::ImageLayout,
+    /// The outputs asked of the presenter, best first.
+    outputs: Vec<numerobis::vulkan::swapchain::Output>,
 }
 
 /// The pipelines, all sharing one descriptor set layout.
@@ -455,8 +480,16 @@ impl Drop for Renderer {
                 suballoc::release(&self.device, tex.memory);
             }
 
+            let pending = self.capture.pending.take().map(|(_, readback)| readback);
+            self.drop_capture(pending);
             self.blur.destroy(&self.device);
             self.destroy_swapchain_resources();
+            self.output.destroy();
+            // Its ring retires its buffer when dropped, before the frames go.
+            #[cfg(feature = "hdr")]
+            if let Some(mut stats) = self.hdr_stats.take() {
+                stats.destroy();
+            }
 
             self.device
                 .destroy_command_pool(self.frames.command_pool, None);
@@ -522,7 +555,9 @@ impl Drop for Renderer {
             self.post.destroy();
             self.textures.descriptor_pools.destroy(&self.device);
             self.pictures.destroy(&self.device);
-            self.passes.destroy(&self.device);
+            for passes in &self.pass_sets {
+                passes.destroy(&self.device);
+            }
             suballoc::forget(&self.device);
             // The swapchain, then the frames (which destroy what was
             // retired), then the device, all before the surface.

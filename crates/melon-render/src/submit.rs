@@ -32,6 +32,12 @@ impl Renderer {
         &self.frames.applied_post_effects
     }
 
+    /// The GPU's frame and pass times, smoothed; `None` without timings.
+    pub fn gpu_smoothed(&self) -> Option<(f32, &[(&'static str, f32)])> {
+        let (total, passes) = self.gpu_timer.smoothed();
+        (!passes.is_empty()).then_some((total, passes))
+    }
+
     /// F3's GPU lines.
     pub fn gpu_profile(&self) -> Vec<String> {
         self.gpu_timer.lines()
@@ -160,6 +166,28 @@ impl Renderer {
         self.frames.number += 1;
         self.destroy_retired_textures();
         waits.gpu = started.elapsed();
+        // A capture this slot copied: its frame is done now.
+        if let Some((_, readback)) = self
+            .capture
+            .pending
+            .take_if(|(slot, _)| *slot == current)
+        {
+            // SAFETY: `begin` waited for the slot's last frame, which made the copy.
+            unsafe { self.finish_capture(readback) };
+        }
+        // The HDR10+ curve from what this slot's last frame counted.
+        #[cfg(feature = "hdr")]
+        let dynamic = matches!(
+            self.output.settings.tone,
+            Some(super::output::ToneCurve::Hdr10Plus)
+        );
+        #[cfg(feature = "hdr")]
+        if dynamic && let Some(stats) = &mut self.hdr_stats {
+            let target = self.output.settings.peak;
+            if let Some(curve) = stats.read(&gpu_frame, target) {
+                self.output.dynamic = Some(curve);
+            }
+        }
 
         // Every allocation the frame needs, before an image is acquired: an
         // image acquired and then dropped costs the presenter a device wait.
@@ -198,6 +226,11 @@ impl Renderer {
             .map_or_else(Globals::plain, |world| {
                 Globals::for_world(world, self.aspect_ratio())
             });
+        if self.surface_info.hdr_scene
+            && let Some(world) = frame.scene.and_then(|scene| scene.world.as_ref())
+        {
+            globals.with_gains(&self.light_gains, &world.lightmap);
+        }
         globals.screen = [
             self.swapchain.extent.width.max(1) as f32,
             self.swapchain.extent.height.max(1) as f32,
@@ -387,6 +420,23 @@ impl Renderer {
             Some(blur) => calls.split_at(blur.ui_split.min(calls.len())),
             None => (calls, &[][..]),
         };
+        // With the HDR output, the UI after the last call that reads the
+        // scene under it (the crosshair's invert, the vignette) goes into a
+        // layer of its own, which the output pass lays over the scene at the
+        // UI's brightness; with the menu blur, the UI over the blur.
+        let layered = self.output.targets.is_some();
+        let (early, late) = if layered && blur.is_none() {
+            let reads_scene = |c: &quad::DrawCall| {
+                matches!(
+                    c.blend,
+                    quad::BlendMode::Invert
+                        | quad::BlendMode::Vignette
+                )
+            };
+            early.split_at(early.iter().rposition(reads_scene).map_or(0, |i| i + 1))
+        } else {
+            (early, late)
+        };
 
         // `GameRenderer.render`: the level (the outline's chain in it), the hand, the outline's
         // blit, then the requested chains. The hand clears the depth those chains read.
@@ -423,7 +473,7 @@ impl Renderer {
                     self.device.cmd_end_render_pass(cmd);
                     self.record_outline_post(
                         &mut rec,
-                        (acquired.image, image_index as usize),
+                        (self.main_image(acquired.image), image_index as usize),
                         scene,
                     );
                 }
@@ -445,7 +495,7 @@ impl Renderer {
                     self.device.cmd_end_render_pass(cmd);
                     self.record_effect_chains(
                         &mut rec,
-                        (acquired.image, image_index as usize),
+                        (self.main_image(acquired.image), image_index as usize),
                         &chains,
                     );
                 }
@@ -468,20 +518,83 @@ impl Renderer {
             unsafe {
                 self.record_blur(
                     &mut rec,
-                    acquired.image,
+                    self.main_image(acquired.image),
                     image_index as usize,
                     blur.radius,
                     frame,
-                    late,
+                    if layered { &[] } else { late },
                 );
                 self.gpu_timer.mark(&self.device, "menu");
             }
         }
-        let readback = if self.capturing() {
+        if layered {
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            unsafe { self.record_ui_layer(cmd, frame, late) };
+        }
+        let capture = self.capturing();
+        let readback = if capture && !layered {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe { self.record_capture(cmd, image_index as usize) }
         } else {
             None
+        };
+        if self.output.targets.is_some() {
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            unsafe { self.gpu_timer.pass("output") };
+            self.output.record(
+                &mut rec,
+                (image_index as usize, acquired.image),
+                self.swapchain.extent,
+                vk::ImageLayout::PRESENT_SRC_KHR,
+            );
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            unsafe { self.gpu_timer.mark(&self.device, "output") };
+            #[cfg(feature = "hdr")]
+            if dynamic
+                && let (Some(stats), Some(targets)) = (&self.hdr_stats, &self.output.targets)
+            {
+                stats.record(
+                    &mut rec,
+                    &gpu_frame,
+                    targets.scene,
+                    self.swapchain.extent,
+                    self.output.settings.paper_white as f32,
+                );
+            }
+        }
+        // A screenshot of the HDR output: the frame as the display gets it
+        // (HDR outputs), coded while the scene image and UI layer are still
+        // sampled; then the SDR image, the UI layer laid over the scene image.
+        #[cfg(feature = "hdr")]
+        let hdr_shot = if layered && capture {
+            self.output
+                .record_hdr_shot(&mut rec, self.swapchain.extent)
+                .unwrap_or_else(|e| {
+                    melon_base::warn!("renderer: no HDR screenshot: {e:#}");
+                    None
+                })
+        } else {
+            None
+        };
+        let readback = if layered && capture {
+            if !self.output.record_sdr(&mut rec, self.swapchain.extent) {
+                self.output.record_merge(&mut rec, self.swapchain.extent);
+            }
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            unsafe { self.record_capture(cmd, image_index as usize) }
+        } else {
+            readback
+        };
+        #[cfg(feature = "hdr")]
+        let readback = match (readback, hdr_shot) {
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            (Some(readback), Some(shot)) => Some(unsafe { self.record_hdr_capture(cmd, readback, shot) }),
+            (readback, shot) => {
+                if let Some(shot) = shot {
+                    self.output.retire_shot(shot);
+                }
+                readback
+            }
         };
         self.gpu_timer.end(self.frames.current);
         let recorded = match rec.finish() {
@@ -519,14 +632,17 @@ impl Renderer {
             arena.submitted();
         }
         if let Some(readback) = readback {
-            // Its frame has to finish first; a capture is rare (a world's icon).
-            if let Err(e) = self.layer.device.wait_idle() {
-                // SAFETY: the device is waited idle (or lost), so nothing writes it any more.
-                unsafe { self.drop_capture(Some(readback)) };
-                return Err(e.into());
+            // Read when the slot comes round again; one copy at a time, so
+            // another still out (no one waited for it) is finished first.
+            if let Some((_, earlier)) = self.capture.pending.replace((current, readback)) {
+                if let Err(e) = self.layer.device.wait_idle() {
+                    // SAFETY: the device is waited idle (or lost), so nothing writes it any more.
+                    unsafe { self.drop_capture(Some(earlier)) };
+                    return Err(e.into());
+                }
+                // SAFETY: the device is idle, so the frame that copied it is done.
+                unsafe { self.finish_capture(earlier) };
             }
-            // SAFETY: the frame that copied into the readback finished: the device is idle.
-            unsafe { self.finish_capture(readback) };
         }
 
         let started = Instant::now();

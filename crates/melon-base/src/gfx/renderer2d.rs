@@ -87,6 +87,7 @@ fn present_config() -> PresentConfig {
         requested: None,
         outputs: vec![Output::Sdr(Encoding::Unorm)],
         usage: vk::ImageUsageFlags::empty(),
+        ..PresentConfig::default()
     }
 }
 
@@ -107,6 +108,7 @@ impl Renderer2d {
             instance,
             debug,
             api,
+            extensions,
             ..
         // SAFETY: `device` is live, and the infos name only its own live handles.
         } = unsafe { instance::create(&entry, display, enable_validation) }?;
@@ -121,6 +123,7 @@ impl Renderer2d {
                 &instance,
                 gpu.physical,
                 api,
+                &extensions,
                 &[
                     numerobis::vulkan::Capability::RobustBufferAccess,
                     numerobis::vulkan::Capability::PageableDeviceLocalMemory,

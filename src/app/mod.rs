@@ -4,6 +4,8 @@ mod bench;
 pub mod cli;
 mod dialogs;
 mod frame;
+#[cfg(feature = "hdr")]
+mod hdr;
 pub mod input;
 mod reload;
 pub mod screen_stack;
@@ -83,6 +85,8 @@ struct Env {
     config: Config,
     /// Shift, Alt and Control as they are held now.
     modifiers: melon_gui::screen::Modifiers,
+    /// What the display, OS, compositor and Vulkan say about HDR.
+    hdr: melon_gui::screens::options::hdr_status::HdrStatus,
 }
 
 impl Env {
@@ -107,6 +111,7 @@ impl Env {
             account_dir: self.assets.launcher_dir(),
             scale,
             modifiers: self.modifiers,
+            hdr: &self.hdr,
         }
     }
 }
@@ -144,6 +149,8 @@ struct RunningState {
     refresh_rate: Option<(Instant, Option<String>)>,
     /// F2's pictures: the one asked for and the ones being written.
     screenshots: screenshot::Screenshots,
+    /// A capture on its way back for the world icon or the tester.
+    capture_for: Option<frame::CaptureFor>,
     /// The volume sliders' sounds outside a world.
     sound_preview: melon_audio::preview::SoundPreview,
 }
@@ -170,7 +177,11 @@ impl App {
         }
         let window = melon_base::platform::create_centered_window(event_loop, attributes)?;
 
-        let mut renderer = Renderer::new(&window, options.validation)?;
+        let display = melon_base::display::query(&window);
+        for line in display.lines() {
+            melon_base::info!("{line}");
+        }
+        let mut renderer = Renderer::new(&window, options.validation, config.hdr.wants_hdr_scene())?;
         reload::activate_packs(&assets, &config);
         reload::apply_gui_shaders(&mut renderer, &assets);
         reload::apply_post_chains(&mut renderer, &assets);
@@ -209,6 +220,11 @@ impl App {
         let pending_bake =
             PendingBake::start(assets.root().to_path_buf(), renderer.max_texture_side());
 
+        let hdr = melon_gui::screens::options::hdr_status::HdrStatus {
+            display,
+            surface: renderer.surface_info().clone(),
+            output: None,
+        };
         let mut state = RunningState {
             renderer,
             window,
@@ -220,6 +236,7 @@ impl App {
                 audio,
                 config,
                 modifiers: Default::default(),
+                hdr,
             },
             screens: ScreenStack::default(),
             background,
@@ -237,6 +254,7 @@ impl App {
             world_icon: world_icon::WorldIcon::new(),
             refresh_rate: None,
             screenshots: screenshot::Screenshots::default(),
+            capture_for: None,
             sound_preview: Default::default(),
         };
         let scale = state.scale();
@@ -384,6 +402,15 @@ impl RunningState {
                 }
             }
             ScreenAction::ReloadResources => self.reload_resources(),
+            ScreenAction::RequeryDisplay => {
+                self.env.hdr.display = melon_base::display::query(&self.window);
+                for line in self.env.hdr.display.lines() {
+                    melon_base::info!("{line}");
+                }
+                self.renderer.requery_surface();
+                self.env.hdr.surface = self.renderer.surface_info().clone();
+                self.apply_display_options();
+            }
             ScreenAction::AnswerServerPacks(accept) => {
                 self.close_top_screen();
                 self.answer_server_packs(accept);

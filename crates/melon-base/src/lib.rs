@@ -1,6 +1,7 @@
 //! What the Melon client and the Melon launcher share. Nothing here knows the game.
 
 pub mod auth;
+pub mod display;
 pub mod gfx;
 pub mod home;
 pub mod i18n;

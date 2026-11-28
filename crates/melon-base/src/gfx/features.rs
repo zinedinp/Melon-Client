@@ -29,6 +29,12 @@ pub const GAME: &[Cap] = &[
     // system memory instead of failing them (as DXVK and vkd3d ask too).
     Cap::PageableDeviceLocalMemory,
     Cap::FifoLatestReady,
+    // The mastering display and content light levels of an HDR swapchain.
+    #[cfg(feature = "hdr")]
+    Cap::HdrMetadata,
+    // AMD FreeSync 2: the display's native colour space and local dimming.
+    #[cfg(feature = "hdr")]
+    Cap::DisplayNativeHdr,
 ];
 
 /// Where `vkCmdDrawIndexedIndirectCount` comes from.
@@ -109,7 +115,9 @@ impl Features {
 }
 
 /// Reads which of `wanted` the device has, by the newest route it allows,
-/// and logs the result. `api` is the instance's `apiVersion`.
+/// and logs the result. `api` is the instance's `apiVersion`, and
+/// `instance_extensions` its extensions, which some device extensions need
+/// (`VK_EXT_hdr_metadata` needs `VK_KHR_surface`).
 ///
 /// # Safety
 ///
@@ -118,6 +126,7 @@ pub unsafe fn probe(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
     api: ApiVersion,
+    instance_extensions: &[&'static CStr],
     wanted: &[Cap],
 ) -> Features {
     let off = |name: &str| std::env::var_os(name).is_some();
@@ -142,7 +151,8 @@ pub unsafe fn probe(
             .iter()
             // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
             .map(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) }),
-    );
+    )
+    .with_instance(instance_extensions.iter().copied());
     let at_1_0 = offer.api() < ApiVersion::V1_1;
     let mut probe = Probe::new(offer, &wanted);
     if at_1_0 {

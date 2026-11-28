@@ -1,6 +1,6 @@
 //! Melon's own settings, the ones vanilla has no screen for.
 
-use crate::screen::{ConfigChange, ScreenContext};
+use crate::screen::{ConfigChange, ScreenAction, ScreenContext};
 use crate::screens::options::value_label;
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
@@ -10,13 +10,19 @@ use melon_settings::options::Config;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MelonOption {
     PresentMode,
+    #[cfg(feature = "hdr")]
+    Hdr,
     SpeakerLayout,
 }
 
 static SECTIONS: [Section<MelonOption>; 2] = [
     Section {
         header: Some("melon.options.presentation.header"),
-        options: &[MelonOption::PresentMode],
+        options: &[
+            MelonOption::PresentMode,
+            #[cfg(feature = "hdr")]
+            MelonOption::Hdr,
+        ],
     },
     Section {
         header: Some("melon.options.audio.header"),
@@ -29,11 +35,25 @@ impl OptionEntry for MelonOption {
         Box::new(move |config| match self {
             Self::PresentMode => config.present_mode = config.present_mode.next(),
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
+            #[cfg(feature = "hdr")]
+            Self::Hdr => {}
         })
+    }
+
+    fn open(self, ctx: &ScreenContext) -> Option<ScreenAction> {
+        #[cfg(feature = "hdr")]
+        if self == Self::Hdr {
+            return Some(ScreenAction::open(super::hdr::hdr_settings_screen(ctx)));
+        }
+        #[cfg(not(feature = "hdr"))]
+        let _ = (self, ctx);
+        None
     }
 
     fn label(self, config: &Config, lang: &Lang) -> String {
         match self {
+            #[cfg(feature = "hdr")]
+            Self::Hdr => lang.get("melon.options.hdr.title").to_owned(),
             Self::PresentMode => value_label(
                 lang,
                 "melon.options.presentMode",
@@ -51,6 +71,8 @@ impl OptionEntry for MelonOption {
         match self {
             Self::PresentMode => Some(config.present_mode.tooltip_key()),
             Self::SpeakerLayout => Some("melon.options.speakerLayout.tooltip"),
+            #[cfg(feature = "hdr")]
+            Self::Hdr => Some("melon.options.hdr.tooltip"),
         }
     }
 }

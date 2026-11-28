@@ -17,6 +17,11 @@ pub struct Instance {
     pub labels: bool,
     /// The `apiVersion` it was made with ([`crate::gfx::api`]).
     pub api: ApiVersion,
+    /// The extensions it was made with, for the device plan
+    /// ([`crate::gfx::features::probe`]).
+    pub extensions: Vec<&'static CStr>,
+    /// `VK_EXT_swapchain_colorspace` is on: surfaces list HDR and wide-gamut formats.
+    pub color_spaces: bool,
 }
 
 /// The instance, with `VK_LAYER_KHRONOS_validation` if asked for and
@@ -67,6 +72,27 @@ pub unsafe fn create(
     if labels {
         extension_names.push(ash::ext::debug_utils::NAME.as_ptr());
     }
+    // Without it a surface lists sRGB only; HDR10, scRGB, HLG and Display
+    // P3 outputs need it (an extra path: SDR works without).
+    let color_spaces =
+        cfg!(feature = "hdr") && offers(numerobis::vulkan::color_space::SWAPCHAIN_COLORSPACE);
+    if color_spaces {
+        extension_names.push(numerobis::vulkan::color_space::SWAPCHAIN_COLORSPACE.as_ptr());
+        // AMD FreeSync 2 (`VK_AMD_display_native_hdr`) needs both.
+        for name in [
+            ash::khr::get_surface_capabilities2::NAME,
+            ash::khr::get_physical_device_properties2::NAME,
+        ] {
+            if offers(name) {
+                extension_names.push(name.as_ptr());
+            }
+        }
+    }
+    let extensions: Vec<&'static CStr> = extension_names
+        .iter()
+        // SAFETY: ash_window's and ash's names are NUL-terminated statics.
+        .map(|&name| unsafe { CStr::from_ptr(name) })
+        .collect();
 
     let api = crate::gfx::api::instance_version(entry);
     let app_name = c"Melon";
@@ -100,6 +126,8 @@ pub unsafe fn create(
         debug,
         labels,
         api,
+        extensions,
+        color_spaces,
     })
 }
 

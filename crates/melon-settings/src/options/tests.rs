@@ -30,6 +30,30 @@ fn reads_back_what_it_writes() {
         pause_on_lost_focus: false,
         debug_gui_scale: 2,
         present_mode: PresentMode::Mailbox,
+        hdr: HdrSettings {
+            output: HdrOutput::Hdr10,
+            mode: HdrMode::Full,
+            depth: OutputDepth::Float16,
+            peak: 1400,
+            paper_white: 240,
+            ui_brightness: 90,
+            gamut: Gamut::Expanded,
+            tone_map: ToneMapping::Hgig,
+            expansion: Expansion::Strong,
+            metadata: false,
+            gains: LightGroups {
+                sky: 300,
+                celestial: 500,
+                block: 250,
+                glow: 100,
+                particles: 125,
+            },
+            screenshots: ScreenshotFiles {
+                hdr_png: false,
+                sdr_png: true,
+                exr: true,
+            },
+        },
         max_fps: 60,
         inactivity_fps_limit: InactivityFpsLimit::Minimized,
         gamma: 1.0,
@@ -115,6 +139,10 @@ fn reads_vanillas_encoding_and_clamps() {
     assert_eq!(Config::parse("maxFps:3").framerate_limit(), Some(10));
     assert!(Config::parse("").vsync);
     assert_eq!(Config::parse("").present_mode, PresentMode::Auto);
+    assert_eq!(Config::parse("").hdr, HdrSettings::default());
+    assert_eq!(Config::parse("").hdr.output, HdrOutput::Sdr);
+    assert_eq!(Config::parse("hdrPeak:99999").hdr.peak, 10_000);
+    assert_eq!(Config::parse("hdrOutput:bogus").hdr.output, HdrOutput::Sdr);
     assert_eq!(
         Config::parse("presentMode:mailbox").present_mode,
         PresentMode::Mailbox

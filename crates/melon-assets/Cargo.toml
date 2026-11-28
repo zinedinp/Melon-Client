@@ -9,7 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-melon-base = { path = "../melon-base" }
+melon-base = { path = "../melon-base", default-features = false }
 melon-core = { path = "../melon-core" }
 melon-protocol = { path = "../melon-protocol" }
 anyhow.workspace = true
