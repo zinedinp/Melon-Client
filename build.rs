@@ -1,4 +1,4 @@
-//! The executable's Windows icon. The renderer's shaders are built by
+//! The executable's Windows icon and manifest. The renderer's shaders are built by
 //! `crates/melon-render/build.rs`, `MELON_RUSTC` by `crates/melon-gui/build.rs`.
 
 /// The icons the Windows executable carries, smallest first: what Explorer,
@@ -9,10 +9,24 @@ const WINDOWS_ICONS: [&str; 3] = [
     "crates/melon-base/src/icon.png",
 ];
 
-/// Puts [`WINDOWS_ICONS`] into the executable as its icon group: a `.res`
-/// file written here, which MSVC's linker takes as it is. The images stay
-/// PNGs, as Windows reads icons since Vista, so no resource compiler is needed.
-fn embed_windows_icon(out_dir: &str) {
+/// The executable's manifest: the segment heap, which gives freed memory
+/// back to the system where the default heap keeps it (Windows 10 2004
+/// and later; older ones ignore it).
+const WINDOWS_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>
+    </windowsSettings>
+  </application>
+</assembly>
+"#;
+
+/// Puts [`WINDOWS_ICONS`] into the executable as its icon group, and
+/// [`WINDOWS_MANIFEST`]: a `.res` file written here, which MSVC's linker
+/// takes as it is. The images stay PNGs, as Windows reads icons since
+/// Vista, so no resource compiler is needed.
+fn embed_windows_resources(out_dir: &str) {
     let target = |key: &str| std::env::var(key).unwrap_or_default();
     if target("CARGO_CFG_TARGET_OS") != "windows" || target("CARGO_CFG_TARGET_ENV") != "msvc" {
         return;
@@ -48,7 +62,10 @@ fn embed_windows_icon(out_dir: &str) {
         group.extend_from_slice(&id.to_le_bytes());
     }
     push_resource(&mut res, RT_GROUP_ICON, 1, &group);
-    let path = format!("{out_dir}/melon_icon.res");
+    // `CREATEPROCESS_MANIFEST_RESOURCE_ID`.
+    const RT_MANIFEST: u16 = 24;
+    push_resource(&mut res, RT_MANIFEST, 1, WINDOWS_MANIFEST.as_bytes());
+    let path = format!("{out_dir}/melon.res");
     std::fs::write(&path, res).expect("icon resource");
     println!("cargo:rustc-link-arg-bins={path}");
 }
@@ -74,5 +91,5 @@ fn push_resource(out: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) {
 
 fn main() {
     let out_dir = std::env::var("OUT_DIR").unwrap();
-    embed_windows_icon(&out_dir);
+    embed_windows_resources(&out_dir);
 }
