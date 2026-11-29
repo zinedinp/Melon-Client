@@ -22,6 +22,15 @@ impl RunningState {
         self.env.gui_assets.sync_font(&mut self.renderer);
         // A getter, no query: the swapchain may have been made anew.
         self.env.hdr.output = self.renderer.current_output();
+        #[cfg(feature = "hdr")]
+        {
+            let pattern = self.screens.top().and_then(|s| s.hdr_pattern());
+            self.renderer.set_hdr_pattern(pattern);
+            let why = self.renderer.dynamic_hdr_error();
+            if self.env.hdr.dynamic_hdr_error.as_deref() != why {
+                self.env.hdr.dynamic_hdr_error = why.map(str::to_owned);
+            }
+        }
         if let Some(resources) = &mut self.world_resources {
             crate::game::sync_head_objects(&self.env.gui_assets.font, &mut resources.players);
         }

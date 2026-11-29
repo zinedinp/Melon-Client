@@ -212,6 +212,8 @@ struct Swapchain {
     rest: vk::ImageLayout,
     /// The outputs asked of the presenter, best first.
     outputs: Vec<numerobis::vulkan::swapchain::Output>,
+    /// HDR10 through DXGI, for HDR10+'s metadata (Windows).
+    dynamic_hdr: bool,
 }
 
 /// The pipelines, all sharing one descriptor set layout.

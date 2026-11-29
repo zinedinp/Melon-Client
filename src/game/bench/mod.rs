@@ -111,6 +111,16 @@ pub struct BenchOptions {
     /// instead of going on, for GPU profilers that need a steady scene
     /// (see `performance/README.md`). Nothing is written then.
     pub hold: Option<Phase>,
+    /// `--hdr <output>` (`--hdr-mode light|full`): the run with that HDR
+    /// output, the output pass's cost among the passes.
+    pub hdr: Option<HdrRun>,
+}
+
+/// The HDR output a bench run draws with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HdrRun {
+    pub output: melon_settings::options::HdrOutput,
+    pub mode: melon_settings::options::HdrMode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

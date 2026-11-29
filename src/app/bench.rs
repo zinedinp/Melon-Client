@@ -70,6 +70,13 @@ impl BenchRun {
             render_distance: config.render_distance,
             fps_cap: self.options.fps_cap,
             present_mode: renderer.present_mode_name().to_owned(),
+            output: renderer.current_output().map_or_else(
+                || "none".to_owned(),
+                |o| {
+                    let through = if o.dynamic_hdr { " dxgi" } else { "" };
+                    format!("{} {} bit{through}", o.color_space_name(), o.bits())
+                },
+            ),
         }));
         println!(
             "Bench '{}' ({}): {}{}, {}x{}, render distance {}, FPS limit {}",
@@ -195,7 +202,11 @@ impl BenchRun {
 }
 
 /// What the benchmark holds still for the run, in memory only.
-pub(super) fn override_config(config: &mut Config, render_distance: Option<u8>) {
+pub(super) fn override_config(
+    config: &mut Config,
+    render_distance: Option<u8>,
+    hdr: Option<crate::game::bench::HdrRun>,
+) {
     // The heaviest preset, whatever the player chose: render distance 32,
     // fancy clouds out to 128, every particle.
     config.graphics_preset = options::GraphicsPreset::Fabulous;
@@ -207,6 +218,10 @@ pub(super) fn override_config(config: &mut Config, render_distance: Option<u8>) 
     config.vsync = false;
     config.fullscreen = true;
     config.max_fps = options::MAX_FPS_RANGE.1;
+    if let Some(run) = hdr {
+        config.hdr.output = run.output;
+        config.hdr.mode = run.mode;
+    }
 }
 
 /// Borderless fullscreen on the monitor with the most pixels, so a run

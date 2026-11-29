@@ -208,9 +208,18 @@ impl Renderer {
         let swapchain = resources::swapchain(window_extent, scene_format, depth_format, can_copy);
         // SAFETY: `surface` is the instance's, outlives the presenter (dropped
         // first in `Drop`), and `device_pick` chose a family that presents to it.
-        let presenter = unsafe {
+        #[cfg_attr(not(all(windows, feature = "hdr")), expect(unused_mut, reason = "only Windows adds DXGI"))]
+        let mut presenter = unsafe {
             majestix_vk::Presenter::new(&layer, &entry, surface, &ring, swapchain.present_config())
         }?;
+        // HDR10+ to the display goes through a DXGI swapchain on the window.
+        #[cfg(all(windows, feature = "hdr"))]
+        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
+            && let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            // SAFETY: the surface's own window, which outlives the renderer.
+            unsafe { presenter.set_dxgi_window(win32.hwnd.get(), &queue) };
+        }
 
         let output = super::output::OutputPass::new(&layer)?;
         #[cfg(feature = "hdr")]

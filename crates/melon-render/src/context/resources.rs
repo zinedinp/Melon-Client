@@ -104,5 +104,6 @@ pub(super) fn swapchain(
         outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
             numerobis::vulkan::swapchain::Encoding::Unorm,
         )],
+        dynamic_hdr: false,
     }
 }

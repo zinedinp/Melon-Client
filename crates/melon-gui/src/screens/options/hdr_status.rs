@@ -12,4 +12,6 @@ pub struct HdrStatus {
     pub surface: SurfaceInfo,
     /// The swapchain's format and output now.
     pub output: Option<ActiveOutput>,
+    /// Why HDR10+ doesn't go through DXGI though asked to.
+    pub dynamic_hdr_error: Option<String>,
 }

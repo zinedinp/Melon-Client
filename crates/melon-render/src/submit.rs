@@ -172,13 +172,19 @@ impl Renderer {
         #[cfg(feature = "hdr")]
         let dynamic = matches!(
             self.output.settings.tone,
-            Some(super::output::ToneCurve::Hdr10Plus)
+            Some(super::output::ToneCurve::Hdr10Plus | super::output::ToneCurve::Hdr10PlusDisplay { .. })
         );
         #[cfg(feature = "hdr")]
         if dynamic && let Some(stats) = &mut self.hdr_stats {
             let target = self.output.settings.peak;
-            if let Some(curve) = stats.read(&gpu_frame, target) {
-                self.output.dynamic = Some(curve);
+            if let Some(mut curve) = stats.read(&gpu_frame, target) {
+                // HDR10+'s first application version, as its displays take it.
+                curve.application_version = 1;
+                let to_display = matches!(
+                    self.output.settings.tone,
+                    Some(super::output::ToneCurve::Hdr10PlusDisplay { .. })
+                ) && presenter.set_hdr10_plus(&curve.to_t35());
+                self.output.dynamic = (!to_display).then_some(curve);
             }
         }
 

@@ -39,6 +39,7 @@ pub enum HdrOption {
     ShotHdrPng,
     ShotSdrPng,
     ShotExr,
+    Calibrate,
     Info,
 }
 
@@ -53,6 +54,7 @@ static SECTIONS: [Section<HdrOption>; 6] = [
             HdrOption::Peak,
             HdrOption::PaperWhite,
             HdrOption::UiBrightness,
+            HdrOption::Calibrate,
         ],
     },
     Section {
@@ -212,8 +214,14 @@ impl OptionEntry for HdrOption {
         })
     }
 
-    fn open(self, _ctx: &ScreenContext) -> Option<ScreenAction> {
-        (self == Self::Info).then(|| ScreenAction::open(HdrInfoScreen::default()))
+    fn open(self, ctx: &ScreenContext) -> Option<ScreenAction> {
+        match self {
+            Self::Info => Some(ScreenAction::open(HdrInfoScreen::default())),
+            Self::Calibrate => Some(ScreenAction::open(
+                super::hdr_calibration::HdrCalibrationScreen::new(ctx.config),
+            )),
+            _ => None,
+        }
     }
 
     fn wide(self) -> bool {
@@ -327,6 +335,7 @@ impl OptionEntry for HdrOption {
                 .to_owned(),
             ),
             Self::Info => return lang.get("melon.options.hdr.info").to_owned(),
+            Self::Calibrate => return lang.get("melon.options.hdr.calibrate").to_owned(),
             Self::ShotHdrPng | Self::ShotSdrPng | Self::ShotExr => {
                 let (key, on) = match self {
                     Self::ShotHdrPng => ("melon.options.hdr.shot.hdrPng", hdr.screenshots.hdr_png),
@@ -353,6 +362,7 @@ impl OptionEntry for HdrOption {
             Self::Expansion => "melon.options.hdr.expansion.tooltip",
             Self::Metadata => "melon.options.hdr.metadata.tooltip",
             Self::Info => "melon.options.hdr.info.tooltip",
+            Self::Calibrate => "melon.options.hdr.calibrate.tooltip",
             Self::ShotHdrPng => "melon.options.hdr.shot.hdrPng.tooltip",
             Self::ShotSdrPng => "melon.options.hdr.shot.sdrPng.tooltip",
             Self::ShotExr => "melon.options.hdr.shot.exr.tooltip",
@@ -517,6 +527,19 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
         ),
         WHITE,
     ));
+    if let Some(c) = &d.compositor_color {
+        lines.push((
+            lang.format(
+                "melon.options.hdr.info.compositorColor",
+                &[
+                    &c.transfer.map_or_else(unknown, |t| t.label()),
+                    &c.reference_white.map_or_else(unknown, nits),
+                    &c.target.map_or_else(unknown, |t| nits(t.max_luminance)),
+                ],
+            ),
+            WHITE,
+        ));
+    }
     if let Some(e) = &d.edid {
         let mut can: Vec<&str> = Vec::new();
         if let Some(h) = e.hdr {
@@ -576,6 +599,11 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
         .to_owned(),
         WHITE,
     ));
+    if status.output.is_some_and(|o| o.dynamic_hdr) {
+        lines.push((lang.get("melon.options.hdr.info.dxgi.on").to_owned(), WHITE));
+    } else if let Some(why) = &status.dynamic_hdr_error {
+        lines.push((lang.format("melon.options.hdr.info.dxgi.off", &[why]), GREY));
+    }
     lines.push((
         status.output.map_or_else(
             || lang.format("melon.options.hdr.info.active", &[&unknown(), &unknown()]),

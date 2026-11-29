@@ -6,6 +6,8 @@ pub mod controls;
 pub mod debug;
 #[cfg(feature = "hdr")]
 pub mod hdr;
+#[cfg(feature = "hdr")]
+pub mod hdr_calibration;
 pub mod hdr_status;
 pub mod keybinds;
 pub mod language;

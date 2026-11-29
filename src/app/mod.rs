@@ -46,7 +46,7 @@ use screen_stack::ScreenStack;
 /// Runs the game until its window closes.
 pub fn run(options: LaunchOptions, assets: Assets, mut config: Config) -> anyhow::Result<()> {
     if let Some(bench) = &options.bench {
-        bench::override_config(&mut config, bench.render_distance);
+        bench::override_config(&mut config, bench.render_distance, bench.hdr);
     }
     let event_loop = EventLoop::new()?;
     let mut app = App {
@@ -224,6 +224,7 @@ impl App {
             display,
             surface: renderer.surface_info().clone(),
             output: None,
+            dynamic_hdr_error: None,
         };
         let mut state = RunningState {
             renderer,

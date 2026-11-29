@@ -52,7 +52,7 @@ fn main() {
     compile_shader("../../shaders/blur.frag", &out_dir, "fragment");
     // The HDR output pass, one variant per swapchain encoding, its stages
     // in `hdr/`. The vertex half is the blur's full-screen triangle.
-    for stage in ["params", "decode", "pq", "expand", "tone", "compose", "gamut", "encode"] {
+    for stage in ["params", "decode", "pq", "expand", "tone", "compose", "gamut", "encode", "pattern"] {
         println!("cargo:rerun-if-changed=../../shaders/hdr/{stage}.glsl");
     }
     for (name, define) in [

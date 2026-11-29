@@ -2447,9 +2447,9 @@ dependencies = [
 
 [[package]]
 name = "keinbonus"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bf42cf7c0f2d1dfc6f62e3e55cc26430edc8a54590c27a716c8574e6959dab4"
+checksum = "5ca9526f436cef3eef3b7eb41074e4c18717fe220e30485d311aba24561903df"
 dependencies = [
  "libm",
 ]
@@ -2608,11 +2608,13 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "majestix-vk"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ash",
  "keinbonus",
  "numerobis",
+ "wayland-client",
+ "wayland-protocols",
  "windows",
  "windows-sys 0.61.2",
 ]

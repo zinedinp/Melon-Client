@@ -59,6 +59,8 @@ pub struct Setup {
     pub render_distance: u8,
     pub fps_cap: Option<u32>,
     pub present_mode: String,
+    /// The swapchain's colour space and depth (`--hdr`).
+    pub output: String,
 }
 
 pub struct Recorder {
@@ -350,6 +352,7 @@ impl Recorder {
             "render_distance": setup.render_distance,
             "fps_cap": setup.fps_cap,
             "present_mode": setup.present_mode,
+            "output": setup.output,
             "phases": Value::Object(phases),
         })
     }

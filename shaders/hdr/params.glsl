@@ -19,7 +19,8 @@ layout(push_constant) uniform OutputParams {
     // and the HDR light per cd/m² against the paper white. Full HDR's
     // BT.2390 (1): PQ black, range, knee start, peak, then the target's
     // black. A clip (2): `itm1.y` cd/m². HDR10+ (3): four Bezier anchors,
-    // then the knee (x, y) and the scene's peak in cd/m².
+    // then the knee (x, y) and the scene's peak in cd/m². A calibration
+    // pattern instead of the scene (4): `itm0.x` which.
     vec4 itm0;
     vec4 itm1;
 } p;

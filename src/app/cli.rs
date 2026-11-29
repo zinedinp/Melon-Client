@@ -101,6 +101,21 @@ fn bench_options(args: &[String]) -> Result<Option<crate::game::bench::BenchOpti
                 .ok_or_else(|| format!("--scene needs calm or active, not {name}"))?,
         },
         out: value_of("--out")?.map(std::path::PathBuf::from),
+        hdr: match value_of("--hdr")? {
+            None => None,
+            Some(name) => Some(crate::game::bench::HdrRun {
+                output: <melon_settings::options::HdrOutput as melon_core::cycle::Cycle>::ALL
+                    .iter()
+                    .copied()
+                    .find(|o| o.id() == name)
+                    .ok_or_else(|| format!("--hdr needs sdr, auto, display_p3, hdr10, scrgb, hlg, bt2020_linear or freesync2, not {name}"))?,
+                mode: match value_of("--hdr-mode")?.map(String::as_str) {
+                    None | Some("light") => melon_settings::options::HdrMode::Light,
+                    Some("full") => melon_settings::options::HdrMode::Full,
+                    Some(other) => return Err(format!("--hdr-mode needs light or full, not {other}")),
+                },
+            }),
+        },
         hold: match value_of("--hold")? {
             None => None,
             Some(name) => Some(crate::game::bench::Phase::parse_holdable(name).ok_or_else(
@@ -151,6 +166,17 @@ mod tests {
         assert!(parse(&args(&["melon", "--bench", "--fps-cap", "x"])).is_err());
         assert!(bench.hold.is_none());
         assert!(bench.render_distance.is_none());
+        assert!(bench.hdr.is_none());
+        let Ok(Command::Play(hdr)) = parse(&args(&["melon", "--bench", "--hdr", "hdr10", "--hdr-mode", "full"])) else {
+            panic!("expected Play");
+        };
+        let run = hdr.bench.and_then(|b| b.hdr).expect("hdr");
+        assert_eq!(
+            (run.output, run.mode),
+            (melon_settings::options::HdrOutput::Hdr10, melon_settings::options::HdrMode::Full)
+        );
+        assert!(parse(&args(&["melon", "--bench", "--hdr", "dolby"])).is_err());
+        assert!(parse(&args(&["melon", "--bench", "--hdr", "hdr10", "--hdr-mode", "x"])).is_err());
         let Ok(Command::Play(near)) =
             parse(&args(&["melon", "--bench", "--render-distance", "10"]))
         else {

@@ -55,6 +55,15 @@ pub(super) fn output_settings(hdr: &HdrSettings, status: &HdrStatus) -> OutputSe
         match hdr.tone_map {
             // HDR10+'s curve from each frame's light, to the peak.
             ToneMapping::Hdr10Plus => (Some(ToneCurve::Hdr10Plus), None, peak, peak),
+            // The whole scene, the display mapping it by each frame's curve.
+            ToneMapping::Hdr10PlusDisplay => (
+                Some(ToneCurve::Hdr10PlusDisplay {
+                    source_peak: scene_peak,
+                }),
+                None,
+                scene_peak,
+                scene_peak,
+            ),
             ToneMapping::Bt2390 => (
                 Some(ToneCurve::Bt2390 {
                     source_peak: scene_peak,

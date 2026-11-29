@@ -100,6 +100,9 @@ choice! {
         Bt2390 = "bt2390",
         /// HDR10+'s curve from each frame's light, applied by Melon.
         Hdr10Plus = "hdr10plus",
+        /// HDR10+'s metadata to the display, which maps each frame itself
+        /// (Windows, through DXGI); Melon applies it where it can't go.
+        Hdr10PlusDisplay = "hdr10plus_display",
         /// The display's reported peak, the display doing nothing more.
         Hgig = "hgig",
         Clip = "clip",

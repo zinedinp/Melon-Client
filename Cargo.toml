@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.11.5+mc26.3"
+version = "0.11.6+mc26.3"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.0"
@@ -37,13 +37,13 @@ crossbeam-channel = "0.5.17"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 glam = "0.34.3"
 # Colour ground truth: the HDR output's curves, gamut and metadata.
-keinbonus = { version = "^0.1.2", default-features = false, features = ["display"] }
+keinbonus = { version = "^0.1.3", default-features = false, features = ["display"] }
 # HDR screenshots as OpenEXR (`hdr`).
 exr = "1.74.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.4.0"
+majestix-vk = "^0.4.1"
 miraculix = "^0.7.1"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.

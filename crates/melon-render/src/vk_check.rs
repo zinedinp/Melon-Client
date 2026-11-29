@@ -1463,6 +1463,14 @@ fn the_output_pass_codes_as_keinbonus_does() {
         tone: Some(ToneCurve::Hdr10Plus),
         ..plain.clone()
     };
+    // HDR10+ to the display: the scene clipped at its peak, the curve
+    // the display's to apply.
+    let to_display = OutputSettings {
+        tone: Some(ToneCurve::Hdr10PlusDisplay {
+            source_peak: 203.0 * SCENE_HEADROOM,
+        }),
+        ..plain.clone()
+    };
     let mut curve = keinbonus::hdr::formats::Hdr10Plus::from_maxrgb(203.0 * 8.0, 300.0, &[]);
     curve.fit_basic_curve(1000.0, super::output::ANCHORS);
     // The sRGB curve, beyond 1 as the shader extends it.
@@ -1487,7 +1495,9 @@ fn the_output_pass_codes_as_keinbonus_does() {
                 let eetf = keinbonus::hdr::Eetf::new(0.0, source_peak, 0.0, settings.peak);
                 eetf.apply_nits([lin * settings.paper_white; 3])[0] / settings.paper_white
             }
-            Some(ToneCurve::Clip(nits)) => lin.min(nits / settings.paper_white),
+            Some(ToneCurve::Clip(nits) | ToneCurve::Hdr10PlusDisplay { source_peak: nits }) => {
+                lin.min(nits / settings.paper_white)
+            }
             // Grey: max(R, G, B) is the light itself.
             Some(ToneCurve::Hdr10Plus) => {
                 let x = (lin * settings.paper_white / curve.scene_peak()).min(1.0);
@@ -1564,6 +1574,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
             (hdr10, ten, &clipped, 0.0, hdr),
             (Output::ScRgb, float, &rolled, 0.0, hdr),
             (hdr10, ten, &dynamic, 0.0, hdr),
+            (hdr10, ten, &to_display, 0.0, hdr),
         ];
         for (output, format, settings, ui_cover, scene_format) in cases {
             pass.settings = settings.clone();

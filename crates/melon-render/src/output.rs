@@ -44,6 +44,8 @@ impl SurfaceInfo {
 pub struct ActiveOutput {
     pub format: vk::Format,
     pub output: Output,
+    /// Presented through DXGI, HDR10+ reaching the display.
+    pub dynamic_hdr: bool,
 }
 
 impl ActiveOutput {
@@ -80,8 +82,24 @@ impl Renderer {
     /// The swapchain's format and output now.
     #[must_use]
     pub fn current_output(&self) -> Option<ActiveOutput> {
-        let (_, format, output, _) = self.presenter.as_ref()?.current()?;
-        Some(ActiveOutput { format, output })
+        let presenter = self.presenter.as_ref()?;
+        let (_, format, output, _) = presenter.current()?;
+        Some(ActiveOutput {
+            format,
+            output,
+            dynamic_hdr: presenter.dynamic_hdr(),
+        })
+    }
+
+    /// Why HDR10+ doesn't go through DXGI though asked to.
+    #[must_use]
+    pub fn dynamic_hdr_error(&self) -> Option<&str> {
+        self.presenter.as_ref()?.dynamic_hdr_error()
+    }
+
+    /// The calibration screen's test pattern in place of the scene, or none.
+    pub fn set_hdr_pattern(&mut self, pattern: Option<HdrPattern>) {
+        self.output.pattern = pattern;
     }
 
     /// Asks the surface again and makes a new swapchain: the HDR screen's
@@ -165,6 +183,20 @@ pub enum ToneCurve {
     /// HDR10+'s basic tone curve from each frame's light (`hdr_stats`),
     /// to the display's peak; BT.2390 until the first frames are counted.
     Hdr10Plus,
+    /// HDR10+'s metadata to the display, which maps each frame itself:
+    /// the scene clipped at `source_peak` cd/m². Melon applies the curve
+    /// instead where the metadata can't go (no DXGI swapchain).
+    Hdr10PlusDisplay { source_peak: f64 },
+}
+
+/// A test pattern in place of the scene (the HDR calibration screen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HdrPattern {
+    /// The signal's top around a square at the peak setting: the square
+    /// is gone once the display clips there.
+    Peak,
+    /// A white field at the paper white above an SDR grey wedge.
+    PaperWhite,
 }
 
 /// How far above the paper white full HDR's scene reaches: BT.2390's
@@ -230,6 +262,7 @@ pub(crate) fn params(
     output: Output,
     settings: &OutputSettings,
     dynamic: Option<&keinbonus::hdr::formats::Hdr10Plus>,
+    pattern: Option<HdrPattern>,
 ) -> [f32; 32] {
     use keinbonus::cicp::ColourPrimaries as P;
     use keinbonus::primaries::gamut::{self, GamutMode};
@@ -267,7 +300,15 @@ pub(crate) fn params(
         [black, range, ks, max, min, 0.0, 0.0, 1.0]
     };
     let itm = match (settings.tone, &settings.expansion) {
-        (Some(ToneCurve::Hdr10Plus), _) => match dynamic {
+        _ if pattern.is_some() => {
+            let mode = if pattern == Some(HdrPattern::Peak) { 1.0 } else { 2.0 };
+            [mode, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0]
+        }
+        // The display maps: the whole scene goes, up to the metadata's peak.
+        (Some(ToneCurve::Hdr10PlusDisplay { source_peak }), _) if dynamic.is_none() => {
+            [0.0, 0.0, 0.0, 0.0, 0.0, source_peak as f32, 0.0, 2.0]
+        }
+        (Some(ToneCurve::Hdr10Plus | ToneCurve::Hdr10PlusDisplay { .. }), _) => match dynamic {
             Some(curve) => {
                 let anchor = |k: usize| {
                     curve
@@ -377,8 +418,11 @@ pub(crate) struct OutputPass {
     merge: Option<Merge>,
     /// A full HDR frame's SDR image for a screenshot.
     sdr: Option<Built>,
-    /// The HDR10+ curve of the frames counted last.
+    /// The HDR10+ curve of the frames counted last, for the pass to apply
+    /// (`None` while the display gets it as metadata).
     pub(crate) dynamic: Option<keinbonus::hdr::formats::Hdr10Plus>,
+    /// The calibration screen's test pattern.
+    pub(crate) pattern: Option<HdrPattern>,
     /// An HDR screenshot's coding into scRGB.
     #[cfg(feature = "hdr")]
     shot: Option<Built>,
@@ -462,6 +506,7 @@ impl OutputPass {
             merge: None,
             sdr: None,
             dynamic: None,
+            pattern: None,
             #[cfg(feature = "hdr")]
             shot: None,
             targets: None,
@@ -747,7 +792,7 @@ impl OutputPass {
             images: &[read(targets.scene), read(targets.ui)],
             ..Barriers::default()
         });
-        let params = params(built.output, &self.settings, self.dynamic.as_ref());
+        let params = params(built.output, &self.settings, self.dynamic.as_ref(), self.pattern);
         self.code(rec, (built, target, image), targets.set, extent, (&params, last));
     }
 
@@ -760,7 +805,7 @@ impl OutputPass {
         let Some((image, _, target)) = &targets.sdr else {
             return false;
         };
-        let params = params(built.output, &self.settings.sdr(), None);
+        let params = params(built.output, &self.settings.sdr(), None, None);
         self.code(
             rec,
             (built, target, *image),
@@ -802,7 +847,7 @@ impl OutputPass {
         ))?;
         let view = self.device().create_image_view(&majestix_vk::ViewDesc::d2(image))?;
         let target = majestix_vk::Target::new(&shot.pass, &[view], None)?;
-        let params = params(Output::ScRgb, &self.settings, self.dynamic.as_ref());
+        let params = params(Output::ScRgb, &self.settings, self.dynamic.as_ref(), None);
         self.code(
             rec,
             (shot, &target, image),

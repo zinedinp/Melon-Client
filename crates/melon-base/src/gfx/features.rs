@@ -35,6 +35,14 @@ pub const GAME: &[Cap] = &[
     // AMD FreeSync 2: the display's native colour space and local dimming.
     #[cfg(feature = "hdr")]
     Cap::DisplayNativeHdr,
+    // HDR10+ to the display: frames drawn into D3D12 textures, which a
+    // DXGI swapchain presents (Windows; skipped elsewhere).
+    #[cfg(feature = "hdr")]
+    Cap::TimelineSemaphore,
+    #[cfg(feature = "hdr")]
+    Cap::ExternalMemoryWin32,
+    #[cfg(feature = "hdr")]
+    Cap::ExternalSemaphoreWin32,
 ];
 
 /// Where `vkCmdDrawIndexedIndirectCount` comes from.

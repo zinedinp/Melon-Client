@@ -225,6 +225,10 @@ pub trait Screen {
     fn blurs_background(&self) -> bool {
         true
     }
+    /// A test pattern for the HDR output to show in place of the scene.
+    fn hdr_pattern(&self) -> Option<melon_render::output::HdrPattern> {
+        None
+    }
     /// Escape on a screen that closes on it.
     fn on_escape(&mut self, _ctx: &ScreenContext) -> Option<ScreenAction> {
         None

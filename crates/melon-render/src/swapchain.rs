@@ -22,6 +22,7 @@ impl super::Swapchain {
             outputs: self.outputs.clone(),
             usage: vk::ImageUsageFlags::TRANSFER_SRC,
             local_dimming: true,
+            dynamic_hdr: self.dynamic_hdr,
         }
     }
 }
@@ -260,8 +261,10 @@ impl Renderer {
         if settings == self.output.settings {
             return;
         }
-        let outputs_changed = settings.wishes != self.swapchain.outputs;
+        let dynamic_hdr = matches!(settings.tone, Some(super::output::ToneCurve::Hdr10PlusDisplay { .. }));
+        let outputs_changed = settings.wishes != self.swapchain.outputs || dynamic_hdr != self.swapchain.dynamic_hdr;
         self.swapchain.outputs.clone_from(&settings.wishes);
+        self.swapchain.dynamic_hdr = dynamic_hdr;
         if let Some(presenter) = &mut self.presenter {
             if outputs_changed {
                 presenter.set_config(self.swapchain.present_config());
