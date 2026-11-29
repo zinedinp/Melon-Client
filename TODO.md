@@ -4,8 +4,7 @@ What is open, per crate. Smaller spots stay in the code as
 `// TODO(<area>): …` (`perf`, `parity`, `mods`, `macos`, …), next to what
 they are about; this file holds the plans that span modules or crates.
 
-Melon is on majestix-vk 0.4.0 (patched in by path until it is published) and
-numerobis 0.7.0.
+Melon is on majestix-vk 0.4.1 and numerobis 0.7.0.
 
 **Next:** a live check of the post chains on a server with Lumiere, then
 the post work in "Post effects and shader packs".
@@ -14,10 +13,7 @@ the post work in "Post effects and shader packs".
 
 ### The crate split
 
-The client is ten crates in `crates/` (the layering is in `src/lib.rs`);
-the bin keeps `game` and `app`. Code names other crates by their own names
-(`melon_world::chunk::Chunk`); no crate re-exports another's items, but
-melon-net's `Stream`, which `join_stream` takes. What the cut left behind:
+What the cut into `crates/` left behind:
 
 - **Widened visibility.** What was `pub(crate)` in a moved module is `pub`
   now, so the crates above still reach it. `unreachable_pub` catches only
@@ -33,19 +29,10 @@ melon-net's `Stream`, which `join_stream` takes. What the cut left behind:
   scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
   its loop and input would be the next cut.
 
-### The renderer onto majestix-vk
+### melon-render
 
-Memory, textures, meshes, per-frame buffers, passes, pipelines, every
-draw and the occlusion culling are on it (see `notes/majestix.md`); the
-swapchain rebuild retires instead of waiting for the device. 222 `unsafe`
-blocks are left, 130 in melon-render, 92 in melon-base's `gfx`. In this
-order:
-
-1. **The GPU timer's commands** (timestamps, labels) on the recording's
-   `Commands` instead of the raw command buffer it keeps.
-2. **What is left of `vk_util`** (raw buffers and memory, only the GPU
-   tests still use them), then the crate split into blocks
-   (setup, memory, cull, pass, record, post, hdr, query, frame).
+- **Split into blocks** (setup, memory, cull, pass, record, post, hdr,
+  query, frame), the `Renderer`'s fields grouped the same way.
 
 ### Post effects and shader packs
 
@@ -53,13 +40,8 @@ Resource packs' chains run as vanilla runs them; shader packs come in the
 OptiFine/Iris format, a Melon shader type (with hardware ray tracing) after
 that.
 
-- **The rest of post on majestix-vk.** The chains are on it (images, effect
-  textures, one loaded `Pass`, pipelines, sets, barriers; the main depth
-  and the swapchain views too). Raw still: the glowing-entity draw and the
-  pack outline pipeline (built against the raw `color_pass`) and the
-  outline blit (inside the scene's raw `resume` pass); they move with the
-  scene passes. A graph core for the shader packs' composite passes grows
-  from `post/gpu.rs`.
+- **A graph core** for the shader packs' composite passes, grown from
+  `post/gpu.rs`.
 - **The hand's own depth** when chains follow (`integrate3DHudDepth`):
   chains after the hand see only its depth today.
 - **The spectated entity's chain** (creeper, spider, enderman): needs
@@ -101,12 +83,8 @@ The cutout terrain is the largest GPU pass (0.55-0.6 ms in `rise` and
 `features::GAME` asks for six capabilities; these others would each add a
 path beside the 1.0 one:
 
-- **Memory priorities.** `PageableDeviceLocalMemory` is on (with
-  `VK_EXT_memory_priority` beneath it), but every allocation keeps the
-  default priority. Render targets high, far mesh blocks low
-  (`vkSetDeviceMemoryPriorityEXT`) would decide what pages out first.
-- **Dynamic rendering.** majestix-vk's passes take it when the plan has it,
-  but Melon's own render passes are raw and `GAME` doesn't ask for it.
+- **Dynamic rendering.** majestix-vk's passes take it when the plan has it;
+  `GAME` doesn't ask for it.
 - **Host image copy** (`VK_EXT_host_image_copy`): texture uploads without
   the staging buffer and its copy.
 - **Push descriptors, descriptor indexing, buffer device addresses**: the
@@ -129,15 +107,11 @@ path beside the 1.0 one:
 ## melon-base
 
 - **OpenGL and DirectX backends** beside Vulkan, for systems without a
-  usable Vulkan driver, behind majestix-vk; they need `gfx` and the
-  renderer fully on it first.
+  usable Vulkan driver, behind majestix-vk.
 
 ## majestix-vk
 
-What Melon's renderer needs from it, most important first. Done in 0.4.0:
-arenas and growing staging, priorities, dedicated allocations, budgets per
-heap, pool reuse, statistics and occlusion queries, `upload_images`,
-`InPass::end`, HDR metadata.
+What Melon's renderer needs from it, most important first.
 
 ### Queries
 

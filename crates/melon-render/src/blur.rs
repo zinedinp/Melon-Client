@@ -59,7 +59,7 @@ struct Targets {
 
 impl Blur {
     /// The physical device tells whether `format` can be blitted down to half size.
-    pub(super) unsafe fn new(
+    pub(super) fn new(
         layer: &majestix_vk::Device,
         format: vk::Format,
         frame_pass: &Pass,
@@ -172,7 +172,7 @@ impl Blur {
     }
 
     /// The images for `extent`, made if the last frame had none or another size.
-    unsafe fn ensure_targets(
+    fn ensure_targets(
         &mut self,
         format: vk::Format,
         extent: vk::Extent2D,
@@ -240,15 +240,13 @@ pub(super) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
 
 impl Renderer {
     /// Whether this frame can be blurred.
-    pub(super) unsafe fn prepare_blur(&mut self) -> bool {
+    pub(super) fn prepare_blur(&mut self) -> bool {
         if !self.swapchain.can_copy {
             return false;
         }
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let made = unsafe {
-            self.blur
-                .ensure_targets(self.swapchain.format, self.swapchain.extent)
-        };
+        let made = self
+            .blur
+            .ensure_targets(self.swapchain.format, self.swapchain.extent);
         if let Err(e) = &made {
             melon_base::warn!("Blur unavailable: {e:#}");
             self.swapchain.can_copy = false;
@@ -258,7 +256,7 @@ impl Renderer {
 
     /// Everything after the scene's pass: the swapchain's `image` blurred
     /// into itself, then the UI drawn over it.
-    pub(super) unsafe fn record_blur(
+    pub(super) fn record_blur(
         &self,
         scene_pass: &mut crate::scene_pass::ScenePass<'_, '_>,
         image: majestix_vk::Image,
@@ -271,8 +269,7 @@ impl Renderer {
         };
         let image_index = scene_pass.image_index;
         let rec = scene_pass.recording();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.pass("blur") };
+        self.gpu_timer.pass(rec, "blur");
         let extent = self.swapchain.extent;
         let size = targets.size;
         let halved = size != extent;
@@ -406,6 +403,8 @@ impl Renderer {
         // The y axis, straight into the swapchain in the frame's own pass.
         let vertical = &self.blur.vertical;
         let push = [0.0, 1.0 / size.height as f32, radius, 0.0];
+        // The label opened outside the pass closes outside it.
+        self.gpu_timer.close_pass(scene_pass.recording());
         let start = melon_base::gfx::vk_util::PassStart::Overwrite;
         scene_pass.begin(start, self.scene_target(image_index, start), &[]);
         let ip = scene_pass.in_pass();
@@ -421,12 +420,10 @@ impl Renderer {
             pipeline::push_constant_bytes(&push, pipeline::blur::PUSH_CONSTANT_SIZE),
         );
         ip.draw(3, 1, 0, 0);
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            self.gpu_timer.mark(&self.device, "blur");
-            self.gpu_timer.pass("menu");
-        }
+        self.gpu_timer.mark(ip, "blur");
+        self.gpu_timer.pass(ip, "menu");
         self.record_ui(ip, frame, late_calls, whole(extent));
+        self.gpu_timer.mark(scene_pass.in_pass(), "menu");
         scene_pass.end();
     }
 }

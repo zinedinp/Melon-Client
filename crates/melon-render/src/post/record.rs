@@ -115,23 +115,20 @@ impl Renderer {
 
     /// The outline's pass and chain, between the level and the hand (`LevelRenderer.render`);
     /// `main` is the swapchain's image `image_index`.
-    pub(crate) unsafe fn record_outline_post(
+    pub(crate) fn record_outline_post(
         &self,
         rec: &mut Recording<'_>,
         main: (Image, usize),
         scene: &SceneFrame,
     ) {
         self.begin_post(rec);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.record_outline_pass(rec, scene);
-            self.record_post_chain(rec, main, OUTLINE_CHAIN);
-        }
+        self.record_outline_pass(rec, scene);
+        self.record_post_chain(rec, main, OUTLINE_CHAIN);
     }
 
     /// The requested chains, after the hand and the outline's blit
     /// (`GameRenderer.applyPostEffects`).
-    pub(crate) unsafe fn record_effect_chains(
+    pub(crate) fn record_effect_chains(
         &self,
         rec: &mut Recording<'_>,
         main: (Image, usize),
@@ -139,8 +136,7 @@ impl Renderer {
     ) {
         self.begin_post(rec);
         for id in chains.iter().filter(|id| *id != OUTLINE_CHAIN) {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_post_chain(rec, main, id) };
+            self.record_post_chain(rec, main, id);
         }
     }
 
@@ -241,7 +237,7 @@ impl Renderer {
     }
 
     /// Runs the chain `id`; `main` is the swapchain's image `image_index`.
-    pub(crate) unsafe fn record_post_chain(
+    pub(crate) fn record_post_chain(
         &self,
         rec: &mut Recording<'_>,
         main: (Image, usize),
@@ -250,8 +246,7 @@ impl Renderer {
         let Some(chain) = self.post.chains.get(id) else {
             return;
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.pass("post") };
+        self.gpu_timer.pass(rec, "post");
         let clears = self.post.run_clears(chain);
         self.clear_targets(rec, &clears, READABLE);
         let gui = self.gui_uniforms.set(self.frames.current);
@@ -317,8 +312,7 @@ impl Renderer {
                 self.post.main_dirty.set(true);
             }
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(&self.device, "post") };
+        self.gpu_timer.mark(rec, "post");
     }
 
     /// Copies the swapchain's image `main` into the image the passes read `main` from.
@@ -393,7 +387,7 @@ impl Renderer {
 
 impl Renderer {
     /// Draws the glowing entities flat into the outline target.
-    pub(crate) unsafe fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
+    pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
         use crate::RenderLayer;
         use crate::pipeline::world::{DrawLight, Mode};
         let Some(world) = &scene.world else {
@@ -402,8 +396,7 @@ impl Renderer {
         let Some((outline, target)) = self.post.outline() else {
             return;
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.pass("outline") };
+        self.gpu_timer.pass(rec, "outline");
         // `LevelRenderer`'s outline pass starts from `ZERO_CLEAR_COLOR`.
         self.clear_targets(rec, &[(outline, [0.0; 4])], READABLE);
         use melon_base::gfx::pass;
@@ -444,8 +437,7 @@ impl Renderer {
             images: &[pass::color_out(outline, READABLE, pass::AFTER)],
             ..majestix_vk::Barriers::default()
         });
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(&self.device, "outline") };
+        self.gpu_timer.mark(rec, "outline");
     }
 
     /// Pack `rendertype_outline`.

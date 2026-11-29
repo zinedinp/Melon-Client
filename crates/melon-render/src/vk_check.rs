@@ -2,7 +2,7 @@
 
 use super::{
     globals, indirect, pipeline, quad_table,
-    vk_util::{self, find_depth_format},
+    vk_util::find_depth_format,
 };
 use ash::vk;
 use melon_base::gfx::{api, device, features};
@@ -529,18 +529,6 @@ fn queued_texture_uploads_land_without_waiting() {
     unsafe {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, layer_queue) = gpu.adopt().expect("layer");
-        let device = &gpu.device;
-        let family = gpu.family;
-        let queue = device.get_device_queue(family, 0);
-        let command_pool = device
-            .create_command_pool(
-                &vk::CommandPoolCreateInfo::default().queue_family_index(family),
-                None,
-            )
-            .expect("command pool");
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
         let layout = create_set_layout(&layer).expect("texture set layout");
         let sampler = super::vk_util::create_sampler(
             &layer,
@@ -590,37 +578,29 @@ fn queued_texture_uploads_land_without_waiting() {
         layer.wait_idle().expect("idle");
         clean("recorded into the frame");
 
-        let read = |image: vk::Image, level: u32, layer: u32, (w, h): (u32, u32)| -> RgbaImage {
-            read_back(
-                device,
-                &mem_props,
-                command_pool,
-                queue,
-                image,
-                (level, layer),
-                (w, h),
-            )
+        let mut read = |image, level: u32, array_layer: u32, (w, h): (u32, u32)| -> RgbaImage {
+            read_back(&layer, (&mut frames, &layer_queue), image, (level, array_layer), (w, h))
         };
         let mut expected = gradient.clone();
         for x in 1..3 {
             expected.put_pixel(x, 2, Rgba([200, 100, 50, 255]));
         }
         assert_eq!(
-            read(flat.image.raw(), 0, 0, (4, 4)),
+            read(flat.image, 0, 0, (4, 4)),
             expected,
             "pixels plus the rewrite"
         );
         assert_eq!(
-            read(mipped.image.raw(), 0, 0, (2, 2)).get_pixel(1, 1),
+            read(mipped.image, 0, 0, (2, 2)).get_pixel(1, 1),
             &Rgba([1, 2, 3, 4])
         );
         assert_eq!(
-            read(mipped.image.raw(), 1, 0, (1, 1)).get_pixel(0, 0),
+            read(mipped.image, 1, 0, (1, 1)).get_pixel(0, 0),
             &Rgba([9, 8, 7, 6])
         );
         for (layer, face) in faces.iter().enumerate() {
             assert_eq!(
-                &read(cube.image.raw(), 0, layer as u32, (1, 1)),
+                &read(cube.image, 0, layer as u32, (1, 1)),
                 face,
                 "face {layer}"
             );
@@ -631,10 +611,9 @@ fn queued_texture_uploads_land_without_waiting() {
         let (late, late_init) = uploader.image_2d(&gradient).expect("2d");
         texture_update::submit_now(&layer, &layer_queue, &[late_init]).expect("submit now");
         clean("submitted at once");
-        assert_eq!(read(late.image.raw(), 0, 0, (4, 4)), gradient);
+        assert_eq!(read(late.image, 0, 0, (4, 4)), gradient);
         forget();
 
-        device.destroy_command_pool(command_pool, None);
         drop(staging);
         drop(frames);
         drop(layer_queue);
@@ -913,139 +892,91 @@ fn written_and_copied_meshes_land() {
 }
 
 /// One level and layer of a sampled `R8G8B8A8` image, copied back to the
-/// host; leaves it in `SHADER_READ_ONLY_OPTIMAL` again.
+/// host; leaves it in `SHADER_READ_ONLY_OPTIMAL` again. The copy itself is
+/// raw: textures lack `TRANSFER_SRC`, which majestix checks.
 unsafe fn read_back(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
-    command_pool: vk::CommandPool,
-    queue: vk::Queue,
-    image: vk::Image,
-    (level, layer): (u32, u32),
+    layer: &majestix_vk::Device,
+    (frames, queue): (&mut majestix_vk::Frames, &majestix_vk::Queue),
+    image: majestix_vk::Image,
+    (level, array_layer): (u32, u32),
     (width, height): (u32, u32),
 ) -> image::RgbaImage {
-    let size = (width * height * 4) as u64;
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let (buffer, memory) = unsafe {
-        super::vk_util::create_buffer(
-            device,
-            mem_props,
-            size,
-            vk::BufferUsageFlags::TRANSFER_DST,
-            vk_util::Place::READBACK,
-        )
-    }
+    use majestix_vk::{Barriers, ImageBarrier, Mapped, MemoryBarrier, MemoryUse, Scope};
+    let frame = frames.begin().expect("frame");
+    let slot = frame.slot();
+    let readback = Mapped::<u8>::for_slot(
+        layer,
+        slot,
+        (width * height * 4) as usize,
+        vk::BufferUsageFlags::TRANSFER_DST,
+        MemoryUse::Readback,
+    )
     .expect("readback buffer");
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let cmd = unsafe {
-        device.allocate_command_buffers(
-            &vk::CommandBufferAllocateInfo::default()
-                .command_pool(command_pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(1),
-        )
-    }
-    .expect("cmd")[0];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    unsafe { device.begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default()) }
-        .expect("begin");
     let range = vk::ImageSubresourceRange::default()
         .aspect_mask(vk::ImageAspectFlags::COLOR)
         .base_mip_level(level)
         .level_count(1)
-        .base_array_layer(layer)
+        .base_array_layer(array_layer)
         .layer_count(1);
-    let barrier = |old, new, src, dst| {
-        vk::ImageMemoryBarrier::default()
-            .old_layout(old)
-            .new_layout(new)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image)
-            .subresource_range(range)
-            .src_access_mask(src)
-            .dst_access_mask(dst)
+    let transition = |src, dst, old, new| ImageBarrier {
+        range: Some(range),
+        ..ImageBarrier::whole(image, src, dst, old, new)
     };
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+    let sampled = Scope::new(
+        vk::PipelineStageFlags2::ALL_COMMANDS,
+        vk::AccessFlags2::SHADER_READ,
+    );
+    let read = Scope::new(vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ);
+    let (shader, source) = (
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+    );
+    let mut rec = frame.record().expect("record");
+    rec.barrier(&Barriers {
+        images: &[transition(sampled, read, shader, source)],
+        ..Barriers::default()
+    });
+    let region = vk::BufferImageCopy::default()
+        .buffer_offset(readback.offset(slot))
+        .image_subresource(vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level: level,
+            base_array_layer: array_layer,
+            layer_count: 1,
+        })
+        .image_extent(vk::Extent3D {
+            width,
+            height,
+            depth: 1,
+        });
+    // SAFETY: a live image in `source` and a live buffer of its size, both this device's.
     unsafe {
-        device.cmd_pipeline_barrier(
-            cmd,
-            vk::PipelineStageFlags::ALL_COMMANDS,
-            vk::PipelineStageFlags::TRANSFER,
-            vk::DependencyFlags::empty(),
-            &[],
-            &[],
-            &[barrier(
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::AccessFlags::SHADER_READ,
-                vk::AccessFlags::TRANSFER_READ,
-            )],
-        )
-    };
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe {
-        device.cmd_copy_image_to_buffer(
-            cmd,
-            image,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            buffer,
-            &[vk::BufferImageCopy::default()
-                .image_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: level,
-                    base_array_layer: layer,
-                    layer_count: 1,
-                })
-                .image_extent(vk::Extent3D {
-                    width,
-                    height,
-                    depth: 1,
-                })],
-        )
-    };
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe {
-        device.cmd_pipeline_barrier(
-            cmd,
-            vk::PipelineStageFlags::TRANSFER,
-            vk::PipelineStageFlags::ALL_COMMANDS,
-            vk::DependencyFlags::empty(),
-            &[],
-            &[],
-            &[barrier(
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                vk::AccessFlags::TRANSFER_READ,
-                vk::AccessFlags::empty(),
-            )],
-        )
-    };
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    unsafe { device.end_command_buffer(cmd) }.expect("end");
-    let cmds = [cmd];
-    // SAFETY: the queue, swapchain and sync objects are this device's, used from one thread.
-    unsafe {
-        device.queue_submit(
-            queue,
-            &[vk::SubmitInfo::default().command_buffers(&cmds)],
-            vk::Fence::null(),
-        )
+        layer.raw().cmd_copy_image_to_buffer(
+            rec.raw(),
+            image.raw(),
+            source,
+            readback.buffer().raw(),
+            &[region],
+        );
     }
-    .expect("submit");
-    // SAFETY: the queue, swapchain and sync objects are this device's, used from one thread.
-    unsafe { device.queue_wait_idle(queue) }.expect("idle");
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let mapped = unsafe { device.map_memory(memory, 0, size, vk::MemoryMapFlags::empty()) }
-        .expect("map") as *const u8;
-    // SAFETY: the buffer is `size` bytes, just mapped, and the queue is idle.
-    let bytes = unsafe { std::slice::from_raw_parts(mapped, size as usize) }.to_vec();
-    // SAFETY: made by this device, and no frame in flight uses it any more.
-    unsafe {
-        device.unmap_memory(memory);
-        device.free_command_buffers(command_pool, &[cmd]);
-        device.destroy_buffer(buffer, None);
-        vk_util::free_memory(device, memory);
-    }
+    let after = Scope::new(vk::PipelineStageFlags2::ALL_COMMANDS, vk::AccessFlags2::NONE);
+    rec.barrier(&Barriers {
+        memory: &[MemoryBarrier {
+            src: Scope::new(vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_WRITE),
+            dst: Scope::new(vk::PipelineStageFlags2::HOST, vk::AccessFlags2::HOST_READ),
+        }],
+        images: &[transition(read, after, source, shader)],
+        ..Barriers::default()
+    });
+    let recorded = rec.finish().expect("finish");
+    frame.submit(queue, [recorded], &[], &[]).expect("submit");
+    // The slot's next frame: the copy is done.
+    let bytes = loop {
+        let next = frames.begin().expect("frame");
+        if next.slot() == slot {
+            break readback.get(&next).to_vec();
+        }
+    };
     image::RgbaImage::from_raw(width, height, bytes).expect("pixels")
 }
 
@@ -1509,12 +1440,19 @@ fn the_output_pass_codes_as_keinbonus_does() {
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
-        let device = gpu.device.clone();
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let slot = frames.slots().next().expect("a slot");
+        let readback = |len: u32| {
+            majestix_vk::Mapped::<u8>::for_slot(
+                &layer,
+                slot,
+                len as usize,
+                vk::BufferUsageFlags::TRANSFER_DST,
+                majestix_vk::MemoryUse::Readback,
+            )
+            .expect("readback")
+        };
         let mut pass = OutputPass::new(&layer).expect("output pass");
         let extent = vk::Extent2D {
             width: 4,
@@ -1580,16 +1518,9 @@ fn the_output_pass_codes_as_keinbonus_does() {
             };
             assert_eq!(sdr_image.is_some(), scene_format == hdr, "an SDR image for full HDR");
             let texel = if format == vk::Format::R16G16B16A16_SFLOAT { 8 } else { 4 };
-            let size = u64::from(extent.width * extent.height) * texel;
+            let pixels = extent.width * extent.height;
             for v in [0u8, 1, 10, 64, 128, 200, 255] {
-                let (buffer, memory) = super::vk_util::create_buffer(
-                    &device,
-                    &mem_props,
-                    size,
-                    vk::BufferUsageFlags::TRANSFER_DST,
-                    vk_util::Place::READBACK,
-                )
-                .expect("readback");
+                let copied = readback(pixels * texel);
                 let frame = frames.begin().expect("frame");
                 let mut rec = frame.record().expect("record");
                 let written = Scope::new(
@@ -1661,28 +1592,9 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     }],
                     ..Barriers::default()
                 });
-                device.cmd_copy_image_to_buffer(
-                    rec.raw(),
-                    target.raw(),
-                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    buffer,
-                    &[vk::BufferImageCopy {
-                        image_subresource: vk::ImageSubresourceLayers {
-                            aspect_mask: vk::ImageAspectFlags::COLOR,
-                            mip_level: 0,
-                            base_array_layer: 0,
-                            layer_count: 1,
-                        },
-                        image_extent: vk::Extent3D {
-                            width: extent.width,
-                            height: extent.height,
-                            depth: 1,
-                        },
-                        ..Default::default()
-                    }],
-                );
                 // A screenshot: the UI layer laid over the scene image.
-                let region = vk::BufferImageCopy {
+                let region = |into: &majestix_vk::Mapped<u8>| vk::BufferImageCopy {
+                    buffer_offset: into.offset(slot),
                     image_subresource: vk::ImageSubresourceLayers {
                         aspect_mask: vk::ImageAspectFlags::COLOR,
                         mip_level: 0,
@@ -1696,29 +1608,19 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     },
                     ..Default::default()
                 };
-                let merged = (ui_cover > 0.0 || sdr_image.is_some()).then(|| {
-                    super::vk_util::create_buffer(
-                        &device,
-                        &mem_props,
-                        u64::from(extent.width * extent.height) * 4,
-                        vk::BufferUsageFlags::TRANSFER_DST,
-                        vk_util::Place::READBACK,
-                    )
-                    .expect("merged readback")
-                });
+                rec.copy_image_to_buffer(
+                    target,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    copied.buffer(),
+                    &[region(&copied)],
+                );
+                let merged = (ui_cover > 0.0 || sdr_image.is_some()).then(|| readback(pixels * 4));
                 // An HDR screenshot: what the display gets, as scRGB.
                 #[cfg(feature = "hdr")]
                 let hdr_shot = pass.record_hdr_shot(&mut rec, extent).expect("HDR shot");
                 #[cfg(feature = "hdr")]
                 let hdr_copy = hdr_shot.as_ref().map(|shot| {
-                    let (buffer, memory) = super::vk_util::create_buffer(
-                        &device,
-                        &mem_props,
-                        u64::from(extent.width * extent.height) * 8,
-                        vk::BufferUsageFlags::TRANSFER_DST,
-                        vk_util::Place::READBACK,
-                    )
-                    .expect("HDR shot readback");
+                    let copy = readback(pixels * 8);
                     rec.barrier(&Barriers {
                         images: &[ImageBarrier::whole(
                             shot.image,
@@ -1735,16 +1637,15 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         )],
                         ..Barriers::default()
                     });
-                    device.cmd_copy_image_to_buffer(
-                        rec.raw(),
-                        shot.image.raw(),
+                    rec.copy_image_to_buffer(
+                        shot.image,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                        buffer,
-                        &[region],
+                        copy.buffer(),
+                        &[region(&copy)],
                     );
-                    (buffer, memory)
+                    copy
                 });
-                if let Some((merged, _)) = merged {
+                if let Some(merged) = &merged {
                     let shot = match sdr_image {
                         Some(image) => {
                             assert!(pass.record_sdr(&mut rec, extent), "full HDR's SDR image");
@@ -1771,29 +1672,33 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         )],
                         ..Barriers::default()
                     });
-                    device.cmd_copy_image_to_buffer(
-                        rec.raw(),
-                        shot.raw(),
+                    rec.copy_image_to_buffer(
+                        shot,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                        merged,
-                        &[region],
+                        merged.buffer(),
+                        &[region(merged)],
                     );
                 }
+                rec.barrier(&Barriers {
+                    memory: &[majestix_vk::MemoryBarrier {
+                        src: Scope::new(
+                            vk::PipelineStageFlags2::COPY,
+                            vk::AccessFlags2::TRANSFER_WRITE,
+                        ),
+                        dst: Scope::new(vk::PipelineStageFlags2::HOST, vk::AccessFlags2::HOST_READ),
+                    }],
+                    ..Barriers::default()
+                });
                 let recorded = rec.finish().expect("finish");
                 frame
                     .submit(&queue, [recorded], &[], &[])
                     .expect("submit");
-                layer.wait_idle().expect("idle");
+                // The one slot's next frame: the copies are done.
+                let done = frames.begin().expect("frame");
                 #[cfg(feature = "hdr")]
-                if let (Some(shot), Some((buffer, memory))) = (hdr_shot, hdr_copy) {
-                    let ptr = device
-                        .map_memory(memory, 0, 8, vk::MemoryMapFlags::empty())
-                        .expect("map");
-                    let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), 2);
+                if let (Some(shot), Some(copy)) = (hdr_shot, hdr_copy) {
+                    let bytes = copy.get(&done);
                     let got = keinbonus::half::to_f64(u16::from_le_bytes([bytes[0], bytes[1]]));
-                    device.unmap_memory(memory);
-                    device.destroy_buffer(buffer, None);
-                    vk_util::free_memory(&device, memory);
                     pass.retire_shot(shot);
                     let want = expected(Output::ScRgb, settings, enc, ui_cover);
                     assert!(
@@ -1801,14 +1706,8 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         "{output:?}'s HDR shot of grey {enc}: GPU {got}, keinbonus {want}"
                     );
                 }
-                if let Some((merged, merged_memory)) = merged {
-                    let ptr = device
-                        .map_memory(merged_memory, 0, 4, vk::MemoryMapFlags::empty())
-                        .expect("map");
-                    let blue = *ptr.cast::<u8>();
-                    device.unmap_memory(merged_memory);
-                    device.destroy_buffer(merged, None);
-                    vk_util::free_memory(&device, merged_memory);
+                if let Some(merged) = &merged {
+                    let blue = merged.get(&done)[0];
                     // The SDR image's blend: the scene, clipped at white,
                     // under white at `ui_cover`.
                     let want = (255.0 * (enc.min(1.0) * (1.0 - ui_cover) + ui_cover)).round();
@@ -1817,10 +1716,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         "screenshot of grey {enc}: GPU {blue}, SDR {want}"
                     );
                 }
-                let ptr = device
-                    .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
-                    .expect("map");
-                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), 8);
+                let bytes = copied.get(&done);
                 let (got, step) = match format {
                     vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2R10G10B10_UNORM_PACK32 => {
                         let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -1833,9 +1729,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     }
                     _ => (f64::from(bytes[0]) / 255.0, 1.0 / 255.0),
                 };
-                device.unmap_memory(memory);
-                device.destroy_buffer(buffer, None);
-                vk_util::free_memory(&device, memory);
+                drop(done);
                 let want = expected(output, settings, enc, ui_cover);
                 assert!(
                     (got - want).abs() <= step * 1.01,

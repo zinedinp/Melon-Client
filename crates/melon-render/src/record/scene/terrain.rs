@@ -107,8 +107,7 @@ impl Renderer {
             Mode::TranslucentTerrain => "translucent",
             _ => "terrain",
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.counted_pass(label) };
+        self.gpu_timer.counted_pass(ip, label);
         if let Some(phase) = phase
             && by_multi
         {
@@ -167,8 +166,7 @@ impl Renderer {
             // What follows draws through the shared quad indices again.
             ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(&self.device, label) };
+        self.gpu_timer.mark(ip, label);
     }
 
     /// The translucent sections as gathered multi-draws of compact quads
@@ -287,16 +285,13 @@ impl Renderer {
     /// 2's draws against what phase 1 drew (see [`super::super::super::occlusion`]),
     /// and starts the pass again on top of it.
     fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_>) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.close_pass() };
+        self.gpu_timer.close_pass(pass.in_pass());
         pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.occlusion, &self.indirect) {
             let draws = (indirect.gathered(), indirect.run_count());
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.gpu_timer.pass("occlusion") };
+            self.gpu_timer.pass(pass.recording(), "occlusion");
             occlusion.record_cull(pass.recording(), self.frames.current, draws, &view_proj);
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.gpu_timer.mark(&self.device, "occlusion") };
+            self.gpu_timer.mark(pass.recording(), "occlusion");
         }
         let start = melon_base::gfx::vk_util::PassStart::ResumeKeep;
         pass.begin(start, self.scene_target(pass.image_index, start), &[]);

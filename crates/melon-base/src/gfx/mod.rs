@@ -31,8 +31,8 @@ pub mod vk_util;
 pub use device_info::read_device_info;
 pub use renderer2d::Renderer2d;
 pub use vk_util::{
-    PassStart, Place, choose_surface_format, create_buffer, create_depth_image, create_sampler,
-    debug_callback, find_depth_format,
+    PassStart, choose_surface_format, create_depth_image, create_sampler, debug_callback,
+    find_depth_format,
 };
 
 /// Handle to a 2D texture (UI sprites, font pages).

@@ -68,7 +68,6 @@ pub unsafe fn create(
         .queue_priorities(&queue_priorities)];
     // SAFETY: `device` is live, and the infos name only its own live handles.
     let device = unsafe { create_with(instance, gpu.physical, &queue_infos, features) }?;
-    crate::gfx::vk_util::set_allocation_limit(gpu.limits.max_memory_allocation_count);
     // SAFETY: `instance` is live, and the physical device and surface are its own.
     let queue = unsafe { device.get_device_queue(gpu.queue_family, 0) };
     Ok((device, queue))

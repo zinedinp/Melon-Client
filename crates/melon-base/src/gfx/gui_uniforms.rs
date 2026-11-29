@@ -155,29 +155,6 @@ const fn block_binding(binding: u32) -> Binding {
     }
 }
 
-/// The set layout, made apart from a layer: the headless checks build their
-/// pipelines against it.
-///
-/// # Safety
-///
-/// `device` must be live.
-pub unsafe fn create_layout(device: &ash::Device) -> anyhow::Result<vk::DescriptorSetLayout> {
-    let bindings = BINDINGS.map(|b| {
-        vk::DescriptorSetLayoutBinding::default()
-            .binding(b.binding)
-            .descriptor_type(b.ty)
-            .descriptor_count(b.count)
-            .stage_flags(b.stages)
-    });
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_descriptor_set_layout(
-            &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
-            None,
-        )
-    }?)
-}
-
 /// Each frame slot's blocks in one ring, and a set per slot naming them and
 /// the glint.
 pub struct GuiUniforms {

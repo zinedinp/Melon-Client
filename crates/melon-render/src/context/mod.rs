@@ -72,8 +72,11 @@ impl Renderer {
                 &[(gpu.queue_family, 1)],
             )
         }?;
+        if labels {
+            // SAFETY: the instance was made with `VK_EXT_debug_utils` on.
+            unsafe { layer.enable_debug_utils() };
+        }
         let pipeline_cache = super::pipeline_cache::PipelineCache::open(&layer);
-        let device = layer.raw().clone();
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
         let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
@@ -150,19 +153,16 @@ impl Renderer {
         )?;
 
         let samplers = resources::create_samplers(&layer)?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let blur = unsafe {
-            blur::Blur::new(
-                &layer,
-                scene_format,
-                &passes.clear,
-                layouts.texture,
-                samplers.linear,
-                pipeline_cache
-                    .as_ref()
-                    .map(super::pipeline_cache::PipelineCache::handle),
-            )
-        }?;
+        let blur = blur::Blur::new(
+            &layer,
+            scene_format,
+            &passes.clear,
+            layouts.texture,
+            samplers.linear,
+            pipeline_cache
+                .as_ref()
+                .map(super::pipeline_cache::PipelineCache::handle),
+        )?;
         let frames = resources::create_frames();
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
         let update_staging = majestix_vk::Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
@@ -184,7 +184,6 @@ impl Renderer {
             &gpu.limits,
             gpu.timestamp_bits,
             MAX_FRAMES_IN_FLIGHT,
-            labels.then(|| ash::ext::debug_utils::Device::new(&instance, &device)),
             features.statistics(),
         );
         let size = window.inner_size();
@@ -238,7 +237,6 @@ impl Renderer {
             surface_loader,
             surface,
             physical_device: gpu.physical,
-            device,
             layer: std::mem::ManuallyDrop::new(super::Layer {
                 queue,
                 device: layer,

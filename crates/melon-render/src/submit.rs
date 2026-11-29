@@ -12,11 +12,6 @@ use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
 impl Renderer {
-    pub fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
-        // SAFETY: the renderer owns its device and frames, and `&mut self` keeps recording on one thread.
-        unsafe { self.render_inner(frame) }
-    }
-
     /// Whether the device does the terrain's multi-draws.
     pub fn multi_draws(&self) -> bool {
         self.indirect.is_some()
@@ -64,7 +59,7 @@ impl Renderer {
 
     /// The staging and draw buffers this frame grows into, and the gathered
     /// draws copied in; once the frame slot is free.
-    unsafe fn prepare_frame(&mut self, gpu_frame: &majestix_vk::Frame<'_>) -> anyhow::Result<()> {
+    fn prepare_frame(&mut self, gpu_frame: &majestix_vk::Frame<'_>) -> anyhow::Result<()> {
         let current = self.frames.current;
         super::texture_update::prepare(
             &mut self.textures.update_staging,
@@ -115,7 +110,7 @@ impl Renderer {
         ]
     }
 
-    pub(super) unsafe fn render_inner(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+    pub fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         let mut ring = self
             .ring
             .take()
@@ -124,14 +119,13 @@ impl Renderer {
             .presenter
             .take()
             .expect("the presenter is back after each frame");
-        // SAFETY: the caller's promise, passed on.
-        let result = unsafe { self.render_frame(&mut ring, &mut presenter, frame) };
+        let result = self.render_frame(&mut ring, &mut presenter, frame);
         self.ring = Some(ring);
         self.presenter = Some(presenter);
         result
     }
 
-    unsafe fn render_frame(
+    fn render_frame(
         &mut self,
         ring: &mut Frames,
         presenter: &mut Presenter,
@@ -204,8 +198,7 @@ impl Renderer {
         // image acquired and then dropped costs the presenter a device wait.
         // Out of memory (another program holding the VRAM) just skips the frame.
         let started = Instant::now();
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.prepare_frame(&gpu_frame) }?;
+        self.prepare_frame(&gpu_frame)?;
         waits.prepare = started.elapsed();
 
         let started = Instant::now();
@@ -256,12 +249,8 @@ impl Renderer {
         }
 
         let mut rec = gpu_frame.record()?;
-        let cmd = rec.raw();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.gpu_timer.begin(&self.device, cmd, self.frames.current);
-            self.gpu_timer.pass("upload");
-        }
+        self.gpu_timer.begin(&mut rec, self.frames.current);
+        self.gpu_timer.pass(&mut rec, "upload");
         let inits = std::mem::take(&mut self.textures.pending_inits);
         self.textures.pending_init_bytes = 0;
         let updates = std::mem::take(&mut self.textures.pending_updates);
@@ -283,20 +272,17 @@ impl Renderer {
             self.quad_sets.forget(buffer);
         }
 
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(&self.device, "upload") };
+        self.gpu_timer.mark(&mut rec, "upload");
         self.record_pictures(&mut rec, frame.pictures);
         if let (Some(expand), Some(indirect)) = (&self.expand, &self.indirect) {
             let (entries, eye) = indirect.expanding();
             let bounds = self.occlusion.is_some();
             if entries > 0 {
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.gpu_timer.pass("expand") };
+                self.gpu_timer.pass(&mut rec, "expand");
             }
             expand.record(&gpu_frame, &mut rec, (entries, eye, bounds));
             if entries > 0 {
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.gpu_timer.mark(&self.device, "expand") };
+                self.gpu_timer.mark(&mut rec, "expand");
             }
         }
 
@@ -310,12 +296,9 @@ impl Renderer {
             && self.occlusion.as_ref().is_some_and(|o| o.ready(self.frames.current));
         self.recording.occluding.set(occluding);
         if occluding && let Some(occlusion) = &mut self.occlusion {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.gpu_timer.pass("occlusion");
-                occlusion.record_select(&mut rec, self.frames.current, (draws, runs));
-                self.gpu_timer.mark(&self.device, "occlusion");
-            }
+            self.gpu_timer.pass(&mut rec, "occlusion");
+            occlusion.record_select(&mut rec, self.frames.current, (draws, runs));
+            self.gpu_timer.mark(&mut rec, "occlusion");
         }
 
         let clear_values = [
@@ -372,8 +355,7 @@ impl Renderer {
         let blur = frame
             .blur
             .filter(|blur| blur.radius > 0.0)
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            .filter(|_| unsafe { self.prepare_blur() });
+            .filter(|_| self.prepare_blur());
         let (early, late) = match blur {
             Some(blur) => calls.split_at(blur.ui_split.min(calls.len())),
             None => (calls, &[][..]),
@@ -415,8 +397,7 @@ impl Renderer {
             waits.record_scene = started.elapsed();
             if split && outlined {
                 scene_pass.end();
-                // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-                unsafe { self.record_outline_post(scene_pass.recording(), (main, index), scene) };
+                self.record_outline_post(scene_pass.recording(), (main, index), scene);
                 // Keeps the depth for the chains that follow.
                 resume(
                     &mut scene_pass,
@@ -431,34 +412,25 @@ impl Renderer {
             }
             if split && effects {
                 scene_pass.end();
-                // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-                unsafe {
-                    self.record_effect_chains(scene_pass.recording(), (main, index), &chains);
-                }
+                self.record_effect_chains(scene_pass.recording(), (main, index), &chains);
                 resume(&mut scene_pass, PassStart::Resume);
             }
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.counted_pass("ui") };
+        self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
         let started = Instant::now();
         self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);
         waits.record_ui = started.elapsed();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(&self.device, "ui") };
+        self.gpu_timer.mark(scene_pass.in_pass(), "ui");
 
         scene_pass.end();
         if let Some(blur) = blur {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.record_blur(
-                    &mut scene_pass,
-                    main,
-                    blur.radius,
-                    frame,
-                    if layered { &[] } else { late },
-                );
-                self.gpu_timer.mark(&self.device, "menu");
-            }
+            self.record_blur(
+                &mut scene_pass,
+                main,
+                blur.radius,
+                frame,
+                if layered { &[] } else { late },
+            );
         }
         let _ = scene_pass.finish();
         if layered {
@@ -471,16 +443,14 @@ impl Renderer {
             None
         };
         if self.output.targets.is_some() {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.gpu_timer.pass("output") };
+            self.gpu_timer.pass(&mut rec, "output");
             self.output.record(
                 &mut rec,
                 (image_index as usize, acquired.image),
                 self.swapchain.extent,
                 vk::ImageLayout::PRESENT_SRC_KHR,
             );
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.gpu_timer.mark(&self.device, "output") };
+            self.gpu_timer.mark(&mut rec, "output");
             #[cfg(feature = "hdr")]
             if dynamic
                 && let (Some(stats), Some(targets)) = (&self.hdr_stats, &self.output.targets)
@@ -528,7 +498,7 @@ impl Renderer {
                 readback
             }
         };
-        self.gpu_timer.end(self.frames.current);
+        self.gpu_timer.end(&mut rec, self.frames.current);
         let recorded = match rec.finish() {
             Ok(recorded) => recorded,
             Err(e) => {

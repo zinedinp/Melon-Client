@@ -68,8 +68,7 @@ impl Renderer {
                 continue;
             }
             if let Some(label) = layer_label(layer) {
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.gpu_timer.counted_pass(label) };
+                self.gpu_timer.counted_pass(pass.in_pass(), label);
             }
             if layer.clears_depth() {
                 self.clear_depth(pass.in_pass());
@@ -137,14 +136,12 @@ impl Renderer {
                 }
             }
             if let Some(label) = layer_label(layer) {
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.gpu_timer.mark(&self.device, label) };
+                self.gpu_timer.mark(pass.in_pass(), label);
             }
         }
         // A layer that had nothing to draw left its counted pass open: it
         // has to end in this render pass.
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.close_pass() };
+        self.gpu_timer.close_pass(pass.in_pass());
     }
 
     /// The entities, particles or hand of `layer`, with their lines.

@@ -1,9 +1,8 @@
 //! GPU time per pass for F3, from timestamp queries.
 
 use ash::vk;
-use majestix_vk::QueryPool;
+use majestix_vk::{Commands, InPass, QueryPool, Recording};
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
 
 /// Timestamps one frame may write.
 const MAX_MARKS: u32 = 24;
@@ -61,25 +60,21 @@ pub(super) struct GpuTimer {
     pools: Vec<QueryPool>,
     /// What each slot's pool holds from its last frame, in order.
     written: Vec<Vec<&'static str>>,
-    /// The frame being recorded: its pool, command buffer and labels so far.
-    pool: Cell<vk::QueryPool>,
-    cmd: Cell<vk::CommandBuffer>,
+    /// The frame being recorded: its pool and labels so far.
+    pool: Cell<Option<QueryPool>>,
     labels: RefCell<Vec<&'static str>>,
     times: Times,
-    /// `VK_EXT_debug_utils`, when on: names each pass in the command buffer
-    /// for GPU profilers (Nsight Graphics, RenderDoc), see [`Self::pass`].
-    pass_labels: Option<ash::ext::debug_utils::Device>,
+    /// Whether each pass is named in the command buffer for GPU profilers
+    /// (Nsight Graphics, RenderDoc), see [`Self::pass`]: `VK_EXT_debug_utils` is on.
+    pass_labels: bool,
     /// Whether a pass label is open in the frame being recorded.
     label_open: Cell<bool>,
-    /// For the pipeline statistics queries, which are begun and ended
-    /// where the pass label is closed (no device at hand there).
-    device: Option<ash::Device>,
     /// Pipeline statistics, one pool per frame in flight; empty without
     /// `pipelineStatisticsQuery`. Like the timestamps: what each slot's pool
     /// holds, the frame's pool and passes so far, and whether one is open.
     count_pools: Vec<QueryPool>,
     counted_written: Vec<Vec<&'static str>>,
-    count_pool: Cell<vk::QueryPool>,
+    count_pool: Cell<Option<QueryPool>>,
     counted: RefCell<Vec<&'static str>>,
     count_open: Cell<bool>,
     /// The newest frame's statistics per pass, for the benchmark.
@@ -99,7 +94,6 @@ impl GpuTimer {
         limits: &vk::PhysicalDeviceLimits,
         valid_bits: u32,
         frames: usize,
-        pass_labels: Option<ash::ext::debug_utils::Device>,
         statistics: bool,
     ) -> Self {
         let supported = valid_bits > 0 && limits.timestamp_compute_and_graphics == vk::TRUE;
@@ -125,8 +119,7 @@ impl GpuTimer {
             layer: layer.clone(),
             written: vec![Vec::new(); pools.len()],
             pools,
-            pool: Cell::new(vk::QueryPool::null()),
-            cmd: Cell::new(vk::CommandBuffer::null()),
+            pool: Cell::new(None),
             labels: RefCell::default(),
             times: Times {
                 period_ns: f64::from(limits.timestamp_period),
@@ -140,12 +133,11 @@ impl GpuTimer {
                 last: Vec::new(),
                 last_total_ms: 0.0,
             },
-            pass_labels,
+            pass_labels: layer.debug_utils(),
             label_open: Cell::new(false),
-            device: (!count_pools.is_empty()).then(|| layer.raw().clone()),
             counted_written: vec![Vec::new(); count_pools.len()],
             count_pools,
-            count_pool: Cell::new(vk::QueryPool::null()),
+            count_pool: Cell::new(None),
             counted: RefCell::default(),
             count_open: Cell::new(false),
             last_stats: Vec::new(),
@@ -162,18 +154,12 @@ impl GpuTimer {
         }
     }
 
-    /// Starts frame slot `slot` on `cmd`, outside any render pass.
-    pub(super) unsafe fn begin(
-        &mut self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
-        slot: usize,
-    ) {
-        self.cmd.set(cmd);
+    /// Starts frame slot `slot` on `rec`, outside any pass.
+    pub(super) fn begin(&mut self, rec: &mut Recording<'_>, slot: usize) {
         self.label_open.set(false);
         self.count_open.set(false);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.begin_counting(device, cmd, slot) };
+        self.begin_counting(rec, slot);
+        self.labels.borrow_mut().clear();
         let Some(&pool) = self.pools.get(slot) else {
             return;
         };
@@ -183,19 +169,15 @@ impl GpuTimer {
         {
             self.times.take_in(&written, &ticks);
         }
-        let pool = pool.raw();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_reset_query_pool(cmd, pool, 0, MAX_MARKS) };
-        self.pool.set(pool);
-        self.cmd.set(cmd);
-        self.labels.borrow_mut().clear();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.write(device, vk::PipelineStageFlags::TOP_OF_PIPE, "start") };
+        rec.reset_query_pool(pool, 0, MAX_MARKS);
+        self.pool.set(Some(pool));
+        self.write(rec, vk::PipelineStageFlags::TOP_OF_PIPE, "start");
     }
 
     /// Reads back what slot `slot` counted the last time, then readies its
     /// pool for this frame if it is one of the counted.
-    unsafe fn begin_counting(&mut self, device: &ash::Device, cmd: vk::CommandBuffer, slot: usize) {
+    fn begin_counting(&mut self, rec: &mut Recording<'_>, slot: usize) {
+        self.counted.borrow_mut().clear();
         let Some(&pool) = self.count_pools.get(slot) else {
             return;
         };
@@ -206,127 +188,91 @@ impl GpuTimer {
             self.last_stats = sum_by_pass(&written, results.as_chunks::<3>().0);
             self.stats_read += 1;
         }
-        let pool = pool.raw();
-        self.counted.borrow_mut().clear();
         self.frames_begun += 1;
         let counts = self.count_every > 0
             && self
                 .frames_begun
                 .is_multiple_of(u64::from(self.count_every));
         if !counts {
-            self.count_pool.set(vk::QueryPool::null());
+            self.count_pool.set(None);
             return;
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_reset_query_pool(cmd, pool, 0, MAX_COUNTED) };
-        self.count_pool.set(pool);
+        rec.reset_query_pool(pool, 0, MAX_COUNTED);
+        self.count_pool.set(Some(pool));
     }
 
     /// Ends the GPU work named `label`, which ran since the last mark.
-    pub(super) unsafe fn mark(&self, device: &ash::Device, label: &'static str) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.close_pass() };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.write(device, vk::PipelineStageFlags::BOTTOM_OF_PIPE, label) };
+    pub(super) fn mark(&self, cmd: &mut Commands<'_>, label: &'static str) {
+        self.close_pass(cmd);
+        self.write(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, label);
     }
 
     /// Opens a debug label `label` for the work recorded from here on, up to
     /// the next [`Self::mark`] (or the next `pass`, or the frame's end). GPU
     /// profilers show the pass under that name; without a profiler attached
-    /// the driver ignores it. Names past 31 bytes are cut.
-    pub(super) unsafe fn pass(&self, label: &'static str) {
-        let Some(api) = &self.pass_labels else {
-            return;
-        };
-        let cmd = self.cmd.get();
-        if cmd == vk::CommandBuffer::null() {
+    /// the driver ignores it. Opened in a pass, it closes in that pass;
+    /// opened outside, outside one.
+    pub(super) fn pass(&self, cmd: &mut Commands<'_>, label: &'static str) {
+        if !self.pass_labels {
             return;
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.close_pass() };
-        let mut name = [0u8; 32];
-        let len = label.len().min(name.len() - 1);
-        name[..len].copy_from_slice(&label.as_bytes()[..len]);
-        let name = CStr::from_bytes_until_nul(&name).unwrap_or_default();
-        let info = vk::DebugUtilsLabelEXT::default().label_name(name);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { api.cmd_begin_debug_utils_label(cmd, &info) };
+        self.close_pass(cmd);
+        cmd.begin_label(label, [0.0; 4]);
         self.label_open.set(true);
     }
 
     /// [`Self::pass`], and counts the pass's shading as well (see
-    /// [`PassStats`]) up to the next [`Self::mark`] or `pass`. Only inside a
-    /// render pass that lasts until then: a pipeline statistics query must
-    /// end in the subpass it began in.
-    pub(super) unsafe fn counted_pass(&self, label: &'static str) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.pass(label) };
-        let (Some(device), pool) = (&self.device, self.count_pool.get()) else {
+    /// [`PassStats`]) up to the next [`Self::mark`] or `pass`, in this pass:
+    /// a pipeline statistics query ends in the subpass it began in.
+    pub(super) fn counted_pass(&self, ip: &mut InPass<'_, '_>, label: &'static str) {
+        self.pass(ip, label);
+        let Some(pool) = self.count_pool.get() else {
             return;
         };
         let mut counted = self.counted.borrow_mut();
-        if pool == vk::QueryPool::null() || counted.len() >= MAX_COUNTED as usize {
+        if counted.len() >= MAX_COUNTED as usize {
             return;
         }
-        let cmd = self.cmd.get();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_begin_query(
-                cmd,
-                pool,
-                counted.len() as u32,
-                vk::QueryControlFlags::empty(),
-            );
-        }
+        ip.begin_query(pool, counted.len() as u32, false);
         counted.push(label);
         self.count_open.set(true);
     }
 
     /// Closes the open pass label and pipeline statistics query, if any.
-    pub(super) unsafe fn close_pass(&self) {
-        if let Some(device) = &self.device
-            && self.count_open.replace(false)
+    pub(super) fn close_pass(&self, cmd: &mut Commands<'_>) {
+        if self.count_open.replace(false)
+            && let Some(pool) = self.count_pool.get()
         {
             let index = self.counted.borrow().len() as u32 - 1;
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { device.cmd_end_query(self.cmd.get(), self.count_pool.get(), index) };
+            cmd.end_query(pool, index);
         }
-        if let Some(api) = &self.pass_labels
-            && self.label_open.replace(false)
-        {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { api.cmd_end_debug_utils_label(self.cmd.get()) };
+        if self.label_open.replace(false) {
+            cmd.end_label();
         }
     }
 
     /// Ends the frame's recording; its times are read when its slot comes round again.
-    pub(super) fn end(&mut self, slot: usize) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.close_pass() };
-        self.cmd.set(vk::CommandBuffer::null());
+    pub(super) fn end(&mut self, cmd: &mut Commands<'_>, slot: usize) {
+        self.close_pass(cmd);
         if let Some(written) = self.written.get_mut(slot) {
             *written = std::mem::take(&mut *self.labels.borrow_mut());
         }
-        self.pool.set(vk::QueryPool::null());
+        self.pool.set(None);
         if let Some(written) = self.counted_written.get_mut(slot) {
             *written = std::mem::take(&mut *self.counted.borrow_mut());
         }
-        self.count_pool.set(vk::QueryPool::null());
+        self.count_pool.set(None);
     }
 
-    unsafe fn write(
-        &self,
-        device: &ash::Device,
-        stage: vk::PipelineStageFlags,
-        label: &'static str,
-    ) {
-        let pool = self.pool.get();
+    fn write(&self, cmd: &mut Commands<'_>, stage: vk::PipelineStageFlags, label: &'static str) {
+        let Some(pool) = self.pool.get() else {
+            return;
+        };
         let mut labels = self.labels.borrow_mut();
-        if pool == vk::QueryPool::null() || labels.len() >= MAX_MARKS as usize {
+        if labels.len() >= MAX_MARKS as usize {
             return;
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_write_timestamp(self.cmd.get(), stage, pool, labels.len() as u32) };
+        cmd.write_timestamp(stage, pool, labels.len() as u32);
         labels.push(label);
     }
 

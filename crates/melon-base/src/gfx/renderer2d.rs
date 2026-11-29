@@ -288,8 +288,7 @@ impl Renderer2d {
         ui_size: (f32, f32),
         clear_color: [f32; 4],
     ) -> anyhow::Result<()> {
-        // SAFETY: the renderer owns its device and frames, and `&mut self` keeps recording on one thread.
-        unsafe { self.render_inner(ui, ui_size, clear_color) }
+        self.render_inner(ui, ui_size, clear_color)
     }
 
     /// The views, depth buffer and targets for `presenter`'s swapchain;
@@ -333,7 +332,7 @@ impl Renderer2d {
         }
     }
 
-    unsafe fn render_inner(
+    fn render_inner(
         &mut self,
         ui: &DrawList,
         ui_size: (f32, f32),
@@ -348,14 +347,13 @@ impl Renderer2d {
             .take()
             .expect("the presenter is back after each frame");
         // SAFETY: the caller's promise, passed on.
-        let result =
-            unsafe { self.render_frame(&mut ring, &mut presenter, ui, ui_size, clear_color) };
+        let result = self.render_frame(&mut ring, &mut presenter, ui, ui_size, clear_color);
         self.ring = Some(ring);
         self.presenter = Some(presenter);
         result
     }
 
-    unsafe fn render_frame(
+    fn render_frame(
         &mut self,
         ring: &mut Frames,
         presenter: &mut Presenter,
@@ -481,20 +479,18 @@ impl Renderer2d {
 
 impl Drop for Renderer2d {
     fn drop(&mut self) {
-        // SAFETY: the device is waited idle first, and every handle freed is this renderer's own.
-        unsafe {
-            let _ = self.layer.device.wait_idle();
-            self.vertices.destroy();
-            // The textures, the sampler, the set layout and the staging
-            // buffers are the layer's: they go with the device.
-            self.destroy_swapchain_resources();
-            self.gui.destroy();
-            // The swapchain, then the frames (which destroy what was
-            // retired), then the device; `_teardown` destroys the surface
-            // and the instance once the other fields are gone too.
-            drop(self.presenter.take());
-            drop(self.ring.take());
-            ManuallyDrop::drop(&mut self.layer);
-        }
+        let _ = self.layer.device.wait_idle();
+        self.vertices.destroy();
+        // The textures, the sampler, the set layout and the staging
+        // buffers are the layer's: they go with the device.
+        self.destroy_swapchain_resources();
+        self.gui.destroy();
+        // The swapchain, then the frames (which destroy what was
+        // retired), then the device; `_teardown` destroys the surface
+        // and the instance once the other fields are gone too.
+        drop(self.presenter.take());
+        drop(self.ring.take());
+        // SAFETY: dropped once, here; nothing uses the layer after it.
+        unsafe { ManuallyDrop::drop(&mut self.layer) };
     }
 }

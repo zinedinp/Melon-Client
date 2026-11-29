@@ -101,8 +101,6 @@ pub struct Renderer {
     surface_loader: ash::khr::surface::Instance,
     surface: vk::SurfaceKHR,
     physical_device: vk::PhysicalDevice,
-    /// `layer`'s device, for the calls the renderer still makes itself.
-    device: ash::Device,
     /// majestix-vk's device and queue.
     layer: std::mem::ManuallyDrop<Layer>,
     /// The frames in flight; lent out while a frame is rendered.
