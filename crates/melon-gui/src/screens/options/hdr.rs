@@ -11,7 +11,7 @@ use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
-use melon_render::output::Output;
+use melon_render::hdr::output::Output;
 use melon_settings::options::{
     Config, DEFAULT_PEAK, GAIN_RANGE, GAIN_STEP, HdrOutput, LightGroups, OutputDepth, PAPER_WHITE_RANGE, PAPER_WHITE_STEP, PEAK_STEPS,
     REFERENCE_WHITE, UI_BRIGHTNESS_RANGE, UI_BRIGHTNESS_STEP,

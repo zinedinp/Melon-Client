@@ -3,7 +3,7 @@
 //! x into a second through majestix-vk; the y axis is drawn into the
 //! swapchain in the frame's own render pass.
 
-use super::{Frame, Renderer, pipeline};
+use crate::{Frame, Renderer, pipeline};
 use ash::vk;
 use majestix_vk::{
     Attachment, Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Graphics,
@@ -13,7 +13,7 @@ use majestix_vk::{
 use melon_base::gfx::quad::DrawCall;
 
 /// What blurring needs besides the swapchain.
-pub(super) struct Blur {
+pub(crate) struct Blur {
     /// majestix-vk's part; given up in [`Self::destroy`], before the device goes.
     own: Option<Own>,
     /// Built for the frame's own render pass, which draws the y axis.
@@ -59,7 +59,7 @@ struct Targets {
 
 impl Blur {
     /// The physical device tells whether `format` can be blitted down to half size.
-    pub(super) fn new(
+    pub(crate) fn new(
         layer: &majestix_vk::Device,
         format: vk::Format,
         frame_pass: &Pass,
@@ -134,7 +134,7 @@ impl Blur {
         })
     }
 
-    pub(super) fn destroy(&mut self) {
+    pub(crate) fn destroy(&mut self) {
         self.destroy_targets();
         if let Some(own) = self.own.take() {
             self.vertical.retire(&own.device);
@@ -147,7 +147,7 @@ impl Blur {
 
     /// Retires the images and what names them: the frames in flight that
     /// sample them keep them until they are done.
-    pub(super) fn destroy_targets(&mut self) {
+    pub(crate) fn destroy_targets(&mut self) {
         if let Some(targets) = self.targets.take() {
             let Targets {
                 copy,
@@ -230,7 +230,7 @@ impl Blur {
     }
 }
 
-pub(super) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
+pub(crate) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
     level_count: 1,
@@ -240,7 +240,7 @@ pub(super) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
 
 impl Renderer {
     /// Whether this frame can be blurred.
-    pub(super) fn prepare_blur(&mut self) -> bool {
+    pub(crate) fn prepare_blur(&mut self) -> bool {
         if !self.swapchain.can_copy {
             return false;
         }
@@ -256,9 +256,9 @@ impl Renderer {
 
     /// Everything after the scene's pass: the swapchain's `image` blurred
     /// into itself, then the UI drawn over it.
-    pub(super) fn record_blur(
+    pub(crate) fn record_blur(
         &self,
-        scene_pass: &mut crate::scene_pass::ScenePass<'_, '_>,
+        scene_pass: &mut crate::pass::scene::ScenePass<'_, '_>,
         image: majestix_vk::Image,
         radius: f32,
         frame: &Frame<'_>,

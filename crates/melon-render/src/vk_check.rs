@@ -1,7 +1,7 @@
 //! Headless Vulkan check.
 
-use super::{
-    globals, indirect, pipeline, quad_table,
+use crate::{
+    memory::globals, cull::indirect, pipeline, memory::quad_table,
     vk_util::find_depth_format,
 };
 use ash::vk;
@@ -233,22 +233,22 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
         let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let (layer, queue) = gpu.adopt().expect("layer");
         let color = vk::Format::B8G8R8A8_UNORM;
-        let passes = super::context::create_render_passes(&layer, color, depth)
+        let passes = crate::setup::create_render_passes(&layer, color, depth)
             .expect("scene passes");
         let render_pass = &passes.clear;
         let blur_pass = majestix_vk::Pass::new(&layer, &[majestix_vk::Attachment::cleared(color)], None)
             .expect("blur pass");
-        let tex_layout = super::texture::create_set_layout(&layer).expect("texture set layout");
+        let tex_layout = crate::texture::create_set_layout(&layer).expect("texture set layout");
         let layouts = pipeline::world::Layouts {
             table: quad_table::create_layout(&layer).expect("quad table layout"),
             draws: indirect::create_layout(&layer).expect("draw offset layout"),
             globals: layer
                 .create_descriptor_set_layout(&globals::BINDINGS)
                 .expect("globals layout"),
-            compact: super::compact::create_layouts(&layer).expect("compact layouts"),
+            compact: crate::memory::compact::create_layouts(&layer).expect("compact layouts"),
         };
         let gui_layout = layer
-            .create_descriptor_set_layout(&super::gui_uniforms::BINDINGS)
+            .create_descriptor_set_layout(&crate::gui_uniforms::BINDINGS)
             .expect("gui layout");
 
         let mut passes_built = Vec::new();
@@ -270,7 +270,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
         }
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         if assets.join("minecraft/shaders/core/text.vsh").is_file() {
-            let shaders = super::pack_shaders::compile_all(&assets).expect("GUI shaders");
+            let shaders = crate::post::pack_shaders::compile_all(&assets).expect("GUI shaders");
             for shader in &shaders {
                 let bytes = |words: &[u32]| -> Vec<u8> {
                     words.iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -364,8 +364,8 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
 /// The post chains of the packs (vanilla's, and `MELON_PACK`'s on top)
 #[test]
 fn post_chains_pass_validation() {
-    use super::post::gpu::Post;
-    use super::post::load;
+    use crate::post::gpu::Post;
+    use crate::post::load;
     use melon_assets::assets::packs::{self, Pack, ResourceStack};
     use std::path::Path;
 
@@ -387,9 +387,9 @@ fn post_chains_pass_validation() {
         let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let color = vk::Format::B8G8R8A8_UNORM;
-        let passes = super::context::create_render_passes(&layer, color, depth).expect("passes");
+        let passes = crate::setup::create_render_passes(&layer, color, depth).expect("passes");
         let gui_layout = layer
-            .create_descriptor_set_layout(&super::gui_uniforms::BINDINGS)
+            .create_descriptor_set_layout(&crate::gui_uniforms::BINDINGS)
             .expect("gui layout");
         let mut post = Post::new(&layer, &queue, color).expect("post");
 
@@ -454,7 +454,7 @@ fn khronos_validation_layer_is_on_the_loader_path() {
 /// the device idle, their memory and sets are gone again, with validation on.
 #[test]
 fn textures_share_blocks_and_retire() {
-    use super::texture::{Texture, Uploader, create_set_layout};
+    use crate::texture::{Texture, Uploader, create_set_layout};
 
     let _serial = serial();
     messages().clear();
@@ -463,7 +463,7 @@ fn textures_share_blocks_and_retire() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, queue) = gpu.adopt().expect("layer");
         let layout = create_set_layout(&layer).expect("texture set layout");
-        let sampler = super::vk_util::create_sampler(
+        let sampler = crate::vk_util::create_sampler(
             &layer,
             vk::Filter::NEAREST,
             false,
@@ -480,7 +480,7 @@ fn textures_share_blocks_and_retire() {
         let (textures, inits): (Vec<Texture>, Vec<_>) = (0..600)
             .map(|_| uploader.image_2d(&pixel).expect("upload"))
             .unzip();
-        super::texture_update::submit_now(&layer, &queue, &inits).expect("pixels up");
+        crate::texture_update::submit_now(&layer, &queue, &inits).expect("pixels up");
         let live = layer.allocations().live() - before;
         assert!(live <= 4, "600 textures in {live} allocations");
         for tex in &textures {
@@ -506,8 +506,8 @@ fn textures_share_blocks_and_retire() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use super::texture::{Uploader, create_set_layout};
-    use super::texture_update::{self, PendingUpdate};
+    use crate::texture::{Uploader, create_set_layout};
+    use crate::texture_update::{self, PendingUpdate};
     use image::{Rgba, RgbaImage};
 
     let _serial = serial();
@@ -530,7 +530,7 @@ fn queued_texture_uploads_land_without_waiting() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, layer_queue) = gpu.adopt().expect("layer");
         let layout = create_set_layout(&layer).expect("texture set layout");
-        let sampler = super::vk_util::create_sampler(
+        let sampler = crate::vk_util::create_sampler(
             &layer,
             vk::Filter::NEAREST,
             false,
@@ -632,14 +632,14 @@ fn queued_texture_uploads_land_without_waiting() {
 fn mesh_frame<T: numerobis::elem::Pod>(
     frames: &mut majestix_vk::Frames,
     queue: &majestix_vk::Queue,
-    arena: &mut super::mesh_arena::MeshArena<T>,
+    arena: &mut crate::memory::mesh_arena::MeshArena<T>,
     extra: impl FnOnce(&majestix_vk::Frame<'_>, &mut majestix_vk::Recording<'_>),
 ) {
-    use super::mesh_arena::Uploads;
+    use crate::memory::mesh_arena::Uploads;
     let frame = frames.begin().expect("frame");
     arena.prepare(&frame).expect("staging");
     let mut rec = frame.record().expect("record");
-    super::mesh_arena::record_all(&frame, &mut rec, &mut [arena as &mut dyn Uploads]);
+    crate::memory::mesh_arena::record_all(&frame, &mut rec, &mut [arena as &mut dyn Uploads]);
     extra(&frame, &mut rec);
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");
@@ -650,7 +650,7 @@ fn mesh_frame<T: numerobis::elem::Pod>(
 /// as the live ones together, up to the usual size.
 #[test]
 fn mesh_arenas_grow_from_a_small_block() {
-    use super::mesh_arena::{Kind, MeshArena};
+    use crate::memory::mesh_arena::{Kind, MeshArena};
 
     let _serial = serial();
     messages().clear();
@@ -703,8 +703,8 @@ fn mesh_arenas_grow_from_a_small_block() {
 /// later meshes fill the spare first, then get a new block.
 #[test]
 fn empty_mesh_blocks_are_released() {
-    use super::mesh_arena::{Kind, MeshArena};
-    use super::quad_table::{QuadSets, create_layout};
+    use crate::memory::mesh_arena::{Kind, MeshArena};
+    use crate::memory::quad_table::{QuadSets, create_layout};
     use melon_world::mesh::TerrainQuad;
 
     let _serial = serial();
@@ -793,7 +793,7 @@ fn empty_mesh_blocks_are_released() {
 /// VRAM the CPU maps where the device has it.
 #[test]
 fn written_and_copied_meshes_land() {
-    use super::mesh_arena::{Kind, MeshArena};
+    use crate::memory::mesh_arena::{Kind, MeshArena};
     use majestix_vk::{Barriers, Mapped, MemoryBarrier, MemoryUse, Scope};
     use melon_world::mesh::TerrainQuad;
     use numerobis::elem::as_bytes;
@@ -984,7 +984,7 @@ unsafe fn read_back(
 /// wall is gone. Odd screen sizes, so the pyramid's last rows count.
 #[test]
 fn occlusion_culls_what_the_depth_hides() {
-    use super::occlusion::Occlusion;
+    use crate::cull::occlusion::Occlusion;
     use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Mapped, MemoryUse, Scope};
 
     let _serial = serial();
@@ -1162,9 +1162,9 @@ fn occlusion_culls_what_the_depth_hides() {
 /// offsets and bounds the CPU gathers, and takes a record set again.
 #[test]
 fn expanded_draws_match_the_gathered_ones() {
-    use super::SectionDraw;
-    use super::expand::{Expand, ExpandBuffers, RECORD_WORDS, layer_draws, tests::expected};
-    use super::mesh_arena::QUADS_PER_DRAW;
+    use crate::SectionDraw;
+    use crate::cull::expand::{Expand, ExpandBuffers, RECORD_WORDS, layer_draws, tests::expected};
+    use crate::memory::mesh_arena::QUADS_PER_DRAW;
     use melon_world::terrain::FACINGS;
 
     let _serial = serial();
@@ -1342,7 +1342,7 @@ fn expanded_draws_match_the_gathered_ones() {
 /// with the SDR image a screenshot takes.
 #[test]
 fn the_output_pass_codes_as_keinbonus_does() {
-    use super::output::{OutputPass, OutputSettings, SCENE_HEADROOM, ToneCurve};
+    use crate::hdr::output::{OutputPass, OutputSettings, SCENE_HEADROOM, ToneCurve};
     use keinbonus::hdr::itm::MethodC;
     use keinbonus::transfer::Curve;
     use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Scope};
@@ -1385,7 +1385,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
         ..plain.clone()
     };
     let mut curve = keinbonus::hdr::formats::Hdr10Plus::from_maxrgb(203.0 * 8.0, 300.0, &[]);
-    curve.fit_basic_curve(1000.0, super::output::ANCHORS);
+    curve.fit_basic_curve(1000.0, crate::hdr::output::ANCHORS);
     // The sRGB curve, beyond 1 as the shader extends it.
     let decode = |e: f64| {
         if e > 0.040_45 {
@@ -1761,7 +1761,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
 #[cfg(feature = "hdr")]
 #[test]
 fn the_frame_statistics_count_the_scene_image() {
-    use super::hdr_stats::HdrStats;
+    use crate::hdr::stats::HdrStats;
     use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Scope, ViewDesc};
 
     let _serial = serial();
@@ -1993,9 +1993,9 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
                 )
                 .expect("buffer")
         };
-        let table: Vec<super::QuadCorner> = models.quad_corners().iter().map(|&v| v.into()).collect();
+        let table: Vec<crate::QuadCorner> = models.quad_corners().iter().map(|&v| v.into()).collect();
         let uvs: Vec<[f32; 2]> = models.quad_corners().iter().map(|v| v.uv).collect();
-        let tables = super::compact::Tables::new(&fluids);
+        let tables = crate::memory::compact::Tables::new(&fluids);
         let buffers = [
             init(numerobis::elem::as_bytes(&table)),
             init(numerobis::elem::as_bytes(&uvs)),
@@ -2152,7 +2152,7 @@ fn the_unorm_table_converts_as_the_format_does() {
             .upload_image(&queue, image, &bytes, &[region], read)
             .expect("upload");
         let view = layer.create_image_view(&ViewDesc::d2(image)).expect("view");
-        let sampler = super::vk_util::create_sampler(
+        let sampler = crate::vk_util::create_sampler(
             &layer,
             vk::Filter::NEAREST,
             false,
@@ -2212,7 +2212,7 @@ fn the_unorm_table_converts_as_the_format_does() {
         let recorded = rec.finish().expect("finish");
         frame.submit(&queue, [recorded], &[], &[]).expect("submit");
         let frame = frames.begin().expect("frame");
-        let table = super::compact::Tables::new(&melon_world::fluid::FluidSprites {
+        let table = crate::memory::compact::Tables::new(&melon_world::fluid::FluidSprites {
             water_still: [0.0; 4],
             water_flow: [0.0; 4],
             water_overlay: [0.0; 4],

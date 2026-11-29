@@ -1070,7 +1070,7 @@ fn cull_columns<'c>(
                     continue;
                 }
                 if frame.expand {
-                    let (draws, quads) = melon_render::expand::layer_draws(&layer.ends, shown);
+                    let (draws, quads) = melon_render::cull::expand::layer_draws(&layer.ends, shown);
                     if draws > 0 {
                         let draw = SectionDraw::new(
                             section.slot,
@@ -1089,7 +1089,7 @@ fn cull_columns<'c>(
                     slot: section.slot,
                     bottom: y as i32 * SECTION_SIZE,
                 });
-                melon_render::expand::layer_runs(&layer.ends, shown, |first, end| {
+                melon_render::cull::expand::layer_runs(&layer.ends, shown, |first, end| {
                     let draw = ChunkDraw {
                         mesh,
                         origin: quads_origin,
@@ -1742,7 +1742,7 @@ mod tests {
                 };
                 assert_eq!(section.block, layer.block);
                 let mut ranges = Vec::new();
-                melon_render::expand::layer_runs(&layer.ends, section.shown(), |a, b| {
+                melon_render::cull::expand::layer_runs(&layer.ends, section.shown(), |a, b| {
                     ranges.push((a, b));
                 });
                 assert_eq!(usize::from(section.draws), ranges.len());

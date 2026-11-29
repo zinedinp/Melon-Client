@@ -143,7 +143,7 @@ impl HdrStats {
             .map_or(peak, |last| (last.ln() + (peak.ln() - last.ln()) * SMOOTHING).exp());
         self.peak = Some(smoothed);
         let mut curve = Hdr10Plus::from_maxrgb(smoothed, average, &percentiles);
-        curve.fit_basic_curve(target, crate::output::ANCHORS);
+        curve.fit_basic_curve(target, crate::hdr::output::ANCHORS);
         Some(curve)
     }
 

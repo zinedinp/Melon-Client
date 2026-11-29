@@ -6,12 +6,12 @@ use majestix_vk::{
     Priority, Write,
 };
 
-use super::{QuadCorner, Renderer};
+use crate::{QuadCorner, Renderer};
 use melon_world::mesh::WorldVertex;
 
 /// The table's buffer and the set binding it (set 1 of the terrain
 /// pipelines); the layer's, retired when replaced.
-pub(super) struct QuadTable {
+pub(crate) struct QuadTable {
     buffer: Buffer,
     pub set: DescriptorSet,
 }
@@ -22,7 +22,7 @@ pub(super) struct QuadTable {
 /// # Errors
 ///
 /// Out of memory.
-pub(super) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
+pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
     Ok(device.create_descriptor_set_layout(&[Binding {
         binding: 0,
         ty: vk::DescriptorType::STORAGE_BUFFER,
@@ -52,7 +52,7 @@ impl Renderer {
         };
         let buffer = layer.create_buffer_init(&self.layer.queue, &desc, &corners)?;
         let set = layer.create_descriptor_set(
-            self.quad_sets.layout,
+            self.memory.quad_sets.layout,
             &[Write::new(0, Descriptor::buffer(buffer))],
         );
         let set = match set {
@@ -62,11 +62,11 @@ impl Renderer {
                 return Err(e.into());
             }
         };
-        if let Some(old) = self.quad_table.replace(QuadTable { buffer, set }) {
+        if let Some(old) = self.memory.quad_table.replace(QuadTable { buffer, set }) {
             layer.retire(old.set);
             layer.retire(old.buffer);
         }
-        if let Some(compact) = &mut self.compact {
+        if let Some(compact) = &mut self.memory.compact {
             compact.set_table(&self.layer.queue, buffer, vertices)?;
         }
         Ok(())
@@ -75,7 +75,7 @@ impl Renderer {
 
 /// A set per terrain mesh buffer, binding it as storage (set 4). A set
 /// goes stale with its buffer, which retires once no frame draws from it.
-pub(super) struct QuadSets {
+pub(crate) struct QuadSets {
     device: majestix_vk::Device,
     /// [`create_layout`]'s, which the table's set shares.
     pub layout: DescriptorSetLayout,

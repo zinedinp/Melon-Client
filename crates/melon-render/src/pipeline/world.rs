@@ -229,7 +229,7 @@ pub struct Layouts {
     pub draws: DescriptorSetLayout,
     /// Set 3: the frame's globals.
     pub globals: DescriptorSetLayout,
-    /// The compact quads' sets 1 and 4 ([`crate::compact::create_layouts`]).
+    /// The compact quads' sets 1 and 4 ([`crate::memory::compact::create_layouts`]).
     pub compact: (DescriptorSetLayout, DescriptorSetLayout),
 }
 

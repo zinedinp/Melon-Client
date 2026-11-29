@@ -53,7 +53,7 @@ struct Times {
     last_total_ms: f32,
 }
 
-pub(super) struct GpuTimer {
+pub(crate) struct GpuTimer {
     /// What the pools are read back through.
     layer: majestix_vk::Device,
     /// One per frame in flight; empty when the queue can't time.
@@ -89,7 +89,7 @@ pub(super) struct GpuTimer {
 
 impl GpuTimer {
     /// `valid_bits` is the queue family's `timestampValidBits`; 0 means no timer.
-    pub(super) fn new(
+    pub(crate) fn new(
         layer: &majestix_vk::Device,
         limits: &vk::PhysicalDeviceLimits,
         valid_bits: u32,
@@ -148,14 +148,14 @@ impl GpuTimer {
     }
 
     /// Retires the pools.
-    pub(super) fn destroy(&mut self) {
+    pub(crate) fn destroy(&mut self) {
         for pool in self.pools.drain(..).chain(self.count_pools.drain(..)) {
             self.layer.retire(pool);
         }
     }
 
     /// Starts frame slot `slot` on `rec`, outside any pass.
-    pub(super) fn begin(&mut self, rec: &mut Recording<'_>, slot: usize) {
+    pub(crate) fn begin(&mut self, rec: &mut Recording<'_>, slot: usize) {
         self.label_open.set(false);
         self.count_open.set(false);
         self.begin_counting(rec, slot);
@@ -202,7 +202,7 @@ impl GpuTimer {
     }
 
     /// Ends the GPU work named `label`, which ran since the last mark.
-    pub(super) fn mark(&self, cmd: &mut Commands<'_>, label: &'static str) {
+    pub(crate) fn mark(&self, cmd: &mut Commands<'_>, label: &'static str) {
         self.close_pass(cmd);
         self.write(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, label);
     }
@@ -212,7 +212,7 @@ impl GpuTimer {
     /// profilers show the pass under that name; without a profiler attached
     /// the driver ignores it. Opened in a pass, it closes in that pass;
     /// opened outside, outside one.
-    pub(super) fn pass(&self, cmd: &mut Commands<'_>, label: &'static str) {
+    pub(crate) fn pass(&self, cmd: &mut Commands<'_>, label: &'static str) {
         if !self.pass_labels {
             return;
         }
@@ -224,7 +224,7 @@ impl GpuTimer {
     /// [`Self::pass`], and counts the pass's shading as well (see
     /// [`PassStats`]) up to the next [`Self::mark`] or `pass`, in this pass:
     /// a pipeline statistics query ends in the subpass it began in.
-    pub(super) fn counted_pass(&self, ip: &mut InPass<'_, '_>, label: &'static str) {
+    pub(crate) fn counted_pass(&self, ip: &mut InPass<'_, '_>, label: &'static str) {
         self.pass(ip, label);
         let Some(pool) = self.count_pool.get() else {
             return;
@@ -239,7 +239,7 @@ impl GpuTimer {
     }
 
     /// Closes the open pass label and pipeline statistics query, if any.
-    pub(super) fn close_pass(&self, cmd: &mut Commands<'_>) {
+    pub(crate) fn close_pass(&self, cmd: &mut Commands<'_>) {
         if self.count_open.replace(false)
             && let Some(pool) = self.count_pool.get()
         {
@@ -252,7 +252,7 @@ impl GpuTimer {
     }
 
     /// Ends the frame's recording; its times are read when its slot comes round again.
-    pub(super) fn end(&mut self, cmd: &mut Commands<'_>, slot: usize) {
+    pub(crate) fn end(&mut self, cmd: &mut Commands<'_>, slot: usize) {
         self.close_pass(cmd);
         if let Some(written) = self.written.get_mut(slot) {
             *written = std::mem::take(&mut *self.labels.borrow_mut());
@@ -277,28 +277,28 @@ impl GpuTimer {
     }
 
     /// The newest frame the GPU finished: its time and each pass's.
-    pub(super) fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
+    pub(crate) fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
         (self.times.last_total_ms, &self.times.last)
     }
 
     /// The newest counted frame's shading per pass, and how many were read
     /// so far (a new count means a new frame).
-    pub(super) fn last_stats(&self) -> (u64, &[(&'static str, PassStats)]) {
+    pub(crate) fn last_stats(&self) -> (u64, &[(&'static str, PassStats)]) {
         (self.stats_read, &self.last_stats)
     }
 
     /// Counts the shading of every `every`th frame; 0 stops it.
-    pub(super) fn count_every(&mut self, every: u32) {
+    pub(crate) fn count_every(&mut self, every: u32) {
         self.count_every = every;
     }
 
     /// The frame's GPU time and each pass's, smoothed, in the order first seen.
-    pub(super) fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
+    pub(crate) fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
         (self.times.total_ms, &self.times.phases)
     }
 
     /// F3's lines: the frame's GPU time, then each pass with its share.
-    pub(super) fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         if self.pools.is_empty() {
             return Vec::new();
         }

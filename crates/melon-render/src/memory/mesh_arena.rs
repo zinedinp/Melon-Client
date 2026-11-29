@@ -190,7 +190,7 @@ impl<T: Pod> MeshArena<T> {
     /// Whether the slot's block is mapped, so uploads into it are written
     /// directly.
     #[cfg(test)]
-    pub(super) fn written_directly(&self, slot: Slot) -> bool {
+    pub(crate) fn written_directly(&self, slot: Slot) -> bool {
         self.blocks[slot.block as usize]
             .as_ref()
             .is_some_and(Arena::is_mapped)
@@ -198,7 +198,7 @@ impl<T: Pod> MeshArena<T> {
 
     /// Bytes of a block of the usual size.
     #[cfg(test)]
-    pub(super) fn block_bytes(&self) -> u64 {
+    pub(crate) fn block_bytes(&self) -> u64 {
         u64::from(self.block_elements) * size_of::<T>() as u64
     }
 
@@ -351,7 +351,7 @@ impl<T: Pod> MeshArena<T> {
 }
 
 /// What the frame does with every arena alike, whatever its elements.
-pub(super) trait Uploads {
+pub(crate) trait Uploads {
     /// Whether copies are queued.
     fn has_copies(&self) -> bool;
 
@@ -398,7 +398,7 @@ impl<T: Pod> Uploads for MeshArena<T> {
 
 /// Records every arena's copies, between the barriers they share: after
 /// what the last frames read, before what this one reads.
-pub(super) fn record_all(
+pub(crate) fn record_all(
     frame: &Frame<'_>,
     rec: &mut Recording<'_>,
     arenas: &mut [&mut dyn Uploads],

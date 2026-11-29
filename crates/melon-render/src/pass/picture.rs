@@ -11,9 +11,9 @@ use majestix_vk::{
 };
 use rustc_hash::FxHashMap;
 
-use super::frame::DEPTH_CLEAR;
-use super::pipeline::world::{DrawLight, Mode};
-use super::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
+use crate::frame::DEPTH_CLEAR;
+use crate::pipeline::world::{DrawLight, Mode};
+use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
 use melon_base::gfx::{TextureId, pass};
 
 /// One picture for this frame: `entities` drawn into `target`.
@@ -47,7 +47,7 @@ impl Canvas {
     }
 }
 
-pub(super) struct Pictures {
+pub(crate) struct Pictures {
     /// [`PassStart::Picture`]'s, compatible with the scene's: the world's
     /// pipelines draw in it.
     pass: Pass,
@@ -55,12 +55,12 @@ pub(super) struct Pictures {
 }
 
 impl Pictures {
-    pub(super) fn new(
+    pub(crate) fn new(
         layer: &majestix_vk::Device,
         format: vk::Format,
         depth_format: vk::Format,
     ) -> anyhow::Result<Self> {
-        let (color, depth) = super::context::attachments(PassStart::Picture, format, depth_format);
+        let (color, depth) = crate::setup::attachments(PassStart::Picture, format, depth_format);
         Ok(Self {
             pass: Pass::new(layer, &[color], Some(depth))?,
             canvases: FxHashMap::default(),
@@ -110,7 +110,7 @@ impl Renderer {
                 self.pipelines.layout,
                 &[Write::new(
                     0,
-                    Descriptor::sampled(view, self.textures.nearest_sampler),
+                    Descriptor::sampled(view, self.memory.textures.nearest_sampler),
                 )],
             )
             .inspect_err(|_| retire_color())?;
@@ -154,19 +154,19 @@ impl Renderer {
 
     /// A freed texture's picture target goes with it, once no frame in
     /// flight draws into it.
-    pub(super) fn retire_picture(&mut self, id: TextureId) {
+    pub(crate) fn retire_picture(&mut self, id: TextureId) {
         if let Some(canvas) = self.pictures.canvases.remove(&id.0) {
             canvas.retire(&self.layer.device);
         }
     }
 
     /// Draws every picture of the frame, before its main pass.
-    pub(super) fn record_pictures(&self, rec: &mut Recording<'_>, pictures: &[PictureDraw]) {
+    pub(crate) fn record_pictures(&self, rec: &mut Recording<'_>, pictures: &[PictureDraw]) {
         for picture in pictures {
             let Some(canvas) = self.pictures.canvases.get(&picture.target.0) else {
                 continue;
             };
-            let Some(texture) = self.textures.list.get(picture.target.0) else {
+            let Some(texture) = self.memory.textures.list.get(picture.target.0) else {
                 continue;
             };
             self.record_picture(rec, picture, canvas, texture.image);

@@ -17,7 +17,7 @@ enum State<'r, 'a> {
 }
 
 /// A frame's recording while the scene's passes come and go.
-pub(super) struct ScenePass<'r, 'a> {
+pub(crate) struct ScenePass<'r, 'a> {
     state: State<'r, 'a>,
     /// The open pass's start, for the layouts it leaves.
     open: Option<PassStart>,
@@ -42,7 +42,7 @@ fn keeps(start: PassStart) -> bool {
 }
 
 impl<'r, 'a> ScenePass<'r, 'a> {
-    pub(super) fn new(
+    pub(crate) fn new(
         rec: &'r mut Recording<'a>,
         (color, rest): (Image, vk::ImageLayout),
         depth: Option<Image>,
@@ -63,7 +63,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// While a pass is open.
-    pub(super) fn recording(&mut self) -> &mut Recording<'a> {
+    pub(crate) fn recording(&mut self) -> &mut Recording<'a> {
         match &mut self.state {
             State::Out(rec) => rec,
             State::In(_) | State::Moving => panic!("the recording asked for inside a pass"),
@@ -75,7 +75,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// Between passes.
-    pub(super) fn in_pass(&mut self) -> &mut InPass<'r, 'a> {
+    pub(crate) fn in_pass(&mut self) -> &mut InPass<'r, 'a> {
         match &mut self.state {
             State::In(in_pass) => in_pass,
             State::Out(_) | State::Moving => panic!("a draw recorded between passes"),
@@ -88,7 +88,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// While a pass is open.
-    pub(super) fn begin(&mut self, start: PassStart, target: &Target, clears: &[vk::ClearValue]) {
+    pub(crate) fn begin(&mut self, start: PassStart, target: &Target, clears: &[vk::ClearValue]) {
         let State::Out(rec) = std::mem::replace(&mut self.state, State::Moving) else {
             panic!("a pass begun inside a pass");
         };
@@ -111,7 +111,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
 
     /// Ends the open pass, leaving the image where it rests and the depth,
     /// when the pass keeps it, readable; nothing without one.
-    pub(super) fn end(&mut self) {
+    pub(crate) fn end(&mut self) {
         let Some(start) = self.open.take() else {
             return;
         };
@@ -135,7 +135,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     }
 
     /// Ends the open pass, if any, and gives the recording back.
-    pub(super) fn finish(mut self) -> &'r mut Recording<'a> {
+    pub(crate) fn finish(mut self) -> &'r mut Recording<'a> {
         self.end();
         match std::mem::replace(&mut self.state, State::Moving) {
             State::Out(rec) => rec,

@@ -19,12 +19,12 @@ use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, RenderLayer, Renderer, TerrainMesh, WorldDraw,
 };
-use crate::scene_pass::ScenePass;
+use crate::pass::scene::ScenePass;
 use ash::vk;
 use glam::{Mat4, Vec3};
 use majestix_vk::{Buffer, InPass, PipelineLayout};
 
-use super::super::super::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
+use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
 use melon_world::mesh::wide_indices;
 
@@ -49,7 +49,7 @@ impl TerrainPath {
 impl Renderer {
     /// The path [`Self::record_terrain`] takes.
     pub(crate) fn terrain_path(&self) -> TerrainPath {
-        match (&self.indirect, &self.occlusion) {
+        match (&self.cull.indirect, &self.cull.occlusion) {
             (Some(_), Some(_)) => TerrainPath::Counted,
             (Some(_), None) => TerrainPath::MultiDraw,
             (None, _) => TerrainPath::PerDraw,
@@ -71,7 +71,7 @@ impl Renderer {
             &[(Mode::Solid, &world.chunks), (Mode::Opaque, &world.cutout)]
         };
         let light = world.light([1.0; 4]);
-        let multi = self.indirect.is_some().then_some(Phase::First);
+        let multi = self.cull.indirect.is_some().then_some(Phase::First);
         // Phase 2 draws the rest: what the culling let through and the
         // vertex meshes (lava), which it doesn't cull.
         let occluding = layer == RenderLayer::Terrain && self.recording.occluding.get();
@@ -164,13 +164,13 @@ impl Renderer {
         }
         if own_indices {
             // What follows draws through the shared quad indices again.
-            ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+            ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         }
         self.gpu_timer.mark(ip, label);
     }
 
     /// The translucent sections as gathered multi-draws of compact quads
-    /// (see [`super::super::super::compact`]), far to near; whether it drew them.
+    /// (see [`crate::memory::compact`]), far to near; whether it drew them.
     fn draw_compact_multi(
         &self,
         ip: &mut InPass<'_, '_>,
@@ -179,9 +179,9 @@ impl Renderer {
         light: &DrawLight,
     ) -> bool {
         let (Some(indirect), Some(pass), Some(compact)) = (
-            &self.indirect,
+            &self.cull.indirect,
             &self.pipelines.translucent_compact,
-            &self.compact,
+            &self.memory.compact,
         ) else {
             return false;
         };
@@ -207,11 +207,11 @@ impl Renderer {
             Vec3::ZERO,
             &light.fogged(FogInput::Chunk),
         );
-        let stride = super::super::super::indirect::COMMAND_SIZE;
+        let stride = crate::cull::indirect::COMMAND_SIZE;
         for run in runs {
             let (Some(quads), Some(orders)) = (
-                self.translucent_quads.block_buffer(run.vertices),
-                self.index_lists.block_buffer(run.indices),
+                self.memory.translucent_quads.block_buffer(run.vertices),
+                self.memory.index_lists.block_buffer(run.indices),
             ) else {
                 continue;
             };
@@ -228,7 +228,7 @@ impl Renderer {
     }
 
     /// The translucent sections as gathered multi-draws (see
-    /// [`super::super::super::indirect`]), far to near; whether it drew them.
+    /// [`crate::cull::indirect`]), far to near; whether it drew them.
     fn draw_sorted_multi(
         &self,
         ip: &mut InPass<'_, '_>,
@@ -237,7 +237,7 @@ impl Renderer {
         light: &DrawLight,
     ) -> bool {
         let (Some(indirect), Some(pass)) =
-            (&self.indirect, &self.pipelines.translucent_terrain_indirect)
+            (&self.cull.indirect, &self.pipelines.translucent_terrain_indirect)
         else {
             return false;
         };
@@ -255,7 +255,7 @@ impl Renderer {
             return false;
         }
         let layout = pass.layout;
-        let stride = super::super::super::indirect::COMMAND_SIZE;
+        let stride = crate::cull::indirect::COMMAND_SIZE;
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
         self.push_world(
             ip,
@@ -266,8 +266,8 @@ impl Renderer {
         );
         for run in runs {
             let (Some(vertices), Some(indices)) = (
-                self.meshes.block_buffer(run.vertices),
-                self.index_lists.block_buffer(run.indices),
+                self.memory.meshes.block_buffer(run.vertices),
+                self.memory.index_lists.block_buffer(run.indices),
             ) else {
                 continue;
             };
@@ -277,17 +277,17 @@ impl Renderer {
             ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
         // What follows draws through the shared quad indices again.
-        ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         true
     }
 
     /// Between the culling's two phases: ends the render pass, picks phase
-    /// 2's draws against what phase 1 drew (see [`super::super::super::occlusion`]),
+    /// 2's draws against what phase 1 drew (see [`crate::cull::occlusion`]),
     /// and starts the pass again on top of it.
     fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_>) {
         self.gpu_timer.close_pass(pass.in_pass());
         pass.end();
-        if let (Some(occlusion), Some(indirect)) = (&self.occlusion, &self.indirect) {
+        if let (Some(occlusion), Some(indirect)) = (&self.cull.occlusion, &self.cull.indirect) {
             let draws = (indirect.gathered(), indirect.run_count());
             self.gpu_timer.pass(pass.recording(), "occlusion");
             occlusion.record_cull(pass.recording(), self.frames.current, draws, &view_proj);
@@ -300,7 +300,7 @@ impl Renderer {
     }
 
     /// The quad meshes of `mode`'s pass as multi-draws, gathered before the
-    /// frame (see [`super::super::super::indirect`]), from `phase`'s commands.
+    /// frame (see [`crate::cull::indirect`]), from `phase`'s commands.
     fn draw_terrain_multi(
         &self,
         ip: &mut InPass<'_, '_>,
@@ -310,7 +310,7 @@ impl Renderer {
         light: &DrawLight,
         phase: Phase,
     ) {
-        let Some(indirect) = &self.indirect else {
+        let Some(indirect) = &self.cull.indirect else {
             return;
         };
         let pass = match mode {
@@ -356,7 +356,7 @@ impl Renderer {
         }: Run,
         packed: Option<(u32, Phase)>,
     ) {
-        let (Some(indirect), Some(buffer)) = (&self.indirect, self.quad_meshes.block_buffer(block))
+        let (Some(indirect), Some(buffer)) = (&self.cull.indirect, self.memory.quad_meshes.block_buffer(block))
         else {
             return;
         };
@@ -370,7 +370,7 @@ impl Renderer {
             pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
         );
         self.recording.offset.set(None);
-        let stride = super::super::super::indirect::COMMAND_SIZE;
+        let stride = crate::cull::indirect::COMMAND_SIZE;
         let counts = indirect.counts(self.frames.current);
         match (packed, counts) {
             (Some((run, phase)), Some(counts)) => {
@@ -398,10 +398,10 @@ impl Renderer {
         light: &DrawLight,
         quads: &std::ops::Range<u32>,
     ) {
-        let Some(slot) = self.quad_meshes.slot(mesh.0) else {
+        let Some(slot) = self.memory.quad_meshes.slot(mesh.0) else {
             return;
         };
-        let (buffer, base) = self.quad_meshes.location(slot);
+        let (buffer, base) = self.memory.quad_meshes.location(slot);
         let layout = self.pipelines.terrain[0].layout;
         self.bind_quads(ip, layout, buffer);
         self.push_world(ip, layout, mvp, offset, light);
@@ -421,13 +421,13 @@ impl Renderer {
         bound: &mut Option<(vk::Buffer, vk::IndexType)>,
     ) -> bool {
         let (Some(mesh), Some(list)) = (
-            self.meshes.slot(vertices.0),
-            self.index_lists.slot(indices.0),
+            self.memory.meshes.slot(vertices.0),
+            self.memory.index_lists.slot(indices.0),
         ) else {
             return false;
         };
-        let (vertex_buffer, base) = self.meshes.location(mesh);
-        let (index_buffer, words) = self.index_lists.location(list);
+        let (vertex_buffer, base) = self.memory.meshes.location(mesh);
+        let (index_buffer, words) = self.memory.index_lists.location(list);
         let (kind, first) = if wide_indices(mesh.count) {
             (vk::IndexType::UINT32, words)
         } else {
@@ -448,7 +448,7 @@ impl Renderer {
         if self.recording.quads.replace(buffer.raw()) == buffer.raw() {
             return;
         }
-        let Some(set) = self.quad_sets.get(buffer.raw()) else {
+        let Some(set) = self.memory.quad_sets.get(buffer.raw()) else {
             return;
         };
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 4, &[set], &[]);

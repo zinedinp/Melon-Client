@@ -2,7 +2,7 @@
 //! context carries it.
 
 use melon_base::display::DisplayInfo;
-use melon_render::output::{ActiveOutput, SurfaceInfo};
+use melon_render::hdr::output::{ActiveOutput, SurfaceInfo};
 
 /// What the HDR screens show: read at start and on a re-query, the output
 /// copied from the swapchain each frame.

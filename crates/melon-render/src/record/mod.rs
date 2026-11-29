@@ -9,8 +9,8 @@ use std::cell::Cell;
 use ash::vk;
 use glam::Vec4;
 
-use super::Renderer;
-use super::pipeline::world::PushBlock;
+use crate::Renderer;
+use crate::pipeline::world::PushBlock;
 
 /// What the command buffer being recorded has bound and pushed, so draws
 /// skip what is already there. Forgetting too much only costs a rebind.

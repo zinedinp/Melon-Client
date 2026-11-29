@@ -18,14 +18,14 @@ use majestix_vk::{
 };
 use melon_world::terrain::FACINGS;
 
-use super::mesh_arena::QUADS_PER_DRAW;
-use super::{QuadMeshId, Renderer, SectionRecord};
+use crate::memory::mesh_arena::QUADS_PER_DRAW;
+use crate::{QuadMeshId, Renderer, SectionRecord};
 
 const EXPAND_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/expand.comp.spv"));
 
 /// Words of one record: the origin and bottom, then per layer its first
 /// quad and its groups' ends.
-pub(super) const RECORD_WORDS: usize = 4 + 2 * (1 + FACINGS);
+pub(crate) const RECORD_WORDS: usize = 4 + 2 * (1 + FACINGS);
 /// `expand.comp`'s threads per group.
 const GROUP: u32 = 64;
 /// Bytes of `expand.comp`'s push constants: an `ivec4` and a `uvec4`.
@@ -34,7 +34,7 @@ const PUSH_SIZE: u32 = 32;
 const MIN_SLOTS: usize = 1 << 15;
 
 /// Whether the draws are expanded on the GPU: unless `MELON_NO_EXPAND=1`.
-pub(super) fn wanted() -> bool {
+pub(crate) fn wanted() -> bool {
     std::env::var_os("MELON_NO_EXPAND").is_none_or(|v| v != "1")
 }
 
@@ -71,7 +71,7 @@ pub fn layer_draws(ends: &[u32; FACINGS], shown: u32) -> (u32, u32) {
 }
 
 /// The GPU's records and the pipeline that expands them.
-pub(super) struct Expand {
+pub(crate) struct Expand {
     device: majestix_vk::Device,
     set_layout: DescriptorSetLayout,
     pipeline_layout: PipelineLayout,
@@ -101,7 +101,7 @@ struct FrameExpand {
 
 /// The per-frame buffers `expand.comp` reads and writes (`indirect.rs`'s).
 #[derive(Clone, Copy)]
-pub(super) struct ExpandBuffers {
+pub(crate) struct ExpandBuffers {
     pub entries: Option<Buffer>,
     pub commands: Option<Buffer>,
     pub offsets: Option<Buffer>,
@@ -364,32 +364,32 @@ impl Renderer {
     /// GPU: then [`crate::WorldDraw::sections`] holds them, from the
     /// records [`Self::set_section_record`] keeps.
     pub fn expands_terrain(&self) -> bool {
-        self.expand.is_some()
+        self.cull.expand.is_some()
     }
 
     /// The quad block `quads` lies in, for its [`crate::SectionDraw`]s.
     pub fn quad_block(&self, quads: QuadMeshId) -> Option<u16> {
-        let slot = self.quad_meshes.slot(quads.0)?;
+        let slot = self.memory.quad_meshes.slot(quads.0)?;
         u16::try_from(slot.place().0).ok()
     }
 
     /// Keeps `record` as slot `slot`'s, which [`crate::SectionDraw`]s expand from
     /// the next frame on; without the GPU expansion, nothing.
     pub fn set_section_record(&mut self, slot: u32, record: &SectionRecord) {
-        let Some(expand) = &mut self.expand else {
+        let Some(expand) = &mut self.cull.expand else {
             return;
         };
-        let meshes = &self.quad_meshes;
+        let meshes = &self.memory.quad_meshes;
         let place = |mesh: QuadMeshId| meshes.slot(mesh.0).map(|s| s.place().1);
         expand.set(slot, record_words(record, place));
     }
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::SectionDraw;
-    use crate::indirect::{DrawCommand, corner_offset, quad_draws};
+    use crate::cull::indirect::{DrawCommand, corner_offset, quad_draws};
 
     /// What `expand.comp` writes for `entry` at its place `at`: commands,
     /// offsets and bounds, as the CPU path gathers them.

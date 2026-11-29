@@ -8,7 +8,7 @@ use melon_base::gfx::pipeline::cache::Installed;
 /// Under the home's `cache` directory.
 const FILE: &str = "pipelines.bin";
 
-pub(super) struct PipelineCache {
+pub(crate) struct PipelineCache {
     cache: majestix_vk::PipelineCache,
     path: PathBuf,
     /// Hands `cache` to the pipeline builders while it lives.
@@ -17,7 +17,7 @@ pub(super) struct PipelineCache {
 
 impl PipelineCache {
     /// Last run's cache, or an empty one; `None` when the driver makes none.
-    pub(super) fn open(layer: &majestix_vk::Device) -> Option<Self> {
+    pub(crate) fn open(layer: &majestix_vk::Device) -> Option<Self> {
         let path = melon_base::home::dir().join("cache").join(FILE);
         let data = std::fs::read(&path).unwrap_or_default();
         let cache = match layer.create_pipeline_cache(&data) {
@@ -37,12 +37,12 @@ impl PipelineCache {
     }
 
     /// For pipelines majestix-vk builds.
-    pub(super) fn handle(&self) -> majestix_vk::PipelineCache {
+    pub(crate) fn handle(&self) -> majestix_vk::PipelineCache {
         self.cache
     }
 
     /// Writes the cache to disk and retires it.
-    pub(super) fn close(self, layer: &majestix_vk::Device) {
+    pub(crate) fn close(self, layer: &majestix_vk::Device) {
         let Self {
             cache,
             path,

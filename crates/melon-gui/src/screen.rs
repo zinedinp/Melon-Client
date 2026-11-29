@@ -226,7 +226,7 @@ pub trait Screen {
         true
     }
     /// A test pattern for the HDR output to show in place of the scene.
-    fn hdr_pattern(&self) -> Option<melon_render::output::HdrPattern> {
+    fn hdr_pattern(&self) -> Option<melon_render::hdr::output::HdrPattern> {
         None
     }
     /// Escape on a screen that closes on it.

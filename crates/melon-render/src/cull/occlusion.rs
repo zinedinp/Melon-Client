@@ -18,7 +18,7 @@ use majestix_vk::{
     Recording, Sampler, Scope, Shader, ViewDesc, Write,
 };
 
-use super::vk_util::create_sampler;
+use crate::vk_util::create_sampler;
 
 const HIZ_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hiz.comp.spv"));
 const SELECT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/occlusion_select.comp.spv"));
@@ -39,7 +39,7 @@ const HIZ_PUSH_SIZE: u32 = 16;
 const CULL_PUSH_SIZE: u32 = 80;
 
 /// Whether `MELON_OCCLUSION=1` turns the culling on.
-pub(super) fn wanted() -> bool {
+pub(crate) fn wanted() -> bool {
     std::env::var_os("MELON_OCCLUSION").is_some_and(|v| v == "1")
 }
 
@@ -97,7 +97,7 @@ fn level_count(screen: vk::Extent2D) -> u32 {
 /// visibility buffer, and the pyramid.
 type CullKey = ([Buffer; 6], ImageView);
 
-pub(super) struct Occlusion {
+pub(crate) struct Occlusion {
     device: majestix_vk::Device,
     reduce_layout: DescriptorSetLayout,
     cull_layout: DescriptorSetLayout,
@@ -395,7 +395,7 @@ impl Occlusion {
         &mut self,
         frame: usize,
         slots: u32,
-        buffers: super::indirect::CullingBuffers,
+        buffers: crate::cull::indirect::CullingBuffers,
     ) -> anyhow::Result<()> {
         if slots > self.visible.slots {
             // Only while a world loads, a few times at most; the old one

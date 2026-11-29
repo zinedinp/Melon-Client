@@ -76,7 +76,7 @@ impl Renderer {
     /// What the surface and device offered when last asked.
     #[must_use]
     pub fn surface_info(&self) -> &SurfaceInfo {
-        &self.surface_info
+        &self.hdr.surface_info
     }
 
     /// The swapchain's format and output now.
@@ -99,13 +99,13 @@ impl Renderer {
 
     /// The calibration screen's test pattern in place of the scene, or none.
     pub fn set_hdr_pattern(&mut self, pattern: Option<HdrPattern>) {
-        self.output.pattern = pattern;
+        self.hdr.output.pattern = pattern;
     }
 
     /// Asks the surface again and makes a new swapchain: the HDR screen's
     /// re-query, after the OS or compositor changed.
     pub fn requery_surface(&mut self) {
-        self.surface_info.offered = self.surface_formats();
+        self.hdr.surface_info.offered = self.surface_formats();
         if let Some(presenter) = &mut self.presenter {
             presenter.invalidate();
         }

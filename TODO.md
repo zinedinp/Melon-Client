@@ -29,11 +29,6 @@ What the cut into `crates/` left behind:
   scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
   its loop and input would be the next cut.
 
-### melon-render
-
-- **Split into blocks** (setup, memory, cull, pass, record, post, hdr,
-  query, frame), the `Renderer`'s fields grouped the same way.
-
 ### Post effects and shader packs
 
 Resource packs' chains run as vanilla runs them; shader packs come in the
@@ -72,6 +67,36 @@ The cutout terrain is the largest GPU pass (0.55-0.6 ms in `rise` and
 
 - **Back faces per face, not per section** (a compute pass before the
   draw), if it costs less than the primitives it saves.
+- **~0.8 ms GPU time outside the passes**: PresentMon, copy or flip?
+- **Parity**: atlas sampling as vanilla (`sampleNearest` on a LINEAR
+  sampler, RGSS or anisotropic by the filtering option; Melon samples
+  NEAREST), chunk fade-in (`ChunkVisibility`).
+
+### Code audit leftovers
+
+From `notes/code-audit.md` (2026-11-24), not rechecked since:
+
+- **macOS**: Cmd instead of Ctrl, Ctrl+click as right-click, layout key
+  names; RSS, memory, CPU name, thread times and QoS classes; libstdc++
+  paths x86_64 only.
+- **Ship**: icon only for MSVC, static runtimes only for GNU; shaderc
+  linking on Linux; `-fuse-ld=lld`; no line tables in release.
+- **SIMD**: AVX-512F floats on Skylake-SP (clock drop); Neon, AVX-512 and
+  VBMI untested here (qemu-user, Intel SDE).
+- **Mesher**: decode 16 neighbours at a time, skip shell slabs nothing
+  reaches, fluids through `LightCache`, one `MeshFlags` table, cull against
+  `getFaceOcclusionShape`.
+- **Per frame**: light BFS lookups and allocations, post chain names as
+  `Vec<String>`, `is_fishing` O(players x entities), `nearest_player`
+  string compares, texture paths behind a mutex, nametags rebuilt, the
+  recipe book's `ItemKey`s, glyph lookups and `format!` per character, two
+  `drain`s and a `Vec` per packet, a copy per encrypted packet.
+- **Layout**: `Particle` ~230 B, `ClientEntity`'s inline `Appearance`,
+  `Option<Mat4>` padding, `Glyph` behind a hash map.
+- **Refactors**: swapchain and frame code shared by both renderers,
+  `Pipelines::passes()`, an `EntityDraw` constructor and a model macro.
+- **Reload** runs serially; the Unifont zip loads on the first CJK glyph.
+- **TLS** behind inspecting proxies (`rustls-platform-verifier`).
 
 ### Features
 

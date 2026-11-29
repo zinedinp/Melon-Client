@@ -1,9 +1,13 @@
-//! Contract between the three layers.
+//! Contract between the three layers, and a frame's flow on the GPU
+//! ([`submit`]) and its captures.
+
+pub(crate) mod capture;
+pub(crate) mod submit;
 
 use glam::Mat4;
 use numerobis::elem::Pod;
 
-use super::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId};
+use crate::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId};
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_world::mesh::WorldVertex;
@@ -21,7 +25,7 @@ pub struct Frame<'a> {
     pub blur: Option<Blur>,
     /// Drawn before everything else, into their own textures, which `ui`
     /// shows.
-    pub pictures: &'a [super::PictureDraw],
+    pub pictures: &'a [crate::PictureDraw],
 }
 
 /// `Screen.extractBlurredBackground`: the frame so far, blurred, under a menu.
@@ -436,7 +440,7 @@ pub struct SectionDraw {
     pub word: u32,
     /// The quad block the layer's mesh is in ([`crate::Renderer::quad_block`]).
     pub block: u16,
-    /// How many draws it expands to ([`crate::expand::layer_draws`]).
+    /// How many draws it expands to ([`crate::cull::expand::layer_draws`]).
     pub draws: u16,
 }
 

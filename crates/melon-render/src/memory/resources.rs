@@ -1,6 +1,6 @@
 //! Textures, cube maps and meshes: uploading, updating and freeing them.
 
-use super::{
+use crate::{
     CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId, Renderer, texture,
     texture_update,
 };
@@ -18,7 +18,7 @@ const UPLOAD_BUDGET: u64 = 64 << 20;
 
 impl Renderer {
     pub fn white_texture(&self) -> TextureId {
-        self.textures.white
+        self.memory.textures.white
     }
 
     /// The texture `identifier` (`namespace:path` under `textures/`) from the active packs, uploaded.
@@ -31,26 +31,26 @@ impl Renderer {
     }
 
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.textures.nearest_sampler).image_2d(rgba)?;
+        let made = self.uploader(self.memory.textures.nearest_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture sampled linearly (`blur: true` in its `.mcmeta`).
     pub fn load_texture_linear(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.textures.linear_sampler).image_2d(rgba)?;
+        let made = self.uploader(self.memory.textures.linear_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture that repeats outside `0..1` (vanilla's `GL_REPEAT`).
     pub fn load_texture_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.textures.repeat_sampler).image_2d(rgba)?;
+        let made = self.uploader(self.memory.textures.repeat_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// Linear and wrapping, for the enchanted glint (blurred and repeating).
     pub fn load_texture_linear_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let made = self
-            .uploader(self.textures.linear_repeat_sampler)
+            .uploader(self.memory.textures.linear_repeat_sampler)
             .image_2d(rgba)?;
         Ok(self.put_new(made))
     }
@@ -69,7 +69,7 @@ impl Renderer {
         mips: &[RgbaImage],
     ) -> anyhow::Result<TextureId> {
         let made = self
-            .uploader(self.textures.mipmap_sampler)
+            .uploader(self.memory.textures.mipmap_sampler)
             .image_2d_mipmapped(rgba, mips)?;
         Ok(self.put_new(made))
     }
@@ -83,11 +83,11 @@ impl Renderer {
         y: u32,
         pixels: RgbaImage,
     ) {
-        if let Some(target) = self.textures.list.get(texture.0)
+        if let Some(target) = self.memory.textures.list.get(texture.0)
             && level < target.mip_levels
             && !target.shared
         {
-            self.textures
+            self.memory.textures
                 .pending_updates
                 .push(texture_update::PendingUpdate {
                     image: target.image,
@@ -113,13 +113,13 @@ impl Renderer {
     /// queued goes up at once, waiting for that one submit, so the frame's
     /// staging buffer stays small.
     fn queue_init(&mut self, init: texture_update::PendingInit) {
-        self.textures.pending_init_bytes += init.bytes();
-        self.textures.pending_inits.push(init);
-        if self.textures.pending_init_bytes <= UPLOAD_BUDGET {
+        self.memory.textures.pending_init_bytes += init.bytes();
+        self.memory.textures.pending_inits.push(init);
+        if self.memory.textures.pending_init_bytes <= UPLOAD_BUDGET {
             return;
         }
-        let inits = std::mem::take(&mut self.textures.pending_inits);
-        self.textures.pending_init_bytes = 0;
+        let inits = std::mem::take(&mut self.memory.textures.pending_inits);
+        self.memory.textures.pending_init_bytes = 0;
         let result = texture_update::submit_now(&self.layer.device, &self.layer.queue, &inits);
         if let Err(e) = result {
             melon_base::warn!("Texture upload failed: {e:#}");
@@ -127,18 +127,18 @@ impl Renderer {
     }
 
     /// Stores a new texture.
-    pub(super) fn put_texture(&mut self, tex: texture::Texture) -> TextureId {
-        let id = if let Some(id) = self.textures.reuse.pop_front() {
+    pub(crate) fn put_texture(&mut self, tex: texture::Texture) -> TextureId {
+        let id = if let Some(id) = self.memory.textures.reuse.pop_front() {
             self.retire(id);
             id
-        } else if let Some(id) = self.textures.free.pop() {
+        } else if let Some(id) = self.memory.textures.free.pop() {
             id
         } else {
-            self.textures.list.push(tex);
-            TextureId(self.textures.list.len() - 1)
+            self.memory.textures.list.push(tex);
+            TextureId(self.memory.textures.list.len() - 1)
         };
-        self.textures.list[id.0] = tex;
-        if let Some(tracked) = &mut self.textures.tracked {
+        self.memory.textures.list[id.0] = tex;
+        if let Some(tracked) = &mut self.memory.textures.tracked {
             tracked.push(id);
         }
         id
@@ -148,32 +148,32 @@ impl Renderer {
     /// destroyed once the frames that drew it are done.
     fn retire(&mut self, id: TextureId) {
         self.retire_picture(id);
-        let mut white = self.textures.list[self.textures.white.0];
+        let mut white = self.memory.textures.list[self.memory.textures.white.0];
         white.shared = true;
-        let old = std::mem::replace(&mut self.textures.list[id.0], white);
+        let old = std::mem::replace(&mut self.memory.textures.list[id.0], white);
         old.retire(&self.layer.device);
     }
 
     /// Frees a texture. Its id draws white until an upload takes the slot.
     pub fn free_texture(&mut self, id: TextureId) {
-        if id == self.textures.white
-            || self.textures.list.get(id.0).is_none_or(|t| t.shared)
-            || self.textures.free.contains(&id)
+        if id == self.memory.textures.white
+            || self.memory.textures.list.get(id.0).is_none_or(|t| t.shared)
+            || self.memory.textures.free.contains(&id)
         {
             return;
         }
         self.retire(id);
-        self.textures.free.push(id);
+        self.memory.textures.free.push(id);
     }
 
     /// The next uploads go into these slots, in order, replacing what they held.
     pub fn begin_texture_reuse(&mut self, ids: Vec<TextureId>) {
-        self.textures.reuse = ids.into();
+        self.memory.textures.reuse = ids.into();
     }
 
     /// Stops reusing slots.
     pub fn end_texture_reuse(&mut self, free: bool) -> Vec<TextureId> {
-        let left: Vec<TextureId> = std::mem::take(&mut self.textures.reuse).into();
+        let left: Vec<TextureId> = std::mem::take(&mut self.memory.textures.reuse).into();
         if free {
             for &id in &left {
                 self.free_texture(id);
@@ -185,21 +185,21 @@ impl Renderer {
 
     /// Records the ids of the uploads from now on, until [`Self::take_tracked`].
     pub fn track_textures(&mut self) {
-        self.textures.tracked = Some(Vec::new());
-        self.tracked_meshes = Some(Vec::new());
+        self.memory.textures.tracked = Some(Vec::new());
+        self.memory.tracked_meshes = Some(Vec::new());
     }
 
     /// The textures and meshes uploaded since [`Self::track_textures`].
     pub fn take_tracked(&mut self) -> (Vec<TextureId>, Vec<MeshId>) {
         (
-            self.textures.tracked.take().unwrap_or_default(),
-            self.tracked_meshes.take().unwrap_or_default(),
+            self.memory.textures.tracked.take().unwrap_or_default(),
+            self.memory.tracked_meshes.take().unwrap_or_default(),
         )
     }
 
     /// Frees a cube map. Its id must not be drawn again.
     pub fn free_cubemap(&mut self, id: CubeMapId) {
-        if let Some(tex) = self.textures.cubemaps.get_mut(id.0) {
+        if let Some(tex) = self.memory.textures.cubemaps.get_mut(id.0) {
             let old = *tex;
             tex.shared = true;
             old.retire(&self.layer.device);
@@ -208,16 +208,16 @@ impl Renderer {
 
     /// Six equal-size faces in Vulkan order (+X, -X, +Y, -Y, +Z, -Z).
     pub fn load_cubemap(&mut self, faces: &[RgbaImage; 6]) -> anyhow::Result<CubeMapId> {
-        let (tex, init) = self.uploader(self.textures.linear_sampler).cubemap(faces)?;
+        let (tex, init) = self.uploader(self.memory.textures.linear_sampler).cubemap(faces)?;
         self.queue_init(init);
-        self.textures.cubemaps.push(tex);
-        Ok(CubeMapId(self.textures.cubemaps.len() - 1))
+        self.memory.textures.cubemaps.push(tex);
+        Ok(CubeMapId(self.memory.textures.cubemaps.len() - 1))
     }
 
     /// Uploads a mesh (a list of quads, see [`WorldVertex`]).
     pub fn upload_mesh(&mut self, vertices: &[WorldVertex]) -> anyhow::Result<MeshId> {
-        let id = self.meshes.upload(vertices)?;
-        if let Some(tracked) = &mut self.tracked_meshes {
+        let id = self.memory.meshes.upload(vertices)?;
+        if let Some(tracked) = &mut self.memory.tracked_meshes {
             tracked.push(MeshId(id));
         }
         Ok(MeshId(id))
@@ -225,14 +225,14 @@ impl Renderer {
 
     /// Frees a mesh from [`upload_mesh`](Self::upload_mesh).
     pub fn free_mesh(&mut self, mesh: MeshId) {
-        self.meshes.free(mesh.0);
+        self.memory.meshes.free(mesh.0);
     }
 
     /// Uploads a chunk's block faces; drawn like [`upload_mesh`](Self::upload_mesh)'s.
     pub fn upload_quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId> {
-        let id = self.quad_meshes.upload(quads)?;
-        if let Err(e) = self.quad_sets.sync(self.quad_meshes.handles()) {
-            self.quad_meshes.free(id);
+        let id = self.memory.quad_meshes.upload(quads)?;
+        if let Err(e) = self.memory.quad_sets.sync(self.memory.quad_meshes.handles()) {
+            self.memory.quad_meshes.free(id);
             return Err(e);
         }
         Ok(QuadMeshId(id))
@@ -240,37 +240,37 @@ impl Renderer {
 
     /// Frees quads from [`upload_quads`](Self::upload_quads).
     pub fn free_quads(&mut self, quads: QuadMeshId) {
-        self.quad_meshes.free(quads.0);
+        self.memory.quad_meshes.free(quads.0);
     }
 
     /// Uploads this frame's particle quads.
     pub fn upload_particles(&mut self, quads: &[ParticleQuad]) -> anyhow::Result<ParticleMeshId> {
-        Ok(ParticleMeshId(self.particle_meshes.upload(quads)?))
+        Ok(ParticleMeshId(self.memory.particle_meshes.upload(quads)?))
     }
 
     /// Frees quads from [`upload_particles`](Self::upload_particles).
     pub fn free_particles(&mut self, quads: ParticleMeshId) {
-        self.particle_meshes.free(quads.0);
+        self.memory.particle_meshes.free(quads.0);
     }
 
     /// Uploads lines and points for [`LineDraw`](crate::LineDraw)s.
     pub fn upload_lines(&mut self, lines: &[LineSegment]) -> anyhow::Result<LineMeshId> {
-        Ok(LineMeshId(self.line_meshes.upload(lines)?))
+        Ok(LineMeshId(self.memory.line_meshes.upload(lines)?))
     }
 
     /// Frees lines from [`upload_lines`](Self::upload_lines).
     pub fn free_lines(&mut self, lines: LineMeshId) {
-        self.line_meshes.free(lines.0);
+        self.memory.line_meshes.free(lines.0);
     }
 
     /// Uploads an index list ([`melon_world::mesh::quad_index_list`]) for a vertex mesh.
     pub fn upload_indices(&mut self, list: &[u32]) -> anyhow::Result<IndexMeshId> {
-        Ok(IndexMeshId(self.index_lists.upload(list)?))
+        Ok(IndexMeshId(self.memory.index_lists.upload(list)?))
     }
 
     /// Frees an index list from [`upload_indices`](Self::upload_indices).
     pub fn free_indices(&mut self, list: IndexMeshId) {
-        self.index_lists.free(list.0);
+        self.memory.index_lists.free(list.0);
     }
 
     /// VRAM this process may still allocate, as of the last budget read
@@ -287,16 +287,16 @@ impl Renderer {
 
     /// Bytes of mesh memory allocated and in use.
     pub fn mesh_memory(&self) -> (u64, u64) {
-        let (a, b) = self.meshes.usage();
-        let (c, d) = self.quad_meshes.usage();
-        let (e, f) = self.index_lists.usage();
-        let (g, h) = self.particle_meshes.usage();
-        let (i, j) = self.line_meshes.usage();
-        let (k, l) = self.translucent_quads.usage();
+        let (a, b) = self.memory.meshes.usage();
+        let (c, d) = self.memory.quad_meshes.usage();
+        let (e, f) = self.memory.index_lists.usage();
+        let (g, h) = self.memory.particle_meshes.usage();
+        let (i, j) = self.memory.line_meshes.usage();
+        let (k, l) = self.memory.translucent_quads.usage();
         (a + c + e + g + i + k, b + d + f + h + j + l)
     }
 
-    pub(super) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
+    pub(crate) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
         texture::Uploader {
             device: &self.layer.device,
             layout: self.pipelines.layout,
@@ -309,7 +309,7 @@ impl Renderer {
     /// Draws each program's quads with its shader in `shaders` from now on.
     pub fn set_gui_shaders(
         &mut self,
-        shaders: &[super::GuiShader],
+        shaders: &[crate::GuiShader],
     ) -> Vec<(melon_base::gfx::quad::Program, anyhow::Error)> {
         let mut failed = Vec::new();
         // What is replaced retires: frames in flight still draw with it.
@@ -321,12 +321,12 @@ impl Renderer {
                     words.iter().flat_map(|w| w.to_le_bytes()).collect()
                 };
                 let (vert, frag) = (bytes(&shader.vert), bytes(&shader.frag));
-                let built = super::pipeline::ui::create_all(
+                let built = crate::pipeline::ui::create_all(
                     &self.layer.device,
                     &self.passes.clear,
                     self.pipelines.layout,
                     self.gui_uniforms.set_layout(),
-                    super::pipeline::ui::Shaders {
+                    crate::pipeline::ui::Shaders {
                         vert: &vert,
                         frag: &frag,
                         inputs: Some(&shader.inputs),

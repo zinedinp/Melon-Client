@@ -1,17 +1,17 @@
 //! What is sized with the presenter's swapchain (views, depth buffer,
 //! framebuffers), and the settings the presenter makes it with.
 
-use super::Renderer;
+use crate::Renderer;
 use ash::vk;
 use melon_base::gfx::vk_util::PassStart;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
-impl super::Swapchain {
+impl crate::Swapchain {
     /// What the presenter makes swapchains with: UNORM, as vanilla's GL
     /// framebuffer stores colour (an `_SRGB` format would encode it a second
     /// time), copyable for the blur and screenshots where the surface allows.
-    pub(super) fn present_config(&self) -> PresentConfig {
+    pub(crate) fn present_config(&self) -> PresentConfig {
         PresentConfig {
             pacing: if self.vsync {
                 Pacing::Vsync
@@ -29,7 +29,7 @@ impl super::Swapchain {
 
 /// One image's targets, one for each way the scene's pass starts: the
 /// passes are compatible, but a framebuffer is made for one.
-pub(super) struct SceneTargets([majestix_vk::Target; 5]);
+pub(crate) struct SceneTargets([majestix_vk::Target; 5]);
 
 /// The starts [`SceneTargets`] holds a target for, in order.
 const STARTS: [PassStart; 5] = [
@@ -42,7 +42,7 @@ const STARTS: [PassStart; 5] = [
 
 impl SceneTargets {
     fn new(
-        passes: &super::context::RenderPasses,
+        passes: &crate::setup::RenderPasses,
         color: majestix_vk::ImageView,
         depth: majestix_vk::ImageView,
     ) -> anyhow::Result<Self> {
@@ -57,7 +57,7 @@ impl SceneTargets {
     }
 
     /// The target `start`'s pass begins on.
-    pub(super) fn get(&self, start: PassStart) -> &majestix_vk::Target {
+    pub(crate) fn get(&self, start: PassStart) -> &majestix_vk::Target {
         let start = if start == PassStart::Picture {
             PassStart::Clear
         } else {
@@ -70,14 +70,14 @@ impl SceneTargets {
 
 impl Renderer {
     /// The target the scene's pass `start` begins on, for image `image_index`.
-    pub(super) fn scene_target(&self, image_index: usize, start: PassStart) -> &majestix_vk::Target {
+    pub(crate) fn scene_target(&self, image_index: usize, start: PassStart) -> &majestix_vk::Target {
         self.swapchain.targets[image_index].get(start)
     }
 
     /// The views, depth buffer, targets and what is sized with them,
     /// for `presenter`'s swapchain. The old ones retire: frames in flight
     /// keep drawing into them.
-    pub(super) fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
+    pub(crate) fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
         let Some((extent, format, output, mode)) = presenter.current() else {
             return Ok(());
         };
@@ -102,17 +102,17 @@ impl Renderer {
             let cache = self
                 .pipeline_cache
                 .as_ref()
-                .map(super::pipeline_cache::PipelineCache::handle);
-            self.output.build(self.swapchain.format, presenter, cache)?;
+                .map(crate::pipeline::cache::PipelineCache::handle);
+            self.hdr.output.build(self.swapchain.format, presenter, cache)?;
             #[cfg(feature = "hdr")]
-            if let (Some(stats), Some(targets)) = (&mut self.hdr_stats, &self.output.targets) {
+            if let (Some(stats), Some(targets)) = (&mut self.hdr.stats, &self.hdr.output.targets) {
                 stats.bind(targets.scene_view)?;
             }
             // The scene image is the renderer's own: always copyable.
             self.swapchain.can_copy = true;
             self.swapchain.images = images;
             melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
-            if self.output.settings.metadata.is_some()
+            if self.hdr.output.settings.metadata.is_some()
                 && !matches!(output, Output::Hdr10(_) | Output::ScRgb | Output::Bt2020Linear)
             {
                 melon_base::warn!("renderer: HDR metadata asked for, but the swapchain fell back to {output:?}");
@@ -156,14 +156,14 @@ impl Renderer {
                 return Err(e.into());
             }
         };
-        self.swapchain.depth = super::DepthImage(Some((depth, depth_view)));
+        self.swapchain.depth = crate::DepthImage(Some((depth, depth_view)));
 
         let mut targets = Vec::with_capacity(self.swapchain.images.len());
         for view in self.main_views() {
             targets.push(SceneTargets::new(&self.passes, view, depth_view)?);
         }
         self.swapchain.targets = targets;
-        if let Some(ui_view) = self.output.targets.as_ref().map(|t| t.ui_view) {
+        if let Some(ui_view) = self.hdr.output.targets.as_ref().map(|t| t.ui_view) {
             self.swapchain.ui_target = Some(majestix_vk::Target::new(
                 &self.passes.clear,
                 &[ui_view],
@@ -171,14 +171,14 @@ impl Renderer {
             )?);
         }
         self.resize_post()?;
-        if let Some(occlusion) = &mut self.occlusion {
+        if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.resize(depth, extent)?;
         }
         Ok(())
     }
 
     /// [`Self::rebuild_targets`] outside a frame (a post chain now reads depth).
-    pub(super) fn rebuild_targets_now(&mut self) -> anyhow::Result<()> {
+    pub(crate) fn rebuild_targets_now(&mut self) -> anyhow::Result<()> {
         let Some(presenter) = self.presenter.take() else {
             return Ok(());
         };
@@ -188,15 +188,15 @@ impl Renderer {
     }
 
     /// Retires what is sized with the swapchain.
-    pub(super) fn destroy_swapchain_resources(&mut self) {
+    pub(crate) fn destroy_swapchain_resources(&mut self) {
         self.blur.destroy_targets();
         self.post.release_sized();
-        self.output.release_targets();
+        self.hdr.output.release_targets();
         #[cfg(feature = "hdr")]
-        if let Some(stats) = &mut self.hdr_stats {
+        if let Some(stats) = &mut self.hdr.stats {
             stats.unbind();
         }
-        if let Some(occlusion) = &mut self.occlusion {
+        if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.release_sized();
         }
         // Each retires its framebuffer as it drops.
@@ -238,17 +238,17 @@ impl Renderer {
     }
 
     /// Full HDR's light groups (SDR and light HDR leave them at 1).
-    pub fn set_light_gains(&mut self, gains: super::globals::LightGains) {
+    pub fn set_light_gains(&mut self, gains: crate::memory::globals::LightGains) {
         self.light_gains = gains;
     }
 
     /// The HDR output: what to ask the presenter for, and how the output
     /// pass codes it. A new swapchain follows when the outputs change.
-    pub fn set_output(&mut self, settings: super::output::OutputSettings) {
-        if settings == self.output.settings {
+    pub fn set_output(&mut self, settings: crate::hdr::output::OutputSettings) {
+        if settings == self.hdr.output.settings {
             return;
         }
-        let dynamic_hdr = matches!(settings.tone, Some(super::output::ToneCurve::Hdr10PlusDisplay { .. }));
+        let dynamic_hdr = matches!(settings.tone, Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. }));
         let outputs_changed = settings.wishes != self.swapchain.outputs || dynamic_hdr != self.swapchain.dynamic_hdr;
         self.swapchain.outputs.clone_from(&settings.wishes);
         self.swapchain.dynamic_hdr = dynamic_hdr;
@@ -258,21 +258,21 @@ impl Renderer {
             }
             presenter.set_hdr_metadata(settings.metadata);
         }
-        self.output.settings = settings;
+        self.hdr.output.settings = settings;
     }
 
     /// The frame's colour attachments, one per swapchain image: the
     /// swapchain's own, or the HDR output's scene image for each.
-    pub(super) fn main_views(&self) -> Vec<majestix_vk::ImageView> {
-        match &self.output.targets {
+    pub(crate) fn main_views(&self) -> Vec<majestix_vk::ImageView> {
+        match &self.hdr.output.targets {
             Some(t) => vec![t.scene_view; self.swapchain.images.len()],
             None => self.swapchain.views.clone(),
         }
     }
 
     /// The image the frame draws into for swapchain image `index`.
-    pub(super) fn main_image(&self, swapchain_image: majestix_vk::Image) -> majestix_vk::Image {
-        self.output
+    pub(crate) fn main_image(&self, swapchain_image: majestix_vk::Image) -> majestix_vk::Image {
+        self.hdr.output
             .targets
             .as_ref()
             .map_or(swapchain_image, |t| t.scene)

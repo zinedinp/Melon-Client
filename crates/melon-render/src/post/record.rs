@@ -4,7 +4,7 @@ use ash::vk;
 use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recording, Scope};
 
 use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
-use crate::blur::COLOR;
+use crate::post::blur::COLOR;
 use crate::{Renderer, SceneFrame};
 
 /// The chain glowing entities feed (`entity_outline.json`).
@@ -71,7 +71,7 @@ impl Renderer {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
-        let wanted = self.post.is_active() || self.occlusion.is_some();
+        let wanted = self.post.is_active() || self.cull.occlusion.is_some();
         let result = if wanted != self.swapchain.depth_sampled {
             self.swapchain.depth_sampled = wanted;
             self.rebuild_targets_now()
@@ -466,8 +466,8 @@ impl Renderer {
             world.far,
         );
         let globals =
-            super::super::gui_uniforms::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
-        let (textures, meshes) = (&self.textures, &self.meshes);
+            crate::gui_uniforms::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
+        let (textures, meshes) = (&self.memory.textures, &self.memory.meshes);
         let entities = scene.glowing.iter().filter_map(|&(index, [r, g, b])| {
             let entity = scene.entities.get(index)?;
             textures.list.get(entity.atlas.0)?;
@@ -485,7 +485,7 @@ impl Renderer {
     }
 
     fn record_pack_outline(&self, ip: &mut InPass<'_, '_>, scene: &SceneFrame) {
-        use crate::mesh_arena;
+        use crate::memory::mesh_arena;
         let Some(pack) = self.pack_outline.as_ref() else {
             return;
         };
@@ -493,13 +493,13 @@ impl Renderer {
             return;
         }
         ip.bind_pipeline(pack.pass.pipeline);
-        ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         let blocks = pack.set(self.frames.current);
         for (index, offset) in pack.drawn() {
             let entity = &scene.entities[index];
             let (Some(texture), Some(mesh)) = (
-                self.textures.list.get(entity.atlas.0),
-                self.meshes.slot(entity.mesh.0),
+                self.memory.textures.list.get(entity.atlas.0),
+                self.memory.meshes.slot(entity.mesh.0),
             ) else {
                 continue;
             };
@@ -510,7 +510,7 @@ impl Renderer {
                 &[texture.set, blocks],
                 &[offset],
             );
-            let (buffer, base) = self.meshes.location(mesh);
+            let (buffer, base) = self.memory.meshes.location(mesh);
             self.bind_vertices(ip, buffer);
             let mut quad = 0;
             let end = mesh.count / 4;

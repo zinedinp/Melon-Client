@@ -21,7 +21,7 @@ impl Renderer {
             extent: self.swapchain.extent,
         };
         pipeline::ui::record(ip, &target, frame.ui_size, calls, full_scissor, |texture| {
-            self.textures.list[texture.0].set
+            self.memory.textures.list[texture.0].set
         });
     }
 
@@ -34,7 +34,7 @@ impl Renderer {
         calls: &[DrawCall],
     ) {
         use melon_base::gfx::pass;
-        let (Some(target), Some(targets)) = (&self.swapchain.ui_target, &self.output.targets)
+        let (Some(target), Some(targets)) = (&self.swapchain.ui_target, &self.hdr.output.targets)
         else {
             return;
         };

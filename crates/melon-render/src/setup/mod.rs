@@ -9,9 +9,9 @@ pub(super) use pipelines::{RenderPasses, attachments};
 pub(super) use pipelines::create_render_passes;
 mod resources;
 
-use super::{
-    MAX_FRAMES_IN_FLIGHT, Renderer, blur, choose_surface_format, find_depth_format,
-    mesh_arena,
+use crate::{
+    MAX_FRAMES_IN_FLIGHT, Renderer, post::blur, choose_surface_format, find_depth_format,
+    memory::mesh_arena,
 };
 use ash::vk;
 use image::RgbaImage;
@@ -76,7 +76,7 @@ impl Renderer {
             // SAFETY: the instance was made with `VK_EXT_debug_utils` on.
             unsafe { layer.enable_debug_utils() };
         }
-        let pipeline_cache = super::pipeline_cache::PipelineCache::open(&layer);
+        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
         let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
@@ -104,17 +104,17 @@ impl Renderer {
             surface_format
         };
         let passes = pipelines::create_render_passes(&layer, scene_format, depth_format)?;
-        let post = super::post::gpu::Post::new(&layer, &queue, scene_format)?;
-        let pictures = super::picture::Pictures::new(&layer, scene_format, depth_format)?;
+        let post = crate::post::gpu::Post::new(&layer, &queue, scene_format)?;
+        let pictures = crate::pass::picture::Pictures::new(&layer, scene_format, depth_format)?;
 
-        let globals = super::globals::GlobalBuffers::new(&layer, &ring)?;
+        let globals = crate::memory::globals::GlobalBuffers::new(&layer, &ring)?;
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
-        let gui_uniforms = super::gui_uniforms::GuiUniforms::new(&layer, &queue, &ring, &white)?;
+        let gui_uniforms = crate::gui_uniforms::GuiUniforms::new(&layer, &queue, &ring, &white)?;
         let layouts =
             pipelines::create_set_layouts(&layer, globals.set_layout(), gui_uniforms.set_layout())?;
         let indirect = if features.multi_draw() {
-            Some(super::indirect::DrawBuffers::new(
+            Some(crate::cull::indirect::DrawBuffers::new(
                 &layer,
                 MAX_FRAMES_IN_FLIGHT,
                 layouts.world.draws,
@@ -133,14 +133,14 @@ impl Renderer {
             && layer.has_draw_indirect_count()
             && indirect.is_some()
             && depth_readable
-            && super::occlusion::wanted()
+            && crate::cull::occlusion::wanted()
         {
-            Some(super::occlusion::Occlusion::new(&layer, MAX_FRAMES_IN_FLIGHT)?)
+            Some(crate::cull::occlusion::Occlusion::new(&layer, MAX_FRAMES_IN_FLIGHT)?)
         } else {
             None
         };
-        let expand = if indirect.is_some() && super::expand::wanted() {
-            Some(super::expand::Expand::new(&layer, &ring)?)
+        let expand = if indirect.is_some() && crate::cull::expand::wanted() {
+            Some(crate::cull::expand::Expand::new(&layer, &ring)?)
         } else {
             None
         };
@@ -161,12 +161,12 @@ impl Renderer {
             samplers.linear,
             pipeline_cache
                 .as_ref()
-                .map(super::pipeline_cache::PipelineCache::handle),
+                .map(crate::pipeline::cache::PipelineCache::handle),
         )?;
         let frames = resources::create_frames();
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
         let update_staging = majestix_vk::Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
-        let ui_vertices = super::UiVertices::new(&layer, &queue, &ring)?;
+        let ui_vertices = crate::UiVertices::new(&layer, &queue, &ring)?;
         let sky_cube = resources::create_sky_cube(&layer, &queue)?;
         use mesh_arena::{Kind, MeshArena};
         let meshes = MeshArena::new(&layer, &queue, &ring, Kind::Vertices, mesh_memory)?;
@@ -176,10 +176,10 @@ impl Renderer {
         let index_lists = MeshArena::new(&layer, &queue, &ring, Kind::Indices, mesh_memory)?;
         let translucent_quads = MeshArena::new(&layer, &queue, &ring, Kind::Quads, mesh_memory)?;
         let compact = (pipelines.translucent_compact.is_some() && indirect.is_some())
-            .then(|| super::compact::Compact::new(&layer, layouts.world.compact));
+            .then(|| crate::memory::compact::Compact::new(&layer, layouts.world.compact));
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let quad_sets = super::quad_table::QuadSets::new(&layer, layouts.world.table);
-        let gpu_timer = super::gpu_timer::GpuTimer::new(
+        let quad_sets = crate::memory::quad_table::QuadSets::new(&layer, layouts.world.table);
+        let gpu_timer = crate::query::gpu_timer::GpuTimer::new(
             &layer,
             &gpu.limits,
             gpu.timestamp_bits,
@@ -215,10 +215,10 @@ impl Renderer {
             unsafe { presenter.set_dxgi_window(win32.hwnd.get(), &queue) };
         }
 
-        let output = super::output::OutputPass::new(&layer)?;
+        let output = crate::hdr::output::OutputPass::new(&layer)?;
         #[cfg(feature = "hdr")]
         let hdr_stats = if hdr_scene {
-            Some(super::hdr_stats::HdrStats::new(&layer, &ring)?)
+            Some(crate::hdr::stats::HdrStats::new(&layer, &ring)?)
         } else {
             None
         };
@@ -237,7 +237,7 @@ impl Renderer {
             surface_loader,
             surface,
             physical_device: gpu.physical,
-            layer: std::mem::ManuallyDrop::new(super::Layer {
+            layer: std::mem::ManuallyDrop::new(crate::Layer {
                 queue,
                 device: layer,
             }),
@@ -256,52 +256,58 @@ impl Renderer {
             pack_outline: None,
             capture: Default::default(),
             pictures,
-            output,
-            #[cfg(feature = "hdr")]
-            hdr_stats,
-            light_gains: super::globals::LightGains::default(),
-            surface_info: super::output::SurfaceInfo {
-                color_spaces,
-                hdr_scene,
-                ..Default::default()
-            },
-            sky_cube,
-            meshes,
-            quad_meshes,
-            particle_meshes,
-            line_meshes,
-            index_lists,
-            translucent_quads,
-            compact,
-            quad_table: None,
+            light_gains: crate::memory::globals::LightGains::default(),
             gpu_timer,
-            indirect,
-            occlusion,
-            expand,
-            quad_sets,
-            globals,
             recording: crate::record::Recording::new(),
             max_texture_side: gpu.limits.max_image_dimension2_d,
-            tracked_meshes: None,
-            textures: resources::textures(samplers, update_staging),
+            memory: crate::memory::Memory {
+                sky_cube,
+                meshes,
+                quad_meshes,
+                particle_meshes,
+                line_meshes,
+                index_lists,
+                translucent_quads,
+                compact,
+                quad_table: None,
+                textures: resources::textures(samplers, update_staging),
+                tracked_meshes: None,
+                quad_sets,
+                globals,
+            },
+            cull: crate::cull::Cull {
+                indirect,
+                occlusion,
+                expand,
+            },
+            hdr: crate::hdr::Hdr {
+                surface_info: crate::hdr::output::SurfaceInfo {
+                    color_spaces,
+                    hdr_scene,
+                    ..Default::default()
+                },
+                output,
+                #[cfg(feature = "hdr")]
+                stats: hdr_stats,
+            },
         };
 
-        renderer.swapchain.depth_sampled = renderer.occlusion.is_some();
-        renderer.surface_info.hdr_metadata = renderer
+        renderer.swapchain.depth_sampled = renderer.cull.occlusion.is_some();
+        renderer.hdr.surface_info.hdr_metadata = renderer
             .presenter
             .as_ref()
             .is_some_and(majestix_vk::Presenter::hdr_metadata_supported);
-        renderer.surface_info.offered = renderer.surface_formats();
-        renderer.surface_info.local_dimming = renderer
+        renderer.hdr.surface_info.offered = renderer.surface_formats();
+        renderer.hdr.surface_info.local_dimming = renderer
             .presenter
             .as_ref()
             .and_then(majestix_vk::Presenter::local_dimming_supported);
 
-        renderer.textures.white = renderer.load_texture(&white)?;
+        renderer.memory.textures.white = renderer.load_texture(&white)?;
         melon_base::info!(
             "renderer: terrain draws {}{}{}",
             renderer.terrain_path().name(),
-            if renderer.expand.is_some() {
+            if renderer.cull.expand.is_some() {
                 ", expanded on the GPU"
             } else {
                 ""

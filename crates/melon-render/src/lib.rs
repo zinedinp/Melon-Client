@@ -1,48 +1,37 @@
-//! Vulkan renderer: device, swapchain, textures, meshes and six pipelines.
+//! Vulkan renderer, every call after `Device::adopt` through majestix-vk
 //!
-//! Every `unsafe` block leans on three rules: each Vulkan handle is made by the
-//! one device and outlives its uses; nothing a frame in flight reads is changed
-//! or destroyed before that frame's fence (or a device wait); a command buffer
-//! is recorded by one thread at a time.
+//! - `setup`: bringing the device, passes and pipelines up.
+//! - `memory`: meshes, quad table, textures, globals on the GPU.
+//! - `cull`: which draws run, gathered, expanded and culled.
+//! - `pass`: the scene's passes, the swapchain's targets, pictures.
+//! - `pipeline`, `record`: the pipelines and what is drawn with them.
+//! - `post`: post chains, the outline, the menu blur.
+//! - `hdr`: the HDR output.
+//! - `query`: GPU time and shading per pass.
+//! - `frame`: what a frame is, its flow on the GPU, captures.
 
-mod blur;
-mod capture;
-mod compact;
-mod context;
-pub mod expand;
+pub mod cull;
 mod frame;
-mod globals;
-mod gpu_timer;
-mod indirect;
-mod mesh_arena;
-mod occlusion;
-#[cfg(feature = "hdr")]
-mod hdr_stats;
-pub mod output;
-pub mod pack_outline;
-pub mod pack_shaders;
-mod picture;
+pub mod hdr;
+mod memory;
+mod pass;
 mod pipeline;
-mod pipeline_cache;
 pub mod post;
-mod quad_table;
+mod query;
 mod record;
-mod resources;
-mod scene_pass;
-mod submit;
-mod swapchain;
+mod setup;
 #[cfg(test)]
 mod vk_check;
 
-pub use globals::LightGains;
-pub use capture::FrameCapture;
+pub use frame::capture::FrameCapture;
 #[cfg(feature = "hdr")]
-pub use capture::HdrCapture;
-pub use gpu_timer::PassStats;
+pub use frame::capture::HdrCapture;
+pub use memory::globals::LightGains;
+pub use query::gpu_timer::PassStats;
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
-pub use picture::{PictureDraw, pixel_projection};
+pub use pass::picture::{PictureDraw, pixel_projection};
 use vk_util::{
     PassStart, choose_surface_format, create_depth_image,
     create_sampler, find_depth_format,
@@ -108,76 +97,43 @@ pub struct Renderer {
     /// The swapchain; lent out while a frame is rendered.
     presenter: Option<majestix_vk::Presenter>,
     /// The scene's passes, in each way a frame starts one.
-    passes: context::RenderPasses,
+    passes: setup::RenderPasses,
     /// Full HDR's light groups.
-    light_gains: globals::LightGains,
+    light_gains: memory::globals::LightGains,
     /// Post effect chains.
     post: post::gpu::Post,
     /// The menu background blur.
-    blur: blur::Blur,
+    blur: post::blur::Blur,
     /// What the pipelines are built with, saved on drop.
-    pipeline_cache: Option<pipeline_cache::PipelineCache>,
+    pipeline_cache: Option<pipeline::cache::PipelineCache>,
     device_info: DeviceInfo,
 
     swapchain: Swapchain,
     pipelines: Pipelines,
     frames: Frames,
     ui_vertices: UiVertices,
-    /// Static cube for the sky pass, uploaded once at startup.
-    sky_cube: SkyCube,
-    /// Entity, fluid and other vertex meshes, slices of a few device-local buffers.
-    meshes: mesh_arena::MeshArena<melon_world::mesh::WorldVertex>,
-    /// Terrain [`TerrainQuad`](melon_world::mesh::TerrainQuad) lists, the same way.
-    quad_meshes: mesh_arena::MeshArena<melon_world::mesh::TerrainQuad>,
-    /// The particles' [`ParticleQuad`](melon_world::particle::mesh::ParticleQuad)s, rebuilt every frame.
-    particle_meshes: mesh_arena::MeshArena<melon_world::particle::mesh::ParticleQuad>,
-    /// The block outline's and the gizmos' [`LineSegment`](melon_world::mesh::LineSegment)s.
-    line_meshes: mesh_arena::MeshArena<melon_world::mesh::LineSegment>,
-    /// The translucent terrain's index lists, sorted far to near (and the
-    /// compact quads' orders).
-    index_lists: mesh_arena::MeshArena<u32>,
-    /// The translucent terrain's compact quads.
-    translucent_quads: mesh_arena::MeshArena<melon_world::translucent_quad::TranslucentQuad>,
-    /// What their draws bind; `None` without multi-draws, or when turned off.
-    compact: Option<compact::Compact>,
-    /// Every baked block quad's corners, which terrain quads index.
-    quad_table: Option<quad_table::QuadTable>,
     /// What the command buffer being recorded has bound and pushed.
     recording: record::Recording,
-    textures: Textures,
     /// `maxImageDimension2D`.
     max_texture_side: u32,
-    /// The ids of meshes uploaded since [`Renderer::track_textures`].
-    tracked_meshes: Option<Vec<MeshId>>,
     /// GPU time per pass, for F3.
-    gpu_timer: gpu_timer::GpuTimer,
-    /// The buffers of the terrain's multi-draws; `None` when the device can't draw indirect.
-    indirect: Option<indirect::DrawBuffers>,
-    /// Occlusion culling of those multi-draws; `None` without them, or when turned off.
-    occlusion: Option<occlusion::Occlusion>,
-    /// Their expansion per visible section on the GPU; `None` without them, or when turned off.
-    expand: Option<expand::Expand>,
-    /// A set per terrain mesh buffer, binding it for the shader (set 4).
-    quad_sets: quad_table::QuadSets,
-    /// The fog and the dimension's light, per frame in flight.
-    globals: globals::GlobalBuffers,
+    gpu_timer: query::gpu_timer::GpuTimer,
     /// Vanilla's GUI uniform blocks, for pack shaders, per frame in flight.
     gui_uniforms: gui_uniforms::GuiUniforms,
     /// Pack `rendertype_outline`, when a pack ships it (Lumiere portals).
-    pack_outline: Option<pack_outline::PackOutline>,
+    pack_outline: Option<post::pack_outline::PackOutline>,
     /// A frame asked for by [`Renderer::request_capture`].
-    capture: capture::Capture,
+    capture: frame::capture::Capture,
     /// Targets of [`PictureDraw`]s.
-    pictures: picture::Pictures,
-    /// The Vulkan side of HDR, for the HDR screen.
-    surface_info: output::SurfaceInfo,
-    /// The HDR output pass, used while the swapchain isn't the scene's SDR.
-    output: output::OutputPass,
-    /// Full HDR's frame statistics for the HDR10+ curve.
-    #[cfg(feature = "hdr")]
-    hdr_stats: Option<hdr_stats::HdrStats>,
+    pictures: pass::picture::Pictures,
     /// The instance and surface, destroyed after every field above (some
     /// hold the device): keep it last.
+    /// Meshes, the quad table, textures and globals on the GPU.
+    memory: memory::Memory,
+    /// Which terrain draws run.
+    cull: cull::Cull,
+    /// The HDR output.
+    hdr: hdr::Hdr,
     _teardown: melon_base::gfx::instance::Teardown,
 }
 
@@ -211,7 +167,7 @@ struct Swapchain {
     /// One depth buffer shared by every target.
     depth: DepthImage,
     /// Per image, a target for each way the scene's pass starts.
-    targets: Vec<swapchain::SceneTargets>,
+    targets: Vec<pass::swapchain::SceneTargets>,
     /// The HDR output's UI layer and the depth buffer; `None` without it.
     ui_target: Option<majestix_vk::Target>,
     /// Where the frame's colour rests between passes: `PRESENT_SRC_KHR` in
@@ -414,7 +370,7 @@ impl Drop for Renderer {
         }
         self.ui_vertices.destroy();
         self.gpu_timer.destroy();
-        self.globals.destroy();
+        self.memory.globals.destroy();
         self.gui_uniforms.destroy();
         // The textures, pipelines, passes, set layouts and staging buffers
         // are the layer's: they go with the device.
@@ -422,17 +378,17 @@ impl Drop for Renderer {
         self.drop_capture(pending);
         self.blur.destroy();
         self.destroy_swapchain_resources();
-        self.output.destroy();
+        self.hdr.output.destroy();
         // Its ring retires its buffer when dropped, before the frames go.
         #[cfg(feature = "hdr")]
-        if let Some(mut stats) = self.hdr_stats.take() {
+        if let Some(mut stats) = self.hdr.stats.take() {
             stats.destroy();
         }
         if let Some(pack) = self.pack_outline.take() {
             pack.destroy();
         }
-        self.textures.pending_inits.clear();
-        self.textures.pending_updates.clear();
+        self.memory.textures.pending_inits.clear();
+        self.memory.textures.pending_updates.clear();
         self.post.destroy();
         // The swapchain, then the frames (which destroy what was retired),
         // then the device; `_teardown` destroys the surface and the

@@ -11,7 +11,7 @@ use crate::widgets::layout::{BUTTON_H, BUTTON_W, HeaderFooter};
 use crate::widgets::options_list::OptionEntry as _;
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::slider::Slider;
-use melon_render::output::{HdrPattern, Output};
+use melon_render::hdr::output::{HdrPattern, Output};
 use melon_settings::options::Config;
 
 use super::hdr::HdrOption;

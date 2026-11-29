@@ -5,7 +5,7 @@ use keinbonus::cicp::ColourPrimaries;
 use keinbonus::hdr::formats::{ContentLight, Hdr10, MasteringDisplay};
 use keinbonus::hdr::itm::MethodC;
 use melon_gui::screens::options::hdr::HdrStatus;
-use melon_render::output::{OutputSettings, Precision, SCENE_HEADROOM, ToneCurve};
+use melon_render::hdr::output::{OutputSettings, Precision, SCENE_HEADROOM, ToneCurve};
 use melon_settings::options::{
     Expansion, Gamut, HdrOutput, HdrSettings, OutputDepth, ToneMapping,
 };

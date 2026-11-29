@@ -97,7 +97,7 @@ pub(super) struct SetLayouts {
     pub world: Layouts,
 }
 
-/// The set layouts; the globals' comes from [`GlobalBuffers`](crate::globals::GlobalBuffers),
+/// The set layouts; the globals' comes from [`GlobalBuffers`](crate::memory::globals::GlobalBuffers),
 /// the GUI's from [`GuiUniforms`](crate::gui_uniforms::GuiUniforms).
 pub(super) fn create_set_layouts(
     layer: &majestix_vk::Device,
@@ -108,10 +108,10 @@ pub(super) fn create_set_layouts(
         texture: melon_base::gfx::texture::create_set_layout(layer)?,
         gui,
         world: Layouts {
-            table: crate::quad_table::create_layout(layer)?,
-            draws: crate::indirect::create_layout(layer)?,
+            table: crate::memory::quad_table::create_layout(layer)?,
+            draws: crate::cull::indirect::create_layout(layer)?,
             globals,
-            compact: crate::compact::create_layouts(layer)?,
+            compact: crate::memory::compact::create_layouts(layer)?,
         },
     })
 }
@@ -179,7 +179,7 @@ pub(super) fn create(
         } else {
             None
         },
-        translucent_compact: if multi_draw && crate::compact::wanted() {
+        translucent_compact: if multi_draw && crate::memory::compact::wanted() {
             Some(in_pass(
                 render_pass,
                 Mode::TranslucentTerrain,

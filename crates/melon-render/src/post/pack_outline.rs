@@ -9,9 +9,9 @@ use majestix_vk::{
     Write,
 };
 
-use super::Renderer;
-use super::gui_uniforms::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
-use super::pipeline::{Pass, PipelineDesc, depth_disabled};
+use crate::Renderer;
+use crate::gui_uniforms::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
+use crate::pipeline::{Pass, PipelineDesc, depth_disabled};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
 
@@ -59,7 +59,7 @@ pub struct Shader {
 }
 
 /// The pack's outline pipeline and the uniform blocks it reads.
-pub(super) struct PackOutline {
+pub(crate) struct PackOutline {
     pub pass: Pass,
     /// The scene's entities [`Self::prepare`] wrote, in draw order.
     drawn: Vec<usize>,

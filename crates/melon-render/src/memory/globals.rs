@@ -3,7 +3,7 @@
 use ash::vk;
 use glam::Mat4;
 
-use super::frame::WorldDraw;
+use crate::frame::WorldDraw;
 use majestix_vk::{
     Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Write,
 };
@@ -203,7 +203,7 @@ const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
 );
 
 /// A range per frame slot and the set binding it.
-pub(super) struct GlobalBuffers {
+pub(crate) struct GlobalBuffers {
     /// majestix-vk's part; given up in [`Self::destroy`], before the device goes.
     own: Option<Own>,
 }
@@ -218,7 +218,7 @@ struct Own {
 
 /// The globals' set layout, for the headless checks.
 #[cfg(test)]
-pub(super) const BINDINGS: [majestix_vk::Binding; 1] = [majestix_vk::Binding {
+pub(crate) const BINDINGS: [majestix_vk::Binding; 1] = [majestix_vk::Binding {
     binding: 0,
     ty: TYPE,
     count: 1,

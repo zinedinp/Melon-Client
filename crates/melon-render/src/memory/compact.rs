@@ -14,10 +14,10 @@ use melon_world::fluid::FluidSprites;
 use melon_world::mesh::WorldVertex;
 use melon_world::translucent_quad::TranslucentQuad;
 
-use super::Renderer;
+use crate::Renderer;
 
 /// Whether the compact quads are wanted: unless `MELON_NO_COMPACT_WATER=1`.
-pub(super) fn wanted() -> bool {
+pub(crate) fn wanted() -> bool {
     std::env::var_os("MELON_NO_COMPACT_WATER").is_none_or(|v| v != "1")
 }
 
@@ -39,7 +39,7 @@ fn storage_layout(device: &majestix_vk::Device, n: u32) -> anyhow::Result<Descri
 /// # Errors
 ///
 /// Out of memory.
-pub(super) fn create_layouts(
+pub(crate) fn create_layouts(
     device: &majestix_vk::Device,
 ) -> anyhow::Result<(DescriptorSetLayout, DescriptorSetLayout)> {
     Ok((storage_layout(device, 3)?, storage_layout(device, 2)?))
@@ -48,7 +48,7 @@ pub(super) fn create_layouts(
 /// `translucent.vert`'s `Tables`: the water sprites and `c / 255` per byte.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(super) struct Tables {
+pub(crate) struct Tables {
     pub sprites: [[f32; 4]; 3],
     pub unorm: [f32; 256],
 }
@@ -67,7 +67,7 @@ impl Tables {
 }
 
 /// What the compact quads' draws bind besides the arena.
-pub(super) struct Compact {
+pub(crate) struct Compact {
     device: majestix_vk::Device,
     pub tables_layout: DescriptorSetLayout,
     pub meshes_layout: DescriptorSetLayout,
@@ -194,7 +194,7 @@ impl Renderer {
     /// Whether translucent terrain goes up as compact quads
     /// ([`Self::upload_translucent`]); the meshes are made for it.
     pub fn compact_translucent(&self) -> bool {
-        self.compact.is_some() && self.pipelines.translucent_compact.is_some()
+        self.memory.compact.is_some() && self.pipelines.translucent_compact.is_some()
     }
 
     /// The atlas rectangles of the water textures, which compact water quads show.
@@ -203,7 +203,7 @@ impl Renderer {
     ///
     /// Out of memory.
     pub fn set_fluid_sprites(&mut self, sprites: &FluidSprites) -> anyhow::Result<()> {
-        match &mut self.compact {
+        match &mut self.memory.compact {
             Some(compact) => compact.set_sprites(&self.layer.queue, sprites),
             None => Ok(()),
         }
@@ -214,12 +214,12 @@ impl Renderer {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn upload_translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<super::TranslucentId> {
-        Ok(super::TranslucentId(self.translucent_quads.upload(quads)?))
+    pub fn upload_translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<crate::TranslucentId> {
+        Ok(crate::TranslucentId(self.memory.translucent_quads.upload(quads)?))
     }
 
     /// Frees quads from [`Self::upload_translucent`].
-    pub fn free_translucent(&mut self, quads: super::TranslucentId) {
-        self.translucent_quads.free(quads.0);
+    pub fn free_translucent(&mut self, quads: crate::TranslucentId) {
+        self.memory.translucent_quads.free(quads.0);
     }
 }

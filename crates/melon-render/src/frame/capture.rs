@@ -1,15 +1,15 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
-use super::Renderer;
+use crate::Renderer;
 use ash::vk;
 use majestix_vk::{Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot};
 
 #[derive(Default)]
-pub(super) struct Capture {
+pub(crate) struct Capture {
     requested: bool,
     /// The copy in flight and its frame slot: read once the slot comes
     /// round again, its frame then done, so nothing waits for the GPU.
-    pub(super) pending: Option<(usize, Readback)>,
+    pub(crate) pending: Option<(usize, Readback)>,
     image: Option<FrameCapture>,
     /// The same frame as an HDR output showed it.
     #[cfg(feature = "hdr")]
@@ -69,14 +69,14 @@ pub struct HdrCapture {
 
 /// The host buffer one frame was copied to, its slot's only: read in that
 /// slot's next frame, retired as it drops.
-pub(super) struct Readback {
+pub(crate) struct Readback {
     buffer: Mapped<u8>,
     /// The swapchain's size and byte order when it was copied: a resize may come before the read.
     extent: vk::Extent2D,
     bgra: bool,
     /// The HDR screenshot's copy and its image.
     #[cfg(feature = "hdr")]
-    hdr: Option<(Mapped<u8>, super::output::HdrShot)>,
+    hdr: Option<(Mapped<u8>, crate::hdr::output::HdrShot)>,
 }
 
 impl Renderer {
@@ -105,7 +105,7 @@ impl Renderer {
 
     /// Whether this frame is to be copied: one copy at a time, so a request
     /// waits for the one still on its way back.
-    pub(super) fn capturing(&mut self) -> bool {
+    pub(crate) fn capturing(&mut self) -> bool {
         if self.capture.pending.is_some() || !std::mem::take(&mut self.capture.requested) {
             return false;
         }
@@ -122,7 +122,7 @@ impl Renderer {
     /// The image a screenshot copies, `main` the frame's own: a full HDR
     /// frame's SDR image, else `main`.
     fn capture_source(&self, main: Image) -> Image {
-        match self.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
+        match self.hdr.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
             Some(&(image, _, _)) => image,
             None => main,
         }
@@ -130,15 +130,15 @@ impl Renderer {
 
     /// The format of what [`Self::capture_source`] gives.
     fn capture_format(&self) -> vk::Format {
-        match self.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
-            Some(_) => super::output::SDR_FORMAT,
+        match self.hdr.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
+            Some(_) => crate::hdr::output::SDR_FORMAT,
             None => self.swapchain.format,
         }
     }
 
     /// Records the copy of the frame's image, `main` the frame's own (in
     /// its resting layout on entry and exit).
-    pub(super) fn record_capture(
+    pub(crate) fn record_capture(
         &self,
         rec: &mut Recording<'_>,
         slot: Slot,
@@ -162,17 +162,17 @@ impl Renderer {
     /// Adds the HDR screenshot's copy to `readback`; the shot's image goes
     /// with the readback.
     #[cfg(feature = "hdr")]
-    pub(super) fn record_hdr_capture(
+    pub(crate) fn record_hdr_capture(
         &self,
         rec: &mut Recording<'_>,
         slot: Slot,
         mut readback: Readback,
-        shot: super::output::HdrShot,
+        shot: crate::hdr::output::HdrShot,
     ) -> Readback {
         // The shot rests as an attachment, the frame's resting layout.
         match self.record_copy(rec, slot, shot.image, 8) {
             Some(buffer) => readback.hdr = Some((buffer, shot)),
-            None => self.output.retire_shot(shot),
+            None => self.hdr.output.retire_shot(shot),
         }
         readback
     }
@@ -242,7 +242,7 @@ impl Renderer {
 
     /// Reads the copy in `frame`, the next of the slot that made it: its
     /// last frame, the copy's, is done.
-    pub(super) fn finish_capture(&mut self, frame: &Frame<'_>, readback: Readback) {
+    pub(crate) fn finish_capture(&mut self, frame: &Frame<'_>, readback: Readback) {
         let Readback {
             buffer,
             extent,
@@ -261,7 +261,7 @@ impl Renderer {
                     paper_white: shot.paper_white,
                     mastering: shot.mastering,
                 };
-                self.output.retire_shot(shot);
+                self.hdr.output.retire_shot(shot);
                 capture
             });
         }
@@ -274,14 +274,14 @@ impl Renderer {
     }
 
     /// Lets the copy go unread: its buffers retire as they drop.
-    pub(super) fn drop_capture(&self, readback: Option<Readback>) {
+    pub(crate) fn drop_capture(&self, readback: Option<Readback>) {
         #[cfg(feature = "hdr")]
         if let Some(Readback {
             hdr: Some((_, shot)),
             ..
         }) = readback
         {
-            self.output.retire_shot(shot);
+            self.hdr.output.retire_shot(shot);
         }
         #[cfg(not(feature = "hdr"))]
         drop(readback);

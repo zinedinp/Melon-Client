@@ -7,8 +7,8 @@ use majestix_vk::{
 };
 use numerobis::elem::Pod;
 
-use super::mesh_arena::{self, MeshArena};
-use super::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
+use crate::memory::mesh_arena::{self, MeshArena};
+use crate::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
 use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
 use melon_world::translucent_quad::TranslucentQuad;
 
@@ -37,7 +37,7 @@ const OFFSET_SIZE: u32 = 16;
 /// Bytes of one draw's [`Gathered::bounds`]: a `vec4`.
 const BOUNDS_SIZE: u32 = 16;
 /// A [`Gathered::bounds`] slot for a draw that is never culled.
-pub(super) const NO_SLOT: u32 = u32::MAX;
+pub(crate) const NO_SLOT: u32 = u32::MAX;
 /// Draws a frame's buffers hold at first.
 const MIN_DRAWS: u32 = 4096;
 
@@ -114,7 +114,7 @@ struct FrameDraws {
 
 /// The buffers [`DrawBuffers::culling_buffers`] hands out.
 #[derive(Clone, Copy)]
-pub(super) struct CullingBuffers {
+pub(crate) struct CullingBuffers {
     pub commands: majestix_vk::Buffer,
     pub bounds: majestix_vk::Buffer,
     pub keep: majestix_vk::Buffer,
@@ -125,12 +125,12 @@ pub(super) struct CullingBuffers {
 /// Which of the occlusion culling's packed copies of the commands a
 /// multi-draw reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Phase {
+pub(crate) enum Phase {
     First,
     Second,
 }
 
-pub(super) struct DrawBuffers {
+pub(crate) struct DrawBuffers {
     device: majestix_vk::Device,
     /// The offsets' set layout.
     layout: DescriptorSetLayout,
@@ -142,7 +142,7 @@ pub(super) struct DrawBuffers {
 /// Draws in a row from one block of the quad arena: one
 /// `cmd_draw_indexed_indirect`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Run {
+pub(crate) struct Run {
     pub block: u32,
     pub first: u32,
     pub count: u32,
@@ -152,7 +152,7 @@ pub(super) struct Run {
 /// the index lists: one `cmd_draw_indexed_indirect`, in their far to near
 /// order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SortedRun {
+pub(crate) struct SortedRun {
     pub vertices: u32,
     pub indices: u32,
     pub kind: vk::IndexType,
@@ -162,7 +162,7 @@ pub(super) struct SortedRun {
 
 /// The arenas the gathered draws are found in: quads, vertices, index
 /// lists, compact translucent quads.
-pub(super) type Arenas<'a> = (
+pub(crate) type Arenas<'a> = (
     &'a MeshArena<TerrainQuad>,
     &'a MeshArena<WorldVertex>,
     &'a MeshArena<u32>,
@@ -171,7 +171,7 @@ pub(super) type Arenas<'a> = (
 
 /// The terrain passes that draw indirect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pass {
+pub(crate) enum Pass {
     Solid,
     Cutout,
 }
@@ -192,7 +192,7 @@ struct Gathered {
     blocks: Vec<u32>,
     /// [`Self::finish`]'s draws per buffer, then where each buffer's go.
     places: Vec<u32>,
-    /// The world's [`super::WorldDraw::section_slots`].
+    /// The world's [`crate::WorldDraw::section_slots`].
     slots: u32,
     /// The [`SectionDraw`]s as `expand.comp` reads them: the word, and
     /// where its draws start. They follow the gathered `commands`.
@@ -319,7 +319,7 @@ impl Gathered {
 
 /// The draws of quad mesh slot `count` quads long that cover `range`, one per
 /// [`mesh_arena::QUADS_PER_DRAW`] quads: `(first quad, quads)`.
-pub(super) fn quad_draws(
+pub(crate) fn quad_draws(
     range: &std::ops::Range<u32>,
     count: u32,
 ) -> impl Iterator<Item = (u32, u32)> {
@@ -330,7 +330,7 @@ pub(super) fn quad_draws(
 }
 
 /// The `vertexOffset` that makes `gl_VertexIndex` count corners from quad `quad`.
-pub(super) fn corner_offset(quad: u32) -> i32 {
+pub(crate) fn corner_offset(quad: u32) -> i32 {
     (quad * 4) as i32
 }
 
@@ -339,7 +339,7 @@ pub(super) fn corner_offset(quad: u32) -> i32 {
 /// # Errors
 ///
 /// Out of memory.
-pub(super) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
+pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
     Ok(device.create_descriptor_set_layout(&[majestix_vk::Binding {
         binding: 0,
         ty: vk::DescriptorType::STORAGE_BUFFER,
@@ -531,9 +531,9 @@ impl DrawBuffers {
     }
 
     /// Frame `frame`'s buffers `expand.comp` reads and writes.
-    pub fn expand_buffers(&self, frame: usize) -> super::expand::ExpandBuffers {
+    pub fn expand_buffers(&self, frame: usize) -> crate::cull::expand::ExpandBuffers {
         let slot = &self.frames[frame];
-        super::expand::ExpandBuffers {
+        crate::cull::expand::ExpandBuffers {
             entries: slot.entries.handle(),
             commands: slot.commands.handle(),
             offsets: slot.offsets.handle(),

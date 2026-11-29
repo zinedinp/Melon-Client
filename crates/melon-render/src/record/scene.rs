@@ -7,9 +7,9 @@ use crate::Blending;
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     LineStyle, MeshId, RenderLayer, Renderer, SceneFrame, Sky, SkyKind, WeatherDraw, WorldDraw,
-    globals, mesh_arena, pipeline,
+    memory::globals, memory::mesh_arena, pipeline,
 };
-use crate::scene_pass::ScenePass;
+use crate::pass::scene::ScenePass;
 use ash::vk;
 use glam::{Mat4, Vec3};
 use majestix_vk::{Buffer, DescriptorSet, InPass, PipelineLayout};
@@ -355,7 +355,7 @@ impl Renderer {
     /// opaque terrain, only where its depth is still clear.
     pub(crate) fn record_sky(&self, ip: &mut InPass<'_, '_>, sky: &Sky, world: Option<&WorldDraw>) {
         if let Some(cubemap) = sky.cubemap
-            && let Some(texture) = self.textures.cubemaps.get(cubemap.0)
+            && let Some(texture) = self.memory.textures.cubemaps.get(cubemap.0)
         {
             let projection = glam::camera::rh::proj::vulkan::perspective(
                 sky.fov_y_degrees.to_radians(),
@@ -373,7 +373,7 @@ impl Renderer {
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
             );
-            let cube = self.sky_cube.0;
+            let cube = self.memory.sky_cube.0;
             ip.bind_vertex_buffers(0, &[(cube, 0)]);
             self.recording.vertex_buffer.set(cube.raw());
             ip.bind_descriptor_sets(GRAPHICS, sky_pass.layout, 0, &[texture.set], &[]);
@@ -444,7 +444,7 @@ impl Renderer {
         }
         let light = DrawLight::tint([1.0; 4]).fogged(fog);
         for line in lines {
-            let Some(slot) = self.line_meshes.slot(line.mesh.0) else {
+            let Some(slot) = self.memory.line_meshes.slot(line.mesh.0) else {
                 continue;
             };
             if slot.count == 0 {
@@ -452,7 +452,7 @@ impl Renderer {
             }
             let model = world.relative_to(line.model, line.origin);
             let eye = model.inverse().transform_point3(world.eye_fraction());
-            let (buffer, base) = self.line_meshes.location(slot);
+            let (buffer, base) = self.memory.line_meshes.location(slot);
             let offset = u64::from(base) * std::mem::size_of::<LineSegment>() as u64;
             self.push_world(ip, pass.layout, view_proj * model, eye, &light);
             ip.bind_vertex_buffers(1, &[(buffer, offset)]);
@@ -477,13 +477,13 @@ impl Renderer {
                 .iter()
                 .filter(|d| d.translucent == translucent)
             {
-                let Some(slot) = self.particle_meshes.slot(draw.mesh.0) else {
+                let Some(slot) = self.memory.particle_meshes.slot(draw.mesh.0) else {
                     continue;
                 };
                 if !self.bind_world_pipeline(ip, draw.atlas, pass) {
                     continue;
                 }
-                let (buffer, base) = self.particle_meshes.location(slot);
+                let (buffer, base) = self.memory.particle_meshes.location(slot);
                 let mvp = view_proj * world.relative_to(Mat4::IDENTITY, draw.origin);
                 self.push_world(ip, pass.layout, mvp, Vec3::ZERO, &light);
                 let offset = u64::from(base) * std::mem::size_of::<ParticleQuad>() as u64;
@@ -551,7 +551,7 @@ impl Renderer {
         atlas: TextureId,
         pass: &pipeline::Pass,
     ) -> bool {
-        let Some(texture) = self.textures.list.get(atlas.0) else {
+        let Some(texture) = self.memory.textures.list.get(atlas.0) else {
             return false;
         };
         self.bind_textured(ip, pass, &[texture.set]);
@@ -566,8 +566,8 @@ impl Renderer {
         glint: TextureId,
     ) -> bool {
         let (Some(item), Some(glint)) = (
-            self.textures.list.get(item.0),
-            self.textures.list.get(glint.0),
+            self.memory.textures.list.get(item.0),
+            self.memory.textures.list.get(glint.0),
         ) else {
             return false;
         };
@@ -581,9 +581,9 @@ impl Renderer {
         ip.bind_pipeline(pass.pipeline);
         self.recording.forget_pushes();
         ip.bind_descriptor_sets(GRAPHICS, pass.layout, 0, sets, &[]);
-        let globals = self.globals.set(self.frames.current);
+        let globals = self.memory.globals.set(self.frames.current);
         ip.bind_descriptor_sets(GRAPHICS, pass.layout, 3, &[globals], &[]);
-        ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
     }
 
     /// Binds the terrain quad pipeline for `mode` (solid, cutout or translucent).
@@ -593,7 +593,7 @@ impl Renderer {
         atlas: TextureId,
         mode: Mode,
     ) -> bool {
-        let (Some(texture), Some(table)) = (self.textures.list.get(atlas.0), &self.quad_table)
+        let (Some(texture), Some(table)) = (self.memory.textures.list.get(atlas.0), &self.memory.quad_table)
         else {
             return false;
         };
@@ -651,7 +651,7 @@ impl Renderer {
         light: &DrawLight,
         vertices: Option<&std::ops::Range<u32>>,
     ) {
-        let Some(slot) = self.meshes.slot(mesh.0) else {
+        let Some(slot) = self.memory.meshes.slot(mesh.0) else {
             return;
         };
         let vertex_count = slot.count;
@@ -659,7 +659,7 @@ impl Renderer {
         if range.is_empty() {
             return;
         }
-        let (buffer, base) = self.meshes.location(slot);
+        let (buffer, base) = self.memory.meshes.location(slot);
         self.bind_vertices(ip, buffer);
         self.push_world(ip, layout, mvp, offset, light);
         let mut quad = range.start / 4;
@@ -681,8 +681,8 @@ impl Renderer {
         light: &DrawLight,
     ) {
         let (Some(template), Some(pieces)) = (
-            self.meshes.slot(weather.template.0),
-            self.meshes.slot(weather.pieces.0),
+            self.memory.meshes.slot(weather.template.0),
+            self.memory.meshes.slot(weather.pieces.0),
         ) else {
             return;
         };
@@ -691,8 +691,8 @@ impl Renderer {
         if quads == 0 || instances == 0 {
             return;
         }
-        let (buffer, base) = self.meshes.location(template);
-        let (piece_buffer, piece_base) = self.meshes.location(pieces);
+        let (buffer, base) = self.memory.meshes.location(template);
+        let (piece_buffer, piece_base) = self.memory.meshes.location(pieces);
         self.bind_vertices(ip, buffer);
         let offset = u64::from(piece_base) * std::mem::size_of::<WorldVertex>() as u64;
         ip.bind_vertex_buffers(1, &[(piece_buffer, offset)]);
