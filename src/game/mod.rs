@@ -591,6 +591,11 @@ impl InWorld {
         self.level.set_cutout_leaves(on);
     }
 
+    /// The "Entity Shadows" option.
+    pub fn set_entity_shadows(&mut self, on: bool) {
+        self.entity_meshes.shadows.set_shown(on);
+    }
+
     /// Translucent faces as the renderer's compact quads
     /// ([`melon_render::Renderer::compact_translucent`]).
     pub fn set_compact_translucent(&mut self, on: bool) {

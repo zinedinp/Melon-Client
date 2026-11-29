@@ -102,6 +102,7 @@ fn reads_back_what_it_writes() {
         high_contrast_block_outline: true,
         attack_indicator: AttackIndicator::Hotbar,
         particles: ParticleStatus::Decreased,
+        entity_shadows: false,
         resource_packs: vec!["vanilla".to_owned(), "file/Faithful 32x.zip".to_owned()],
         incompatible_resource_packs: vec!["file/Old \"Pack\"".to_owned()],
     };
@@ -221,6 +222,7 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.clouds, CloudStatus::Fast);
     assert_eq!(config.cloud_range, 32);
     assert_eq!(config.weather_radius, 5);
+    assert!(!config.entity_shadows);
     GraphicsPreset::Fabulous.apply(&mut config);
     assert_eq!(
         (
@@ -235,6 +237,7 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.clouds, CloudStatus::Fancy);
     assert_eq!(config.cloud_range, 128);
     assert_eq!(config.weather_radius, 10);
+    assert!(config.entity_shadows);
     let before = config.clone();
     GraphicsPreset::Custom.apply(&mut config);
     assert_eq!(config, before);

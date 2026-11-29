@@ -139,6 +139,8 @@ pub struct Config {
     pub attack_indicator: AttackIndicator,
     /// `Options.particles`: how many particles show.
     pub particles: ParticleStatus,
+    /// `Options.entityShadows`.
+    pub entity_shadows: bool,
     /// `Options.resourcePacks`.
     pub resource_packs: Vec<String>,
     /// `Options.incompatibleResourcePacks`.
@@ -198,6 +200,7 @@ impl Default for Config {
             high_contrast_block_outline: false,
             attack_indicator: AttackIndicator::Crosshair,
             particles: ParticleStatus::All,
+            entity_shadows: true,
             resource_packs: vec!["vanilla".to_owned()],
             incompatible_resource_packs: Vec::new(),
         }

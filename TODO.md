@@ -72,6 +72,43 @@ The cutout terrain is the largest GPU pass (0.55-0.6 ms in `rise` and
   sampler, RGSS or anisotropic by the filtering option; Melon samples
   NEAREST), chunk fade-in (`ChunkVisibility`).
 
+### Memory
+
+RSS is the whole process; the segment heap gives freed memory back.
+
+- **Mesh arena blocks** hold their peak (VRAM through resizable BAR, not
+  RAM) until a whole 64 MiB block empties. Smaller blocks, or moving
+  meshes out of sparse blocks: a section remembers which block its quads
+  are in, so its draw records would move with them (majestix's
+  "Defragmentation").
+- **The integrated server** (~450-520 MiB of heap) grows while terrain
+  generates; Pumpkin's side, not Melon's.
+
+### Vulkan leftovers
+
+Everything after `Device::adopt` goes through majestix-vk; what is still
+not clean:
+
+- **Shader modules make callers unsafe.** `create_shader_module` is
+  unsafe (SPIR-V validity), so `PipelineDesc::build`, `ui::create_all`,
+  `PackOutline::create`, `set_blit`, `set_gui_shaders` and
+  `set_outline_pack_shader` carry it upwards. A SPIR-V type made once
+  where the bytes come from (build-time `include_bytes!`, shaderc output)
+  would keep one unsafe per source (majestix: a `Spirv` newtype).
+- **Raw instance queries after adopt**: format properties
+  (`find_depth_format`, the menu blur's blit check) and surface formats
+  (`choose_surface_format`, `hdr/output.rs` through the `Renderer`'s own
+  `surface_loader`). majestix: `Device::format_properties`, the
+  presenter's surface formats.
+- **Raw handles as keys**: `vk::Buffer` in the bind cache
+  (`record::Recording`), `QuadSets`, compact pairs and
+  `MeshArena::take_destroyed` (only `quad_meshes`' result is used);
+  majestix's `Buffer` is `Eq + Hash` already. `pipeline::cache` keeps a
+  global list keyed by the raw `vk::Device`.
+- **`PostGpu::destroy` waits for the device** although all it frees
+  retires.
+- **The GPU tests** copy one texture without `TRANSFER_SRC` raw.
+
 ### Code audit leftovers
 
 From `notes/code-audit.md` (2026-11-24), not rechecked since:

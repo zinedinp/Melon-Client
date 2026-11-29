@@ -525,6 +525,11 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.particles.id().to_string(),
     },
     OptionKey {
+        name: "entityShadows",
+        read: |c, v| c.entity_shadows = flag(v),
+        write: |c| c.entity_shadows.to_string(),
+    },
+    OptionKey {
         name: "bobView",
         read: |c, v| c.bob_view = flag(v),
         write: |c| c.bob_view.to_string(),

@@ -31,6 +31,7 @@ pub enum VideoOption {
     CutoutLeaves,
     Clouds,
     Particles,
+    EntityShadows,
     CloudRange,
     WeatherRadius,
     EntityDistance,
@@ -66,6 +67,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::SmoothLighting,
             VideoOption::Clouds,
             VideoOption::Particles,
+            VideoOption::EntityShadows,
             VideoOption::CloudRange,
             VideoOption::CutoutLeaves,
             VideoOption::WeatherRadius,
@@ -232,6 +234,7 @@ impl VideoOption {
             Self::CaveCulling => config.cull.occlusion = !config.cull.occlusion,
             Self::Clouds => config.clouds = config.clouds.next(),
             Self::Particles => config.particles = config.particles.next(),
+            Self::EntityShadows => config.entity_shadows = !config.entity_shadows,
             Self::GuiScale => {
                 config.gui_scale = if config.gui_scale >= max_gui_scale {
                     0
@@ -254,6 +257,7 @@ impl VideoOption {
                 | Self::CutoutLeaves
                 | Self::Clouds
                 | Self::Particles
+                | Self::EntityShadows
                 | Self::CloudRange
                 | Self::WeatherRadius
                 | Self::EntityDistance
@@ -295,6 +299,9 @@ impl VideoOption {
                 "options.particles",
                 lang.get(config.particles.caption_key()),
             ),
+            Self::EntityShadows => {
+                on_off_label(lang, "options.entityShadows", config.entity_shadows)
+            }
             Self::CloudRange => {
                 let value = lang.format("options.chunks", &[&config.cloud_range.to_string()]);
                 value_label(lang, "options.renderCloudsDistance", &value)

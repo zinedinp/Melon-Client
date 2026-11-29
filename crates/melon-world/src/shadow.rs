@@ -122,6 +122,7 @@ fn piece(
     let z1 = z0 + 1.0;
     let u = |world_x: f32| -(world_x - feet.x) / 2.0 / radius + 0.5;
     let v = |world_z: f32| -(world_z - feet.z) / 2.0 / radius + 0.5;
+    // Vanilla's corner order, an upward face: the pipeline culls back faces.
     geometry::push_quad(
         out,
         [
@@ -131,7 +132,7 @@ fn piece(
             ([x1, y_top, z0], [u(x1), v(z0)]),
         ],
         [1.0; 3],
-        true,
+        false,
     );
     let start = out.len().saturating_sub(4);
     for vertex in &mut out[start..] {
@@ -162,6 +163,21 @@ mod tests {
         let verts = quads(&level, feet, camera, PLAYER_RADIUS, 1.0, ShadowLight::DAY);
         assert!(!verts.is_empty(), "expected shadow quads on the floor");
         assert!(verts.len().is_multiple_of(4));
+    }
+
+    #[test]
+    fn shadow_quads_face_up() {
+        let level = flat_world(15);
+        let feet = Vec3::new(8.3, 64.0, 8.6);
+        let camera = feet + Vec3::new(0.0, 1.62, 4.0);
+        let verts = quads(&level, feet, camera, 1.5, 1.0, ShadowLight::DAY);
+        assert!(!verts.is_empty());
+        for quad in verts.chunks(4) {
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(quad[i].pos));
+            // Wound as the other upward faces (a fluid's top), which the
+            // back-face culling keeps.
+            assert!((b - a).cross(c - a).y > 0.0, "a shadow quad faces down");
+        }
     }
 
     #[test]

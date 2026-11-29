@@ -26,6 +26,8 @@ struct Shadow {
 #[derive(Default)]
 pub struct ShadowMeshes {
     by_caster: FxHashMap<i32, Shadow>,
+    /// The "Entity Shadows" option is off.
+    off: bool,
 }
 
 /// What the frame's shadows share: the ground they fall on, its light, the
@@ -50,7 +52,8 @@ impl ShadowMeshes {
         (radius, strength): (f32, f32),
         out: &mut Vec<EntityDraw>,
     ) {
-        if radius <= 0.0 || strength <= 0.0 {
+        // `extractShadow`: none at all with the option off.
+        if self.off || radius <= 0.0 || strength <= 0.0 {
             return;
         }
         let shadow = self.by_caster.entry(caster).or_insert_with(|| Shadow {
@@ -105,6 +108,12 @@ impl ShadowMeshes {
                 glint: melon_render::Glint::None,
             });
         }
+    }
+
+    /// The "Entity Shadows" option; with it off the next
+    /// [`Self::end_frame`] frees every shadow.
+    pub fn set_shown(&mut self, on: bool) {
+        self.off = !on;
     }
 
     /// Frees the shadows of casters not drawn since the last call.
