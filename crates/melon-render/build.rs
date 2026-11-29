@@ -109,6 +109,12 @@ fn main() {
         "terrain_indirect.vert",
         &["INDIRECT"],
     );
+    // The translucent terrain from compact quads, and the GPU test of their
+    // vertices.
+    println!("cargo:rerun-if-changed=../../shaders/translucent_quad.glsl");
+    compile_shader("../../shaders/translucent.vert", &out_dir, "vertex");
+    compile_shader("../../shaders/translucent_check.comp", &out_dir, "compute");
+    compile_shader("../../shaders/unorm_check.comp", &out_dir, "compute");
     // Those multi-draws, expanded per visible section from its record.
     compile_shader("../../shaders/expand.comp", &out_dir, "compute");
     // Occlusion culling of those multi-draws: the depth pyramid, the phase 1

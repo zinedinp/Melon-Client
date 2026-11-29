@@ -239,6 +239,7 @@ fn main() -> anyhow::Result<()> {
     let context = MeshContext {
         smooth_lighting: true,
         cutout_leaves: true,
+        compact_translucent: false,
         models: &models,
         fluids: &fluids,
         min_y: melon_world::dimension::Height::OVERWORLD.min_y,
@@ -833,7 +834,7 @@ fn encode_light(out: &mut Vec<u8>, light: &ChunkLight) {
         let mut empty = 0u64;
         for (i, layer) in layers.iter().enumerate() {
             match layer {
-                LightSection::Data(_) => data |= 1 << i,
+                LightSection::Data(_) | LightSection::Uniform(_) => data |= 1 << i,
                 LightSection::Empty => empty |= 1 << i,
             }
         }
@@ -846,10 +847,11 @@ fn encode_light(out: &mut Vec<u8>, light: &ChunkLight) {
         out.extend_from_slice(&bytes[..len]);
     };
     let arrays = |out: &mut Vec<u8>, layers: &[LightSection]| {
-        let data: Vec<_> = layers
+        let data: Vec<[u8; 2048]> = layers
             .iter()
             .filter_map(|l| match l {
-                LightSection::Data(d) => Some(d),
+                LightSection::Data(d) => Some(**d),
+                LightSection::Uniform(level) => Some([level | level << 4; 2048]),
                 LightSection::Empty => None,
             })
             .collect();

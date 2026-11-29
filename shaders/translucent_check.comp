@@ -1,0 +1,69 @@
+#version 460
+
+// `vk_check`'s test of `translucent_quad.glsl`: every corner of `count`
+// compact quads as the shader makes it, eight words a vertex (position,
+// UV as bits, RGBA bytes, light coordinates), for the CPU's to compare.
+
+layout(local_size_x = 64) in;
+
+struct Corner {
+    float x, y, z;
+    uint uv;
+    uint color;
+    uint face;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer QuadTable {
+    Corner corners[];
+} table;
+
+layout(std430, set = 0, binding = 1) readonly buffer QuadUvs {
+    vec2 uvs[];
+} table_uv;
+
+layout(std430, set = 0, binding = 2) readonly buffer Tables {
+    vec4 sprites[3];
+    float unorm[256];
+} tables;
+
+layout(std430, set = 0, binding = 3) readonly buffer Quads {
+    uint words[];
+} quads;
+
+layout(std430, set = 0, binding = 4) writeonly buffer Results {
+    uint words[];
+} results;
+
+layout(push_constant) uniform Push {
+    vec4 cardinal_a;
+    vec4 cardinal_b;
+    uint count;
+} pc;
+
+float translucent_cardinal(uint face) {
+    return face < 4u ? pc.cardinal_a[face] : pc.cardinal_b[face - 4u];
+}
+
+#include "translucent_quad.glsl"
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count * 4u) {
+        return;
+    }
+    uint q = i >> 2;
+    uint words[8];
+    for (uint w = 0u; w < 8u; w++) {
+        words[w] = quads.words[q * 8u + w];
+    }
+    TranslucentVertex v = translucent_vertex(words, i & 3u);
+    uint at = i * 8u;
+    results.words[at] = floatBitsToUint(v.pos.x);
+    results.words[at + 1u] = floatBitsToUint(v.pos.y);
+    results.words[at + 2u] = floatBitsToUint(v.pos.z);
+    results.words[at + 3u] = floatBitsToUint(v.uv.x);
+    results.words[at + 4u] = floatBitsToUint(v.uv.y);
+    results.words[at + 5u] = v.color.r | (v.color.g << 8) | (v.color.b << 16) | (v.color.a << 24);
+    results.words[at + 6u] = v.light.x | (v.light.y << 8);
+    results.words[at + 7u] = 0u;
+}

@@ -2868,6 +2868,7 @@ dependencies = [
  "melon-core",
  "melon-world",
  "numerobis",
+ "pumpkin-data",
  "raw-window-handle",
  "rustc-hash",
  "serde_json",
@@ -2876,7 +2877,7 @@ dependencies = [
 
 [[package]]
 name = "melon-settings"
-version = "0.11.6+mc26.3"
+version = "0.11.7+mc26.3"
 dependencies = [
  "melon-assets",
  "melon-audio",

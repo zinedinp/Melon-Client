@@ -89,18 +89,29 @@ impl Renderer {
             {
                 occlusion.prepare(current, indirect.slots(), buffers)?;
             }
+            if let Some(compact) = &mut self.compact
+                && indirect.sorted_compact()
+            {
+                let (quads, orders) = (&self.translucent_quads, &self.index_lists);
+                compact.sync_pairs(indirect.sorted_runs().iter().filter_map(|run| {
+                    quads
+                        .block_buffer(run.vertices)
+                        .zip(orders.block_buffer(run.indices))
+                }))?;
+            }
         }
         Ok(())
     }
 
     /// The mesh arenas, as the frame handles them alike.
-    fn arenas(&mut self) -> [&mut dyn super::mesh_arena::Uploads; 5] {
+    fn arenas(&mut self) -> [&mut dyn super::mesh_arena::Uploads; 6] {
         [
             &mut self.meshes,
             &mut self.quad_meshes,
             &mut self.particle_meshes,
             &mut self.line_meshes,
             &mut self.index_lists,
+            &mut self.translucent_quads,
         ]
     }
 
@@ -143,7 +154,12 @@ impl Renderer {
         if let Some(indirect) = &mut self.indirect {
             match frame.scene.and_then(|s| s.world.as_ref()) {
                 Some(world) => {
-                    let arenas = (&self.quad_meshes, &self.meshes, &self.index_lists);
+                    let arenas = (
+                        &self.quad_meshes,
+                        &self.meshes,
+                        &self.index_lists,
+                        &self.translucent_quads,
+                    );
                     indirect.gather(world, arenas);
                 }
                 None => indirect.clear(),
@@ -262,6 +278,7 @@ impl Renderer {
         self.index_lists.take_destroyed();
         self.particle_meshes.take_destroyed();
         self.line_meshes.take_destroyed();
+        self.translucent_quads.take_destroyed();
         for buffer in self.quad_meshes.take_destroyed() {
             self.quad_sets.forget(buffer);
         }

@@ -96,6 +96,8 @@ pub(super) struct MeshQueue {
     flat_lighting: bool,
     /// The "See-Through Leaves" option is off: leaves are opaque.
     opaque_leaves: bool,
+    /// Translucent faces as compact quads ([`MeshContext::compact_translucent`]).
+    compact_translucent: bool,
     /// The "Chunk Builder" option.
     chunk_builder: ChunkBuilder,
     /// Rebuilds handed out in a row (`SectionTaskDynamicQueue`'s quota).
@@ -138,6 +140,15 @@ impl MeshQueue {
             return;
         }
         self.opaque_leaves = !on;
+        self.queue_all();
+    }
+
+    /// Whether the renderer takes translucent faces as compact quads.
+    pub fn set_compact_translucent(&mut self, on: bool) {
+        if self.compact_translucent == on {
+            return;
+        }
+        self.compact_translucent = on;
         self.queue_all();
     }
 
@@ -275,6 +286,7 @@ impl MeshQueue {
                     chunks: neighborhood_of(chunks, column),
                     smooth_lighting: !self.flat_lighting,
                     cutout_leaves: !self.opaque_leaves,
+                    compact_translucent: self.compact_translucent,
                     cardinal,
                     camera,
                     tints: tints.clone(),
@@ -340,6 +352,7 @@ impl MeshQueue {
                 chunks: neighborhood_of(chunks, (pos.0, pos.2)),
                 smooth_lighting: !self.flat_lighting,
                 cutout_leaves: !self.opaque_leaves,
+                compact_translucent: self.compact_translucent,
                 cardinal,
                 camera,
                 tints: tints.clone(),

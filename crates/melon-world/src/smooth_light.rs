@@ -183,6 +183,7 @@ impl Levels<'_> {
         let top = sky && has_skylight;
         match usize::try_from(slot).ok().and_then(|i| layers.get(i)) {
             Some(LightSection::Data(data)) => Levels::Nibbles(data),
+            Some(LightSection::Uniform(level)) => Levels::One(*level),
             Some(LightSection::Empty) if top && slot as usize + 1 == layers.len() => {
                 Levels::One(15)
             }

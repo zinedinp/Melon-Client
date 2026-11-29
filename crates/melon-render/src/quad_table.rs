@@ -36,7 +36,8 @@ impl Renderer {
     /// table it replaces retires: frames in flight still read it.
     pub fn set_quad_table(&mut self, corners: &[WorldVertex]) -> anyhow::Result<()> {
         let layer = &self.layer.device;
-        let mut corners: Vec<QuadCorner> = corners.iter().map(|&v| v.into()).collect();
+        let vertices = corners;
+        let mut corners: Vec<QuadCorner> = vertices.iter().map(|&v| v.into()).collect();
         if corners.is_empty() {
             corners.push(QuadCorner::default());
         }
@@ -64,6 +65,9 @@ impl Renderer {
         if let Some(old) = self.quad_table.replace(QuadTable { buffer, set }) {
             layer.retire(old.set);
             layer.retire(old.buffer);
+        }
+        if let Some(compact) = &mut self.compact {
+            compact.set_table(&self.layer.queue, buffer, vertices)?;
         }
         Ok(())
     }

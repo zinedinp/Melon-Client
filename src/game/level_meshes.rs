@@ -1,14 +1,13 @@
 //! The level's terrain on the GPU (vanilla `LevelRenderer`'s section meshes).
 
 use std::collections::{HashSet, VecDeque};
-use std::ops::Range;
 
 use glam::{DVec3, IVec3, Vec3};
 
 use melon_core::math::{ChunkMap, SECTION_SIZE, radix, section_coord};
 use melon_render::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, Renderer, SectionCull, SectionDraw, SectionRecord,
-    TerrainMesh,
+    TerrainMesh, TranslucentId,
 };
 use melon_world::block::direction::Direction;
 use melon_world::block_entity::BlockEntities;
@@ -19,7 +18,8 @@ use melon_world::dimension::Height;
 use melon_world::level::{FinishedMesh, Level};
 use melon_world::mesh::TerrainQuad;
 use melon_world::mesh::WorldVertex;
-use melon_world::terrain::{self, LayerMesh, SectionMesh, TranslucentMesh};
+use melon_world::terrain::{self, LayerMesh, SectionMesh, SortState, TranslucentMesh};
+use melon_world::translucent_quad::TranslucentQuad;
 
 /// How many mesh bytes go to the GPU per frame at most.
 const UPLOAD_BUDGET: usize = 16 << 20;
@@ -35,6 +35,8 @@ trait MeshSink {
     fn quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId>;
     fn vertices(&mut self, vertices: &[WorldVertex]) -> anyhow::Result<MeshId>;
     fn indices(&mut self, list: &[u32]) -> anyhow::Result<IndexMeshId>;
+    /// Compact translucent quads ([`Renderer::upload_translucent`]).
+    fn translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<TranslucentId>;
     /// Frees a mesh, both lists of a sorted one.
     fn free(&mut self, mesh: TerrainMesh);
     fn free_indices(&mut self, list: IndexMeshId);
@@ -57,6 +59,10 @@ impl MeshSink for Renderer {
         self.upload_indices(list)
     }
 
+    fn translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<TranslucentId> {
+        self.upload_translucent(quads)
+    }
+
     fn free(&mut self, mesh: TerrainMesh) {
         match mesh {
             TerrainMesh::Quads(id) => self.free_quads(id),
@@ -64,6 +70,10 @@ impl MeshSink for Renderer {
             TerrainMesh::Sorted { vertices, indices } => {
                 self.free_mesh(vertices);
                 self.free_indices(indices);
+            }
+            TerrainMesh::Compact { quads, order } => {
+                self.free_translucent(quads);
+                self.free_indices(order);
             }
         }
     }
@@ -97,6 +107,10 @@ impl<F: FnMut() -> usize> MeshSink for Headless<F> {
         Ok(IndexMeshId((self.0)()))
     }
 
+    fn translucent(&mut self, _: &[TranslucentQuad]) -> anyhow::Result<TranslucentId> {
+        Ok(TranslucentId((self.0)()))
+    }
+
     fn free(&mut self, _: TerrainMesh) {}
 
     fn free_indices(&mut self, _: IndexMeshId) {}
@@ -111,37 +125,75 @@ impl<F: FnMut() -> usize> MeshSink for Headless<F> {
 /// A section's solid or cutout quads on the GPU, by facing group.
 struct QuadLayer {
     mesh: QuadMeshId,
-    groups: [Range<u32>; terrain::FACINGS],
+    /// Where each facing group ends; they follow one another from 0, and a
+    /// section has fewer than `u16::MAX` quads (six faces of 4096 blocks).
+    ends: [u16; terrain::FACINGS],
     /// The quad block `mesh` lies in.
     block: u16,
 }
 
 impl QuadLayer {
     fn ends(&self) -> [u32; terrain::FACINGS] {
-        self.groups.clone().map(|group| group.end)
+        self.ends.map(u32::from)
     }
 }
 
-/// A section's translucent faces on the GPU, and the list they came from.
+/// Where a section's translucent faces are on the GPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TranslucentGpu {
+    Vertices(MeshId),
+    /// Compact quads ([`Renderer::compact_translucent`]), their list an order.
+    Compact(TranslucentId),
+}
+
+/// A section's translucent faces on the GPU, and their centroids to sort
+/// them again by.
 struct Translucent {
-    /// Uploaded once; a sort uploads only the index list.
-    mesh: MeshId,
+    /// Uploaded once; a sort uploads only the index list (or order).
+    mesh: TranslucentGpu,
     indices: IndexMeshId,
-    faces: TranslucentMesh,
+    order: SortState,
     /// `TranslucencyPointOfView`.
     view: IVec3,
     /// The camera's block when they were sorted.
     block: IVec3,
 }
 
-/// One section's meshes; `None` for a layer with nothing to draw.
+impl Translucent {
+    /// Its meshes as the renderer names them.
+    fn terrain_mesh(&self) -> TerrainMesh {
+        match self.mesh {
+            TranslucentGpu::Vertices(vertices) => TerrainMesh::Sorted {
+                vertices,
+                indices: self.indices,
+            },
+            TranslucentGpu::Compact(quads) => TerrainMesh::Compact {
+                quads,
+                order: self.indices,
+            },
+        }
+    }
+
+    /// Sorts the faces far to near from `eye` into `list`, an index list
+    /// or an order as the mesh takes it.
+    fn sort(&mut self, eye: glam::Vec3, list: &mut Vec<u32>) {
+        match self.mesh {
+            TranslucentGpu::Vertices(_) => self.order.sort(eye, list),
+            TranslucentGpu::Compact(_) => self.order.sort_order(eye, list),
+        }
+    }
+}
+
+/// One section's meshes; `None` for a layer with nothing to draw. Every
+/// section up to a column's top has one, so it stays small: the translucent
+/// faces, which few sections have, are boxed.
 #[derive(Default)]
 struct SectionMeshes {
     solid: Option<QuadLayer>,
     cutout: Option<QuadLayer>,
     /// Lava vertices and their count.
     lava: Option<(MeshId, u32)>,
-    translucent: Option<Translucent>,
+    translucent: Option<Box<Translucent>>,
 }
 
 impl SectionMeshes {
@@ -175,7 +227,9 @@ impl SectionMeshes {
             let mesh = MeshSink::quads(sink, &layer.items)?;
             Ok(Some(QuadLayer {
                 mesh,
-                groups: layer.groups,
+                ends: layer.groups.map(|group| {
+                    u16::try_from(group.end).expect("fewer quads than six faces of a section's blocks")
+                }),
                 block: MeshSink::quad_block(sink, mesh),
             }))
         };
@@ -188,26 +242,40 @@ impl SectionMeshes {
             ));
         }
         let mut faces = built.translucent;
-        if !faces.vertices.is_empty() {
+        if !faces.is_empty() {
             if faces.indices.is_empty() {
-                faces.sort(faces.sorted_from);
+                faces.sort(faces.order.sorted_from);
             }
-            let eye = faces.sorted_from.as_dvec3() + terrain::section_corner(pos, built.base_y);
-            let mesh = sink.vertices(&faces.vertices)?;
-            let indices = match sink.indices(&faces.indices) {
-                Ok(indices) => indices,
+            let TranslucentMesh {
+                vertices,
+                quads,
+                indices,
+                order,
+            } = faces;
+            let eye = order.sorted_from.as_dvec3() + terrain::section_corner(pos, built.base_y);
+            let indices_id = sink.indices(&indices)?;
+            let uploaded = if quads.is_empty() {
+                sink.vertices(&vertices).map(TranslucentGpu::Vertices)
+            } else {
+                sink.translucent(&quads).map(TranslucentGpu::Compact)
+            };
+            // The faces and the list are on the GPU now: only the centroids stay.
+            drop((vertices, quads, indices));
+            let indices = indices_id;
+            let mesh = match uploaded {
+                Ok(mesh) => mesh,
                 Err(e) => {
-                    sink.free(TerrainMesh::Vertices(mesh));
+                    sink.free_indices(indices);
                     return Err(e);
                 }
             };
-            self.translucent = Some(Translucent {
+            self.translucent = Some(Box::new(Translucent {
                 mesh,
                 indices,
                 view: point_of_view(section_of_eye(eye, built.base_y), pos),
                 block: eye.floor().as_ivec3(),
-                faces,
-            });
+                order,
+            }));
         }
         Ok(())
     }
@@ -227,10 +295,7 @@ impl SectionMeshes {
             sink.free(TerrainMesh::Vertices(mesh));
         }
         if let Some(translucent) = self.translucent {
-            sink.free(TerrainMesh::Sorted {
-                vertices: translucent.mesh,
-                indices: translucent.indices,
-            });
+            sink.free(translucent.terrain_mesh());
         }
     }
 }
@@ -247,6 +312,8 @@ struct QuadRuns {
 
 /// No mesh: the layer has nothing to draw.
 const NO_MESH: u32 = u32::MAX;
+/// In [`SectionDraws::translucent`]'s count: the mesh is compact quads.
+const COMPACT: u32 = 1 << 31;
 
 impl QuadRuns {
     const NONE: Self = Self {
@@ -273,7 +340,8 @@ struct SectionDraws {
     cutout: QuadRuns,
     /// Mesh and vertex count, [`NO_MESH`] for none.
     lava: (u32, u32),
-    /// Mesh, index list and vertex count, [`NO_MESH`] for none.
+    /// Mesh, index list and vertex count, [`NO_MESH`] for none; the count
+    /// with [`COMPACT`] set for compact quads.
     translucent: (u32, u32, u32),
     /// Its occlusion culling slot ([`SectionCull::slot`]) while it has solid
     /// or cutout quads, [`NO_MESH`] otherwise.
@@ -304,11 +372,12 @@ impl SectionDraws {
                 .translucent
                 .as_ref()
                 .map_or((NO_MESH, NO_MESH, 0), |t| {
-                    (
-                        mesh_index(t.mesh.0),
-                        mesh_index(t.indices.0),
-                        t.faces.vertices.len() as u32,
-                    )
+                    let vertices = t.order.quad_count() as u32 * 4;
+                    let (mesh, count) = match t.mesh {
+                        TranslucentGpu::Vertices(mesh) => (mesh.0, vertices),
+                        TranslucentGpu::Compact(quads) => (quads.0, vertices | COMPACT),
+                    };
+                    (mesh_index(mesh), mesh_index(t.indices.0), count)
                 }),
             slot: NO_MESH,
         }
@@ -467,6 +536,8 @@ pub struct LevelMeshes {
     seen_translucent: Vec<SectionPos>,
     /// The sections' occlusion culling slots.
     slots: Slots,
+    /// The index list a resort makes, reused.
+    sort_list: Vec<u32>,
 }
 
 impl Default for LevelMeshes {
@@ -484,6 +555,7 @@ impl Default for LevelMeshes {
             spare_sections: Vec::new(),
             seen_translucent: Vec::new(),
             slots: Slots::default(),
+            sort_list: Vec::new(),
         }
     }
 }
@@ -582,6 +654,10 @@ impl LevelMeshes {
         };
         let column = self.columns.entry((pos.0, pos.2));
         if column.sections.len() <= y {
+            // Exactly as many as the column has so far: it grows a section
+            // at a time while it meshes, then stays.
+            column.sections.reserve_exact(y + 1 - column.sections.len());
+            column.draws.reserve_exact(y + 1 - column.draws.len());
             column.sections.resize_with(y + 1, SectionMeshes::default);
             column.draws.resize_with(y + 1, SectionDraws::default);
         }
@@ -702,7 +778,7 @@ impl LevelMeshes {
             return false;
         };
         if translucent
-            .faces
+            .order
             .camera_crossed_a_face(terrain::sort_eye(eye, pos, self.min_y))
         {
             return true;
@@ -722,14 +798,14 @@ impl LevelMeshes {
         self.columns
             .get(&(x, z))
             .and_then(|column| column.sections.get(y as usize))
-            .and_then(|section| section.translucent.as_ref())
+            .and_then(|section| section.translucent.as_deref())
     }
 
     fn translucent_mut(&mut self, (x, y, z): SectionPos) -> Option<&mut Translucent> {
         self.columns
             .get_mut(&(x, z))
             .and_then(|column| column.sections.get_mut(y as usize))
-            .and_then(|section| section.translucent.as_mut())
+            .and_then(|section| section.translucent.as_deref_mut())
     }
 
     /// Sorts one section's translucent faces from `eye` and uploads their
@@ -742,20 +818,27 @@ impl LevelMeshes {
         camera: IVec3,
     ) -> usize {
         let min_y = self.min_y;
+        let mut list = std::mem::take(&mut self.sort_list);
+        let Some(translucent) = self.translucent_mut(pos) else {
+            self.sort_list = list;
+            return 0;
+        };
+        translucent.sort(terrain::sort_eye(eye, pos, min_y), &mut list);
+        translucent.view = point_of_view(camera, pos);
+        translucent.block = eye.floor().as_ivec3();
+        let uploaded = sink.indices(&list);
+        self.sort_list = list;
         let Some(translucent) = self.translucent_mut(pos) else {
             return 0;
         };
-        translucent.faces.sort(terrain::sort_eye(eye, pos, min_y));
-        translucent.view = point_of_view(camera, pos);
-        translucent.block = eye.floor().as_ivec3();
-        match sink.indices(&translucent.faces.indices) {
+        match uploaded {
             Ok(indices) => {
                 sink.free_indices(std::mem::replace(&mut translucent.indices, indices));
             }
             Err(e) => melon_base::warn!("Translucent mesh not resorted: {e:#}"),
         }
         let (quads, indices) = (
-            translucent.faces.quad_count(),
+            translucent.order.quad_count(),
             mesh_index(translucent.indices.0),
         );
         if let Some(draws) = self
@@ -1026,16 +1109,22 @@ fn cull_columns<'c>(
                 };
                 out.solid.push(distance, draw, (draw.vertex_count(), 1));
             }
-            let (vertices, indices, count) = section.translucent;
-            if vertices != NO_MESH {
+            let (mesh, indices, count) = section.translucent;
+            if mesh != NO_MESH {
                 out.seen_translucent.push((cx, y as i32, cz));
+                let (mesh, range) = if count & COMPACT == 0 {
+                    let vertices = MeshId(mesh as usize);
+                    let indices = IndexMeshId(indices as usize);
+                    (TerrainMesh::Sorted { vertices, indices }, 0..count)
+                } else {
+                    let quads = TranslucentId(mesh as usize);
+                    let order = IndexMeshId(indices as usize);
+                    (TerrainMesh::Compact { quads, order }, 0..(count & !COMPACT) / 4)
+                };
                 let draw = ChunkDraw {
-                    mesh: TerrainMesh::Sorted {
-                        vertices: MeshId(vertices as usize),
-                        indices: IndexMeshId(indices as usize),
-                    },
+                    mesh,
                     origin: vertices_origin,
-                    range: (0..count).into(),
+                    range: range.into(),
                     cull: None,
                 };
                 out.translucent
@@ -1401,6 +1490,7 @@ impl BlockEntityMeshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
     use melon_core::util::xorshift::XorShift;
 
     #[test]
@@ -1706,10 +1796,7 @@ mod tests {
             [[0.0, y, 0.0], [0.0, y, 1.0], [1.0, y, 1.0], [1.0, y, 0.0]]
                 .map(|p| WorldVertex::new(p, [0.0, 0.0], [1.0; 3]))
         };
-        let mut faces = TranslucentMesh {
-            vertices: [quad(low), quad(high)].concat(),
-            ..TranslucentMesh::default()
-        };
+        let mut faces = TranslucentMesh::new([quad(low), quad(high)].concat());
         faces.sort(terrain::sort_eye(eye, pos, Height::OVERWORLD.min_y));
         FinishedMesh {
             pos,
@@ -1728,11 +1815,14 @@ mod tests {
             .translucent
             .as_ref()
             .unwrap();
-        translucent
-            .faces
-            .sorted_quads()
-            .iter()
-            .map(|q| q[0].pos[1])
+        // The last sort again, from the same eye: the same order.
+        let mut order = translucent.order.clone();
+        let mut list = Vec::new();
+        order.sort(order.sorted_from, &mut list);
+        let quads = order.quad_count() as u32;
+        melon_world::mesh::quads_of_index_list(&list, quads * 4)
+            .into_iter()
+            .map(|q| order.centroid(q as usize).y)
             .collect()
     }
 

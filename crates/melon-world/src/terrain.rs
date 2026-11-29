@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use glam::{DVec3, Vec3};
-use melon_core::math::{radix, section_to_block};
+use melon_core::math::section_to_block;
 
 use crate::block::offset;
 use crate::block::skip_rendering;
@@ -14,7 +14,10 @@ use crate::chunk::{BLOCKS_PER_SECTION, Chunk, Section};
 use crate::culling::occlusion::SectionPos;
 use crate::culling::visgraph::{self, VisibilitySet};
 use crate::fluid::{self, FluidSprites};
-use crate::mesh::{TerrainQuad, WorldVertex as Vertex, quad_index_list};
+use crate::mesh::{TerrainQuad, WorldVertex as Vertex};
+pub use crate::sort_state::SortState;
+use crate::sort_state::quad_centroid;
+pub use crate::translucent_quad::{FluidFace, TranslucentQuad};
 use crate::smooth_light::{LightCache, flat_corners, smooth_corners};
 
 /// A chunk and the eight around it.
@@ -152,47 +155,63 @@ impl<T> Default for LayerMesh<T> {
     }
 }
 
-/// A section's translucent faces, block faces and water together, as plain
-/// vertices from the section's corner ([`section_corner`]).
+/// A section's translucent faces, block faces and water together, from
+/// the section's corner ([`section_corner`]) until they are uploaded; then
+/// only [`Self::order`] stays. Plain vertices, or with
+/// [`MeshContext::compact_translucent`] [`TranslucentQuad`]s.
 #[derive(Clone, Default)]
 pub struct TranslucentMesh {
     /// In the order they were meshed, which every sort's ties keep (as
     /// `MeshData.SortState`'s centroids do).
     pub vertices: Vec<Vertex>,
-    /// What draws the quads far to near from [`Self::sorted_from`]
-    /// ([`quad_index_list`]); empty until sorted.
+    /// The compact quads instead, in the same order.
+    pub quads: Vec<TranslucentQuad>,
+    /// What draws the quads far to near from the last sort's eye: the
+    /// vertices' index list ([`crate::mesh::quad_index_list`]), or the
+    /// compact quads' order ([`SortState::sort_order`]); empty until sorted.
     pub indices: Vec<u32>,
-    /// The eye ([`sort_eye`]) they were last sorted from.
-    pub sorted_from: Vec3,
-    /// The box around every quad's centroid, from the last sort; `None`
-    pub centroids: Option<(Vec3, Vec3)>,
+    /// Each quad's centroid, what sorting needs.
+    pub order: SortState,
 }
 
 impl TranslucentMesh {
-    pub fn quad_count(&self) -> usize {
-        self.vertices.len() / 4
+    pub fn new(vertices: Vec<Vertex>) -> Self {
+        Self {
+            order: SortState::of(&vertices),
+            vertices,
+            ..Self::default()
+        }
     }
 
-    /// `VertexSorting.byDistance`: the quads far to near from `eye`, those
-    /// at one distance in the order they were meshed (`IntArrays.mergeSort`
-    /// is stable). Sorts one `u64` per quad ([`far_first_key`], radix sort
-    /// for many) into [`Self::indices`]; the vertices stay where they are.
+    /// Compact quads and each one's centroid.
+    pub fn compact(quads: Vec<TranslucentQuad>, centroids: &[Vec3]) -> Self {
+        Self {
+            order: SortState::of_centroids(centroids.iter().copied(), centroids.len()),
+            quads,
+            ..Self::default()
+        }
+    }
+
+    /// Whether it holds compact quads.
+    pub fn is_compact(&self) -> bool {
+        !self.quads.is_empty()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    pub fn quad_count(&self) -> usize {
+        self.order.quad_count()
+    }
+
+    /// [`SortState::sort`] (or [`SortState::sort_order`]) into [`Self::indices`].
     pub fn sort(&mut self, eye: Vec3) {
-        SORTING.with_borrow_mut(|Sorting { keys, scratch }| {
-            let (quads, _) = self.vertices.as_chunks::<4>();
-            let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-            keys.clear();
-            keys.extend(quads.iter().enumerate().map(|(index, quad)| {
-                let centroid = quad_centroid(quad);
-                (low, high) = (low.min(centroid), high.max(centroid));
-                far_first_key(distance_squared(eye, centroid), index)
-            }));
-            radix::sort(keys, scratch);
-            let order = keys.iter().map(|&key| key as u32);
-            quad_index_list(order, self.vertices.len() as u32, &mut self.indices);
-            self.sorted_from = eye;
-            self.centroids = Some((low, high));
-        });
+        if self.is_compact() {
+            self.order.sort_order(eye, &mut self.indices);
+        } else {
+            self.order.sort(eye, &mut self.indices);
+        }
     }
 
     /// The quads in drawing order, as [`Self::indices`] puts them.
@@ -204,52 +223,10 @@ impl TranslucentMesh {
             .collect()
     }
 
-    /// Whether `eye` and [`Self::sorted_from`] sit on opposite sides of any
-    /// TODO(perf): recomputes every quad's centroid from the vertices each
-    /// time. Keep the centroids as structure of arrays from the last sort,
-    /// then test 8/16 at once (miraculix, as `section_cull`).
+    /// [`SortState::camera_crossed_a_face`].
     pub fn camera_crossed_a_face(&self, eye: Vec3) -> bool {
-        let delta = self.sorted_from - eye;
-        if delta.abs().max_element() < 1e-5 {
-            return false;
-        }
-        if let Some((low, high)) = self.centroids {
-            let (from, to) = (self.sorted_from.min(eye), self.sorted_from.max(eye));
-            if (0..3).all(|axis| high[axis] <= from[axis] || low[axis] >= to[axis]) {
-                return false;
-            }
-        }
-        let (quads, _) = self.vertices.as_chunks::<4>();
-        quads.iter().any(|quad| {
-            let c = quad_centroid(quad);
-            (0..3).any(|axis| (self.sorted_from[axis] - c[axis]) * (eye[axis] - c[axis]) < 0.0)
-        })
+        self.order.camera_crossed_a_face(eye)
     }
-}
-
-/// [`TranslucentMesh::sort`]'s buffers, kept per thread (the mesher's and
-/// the render thread's resorts) so a sort allocates nothing once warm.
-#[derive(Default)]
-struct Sorting {
-    keys: Vec<u64>,
-    scratch: Vec<u64>,
-}
-
-thread_local! {
-    static SORTING: std::cell::RefCell<Sorting> = std::cell::RefCell::default();
-}
-
-/// `MeshData.decodeQuadCentroids`.
-fn quad_centroid(quad: &[Vertex; 4]) -> Vec3 {
-    (Vec3::from_array(quad[0].pos) + Vec3::from_array(quad[2].pos)) * 0.5
-}
-
-/// JOML's `Vector3f.distanceSquared`, rounded as it rounds:
-/// `dx * dx + (dy * dy + dz * dz)` (its `Math.fma` is a plain multiply and
-/// add unless `joml.useMathFma` is set).
-fn distance_squared(eye: Vec3, point: Vec3) -> f32 {
-    let d = eye - point;
-    d.x * d.x + (d.y * d.y + d.z * d.z)
 }
 
 /// Section `(x, s, z)`'s lowest corner (`SectionPos.origin`), `s` counted
@@ -266,14 +243,6 @@ pub fn section_corner((x, s, z): SectionPos, min_y: i32) -> DVec3 {
 /// corner, subtracted in `f64` and only then rounded.
 pub fn sort_eye(camera: DVec3, pos: SectionPos, min_y: i32) -> Vec3 {
     (camera - section_corner(pos, min_y)).as_vec3()
-}
-
-/// A quad's place in the far-to-near order, as one integer: the squared
-/// distance's bits flipped on top (a non-negative float orders like its
-/// bits, and NaN past infinity as `Floats.compare` puts it), the quad's
-/// index below, which keeps ties in order.
-fn far_first_key(distance: f32, index: usize) -> u64 {
-    u64::from(!distance.to_bits()) << 32 | index as u64
 }
 
 /// One section's terrain, ready to upload.
@@ -310,7 +279,7 @@ impl SectionMesh {
         self.solid.items.is_empty()
             && self.cutout.items.is_empty()
             && self.lava.items.is_empty()
-            && self.translucent.vertices.is_empty()
+            && self.translucent.is_empty()
     }
 
     /// Vertices per layer (solid, cutout, translucent), four per quad.
@@ -318,7 +287,7 @@ impl SectionMesh {
         [
             self.solid.items.len() * 4 + self.lava.items.len(),
             self.cutout.items.len() * 4,
-            self.translucent.vertices.len(),
+            self.translucent.quad_count() * 4,
         ]
     }
 
@@ -326,7 +295,9 @@ impl SectionMesh {
     pub fn bytes(&self) -> usize {
         let quads = self.solid.items.len() + self.cutout.items.len();
         let vertices = self.lava.items.len() + self.translucent.vertices.len();
-        quads * std::mem::size_of::<TerrainQuad>() + vertices * std::mem::size_of::<Vertex>()
+        quads * std::mem::size_of::<TerrainQuad>()
+            + vertices * std::mem::size_of::<Vertex>()
+            + std::mem::size_of_val(self.translucent.quads.as_slice())
     }
 }
 
@@ -345,6 +316,9 @@ pub struct MeshContext<'a> {
     pub cutout_leaves: bool,
     /// The dimension's face shading relative to the default.
     pub cardinal: [f32; 6],
+    /// Translucent faces as [`TranslucentQuad`]s, not vertices
+    /// ([`TranslucentMesh::compact`]).
+    pub compact_translucent: bool,
     /// Biome colours and the blend radius.
     pub tints: &'a TintSettings,
 }
@@ -385,15 +359,70 @@ impl<T: Copy> LayerBuilder<T> {
 struct Builders {
     quads: [LayerBuilder<TerrainQuad>; 2],
     lava: LayerBuilder<Vertex>,
-    translucent: Vec<Vertex>,
+    translucent: TranslucentBuilder,
     light: LightCache,
 }
 
 impl Builders {
-    fn start(&mut self) {
+    fn start(&mut self, compact: bool) {
         self.quads.iter_mut().for_each(LayerBuilder::start);
         self.lava.start();
-        self.translucent.clear();
+        self.translucent.start(compact);
+    }
+}
+
+/// The translucent faces being built: vertices, or compact quads and each
+/// one's centroid, which the vertices would have had.
+#[derive(Default)]
+struct TranslucentBuilder {
+    compact: bool,
+    vertices: Vec<Vertex>,
+    quads: Vec<TranslucentQuad>,
+    centroids: Vec<Vec3>,
+}
+
+impl TranslucentBuilder {
+    fn start(&mut self, compact: bool) {
+        self.compact = compact;
+        self.vertices.clear();
+        self.quads.clear();
+        self.centroids.clear();
+    }
+
+    /// A block face, from the section's corner (`local_y` its bottom), as
+    /// `SectionCompiler` places them.
+    fn block(&mut self, models: &BlockModels, quad: TerrainQuad, local_y: i32, cardinal: &[f32; 6]) {
+        let vertices = models.quad_vertices(quad, [0, -local_y, 0], cardinal);
+        if self.compact {
+            self.centroids.push(quad_centroid(&vertices));
+            let offset = crate::block::offset::unpack(quad.offset());
+            self.quads.push(TranslucentQuad::block(quad, offset));
+        } else {
+            self.vertices.extend(vertices);
+        }
+    }
+
+    /// The faces, exactly sized.
+    fn finish(&self) -> TranslucentMesh {
+        if self.compact {
+            TranslucentMesh::compact(self.quads.clone(), &self.centroids)
+        } else {
+            TranslucentMesh::new(self.vertices.clone())
+        }
+    }
+}
+
+impl fluid::FluidOut for TranslucentBuilder {
+    fn face(&mut self, corners: [([f32; 3], [f32; 2]); 4], color: [f32; 3], face: &FluidFace) {
+        if self.compact {
+            // A back is wound 0, 3, 2, 1: its first and third corner stay.
+            let [(a, _), _, (c, _), _] = corners;
+            self.centroids
+                .push((Vec3::from_array(a) + Vec3::from_array(c)) * 0.5);
+            self.quads.push(TranslucentQuad::fluid(face));
+        } else {
+            self.vertices.face(corners, color, face);
+        }
     }
 }
 
@@ -446,7 +475,7 @@ pub fn mesh_section(neighborhood: &Neighborhood, s: usize, context: &MeshContext
             }
         };
         BUILDERS.with_borrow_mut(|builders| {
-            builders.start();
+            builders.start(context.compact_translucent);
             let rows = SectionRows::of(section, context.models);
             let visibility = visgraph::compute_rows(&rows.solid);
             fill_section(builders, neighborhood, context, s, &rows);
@@ -455,10 +484,7 @@ pub fn mesh_section(neighborhood: &Neighborhood, s: usize, context: &MeshContext
                 solid,
                 cutout,
                 lava: builders.lava.finish(),
-                translucent: TranslucentMesh {
-                    vertices: builders.translucent.clone(),
-                    ..TranslucentMesh::default()
-                },
+                translucent: builders.translucent.finish(),
                 visibility,
                 base_y: context.min_y,
             }
@@ -615,12 +641,7 @@ fn fill_section(
                             quad.layer
                         };
                         if chunk_layer == ChunkLayer::Translucent {
-                            // From the section's corner, as `SectionCompiler` places them.
-                            translucent.extend(context.models.quad_vertices(
-                                terrain,
-                                [0, -local_y, 0],
-                                &context.cardinal,
-                            ));
+                            translucent.block(context.models, terrain, local_y, &context.cardinal);
                             continue;
                         }
                         let layer = &mut quad_builders[chunk_layer as usize];
@@ -761,6 +782,7 @@ mod tests {
         assert_eq!(facing_group(Vec3::new(1.0, 1.0, 0.0).normalize()), SLANTED);
     }
     use crate::mesh::CornerLight;
+    use crate::sort_state::quad_centroid;
 
     const STONE: u16 = 1;
 
@@ -797,10 +819,16 @@ mod tests {
     }
 
     fn build_with(neighborhood: &Neighborhood, cutout_leaves: bool) -> Option<Built> {
+        build_on(neighborhood, cutout_leaves, false)
+    }
+
+    /// [`build_with`], the translucent faces as compact quads when `compact`.
+    fn build_on(neighborhood: &Neighborhood, cutout_leaves: bool, compact: bool) -> Option<Built> {
         let (models, fluids) = test_models()?;
         let context = MeshContext {
             smooth_lighting: true,
             cutout_leaves,
+            compact_translucent: compact,
             models,
             fluids: &fluids,
             min_y: 0,
@@ -1186,6 +1214,7 @@ mod tests {
         let context = MeshContext {
             smooth_lighting: true,
             cutout_leaves: true,
+            compact_translucent: false,
             models,
             fluids: &fluids,
             min_y: chunk.min_y(),
@@ -1356,10 +1385,7 @@ mod tests {
             [[0.0, y, 0.0], [0.0, y, 1.0], [1.0, y, 1.0], [1.0, y, 0.0]]
                 .map(|p| Vertex::new(p, [0.0, 0.0], [1.0; 3]))
         };
-        let mut faces = TranslucentMesh {
-            vertices: [quad(8.888_889), quad(9.0)].concat(),
-            ..TranslucentMesh::default()
-        };
+        let mut faces = TranslucentMesh::new([quad(8.888_889), quad(9.0)].concat());
         faces.sort(Vec3::new(0.5, 8.95, 0.5));
         assert!(faces.camera_crossed_a_face(Vec3::new(0.5, 8.5, 0.5)));
         assert!(!faces.camera_crossed_a_face(Vec3::new(0.5, 8.96, 0.5)));
@@ -1369,11 +1395,8 @@ mod tests {
         assert!(faces.camera_crossed_a_face(Vec3::new(0.5, 8.95, 0.5)));
         faces.sort(Vec3::new(40.0, 30.0, -20.0));
         assert!(!faces.camera_crossed_a_face(Vec3::new(45.0, 31.0, -25.0)));
-        let unsorted = TranslucentMesh {
-            vertices: faces.vertices.clone(),
-            sorted_from: Vec3::new(0.5, 8.95, 0.5),
-            ..TranslucentMesh::default()
-        };
+        let mut unsorted = TranslucentMesh::new(faces.vertices.clone());
+        unsorted.order.sorted_from = Vec3::new(0.5, 8.95, 0.5);
         assert!(unsorted.camera_crossed_a_face(Vec3::new(0.5, 8.5, 0.5)));
     }
 
@@ -1390,21 +1413,123 @@ mod tests {
             let vertices: Vec<Vertex> = (0..12)
                 .map(|_| Vertex::new([random(), random(), random()], [0.0, 0.0], [1.0; 3]))
                 .collect();
-            let mut faces = TranslucentMesh {
-                vertices,
-                ..TranslucentMesh::default()
-            };
+            let mut faces = TranslucentMesh::new(vertices);
             faces.sort(Vec3::new(random(), random(), random()));
             let eye = Vec3::new(random(), random(), random());
-            let full = TranslucentMesh {
-                centroids: None,
-                ..faces.clone()
-            };
-            assert_eq!(
-                faces.camera_crossed_a_face(eye),
-                full.camera_crossed_a_face(eye)
-            );
+            let from = faces.order.sorted_from;
+            let (quads, _) = faces.vertices.as_chunks::<4>();
+            let full = (from - eye).abs().max_element() >= 1e-5
+                && quads.iter().any(|quad| {
+                    let c = quad_centroid(quad);
+                    (0..3).any(|axis| (from[axis] - c[axis]) * (eye[axis] - c[axis]) < 0.0)
+                });
+            assert_eq!(faces.camera_crossed_a_face(eye), full);
         }
+    }
+
+    /// A vertex's fields, the floats as bits.
+    type VertexBits = ([u32; 3], [u32; 2], [u8; 4], [u8; 2], u8);
+
+    /// Every field of every vertex, the floats as bits.
+    fn vertex_bits(vertices: &[Vertex]) -> Vec<VertexBits> {
+        vertices
+            .iter()
+            .map(|v| (v.pos.map(f32::to_bits), v.uv.map(f32::to_bits), v.color, v.light, v.face))
+            .collect()
+    }
+
+    /// The compact quads draw what the vertices draw: decoded as the shader
+    /// decodes them, every vertex bit for bit, the same centroids, and so
+    /// every sort the same order.
+    #[test]
+    fn compact_translucent_quads_decode_to_the_vertex_path() {
+        use pumpkin_data::Block;
+        let Some((models, fluids)) = test_models() else {
+            return;
+        };
+        let water = |level: usize| Block::WATER.states[level].id.as_u16();
+        let id = |block: &Block| block.default_state.id.as_u16();
+        let mut pool = Vec::new();
+        for x in 3..6 {
+            for z in 3..6 {
+                pool.push((x, 4, z, water(0)));
+            }
+        }
+        let mut slope = vec![(8, 4, 8, water(0)), (8, 5, 8, id(&Block::ICE))];
+        for (i, x) in (9..15).enumerate() {
+            slope.push((x, 4, 8, water(i + 1)));
+            slope.push((x, 4, 9, water((i + 2).min(7))));
+        }
+        slope.push((8, 4, 9, id(&Block::GLASS)));
+        slope.push((7, 4, 8, id(&Block::OAK_LEAVES)));
+        let mut fall = vec![(2, 5, 2, water(0)), (2, 4, 2, id(&Block::STONE))];
+        for y in 6..10 {
+            fall.push((2, y, 2, water(8)));
+        }
+        let boundary = vec![
+            (5, 15, 5, water(0)),
+            (5, 16, 5, water(0)),
+            (6, 15, 5, water(3)),
+            (6, 16, 6, id(&Block::RED_STAINED_GLASS)),
+        ];
+        let blocks = vec![
+            (1, 1, 1, id(&Block::GLASS)),
+            (2, 1, 1, id(&Block::ICE)),
+            (3, 1, 1, id(&Block::BLUE_STAINED_GLASS_PANE)),
+            (4, 1, 1, id(&Block::SLIME_BLOCK)),
+            (5, 1, 1, id(&Block::HONEY_BLOCK)),
+        ];
+        let mut tested = 0;
+        let world_y = |y: i32| crate::dimension::Height::OVERWORLD.light_min_y() + 16 + y;
+        for scene in [pool, slope, fall, boundary, blocks] {
+            let mut light = crate::chunk::ChunkLight::default();
+            for y in 0..32 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        light.set_layer(false, x, world_y(y), z, ((x + y) % 16) as u8);
+                        light.set_layer(true, x, world_y(y), z, ((z + 3 * y) % 16) as u8);
+                    }
+                }
+            }
+            let chunk = chunk_with_light(&scene, light);
+            let neighborhood = Neighborhood::alone(&chunk);
+            let (Some(plain), Some(compact)) = (
+                build_on(&neighborhood, true, false),
+                build_on(&neighborhood, true, true),
+            ) else {
+                return;
+            };
+            for (a, b) in plain.sections.iter().zip(&compact.sections) {
+                let (mut a, mut b) = (a.translucent.clone(), b.translucent.clone());
+                assert_eq!(a.quad_count(), b.quad_count());
+                assert!(b.vertices.is_empty() && (b.is_compact() || b.is_empty()));
+                let decoded: Vec<Vertex> = b
+                    .quads
+                    .iter()
+                    .flat_map(|q| q.vertices(models, &fluids, &[1.0; 6]))
+                    .collect();
+                assert_eq!(vertex_bits(&a.vertices), vertex_bits(&decoded));
+                assert_eq!(a.order, b.order);
+                let n = a.quad_count() as u32;
+                for eye in [
+                    Vec3::new(4.5, 9.0, 4.5),
+                    Vec3::new(-3.0, 4.6, 8.5),
+                    Vec3::new(8.0, 4.0, 20.0),
+                ] {
+                    a.sort(eye);
+                    b.sort(eye);
+                    let unpacked: Vec<u32> = b
+                        .indices
+                        .iter()
+                        .flat_map(|&w| [w & 0xFFFF, w >> 16])
+                        .take(n as usize)
+                        .collect();
+                    assert_eq!(crate::mesh::quads_of_index_list(&a.indices, n * 4), unpacked);
+                }
+                tested += a.quad_count();
+            }
+        }
+        assert!(tested > 100, "{tested} quads");
     }
 
     /// Quads with centroids on a coarse grid (many ties), from a seed.
@@ -1467,10 +1592,7 @@ mod tests {
             (17000, 8),
         ] {
             let vertices = grid_quads(count, seed);
-            let mut mesh = TranslucentMesh {
-                vertices: vertices.clone(),
-                ..TranslucentMesh::default()
-            };
+            let mut mesh = TranslucentMesh::new(vertices.clone());
             for eye in [
                 Vec3::new(8.25, 70.5, 8.75),
                 Vec3::new(-3.1, 2.0, 40.0),

@@ -52,10 +52,14 @@ pub mod section;
 pub mod section_decode;
 pub mod shadow;
 pub mod sky;
+pub mod sort_state;
 pub mod smooth_light;
 pub mod terrain;
+pub mod translucent_quad;
 pub mod texture_animation;
 pub mod transparency;
 pub mod weather;
+#[cfg(target_arch = "aarch64")]
+pub mod aarch64;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;

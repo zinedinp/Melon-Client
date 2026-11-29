@@ -234,6 +234,11 @@ impl Level {
         self.meshing.set_cutout_leaves(on);
     }
 
+    /// Translucent faces as the renderer's compact quads; changing it remeshes everything.
+    pub fn set_compact_translucent(&mut self, on: bool) {
+        self.meshing.set_compact_translucent(on);
+    }
+
     /// The "Chunk Builder" option.
     pub fn set_chunk_builder(&mut self, builder: ChunkBuilder) {
         self.meshing.set_chunk_builder(builder);
@@ -514,7 +519,12 @@ impl Level {
         let has_light = usize::try_from(slot)
             .ok()
             .and_then(|i| layer.get(i))
-            .is_some_and(|l| matches!(l, crate::chunk::LightSection::Data(_)));
+            .is_some_and(|l| {
+                matches!(
+                    l,
+                    crate::chunk::LightSection::Data(_) | crate::chunk::LightSection::Uniform(_)
+                )
+            });
         if !has_light {
             return "2";
         }

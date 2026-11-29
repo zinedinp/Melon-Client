@@ -174,6 +174,9 @@ impl Renderer {
         let particle_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Instances, mesh_memory)?;
         let line_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Instances, mesh_memory)?;
         let index_lists = MeshArena::new(&layer, &queue, &ring, Kind::Indices, mesh_memory)?;
+        let translucent_quads = MeshArena::new(&layer, &queue, &ring, Kind::Quads, mesh_memory)?;
+        let compact = (pipelines.translucent_compact.is_some() && indirect.is_some())
+            .then(|| super::compact::Compact::new(&layer, layouts.world.compact));
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let quad_sets = super::quad_table::QuadSets::new(&layer, layouts.world.table);
         let gpu_timer = super::gpu_timer::GpuTimer::new(
@@ -270,6 +273,8 @@ impl Renderer {
             particle_meshes,
             line_meshes,
             index_lists,
+            translucent_quads,
+            compact,
             quad_table: None,
             gpu_timer,
             indirect,
@@ -296,10 +301,15 @@ impl Renderer {
 
         renderer.textures.white = renderer.load_texture(&white)?;
         melon_base::info!(
-            "renderer: terrain draws {}{}",
+            "renderer: terrain draws {}{}{}",
             renderer.terrain_path().name(),
             if renderer.expand.is_some() {
                 ", expanded on the GPU"
+            } else {
+                ""
+            },
+            if renderer.compact_translucent() {
+                ", translucent as compact quads"
             } else {
                 ""
             }

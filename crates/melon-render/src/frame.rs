@@ -422,6 +422,7 @@ impl ChunkDraw {
         match self.mesh {
             TerrainMesh::Quads(_) => len * 4,
             TerrainMesh::Vertices(_) | TerrainMesh::Sorted { .. } => len,
+            TerrainMesh::Compact { .. } => len * 4,
         }
     }
 }
@@ -488,6 +489,11 @@ pub enum TerrainMesh {
     Sorted {
         vertices: MeshId,
         indices: IndexMeshId,
+    },
+    /// The same as compact quads, drawn in the order of `order`.
+    Compact {
+        quads: crate::TranslucentId,
+        order: IndexMeshId,
     },
 }
 

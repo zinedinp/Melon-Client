@@ -116,7 +116,8 @@ impl Renderer {
         }
         let rest = rest
             && !(mode == Mode::TranslucentTerrain
-                && self.draw_sorted_multi(ip, world, view_proj, light));
+                && (self.draw_compact_multi(ip, world, view_proj, light)
+                    || self.draw_sorted_multi(ip, world, view_proj, light)));
         let mut bound: Option<bool> = None;
         let mut own_indices = false;
         // The sorted meshes' index buffer last bound: most share an arena block.
@@ -157,6 +158,9 @@ impl Renderer {
                     own_indices |=
                         self.draw_sorted_mesh(ip, (vertices, indices), at, &light, &mut index);
                 }
+                // Only as multi-draws: a frame whose list mixes them with
+                // vertex meshes (while the meshes are made again) leaves them out.
+                TerrainMesh::Compact { .. } => {}
             }
         }
         if own_indices {
@@ -165,6 +169,64 @@ impl Renderer {
         }
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.mark(&self.device, label) };
+    }
+
+    /// The translucent sections as gathered multi-draws of compact quads
+    /// (see [`super::super::super::compact`]), far to near; whether it drew them.
+    fn draw_compact_multi(
+        &self,
+        ip: &mut InPass<'_, '_>,
+        world: &WorldDraw,
+        view_proj: Mat4,
+        light: &DrawLight,
+    ) -> bool {
+        let (Some(indirect), Some(pass), Some(compact)) = (
+            &self.indirect,
+            &self.pipelines.translucent_compact,
+            &self.compact,
+        ) else {
+            return false;
+        };
+        if !indirect.sorted_ready() || !indirect.sorted_compact() {
+            return false;
+        }
+        let runs = indirect.sorted_runs();
+        let (Some((commands, draws)), Some(tables)) =
+            (indirect.sorted(self.frames.current), compact.set)
+        else {
+            return false;
+        };
+        if !self.bind_world_pipeline(ip, world.atlas, pass) {
+            return false;
+        }
+        let layout = pass.layout;
+        let graphics = vk::PipelineBindPoint::GRAPHICS;
+        ip.bind_descriptor_sets(graphics, layout, 1, &[tables, draws], &[]);
+        self.push_world(
+            ip,
+            layout,
+            view_proj,
+            Vec3::ZERO,
+            &light.fogged(FogInput::Chunk),
+        );
+        let stride = super::super::super::indirect::COMMAND_SIZE;
+        for run in runs {
+            let (Some(quads), Some(orders)) = (
+                self.translucent_quads.block_buffer(run.vertices),
+                self.index_lists.block_buffer(run.indices),
+            ) else {
+                continue;
+            };
+            let Some(set) = compact.pair(quads.raw(), orders.raw()) else {
+                continue;
+            };
+            ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
+            let offset = u64::from(run.first) * u64::from(stride);
+            ip.draw_indexed_indirect(commands, offset, run.count, stride);
+        }
+        // Set 4 holds other buffers now than the terrain's quads.
+        self.recording.quads.set(vk::Buffer::null());
+        true
     }
 
     /// The translucent sections as gathered multi-draws (see
@@ -181,7 +243,7 @@ impl Renderer {
         else {
             return false;
         };
-        if !indirect.sorted_ready() {
+        if !indirect.sorted_ready() || indirect.sorted_compact() {
             return false;
         }
         let runs = indirect.sorted_runs();

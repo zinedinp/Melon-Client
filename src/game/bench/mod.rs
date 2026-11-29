@@ -26,6 +26,10 @@ const EXPECTED_SHARE: f32 = 0.7;
 const LOAD_TIMEOUT_TICKS: u32 = 3000;
 /// How far from the player the `sound` phase's sounds are, in blocks.
 const SOUND_DISTANCE: f64 = 6.0;
+/// `--hold fly` climbs straight up to this height first, then flies: over
+/// every peak and below the build limit, so it goes on through new chunks
+/// for as long as it runs.
+const HELD_FLIGHT_Y: f64 = 300.0;
 /// What the `sound` phase plays, in turn.
 const SOUNDS: [&str; 5] = [
     "block.stone.break",
@@ -334,8 +338,10 @@ impl BenchDriver {
             }
             Phase::Fly => {
                 player.set_rotation(self.yaw, 0.0);
-                input.forward = 1.0;
-                input.sprint = true;
+                let climbing = self.hold == Some(Phase::Fly) && player.feet().y < HELD_FLIGHT_Y;
+                input.jump = climbing;
+                input.forward = if climbing { 0.0 } else { 1.0 };
+                input.sprint = !climbing;
             }
             Phase::Sound => {
                 let event = SOUNDS[self.ticks as usize % SOUNDS.len()];

@@ -138,6 +138,7 @@ fn main() -> anyhow::Result<()> {
     let context = MeshContext {
         smooth_lighting: true,
         cutout_leaves: true,
+        compact_translucent: false,
         models: &models,
         fluids: &fluids,
         min_y: -64,
@@ -264,6 +265,7 @@ fn main() -> anyhow::Result<()> {
     let flat_context = MeshContext {
         smooth_lighting: false,
         cutout_leaves: true,
+        compact_translucent: false,
         ..context
     };
     let mut flat_times = Vec::new();

@@ -311,6 +311,16 @@ impl BlockModels {
             (base[1] + y as i32) as f32 + oy,
             (base[2] + z as i32) as f32 + oz,
         ];
+        self.corner_vertices(quad, at, cardinal)
+    }
+
+    /// [`Self::quad_vertices`] from the block's corner `at`, offset included.
+    pub fn corner_vertices(
+        &self,
+        quad: TerrainQuad,
+        at: [f32; 3],
+        cardinal: &[f32; 6],
+    ) -> [WorldVertex; 4] {
         let mut i = 0;
         self.corners[quad.index() as usize].map(|v| {
             let corner = quad.corner(i);

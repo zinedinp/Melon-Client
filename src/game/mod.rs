@@ -591,6 +591,12 @@ impl InWorld {
         self.level.set_cutout_leaves(on);
     }
 
+    /// Translucent faces as the renderer's compact quads
+    /// ([`melon_render::Renderer::compact_translucent`]).
+    pub fn set_compact_translucent(&mut self, on: bool) {
+        self.level.set_compact_translucent(on);
+    }
+
     /// The "Chunk Builder" option.
     pub fn set_chunk_builder(&mut self, builder: melon_settings::options::ChunkBuilder) {
         self.level.set_chunk_builder(builder);

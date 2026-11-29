@@ -15,10 +15,13 @@ pub fn nibble(data: &[u8; LIGHT_NIBBLES], index: usize) -> u8 {
     data[index >> 1] >> ((index & 1) * 4) & 15
 }
 
-/// One 16³ light layer: empty (all 0) or packed nibbles (`DataLayer`).
+/// One 16³ light layer: empty (all 0), one level everywhere (open sky,
+/// all 15: no 2 KiB kept for it), or packed nibbles (`DataLayer`).
 #[derive(Clone, Debug)]
 pub enum LightSection {
     Empty,
+    /// The same level `1..=15` everywhere.
+    Uniform(u8),
     Data(Arc<[u8; LIGHT_NIBBLES]>),
 }
 
@@ -27,14 +30,24 @@ impl LightSection {
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
         match self {
             Self::Empty => 0,
+            Self::Uniform(level) => *level,
             Self::Data(data) => nibble(data, y * 256 + z * 16 + x),
         }
     }
 
     /// A `DataLayer` from the wire.
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        if bytes.len() != LIGHT_NIBBLES || bytes.iter().all(|&b| b == 0) {
+        let Some(&first) = bytes.first() else {
             return Self::Empty;
+        };
+        if bytes.len() != LIGHT_NIBBLES {
+            return Self::Empty;
+        }
+        if first & 15 == first >> 4 && bytes.iter().all(|&b| b == first) {
+            return match first & 15 {
+                0 => Self::Empty,
+                level => Self::Uniform(level),
+            };
         }
         match Arc::<[u8]>::from(bytes).try_into() {
             Ok(data) => Self::Data(data),
@@ -53,6 +66,16 @@ impl LightSection {
             Self::Empty => {
                 let mut data = [0u8; LIGHT_NIBBLES];
                 data[i] = if even { value } else { value << 4 };
+                *self = Self::Data(Arc::new(data));
+            }
+            Self::Uniform(level) if *level == value => {}
+            Self::Uniform(level) => {
+                let mut data = [*level | *level << 4; LIGHT_NIBBLES];
+                data[i] = if even {
+                    (data[i] & 0xF0) | value
+                } else {
+                    (data[i] & 0x0F) | (value << 4)
+                };
                 *self = Self::Data(Arc::new(data));
             }
             Self::Data(data) => {
@@ -186,7 +209,7 @@ impl ChunkLight {
 
     fn sky_at_slot(&self, slot: usize, x: usize, y: usize, z: usize) -> u8 {
         match &self.sky[slot] {
-            LightSection::Data(_) => self.sky[slot].get(x, y, z),
+            LightSection::Data(_) | LightSection::Uniform(_) => self.sky[slot].get(x, y, z),
             LightSection::Empty if self.has_skylight && slot + 1 == self.sky.len() => 15,
             LightSection::Empty => 0,
         }
@@ -418,6 +441,22 @@ impl Chunk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layer_of_one_level_keeps_no_array() {
+        let sky = LightSection::from_bytes(&[0xFF; LIGHT_NIBBLES]);
+        assert!(matches!(sky, LightSection::Uniform(15)));
+        assert_eq!(sky.get(3, 9, 15), 15);
+        assert!(matches!(LightSection::from_bytes(&[0; LIGHT_NIBBLES]), LightSection::Empty));
+        // Two levels a byte: not one level.
+        assert!(matches!(LightSection::from_bytes(&[0x5A; LIGHT_NIBBLES]), LightSection::Data(_)));
+        let mut lit = LightSection::from_bytes(&[0x77; LIGHT_NIBBLES]);
+        lit.set(1, 2, 3, 7);
+        assert!(matches!(lit, LightSection::Uniform(7)), "the same level keeps it");
+        lit.set(1, 2, 3, 4);
+        assert_eq!((lit.get(1, 2, 3), lit.get(0, 2, 3), lit.get(15, 15, 15)), (4, 7, 7));
+        assert!(matches!(lit, LightSection::Data(_)));
+    }
 
     #[test]
     fn nibble_round_trip_and_filled_sky() {

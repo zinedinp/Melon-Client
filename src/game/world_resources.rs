@@ -347,6 +347,7 @@ impl WorldResources {
             colormaps,
         } = baked.unwrap_or_else(|| Baked::new(assets.root(), renderer.max_texture_side()));
         renderer.set_quad_table(models.quad_corners())?;
+        renderer.set_fluid_sprites(&fluids)?;
         let models = std::sync::Arc::new(models);
         let block_atlas = renderer.load_texture_mipmapped(&atlas.image, &atlas.mips)?;
         let item_atlas = renderer.load_texture(&items.image)?;

@@ -292,7 +292,8 @@ impl Renderer {
         let (e, f) = self.index_lists.usage();
         let (g, h) = self.particle_meshes.usage();
         let (i, j) = self.line_meshes.usage();
-        (a + c + e + g + i, b + d + f + h + j)
+        let (k, l) = self.translucent_quads.usage();
+        (a + c + e + g + i + k, b + d + f + h + j + l)
     }
 
     pub(super) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {

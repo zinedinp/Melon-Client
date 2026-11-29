@@ -7,8 +7,9 @@ use pumpkin_data::BlockStateId;
 use crate::block::direction::Direction;
 use crate::block::{ao_flags, skip_rendering, state_flags};
 use crate::geometry::{self, SHADE_DOWN, SHADE_EAST_WEST, SHADE_NORTH_SOUTH, SHADE_UP, atlas_uv};
-use crate::mesh::WorldVertex as Vertex;
+use crate::mesh::{WorldVertex as Vertex, unorm8};
 use crate::terrain::Neighborhood;
+use crate::translucent_quad::{FluidFace, FluidSide, FluidSprite};
 
 use super::state::{FluidKind, FluidState, fluid_of};
 use super::{FluidSprites, MAX_FLUID_HEIGHT, OFFSET};
@@ -200,17 +201,35 @@ fn shows_overlay(state: u16) -> bool {
     OVERLAY.get(usize::from(state)).copied().unwrap_or(false)
 }
 
+/// Where [`mesh`] puts a fluid's faces.
+pub trait FluidOut {
+    /// One face: `corners` (position, UV) counter-clockwise from the front,
+    /// wound the other way when `face.flipped`; `face` the same as
+    /// [`crate::translucent_quad::TranslucentQuad::fluid`] takes it.
+    fn face(&mut self, corners: [([f32; 3], [f32; 2]); 4], color: [f32; 3], face: &FluidFace);
+}
+
+impl FluidOut for Vec<Vertex> {
+    fn face(&mut self, corners: [([f32; 3], [f32; 2]); 4], color: [f32; 3], face: &FluidFace) {
+        geometry::push_quad_lit(self, corners, color, face.flipped, face.light);
+    }
+}
+
 /// `FluidRenderer.addFace`: a quad, and if `both_sides` its back too.
 fn add_face(
-    out: &mut Vec<Vertex>,
+    out: &mut dyn FluidOut,
     corners: [([f32; 3], [f32; 2]); 4],
     color: [f32; 3],
     both_sides: bool,
-    light: [u8; 2],
+    face: FluidFace,
 ) {
-    geometry::push_quad_lit(out, corners, color, false, light);
+    let face = FluidFace {
+        color: color.map(unorm8),
+        ..face
+    };
+    out.face(corners, color, &face);
     if both_sides {
-        geometry::push_quad_lit(out, corners, color, true, light);
+        out.face(corners, color, &FluidFace { flipped: true, ..face });
     }
 }
 
@@ -227,7 +246,7 @@ pub fn mesh(
     (sprites, cardinal): (&FluidSprites, &[f32; 6]),
     water_tint: [f32; 3],
     solid: &mut Vec<Vertex>,
-    translucent: &mut Vec<Vertex>,
+    translucent: &mut dyn FluidOut,
 ) {
     let Some(fluid) = fluid_of(state) else {
         return;
@@ -245,7 +264,7 @@ pub fn mesh(
         return;
     }
 
-    let (out, tint, still, flowing, overlay) = match kind {
+    let (out, tint, still, flowing, overlay): (&mut dyn FluidOut, _, _, _, _) = match kind {
         FluidKind::Water => (
             translucent,
             water_tint,
@@ -257,6 +276,18 @@ pub fn mesh(
     };
 
     let light = around.fluid_light(0);
+    let pos = around.pos.map(|p| p as u32);
+    let face = |side, sprite, heights, flow, light| FluidFace {
+        pos,
+        side,
+        flipped: false,
+        sprite,
+        bottom: render_down,
+        heights,
+        flow,
+        color: [0; 3],
+        light,
+    };
 
     let own = around.height(kind, 0, 0);
     let [mut nw, mut sw, mut se, mut ne] = if own >= 1.0 {
@@ -278,7 +309,9 @@ pub fn mesh(
             *h -= OFFSET;
         }
         let (fx, fz) = around.flow(fluid);
-        let uvs = if fx == 0.0 && fz == 0.0 {
+        let still_top = fx == 0.0 && fz == 0.0;
+        let mut flow = None;
+        let uvs = if still_top {
             [
                 atlas_uv(still, 0.0, 0.0),
                 atlas_uv(still, 0.0, 1.0),
@@ -288,6 +321,7 @@ pub fn mesh(
         } else {
             let angle = fz.atan2(fx) - HALF_PI;
             let (s, c) = (angle::sin(angle) * 0.25, angle::cos(angle) * 0.25);
+            flow = Some((s, c));
             [
                 atlas_uv(flowing, 0.5 + (-c - s), 0.5 + (-c + s)),
                 atlas_uv(flowing, 0.5 + (-c + s), 0.5 + (c + s)),
@@ -305,7 +339,13 @@ pub fn mesh(
             ],
             scaled(tint, SHADE_UP * cardinal[1]),
             should_render_backward_up_face(&around, kind),
-            light,
+            face(
+                FluidSide::Up,
+                if still_top { FluidSprite::Still } else { FluidSprite::Flow },
+                [nw, sw, se, ne],
+                flow,
+                light,
+            ),
         );
     }
 
@@ -320,7 +360,7 @@ pub fn mesh(
             ],
             scaled(tint, SHADE_DOWN * cardinal[0]),
             false,
-            around.fluid_light(-1),
+            face(FluidSide::Down, FluidSprite::Still, [0.0; 4], None, around.fluid_light(-1)),
         );
     }
 
@@ -371,6 +411,17 @@ pub fn mesh(
             Some(overlay) if shows_overlay(neighbor) => (overlay, true),
             _ => (flowing, false),
         };
+        let side = match direction {
+            Direction::North => FluidSide::North,
+            Direction::South => FluidSide::South,
+            Direction::West => FluidSide::West,
+            _ => FluidSide::East,
+        };
+        let which = if is_overlay {
+            FluidSprite::Overlay
+        } else {
+            FluidSprite::Flow
+        };
         let shade = if direction.axis() == 2 {
             SHADE_NORTH_SOUTH * cardinal[2]
         } else {
@@ -386,7 +437,7 @@ pub fn mesh(
             ],
             scaled(tint, SHADE_UP * shade),
             !is_overlay,
-            light,
+            face(side, which, [h0, h1, 0.0, 0.0], None, light),
         );
     }
 }

@@ -15,6 +15,8 @@ const WEATHER_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/weathe
 const LINES_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lines.vert.spv"));
 const PARTICLE_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/particle.vert.spv"));
 const TERRAIN_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.vert.spv"));
+const TRANSLUCENT_VERT_SPV: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/translucent.vert.spv"));
 const TERRAIN_INDIRECT_VERT_SPV: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/terrain_indirect.vert.spv"));
 const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world.frag.spv"));
@@ -214,6 +216,8 @@ pub enum Geometry {
     Particles,
     /// [`LineSegment`]s the same way, through `lines.vert`.
     Lines,
+    /// Compact translucent quads (`translucent.vert`), as multi-draws.
+    Compact,
 }
 
 /// The descriptor sets after the texture's that every world pipeline binds.
@@ -225,6 +229,8 @@ pub struct Layouts {
     pub draws: DescriptorSetLayout,
     /// Set 3: the frame's globals.
     pub globals: DescriptorSetLayout,
+    /// The compact quads' sets 1 and 4 ([`crate::compact::create_layouts`]).
+    pub compact: (DescriptorSetLayout, DescriptorSetLayout),
 }
 
 impl Layouts {
@@ -528,6 +534,7 @@ pub fn create(
         ),
         Geometry::Particles => (PARTICLE_VERT_SPV, 0, &[]),
         Geometry::Lines => (LINES_VERT_SPV, 0, &[]),
+        Geometry::Compact => (TRANSLUCENT_VERT_SPV, 0, &[]),
     };
     let instance = match geometry {
         Geometry::Vertices if mode == Mode::Weather => Some((
@@ -542,10 +549,14 @@ pub fn create(
             std::mem::size_of::<LineSegment>() as u32,
             &line_segments[..],
         )),
-        Geometry::Vertices | Geometry::IndirectVertices | Geometry::Quads { .. } => None,
+        Geometry::Vertices
+        | Geometry::IndirectVertices
+        | Geometry::Quads { .. }
+        | Geometry::Compact => None,
     };
     let quad_sets = [layouts.table, layouts.draws, layouts.globals, layouts.table];
     let glint_sets = [descriptor_set_layout, layouts.draws, layouts.globals];
+    let compact_sets = [layouts.compact.0, layouts.draws, layouts.globals, layouts.compact.1];
     let extra_sets: &[DescriptorSetLayout] = match (mode, geometry) {
         (Mode::Glint, Geometry::Vertices) => &glint_sets,
         (
@@ -553,6 +564,7 @@ pub fn create(
             Geometry::Vertices | Geometry::IndirectVertices | Geometry::Particles | Geometry::Lines,
         ) => &layouts.sets(),
         (_, Geometry::Quads { .. }) => &quad_sets,
+        (_, Geometry::Compact) => &compact_sets,
     };
     // SAFETY: the build script's world shaders, which read these sets.
     unsafe {

@@ -24,6 +24,8 @@ pub(super) struct Job {
     pub smooth_lighting: bool,
     /// The "See-Through Leaves" option.
     pub cutout_leaves: bool,
+    /// The renderer draws translucent faces as compact quads.
+    pub compact_translucent: bool,
     /// The dimension's face shading, relative to the default.
     pub cardinal: [f32; 6],
     /// Where the camera was, to sort the translucent faces from.
@@ -203,6 +205,7 @@ fn build(job: &Job, models: &BlockModels, fluids: FluidSprites) -> Option<Done> 
     let context = MeshContext {
         smooth_lighting: job.smooth_lighting,
         cutout_leaves: job.cutout_leaves,
+        compact_translucent: job.compact_translucent,
         models,
         fluids: &fluids,
         min_y: 0,

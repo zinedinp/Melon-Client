@@ -7,6 +7,7 @@
 
 mod blur;
 mod capture;
+mod compact;
 mod context;
 pub mod expand;
 mod frame;
@@ -88,6 +89,10 @@ pub struct ParticleMeshId(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LineMeshId(pub usize);
 
+/// Handle to an uploaded list of [`TranslucentQuad`](melon_world::translucent_quad::TranslucentQuad)s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TranslucentId(pub usize);
+
 /// Handle to an uploaded index list ([`quad_index_list`](melon_world::mesh::quad_index_list)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndexMeshId(pub usize);
@@ -130,8 +135,13 @@ pub struct Renderer {
     particle_meshes: mesh_arena::MeshArena<melon_world::particle::mesh::ParticleQuad>,
     /// The block outline's and the gizmos' [`LineSegment`](melon_world::mesh::LineSegment)s.
     line_meshes: mesh_arena::MeshArena<melon_world::mesh::LineSegment>,
-    /// The translucent terrain's index lists, sorted far to near.
+    /// The translucent terrain's index lists, sorted far to near (and the
+    /// compact quads' orders).
     index_lists: mesh_arena::MeshArena<u32>,
+    /// The translucent terrain's compact quads.
+    translucent_quads: mesh_arena::MeshArena<melon_world::translucent_quad::TranslucentQuad>,
+    /// What their draws bind; `None` without multi-draws, or when turned off.
+    compact: Option<compact::Compact>,
     /// Every baked block quad's corners, which terrain quads index.
     quad_table: Option<quad_table::QuadTable>,
     /// What the command buffer being recorded has bound and pushed.
@@ -232,6 +242,9 @@ struct Pipelines {
     translucent_terrain: pipeline::Pass,
     /// Its multi-draw variant; `None` without multi-draws.
     translucent_terrain_indirect: Option<pipeline::Pass>,
+    /// The same from compact quads (`translucent.vert`); `None` without
+    /// multi-draws, or when turned off.
+    translucent_compact: Option<pipeline::Pass>,
     /// Added on: lightning bolts.
     lightning: pipeline::Pass,
     /// Slid and added on: charged creepers, the wither's armor.

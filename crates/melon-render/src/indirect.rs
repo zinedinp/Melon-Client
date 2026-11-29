@@ -10,6 +10,7 @@ use numerobis::elem::Pod;
 use super::mesh_arena::{self, MeshArena};
 use super::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
 use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
+use melon_world::translucent_quad::TranslucentQuad;
 
 /// `VkDrawIndexedIndirectCommand` as a `Pod` (ash's own type can't be one here).
 #[repr(C)]
@@ -159,11 +160,13 @@ pub(super) struct SortedRun {
     pub count: u32,
 }
 
-/// The arenas the gathered draws are found in: quads, vertices, index lists.
+/// The arenas the gathered draws are found in: quads, vertices, index
+/// lists, compact translucent quads.
 pub(super) type Arenas<'a> = (
     &'a MeshArena<TerrainQuad>,
     &'a MeshArena<WorldVertex>,
     &'a MeshArena<u32>,
+    &'a MeshArena<TranslucentQuad>,
 );
 
 /// The terrain passes that draw indirect.
@@ -204,6 +207,9 @@ struct Gathered {
     sorted_offsets: Vec<[f32; 4]>,
     sorted_runs: Vec<SortedRun>,
     sorted_ready: bool,
+    /// The translucent draws are compact quads: two offsets per draw, the
+    /// second its first quad and order entry.
+    sorted_compact: bool,
 }
 
 impl Gathered {
@@ -218,6 +224,7 @@ impl Gathered {
         self.sorted_offsets.clear();
         self.sorted_runs.clear();
         self.sorted_ready = false;
+        self.sorted_compact = false;
         for runs in &mut self.runs {
             runs.clear();
         }
@@ -405,10 +412,11 @@ impl DrawBuffers {
             capacity_64 * u64::from(COMMAND_SIZE),
             vk::BufferUsageFlags::INDIRECT_BUFFER,
         )?;
+        // Two per draw for compact quads.
         draws_slot.sorted_offsets = Mapped::new(
             device,
             slot,
-            capacity_64 * u64::from(OFFSET_SIZE),
+            capacity_64 * u64::from(OFFSET_SIZE) * 2,
             vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
         draws_slot.sorted_capacity = capacity_64 as u32;
@@ -420,6 +428,12 @@ impl DrawBuffers {
     /// [`Self::sorted_runs`], so they draw it in its order.
     pub fn sorted_ready(&self) -> bool {
         self.gathered.sorted_ready
+    }
+
+    /// Whether those runs are compact quads (a run's `vertices` and
+    /// `indices` the blocks of its quads and orders).
+    pub fn sorted_compact(&self) -> bool {
+        self.gathered.sorted_compact
     }
 
     /// The translucent multi-draws, far to near.
@@ -487,7 +501,7 @@ impl DrawBuffers {
     /// Gathers the quad meshes of `world`'s solid and cutout passes and its
     /// translucent sections, before the frame's slot is free: it reads only
     /// the CPU's own state.
-    pub fn gather(&mut self, world: &WorldDraw, (meshes, vertices, indices): Arenas<'_>) {
+    pub fn gather(&mut self, world: &WorldDraw, (meshes, vertices, indices, compact): Arenas<'_>) {
         let gathered = &mut self.gathered;
         gathered.clear();
         gathered.slots = world.section_slots;
@@ -498,6 +512,7 @@ impl DrawBuffers {
         gathered.total = gathered.commands.len() as u32;
         gather_sections(gathered, &world.sections);
         gather_sorted(gathered, world, vertices, indices);
+        gather_compact(gathered, world, compact, indices);
     }
 
     /// Forgets what was gathered, for a frame without a world.
@@ -549,8 +564,12 @@ impl DrawBuffers {
         slot.entries.write(frame, 0, &gathered.entries[..expanded]);
         let sorted = gathered.sorted.len().min(slot.sorted_capacity as usize);
         slot.sorted.write(frame, 0, &gathered.sorted[..sorted]);
+        let offsets = gathered
+            .sorted_offsets
+            .len()
+            .min(2 * slot.sorted_capacity as usize);
         slot.sorted_offsets
-            .write(frame, 0, &gathered.sorted_offsets[..sorted]);
+            .write(frame, 0, &gathered.sorted_offsets[..offsets]);
         if !culling {
             return;
         }
@@ -665,6 +684,65 @@ fn gather_sorted(
         }
     }
     gathered.sorted_ready = true;
+}
+
+/// `world`'s translucent sections of compact quads in their order (far to
+/// near), each through its own order list and the shared quad indices, in
+/// draws of [`mesh_arena::QUADS_PER_DRAW`] quads at most; a run per stretch
+/// that shares its blocks. Only a list of compact meshes alone is gathered.
+fn gather_compact(
+    gathered: &mut Gathered,
+    world: &WorldDraw,
+    quads: &MeshArena<TranslucentQuad>,
+    orders: &MeshArena<u32>,
+) {
+    let all_compact = world
+        .translucent
+        .iter()
+        .all(|chunk| matches!(chunk.mesh, TerrainMesh::Compact { .. }));
+    if !all_compact || world.translucent.is_empty() {
+        return;
+    }
+    for chunk in &world.translucent {
+        let TerrainMesh::Compact { quads: id, order } = chunk.mesh else {
+            continue;
+        };
+        let (Some(mesh), Some(list)) = (quads.slot(id.0), orders.slot(order.0)) else {
+            continue;
+        };
+        let (quad_block, base) = mesh.place();
+        let (order_block, words) = list.place();
+        let origin = world.offset(chunk.origin).extend(0.0).to_array();
+        for (first, count) in quad_draws(&(0..mesh.count), mesh.count) {
+            let index = gathered.sorted.len() as u32;
+            gathered.sorted.push(DrawCommand {
+                index_count: count * 6,
+                instance_count: 1,
+                first_index: 0,
+                vertex_offset: corner_offset(first),
+                // `translucent.vert` finds the draw's data by it.
+                first_instance: index,
+            });
+            gathered.sorted_offsets.push(origin);
+            gathered
+                .sorted_offsets
+                .push([f32::from_bits(base), f32::from_bits(words * 2), 0.0, 0.0]);
+            match gathered.sorted_runs.last_mut() {
+                Some(run) if (run.vertices, run.indices) == (quad_block, order_block) => {
+                    run.count += 1;
+                }
+                _ => gathered.sorted_runs.push(SortedRun {
+                    vertices: quad_block,
+                    indices: order_block,
+                    kind: vk::IndexType::UINT16,
+                    first: index,
+                    count: 1,
+                }),
+            }
+        }
+    }
+    gathered.sorted_ready = true;
+    gathered.sorted_compact = true;
 }
 
 /// One pass's draws, in the order of `chunks`.

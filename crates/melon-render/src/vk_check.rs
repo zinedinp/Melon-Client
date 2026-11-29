@@ -245,6 +245,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
             globals: layer
                 .create_descriptor_set_layout(&globals::BINDINGS)
                 .expect("globals layout"),
+            compact: super::compact::create_layouts(&layer).expect("compact layouts"),
         };
         let gui_layout = layer
             .create_descriptor_set_layout(&super::gui_uniforms::BINDINGS)
@@ -343,6 +344,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
             world(Mode::TranslucentTerrain, Geometry::IndirectVertices)
                 .expect("translucent terrain indirect"),
         );
+        keep(world(Mode::TranslucentTerrain, Geometry::Compact).expect("compact translucent"));
 
         layer.wait_idle().expect("idle after pipelines");
         drop(passes_built);
@@ -663,6 +665,58 @@ fn mesh_frame<T: numerobis::elem::Pod>(
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");
     arena.submitted();
+}
+
+/// An arena starts with a small block and doubles: each new block as big
+/// as the live ones together, up to the usual size.
+#[test]
+fn mesh_arenas_grow_from_a_small_block() {
+    use super::mesh_arena::{Kind, MeshArena};
+
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the layer goes before it.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let mut arena = MeshArena::<u32>::new(
+            &layer,
+            &queue,
+            &frames,
+            Kind::Indices,
+            majestix_vk::MemoryUse::DeviceMapped,
+        )
+        .expect("arena");
+        let min = 1usize << 18;
+        let words = vec![0u32; 4 * min];
+        let total = |arena: &MeshArena<u32>| arena.usage().0 as usize / 4;
+        arena.upload(&words[..1]).expect("upload");
+        assert_eq!(total(&arena), min, "the first block is small");
+        arena.upload(&words[..min - 1]).expect("upload");
+        assert_eq!(total(&arena), min, "it fills first");
+        arena.upload(&words[..1]).expect("upload");
+        assert_eq!(total(&arena), 2 * min);
+        arena.upload(&words[..min]).expect("upload");
+        assert_eq!(total(&arena), 4 * min, "as big as the live ones");
+        arena.upload(&words[..4 * min]).expect("upload");
+        assert_eq!(total(&arena), 8 * min, "doubled again");
+        assert!(arena.block_bytes() >= 64 << 20);
+
+        layer.wait_idle().expect("idle");
+        drop(arena);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:
+{}",
+        messages.join("
+")
+    );
 }
 
 /// Mesh blocks a world left behind go once no frame in flight can draw
@@ -1902,6 +1956,389 @@ fn the_frame_statistics_count_the_scene_image() {
         let peak = curve.scene_peak();
         assert!(peak >= nits * 0.99 && peak <= nits * 1.1, "peak {peak}, light {nits}");
         assert!(!curve.bezier_curve_anchors.is_empty(), "above 1000 cd/m²: rolled off");
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:
+{}",
+        messages.join("
+")
+    );
+}
+
+/// Water and translucent blocks in many shapes, lit unevenly: flowing
+/// slopes, a fall, overlays against glass and leaves, ice above, a section
+/// boundary. `(x, y, z, state)`, y over two sections.
+pub(crate) fn translucent_scene() -> Vec<(usize, usize, usize, u16)> {
+    use pumpkin_data::Block;
+    let water = |level: usize| Block::WATER.states[level].id.as_u16();
+    let id = |block: &Block| block.default_state.id.as_u16();
+    let mut scene = Vec::new();
+    for x in 3..6 {
+        for z in 3..6 {
+            scene.push((x, 4, z, water(0)));
+        }
+    }
+    scene.push((8, 4, 8, water(0)));
+    scene.push((8, 5, 8, id(&Block::ICE)));
+    for (i, x) in (9..15).enumerate() {
+        scene.push((x, 4, 8, water(i + 1)));
+        scene.push((x, 4, 9, water((i + 2).min(7))));
+    }
+    scene.push((8, 4, 9, id(&Block::GLASS)));
+    scene.push((7, 4, 8, id(&Block::OAK_LEAVES)));
+    scene.push((2, 5, 2, water(0)));
+    for y in 6..10 {
+        scene.push((2, y, 2, water(8)));
+    }
+    scene.extend([
+        (5, 15, 12, water(0)),
+        (5, 16, 12, water(0)),
+        (6, 15, 12, water(3)),
+        (6, 16, 13, id(&Block::RED_STAINED_GLASS)),
+        (1, 1, 1, id(&Block::GLASS)),
+        (2, 1, 1, id(&Block::ICE)),
+        (3, 1, 1, id(&Block::BLUE_STAINED_GLASS_PANE)),
+        (4, 1, 1, id(&Block::SLIME_BLOCK)),
+        (5, 1, 1, id(&Block::HONEY_BLOCK)),
+    ]);
+    scene
+}
+
+/// `translucent_quad.glsl` makes of every compact quad the vertices the
+/// vertex path meshes, bit for bit: read back from `translucent_check.comp`,
+/// which includes it as `translucent.vert` does, for a scene meshed both
+/// ways (the nether's face shading, so the cardinal factors count).
+#[test]
+fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
+    use majestix_vk::{
+        Barriers, Binding, BufferDesc, Descriptor, Mapped, MemoryBarrier, MemoryUse, Scope,
+        Shader, Write,
+    };
+    use melon_world::block_models::BlockModels;
+    use melon_world::block_tint::TintSettings;
+    use melon_world::chunk::{Chunk, ChunkLight, Section};
+    use melon_world::dimension::{CardinalLight, Height};
+    use melon_world::fluid::FluidSprites;
+    use melon_world::terrain::{self, MeshContext, Neighborhood};
+
+    let root = melon_assets::assets::default_root();
+    if !root.join("minecraft/blockstates/stone.json").exists() {
+        return;
+    }
+    let _serial = serial();
+    messages().clear();
+    let (models, _) = BlockModels::bake(&root, Vec::new(), 16384);
+    let sprite = |id: &str| models.sprite(id).unwrap_or([0.0; 4]);
+    let fluids = FluidSprites {
+        water_still: sprite(FluidSprites::TEXTURES[0]),
+        water_flow: sprite(FluidSprites::TEXTURES[1]),
+        water_overlay: sprite(FluidSprites::TEXTURES[2]),
+        lava_still: sprite(FluidSprites::TEXTURES[3]),
+        lava_flow: sprite(FluidSprites::TEXTURES[4]),
+    };
+    let mut sections: Vec<Section> = (0..2).map(|_| Section::empty()).collect();
+    for (x, y, z, state) in translucent_scene() {
+        sections[y / 16].set(Section::index(x, y % 16, z), state);
+    }
+    let mut light = ChunkLight::new(Height::OVERWORLD);
+    let base = Height::OVERWORLD.light_min_y() + 16;
+    for y in 0..32 {
+        for z in 0..16 {
+            for x in 0..16 {
+                light.set_layer(false, x, base + y, z, ((x + y) % 16) as u8);
+                light.set_layer(true, x, base + y, z, ((z + 3 * y) % 16) as u8);
+            }
+        }
+    }
+    let chunk = Chunk::new(0, 0, sections).with_light(light);
+    let neighborhood = Neighborhood::alone(&chunk);
+    let tints = TintSettings::plains();
+    let cardinal = CardinalLight::Nether.relative();
+    let mesh = |compact| {
+        terrain::mesh_chunk(
+            &neighborhood,
+            &MeshContext {
+                models: &models,
+                fluids: &fluids,
+                min_y: 0,
+                smooth_lighting: true,
+                cutout_leaves: true,
+                cardinal,
+                tints: &tints,
+                compact_translucent: compact,
+            },
+        )
+    };
+    let (plain, compact) = (mesh(false), mesh(true));
+    let expected: Vec<melon_world::mesh::WorldVertex> = plain
+        .iter()
+        .flat_map(|s| s.translucent.vertices.iter().copied())
+        .collect();
+    let quads: Vec<melon_world::translucent_quad::TranslucentQuad> = compact
+        .iter()
+        .flat_map(|s| s.translucent.quads.iter().copied())
+        .collect();
+    assert_eq!(expected.len(), quads.len() * 4);
+    assert!(quads.len() > 100 && quads.iter().any(|q| !q.is_fluid()));
+
+    // SAFETY: a test instance and device of its own; the layer goes before it.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let slot = frames.slots().next().expect("a slot");
+        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
+        let init = |bytes: &[u8]| {
+            layer
+                .create_buffer_init(
+                    &queue,
+                    &BufferDesc::new(bytes.len() as u64, storage, MemoryUse::Device),
+                    bytes,
+                )
+                .expect("buffer")
+        };
+        let table: Vec<super::QuadCorner> = models.quad_corners().iter().map(|&v| v.into()).collect();
+        let uvs: Vec<[f32; 2]> = models.quad_corners().iter().map(|v| v.uv).collect();
+        let tables = super::compact::Tables::new(&fluids);
+        let buffers = [
+            init(numerobis::elem::as_bytes(&table)),
+            init(numerobis::elem::as_bytes(&uvs)),
+            init(numerobis::elem::as_bytes(std::slice::from_ref(&tables))),
+            init(numerobis::elem::as_bytes(&quads)),
+        ];
+        let results = Mapped::<u8>::for_slot(
+            &layer,
+            slot,
+            expected.len() * 32,
+            storage,
+            MemoryUse::Readback,
+        )
+        .expect("results");
+        let bindings: Vec<Binding> = (0..5)
+            .map(|binding| Binding {
+                binding,
+                ty: vk::DescriptorType::STORAGE_BUFFER,
+                count: 1,
+                stages: vk::ShaderStageFlags::COMPUTE,
+            })
+            .collect();
+        let set_layout = layer.create_descriptor_set_layout(&bindings).expect("layout");
+        let pipeline_layout = layer
+            .create_pipeline_layout(
+                &[set_layout],
+                &[vk::PushConstantRange {
+                    stage_flags: vk::ShaderStageFlags::COMPUTE,
+                    offset: 0,
+                    size: 48,
+                }],
+            )
+            .expect("pipeline layout");
+        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/translucent_check.comp.spv"
+        ))))
+        .expect("SPIR-V");
+        let module = layer.create_shader_module(&spirv).expect("module");
+        let pipeline = layer
+            .create_compute_pipeline(pipeline_layout, Shader::main(module), None)
+            .expect("pipeline");
+        let writes: Vec<Write> = (0..)
+            .zip(buffers.iter().copied().chain([results.buffer()]))
+            .map(|(binding, buffer)| Write::new(binding, Descriptor::buffer(buffer)))
+            .collect();
+        let set = layer.create_descriptor_set(set_layout, &writes).expect("set");
+        let [down, up, north, south, west, east] = cardinal;
+        let mut push = [0u32; 12];
+        for (word, value) in push.iter_mut().zip([down, up, north, south, west, east, 1.0, 1.0]) {
+            *word = value.to_bits();
+        }
+        push[8] = quads.len() as u32;
+
+        let frame = frames.begin().expect("frame");
+        let mut rec = frame.record().expect("record");
+        rec.bind_compute_pipeline(pipeline);
+        rec.bind_descriptor_sets(vk::PipelineBindPoint::COMPUTE, pipeline_layout, 0, &[set], &[]);
+        rec.push_constants(pipeline_layout, vk::ShaderStageFlags::COMPUTE, 0, &push);
+        rec.dispatch((expected.len() as u32).div_ceil(64), 1, 1);
+        rec.barrier(&Barriers {
+            memory: &[MemoryBarrier {
+                src: Scope::new(
+                    vk::PipelineStageFlags2::COMPUTE_SHADER,
+                    vk::AccessFlags2::SHADER_WRITE,
+                ),
+                dst: Scope::new(vk::PipelineStageFlags2::HOST, vk::AccessFlags2::HOST_READ),
+            }],
+            ..Barriers::default()
+        });
+        let recorded = rec.finish().expect("finish");
+        frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        // The next frame of the one slot: the dispatch is done.
+        let frame = frames.begin().expect("frame");
+        let words: Vec<u32> = results.get(&frame)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect();
+        for (i, v) in expected.iter().enumerate() {
+            let got = &words[i * 8..i * 8 + 7];
+            let want = [
+                v.pos[0].to_bits(),
+                v.pos[1].to_bits(),
+                v.pos[2].to_bits(),
+                v.uv[0].to_bits(),
+                v.uv[1].to_bits(),
+                u32::from_le_bytes(v.color),
+                u32::from(v.light[0]) | u32::from(v.light[1]) << 8,
+            ];
+            assert_eq!(got, want, "vertex {i} of quad {:?}", quads[i / 4]);
+        }
+        drop(frame);
+
+        layer.wait_idle().expect("idle");
+        drop(results);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// `translucent.vert`'s `unorm` table holds what `R8G8B8A8_UNORM` converts
+/// each byte to, bit for bit: the colour the vertex path's input reads.
+#[test]
+fn the_unorm_table_converts_as_the_format_does() {
+    use majestix_vk::{
+        Binding, Descriptor, ImageDesc, Mapped, MemoryUse, Shader, ViewDesc, Write,
+    };
+
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the layer goes before it.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let slot = frames.slots().next().expect("a slot");
+        let image = layer
+            .create_image(&ImageDesc::d2(
+                vk::Format::R8G8B8A8_UNORM,
+                256,
+                1,
+                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
+            ))
+            .expect("image");
+        let bytes: Vec<u8> = (0..=255u8).flat_map(|c| [c; 4]).collect();
+        let region = vk::BufferImageCopy {
+            buffer_offset: 0,
+            buffer_row_length: 0,
+            buffer_image_height: 0,
+            image_subresource: vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            },
+            image_offset: vk::Offset3D::default(),
+            image_extent: vk::Extent3D {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        };
+        let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+        layer
+            .upload_image(&queue, image, &bytes, &[region], read)
+            .expect("upload");
+        let view = layer.create_image_view(&ViewDesc::d2(image)).expect("view");
+        let sampler = super::vk_util::create_sampler(
+            &layer,
+            vk::Filter::NEAREST,
+            false,
+            vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        )
+        .expect("sampler");
+        let results = Mapped::<u8>::for_slot(
+            &layer,
+            slot,
+            256 * 4,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+            MemoryUse::Readback,
+        )
+        .expect("results");
+        let set_layout = layer
+            .create_descriptor_set_layout(&[
+                Binding {
+                    binding: 0,
+                    ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+                    count: 1,
+                    stages: vk::ShaderStageFlags::COMPUTE,
+                },
+                Binding {
+                    binding: 1,
+                    ty: vk::DescriptorType::STORAGE_BUFFER,
+                    count: 1,
+                    stages: vk::ShaderStageFlags::COMPUTE,
+                },
+            ])
+            .expect("layout");
+        let pipeline_layout = layer
+            .create_pipeline_layout(&[set_layout], &[])
+            .expect("pipeline layout");
+        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/unorm_check.comp.spv"
+        ))))
+        .expect("SPIR-V");
+        let module = layer.create_shader_module(&spirv).expect("module");
+        let pipeline = layer
+            .create_compute_pipeline(pipeline_layout, Shader::main(module), None)
+            .expect("pipeline");
+        let set = layer
+            .create_descriptor_set(
+                set_layout,
+                &[
+                    Write::new(0, Descriptor::sampled(view, sampler)),
+                    Write::new(1, Descriptor::buffer(results.buffer())),
+                ],
+            )
+            .expect("set");
+        let frame = frames.begin().expect("frame");
+        let mut rec = frame.record().expect("record");
+        rec.bind_compute_pipeline(pipeline);
+        rec.bind_descriptor_sets(vk::PipelineBindPoint::COMPUTE, pipeline_layout, 0, &[set], &[]);
+        rec.dispatch(4, 1, 1);
+        let recorded = rec.finish().expect("finish");
+        frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        let frame = frames.begin().expect("frame");
+        let table = super::compact::Tables::new(&melon_world::fluid::FluidSprites {
+            water_still: [0.0; 4],
+            water_flow: [0.0; 4],
+            water_overlay: [0.0; 4],
+            lava_still: [0.0; 4],
+            lava_flow: [0.0; 4],
+        });
+        let got: Vec<u32> = results.get(&frame)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect();
+        let want: Vec<u32> = table.unorm.iter().map(|f| f.to_bits()).collect();
+        assert_eq!(got, want);
+        drop(frame);
+        layer.wait_idle().expect("idle");
+        drop(results);
+        drop(frames);
+        drop(queue);
+        drop(layer);
     }
     let messages = messages();
     assert!(

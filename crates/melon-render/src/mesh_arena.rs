@@ -16,8 +16,12 @@ use numerobis::elem::Pod;
 
 use melon_world::mesh::QUAD_INDICES;
 
-/// Bytes per arena block.
+/// Bytes of the largest arena block (a mesh past it gets one its size).
 const BLOCK_BYTES: u64 = 64 << 20;
+/// Bytes of the first block; each next one is as big as the live ones
+/// together, up to [`BLOCK_BYTES`]: an arena that holds little (lines,
+/// particles, the index lists) keeps little.
+const MIN_BLOCK_BYTES: u64 = 1 << 20;
 /// A staging buffer up to this size is kept however little of it is used.
 const STAGING_KEPT: usize = 4 << 20;
 /// The smallest staging buffer.
@@ -62,8 +66,10 @@ pub struct MeshArena<T: Pod> {
     usage: vk::BufferUsageFlags,
     /// Where blocks go: VRAM the CPU maps when it maps all of it.
     memory: MemoryUse,
-    /// Elements per block.
+    /// Elements of the largest block.
     block_elements: u32,
+    /// Elements of the first block.
+    min_elements: u32,
     /// By [`Slot::block`]; `None` where an empty block went, so the indices
     /// of the others stay put.
     blocks: Vec<Option<Arena<T>>>,
@@ -113,10 +119,14 @@ impl<T: Pod> MeshArena<T> {
             usage: match kind {
                 Kind::Vertices | Kind::Instances => vk::BufferUsageFlags::VERTEX_BUFFER,
                 Kind::Quads => vk::BufferUsageFlags::STORAGE_BUFFER,
-                Kind::Indices => vk::BufferUsageFlags::INDEX_BUFFER,
+                // The compact translucent quads' shader reads their orders.
+                Kind::Indices => {
+                    vk::BufferUsageFlags::INDEX_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER
+                }
             },
             memory,
             block_elements: (BLOCK_BYTES / size_of::<T>() as u64) as u32,
+            min_elements: (MIN_BLOCK_BYTES / size_of::<T>() as u64).max(1) as u32,
             blocks: Vec::new(),
             destroyed: Vec::new(),
             slots: Vec::new(),
@@ -231,7 +241,7 @@ impl<T: Pod> MeshArena<T> {
             let (block, range) = match found {
                 Some(found) => found,
                 None => {
-                    let capacity = count.max(self.block_elements);
+                    let capacity = count.max(self.next_capacity());
                     let mut arena = Arena::new(
                         &self.device,
                         capacity,
@@ -287,31 +297,52 @@ impl<T: Pod> MeshArena<T> {
         }
     }
 
+    /// Elements of the next block: as many as the live blocks hold, from
+    /// [`MIN_BLOCK_BYTES`] up to [`BLOCK_BYTES`], so the arena doubles.
+    fn next_capacity(&self) -> u32 {
+        let live: u64 = self
+            .blocks
+            .iter()
+            .flatten()
+            .map(|block| u64::from(block.capacity()))
+            .sum();
+        let grown = live.clamp(u64::from(self.min_elements), u64::from(self.block_elements));
+        u32::try_from(grown).expect("at most a block's elements")
+    }
+
     /// Bytes the queued copies take in staging.
     fn pending_bytes(&self) -> usize {
         self.blocks.iter().flatten().map(Arena::pending_bytes).sum()
     }
 
-    /// Lets go of the blocks left empty, all but one of the usual size: a
-    /// spare, so meshes that come and go (entities, a column at the edge
-    /// of the render distance) don't allocate and free 64 MiB over and
-    /// over. A block is empty once the frames that drew from it are done.
+    /// Lets go of the blocks left empty, all but the largest one up to the
+    /// usual size: a spare, so meshes that come and go (entities, a column
+    /// at the edge of the render distance) don't allocate and free a block
+    /// over and over. A block is empty once the frames that drew from it
+    /// are done.
     fn release_empty(&mut self) {
-        let mut spare = false;
-        for entry in &mut self.blocks {
-            let Some(block) = entry.as_mut() else {
-                continue;
-            };
-            if !block.is_unused() {
+        let unused: Vec<(usize, u32)> = self
+            .blocks
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, block)| {
+                let block = block.as_mut()?;
+                block.is_unused().then(|| (i, block.capacity()))
+            })
+            .collect();
+        let spare = unused
+            .iter()
+            .filter(|&&(_, capacity)| capacity <= self.block_elements)
+            .max_by_key(|&&(i, capacity)| (capacity, std::cmp::Reverse(i)))
+            .map(|&(i, _)| i);
+        for (i, _) in unused {
+            if Some(i) == spare {
                 continue;
             }
-            if !spare && block.capacity() == self.block_elements {
-                spare = true;
-                continue;
+            if let Some(block) = self.blocks[i].take() {
+                self.destroyed.push(block.buffer().raw());
+                // Retires its buffer as it drops.
             }
-            self.destroyed.push(block.buffer().raw());
-            // Retires its buffer as it drops.
-            *entry = None;
         }
         while self.blocks.last().is_some_and(Option::is_none) {
             self.blocks.pop();

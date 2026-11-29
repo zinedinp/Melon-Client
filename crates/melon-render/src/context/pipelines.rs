@@ -111,6 +111,7 @@ pub(super) fn create_set_layouts(
             table: crate::quad_table::create_layout(layer)?,
             draws: crate::indirect::create_layout(layer)?,
             globals,
+            compact: crate::compact::create_layouts(layer)?,
         },
     })
 }
@@ -174,6 +175,15 @@ pub(super) fn create(
                 render_pass,
                 Mode::TranslucentTerrain,
                 Geometry::IndirectVertices,
+            )?)
+        } else {
+            None
+        },
+        translucent_compact: if multi_draw && crate::compact::wanted() {
+            Some(in_pass(
+                render_pass,
+                Mode::TranslucentTerrain,
+                Geometry::Compact,
             )?)
         } else {
             None

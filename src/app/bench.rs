@@ -143,6 +143,11 @@ impl BenchRun {
             self.settling -= 1;
             return false;
         }
+        // A held phase writes nothing: its frames aren't kept, which would
+        // grow without end.
+        if self.options.hold.is_some() {
+            return false;
+        }
         let (cpu_ms, cpu) = world.profiler.last_frame();
         let (gpu_ms, gpu) = renderer.gpu_last_frame();
         let (read, shading) = renderer.gpu_last_stats();
