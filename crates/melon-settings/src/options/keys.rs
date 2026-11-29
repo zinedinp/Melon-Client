@@ -227,6 +227,16 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.damage_tilt_strength.to_string(),
     },
     OptionKey {
+        name: "darknessEffectScale",
+        read: |c, v| c.darkness_effect_scale = unit(v).unwrap_or(c.darkness_effect_scale),
+        write: |c| c.darkness_effect_scale.to_string(),
+    },
+    OptionKey {
+        name: "hideLightningFlashes",
+        read: |c, v| c.hide_lightning_flash = flag(v),
+        write: |c| c.hide_lightning_flash.to_string(),
+    },
+    OptionKey {
         name: "guiScale",
         read: |c, v| c.gui_scale = clamped(v, 0, 255).unwrap_or(c.gui_scale),
         write: |c| c.gui_scale.to_string(),

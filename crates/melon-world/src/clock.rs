@@ -109,6 +109,11 @@ impl ClientClocks {
         Environment::at(self.overworld_time(partial))
     }
 
+    /// `ClockInstance.totalTicks` of registry id `id`, 0 for one never sent.
+    pub fn total_ticks(&self, id: i32) -> i64 {
+        self.clocks.get(&id).map_or(0, |clock| clock.total_ticks)
+    }
+
     pub fn game_time(&self) -> i64 {
         self.game_time
     }

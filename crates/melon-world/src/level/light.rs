@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use pumpkin_data::BlockStateId;
 
-use super::Level;
+use super::{Level, light_shape};
 use melon_core::math::{SectionSet, section_coord};
 
 /// The six neighbours, `(dx, dy, dz)`; index 0 is straight down.
@@ -30,7 +30,11 @@ fn emission(state: u16) -> u8 {
 
 /// `LightEngine.hasDifferentLightProperties`.
 fn changes_light(old: u16, new: u16) -> bool {
-    opacity(old) != opacity(new) || emission(old) != emission(new)
+    old != new
+        && (opacity(old) != opacity(new)
+            || emission(old) != emission(new)
+            || light_shape::uses_shape(old)
+            || light_shape::uses_shape(new))
 }
 
 impl Level {
@@ -94,6 +98,7 @@ impl Level {
             if level <= 1 {
                 continue;
             }
+            let from = self.block_state(at[0], at[1], at[2]).unwrap_or(0);
             for (i, step) in STEPS.iter().enumerate() {
                 let next = add(at, *step);
                 if !self.settable(next) {
@@ -109,7 +114,7 @@ impl Level {
                 } else {
                     level.saturating_sub(opacity.max(1))
                 };
-                if arriving > there {
+                if arriving > there && !light_shape::occludes(from, block, *step) {
                     self.set_light(sky, next, arriving, touched);
                     brighten.push_back(next);
                 }
@@ -198,6 +203,28 @@ mod tests {
         assert_eq!(sky(&level, [8, 50, 8]), 15);
         level.set_block([9, 50, 8], 0, false);
         assert_eq!(sky(&level, [9, 50, 8]), 14);
+    }
+
+    #[test]
+    fn a_bottom_slab_over_a_shaft_shades_it_by_its_shape() {
+        let mut level = flat_world();
+        for y in (56..64).rev() {
+            level.set_block([8, y, 8], 0, false);
+        }
+        assert_eq!(sky(&level, [8, 57, 8]), 15);
+        let slab = pumpkin_data::Block::STONE_SLAB
+            .states
+            .iter()
+            .map(|s| s.id.as_u16())
+            .find(|&s| {
+                let prop = |key| crate::particle::client::prop(s, key);
+                prop("type").as_deref() == Some("bottom")
+                    && prop("waterlogged").as_deref() == Some("false")
+            })
+            .unwrap();
+        level.set_block([8, 63, 8], slab, false);
+        assert_eq!(sky(&level, [8, 63, 8]), 15, "its open top takes the sky");
+        assert_eq!(sky(&level, [8, 57, 8]), 0, "its full bottom keeps it out");
     }
 
     #[test]

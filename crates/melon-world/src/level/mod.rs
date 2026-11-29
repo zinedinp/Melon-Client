@@ -1,6 +1,7 @@
 //! The chunks of a joined world (vanilla `ClientChunkCache`) and their meshes.
 
 mod light;
+mod light_shape;
 mod mesh_queue;
 mod mesher;
 

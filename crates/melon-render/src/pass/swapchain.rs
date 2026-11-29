@@ -256,6 +256,15 @@ impl Renderer {
         self.light_gains = gains;
     }
 
+    /// The block light gain world frames take: full HDR's, else 1.
+    pub fn block_gain(&self) -> f32 {
+        if self.hdr.surface_info.hdr_scene {
+            self.light_gains.block
+        } else {
+            1.0
+        }
+    }
+
     /// The HDR output: what to ask the presenter for, and how the output
     /// pass codes it. A new swapchain follows when the outputs change.
     pub fn set_output(&mut self, settings: crate::hdr::output::OutputSettings) {

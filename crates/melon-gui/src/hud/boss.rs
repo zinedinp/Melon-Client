@@ -52,6 +52,10 @@ impl BossSprites {
     }
 }
 
+/// `ClientboundBossEventPacket`'s property flags.
+const FLAG_DARKEN_SCREEN: u8 = 1;
+const FLAG_CREATE_WORLD_FOG: u8 = 4;
+
 /// `LerpingBossEvent`.
 struct Bar {
     id: Uuid,
@@ -129,6 +133,18 @@ impl BossBars {
                 }
             }
         }
+    }
+
+    /// `BossHealthOverlay.shouldDarkenScreen`.
+    pub fn darkens_screen(&self) -> bool {
+        self.0.iter().any(|bar| bar.flags & FLAG_DARKEN_SCREEN != 0)
+    }
+
+    /// `BossHealthOverlay.shouldCreateWorldFog`.
+    pub fn creates_world_fog(&self) -> bool {
+        self.0
+            .iter()
+            .any(|bar| bar.flags & FLAG_CREATE_WORLD_FOG != 0)
     }
 
     /// `BossHealthOverlay.extractRenderState`.

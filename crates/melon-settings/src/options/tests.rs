@@ -24,6 +24,8 @@ fn reads_back_what_it_writes() {
         screen_effect_scale: 0.5,
         fov_effect_scale: 0.25,
         damage_tilt_strength: 0.5,
+        darkness_effect_scale: 0.25,
+        hide_lightning_flash: true,
         gui_scale: 3,
         fullscreen: true,
         vsync: false,

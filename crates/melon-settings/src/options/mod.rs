@@ -90,6 +90,10 @@ pub struct Config {
     pub fov_effect_scale: f64,
     /// `Options.damageTiltStrength` ("Damage Tilt").
     pub damage_tilt_strength: f64,
+    /// `Options.darknessEffectScale` ("Darkness Pulsing").
+    pub darkness_effect_scale: f64,
+    /// `Options.hideLightningFlash` ("Hide Sky Flashes").
+    pub hide_lightning_flash: bool,
     /// `Options.guiScale`: `0` is Auto, the largest scale that fits.
     pub gui_scale: u8,
     /// `Options.fullscreen` (borderless, on the current monitor).
@@ -175,6 +179,8 @@ impl Default for Config {
             screen_effect_scale: 1.0,
             fov_effect_scale: 1.0,
             damage_tilt_strength: 1.0,
+            darkness_effect_scale: 1.0,
+            hide_lightning_flash: false,
             gui_scale: 0,
             fullscreen: false,
             vsync: true,

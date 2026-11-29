@@ -6,6 +6,7 @@ use super::InWorld;
 use super::camera::Camera;
 use super::world_resources::WorldResources;
 use melon_render::{CelestialDraw, SkyKind};
+use melon_settings::options::Config;
 use melon_world::atmosphere::{Atmosphere, BiomeMix};
 use melon_world::dimension::Skybox;
 use melon_world::fluid::FluidKind;
@@ -38,6 +39,20 @@ impl Default for FogState {
     }
 }
 
+/// `GameRenderer.nightVisionScale`: flickering in its last 10 seconds.
+pub(super) fn night_vision_scale(
+    effect: &melon_world::player::status_effects::ActiveEffect,
+    partial: f32,
+) -> f32 {
+    if effect.ends_within(200) {
+        0.7 + melon_core::math::angle::sin(
+            (effect.duration as f32 - partial) * melon_core::math::angle::PI * 0.2,
+        ) * 0.3
+    } else {
+        1.0
+    }
+}
+
 /// One frame's environment.
 pub struct FrameEnvironment {
     pub atmosphere: Atmosphere,
@@ -56,18 +71,10 @@ impl InWorld {
         let night_vision = self
             .status_effects
             .get(NIGHT_VISION_ID)
-            .map_or(0.0, |effect| {
-                if effect.ends_within(200) {
-                    0.7 + melon_core::math::angle::sin(
-                        (effect.duration as f32 - partial) * melon_core::math::angle::PI * 0.2,
-                    ) * 0.3
-                } else {
-                    1.0
-                }
-            });
+            .map_or(0.0, |effect| night_vision_scale(effect, partial));
         FogEffects {
             blindness,
-            darkness: None,
+            darkness: self.darkness_blend(partial),
             night_vision,
         }
     }
@@ -78,9 +85,9 @@ impl InWorld {
         camera: &Camera,
         aspect: f32,
         partial: f32,
-        render_distance: u8,
-        cloud_range: u8,
+        config: &Config,
     ) -> FrameEnvironment {
+        let (render_distance, cloud_range) = (config.render_distance, config.cloud_range);
         let day = self.clocks.environment(partial);
         let mix = BiomeMix::gaussian(camera.position, |x, y, z| self.level.biome_at(x, y, z));
         let atmosphere = Atmosphere::resolve(
@@ -89,7 +96,8 @@ impl InWorld {
             &mix,
             &day,
         )
-        .with_weather(self.weather.rain, self.weather.thunder);
+        .with_weather(self.weather.rain, self.weather.thunder)
+        .with_sky_flash(self.sky_flashing(config));
         let fog_type = fog_type(&self.level, camera, aspect);
         let spectator = self.game_mode.current.is_spectator();
         let min_y = self.level_info.dimension_type.height.min_y;
@@ -108,6 +116,7 @@ impl InWorld {
             rain_level: self.weather.rain,
             thunder_level: self.weather.thunder,
             rain_fog: self.fog.rain_fog,
+            boss_fog: self.hud.bosses.creates_world_fog(),
         };
         let fog = fog::setup(&atmosphere, &context);
         FrameEnvironment {
@@ -157,7 +166,7 @@ impl InWorld {
     }
 
     /// `LocalPlayer.getWaterVision`.
-    fn water_vision(&self, in_water: bool) -> f32 {
+    pub(super) fn water_vision(&self, in_water: bool) -> f32 {
         if !in_water {
             return 0.0;
         }

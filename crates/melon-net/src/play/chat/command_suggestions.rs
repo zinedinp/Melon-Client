@@ -69,6 +69,16 @@ impl Registries {
     }
 
     /// A registry's ids, `None` when Melon doesn't know it.
+    /// The network id of `id` in `registry`, as the server sent it.
+    pub fn index_of(&self, registry: &str, id: &str) -> Option<i32> {
+        let at = self
+            .synced
+            .get(registry)?
+            .iter()
+            .position(|entry| entry == id)?;
+        i32::try_from(at).ok()
+    }
+
     fn ids(&self, registry: &str) -> Option<&[String]> {
         self.synced
             .get(registry)

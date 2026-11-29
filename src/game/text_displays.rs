@@ -389,7 +389,7 @@ impl InWorld {
                 * Mat4::from_rotation_y(std::f32::consts::PI)
                 * Mat4::from_scale(Vec3::splat(-PIXEL));
             let light = match state.light_override() {
-                Some((block, sky)) => melon_world::lightmap::sample(block, sky, params),
+                Some((block, sky)) => melon_world::lightmap::sample_lit(block, sky, params),
                 None => self.light_at_eye(feet + Vec3::Y * state.height * 0.5, 0, params),
             };
             let distance =

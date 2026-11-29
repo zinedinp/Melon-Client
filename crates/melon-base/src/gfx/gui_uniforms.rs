@@ -4,7 +4,7 @@ use ash::vk;
 use image::RgbaImage;
 use majestix_vk::{
     Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Image, ImageDesc, ImageView,
-    Mapped, MemoryUse, Queue, Sampler, Simple as _, Slot, ViewDesc, Write,
+    Mapped, MemoryUse, Queue, Sampler, Slot, ViewDesc, Write,
 };
 use numerobis::elem::Pod;
 
@@ -230,11 +230,6 @@ impl GuiUniforms {
                 sets,
             }),
         })
-    }
-
-    /// Set 1 of the GUI pipelines.
-    pub fn layout(&self) -> vk::DescriptorSetLayout {
-        self.own().layout.raw()
     }
 
     /// Set 1 of the GUI pipelines, majestix-vk's.

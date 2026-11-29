@@ -129,7 +129,8 @@ impl Globals {
         }
     }
 
-    /// Full HDR's light groups on top of `light`.
+    /// Full HDR's light groups on top of `light` (whose `block_gain` is
+    /// the block group's).
     pub fn with_gains(&mut self, gains: &LightGains, light: &LightmapParams) {
         self.light_gain = [
             encoded(gains.sky),
@@ -137,31 +138,20 @@ impl Globals {
             encoded(gains.glow),
             encoded(gains.particles),
         ];
-        self.block_gain = block_gain_table(light, gains.block);
+        self.block_gain = block_gain_table(light);
     }
 }
 
 /// Full HDR's block light: a factor per lightmap entry (as
 /// [`lightmap_table`] lays them out), half floats, eight to an element.
-/// `gain` lifts the block light's share of the entry's light, more toward
-/// level 15: nights and caves, not daylight.
-pub fn block_gain_table(light: &LightmapParams, gain: f32) -> [[u32; 4]; 32] {
-    if gain == 1.0 {
+pub fn block_gain_table(light: &LightmapParams) -> [[u32; 4]; 32] {
+    if light.block_gain == 1.0 {
         return NO_BLOCK_GAIN;
     }
-    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let mut table = [[0; 4]; 32];
     for sky in 0..16u8 {
         for block in 0..16u8 {
-            let total = luma(lightmap::sample(block, sky, light));
-            let without = luma(lightmap::sample(0, sky, light));
-            let share = if total > 0.0 {
-                ((total - without) / total).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let ramp = (f32::from(block) / 15.0).powi(2);
-            let factor = encoded(1.0 + (gain - 1.0) * share * ramp);
+            let factor = lightmap::block_gain(block, sky, light);
             let half = u32::from(keinbonus::half::from_f64(f64::from(factor)));
             let at = usize::from(sky) * 16 + usize::from(block);
             table[at / 8][(at / 2) % 4] |= half << (16 * (at % 2));
@@ -323,8 +313,11 @@ mod tests {
 
     #[test]
     fn block_gain_lifts_torch_light_at_night_not_daylight() {
-        let light = LightmapParams::overworld([1.0; 3], 0.5);
-        let table = block_gain_table(&light, 4.0);
+        let light = LightmapParams {
+            block_gain: 4.0,
+            ..LightmapParams::overworld([1.0; 3], 0.5)
+        };
+        let table = block_gain_table(&light);
         let entry = |block: usize, sky: usize| {
             let at = sky * 16 + block;
             let word = table[at / 8][(at / 2) % 4] >> (16 * (at % 2));
@@ -337,7 +330,9 @@ mod tests {
             entry(15, 15)
         );
         assert!((entry(0, 0) - 1.0).abs() < 1e-3, "darkness");
-        assert_eq!(block_gain_table(&light, 1.0), NO_BLOCK_GAIN);
+        assert!((entry(15, 0) - f64::from(lightmap::block_gain(15, 0, &light))).abs() < 1e-2);
+        let plain = LightmapParams::overworld([1.0; 3], 0.5);
+        assert_eq!(block_gain_table(&plain), NO_BLOCK_GAIN);
     }
 
     #[test]

@@ -22,12 +22,6 @@ pub struct Texture {
 }
 
 impl Texture {
-    /// The set's raw handle, for the passes that still record raw.
-    #[must_use]
-    pub fn descriptor_set(&self) -> vk::DescriptorSet {
-        self.set.raw()
-    }
-
     /// Hands its handles to the retire queue, unless they are another
     /// slot's: destroyed once the frames that drew it are done.
     pub fn retire(&self, device: &majestix_vk::Device) {

@@ -11,6 +11,8 @@ pub const SLOW_FALLING_ID: i32 = pumpkin_data::effect::StatusEffect::SLOW_FALLIN
 pub const JUMP_BOOST_ID: i32 = pumpkin_data::effect::StatusEffect::JUMP_BOOST.id as i32;
 pub const DOLPHINS_GRACE_ID: i32 = pumpkin_data::effect::StatusEffect::DOLPHINS_GRACE.id as i32;
 pub const NIGHT_VISION_ID: i32 = 15;
+pub const CONDUIT_POWER_ID: i32 = pumpkin_data::effect::StatusEffect::CONDUIT_POWER.id as i32;
+pub const DARKNESS_ID: i32 = pumpkin_data::effect::StatusEffect::DARKNESS.id as i32;
 /// The effects the HUD's bars change for.
 pub const REGENERATION_ID: i32 = 9;
 pub const HUNGER_ID: i32 = 16;

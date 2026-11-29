@@ -4,20 +4,31 @@
 pub const DEFAULT_BLOCK_LIGHT_TINT: [f32; 3] = [1.0, 216.0 / 255.0, 140.0 / 255.0];
 /// The overworld's `AMBIENT_LIGHT_COLOR` (RGB 0x0A0A0A).
 pub const OVERWORLD_AMBIENT: [f32; 3] = [10.0 / 255.0; 3];
-/// `LightmapRenderState.blockFactor`.
+/// `LightmapRenderState.blockFactor` without the flicker.
 pub const BLOCK_FACTOR: f32 = 1.4;
 
-/// What the lightmap depends on besides the light levels.
+/// What the lightmap depends on besides the light levels
+/// (`LightmapRenderState`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightmapParams {
-    /// `SKY_LIGHT_COLOR` times `SKY_LIGHT_FACTOR`.
+    /// `SKY_LIGHT_COLOR` times `SKY_LIGHT_FACTOR` (end flashes added).
     pub sky: [f32; 3],
-    /// `Options.gamma`.
+    /// `brightness`: `Options.gamma` less the darkness effect.
     pub gamma: f32,
     /// `AMBIENT_LIGHT_COLOR`: what light level 0 shows.
     pub ambient: [f32; 3],
     /// `BLOCK_LIGHT_TINT`: the colour of torch light.
     pub block_tint: [f32; 3],
+    /// `blockFactor`: [`BLOCK_FACTOR`] plus the torch flicker.
+    pub block_factor: f32,
+    /// `NIGHT_VISION_COLOR` times `nightVisionEffectIntensity`.
+    pub night_vision: [f32; 3],
+    /// `bossOverlayWorldDarkening`, `0..=1`.
+    pub boss_darkening: f32,
+    /// `darknessEffectScale`: subtracted from every entry.
+    pub darkness: f32,
+    /// Full HDR's block light gain (1 outside it): Melon's, not vanilla's.
+    pub block_gain: f32,
 }
 
 impl LightmapParams {
@@ -28,6 +39,11 @@ impl LightmapParams {
             gamma,
             ambient: OVERWORLD_AMBIENT,
             block_tint: DEFAULT_BLOCK_LIGHT_TINT,
+            block_factor: BLOCK_FACTOR,
+            night_vision: [0.0; 3],
+            boss_darkening: 0.0,
+            darkness: 0.0,
+            block_gain: 1.0,
         }
     }
 }
@@ -40,7 +56,7 @@ pub fn get_brightness(level: u8) -> f32 {
 
 /// `lightmap.fsh`.
 pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
-    let block_b = get_brightness(block) * BLOCK_FACTOR;
+    let block_b = get_brightness(block) * params.block_factor;
     let sky_b = get_brightness(sky);
     let t = f32::from(block.min(15)) / 15.0;
     let parabolic = (2.0 * t - 1.0).powi(2);
@@ -51,12 +67,45 @@ pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
         tint[1] + (1.0 - tint[1]) * mix,
         tint[2] + (1.0 - tint[2]) * mix,
     ];
+    const BOSS_TINT: [f32; 3] = [0.7, 0.6, 0.6];
     apply_brightness(
         std::array::from_fn(|i| {
-            params.ambient[i] + params.sky[i] * sky_b + block_color[i] * block_b
+            let lit = params.ambient[i].max(params.night_vision[i])
+                + params.sky[i] * sky_b
+                + block_color[i] * block_b;
+            let darkened = lit + (lit * BOSS_TINT[i] - lit) * params.boss_darkening;
+            darkened - params.darkness
         }),
         params.gamma,
     )
+}
+
+/// [`sample`] with full HDR's block light gain on it, as the terrain
+/// shaders take the lightmap: for what is lit by one entry (entities).
+pub fn sample_lit(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
+    let gain = block_gain(block, sky, params);
+    sample(block, sky, params).map(|c| c * gain)
+}
+
+/// Full HDR's block light factor on the entry `block`, `sky` (1 outside
+/// full HDR), on the encoded colour: `block_gain` lifts the block light's
+/// share of the entry's light, more toward level 15: nights and caves,
+/// not daylight.
+pub fn block_gain(block: u8, sky: u8, params: &LightmapParams) -> f32 {
+    let gain = params.block_gain;
+    if gain == 1.0 {
+        return 1.0;
+    }
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let total = luma(sample(block, sky, params));
+    let without = luma(sample(0, sky, params));
+    let share = if total > 0.0 {
+        ((total - without) / total).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let ramp = (f32::from(block.min(15)) / 15.0).powi(2);
+    (1.0 + (gain - 1.0) * share * ramp).max(0.0).powf(1.0 / 2.2)
 }
 
 /// `lightmap.fsh` `notGamma`, mixed with `BrightnessFactor` (`Options.gamma`).
@@ -128,14 +177,12 @@ mod tests {
     #[test]
     fn the_nether_is_lit_by_its_ambient_colour_alone() {
         let nether = LightmapParams {
-            sky: [0.0; 3],
-            gamma: 0.0,
             ambient: [
                 0x30 as f32 / 255.0,
                 0x28 as f32 / 255.0,
                 0x21 as f32 / 255.0,
             ],
-            block_tint: DEFAULT_BLOCK_LIGHT_TINT,
+            ..LightmapParams::overworld([0.0; 3], 0.0)
         };
         let dark = sample(0, 0, &nether);
         assert!(dark[0] > dark[1] && dark[1] > dark[2]);
@@ -147,14 +194,12 @@ mod tests {
     #[test]
     fn the_end_has_a_greenish_floor() {
         let end = LightmapParams {
-            sky: [0.0; 3],
-            gamma: 0.0,
             ambient: [
                 0x3f as f32 / 255.0,
                 0x47 as f32 / 255.0,
                 0x3f as f32 / 255.0,
             ],
-            block_tint: DEFAULT_BLOCK_LIGHT_TINT,
+            ..LightmapParams::overworld([0.0; 3], 0.0)
         };
         let dark = sample(0, 0, &end);
         assert!(dark[1] > dark[0] && (dark[0] - dark[2]).abs() < 1e-6);
@@ -173,5 +218,33 @@ mod tests {
         let torch = sample(14, 0, &params(1.0, 0.0));
         assert!(torch[0] > cave[0]);
         assert!(torch[0] > torch[2]);
+    }
+
+    #[test]
+    fn night_vision_lifts_the_floor_to_its_colour() {
+        let seeing = LightmapParams {
+            night_vision: [1.0; 3],
+            ..params(0.0, 0.0)
+        };
+        assert_eq!(sample(0, 0, &seeing), [1.0; 3]);
+        assert!(sample(0, 0, &params(0.0, 0.0))[0] < 0.05);
+    }
+
+    #[test]
+    fn darkness_pulls_every_entry_down_and_the_boss_tints_red() {
+        let day = sample(0, 15, &params(0.5, 0.0));
+        let dark = LightmapParams {
+            darkness: 0.45,
+            ..params(0.5, 0.0)
+        };
+        assert!((sample(0, 15, &dark)[0] - (day[0] - 0.45)).abs() < 1e-5);
+        assert_eq!(sample(0, 0, &dark), [0.0; 3]);
+        let boss = LightmapParams {
+            boss_darkening: 1.0,
+            ..params(0.5, 0.0)
+        };
+        let tinted = sample(0, 15, &boss);
+        assert!((tinted[0] - day[0] * 0.7).abs() < 1e-5);
+        assert!((tinted[1] - day[1] * 0.6).abs() < 1e-5);
     }
 }

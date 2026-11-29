@@ -211,6 +211,7 @@ impl InWorld {
         }
         self.tick_water_vision();
         self.tick_effects();
+        self.tick_light_effects(runs);
         self.tick_fov(ui.config.fov_effect_scale as f32);
         self.tick_loading();
         if self.player.take_abilities_changed() {

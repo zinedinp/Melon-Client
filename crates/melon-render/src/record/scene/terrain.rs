@@ -426,7 +426,7 @@ impl Renderer {
         (vertices, indices): (MeshId, IndexMeshId),
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
-        bound: &mut Option<(vk::Buffer, vk::IndexType)>,
+        bound: &mut Option<(Buffer, vk::IndexType)>,
     ) -> bool {
         let (Some(mesh), Some(list)) = (
             self.memory.meshes.slot(vertices.0),
@@ -442,7 +442,7 @@ impl Renderer {
             (vk::IndexType::UINT16, words * 2)
         };
         self.bind_vertices(ip, vertex_buffer);
-        let wanted = (index_buffer.raw(), kind);
+        let wanted = (index_buffer, kind);
         if bound.replace(wanted) != Some(wanted) {
             ip.bind_index_buffer(index_buffer, 0, kind);
         }

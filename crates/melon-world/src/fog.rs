@@ -100,6 +100,8 @@ pub struct FogContext {
     pub thunder_level: f32,
     /// `AtmosphericFogEnvironment.rainFogMultiplier`.
     pub rain_fog: f32,
+    /// `BossHealthOverlay.shouldCreateWorldFog`.
+    pub boss_fog: bool,
 }
 
 /// `BlindnessFogEnvironment`, `DarknessFogEnvironment` and night vision.
@@ -131,6 +133,7 @@ impl FogContext {
             rain_level: 0.0,
             thunder_level: 0.0,
             rain_fog: 0.0,
+            boss_fog: false,
         }
     }
 }
@@ -177,6 +180,12 @@ pub fn setup(atmosphere: &Atmosphere, context: &FogContext) -> FogData {
             fog.sky_end = render_distance.min(atmosphere.sky_fog_end_distance);
             fog.cloud_end = (f32::from(context.cloud_range_chunks) * 16.0)
                 .min(atmosphere.cloud_fog_end_distance);
+            if context.boss_fog {
+                fog.environmental_start = fog.environmental_start.min(10.0);
+                fog.environmental_end = fog.environmental_end.min(96.0);
+                fog.sky_end = fog.environmental_end;
+                fog.cloud_end = fog.environmental_end;
+            }
         }
     }
 

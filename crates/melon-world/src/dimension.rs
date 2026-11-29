@@ -126,12 +126,19 @@ pub struct DimensionType {
     pub coordinate_scale: f64,
     /// A fixed time of day (`hasFixedTime`): no sun and moon cycle.
     pub fixed_time: bool,
+    /// `defaultClock`: the `world_clock` its day and end flashes follow.
+    pub default_clock: Option<String>,
     pub skybox: Skybox,
     pub cardinal_light: CardinalLight,
     pub attributes: Attributes,
 }
 
 impl DimensionType {
+    /// `hasEndFlashes`.
+    pub fn has_end_flashes(&self) -> bool {
+        self.skybox == Skybox::End
+    }
+
     /// `EnvironmentAttributes.PIGLINS_ZOMBIFY`.
     pub fn piglins_zombify(&self) -> bool {
         self.attributes.piglins_zombify.unwrap_or(true)
@@ -146,6 +153,7 @@ impl DimensionType {
             ambient_light: 0.0,
             coordinate_scale: 1.0,
             fixed_time: false,
+            default_clock: Some("minecraft:overworld".to_owned()),
             skybox: Skybox::Overworld,
             cardinal_light: CardinalLight::Default,
             attributes: Attributes {
@@ -169,6 +177,7 @@ impl DimensionType {
             ambient_light: 0.1,
             coordinate_scale: 8.0,
             fixed_time: true,
+            default_clock: None,
             skybox: Skybox::None,
             cardinal_light: CardinalLight::Nether,
             attributes: Attributes {
@@ -193,6 +202,7 @@ impl DimensionType {
             ambient_light: 0.25,
             coordinate_scale: 1.0,
             fixed_time: true,
+            default_clock: Some("minecraft:the_end".to_owned()),
             skybox: Skybox::End,
             cardinal_light: CardinalLight::Default,
             attributes: Attributes {
@@ -244,6 +254,10 @@ impl DimensionType {
                 .and_then(Value::as_f64)
                 .unwrap_or(base.coordinate_scale),
             fixed_time: flag("has_fixed_time", false),
+            default_clock: json
+                .get("default_clock")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             skybox: match json.get("skybox").and_then(Value::as_str) {
                 Some("none") => Skybox::None,
                 Some("end") => Skybox::End,

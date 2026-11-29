@@ -31,6 +31,7 @@ const fn index(data: TrackedData) -> u8 {
 }
 
 /// `Entity.FLAG_SHIFT_KEY_DOWN` and `FLAG_INVISIBLE`.
+const SHARED_ON_FIRE: u8 = 1;
 const SHARED_CROUCHING: u8 = 1 << 1;
 const SHARED_SPRINTING: u8 = 1 << 3;
 const SHARED_SWIMMING: u8 = 1 << 4;
@@ -890,6 +891,11 @@ impl Appearance {
 
     pub fn invisible(&self) -> bool {
         self.shared_flags & SHARED_INVISIBLE != 0
+    }
+
+    /// The server's on-fire flag (`Entity.FLAG_ONFIRE`).
+    pub fn on_fire_flag(&self) -> bool {
+        self.shared_flags & SHARED_ON_FIRE != 0
     }
 
     /// `Entity.isCurrentlyGlowing` on the client: the glowing flag.

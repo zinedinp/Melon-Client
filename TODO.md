@@ -48,6 +48,23 @@ that.
 - **Shader packs**: loading and picking (M2), the GLSL translator (M3), the
   pipeline (M4), breadth (M5).
 
+### Light and sky
+
+The lightmap follows `LightmapRenderStateExtractor` (night vision, conduit
+power, darkness, the boss bar's darkening, end flashes, the torch
+flicker); left:
+
+- **The End flash's sky quad and its sound** (`SkyRenderer`'s
+  `endFlashBuffer`, the delayed `weather.end_flash` from the flash's
+  angles): only its light is in.
+- **Portal cooldown**: the overlay rises in any portal block; vanilla's
+  `Entity.setAsInsidePortal` skips it while the portal cools down.
+- **Corner precision** (deliberate): weighted smooth light (partial
+  blocks) is kept in quarter levels (vanilla: 1/16), AO in sixtieths
+  (vanilla: `floor(ao * 255)`), up to 1/8 level and 4/255 off; whole
+  blocks are exact. More bits would grow `TerrainQuad`, whose spare byte
+  is the shader packs' block id.
+
 ### Frame hitches
 
 Measured per frame in the bench CSV (`melon --bench`). Left on the main

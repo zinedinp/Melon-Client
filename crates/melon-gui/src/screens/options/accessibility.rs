@@ -6,9 +6,9 @@
 use crate::screen::{ConfigChange, ScreenAction, ScreenContext};
 use crate::screens::options::chat::ChatOption;
 use crate::screens::options::controls::controls_screen;
-use crate::screens::options::on_off_label;
 use crate::screens::options::sounds::SoundOption;
 use crate::screens::options::video::VideoOption;
+use crate::screens::options::{on_off_label, percent_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_settings::options::Config;
@@ -22,14 +22,21 @@ pub enum AccessibilityOption {
     Controls,
     BobView,
     HighContrastBlockOutline,
+    /// `darknessEffectScale`.
+    DarknessPulsing,
+    /// `hideLightningFlash`.
+    HideSkyFlashes,
 }
+
+/// Steps of the Darkness Pulsing slider.
+const DARKNESS_STEPS: u32 = 100;
 
 use AccessibilityOption as A;
 
 // TODO(accessibility): vanilla's options Melon doesn't have yet, in its order:
 // `highContrast` (the resource pack), `menuBackgroundBlurriness`,
-// `notificationDisplayTime`, `darknessEffectScale`, `glintSpeed`,
-// `glintStrength`, `hideLightningFlash`, `darkMojangStudiosBackground`,
+// `notificationDisplayTime`, `glintSpeed`, `glintStrength`,
+// `darkMojangStudiosBackground`,
 // `panoramaSpeed`, `hideSplashTexts`, `narratorHotkey`,
 // `rotateWithMinecart`; and the footer's "Accessibility Guide" link
 // (`options.accessibility.link`) beside Done.
@@ -47,7 +54,9 @@ static SECTIONS: [Section<AccessibilityOption>; 1] = [Section {
         A::BobView,
         A::Video(VideoOption::DistortionEffects),
         A::Video(VideoOption::FovEffects),
+        A::DarknessPulsing,
         A::Video(VideoOption::DamageTilt),
+        A::HideSkyFlashes,
         A::HighContrastBlockOutline,
     ],
 }];
@@ -58,6 +67,10 @@ impl OptionEntry for AccessibilityOption {
             A::Chat(o) => o.slider(config),
             A::Sound(o) => o.slider(config),
             A::Video(o) => o.slider(config),
+            A::DarknessPulsing => Some((
+                DARKNESS_STEPS,
+                (config.darkness_effect_scale * f64::from(DARKNESS_STEPS)).round() as u32,
+            )),
             _ => None,
         }
     }
@@ -67,6 +80,9 @@ impl OptionEntry for AccessibilityOption {
             A::Chat(o) => o.set_step(step),
             A::Sound(o) => o.set_step(step),
             A::Video(o) => o.set_step(step),
+            A::DarknessPulsing => Box::new(move |config| {
+                config.darkness_effect_scale = f64::from(step) / f64::from(DARKNESS_STEPS);
+            }),
             _ => Box::new(|_| {}),
         }
     }
@@ -76,7 +92,10 @@ impl OptionEntry for AccessibilityOption {
             A::Chat(o) => o.press(ctx),
             A::Sound(o) => o.press(ctx),
             A::Video(o) => o.press(ctx),
-            A::Controls => Box::new(|_| {}),
+            A::Controls | A::DarknessPulsing => Box::new(|_| {}),
+            A::HideSkyFlashes => Box::new(|config| {
+                config.hide_lightning_flash = !config.hide_lightning_flash;
+            }),
             A::BobView => Box::new(|config| config.bob_view = !config.bob_view),
             A::HighContrastBlockOutline => Box::new(|config| {
                 config.high_contrast_block_outline = !config.high_contrast_block_outline;
@@ -91,6 +110,16 @@ impl OptionEntry for AccessibilityOption {
             A::Video(o) => o.label(config, lang),
             A::Controls => lang.get("options.controls").to_owned(),
             A::BobView => on_off_label(lang, "options.viewBobbing", config.bob_view),
+            A::DarknessPulsing => percent_label(
+                lang,
+                "options.darknessEffectScale",
+                config.darkness_effect_scale,
+            ),
+            A::HideSkyFlashes => on_off_label(
+                lang,
+                "options.hideLightningFlashes",
+                config.hide_lightning_flash,
+            ),
             A::HighContrastBlockOutline => on_off_label(
                 lang,
                 "options.accessibility.high_contrast_block_outline",
@@ -126,6 +155,8 @@ impl OptionEntry for AccessibilityOption {
             A::HighContrastBlockOutline => {
                 Some("options.accessibility.high_contrast_block_outline.tooltip")
             }
+            A::DarknessPulsing => Some("options.darknessEffectScale.tooltip"),
+            A::HideSkyFlashes => Some("options.hideLightningFlashes.tooltip"),
             _ => None,
         }
     }

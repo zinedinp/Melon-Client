@@ -393,7 +393,7 @@ impl InWorld {
     pub(super) fn light_at_eye(&self, eye: Vec3, glow: u8, params: &LightmapParams) -> [f32; 3] {
         let at = eye.floor().as_ivec3();
         let (block, sky) = self.level.light_at(at.x, at.y, at.z);
-        lightmap::sample(block.max(glow), sky, params)
+        lightmap::sample_lit(block.max(glow), sky, params)
     }
 
     /// The draws and shadows of the entities in `visible`.
@@ -464,7 +464,7 @@ impl InWorld {
                 // `ExperienceOrbRenderer.getBlockLightLevel`: the block's + 7.
                 let at = entity.eye(partial).floor().as_ivec3();
                 let (block, sky) = self.level.light_at(at.x, at.y, at.z);
-                lightmap::sample((block + 7).min(15), sky, params)
+                lightmap::sample_lit((block + 7).min(15), sky, params)
             } else {
                 self.light_at_eye(entity.eye(partial), glow, params)
             };
@@ -658,7 +658,7 @@ impl InWorld {
             * Mat4::from_quat(facing)
             * state.transform(tick, partial).matrix();
         let light = match state.light_override() {
-            Some((block, sky)) => lightmap::sample(block, sky, params),
+            Some((block, sky)) => lightmap::sample_lit(block, sky, params),
             None => self.light_at_eye(feet + Vec3::Y * state.height * 0.5, 0, params),
         };
         let placed = Placed {

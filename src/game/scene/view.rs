@@ -54,6 +54,7 @@ impl InWorld {
         aspect: f32,
         now: Instant,
         config: &Config,
+        block_gain: f32,
     ) -> FrameView {
         self.fps.tick(now);
         let partial = self.partial_tick();
@@ -69,13 +70,7 @@ impl InWorld {
             camera.bob *= self.player.view_bob();
         }
         self.update_rain_fog(&camera, aspect, partial, now);
-        let look = self.environment(
-            &camera,
-            aspect,
-            partial,
-            config.render_distance,
-            config.cloud_range,
-        );
+        let look = self.environment(&camera, aspect, partial, config);
         let [r, g, b, _] = look.fog.color;
         self.fog.clear_color = [r, g, b, 1.0];
         self.note_sky_light(&look);
@@ -109,13 +104,7 @@ impl InWorld {
             config.screen_effect_scale,
         );
 
-        let atmosphere = &look.atmosphere;
-        let lightmap = LightmapParams {
-            sky: atmosphere.sky_light(),
-            gamma: config.gamma as f32,
-            ambient: atmosphere.ambient_light_color,
-            block_tint: atmosphere.block_light_tint,
-        };
+        let lightmap = self.lightmap_params(&look, config, partial, block_gain);
         FrameView {
             distortion: self.distortion(partial, config.screen_effect_scale),
             hand_fov: narrowed(HAND_FOV),

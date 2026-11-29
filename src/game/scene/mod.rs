@@ -36,7 +36,7 @@ impl InWorld {
         config: &Config,
         font: DebugFont<'_>,
     ) -> (SceneFrame, RenderStats) {
-        let view = self.frame_view(assets, aspect, now, config);
+        let view = self.frame_view(assets, aspect, now, config, renderer.block_gain());
         self.profiler.mark("view");
         let cull::Culled {
             chunks,
@@ -104,8 +104,10 @@ impl InWorld {
             particles,
         };
         let camera = &view.camera;
+        // `LevelRenderer.render`'s `renderSky`: not under a boss's world fog.
+        let sky_shown = !self.hud.bosses.creates_world_fog();
         let scene = SceneFrame {
-            sky: Some(Sky {
+            sky: sky_shown.then(|| Sky {
                 cubemap: None,
                 view: melon_world::sky::rotation_view(camera.bob * camera.view),
                 fov_y_degrees: camera.fov,
@@ -127,7 +129,7 @@ impl InWorld {
                 ambient: {
                     let eye = self.player.tick_eye().floor().as_ivec3();
                     let (block, sky) = self.level.light_at(eye.x, eye.y, eye.z);
-                    lightmap::sample(block, sky, &view.lightmap)
+                    lightmap::sample_lit(block, sky, &view.lightmap)
                 },
                 lightmap: view.lightmap,
                 fog: view.look.fog,

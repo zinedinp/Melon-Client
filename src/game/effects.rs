@@ -93,6 +93,14 @@ impl InWorld {
         let state = &mut self.effects;
 
         state.old_portal = state.portal;
+        if in_portal && state.portal == 0.0 {
+            // `SimpleSoundInstance.forLocalAmbience(PORTAL_TRIGGER, ...)`.
+            let mut sound = melon_audio::SoundInstance::of("block.portal.trigger")
+                .on(melon_audio::source::SoundSource::Ambient);
+            sound.volume = 0.25;
+            sound.pitch = rand::random::<f32>() * 0.4 + 0.8;
+            self.audio.push(sound);
+        }
         let step = if in_portal {
             0.0125
         } else if state.portal > 0.0 {

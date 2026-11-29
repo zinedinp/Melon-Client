@@ -24,6 +24,7 @@ pub mod colormap;
 pub mod creative_tabs;
 pub mod culling;
 pub mod dimension;
+pub mod end_flash;
 pub mod entity;
 pub mod fluid;
 pub mod fog;

@@ -296,6 +296,19 @@ impl Atmosphere {
         self.sunrise_sunset_color = [sunrise[0], sunrise[1], sunrise[2], a];
     }
 
+    /// `ClientLevel`'s sky flash layer, while a lightning bolt flashes:
+    /// the sky toward pale blue and its light full.
+    #[must_use]
+    pub fn with_sky_flash(mut self, flashing: bool) -> Self {
+        const FLASH: Rgb = [0.8, 0.8, 1.0];
+        if flashing {
+            self.sky_color =
+                [0, 1, 2].map(|i| self.sky_color[i] + (FLASH[i] - self.sky_color[i]) * 0.22);
+            self.sky_light_factor = 1.0;
+        }
+        self
+    }
+
     /// `SKY_LIGHT_COLOR` times `SKY_LIGHT_FACTOR`.
     pub fn sky_light(&self) -> Rgb {
         self.sky_light_color.map(|c| c * self.sky_light_factor)

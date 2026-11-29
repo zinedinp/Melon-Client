@@ -31,6 +31,7 @@ pub mod keys;
 mod leads;
 mod level_info;
 pub mod level_meshes;
+mod light_effects;
 mod loading;
 mod nametags;
 mod outline;
@@ -137,6 +138,8 @@ pub struct InWorld {
     level_became_ready: bool,
     /// The portal's glow and spin, the vignette's brightness.
     effects: effects::EffectState,
+    /// What changes the lightmap and the sky's light between ticks.
+    light: light_effects::LightEffects,
     /// This frame's screen effects, drawn with the HUD.
     effects_frame: melon_gui::effects::ScreenEffects,
     player: PlayerState,
@@ -325,6 +328,7 @@ impl InWorld {
         let online_mode = info.online_mode;
         let biomes = info.biomes.clone();
         let dimension_type = dimension_types.get(info.dimension_id);
+        let end_flashes = dimension_type.has_end_flashes();
         let mut level = Level::default();
         level.set_dimension(&dimension_type);
         let mut meshes = LevelMeshes::default();
@@ -365,6 +369,11 @@ impl InWorld {
             loading: Some(loading::LevelLoad::new()),
             level_became_ready: false,
             effects: effects::EffectState::with_vignette(lasting.vignette),
+            light: {
+                let mut light = light_effects::LightEffects::default();
+                light.enter_dimension(end_flashes);
+                light
+            },
             effects_frame: Default::default(),
             player,
             inventory: Inventory::default(),
@@ -652,6 +661,8 @@ impl InWorld {
         self.level_info.dimension_type = self.level_info.dimension_types.get(dimension_id);
         self.level_info.dimension = dimension_name;
         self.level.set_dimension(&self.level_info.dimension_type);
+        self.light
+            .enter_dimension(self.level_info.dimension_type.has_end_flashes());
         self.meshes
             .set_height(self.level_info.dimension_type.height);
         self.block_entities = BlockEntities::default();

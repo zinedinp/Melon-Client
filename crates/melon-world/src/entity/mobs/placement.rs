@@ -108,8 +108,13 @@ pub fn overlay(entity: &ClientEntity, state: &LivingRenderState, partial: f32) -
     0.0
 }
 
-/// `GlowSquidRenderer.getBlockLightLevel`.
+/// `EntityRenderer.getBlockLightLevel` and its overrides: 15 for a
+/// burning entity (`Entity.isOnFire` on the client), and the kinds that
+/// glow (`GlowSquidRenderer` and others).
 pub fn block_glow(entity: &ClientEntity) -> u8 {
+    if entity.appearance.on_fire_flag() && !entity.ty.fire_immune {
+        return 15;
+    }
     match entity.kind {
         EntityKind::MagmaCube
         | EntityKind::Blaze
