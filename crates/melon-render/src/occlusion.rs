@@ -12,10 +12,13 @@
 //! and every draw issued twice) costs more than it saves in open terrain.
 
 use ash::vk;
-use majestix_vk::Simple as _;
-use numerobis::elem::as_bytes;
+use majestix_vk::{
+    Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Image,
+    ImageBarrier, ImageDesc, ImageView, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout,
+    Recording, Sampler, Scope, Shader, ViewDesc, Write,
+};
 
-use super::vk_util::{self, create_buffer, create_sampler};
+use super::vk_util::create_sampler;
 
 const HIZ_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hiz.comp.spv"));
 const SELECT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/occlusion_select.comp.spv"));
@@ -42,25 +45,25 @@ pub(super) fn wanted() -> bool {
 
 /// Each section's visibility from the last frame that tested it, by slot.
 struct Visible {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
+    buffer: Buffer,
     slots: u32,
     /// Whether it was zeroed since it was made.
     cleared: bool,
 }
 
-/// The depth pyramid and the views it is built through, sized with the screen.
+/// The depth pyramid, the views it is built through and the sets that
+/// build it, sized with the screen.
 struct Pyramid {
-    image: vk::Image,
-    memory: vk::DeviceMemory,
+    image: Image,
     /// One per level, for `hiz.comp` to read and write.
-    levels: Vec<vk::ImageView>,
+    levels: Vec<ImageView>,
     /// Every level, for `occlusion.comp`.
-    whole: vk::ImageView,
+    whole: ImageView,
     /// The depth buffer's depth aspect, which level 0 is built from.
-    depth: vk::ImageView,
-    depth_image: vk::Image,
-    depth_aspect: vk::ImageAspectFlags,
+    depth: ImageView,
+    depth_image: Image,
+    /// One per level: the level before it (the depth for level 0) into it.
+    reduce_sets: Vec<DescriptorSet>,
     screen: vk::Extent2D,
 }
 
@@ -71,18 +74,6 @@ impl Pyramid {
         vk::Extent2D {
             width: (base.width >> level).max(1),
             height: (base.height >> level).max(1),
-        }
-    }
-
-    unsafe fn destroy(&self, device: &ash::Device) {
-        for &view in self.levels.iter().chain([&self.whole, &self.depth]) {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { device.destroy_image_view(view, None) };
-        }
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            device.destroy_image(self.image, None);
-            vk_util::free_memory(device, self.memory);
         }
     }
 }
@@ -102,593 +93,416 @@ fn level_count(screen: vk::Extent2D) -> u32 {
     (u32::BITS - side.leading_zeros()).min(MAX_LEVELS)
 }
 
+/// What a frame slot's cull set names: the draw buffers with the
+/// visibility buffer, and the pyramid.
+type CullKey = ([Buffer; 6], ImageView);
+
 pub(super) struct Occlusion {
-    reduce_layout: vk::DescriptorSetLayout,
-    cull_layout: vk::DescriptorSetLayout,
-    reduce_pipeline_layout: vk::PipelineLayout,
-    cull_pipeline_layout: vk::PipelineLayout,
-    hiz: vk::Pipeline,
-    select: vk::Pipeline,
-    cull: vk::Pipeline,
-    compact: vk::Pipeline,
-    pool: vk::DescriptorPool,
-    /// The layer's: it goes with the device.
-    sampler: majestix_vk::Sampler,
-    /// One per pyramid level.
-    reduce_sets: Vec<vk::DescriptorSet>,
-    /// One per frame in flight.
-    cull_sets: Vec<vk::DescriptorSet>,
+    device: majestix_vk::Device,
+    reduce_layout: DescriptorSetLayout,
+    cull_layout: DescriptorSetLayout,
+    reduce_pipeline_layout: PipelineLayout,
+    cull_pipeline_layout: PipelineLayout,
+    hiz: Pipeline,
+    select: Pipeline,
+    cull: Pipeline,
+    compact: Pipeline,
+    sampler: Sampler,
+    /// One per frame in flight, made again when what it names changes.
+    cull_sets: Vec<Option<(DescriptorSet, CullKey)>>,
     visible: Visible,
     pyramid: Option<Pyramid>,
 }
 
-pub(super) unsafe fn set_layout(
-    device: &ash::Device,
+/// A set layout of `types` at bindings 0, 1, …, for the compute stage.
+fn set_layout(
+    device: &majestix_vk::Device,
     types: &[vk::DescriptorType],
-) -> anyhow::Result<vk::DescriptorSetLayout> {
-    let bindings: Vec<_> = types
-        .iter()
-        .enumerate()
-        .map(|(i, &ty)| {
-            vk::DescriptorSetLayoutBinding::default()
-                .binding(i as u32)
-                .descriptor_type(ty)
-                .descriptor_count(1)
-                .stage_flags(vk::ShaderStageFlags::COMPUTE)
+) -> anyhow::Result<DescriptorSetLayout> {
+    let bindings: Vec<Binding> = (0..)
+        .zip(types)
+        .map(|(binding, &ty)| Binding {
+            binding,
+            ty,
+            count: 1,
+            stages: vk::ShaderStageFlags::COMPUTE,
         })
         .collect();
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_descriptor_set_layout(
-            &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
-            None,
-        )
-    }?)
+    Ok(device.create_descriptor_set_layout(&bindings)?)
 }
 
-pub(super) unsafe fn pipeline_layout(
-    device: &ash::Device,
-    set: vk::DescriptorSetLayout,
+/// A layout of `set` and `push_size` bytes of compute push constants.
+fn pipeline_layout(
+    device: &majestix_vk::Device,
+    set: DescriptorSetLayout,
     push_size: u32,
-) -> anyhow::Result<vk::PipelineLayout> {
-    let ranges = [vk::PushConstantRange::default()
-        .stage_flags(vk::ShaderStageFlags::COMPUTE)
-        .size(push_size)];
-    let sets = [set];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_pipeline_layout(
-            &vk::PipelineLayoutCreateInfo::default()
-                .set_layouts(&sets)
-                .push_constant_ranges(&ranges),
-            None,
-        )
-    }?)
+) -> anyhow::Result<PipelineLayout> {
+    Ok(device.create_pipeline_layout(
+        &[set],
+        &[vk::PushConstantRange {
+            stage_flags: vk::ShaderStageFlags::COMPUTE,
+            offset: 0,
+            size: push_size,
+        }],
+    )?)
 }
 
-pub(super) unsafe fn compute_pipeline(
-    device: &ash::Device,
-    layout: vk::PipelineLayout,
+/// The compute pipeline of the build script's `spirv`, through the device's cache.
+fn compute_pipeline(
+    device: &majestix_vk::Device,
+    layout: PipelineLayout,
     spirv: &[u8],
-) -> anyhow::Result<vk::Pipeline> {
+) -> anyhow::Result<Pipeline> {
     let words = ash::util::read_spv(&mut std::io::Cursor::new(spirv))?;
-    // SAFETY: `device` is live, and the build script's SPIR-V is valid for it.
-    let module = unsafe {
-        device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
-    }?;
-    let stage = vk::PipelineShaderStageCreateInfo::default()
-        .stage(vk::ShaderStageFlags::COMPUTE)
-        .module(module)
-        .name(c"main");
-    let info = vk::ComputePipelineCreateInfo::default()
-        .stage(stage)
-        .layout(layout);
-    let cache = super::pipeline::cache::raw_of(device);
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let result = unsafe { device.create_compute_pipelines(cache, &[info], None) };
-    // SAFETY: made by this device, and no frame in flight uses it any more.
-    unsafe { device.destroy_shader_module(module, None) };
-    match result {
-        Ok(pipelines) => Ok(pipelines[0]),
-        Err((_, e)) => Err(e.into()),
-    }
+    // SAFETY: the build script's SPIR-V of one of the culling's shaders.
+    let module = unsafe { device.create_shader_module(&words) }?;
+    let cache = melon_base::gfx::pipeline::cache::of(device);
+    let pipeline = device.create_compute_pipeline(layout, Shader::main(module), cache);
+    device.retire(module);
+    Ok(pipeline?)
 }
 
-unsafe fn create_visible(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
-    slots: u32,
-) -> anyhow::Result<Visible> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let (buffer, memory) = unsafe {
-        create_buffer(
-            device,
-            mem_props,
-            u64::from(slots) * 4,
-            vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-            super::Place::DEVICE,
-        )
-    }?;
+/// Room for `slots` sections' visibility, in VRAM.
+fn create_visible(device: &majestix_vk::Device, slots: u32) -> anyhow::Result<Visible> {
+    let buffer = device.create_buffer(&BufferDesc::new(
+        u64::from(slots) * 4,
+        vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+        MemoryUse::Device,
+    ))?;
     Ok(Visible {
         buffer,
-        memory,
         slots,
         cleared: false,
     })
 }
 
+/// The compute shaders' `access`.
+fn compute(access: vk::AccessFlags2) -> Scope {
+    Scope::new(vk::PipelineStageFlags2::COMPUTE_SHADER, access)
+}
+
 /// A barrier from `src` to `dst` on every memory.
-pub(super) unsafe fn memory_barrier(
-    device: &ash::Device,
-    cmd: vk::CommandBuffer,
-    (src_stage, src_access): (vk::PipelineStageFlags, vk::AccessFlags),
-    (dst_stage, dst_access): (vk::PipelineStageFlags, vk::AccessFlags),
-) {
-    let barrier = vk::MemoryBarrier::default()
-        .src_access_mask(src_access)
-        .dst_access_mask(dst_access);
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe {
-        device.cmd_pipeline_barrier(
-            cmd,
-            src_stage,
-            dst_stage,
-            vk::DependencyFlags::empty(),
-            &[barrier],
-            &[],
-            &[],
-        )
-    };
+fn memory_barrier(rec: &mut Recording<'_>, src: Scope, dst: Scope) {
+    rec.barrier(&Barriers {
+        memory: &[MemoryBarrier { src, dst }],
+        ..Barriers::default()
+    });
+}
+
+/// What one compute dispatch wrote, for the next to read.
+fn compute_to_compute(rec: &mut Recording<'_>) {
+    memory_barrier(
+        rec,
+        compute(vk::AccessFlags2::SHADER_WRITE),
+        compute(vk::AccessFlags2::SHADER_READ),
+    );
+}
+
+/// `aspect` of `count` mip levels from `base`, one layer.
+fn mips(aspect: vk::ImageAspectFlags, base: u32, count: u32) -> vk::ImageSubresourceRange {
+    vk::ImageSubresourceRange {
+        aspect_mask: aspect,
+        base_mip_level: base,
+        level_count: count,
+        base_array_layer: 0,
+        layer_count: 1,
+    }
+}
+
+/// A 2D view of `range` of `image`.
+fn view_of(image: Image, range: vk::ImageSubresourceRange) -> ViewDesc {
+    ViewDesc {
+        range: Some(range),
+        ..ViewDesc::d2(image)
+    }
 }
 
 impl Occlusion {
-    pub unsafe fn new(
-        layer: &majestix_vk::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frames: usize,
-    ) -> anyhow::Result<Self> {
-        let device = layer.raw();
+    /// The pipelines, their layouts and the visibility buffer; the pyramid
+    /// comes with [`Self::resize`].
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn new(device: &majestix_vk::Device, frames: usize) -> anyhow::Result<Self> {
         use vk::DescriptorType as Ty;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let reduce_layout =
-            unsafe { set_layout(device, &[Ty::COMBINED_IMAGE_SAMPLER, Ty::STORAGE_IMAGE]) }?;
+        let reduce_layout = set_layout(device, &[Ty::COMBINED_IMAGE_SAMPLER, Ty::STORAGE_IMAGE])?;
         // `occlusion.glsl`'s bindings.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let cull_layout = unsafe {
-            set_layout(
-                device,
-                &[
-                    Ty::STORAGE_BUFFER,
-                    Ty::STORAGE_BUFFER,
-                    Ty::STORAGE_BUFFER,
-                    Ty::COMBINED_IMAGE_SAMPLER,
-                    Ty::STORAGE_BUFFER,
-                    Ty::STORAGE_BUFFER,
-                    Ty::STORAGE_BUFFER,
-                ],
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let reduce_pipeline_layout =
-            unsafe { pipeline_layout(device, reduce_layout, HIZ_PUSH_SIZE) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let cull_pipeline_layout = unsafe { pipeline_layout(device, cull_layout, CULL_PUSH_SIZE) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let hiz = unsafe { compute_pipeline(device, reduce_pipeline_layout, HIZ_SPV) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let select = unsafe { compute_pipeline(device, cull_pipeline_layout, SELECT_SPV) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let cull = unsafe { compute_pipeline(device, cull_pipeline_layout, CULL_SPV) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let compact = unsafe { compute_pipeline(device, cull_pipeline_layout, COMPACT_SPV) }?;
-        let frames = frames as u32;
-        let sizes = [
-            vk::DescriptorPoolSize {
-                ty: Ty::COMBINED_IMAGE_SAMPLER,
-                descriptor_count: MAX_LEVELS + frames,
-            },
-            vk::DescriptorPoolSize {
-                ty: Ty::STORAGE_IMAGE,
-                descriptor_count: MAX_LEVELS,
-            },
-            vk::DescriptorPoolSize {
-                ty: Ty::STORAGE_BUFFER,
-                descriptor_count: 6 * frames,
-            },
-        ];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pool = unsafe {
-            device.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default()
-                    .pool_sizes(&sizes)
-                    .max_sets(MAX_LEVELS + frames),
-                None,
-            )
-        }?;
-        let allocate = |layout, count: u32| {
-            let layouts = vec![layout; count as usize];
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe {
-                device.allocate_descriptor_sets(
-                    &vk::DescriptorSetAllocateInfo::default()
-                        .descriptor_pool(pool)
-                        .set_layouts(&layouts),
-                )
-            }
-        };
-        let reduce_sets = allocate(reduce_layout, MAX_LEVELS)?;
-        let cull_sets = allocate(cull_layout, frames)?;
-        let sampler = create_sampler(
-            layer,
-            vk::Filter::NEAREST,
-            true,
-            vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        let cull_layout = set_layout(
+            device,
+            &[
+                Ty::STORAGE_BUFFER,
+                Ty::STORAGE_BUFFER,
+                Ty::STORAGE_BUFFER,
+                Ty::COMBINED_IMAGE_SAMPLER,
+                Ty::STORAGE_BUFFER,
+                Ty::STORAGE_BUFFER,
+                Ty::STORAGE_BUFFER,
+            ],
         )?;
+        let reduce_pipeline_layout = pipeline_layout(device, reduce_layout, HIZ_PUSH_SIZE)?;
+        let cull_pipeline_layout = pipeline_layout(device, cull_layout, CULL_PUSH_SIZE)?;
         Ok(Self {
+            device: device.clone(),
             reduce_layout,
             cull_layout,
             reduce_pipeline_layout,
             cull_pipeline_layout,
-            hiz,
-            select,
-            cull,
-            compact,
-            pool,
-            sampler,
-            reduce_sets,
-            cull_sets,
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            visible: unsafe { create_visible(device, mem_props, MIN_SLOTS) }?,
+            hiz: compute_pipeline(device, reduce_pipeline_layout, HIZ_SPV)?,
+            select: compute_pipeline(device, cull_pipeline_layout, SELECT_SPV)?,
+            cull: compute_pipeline(device, cull_pipeline_layout, CULL_SPV)?,
+            compact: compute_pipeline(device, cull_pipeline_layout, COMPACT_SPV)?,
+            sampler: create_sampler(
+                device,
+                vk::Filter::NEAREST,
+                true,
+                vk::SamplerAddressMode::CLAMP_TO_EDGE,
+            )?,
+            cull_sets: vec![None; frames],
+            visible: create_visible(device, MIN_SLOTS)?,
             pyramid: None,
         })
     }
 
-    /// Whether there is a pyramid to cull against.
-    pub fn ready(&self) -> bool {
+    /// Whether frame slot `frame` can cull: its set names the pyramid. Not
+    /// in a frame whose targets were rebuilt after [`Self::prepare`] (the
+    /// set retired with the old pyramid); that frame draws everything.
+    pub fn ready(&self, frame: usize) -> bool {
         self.pyramid.is_some()
+            && self.cull_sets[frame]
+                .as_ref()
+                .is_some_and(|(set, _)| self.device.is_live(set))
     }
 
-    /// Builds the pyramid for a new depth buffer `depth` of `screen`'s size.
-    pub unsafe fn resize(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        depth: vk::Image,
-        depth_format: vk::Format,
-        screen: vk::Extent2D,
-    ) -> anyhow::Result<()> {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.release_sized(device) };
+    /// Builds the pyramid for a new depth buffer `depth` of `screen`'s
+    /// size, which must be sampled.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn resize(&mut self, depth: Image, screen: vk::Extent2D) -> anyhow::Result<()> {
+        self.release_sized();
         if screen.width == 0 || screen.height == 0 {
             return Ok(());
         }
-        let levels = level_count(screen);
+        let count = level_count(screen);
         let base = base_size(screen);
-        let format = vk::Format::R32_SFLOAT;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let image = unsafe {
-            device.create_image(
-                &vk::ImageCreateInfo::default()
-                    .image_type(vk::ImageType::TYPE_2D)
-                    .format(format)
-                    .extent(vk::Extent3D {
-                        width: base.width,
-                        height: base.height,
-                        depth: 1,
-                    })
-                    .mip_levels(levels)
-                    .array_layers(1)
-                    .samples(vk::SampleCountFlags::TYPE_1)
-                    .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED)
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                    .initial_layout(vk::ImageLayout::UNDEFINED),
-                None,
+        let image = self.device.create_image(&ImageDesc {
+            mips: count,
+            ..ImageDesc::d2(
+                vk::Format::R32_SFLOAT,
+                base.width,
+                base.height,
+                vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
             )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let req = unsafe { device.get_image_memory_requirements(image) };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let memory =
-            match unsafe { vk_util::allocate_for(device, mem_props, req, super::Place::DEVICE) } {
-                Ok((memory, _)) => memory,
-                Err(e) => {
-                    // SAFETY: made by this device, and no frame in flight uses it any more.
-                    unsafe { device.destroy_image(image, None) };
-                    return Err(e);
-                }
-            };
-        let mut pyramid = Pyramid {
-            image,
-            memory,
-            levels: Vec::new(),
-            whole: vk::ImageView::null(),
-            depth: vk::ImageView::null(),
-            depth_image: depth,
-            depth_aspect: vk_util::aspect_mask(depth_format),
-            screen,
-        };
-        let built = (|| -> anyhow::Result<()> {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { device.bind_image_memory(image, memory, 0) }?;
-            let view = |image, format, aspect, base_mip_level, level_count| {
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                unsafe {
-                    device.create_image_view(
-                        &vk::ImageViewCreateInfo::default()
-                            .image(image)
-                            .view_type(vk::ImageViewType::TYPE_2D)
-                            .format(format)
-                            .subresource_range(vk::ImageSubresourceRange {
-                                aspect_mask: aspect,
-                                base_mip_level,
-                                level_count,
-                                base_array_layer: 0,
-                                layer_count: 1,
-                            }),
-                        None,
-                    )
-                }
-            };
-            let color = vk::ImageAspectFlags::COLOR;
-            for level in 0..levels {
-                pyramid.levels.push(view(image, format, color, level, 1)?);
+        })?;
+        let mut views = Vec::with_capacity(count as usize + 2);
+        let mut sets = Vec::with_capacity(count as usize);
+        if let Err(e) = self.build(image, depth, count, &mut views, &mut sets) {
+            for set in sets {
+                self.device.retire(set);
             }
-            pyramid.whole = view(image, format, color, 0, levels)?;
-            pyramid.depth = view(depth, depth_format, vk::ImageAspectFlags::DEPTH, 0, 1)?;
-            Ok(())
-        })();
-        if let Err(e) = built {
-            for &view in pyramid
-                .levels
-                .iter()
-                .chain([&pyramid.whole, &pyramid.depth])
-            {
-                if view != vk::ImageView::null() {
-                    // SAFETY: made by this device, and no frame in flight uses it any more.
-                    unsafe { device.destroy_image_view(view, None) };
-                }
+            for view in views {
+                self.device.retire(view);
             }
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_image(image, None);
-                vk_util::free_memory(device, memory);
-            }
+            self.device.retire(image);
             return Err(e);
         }
-        for level in 0..levels {
-            let (src, src_layout) = if level == 0 {
-                (
-                    pyramid.depth,
-                    vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                )
-            } else {
-                (pyramid.levels[level as usize - 1], vk::ImageLayout::GENERAL)
-            };
-            let src_info = [vk::DescriptorImageInfo::default()
-                .sampler(self.sampler.raw())
-                .image_view(src)
-                .image_layout(src_layout)];
-            let dst_info = [vk::DescriptorImageInfo::default()
-                .image_view(pyramid.levels[level as usize])
-                .image_layout(vk::ImageLayout::GENERAL)];
-            let set = self.reduce_sets[level as usize];
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe {
-                device.update_descriptor_sets(
-                    &[
-                        vk::WriteDescriptorSet::default()
-                            .dst_set(set)
-                            .dst_binding(0)
-                            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                            .image_info(&src_info),
-                        vk::WriteDescriptorSet::default()
-                            .dst_set(set)
-                            .dst_binding(1)
-                            .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
-                            .image_info(&dst_info),
-                    ],
-                    &[],
-                )
-            };
-        }
-        self.pyramid = Some(pyramid);
+        let (Some(depth_view), Some(whole)) = (views.pop(), views.pop()) else {
+            unreachable!("`build` made both views");
+        };
+        self.pyramid = Some(Pyramid {
+            image,
+            levels: views,
+            whole,
+            depth: depth_view,
+            depth_image: depth,
+            reduce_sets: sets,
+            screen,
+        });
         Ok(())
     }
 
-    /// Drops the pyramid; no frame in flight may use it.
-    pub unsafe fn release_sized(&mut self, device: &ash::Device) {
-        if let Some(pyramid) = self.pyramid.take() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { pyramid.destroy(device) };
+    /// The pyramid's views into `views` (one per level of its `count`, all
+    /// levels, the depth's) and one set per level into `sets`; on an error
+    /// what it made is left there.
+    fn build(
+        &self,
+        image: Image,
+        depth: Image,
+        count: u32,
+        views: &mut Vec<ImageView>,
+        sets: &mut Vec<DescriptorSet>,
+    ) -> anyhow::Result<()> {
+        let device = &self.device;
+        let color = vk::ImageAspectFlags::COLOR;
+        for level in 0..count {
+            views.push(device.create_image_view(&view_of(image, mips(color, level, 1)))?);
         }
+        views.push(device.create_image_view(&ViewDesc::d2(image))?);
+        let depth_aspect = vk::ImageAspectFlags::DEPTH;
+        views.push(device.create_image_view(&view_of(depth, mips(depth_aspect, 0, 1)))?);
+        let depth_view = views[count as usize + 1];
+        for level in 0..count as usize {
+            let (src, layout) = match level {
+                0 => (depth_view, vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL),
+                _ => (views[level - 1], vk::ImageLayout::GENERAL),
+            };
+            let writes = [
+                Write::new(
+                    0,
+                    Descriptor::Sampled {
+                        view: src,
+                        sampler: self.sampler,
+                        layout,
+                    },
+                ),
+                Write::new(
+                    1,
+                    Descriptor::Image {
+                        view: views[level],
+                        layout: vk::ImageLayout::GENERAL,
+                    },
+                ),
+            ];
+            sets.push(device.create_descriptor_set(self.reduce_layout, &writes)?);
+        }
+        Ok(())
+    }
+
+    /// Retires the pyramid; frames in flight keep reading it.
+    pub fn release_sized(&mut self) {
+        let Some(pyramid) = self.pyramid.take() else {
+            return;
+        };
+        let device = &self.device;
+        for set in pyramid.reduce_sets {
+            device.retire(set);
+        }
+        for view in pyramid.levels.into_iter().chain([pyramid.whole, pyramid.depth]) {
+            device.retire(view);
+        }
+        device.retire(pyramid.image);
     }
 
     /// Points frame slot `frame`'s set at its draw buffers, making room for
-    /// `slots` sections first. Call once its fence signalled, with buffers
-    /// that hold at least one draw.
-    pub unsafe fn prepare(
+    /// `slots` sections first. Call once its fence signalled.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn prepare(
         &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
         frame: usize,
         slots: u32,
         buffers: super::indirect::CullingBuffers,
     ) -> anyhow::Result<()> {
         if slots > self.visible.slots {
-            // Only while a world loads, a few times at most.
-            // SAFETY: the queue, swapchain and sync objects are this device's, used from one thread.
-            unsafe { device.device_wait_idle() }?;
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            let grown = unsafe { create_visible(device, mem_props, slots.next_power_of_two()) }?;
+            // Only while a world loads, a few times at most; the old one
+            // retires, so frames in flight keep writing it.
+            let grown = create_visible(&self.device, slots.next_power_of_two())?;
             let old = std::mem::replace(&mut self.visible, grown);
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_buffer(old.buffer, None);
-                vk_util::free_memory(device, old.memory);
-            }
+            self.device.retire(old.buffer);
         }
         let Some(pyramid) = &self.pyramid else {
             return Ok(());
         };
-        let buffer = |buffer| {
-            [vk::DescriptorBufferInfo::default()
-                .buffer(buffer)
-                .offset(0)
-                .range(vk::WHOLE_SIZE)]
-        };
-        let (commands, bounds, visible) = (
-            buffer(buffers.commands),
-            buffer(buffers.bounds),
-            buffer(self.visible.buffer),
-        );
-        let (keep, runs, counts) = (
-            buffer(buffers.keep),
-            buffer(buffers.runs),
-            buffer(buffers.counts),
-        );
-        let hiz = [vk::DescriptorImageInfo::default()
-            .sampler(self.sampler.raw())
-            .image_view(pyramid.whole)
-            .image_layout(vk::ImageLayout::GENERAL)];
-        let set = self.cull_sets[frame];
-        let write = |binding, ty| {
-            vk::WriteDescriptorSet::default()
-                .dst_set(set)
-                .dst_binding(binding)
-                .descriptor_type(ty)
-        };
-        use vk::DescriptorType as Ty;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe {
-            device.update_descriptor_sets(
-                &[
-                    write(0, Ty::STORAGE_BUFFER).buffer_info(&commands),
-                    write(1, Ty::STORAGE_BUFFER).buffer_info(&bounds),
-                    write(2, Ty::STORAGE_BUFFER).buffer_info(&visible),
-                    write(3, Ty::COMBINED_IMAGE_SAMPLER).image_info(&hiz),
-                    write(4, Ty::STORAGE_BUFFER).buffer_info(&keep),
-                    write(5, Ty::STORAGE_BUFFER).buffer_info(&runs),
-                    write(6, Ty::STORAGE_BUFFER).buffer_info(&counts),
-                ],
-                &[],
-            )
-        };
+        let visible = self.visible.buffer;
+        let named = [
+            buffers.commands,
+            buffers.bounds,
+            visible,
+            buffers.keep,
+            buffers.runs,
+            buffers.counts,
+        ];
+        let key = (named, pyramid.whole);
+        let slot = &mut self.cull_sets[frame];
+        if slot
+            .as_ref()
+            .is_some_and(|(set, was)| *was == key && self.device.is_live(set))
+        {
+            return Ok(());
+        }
+        let buffer = |binding, buffer| Write::new(binding, Descriptor::buffer(buffer));
+        let writes = [
+            buffer(0, buffers.commands),
+            buffer(1, buffers.bounds),
+            buffer(2, visible),
+            Write::new(
+                3,
+                Descriptor::Sampled {
+                    view: pyramid.whole,
+                    sampler: self.sampler,
+                    layout: vk::ImageLayout::GENERAL,
+                },
+            ),
+            buffer(4, buffers.keep),
+            buffer(5, buffers.runs),
+            buffer(6, buffers.counts),
+        ];
+        let set = self.device.create_descriptor_set(self.cull_layout, &writes)?;
+        if let Some((old, _)) = slot.replace((set, key)) {
+            self.device.retire(old);
+        }
         Ok(())
     }
 
     /// Picks phase 1's draws among `count` in `runs` runs: the ones visible
     /// last frame. Outside a render pass, before the frame's first draw.
-    pub unsafe fn record_select(
+    pub fn record_select(
         &mut self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
     ) {
         if !self.visible.cleared {
             self.visible.cleared = true;
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { device.cmd_fill_buffer(cmd, self.visible.buffer, 0, vk::WHOLE_SIZE, 0) };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                memory_barrier(
-                    device,
-                    cmd,
-                    (
-                        vk::PipelineStageFlags::TRANSFER,
-                        vk::AccessFlags::TRANSFER_WRITE,
-                    ),
-                    (
-                        vk::PipelineStageFlags::COMPUTE_SHADER,
-                        vk::AccessFlags::SHADER_READ,
-                    ),
-                )
-            };
+            rec.fill_buffer(self.visible.buffer, 0, vk::WHOLE_SIZE, 0);
+            memory_barrier(
+                rec,
+                Scope::new(
+                    vk::PipelineStageFlags2::ALL_TRANSFER,
+                    vk::AccessFlags2::TRANSFER_WRITE,
+                ),
+                compute(vk::AccessFlags2::SHADER_READ),
+            );
         }
         // The last frame's results.
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            memory_barrier(
-                device,
-                cmd,
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                ),
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_READ,
-                ),
-            )
-        };
+        compute_to_compute(rec);
         let words = push(Default::default(), count, [0.0; 2], 0);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.dispatch(
-                device,
-                cmd,
-                self.select,
-                frame,
-                &words,
-                count.div_ceil(DRAWS_PER_GROUP),
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.record_compact(device, cmd, frame, (count, runs), 0) };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            memory_barrier(
-                device,
-                cmd,
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                ),
-                (
-                    vk::PipelineStageFlags::DRAW_INDIRECT | vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::INDIRECT_COMMAND_READ | vk::AccessFlags::SHADER_READ,
-                ),
-            )
-        };
+        let groups = count.div_ceil(DRAWS_PER_GROUP);
+        self.dispatch(rec, self.select, frame, &words, groups);
+        self.record_compact(rec, frame, (count, runs), 0);
+        memory_barrier(
+            rec,
+            compute(vk::AccessFlags2::SHADER_WRITE),
+            Scope::new(
+                vk::PipelineStageFlags2::DRAW_INDIRECT | vk::PipelineStageFlags2::COMPUTE_SHADER,
+                vk::AccessFlags2::INDIRECT_COMMAND_READ | vk::AccessFlags2::SHADER_READ,
+            ),
+        );
     }
 
     /// Packs phase `phase`'s kept draws, after a barrier for what picked them.
-    unsafe fn record_compact(
+    fn record_compact(
         &self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
         phase: u32,
     ) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            memory_barrier(
-                device,
-                cmd,
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                ),
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_READ,
-                ),
-            )
-        };
+        compute_to_compute(rec);
         let words = push(Default::default(), count, [0.0; 2], phase);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.dispatch(device, cmd, self.compact, frame, &words, runs) };
+        self.dispatch(rec, self.compact, frame, &words, runs);
     }
 
     /// Builds the pyramid from the depth phase 1 left and picks phase 2's
     /// draws. Between the render passes of the two phases; the depth buffer
     /// in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`.
-    pub unsafe fn record_cull(
+    pub fn record_cull(
         &self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
         view_proj: &glam::Mat4,
@@ -697,50 +511,34 @@ impl Occlusion {
             return;
         };
         let levels = pyramid.levels.len() as u32;
-        let range = |aspect_mask, base_mip_level, level_count| vk::ImageSubresourceRange {
-            aspect_mask,
-            base_mip_level,
-            level_count,
-            base_array_layer: 0,
-            layer_count: 1,
-        };
-        let depth_layout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-        let barriers = [
-            // Phase 1's depth, for level 0.
-            vk::ImageMemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE)
-                .dst_access_mask(vk::AccessFlags::SHADER_READ)
-                .old_layout(depth_layout)
-                .new_layout(depth_layout)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(pyramid.depth_image)
-                .subresource_range(range(pyramid.depth_aspect, 0, 1)),
-            // Last frame's pyramid is rewritten whole.
-            vk::ImageMemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::empty())
-                .dst_access_mask(vk::AccessFlags::SHADER_WRITE | vk::AccessFlags::SHADER_READ)
-                .old_layout(vk::ImageLayout::UNDEFINED)
-                .new_layout(vk::ImageLayout::GENERAL)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(pyramid.image)
-                .subresource_range(range(vk::ImageAspectFlags::COLOR, 0, levels)),
-        ];
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::ALL_GRAPHICS | vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &barriers,
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.hiz) };
+        let read_only = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+        let before =
+            vk::PipelineStageFlags2::ALL_GRAPHICS | vk::PipelineStageFlags2::COMPUTE_SHADER;
+        rec.barrier(&Barriers {
+            images: &[
+                // Phase 1's depth, for level 0.
+                ImageBarrier {
+                    range: Some(mips(vk::ImageAspectFlags::DEPTH, 0, 1)),
+                    ..ImageBarrier::whole(
+                        pyramid.depth_image,
+                        Scope::new(before, vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE),
+                        compute(vk::AccessFlags2::SHADER_READ),
+                        read_only,
+                        read_only,
+                    )
+                },
+                // Last frame's pyramid is rewritten whole.
+                ImageBarrier::whole(
+                    pyramid.image,
+                    Scope::new(before, vk::AccessFlags2::NONE),
+                    compute(vk::AccessFlags2::SHADER_WRITE | vk::AccessFlags2::SHADER_READ),
+                    vk::ImageLayout::UNDEFINED,
+                    vk::ImageLayout::GENERAL,
+                ),
+            ],
+            ..Barriers::default()
+        });
+        rec.bind_compute_pipeline(self.hiz);
         for level in 0..levels {
             let dst = pyramid.size(level);
             let src = if level == 0 {
@@ -748,145 +546,74 @@ impl Occlusion {
             } else {
                 pyramid.size(level - 1)
             };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                device.cmd_bind_descriptor_sets(
-                    cmd,
-                    vk::PipelineBindPoint::COMPUTE,
-                    self.reduce_pipeline_layout,
-                    0,
-                    &[self.reduce_sets[level as usize]],
-                    &[],
-                )
-            };
+            rec.bind_descriptor_sets(
+                vk::PipelineBindPoint::COMPUTE,
+                self.reduce_pipeline_layout,
+                0,
+                &[pyramid.reduce_sets[level as usize]],
+                &[],
+            );
             let sizes = [dst.width, dst.height, src.width, src.height].map(|v| v as i32);
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                device.cmd_push_constants(
-                    cmd,
-                    self.reduce_pipeline_layout,
-                    vk::ShaderStageFlags::COMPUTE,
-                    0,
-                    as_bytes(&sizes),
-                )
-            };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                device.cmd_dispatch(
-                    cmd,
-                    dst.width.div_ceil(HIZ_GROUP),
-                    dst.height.div_ceil(HIZ_GROUP),
-                    1,
-                )
-            };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                memory_barrier(
-                    device,
-                    cmd,
-                    (
-                        vk::PipelineStageFlags::COMPUTE_SHADER,
-                        vk::AccessFlags::SHADER_WRITE,
-                    ),
-                    (
-                        vk::PipelineStageFlags::COMPUTE_SHADER,
-                        vk::AccessFlags::SHADER_READ,
-                    ),
-                )
-            };
+            rec.push_constants(
+                self.reduce_pipeline_layout,
+                vk::ShaderStageFlags::COMPUTE,
+                0,
+                &sizes,
+            );
+            rec.dispatch(
+                dst.width.div_ceil(HIZ_GROUP),
+                dst.height.div_ceil(HIZ_GROUP),
+                1,
+            );
+            compute_to_compute(rec);
         }
         let screen = [pyramid.screen.width as f32, pyramid.screen.height as f32];
         let words = push(*view_proj, count, screen, levels);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.dispatch(
-                device,
-                cmd,
-                self.cull,
-                frame,
-                &words,
-                count.div_ceil(DRAWS_PER_GROUP),
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.record_compact(device, cmd, frame, (count, runs), 1) };
+        let groups = count.div_ceil(DRAWS_PER_GROUP);
+        self.dispatch(rec, self.cull, frame, &words, groups);
+        self.record_compact(rec, frame, (count, runs), 1);
         // Phase 2 reads the commands, and writes the depth this read.
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            memory_barrier(
-                device,
-                cmd,
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                ),
-                (
-                    vk::PipelineStageFlags::DRAW_INDIRECT
-                        | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
-                        | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
-                    vk::AccessFlags::INDIRECT_COMMAND_READ,
-                ),
-            )
-        };
+        memory_barrier(
+            rec,
+            compute(vk::AccessFlags2::SHADER_WRITE),
+            Scope::new(
+                vk::PipelineStageFlags2::DRAW_INDIRECT
+                    | vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
+                vk::AccessFlags2::INDIRECT_COMMAND_READ,
+            ),
+        );
     }
 
-    /// Runs `pipeline` in `groups` workgroups with the push constants `push`.
-    unsafe fn dispatch(
+    /// Runs `pipeline` in `groups` workgroups with the push constants
+    /// `push`, on frame slot `frame`'s set; without one, nothing.
+    fn dispatch(
         &self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
-        pipeline: vk::Pipeline,
+        rec: &mut Recording<'_>,
+        pipeline: Pipeline,
         frame: usize,
         push: &[u32; 20],
         groups: u32,
     ) {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipeline) };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::COMPUTE,
-                self.cull_pipeline_layout,
-                0,
-                &[self.cull_sets[frame]],
-                &[],
-            )
+        let Some((set, _)) = self.cull_sets[frame] else {
+            return;
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_push_constants(
-                cmd,
-                self.cull_pipeline_layout,
-                vk::ShaderStageFlags::COMPUTE,
-                0,
-                as_bytes(push),
-            )
-        };
+        rec.bind_compute_pipeline(pipeline);
+        rec.bind_descriptor_sets(
+            vk::PipelineBindPoint::COMPUTE,
+            self.cull_pipeline_layout,
+            0,
+            &[set],
+            &[],
+        );
+        rec.push_constants(
+            self.cull_pipeline_layout,
+            vk::ShaderStageFlags::COMPUTE,
+            0,
+            push,
+        );
         if groups > 0 {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { device.cmd_dispatch(cmd, groups, 1, 1) };
-        }
-    }
-
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            self.release_sized(device);
-            device.destroy_buffer(self.visible.buffer, None);
-            vk_util::free_memory(device, self.visible.memory);
-            device.destroy_descriptor_pool(self.pool, None);
-        }
-        for pipeline in [self.hiz, self.select, self.cull, self.compact] {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { device.destroy_pipeline(pipeline, None) };
-        }
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            device.destroy_pipeline_layout(self.reduce_pipeline_layout, None);
-            device.destroy_pipeline_layout(self.cull_pipeline_layout, None);
-            device.destroy_descriptor_set_layout(self.reduce_layout, None);
-            device.destroy_descriptor_set_layout(self.cull_layout, None);
+            rec.dispatch(groups, 1, 1);
         }
     }
 }

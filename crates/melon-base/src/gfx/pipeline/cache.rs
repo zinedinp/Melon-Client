@@ -4,7 +4,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ash::vk;
-use majestix_vk::{PipelineCache, Simple as _};
+use majestix_vk::PipelineCache;
 
 static CACHES: Mutex<Vec<(vk::Device, PipelineCache)>> = Mutex::new(Vec::new());
 
@@ -20,16 +20,6 @@ pub fn of(device: &majestix_vk::Device) -> Option<PipelineCache> {
         .iter()
         .find(|&&(d, _)| d == handle)
         .map(|&(_, c)| c)
-}
-
-/// [`of`]'s raw handle, null without one, for pipelines still made raw.
-#[must_use]
-pub fn raw_of(device: &ash::Device) -> vk::PipelineCache {
-    let handle = device.handle();
-    caches()
-        .iter()
-        .find(|&&(d, _)| d == handle)
-        .map_or(vk::PipelineCache::null(), |&(_, c)| c.raw())
 }
 
 /// Keeps a cache the one [`of`] gives for its device, until dropped.

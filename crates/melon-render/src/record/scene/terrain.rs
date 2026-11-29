@@ -229,14 +229,12 @@ impl Renderer {
         unsafe { self.gpu_timer.close_pass() };
         pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.occlusion, &self.indirect) {
-            let cmd = pass.recording().raw();
             let draws = (indirect.gathered(), indirect.run_count());
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.gpu_timer.pass("occlusion");
-                occlusion.record_cull(&self.device, cmd, self.frames.current, draws, &view_proj);
-                self.gpu_timer.mark(&self.device, "occlusion");
-            }
+            unsafe { self.gpu_timer.pass("occlusion") };
+            occlusion.record_cull(pass.recording(), self.frames.current, draws, &view_proj);
+            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+            unsafe { self.gpu_timer.mark(&self.device, "occlusion") };
         }
         let start = melon_base::gfx::vk_util::PassStart::ResumeKeep;
         pass.begin(start, self.scene_target(pass.image_index, start), &[]);

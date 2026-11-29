@@ -76,7 +76,6 @@ impl Renderer {
         let device = layer.raw().clone();
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
-        let mem_props = gpu.mem_props;
         let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
 
         // SAFETY: `device` is live, and the infos name only its own live handles.
@@ -133,14 +132,7 @@ impl Renderer {
             && depth_readable
             && super::occlusion::wanted()
         {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            Some(unsafe {
-                super::occlusion::Occlusion::new(
-                    &layer,
-                    &mem_props,
-                    MAX_FRAMES_IN_FLIGHT,
-                )
-            }?)
+            Some(super::occlusion::Occlusion::new(&layer, MAX_FRAMES_IN_FLIGHT)?)
         } else {
             None
         };
@@ -243,7 +235,6 @@ impl Renderer {
             surface_loader,
             surface,
             physical_device: gpu.physical,
-            mem_props,
             device,
             layer: std::mem::ManuallyDrop::new(super::Layer {
                 queue,

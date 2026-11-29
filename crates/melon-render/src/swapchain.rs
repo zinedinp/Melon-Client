@@ -75,8 +75,9 @@ impl Renderer {
     }
 
     /// The views, depth buffer, targets and what is sized with them,
-    /// for `presenter`'s swapchain.
-    pub(super) unsafe fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
+    /// for `presenter`'s swapchain. The old ones retire: frames in flight
+    /// keep drawing into them.
+    pub(super) fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
         let Some((extent, format, output, mode)) = presenter.current() else {
             return Ok(());
         };
@@ -88,11 +89,7 @@ impl Renderer {
         {
             melon_base::warn!("vulkan: present mode {asked} unavailable, presenting with {mode}");
         }
-        // The old targets may still be drawn into by a frame in flight.
-        // SAFETY: the queue, swapchain and sync objects are this device's, used from one thread.
-        unsafe { self.device.device_wait_idle() }?;
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.destroy_swapchain_resources() };
+        self.destroy_swapchain_resources();
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
         self.swapchain.rest = if offscreen {
@@ -175,32 +172,23 @@ impl Renderer {
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.occlusion {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe {
-                occlusion.resize(
-                    &self.device,
-                    &self.mem_props,
-                    self.swapchain.depth.image(),
-                    self.swapchain.depth_format,
-                    extent,
-                )
-            }?;
+            occlusion.resize(depth, extent)?;
         }
         Ok(())
     }
 
     /// [`Self::rebuild_targets`] outside a frame (a post chain now reads depth).
-    pub(super) unsafe fn rebuild_targets_now(&mut self) -> anyhow::Result<()> {
+    pub(super) fn rebuild_targets_now(&mut self) -> anyhow::Result<()> {
         let Some(presenter) = self.presenter.take() else {
             return Ok(());
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let result = unsafe { self.rebuild_targets(&presenter) };
+        let result = self.rebuild_targets(&presenter);
         self.presenter = Some(presenter);
         result
     }
 
-    pub(super) unsafe fn destroy_swapchain_resources(&mut self) {
+    /// Retires what is sized with the swapchain.
+    pub(super) fn destroy_swapchain_resources(&mut self) {
         self.blur.destroy_targets();
         self.post.release_sized();
         self.output.release_targets();
@@ -209,8 +197,7 @@ impl Renderer {
             stats.unbind();
         }
         if let Some(occlusion) = &mut self.occlusion {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { occlusion.release_sized(&self.device) };
+            occlusion.release_sized();
         }
         // Each retires its framebuffer as it drops.
         self.swapchain.targets.clear();

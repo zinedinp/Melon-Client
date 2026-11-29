@@ -85,13 +85,9 @@ impl Renderer {
             }
             if let Some(occlusion) = &mut self.occlusion
                 && draws > 0
+                && let Some(buffers) = indirect.culling_buffers(current)
             {
-                let buffers = indirect.culling_buffers(current);
-                let slots = indirect.slots();
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                unsafe {
-                    occlusion.prepare(&self.device, &self.mem_props, current, slots, buffers)
-                }?;
+                occlusion.prepare(current, indirect.slots(), buffers)?;
             }
         }
         Ok(())
@@ -211,8 +207,7 @@ impl Renderer {
                 .any(|(new, &old)| new.raw() != old);
         if fresh || self.swapchain.targets.is_empty() {
             // A new swapchain (or a rebuild that failed half-way).
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { self.rebuild_targets(presenter) }?;
+            self.rebuild_targets(presenter)?;
         }
         let image_index = acquired.index;
         let recording = Instant::now();
@@ -295,13 +290,13 @@ impl Renderer {
             .map_or((0, 0), |i| (i.gathered(), i.run_count()));
         let occluding = draws > 0
             && frame.scene.is_some_and(|scene| scene.world.is_some())
-            && self.occlusion.as_ref().is_some_and(|o| o.ready());
+            && self.occlusion.as_ref().is_some_and(|o| o.ready(self.frames.current));
         self.recording.occluding.set(occluding);
         if occluding && let Some(occlusion) = &mut self.occlusion {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
                 self.gpu_timer.pass("occlusion");
-                occlusion.record_select(&self.device, cmd, self.frames.current, (draws, runs));
+                occlusion.record_select(&mut rec, self.frames.current, (draws, runs));
                 self.gpu_timer.mark(&self.device, "occlusion");
             }
         }

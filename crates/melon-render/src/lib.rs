@@ -43,7 +43,7 @@ use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
 pub use picture::{PictureDraw, pixel_projection};
 use vk_util::{
-    PassStart, Place, choose_surface_format, create_depth_image,
+    PassStart, choose_surface_format, create_depth_image,
     create_sampler, find_depth_format,
 };
 
@@ -96,7 +96,6 @@ pub struct Renderer {
     surface_loader: ash::khr::surface::Instance,
     surface: vk::SurfaceKHR,
     physical_device: vk::PhysicalDevice,
-    mem_props: vk::PhysicalDeviceMemoryProperties,
     /// `layer`'s device, for the calls the renderer still makes itself.
     device: ash::Device,
     /// majestix-vk's device and queue.
@@ -404,10 +403,6 @@ impl Drop for Renderer {
         }
         self.ui_vertices.destroy();
         self.gpu_timer.destroy();
-        if let Some(occlusion) = &mut self.occlusion {
-            // SAFETY: the device is idle, and the culling's handles are its own.
-            unsafe { occlusion.destroy(&self.device) };
-        }
         self.globals.destroy();
         self.gui_uniforms.destroy();
         // The textures, pipelines, passes, set layouts and staging buffers
@@ -415,8 +410,7 @@ impl Drop for Renderer {
         let pending = self.capture.pending.take().map(|(_, readback)| readback);
         self.drop_capture(pending);
         self.blur.destroy();
-        // SAFETY: the device is idle, and the swapchain's targets are its own.
-        unsafe { self.destroy_swapchain_resources() };
+        self.destroy_swapchain_resources();
         self.output.destroy();
         // Its ring retires its buffer when dropped, before the frames go.
         #[cfg(feature = "hdr")]
@@ -443,11 +437,3 @@ impl Drop for Renderer {
 #[derive(Default)]
 struct DepthImage(Option<(majestix_vk::Image, majestix_vk::ImageView)>);
 
-impl DepthImage {
-    /// The image, null without one.
-    fn image(&self) -> vk::Image {
-        self.0
-            .as_ref()
-            .map_or(vk::Image::null(), |(image, _)| image.raw())
-    }
-}

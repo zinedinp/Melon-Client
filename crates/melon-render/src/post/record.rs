@@ -74,8 +74,7 @@ impl Renderer {
         let wanted = self.post.is_active() || self.occlusion.is_some();
         let result = if wanted != self.swapchain.depth_sampled {
             self.swapchain.depth_sampled = wanted;
-            // SAFETY: between frames, on the renderer's own device.
-            unsafe { self.rebuild_targets_now() }
+            self.rebuild_targets_now()
         } else {
             self.resize_post()
         };

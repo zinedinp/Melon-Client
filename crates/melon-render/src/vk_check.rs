@@ -877,7 +877,7 @@ unsafe fn read_back(
             mem_props,
             size,
             vk::BufferUsageFlags::TRANSFER_DST,
-            super::Place::READBACK,
+            vk_util::Place::READBACK,
         )
     }
     .expect("readback buffer");
@@ -995,38 +995,22 @@ unsafe fn read_back(
     image::RgbaImage::from_raw(width, height, bytes).expect("pixels")
 }
 
-/// a box behind a wall of depth is
-/// Odd screen sizes, so the pyramid's last rows count.
+/// The culling skips a box behind a wall of depth and draws it once the
+/// wall is gone. Odd screen sizes, so the pyramid's last rows count.
 #[test]
 fn occlusion_culls_what_the_depth_hides() {
     use super::occlusion::Occlusion;
+    use majestix_vk::{Barriers, ImageBarrier, ImageDesc, Mapped, MemoryUse, Scope};
 
     let _serial = serial();
     messages().clear();
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, layer_queue) = gpu.adopt().expect("layer");
-        let device = &gpu.device;
-        let family = gpu
-            .instance
-            .get_physical_device_queue_family_properties(gpu.physical)
-            .iter()
-            .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue") as u32;
-        let queue = device.get_device_queue(family, 0);
-        let command_pool = device
-            .create_command_pool(
-                // Each frame records the one command buffer again.
-                &vk::CommandPoolCreateInfo::default()
-                    .queue_family_index(family)
-                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                None,
-            )
-            .expect("command pool");
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
+        let (layer, queue) = gpu.adopt().expect("layer");
+        // One slot: each frame begins once the one before is done.
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let slot = frames.slots().next().expect("a slot");
         let format = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let aspect = if format == vk::Format::D32_SFLOAT {
             vk::ImageAspectFlags::DEPTH
@@ -1037,40 +1021,18 @@ fn occlusion_culls_what_the_depth_hides() {
             width: 37,
             height: 23,
         };
-        let depth = device
-            .create_image(
-                &vk::ImageCreateInfo::default()
-                    .image_type(vk::ImageType::TYPE_2D)
-                    .format(format)
-                    .extent(vk::Extent3D {
-                        width: extent.width,
-                        height: extent.height,
-                        depth: 1,
-                    })
-                    .mip_levels(1)
-                    .array_layers(1)
-                    .samples(vk::SampleCountFlags::TYPE_1)
-                    .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(
-                        vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                            | vk::ImageUsageFlags::SAMPLED
-                            | vk::ImageUsageFlags::TRANSFER_DST,
-                    ),
-                None,
-            )
+        let depth = layer
+            .create_image(&ImageDesc::d2(
+                format,
+                extent.width,
+                extent.height,
+                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::TRANSFER_DST,
+            ))
             .expect("depth image");
-        let req = device.get_image_memory_requirements(depth);
-        let (depth_memory, _) =
-            vk_util::allocate_for(device, &mem_props, req, super::Place::DEVICE)
-                .expect("depth memory");
-        device
-            .bind_image_memory(depth, depth_memory, 0)
-            .expect("bind depth");
-
-        let mut occlusion = Occlusion::new(&layer, &mem_props, 1).expect("occlusion");
-        occlusion
-            .resize(device, &mem_props, depth, format, extent)
-            .expect("pyramid");
+        let mut occlusion = Occlusion::new(&layer, 1).expect("occlusion");
+        occlusion.resize(depth, extent).expect("pyramid");
 
         // Draw 0 far behind the wall, 1 in front of it, 2 never culled.
         let wall = 60.0;
@@ -1080,46 +1042,37 @@ fn occlusion_culls_what_the_depth_hides() {
             [-8.0, -8.0, -100.0, f32::from_bits(indirect::NO_SLOT)],
         ];
         let count = bounds.len() as u32;
-        let host = super::Place::READBACK;
-        let mapped = |size: u64, usage| {
-            let (buffer, memory) =
-                super::vk_util::create_buffer(device, &mem_props, size, usage, host).expect("buffer");
-            let ptr = device
-                .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
-                .expect("map");
-            (buffer, memory, ptr.cast::<u32>())
+        let mapped = |size: u32, usage| {
+            Mapped::<u8>::for_slot(
+                &layer,
+                slot,
+                size as usize,
+                vk::BufferUsageFlags::STORAGE_BUFFER | usage,
+                MemoryUse::Readback,
+            )
+            .expect("buffer")
         };
-        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
-        let (commands, commands_memory, commands_ptr) = mapped(
-            u64::from(3 * count * indirect::COMMAND_SIZE),
-            storage | vk::BufferUsageFlags::INDIRECT_BUFFER,
+        let none = vk::BufferUsageFlags::empty();
+        let mut commands = mapped(
+            3 * count * indirect::COMMAND_SIZE,
+            vk::BufferUsageFlags::INDIRECT_BUFFER,
         );
-        let (bounds_buffer, bounds_memory, bounds_ptr) = mapped(16 * u64::from(count), storage);
-        std::ptr::copy_nonoverlapping(bounds.as_ptr(), bounds_ptr.cast(), bounds.len());
-        let (keep, keep_memory, _) = mapped(8 * u64::from(count), storage);
+        let mut bounds_buffer = mapped(16 * count, none);
+        let keep = mapped(8 * count, none);
         // One run of all three draws.
-        let (runs, runs_memory, runs_ptr) = mapped(8, storage);
-        std::ptr::copy_nonoverlapping([0u32, count].as_ptr(), runs_ptr, 2);
-        let (counts, counts_memory, counts_ptr) = mapped(8, storage);
+        let mut runs = mapped(8, none);
+        let counts = mapped(8, none);
         let buffers = indirect::CullingBuffers {
-            commands,
-            bounds: bounds_buffer,
-            keep,
-            runs,
-            counts,
+            commands: commands.buffer(),
+            bounds: bounds_buffer.buffer(),
+            keep: keep.buffer(),
+            runs: runs.buffer(),
+            counts: counts.buffer(),
         };
 
         let projection = melon_world::projection::world_projection(70.0, 37.0 / 23.0, 256.0);
         let wall_clip = projection * glam::Vec4::new(0.0, 0.0, -wall, 1.0);
         let wall_depth = wall_clip.z / wall_clip.w;
-        let cmd = device
-            .allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::default()
-                    .command_pool(command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-            .expect("cmd")[0];
         let range = vk::ImageSubresourceRange {
             aspect_mask: aspect,
             base_mip_level: 0,
@@ -1127,85 +1080,72 @@ fn occlusion_culls_what_the_depth_hides() {
             base_array_layer: 0,
             layer_count: 1,
         };
+        let clear = |access| Scope::new(vk::PipelineStageFlags2::ALL_TRANSFER, access);
+        let transfer_dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
         // One frame with the depth buffer at `depth_value`: the draws phase 1
         // and phase 2 packed, by their `firstInstance`.
         let mut frame = |depth_value: f32| -> [Vec<u32>; 2] {
+            let gpu_frame = frames.begin().expect("frame");
             for i in 0..count {
-                let words = commands_ptr.add(i as usize * 5);
                 // Six indices of a quad, drawn once.
-                std::ptr::copy_nonoverlapping([6u32, 1, 0, 0, i].as_ptr(), words, 5);
+                let at = (i * indirect::COMMAND_SIZE) as usize;
+                commands.write_slice(&gpu_frame, at, &[6u32, 1, 0, 0, i]);
             }
-            occlusion
-                .prepare(device, &mem_props, 0, 3, buffers)
-                .expect("prepare");
-            device
-                .begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default())
-                .expect("begin");
-            let to = |old, new, src, dst| {
-                vk::ImageMemoryBarrier::default()
-                    .old_layout(old)
-                    .new_layout(new)
-                    .src_access_mask(src)
-                    .dst_access_mask(dst)
-                    .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                    .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                    .image(depth)
-                    .subresource_range(range)
-            };
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::ALL_COMMANDS,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[to(
+            bounds_buffer.write_slice(&gpu_frame, 0, &bounds);
+            runs.write_slice(&gpu_frame, 0, &[0u32, count]);
+            occlusion.prepare(0, count, buffers).expect("prepare");
+            let mut rec = gpu_frame.record().expect("record");
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    depth,
+                    Scope::NONE,
+                    clear(vk::AccessFlags2::TRANSFER_WRITE),
                     vk::ImageLayout::UNDEFINED,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::AccessFlags::empty(),
-                    vk::AccessFlags::TRANSFER_WRITE,
+                    transfer_dst,
                 )],
-            );
-            device.cmd_clear_depth_stencil_image(
-                cmd,
+                ..Barriers::default()
+            });
+            rec.clear_depth_stencil_image(
                 depth,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                &vk::ClearDepthStencilValue {
+                transfer_dst,
+                vk::ClearDepthStencilValue {
                     depth: depth_value,
                     stencil: 0,
                 },
                 &[range],
             );
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[to(
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    depth,
+                    clear(vk::AccessFlags2::TRANSFER_WRITE),
+                    Scope::new(
+                        vk::PipelineStageFlags2::COMPUTE_SHADER,
+                        vk::AccessFlags2::SHADER_READ,
+                    ),
+                    transfer_dst,
                     vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                    vk::AccessFlags::TRANSFER_WRITE,
-                    vk::AccessFlags::SHADER_READ,
                 )],
-            );
-            occlusion.record_select(device, cmd, 0, (count, 1));
-            occlusion.record_cull(device, cmd, 0, (count, 1), &projection);
-            device.end_command_buffer(cmd).expect("end");
-            let cmds = [cmd];
-            device
-                .queue_submit(
-                    queue,
-                    &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                    vk::Fence::null(),
-                )
-                .expect("submit");
-            device.queue_wait_idle(queue).expect("idle");
+                ..Barriers::default()
+            });
+            occlusion.record_select(&mut rec, 0, (count, 1));
+            occlusion.record_cull(&mut rec, 0, (count, 1), &projection);
+            let recorded = rec.finish().expect("finish");
+            gpu_frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+            // The next frame of the one slot: the culling's is done.
+            let gpu_frame = frames.begin().expect("frame");
+            let words = |m: &Mapped<u8>| -> Vec<u32> {
+                m.get(&gpu_frame)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_le_bytes(*b))
+                    .collect()
+            };
+            let (command_words, count_words) = (words(&commands), words(&counts));
             std::array::from_fn(|phase| {
                 let start = (phase + 1) * count as usize;
-                (0..*counts_ptr.add(phase))
-                    .map(|i| *commands_ptr.add((start + i as usize) * 5 + 4))
+                (0..count_words[phase] as usize)
+                    .map(|i| command_words[(start + i) * 5 + 4])
                     .collect()
             })
         };
@@ -1218,23 +1158,11 @@ fn occlusion_culls_what_the_depth_hides() {
         assert_eq!(frame(0.0), [vec![1, 2], vec![0]]);
         assert_eq!(frame(0.0), [vec![0, 1, 2], vec![]]);
 
-        device.device_wait_idle().expect("idle");
-        occlusion.destroy(device);
-        for (buffer, memory) in [
-            (commands, commands_memory),
-            (bounds_buffer, bounds_memory),
-            (keep, keep_memory),
-            (runs, runs_memory),
-            (counts, counts_memory),
-        ] {
-            device.unmap_memory(memory);
-            device.destroy_buffer(buffer, None);
-            vk_util::free_memory(device, memory);
-        }
-        device.destroy_image(depth, None);
-        vk_util::free_memory(device, depth_memory);
-        device.destroy_command_pool(command_pool, None);
-        drop(layer_queue);
+        layer.wait_idle().expect("idle");
+        drop((occlusion, commands, bounds_buffer, keep, runs, counts));
+        layer.retire(depth);
+        drop(frames);
+        drop(queue);
         drop(layer);
     }
     let messages = messages();
@@ -1605,7 +1533,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     &mem_props,
                     size,
                     vk::BufferUsageFlags::TRANSFER_DST,
-                    super::Place::READBACK,
+                    vk_util::Place::READBACK,
                 )
                 .expect("readback");
                 let frame = frames.begin().expect("frame");
@@ -1720,7 +1648,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         &mem_props,
                         u64::from(extent.width * extent.height) * 4,
                         vk::BufferUsageFlags::TRANSFER_DST,
-                        super::Place::READBACK,
+                        vk_util::Place::READBACK,
                     )
                     .expect("merged readback")
                 });
@@ -1734,7 +1662,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         &mem_props,
                         u64::from(extent.width * extent.height) * 8,
                         vk::BufferUsageFlags::TRANSFER_DST,
-                        super::Place::READBACK,
+                        vk_util::Place::READBACK,
                     )
                     .expect("HDR shot readback");
                     rec.barrier(&Barriers {

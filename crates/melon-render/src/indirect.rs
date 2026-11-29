@@ -62,11 +62,6 @@ impl Mapped {
         self.0.as_ref().map(majestix_vk::Mapped::buffer)
     }
 
-    /// The buffer; null before the first [`DrawBuffers::prepare`].
-    fn buffer(&self) -> vk::Buffer {
-        self.0.as_ref().map_or(vk::Buffer::null(), |m| m.buffer().raw())
-    }
-
     /// A set binding all of it at binding 0.
     fn set(
         &self,
@@ -119,11 +114,11 @@ struct FrameDraws {
 /// The buffers [`DrawBuffers::culling_buffers`] hands out.
 #[derive(Clone, Copy)]
 pub(super) struct CullingBuffers {
-    pub commands: vk::Buffer,
-    pub bounds: vk::Buffer,
-    pub keep: vk::Buffer,
-    pub runs: vk::Buffer,
-    pub counts: vk::Buffer,
+    pub commands: majestix_vk::Buffer,
+    pub bounds: majestix_vk::Buffer,
+    pub keep: majestix_vk::Buffer,
+    pub runs: majestix_vk::Buffer,
+    pub counts: majestix_vk::Buffer,
 }
 
 /// Which of the occlusion culling's packed copies of the commands a
@@ -450,15 +445,15 @@ impl DrawBuffers {
     }
 
     /// Frame `frame`'s buffers the occlusion culling reads and writes.
-    pub fn culling_buffers(&self, frame: usize) -> CullingBuffers {
+    pub fn culling_buffers(&self, frame: usize) -> Option<CullingBuffers> {
         let slot = &self.frames[frame];
-        CullingBuffers {
-            commands: slot.commands.buffer(),
-            bounds: slot.bounds.buffer(),
-            keep: slot.keep.buffer(),
-            runs: slot.run_table.buffer(),
-            counts: slot.counts.buffer(),
-        }
+        Some(CullingBuffers {
+            commands: slot.commands.handle()?,
+            bounds: slot.bounds.handle()?,
+            keep: slot.keep.handle()?,
+            runs: slot.run_table.handle()?,
+            counts: slot.counts.handle()?,
+        })
     }
 
     /// Where `phase`'s packed commands start, in commands.
