@@ -5,12 +5,14 @@ use pumpkin_data::{Block, BlockStateId};
 
 use super::{InWorld, sounds};
 use crate::game::controls::WorldContext;
+use melon_audio::SoundInstance;
 use melon_audio::block_sounds::BlockSound;
+use melon_audio::source::SoundSource;
 use melon_gui::overlay::container::ContainerOverlay;
 use melon_gui::overlay::{ChatExit, OverlayKind};
 use melon_net::play::SWAP_CHANNEL;
 use melon_net::play::game::PlayerAction;
-use melon_world::block_placement;
+use melon_world::{block_placement, block_use};
 use melon_world::entity::interact::{self as entity_interact, EntityUse, Holder};
 use melon_world::entity::kind::EntityKind;
 use melon_world::inventory::{ClickType, OFFHAND_SLOT, empty};
@@ -695,7 +697,7 @@ impl InWorld {
         let suppress_block = self.keys.sneak && holding_any;
         if !suppress_block && hand == Hand::Main && is_interactive_block(clicked) {
             return UseOutcome::Done {
-                swing: true,
+                swing: self.use_without_item(hit.pos),
                 used: false,
             };
         }
@@ -723,6 +725,29 @@ impl InWorld {
         } else {
             UseOutcome::Pass
         }
+    }
+
+    /// `BlockState.useWithoutItem` where the client changes the block and
+    /// plays its sound: whether the hand swings.
+    fn use_without_item(&mut self, pos: [i32; 3]) -> bool {
+        let blocks = |p: [i32; 3]| self.block_at(p);
+        let yaw = super::minecraft_yaw(self.player.yaw());
+        let Some(used) = block_use::use_without_item(&blocks, pos, yaw, &mut rand::random::<f32>)
+        else {
+            return true;
+        };
+        for &(at, state) in &used.changes {
+            self.predict_block(at, state);
+        }
+        if let Some((event, pitch)) = used.sound {
+            self.queue_use_sound(
+                SoundInstance::of(event)
+                    .on(SoundSource::Blocks)
+                    .pitch(pitch)
+                    .at(sounds::block_center(pos)),
+            );
+        }
+        used.swing
     }
 
     /// `Item.use`.

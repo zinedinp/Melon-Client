@@ -209,6 +209,22 @@ Melon calls none of these today.
 - **CI** with lavapipe or SwiftShader for the GPU tests, and a benchmark of
   the liveness check's cost per command.
 
+## Pumpkin (the integrated server)
+
+Where the fork differs from a vanilla server. Melon follows vanilla, so
+these are fixed in Pumpkin, not worked around in Melon.
+
+- **Button clicks reach the presser.** `ButtonBlock::press` plays its
+  click with `play_block_sound` for everyone; vanilla's `ButtonBlock.playSound`
+  skips the pressing player (`level.playSound(player, …)`), whose client
+  plays it itself. Melon's echo check hides the copy only when the names
+  match, so cherry, bamboo and nether wood buttons click twice.
+- **Sounds by block set and wood type.** Doors, trapdoors and buttons pick
+  their sounds by `minecraft:wooden_*` tags (`doors.rs`, `trapdoor.rs`,
+  `redstone/buttons.rs`, "Todo: The sounds should be from BlockSetType"):
+  others hear plain wood for cherry, bamboo, crimson and warped where
+  vanilla's `BlockSetType` has their own sounds.
+
 ## numerobis
 
 - **Timeline semaphores**, routed by the plan like the barriers: majestix's

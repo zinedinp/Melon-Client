@@ -261,6 +261,14 @@ impl InWorld {
         }
     }
 
+    /// Queues the sound of a block the player used, heard from where it is.
+    pub(super) fn queue_use_sound(&mut self, sound: SoundInstance<'static>) {
+        if let Some(at) = sound.position {
+            self.audio.echoes.remember(&sound, at);
+        }
+        self.audio.sounds.push(sound);
+    }
+
     /// `Consumable.onUseTick`.
     pub(super) fn play_consume_sound(&mut self) {
         let Some(hand) = self.hands.consuming.take() else {

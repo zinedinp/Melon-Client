@@ -81,7 +81,39 @@ fn offset_blocks() -> [(&'static Block, Offset); 39] {
     ]
 }
 
-/// Per block state: index into [`KINDS`] plus one, 0 for none.
+/// The offset blocks whose `getShape` moves by the offset too (`FlowerBlock`,
+/// `BambooStalkBlock`, `BambooSaplingBlock`, `MangrovePropaguleBlock`, `SpeleothemBlock`).
+fn shape_moving_blocks() -> [&'static Block; 22] {
+    [
+        &Block::MANGROVE_PROPAGULE,
+        &Block::DANDELION,
+        &Block::GOLDEN_DANDELION,
+        &Block::TORCHFLOWER,
+        &Block::POPPY,
+        &Block::BLUE_ORCHID,
+        &Block::ALLIUM,
+        &Block::AZURE_BLUET,
+        &Block::RED_TULIP,
+        &Block::ORANGE_TULIP,
+        &Block::WHITE_TULIP,
+        &Block::PINK_TULIP,
+        &Block::OXEYE_DAISY,
+        &Block::CORNFLOWER,
+        &Block::WITHER_ROSE,
+        &Block::LILY_OF_THE_VALLEY,
+        &Block::BAMBOO_SAPLING,
+        &Block::BAMBOO,
+        &Block::POINTED_DRIPSTONE,
+        &Block::SULFUR_SPIKE,
+        &Block::OPEN_EYEBLOSSOM,
+        &Block::CLOSED_EYEBLOSSOM,
+    ]
+}
+
+/// Flag in [`BY_STATE`]: the state is in [`shape_moving_blocks`].
+const MOVES_SHAPE: u8 = 0x80;
+
+/// Per block state: index into [`KINDS`] plus one (0 for none), and [`MOVES_SHAPE`].
 static BY_STATE: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut table = vec![0u8; usize::from(BlockStateId::COUNT)];
     for (block, offset) in offset_blocks() {
@@ -94,14 +126,24 @@ static BY_STATE: LazyLock<Vec<u8>> = LazyLock::new(|| {
             table[usize::from(state.id.as_u16())] = kind;
         }
     }
+    for block in shape_moving_blocks() {
+        for state in block.states {
+            table[usize::from(state.id.as_u16())] |= MOVES_SHAPE;
+        }
+    }
     table
 });
+
+/// `state`'s [`BY_STATE`] entry, 0 past the table.
+fn entry(state: u16) -> u8 {
+    BY_STATE.get(usize::from(state)).copied().unwrap_or(0)
+}
 
 /// The kinds by number minus one.
 const KINDS: [Offset; 4] = [PLANT_XZ, PLANT_XYZ, SPELEOTHEM, SMALL_DRIPLEAF];
 
 fn kind_of(state: u16) -> Option<Offset> {
-    let kind = *BY_STATE.get(usize::from(state))?;
+    let kind = entry(state) & !MOVES_SHAPE;
     (kind != 0).then(|| KINDS[usize::from(kind - 1)])
 }
 
@@ -117,7 +159,7 @@ pub fn offset(state: u16, x: i32, z: i32) -> [f32; 3] {
 
 /// `state`'s offset in column `(x, z)`, packed.
 pub fn packed(state: u16, x: i32, z: i32) -> u16 {
-    let kind = *BY_STATE.get(usize::from(state)).unwrap_or(&0);
+    let kind = entry(state) & !MOVES_SHAPE;
     if kind == 0 {
         return 0;
     }
@@ -149,9 +191,10 @@ fn nibble_offset(kind: Offset, seed: i64) -> [f32; 3] {
     [horizontal(0), y, horizontal(8)]
 }
 
-/// [`offset`] minus the one at column `(0, 0)`.
+/// How far the shape at column `(x, z)` lies from the extracted one, which moving
+/// shapes have at column `(0, 0)`; zero for shapes that stay centred.
 pub fn shape_delta(state: u16, x: i32, z: i32) -> glam::DVec3 {
-    let Some(kind) = kind_of(state) else {
+    let Some(kind) = kind_of(state).filter(|_| entry(state) & MOVES_SHAPE != 0) else {
         return glam::DVec3::ZERO;
     };
     let here = column_offset(kind, x, z);
@@ -190,14 +233,42 @@ mod tests {
     }
 
     #[test]
-    fn shapes_move_like_pumpkins() {
+    fn only_the_shapes_vanilla_moves_follow_the_offset() {
+        let moving = shape_moving_blocks();
+        for (block, _) in offset_blocks() {
+            let moves = moving.iter().any(|b| std::ptr::eq(*b, block));
+            let id = state_of(block);
+            // Extracted at column (0, 0): moving shapes are off centre by its offset.
+            let shape = block
+                .default_state
+                .get_block_outline_shapes()
+                .next()
+                .unwrap();
+            let off_centre = (shape.min.x + shape.max.x - 1.0) / 2.0;
+            let expected = if moves {
+                f64::from(offset(id, 0, 0)[0])
+            } else {
+                0.0
+            };
+            assert_eq!(off_centre, expected, "{}", block.name);
+            assert_eq!(
+                shape_delta(id, -18, -7) != glam::DVec3::ZERO,
+                moves,
+                "{}",
+                block.name
+            );
+        }
+        assert!(moving.iter().all(|b| has_offset(state_of(b))));
+    }
+
+    #[test]
+    fn moving_shapes_move_like_pumpkins() {
         use pumpkin_util::math::position::BlockPos;
         for block in [
-            &Block::SHORT_GRASS,
             &Block::BAMBOO,
             &Block::POINTED_DRIPSTONE,
-            &Block::SMALL_DRIPLEAF,
             &Block::POPPY,
+            &Block::MANGROVE_PROPAGULE,
         ] {
             let state = block.default_state;
             let id = state.id.as_u16();

@@ -15,6 +15,7 @@ pub mod block_models;
 pub mod block_motion;
 pub mod block_placement;
 pub mod block_tint;
+pub mod block_use;
 pub mod border;
 pub mod chunk;
 pub mod clock;
