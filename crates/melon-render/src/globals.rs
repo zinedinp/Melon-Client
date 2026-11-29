@@ -292,8 +292,8 @@ impl GlobalBuffers {
     }
 
     /// Frame slot `slot`'s set.
-    pub fn set(&self, slot: usize) -> vk::DescriptorSet {
-        self.own().sets[slot].raw()
+    pub fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
+        self.own().sets[slot]
     }
 
     /// Retires the buffer, the sets and the layout.

@@ -120,9 +120,6 @@ pub(super) struct Occlusion {
     cull_sets: Vec<vk::DescriptorSet>,
     visible: Visible,
     pyramid: Option<Pyramid>,
-    /// `vkCmdDrawIndexedIndirectCount` (core or `KHR`), which draws what
-    /// the culling packed.
-    pub draw_count: Option<vk::PFN_vkCmdDrawIndexedIndirectCount>,
 }
 
 pub(super) unsafe fn set_layout(
@@ -245,12 +242,10 @@ pub(super) unsafe fn memory_barrier(
 }
 
 impl Occlusion {
-    /// `draw_count` may be `None` only where nothing is drawn (the tests).
     pub unsafe fn new(
         layer: &majestix_vk::Device,
         mem_props: &vk::PhysicalDeviceMemoryProperties,
         frames: usize,
-        draw_count: Option<vk::PFN_vkCmdDrawIndexedIndirectCount>,
     ) -> anyhow::Result<Self> {
         let device = layer.raw();
         use vk::DescriptorType as Ty;
@@ -345,7 +340,6 @@ impl Occlusion {
             // SAFETY: `device` is live, and the infos name only its own live handles.
             visible: unsafe { create_visible(device, mem_props, MIN_SLOTS) }?,
             pyramid: None,
-            draw_count,
         })
     }
 

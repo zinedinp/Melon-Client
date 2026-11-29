@@ -9,7 +9,7 @@
 use std::ffi::CStr;
 
 use ash::vk;
-use numerobis::vulkan::{self, ApiVersion, Capability as Cap, Memory, Plan, Probe, Route};
+use numerobis::vulkan::{self, ApiVersion, Capability as Cap, Memory, Plan, Probe};
 
 /// Everything the game renderer turns on when it can.
 pub const GAME: &[Cap] = &[
@@ -45,38 +45,6 @@ pub const GAME: &[Cap] = &[
     Cap::ExternalSemaphoreWin32,
 ];
 
-/// Where `vkCmdDrawIndexedIndirectCount` comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrawCount {
-    /// Core from 1.2.
-    Core,
-    /// `VK_KHR_draw_indirect_count`.
-    Khr,
-}
-
-impl DrawCount {
-    /// The entry point, from `device`'s table or the extension's.
-    ///
-    /// # Safety
-    ///
-    /// `device` must have been made from `instance` with the route this came
-    /// from (API 1.2 for `Core`, the extension enabled for `Khr`).
-    pub unsafe fn load(
-        self,
-        instance: &ash::Instance,
-        device: &ash::Device,
-    ) -> vk::PFN_vkCmdDrawIndexedIndirectCount {
-        match self {
-            Self::Core => device.fp_v1_2().cmd_draw_indexed_indirect_count,
-            Self::Khr => {
-                ash::khr::draw_indirect_count::Device::new(instance, device)
-                    .fp()
-                    .cmd_draw_indexed_indirect_count_khr
-            }
-        }
-    }
-}
-
 /// What the GPU gives of what was asked: the waterfall's plan.
 #[derive(Clone, Debug)]
 pub struct Features {
@@ -89,13 +57,10 @@ impl Features {
         self.plan.has(Cap::MultiDrawIndirect)
     }
 
-    /// With [`multi_draw`](Self::multi_draw) only.
-    pub fn draw_count(&self) -> Option<DrawCount> {
-        match self.plan.route(Cap::DrawIndirectCount)? {
-            _ if !self.multi_draw() => None,
-            Route::Core { .. } => Some(DrawCount::Core),
-            _ => Some(DrawCount::Khr),
-        }
+    /// `vkCmdDrawIndexedIndirectCount` (core 1.2 or the extension), with
+    /// [`multi_draw`](Self::multi_draw) only.
+    pub fn draw_count(&self) -> bool {
+        self.multi_draw() && self.plan.has(Cap::DrawIndirectCount)
     }
 
     pub fn statistics(&self) -> bool {

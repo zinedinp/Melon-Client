@@ -70,6 +70,18 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         }
     }
 
+    /// The open pass.
+    ///
+    /// # Panics
+    ///
+    /// Between passes.
+    pub(super) fn in_pass(&mut self) -> &mut InPass<'r, 'a> {
+        match &mut self.state {
+            State::In(in_pass) => in_pass,
+            State::Out(_) | State::Moving => panic!("a draw recorded between passes"),
+        }
+    }
+
     /// Begins `start`'s pass into `target` (its pass's, one of the
     /// image's), bringing the image and depth in from where they rest.
     ///

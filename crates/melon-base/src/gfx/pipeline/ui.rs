@@ -1,7 +1,7 @@
 //! 2D pass: alpha-blended textured quads in GUI pixel coords.
 
 use ash::vk;
-use majestix_vk::DescriptorSetLayout;
+use majestix_vk::{DescriptorSet, DescriptorSetLayout, InPass, PipelineLayout};
 
 use super::{Pass, PipelineDesc, depth_disabled};
 use crate::gfx::quad::{BlendMode, Program, Vertex};
@@ -60,7 +60,7 @@ impl UiPipelines {
         &passes[blend as usize]
     }
 
-    pub fn layout(&self) -> vk::PipelineLayout {
+    pub fn layout(&self) -> PipelineLayout {
         self.built_in[0].layout
     }
 
@@ -182,83 +182,60 @@ pub unsafe fn create(
     }
 }
 
-/// Where UI quads are recorded to, and what they are drawn with.
+/// What UI quads are drawn with, and into what size.
 pub struct Target<'a> {
-    pub device: &'a ash::Device,
-    pub cmd: vk::CommandBuffer,
     pub pipelines: &'a UiPipelines,
     /// The GUI uniform blocks' set of the frame being recorded.
-    pub gui_set: vk::DescriptorSet,
+    pub gui_set: DescriptorSet,
     /// The frame's vertices and the indices.
     pub vertices: crate::gfx::ui_vertices::Bound,
     /// The size of what is drawn into, in pixels.
     pub extent: vk::Extent2D,
 }
 
-/// Records `calls`, in GUI coordinates spanning `ui_size`; `set_of` gives a texture's set.
-///
-/// # Safety
-///
-/// `target`'s command buffer must be recording inside its render pass; `set_of`'s sets must be live.
-pub unsafe fn record(
+/// Records `calls` into the open pass, in GUI coordinates spanning
+/// `ui_size`; `set_of` gives a texture's set.
+pub fn record(
+    pass: &mut InPass<'_, '_>,
     target: &Target,
     ui_size: (f32, f32),
     calls: &[crate::gfx::quad::DrawCall],
     full_scissor: vk::Rect2D,
-    set_of: impl Fn(crate::gfx::TextureId) -> vk::DescriptorSet,
+    set_of: impl Fn(crate::gfx::TextureId) -> DescriptorSet,
 ) {
     if calls.is_empty() {
         return;
     }
-    let (device, cmd, ui) = (target.device, target.cmd, target.pipelines);
+    let ui = target.pipelines;
     let push = [ui_size.0, ui_size.1];
-    let bind = |pass: &Pass| {
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pass.pipeline) };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_push_constants(
-                cmd,
-                pass.layout,
-                vk::ShaderStageFlags::VERTEX,
-                0,
-                super::push_constant_bytes(&push, PUSH_CONSTANT_SIZE),
-            )
-        };
+    let bind = |in_pass: &mut InPass<'_, '_>, p: &Pass| {
+        in_pass.bind_pipeline(p.pipeline);
+        in_pass.push_constants(
+            p.layout,
+            vk::ShaderStageFlags::VERTEX,
+            0,
+            super::push_constant_bytes(&push, PUSH_CONSTANT_SIZE),
+        );
     };
     let mut applied = (Program::Sprite, BlendMode::Alpha);
-    bind(ui.pass(applied.0, applied.1));
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe {
-        let bound = target.vertices;
-        device.cmd_bind_vertex_buffers(cmd, 0, &[bound.vertices], &[bound.offset]);
-        device.cmd_bind_index_buffer(cmd, bound.indices, 0, vk::IndexType::UINT32);
-    }
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe {
-        device.cmd_bind_descriptor_sets(
-            cmd,
-            vk::PipelineBindPoint::GRAPHICS,
-            ui.layout(),
-            1,
-            &[target.gui_set],
-            &[],
-        )
-    };
+    bind(pass, ui.pass(applied.0, applied.1));
+    let bound = target.vertices;
+    pass.bind_vertex_buffers(0, &[(bound.vertices, bound.offset)]);
+    pass.bind_index_buffer(bound.indices, 0, vk::IndexType::UINT32);
+    let graphics = vk::PipelineBindPoint::GRAPHICS;
+    pass.bind_descriptor_sets(graphics, ui.layout(), 1, &[target.gui_set], &[]);
 
     let scale_x = target.extent.width as f32 / ui_size.0;
     let scale_y = target.extent.height as f32 / ui_size.1;
     let mut applied_scissor = full_scissor;
-    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-    unsafe { device.cmd_set_scissor(cmd, 0, &[full_scissor]) };
+    pass.set_scissor(0, &[full_scissor]);
     for call in calls {
         let wanted = match call.scissor {
             Some(rect) => scissor_pixels(rect, (scale_x, scale_y), target.extent),
             None => full_scissor,
         };
         if wanted != applied_scissor {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { device.cmd_set_scissor(cmd, 0, &[wanted]) };
+            pass.set_scissor(0, &[wanted]);
             applied_scissor = wanted;
         }
         let wanted_pipeline = (call.program, call.blend);
@@ -268,23 +245,12 @@ pub unsafe fn record(
                 ui.pass(call.program, call.blend),
             );
             if from.pipeline != to.pipeline {
-                bind(to);
+                bind(pass, to);
             }
             applied = wanted_pipeline;
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                ui.layout(),
-                0,
-                &[set_of(call.texture)],
-                &[],
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_draw_indexed(cmd, call.count, 1, call.first, 0, 0) };
+        pass.bind_descriptor_sets(graphics, ui.layout(), 0, &[set_of(call.texture)], &[]);
+        pass.draw_indexed(call.count, 1, call.first, 0, 0);
     }
 }
 

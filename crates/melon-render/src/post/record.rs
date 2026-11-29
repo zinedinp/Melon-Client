@@ -1,7 +1,7 @@
 //! Running the chains in a frame, and handing them to the renderer.
 
 use ash::vk;
-use majestix_vk::{Barriers, Image, ImageBarrier, MemoryBarrier, Recording, Scope};
+use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recording, Scope};
 
 use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
 use crate::blur::COLOR;
@@ -146,27 +146,16 @@ impl Renderer {
     }
 
     /// `blitEntityOutline`.
-    pub(crate) unsafe fn record_outline_blit(&self, cmd: vk::CommandBuffer, chains: &[String]) {
+    pub(crate) fn record_outline_blit(&self, ip: &mut InPass<'_, '_>, chains: &[String]) {
         if !chains.iter().any(|c| c == OUTLINE_CHAIN) {
             return;
         }
         let Some((pass, set)) = self.post.blit() else {
             return;
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device
-                .cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pass.pipeline);
-            self.device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                pass.layout,
-                0,
-                &[set],
-                &[],
-            );
-            self.device.cmd_draw(cmd, 3, 1, 0, 0);
-        }
+        ip.bind_pipeline(pass.pipeline);
+        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, pass.layout, 0, &[set], &[]);
+        ip.draw(3, 1, 0, 0);
     }
 
     /// Whether the chain `id` is loaded.
@@ -266,7 +255,7 @@ impl Renderer {
         unsafe { self.gpu_timer.pass("post") };
         let clears = self.post.run_clears(chain);
         self.clear_targets(rec, &clears, READABLE);
-        let gui = self.gui_uniforms.slot_set(self.frames.current);
+        let gui = self.gui_uniforms.set(self.frames.current);
         for pass in &chain.passes {
             if pass.inputs.contains(&Source::MainColor) && self.post.main_dirty.get() {
                 self.snapshot_main(rec, main.0);
@@ -418,65 +407,37 @@ impl Renderer {
         unsafe { self.gpu_timer.pass("outline") };
         // `LevelRenderer`'s outline pass starts from `ZERO_CLEAR_COLOR`.
         self.clear_targets(rec, &[(outline, [0.0; 4])], READABLE);
-        let cmd = rec.raw();
-        let device = &self.device;
-        let extent = self.swapchain.extent;
-        let area = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent,
-        };
         use melon_base::gfx::pass;
         rec.barrier(&majestix_vk::Barriers {
             images: &[pass::color_in(outline, READABLE)],
             ..majestix_vk::Barriers::default()
         });
-        let in_pass = rec.begin_pass(target, &[]);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_set_viewport(
-                cmd,
-                0,
-                &[vk::Viewport {
-                    x: 0.0,
-                    y: 0.0,
-                    width: extent.width as f32,
-                    height: extent.height as f32,
-                    min_depth: 0.0,
-                    max_depth: 1.0,
-                }],
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { device.cmd_set_scissor(cmd, 0, &[area]) };
+        let mut in_pass = rec.begin_pass(target, &[]);
+        self.set_full_view(&mut in_pass);
         self.recording.forget_all();
         if self.pack_outline.is_some() {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_pack_outline(cmd, scene) };
+            self.record_pack_outline(&mut in_pass, scene);
         } else {
             let view_proj = self.world_view_projection(world, RenderLayer::Entities);
             for &(index, [r, g, b]) in &scene.glowing {
                 let Some(entity) = scene.entities.get(index) else {
                     continue;
                 };
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                if !unsafe { self.bind_world_pass(cmd, entity.atlas, Mode::Outline) } {
+                if !self.bind_world_pass(&mut in_pass, entity.atlas, Mode::Outline) {
                     continue;
                 }
                 let colour = [r, g, b].map(|c| f32::from(c) / 255.0);
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe {
-                    self.draw_world_mesh(
-                        cmd,
-                        self.pipelines.outline.layout,
-                        entity.mesh,
-                        (
-                            view_proj * world.relative_to(entity.model, entity.origin),
-                            glam::Vec3::ZERO,
-                        ),
-                        &DrawLight::tint([colour[0], colour[1], colour[2], 1.0]),
-                        None,
-                    )
-                };
+                self.draw_world_mesh(
+                    &mut in_pass,
+                    self.pipelines.outline.layout,
+                    entity.mesh,
+                    (
+                        view_proj * world.relative_to(entity.model, entity.origin),
+                        glam::Vec3::ZERO,
+                    ),
+                    &DrawLight::tint([colour[0], colour[1], colour[2], 1.0]),
+                    None,
+                );
             }
         }
         drop(in_pass);
@@ -485,7 +446,7 @@ impl Renderer {
             ..majestix_vk::Barriers::default()
         });
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.gpu_timer.mark(device, "outline") };
+        unsafe { self.gpu_timer.mark(&self.device, "outline") };
     }
 
     /// Pack `rendertype_outline`.
@@ -532,7 +493,7 @@ impl Renderer {
         }
     }
 
-    unsafe fn record_pack_outline(&self, cmd: vk::CommandBuffer, scene: &SceneFrame) {
+    fn record_pack_outline(&self, ip: &mut InPass<'_, '_>, scene: &SceneFrame) {
         use crate::mesh_arena;
         let Some(pack) = self.pack_outline.as_ref() else {
             return;
@@ -540,20 +501,8 @@ impl Renderer {
         if pack.drawn().next().is_none() {
             return;
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device
-                .cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pack.pass.pipeline)
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_bind_index_buffer(
-                cmd,
-                self.meshes.index_buffer(),
-                0,
-                vk::IndexType::UINT16,
-            )
-        };
+        ip.bind_pipeline(pack.pass.pipeline);
+        ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         let blocks = pack.set(self.frames.current);
         for (index, offset) in pack.drawn() {
             let entity = &scene.entities[index];
@@ -563,29 +512,20 @@ impl Renderer {
             ) else {
                 continue;
             };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.device.cmd_bind_descriptor_sets(
-                    cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    pack.pass.layout,
-                    0,
-                    &[texture.descriptor_set(), blocks],
-                    &[offset],
-                )
-            };
+            ip.bind_descriptor_sets(
+                vk::PipelineBindPoint::GRAPHICS,
+                pack.pass.layout,
+                0,
+                &[texture.set, blocks],
+                &[offset],
+            );
             let (buffer, base) = self.meshes.location(mesh);
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { self.bind_vertices(cmd, buffer) };
+            self.bind_vertices(ip, buffer);
             let mut quad = 0;
             let end = mesh.count / 4;
             while quad < end {
                 let n = (end - quad).min(mesh_arena::QUADS_PER_DRAW);
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe {
-                    self.device
-                        .cmd_draw_indexed(cmd, n * 6, 1, 0, (base + quad * 4) as i32, 0)
-                };
+                ip.draw_indexed(n * 6, 1, 0, (base + quad * 4) as i32, 0);
                 quad += n;
             }
         }

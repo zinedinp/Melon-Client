@@ -698,7 +698,7 @@ fn empty_mesh_blocks_are_released() {
             arena.upload(&quads[..n]).expect("mesh upload")
         };
         let buffer =
-            |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0;
+            |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0.raw();
 
         let full = upload(&mut arena, per_block);
         let halves = [
@@ -805,7 +805,7 @@ fn written_and_copied_meshes_land() {
                 direct && mapped_vram,
                 "direct {direct}"
             );
-            let (block, first) = arena.block_handle(slot);
+            let (block, first) = arena.location(slot);
             let readback = Mapped::<u8>::new(
                 &layer,
                 &frames,
@@ -1067,7 +1067,7 @@ fn occlusion_culls_what_the_depth_hides() {
             .bind_image_memory(depth, depth_memory, 0)
             .expect("bind depth");
 
-        let mut occlusion = Occlusion::new(&layer, &mem_props, 1, None).expect("occlusion");
+        let mut occlusion = Occlusion::new(&layer, &mem_props, 1).expect("occlusion");
         occlusion
             .resize(device, &mem_props, depth, format, extent)
             .expect("pyramid");

@@ -26,8 +26,6 @@ pub struct Renderer2d {
     info: super::DeviceInfo,
     /// The Vulkan loader's instance version, packed.
     loader_version: u32,
-    /// `layer`'s device, for the calls the renderer still makes itself.
-    device: ash::Device,
     /// majestix-vk's device and queue.
     layer: ManuallyDrop<Layer>,
     /// The frames in flight; lent out while a frame is rendered.
@@ -138,7 +136,6 @@ impl Renderer2d {
                 &[(gpu.queue_family, 1)],
             )
         }?;
-        let device = layer.raw().clone();
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT as u32)?;
         // Uploads up to 1 MiB keep their buffer; none is under 64 KiB.
@@ -212,7 +209,6 @@ impl Renderer2d {
             },
             info: gpu.info.clone(),
             loader_version,
-            device,
             layer: ManuallyDrop::new(Layer {
                 queue,
                 device: layer,
@@ -400,7 +396,6 @@ impl Renderer2d {
         );
 
         let mut rec = frame.record()?;
-        let cmd = rec.raw();
         let inits = std::mem::take(&mut self.pending);
         texture_update::record(
             &self.layer.device,
@@ -438,7 +433,7 @@ impl Renderer2d {
             images: &into,
             ..Barriers::default()
         });
-        let in_pass = rec.begin_pass(&self.swapchain.targets[image_index], &clear_values);
+        let mut in_pass = rec.begin_pass(&self.swapchain.targets[image_index], &clear_values);
         let viewport = vk::Viewport {
             x: 0.0,
             y: 0.0,
@@ -447,26 +442,21 @@ impl Renderer2d {
             min_depth: 0.0,
             max_depth: 1.0,
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_set_viewport(cmd, 0, &[viewport]) };
+        in_pass.set_viewport(0, &[viewport]);
         let textures = &self.textures;
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            ui::record(
-                &ui::Target {
-                    device: &self.device,
-                    cmd,
-                    pipelines: &self.pipelines,
-                    gui_set: self.gui.set(current),
-                    vertices: self.vertices.bound(current),
-                    extent: self.swapchain.extent,
-                },
-                ui_size,
-                calls,
-                full,
-                |texture| textures[texture.0].descriptor_set(),
-            )
-        };
+        ui::record(
+            &mut in_pass,
+            &ui::Target {
+                pipelines: &self.pipelines,
+                gui_set: self.gui.set(current),
+                vertices: self.vertices.bound(current),
+                extent: self.swapchain.extent,
+            },
+            ui_size,
+            calls,
+            full,
+            |texture| textures[texture.0].set,
+        );
         drop(in_pass);
         rec.barrier(&Barriers {
             images: &[pass::color_out(

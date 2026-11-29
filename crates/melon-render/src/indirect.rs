@@ -143,20 +143,22 @@ pub(super) struct DrawBuffers {
     gathered: Gathered,
 }
 
-/// Draws in a row from one mesh buffer: one `cmd_draw_indexed_indirect`.
+/// Draws in a row from one block of the quad arena: one
+/// `cmd_draw_indexed_indirect`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Run {
-    pub buffer: vk::Buffer,
+    pub block: u32,
     pub first: u32,
     pub count: u32,
 }
 
-/// Translucent draws in a row from one vertex buffer and one index buffer:
-/// one `cmd_draw_indexed_indirect`, in their far to near order.
+/// Translucent draws in a row from one block of the vertex arena and one of
+/// the index lists: one `cmd_draw_indexed_indirect`, in their far to near
+/// order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SortedRun {
-    pub vertices: vk::Buffer,
-    pub indices: vk::Buffer,
+    pub vertices: u32,
+    pub indices: u32,
     pub kind: vk::IndexType,
     pub first: u32,
     pub count: u32,
@@ -186,10 +188,10 @@ struct Gathered {
     /// and its occlusion slot as `f32` bits ([`NO_SLOT`] for none).
     bounds: Vec<[f32; 4]>,
     runs: [Vec<Run>; 2],
-    /// One pass's draws before they are grouped by buffer: (buffer's
-    /// place among `buffers`, command, offset, bounds).
+    /// One pass's draws before they are grouped by block: (block's
+    /// place among `blocks`, command, offset, bounds).
     pending: Vec<(u32, DrawCommand, [f32; 3], [f32; 4])>,
-    buffers: Vec<vk::Buffer>,
+    blocks: Vec<u32>,
     /// [`Self::finish`]'s draws per buffer, then where each buffer's go.
     places: Vec<u32>,
     /// The world's [`super::WorldDraw::section_slots`].
@@ -227,41 +229,35 @@ impl Gathered {
     }
 
     /// Queues a draw of the pass being gathered.
-    fn queue(
-        &mut self,
-        buffer: vk::Buffer,
-        command: DrawCommand,
-        offset: [f32; 3],
-        bounds: [f32; 4],
-    ) {
-        let place = match self.buffers.iter().position(|&b| b == buffer) {
+    fn queue(&mut self, block: u32, command: DrawCommand, offset: [f32; 3], bounds: [f32; 4]) {
+        let place = match self.blocks.iter().position(|&b| b == block) {
             Some(place) => place,
             None => {
-                self.buffers.push(buffer);
-                self.buffers.len() - 1
+                self.blocks.push(block);
+                self.blocks.len() - 1
             }
         };
         self.pending.push((place as u32, command, offset, bounds));
     }
 
-    /// Ends pass `pass`: its draws, grouped by buffer (in the order the
-    /// buffers first came) so each buffer is one run, each group still in
+    /// Ends pass `pass`: its draws, grouped by block (in the order the
+    /// blocks first came) so each block is one run, each group still in
     /// the order the draws came (near to far). A counting sort: each draw is
     /// written once, straight to its place.
     fn finish(&mut self, pass: Pass) {
         let places = &mut self.places;
         places.clear();
-        places.resize(self.buffers.len(), 0);
+        places.resize(self.blocks.len(), 0);
         for &(place, ..) in &self.pending {
             places[place as usize] += 1;
         }
         let base = self.commands.len() as u32;
         let mut first = base;
-        for (place, buffer) in places.iter_mut().zip(&self.buffers) {
+        for (place, &block) in places.iter_mut().zip(&self.blocks) {
             let count = std::mem::replace(place, first);
             if count > 0 {
                 self.runs[pass as usize].push(Run {
-                    buffer: *buffer,
+                    block,
                     first,
                     count,
                 });
@@ -286,7 +282,7 @@ impl Gathered {
             self.bounds[index as usize] = bounds;
         }
         self.pending.clear();
-        self.buffers.clear();
+        self.blocks.clear();
     }
 
     /// One draw at the end of pass `pass`, joining its last run if it can.
@@ -294,7 +290,7 @@ impl Gathered {
     fn push(
         &mut self,
         pass: Pass,
-        buffer: vk::Buffer,
+        block: u32,
         command: DrawCommand,
         offset: [f32; 3],
         bounds: [f32; 4],
@@ -309,9 +305,9 @@ impl Gathered {
         self.bounds.push(bounds);
         let runs = &mut self.runs[pass as usize];
         match runs.last_mut() {
-            Some(run) if run.buffer == buffer && run.first + run.count == index => run.count += 1,
+            Some(run) if run.block == block && run.first + run.count == index => run.count += 1,
             _ => runs.push(Run {
-                buffer,
+                block,
                 first: index,
                 count: 1,
             }),
@@ -436,20 +432,21 @@ impl DrawBuffers {
         &self.gathered.sorted_runs
     }
 
-    /// Frame `frame`'s translucent commands, and the set binding their offsets.
-    pub fn sorted(&self, frame: usize) -> (vk::Buffer, vk::DescriptorSet) {
+    /// Frame `frame`'s translucent commands, and the set binding their
+    /// offsets; `None` before [`Self::prepare`] made them.
+    pub fn sorted(&self, frame: usize) -> Option<(majestix_vk::Buffer, DescriptorSet)> {
         let slot = &self.frames[frame];
-        (slot.sorted.buffer(), raw_set(slot.sorted_set))
+        slot.sorted.handle().zip(slot.sorted_set)
     }
 
     /// The set binding frame `frame`'s offsets.
-    pub fn set(&self, frame: usize) -> vk::DescriptorSet {
-        raw_set(self.frames[frame].set)
+    pub fn set(&self, frame: usize) -> Option<DescriptorSet> {
+        self.frames[frame].set
     }
 
     /// The commands buffer of frame `frame`, for `cmd_draw_indexed_indirect`.
-    pub fn commands(&self, frame: usize) -> vk::Buffer {
-        self.frames[frame].commands.buffer()
+    pub fn commands(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+        self.frames[frame].commands.handle()
     }
 
     /// Frame `frame`'s buffers the occlusion culling reads and writes.
@@ -483,8 +480,8 @@ impl DrawBuffers {
     }
 
     /// The frame's draw counts, for `cmd_draw_indexed_indirect_count`.
-    pub fn counts(&self, frame: usize) -> vk::Buffer {
-        self.frames[frame].counts.buffer()
+    pub fn counts(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+        self.frames[frame].counts.handle()
     }
 
     /// One past the highest occlusion slot the gathered draws use.
@@ -504,9 +501,7 @@ impl DrawBuffers {
             gather_pass(gathered, pass, world, chunks, meshes);
         }
         gathered.total = gathered.commands.len() as u32;
-        gather_sections(gathered, &world.sections, |block| {
-            meshes.block_buffer(block)
-        });
+        gather_sections(gathered, &world.sections);
         gather_sorted(gathered, world, vertices, indices);
     }
 
@@ -576,19 +571,10 @@ impl DrawBuffers {
     }
 }
 
-/// A set's raw handle, null without one.
-fn raw_set(set: Option<DescriptorSet>) -> vk::DescriptorSet {
-    set.map_or(vk::DescriptorSet::null(), |s| s.raw())
-}
-
 /// Each pass's expanded layers after the gathered draws, grouped by quad
 /// block (in block order) so each block is one run, near to far within;
 /// each entry learns where its draws start.
-fn gather_sections(
-    gathered: &mut Gathered,
-    sections: &[SectionDraw],
-    buffer_of: impl Fn(u32) -> Option<vk::Buffer>,
-) {
+fn gather_sections(gathered: &mut Gathered, sections: &[SectionDraw]) {
     for (pass, cutout) in [(Pass::Solid, false), (Pass::Cutout, true)] {
         let layer = || sections.iter().filter(move |s| s.cutout() == cutout);
         let places = &mut gathered.places;
@@ -606,15 +592,11 @@ fn gather_sections(
             if count == 0 {
                 continue;
             }
-            let buffer = buffer_of(block as u32);
-            debug_assert!(buffer.is_some(), "a drawn layer's block is kept");
-            if let Some(buffer) = buffer {
-                gathered.runs[pass as usize].push(Run {
-                    buffer,
-                    first,
-                    count,
-                });
-            }
+            gathered.runs[pass as usize].push(Run {
+                block: block as u32,
+                first,
+                count,
+            });
             first += count;
         }
         for section in layer() {
@@ -653,8 +635,8 @@ fn gather_sorted(
         let (Some(mesh), Some(list)) = (vertices.slot(mesh.0), indices.slot(list.0)) else {
             continue;
         };
-        let (vertex_buffer, base) = vertices.location(mesh);
-        let (index_buffer, words) = indices.location(list);
+        let (vertex_block, base) = mesh.place();
+        let (index_block, words) = list.place();
         let (kind, first_index) = if wide_indices(mesh.count) {
             (vk::IndexType::UINT32, words)
         } else {
@@ -674,13 +656,13 @@ fn gather_sorted(
             .push(world.offset(chunk.origin).extend(0.0).to_array());
         match gathered.sorted_runs.last_mut() {
             Some(run)
-                if (run.vertices, run.indices, run.kind) == (vertex_buffer, index_buffer, kind) =>
+                if (run.vertices, run.indices, run.kind) == (vertex_block, index_block, kind) =>
             {
                 run.count += 1;
             }
             _ => gathered.sorted_runs.push(SortedRun {
-                vertices: vertex_buffer,
-                indices: index_buffer,
+                vertices: vertex_block,
+                indices: index_block,
                 kind,
                 first: index,
                 count: 1,
@@ -710,7 +692,7 @@ fn gather_pass(
         let Some(slot) = meshes.slot(id.0) else {
             continue;
         };
-        let (buffer, base) = meshes.location(slot);
+        let (block, base) = slot.place();
         let offset = world.offset(chunk.origin).to_array();
         let (bottom, cull_slot) = chunk.cull.map_or((0, NO_SLOT), |c| (c.bottom, c.slot));
         let bounds = [
@@ -721,7 +703,7 @@ fn gather_pass(
         ];
         for (first, quads) in quad_draws(&chunk.range.into(), slot.count) {
             gathered.queue(
-                buffer,
+                block,
                 DrawCommand {
                     index_count: quads * 6,
                     instance_count: 1,
@@ -740,7 +722,6 @@ fn gather_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ash::vk::Handle;
 
     fn command() -> DrawCommand {
         DrawCommand::default()
@@ -748,14 +729,14 @@ mod tests {
 
     #[test]
     fn draws_from_one_buffer_in_a_row_are_one_run() {
-        let (a, b) = (vk::Buffer::from_raw(1), vk::Buffer::from_raw(2));
+        let (a, b) = (1, 2);
         let mut gathered = Gathered::default();
-        for buffer in [a, a, b, a] {
-            gathered.push(Pass::Solid, buffer, command(), [0.0; 3], [0.0; 4]);
+        for block in [a, a, b, a] {
+            gathered.push(Pass::Solid, block, command(), [0.0; 3], [0.0; 4]);
         }
         gathered.push(Pass::Cutout, a, command(), [1.0, 2.0, 3.0], [4.0; 4]);
-        let run = |buffer, first, count| Run {
-            buffer,
+        let run = |block, first, count| Run {
+            block,
             first,
             count,
         };
@@ -771,14 +752,14 @@ mod tests {
 
     #[test]
     fn a_pass_is_grouped_by_buffer_and_keeps_its_order_within() {
-        let (a, b) = (vk::Buffer::from_raw(1), vk::Buffer::from_raw(2));
+        let (a, b) = (1, 2);
         let mut gathered = Gathered::default();
-        for (buffer, x) in [(a, 0.0), (b, 1.0), (a, 2.0), (b, 3.0), (a, 4.0)] {
-            gathered.queue(buffer, command(), [x, 0.0, 0.0], [x; 4]);
+        for (block, x) in [(a, 0.0), (b, 1.0), (a, 2.0), (b, 3.0), (a, 4.0)] {
+            gathered.queue(block, command(), [x, 0.0, 0.0], [x; 4]);
         }
         gathered.finish(Pass::Solid);
-        let run = |buffer, first, count| Run {
-            buffer,
+        let run = |block, first, count| Run {
+            block,
             first,
             count,
         };
@@ -809,7 +790,7 @@ mod tests {
         for pass in [Pass::Solid, Pass::Cutout] {
             let mut draws = Vec::new();
             for i in 0..2000u32 {
-                let buffer = vk::Buffer::from_raw(1 + random() % 9);
+                let block = 1 + (random() % 9) as u32;
                 let command = DrawCommand {
                     index_count: 6 * (i + 1),
                     instance_count: 1,
@@ -818,19 +799,19 @@ mod tests {
                     first_instance: 0,
                 };
                 let x = i as f32;
-                draws.push((buffer, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]));
-                gathered.queue(buffer, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]);
+                draws.push((block, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]));
+                gathered.queue(block, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]);
             }
             gathered.finish(pass);
-            let mut order: Vec<vk::Buffer> = Vec::new();
-            for &(buffer, ..) in &draws {
-                if !order.contains(&buffer) {
-                    order.push(buffer);
+            let mut order: Vec<u32> = Vec::new();
+            for &(block, ..) in &draws {
+                if !order.contains(&block) {
+                    order.push(block);
                 }
             }
-            draws.sort_by_key(|&(buffer, ..)| order.iter().position(|&b| b == buffer));
-            for (buffer, command, offset, bounds) in draws {
-                expected.push(pass, buffer, command, offset, bounds);
+            draws.sort_by_key(|&(block, ..)| order.iter().position(|&b| b == block));
+            for (block, command, offset, bounds) in draws {
+                expected.push(pass, block, command, offset, bounds);
             }
         }
         let fields = |c: &DrawCommand| {
@@ -861,7 +842,7 @@ mod tests {
     #[test]
     fn expanded_layers_are_placed_by_block_after_the_gathered_draws() {
         let mut gathered = Gathered::default();
-        gathered.queue(vk::Buffer::from_raw(9), command(), [0.0; 3], [0.0; 4]);
+        gathered.queue(9, command(), [0.0; 3], [0.0; 4]);
         gathered.finish(Pass::Solid);
         gathered.total = gathered.commands.len() as u32;
         let draw = |slot, cutout, block, draws| SectionDraw::new(slot, cutout, 1, block, draws);
@@ -872,8 +853,7 @@ mod tests {
             draw(3, false, 2, 1),
             draw(4, true, 0, 4),
         ];
-        let buffer = |block: u32| Some(vk::Buffer::from_raw(100 + u64::from(block)));
-        gather_sections(&mut gathered, &sections, buffer);
+        gather_sections(&mut gathered, &sections);
         let entry = |s: SectionDraw, at| [s.word, at];
         // Solid: block 0 (slot 2) at 1, then block 2 (slots 0, 3) at 3;
         // cutout's block 0 (slots 1, 4) after.
@@ -887,8 +867,8 @@ mod tests {
                 entry(sections[4], 8),
             ]
         );
-        let run = |block: u64, first, count| Run {
-            buffer: vk::Buffer::from_raw(100 + block),
+        let run = |block, first, count| Run {
+            block,
             first,
             count,
         };

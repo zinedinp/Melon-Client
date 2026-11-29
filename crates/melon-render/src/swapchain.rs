@@ -291,14 +291,6 @@ impl Renderer {
             .map_or(swapchain_image, |t| t.scene)
     }
 
-    /// [`Self::main_image`] as a raw handle, by swapchain image index.
-    pub(super) fn main_raw(&self, index: usize) -> vk::Image {
-        match &self.output.targets {
-            Some(t) => t.scene.raw(),
-            None => self.swapchain.images[index],
-        }
-    }
-
     /// The present mode in use, for F3: `fifo`, `immediate` or `mailbox`.
     pub fn present_mode_name(&self) -> &'static str {
         self.swapchain.present_mode.name()

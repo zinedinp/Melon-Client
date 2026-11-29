@@ -106,11 +106,11 @@ impl QuadSets {
     }
 
     /// The set binding `buffer`.
-    pub fn get(&self, buffer: vk::Buffer) -> Option<vk::DescriptorSet> {
+    pub fn get(&self, buffer: vk::Buffer) -> Option<DescriptorSet> {
         self.sets
             .iter()
             .find(|&&(b, _)| b == buffer)
-            .map(|&(_, set)| set.raw())
+            .map(|&(_, set)| set)
     }
 
     /// Forgets the set of a buffer that went (it went stale with it): a new

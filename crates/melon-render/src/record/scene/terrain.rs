@@ -19,8 +19,10 @@ use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, RenderLayer, Renderer, TerrainMesh, WorldDraw,
 };
+use crate::scene_pass::ScenePass;
 use ash::vk;
 use glam::{Mat4, Vec3};
+use majestix_vk::{Buffer, InPass, PipelineLayout};
 
 use super::super::super::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
@@ -56,13 +58,12 @@ impl Renderer {
 
     /// The opaque terrain (`layer` [`RenderLayer::Terrain`]: solid, then
     /// cutout) or the translucent one, on the device's path.
-    pub(super) unsafe fn record_terrain(
+    pub(super) fn record_terrain(
         &self,
-        cmd: vk::CommandBuffer,
         world: &WorldDraw,
         layer: RenderLayer,
         view_proj: Mat4,
-        pass: &mut crate::scene_pass::ScenePass<'_, '_>,
+        pass: &mut ScenePass<'_, '_>,
     ) {
         let passes: &[(Mode, &[ChunkDraw])] = if layer == RenderLayer::Translucent {
             &[(Mode::TranslucentTerrain, &world.translucent)]
@@ -76,26 +77,23 @@ impl Renderer {
         let occluding = layer == RenderLayer::Terrain && self.recording.occluding.get();
         for &layer_draws in passes {
             let at = (view_proj, &light);
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.draw_terrain_layer(cmd, world, layer_draws, at, multi, !occluding) };
+            self.draw_terrain_layer(pass.in_pass(), world, layer_draws, at, multi, !occluding);
         }
         if occluding {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.cull_terrain(cmd, view_proj, pass) };
+            self.cull_terrain(view_proj, pass);
             for &layer_draws in passes {
                 let at = (view_proj, &light);
                 let phase = Some(Phase::Second);
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.draw_terrain_layer(cmd, world, layer_draws, at, phase, true) };
+                self.draw_terrain_layer(pass.in_pass(), world, layer_draws, at, phase, true);
             }
         }
     }
 
     /// One terrain layer's draws: `phase`'s multi-draws, when there are
     /// any, and with `rest` the draws they leave out.
-    unsafe fn draw_terrain_layer(
+    fn draw_terrain_layer(
         &self,
-        cmd: vk::CommandBuffer,
+        ip: &mut InPass<'_, '_>,
         world: &WorldDraw,
         (mode, chunks): (Mode, &[ChunkDraw]),
         (view_proj, light): (Mat4, &DrawLight),
@@ -114,13 +112,11 @@ impl Renderer {
         if let Some(phase) = phase
             && by_multi
         {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.draw_terrain_multi(cmd, world, mode, view_proj, light, phase) };
+            self.draw_terrain_multi(ip, world, mode, view_proj, light, phase);
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         let rest = rest
             && !(mode == Mode::TranslucentTerrain
-                && unsafe { self.draw_sorted_multi(cmd, world, view_proj, light) });
+                && self.draw_sorted_multi(ip, world, view_proj, light));
         let mut bound: Option<bool> = None;
         let mut own_indices = false;
         // The sorted meshes' index buffer last bound: most share an arena block.
@@ -133,11 +129,9 @@ impl Renderer {
             if bound != Some(quads) {
                 index = None;
                 let ok = if quads {
-                    // SAFETY: `device` is live, and the infos name only its own live handles.
-                    unsafe { self.bind_terrain_pass(cmd, world.atlas, mode) }
+                    self.bind_terrain_pass(ip, world.atlas, mode)
                 } else {
-                    // SAFETY: `device` is live, and the infos name only its own live handles.
-                    unsafe { self.bind_world_pass(cmd, world.atlas, mode) }
+                    self.bind_world_pass(ip, world.atlas, mode)
                 };
                 if !ok {
                     bound = None;
@@ -148,40 +142,26 @@ impl Renderer {
             let at = (view_proj, world.offset(chunk.origin));
             match chunk.mesh {
                 TerrainMesh::Quads(id) => {
-                    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                    unsafe { self.draw_terrain_quads(cmd, id, at, light, &chunk.range.into()) };
+                    self.draw_terrain_quads(ip, id, at, light, &chunk.range.into());
                 }
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                TerrainMesh::Vertices(id) => unsafe {
-                    self.draw_world_mesh(
-                        cmd,
-                        self.pipelines.world.layout,
-                        id,
-                        at,
-                        &light.fogged(FogInput::Chunk),
-                        Some(&chunk.range.into()),
-                    )
-                },
+                TerrainMesh::Vertices(id) => self.draw_world_mesh(
+                    ip,
+                    self.pipelines.world.layout,
+                    id,
+                    at,
+                    &light.fogged(FogInput::Chunk),
+                    Some(&chunk.range.into()),
+                ),
                 TerrainMesh::Sorted { vertices, indices } => {
                     let light = light.fogged(FogInput::Chunk);
-                    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                    own_indices |= unsafe {
-                        self.draw_sorted_mesh(cmd, (vertices, indices), at, &light, &mut index)
-                    };
+                    own_indices |=
+                        self.draw_sorted_mesh(ip, (vertices, indices), at, &light, &mut index);
                 }
             }
         }
         if own_indices {
             // What follows draws through the shared quad indices again.
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.device.cmd_bind_index_buffer(
-                    cmd,
-                    self.meshes.index_buffer(),
-                    0,
-                    vk::IndexType::UINT16,
-                )
-            };
+            ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         }
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.mark(&self.device, label) };
@@ -189,9 +169,9 @@ impl Renderer {
 
     /// The translucent sections as gathered multi-draws (see
     /// [`super::super::super::indirect`]), far to near; whether it drew them.
-    unsafe fn draw_sorted_multi(
+    fn draw_sorted_multi(
         &self,
-        cmd: vk::CommandBuffer,
+        ip: &mut InPass<'_, '_>,
         world: &WorldDraw,
         view_proj: Mat4,
         light: &DrawLight,
@@ -208,109 +188,67 @@ impl Renderer {
         if runs.is_empty() {
             return true;
         }
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        if !unsafe { self.bind_world_pipeline(cmd, world.atlas, pass) } {
+        let Some((commands, set)) = indirect.sorted(self.frames.current) else {
+            return false;
+        };
+        if !self.bind_world_pipeline(ip, world.atlas, pass) {
             return false;
         }
-        let layout = self.pipelines.world.layout;
-        let (commands, set) = indirect.sorted(self.frames.current);
+        let layout = pass.layout;
         let stride = super::super::super::indirect::COMMAND_SIZE;
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                layout,
-                2,
-                &[set],
-                &[],
-            );
-            self.push_world(
-                cmd,
-                layout,
-                view_proj,
-                Vec3::ZERO,
-                &light.fogged(FogInput::Chunk),
-            );
-        }
+        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
+        self.push_world(
+            ip,
+            layout,
+            view_proj,
+            Vec3::ZERO,
+            &light.fogged(FogInput::Chunk),
+        );
         for run in runs {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.bind_vertices(cmd, run.vertices);
-                self.device
-                    .cmd_bind_index_buffer(cmd, run.indices, 0, run.kind);
-                self.device.cmd_draw_indexed_indirect(
-                    cmd,
-                    commands,
-                    u64::from(run.first) * u64::from(stride),
-                    run.count,
-                    stride,
-                );
-            }
+            let (Some(vertices), Some(indices)) = (
+                self.meshes.block_buffer(run.vertices),
+                self.index_lists.block_buffer(run.indices),
+            ) else {
+                continue;
+            };
+            self.bind_vertices(ip, vertices);
+            ip.bind_index_buffer(indices, 0, run.kind);
+            let offset = u64::from(run.first) * u64::from(stride);
+            ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
         // What follows draws through the shared quad indices again.
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_bind_index_buffer(
-                cmd,
-                self.meshes.index_buffer(),
-                0,
-                vk::IndexType::UINT16,
-            )
-        };
+        ip.bind_index_buffer(self.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         true
     }
 
     /// Between the culling's two phases: ends the render pass, picks phase
     /// 2's draws against what phase 1 drew (see [`super::super::super::occlusion`]),
     /// and starts the pass again on top of it.
-    unsafe fn cull_terrain(
-        &self,
-        cmd: vk::CommandBuffer,
-        view_proj: Mat4,
-        pass: &mut crate::scene_pass::ScenePass<'_, '_>,
-    ) {
+    fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_>) {
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.close_pass() };
         pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.occlusion, &self.indirect) {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.gpu_timer.pass("occlusion") };
+            let cmd = pass.recording().raw();
             let draws = (indirect.gathered(), indirect.run_count());
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
+                self.gpu_timer.pass("occlusion");
                 occlusion.record_cull(&self.device, cmd, self.frames.current, draws, &view_proj);
                 self.gpu_timer.mark(&self.device, "occlusion");
             }
         }
-        let extent = self.swapchain.extent;
-        let area = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent,
-        };
         let start = melon_base::gfx::vk_util::PassStart::ResumeKeep;
         pass.begin(start, self.scene_target(pass.image_index, start), &[]);
-        let viewport = vk::Viewport {
-            x: 0.0,
-            y: 0.0,
-            width: extent.width as f32,
-            height: extent.height as f32,
-            min_depth: 0.0,
-            max_depth: 1.0,
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_set_viewport(cmd, 0, &[viewport]);
-            self.device.cmd_set_scissor(cmd, 0, &[area]);
-        }
+        self.set_full_view(pass.in_pass());
         self.recording.forget_all();
     }
 
     /// The quad meshes of `mode`'s pass as multi-draws, gathered before the
     /// frame (see [`super::super::super::indirect`]), from `phase`'s commands.
-    unsafe fn draw_terrain_multi(
+    fn draw_terrain_multi(
         &self,
-        cmd: vk::CommandBuffer,
+        ip: &mut InPass<'_, '_>,
         world: &WorldDraw,
         mode: Mode,
         view_proj: Mat4,
@@ -325,23 +263,17 @@ impl Renderer {
             Mode::Opaque => Pass::Cutout,
             _ => return,
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        if !unsafe { self.bind_terrain_pass(cmd, world.atlas, mode) } {
+        let (Some(set), Some(commands)) = (
+            indirect.set(self.frames.current),
+            indirect.commands(self.frames.current),
+        ) else {
+            return;
+        };
+        if !self.bind_terrain_pass(ip, world.atlas, mode) {
             return;
         }
         let layout = self.pipelines.terrain[0].layout;
-        let frame = self.frames.current;
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                layout,
-                2,
-                &[indirect.set(frame)],
-                &[],
-            )
-        };
+        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
         // Culled, each phase draws what the GPU packed for it (see `occlusion.rs`).
         let packed = self
             .recording
@@ -350,83 +282,62 @@ impl Renderer {
             .then(|| (indirect.run_start(pass), phase));
         for (i, &run) in indirect.runs(pass).iter().enumerate() {
             let packed = packed.map(|(start, phase)| (start + i as u32, phase));
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.flush_run(cmd, layout, (view_proj, light), run, packed) };
+            self.flush_run(ip, (layout, commands), (view_proj, light), run, packed);
         }
     }
 
-    /// Draws a run of [`Self::draw_terrain_multi`]: as gathered, or what
-    /// the culling packed of it, given the run's place among all and the phase.
-    unsafe fn flush_run(
+    /// Draws a run of [`Self::draw_terrain_multi`] from `commands`: as
+    /// gathered, or what the culling packed of it, given the run's place
+    /// among all and the phase.
+    fn flush_run(
         &self,
-        cmd: vk::CommandBuffer,
-        layout: vk::PipelineLayout,
+        ip: &mut InPass<'_, '_>,
+        (layout, commands): (PipelineLayout, Buffer),
         (view_proj, light): (Mat4, &DrawLight),
         Run {
-            buffer,
+            block,
             first,
             count,
         }: Run,
         packed: Option<(u32, Phase)>,
     ) {
-        let Some(indirect) = &self.indirect else {
+        let (Some(indirect), Some(buffer)) = (&self.indirect, self.quad_meshes.block_buffer(block))
+        else {
             return;
         };
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            self.bind_quads(cmd, layout, buffer);
-            self.push_world(cmd, layout, view_proj, Vec3::ZERO, light);
-        }
+        self.bind_quads(ip, layout, buffer);
+        self.push_world(ip, layout, view_proj, Vec3::ZERO, light);
         let at = [0.0; 4];
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_push_constants(
-                cmd,
-                layout,
-                pipeline::world::PUSH_STAGES,
-                pipeline::world::OFFSET_AT,
-                pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
-            )
-        };
+        ip.push_constants(
+            layout,
+            pipeline::world::PUSH_STAGES,
+            pipeline::world::OFFSET_AT,
+            pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
+        );
         self.recording.offset.set(None);
-        let commands = indirect.commands(self.frames.current);
         let stride = super::super::super::indirect::COMMAND_SIZE;
-        let draw_count = self.occlusion.as_ref().and_then(|o| o.draw_count);
-        match (packed, draw_count) {
-            (Some((run, phase)), Some(draw_count)) => {
+        let counts = indirect.counts(self.frames.current);
+        match (packed, counts) {
+            (Some((run, phase)), Some(counts)) => {
                 let start = indirect.phase_start(phase) + first;
-                let counts = indirect.counts(self.frames.current);
                 let at = (2 * run + phase as u32) * 4;
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe {
-                    draw_count(
-                        cmd,
-                        commands,
-                        u64::from(start) * u64::from(stride),
-                        counts,
-                        u64::from(at),
-                        count,
-                        stride,
-                    )
-                };
-            }
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            _ => unsafe {
-                self.device.cmd_draw_indexed_indirect(
-                    cmd,
+                ip.draw_indexed_indirect_count(
                     commands,
-                    u64::from(first) * u64::from(stride),
+                    u64::from(start) * u64::from(stride),
+                    counts,
+                    u64::from(at),
                     count,
                     stride,
-                )
-            },
+                );
+            }
+            _ => ip.draw_indexed_indirect(commands, u64::from(first) * u64::from(stride), count, stride),
         }
     }
 
     /// Draws `quads` of a terrain quad mesh with the bound terrain pass.
-    pub(crate) unsafe fn draw_terrain_quads(
+    pub(crate) fn draw_terrain_quads(
         &self,
-        cmd: vk::CommandBuffer,
+        ip: &mut InPass<'_, '_>,
         mesh: QuadMeshId,
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
@@ -437,25 +348,18 @@ impl Renderer {
         };
         let (buffer, base) = self.quad_meshes.location(slot);
         let layout = self.pipelines.terrain[0].layout;
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            self.bind_quads(cmd, layout, buffer);
-            self.push_world(cmd, layout, mvp, offset, light);
-        }
+        self.bind_quads(ip, layout, buffer);
+        self.push_world(ip, layout, mvp, offset, light);
         for (first, n) in quad_draws(quads, slot.count) {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.device
-                    .cmd_draw_indexed(cmd, n * 6, 1, 0, corner_offset(base + first), 0)
-            };
+            ip.draw_indexed(n * 6, 1, 0, corner_offset(base + first), 0);
         }
     }
 
     /// Draws a vertex mesh through its index list with the bound world
     /// pass; whether it bound that list.
-    unsafe fn draw_sorted_mesh(
+    fn draw_sorted_mesh(
         &self,
-        cmd: vk::CommandBuffer,
+        ip: &mut InPass<'_, '_>,
         (vertices, indices): (MeshId, IndexMeshId),
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
@@ -474,48 +378,24 @@ impl Renderer {
         } else {
             (vk::IndexType::UINT16, words * 2)
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.bind_vertices(cmd, vertex_buffer) };
-        if bound.replace((index_buffer, kind)) != Some((index_buffer, kind)) {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.device
-                    .cmd_bind_index_buffer(cmd, index_buffer, 0, kind)
-            };
+        self.bind_vertices(ip, vertex_buffer);
+        let wanted = (index_buffer.raw(), kind);
+        if bound.replace(wanted) != Some(wanted) {
+            ip.bind_index_buffer(index_buffer, 0, kind);
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.push_world(cmd, self.pipelines.world.layout, mvp, offset, light) };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device
-                .cmd_draw_indexed(cmd, mesh.count / 4 * 6, 1, first, base as i32, 0)
-        };
+        self.push_world(ip, self.pipelines.world.layout, mvp, offset, light);
+        ip.draw_indexed(mesh.count / 4 * 6, 1, first, base as i32, 0);
         true
     }
 
     /// Binds mesh buffer `buffer` as the terrain shader's quads (set 4).
-    unsafe fn bind_quads(
-        &self,
-        cmd: vk::CommandBuffer,
-        layout: vk::PipelineLayout,
-        buffer: vk::Buffer,
-    ) {
-        if self.recording.quads.replace(buffer) == buffer {
+    fn bind_quads(&self, ip: &mut InPass<'_, '_>, layout: PipelineLayout, buffer: Buffer) {
+        if self.recording.quads.replace(buffer.raw()) == buffer.raw() {
             return;
         }
-        let Some(set) = self.quad_sets.get(buffer) else {
+        let Some(set) = self.quad_sets.get(buffer.raw()) else {
             return;
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                layout,
-                4,
-                &[set],
-                &[],
-            )
-        };
+        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 4, &[set], &[]);
     }
 }

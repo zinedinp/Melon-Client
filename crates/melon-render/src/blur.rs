@@ -271,7 +271,6 @@ impl Renderer {
         };
         let image_index = scene_pass.image_index;
         let rec = scene_pass.recording();
-        let cmd = rec.raw();
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.pass("blur") };
         let extent = self.swapchain.extent;
@@ -405,43 +404,29 @@ impl Renderer {
         });
 
         // The y axis, straight into the swapchain in the frame's own pass.
-        let device = &self.device;
         let vertical = &self.blur.vertical;
         let push = [0.0, 1.0 / size.height as f32, radius, 0.0];
         let start = melon_base::gfx::vk_util::PassStart::Overwrite;
         scene_pass.begin(start, self.scene_target(image_index, start), &[]);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_set_viewport(cmd, 0, &[viewport(extent)]);
-            device.cmd_set_scissor(cmd, 0, &[whole(extent)]);
-            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, vertical.pipeline);
-            device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                vertical.layout,
-                0,
-                &[self
-                    .blur
-                    .targets
-                    .as_ref()
-                    .map_or(vk::DescriptorSet::null(), |t| t.vertical_set.raw())],
-                &[],
-            );
-            device.cmd_push_constants(
-                cmd,
-                vertical.layout,
-                vk::ShaderStageFlags::FRAGMENT,
-                0,
-                pipeline::push_constant_bytes(&push, pipeline::blur::PUSH_CONSTANT_SIZE),
-            );
-            device.cmd_draw(cmd, 3, 1, 0, 0);
-        }
+        let ip = scene_pass.in_pass();
+        ip.set_viewport(0, &[viewport(extent)]);
+        ip.set_scissor(0, &[whole(extent)]);
+        ip.bind_pipeline(vertical.pipeline);
+        let graphics = vk::PipelineBindPoint::GRAPHICS;
+        ip.bind_descriptor_sets(graphics, vertical.layout, 0, &[targets.vertical_set], &[]);
+        ip.push_constants(
+            vertical.layout,
+            vk::ShaderStageFlags::FRAGMENT,
+            0,
+            pipeline::push_constant_bytes(&push, pipeline::blur::PUSH_CONSTANT_SIZE),
+        );
+        ip.draw(3, 1, 0, 0);
         // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
         unsafe {
-            self.gpu_timer.mark(device, "blur");
+            self.gpu_timer.mark(&self.device, "blur");
             self.gpu_timer.pass("menu");
-            self.record_ui(cmd, frame, late_calls, whole(extent));
         }
+        self.record_ui(ip, frame, late_calls, whole(extent));
         scene_pass.end();
     }
 }

@@ -35,18 +35,16 @@ melon-net's `Stream`, which `join_stream` takes. What the cut left behind:
 
 ### The renderer onto majestix-vk
 
-Memory, textures, meshes, per-frame buffers, passes and pipelines are on
-it (see `notes/majestix.md`); 426 `unsafe` blocks are left, ~322 in
-melon-render, ~104 in melon-base's `gfx`. In this order:
+Memory, textures, meshes, per-frame buffers, passes, pipelines and every
+draw are on it (see `notes/majestix.md`); 284 `unsafe` blocks are left,
+192 in melon-render, 92 in melon-base's `gfx`. In this order:
 
-1. **The draws** (`record/*`, `post/record.rs`, `pipeline/ui.rs`) on
-   `InPass` instead of `rec.raw()`: the bind cache wraps an `InPass`,
-   the arenas hand out their majestix buffers.
-2. **Occlusion culling** (`occlusion.rs`): pipelines, sets and the pyramid
-   on majestix, recording with step 1; then the swapchain rebuild needs no
-   device wait.
-3. **The GPU timer's commands** once the recording hands out `Commands`.
-4. **What is left of `vk_util`** (raw buffers and render passes, for the
+1. **Occlusion culling** (`occlusion.rs`): pipelines, sets and the pyramid
+   on majestix (its draws already are); then the swapchain rebuild needs
+   no device wait.
+2. **The GPU timer's commands** (timestamps, labels) on the recording's
+   `Commands` instead of the raw command buffer it keeps.
+3. **What is left of `vk_util`** (raw buffers and render passes, for the
    tests and the culling), then the crate split into blocks
    (setup, memory, cull, pass, record, post, hdr, query, frame).
 

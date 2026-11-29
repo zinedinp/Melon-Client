@@ -203,7 +203,6 @@ impl Renderer {
             ],
             ..Barriers::default()
         });
-        let cmd = rec.raw();
         let mut in_pass = rec.begin_pass(&canvas.target, &clear_values);
         in_pass.set_viewport(
             0,
@@ -233,10 +232,8 @@ impl Renderer {
             let at = (picture.view_proj * entity.model, Vec3::ZERO);
             let [r, g, b] = entity.light.unwrap_or([1.0; 3]);
             let light = DrawLight::tint([r, g, b, entity.alpha]).overlaid(entity.overlay);
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            if unsafe { self.bind_world_pass(cmd, entity.atlas, mode) } {
-                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                unsafe { self.draw_world_mesh(cmd, layout, entity.mesh, at, &light, None) };
+            if self.bind_world_pass(&mut in_pass, entity.atlas, mode) {
+                self.draw_world_mesh(&mut in_pass, layout, entity.mesh, at, &light, None);
             }
             if entity.glint.on() {
                 let glint = if entity.glint.is_armor() {
@@ -245,20 +242,16 @@ impl Renderer {
                     picture.glint_item
                 };
                 if let Some(glint) = glint
-                    // SAFETY: `device` is live, and the infos name only its own live handles.
-                    && unsafe { self.bind_glint_pass(cmd, entity.atlas, glint) }
+                    && self.bind_glint_pass(&mut in_pass, entity.atlas, glint)
                 {
-                    // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                    unsafe {
-                        self.draw_world_mesh(
-                            cmd,
-                            self.pipelines.glint.layout,
-                            entity.mesh,
-                            at,
-                            &light.glinted(entity.glint.scale()),
-                            None,
-                        )
-                    };
+                    self.draw_world_mesh(
+                        &mut in_pass,
+                        self.pipelines.glint.layout,
+                        entity.mesh,
+                        at,
+                        &light.glinted(entity.glint.scale()),
+                        None,
+                    );
                 }
             }
         }

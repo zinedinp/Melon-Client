@@ -9,7 +9,7 @@
 
 use ash::vk;
 use majestix_vk::{
-    Arena, Barriers, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range, Recording,
+    Arena, Barriers, Buffer, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range, Recording,
     Scope, Staging,
 };
 use numerobis::elem::Pod;
@@ -126,9 +126,13 @@ impl<T: Pod> MeshArena<T> {
         })
     }
 
-    /// The shared quad index buffer; null for an arena without one.
-    pub fn index_buffer(&self) -> vk::Buffer {
-        self.index.map_or(vk::Buffer::null(), |b| b.raw())
+    /// The shared quad index buffer.
+    ///
+    /// # Panics
+    ///
+    /// For an arena made without one.
+    pub fn index_buffer(&self) -> Buffer {
+        self.index.expect("an arena with quad indices")
     }
 
     /// The mesh's slot; `None` for a free id or an empty mesh, which has
@@ -158,19 +162,19 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// The buffer a slot is in and its first element there.
-    pub fn location(&self, slot: Slot) -> (vk::Buffer, u32) {
+    pub fn location(&self, slot: Slot) -> (Buffer, u32) {
         let block = self.blocks[slot.block as usize]
             .as_ref()
             .expect("a live mesh's block is kept");
-        (block.buffer().raw(), slot.offset)
+        (block.buffer(), slot.offset)
     }
 
     /// Block `block`'s buffer, while it lives.
-    pub fn block_buffer(&self, block: u32) -> Option<vk::Buffer> {
+    pub fn block_buffer(&self, block: u32) -> Option<Buffer> {
         self.blocks
             .get(block as usize)
             .and_then(Option::as_ref)
-            .map(|block| block.buffer().raw())
+            .map(Arena::buffer)
     }
 
     /// Whether the slot's block is mapped, so uploads into it are written
@@ -180,15 +184,6 @@ impl<T: Pod> MeshArena<T> {
         self.blocks[slot.block as usize]
             .as_ref()
             .is_some_and(Arena::is_mapped)
-    }
-
-    /// The slot's block and its first element there, majestix-vk's.
-    #[cfg(test)]
-    pub(super) fn block_handle(&self, slot: Slot) -> (majestix_vk::Buffer, u32) {
-        let block = self.blocks[slot.block as usize]
-            .as_ref()
-            .expect("a live mesh's block is kept");
-        (block.buffer(), slot.offset)
     }
 
     /// Bytes of a block of the usual size.

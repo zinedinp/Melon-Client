@@ -351,24 +351,11 @@ impl Renderer {
             PassStart::Clear
         };
         scene_pass.begin(start, self.scene_target(index, start), &clear_values);
-
-        let viewport = vk::Viewport {
-            x: 0.0,
-            y: 0.0,
-            width: self.swapchain.extent.width as f32,
-            height: self.swapchain.extent.height as f32,
-            min_depth: 0.0,
-            max_depth: 1.0,
-        };
+        self.set_full_view(scene_pass.in_pass());
         let full_scissor = vk::Rect2D {
             offset: vk::Offset2D::default(),
             extent: self.swapchain.extent,
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_set_viewport(cmd, 0, &[viewport]);
-            self.device.cmd_set_scissor(cmd, 0, &[full_scissor]);
-        }
 
         let blur = frame
             .blur
@@ -403,11 +390,7 @@ impl Renderer {
         // merges it in (`integrate3DHudDepth`), so they see the level's depth too.
         let resume = |scene_pass: &mut ScenePass<'_, '_>, start| {
             scene_pass.begin(start, self.scene_target(index, start), &[]);
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                self.device.cmd_set_viewport(cmd, 0, &[viewport]);
-                self.device.cmd_set_scissor(cmd, 0, &[full_scissor]);
-            }
+            self.set_full_view(scene_pass.in_pass());
         };
         if let Some(scene) = frame.scene {
             let part = if split && outlined {
@@ -416,8 +399,7 @@ impl Renderer {
                 ScenePart::All
             };
             let started = Instant::now();
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_scene(cmd, scene, part, &mut scene_pass) };
+            self.record_scene(scene, part, &mut scene_pass);
             waits.record_scene = started.elapsed();
             if split && outlined {
                 scene_pass.end();
@@ -432,11 +414,8 @@ impl Renderer {
                         PassStart::Resume
                     },
                 );
-                // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-                unsafe {
-                    self.record_scene(cmd, scene, ScenePart::Hand, &mut scene_pass);
-                    self.record_outline_blit(cmd, &chains);
-                }
+                self.record_scene(scene, ScenePart::Hand, &mut scene_pass);
+                self.record_outline_blit(scene_pass.in_pass(), &chains);
             }
             if split && effects {
                 scene_pass.end();
@@ -450,8 +429,7 @@ impl Renderer {
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.counted_pass("ui") };
         let started = Instant::now();
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.record_ui(cmd, frame, early, full_scissor) };
+        self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);
         waits.record_ui = started.elapsed();
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.mark(&self.device, "ui") };
@@ -472,13 +450,11 @@ impl Renderer {
         }
         let _ = scene_pass.finish();
         if layered {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_ui_layer(&mut rec, frame, late) };
+            self.record_ui_layer(&mut rec, frame, late);
         }
         let capture = self.capturing();
         let readback = if capture && !layered {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_capture(cmd, gpu_frame.slot(), image_index as usize) }
+            self.record_capture(&mut rec, gpu_frame.slot(), main)
         } else {
             None
         };
@@ -524,17 +500,15 @@ impl Renderer {
             if !self.output.record_sdr(&mut rec, self.swapchain.extent) {
                 self.output.record_merge(&mut rec, self.swapchain.extent);
             }
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_capture(cmd, gpu_frame.slot(), image_index as usize) }
+            self.record_capture(&mut rec, gpu_frame.slot(), main)
         } else {
             readback
         };
         #[cfg(feature = "hdr")]
         let readback = match (readback, hdr_shot) {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            (Some(readback), Some(shot)) => Some(unsafe {
-                self.record_hdr_capture(cmd, gpu_frame.slot(), readback, shot)
-            }),
+            (Some(readback), Some(shot)) => {
+                Some(self.record_hdr_capture(&mut rec, gpu_frame.slot(), readback, shot))
+            }
             (readback, shot) => {
                 if let Some(shot) = shot {
                     self.output.retire_shot(shot);

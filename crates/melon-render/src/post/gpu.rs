@@ -317,9 +317,9 @@ impl Post {
     }
 
     /// The blit's pipeline and its set (raw: it is drawn in the scene's render pass).
-    pub fn blit(&self) -> Option<(&pipeline::Pass, vk::DescriptorSet)> {
+    pub fn blit(&self) -> Option<(&pipeline::Pass, majestix_vk::DescriptorSet)> {
         let set = self.screen.as_ref()?.blit_set?;
-        Some((self.blit.as_ref()?, set.raw()))
+        Some((self.blit.as_ref()?, set))
     }
 
     /// Whether any chain is loaded, which the depth buffer must allow for.

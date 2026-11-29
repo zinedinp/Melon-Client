@@ -2,7 +2,7 @@
 
 use super::Renderer;
 use ash::vk;
-use majestix_vk::{Frame, Mapped, MemoryUse, Slot};
+use majestix_vk::{Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot};
 
 #[derive(Default)]
 pub(super) struct Capture {
@@ -79,14 +79,6 @@ pub(super) struct Readback {
     hdr: Option<(Mapped<u8>, super::output::HdrShot)>,
 }
 
-const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    base_mip_level: 0,
-    level_count: 1,
-    base_array_layer: 0,
-    layer_count: 1,
-};
-
 impl Renderer {
     /// Copies the next frame out.
     pub fn request_capture(&mut self) {
@@ -119,7 +111,7 @@ impl Renderer {
         }
         self.swapchain.can_copy
             && matches!(
-                self.capture_source(0).1,
+                self.capture_format(),
                 vk::Format::B8G8R8A8_UNORM
                     | vk::Format::B8G8R8A8_SRGB
                     | vk::Format::R8G8B8A8_UNORM
@@ -127,25 +119,33 @@ impl Renderer {
             )
     }
 
-    /// The image a screenshot copies and its format: a full HDR frame's SDR
-    /// image, else the frame's own.
-    fn capture_source(&self, image_index: usize) -> (vk::Image, vk::Format) {
+    /// The image a screenshot copies, `main` the frame's own: a full HDR
+    /// frame's SDR image, else `main`.
+    fn capture_source(&self, main: Image) -> Image {
         match self.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
-            Some((image, _, _)) => (image.raw(), super::output::SDR_FORMAT),
-            None => (self.main_raw(image_index), self.swapchain.format),
+            Some(&(image, _, _)) => image,
+            None => main,
         }
     }
 
-    /// Records the copy of the frame's image (in its resting layout on entry and exit).
-    pub(super) unsafe fn record_capture(
+    /// The format of what [`Self::capture_source`] gives.
+    fn capture_format(&self) -> vk::Format {
+        match self.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
+            Some(_) => super::output::SDR_FORMAT,
+            None => self.swapchain.format,
+        }
+    }
+
+    /// Records the copy of the frame's image, `main` the frame's own (in
+    /// its resting layout on entry and exit).
+    pub(super) fn record_capture(
         &self,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         slot: Slot,
-        image_index: usize,
+        main: Image,
     ) -> Option<Readback> {
-        let (image, format) = self.capture_source(image_index);
-        // SAFETY: the caller's promise.
-        let buffer = unsafe { self.record_copy(cmd, slot, image, 4) }?;
+        let format = self.capture_format();
+        let buffer = self.record_copy(rec, slot, self.capture_source(main), 4)?;
         let bgra = matches!(
             format,
             vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB
@@ -162,15 +162,15 @@ impl Renderer {
     /// Adds the HDR screenshot's copy to `readback`; the shot's image goes
     /// with the readback.
     #[cfg(feature = "hdr")]
-    pub(super) unsafe fn record_hdr_capture(
+    pub(super) fn record_hdr_capture(
         &self,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         slot: Slot,
         mut readback: Readback,
         shot: super::output::HdrShot,
     ) -> Readback {
-        // SAFETY: the caller's promise; the shot rests as an attachment, the frame's resting layout.
-        match unsafe { self.record_copy(cmd, slot, shot.image.raw(), 8) } {
+        // The shot rests as an attachment, the frame's resting layout.
+        match self.record_copy(rec, slot, shot.image, 8) {
             Some(buffer) => readback.hdr = Some((buffer, shot)),
             None => self.output.retire_shot(shot),
         }
@@ -180,14 +180,13 @@ impl Renderer {
     /// Records the copy of `image` (the frame's size, `texel` bytes a
     /// pixel, in the resting layout on entry and exit) into a host buffer
     /// of `slot`'s.
-    unsafe fn record_copy(
+    fn record_copy(
         &self,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         slot: Slot,
-        image: vk::Image,
+        image: Image,
         texel: u64,
     ) -> Option<Mapped<u8>> {
-        let device = &self.device;
         let extent = self.swapchain.extent;
         let size = u64::from(extent.width) * u64::from(extent.height) * texel;
         let buffer = Mapped::for_slot(
@@ -199,77 +198,45 @@ impl Renderer {
         )
         .ok()?;
         let rest = self.swapchain.rest;
-        let barrier = |old, new, src, dst| {
-            vk::ImageMemoryBarrier::default()
-                .image(image)
-                .old_layout(old)
-                .new_layout(new)
-                .src_access_mask(src)
-                .dst_access_mask(dst)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .subresource_range(COLOR)
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::ALL_COMMANDS,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier(
-                    rest,
-                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    vk::AccessFlags::MEMORY_WRITE,
-                    vk::AccessFlags::TRANSFER_READ,
-                )],
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_copy_image_to_buffer(
-                cmd,
-                image,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                buffer.buffer().raw(),
-                &[vk::BufferImageCopy {
-                    buffer_offset: buffer.offset(slot),
-                    buffer_row_length: 0,
-                    buffer_image_height: 0,
-                    image_subresource: vk::ImageSubresourceLayers {
-                        aspect_mask: vk::ImageAspectFlags::COLOR,
-                        mip_level: 0,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    },
-                    image_offset: vk::Offset3D::default(),
-                    image_extent: vk::Extent3D {
-                        width: extent.width,
-                        height: extent.height,
-                        depth: 1,
-                    },
-                }],
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier(
-                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    rest,
-                    vk::AccessFlags::TRANSFER_READ,
-                    vk::AccessFlags::empty(),
-                )],
-            )
-        };
+        let src = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+        let written = Scope::new(
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::MEMORY_WRITE,
+        );
+        let read = Scope::new(
+            vk::PipelineStageFlags2::ALL_TRANSFER,
+            vk::AccessFlags2::TRANSFER_READ,
+        );
+        rec.barrier(&Barriers {
+            images: &[ImageBarrier::whole(image, written, read, rest, src)],
+            ..Barriers::default()
+        });
+        rec.copy_image_to_buffer(
+            image,
+            src,
+            buffer.buffer(),
+            &[vk::BufferImageCopy {
+                buffer_offset: buffer.offset(slot),
+                buffer_row_length: 0,
+                buffer_image_height: 0,
+                image_subresource: vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                },
+                image_offset: vk::Offset3D::default(),
+                image_extent: vk::Extent3D {
+                    width: extent.width,
+                    height: extent.height,
+                    depth: 1,
+                },
+            }],
+        );
+        rec.barrier(&Barriers {
+            images: &[ImageBarrier::whole(image, read, Scope::NONE, src, rest)],
+            ..Barriers::default()
+        });
         Some(buffer)
     }
 

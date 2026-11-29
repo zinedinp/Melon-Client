@@ -126,8 +126,9 @@ impl Renderer {
             unsafe { instance.get_physical_device_format_properties(gpu.physical, depth_format) }
                 .optimal_tiling_features
                 .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE);
-        let draw_count = features.draw_count();
-        let occlusion = if let Some(draw_count) = draw_count
+        // The culled draws are counted on the GPU.
+        let occlusion = if features.draw_count()
+            && layer.has_draw_indirect_count()
             && indirect.is_some()
             && depth_readable
             && super::occlusion::wanted()
@@ -138,7 +139,6 @@ impl Renderer {
                     &layer,
                     &mem_props,
                     MAX_FRAMES_IN_FLIGHT,
-                    Some(draw_count.load(&instance, &device)),
                 )
             }?)
         } else {

@@ -313,12 +313,7 @@ impl GuiUniforms {
     }
 
     /// Frame slot `slot`'s set.
-    pub fn set(&self, slot: usize) -> vk::DescriptorSet {
-        self.own().sets[slot].raw()
-    }
-
-    /// Frame slot `slot`'s set, majestix-vk's.
-    pub fn slot_set(&self, slot: usize) -> DescriptorSet {
+    pub fn set(&self, slot: usize) -> DescriptorSet {
         self.own().sets[slot]
     }
 

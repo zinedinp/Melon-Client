@@ -9,6 +9,7 @@ use std::cell::Cell;
 use ash::vk;
 use glam::Vec4;
 
+use super::Renderer;
 use super::pipeline::world::PushBlock;
 
 /// What the command buffer being recorded has bound and pushed, so draws
@@ -51,5 +52,31 @@ impl Recording {
         self.vertex_buffer.set(vk::Buffer::null());
         self.quads.set(vk::Buffer::null());
         self.forget_pushes();
+    }
+}
+
+impl Renderer {
+    /// The viewport and scissor over the whole swapchain image, which every
+    /// pass over the scene draws with.
+    pub(crate) fn set_full_view(&self, ip: &mut majestix_vk::InPass<'_, '_>) {
+        let extent = self.swapchain.extent;
+        ip.set_viewport(
+            0,
+            &[vk::Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: extent.width as f32,
+                height: extent.height as f32,
+                min_depth: 0.0,
+                max_depth: 1.0,
+            }],
+        );
+        ip.set_scissor(
+            0,
+            &[vk::Rect2D {
+                offset: vk::Offset2D::default(),
+                extent,
+            }],
+        );
     }
 }

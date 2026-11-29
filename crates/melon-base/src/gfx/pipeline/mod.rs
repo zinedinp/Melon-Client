@@ -7,20 +7,17 @@ use ash::vk;
 use majestix_vk::{DepthBias, DepthTest, DescriptorSetLayout, Graphics, Shader};
 
 /// A built pipeline and its layout, the layer's: retired, not destroyed.
-/// The raw handles are there for the passes that still record raw.
 #[derive(Clone, Copy)]
 pub struct Pass {
-    pub layout: vk::PipelineLayout,
-    pub pipeline: vk::Pipeline,
-    /// The layer's handles of the two.
-    pub handles: (majestix_vk::PipelineLayout, majestix_vk::Pipeline),
+    pub layout: majestix_vk::PipelineLayout,
+    pub pipeline: majestix_vk::Pipeline,
 }
 
 impl Pass {
     /// Destroyed once the frames that bound it are done.
     pub fn retire(&self, device: &majestix_vk::Device) {
-        device.retire(self.handles.1);
-        device.retire(self.handles.0);
+        device.retire(self.pipeline);
+        device.retire(self.layout);
     }
 }
 
@@ -98,11 +95,7 @@ impl PipelineDesc<'_> {
         // SAFETY: the caller's promise, passed on.
         let pipeline = unsafe { self.build_pipeline(device, pass, layout) };
         match pipeline {
-            Ok(pipeline) => Ok(Pass {
-                layout: layout.raw(),
-                pipeline: pipeline.raw(),
-                handles: (layout, pipeline),
-            }),
+            Ok(pipeline) => Ok(Pass { layout, pipeline }),
             Err(e) => {
                 device.retire(layout);
                 Err(e)

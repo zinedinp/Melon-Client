@@ -26,9 +26,9 @@ struct Own {
 /// What a frame binds: its slot's vertices, and the indices.
 #[derive(Clone, Copy)]
 pub struct Bound {
-    pub vertices: vk::Buffer,
+    pub vertices: Buffer,
     pub offset: u64,
-    pub indices: vk::Buffer,
+    pub indices: Buffer,
 }
 
 impl UiVertices {
@@ -83,9 +83,9 @@ impl UiVertices {
     pub fn bound(&self, slot: usize) -> Bound {
         let own = self.own.as_ref().expect("UI vertices used after destroy");
         Bound {
-            vertices: own.ring.buffer().raw(),
+            vertices: own.ring.buffer(),
             offset: own.offsets[slot],
-            indices: own.indices.raw(),
+            indices: own.indices,
         }
     }
 

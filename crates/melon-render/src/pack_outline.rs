@@ -215,12 +215,11 @@ impl PackOutline {
     }
 
     /// Frame slot `slot`'s set.
-    pub fn set(&self, slot: usize) -> vk::DescriptorSet {
+    pub fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
         self.own
             .as_ref()
             .expect("pack outline used after destroy")
             .sets[slot]
-            .raw()
     }
 
     /// Retires the pipeline, the ring, the sets and the layout: frames in
