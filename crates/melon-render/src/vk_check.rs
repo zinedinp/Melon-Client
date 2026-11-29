@@ -1,8 +1,7 @@
 //! Headless Vulkan check.
 
 use crate::{
-    memory::globals, cull::indirect, pipeline, memory::quad_table,
-    vk_util::find_depth_format,
+    cull::indirect, memory::globals, memory::quad_table, pipeline, vk_util::find_depth_format,
 };
 use ash::vk;
 use melon_base::gfx::{api, device, features};
@@ -230,14 +229,15 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
         let mut gpu = Gpu::at(version).expect("Vulkan instance with validation");
-        let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let (layer, queue) = gpu.adopt().expect("layer");
+        let depth = find_depth_format(&layer).expect("depth format");
         let color = vk::Format::B8G8R8A8_UNORM;
-        let passes = crate::setup::create_render_passes(&layer, color, depth)
-            .expect("scene passes");
+        let passes =
+            crate::setup::create_render_passes(&layer, color, depth).expect("scene passes");
         let render_pass = &passes.clear;
-        let blur_pass = majestix_vk::Pass::new(&layer, &[majestix_vk::Attachment::cleared(color)], None)
-            .expect("blur pass");
+        let blur_pass =
+            majestix_vk::Pass::new(&layer, &[majestix_vk::Attachment::cleared(color)], None)
+                .expect("blur pass");
         let tex_layout = crate::texture::create_set_layout(&layer).expect("texture set layout");
         let layouts = pipeline::world::Layouts {
             table: quad_table::create_layout(&layer).expect("quad table layout"),
@@ -272,13 +272,9 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
         if assets.join("minecraft/shaders/core/text.vsh").is_file() {
             let shaders = crate::post::pack_shaders::compile_all(&assets).expect("GUI shaders");
             for shader in &shaders {
-                let bytes = |words: &[u32]| -> Vec<u8> {
-                    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-                };
-                let (vert, frag) = (bytes(&shader.vert), bytes(&shader.frag));
                 let shaders = pipeline::ui::Shaders {
-                    vert: &vert,
-                    frag: &frag,
+                    vert: &shader.vert,
+                    frag: &shader.frag,
                     inputs: Some(&shader.inputs),
                 };
                 let built =
@@ -384,8 +380,8 @@ fn post_chains_pass_validation() {
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let depth = find_depth_format(&layer).expect("depth format");
         let color = vk::Format::B8G8R8A8_UNORM;
         let passes = crate::setup::create_render_passes(&layer, color, depth).expect("passes");
         let gui_layout = layer
@@ -579,7 +575,13 @@ fn queued_texture_uploads_land_without_waiting() {
         clean("recorded into the frame");
 
         let mut read = |image, level: u32, array_layer: u32, (w, h): (u32, u32)| -> RgbaImage {
-            read_back(&layer, (&mut frames, &layer_queue), image, (level, array_layer), (w, h))
+            read_back(
+                &layer,
+                (&mut frames, &layer_queue),
+                image,
+                (level, array_layer),
+                (w, h),
+            )
         };
         let mut expected = gradient.clone();
         for x in 1..3 {
@@ -693,8 +695,10 @@ fn mesh_arenas_grow_from_a_small_block() {
         messages.is_empty(),
         "Vulkan validation:
 {}",
-        messages.join("
-")
+        messages.join(
+            "
+"
+        )
     );
 }
 
@@ -730,8 +734,9 @@ fn empty_mesh_blocks_are_released() {
         let upload = |arena: &mut MeshArena<TerrainQuad>, n: usize| {
             arena.upload(&quads[..n]).expect("mesh upload")
         };
-        let buffer =
-            |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0.raw();
+        let buffer = |arena: &MeshArena<TerrainQuad>, id: usize| {
+            arena.location(arena.slot(id).unwrap()).0
+        };
 
         let full = upload(&mut arena, per_block);
         let halves = [
@@ -741,7 +746,7 @@ fn empty_mesh_blocks_are_released() {
         let oversized = upload(&mut arena, per_block + 4);
         let empty = upload(&mut arena, 0);
         assert_eq!(arena.slot(empty).map(|s| s.count), None, "nothing to draw");
-        assert_eq!(arena.buffers().count(), 3);
+        assert_eq!(arena.handles().count(), 3);
         assert_eq!(buffer(&arena, halves[0]), buffer(&arena, halves[1]));
         sets.sync(arena.handles()).expect("sets");
         let spare = buffer(&arena, full);
@@ -750,19 +755,19 @@ fn empty_mesh_blocks_are_released() {
             arena.free(id);
         }
         mesh_frame(&mut frames, &queue, &mut arena, |_, _| {});
-        assert_eq!(arena.buffers().count(), 3, "the frame freeing them may still draw them");
+        assert_eq!(
+            arena.handles().count(),
+            3,
+            "the frame freeing them may still draw them"
+        );
         for _ in 0..3 {
             mesh_frame(&mut frames, &queue, &mut arena, |_, _| {});
         }
-        assert_eq!(arena.buffers().collect::<Vec<_>>(), vec![spare]);
+        assert_eq!(arena.handles().collect::<Vec<_>>(), vec![spare]);
         assert_eq!(arena.usage(), (block_bytes, 0));
-        let gone = arena.take_destroyed();
-        assert_eq!(gone.len(), 2);
-        for &buffer in &gone {
-            assert!(sets.get(buffer).is_some());
-            sets.forget(buffer);
-            assert!(sets.get(buffer).is_none());
-        }
+        assert_eq!(sets.len(), 3);
+        sets.sync(arena.handles()).expect("sets");
+        assert_eq!(sets.len(), 1, "the gone blocks' sets went stale with them");
         assert!(sets.get(spare).is_some());
 
         let again = upload(&mut arena, per_block);
@@ -771,7 +776,7 @@ fn empty_mesh_blocks_are_released() {
         assert_ne!(buffer(&arena, more), spare);
         sets.sync(arena.handles()).expect("sets");
         assert!(sets.get(buffer(&arena, more)).is_some());
-        assert_eq!(arena.buffers().count(), 2);
+        assert_eq!(arena.handles().count(), 2);
 
         layer.wait_idle().expect("idle");
         drop(sets);
@@ -827,8 +832,9 @@ fn written_and_copied_meshes_land() {
             } else {
                 MemoryUse::Device
             };
-            let mut arena = MeshArena::<TerrainQuad>::new(&layer, &queue, &frames, Kind::Quads, memory)
-                .expect("arena");
+            let mut arena =
+                MeshArena::<TerrainQuad>::new(&layer, &queue, &frames, Kind::Quads, memory)
+                    .expect("arena");
             // Not at the block's start, so the offset counts.
             arena.upload(&quads[..3]).expect("upload");
             let id = arena.upload(&quads).expect("upload");
@@ -926,7 +932,10 @@ unsafe fn read_back(
         vk::PipelineStageFlags2::ALL_COMMANDS,
         vk::AccessFlags2::SHADER_READ,
     );
-    let read = Scope::new(vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ);
+    let read = Scope::new(
+        vk::PipelineStageFlags2::COPY,
+        vk::AccessFlags2::TRANSFER_READ,
+    );
     let (shader, source) = (
         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
@@ -959,10 +968,16 @@ unsafe fn read_back(
             &[region],
         );
     }
-    let after = Scope::new(vk::PipelineStageFlags2::ALL_COMMANDS, vk::AccessFlags2::NONE);
+    let after = Scope::new(
+        vk::PipelineStageFlags2::ALL_COMMANDS,
+        vk::AccessFlags2::NONE,
+    );
     rec.barrier(&Barriers {
         memory: &[MemoryBarrier {
-            src: Scope::new(vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_WRITE),
+            src: Scope::new(
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_WRITE,
+            ),
             dst: Scope::new(vk::PipelineStageFlags2::HOST, vk::AccessFlags2::HOST_READ),
         }],
         images: &[transition(read, after, source, shader)],
@@ -996,7 +1011,7 @@ fn occlusion_culls_what_the_depth_hides() {
         // One slot: each frame begins once the one before is done.
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let slot = frames.slots().next().expect("a slot");
-        let format = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
+        let format = find_depth_format(&layer).expect("depth format");
         let aspect = if format == vk::Format::D32_SFLOAT {
             vk::ImageAspectFlags::DEPTH
         } else {
@@ -1115,7 +1130,9 @@ fn occlusion_culls_what_the_depth_hides() {
             occlusion.record_select(&mut rec, 0, (count, 1));
             occlusion.record_cull(&mut rec, 0, (count, 1), &projection);
             let recorded = rec.finish().expect("finish");
-            gpu_frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+            gpu_frame
+                .submit(&queue, [recorded], &[], &[])
+                .expect("submit");
             // The next frame of the one slot: the culling's is done.
             let gpu_frame = frames.begin().expect("frame");
             let words = |m: &Mapped<u8>| -> Vec<u32> {
@@ -1259,9 +1276,9 @@ fn expanded_draws_match_the_gathered_ones() {
             expand.set(slot as u32, *words);
         }
         let frame = |expand: &mut Expand,
-                         entries: &mut Mapped<u8>,
-                         frames: &mut majestix_vk::Frames,
-                         list: &[[u32; 2]]| {
+                     entries: &mut Mapped<u8>,
+                     frames: &mut majestix_vk::Frames,
+                     list: &[[u32; 2]]| {
             let frame = frames.begin().expect("frame");
             entries.write_slice(&frame, 0, list);
             expand.prepare(&frame, buffers).expect("prepare");
@@ -1297,7 +1314,11 @@ fn expanded_draws_match_the_gathered_ones() {
                     offset.map(f32::to_bits),
                     "offset {at}"
                 );
-                assert_eq!(words(&bounds, at, 4), bound.map(f32::to_bits), "bounds {at}");
+                assert_eq!(
+                    words(&bounds, at, 4),
+                    bound.map(f32::to_bits),
+                    "bounds {at}"
+                );
             }
         };
         let (list, want, end) = entries_for(&records, &mut random);
@@ -1360,7 +1381,10 @@ fn the_output_pass_codes_as_keinbonus_does() {
         expansion: MethodC::derive(1.0, 100.0 * 0.7f64.powf(2.4), 1000.0 * 100.0 / 203.0, 100.0),
         ..plain.clone()
     };
-    assert!(expanded.expansion.is_some(), "Method C for 203 to 1000 cd/m²");
+    assert!(
+        expanded.expansion.is_some(),
+        "Method C for 203 to 1000 cd/m²"
+    );
     let rolled = OutputSettings {
         tone: Some(ToneCurve::Bt2390 {
             source_peak: 203.0 * SCENE_HEADROOM,
@@ -1509,15 +1533,24 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
                 ))
                 .expect("target");
-            pass.ensure_pipeline(format, output, None).expect("pipeline");
+            pass.ensure_pipeline(format, output, None)
+                .expect("pipeline");
             pass.make_targets(scene_format, extent, &[target])
                 .expect("targets");
             let (scene, ui, sdr_image) = {
                 let t = pass.targets.as_ref().expect("made");
                 (t.scene, t.ui, t.sdr.as_ref().map(|s| s.0))
             };
-            assert_eq!(sdr_image.is_some(), scene_format == hdr, "an SDR image for full HDR");
-            let texel = if format == vk::Format::R16G16B16A16_SFLOAT { 8 } else { 4 };
+            assert_eq!(
+                sdr_image.is_some(),
+                scene_format == hdr,
+                "an SDR image for full HDR"
+            );
+            let texel = if format == vk::Format::R16G16B16A16_SFLOAT {
+                8
+            } else {
+                4
+            };
             let pixels = extent.width * extent.height;
             for v in [0u8, 1, 10, 64, 128, 200, 255] {
                 let copied = readback(pixels * texel);
@@ -1690,9 +1723,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     ..Barriers::default()
                 });
                 let recorded = rec.finish().expect("finish");
-                frame
-                    .submit(&queue, [recorded], &[], &[])
-                    .expect("submit");
+                frame.submit(&queue, [recorded], &[], &[]).expect("submit");
                 // The one slot's next frame: the copies are done.
                 let done = frames.begin().expect("frame");
                 #[cfg(feature = "hdr")]
@@ -1848,16 +1879,24 @@ fn the_frame_statistics_count_the_scene_image() {
         let curve = last.or(curve).expect("counted");
         // Within the PQ step holding it (1/128 of PQ, under 8 % of the light there).
         let peak = curve.scene_peak();
-        assert!(peak >= nits * 0.99 && peak <= nits * 1.1, "peak {peak}, light {nits}");
-        assert!(!curve.bezier_curve_anchors.is_empty(), "above 1000 cd/m²: rolled off");
+        assert!(
+            peak >= nits * 0.99 && peak <= nits * 1.1,
+            "peak {peak}, light {nits}"
+        );
+        assert!(
+            !curve.bezier_curve_anchors.is_empty(),
+            "above 1000 cd/m²: rolled off"
+        );
     }
     let messages = messages();
     assert!(
         messages.is_empty(),
         "Vulkan validation:
 {}",
-        messages.join("
-")
+        messages.join(
+            "
+"
+        )
     );
 }
 
@@ -1907,8 +1946,8 @@ pub(crate) fn translucent_scene() -> Vec<(usize, usize, usize, u16)> {
 #[test]
 fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
     use majestix_vk::{
-        Barriers, Binding, BufferDesc, Descriptor, Mapped, MemoryBarrier, MemoryUse, Scope,
-        Shader, Write,
+        Barriers, Binding, BufferDesc, Descriptor, Mapped, MemoryBarrier, MemoryUse, Scope, Shader,
+        Write,
     };
     use melon_world::block_models::BlockModels;
     use melon_world::block_tint::TintSettings;
@@ -1993,7 +2032,8 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
                 )
                 .expect("buffer")
         };
-        let table: Vec<crate::QuadCorner> = models.quad_corners().iter().map(|&v| v.into()).collect();
+        let table: Vec<crate::QuadCorner> =
+            models.quad_corners().iter().map(|&v| v.into()).collect();
         let uvs: Vec<[f32; 2]> = models.quad_corners().iter().map(|v| v.uv).collect();
         let tables = crate::memory::compact::Tables::new(&fluids);
         let buffers = [
@@ -2018,7 +2058,9 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
                 stages: vk::ShaderStageFlags::COMPUTE,
             })
             .collect();
-        let set_layout = layer.create_descriptor_set_layout(&bindings).expect("layout");
+        let set_layout = layer
+            .create_descriptor_set_layout(&bindings)
+            .expect("layout");
         let pipeline_layout = layer
             .create_pipeline_layout(
                 &[set_layout],
@@ -2029,12 +2071,9 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
                 }],
             )
             .expect("pipeline layout");
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(include_bytes!(concat!(
-            env!("OUT_DIR"),
-            "/translucent_check.comp.spv"
-        ))))
-        .expect("SPIR-V");
-        let module = layer.create_shader_module(&spirv).expect("module");
+        let module = layer
+            .create_shader(&melon_base::built_shader!("translucent_check.comp"))
+            .expect("module");
         let pipeline = layer
             .create_compute_pipeline(pipeline_layout, Shader::main(module), None)
             .expect("pipeline");
@@ -2042,10 +2081,15 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
             .zip(buffers.iter().copied().chain([results.buffer()]))
             .map(|(binding, buffer)| Write::new(binding, Descriptor::buffer(buffer)))
             .collect();
-        let set = layer.create_descriptor_set(set_layout, &writes).expect("set");
+        let set = layer
+            .create_descriptor_set(set_layout, &writes)
+            .expect("set");
         let [down, up, north, south, west, east] = cardinal;
         let mut push = [0u32; 12];
-        for (word, value) in push.iter_mut().zip([down, up, north, south, west, east, 1.0, 1.0]) {
+        for (word, value) in push
+            .iter_mut()
+            .zip([down, up, north, south, west, east, 1.0, 1.0])
+        {
             *word = value.to_bits();
         }
         push[8] = quads.len() as u32;
@@ -2053,7 +2097,13 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
         let frame = frames.begin().expect("frame");
         let mut rec = frame.record().expect("record");
         rec.bind_compute_pipeline(pipeline);
-        rec.bind_descriptor_sets(vk::PipelineBindPoint::COMPUTE, pipeline_layout, 0, &[set], &[]);
+        rec.bind_descriptor_sets(
+            vk::PipelineBindPoint::COMPUTE,
+            pipeline_layout,
+            0,
+            &[set],
+            &[],
+        );
         rec.push_constants(pipeline_layout, vk::ShaderStageFlags::COMPUTE, 0, &push);
         rec.dispatch((expected.len() as u32).div_ceil(64), 1, 1);
         rec.barrier(&Barriers {
@@ -2070,7 +2120,8 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
         frame.submit(&queue, [recorded], &[], &[]).expect("submit");
         // The next frame of the one slot: the dispatch is done.
         let frame = frames.begin().expect("frame");
-        let words: Vec<u32> = results.get(&frame)
+        let words: Vec<u32> = results
+            .get(&frame)
             .as_chunks::<4>()
             .0
             .iter()
@@ -2109,9 +2160,7 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
 /// each byte to, bit for bit: the colour the vertex path's input reads.
 #[test]
 fn the_unorm_table_converts_as_the_format_does() {
-    use majestix_vk::{
-        Binding, Descriptor, ImageDesc, Mapped, MemoryUse, Shader, ViewDesc, Write,
-    };
+    use majestix_vk::{Binding, Descriptor, ImageDesc, Mapped, MemoryUse, Shader, ViewDesc, Write};
 
     let _serial = serial();
     messages().clear();
@@ -2186,12 +2235,9 @@ fn the_unorm_table_converts_as_the_format_does() {
         let pipeline_layout = layer
             .create_pipeline_layout(&[set_layout], &[])
             .expect("pipeline layout");
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(include_bytes!(concat!(
-            env!("OUT_DIR"),
-            "/unorm_check.comp.spv"
-        ))))
-        .expect("SPIR-V");
-        let module = layer.create_shader_module(&spirv).expect("module");
+        let module = layer
+            .create_shader(&melon_base::built_shader!("unorm_check.comp"))
+            .expect("module");
         let pipeline = layer
             .create_compute_pipeline(pipeline_layout, Shader::main(module), None)
             .expect("pipeline");
@@ -2207,7 +2253,13 @@ fn the_unorm_table_converts_as_the_format_does() {
         let frame = frames.begin().expect("frame");
         let mut rec = frame.record().expect("record");
         rec.bind_compute_pipeline(pipeline);
-        rec.bind_descriptor_sets(vk::PipelineBindPoint::COMPUTE, pipeline_layout, 0, &[set], &[]);
+        rec.bind_descriptor_sets(
+            vk::PipelineBindPoint::COMPUTE,
+            pipeline_layout,
+            0,
+            &[set],
+            &[],
+        );
         rec.dispatch(4, 1, 1);
         let recorded = rec.finish().expect("finish");
         frame.submit(&queue, [recorded], &[], &[]).expect("submit");
@@ -2219,7 +2271,8 @@ fn the_unorm_table_converts_as_the_format_does() {
             lava_still: [0.0; 4],
             lava_flow: [0.0; 4],
         });
-        let got: Vec<u32> = results.get(&frame)
+        let got: Vec<u32> = results
+            .get(&frame)
             .as_chunks::<4>()
             .0
             .iter()
@@ -2239,7 +2292,9 @@ fn the_unorm_table_converts_as_the_format_does() {
         messages.is_empty(),
         "Vulkan validation:
 {}",
-        messages.join("
-")
+        messages.join(
+            "
+"
+        )
     );
 }

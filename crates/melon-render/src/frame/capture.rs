@@ -2,7 +2,9 @@
 
 use crate::Renderer;
 use ash::vk;
-use majestix_vk::{Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot};
+use majestix_vk::{
+    Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot,
+};
 
 #[derive(Default)]
 pub(crate) struct Capture {
@@ -122,7 +124,13 @@ impl Renderer {
     /// The image a screenshot copies, `main` the frame's own: a full HDR
     /// frame's SDR image, else `main`.
     fn capture_source(&self, main: Image) -> Image {
-        match self.hdr.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
+        match self
+            .hdr
+            .output
+            .targets
+            .as_ref()
+            .and_then(|t| t.sdr.as_ref())
+        {
             Some(&(image, _, _)) => image,
             None => main,
         }
@@ -130,7 +138,13 @@ impl Renderer {
 
     /// The format of what [`Self::capture_source`] gives.
     fn capture_format(&self) -> vk::Format {
-        match self.hdr.output.targets.as_ref().and_then(|t| t.sdr.as_ref()) {
+        match self
+            .hdr
+            .output
+            .targets
+            .as_ref()
+            .and_then(|t| t.sdr.as_ref())
+        {
             Some(_) => crate::hdr::output::SDR_FORMAT,
             None => self.swapchain.format,
         }

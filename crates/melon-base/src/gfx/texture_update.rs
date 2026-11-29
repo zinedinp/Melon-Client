@@ -99,7 +99,10 @@ fn total(inits: &[PendingInit], updates: &[PendingUpdate]) -> usize {
         .flat_map(|i| &i.parts)
         .map(|(_, _, image)| image.as_raw().len());
     let updates = updates.iter().map(|u| u.pixels.as_raw().len());
-    parts.chain(updates).map(|n| n.next_multiple_of(ALIGN)).sum()
+    parts
+        .chain(updates)
+        .map(|n| n.next_multiple_of(ALIGN))
+        .sum()
 }
 
 /// Room in `staging` for `inits` and `updates`, before the frame acquires
@@ -152,7 +155,13 @@ pub fn submit_now(
     let regions: Vec<_> = inits.iter().map(PendingInit::regions).collect();
     let bytes: Vec<Vec<u8>> = inits
         .iter()
-        .map(|i| i.parts.iter().flat_map(|(_, _, p)| p.as_raw()).copied().collect())
+        .map(|i| {
+            i.parts
+                .iter()
+                .flat_map(|(_, _, p)| p.as_raw())
+                .copied()
+                .collect()
+        })
         .collect();
     let uploads: Vec<_> = inits
         .iter()
@@ -196,7 +205,13 @@ fn record_inits(
             .filter_map(|(layer, level, image)| {
                 let (buffer, offset) = staging.push(frame, image.as_raw(), ALIGN)?;
                 src = Some(buffer);
-                Some(copy_region(offset, *level, *layer, (0, 0), image.dimensions()))
+                Some(copy_region(
+                    offset,
+                    *level,
+                    *layer,
+                    (0, 0),
+                    image.dimensions(),
+                ))
             })
             .collect();
         if let Some(src) = src {

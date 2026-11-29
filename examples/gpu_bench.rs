@@ -88,7 +88,11 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 winit::window::Fullscreen::Borderless(largest)
             })),
     )?;
-    let mut renderer = Renderer::new(&window, std::env::var_os("MELON_VALIDATION").is_some(), false)?;
+    let mut renderer = Renderer::new(
+        &window,
+        std::env::var_os("MELON_VALIDATION").is_some(),
+        false,
+    )?;
     let requested =
         std::env::var("MELON_BENCH_PRESENT")
             .ok()

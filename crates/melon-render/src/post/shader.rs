@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::config::Pass;
+use majestix_vk::Spirv;
 use melon_assets::assets::shaders::{self, Interface, Stage};
 
 /// Where the pipeline's three descriptor sets are.
@@ -14,8 +15,27 @@ pub const SAMPLER_INFO_BINDING: u32 = 0;
 
 /// The SPIR-V of a pass's two shaders.
 pub struct Compiled {
-    pub vertex: Vec<u32>,
-    pub fragment: Vec<u32>,
+    pub vertex: Spirv<'static>,
+    pub fragment: Spirv<'static>,
+}
+
+/// [`shaders::compile`]'s SPIR-V, for pipelines.
+///
+/// # Errors
+///
+/// The shader doesn't compile or doesn't fit `interface`.
+pub fn compile_spirv(
+    assets_root: &Path,
+    name: &str,
+    stage: Stage,
+    source: &str,
+    defines: &[&str],
+    interface: &Interface,
+) -> anyhow::Result<Spirv<'static>> {
+    let words = shaders::compile(assets_root, name, stage, source, defines, interface)?;
+    // SAFETY: shaderc's output for Vulkan 1.0, its bindings and locations
+    // renumbered by `shaders::rebind` and nothing else changed.
+    Ok(unsafe { Spirv::from_vec(words) })
 }
 
 /// The names and places a pass offers.
@@ -45,10 +65,10 @@ pub fn compile(assets_root: &Path, pass: &Pass) -> anyhow::Result<Compiled> {
         inputs: &[],
         resources: &resources,
     };
-    let one = |id: &str, stage: Stage| -> anyhow::Result<Vec<u32>> {
+    let one = |id: &str, stage: Stage| -> anyhow::Result<Spirv<'static>> {
         let (text, _) = shaders::source(assets_root, id, stage)
             .ok_or_else(|| anyhow::anyhow!("shader {id} not found"))?;
-        shaders::compile(assets_root, id, stage, &text, &[], &interface)
+        compile_spirv(assets_root, id, stage, &text, &[], &interface)
     };
     Ok(Compiled {
         vertex: one(&pass.vertex_shader, Stage::Vertex)?,

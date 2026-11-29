@@ -229,7 +229,14 @@ fn add_face(
     };
     out.face(corners, color, &face);
     if both_sides {
-        out.face(corners, color, &FluidFace { flipped: true, ..face });
+        out.face(
+            corners,
+            color,
+            &FluidFace {
+                flipped: true,
+                ..face
+            },
+        );
     }
 }
 
@@ -341,7 +348,11 @@ pub fn mesh(
             should_render_backward_up_face(&around, kind),
             face(
                 FluidSide::Up,
-                if still_top { FluidSprite::Still } else { FluidSprite::Flow },
+                if still_top {
+                    FluidSprite::Still
+                } else {
+                    FluidSprite::Flow
+                },
                 [nw, sw, se, ne],
                 flow,
                 light,
@@ -360,7 +371,13 @@ pub fn mesh(
             ],
             scaled(tint, SHADE_DOWN * cardinal[0]),
             false,
-            face(FluidSide::Down, FluidSprite::Still, [0.0; 4], None, around.fluid_light(-1)),
+            face(
+                FluidSide::Down,
+                FluidSprite::Still,
+                [0.0; 4],
+                None,
+                around.fluid_light(-1),
+            ),
         );
     }
 

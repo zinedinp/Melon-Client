@@ -26,15 +26,14 @@ mod vk_check;
 pub use frame::capture::FrameCapture;
 #[cfg(feature = "hdr")]
 pub use frame::capture::HdrCapture;
-pub use memory::globals::LightGains;
-pub use query::gpu_timer::PassStats;
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
+pub use memory::globals::LightGains;
 pub use pass::picture::{PictureDraw, pixel_projection};
+pub use query::gpu_timer::PassStats;
 use vk_util::{
-    PassStart, choose_surface_format, create_depth_image,
-    create_sampler, find_depth_format,
+    PassStart, choose_surface_format, create_depth_image, create_sampler, find_depth_format,
 };
 
 pub use frame::{
@@ -52,8 +51,8 @@ const MAX_FRAMES_IN_FLIGHT: usize = 2;
 /// A resource pack's replacement for one of vanilla's GUI shaders, compiled to SPIR-V.
 pub struct GuiShader {
     pub program: quad::Program,
-    pub vert: Vec<u32>,
-    pub frag: Vec<u32>,
+    pub vert: majestix_vk::Spirv<'static>,
+    pub frag: majestix_vk::Spirv<'static>,
     /// The vertex attribute locations `vert` reads.
     pub inputs: Vec<u32>,
 }
@@ -87,9 +86,6 @@ pub struct TranslucentId(pub usize);
 pub struct IndexMeshId(pub usize);
 
 pub struct Renderer {
-    surface_loader: ash::khr::surface::Instance,
-    surface: vk::SurfaceKHR,
-    physical_device: vk::PhysicalDevice,
     /// majestix-vk's device and queue.
     layer: std::mem::ManuallyDrop<Layer>,
     /// The frames in flight; lent out while a frame is rendered.
@@ -155,7 +151,7 @@ struct Swapchain {
     requested: Option<PresentMode>,
     /// What the current swapchain presents with.
     present_mode: PresentMode,
-    images: Vec<vk::Image>,
+    images: Vec<majestix_vk::Image>,
     /// The presenter's images as colour attachments, majestix-vk's.
     views: Vec<majestix_vk::ImageView>,
     format: vk::Format,
@@ -403,4 +399,3 @@ impl Drop for Renderer {
 /// The shared depth buffer and its view, majestix-vk's; none while there is no swapchain.
 #[derive(Default)]
 struct DepthImage(Option<(majestix_vk::Image, majestix_vk::ImageView)>);
-

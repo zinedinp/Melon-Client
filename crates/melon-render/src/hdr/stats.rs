@@ -7,12 +7,12 @@ use ash::vk;
 use keinbonus::hdr::formats::Hdr10Plus;
 use keinbonus::transfer::Curve;
 use majestix_vk::{
-    Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frame, Frames,
-    ImageBarrier, Mapped, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Sampler,
-    Scope, Slot, Write,
+    Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frame, Frames, ImageBarrier,
+    Mapped, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Sampler, Scope, Slot,
+    Spirv, Write,
 };
 
-const SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hdr_stats.comp.spv"));
+const SPV: Spirv = melon_base::built_shader!("hdr_stats.comp");
 /// PQ steps of the histogram, as `hdr_stats.comp` counts them.
 const BINS: usize = 128;
 /// The peak, the count, then the bins.
@@ -70,9 +70,7 @@ impl HdrStats {
                 .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                 .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
         )?;
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(SPV))?;
-        // SAFETY: the build script's SPIR-V of `hdr_stats.comp`.
-        let module = unsafe { device.create_shader_module(&spirv) }?;
+        let module = device.create_shader(&SPV)?;
         let pipeline =
             device.create_compute_pipeline(layout, majestix_vk::Shader::main(module), None);
         device.retire(module);
@@ -138,9 +136,9 @@ impl HdrStats {
             percentiles,
         } = counted?;
         let peak = peak.max(1.0);
-        let smoothed = self
-            .peak
-            .map_or(peak, |last| (last.ln() + (peak.ln() - last.ln()) * SMOOTHING).exp());
+        let smoothed = self.peak.map_or(peak, |last| {
+            (last.ln() + (peak.ln() - last.ln()) * SMOOTHING).exp()
+        });
         self.peak = Some(smoothed);
         let mut curve = Hdr10Plus::from_maxrgb(smoothed, average, &percentiles);
         curve.fit_basic_curve(target, crate::hdr::output::ANCHORS);
@@ -200,7 +198,10 @@ impl HdrStats {
             }],
             images: &[ImageBarrier::whole(
                 scene,
-                Scope::new(vk::PipelineStageFlags2::COMPUTE_SHADER, vk::AccessFlags2::NONE),
+                Scope::new(
+                    vk::PipelineStageFlags2::COMPUTE_SHADER,
+                    vk::AccessFlags2::NONE,
+                ),
                 Scope::new(
                     vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
                         | vk::PipelineStageFlags2::FRAGMENT_SHADER,
@@ -264,7 +265,11 @@ pub(crate) fn statistics(words: &[u32]) -> Option<Counted> {
     Some(Counted {
         peak: percentile(0.999).min(largest.max(bin_nits(1.0 / BINS as f64))),
         average,
-        percentiles: vec![(50, percentile(0.5)), (90, percentile(0.9)), (99, percentile(0.99))],
+        percentiles: vec![
+            (50, percentile(0.5)),
+            (90, percentile(0.9)),
+            (99, percentile(0.99)),
+        ],
     })
 }
 
@@ -286,7 +291,10 @@ mod tests {
             percentiles,
         } = statistics(&words).expect("counted");
         let at = |b: f64| bin_nits(b / 128.0);
-        assert!((peak - at(51.0)).abs() < 1e-6, "the speck leaves the peak: {peak}");
+        assert!(
+            (peak - at(51.0)).abs() < 1e-6,
+            "the speck leaves the peak: {peak}"
+        );
         assert!(average > at(50.0) && average < at(51.0) * 2.0, "{average}");
         assert_eq!(percentiles[0].1, at(51.0));
         assert_eq!(statistics(&vec![0; WORDS]), None);

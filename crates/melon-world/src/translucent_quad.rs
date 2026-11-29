@@ -131,18 +131,19 @@ impl TranslucentQuad {
     /// The four vertices it draws, as the vertex path meshes them: a block
     /// face of section-local `y` through `models`, a water face through
     /// `sprites`.
-    pub fn vertices(self, models: &BlockModels, sprites: &FluidSprites, cardinal: &[f32; 6]) -> [Vertex; 4] {
+    pub fn vertices(
+        self,
+        models: &BlockModels,
+        sprites: &FluidSprites,
+        cardinal: &[f32; 6],
+    ) -> [Vertex; 4] {
         if self.is_fluid() {
             return self.fluid_vertices(sprites);
         }
         let quad = TerrainQuad([self.0[0], self.0[1], self.0[2], self.0[3], self.0[4]]);
         let [ox, oy, oz] = [self.0[5], self.0[6], self.0[7]].map(f32::from_bits);
         let [x, y, z] = quad.block();
-        let at = [
-            x as f32 + ox,
-            (y & 15) as f32 + oy,
-            z as f32 + oz,
-        ];
+        let at = [x as f32 + ox, (y & 15) as f32 + oy, z as f32 + oz];
         models.corner_vertices(quad, at, cardinal)
     }
 
@@ -201,8 +202,14 @@ impl TranslucentQuad {
                     _ => ([x + 1.0 - OFFSET, z], [x + 1.0 - OFFSET, z + 1.0]),
                 };
                 [
-                    ([x0, y + h[0], z0], atlas_uv(sprite, 0.0, (1.0 - h[0]) * 0.5)),
-                    ([x1, y + h[1], z1], atlas_uv(sprite, 0.5, (1.0 - h[1]) * 0.5)),
+                    (
+                        [x0, y + h[0], z0],
+                        atlas_uv(sprite, 0.0, (1.0 - h[0]) * 0.5),
+                    ),
+                    (
+                        [x1, y + h[1], z1],
+                        atlas_uv(sprite, 0.5, (1.0 - h[1]) * 0.5),
+                    ),
                     ([x1, y + bottom, z1], atlas_uv(sprite, 0.5, 0.5)),
                     ([x0, y + bottom, z0], atlas_uv(sprite, 0.0, 0.5)),
                 ]

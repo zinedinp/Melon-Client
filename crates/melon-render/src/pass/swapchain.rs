@@ -3,8 +3,8 @@
 
 use crate::Renderer;
 use ash::vk;
-use melon_base::gfx::vk_util::PassStart;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
+use melon_base::gfx::vk_util::PassStart;
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
 impl crate::Swapchain {
@@ -63,14 +63,21 @@ impl SceneTargets {
         } else {
             start
         };
-        let at = STARTS.iter().position(|&s| s == start).expect("every start");
+        let at = STARTS
+            .iter()
+            .position(|&s| s == start)
+            .expect("every start");
         &self.0[at]
     }
 }
 
 impl Renderer {
     /// The target the scene's pass `start` begins on, for image `image_index`.
-    pub(crate) fn scene_target(&self, image_index: usize, start: PassStart) -> &majestix_vk::Target {
+    pub(crate) fn scene_target(
+        &self,
+        image_index: usize,
+        start: PassStart,
+    ) -> &majestix_vk::Target {
         self.swapchain.targets[image_index].get(start)
     }
 
@@ -97,13 +104,15 @@ impl Renderer {
         } else {
             vk::ImageLayout::PRESENT_SRC_KHR
         };
-        let images: Vec<vk::Image> = presenter.images().iter().map(|i| i.raw()).collect();
+        let images = presenter.images().to_vec();
         if offscreen {
             let cache = self
                 .pipeline_cache
                 .as_ref()
                 .map(crate::pipeline::cache::PipelineCache::handle);
-            self.hdr.output.build(self.swapchain.format, presenter, cache)?;
+            self.hdr
+                .output
+                .build(self.swapchain.format, presenter, cache)?;
             #[cfg(feature = "hdr")]
             if let (Some(stats), Some(targets)) = (&mut self.hdr.stats, &self.hdr.output.targets) {
                 stats.bind(targets.scene_view)?;
@@ -113,9 +122,14 @@ impl Renderer {
             self.swapchain.images = images;
             melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
             if self.hdr.output.settings.metadata.is_some()
-                && !matches!(output, Output::Hdr10(_) | Output::ScRgb | Output::Bt2020Linear)
+                && !matches!(
+                    output,
+                    Output::Hdr10(_) | Output::ScRgb | Output::Bt2020Linear
+                )
             {
-                melon_base::warn!("renderer: HDR metadata asked for, but the swapchain fell back to {output:?}");
+                melon_base::warn!(
+                    "renderer: HDR metadata asked for, but the swapchain fell back to {output:?}"
+                );
             }
         } else {
             self.swapchain.can_copy = presenter
@@ -248,8 +262,12 @@ impl Renderer {
         if settings == self.hdr.output.settings {
             return;
         }
-        let dynamic_hdr = matches!(settings.tone, Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. }));
-        let outputs_changed = settings.wishes != self.swapchain.outputs || dynamic_hdr != self.swapchain.dynamic_hdr;
+        let dynamic_hdr = matches!(
+            settings.tone,
+            Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. })
+        );
+        let outputs_changed =
+            settings.wishes != self.swapchain.outputs || dynamic_hdr != self.swapchain.dynamic_hdr;
         self.swapchain.outputs.clone_from(&settings.wishes);
         self.swapchain.dynamic_hdr = dynamic_hdr;
         if let Some(presenter) = &mut self.presenter {
@@ -272,7 +290,8 @@ impl Renderer {
 
     /// The image the frame draws into for swapchain image `index`.
     pub(crate) fn main_image(&self, swapchain_image: majestix_vk::Image) -> majestix_vk::Image {
-        self.hdr.output
+        self.hdr
+            .output
             .targets
             .as_ref()
             .map_or(swapchain_image, |t| t.scene)

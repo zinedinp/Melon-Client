@@ -4,7 +4,7 @@ What is open, per crate. Smaller spots stay in the code as
 `// TODO(<area>): …` (`perf`, `parity`, `mods`, `macos`, …), next to what
 they are about; this file holds the plans that span modules or crates.
 
-Melon is on majestix-vk 0.4.1 and numerobis 0.7.0.
+Melon is on majestix-vk 0.4.2 and numerobis 0.7.0.
 
 **Next:** a live check of the post chains on a server with Lumiere, then
 the post work in "Post effects and shader packs".
@@ -86,28 +86,14 @@ RSS is the whole process; the segment heap gives freed memory back.
 
 ### Vulkan leftovers
 
-Everything after `Device::adopt` goes through majestix-vk; what is still
-not clean:
+Everything after `Device::adopt` goes through majestix-vk. Outside the
+bring-up (loader, instance, device, probe, debug callback) `unsafe` is
+left where SPIR-V is vouched for (`built_shader!` for the build script's,
+`post::shader::compile_spirv` for shaderc's) and in `Renderer::drop`'s
+`ManuallyDrop`.
 
-- **Shader modules make callers unsafe.** `create_shader_module` is
-  unsafe (SPIR-V validity), so `PipelineDesc::build`, `ui::create_all`,
-  `PackOutline::create`, `set_blit`, `set_gui_shaders` and
-  `set_outline_pack_shader` carry it upwards. A SPIR-V type made once
-  where the bytes come from (build-time `include_bytes!`, shaderc output)
-  would keep one unsafe per source (majestix: a `Spirv` newtype).
-- **Raw instance queries after adopt**: format properties
-  (`find_depth_format`, the menu blur's blit check) and surface formats
-  (`choose_surface_format`, `hdr/output.rs` through the `Renderer`'s own
-  `surface_loader`). majestix: `Device::format_properties`, the
-  presenter's surface formats.
-- **Raw handles as keys**: `vk::Buffer` in the bind cache
-  (`record::Recording`), `QuadSets`, compact pairs and
-  `MeshArena::take_destroyed` (only `quad_meshes`' result is used);
-  majestix's `Buffer` is `Eq + Hash` already. `pipeline::cache` keeps a
-  global list keyed by the raw `vk::Device`.
-- **`PostGpu::destroy` waits for the device** although all it frees
-  retires.
-- **The GPU tests** copy one texture without `TRANSFER_SRC` raw.
+- **The GPU tests** read textures back with a raw copy: textures lack
+  `TRANSFER_SRC`, which majestix checks, and only the test would need it.
 
 ### Code audit leftovers
 

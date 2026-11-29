@@ -8,6 +8,7 @@ use std::cell::Cell;
 
 use ash::vk;
 use glam::Vec4;
+use majestix_vk::Buffer;
 
 use crate::Renderer;
 use crate::pipeline::world::PushBlock;
@@ -16,9 +17,9 @@ use crate::pipeline::world::PushBlock;
 /// skip what is already there. Forgetting too much only costs a rebind.
 pub(crate) struct Recording {
     /// The vertex buffer at binding 0.
-    pub vertex_buffer: Cell<vk::Buffer>,
+    pub vertex_buffer: Cell<Option<Buffer>>,
     /// The terrain shader's quad buffer (set 4).
-    pub quads: Cell<vk::Buffer>,
+    pub quads: Cell<Option<Buffer>>,
     /// The world push constants last sent since the pipeline was bound.
     pub push: Cell<Option<PushBlock>>,
     pub offset: Cell<Option<Vec4>>,
@@ -31,8 +32,8 @@ pub(crate) struct Recording {
 impl Recording {
     pub fn new() -> Self {
         Self {
-            vertex_buffer: Cell::new(vk::Buffer::null()),
-            quads: Cell::new(vk::Buffer::null()),
+            vertex_buffer: Cell::new(None),
+            quads: Cell::new(None),
             push: Cell::new(None),
             offset: Cell::new(None),
             view: Cell::new(None),
@@ -49,8 +50,8 @@ impl Recording {
 
     /// A pass began: nothing is bound or pushed.
     pub fn forget_all(&self) {
-        self.vertex_buffer.set(vk::Buffer::null());
-        self.quads.set(vk::Buffer::null());
+        self.vertex_buffer.set(None);
+        self.quads.set(None);
         self.forget_pushes();
     }
 }

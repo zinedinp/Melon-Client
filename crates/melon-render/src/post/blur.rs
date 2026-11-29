@@ -7,8 +7,8 @@ use crate::{Frame, Renderer, pipeline};
 use ash::vk;
 use majestix_vk::{
     Attachment, Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Graphics,
-    ImageBarrier, ImageDesc, ImageView, Pass, Pipeline, PipelineLayout, Sampler, Scope,
-    Shader, Target, ViewDesc, Write,
+    ImageBarrier, ImageDesc, ImageView, Pass, Pipeline, PipelineLayout, Sampler, Scope, Shader,
+    Target, ViewDesc, Write,
 };
 use melon_base::gfx::quad::DrawCall;
 
@@ -82,13 +82,13 @@ impl Blur {
                 size: pipeline::blur::PUSH_CONSTANT_SIZE,
             }],
         )?;
-        let spirv = |bytes: &[u8]| ash::util::read_spv(&mut std::io::Cursor::new(bytes));
-        // SAFETY: the build script's SPIR-V of `blur.vert` and `blur.frag`.
-        let (vert, frag) = unsafe {
-            (
-                layer.create_shader_module(&spirv(pipeline::blur::VERT_SPV)?)?,
-                layer.create_shader_module(&spirv(pipeline::blur::FRAG_SPV)?)?,
-            )
+        let vert = layer.create_shader(&pipeline::blur::VERT_SPV)?;
+        let frag = match layer.create_shader(&pipeline::blur::FRAG_SPV) {
+            Ok(frag) => frag,
+            Err(e) => {
+                layer.retire(vert);
+                return Err(e.into());
+            }
         };
         let mut desc = Graphics::new(layout, Shader::main(vert), Some(Shader::main(frag)));
         desc.blend = &[majestix_vk::render::pipeline::OPAQUE];
@@ -105,13 +105,7 @@ impl Blur {
             .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
         let vertical = pipeline::blur::create(layer, frame_pass, set_layout)?;
-        // SAFETY: the layer's own physical device and instance.
-        let features = unsafe {
-            layer
-                .instance()
-                .get_physical_device_format_properties(layer.physical(), format)
-        }
-        .optimal_tiling_features;
+        let features = layer.format_properties(format).optimal_tiling_features;
         let halve = features.contains(
             vk::FormatFeatureFlags::BLIT_SRC
                 | vk::FormatFeatureFlags::BLIT_DST
@@ -172,11 +166,7 @@ impl Blur {
     }
 
     /// The images for `extent`, made if the last frame had none or another size.
-    fn ensure_targets(
-        &mut self,
-        format: vk::Format,
-        extent: vk::Extent2D,
-    ) -> anyhow::Result<()> {
+    fn ensure_targets(&mut self, format: vk::Format, extent: vk::Extent2D) -> anyhow::Result<()> {
         if self.targets.as_ref().is_some_and(|t| t.extent == extent) {
             return Ok(());
         }

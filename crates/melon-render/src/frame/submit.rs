@@ -1,13 +1,13 @@
 //! One frame on the GPU.
 
 use crate::memory::globals::Globals;
+use crate::pass::scene::ScenePass;
 use crate::record::scene::ScenePart;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
-use melon_base::gfx::vk_util::PassStart;
-use crate::pass::scene::ScenePass;
 use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::quad;
+use melon_base::gfx::vk_util::PassStart;
 use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
@@ -167,18 +167,17 @@ impl Renderer {
         self.frames.current = current;
         waits.gpu = started.elapsed();
         // A capture this slot copied: its frame is done now.
-        if let Some((_, readback)) = self
-            .capture
-            .pending
-            .take_if(|(slot, _)| *slot == current)
-        {
+        if let Some((_, readback)) = self.capture.pending.take_if(|(slot, _)| *slot == current) {
             self.finish_capture(&gpu_frame, readback);
         }
         // The HDR10+ curve from what this slot's last frame counted.
         #[cfg(feature = "hdr")]
         let dynamic = matches!(
             self.hdr.output.settings.tone,
-            Some(crate::hdr::output::ToneCurve::Hdr10Plus | crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. })
+            Some(
+                crate::hdr::output::ToneCurve::Hdr10Plus
+                    | crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. }
+            )
         );
         #[cfg(feature = "hdr")]
         if dynamic && let Some(stats) = &mut self.hdr.stats {
@@ -213,7 +212,7 @@ impl Renderer {
                 .images()
                 .iter()
                 .zip(&self.swapchain.images)
-                .any(|(new, &old)| new.raw() != old);
+                .any(|(new, old)| new != old);
         if fresh || self.swapchain.targets.is_empty() {
             // A new swapchain (or a rebuild that failed half-way).
             self.rebuild_targets(presenter)?;
@@ -263,14 +262,6 @@ impl Renderer {
             &updates,
         );
         crate::memory::mesh_arena::record_all(&gpu_frame, &mut rec, &mut self.arenas());
-        self.memory.meshes.take_destroyed();
-        self.memory.index_lists.take_destroyed();
-        self.memory.particle_meshes.take_destroyed();
-        self.memory.line_meshes.take_destroyed();
-        self.memory.translucent_quads.take_destroyed();
-        for buffer in self.memory.quad_meshes.take_destroyed() {
-            self.memory.quad_sets.forget(buffer);
-        }
 
         self.gpu_timer.mark(&mut rec, "upload");
         self.record_pictures(&mut rec, frame.pictures);
@@ -294,7 +285,11 @@ impl Renderer {
             .map_or((0, 0), |i| (i.gathered(), i.run_count()));
         let occluding = draws > 0
             && frame.scene.is_some_and(|scene| scene.world.is_some())
-            && self.cull.occlusion.as_ref().is_some_and(|o| o.ready(self.frames.current));
+            && self
+                .cull
+                .occlusion
+                .as_ref()
+                .is_some_and(|o| o.ready(self.frames.current));
         self.recording.occluding.set(occluding);
         if occluding && let Some(occlusion) = &mut self.cull.occlusion {
             self.gpu_timer.pass(&mut rec, "occlusion");
@@ -368,11 +363,7 @@ impl Renderer {
         let layered = self.hdr.output.targets.is_some();
         let (early, late) = if layered && blur.is_none() {
             let reads_scene = |c: &quad::DrawCall| {
-                matches!(
-                    c.blend,
-                    quad::BlendMode::Invert
-                        | quad::BlendMode::Vignette
-                )
+                matches!(c.blend, quad::BlendMode::Invert | quad::BlendMode::Vignette)
             };
             early.split_at(early.iter().rposition(reads_scene).map_or(0, |i| i + 1))
         } else {
@@ -470,7 +461,8 @@ impl Renderer {
         // sampled; then the SDR image, the UI layer laid over the scene image.
         #[cfg(feature = "hdr")]
         let hdr_shot = if layered && capture {
-            self.hdr.output
+            self.hdr
+                .output
                 .record_hdr_shot(&mut rec, self.swapchain.extent)
                 .unwrap_or_else(|e| {
                     melon_base::warn!("renderer: no HDR screenshot: {e:#}");
@@ -481,7 +473,9 @@ impl Renderer {
         };
         let readback = if layered && capture {
             if !self.hdr.output.record_sdr(&mut rec, self.swapchain.extent) {
-                self.hdr.output.record_merge(&mut rec, self.swapchain.extent);
+                self.hdr
+                    .output
+                    .record_merge(&mut rec, self.swapchain.extent);
             }
             self.record_capture(&mut rec, gpu_frame.slot(), main)
         } else {

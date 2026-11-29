@@ -2,9 +2,7 @@
 //! sections' sorted index lists the same way.
 
 use ash::vk;
-use majestix_vk::{
-    Descriptor, DescriptorSet, DescriptorSetLayout, Frame, MemoryUse, Slot, Write,
-};
+use majestix_vk::{Descriptor, DescriptorSet, DescriptorSetLayout, Frame, MemoryUse, Slot, Write};
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
@@ -53,8 +51,13 @@ impl Mapped {
         size: u64,
         usage: vk::BufferUsageFlags,
     ) -> anyhow::Result<Self> {
-        let mapped =
-            majestix_vk::Mapped::for_slot(device, slot, usize::try_from(size)?, usage, MemoryUse::Upload)?;
+        let mapped = majestix_vk::Mapped::for_slot(
+            device,
+            slot,
+            usize::try_from(size)?,
+            usage,
+            MemoryUse::Upload,
+        )?;
         Ok(Self(Some(mapped)))
     }
 
@@ -724,9 +727,12 @@ fn gather_compact(
                 first_instance: index,
             });
             gathered.sorted_offsets.push(origin);
-            gathered
-                .sorted_offsets
-                .push([f32::from_bits(base), f32::from_bits(words * 2), 0.0, 0.0]);
+            gathered.sorted_offsets.push([
+                f32::from_bits(base),
+                f32::from_bits(words * 2),
+                0.0,
+                0.0,
+            ]);
             match gathered.sorted_runs.last_mut() {
                 Some(run) if (run.vertices, run.indices) == (quad_block, order_block) => {
                     run.count += 1;

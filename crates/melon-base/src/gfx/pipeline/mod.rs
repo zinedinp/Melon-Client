@@ -4,7 +4,7 @@ pub mod cache;
 pub mod ui;
 
 use ash::vk;
-use majestix_vk::{DepthBias, DepthTest, DescriptorSetLayout, Graphics, Shader};
+use majestix_vk::{DepthBias, DepthTest, DescriptorSetLayout, Graphics, Shader, Spirv};
 
 /// A built pipeline and its layout, the layer's: retired, not destroyed.
 #[derive(Clone, Copy)]
@@ -21,28 +21,27 @@ impl Pass {
     }
 }
 
-/// A shader module from SPIR-V bytes.
-///
-/// # Errors
-///
-/// Not SPIR-V words, or out of memory.
-///
-/// # Safety
-///
-/// `spirv` must be valid SPIR-V for the device.
-pub unsafe fn create_shader_module(
-    device: &majestix_vk::Device,
-    spirv: &[u8],
-) -> anyhow::Result<majestix_vk::ShaderModule> {
-    let words = ash::util::read_spv(&mut std::io::Cursor::new(spirv))?;
-    // SAFETY: the caller's promise.
-    Ok(unsafe { device.create_shader_module(&words) }?)
+/// `<name>.spv`, which the crate's `build.rs` compiled into its `OUT_DIR`.
+#[macro_export]
+macro_rules! built_shader {
+    ($name:literal) => {
+        // SAFETY: `build.rs` compiles every shader with glslc for Vulkan 1.0
+        // and checks it with spirv-val.
+        unsafe {
+            ::majestix_vk::Spirv::from_bytes(include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/",
+                $name,
+                ".spv"
+            )))
+        }
+    };
 }
 
 /// What sets one pipeline apart from the others.
 pub struct PipelineDesc<'a> {
-    pub vert: &'a [u8],
-    pub frag: &'a [u8],
+    pub vert: &'a Spirv<'a>,
+    pub frag: &'a Spirv<'a>,
     pub push_constant_size: u32,
     /// The stages that read the push constants.
     pub push_stages: vk::ShaderStageFlags,
@@ -70,11 +69,7 @@ impl PipelineDesc<'_> {
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
-    ///
-    /// # Safety
-    ///
-    /// The shaders are valid SPIR-V for the device and match the layout.
-    pub unsafe fn build(
+    pub fn build(
         &self,
         device: &majestix_vk::Device,
         pass: &majestix_vk::Pass,
@@ -92,9 +87,7 @@ impl PipelineDesc<'_> {
             &push
         };
         let layout = device.create_pipeline_layout(&sets, push)?;
-        // SAFETY: the caller's promise, passed on.
-        let pipeline = unsafe { self.build_pipeline(device, pass, layout) };
-        match pipeline {
+        match self.build_pipeline(device, pass, layout) {
             Ok(pipeline) => Ok(Pass { layout, pipeline }),
             Err(e) => {
                 device.retire(layout);
@@ -103,20 +96,18 @@ impl PipelineDesc<'_> {
         }
     }
 
-    unsafe fn build_pipeline(
+    fn build_pipeline(
         &self,
         device: &majestix_vk::Device,
         pass: &majestix_vk::Pass,
         layout: majestix_vk::PipelineLayout,
     ) -> anyhow::Result<majestix_vk::Pipeline> {
-        // SAFETY: the caller's promise.
-        let vert = unsafe { create_shader_module(device, self.vert) }?;
-        // SAFETY: as above.
-        let frag = match unsafe { create_shader_module(device, self.frag) } {
+        let vert = device.create_shader(self.vert)?;
+        let frag = match device.create_shader(self.frag) {
             Ok(module) => module,
             Err(e) => {
                 device.retire(vert);
-                return Err(e);
+                return Err(e.into());
             }
         };
         let mut bindings = Vec::new();
@@ -152,13 +143,17 @@ impl PipelineDesc<'_> {
             .collect();
         if let Some((_, instanced)) = self.instance {
             let first = self.attributes.len() as u32;
-            attributes.extend((first..).zip(instanced).map(|(location, &(format, offset))| {
-                vk::VertexInputAttributeDescription::default()
-                    .location(location)
-                    .binding(1)
-                    .format(format)
-                    .offset(offset)
-            }));
+            attributes.extend(
+                (first..)
+                    .zip(instanced)
+                    .map(|(location, &(format, offset))| {
+                        vk::VertexInputAttributeDescription::default()
+                            .location(location)
+                            .binding(1)
+                            .format(format)
+                            .offset(offset)
+                    }),
+            );
         }
         let blend = [self.blend];
         let mut desc = Graphics::new(layout, Shader::main(vert), Some(Shader::main(frag)));

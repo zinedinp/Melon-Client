@@ -1,14 +1,14 @@
 //! 2D pass: alpha-blended textured quads in GUI pixel coords.
 
 use ash::vk;
-use majestix_vk::{DescriptorSet, DescriptorSetLayout, InPass, PipelineLayout};
+use majestix_vk::{DescriptorSet, DescriptorSetLayout, InPass, PipelineLayout, Spirv};
 
 use super::{Pass, PipelineDesc, depth_disabled};
 use crate::gfx::quad::{BlendMode, Program, Vertex};
 
-const VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.vert.spv"));
-const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.frag.spv"));
-const GLINT_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui_glint.frag.spv"));
+const VERT: Spirv = crate::built_shader!("ui.vert");
+const FRAG: Spirv = crate::built_shader!("ui.frag");
+const GLINT_FRAG: Spirv = crate::built_shader!("ui_glint.frag");
 
 /// Every blend mode, in [`BlendMode`] order.
 pub const BLENDS: [BlendMode; 4] = [
@@ -18,26 +18,26 @@ pub const BLENDS: [BlendMode; 4] = [
     BlendMode::Vignette,
 ];
 
-/// A vertex and a fragment shader, as SPIR-V bytes.
+/// A vertex and a fragment shader.
 #[derive(Clone, Copy)]
 pub struct Shaders<'a> {
-    pub vert: &'a [u8],
-    pub frag: &'a [u8],
+    pub vert: &'a Spirv<'a>,
+    pub frag: &'a Spirv<'a>,
     /// The vertex attribute locations the vertex shader reads; `None` for Melon's own shaders.
     pub inputs: Option<&'a [u32]>,
 }
 
 /// Melon's own UI shaders.
 pub const BUILT_IN: Shaders<'static> = Shaders {
-    vert: VERT_SPV,
-    frag: FRAG_SPV,
+    vert: &VERT,
+    frag: &FRAG,
     inputs: None,
 };
 
 /// Item icons with the enchantment glint, alpha-blended.
 pub const GLINT: Shaders<'static> = Shaders {
-    vert: VERT_SPV,
-    frag: GLINT_FRAG_SPV,
+    vert: &VERT,
+    frag: &GLINT_FRAG,
     inputs: None,
 };
 
@@ -79,11 +79,7 @@ impl UiPipelines {
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-///
-/// # Safety
-///
-/// The shaders are valid SPIR-V for the device and read the UI's sets.
-pub unsafe fn create_all(
+pub fn create_all(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     texture_layout: DescriptorSetLayout,
@@ -92,8 +88,7 @@ pub unsafe fn create_all(
 ) -> anyhow::Result<[Pass; 4]> {
     let mut built = Vec::with_capacity(BLENDS.len());
     for blend in BLENDS {
-        // SAFETY: the caller's promise, passed on.
-        match unsafe { create(device, pass, texture_layout, gui_layout, blend, shaders) } {
+        match create(device, pass, texture_layout, gui_layout, blend, shaders) {
             Ok(pass) => built.push(pass),
             Err(e) => {
                 for pass in &built {
@@ -116,11 +111,7 @@ pub const PUSH_CONSTANT_SIZE: u32 = 8;
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-///
-/// # Safety
-///
-/// As [`create_all`].
-pub unsafe fn create(
+pub fn create(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     texture_layout: DescriptorSetLayout,
@@ -157,29 +148,26 @@ pub unsafe fn create(
             .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE),
     };
-    // SAFETY: the caller's promise.
-    unsafe {
-        PipelineDesc {
-            vert: shaders.vert,
-            frag: shaders.frag,
-            push_constant_size: PUSH_CONSTANT_SIZE,
-            push_stages: vk::ShaderStageFlags::VERTEX,
-            vertex_stride: std::mem::size_of::<Vertex>() as u32,
-            attributes: &[
-                (vk::Format::R32G32_SFLOAT, 0),
-                (vk::Format::R32G32_SFLOAT, 8),
-                (vk::Format::R8G8B8A8_UNORM, 16),
-            ],
-            instance: None,
-            used_locations: shaders.inputs,
-            cull: vk::CullModeFlags::NONE,
-            depth: depth_disabled(),
-            blend,
-            extra_sets: &[gui_layout],
-            depth_bias: None,
-        }
-        .build(device, pass, texture_layout)
+    PipelineDesc {
+        vert: shaders.vert,
+        frag: shaders.frag,
+        push_constant_size: PUSH_CONSTANT_SIZE,
+        push_stages: vk::ShaderStageFlags::VERTEX,
+        vertex_stride: std::mem::size_of::<Vertex>() as u32,
+        attributes: &[
+            (vk::Format::R32G32_SFLOAT, 0),
+            (vk::Format::R32G32_SFLOAT, 8),
+            (vk::Format::R8G8B8A8_UNORM, 16),
+        ],
+        instance: None,
+        used_locations: shaders.inputs,
+        cull: vk::CullModeFlags::NONE,
+        depth: depth_disabled(),
+        blend,
+        extra_sets: &[gui_layout],
+        depth_bias: None,
     }
+    .build(device, pass, texture_layout)
 }
 
 /// What UI quads are drawn with, and into what size.

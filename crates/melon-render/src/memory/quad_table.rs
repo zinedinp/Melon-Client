@@ -79,7 +79,7 @@ pub(crate) struct QuadSets {
     device: majestix_vk::Device,
     /// [`create_layout`]'s, which the table's set shares.
     pub layout: DescriptorSetLayout,
-    sets: Vec<(vk::Buffer, DescriptorSet)>,
+    sets: Vec<(Buffer, DescriptorSet)>,
 }
 
 impl QuadSets {
@@ -91,38 +91,38 @@ impl QuadSets {
         }
     }
 
-    /// Makes a set for each of `buffers` that has none yet.
+    /// Makes a set for each of `buffers` that has none yet, and drops the
+    /// sets that went stale with their buffer.
     ///
     /// # Errors
     ///
     /// Out of memory.
     pub fn sync(&mut self, buffers: impl Iterator<Item = Buffer>) -> anyhow::Result<()> {
+        let device = &self.device;
+        self.sets.retain(|(_, set)| device.is_live(set));
         for buffer in buffers {
-            if self.get(buffer.raw()).is_some() {
+            if self.get(buffer).is_some() {
                 continue;
             }
             let set = self
                 .device
                 .create_descriptor_set(self.layout, &[Write::new(0, Descriptor::buffer(buffer))])?;
-            self.sets.push((buffer.raw(), set));
+            self.sets.push((buffer, set));
         }
         Ok(())
     }
 
+    /// How many sets there are.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.sets.len()
+    }
+
     /// The set binding `buffer`.
-    pub fn get(&self, buffer: vk::Buffer) -> Option<DescriptorSet> {
+    pub fn get(&self, buffer: Buffer) -> Option<DescriptorSet> {
         self.sets
             .iter()
             .find(|&&(b, _)| b == buffer)
             .map(|&(_, set)| set)
-    }
-
-    /// Forgets the set of a buffer that went (it went stale with it): a new
-    /// buffer may get its handle.
-    pub fn forget(&mut self, buffer: vk::Buffer) {
-        if let Some(i) = self.sets.iter().position(|&(b, _)| b == buffer) {
-            let (_, set) = self.sets.swap_remove(i);
-            self.device.retire(set);
-        }
     }
 }

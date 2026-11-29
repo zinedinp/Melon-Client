@@ -14,14 +14,15 @@
 use ash::vk;
 use majestix_vk::{
     Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Frame,
-    MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Scope, Shader, Staging, Write,
+    MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Scope, Shader, Spirv, Staging,
+    Write,
 };
 use melon_world::terrain::FACINGS;
 
 use crate::memory::mesh_arena::QUADS_PER_DRAW;
 use crate::{QuadMeshId, Renderer, SectionRecord};
 
-const EXPAND_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/expand.comp.spv"));
+const EXPAND_SPV: Spirv = melon_base::built_shader!("expand.comp");
 
 /// Words of one record: the origin and bottom, then per layer its first
 /// quad and its groups' ends.
@@ -114,10 +115,7 @@ impl Expand {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn new(
-        device: &majestix_vk::Device,
-        frames: &majestix_vk::Frames,
-    ) -> anyhow::Result<Self> {
+    pub fn new(device: &majestix_vk::Device, frames: &majestix_vk::Frames) -> anyhow::Result<Self> {
         let bindings: Vec<Binding> = (0..5)
             .map(|binding| Binding {
                 binding,
@@ -135,9 +133,7 @@ impl Expand {
                 size: PUSH_SIZE,
             }],
         )?;
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(EXPAND_SPV))?;
-        // SAFETY: the build script's SPIR-V of `expand.comp`.
-        let module = unsafe { device.create_shader_module(&spirv) }?;
+        let module = device.create_shader(&EXPAND_SPV)?;
         let pipeline = device.create_compute_pipeline(pipeline_layout, Shader::main(module), None);
         device.retire(module);
         Ok(Self {
@@ -145,7 +141,9 @@ impl Expand {
             set_layout,
             pipeline_layout,
             pipeline: pipeline?,
-            frames: (0..frames.count()).map(|_| FrameExpand::default()).collect(),
+            frames: (0..frames.count())
+                .map(|_| FrameExpand::default())
+                .collect(),
             records: None,
             // Records set while a world loads; a few frames of them kept.
             staging: Staging::new(device, frames, 1 << 20, 64 * 1024),
@@ -211,7 +209,9 @@ impl Expand {
                 .zip(named)
                 .map(|(binding, buffer)| Write::new(binding, Descriptor::buffer(buffer)))
                 .collect();
-            let set = self.device.create_descriptor_set(self.set_layout, &writes)?;
+            let set = self
+                .device
+                .create_descriptor_set(self.set_layout, &writes)?;
             if let Some((old, _)) = slot.set.replace((set, named)) {
                 self.device.retire(old);
             }
@@ -247,8 +247,7 @@ impl Expand {
             let dst = (dirty as usize * record) as u64;
             match slot.copies.last_mut() {
                 Some(copy)
-                    if copy.dst_offset + copy.size == dst
-                        && copy.src_offset + copy.size == src =>
+                    if copy.dst_offset + copy.size == dst && copy.src_offset + copy.size == src =>
                 {
                     copy.size += record as u64;
                 }

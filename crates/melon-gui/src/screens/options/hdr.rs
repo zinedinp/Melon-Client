@@ -13,8 +13,9 @@ use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
 use melon_render::hdr::output::Output;
 use melon_settings::options::{
-    Config, DEFAULT_PEAK, GAIN_RANGE, GAIN_STEP, HdrOutput, LightGroups, OutputDepth, PAPER_WHITE_RANGE, PAPER_WHITE_STEP, PEAK_STEPS,
-    REFERENCE_WHITE, UI_BRIGHTNESS_RANGE, UI_BRIGHTNESS_STEP,
+    Config, DEFAULT_PEAK, GAIN_RANGE, GAIN_STEP, HdrOutput, LightGroups, OutputDepth,
+    PAPER_WHITE_RANGE, PAPER_WHITE_STEP, PEAK_STEPS, REFERENCE_WHITE, UI_BRIGHTNESS_RANGE,
+    UI_BRIGHTNESS_STEP,
 };
 
 pub use super::hdr_status::HdrStatus;
@@ -240,16 +241,18 @@ impl OptionEntry for HdrOption {
                 Some(lang.get("melon.options.hdr.output.hlg.windows").to_owned())
             }
             // The scene's format is settled at start.
-            Self::Mode if hdr.wants_hdr_scene() != status.surface.hdr_scene => Some(lang.format(
-                "melon.options.hdr.restart",
-                &[lang.get(hdr.mode.key())],
-            )),
+            Self::Mode if hdr.wants_hdr_scene() != status.surface.hdr_scene => {
+                Some(lang.format("melon.options.hdr.restart", &[lang.get(hdr.mode.key())]))
+            }
             Self::Depth if hdr.depth == OutputDepth::Auto => status.output.map(|active| {
                 auto(lang.format("melon.options.hdr.bits", &[&active.bits().to_string()]))
             }),
             Self::Peak if hdr.peak == 0 => Some(auto(cd_m2(
                 lang,
-                status.display.peak().map_or(DEFAULT_PEAK, |p| p.round() as u32),
+                status
+                    .display
+                    .peak()
+                    .map_or(DEFAULT_PEAK, |p| p.round() as u32),
             ))),
             Self::PaperWhite if hdr.paper_white == 0 => Some(auto(cd_m2(
                 lang,
@@ -342,7 +345,11 @@ impl OptionEntry for HdrOption {
                     Self::ShotSdrPng => ("melon.options.hdr.shot.sdrPng", hdr.screenshots.sdr_png),
                     _ => ("melon.options.hdr.shot.exr", hdr.screenshots.exr),
                 };
-                (key, lang.get(if on { "options.on" } else { "options.off" }).to_owned())
+                (
+                    key,
+                    lang.get(if on { "options.on" } else { "options.off" })
+                        .to_owned(),
+                )
             }
             _ => return String::new(),
         };

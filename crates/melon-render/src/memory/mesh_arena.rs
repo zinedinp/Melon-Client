@@ -9,8 +9,8 @@
 
 use ash::vk;
 use majestix_vk::{
-    Arena, Barriers, Buffer, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range, Recording,
-    Scope, Staging,
+    Arena, Barriers, Buffer, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range,
+    Recording, Scope, Staging,
 };
 use numerobis::elem::Pod;
 
@@ -73,9 +73,6 @@ pub struct MeshArena<T: Pod> {
     /// By [`Slot::block`]; `None` where an empty block went, so the indices
     /// of the others stay put.
     blocks: Vec<Option<Arena<T>>>,
-    /// Buffers of blocks that went, for the caller to drop what it keeps
-    /// per buffer (descriptor sets).
-    destroyed: Vec<vk::Buffer>,
     /// By `MeshId`; `None` for a free id.
     slots: Vec<Option<Slot>>,
     free_ids: Vec<usize>,
@@ -128,7 +125,6 @@ impl<T: Pod> MeshArena<T> {
             block_elements: (BLOCK_BYTES / size_of::<T>() as u64) as u32,
             min_elements: (MIN_BLOCK_BYTES / size_of::<T>() as u64).max(1) as u32,
             blocks: Vec::new(),
-            destroyed: Vec::new(),
             slots: Vec::new(),
             free_ids: Vec::new(),
             staging: Staging::new(device, frames, STAGING_KEPT, STAGING_MIN),
@@ -156,19 +152,8 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Every block's buffer.
-    #[cfg(test)]
-    pub fn buffers(&self) -> impl Iterator<Item = vk::Buffer> + '_ {
-        self.blocks.iter().flatten().map(|block| block.buffer().raw())
-    }
-
-    /// Every block's buffer, the layer's handle.
     pub fn handles(&self) -> impl Iterator<Item = majestix_vk::Buffer> + '_ {
         self.blocks.iter().flatten().map(Arena::buffer)
-    }
-
-    /// Buffers of the blocks that went since the last call.
-    pub fn take_destroyed(&mut self) -> Vec<vk::Buffer> {
-        std::mem::take(&mut self.destroyed)
     }
 
     /// The buffer a slot is in and its first element there.
@@ -339,10 +324,8 @@ impl<T: Pod> MeshArena<T> {
             if Some(i) == spare {
                 continue;
             }
-            if let Some(block) = self.blocks[i].take() {
-                self.destroyed.push(block.buffer().raw());
-                // Retires its buffer as it drops.
-            }
+            // Retires its buffer as it drops.
+            self.blocks[i] = None;
         }
         while self.blocks.last().is_some_and(Option::is_none) {
             self.blocks.pop();

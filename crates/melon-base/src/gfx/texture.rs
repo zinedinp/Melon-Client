@@ -3,7 +3,7 @@
 use ash::vk;
 use image::RgbaImage;
 use majestix_vk::{
-    DescriptorSet, DescriptorSetLayout, Descriptor, Image, ImageDesc, ImageView, MemoryUse,
+    Descriptor, DescriptorSet, DescriptorSetLayout, Image, ImageDesc, ImageView, MemoryUse,
     Priority, Sampler, ViewDesc, Write,
 };
 
@@ -112,7 +112,11 @@ impl Uploader<'_> {
             .iter()
             .zip(0..)
             .map(|(image, layer)| (layer, 0, image.clone()))
-            .chain(mips.iter().zip(1..).map(|(image, level)| (0, level, image.clone())))
+            .chain(
+                mips.iter()
+                    .zip(1..)
+                    .map(|(image, level)| (0, level, image.clone())),
+            )
             .collect();
         let layer_count = u32::try_from(layers.len())?;
         let mip_levels = 1 + u32::try_from(mips.len())?;

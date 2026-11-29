@@ -67,7 +67,7 @@ impl Renderer {
                 .set_chains(self.gui_uniforms.set_layout(), sources),
         );
         // SAFETY: the pack's blit, compiled to SPIR-V for its set.
-        if let Err(e) = unsafe { self.post.set_blit(&self.passes.clear, blit.as_ref()) } {
+        if let Err(e) = self.post.set_blit(&self.passes.clear, blit.as_ref()) {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
@@ -465,8 +465,7 @@ impl Renderer {
             self.aspect_ratio(),
             world.far,
         );
-        let globals =
-            crate::gui_uniforms::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
+        let globals = crate::gui_uniforms::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
         let (textures, meshes) = (&self.memory.textures, &self.memory.meshes);
         let entities = scene.glowing.iter().filter_map(|&(index, [r, g, b])| {
             let entity = scene.entities.get(index)?;

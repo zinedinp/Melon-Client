@@ -447,14 +447,26 @@ mod tests {
         let sky = LightSection::from_bytes(&[0xFF; LIGHT_NIBBLES]);
         assert!(matches!(sky, LightSection::Uniform(15)));
         assert_eq!(sky.get(3, 9, 15), 15);
-        assert!(matches!(LightSection::from_bytes(&[0; LIGHT_NIBBLES]), LightSection::Empty));
+        assert!(matches!(
+            LightSection::from_bytes(&[0; LIGHT_NIBBLES]),
+            LightSection::Empty
+        ));
         // Two levels a byte: not one level.
-        assert!(matches!(LightSection::from_bytes(&[0x5A; LIGHT_NIBBLES]), LightSection::Data(_)));
+        assert!(matches!(
+            LightSection::from_bytes(&[0x5A; LIGHT_NIBBLES]),
+            LightSection::Data(_)
+        ));
         let mut lit = LightSection::from_bytes(&[0x77; LIGHT_NIBBLES]);
         lit.set(1, 2, 3, 7);
-        assert!(matches!(lit, LightSection::Uniform(7)), "the same level keeps it");
+        assert!(
+            matches!(lit, LightSection::Uniform(7)),
+            "the same level keeps it"
+        );
         lit.set(1, 2, 3, 4);
-        assert_eq!((lit.get(1, 2, 3), lit.get(0, 2, 3), lit.get(15, 15, 15)), (4, 7, 7));
+        assert_eq!(
+            (lit.get(1, 2, 3), lit.get(0, 2, 3), lit.get(15, 15, 15)),
+            (4, 7, 7)
+        );
         assert!(matches!(lit, LightSection::Data(_)));
     }
 

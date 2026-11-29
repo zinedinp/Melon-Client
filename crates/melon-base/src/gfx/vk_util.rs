@@ -37,13 +37,9 @@ pub fn create_sampler(
 /// A UNORM format, as vanilla's GL framebuffer stores colour (an `_SRGB` one
 /// would encode it a second time), by numerobis's order.
 pub fn choose_surface_format(
-    surface_loader: &ash::khr::surface::Instance,
-    physical_device: vk::PhysicalDevice,
-    surface: vk::SurfaceKHR,
+    presenter: &majestix_vk::Presenter,
 ) -> anyhow::Result<vk::SurfaceFormatKHR> {
-    let formats =
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        unsafe { surface_loader.get_physical_device_surface_formats(physical_device, surface)? };
+    let formats = presenter.surface_formats()?;
     let offered: Vec<SurfaceFormat> = formats
         .iter()
         .map(|f| SurfaceFormat {
@@ -80,20 +76,13 @@ pub enum PassStart {
 
 /// The depth format: numerobis's first candidate shaders can also sample,
 /// else the first the device can attach at all.
-///
-/// # Safety
-///
-/// `physical_device` must belong to `instance`.
-pub unsafe fn find_depth_format(
-    instance: &ash::Instance,
-    physical_device: vk::PhysicalDevice,
-) -> anyhow::Result<vk::Format> {
+pub fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::Format> {
     let optimal = |raw: u32| {
         let format = vk::Format::from_raw(raw as i32);
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let props =
-            unsafe { instance.get_physical_device_format_properties(physical_device, format) };
-        props.optimal_tiling_features.as_raw()
+        device
+            .format_properties(format)
+            .optimal_tiling_features
+            .as_raw()
     };
     let sampled = Depth {
         stencil: false,

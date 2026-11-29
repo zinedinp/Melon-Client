@@ -2,10 +2,12 @@
 
 use ash::vk;
 
+use majestix_vk::Spirv;
+
 use super::{Pass, PipelineDesc, depth_disabled};
 
-const VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.vert.spv"));
-const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.frag.spv"));
+const VERT_SPV: Spirv = melon_base::built_shader!("sky.vert");
+const FRAG_SPV: Spirv = melon_base::built_shader!("sky.frag");
 
 /// `mat4 view_proj`.
 pub const PUSH_CONSTANT_SIZE: u32 = 64;
@@ -79,25 +81,22 @@ pub fn create(
     pass: &majestix_vk::Pass,
     descriptor_set_layout: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<Pass> {
-    // SAFETY: the build script's sky shaders, which read this set.
-    unsafe {
-        PipelineDesc {
-            vert: VERT_SPV,
-            frag: FRAG_SPV,
-            push_constant_size: PUSH_CONSTANT_SIZE,
-            push_stages: vk::ShaderStageFlags::VERTEX,
-            vertex_stride: std::mem::size_of::<Vertex>() as u32,
-            attributes: &[(vk::Format::R32G32B32_SFLOAT, 0)],
-            instance: None,
-            used_locations: None,
-            cull: vk::CullModeFlags::NONE,
-            depth: depth_disabled(),
-            blend: vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-            extra_sets: &[],
-            depth_bias: None,
-        }
-        .build(device, pass, descriptor_set_layout)
+    PipelineDesc {
+        vert: &VERT_SPV,
+        frag: &FRAG_SPV,
+        push_constant_size: PUSH_CONSTANT_SIZE,
+        push_stages: vk::ShaderStageFlags::VERTEX,
+        vertex_stride: std::mem::size_of::<Vertex>() as u32,
+        attributes: &[(vk::Format::R32G32B32_SFLOAT, 0)],
+        instance: None,
+        used_locations: None,
+        cull: vk::CullModeFlags::NONE,
+        depth: depth_disabled(),
+        blend: vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA)
+            .blend_enable(false),
+        extra_sets: &[],
+        depth_bias: None,
     }
+    .build(device, pass, descriptor_set_layout)
 }

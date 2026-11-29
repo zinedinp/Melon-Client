@@ -120,20 +120,26 @@ impl SortState {
     /// The quads far to near from `eye` into `f`.
     fn sorted(&mut self, eye: Vec3, f: impl FnOnce(&mut dyn ExactSizeIterator<Item = u32>)) {
         let n = self.quad_count();
-        SORTING.with_borrow_mut(|Sorting { distances, keys, scratch }| {
-            distances.clear();
-            distances.resize(n, 0.0);
-            distances_on(kernel(), self.axes(), eye, distances);
-            keys.clear();
-            keys.extend(
-                distances
-                    .iter()
-                    .enumerate()
-                    .map(|(index, &d)| far_first_key(d, index)),
-            );
-            radix::sort(keys, scratch);
-            f(&mut keys.iter().map(|&key| key as u32));
-        });
+        SORTING.with_borrow_mut(
+            |Sorting {
+                 distances,
+                 keys,
+                 scratch,
+             }| {
+                distances.clear();
+                distances.resize(n, 0.0);
+                distances_on(kernel(), self.axes(), eye, distances);
+                keys.clear();
+                keys.extend(
+                    distances
+                        .iter()
+                        .enumerate()
+                        .map(|(index, &d)| far_first_key(d, index)),
+                );
+                radix::sort(keys, scratch);
+                f(&mut keys.iter().map(|&key| key as u32));
+            },
+        );
         self.sorted_from = eye;
     }
 
@@ -338,7 +344,8 @@ mod tests {
         let centroids: Vec<Vec3> = (0..n)
             .map(|_| {
                 let r = next();
-                let v = |shift: u32| ((r >> shift) % 33) as f32 / 2.0 + ((r >> 60) & 1) as f32 * 0.001;
+                let v =
+                    |shift: u32| ((r >> shift) % 33) as f32 / 2.0 + ((r >> 60) & 1) as f32 * 0.001;
                 Vec3::new(v(0), v(8), v(16))
             })
             .collect();
@@ -353,28 +360,30 @@ mod tests {
             let mut scalar = vec![0.0; n];
             distances_on(Kernel::Scalar, state.axes(), eye, &mut scalar);
             for kernel in kernels() {
-            let mut chosen = vec![0.0; n];
-            distances_on(kernel, state.axes(), eye, &mut chosen);
-            assert_eq!(
-                scalar.iter().map(|d| d.to_bits()).collect::<Vec<_>>(),
-                chosen.iter().map(|d| d.to_bits()).collect::<Vec<_>>(),
-                "{n} quads"
-            );
-            for (from, to) in [
-                (Vec3::new(0.2, 0.2, 0.2), Vec3::new(15.9, 0.3, 0.2)),
-                (Vec3::new(8.0, 8.0, 8.0), Vec3::new(8.0, 8.0, 8.0)),
-                (Vec3::new(-3.0, 5.0, 5.0), Vec3::new(-2.0, 5.0, 5.0)),
-                (Vec3::new(4.0, 4.0, 4.0), Vec3::new(4.0, 4.0, 4.6)),
-            ] {
+                let mut chosen = vec![0.0; n];
+                distances_on(kernel, state.axes(), eye, &mut chosen);
                 assert_eq!(
-                    crossed_on(Kernel::Scalar, state.axes(), from, to),
-                    crossed_on(kernel, state.axes(), from, to),
-                    "{n} quads, {from} to {to}"
+                    scalar.iter().map(|d| d.to_bits()).collect::<Vec<_>>(),
+                    chosen.iter().map(|d| d.to_bits()).collect::<Vec<_>>(),
+                    "{n} quads"
                 );
-            }
+                for (from, to) in [
+                    (Vec3::new(0.2, 0.2, 0.2), Vec3::new(15.9, 0.3, 0.2)),
+                    (Vec3::new(8.0, 8.0, 8.0), Vec3::new(8.0, 8.0, 8.0)),
+                    (Vec3::new(-3.0, 5.0, 5.0), Vec3::new(-2.0, 5.0, 5.0)),
+                    (Vec3::new(4.0, 4.0, 4.0), Vec3::new(4.0, 4.0, 4.6)),
+                ] {
+                    assert_eq!(
+                        crossed_on(Kernel::Scalar, state.axes(), from, to),
+                        crossed_on(kernel, state.axes(), from, to),
+                        "{n} quads, {from} to {to}"
+                    );
+                }
             }
         }
-        assert!(kernels().len() >= 2 || cfg!(not(any(target_arch = "x86_64", target_arch = "aarch64"))));
+        assert!(
+            kernels().len() >= 2 || cfg!(not(any(target_arch = "x86_64", target_arch = "aarch64")))
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::Path;
 use ash::vk;
 use glam::Mat4;
 use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse,
+    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Spirv,
     Write,
 };
 
@@ -53,8 +53,8 @@ const ENTITIES_AT: u64 = 2 * STRIDE;
 
 /// Compiled pack shaders for the outline pass.
 pub struct Shader {
-    pub vert: Vec<u32>,
-    pub frag: Vec<u32>,
+    pub vert: Spirv<'static>,
+    pub frag: Spirv<'static>,
     pub inputs: Vec<u32>,
 }
 
@@ -100,7 +100,7 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
         ],
     };
     let compile = |stage, source: &str| {
-        shaders::compile(
+        crate::post::shader::compile_spirv(
             assets_root,
             "core/rendertype_outline",
             stage,
@@ -111,7 +111,7 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
     };
     let vert = compile(Stage::Vertex, &vert)?;
     Ok(Some(Shader {
-        inputs: shaders::input_locations(&vert),
+        inputs: shaders::input_locations(&vert.words()),
         vert,
         frag: compile(Stage::Fragment, &frag)?,
     }))
@@ -123,11 +123,7 @@ impl PackOutline {
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
-    ///
-    /// # Safety
-    ///
-    /// `shader` is valid SPIR-V that reads the outline's sets.
-    pub unsafe fn create(
+    pub fn create(
         layer: &majestix_vk::Device,
         frames: &Frames,
         color_pass: &majestix_vk::Pass,
@@ -157,8 +153,7 @@ impl PackOutline {
             ring,
             sets,
         };
-        // SAFETY: the caller's promise.
-        match unsafe { create_pass(layer, color_pass, texture_layout, layout, shader) } {
+        match create_pass(layer, color_pass, texture_layout, layout, shader) {
             Ok(pass) => Ok(Self {
                 pass,
                 drawn: Vec::new(),
@@ -279,16 +274,13 @@ fn sets(
     Ok(sets)
 }
 
-unsafe fn create_pass(
+fn create_pass(
     device: &majestix_vk::Device,
     color_pass: &majestix_vk::Pass,
     texture_layout: DescriptorSetLayout,
     blocks_layout: DescriptorSetLayout,
     shader: &Shader,
 ) -> anyhow::Result<Pass> {
-    let bytes = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
-    let vert = bytes(&shader.vert);
-    let frag = bytes(&shader.frag);
     let attributes = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
@@ -304,27 +296,24 @@ unsafe fn create_pass(
             std::mem::offset_of!(WorldVertex, light) as u32,
         ),
     ];
-    // SAFETY: the caller's promise.
-    unsafe {
-        PipelineDesc {
-            vert: &vert,
-            frag: &frag,
-            push_constant_size: 0,
-            push_stages: vk::ShaderStageFlags::VERTEX,
-            vertex_stride: std::mem::size_of::<WorldVertex>() as u32,
-            attributes: &attributes,
-            instance: None,
-            used_locations: Some(&shader.inputs),
-            cull: vk::CullModeFlags::NONE,
-            depth: depth_disabled(),
-            blend: vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-            extra_sets: &[blocks_layout],
-            depth_bias: None,
-        }
-        .build(device, color_pass, texture_layout)
+    PipelineDesc {
+        vert: &shader.vert,
+        frag: &shader.frag,
+        push_constant_size: 0,
+        push_stages: vk::ShaderStageFlags::VERTEX,
+        vertex_stride: std::mem::size_of::<WorldVertex>() as u32,
+        attributes: &attributes,
+        instance: None,
+        used_locations: Some(&shader.inputs),
+        cull: vk::CullModeFlags::NONE,
+        depth: depth_disabled(),
+        blend: vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA)
+            .blend_enable(false),
+        extra_sets: &[blocks_layout],
+        depth_bias: None,
     }
+    .build(device, color_pass, texture_layout)
 }
 
 impl Renderer {
@@ -334,26 +323,23 @@ impl Renderer {
         if let Some(pack) = self.pack_outline.take() {
             pack.destroy();
         }
-        // SAFETY: the pack's shader, compiled to SPIR-V for the outline's sets.
-        unsafe {
-            let shader = shader?;
-            let frames = self
-                .ring
-                .as_ref()
-                .expect("the frame ring is back between frames");
-            match PackOutline::create(
-                &self.layer.device,
-                frames,
-                &self.post.color_pass,
-                self.pipelines.layout,
-                shader,
-            ) {
-                Ok(pack) => {
-                    self.pack_outline = Some(pack);
-                    None
-                }
-                Err(e) => Some(e),
+        let shader = shader?;
+        let frames = self
+            .ring
+            .as_ref()
+            .expect("the frame ring is back between frames");
+        match PackOutline::create(
+            &self.layer.device,
+            frames,
+            &self.post.color_pass,
+            self.pipelines.layout,
+            shader,
+        ) {
+            Ok(pack) => {
+                self.pack_outline = Some(pack);
+                None
             }
+            Err(e) => Some(e),
         }
     }
 }

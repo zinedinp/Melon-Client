@@ -113,12 +113,11 @@ impl Renderer {
 
     /// The surface's formats and colour spaces.
     pub(crate) fn surface_formats(&self) -> Vec<(vk::Format, Option<ColorSpace>)> {
-        // SAFETY: the surface and physical device are the instance's, alive with the renderer.
-        let formats = unsafe {
-            self.surface_loader
-                .get_physical_device_surface_formats(self.physical_device, self.surface)
-        }
-        .unwrap_or_default();
+        let formats = self
+            .presenter
+            .as_ref()
+            .and_then(|p| p.surface_formats().ok())
+            .unwrap_or_default();
         formats
             .iter()
             .map(|f| {
@@ -243,14 +242,14 @@ impl Encoding {
         }
     }
 
-    fn spirv(self) -> &'static [u8] {
+    fn spirv(self) -> majestix_vk::Spirv<'static> {
         match self {
-            Self::Pq => include_bytes!(concat!(env!("OUT_DIR"), "/output_pq.frag.spv")),
-            Self::Hlg => include_bytes!(concat!(env!("OUT_DIR"), "/output_hlg.frag.spv")),
-            Self::ScRgb => include_bytes!(concat!(env!("OUT_DIR"), "/output_scrgb.frag.spv")),
-            Self::Srgb => include_bytes!(concat!(env!("OUT_DIR"), "/output_srgb.frag.spv")),
-            Self::Linear => include_bytes!(concat!(env!("OUT_DIR"), "/output_linear.frag.spv")),
-            Self::Gamma22 => include_bytes!(concat!(env!("OUT_DIR"), "/output_gamma22.frag.spv")),
+            Self::Pq => melon_base::built_shader!("output_pq.frag"),
+            Self::Hlg => melon_base::built_shader!("output_hlg.frag"),
+            Self::ScRgb => melon_base::built_shader!("output_scrgb.frag"),
+            Self::Srgb => melon_base::built_shader!("output_srgb.frag"),
+            Self::Linear => melon_base::built_shader!("output_linear.frag"),
+            Self::Gamma22 => melon_base::built_shader!("output_gamma22.frag"),
         }
     }
 }
@@ -301,7 +300,11 @@ pub(crate) fn params(
     };
     let itm = match (settings.tone, &settings.expansion) {
         _ if pattern.is_some() => {
-            let mode = if pattern == Some(HdrPattern::Peak) { 1.0 } else { 2.0 };
+            let mode = if pattern == Some(HdrPattern::Peak) {
+                1.0
+            } else {
+                2.0
+            };
             [mode, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0]
         }
         // The display maps: the whole scene goes, up to the metadata's peak.
@@ -391,16 +394,17 @@ pub(crate) struct HdrShot {
 }
 
 /// The UI layer over the scene image, premultiplied.
-const PREMULTIPLIED: vk::PipelineColorBlendAttachmentState = vk::PipelineColorBlendAttachmentState {
-    blend_enable: vk::TRUE,
-    src_color_blend_factor: vk::BlendFactor::ONE,
-    dst_color_blend_factor: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
-    color_blend_op: vk::BlendOp::ADD,
-    src_alpha_blend_factor: vk::BlendFactor::ONE,
-    dst_alpha_blend_factor: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
-    alpha_blend_op: vk::BlendOp::ADD,
-    color_write_mask: vk::ColorComponentFlags::RGBA,
-};
+const PREMULTIPLIED: vk::PipelineColorBlendAttachmentState =
+    vk::PipelineColorBlendAttachmentState {
+        blend_enable: vk::TRUE,
+        src_color_blend_factor: vk::BlendFactor::ONE,
+        dst_color_blend_factor: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+        color_blend_op: vk::BlendOp::ADD,
+        src_alpha_blend_factor: vk::BlendFactor::ONE,
+        dst_alpha_blend_factor: vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+        alpha_blend_op: vk::BlendOp::ADD,
+        color_write_mask: vk::ColorComponentFlags::RGBA,
+    };
 
 /// The HDR output pass: the frame drawn into a scene image of the renderer's
 /// own (in the format the pipelines were built for) and the UI into a layer
@@ -457,7 +461,11 @@ pub(crate) struct Targets {
     /// The scene image as the merge's target.
     merge: majestix_vk::Target,
     /// A full HDR frame's SDR image (8-bit), for a screenshot.
-    pub(crate) sdr: Option<(majestix_vk::Image, majestix_vk::ImageView, majestix_vk::Target)>,
+    pub(crate) sdr: Option<(
+        majestix_vk::Image,
+        majestix_vk::ImageView,
+        majestix_vk::Target,
+    )>,
     /// The swapchain's images in its own format, one target each.
     present_views: Vec<majestix_vk::ImageView>,
     present: Vec<majestix_vk::Target>,
@@ -465,7 +473,9 @@ pub(crate) struct Targets {
 
 impl OutputPass {
     fn device(&self) -> &majestix_vk::Device {
-        self.device.as_ref().expect("output pass used after destroy")
+        self.device
+            .as_ref()
+            .expect("output pass used after destroy")
     }
 
     pub(crate) fn new(device: &majestix_vk::Device) -> anyhow::Result<Self> {
@@ -492,10 +502,7 @@ impl OutputPass {
                 .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                 .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
         )?;
-        let spirv =
-            ash::util::read_spv(&mut std::io::Cursor::new(crate::pipeline::blur::VERT_SPV))?;
-        // SAFETY: the build script's SPIR-V of the full-screen triangle.
-        let vertex = unsafe { device.create_shader_module(&spirv) }?;
+        let vertex = device.create_shader(&crate::pipeline::blur::VERT_SPV)?;
         Ok(Self {
             device: Some(device.clone()),
             set_layout,
@@ -562,9 +569,7 @@ impl OutputPass {
             &[majestix_vk::Attachment::cleared(format)],
             None,
         )?;
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(Encoding::of(output).spirv()))?;
-        // SAFETY: the build script's SPIR-V of `output.frag`.
-        let fragment = unsafe { self.device().create_shader_module(&spirv) }?;
+        let fragment = self.device().create_shader(&Encoding::of(output).spirv())?;
         let mut desc = majestix_vk::Graphics::new(
             self.layout,
             majestix_vk::Shader::main(self.vertex),
@@ -595,14 +600,14 @@ impl OutputPass {
         if let Some(old) = self.merge.take() {
             self.device().retire(old.pipeline);
         }
-        let pass =
-            majestix_vk::Pass::new(self.device(), &[majestix_vk::Attachment::loaded(format)], None)?;
-        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(include_bytes!(concat!(
-            env!("OUT_DIR"),
-            "/output_merge.frag.spv"
-        ))))?;
-        // SAFETY: the build script's SPIR-V of `output_merge.frag`.
-        let fragment = unsafe { self.device().create_shader_module(&spirv) }?;
+        let pass = majestix_vk::Pass::new(
+            self.device(),
+            &[majestix_vk::Attachment::loaded(format)],
+            None,
+        )?;
+        let fragment = self
+            .device()
+            .create_shader(&melon_base::built_shader!("output_merge.frag"))?;
         let mut desc = majestix_vk::Graphics::new(
             self.layout,
             majestix_vk::Shader::main(self.vertex),
@@ -672,10 +677,7 @@ impl OutputPass {
                     0,
                     majestix_vk::Descriptor::sampled(scene_view, self.sampler),
                 ),
-                majestix_vk::Write::new(
-                    1,
-                    majestix_vk::Descriptor::sampled(ui_view, self.sampler),
-                ),
+                majestix_vk::Write::new(1, majestix_vk::Descriptor::sampled(ui_view, self.sampler)),
             ],
         )?;
         let sdr = match (&self.sdr, eight_bit) {
@@ -687,7 +689,11 @@ impl OutputPass {
                     vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
                 ))?;
                 let view = device.create_image_view(&majestix_vk::ViewDesc::d2(image))?;
-                Some((image, view, majestix_vk::Target::new(&sdr.pass, &[view], None)?))
+                Some((
+                    image,
+                    view,
+                    majestix_vk::Target::new(&sdr.pass, &[view], None)?,
+                ))
             }
             _ => None,
         };
@@ -792,13 +798,28 @@ impl OutputPass {
             images: &[read(targets.scene), read(targets.ui)],
             ..Barriers::default()
         });
-        let params = params(built.output, &self.settings, self.dynamic.as_ref(), self.pattern);
-        self.code(rec, (built, target, image), targets.set, extent, (&params, last));
+        let params = params(
+            built.output,
+            &self.settings,
+            self.dynamic.as_ref(),
+            self.pattern,
+        );
+        self.code(
+            rec,
+            (built, target, image),
+            targets.set,
+            extent,
+            (&params, last),
+        );
     }
 
     /// Codes the sampled scene image and UI layer into SDR for a
     /// screenshot, left resting as an attachment; `false` without one.
-    pub(crate) fn record_sdr(&self, rec: &mut majestix_vk::Recording<'_>, extent: vk::Extent2D) -> bool {
+    pub(crate) fn record_sdr(
+        &self,
+        rec: &mut majestix_vk::Recording<'_>,
+        extent: vk::Extent2D,
+    ) -> bool {
         let (Some(built), Some(targets)) = (&self.sdr, &self.targets) else {
             return false;
         };
@@ -845,7 +866,9 @@ impl OutputPass {
             extent.height,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
         ))?;
-        let view = self.device().create_image_view(&majestix_vk::ViewDesc::d2(image))?;
+        let view = self
+            .device()
+            .create_image_view(&majestix_vk::ViewDesc::d2(image))?;
         let target = majestix_vk::Target::new(&shot.pass, &[view], None)?;
         let params = params(Output::ScRgb, &self.settings, self.dynamic.as_ref(), None);
         self.code(

@@ -228,7 +228,8 @@ impl SectionMeshes {
             Ok(Some(QuadLayer {
                 mesh,
                 ends: layer.groups.map(|group| {
-                    u16::try_from(group.end).expect("fewer quads than six faces of a section's blocks")
+                    u16::try_from(group.end)
+                        .expect("fewer quads than six faces of a section's blocks")
                 }),
                 block: MeshSink::quad_block(sink, mesh),
             }))
@@ -1070,7 +1071,8 @@ fn cull_columns<'c>(
                     continue;
                 }
                 if frame.expand {
-                    let (draws, quads) = melon_render::cull::expand::layer_draws(&layer.ends, shown);
+                    let (draws, quads) =
+                        melon_render::cull::expand::layer_draws(&layer.ends, shown);
                     if draws > 0 {
                         let draw = SectionDraw::new(
                             section.slot,
@@ -1119,7 +1121,10 @@ fn cull_columns<'c>(
                 } else {
                     let quads = TranslucentId(mesh as usize);
                     let order = IndexMeshId(indices as usize);
-                    (TerrainMesh::Compact { quads, order }, 0..(count & !COMPACT) / 4)
+                    (
+                        TerrainMesh::Compact { quads, order },
+                        0..(count & !COMPACT) / 4,
+                    )
                 };
                 let draw = ChunkDraw {
                     mesh,
@@ -1490,8 +1495,8 @@ impl BlockEntityMeshes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ops::Range;
     use melon_core::util::xorshift::XorShift;
+    use std::ops::Range;
 
     #[test]
     fn draw_keys_order_like_distance_then_index() {

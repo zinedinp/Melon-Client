@@ -15,10 +15,10 @@ use crate::culling::occlusion::SectionPos;
 use crate::culling::visgraph::{self, VisibilitySet};
 use crate::fluid::{self, FluidSprites};
 use crate::mesh::{TerrainQuad, WorldVertex as Vertex};
+use crate::smooth_light::{LightCache, flat_corners, smooth_corners};
 pub use crate::sort_state::SortState;
 use crate::sort_state::quad_centroid;
 pub use crate::translucent_quad::{FluidFace, TranslucentQuad};
-use crate::smooth_light::{LightCache, flat_corners, smooth_corners};
 
 /// A chunk and the eight around it.
 pub struct Neighborhood<'a> {
@@ -391,7 +391,13 @@ impl TranslucentBuilder {
 
     /// A block face, from the section's corner (`local_y` its bottom), as
     /// `SectionCompiler` places them.
-    fn block(&mut self, models: &BlockModels, quad: TerrainQuad, local_y: i32, cardinal: &[f32; 6]) {
+    fn block(
+        &mut self,
+        models: &BlockModels,
+        quad: TerrainQuad,
+        local_y: i32,
+        cardinal: &[f32; 6],
+    ) {
         let vertices = models.quad_vertices(quad, [0, -local_y, 0], cardinal);
         if self.compact {
             self.centroids.push(quad_centroid(&vertices));
@@ -1434,7 +1440,15 @@ mod tests {
     fn vertex_bits(vertices: &[Vertex]) -> Vec<VertexBits> {
         vertices
             .iter()
-            .map(|v| (v.pos.map(f32::to_bits), v.uv.map(f32::to_bits), v.color, v.light, v.face))
+            .map(|v| {
+                (
+                    v.pos.map(f32::to_bits),
+                    v.uv.map(f32::to_bits),
+                    v.color,
+                    v.light,
+                    v.face,
+                )
+            })
             .collect()
     }
 
@@ -1524,7 +1538,10 @@ mod tests {
                         .flat_map(|&w| [w & 0xFFFF, w >> 16])
                         .take(n as usize)
                         .collect();
-                    assert_eq!(crate::mesh::quads_of_index_list(&a.indices, n * 4), unpacked);
+                    assert_eq!(
+                        crate::mesh::quads_of_index_list(&a.indices, n * 4),
+                        unpacked
+                    );
                 }
                 tested += a.quad_count();
             }

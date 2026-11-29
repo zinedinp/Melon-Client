@@ -4,14 +4,14 @@
 mod pipelines;
 
 use melon_base::gfx::{device, features, instance, residency};
-pub(super) use pipelines::{RenderPasses, attachments};
 #[cfg(test)]
 pub(super) use pipelines::create_render_passes;
+pub(super) use pipelines::{RenderPasses, attachments};
 mod resources;
 
 use crate::{
-    MAX_FRAMES_IN_FLIGHT, Renderer, post::blur, choose_surface_format, find_depth_format,
-    memory::mesh_arena,
+    MAX_FRAMES_IN_FLIGHT, Renderer, choose_surface_format, find_depth_format, memory::mesh_arena,
+    post::blur,
 };
 use ash::vk;
 use image::RgbaImage;
@@ -81,21 +81,25 @@ impl Renderer {
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
         let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
 
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let depth_format = unsafe { find_depth_format(&instance, gpu.physical) }?;
-        let surface_format = choose_surface_format(&surface_loader, gpu.physical, surface)?.format;
+        // The config waits for the formats; there is no swapchain before the
+        // first acquire.
+        // SAFETY: `surface` is the instance's, outlives the presenter (dropped
+        // first in `Drop`), and `device_pick` chose a family that presents to it.
+        let mut presenter = unsafe {
+            majestix_vk::Presenter::new(&layer, &entry, surface, &ring, Default::default())
+        }?;
+        let depth_format = find_depth_format(&layer)?;
+        let surface_format = choose_surface_format(&presenter)?.format;
         // Full HDR's scene: 16-bit float, which every device draws, blends and samples.
         let hdr_scene = cfg!(feature = "hdr") && hdr_scene && {
             let wanted = vk::FormatFeatureFlags::COLOR_ATTACHMENT
                 | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND
                 | vk::FormatFeatureFlags::SAMPLED_IMAGE
                 | vk::FormatFeatureFlags::TRANSFER_SRC;
-            // SAFETY: `instance` is live, and the physical device is its own.
-            unsafe {
-                instance.get_physical_device_format_properties(gpu.physical, HDR_SCENE_FORMAT)
-            }
-            .optimal_tiling_features
-            .contains(wanted)
+            layer
+                .format_properties(HDR_SCENE_FORMAT)
+                .optimal_tiling_features
+                .contains(wanted)
         };
         let scene_format = if hdr_scene {
             melon_base::info!("renderer: full HDR, the scene in {HDR_SCENE_FORMAT:?}");
@@ -123,11 +127,10 @@ impl Renderer {
             None
         };
         // Level 0 of its pyramid is read from the depth buffer.
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let depth_readable =
-            unsafe { instance.get_physical_device_format_properties(gpu.physical, depth_format) }
-                .optimal_tiling_features
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE);
+        let depth_readable = layer
+            .format_properties(depth_format)
+            .optimal_tiling_features
+            .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE);
         // The culled draws are counted on the GPU.
         let occlusion = if features.draw_count()
             && layer.has_draw_indirect_count()
@@ -135,7 +138,10 @@ impl Renderer {
             && depth_readable
             && crate::cull::occlusion::wanted()
         {
-            Some(crate::cull::occlusion::Occlusion::new(&layer, MAX_FRAMES_IN_FLIGHT)?)
+            Some(crate::cull::occlusion::Occlusion::new(
+                &layer,
+                MAX_FRAMES_IN_FLIGHT,
+            )?)
         } else {
             None
         };
@@ -193,19 +199,11 @@ impl Renderer {
         };
         // What the presenter will grant, known before its first swapchain:
         // the post chains are loaded before the first frame.
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let can_copy = unsafe {
-            surface_loader.get_physical_device_surface_capabilities(gpu.physical, surface)
-        }?
-        .supported_usage_flags
-        .contains(vk::ImageUsageFlags::TRANSFER_SRC);
+        let can_copy =
+            vk::ImageUsageFlags::from_raw(presenter.capabilities()?.supported_usage_flags)
+                .contains(vk::ImageUsageFlags::TRANSFER_SRC);
         let swapchain = resources::swapchain(window_extent, scene_format, depth_format, can_copy);
-        // SAFETY: `surface` is the instance's, outlives the presenter (dropped
-        // first in `Drop`), and `device_pick` chose a family that presents to it.
-        #[cfg_attr(not(all(windows, feature = "hdr")), expect(unused_mut, reason = "only Windows adds DXGI"))]
-        let mut presenter = unsafe {
-            majestix_vk::Presenter::new(&layer, &entry, surface, &ring, swapchain.present_config())
-        }?;
+        presenter.set_config(swapchain.present_config());
         // HDR10+ to the display goes through a DXGI swapchain on the window.
         #[cfg(all(windows, feature = "hdr"))]
         if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
@@ -234,9 +232,6 @@ impl Renderer {
         };
         let mut renderer = Self {
             _teardown: teardown,
-            surface_loader,
-            surface,
-            physical_device: gpu.physical,
             layer: std::mem::ManuallyDrop::new(crate::Layer {
                 queue,
                 device: layer,

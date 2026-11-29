@@ -87,7 +87,12 @@ impl Screenshots {
     /// A frame was drawn: saves the shot once the renderer has it back
     /// (`take`), or gives up when nothing is on its way (`pending`, asked
     /// before taking).
-    pub fn end_frame(&mut self, game_dir: &Path, pending: bool, take: impl FnOnce() -> Option<Shot>) {
+    pub fn end_frame(
+        &mut self,
+        game_dir: &Path,
+        pending: bool,
+        take: impl FnOnce() -> Option<Shot>,
+    ) {
         if !self.waiting {
             return;
         }
@@ -307,12 +312,21 @@ fn save_hdr_png(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), Strin
         }
     }
     let average = sum / (width * height).max(1) as f64;
-    let tenths_of_milli = |nits: f64| ((nits * 10_000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32).to_be_bytes();
+    let tenths_of_milli = |nits: f64| {
+        ((nits * 10_000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32).to_be_bytes()
+    };
     let m = &hdr.mastering;
     let mut mdcv = Vec::with_capacity(24);
-    for xy in [m.primaries.red, m.primaries.green, m.primaries.blue, m.primaries.white] {
+    for xy in [
+        m.primaries.red,
+        m.primaries.green,
+        m.primaries.blue,
+        m.primaries.white,
+    ] {
         for v in [xy.x, xy.y] {
-            mdcv.extend_from_slice(&((v * 50_000.0).round().clamp(0.0, 65_535.0) as u16).to_be_bytes());
+            mdcv.extend_from_slice(
+                &((v * 50_000.0).round().clamp(0.0, 65_535.0) as u16).to_be_bytes(),
+            );
         }
     }
     mdcv.extend_from_slice(&tenths_of_milli(m.max_luminance));
@@ -326,9 +340,15 @@ fn save_hdr_png(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), Strin
     let png_error = |e: png::EncodingError| e.to_string();
     let mut writer = encoder.write_header().map_err(png_error)?;
     // BT.2020, PQ, RGB, full range.
-    writer.write_chunk(png::chunk::cICP, &[9, 16, 0, 1]).map_err(png_error)?;
-    writer.write_chunk(png::chunk::mDCV, &mdcv).map_err(png_error)?;
-    writer.write_chunk(png::chunk::cLLI, &clli).map_err(png_error)?;
+    writer
+        .write_chunk(png::chunk::cICP, &[9, 16, 0, 1])
+        .map_err(png_error)?;
+    writer
+        .write_chunk(png::chunk::mDCV, &mdcv)
+        .map_err(png_error)?;
+    writer
+        .write_chunk(png::chunk::cLLI, &clli)
+        .map_err(png_error)?;
     writer.write_image_data(&data).map_err(png_error)?;
     writer.finish().map_err(png_error)
 }
@@ -431,10 +451,14 @@ mod tests {
         let file = save(&dir, shot).unwrap();
         assert_eq!(file.extension().unwrap(), "png");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "one file");
-        let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&file).unwrap()));
+        let decoder =
+            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&file).unwrap()));
         let reader = decoder.read_info().unwrap();
         assert_eq!(reader.info().bit_depth, png::BitDepth::Sixteen);
-        assert!(reader.info().coding_independent_code_points.is_some(), "HDR10");
+        assert!(
+            reader.info().coding_independent_code_points.is_some(),
+            "HDR10"
+        );
         // Nothing asked for: vanilla's PNG all the same.
         let none = ScreenshotFiles {
             hdr_png: false,
@@ -447,9 +471,10 @@ mod tests {
             files: none,
         };
         let file = save(&dir, shot).unwrap();
-        let reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&file).unwrap()))
-            .read_info()
-            .unwrap();
+        let reader =
+            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&file).unwrap()))
+                .read_info()
+                .unwrap();
         assert_eq!(reader.info().bit_depth, png::BitDepth::Eight);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -469,8 +494,18 @@ mod tests {
         };
         // The HDR PNG first, beside the SDR one as `.hdr.png`.
         let hdr_png = save(&dir, shot).unwrap();
-        assert!(hdr_png.to_string_lossy().ends_with(".hdr.png"), "{}", hdr_png.display());
-        let png = dir.join(hdr_png.file_name().unwrap().to_string_lossy().replace(".hdr.png", ".png"));
+        assert!(
+            hdr_png.to_string_lossy().ends_with(".hdr.png"),
+            "{}",
+            hdr_png.display()
+        );
+        let png = dir.join(
+            hdr_png
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .replace(".hdr.png", ".png"),
+        );
         assert!(png.exists(), "the SDR PNG beside it");
         // HDR10: PQ codes of 160 cd/m², and the chunks that say so.
         let decoder = png::Decoder::new(std::io::BufReader::new(
@@ -480,7 +515,8 @@ mod tests {
         let info = reader.info();
         assert!(info.coding_independent_code_points.is_some(), "cICP");
         assert_eq!(
-            info.content_light_level.map(|c| (c.max_content_light_level, c.max_frame_average_light_level)),
+            info.content_light_level
+                .map(|c| (c.max_content_light_level, c.max_frame_average_light_level)),
             Some((1_600_000, 1_000_000))
         );
         assert_eq!(

@@ -236,11 +236,7 @@ impl Post {
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
-    ///
-    /// # Safety
-    ///
-    /// `compiled` is valid SPIR-V that reads the blit's set.
-    pub unsafe fn set_blit(
+    pub fn set_blit(
         &mut self,
         render_pass: &majestix_vk::Pass,
         compiled: Option<&Compiled>,
@@ -258,9 +254,6 @@ impl Post {
         let Some(compiled) = compiled else {
             return Ok(());
         };
-        let bytes =
-            |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
-        let (vert, frag) = (bytes(&compiled.vertex), bytes(&compiled.fragment));
         let blend = vk::PipelineColorBlendAttachmentState::default()
             .color_write_mask(
                 vk::ColorComponentFlags::R
@@ -274,25 +267,22 @@ impl Post {
             .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE)
             .alpha_blend_op(vk::BlendOp::ADD);
-        // SAFETY: the caller's promise.
-        let pass = unsafe {
-            pipeline::PipelineDesc {
-                vert: &vert,
-                frag: &frag,
-                push_constant_size: 0,
-                push_stages: vk::ShaderStageFlags::empty(),
-                vertex_stride: 0,
-                attributes: &[],
-                instance: None,
-                used_locations: None,
-                cull: vk::CullModeFlags::NONE,
-                depth: pipeline::depth_disabled(),
-                blend,
-                extra_sets: &[],
-                depth_bias: None,
-            }
-            .build(&own.device, render_pass, own.sampler_layouts[1])
-        }?;
+        let pass = pipeline::PipelineDesc {
+            vert: &compiled.vertex,
+            frag: &compiled.fragment,
+            push_constant_size: 0,
+            push_stages: vk::ShaderStageFlags::empty(),
+            vertex_stride: 0,
+            attributes: &[],
+            instance: None,
+            used_locations: None,
+            cull: vk::CullModeFlags::NONE,
+            depth: pipeline::depth_disabled(),
+            blend,
+            extra_sets: &[],
+            depth_bias: None,
+        }
+        .build(&own.device, render_pass, own.sampler_layouts[1])?;
         self.blit = Some(pass);
         self.make_blit_set()
     }
@@ -604,14 +594,13 @@ impl Post {
         }
     }
 
-    /// Gives up everything, waiting for the device first.
+    /// Gives up everything: retired, so frames in flight keep what they read.
     pub fn destroy(&mut self) {
         self.clear_chains();
         self.release_sized();
         let Some(own) = self.own.take() else {
             return;
         };
-        let _ = own.device.wait_idle();
         if let Some(blit) = self.blit.take() {
             blit.retire(&own.device);
         }
@@ -771,13 +760,10 @@ fn create_pipeline(
     compiled: &Compiled,
 ) -> anyhow::Result<Pipeline> {
     let device = &own.device;
-    // SAFETY: shaderc's SPIR-V of the pass's shaders, compiled for Vulkan.
-    let (vert, frag) = unsafe {
-        (
-            device.create_shader_module(&compiled.vertex),
-            device.create_shader_module(&compiled.fragment),
-        )
-    };
+    let (vert, frag) = (
+        device.create_shader(&compiled.vertex),
+        device.create_shader(&compiled.fragment),
+    );
     let (vert, frag) = match (vert, frag) {
         (Ok(vert), Ok(frag)) => (vert, frag),
         (Ok(made), Err(e)) | (Err(e), Ok(made)) => {
@@ -1058,4 +1044,3 @@ pub(crate) const COLOR_LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceL
     base_array_layer: 0,
     layer_count: 1,
 };
-

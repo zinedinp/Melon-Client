@@ -4,8 +4,7 @@
 use ash::vk;
 
 use crate::{
-    DepthImage, FrameWaits, Frames, SkyCube, Swapchain, Textures,
-    create_sampler, pipeline,
+    DepthImage, FrameWaits, Frames, SkyCube, Swapchain, Textures, create_sampler, pipeline,
 };
 use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;

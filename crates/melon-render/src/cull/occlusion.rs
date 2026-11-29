@@ -15,15 +15,15 @@ use ash::vk;
 use majestix_vk::{
     Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Image,
     ImageBarrier, ImageDesc, ImageView, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout,
-    Recording, Sampler, Scope, Shader, ViewDesc, Write,
+    Recording, Sampler, Scope, Shader, Spirv, ViewDesc, Write,
 };
 
 use crate::vk_util::create_sampler;
 
-const HIZ_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hiz.comp.spv"));
-const SELECT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/occlusion_select.comp.spv"));
-const CULL_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/occlusion.comp.spv"));
-const COMPACT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compact.comp.spv"));
+const HIZ_SPV: Spirv = melon_base::built_shader!("hiz.comp");
+const SELECT_SPV: Spirv = melon_base::built_shader!("occlusion_select.comp");
+const CULL_SPV: Spirv = melon_base::built_shader!("occlusion.comp");
+const COMPACT_SPV: Spirv = melon_base::built_shader!("compact.comp");
 
 /// `occlusion.comp`'s threads per group.
 const DRAWS_PER_GROUP: u32 = 64;
@@ -151,11 +151,9 @@ fn pipeline_layout(
 fn compute_pipeline(
     device: &majestix_vk::Device,
     layout: PipelineLayout,
-    spirv: &[u8],
+    spirv: &Spirv,
 ) -> anyhow::Result<Pipeline> {
-    let words = ash::util::read_spv(&mut std::io::Cursor::new(spirv))?;
-    // SAFETY: the build script's SPIR-V of one of the culling's shaders.
-    let module = unsafe { device.create_shader_module(&words) }?;
+    let module = device.create_shader(spirv)?;
     let cache = melon_base::gfx::pipeline::cache::of(device);
     let pipeline = device.create_compute_pipeline(layout, Shader::main(module), cache);
     device.retire(module);
@@ -248,10 +246,10 @@ impl Occlusion {
             cull_layout,
             reduce_pipeline_layout,
             cull_pipeline_layout,
-            hiz: compute_pipeline(device, reduce_pipeline_layout, HIZ_SPV)?,
-            select: compute_pipeline(device, cull_pipeline_layout, SELECT_SPV)?,
-            cull: compute_pipeline(device, cull_pipeline_layout, CULL_SPV)?,
-            compact: compute_pipeline(device, cull_pipeline_layout, COMPACT_SPV)?,
+            hiz: compute_pipeline(device, reduce_pipeline_layout, &HIZ_SPV)?,
+            select: compute_pipeline(device, cull_pipeline_layout, &SELECT_SPV)?,
+            cull: compute_pipeline(device, cull_pipeline_layout, &CULL_SPV)?,
+            compact: compute_pipeline(device, cull_pipeline_layout, &COMPACT_SPV)?,
             sampler: create_sampler(
                 device,
                 vk::Filter::NEAREST,
@@ -379,7 +377,11 @@ impl Occlusion {
         for set in pyramid.reduce_sets {
             device.retire(set);
         }
-        for view in pyramid.levels.into_iter().chain([pyramid.whole, pyramid.depth]) {
+        for view in pyramid
+            .levels
+            .into_iter()
+            .chain([pyramid.whole, pyramid.depth])
+        {
             device.retire(view);
         }
         device.retire(pyramid.image);
@@ -441,7 +443,9 @@ impl Occlusion {
             buffer(5, buffers.runs),
             buffer(6, buffers.counts),
         ];
-        let set = self.device.create_descriptor_set(self.cull_layout, &writes)?;
+        let set = self
+            .device
+            .create_descriptor_set(self.cull_layout, &writes)?;
         if let Some((old, _)) = slot.replace((set, key)) {
             self.device.retire(old);
         }

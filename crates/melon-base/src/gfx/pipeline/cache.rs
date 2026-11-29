@@ -3,28 +3,25 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use ash::vk;
 use majestix_vk::PipelineCache;
 
-static CACHES: Mutex<Vec<(vk::Device, PipelineCache)>> = Mutex::new(Vec::new());
+/// A handle is live only on the device that made it, so the list needs no
+/// key.
+static CACHES: Mutex<Vec<PipelineCache>> = Mutex::new(Vec::new());
 
-fn caches() -> MutexGuard<'static, Vec<(vk::Device, PipelineCache)>> {
+fn caches() -> MutexGuard<'static, Vec<PipelineCache>> {
     CACHES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `device`'s cache, if one is installed.
 #[must_use]
 pub fn of(device: &majestix_vk::Device) -> Option<PipelineCache> {
-    let handle = device.raw().handle();
-    caches()
-        .iter()
-        .find(|&&(d, _)| d == handle)
-        .map(|&(_, c)| c)
+    caches().iter().copied().find(|c| device.is_live(c))
 }
 
 /// Keeps a cache the one [`of`] gives for its device, until dropped.
 pub struct Installed {
-    device: vk::Device,
+    cache: PipelineCache,
 }
 
 impl Installed {
@@ -32,16 +29,15 @@ impl Installed {
     /// cache only after dropping the guard: a stale one panics when used.
     #[must_use]
     pub fn new(device: &majestix_vk::Device, cache: PipelineCache) -> Self {
-        let handle = device.raw().handle();
         let mut caches = caches();
-        caches.retain(|&(d, _)| d != handle);
-        caches.push((handle, cache));
-        Self { device: handle }
+        caches.retain(|c| !device.is_live(c));
+        caches.push(cache);
+        Self { cache }
     }
 }
 
 impl Drop for Installed {
     fn drop(&mut self) {
-        caches().retain(|&(d, _)| d != self.device);
+        caches().retain(|&c| c != self.cache);
     }
 }

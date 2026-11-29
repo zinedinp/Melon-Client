@@ -15,11 +15,11 @@
 //! list, sorted far to near (vanilla's sorted index buffers), so a sort
 //! uploads only that. Vertex meshes (lava) always take the per-draw path.
 
+use crate::pass::scene::ScenePass;
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, RenderLayer, Renderer, TerrainMesh, WorldDraw,
 };
-use crate::pass::scene::ScenePass;
 use ash::vk;
 use glam::{Mat4, Vec3};
 use majestix_vk::{Buffer, InPass, PipelineLayout};
@@ -215,7 +215,7 @@ impl Renderer {
             ) else {
                 continue;
             };
-            let Some(set) = compact.pair(quads.raw(), orders.raw()) else {
+            let Some(set) = compact.pair(quads, orders) else {
                 continue;
             };
             ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
@@ -223,7 +223,7 @@ impl Renderer {
             ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
         // Set 4 holds other buffers now than the terrain's quads.
-        self.recording.quads.set(vk::Buffer::null());
+        self.recording.quads.set(None);
         true
     }
 
@@ -236,9 +236,10 @@ impl Renderer {
         view_proj: Mat4,
         light: &DrawLight,
     ) -> bool {
-        let (Some(indirect), Some(pass)) =
-            (&self.cull.indirect, &self.pipelines.translucent_terrain_indirect)
-        else {
+        let (Some(indirect), Some(pass)) = (
+            &self.cull.indirect,
+            &self.pipelines.translucent_terrain_indirect,
+        ) else {
             return false;
         };
         if !indirect.sorted_ready() || indirect.sorted_compact() {
@@ -356,8 +357,10 @@ impl Renderer {
         }: Run,
         packed: Option<(u32, Phase)>,
     ) {
-        let (Some(indirect), Some(buffer)) = (&self.cull.indirect, self.memory.quad_meshes.block_buffer(block))
-        else {
+        let (Some(indirect), Some(buffer)) = (
+            &self.cull.indirect,
+            self.memory.quad_meshes.block_buffer(block),
+        ) else {
             return;
         };
         self.bind_quads(ip, layout, buffer);
@@ -385,7 +388,12 @@ impl Renderer {
                     stride,
                 );
             }
-            _ => ip.draw_indexed_indirect(commands, u64::from(first) * u64::from(stride), count, stride),
+            _ => ip.draw_indexed_indirect(
+                commands,
+                u64::from(first) * u64::from(stride),
+                count,
+                stride,
+            ),
         }
     }
 
@@ -445,10 +453,10 @@ impl Renderer {
 
     /// Binds mesh buffer `buffer` as the terrain shader's quads (set 4).
     fn bind_quads(&self, ip: &mut InPass<'_, '_>, layout: PipelineLayout, buffer: Buffer) {
-        if self.recording.quads.replace(buffer.raw()) == buffer.raw() {
+        if self.recording.quads.replace(Some(buffer)) == Some(buffer) {
             return;
         }
-        let Some(set) = self.memory.quad_sets.get(buffer.raw()) else {
+        let Some(set) = self.memory.quad_sets.get(buffer) else {
             return;
         };
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 4, &[set], &[]);

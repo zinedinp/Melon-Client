@@ -23,7 +23,8 @@ pub(crate) struct Memory {
     /// compact quads' orders).
     pub(crate) index_lists: mesh_arena::MeshArena<u32>,
     /// The translucent terrain's compact quads.
-    pub(crate) translucent_quads: mesh_arena::MeshArena<melon_world::translucent_quad::TranslucentQuad>,
+    pub(crate) translucent_quads:
+        mesh_arena::MeshArena<melon_world::translucent_quad::TranslucentQuad>,
     /// What their draws bind; `None` without multi-draws, or when turned off.
     pub(crate) compact: Option<compact::Compact>,
     /// Every baked block quad's corners, which terrain quads index.

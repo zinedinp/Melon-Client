@@ -31,19 +31,25 @@ impl Renderer {
     }
 
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.memory.textures.nearest_sampler).image_2d(rgba)?;
+        let made = self
+            .uploader(self.memory.textures.nearest_sampler)
+            .image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture sampled linearly (`blur: true` in its `.mcmeta`).
     pub fn load_texture_linear(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.memory.textures.linear_sampler).image_2d(rgba)?;
+        let made = self
+            .uploader(self.memory.textures.linear_sampler)
+            .image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture that repeats outside `0..1` (vanilla's `GL_REPEAT`).
     pub fn load_texture_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        let made = self.uploader(self.memory.textures.repeat_sampler).image_2d(rgba)?;
+        let made = self
+            .uploader(self.memory.textures.repeat_sampler)
+            .image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
@@ -87,7 +93,8 @@ impl Renderer {
             && level < target.mip_levels
             && !target.shared
         {
-            self.memory.textures
+            self.memory
+                .textures
                 .pending_updates
                 .push(texture_update::PendingUpdate {
                     image: target.image,
@@ -208,7 +215,9 @@ impl Renderer {
 
     /// Six equal-size faces in Vulkan order (+X, -X, +Y, -Y, +Z, -Z).
     pub fn load_cubemap(&mut self, faces: &[RgbaImage; 6]) -> anyhow::Result<CubeMapId> {
-        let (tex, init) = self.uploader(self.memory.textures.linear_sampler).cubemap(faces)?;
+        let (tex, init) = self
+            .uploader(self.memory.textures.linear_sampler)
+            .cubemap(faces)?;
         self.queue_init(init);
         self.memory.textures.cubemaps.push(tex);
         Ok(CubeMapId(self.memory.textures.cubemaps.len() - 1))
@@ -231,7 +240,11 @@ impl Renderer {
     /// Uploads a chunk's block faces; drawn like [`upload_mesh`](Self::upload_mesh)'s.
     pub fn upload_quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId> {
         let id = self.memory.quad_meshes.upload(quads)?;
-        if let Err(e) = self.memory.quad_sets.sync(self.memory.quad_meshes.handles()) {
+        if let Err(e) = self
+            .memory
+            .quad_sets
+            .sync(self.memory.quad_meshes.handles())
+        {
             self.memory.quad_meshes.free(id);
             return Err(e);
         }
@@ -314,28 +327,21 @@ impl Renderer {
         let mut failed = Vec::new();
         // What is replaced retires: frames in flight still draw with it.
         self.pipelines.ui.clear_pack(&self.layer.device);
-        // SAFETY: the pack's shaders, compiled to SPIR-V for the UI's sets.
-        unsafe {
-            for shader in shaders {
-                let bytes = |words: &[u32]| -> Vec<u8> {
-                    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-                };
-                let (vert, frag) = (bytes(&shader.vert), bytes(&shader.frag));
-                let built = crate::pipeline::ui::create_all(
-                    &self.layer.device,
-                    &self.passes.clear,
-                    self.pipelines.layout,
-                    self.gui_uniforms.set_layout(),
-                    crate::pipeline::ui::Shaders {
-                        vert: &vert,
-                        frag: &frag,
-                        inputs: Some(&shader.inputs),
-                    },
-                );
-                match built {
-                    Ok(passes) => self.pipelines.ui.pack[shader.program.index()] = Some(passes),
-                    Err(e) => failed.push((shader.program, e)),
-                }
+        for shader in shaders {
+            let built = crate::pipeline::ui::create_all(
+                &self.layer.device,
+                &self.passes.clear,
+                self.pipelines.layout,
+                self.gui_uniforms.set_layout(),
+                crate::pipeline::ui::Shaders {
+                    vert: &shader.vert,
+                    frag: &shader.frag,
+                    inputs: Some(&shader.inputs),
+                },
+            );
+            match built {
+                Ok(passes) => self.pipelines.ui.pack[shader.program.index()] = Some(passes),
+                Err(e) => failed.push((shader.program, e)),
             }
         }
         failed

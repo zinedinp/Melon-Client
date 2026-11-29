@@ -331,7 +331,11 @@ mod tests {
             keinbonus::half::to_f64(word as u16)
         };
         assert!(entry(15, 0) > 1.5, "a torch at night: {}", entry(15, 0));
-        assert!((entry(15, 15) - 1.0).abs() < 0.01, "daylight: {}", entry(15, 15));
+        assert!(
+            (entry(15, 15) - 1.0).abs() < 0.01,
+            "daylight: {}",
+            entry(15, 15)
+        );
         assert!((entry(0, 0) - 1.0).abs() < 1e-3, "darkness");
         assert_eq!(block_gain_table(&light, 1.0), NO_BLOCK_GAIN);
     }

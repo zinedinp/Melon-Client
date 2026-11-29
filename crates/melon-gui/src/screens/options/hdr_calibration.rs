@@ -46,7 +46,10 @@ impl HdrCalibrationScreen {
                     CalibrationButton::Pattern,
                     Button::sized("melon.options.hdr.calibrate.pattern", BUTTON_W, BUTTON_H),
                 )
-                .with_button(CalibrationButton::Done, Button::sized("gui.done", BUTTON_W, BUTTON_H)),
+                .with_button(
+                    CalibrationButton::Done,
+                    Button::sized("gui.done", BUTTON_W, BUTTON_H),
+                ),
             layout: HeaderFooter::DEFAULT,
             pending: Vec::new(),
         };
@@ -89,8 +92,12 @@ impl Screen for HdrCalibrationScreen {
     fn resize(&mut self, ctx: &ScreenContext) {
         let (width, height) = ctx.size();
         let y = self.layout.footer_button_y(height);
-        self.widgets
-            .centered_row(&[CalibrationButton::Pattern, CalibrationButton::Done], width, y, 8.0);
+        self.widgets.centered_row(
+            &[CalibrationButton::Pattern, CalibrationButton::Done],
+            width,
+            y,
+            8.0,
+        );
         self.slider.x = ((width - self.slider.w) / 2.0).floor();
         self.slider.y = y - BUTTON_H - 6.0;
     }
@@ -99,7 +106,8 @@ impl Screen for HdrCalibrationScreen {
         self.widgets.hover(x, y);
         self.slider.update_hover(x, y);
         if self.slider.drag(x) {
-            self.pending.push(self.option().set_step(self.slider.step()));
+            self.pending
+                .push(self.option().set_step(self.slider.step()));
         }
     }
 
@@ -109,7 +117,8 @@ impl Screen for HdrCalibrationScreen {
 
     fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
         if self.slider.press(x, y) == Some(true) {
-            self.pending.push(self.option().set_step(self.slider.step()));
+            self.pending
+                .push(self.option().set_step(self.slider.step()));
         }
         self.widgets
             .click(x, y)
@@ -149,7 +158,10 @@ impl Screen for HdrCalibrationScreen {
 
     fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         let lang = ctx.lang;
-        ui.title(lang.get("melon.options.hdr.calibrate.title"), self.layout.title_y());
+        ui.title(
+            lang.get("melon.options.hdr.calibrate.title"),
+            self.layout.title_y(),
+        );
         let hdr = ctx
             .hdr
             .output
@@ -162,9 +174,12 @@ impl Screen for HdrCalibrationScreen {
         } else {
             "melon.options.hdr.calibrate.sdr"
         };
-        ui.title_colored(lang.get(hint), self.layout.title_y() + LINE_HEIGHT + 4.0, GREY);
-        self.slider
-            .draw_labeled(ui, &self.option().label_in(ctx));
+        ui.title_colored(
+            lang.get(hint),
+            self.layout.title_y() + LINE_HEIGHT + 4.0,
+            GREY,
+        );
+        self.slider.draw_labeled(ui, &self.option().label_in(ctx));
         let pattern = value_label(
             lang,
             "melon.options.hdr.calibrate.pattern",
@@ -173,6 +188,8 @@ impl Screen for HdrCalibrationScreen {
                 HdrPattern::PaperWhite => "melon.options.hdr.paperWhite",
             }),
         );
-        self.widgets.draw_with(ui, |id| (id == CalibrationButton::Pattern).then(|| pattern.clone()));
+        self.widgets.draw_with(ui, |id| {
+            (id == CalibrationButton::Pattern).then(|| pattern.clone())
+        });
     }
 }

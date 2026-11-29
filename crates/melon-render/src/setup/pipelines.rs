@@ -142,28 +142,22 @@ pub(super) fn create(
     Ok(Pipelines {
         layout: layouts.texture,
         ui: pipeline::ui::UiPipelines {
-            // SAFETY: the build script's UI shaders, which read these sets.
-            built_in: unsafe {
-                pipeline::ui::create_all(
-                    device,
-                    render_pass,
-                    texture,
-                    layouts.gui,
-                    pipeline::ui::BUILT_IN,
-                )
-            }?,
+            built_in: pipeline::ui::create_all(
+                device,
+                render_pass,
+                texture,
+                layouts.gui,
+                pipeline::ui::BUILT_IN,
+            )?,
             pack: [None, None, None],
-            // SAFETY: as above.
-            glint: unsafe {
-                pipeline::ui::create(
-                    device,
-                    render_pass,
-                    texture,
-                    layouts.gui,
-                    melon_base::gfx::quad::BlendMode::Alpha,
-                    pipeline::ui::GLINT,
-                )
-            }?,
+            glint: pipeline::ui::create(
+                device,
+                render_pass,
+                texture,
+                layouts.gui,
+                melon_base::gfx::quad::BlendMode::Alpha,
+                pipeline::ui::GLINT,
+            )?,
         },
         sky: pipeline::sky::create(device, render_pass, texture)?,
         solid: world(Mode::Solid)?,

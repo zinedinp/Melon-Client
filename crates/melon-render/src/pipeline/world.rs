@@ -3,44 +3,35 @@
 use ash::vk;
 
 use super::{Pass, PipelineDesc};
-use majestix_vk::DescriptorSetLayout;
+use majestix_vk::{DescriptorSetLayout, Spirv};
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
 
-const VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world.vert.spv"));
-const INDIRECT_VERT_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_indirect.vert.spv"));
-const WEATHER_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/weather.vert.spv"));
-const LINES_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lines.vert.spv"));
-const PARTICLE_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/particle.vert.spv"));
-const TERRAIN_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.vert.spv"));
-const TRANSLUCENT_VERT_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/translucent.vert.spv"));
-const TERRAIN_INDIRECT_VERT_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/terrain_indirect.vert.spv"));
-const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world.frag.spv"));
-const SCROLL_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_scroll.frag.spv"));
-const SKY_DISC_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skydisc.vert.spv"));
-const SKY_DISC_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skydisc.frag.spv"));
-const CELESTIAL_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_celestial.frag.spv"));
-const LIGHTNING_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_lightning.frag.spv"));
-const SKY_GLOW_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_sky_glow.frag.spv"));
+const VERT_SPV: Spirv = melon_base::built_shader!("world.vert");
+const INDIRECT_VERT_SPV: Spirv = melon_base::built_shader!("world_indirect.vert");
+const WEATHER_VERT_SPV: Spirv = melon_base::built_shader!("weather.vert");
+const LINES_VERT_SPV: Spirv = melon_base::built_shader!("lines.vert");
+const PARTICLE_VERT_SPV: Spirv = melon_base::built_shader!("particle.vert");
+const TERRAIN_VERT_SPV: Spirv = melon_base::built_shader!("terrain.vert");
+const TRANSLUCENT_VERT_SPV: Spirv = melon_base::built_shader!("translucent.vert");
+const TERRAIN_INDIRECT_VERT_SPV: Spirv = melon_base::built_shader!("terrain_indirect.vert");
+const FRAG_SPV: Spirv = melon_base::built_shader!("world.frag");
+const SCROLL_FRAG_SPV: Spirv = melon_base::built_shader!("world_scroll.frag");
+const SKY_DISC_VERT_SPV: Spirv = melon_base::built_shader!("skydisc.vert");
+const SKY_DISC_FRAG_SPV: Spirv = melon_base::built_shader!("skydisc.frag");
+const CELESTIAL_FRAG_SPV: Spirv = melon_base::built_shader!("world_celestial.frag");
+const LIGHTNING_FRAG_SPV: Spirv = melon_base::built_shader!("world_lightning.frag");
+const SKY_GLOW_FRAG_SPV: Spirv = melon_base::built_shader!("world_sky_glow.frag");
 /// `world.frag` without `discard`.
-const SOLID_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_solid.frag.spv"));
-const CUTOUT_TERRAIN_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_cutout_terrain.frag.spv"));
-const CRUMBLING_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_crumbling.frag.spv"));
-const WEATHER_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_weather.frag.spv"));
-const CLOUDS_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_clouds.frag.spv"));
-const OUTLINE_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_outline.frag.spv"));
-const WATER_MASK_FRAG_SPV: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/world_water_mask.frag.spv"));
-const GLINT_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/world_glint.frag.spv"));
+const SOLID_FRAG_SPV: Spirv = melon_base::built_shader!("world_solid.frag");
+const CUTOUT_TERRAIN_FRAG_SPV: Spirv = melon_base::built_shader!("world_cutout_terrain.frag");
+const CRUMBLING_FRAG_SPV: Spirv = melon_base::built_shader!("world_crumbling.frag");
+const WEATHER_FRAG_SPV: Spirv = melon_base::built_shader!("world_weather.frag");
+const CLOUDS_FRAG_SPV: Spirv = melon_base::built_shader!("world_clouds.frag");
+const OUTLINE_FRAG_SPV: Spirv = melon_base::built_shader!("world_outline.frag");
+const WATER_MASK_FRAG_SPV: Spirv = melon_base::built_shader!("world_water_mask.frag");
+const GLINT_FRAG_SPV: Spirv = melon_base::built_shader!("world_glint.frag");
 
 /// `mat4 view_proj`, `vec4 ambient`, `vec4 params` (sky light RGB, gamma), and the rest of the
 /// push block.
@@ -556,7 +547,12 @@ pub fn create(
     };
     let quad_sets = [layouts.table, layouts.draws, layouts.globals, layouts.table];
     let glint_sets = [descriptor_set_layout, layouts.draws, layouts.globals];
-    let compact_sets = [layouts.compact.0, layouts.draws, layouts.globals, layouts.compact.1];
+    let compact_sets = [
+        layouts.compact.0,
+        layouts.draws,
+        layouts.globals,
+        layouts.compact.1,
+    ];
     let extra_sets: &[DescriptorSetLayout] = match (mode, geometry) {
         (Mode::Glint, Geometry::Vertices) => &glint_sets,
         (
@@ -566,51 +562,46 @@ pub fn create(
         (_, Geometry::Quads { .. }) => &quad_sets,
         (_, Geometry::Compact) => &compact_sets,
     };
-    // SAFETY: the build script's world shaders, which read these sets.
-    unsafe {
-        PipelineDesc {
-            vert,
-            frag: match mode {
-                Mode::Solid => SOLID_FRAG_SPV,
-                Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => {
-                    CUTOUT_TERRAIN_FRAG_SPV
-                }
-                Mode::Clouds => CLOUDS_FRAG_SPV,
-                Mode::Weather => WEATHER_FRAG_SPV,
-                Mode::SkyDisc => SKY_DISC_FRAG_SPV,
-                Mode::Celestial => CELESTIAL_FRAG_SPV,
-                Mode::Lightning => LIGHTNING_FRAG_SPV,
-                Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
-                Mode::Crumbling => CRUMBLING_FRAG_SPV,
-                Mode::Outline => OUTLINE_FRAG_SPV,
-                Mode::WaterMask => WATER_MASK_FRAG_SPV,
-                Mode::Glint => GLINT_FRAG_SPV,
-                Mode::EnergySwirl | Mode::Scrolled => SCROLL_FRAG_SPV,
-                _ => FRAG_SPV,
-            },
-            push_constant_size: PUSH_CONSTANT_SIZE,
-            push_stages: PUSH_STAGES,
-            vertex_stride: vertex_stride as u32,
-            attributes,
-            instance,
-            // `weather.vert` leaves the template's colour unread.
-            used_locations: (mode == Mode::Weather).then_some(&[0, 1, 3][..]),
-            cull,
-            depth,
-            blend,
-            extra_sets,
-            depth_bias: match mode {
-                Mode::Crumbling => Some((40.0, 3.0)),
-                // Vanilla's `DepthStencilState(GREATER_THAN_OR_EQUAL, true, 1, 1)`.
-                Mode::LinesDepthBias => Some((1.0, 1.0)),
-                // Only text is offset; entities, cutout terrain and the glint
-                // over them have none, as vanilla (`DepthStencilState.DEFAULT`).
-                // A slope bias pulled faces seen edge-on (a box's inner sides
-                // under armor or leaves) through the faces they meet.
-                Mode::Text => Some((16.0, 2.0)),
-                _ => None,
-            },
-        }
-        .build(device, pass, descriptor_set_layout)
+    PipelineDesc {
+        vert: &vert,
+        frag: &match mode {
+            Mode::Solid => SOLID_FRAG_SPV,
+            Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => CUTOUT_TERRAIN_FRAG_SPV,
+            Mode::Clouds => CLOUDS_FRAG_SPV,
+            Mode::Weather => WEATHER_FRAG_SPV,
+            Mode::SkyDisc => SKY_DISC_FRAG_SPV,
+            Mode::Celestial => CELESTIAL_FRAG_SPV,
+            Mode::Lightning => LIGHTNING_FRAG_SPV,
+            Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
+            Mode::Crumbling => CRUMBLING_FRAG_SPV,
+            Mode::Outline => OUTLINE_FRAG_SPV,
+            Mode::WaterMask => WATER_MASK_FRAG_SPV,
+            Mode::Glint => GLINT_FRAG_SPV,
+            Mode::EnergySwirl | Mode::Scrolled => SCROLL_FRAG_SPV,
+            _ => FRAG_SPV,
+        },
+        push_constant_size: PUSH_CONSTANT_SIZE,
+        push_stages: PUSH_STAGES,
+        vertex_stride: vertex_stride as u32,
+        attributes,
+        instance,
+        // `weather.vert` leaves the template's colour unread.
+        used_locations: (mode == Mode::Weather).then_some(&[0, 1, 3][..]),
+        cull,
+        depth,
+        blend,
+        extra_sets,
+        depth_bias: match mode {
+            Mode::Crumbling => Some((40.0, 3.0)),
+            // Vanilla's `DepthStencilState(GREATER_THAN_OR_EQUAL, true, 1, 1)`.
+            Mode::LinesDepthBias => Some((1.0, 1.0)),
+            // Only text is offset; entities, cutout terrain and the glint
+            // over them have none, as vanilla (`DepthStencilState.DEFAULT`).
+            // A slope bias pulled faces seen edge-on (a box's inner sides
+            // under armor or leaves) through the faces they meet.
+            Mode::Text => Some((16.0, 2.0)),
+            _ => None,
+        },
     }
+    .build(device, pass, descriptor_set_layout)
 }

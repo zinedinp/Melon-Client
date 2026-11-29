@@ -167,16 +167,36 @@ mod tests {
         assert!(bench.hold.is_none());
         assert!(bench.render_distance.is_none());
         assert!(bench.hdr.is_none());
-        let Ok(Command::Play(hdr)) = parse(&args(&["melon", "--bench", "--hdr", "hdr10", "--hdr-mode", "full"])) else {
+        let Ok(Command::Play(hdr)) = parse(&args(&[
+            "melon",
+            "--bench",
+            "--hdr",
+            "hdr10",
+            "--hdr-mode",
+            "full",
+        ])) else {
             panic!("expected Play");
         };
         let run = hdr.bench.and_then(|b| b.hdr).expect("hdr");
         assert_eq!(
             (run.output, run.mode),
-            (melon_settings::options::HdrOutput::Hdr10, melon_settings::options::HdrMode::Full)
+            (
+                melon_settings::options::HdrOutput::Hdr10,
+                melon_settings::options::HdrMode::Full
+            )
         );
         assert!(parse(&args(&["melon", "--bench", "--hdr", "dolby"])).is_err());
-        assert!(parse(&args(&["melon", "--bench", "--hdr", "hdr10", "--hdr-mode", "x"])).is_err());
+        assert!(
+            parse(&args(&[
+                "melon",
+                "--bench",
+                "--hdr",
+                "hdr10",
+                "--hdr-mode",
+                "x"
+            ]))
+            .is_err()
+        );
         let Ok(Command::Play(near)) =
             parse(&args(&["melon", "--bench", "--render-distance", "10"]))
         else {

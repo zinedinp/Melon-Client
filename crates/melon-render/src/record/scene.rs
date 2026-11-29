@@ -4,12 +4,12 @@
 mod terrain;
 
 use crate::Blending;
+use crate::pass::scene::ScenePass;
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     LineStyle, MeshId, RenderLayer, Renderer, SceneFrame, Sky, SkyKind, WeatherDraw, WorldDraw,
     memory::globals, memory::mesh_arena, pipeline,
 };
-use crate::pass::scene::ScenePass;
 use ash::vk;
 use glam::{Mat4, Vec3};
 use majestix_vk::{Buffer, DescriptorSet, InPass, PipelineLayout};
@@ -290,7 +290,14 @@ impl Renderer {
         for entity in scene.entities.iter().filter(|e| e.layer == layer) {
             if self.bind_world_pass_once(ip, entity.atlas, mode, &mut bound) {
                 let mvp = view_proj * world.relative_to(entity.model, entity.origin);
-                self.draw_world_mesh(ip, pass.layout, entity.mesh, (mvp, Vec3::ZERO), &light, None);
+                self.draw_world_mesh(
+                    ip,
+                    pass.layout,
+                    entity.mesh,
+                    (mvp, Vec3::ZERO),
+                    &light,
+                    None,
+                );
             }
         }
         if layer == RenderLayer::Shadows {
@@ -375,7 +382,7 @@ impl Renderer {
             );
             let cube = self.memory.sky_cube.0;
             ip.bind_vertex_buffers(0, &[(cube, 0)]);
-            self.recording.vertex_buffer.set(cube.raw());
+            self.recording.vertex_buffer.set(Some(cube));
             ip.bind_descriptor_sets(GRAPHICS, sky_pass.layout, 0, &[texture.set], &[]);
             ip.draw(pipeline::sky::CUBE_VERTICES.len() as u32, 1, 0, 0);
         }
@@ -577,7 +584,12 @@ impl Renderer {
 
     /// Binds `pass` with `sets` from set 0, this frame's globals (set 3)
     /// and the shared quad indices.
-    fn bind_textured(&self, ip: &mut InPass<'_, '_>, pass: &pipeline::Pass, sets: &[DescriptorSet]) {
+    fn bind_textured(
+        &self,
+        ip: &mut InPass<'_, '_>,
+        pass: &pipeline::Pass,
+        sets: &[DescriptorSet],
+    ) {
         ip.bind_pipeline(pass.pipeline);
         self.recording.forget_pushes();
         ip.bind_descriptor_sets(GRAPHICS, pass.layout, 0, sets, &[]);
@@ -593,8 +605,10 @@ impl Renderer {
         atlas: TextureId,
         mode: Mode,
     ) -> bool {
-        let (Some(texture), Some(table)) = (self.memory.textures.list.get(atlas.0), &self.memory.quad_table)
-        else {
+        let (Some(texture), Some(table)) = (
+            self.memory.textures.list.get(atlas.0),
+            &self.memory.quad_table,
+        ) else {
             return false;
         };
         let pass = match mode {
@@ -622,7 +636,7 @@ impl Renderer {
             | Mode::LinesNoDepthWrite => return false,
         };
         self.bind_textured(ip, pass, &[texture.set, table.set]);
-        self.recording.quads.set(vk::Buffer::null());
+        self.recording.quads.set(None);
         true
     }
 
@@ -703,7 +717,7 @@ impl Renderer {
 
     /// Binds `buffer` as the vertex buffer unless it already is.
     pub(crate) fn bind_vertices(&self, ip: &mut InPass<'_, '_>, buffer: Buffer) {
-        if self.recording.vertex_buffer.replace(buffer.raw()) != buffer.raw() {
+        if self.recording.vertex_buffer.replace(Some(buffer)) != Some(buffer) {
             ip.bind_vertex_buffers(0, &[(buffer, 0)]);
         }
     }

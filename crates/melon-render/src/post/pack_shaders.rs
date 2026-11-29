@@ -90,8 +90,8 @@ pub fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> {
                     .map(|(text, _)| text)
                     .ok_or_else(|| anyhow::anyhow!("core/{} missing", pipeline.shader))
             };
-            let compile = |stage| -> anyhow::Result<Vec<u32>> {
-                shaders::compile(
+            let compile = |stage| -> anyhow::Result<majestix_vk::Spirv<'static>> {
+                crate::post::shader::compile_spirv(
                     assets_root,
                     pipeline.shader,
                     stage,
@@ -103,7 +103,7 @@ pub fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> {
             let vert = compile(Stage::Vertex)?;
             Ok(GuiShader {
                 program: pipeline.program,
-                inputs: shaders::input_locations(&vert),
+                inputs: shaders::input_locations(&vert.words()),
                 vert,
                 frag: compile(Stage::Fragment)?,
             })
@@ -125,10 +125,10 @@ fn compile_one(assets_root: &Path, pipeline: &Pipeline) -> anyhow::Result<Option
             "{stage} missing (also from assets/minecraft/shaders: run Prepare in the launcher)"
         )
     };
-    let (vert, _) = vert.ok_or_else(|| missing("der Vertex-Shader"))?;
-    let (frag, _) = frag.ok_or_else(|| missing("der Fragment-Shader"))?;
+    let (vert, _) = vert.ok_or_else(|| missing("the vertex shader"))?;
+    let (frag, _) = frag.ok_or_else(|| missing("the fragment shader"))?;
     let compile = |stage, source: &str| {
-        shaders::compile(
+        crate::post::shader::compile_spirv(
             assets_root,
             &format!("core/{}", pipeline.shader),
             stage,
@@ -140,7 +140,7 @@ fn compile_one(assets_root: &Path, pipeline: &Pipeline) -> anyhow::Result<Option
     let vert = compile(Stage::Vertex, &vert)?;
     Ok(Some(GuiShader {
         program: pipeline.program,
-        inputs: shaders::input_locations(&vert),
+        inputs: shaders::input_locations(&vert.words()),
         vert,
         frag: compile(Stage::Fragment, &frag)?,
     }))

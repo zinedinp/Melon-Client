@@ -141,9 +141,12 @@ impl Renderer2d {
         // Uploads up to 1 MiB keep their buffer; none is under 64 KiB.
         let staging = Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
 
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let depth_format = unsafe { find_depth_format(&instance, gpu.physical) }?;
-        let surface_format = choose_surface_format(&surface_loader, gpu.physical, surface)?.format;
+        // SAFETY: `surface` is the instance's, outlives the presenter (dropped
+        // first in `Drop`), and `device::pick` chose a family that presents to it.
+        let presenter =
+            unsafe { Presenter::new(&layer, &entry, surface, &ring, present_config()) }?;
+        let depth_format = find_depth_format(&layer)?;
+        let surface_format = choose_surface_format(&presenter)?.format;
         let pass = Pass::new(
             &layer,
             &[Attachment::cleared(surface_format)],
@@ -157,22 +160,16 @@ impl Renderer2d {
         let gui = GuiUniforms::new(&layer, &queue, &ring, &white)?;
         let gui_layout = gui.set_layout();
         let pipelines = UiPipelines {
-            // SAFETY: the build script's UI shaders, which read these sets.
-            built_in: unsafe {
-                ui::create_all(&layer, &pass, texture_layout, gui_layout, ui::BUILT_IN)
-            }?,
+            built_in: ui::create_all(&layer, &pass, texture_layout, gui_layout, ui::BUILT_IN)?,
             pack: [None, None, None],
-            // SAFETY: as above.
-            glint: unsafe {
-                ui::create(
-                    &layer,
-                    &pass,
-                    texture_layout,
-                    gui_layout,
-                    BlendMode::Alpha,
-                    ui::GLINT,
-                )
-            }?,
+            glint: ui::create(
+                &layer,
+                &pass,
+                texture_layout,
+                gui_layout,
+                BlendMode::Alpha,
+                ui::GLINT,
+            )?,
         };
         let sampler = create_sampler(
             &layer,
@@ -181,10 +178,6 @@ impl Renderer2d {
             vk::SamplerAddressMode::CLAMP_TO_EDGE,
         )?;
         let vertices = UiVertices::new(&layer, &queue, &ring)?;
-        // SAFETY: `surface` is the instance's, outlives the presenter (dropped
-        // first in `Drop`), and `device::pick` chose a family that presents to it.
-        let presenter =
-            unsafe { Presenter::new(&layer, &entry, surface, &ring, present_config()) }?;
         // SAFETY: `entry` holds the loaded Vulkan loader.
         let loader_version = unsafe { entry.try_enumerate_instance_version() }
             .ok()
@@ -380,7 +373,8 @@ impl Renderer2d {
         let Some(acquired) = presenter.acquire(&frame, window)? else {
             return Ok(());
         };
-        if presenter.images() != self.swapchain.images.as_slice() || self.swapchain.targets.is_empty()
+        if presenter.images() != self.swapchain.images.as_slice()
+            || self.swapchain.targets.is_empty()
         {
             self.rebuild_targets(presenter)?;
         }

@@ -181,7 +181,8 @@ impl App {
         for line in display.lines() {
             melon_base::info!("{line}");
         }
-        let mut renderer = Renderer::new(&window, options.validation, config.hdr.wants_hdr_scene())?;
+        let mut renderer =
+            Renderer::new(&window, options.validation, config.hdr.wants_hdr_scene())?;
         reload::activate_packs(&assets, &config);
         reload::apply_gui_shaders(&mut renderer, &assets);
         reload::apply_post_chains(&mut renderer, &assets);

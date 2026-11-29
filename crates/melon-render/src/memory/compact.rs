@@ -59,7 +59,11 @@ unsafe impl numerobis::elem::Pod for Tables {}
 impl Tables {
     pub fn new(sprites: &FluidSprites) -> Self {
         Self {
-            sprites: [sprites.water_still, sprites.water_flow, sprites.water_overlay],
+            sprites: [
+                sprites.water_still,
+                sprites.water_flow,
+                sprites.water_overlay,
+            ],
             // As `R8G8B8A8_UNORM` converts: correctly rounded.
             unorm: std::array::from_fn(|c| c as f32 / 255.0),
         }
@@ -79,11 +83,14 @@ pub(crate) struct Compact {
     /// Set 1, once all three are there.
     pub set: Option<DescriptorSet>,
     /// Set 4 per (quad block, order block), by raw handle.
-    pairs: Vec<((vk::Buffer, vk::Buffer), DescriptorSet)>,
+    pairs: Vec<((Buffer, Buffer), DescriptorSet)>,
 }
 
 impl Compact {
-    pub fn new(device: &majestix_vk::Device, (tables_layout, meshes_layout): (DescriptorSetLayout, DescriptorSetLayout)) -> Self {
+    pub fn new(
+        device: &majestix_vk::Device,
+        (tables_layout, meshes_layout): (DescriptorSetLayout, DescriptorSetLayout),
+    ) -> Self {
         Self {
             device: device.clone(),
             tables_layout,
@@ -124,7 +131,11 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn set_sprites(&mut self, queue: &majestix_vk::Queue, sprites: &FluidSprites) -> anyhow::Result<()> {
+    pub fn set_sprites(
+        &mut self,
+        queue: &majestix_vk::Queue,
+        sprites: &FluidSprites,
+    ) -> anyhow::Result<()> {
         let buffer = self.upload(queue, std::slice::from_ref(&Tables::new(sprites)))?;
         if let Some(old) = self.tables.replace(buffer) {
             self.device.retire(old);
@@ -132,7 +143,11 @@ impl Compact {
         self.rebuild_set()
     }
 
-    fn upload<T: numerobis::elem::Pod>(&self, queue: &majestix_vk::Queue, data: &[T]) -> anyhow::Result<Buffer> {
+    fn upload<T: numerobis::elem::Pod>(
+        &self,
+        queue: &majestix_vk::Queue,
+        data: &[T],
+    ) -> anyhow::Result<Buffer> {
         let desc = BufferDesc {
             priority: Priority::High,
             ..BufferDesc::new(
@@ -150,7 +165,9 @@ impl Compact {
         };
         let writes = [table, uvs, tables].map(Descriptor::buffer);
         let writes: Vec<Write> = (0..).zip(writes).map(|(b, d)| Write::new(b, d)).collect();
-        let set = self.device.create_descriptor_set(self.tables_layout, &writes)?;
+        let set = self
+            .device
+            .create_descriptor_set(self.tables_layout, &writes)?;
         if let Some(old) = self.set.replace(set) {
             self.device.retire(old);
         }
@@ -163,11 +180,14 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn sync_pairs(&mut self, pairs: impl Iterator<Item = (Buffer, Buffer)>) -> anyhow::Result<()> {
+    pub fn sync_pairs(
+        &mut self,
+        pairs: impl Iterator<Item = (Buffer, Buffer)>,
+    ) -> anyhow::Result<()> {
         let device = &self.device;
         self.pairs.retain(|(_, set)| device.is_live(set));
         for (quads, order) in pairs {
-            let key = (quads.raw(), order.raw());
+            let key = (quads, order);
             if self.pairs.iter().any(|&(k, _)| k == key) {
                 continue;
             }
@@ -182,7 +202,7 @@ impl Compact {
     }
 
     /// The set binding `quads` and `order`, made by [`Self::sync_pairs`].
-    pub fn pair(&self, quads: vk::Buffer, order: vk::Buffer) -> Option<DescriptorSet> {
+    pub fn pair(&self, quads: Buffer, order: Buffer) -> Option<DescriptorSet> {
         self.pairs
             .iter()
             .find(|&&(k, _)| k == (quads, order))
@@ -214,8 +234,13 @@ impl Renderer {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn upload_translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<crate::TranslucentId> {
-        Ok(crate::TranslucentId(self.memory.translucent_quads.upload(quads)?))
+    pub fn upload_translucent(
+        &mut self,
+        quads: &[TranslucentQuad],
+    ) -> anyhow::Result<crate::TranslucentId> {
+        Ok(crate::TranslucentId(
+            self.memory.translucent_quads.upload(quads)?,
+        ))
     }
 
     /// Frees quads from [`Self::upload_translucent`].
