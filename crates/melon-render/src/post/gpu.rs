@@ -8,7 +8,7 @@ use image::RgbaImage;
 use majestix_vk::{
     Attachment, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout,
     Graphics, Image, ImageDesc, ImageView, MemoryUse, Pipeline, PipelineLayout, Queue, Sampler,
-    Shader, Simple as _, Target, ViewDesc, Write,
+    Shader, Target, ViewDesc, Write,
 };
 
 use super::config::{Config, ENTITY_OUTLINE, Input, MAIN, Pass};
@@ -124,8 +124,6 @@ struct Own {
 struct Screen {
     /// What glowing entities draw into.
     outline: Option<Drawn>,
-    /// [`Post::color_pass`]'s framebuffer over `outline`, for the entity draw.
-    outline_framebuffer: vk::Framebuffer,
     /// A copy of the swapchain image, for the passes that read `main`.
     snapshot: Option<(Image, ImageView)>,
     /// A depth-only view of the shared depth buffer.
@@ -139,8 +137,10 @@ struct Screen {
 /// What the chains and the entity outline share.
 pub(crate) struct Post {
     pub format: vk::Format,
-    /// Colour only, loaded on begin and left readable: the outline's entity draw (raw).
-    pub color_pass: vk::RenderPass,
+    /// Colour only, loaded: what the outline's entity draw and the pack
+    /// outline are built for (they draw into the outline's target, a
+    /// compatible pass's).
+    pub color_pass: majestix_vk::Pass,
     own: Option<Own>,
     pub chains: HashMap<String, Chain>,
     pub extent: vk::Extent2D,
@@ -213,8 +213,7 @@ impl Post {
                 vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
             )?,
         };
-        // SAFETY: `layer`'s device is live, and the info names no handles.
-        let color_pass = unsafe { create_color_pass(layer.raw(), format) }?;
+        let color_pass = majestix_vk::Pass::new(layer, &[Attachment::loaded(format)], None)?;
         Ok(Self {
             format,
             color_pass,
@@ -231,14 +230,19 @@ impl Post {
         })
     }
 
-    /// Builds (or, with `None`, drops) the outline blit.
+    /// Builds (or, with `None`, drops) the outline blit, for `render_pass`
+    /// and the passes compatible with it. One it replaces retires.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory, or shaders the driver refuses.
     ///
     /// # Safety
     ///
-    /// `render_pass` is a live render pass of the layer's device.
+    /// `compiled` is valid SPIR-V that reads the blit's set.
     pub unsafe fn set_blit(
         &mut self,
-        render_pass: vk::RenderPass,
+        render_pass: &majestix_vk::Pass,
         compiled: Option<&Compiled>,
     ) -> anyhow::Result<()> {
         let own = self
@@ -249,9 +253,7 @@ impl Post {
             own.device.retire(set);
         }
         if let Some(pass) = self.blit.take() {
-            let _ = own.device.wait_idle();
-            // SAFETY: made by this device, and the wait leaves no frame using it.
-            unsafe { pass.destroy(own.device.raw()) };
+            pass.retire(&own.device);
         }
         let Some(compiled) = compiled else {
             return Ok(());
@@ -272,8 +274,7 @@ impl Post {
             .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE)
             .alpha_blend_op(vk::BlendOp::ADD);
-        // SAFETY: the device is live, `render_pass` is its own (the caller's promise), and so
-        // is the set layout.
+        // SAFETY: the caller's promise.
         let pass = unsafe {
             pipeline::PipelineDesc {
                 vert: &vert,
@@ -290,7 +291,7 @@ impl Post {
                 extra_sets: &[],
                 depth_bias: None,
             }
-            .build(own.device.raw(), render_pass, own.sampler_layouts[1].raw())
+            .build(&own.device, render_pass, own.sampler_layouts[1])
         }?;
         self.blit = Some(pass);
         self.make_blit_set()
@@ -376,7 +377,6 @@ impl Post {
         let screen = self.screen.insert(Screen::default());
         // Cleared before each outline pass, as `LevelRenderer` starts it from zero.
         let outline = make_drawn(own, self.format, extent)?;
-        let outline_view = outline.view.raw();
         screen.outline = Some(outline);
         let snapshot = own.device.create_image(&ImageDesc::d2(
             self.format,
@@ -408,9 +408,6 @@ impl Post {
                 ..ViewDesc::d2(image)
             })?);
         }
-        // SAFETY: the layer's device is live, and the pass and the outline's view are its own.
-        screen.outline_framebuffer =
-            unsafe { framebuffer(own.device.raw(), self.color_pass, outline_view, extent) }?;
         self.make_blit_set()?;
         self.bind_all()?;
         self.needs_init.set(true);
@@ -468,11 +465,11 @@ impl Post {
         }
         let buffer = own.device.create_buffer_init(
             &own.queue,
-            &BufferDesc {
-                size: bytes.len() as u64,
-                usage: vk::BufferUsageFlags::UNIFORM_BUFFER,
-                memory: MemoryUse::Device,
-            },
+            &BufferDesc::new(
+                bytes.len() as u64,
+                vk::BufferUsageFlags::UNIFORM_BUFFER,
+                MemoryUse::Device,
+            ),
             &bytes,
         )?;
         self.blocks = Some(buffer);
@@ -507,12 +504,10 @@ impl Post {
         }
     }
 
-    /// The outline image and [`Self::color_pass`]'s framebuffer over it.
-    pub fn outline(&self) -> Option<(Image, vk::Framebuffer)> {
-        let screen = self.screen.as_ref()?;
-        let outline = screen.outline.as_ref()?;
-        (screen.outline_framebuffer != vk::Framebuffer::null())
-            .then_some((outline.image, screen.outline_framebuffer))
+    /// The outline image and its target, which the entity draw draws into.
+    pub fn outline(&self) -> Option<(Image, &Target)> {
+        let outline = self.screen.as_ref()?.outline.as_ref()?;
+        Some((outline.image, &outline.target))
     }
 
     /// The copy of the swapchain image the passes read `main` from.
@@ -576,15 +571,6 @@ impl Post {
         let Some(screen) = self.screen.take() else {
             return;
         };
-        if screen.outline_framebuffer != vk::Framebuffer::null() {
-            let _ = own.device.wait_idle();
-            // SAFETY: made by this device, and the wait leaves no frame using it.
-            unsafe {
-                own.device
-                    .raw()
-                    .destroy_framebuffer(screen.outline_framebuffer, None);
-            };
-        }
         let Screen {
             outline,
             snapshot,
@@ -626,14 +612,9 @@ impl Post {
             return;
         };
         let _ = own.device.wait_idle();
-        // SAFETY: made by this device, and the wait leaves no frame using them.
-        unsafe {
-            if let Some(blit) = self.blit.take() {
-                blit.destroy(own.device.raw());
-            }
-            own.device.raw().destroy_render_pass(self.color_pass, None);
+        if let Some(blit) = self.blit.take() {
+            blit.retire(&own.device);
         }
-        self.color_pass = vk::RenderPass::null();
         let Own {
             device,
             nearest,
@@ -1078,89 +1059,3 @@ pub(crate) const COLOR_LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceL
     layer_count: 1,
 };
 
-/// One colour attachment, loaded and left readable: what the outline's entity draw and the
-/// pack outline are built for.
-unsafe fn create_color_pass(
-    device: &ash::Device,
-    format: vk::Format,
-) -> anyhow::Result<vk::RenderPass> {
-    let attachments = [vk::AttachmentDescription::default()
-        .format(format)
-        .samples(vk::SampleCountFlags::TYPE_1)
-        .load_op(vk::AttachmentLoadOp::LOAD)
-        .store_op(vk::AttachmentStoreOp::STORE)
-        .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
-        .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-        .initial_layout(READABLE)
-        .final_layout(READABLE)];
-    let color = [vk::AttachmentReference {
-        attachment: 0,
-        layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-    }];
-    let subpasses = [vk::SubpassDescription::default()
-        .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-        .color_attachments(&color)];
-    let dependencies = [
-        vk::SubpassDependency::default()
-            .src_subpass(vk::SUBPASS_EXTERNAL)
-            .dst_subpass(0)
-            .src_stage_mask(
-                vk::PipelineStageFlags::FRAGMENT_SHADER
-                    | vk::PipelineStageFlags::TRANSFER
-                    | vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-            )
-            .dst_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
-            .src_access_mask(
-                vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::TRANSFER_WRITE,
-            )
-            .dst_access_mask(
-                vk::AccessFlags::COLOR_ATTACHMENT_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-            ),
-        vk::SubpassDependency::default()
-            .src_subpass(0)
-            .dst_subpass(vk::SUBPASS_EXTERNAL)
-            .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
-            .dst_stage_mask(
-                vk::PipelineStageFlags::FRAGMENT_SHADER
-                    | vk::PipelineStageFlags::TRANSFER
-                    | vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-            )
-            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-            .dst_access_mask(
-                vk::AccessFlags::SHADER_READ
-                    | vk::AccessFlags::TRANSFER_READ
-                    | vk::AccessFlags::COLOR_ATTACHMENT_READ,
-            ),
-    ];
-    // SAFETY: `device` is live, and the infos name no handles.
-    Ok(unsafe {
-        device.create_render_pass(
-            &vk::RenderPassCreateInfo::default()
-                .attachments(&attachments)
-                .subpasses(&subpasses)
-                .dependencies(&dependencies),
-            None,
-        )
-    }?)
-}
-
-unsafe fn framebuffer(
-    device: &ash::Device,
-    pass: vk::RenderPass,
-    view: vk::ImageView,
-    extent: vk::Extent2D,
-) -> anyhow::Result<vk::Framebuffer> {
-    let attachments = [view];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_framebuffer(
-            &vk::FramebufferCreateInfo::default()
-                .render_pass(pass)
-                .attachments(&attachments)
-                .width(extent.width)
-                .height(extent.height)
-                .layers(1),
-            None,
-        )
-    }?)
-}

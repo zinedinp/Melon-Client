@@ -6,7 +6,7 @@ use ash::vk;
 use glam::Mat4;
 use majestix_vk::{
     Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse,
-    Simple as _, Write,
+    Write,
 };
 
 use super::Renderer;
@@ -118,16 +118,20 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
 }
 
 impl PackOutline {
-    /// The pipeline in `color_pass` and a set per slot of `frames`.
+    /// The pipeline for `color_pass` and a set per slot of `frames`.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory, or shaders the driver refuses.
     ///
     /// # Safety
     ///
-    /// `color_pass` and `texture_layout` are live handles of `layer`'s device.
+    /// `shader` is valid SPIR-V that reads the outline's sets.
     pub unsafe fn create(
         layer: &majestix_vk::Device,
         frames: &Frames,
-        color_pass: vk::RenderPass,
-        texture_layout: vk::DescriptorSetLayout,
+        color_pass: &majestix_vk::Pass,
+        texture_layout: DescriptorSetLayout,
         shader: &Shader,
     ) -> anyhow::Result<Self> {
         let layout = layer.create_descriptor_set_layout(&BINDINGS)?;
@@ -153,16 +157,8 @@ impl PackOutline {
             ring,
             sets,
         };
-        // SAFETY: `layer`'s device is live, and the layouts and pass named are its own.
-        match unsafe {
-            create_pass(
-                layer.raw(),
-                color_pass,
-                texture_layout,
-                layout.raw(),
-                shader,
-            )
-        } {
+        // SAFETY: the caller's promise.
+        match unsafe { create_pass(layer, color_pass, texture_layout, layout, shader) } {
             Ok(pass) => Ok(Self {
                 pass,
                 drawn: Vec::new(),
@@ -227,15 +223,11 @@ impl PackOutline {
             .raw()
     }
 
-    /// Frees the pipeline and retires the ring, the sets and the layout.
-    ///
-    /// # Safety
-    ///
-    /// `device` is the pipeline's and no frame in flight uses it any more.
-    pub unsafe fn destroy(mut self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.pass.destroy(device) };
+    /// Retires the pipeline, the ring, the sets and the layout: frames in
+    /// flight still draw with them.
+    pub fn destroy(mut self) {
         if let Some(own) = self.own.take() {
+            self.pass.retire(&own.device);
             own.retire();
         }
     }
@@ -289,10 +281,10 @@ fn sets(
 }
 
 unsafe fn create_pass(
-    device: &ash::Device,
-    color_pass: vk::RenderPass,
-    texture_layout: vk::DescriptorSetLayout,
-    blocks_layout: vk::DescriptorSetLayout,
+    device: &majestix_vk::Device,
+    color_pass: &majestix_vk::Pass,
+    texture_layout: DescriptorSetLayout,
+    blocks_layout: DescriptorSetLayout,
     shader: &Shader,
 ) -> anyhow::Result<Pass> {
     let bytes = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
@@ -313,7 +305,7 @@ unsafe fn create_pass(
             std::mem::offset_of!(WorldVertex, light) as u32,
         ),
     ];
-    // SAFETY: `device` is live, and the layout, pass and shaders named are its own.
+    // SAFETY: the caller's promise.
     unsafe {
         PipelineDesc {
             vert: &vert,
@@ -339,14 +331,12 @@ unsafe fn create_pass(
 impl Renderer {
     /// The pack's outline shaders from now on, or Melon's flat colour when `None`.
     pub fn set_outline_pack_shader(&mut self, shader: Option<&Shader>) -> Option<anyhow::Error> {
-        // SAFETY: the device is waited idle first, so nothing in flight uses what is replaced.
+        // What is replaced retires: frames in flight still draw with it.
+        if let Some(pack) = self.pack_outline.take() {
+            pack.destroy();
+        }
+        // SAFETY: the pack's shader, compiled to SPIR-V for the outline's sets.
         unsafe {
-            if let Err(e) = self.device.device_wait_idle() {
-                melon_base::warn!("Waiting for the GPU failed: {e}");
-            }
-            if let Some(pack) = self.pack_outline.take() {
-                pack.destroy(&self.device);
-            }
             let shader = shader?;
             let frames = self
                 .ring
@@ -355,7 +345,7 @@ impl Renderer {
             match PackOutline::create(
                 &self.layer.device,
                 frames,
-                self.post.color_pass,
+                &self.post.color_pass,
                 self.pipelines.layout,
                 shader,
             ) {

@@ -2608,9 +2608,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "majestix-vk"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ded27c5ca1147c51733a0e834e9cef2f46af07ffc3f804557dbebb7896037a6e"
+version = "0.4.0"
 dependencies = [
  "ash",
  "keinbonus",

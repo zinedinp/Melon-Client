@@ -2,13 +2,14 @@
 //! sections' sorted index lists the same way.
 
 use ash::vk;
-use melon_base::gfx::mapped::MappedBuffer;
+use majestix_vk::{
+    Descriptor, DescriptorSet, DescriptorSetLayout, Frame, MemoryUse, Slot, Write,
+};
 use numerobis::elem::Pod;
 
 use super::mesh_arena::{self, MeshArena};
-use super::vk_util::Place;
 use super::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
-use melon_world::mesh::wide_indices;
+use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
 
 /// `VkDrawIndexedIndirectCommand` as a `Pod` (ash's own type can't be one here).
 #[repr(C)]
@@ -39,33 +40,52 @@ pub(super) const NO_SLOT: u32 = u32::MAX;
 /// Draws a frame's buffers hold at first.
 const MIN_DRAWS: u32 = 4096;
 
-/// A host-visible, mapped buffer, once [`Indirect::prepare`] made one.
+/// A buffer the CPU writes and the GPU reads, of one frame slot, once
+/// [`DrawBuffers::prepare`] made one; retired as it drops.
 #[derive(Default)]
-struct Mapped(Option<MappedBuffer>);
+struct Mapped(Option<majestix_vk::Mapped<u8>>);
 
 impl Mapped {
-    unsafe fn new(
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
+    fn new(
+        device: &majestix_vk::Device,
+        slot: Slot,
         size: u64,
         usage: vk::BufferUsageFlags,
     ) -> anyhow::Result<Self> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { MappedBuffer::new(device, mem_props, size, usage, Place::UPLOAD) }
-            .map(|buffer| Self(Some(buffer)))
+        let mapped =
+            majestix_vk::Mapped::for_slot(device, slot, usize::try_from(size)?, usage, MemoryUse::Upload)?;
+        Ok(Self(Some(mapped)))
     }
 
-    /// The buffer; null before the first [`Indirect::prepare`].
+    /// The layer's handle; `None` before the first [`DrawBuffers::prepare`].
+    fn handle(&self) -> Option<majestix_vk::Buffer> {
+        self.0.as_ref().map(majestix_vk::Mapped::buffer)
+    }
+
+    /// The buffer; null before the first [`DrawBuffers::prepare`].
     fn buffer(&self) -> vk::Buffer {
-        self.0
-            .as_ref()
-            .map_or(vk::Buffer::null(), |mapped| mapped.buffer)
+        self.0.as_ref().map_or(vk::Buffer::null(), |m| m.buffer().raw())
     }
 
-    unsafe fn destroy(&mut self, device: &ash::Device) {
-        if let Some(buffer) = self.0.take() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { buffer.destroy(device) };
+    /// A set binding all of it at binding 0.
+    fn set(
+        &self,
+        device: &majestix_vk::Device,
+        layout: DescriptorSetLayout,
+    ) -> anyhow::Result<Option<DescriptorSet>> {
+        let Some(mapped) = &self.0 else {
+            return Ok(None);
+        };
+        Ok(Some(device.create_descriptor_set(
+            layout,
+            &[Write::new(0, Descriptor::buffer(mapped.buffer()))],
+        )?))
+    }
+
+    /// Writes `values` at byte `offset` in `frame`'s range.
+    fn write<V: Pod>(&mut self, frame: &Frame<'_>, offset: usize, values: &[V]) {
+        if let Some(mapped) = &mut self.0 {
+            mapped.write_slice(frame, offset, values);
         }
     }
 }
@@ -87,13 +107,13 @@ struct FrameDraws {
     /// The layers `expand.comp` expands, and where each one's draws go.
     entries: Mapped,
     capacity: u32,
-    set: vk::DescriptorSet,
+    set: Option<DescriptorSet>,
     /// The translucent sections' commands and offsets, and the set
     /// binding the offsets.
     sorted: Mapped,
     sorted_offsets: Mapped,
     sorted_capacity: u32,
-    sorted_set: vk::DescriptorSet,
+    sorted_set: Option<DescriptorSet>,
 }
 
 /// The buffers [`DrawBuffers::culling_buffers`] hands out.
@@ -106,34 +126,6 @@ pub(super) struct CullingBuffers {
     pub counts: vk::Buffer,
 }
 
-impl FrameDraws {
-    unsafe fn destroy(&mut self, device: &ash::Device) {
-        for mapped in [
-            &mut self.commands,
-            &mut self.offsets,
-            &mut self.bounds,
-            &mut self.keep,
-            &mut self.run_table,
-            &mut self.counts,
-            &mut self.entries,
-        ] {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { mapped.destroy(device) };
-        }
-        self.capacity = 0;
-    }
-
-    /// The translucent draws' buffers, which grow on their own.
-    unsafe fn destroy_sorted(&mut self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            self.sorted.destroy(device);
-            self.sorted_offsets.destroy(device);
-        }
-        self.sorted_capacity = 0;
-    }
-}
-
 /// Which of the occlusion culling's packed copies of the commands a
 /// multi-draw reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +135,9 @@ pub(super) enum Phase {
 }
 
 pub(super) struct DrawBuffers {
-    pool: vk::DescriptorPool,
+    device: majestix_vk::Device,
+    /// The offsets' set layout.
+    layout: DescriptorSetLayout,
     frames: Vec<FrameDraws>,
     /// The frame's draws, gathered before its slot is free.
     gathered: Gathered,
@@ -169,7 +163,11 @@ pub(super) struct SortedRun {
 }
 
 /// The arenas the gathered draws are found in: quads, vertices, index lists.
-pub(super) type Arenas<'a> = (&'a MeshArena, &'a MeshArena, &'a MeshArena);
+pub(super) type Arenas<'a> = (
+    &'a MeshArena<TerrainQuad>,
+    &'a MeshArena<WorldVertex>,
+    &'a MeshArena<u32>,
+);
 
 /// The terrain passes that draw indirect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,194 +337,91 @@ pub(super) fn corner_offset(quad: u32) -> i32 {
 }
 
 /// The set layout of the offsets: one storage buffer for the vertex stage.
-pub(super) unsafe fn create_layout(
-    device: &ash::Device,
-) -> anyhow::Result<vk::DescriptorSetLayout> {
-    let bindings = [vk::DescriptorSetLayoutBinding::default()
-        .binding(0)
-        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-        .descriptor_count(1)
-        .stage_flags(vk::ShaderStageFlags::VERTEX)];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_descriptor_set_layout(
-            &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
-            None,
-        )
-    }?)
+///
+/// # Errors
+///
+/// Out of memory.
+pub(super) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
+    Ok(device.create_descriptor_set_layout(&[majestix_vk::Binding {
+        binding: 0,
+        ty: vk::DescriptorType::STORAGE_BUFFER,
+        count: 1,
+        stages: vk::ShaderStageFlags::VERTEX,
+    }])?)
 }
 
 impl DrawBuffers {
-    pub unsafe fn new(
-        device: &ash::Device,
-        frames: usize,
-        layout: vk::DescriptorSetLayout,
-    ) -> anyhow::Result<Self> {
-        // Per frame: the quads' offsets, the translucent draws'.
-        let sets = 2 * frames as u32;
-        let sizes = [vk::DescriptorPoolSize {
-            ty: vk::DescriptorType::STORAGE_BUFFER,
-            descriptor_count: sets,
-        }];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pool = unsafe {
-            device.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default()
-                    .pool_sizes(&sizes)
-                    .max_sets(sets),
-                None,
-            )
-        }?;
-        let layouts = vec![layout; 2 * frames];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let sets = unsafe {
-            device.allocate_descriptor_sets(
-                &vk::DescriptorSetAllocateInfo::default()
-                    .descriptor_pool(pool)
-                    .set_layouts(&layouts),
-            )
-        }?;
-        let (offsets, sorted) = sets.split_at(frames);
-        Ok(Self {
-            pool,
+    /// No buffers yet: [`Self::prepare`] makes them per slot as draws come.
+    pub fn new(device: &majestix_vk::Device, frames: usize, layout: DescriptorSetLayout) -> Self {
+        Self {
+            device: device.clone(),
+            layout,
             gathered: Gathered::default(),
-            frames: offsets
-                .iter()
-                .zip(sorted)
-                .map(|(&set, &sorted_set)| FrameDraws {
-                    set,
-                    sorted_set,
-                    ..FrameDraws::default()
-                })
-                .collect(),
-        })
+            frames: (0..frames).map(|_| FrameDraws::default()).collect(),
+        }
     }
 
-    /// Room for `draws` draws in frame slot `frame`; call once its fence signalled.
-    pub unsafe fn prepare(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frame: usize,
-        draws: u32,
-    ) -> anyhow::Result<()> {
-        // SAFETY: the caller's promise, passed on.
-        unsafe { self.prepare_sorted(device, mem_props, frame) }?;
-        let slot = &mut self.frames[frame];
-        if draws <= slot.capacity {
+    /// Room for `draws` draws in `frame`'s slot, once its last frame is done.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn prepare(&mut self, frame: &Frame<'_>, draws: u32) -> anyhow::Result<()> {
+        self.prepare_sorted(frame)?;
+        let slot = frame.slot();
+        let device = &self.device;
+        let draws_slot = &mut self.frames[slot.index() as usize];
+        // Made at once, so the set the draws bind is there with no draws too.
+        if draws <= draws_slot.capacity && draws_slot.capacity > 0 {
             return Ok(());
         }
         let capacity = draws.next_power_of_two().max(MIN_DRAWS);
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { slot.destroy(device) };
         let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let indirect = vk::BufferUsageFlags::INDIRECT_BUFFER | storage;
         let capacity_64 = u64::from(capacity);
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.commands = unsafe {
-            Mapped::new(
-                device,
-                mem_props,
-                3 * capacity_64 * u64::from(COMMAND_SIZE),
-                indirect,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.keep = unsafe { Mapped::new(device, mem_props, 2 * capacity_64 * 4, storage) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.run_table = unsafe { Mapped::new(device, mem_props, capacity_64 * 8, storage) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.counts = unsafe { Mapped::new(device, mem_props, 2 * capacity_64 * 4, indirect) }?;
-        // Each expanded layer has a draw at least.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.entries = unsafe { Mapped::new(device, mem_props, capacity_64 * 8, storage) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.offsets = unsafe {
-            Mapped::new(
-                device,
-                mem_props,
-                u64::from(capacity) * u64::from(OFFSET_SIZE),
-                vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.bounds = unsafe {
-            Mapped::new(
-                device,
-                mem_props,
-                u64::from(capacity) * u64::from(BOUNDS_SIZE),
-                vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
-        }?;
-        slot.capacity = capacity;
-        let info = [vk::DescriptorBufferInfo::default()
-            .buffer(slot.offsets.buffer())
-            .offset(0)
-            .range(vk::WHOLE_SIZE)];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe {
-            device.update_descriptor_sets(
-                &[vk::WriteDescriptorSet::default()
-                    .dst_set(slot.set)
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    .buffer_info(&info)],
-                &[],
-            )
+        let mapped = |size, usage| Mapped::new(device, slot, size, usage);
+        // The old buffers retire as they are replaced, and their set with them.
+        *draws_slot = FrameDraws {
+            commands: mapped(3 * capacity_64 * u64::from(COMMAND_SIZE), indirect)?,
+            keep: mapped(2 * capacity_64 * 4, storage)?,
+            run_table: mapped(capacity_64 * 8, storage)?,
+            counts: mapped(2 * capacity_64 * 4, indirect)?,
+            // Each expanded layer has a draw at least.
+            entries: mapped(capacity_64 * 8, storage)?,
+            offsets: mapped(capacity_64 * u64::from(OFFSET_SIZE), storage)?,
+            bounds: mapped(capacity_64 * u64::from(BOUNDS_SIZE), storage)?,
+            capacity,
+            set: None,
+            ..std::mem::take(draws_slot)
         };
+        draws_slot.set = draws_slot.offsets.set(device, self.layout)?;
         Ok(())
     }
 
-    /// Room for the gathered translucent draws in frame slot `frame`.
-    unsafe fn prepare_sorted(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frame: usize,
-    ) -> anyhow::Result<()> {
+    /// Room for the gathered translucent draws in `frame`'s slot.
+    fn prepare_sorted(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         let draws = self.gathered.sorted.len() as u32;
-        let slot = &mut self.frames[frame];
-        if draws <= slot.sorted_capacity {
+        let slot = frame.slot();
+        let device = &self.device;
+        let draws_slot = &mut self.frames[slot.index() as usize];
+        if draws <= draws_slot.sorted_capacity && draws_slot.sorted_capacity > 0 {
             return Ok(());
         }
-        let capacity = draws.next_power_of_two().max(MIN_DRAWS);
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { slot.destroy_sorted(device) };
-        let capacity_64 = u64::from(capacity);
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.sorted = unsafe {
-            Mapped::new(
-                device,
-                mem_props,
-                capacity_64 * u64::from(COMMAND_SIZE),
-                vk::BufferUsageFlags::INDIRECT_BUFFER,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        slot.sorted_offsets = unsafe {
-            Mapped::new(
-                device,
-                mem_props,
-                capacity_64 * u64::from(OFFSET_SIZE),
-                vk::BufferUsageFlags::STORAGE_BUFFER,
-            )
-        }?;
-        slot.sorted_capacity = capacity;
-        let info = [vk::DescriptorBufferInfo::default()
-            .buffer(slot.sorted_offsets.buffer())
-            .offset(0)
-            .range(vk::WHOLE_SIZE)];
-        // SAFETY: frame `frame`'s fence signalled, so no command buffer in flight binds its set.
-        unsafe {
-            device.update_descriptor_sets(
-                &[vk::WriteDescriptorSet::default()
-                    .dst_set(slot.sorted_set)
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    .buffer_info(&info)],
-                &[],
-            )
-        };
+        let capacity_64 = u64::from(draws.next_power_of_two().max(MIN_DRAWS));
+        draws_slot.sorted = Mapped::new(
+            device,
+            slot,
+            capacity_64 * u64::from(COMMAND_SIZE),
+            vk::BufferUsageFlags::INDIRECT_BUFFER,
+        )?;
+        draws_slot.sorted_offsets = Mapped::new(
+            device,
+            slot,
+            capacity_64 * u64::from(OFFSET_SIZE),
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        draws_slot.sorted_capacity = capacity_64 as u32;
+        draws_slot.sorted_set = draws_slot.sorted_offsets.set(device, self.layout)?;
         Ok(())
     }
 
@@ -544,12 +439,12 @@ impl DrawBuffers {
     /// Frame `frame`'s translucent commands, and the set binding their offsets.
     pub fn sorted(&self, frame: usize) -> (vk::Buffer, vk::DescriptorSet) {
         let slot = &self.frames[frame];
-        (slot.sorted.buffer(), slot.sorted_set)
+        (slot.sorted.buffer(), raw_set(slot.sorted_set))
     }
 
     /// The set binding frame `frame`'s offsets.
     pub fn set(&self, frame: usize) -> vk::DescriptorSet {
-        self.frames[frame].set
+        raw_set(self.frames[frame].set)
     }
 
     /// The commands buffer of frame `frame`, for `cmd_draw_indexed_indirect`.
@@ -634,10 +529,10 @@ impl DrawBuffers {
     pub fn expand_buffers(&self, frame: usize) -> super::expand::ExpandBuffers {
         let slot = &self.frames[frame];
         super::expand::ExpandBuffers {
-            entries: slot.entries.buffer(),
-            commands: slot.commands.buffer(),
-            offsets: slot.offsets.buffer(),
-            bounds: slot.bounds.buffer(),
+            entries: slot.entries.handle(),
+            commands: slot.commands.handle(),
+            offsets: slot.offsets.handle(),
+            bounds: slot.bounds.handle(),
         }
     }
 
@@ -646,62 +541,44 @@ impl DrawBuffers {
         &self.gathered.runs[pass as usize]
     }
 
-    /// Copies what was gathered into frame `frame`'s buffers, made big enough
-    /// by [`Self::prepare`]; call once its fence signalled.
-    /// With `culling`, also what the occlusion culling reads of them.
-    pub unsafe fn upload(&self, frame: usize, culling: bool) {
-        let slot = &self.frames[frame];
+    /// Copies what was gathered into `frame`'s buffers, made big enough
+    /// by [`Self::prepare`]. With `culling`, also what the occlusion
+    /// culling reads of them.
+    pub fn upload(&mut self, frame: &Frame<'_>, culling: bool) {
+        let slot = &mut self.frames[frame.slot().index() as usize];
         let gathered = &self.gathered;
-        let (Some(commands), Some(offsets), Some(bounds), Some(run_table), Some(entries)) = (
-            &slot.commands.0,
-            &slot.offsets.0,
-            &slot.bounds.0,
-            &slot.run_table.0,
-            &slot.entries.0,
-        ) else {
-            return;
-        };
         let capacity = slot.capacity as usize;
+        if capacity == 0 {
+            return;
+        }
         debug_assert!(gathered.total as usize <= capacity, "prepared too small");
         let count = gathered.commands.len().min(capacity);
         let expanded = gathered.entries.len().min(capacity);
-        // SAFETY: this frame's fence was waited on (this fn's contract), so the GPU is off its buffers.
-        unsafe {
-            commands.write(0, &gathered.commands[..count]);
-            offsets.write(0, &gathered.offsets[..count]);
-            entries.write(0, &gathered.entries[..expanded]);
-        }
-        if let (Some(sorted), Some(sorted_offsets)) = (&slot.sorted.0, &slot.sorted_offsets.0) {
-            let count = gathered.sorted.len().min(slot.sorted_capacity as usize);
-            // SAFETY: as above.
-            unsafe {
-                sorted.write(0, &gathered.sorted[..count]);
-                sorted_offsets.write(0, &gathered.sorted_offsets[..count]);
-            }
-        }
+        slot.commands.write(frame, 0, &gathered.commands[..count]);
+        slot.offsets.write(frame, 0, &gathered.offsets[..count]);
+        slot.entries.write(frame, 0, &gathered.entries[..expanded]);
+        let sorted = gathered.sorted.len().min(slot.sorted_capacity as usize);
+        slot.sorted.write(frame, 0, &gathered.sorted[..sorted]);
+        slot.sorted_offsets
+            .write(frame, 0, &gathered.sorted_offsets[..sorted]);
         if !culling {
             return;
         }
-        for (i, run) in gathered.runs.iter().flatten().enumerate().take(capacity) {
-            // SAFETY: as above.
-            unsafe { run_table.write_one(i * 8, &[run.first, run.count]) };
-        }
-        // SAFETY: as above.
-        unsafe { bounds.write(0, &gathered.bounds[..count]) };
+        let runs: Vec<[u32; 2]> = gathered
+            .runs
+            .iter()
+            .flatten()
+            .take(capacity)
+            .map(|run| [run.first, run.count])
+            .collect();
+        slot.run_table.write(frame, 0, &runs);
+        slot.bounds.write(frame, 0, &gathered.bounds[..count]);
     }
+}
 
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
-        self.gathered = Gathered::default();
-        for slot in &mut self.frames {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                slot.destroy(device);
-                slot.destroy_sorted(device);
-            }
-        }
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { device.destroy_descriptor_pool(self.pool, None) };
-    }
+/// A set's raw handle, null without one.
+fn raw_set(set: Option<DescriptorSet>) -> vk::DescriptorSet {
+    set.map_or(vk::DescriptorSet::null(), |s| s.raw())
 }
 
 /// Each pass's expanded layers after the gathered draws, grouped by quad
@@ -755,8 +632,8 @@ fn gather_sections(
 fn gather_sorted(
     gathered: &mut Gathered,
     world: &WorldDraw,
-    vertices: &MeshArena,
-    indices: &MeshArena,
+    vertices: &MeshArena<WorldVertex>,
+    indices: &MeshArena<u32>,
 ) {
     let all_sorted = world
         .translucent
@@ -819,7 +696,7 @@ fn gather_pass(
     pass: Pass,
     world: &WorldDraw,
     chunks: &[ChunkDraw],
-    meshes: &MeshArena,
+    meshes: &MeshArena<TerrainQuad>,
 ) {
     for chunk in chunks {
         let TerrainMesh::Quads(id) = chunk.mesh else {

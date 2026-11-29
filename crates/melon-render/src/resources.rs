@@ -4,8 +4,8 @@ use super::{
     CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId, Renderer, texture,
     texture_update,
 };
-use ash::vk;
 use image::RgbaImage;
+use majestix_vk::Sampler;
 use melon_base::gfx::TextureId;
 use melon_world::mesh::LineSegment;
 use melon_world::mesh::TerrainQuad;
@@ -31,35 +31,27 @@ impl Renderer {
     }
 
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let made = unsafe {
-            self.uploader(self.textures.nearest_sampler)
-                .image_2d(rgba)?
-        };
+        let made = self.uploader(self.textures.nearest_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture sampled linearly (`blur: true` in its `.mcmeta`).
     pub fn load_texture_linear(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let made = unsafe { self.uploader(self.textures.linear_sampler).image_2d(rgba)? };
+        let made = self.uploader(self.textures.linear_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// A texture that repeats outside `0..1` (vanilla's `GL_REPEAT`).
     pub fn load_texture_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let made = unsafe { self.uploader(self.textures.repeat_sampler).image_2d(rgba)? };
+        let made = self.uploader(self.textures.repeat_sampler).image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
     /// Linear and wrapping, for the enchanted glint (blurred and repeating).
     pub fn load_texture_linear_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let made = unsafe {
-            self.uploader(self.textures.linear_repeat_sampler)
-                .image_2d(rgba)?
-        };
+        let made = self
+            .uploader(self.textures.linear_repeat_sampler)
+            .image_2d(rgba)?;
         Ok(self.put_new(made))
     }
 
@@ -76,11 +68,9 @@ impl Renderer {
         rgba: &RgbaImage,
         mips: &[RgbaImage],
     ) -> anyhow::Result<TextureId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let made = unsafe {
-            self.uploader(self.textures.mipmap_sampler)
-                .image_2d_mipmapped(rgba, mips)?
-        };
+        let made = self
+            .uploader(self.textures.mipmap_sampler)
+            .image_2d_mipmapped(rgba, mips)?;
         Ok(self.put_new(made))
     }
 
@@ -130,18 +120,7 @@ impl Renderer {
         }
         let inits = std::mem::take(&mut self.textures.pending_inits);
         self.textures.pending_init_bytes = 0;
-        // SAFETY: `submit_now` waits on its own fence, so the copies are done when it returns.
-        let result = unsafe {
-            self.layer.queue.with_raw(|queue| {
-                texture_update::submit_now(
-                    &self.device,
-                    &self.mem_props,
-                    self.frames.command_pool,
-                    queue,
-                    &inits,
-                )
-            })
-        };
+        let result = texture_update::submit_now(&self.layer.device, &self.layer.queue, &inits);
         if let Err(e) = result {
             melon_base::warn!("Texture upload failed: {e:#}");
         }
@@ -165,15 +144,14 @@ impl Renderer {
         id
     }
 
-    /// Puts the white texture in slot `id` and destroys what was there once no frame uses it.
+    /// Puts the white texture in slot `id` and retires what was there:
+    /// destroyed once the frames that drew it are done.
     fn retire(&mut self, id: TextureId) {
         self.retire_picture(id);
         let mut white = self.textures.list[self.textures.white.0];
         white.shared = true;
         let old = std::mem::replace(&mut self.textures.list[id.0], white);
-        if !old.shared {
-            self.textures.retired.push((self.frames.number, old));
-        }
+        old.retire(&self.layer.device);
     }
 
     /// Frees a texture. Its id draws white until an upload takes the slot.
@@ -221,91 +199,16 @@ impl Renderer {
 
     /// Frees a cube map. Its id must not be drawn again.
     pub fn free_cubemap(&mut self, id: CubeMapId) {
-        if let Some(tex) = self.textures.cubemaps.get_mut(id.0)
-            && !tex.shared
-        {
+        if let Some(tex) = self.textures.cubemaps.get_mut(id.0) {
             let old = *tex;
             tex.shared = true;
-            self.textures.retired.push((self.frames.number, old));
-        }
-    }
-
-    /// Destroys the retired textures no frame in flight can still use.
-    pub(super) fn destroy_retired_textures(&mut self) {
-        self.destroy_retired(false);
-        self.destroy_retired_pictures(false);
-    }
-
-    /// With `all`, also the ones retired in the last frames: only once the
-    /// device is idle.
-    fn destroy_retired(&mut self, all: bool) {
-        let oldest_in_flight = self.frames.oldest_in_flight();
-        let device = &self.device;
-        let pools = &self.textures.descriptor_pools;
-        let (inits, updates) = (
-            &mut self.textures.pending_inits,
-            &mut self.textures.pending_updates,
-        );
-        self.textures.retired.retain(|(frame, tex)| {
-            if !all && *frame >= oldest_in_flight {
-                return true;
-            }
-            // Frames that end before recording (an out-of-date swapchain)
-            // still count, so a copy into it may still be queued.
-            inits.retain(|init| init.image != tex.image);
-            updates.retain(|update| update.image != tex.image);
-            // SAFETY: its frame is past `oldest_in_flight`, and its queued copies were dropped just above.
-            unsafe {
-                pools.free(device, tex.descriptor_set);
-                device.destroy_image_view(tex.view, None);
-                device.destroy_image(tex.image, None);
-                melon_base::gfx::suballoc::release(device, tex.memory);
-            }
-            false
-        });
-    }
-
-    /// Moves all texture descriptor sets into one pool again once they
-    /// overflowed into more (a large pack, many custom items), or shrinks a
-    /// pool far too big for them. Waits for the GPU, so only call it where a
-    /// stall is expected: after a resource reload, on leaving a world.
-    pub fn compact_textures(&mut self) {
-        if !self.textures.descriptor_pools.needs_compaction() {
-            return;
-        }
-        // SAFETY: the device is waited idle first, so nothing in flight uses what is replaced.
-        unsafe {
-            if let Err(e) = self.device.device_wait_idle() {
-                melon_base::warn!("Waiting for the GPU failed: {e}");
-                return;
-            }
-            self.destroy_retired(true);
-            self.destroy_retired_pictures(true);
-            let super::Textures {
-                list,
-                cubemaps,
-                descriptor_pools,
-                ..
-            } = &mut self.textures;
-            let blur = &mut self.blur;
-            let result = descriptor_pools.compact(&self.device, self.pipelines.layout, |swap| {
-                for tex in list.iter_mut().chain(cubemaps.iter_mut()) {
-                    swap(&mut tex.descriptor_set);
-                }
-                for set in blur.sets_mut() {
-                    swap(set);
-                }
-            });
-            if let Err(e) = result {
-                melon_base::warn!("Texture descriptors not compacted: {e:#}");
-            }
+            old.retire(&self.layer.device);
         }
     }
 
     /// Six equal-size faces in Vulkan order (+X, -X, +Y, -Y, +Z, -Z).
     pub fn load_cubemap(&mut self, faces: &[RgbaImage; 6]) -> anyhow::Result<CubeMapId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let (tex, init) = unsafe { self.uploader(self.textures.linear_sampler).cubemap(faces)? };
+        let (tex, init) = self.uploader(self.textures.linear_sampler).cubemap(faces)?;
         self.queue_init(init);
         self.textures.cubemaps.push(tex);
         Ok(CubeMapId(self.textures.cubemaps.len() - 1))
@@ -313,11 +216,7 @@ impl Renderer {
 
     /// Uploads a mesh (a list of quads, see [`WorldVertex`]).
     pub fn upload_mesh(&mut self, vertices: &[WorldVertex]) -> anyhow::Result<MeshId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let id = unsafe {
-            self.meshes
-                .upload(&self.device, &self.mem_props, &mut self.residency, vertices)?
-        };
+        let id = self.meshes.upload(vertices)?;
         if let Some(tracked) = &mut self.tracked_meshes {
             tracked.push(MeshId(id));
         }
@@ -326,91 +225,64 @@ impl Renderer {
 
     /// Frees a mesh from [`upload_mesh`](Self::upload_mesh).
     pub fn free_mesh(&mut self, mesh: MeshId) {
-        self.meshes.free(mesh.0, self.frames.number);
+        self.meshes.free(mesh.0);
     }
 
     /// Uploads a chunk's block faces; drawn like [`upload_mesh`](Self::upload_mesh)'s.
     pub fn upload_quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let id = unsafe {
-            let id = self.quad_meshes.upload(
-                &self.device,
-                &self.mem_props,
-                &mut self.residency,
-                quads,
-            )?;
-            if let Err(e) = self.quad_sets.sync(
-                &self.device,
-                self.pipelines.layouts.table,
-                self.quad_meshes.buffers(),
-            ) {
-                self.quad_meshes.free(id, self.frames.number);
-                return Err(e);
-            }
-            id
-        };
+        let id = self.quad_meshes.upload(quads)?;
+        if let Err(e) = self.quad_sets.sync(self.quad_meshes.handles()) {
+            self.quad_meshes.free(id);
+            return Err(e);
+        }
         Ok(QuadMeshId(id))
     }
 
     /// Frees quads from [`upload_quads`](Self::upload_quads).
     pub fn free_quads(&mut self, quads: QuadMeshId) {
-        self.quad_meshes.free(quads.0, self.frames.number);
+        self.quad_meshes.free(quads.0);
     }
 
     /// Uploads this frame's particle quads.
     pub fn upload_particles(&mut self, quads: &[ParticleQuad]) -> anyhow::Result<ParticleMeshId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let id = unsafe {
-            self.particle_meshes.upload(
-                &self.device,
-                &self.mem_props,
-                &mut self.residency,
-                quads,
-            )?
-        };
-        Ok(ParticleMeshId(id))
+        Ok(ParticleMeshId(self.particle_meshes.upload(quads)?))
     }
 
     /// Frees quads from [`upload_particles`](Self::upload_particles).
     pub fn free_particles(&mut self, quads: ParticleMeshId) {
-        self.particle_meshes.free(quads.0, self.frames.number);
+        self.particle_meshes.free(quads.0);
     }
 
     /// Uploads lines and points for [`LineDraw`](crate::LineDraw)s.
     pub fn upload_lines(&mut self, lines: &[LineSegment]) -> anyhow::Result<LineMeshId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let id = unsafe {
-            self.line_meshes
-                .upload(&self.device, &self.mem_props, &mut self.residency, lines)?
-        };
-        Ok(LineMeshId(id))
+        Ok(LineMeshId(self.line_meshes.upload(lines)?))
     }
 
     /// Frees lines from [`upload_lines`](Self::upload_lines).
     pub fn free_lines(&mut self, lines: LineMeshId) {
-        self.line_meshes.free(lines.0, self.frames.number);
+        self.line_meshes.free(lines.0);
     }
 
     /// Uploads an index list ([`melon_world::mesh::quad_index_list`]) for a vertex mesh.
     pub fn upload_indices(&mut self, list: &[u32]) -> anyhow::Result<IndexMeshId> {
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let id = unsafe {
-            self.index_lists
-                .upload(&self.device, &self.mem_props, &mut self.residency, list)?
-        };
-        Ok(IndexMeshId(id))
+        Ok(IndexMeshId(self.index_lists.upload(list)?))
     }
 
     /// Frees an index list from [`upload_indices`](Self::upload_indices).
     pub fn free_indices(&mut self, list: IndexMeshId) {
-        self.index_lists.free(list.0, self.frames.number);
+        self.index_lists.free(list.0);
     }
 
     /// VRAM this process may still allocate, as of the last budget read
-    /// (at most a second old) less the mesh blocks allocated since; `None`
-    /// without `VK_EXT_memory_budget`.
+    /// (at most a second old): the largest device-local heap's budget less
+    /// its usage. `None` without `VK_EXT_memory_budget`.
     pub fn available_vram(&self) -> Option<u64> {
-        self.residency.available_vram()
+        let heaps = self.layer.device.heaps();
+        let vram = heaps
+            .iter()
+            .filter(|h| h.device_local)
+            .max_by_key(|h| h.size)?;
+        Some(vram.budget?.saturating_sub(vram.usage?))
     }
 
     /// Bytes of mesh memory allocated and in use.
@@ -423,12 +295,10 @@ impl Renderer {
         (a + c + e + g + i, b + d + f + h + j)
     }
 
-    pub(super) fn uploader(&self, sampler: vk::Sampler) -> texture::Uploader<'_> {
+    pub(super) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
         texture::Uploader {
-            device: &self.device,
-            mem_props: &self.mem_props,
-            descriptor_pools: &self.textures.descriptor_pools,
-            descriptor_set_layout: self.pipelines.layout,
+            device: &self.layer.device,
+            layout: self.pipelines.layout,
             sampler,
         }
     }
@@ -441,22 +311,20 @@ impl Renderer {
         shaders: &[super::GuiShader],
     ) -> Vec<(melon_base::gfx::quad::Program, anyhow::Error)> {
         let mut failed = Vec::new();
-        // SAFETY: the device is waited idle first, so nothing in flight uses what is replaced.
+        // What is replaced retires: frames in flight still draw with it.
+        self.pipelines.ui.clear_pack(&self.layer.device);
+        // SAFETY: the pack's shaders, compiled to SPIR-V for the UI's sets.
         unsafe {
-            if let Err(e) = self.device.device_wait_idle() {
-                melon_base::warn!("Waiting for the GPU failed: {e}");
-            }
-            self.pipelines.ui.clear_pack(&self.device);
             for shader in shaders {
                 let bytes = |words: &[u32]| -> Vec<u8> {
                     words.iter().flat_map(|w| w.to_le_bytes()).collect()
                 };
                 let (vert, frag) = (bytes(&shader.vert), bytes(&shader.frag));
                 let built = super::pipeline::ui::create_all(
-                    &self.device,
-                    self.passes.clear,
+                    &self.layer.device,
+                    &self.passes.clear,
                     self.pipelines.layout,
-                    self.gui_uniforms.layout(),
+                    self.gui_uniforms.set_layout(),
                     super::pipeline::ui::Shaders {
                         vert: &vert,
                         frag: &frag,

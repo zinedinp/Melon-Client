@@ -3,11 +3,11 @@
 //! x into a second through majestix-vk; the y axis is drawn into the
 //! swapchain in the frame's own render pass.
 
-use super::{Frame, Place, Renderer, pipeline, vk_util};
+use super::{Frame, Renderer, pipeline};
 use ash::vk;
 use majestix_vk::{
     Attachment, Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Graphics,
-    ImageBarrier, ImageDesc, ImageView, Pass, Pipeline, PipelineLayout, Recording, Sampler, Scope,
+    ImageBarrier, ImageDesc, ImageView, Pass, Pipeline, PipelineLayout, Sampler, Scope,
     Shader, Target, ViewDesc, Write,
 };
 use melon_base::gfx::quad::DrawCall;
@@ -18,10 +18,10 @@ pub(super) struct Blur {
     own: Option<Own>,
     /// Built for the frame's own render pass, which draws the y axis.
     vertical: pipeline::Pass,
-    /// Samples [`Targets::scratch`] for `vertical`, from the renderer's pools.
-    vertical_set: [vk::DescriptorSet; 1],
-    /// The renderer's sampler `vertical_set` names.
-    vertical_sampler: vk::Sampler,
+    /// The texture set's layout, which `vertical` samples with.
+    vertical_layout: DescriptorSetLayout,
+    /// The renderer's sampler [`Targets::vertical_set`] names.
+    vertical_sampler: Sampler,
     /// Whether the frame is blurred at half size.
     halve: bool,
     targets: Option<Targets>,
@@ -51,26 +51,10 @@ struct Targets {
     target: Target,
     /// Samples `copy` for [`Blur::horizontal`].
     copy_set: DescriptorSet,
-    /// What `copy_set` and `target` name, retired with them.
+    /// Samples `scratch` for [`Blur::vertical`].
+    vertical_set: DescriptorSet,
+    /// What the sets and `target` name, retired with them.
     views: [ImageView; 2],
-}
-
-/// A colour image the renderer makes itself, for [`create_image`].
-pub(super) struct Image {
-    pub image: vk::Image,
-    pub memory: vk::DeviceMemory,
-    pub view: vk::ImageView,
-}
-
-impl Image {
-    pub(super) unsafe fn destroy(&self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            device.destroy_image_view(self.view, None);
-            device.destroy_image(self.image, None);
-            vk_util::free_memory(device, self.memory);
-        }
-    }
 }
 
 impl Blur {
@@ -78,13 +62,11 @@ impl Blur {
     pub(super) unsafe fn new(
         layer: &majestix_vk::Device,
         format: vk::Format,
-        frame_pass: vk::RenderPass,
-        set_layout: vk::DescriptorSetLayout,
-        pools: &super::descriptor_pools::DescriptorPools,
-        sampler: vk::Sampler,
+        frame_pass: &Pass,
+        set_layout: DescriptorSetLayout,
+        sampler: Sampler,
         cache: Option<majestix_vk::PipelineCache>,
     ) -> anyhow::Result<Self> {
-        let device = layer.raw();
         let pass = Pass::new(layer, &[Attachment::cleared(format)], None)?;
         let own_layout = layer.create_descriptor_set_layout(&[Binding {
             binding: 0,
@@ -122,11 +104,7 @@ impl Blur {
             .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let vertical = unsafe { pipeline::blur::create(device, frame_pass, set_layout) }?;
-        // Never freed one by one: it goes with the pools.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let vertical_set = [unsafe { pools.allocate(device, set_layout) }?];
+        let vertical = pipeline::blur::create(layer, frame_pass, set_layout)?;
         // SAFETY: the layer's own physical device and instance.
         let features = unsafe {
             layer
@@ -149,26 +127,17 @@ impl Blur {
                 sampler: layer.create_sampler(&sampler_info)?,
             }),
             vertical,
-            vertical_set,
+            vertical_layout: set_layout,
             vertical_sampler: sampler,
             halve,
             targets: None,
         })
     }
 
-    /// Its set from the renderer's pools, for
-    /// [`super::descriptor_pools::DescriptorPools::compact`].
-    pub(super) fn sets_mut(&mut self) -> &mut [vk::DescriptorSet; 1] {
-        &mut self.vertical_set
-    }
-
-    pub(super) unsafe fn destroy(&mut self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            self.destroy_targets(device);
-            self.vertical.destroy(device);
-        }
+    pub(super) fn destroy(&mut self) {
+        self.destroy_targets();
         if let Some(own) = self.own.take() {
+            self.vertical.retire(&own.device);
             own.device.retire(own.horizontal);
             own.device.retire(own.layout);
             own.device.retire(own.set_layout);
@@ -176,23 +145,23 @@ impl Blur {
         }
     }
 
-    pub(super) unsafe fn destroy_targets(&mut self, device: &ash::Device) {
+    /// Retires the images and what names them: the frames in flight that
+    /// sample them keep them until they are done.
+    pub(super) fn destroy_targets(&mut self) {
         if let Some(targets) = self.targets.take() {
-            // `vertical_set` names the scratch view, and the renderer
-            // rewrites it in place: no frame may still sample it.
-            // SAFETY: the queue, swapchain and sync objects are this device's, used from one thread.
-            let _ = unsafe { device.device_wait_idle() };
             let Targets {
                 copy,
                 scratch,
                 target,
                 copy_set,
+                vertical_set,
                 views,
                 ..
             } = targets;
             drop(target);
             if let Some(own) = &self.own {
                 own.device.retire(copy_set);
+                own.device.retire(vertical_set);
                 for view in views {
                     own.device.retire(view);
                 }
@@ -216,8 +185,7 @@ impl Blur {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("the blur was destroyed"))?;
         let device = own.device.clone();
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.destroy_targets(device.raw()) };
+        self.destroy_targets();
         let own = self
             .own
             .as_ref()
@@ -241,23 +209,13 @@ impl Blur {
             own.set_layout,
             &[Write::new(0, Descriptor::sampled(copy_view, own.sampler))],
         )?;
-        let info = [vk::DescriptorImageInfo {
-            sampler: self.vertical_sampler,
-            image_view: scratch_view.raw(),
-            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        }];
-        // SAFETY: the renderer's own set, which no frame samples (the device
-        // was waited idle above, or it never was bound).
-        unsafe {
-            device.raw().update_descriptor_sets(
-                &[vk::WriteDescriptorSet::default()
-                    .dst_set(self.vertical_set[0])
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                    .image_info(&info)],
-                &[],
-            )
-        };
+        let vertical_set = device.create_descriptor_set(
+            self.vertical_layout,
+            &[Write::new(
+                0,
+                Descriptor::sampled(scratch_view, self.vertical_sampler),
+            )],
+        )?;
         self.targets = Some(Targets {
             extent,
             size,
@@ -265,82 +223,11 @@ impl Blur {
             scratch,
             target,
             copy_set,
+            vertical_set,
             views: [copy_view, scratch_view],
         });
         Ok(())
     }
-}
-
-pub(super) unsafe fn create_image(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
-    format: vk::Format,
-    extent: vk::Extent2D,
-    usage: vk::ImageUsageFlags,
-) -> anyhow::Result<Image> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let image = unsafe {
-        device.create_image(
-            &vk::ImageCreateInfo::default()
-                .image_type(vk::ImageType::TYPE_2D)
-                .format(format)
-                .extent(vk::Extent3D {
-                    width: extent.width,
-                    height: extent.height,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::TYPE_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage)
-                .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                .initial_layout(vk::ImageLayout::UNDEFINED),
-            None,
-        )
-    }?;
-    let mut made = Image {
-        image,
-        memory: vk::DeviceMemory::null(),
-        view: vk::ImageView::null(),
-    };
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    match unsafe { bind_and_view(device, mem_props, format, &mut made) } {
-        Ok(()) => Ok(made),
-        Err(e) => {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { made.destroy(device) };
-            Err(e)
-        }
-    }
-}
-
-/// Gives `made.image` its memory and view, each kept in `made` as it is made.
-unsafe fn bind_and_view(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
-    format: vk::Format,
-    made: &mut Image,
-) -> anyhow::Result<()> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let requirements = unsafe { device.get_image_memory_requirements(made.image) };
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    made.memory =
-        unsafe { vk_util::allocate_for(device, mem_props, requirements, Place::DEVICE) }?.0;
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    unsafe { device.bind_image_memory(made.image, made.memory, 0) }?;
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    made.view = unsafe {
-        device.create_image_view(
-            &vk::ImageViewCreateInfo::default()
-                .image(made.image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(format)
-                .subresource_range(COLOR),
-            None,
-        )
-    }?;
-    Ok(())
 }
 
 pub(super) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
@@ -373,9 +260,8 @@ impl Renderer {
     /// into itself, then the UI drawn over it.
     pub(super) unsafe fn record_blur(
         &self,
-        rec: &mut Recording<'_>,
+        scene_pass: &mut crate::scene_pass::ScenePass<'_, '_>,
         image: majestix_vk::Image,
-        image_index: usize,
         radius: f32,
         frame: &Frame<'_>,
         late_calls: &[DrawCall],
@@ -383,6 +269,8 @@ impl Renderer {
         let (Some(targets), Some(own)) = (&self.blur.targets, &self.blur.own) else {
             return;
         };
+        let image_index = scene_pass.image_index;
+        let rec = scene_pass.recording();
         let cmd = rec.raw();
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.pass("blur") };
@@ -520,16 +408,10 @@ impl Renderer {
         let device = &self.device;
         let vertical = &self.blur.vertical;
         let push = [0.0, 1.0 / size.height as f32, radius, 0.0];
+        let start = melon_base::gfx::vk_util::PassStart::Overwrite;
+        scene_pass.begin(start, self.scene_target(image_index, start), &[]);
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe {
-            device.cmd_begin_render_pass(
-                cmd,
-                &vk::RenderPassBeginInfo::default()
-                    .render_pass(self.passes.overwrite)
-                    .framebuffer(self.swapchain.framebuffers[image_index])
-                    .render_area(whole(extent)),
-                vk::SubpassContents::INLINE,
-            );
             device.cmd_set_viewport(cmd, 0, &[viewport(extent)]);
             device.cmd_set_scissor(cmd, 0, &[whole(extent)]);
             device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, vertical.pipeline);
@@ -538,7 +420,11 @@ impl Renderer {
                 vk::PipelineBindPoint::GRAPHICS,
                 vertical.layout,
                 0,
-                &self.blur.vertical_set,
+                &[self
+                    .blur
+                    .targets
+                    .as_ref()
+                    .map_or(vk::DescriptorSet::null(), |t| t.vertical_set.raw())],
                 &[],
             );
             device.cmd_push_constants(
@@ -555,7 +441,7 @@ impl Renderer {
             self.gpu_timer.mark(device, "blur");
             self.gpu_timer.pass("menu");
             self.record_ui(cmd, frame, late_calls, whole(extent));
-            device.cmd_end_render_pass(cmd);
         }
+        scene_pass.end();
     }
 }

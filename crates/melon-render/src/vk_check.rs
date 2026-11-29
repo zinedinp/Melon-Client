@@ -2,7 +2,7 @@
 
 use super::{
     globals, indirect, pipeline, quad_table,
-    vk_util::{self, PassStart, create_render_pass, find_depth_format},
+    vk_util::{self, find_depth_format},
 };
 use ash::vk;
 use melon_base::gfx::{api, device, features};
@@ -212,37 +212,6 @@ impl Drop for Gpu {
     }
 }
 
-unsafe fn color_only_pass(
-    device: &ash::Device,
-    format: vk::Format,
-) -> anyhow::Result<vk::RenderPass> {
-    let attachments = [vk::AttachmentDescription::default()
-        .format(format)
-        .samples(vk::SampleCountFlags::TYPE_1)
-        .load_op(vk::AttachmentLoadOp::DONT_CARE)
-        .store_op(vk::AttachmentStoreOp::STORE)
-        .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
-        .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-        .initial_layout(vk::ImageLayout::UNDEFINED)
-        .final_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-    let color = [vk::AttachmentReference {
-        attachment: 0,
-        layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-    }];
-    let subpasses = [vk::SubpassDescription::default()
-        .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-        .color_attachments(&color)];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_render_pass(
-            &vk::RenderPassCreateInfo::default()
-                .attachments(&attachments)
-                .subpasses(&subpasses),
-            None,
-        )
-    }?)
-}
-
 #[test]
 fn validation_layers_accept_every_pipeline() {
     every_pipeline_passes_validation(None);
@@ -258,31 +227,37 @@ fn validation_layers_accept_every_pipeline_on_vulkan_1_0() {
 fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     let _serial = serial();
     messages().clear();
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let gpu = Gpu::at(version).expect("Vulkan instance with validation");
+        let mut gpu = Gpu::at(version).expect("Vulkan instance with validation");
         let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
+        let (layer, queue) = gpu.adopt().expect("layer");
         let color = vk::Format::B8G8R8A8_UNORM;
-        let render_pass = create_render_pass(&gpu.device, color, depth, PassStart::Clear)
-            .expect("scene render pass");
-        let blur_pass = color_only_pass(&gpu.device, color).expect("blur render pass");
-        let tex_layout =
-            pipeline::create_descriptor_set_layout(&gpu.device).expect("texture set layout");
+        let passes = super::context::create_render_passes(&layer, color, depth)
+            .expect("scene passes");
+        let render_pass = &passes.clear;
+        let blur_pass = majestix_vk::Pass::new(&layer, &[majestix_vk::Attachment::cleared(color)], None)
+            .expect("blur pass");
+        let tex_layout = super::texture::create_set_layout(&layer).expect("texture set layout");
         let layouts = pipeline::world::Layouts {
-            table: quad_table::create_layout(&gpu.device).expect("quad table layout"),
-            draws: indirect::create_layout(&gpu.device).expect("draw offset layout"),
-            globals: globals::create_layout(&gpu.device).expect("globals layout"),
+            table: quad_table::create_layout(&layer).expect("quad table layout"),
+            draws: indirect::create_layout(&layer).expect("draw offset layout"),
+            globals: layer
+                .create_descriptor_set_layout(&globals::BINDINGS)
+                .expect("globals layout"),
         };
+        let gui_layout = layer
+            .create_descriptor_set_layout(&super::gui_uniforms::BINDINGS)
+            .expect("gui layout");
 
-        let mut passes = Vec::new();
-        let mut keep = |pass: pipeline::Pass| passes.push(pass);
+        let mut passes_built = Vec::new();
+        let mut keep = |pass: pipeline::Pass| passes_built.push(pass);
 
-        keep(pipeline::sky::create(&gpu.device, render_pass, tex_layout).expect("sky"));
-        let gui_layout = super::gui_uniforms::create_layout(&gpu.device).expect("gui layout");
+        keep(pipeline::sky::create(&layer, render_pass, tex_layout).expect("sky"));
         for mode in pipeline::ui::BLENDS {
             keep(
                 pipeline::ui::create(
-                    &gpu.device,
+                    &layer,
                     render_pass,
                     tex_layout,
                     gui_layout,
@@ -305,30 +280,18 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
                     frag: &frag,
                     inputs: Some(&shader.inputs),
                 };
-                let built = pipeline::ui::create_all(
-                    &gpu.device,
-                    render_pass,
-                    tex_layout,
-                    gui_layout,
-                    shaders,
-                )
-                .expect("pack GUI pipeline");
+                let built =
+                    pipeline::ui::create_all(&layer, render_pass, tex_layout, gui_layout, shaders)
+                        .expect("pack GUI pipeline");
                 built.into_iter().for_each(&mut keep);
             }
         }
-        keep(pipeline::blur::create(&gpu.device, blur_pass, tex_layout).expect("blur x"));
-        keep(pipeline::blur::create(&gpu.device, render_pass, tex_layout).expect("blur y"));
+        keep(pipeline::blur::create(&layer, &blur_pass, tex_layout).expect("blur x"));
+        keep(pipeline::blur::create(&layer, render_pass, tex_layout).expect("blur y"));
 
         use pipeline::world::{Geometry, Mode};
         let world = |mode, geometry| {
-            pipeline::world::create(
-                &gpu.device,
-                render_pass,
-                tex_layout,
-                &layouts,
-                mode,
-                geometry,
-            )
+            pipeline::world::create(&layer, render_pass, tex_layout, &layouts, mode, geometry)
         };
         for mode in [
             Mode::Solid,
@@ -360,8 +323,8 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
         }
         keep(
             pipeline::world::create(
-                &gpu.device,
-                blur_pass,
+                &layer,
+                &blur_pass,
                 tex_layout,
                 &layouts,
                 Mode::Outline,
@@ -381,20 +344,11 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
                 .expect("translucent terrain indirect"),
         );
 
-        gpu.device.device_wait_idle().expect("idle after pipelines");
-        for pass in &passes {
-            pass.destroy(&gpu.device);
-        }
-        gpu.device.destroy_descriptor_set_layout(tex_layout, None);
-        gpu.device.destroy_descriptor_set_layout(gui_layout, None);
-        gpu.device
-            .destroy_descriptor_set_layout(layouts.table, None);
-        gpu.device
-            .destroy_descriptor_set_layout(layouts.draws, None);
-        gpu.device
-            .destroy_descriptor_set_layout(layouts.globals, None);
-        gpu.device.destroy_render_pass(render_pass, None);
-        gpu.device.destroy_render_pass(blur_pass, None);
+        layer.wait_idle().expect("idle after pipelines");
+        drop(passes_built);
+        drop((passes, blur_pass));
+        drop(queue);
+        drop(layer);
     }
 
     let messages = messages();
@@ -430,11 +384,8 @@ fn post_chains_pass_validation() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let depth = find_depth_format(&gpu.instance, gpu.physical).expect("depth format");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
-        let device = &gpu.device;
         let color = vk::Format::B8G8R8A8_UNORM;
-        let scene = create_render_pass(device, color, depth, PassStart::Clear).expect("clear");
-        let split = create_render_pass(device, color, depth, PassStart::SceneSplit).expect("split");
-        let resume = create_render_pass(device, color, depth, PassStart::Resume).expect("resume");
+        let passes = super::context::create_render_passes(&layer, color, depth).expect("passes");
         let gui_layout = layer
             .create_descriptor_set_layout(&super::gui_uniforms::BINDINGS)
             .expect("gui layout");
@@ -444,7 +395,7 @@ fn post_chains_pass_validation() {
         assert!(!chains.is_empty(), "no chains in {}", root.display());
         let failed = post.set_chains(gui_layout, chains);
         assert!(failed.is_empty(), "chains failed: {failed:?}");
-        post.set_blit(scene, blit.as_ref()).expect("blit");
+        post.set_blit(&passes.clear, blit.as_ref()).expect("blit");
         let (width, height) = (640, 360);
         let depth_image = layer
             .create_image(&majestix_vk::ImageDesc::d2(
@@ -463,9 +414,7 @@ fn post_chains_pass_validation() {
         layer.retire(depth_image);
         layer.retire(gui_layout);
         layer.wait_idle().expect("idle");
-        for pass in [scene, split, resume] {
-            device.destroy_render_pass(pass, None);
-        }
+        drop(passes);
         drop(queue);
         drop(layer);
     }
@@ -499,128 +448,47 @@ fn khronos_validation_layer_is_on_the_loader_path() {
     );
 }
 
-/// Texture sets overflow into pools twice the size, and
-/// [`DescriptorPools::compact`] moves them back into one, with validation
-/// on: real uploads, plus one set never written (the blur's before its
-/// first use).
+/// Many small textures share a few memory blocks, and once retired and
+/// the device idle, their memory and sets are gone again, with validation on.
 #[test]
-fn texture_pools_grow_and_compact() {
-    use super::descriptor_pools::DescriptorPools;
-    use super::texture::{Texture, Uploader};
+fn textures_share_blocks_and_retire() {
+    use super::texture::{Texture, Uploader, create_set_layout};
 
     let _serial = serial();
     messages().clear();
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
-        let device = &gpu.device;
-        let family = gpu
-            .instance
-            .get_physical_device_queue_family_properties(gpu.physical)
-            .iter()
-            .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue") as u32;
-        let queue = device.get_device_queue(family, 0);
-        let command_pool = device
-            .create_command_pool(
-                &vk::CommandPoolCreateInfo::default().queue_family_index(family),
-                None,
-            )
-            .expect("command pool");
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
-        let layout = pipeline::create_descriptor_set_layout(device).expect("texture set layout");
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        let layout = create_set_layout(&layer).expect("texture set layout");
         let sampler = super::vk_util::create_sampler(
-            device,
+            &layer,
             vk::Filter::NEAREST,
             false,
             vk::SamplerAddressMode::CLAMP_TO_EDGE,
         )
         .expect("sampler");
-
-        let pools = DescriptorPools::new(device, 4).expect("pools");
-        let unwritten = pools.allocate(device, layout).expect("unwritten set");
         let uploader = Uploader {
-            device,
-            mem_props: &mem_props,
-            descriptor_pools: &pools,
-            descriptor_set_layout: layout,
+            device: &layer,
+            layout,
             sampler,
         };
+        let before = layer.allocations().live();
         let pixel = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
-        let (mut textures, inits): (Vec<Texture>, Vec<_>) = (0..19)
+        let (textures, inits): (Vec<Texture>, Vec<_>) = (0..600)
             .map(|_| uploader.image_2d(&pixel).expect("upload"))
             .unzip();
-        super::texture_update::submit_now(device, &mem_props, command_pool, queue, &inits)
-            .expect("pixels up");
-        assert_eq!(pools.capacities(), [4, 8, 16]);
-        assert!(pools.needs_compaction());
-        // Small textures share one block of device memory, each at an offset of its own.
-        let block = textures[0].memory.memory;
-        assert!(
-            textures.iter().all(|t| t.memory.memory == block),
-            "one shared block"
-        );
-        let mut offsets: Vec<u64> = textures.iter().map(|t| t.memory.offset).collect();
-        offsets.sort_unstable();
-        offsets.dedup();
-        assert_eq!(
-            offsets.len(),
-            textures.len(),
-            "no two textures at one offset"
-        );
-
-        let before: Vec<vk::DescriptorSet> = textures.iter().map(|t| t.descriptor_set).collect();
-        let mut sets = [unwritten];
-        pools
-            .compact(device, layout, |swap| {
-                for tex in &mut textures {
-                    swap(&mut tex.descriptor_set);
-                }
-                swap(&mut sets[0]);
-            })
-            .expect("compact");
-        // 20 sets and a quarter to spare: 25, so 4 · 2^3.
-        assert_eq!(pools.capacities(), [32]);
-        assert!(!pools.needs_compaction());
-        let after: std::collections::HashSet<vk::DescriptorSet> =
-            textures.iter().map(|t| t.descriptor_set).collect();
-        assert_eq!(after.len(), textures.len(), "every texture its own set");
-        assert!(
-            before.iter().all(|old| !after.contains(old)),
-            "every set moved"
-        );
-
-        // Most textures gone: the pool shrinks to fit the rest.
-        for tex in textures.drain(3..) {
-            pools.free(device, tex.descriptor_set);
-            device.destroy_image_view(tex.view, None);
-            device.destroy_image(tex.image, None);
-            melon_base::gfx::suballoc::release(device, tex.memory);
+        super::texture_update::submit_now(&layer, &queue, &inits).expect("pixels up");
+        let live = layer.allocations().live() - before;
+        assert!(live <= 4, "600 textures in {live} allocations");
+        for tex in &textures {
+            tex.retire(&layer);
         }
-        assert!(pools.needs_compaction());
-        pools
-            .compact(device, layout, |swap| {
-                for tex in &mut textures {
-                    swap(&mut tex.descriptor_set);
-                }
-                swap(&mut sets[0]);
-            })
-            .expect("compact smaller");
-        assert_eq!(pools.capacities(), [8]);
-
-        for tex in textures.drain(..) {
-            pools.free(device, tex.descriptor_set);
-            device.destroy_image_view(tex.view, None);
-            device.destroy_image(tex.image, None);
-            melon_base::gfx::suballoc::release(device, tex.memory);
-        }
-        pools.free(device, sets[0]);
-        pools.destroy(device);
-        device.destroy_sampler(sampler, None);
-        device.destroy_descriptor_set_layout(layout, None);
-        device.destroy_command_pool(command_pool, None);
+        layer.wait_idle().expect("idle");
+        assert_eq!(layer.allocations().live(), before, "their memory went");
+        assert!(textures.iter().all(|t| !layer.is_live(&t.set)));
+        drop(queue);
+        drop(layer);
     }
 
     let messages = messages();
@@ -636,8 +504,7 @@ fn texture_pools_grow_and_compact() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use super::staging::Staging;
-    use super::texture::{Texture, Uploader};
+    use super::texture::{Uploader, create_set_layout};
     use super::texture_update::{self, PendingUpdate};
     use image::{Rgba, RgbaImage};
 
@@ -658,14 +525,10 @@ fn queued_texture_uploads_land_without_waiting() {
     let forget = || messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, layer_queue) = gpu.adopt().expect("layer");
         let device = &gpu.device;
-        let family = gpu
-            .instance
-            .get_physical_device_queue_family_properties(gpu.physical)
-            .iter()
-            .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue") as u32;
+        let family = gpu.family;
         let queue = device.get_device_queue(family, 0);
         let command_pool = device
             .create_command_pool(
@@ -676,20 +539,17 @@ fn queued_texture_uploads_land_without_waiting() {
         let mem_props = gpu
             .instance
             .get_physical_device_memory_properties(gpu.physical);
-        let layout = pipeline::create_descriptor_set_layout(device).expect("texture set layout");
+        let layout = create_set_layout(&layer).expect("texture set layout");
         let sampler = super::vk_util::create_sampler(
-            device,
+            &layer,
             vk::Filter::NEAREST,
             false,
             vk::SamplerAddressMode::CLAMP_TO_EDGE,
         )
         .expect("sampler");
-        let pools = super::descriptor_pools::DescriptorPools::new(device, 8).expect("pools");
         let uploader = Uploader {
-            device,
-            mem_props: &mem_props,
-            descriptor_pools: &pools,
-            descriptor_set_layout: layout,
+            device: &layer,
+            layout,
             sampler,
         };
 
@@ -715,32 +575,17 @@ fn queued_texture_uploads_land_without_waiting() {
         let inits = [flat_init, mipped_init, cube_init];
 
         // The frame: `prepare`, then `record` into its command buffer.
-        let mut staging = Staging::default();
-        texture_update::prepare(&mut staging, device, &mem_props, &inits, &updates)
-            .expect("prepare");
-        let cmd = device
-            .allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::default()
-                    .command_pool(command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-            .expect("cmd")[0];
-        device
-            .begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default())
-            .expect("begin");
-        texture_update::record(&mut staging, device, &mem_props, cmd, &inits, &updates)
-            .expect("record");
-        device.end_command_buffer(cmd).expect("end");
-        let cmds = [cmd];
-        device
-            .queue_submit(
-                queue,
-                &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                vk::Fence::null(),
-            )
+        let mut frames = majestix_vk::Frames::new(&layer, &layer_queue, 2).expect("frames");
+        let mut staging = majestix_vk::Staging::new(&layer, &frames, 1 << 20, 64 * 1024);
+        let frame = frames.begin().expect("frame");
+        texture_update::prepare(&mut staging, &frame, &inits, &updates).expect("prepare");
+        let mut rec = frame.record().expect("record");
+        texture_update::record(&layer, &mut staging, &frame, &mut rec, &inits, &updates);
+        let recorded = rec.finish().expect("finish");
+        frame
+            .submit(&layer_queue, [recorded], &[], &[])
             .expect("submit");
-        device.queue_wait_idle(queue).expect("idle");
+        layer.wait_idle().expect("idle");
         clean("recorded into the frame");
 
         let read = |image: vk::Image, level: u32, layer: u32, (w, h): (u32, u32)| -> RgbaImage {
@@ -759,21 +604,21 @@ fn queued_texture_uploads_land_without_waiting() {
             expected.put_pixel(x, 2, Rgba([200, 100, 50, 255]));
         }
         assert_eq!(
-            read(flat.image, 0, 0, (4, 4)),
+            read(flat.image.raw(), 0, 0, (4, 4)),
             expected,
             "pixels plus the rewrite"
         );
         assert_eq!(
-            read(mipped.image, 0, 0, (2, 2)).get_pixel(1, 1),
+            read(mipped.image.raw(), 0, 0, (2, 2)).get_pixel(1, 1),
             &Rgba([1, 2, 3, 4])
         );
         assert_eq!(
-            read(mipped.image, 1, 0, (1, 1)).get_pixel(0, 0),
+            read(mipped.image.raw(), 1, 0, (1, 1)).get_pixel(0, 0),
             &Rgba([9, 8, 7, 6])
         );
         for (layer, face) in faces.iter().enumerate() {
             assert_eq!(
-                &read(cube.image, 0, layer as u32, (1, 1)),
+                &read(cube.image.raw(), 0, layer as u32, (1, 1)),
                 face,
                 "face {layer}"
             );
@@ -782,24 +627,16 @@ fn queued_texture_uploads_land_without_waiting() {
 
         // Past the budget: all at once, in one submit.
         let (late, late_init) = uploader.image_2d(&gradient).expect("2d");
-        texture_update::submit_now(device, &mem_props, command_pool, queue, &[late_init])
-            .expect("submit now");
+        texture_update::submit_now(&layer, &layer_queue, &[late_init]).expect("submit now");
         clean("submitted at once");
-        assert_eq!(read(late.image, 0, 0, (4, 4)), gradient);
+        assert_eq!(read(late.image.raw(), 0, 0, (4, 4)), gradient);
         forget();
 
-        staging.destroy(device);
-        for tex in [flat, mipped, cube, late] {
-            let tex: Texture = tex;
-            pools.free(device, tex.descriptor_set);
-            device.destroy_image_view(tex.view, None);
-            device.destroy_image(tex.image, None);
-            melon_base::gfx::suballoc::release(device, tex.memory);
-        }
-        pools.destroy(device);
-        device.destroy_sampler(sampler, None);
-        device.destroy_descriptor_set_layout(layout, None);
         device.destroy_command_pool(command_pool, None);
+        drop(staging);
+        drop(frames);
+        drop(layer_queue);
+        drop(layer);
     }
 
     let messages = messages();
@@ -810,39 +647,58 @@ fn queued_texture_uploads_land_without_waiting() {
     );
 }
 
-/// Mesh blocks a world left behind are destroyed once no frame in flight
-/// can draw from them, all but one spare, and their descriptor sets go with
-/// them; later meshes fill the spare first, then get a new block.
+/// Runs one empty frame on `frames` with `arena`'s copies in it.
+fn mesh_frame<T: numerobis::elem::Pod>(
+    frames: &mut majestix_vk::Frames,
+    queue: &majestix_vk::Queue,
+    arena: &mut super::mesh_arena::MeshArena<T>,
+    extra: impl FnOnce(&majestix_vk::Frame<'_>, &mut majestix_vk::Recording<'_>),
+) {
+    use super::mesh_arena::Uploads;
+    let frame = frames.begin().expect("frame");
+    arena.prepare(&frame).expect("staging");
+    let mut rec = frame.record().expect("record");
+    super::mesh_arena::record_all(&frame, &mut rec, &mut [arena as &mut dyn Uploads]);
+    extra(&frame, &mut rec);
+    let recorded = rec.finish().expect("finish");
+    frame.submit(queue, [recorded], &[], &[]).expect("submit");
+    arena.submitted();
+}
+
+/// Mesh blocks a world left behind go once no frame in flight can draw
+/// from them, all but one spare, and their descriptor sets with them;
+/// later meshes fill the spare first, then get a new block.
 #[test]
 fn empty_mesh_blocks_are_released() {
     use super::mesh_arena::{Kind, MeshArena};
     use super::quad_table::{QuadSets, create_layout};
-    use melon_base::gfx::residency::Residency;
     use melon_world::mesh::TerrainQuad;
 
     let _serial = serial();
     messages().clear();
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
-        let device = &gpu.device;
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
-        let mut residency = Residency::without_budget(true);
-        let mut arena =
-            MeshArena::new::<TerrainQuad>(device, &mem_props, 2, Kind::Quads).expect("arena");
-        let layout = create_layout(device).expect("quad set layout");
-        let mut sets = QuadSets::new(device).expect("quad sets");
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let mut arena = MeshArena::<TerrainQuad>::new(
+            &layer,
+            &queue,
+            &frames,
+            Kind::Quads,
+            majestix_vk::MemoryUse::DeviceMapped,
+        )
+        .expect("arena");
+        let layout = create_layout(&layer).expect("quad set layout");
+        let mut sets = QuadSets::new(&layer, layout);
         let block_bytes = arena.block_bytes();
         let per_block = (block_bytes / std::mem::size_of::<TerrainQuad>() as u64) as usize;
         let quads = vec![TerrainQuad([0; 5]); per_block + 4];
-        let mut upload = |arena: &mut MeshArena, n: usize| {
-            arena
-                .upload(device, &mem_props, &mut residency, &quads[..n])
-                .expect("mesh upload")
+        let upload = |arena: &mut MeshArena<TerrainQuad>, n: usize| {
+            arena.upload(&quads[..n]).expect("mesh upload")
         };
-        let buffer = |arena: &MeshArena, id: usize| arena.location(arena.slot(id).unwrap()).0;
+        let buffer =
+            |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0;
 
         let full = upload(&mut arena, per_block);
         let halves = [
@@ -854,22 +710,24 @@ fn empty_mesh_blocks_are_released() {
         assert_eq!(arena.slot(empty).map(|s| s.count), None, "nothing to draw");
         assert_eq!(arena.buffers().count(), 3);
         assert_eq!(buffer(&arena, halves[0]), buffer(&arena, halves[1]));
-        sets.sync(device, layout, arena.buffers()).expect("sets");
+        sets.sync(arena.handles()).expect("sets");
         let spare = buffer(&arena, full);
 
         for id in [full, halves[0], halves[1], oversized, empty] {
-            arena.free(id, 7);
+            arena.free(id);
         }
-        arena.release_retired(device, 7);
-        assert_eq!(arena.buffers().count(), 3, "frame 7 may still draw them");
-        arena.release_retired(device, 8);
+        mesh_frame(&mut frames, &queue, &mut arena, |_, _| {});
+        assert_eq!(arena.buffers().count(), 3, "the frame freeing them may still draw them");
+        for _ in 0..3 {
+            mesh_frame(&mut frames, &queue, &mut arena, |_, _| {});
+        }
         assert_eq!(arena.buffers().collect::<Vec<_>>(), vec![spare]);
         assert_eq!(arena.usage(), (block_bytes, 0));
         let gone = arena.take_destroyed();
         assert_eq!(gone.len(), 2);
         for &buffer in &gone {
             assert!(sets.get(buffer).is_some());
-            sets.forget(device, buffer);
+            sets.forget(buffer);
             assert!(sets.get(buffer).is_none());
         }
         assert!(sets.get(spare).is_some());
@@ -878,13 +736,16 @@ fn empty_mesh_blocks_are_released() {
         assert_eq!(buffer(&arena, again), spare, "the spare is filled first");
         let more = upload(&mut arena, 4);
         assert_ne!(buffer(&arena, more), spare);
-        sets.sync(device, layout, arena.buffers()).expect("sets");
+        sets.sync(arena.handles()).expect("sets");
         assert!(sets.get(buffer(&arena, more)).is_some());
         assert_eq!(arena.buffers().count(), 2);
 
-        sets.destroy(device);
-        device.destroy_descriptor_set_layout(layout, None);
-        arena.destroy(device);
+        layer.wait_idle().expect("idle");
+        drop(sets);
+        drop(arena);
+        drop(frames);
+        drop(queue);
+        drop(layer);
     }
     let messages = messages();
     assert!(
@@ -900,29 +761,16 @@ fn empty_mesh_blocks_are_released() {
 #[test]
 fn written_and_copied_meshes_land() {
     use super::mesh_arena::{Kind, MeshArena};
-    use melon_base::gfx::residency::Residency;
+    use majestix_vk::{Barriers, Mapped, MemoryBarrier, MemoryUse, Scope};
     use melon_world::mesh::TerrainQuad;
     use numerobis::elem::as_bytes;
 
     let _serial = serial();
     messages().clear();
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
-        let device = &gpu.device;
-        let family = gpu
-            .instance
-            .get_physical_device_queue_family_properties(gpu.physical)
-            .iter()
-            .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue") as u32;
-        let queue = device.get_device_queue(family, 0);
-        let command_pool = device
-            .create_command_pool(
-                &vk::CommandPoolCreateInfo::default().queue_family_index(family),
-                None,
-            )
-            .expect("command pool");
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
         let mem_props = gpu
             .instance
             .get_physical_device_memory_properties(gpu.physical);
@@ -938,105 +786,69 @@ fn written_and_copied_meshes_land() {
         let quads: Vec<TerrainQuad> = (0..1000u32)
             .map(|i| TerrainQuad([i, i * 3, i ^ 0xABCD, 7, !i]))
             .collect();
-        let size = std::mem::size_of_val(quads.as_slice()) as u64;
+        let size = std::mem::size_of_val(quads.as_slice());
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         for direct in [true, false] {
-            let mut residency = Residency::without_budget(direct);
-            let mut arena =
-                MeshArena::new::<TerrainQuad>(device, &mem_props, 1, Kind::Quads).expect("arena");
+            let memory = if direct {
+                MemoryUse::DeviceMapped
+            } else {
+                MemoryUse::Device
+            };
+            let mut arena = MeshArena::<TerrainQuad>::new(&layer, &queue, &frames, Kind::Quads, memory)
+                .expect("arena");
             // Not at the block's start, so the offset counts.
-            arena
-                .upload(device, &mem_props, &mut residency, &quads[..3])
-                .expect("upload");
-            let id = arena
-                .upload(device, &mem_props, &mut residency, &quads)
-                .expect("upload");
+            arena.upload(&quads[..3]).expect("upload");
+            let id = arena.upload(&quads).expect("upload");
             let slot = arena.slot(id).expect("a mesh");
             assert_eq!(
                 arena.written_directly(slot),
                 direct && mapped_vram,
                 "direct {direct}"
             );
-            let (block, first) = arena.location(slot);
-            let (readback, memory) = super::create_buffer(
-                device,
-                &mem_props,
+            let (block, first) = arena.block_handle(slot);
+            let readback = Mapped::<u8>::new(
+                &layer,
+                &frames,
                 size,
                 vk::BufferUsageFlags::TRANSFER_DST,
-                super::Place::READBACK,
+                MemoryUse::Readback,
             )
             .expect("readback buffer");
-            let cmd = device
-                .allocate_command_buffers(
-                    &vk::CommandBufferAllocateInfo::default()
-                        .command_pool(command_pool)
-                        .level(vk::CommandBufferLevel::PRIMARY)
-                        .command_buffer_count(1),
-                )
-                .expect("cmd")[0];
-            device
-                .begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default())
-                .expect("begin");
-            arena.prepare(device, &mem_props, 0).expect("staging");
-            arena.record(device, &mem_props, cmd, 0, 0).expect("record");
-            let barrier = |src, dst| {
-                [vk::MemoryBarrier::default()
-                    .src_access_mask(src)
-                    .dst_access_mask(dst)]
-            };
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &barrier(
-                    vk::AccessFlags::TRANSFER_WRITE,
-                    vk::AccessFlags::TRANSFER_READ,
-                ),
-                &[],
-                &[],
+            let mut copied_in = None;
+            mesh_frame(&mut frames, &queue, &mut arena, |frame, rec| {
+                let scope = |access| Scope::new(vk::PipelineStageFlags2::COPY, access);
+                rec.barrier(&Barriers {
+                    memory: &[MemoryBarrier {
+                        src: scope(vk::AccessFlags2::TRANSFER_WRITE),
+                        dst: scope(vk::AccessFlags2::TRANSFER_READ),
+                    }],
+                    ..Barriers::default()
+                });
+                rec.copy_buffer(
+                    block,
+                    readback.buffer(),
+                    &[vk::BufferCopy {
+                        src_offset: u64::from(first) * std::mem::size_of::<TerrainQuad>() as u64,
+                        dst_offset: readback.offset(frame.slot()),
+                        size: size as u64,
+                    }],
+                );
+                copied_in = Some(frame.slot());
+            });
+            // The copy's slot comes round again: its frame is done.
+            mesh_frame(&mut frames, &queue, &mut arena, |_, _| {});
+            let frame = frames.begin().expect("frame");
+            assert_eq!(Some(frame.slot()), copied_in);
+            assert!(
+                readback.get(&frame) == as_bytes(&quads),
+                "direct {direct}: mesh differs"
             );
-            device.cmd_copy_buffer(
-                cmd,
-                block,
-                readback,
-                &[vk::BufferCopy {
-                    src_offset: u64::from(first) * std::mem::size_of::<TerrainQuad>() as u64,
-                    dst_offset: 0,
-                    size,
-                }],
-            );
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::HOST,
-                vk::DependencyFlags::empty(),
-                &barrier(vk::AccessFlags::TRANSFER_WRITE, vk::AccessFlags::HOST_READ),
-                &[],
-                &[],
-            );
-            device.end_command_buffer(cmd).expect("end");
-            let cmds = [cmd];
-            device
-                .queue_submit(
-                    queue,
-                    &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                    vk::Fence::null(),
-                )
-                .expect("submit");
-            device.queue_wait_idle(queue).expect("idle");
-            arena.submitted();
-            let mapped = device
-                .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
-                .expect("map") as *const u8;
-            let landed = std::slice::from_raw_parts(mapped, size as usize).to_vec();
-            device.unmap_memory(memory);
-            assert!(landed == as_bytes(&quads), "direct {direct}: mesh differs");
-            device.free_command_buffers(command_pool, &cmds);
-            device.destroy_buffer(readback, None);
-            vk_util::free_memory(device, memory);
-            arena.destroy(device);
+            drop(frame);
         }
-        device.destroy_command_pool(command_pool, None);
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
     }
     let messages = messages();
     assert!(
@@ -1060,7 +872,7 @@ unsafe fn read_back(
     let size = (width * height * 4) as u64;
     // SAFETY: `device` is live, and the infos name only its own live handles.
     let (buffer, memory) = unsafe {
-        super::create_buffer(
+        super::vk_util::create_buffer(
             device,
             mem_props,
             size,
@@ -1193,7 +1005,8 @@ fn occlusion_culls_what_the_depth_hides() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, layer_queue) = gpu.adopt().expect("layer");
         let device = &gpu.device;
         let family = gpu
             .instance
@@ -1254,7 +1067,7 @@ fn occlusion_culls_what_the_depth_hides() {
             .bind_image_memory(depth, depth_memory, 0)
             .expect("bind depth");
 
-        let mut occlusion = Occlusion::new(device, &mem_props, 1, None).expect("occlusion");
+        let mut occlusion = Occlusion::new(&layer, &mem_props, 1, None).expect("occlusion");
         occlusion
             .resize(device, &mem_props, depth, format, extent)
             .expect("pyramid");
@@ -1270,7 +1083,7 @@ fn occlusion_culls_what_the_depth_hides() {
         let host = super::Place::READBACK;
         let mapped = |size: u64, usage| {
             let (buffer, memory) =
-                super::create_buffer(device, &mem_props, size, usage, host).expect("buffer");
+                super::vk_util::create_buffer(device, &mem_props, size, usage, host).expect("buffer");
             let ptr = device
                 .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
                 .expect("map");
@@ -1421,6 +1234,8 @@ fn occlusion_culls_what_the_depth_hides() {
         device.destroy_image(depth, None);
         vk_util::free_memory(device, depth_memory);
         device.destroy_command_pool(command_pool, None);
+        drop(layer_queue);
+        drop(layer);
     }
     let messages = messages();
     assert!(
@@ -1497,83 +1312,65 @@ fn expanded_draws_match_the_gathered_ones() {
         }
         (entries, want, at)
     };
-    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let gpu = Gpu::new().expect("Vulkan instance with validation");
-        let device = &gpu.device;
-        let queue = device.get_device_queue(gpu.family, 0);
-        let command_pool = device
-            .create_command_pool(
-                &vk::CommandPoolCreateInfo::default()
-                    .queue_family_index(gpu.family)
-                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                None,
-            )
-            .expect("command pool");
-        let cmd = device
-            .allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::default()
-                    .command_pool(command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-            .expect("cmd")[0];
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
-        let capacity = 4096u64;
-        let mapped = |size: u64| {
-            let (buffer, memory) = super::create_buffer(
-                device,
-                &mem_props,
+        use majestix_vk::{Mapped, MemoryUse};
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("layer");
+        // One slot: each frame begins once the one before is done.
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
+        let slot = frames.slots().next().expect("a slot");
+        let capacity = 4096usize;
+        let mapped = |size: usize| {
+            Mapped::<u8>::for_slot(
+                &layer,
+                slot,
                 size,
                 vk::BufferUsageFlags::STORAGE_BUFFER,
-                super::Place::READBACK,
+                MemoryUse::Readback,
             )
-            .expect("buffer");
-            let ptr = device
-                .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
-                .expect("map");
-            (buffer, memory, ptr.cast::<u32>())
+            .expect("buffer")
         };
-        let entries = mapped(capacity * 8);
-        let commands = mapped(capacity * u64::from(indirect::COMMAND_SIZE));
+        let mut entries = mapped(capacity * 8);
+        let commands = mapped(capacity * indirect::COMMAND_SIZE as usize);
         let offsets = mapped(capacity * 16);
         let bounds = mapped(capacity * 16);
         let buffers = ExpandBuffers {
-            entries: entries.0,
-            commands: commands.0,
-            offsets: offsets.0,
-            bounds: bounds.0,
+            entries: Some(entries.buffer()),
+            commands: Some(commands.buffer()),
+            offsets: Some(offsets.buffer()),
+            bounds: Some(bounds.buffer()),
         };
-        let mut expand = Expand::new(device, 1).expect("expand");
+        let mut expand = Expand::new(&layer, &frames).expect("expand");
         for (slot, words) in records.iter().enumerate() {
             expand.set(slot as u32, *words);
         }
-        let frame = |expand: &mut Expand, list: &[[u32; 2]]| {
-            std::ptr::copy_nonoverlapping(list.as_ptr().cast::<u32>(), entries.2, list.len() * 2);
-            expand
-                .prepare(device, &mem_props, 0, buffers)
-                .expect("prepare");
-            device
-                .begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::default())
-                .expect("begin");
-            expand.record(device, cmd, 0, (list.len() as u32, eye, true));
-            device.end_command_buffer(cmd).expect("end");
-            let cmds = [cmd];
-            device
-                .queue_submit(
-                    queue,
-                    &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                    vk::Fence::null(),
-                )
-                .expect("submit");
-            device.queue_wait_idle(queue).expect("idle");
+        let frame = |expand: &mut Expand,
+                         entries: &mut Mapped<u8>,
+                         frames: &mut majestix_vk::Frames,
+                         list: &[[u32; 2]]| {
+            let frame = frames.begin().expect("frame");
+            entries.write_slice(&frame, 0, list);
+            expand.prepare(&frame, buffers).expect("prepare");
+            let mut rec = frame.record().expect("record");
+            expand.record(&frame, &mut rec, (list.len() as u32, eye, true));
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
         };
-        let check = |want: &[(indirect::DrawCommand, [f32; 4], [f32; 4])]| {
+        let check = |frames: &mut majestix_vk::Frames,
+                     want: &[(indirect::DrawCommand, [f32; 4], [f32; 4])]| {
+            // The next frame of the one slot: the expansion's is done.
+            let frame = frames.begin().expect("frame");
+            let words = |m: &Mapped<u8>, at: usize, n: usize| -> Vec<u32> {
+                m.get(&frame)[at * n * 4..(at + 1) * n * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_le_bytes(*b))
+                    .collect()
+            };
             for (i, (command, offset, bound)) in want.iter().enumerate() {
                 let at = first as usize + i;
-                let words = std::slice::from_raw_parts(commands.2.add(at * 5), 5);
                 let expected_words = [
                     command.index_count,
                     command.instance_count,
@@ -1581,24 +1378,18 @@ fn expanded_draws_match_the_gathered_ones() {
                     command.vertex_offset.cast_unsigned(),
                     command.first_instance,
                 ];
-                assert_eq!(words, expected_words, "command {at}");
-                let read = |ptr: *mut u32| {
-                    std::slice::from_raw_parts(ptr.add(at * 4).cast::<f32>(), 4).to_vec()
-                };
-                assert_eq!(read(offsets.2), offset, "offset {at}");
+                assert_eq!(words(&commands, at, 5), expected_words, "command {at}");
                 assert_eq!(
-                    read(bounds.2)
-                        .iter()
-                        .map(|f| f.to_bits())
-                        .collect::<Vec<_>>(),
-                    bound.map(f32::to_bits),
-                    "bounds {at}"
+                    words(&offsets, at, 4),
+                    offset.map(f32::to_bits),
+                    "offset {at}"
                 );
+                assert_eq!(words(&bounds, at, 4), bound.map(f32::to_bits), "bounds {at}");
             }
         };
         let (list, want, end) = entries_for(&records, &mut random);
         assert!(
-            want.len() > 60 && u64::from(end) < capacity,
+            want.len() > 60 && (end as usize) < capacity,
             "{} draws",
             want.len()
         );
@@ -1607,24 +1398,21 @@ fn expanded_draws_match_the_gathered_ones() {
                 .any(|(c, ..)| c.index_count == QUADS_PER_DRAW * 6),
             "a layer cut into draws"
         );
-        frame(&mut expand, &list);
-        check(&want);
+        frame(&mut expand, &mut entries, &mut frames, &list);
+        check(&mut frames, &want);
         // A record set again lands before the next expansion.
         records[3][4] += 1000;
         records[3][3] = 7 * 16;
         expand.set(3, records[3]);
         let (list, want, _) = entries_for(&records, &mut random);
-        frame(&mut expand, &list);
-        check(&want);
+        frame(&mut expand, &mut entries, &mut frames, &list);
+        check(&mut frames, &want);
 
-        device.device_wait_idle().expect("idle");
-        expand.destroy(device);
-        for (buffer, memory, _) in [entries, commands, offsets, bounds] {
-            device.unmap_memory(memory);
-            device.destroy_buffer(buffer, None);
-            vk_util::free_memory(device, memory);
-        }
-        device.destroy_command_pool(command_pool, None);
+        layer.wait_idle().expect("idle");
+        drop((expand, entries, commands, offsets, bounds));
+        drop(frames);
+        drop(queue);
+        drop(layer);
     }
     let messages = messages();
     assert!(
@@ -1801,7 +1589,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
             let texel = if format == vk::Format::R16G16B16A16_SFLOAT { 8 } else { 4 };
             let size = u64::from(extent.width * extent.height) * texel;
             for v in [0u8, 1, 10, 64, 128, 200, 255] {
-                let (buffer, memory) = super::create_buffer(
+                let (buffer, memory) = super::vk_util::create_buffer(
                     &device,
                     &mem_props,
                     size,
@@ -1916,7 +1704,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     ..Default::default()
                 };
                 let merged = (ui_cover > 0.0 || sdr_image.is_some()).then(|| {
-                    super::create_buffer(
+                    super::vk_util::create_buffer(
                         &device,
                         &mem_props,
                         u64::from(extent.width * extent.height) * 4,
@@ -1930,7 +1718,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                 let hdr_shot = pass.record_hdr_shot(&mut rec, extent).expect("HDR shot");
                 #[cfg(feature = "hdr")]
                 let hdr_copy = hdr_shot.as_ref().map(|shot| {
-                    let (buffer, memory) = super::create_buffer(
+                    let (buffer, memory) = super::vk_util::create_buffer(
                         &device,
                         &mem_props,
                         u64::from(extent.width * extent.height) * 8,

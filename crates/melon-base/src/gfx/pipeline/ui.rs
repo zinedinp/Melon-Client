@@ -1,6 +1,7 @@
 //! 2D pass: alpha-blended textured quads in GUI pixel coords.
 
 use ash::vk;
+use majestix_vk::DescriptorSetLayout;
 
 use super::{Pass, PipelineDesc, depth_disabled};
 use crate::gfx::quad::{BlendMode, Program, Vertex};
@@ -63,67 +64,40 @@ impl UiPipelines {
         self.built_in[0].layout
     }
 
-    /// Drops the pack's pipelines; the GPU must be done with them.
-    ///
-    /// # Safety
-    ///
-    /// `device` must be live.
-    pub unsafe fn clear_pack(&mut self, device: &ash::Device) {
+    /// Retires the pack's pipelines: frames in flight still draw with them.
+    pub fn clear_pack(&mut self, device: &majestix_vk::Device) {
         for passes in self.pack.iter_mut().filter_map(Option::take) {
             for pass in &passes {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { pass.destroy(device) };
+                pass.retire(device);
             }
         }
     }
-
-    /// Destroys every pipeline.
-    ///
-    /// # Safety
-    ///
-    /// `device` must be live and done with them.
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.clear_pack(device) };
-        for pass in &self.built_in {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { pass.destroy(device) };
-        }
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.glint.destroy(device) };
-    }
 }
 
-/// `shaders` once per blend mode.
+/// `shaders` once per blend mode, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
 ///
 /// # Safety
 ///
-/// `device` must be live, `render_pass` and the layouts made on it.
+/// The shaders are valid SPIR-V for the device and read the UI's sets.
 pub unsafe fn create_all(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    descriptor_set_layout: vk::DescriptorSetLayout,
-    gui_layout: vk::DescriptorSetLayout,
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    texture_layout: DescriptorSetLayout,
+    gui_layout: DescriptorSetLayout,
     shaders: Shaders,
 ) -> anyhow::Result<[Pass; 4]> {
     let mut built = Vec::with_capacity(BLENDS.len());
     for blend in BLENDS {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        match unsafe {
-            create(
-                device,
-                render_pass,
-                descriptor_set_layout,
-                gui_layout,
-                blend,
-                shaders,
-            )
-        } {
+        // SAFETY: the caller's promise, passed on.
+        match unsafe { create(device, pass, texture_layout, gui_layout, blend, shaders) } {
             Ok(pass) => built.push(pass),
             Err(e) => {
                 for pass in &built {
-                    // SAFETY: made by this device, and no frame in flight uses it any more.
-                    unsafe { pass.destroy(device) };
+                    pass.retire(device);
                 }
                 return Err(e);
             }
@@ -139,14 +113,18 @@ pub const PUSH_CONSTANT_SIZE: u32 = 8;
 
 /// Same vertex format, shaders and layout for every [`BlendMode`]; only the blend differs.
 ///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+///
 /// # Safety
 ///
-/// `device` must be live, `render_pass` and the layouts made on it.
+/// As [`create_all`].
 pub unsafe fn create(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    descriptor_set_layout: vk::DescriptorSetLayout,
-    gui_layout: vk::DescriptorSetLayout,
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    texture_layout: DescriptorSetLayout,
+    gui_layout: DescriptorSetLayout,
     blend: BlendMode,
     shaders: Shaders,
 ) -> anyhow::Result<Pass> {
@@ -179,7 +157,7 @@ pub unsafe fn create(
             .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE),
     };
-    // SAFETY: `device` is live, and the layout, pass and shaders named are its own.
+    // SAFETY: the caller's promise.
     unsafe {
         PipelineDesc {
             vert: shaders.vert,
@@ -200,7 +178,7 @@ pub unsafe fn create(
             extra_sets: &[gui_layout],
             depth_bias: None,
         }
-        .build(device, render_pass, descriptor_set_layout)
+        .build(device, pass, texture_layout)
     }
 }
 

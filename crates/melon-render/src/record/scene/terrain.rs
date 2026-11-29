@@ -62,6 +62,7 @@ impl Renderer {
         world: &WorldDraw,
         layer: RenderLayer,
         view_proj: Mat4,
+        pass: &mut crate::scene_pass::ScenePass<'_, '_>,
     ) {
         let passes: &[(Mode, &[ChunkDraw])] = if layer == RenderLayer::Translucent {
             &[(Mode::TranslucentTerrain, &world.translucent)]
@@ -80,7 +81,7 @@ impl Renderer {
         }
         if occluding {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.cull_terrain(cmd, view_proj) };
+            unsafe { self.cull_terrain(cmd, view_proj, pass) };
             for &layer_draws in passes {
                 let at = (view_proj, &light);
                 let phase = Some(Phase::Second);
@@ -263,12 +264,15 @@ impl Renderer {
     /// Between the culling's two phases: ends the render pass, picks phase
     /// 2's draws against what phase 1 drew (see [`super::super::super::occlusion`]),
     /// and starts the pass again on top of it.
-    unsafe fn cull_terrain(&self, cmd: vk::CommandBuffer, view_proj: Mat4) {
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            self.gpu_timer.close_pass();
-            self.device.cmd_end_render_pass(cmd);
-        }
+    unsafe fn cull_terrain(
+        &self,
+        cmd: vk::CommandBuffer,
+        view_proj: Mat4,
+        pass: &mut crate::scene_pass::ScenePass<'_, '_>,
+    ) {
+        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+        unsafe { self.gpu_timer.close_pass() };
+        pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.occlusion, &self.indirect) {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe { self.gpu_timer.pass("occlusion") };
@@ -284,17 +288,8 @@ impl Renderer {
             offset: vk::Offset2D::default(),
             extent,
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_begin_render_pass(
-                cmd,
-                &vk::RenderPassBeginInfo::default()
-                    .render_pass(self.passes.resume_keep)
-                    .framebuffer(self.recording.framebuffer.get())
-                    .render_area(area),
-                vk::SubpassContents::INLINE,
-            )
-        };
+        let start = melon_base::gfx::vk_util::PassStart::ResumeKeep;
+        pass.begin(start, self.scene_target(pass.image_index, start), &[]);
         let viewport = vk::Viewport {
             x: 0.0,
             y: 0.0,

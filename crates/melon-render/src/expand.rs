@@ -12,12 +12,13 @@
 //! ~10k of those every frame. `MELON_NO_EXPAND=1` gathers on the CPU again.
 
 use ash::vk;
-use melon_base::gfx::mapped::MappedBuffer;
+use majestix_vk::{
+    Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Frame,
+    MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Scope, Shader, Staging, Write,
+};
 use melon_world::terrain::FACINGS;
 
-use super::mesh_arena::{MeshArena, QUADS_PER_DRAW};
-use super::occlusion::{compute_pipeline, memory_barrier, pipeline_layout, set_layout};
-use super::vk_util::{self, Place, create_buffer};
+use super::mesh_arena::QUADS_PER_DRAW;
 use super::{QuadMeshId, Renderer, SectionRecord};
 
 const EXPAND_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/expand.comp.spv"));
@@ -71,12 +72,15 @@ pub fn layer_draws(ends: &[u32; FACINGS], shown: u32) -> (u32, u32) {
 
 /// The GPU's records and the pipeline that expands them.
 pub(super) struct Expand {
-    set_layout: vk::DescriptorSetLayout,
-    pipeline_layout: vk::PipelineLayout,
-    pipeline: vk::Pipeline,
-    pool: vk::DescriptorPool,
+    device: majestix_vk::Device,
+    set_layout: DescriptorSetLayout,
+    pipeline_layout: PipelineLayout,
+    pipeline: Pipeline,
     frames: Vec<FrameExpand>,
-    records: Option<Records>,
+    /// The records on the GPU and how many they hold.
+    records: Option<(Buffer, usize)>,
+    /// The bytes copied up to the records.
+    staging: Staging,
     /// Every record as the CPU last set it, by slot.
     mirror: Vec<[u32; RECORD_WORDS]>,
     /// Slots set since the last frame took them.
@@ -85,82 +89,66 @@ pub(super) struct Expand {
     all_dirty: bool,
 }
 
-/// The records on the GPU.
-struct Records {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    slots: usize,
-}
-
-/// One frame in flight's set and the records it copies up.
+/// One frame slot's set (and the buffers it names) and the records it
+/// copies up.
 #[derive(Default)]
 struct FrameExpand {
-    set: vk::DescriptorSet,
-    staging: Option<MappedBuffer>,
+    set: Option<(DescriptorSet, [Buffer; 5])>,
     copies: Vec<vk::BufferCopy>,
+    /// Where this frame's staged records are.
+    from: Option<Buffer>,
 }
 
 /// The per-frame buffers `expand.comp` reads and writes (`indirect.rs`'s).
 #[derive(Clone, Copy)]
 pub(super) struct ExpandBuffers {
-    pub entries: vk::Buffer,
-    pub commands: vk::Buffer,
-    pub offsets: vk::Buffer,
-    pub bounds: vk::Buffer,
-}
-
-impl ExpandBuffers {
-    fn ready(&self) -> bool {
-        [self.entries, self.commands, self.offsets, self.bounds]
-            .iter()
-            .all(|&b| b != vk::Buffer::null())
-    }
+    pub entries: Option<Buffer>,
+    pub commands: Option<Buffer>,
+    pub offsets: Option<Buffer>,
+    pub bounds: Option<Buffer>,
 }
 
 impl Expand {
-    pub unsafe fn new(device: &ash::Device, frames: usize) -> anyhow::Result<Self> {
-        let storage = [vk::DescriptorType::STORAGE_BUFFER; 5];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let set_layout = unsafe { set_layout(device, &storage) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pipeline_layout = unsafe { pipeline_layout(device, set_layout, PUSH_SIZE) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pipeline = unsafe { compute_pipeline(device, pipeline_layout, EXPAND_SPV) }?;
-        let sizes = [vk::DescriptorPoolSize {
-            ty: vk::DescriptorType::STORAGE_BUFFER,
-            descriptor_count: storage.len() as u32 * frames as u32,
-        }];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pool = unsafe {
-            device.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default()
-                    .pool_sizes(&sizes)
-                    .max_sets(frames as u32),
-                None,
-            )
-        }?;
-        let layouts = vec![set_layout; frames];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let sets = unsafe {
-            device.allocate_descriptor_sets(
-                &vk::DescriptorSetAllocateInfo::default()
-                    .descriptor_pool(pool)
-                    .set_layouts(&layouts),
-            )
-        }?;
+    /// The pipeline and its layouts; the records come with the first set.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn new(
+        device: &majestix_vk::Device,
+        frames: &majestix_vk::Frames,
+    ) -> anyhow::Result<Self> {
+        let bindings: Vec<Binding> = (0..5)
+            .map(|binding| Binding {
+                binding,
+                ty: vk::DescriptorType::STORAGE_BUFFER,
+                count: 1,
+                stages: vk::ShaderStageFlags::COMPUTE,
+            })
+            .collect();
+        let set_layout = device.create_descriptor_set_layout(&bindings)?;
+        let pipeline_layout = device.create_pipeline_layout(
+            &[set_layout],
+            &[vk::PushConstantRange {
+                stage_flags: vk::ShaderStageFlags::COMPUTE,
+                offset: 0,
+                size: PUSH_SIZE,
+            }],
+        )?;
+        let spirv = ash::util::read_spv(&mut std::io::Cursor::new(EXPAND_SPV))?;
+        // SAFETY: the build script's SPIR-V of `expand.comp`.
+        let module = unsafe { device.create_shader_module(&spirv) }?;
+        let pipeline = device.create_compute_pipeline(pipeline_layout, Shader::main(module), None);
+        device.retire(module);
         Ok(Self {
+            device: device.clone(),
             set_layout,
             pipeline_layout,
-            pipeline,
-            pool,
-            frames: sets
-                .into_iter()
-                .map(|set| FrameExpand {
-                    set,
-                    ..FrameExpand::default()
-                })
-                .collect(),
+            pipeline: pipeline?,
+            frames: (0..frames.count()).map(|_| FrameExpand::default()).collect(),
             records: None,
+            // Records set while a world loads; a few frames of them kept.
+            staging: Staging::new(device, frames, 1 << 20, 64 * 1024),
             mirror: Vec::new(),
             dirty: Vec::new(),
             all_dirty: false,
@@ -178,93 +166,65 @@ impl Expand {
     }
 
     /// Makes room for every record, stages the ones set since the last
-    /// frame and points frame `frame`'s set at `buffers`. Call once its
-    /// fence signalled.
-    pub unsafe fn prepare(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frame: usize,
-        buffers: ExpandBuffers,
-    ) -> anyhow::Result<()> {
+    /// frame and points `frame`'s set at `buffers`, once its slot's last
+    /// frame is done.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub fn prepare(&mut self, frame: &Frame<'_>, buffers: ExpandBuffers) -> anyhow::Result<()> {
         let needed = self.mirror.len().max(1);
-        if self.records.as_ref().is_none_or(|r| r.slots < needed) {
-            // Only while a world loads, a few times at most.
-            // SAFETY: nothing else submits while the renderer waits.
-            unsafe { device.device_wait_idle() }?;
+        if self.records.is_none_or(|(_, slots)| slots < needed) {
+            // Only while a world loads, a few times at most; the old one
+            // retires, so frames in flight keep reading it.
             let slots = needed.next_power_of_two().max(MIN_SLOTS);
-            let size = (slots * RECORD_WORDS * 4) as u64;
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            let (buffer, memory) = unsafe {
-                create_buffer(
-                    device,
-                    mem_props,
-                    size,
-                    vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-                    Place::DEVICE,
-                )
-            }?;
-            if let Some(old) = self.records.replace(Records {
-                buffer,
-                memory,
-                slots,
-            }) {
-                // SAFETY: the device is idle, so no frame uses it any more.
-                unsafe {
-                    device.destroy_buffer(old.buffer, None);
-                    vk_util::free_memory(device, old.memory);
-                }
+            let buffer = self.device.create_buffer(&BufferDesc::new(
+                (slots * RECORD_WORDS * 4) as u64,
+                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+                MemoryUse::Device,
+            ))?;
+            if let Some((old, _)) = self.records.replace((buffer, slots)) {
+                self.device.retire(old);
             }
             self.all_dirty = true;
         }
-        // SAFETY: the caller's promise, passed on.
-        unsafe { self.stage(device, mem_props, frame) }?;
-        let Some(records) = &self.records else {
+        self.stage(frame)?;
+        let Some((records, _)) = self.records else {
             return Ok(());
         };
-        if !buffers.ready() {
+        let (Some(entries), Some(commands), Some(offsets), Some(bounds)) = (
+            buffers.entries,
+            buffers.commands,
+            buffers.offsets,
+            buffers.bounds,
+        ) else {
             return Ok(());
+        };
+        let named = [records, entries, commands, offsets, bounds];
+        let slot = &mut self.frames[frame.slot().index() as usize];
+        let live = slot
+            .set
+            .as_ref()
+            .is_some_and(|(set, was)| *was == named && self.device.is_live(set));
+        if !live {
+            let writes: Vec<Write> = (0..)
+                .zip(named)
+                .map(|(binding, buffer)| Write::new(binding, Descriptor::buffer(buffer)))
+                .collect();
+            let set = self.device.create_descriptor_set(self.set_layout, &writes)?;
+            if let Some((old, _)) = slot.set.replace((set, named)) {
+                self.device.retire(old);
+            }
         }
-        let info = |buffer| {
-            [vk::DescriptorBufferInfo::default()
-                .buffer(buffer)
-                .offset(0)
-                .range(vk::WHOLE_SIZE)]
-        };
-        let infos = [
-            info(records.buffer),
-            info(buffers.entries),
-            info(buffers.commands),
-            info(buffers.offsets),
-            info(buffers.bounds),
-        ];
-        let set = self.frames[frame].set;
-        let writes: Vec<_> = infos
-            .iter()
-            .enumerate()
-            .map(|(binding, info)| {
-                vk::WriteDescriptorSet::default()
-                    .dst_set(set)
-                    .dst_binding(binding as u32)
-                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    .buffer_info(info)
-            })
-            .collect();
-        // SAFETY: frame `frame`'s fence signalled, so no command buffer in flight binds its set.
-        unsafe { device.update_descriptor_sets(&writes, &[]) };
         Ok(())
     }
 
-    /// Copies the dirty records into frame `frame`'s staging buffer and
-    /// lists the copies, runs of slots in a row as one.
-    unsafe fn stage(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frame: usize,
-    ) -> anyhow::Result<()> {
-        let slot = &mut self.frames[frame];
+    /// Copies the dirty records into `frame`'s staging buffer and lists the
+    /// copies, runs of slots in a row as one.
+    fn stage(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        let slot = &mut self.frames[frame.slot().index() as usize];
         slot.copies.clear();
+        slot.from = None;
         if self.all_dirty {
             self.dirty.clear();
             self.dirty.extend(0..self.mirror.len() as u32);
@@ -273,43 +233,29 @@ impl Expand {
             self.dirty.sort_unstable();
             self.dirty.dedup();
         }
+        let record = RECORD_WORDS * 4;
+        self.staging.prepare(frame, self.dirty.len() * record)?;
         if self.dirty.is_empty() {
             return Ok(());
         }
-        let record = (RECORD_WORDS * 4) as u64;
-        let bytes = self.dirty.len() as u64 * record;
-        if slot
-            .staging
-            .as_ref()
-            .is_none_or(|s| (s.size() as u64) < bytes)
-        {
-            if let Some(old) = slot.staging.take() {
-                // SAFETY: frame `frame`'s fence signalled, so the GPU is done copying from it.
-                unsafe { old.destroy(device) };
-            }
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            slot.staging = Some(unsafe {
-                MappedBuffer::new(
-                    device,
-                    mem_props,
-                    bytes.next_power_of_two(),
-                    vk::BufferUsageFlags::TRANSFER_SRC,
-                    Place::STAGING,
-                )
-            }?);
-        }
-        let staging = slot.staging.as_ref().expect("made just above");
-        for (i, &dirty) in self.dirty.iter().enumerate() {
-            let src = i as u64 * record;
-            let dst = u64::from(dirty) * record;
-            // SAFETY: frame `frame`'s fence signalled, so the GPU is off its staging buffer.
-            unsafe { staging.write(src as usize, &self.mirror[dirty as usize]) };
+        for &dirty in &self.dirty {
+            let words = numerobis::elem::as_bytes(&self.mirror[dirty as usize]);
+            let Some((from, src)) = self.staging.push(frame, words, 4) else {
+                break;
+            };
+            slot.from = Some(from);
+            let dst = (dirty as usize * record) as u64;
             match slot.copies.last_mut() {
-                Some(copy) if copy.dst_offset + copy.size == dst => copy.size += record,
+                Some(copy)
+                    if copy.dst_offset + copy.size == dst
+                        && copy.src_offset + copy.size == src =>
+                {
+                    copy.size += record as u64;
+                }
                 _ => slot.copies.push(vk::BufferCopy {
                     src_offset: src,
                     dst_offset: dst,
-                    size: record,
+                    size: record as u64,
                 }),
             }
         }
@@ -320,40 +266,43 @@ impl Expand {
     /// Copies the staged records up, then expands `entries` entries with
     /// the camera in block `eye`; with `bounds`, also writes the occlusion
     /// culling's boxes. Outside a render pass, before the draws.
-    pub unsafe fn record(
+    pub fn record(
         &self,
-        device: &ash::Device,
-        cmd: vk::CommandBuffer,
-        frame: usize,
+        frame: &Frame<'_>,
+        rec: &mut Recording<'_>,
         (entries, eye, bounds): (u32, glam::IVec3, bool),
     ) {
-        let Some(records) = &self.records else {
+        let Some((records, _)) = self.records else {
             return;
         };
-        let slot = &self.frames[frame];
-        if let Some(staging) = &slot.staging
+        let compute = |access| Scope::new(vk::PipelineStageFlags2::COMPUTE_SHADER, access);
+        let copy = |access| Scope::new(vk::PipelineStageFlags2::COPY, access);
+        let barrier = |rec: &mut Recording<'_>, src, dst| {
+            rec.barrier(&Barriers {
+                memory: &[MemoryBarrier { src, dst }],
+                ..Barriers::default()
+            });
+        };
+        let slot = &self.frames[frame.slot().index() as usize];
+        if let Some(from) = slot.from
             && !slot.copies.is_empty()
         {
-            let compute = vk::PipelineStageFlags::COMPUTE_SHADER;
-            let transfer = vk::PipelineStageFlags::TRANSFER;
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                // Earlier frames' expansions read the records first.
-                memory_barrier(
-                    device,
-                    cmd,
-                    (compute, vk::AccessFlags::empty()),
-                    (transfer, vk::AccessFlags::TRANSFER_WRITE),
-                );
-                device.cmd_copy_buffer(cmd, staging.buffer, records.buffer, &slot.copies);
-                memory_barrier(
-                    device,
-                    cmd,
-                    (transfer, vk::AccessFlags::TRANSFER_WRITE),
-                    (compute, vk::AccessFlags::SHADER_READ),
-                );
-            }
+            // Earlier frames' expansions read the records first.
+            barrier(
+                rec,
+                compute(vk::AccessFlags2::NONE),
+                copy(vk::AccessFlags2::TRANSFER_WRITE),
+            );
+            rec.copy_buffer(from, records, &slot.copies);
+            barrier(
+                rec,
+                copy(vk::AccessFlags2::TRANSFER_WRITE),
+                compute(vk::AccessFlags2::SHADER_READ),
+            );
         }
+        let Some((set, _)) = slot.set else {
+            return;
+        };
         if entries == 0 {
             return;
         }
@@ -361,59 +310,31 @@ impl Expand {
         push[..3].copy_from_slice(&eye.to_array().map(i32::cast_unsigned));
         push[4] = entries;
         push[5] = u32::from(bounds);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
-            device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::COMPUTE,
-                self.pipeline_layout,
-                0,
-                &[slot.set],
-                &[],
-            );
-            device.cmd_push_constants(
-                cmd,
-                self.pipeline_layout,
-                vk::ShaderStageFlags::COMPUTE,
-                0,
-                numerobis::elem::as_bytes(&push),
-            );
-            device.cmd_dispatch(cmd, entries.div_ceil(GROUP), 1, 1);
-            memory_barrier(
-                device,
-                cmd,
-                (
-                    vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::SHADER_WRITE,
-                ),
-                (
-                    vk::PipelineStageFlags::DRAW_INDIRECT
-                        | vk::PipelineStageFlags::VERTEX_SHADER
-                        | vk::PipelineStageFlags::COMPUTE_SHADER,
-                    vk::AccessFlags::INDIRECT_COMMAND_READ | vk::AccessFlags::SHADER_READ,
-                ),
-            );
-        }
-    }
-
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            for frame in &mut self.frames {
-                if let Some(staging) = frame.staging.take() {
-                    staging.destroy(device);
-                }
-            }
-            if let Some(records) = self.records.take() {
-                device.destroy_buffer(records.buffer, None);
-                vk_util::free_memory(device, records.memory);
-            }
-            device.destroy_descriptor_pool(self.pool, None);
-            device.destroy_pipeline(self.pipeline, None);
-            device.destroy_pipeline_layout(self.pipeline_layout, None);
-            device.destroy_descriptor_set_layout(self.set_layout, None);
-        }
+        rec.bind_compute_pipeline(self.pipeline);
+        rec.bind_descriptor_sets(
+            vk::PipelineBindPoint::COMPUTE,
+            self.pipeline_layout,
+            0,
+            &[set],
+            &[],
+        );
+        rec.push_constants(
+            self.pipeline_layout,
+            vk::ShaderStageFlags::COMPUTE,
+            0,
+            &push,
+        );
+        rec.dispatch(entries.div_ceil(GROUP), 1, 1);
+        barrier(
+            rec,
+            compute(vk::AccessFlags2::SHADER_WRITE),
+            Scope::new(
+                vk::PipelineStageFlags2::DRAW_INDIRECT
+                    | vk::PipelineStageFlags2::VERTEX_SHADER
+                    | vk::PipelineStageFlags2::COMPUTE_SHADER,
+                vk::AccessFlags2::INDIRECT_COMMAND_READ | vk::AccessFlags2::SHADER_READ,
+            ),
+        );
     }
 }
 
@@ -449,7 +370,7 @@ impl Renderer {
     /// The quad block `quads` lies in, for its [`crate::SectionDraw`]s.
     pub fn quad_block(&self, quads: QuadMeshId) -> Option<u16> {
         let slot = self.quad_meshes.slot(quads.0)?;
-        u16::try_from(MeshArena::place(slot).0).ok()
+        u16::try_from(slot.place().0).ok()
     }
 
     /// Keeps `record` as slot `slot`'s, which [`crate::SectionDraw`]s expand from
@@ -459,7 +380,7 @@ impl Renderer {
             return;
         };
         let meshes = &self.quad_meshes;
-        let place = |mesh: QuadMeshId| meshes.slot(mesh.0).map(|s| MeshArena::place(s).1);
+        let place = |mesh: QuadMeshId| meshes.slot(mesh.0).map(|s| s.place().1);
         expand.set(slot, record_words(record, place));
     }
 }

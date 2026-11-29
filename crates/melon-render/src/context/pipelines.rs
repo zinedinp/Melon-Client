@@ -1,57 +1,84 @@
 //! The render passes and every pipeline built at start.
 
 use ash::vk;
+use majestix_vk::{Attachment, Pass};
 
 use crate::pipeline::world::{Geometry, Layouts, Mode};
 use crate::{PassStart, Pipelines, pipeline};
 
-/// The main pass in each way a frame starts it.
-#[derive(Clone, Copy)]
+/// The main pass in each way a frame starts it: one colour and one depth
+/// attachment, compatible with each other, so a pipeline built for one
+/// draws in all. They make no layout moves; [`melon_base::gfx::pass`]'s
+/// barriers bring the images in and out.
 pub(crate) struct RenderPasses {
     /// [`PassStart::Clear`]: the usual one, and what pipelines are built in.
-    pub clear: vk::RenderPass,
+    pub clear: Pass,
     /// [`PassStart::Overwrite`]: the pass that follows the menu blur.
-    pub overwrite: vk::RenderPass,
+    pub overwrite: Pass,
     /// [`PassStart::SceneSplit`]: the scene's pass when a post chain follows.
-    pub split: vk::RenderPass,
+    pub split: Pass,
     /// [`PassStart::Resume`]: what comes after the chain.
-    pub resume: vk::RenderPass,
+    pub resume: Pass,
     /// [`PassStart::ResumeKeep`]: the terrain's occlusion culling phase 2 on.
-    pub resume_keep: vk::RenderPass,
+    pub resume_keep: Pass,
 }
 
 impl RenderPasses {
-    pub unsafe fn destroy(&self, device: &ash::Device) {
-        for pass in [
-            self.clear,
-            self.overwrite,
-            self.split,
-            self.resume,
-            self.resume_keep,
-        ] {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { device.destroy_render_pass(pass, None) };
+    /// The pass for `start`.
+    pub fn get(&self, start: PassStart) -> &Pass {
+        match start {
+            PassStart::Clear | PassStart::Picture => &self.clear,
+            PassStart::Overwrite => &self.overwrite,
+            PassStart::SceneSplit => &self.split,
+            PassStart::Resume => &self.resume,
+            PassStart::ResumeKeep => &self.resume_keep,
         }
     }
 }
 
-/// The passes with the colour resting in `rest`: `PRESENT_SRC_KHR` drawing
-/// into the swapchain, `COLOR_ATTACHMENT_OPTIMAL` into the HDR output's scene image.
-pub(super) unsafe fn create_render_passes(
-    device: &ash::Device,
-    surface_format: vk::Format,
-    depth_format: vk::Format,
-    rest: vk::ImageLayout,
+/// The attachments of the pass for `start`: colour stored, depth kept for
+/// what reads it after (a post chain, the culling) only where it is.
+pub(crate) fn attachments(
+    start: PassStart,
+    color: vk::Format,
+    depth: vk::Format,
+) -> (Attachment, Attachment) {
+    let load = match start {
+        PassStart::Clear | PassStart::SceneSplit | PassStart::Picture => {
+            vk::AttachmentLoadOp::CLEAR
+        }
+        PassStart::Overwrite => vk::AttachmentLoadOp::DONT_CARE,
+        PassStart::Resume | PassStart::ResumeKeep => vk::AttachmentLoadOp::LOAD,
+    };
+    let keep = matches!(start, PassStart::SceneSplit | PassStart::ResumeKeep);
+    let attachment = |format, store| Attachment {
+        format,
+        samples: vk::SampleCountFlags::TYPE_1,
+        load,
+        store,
+    };
+    (
+        attachment(color, vk::AttachmentStoreOp::STORE),
+        attachment(
+            depth,
+            if keep {
+                vk::AttachmentStoreOp::STORE
+            } else {
+                vk::AttachmentStoreOp::DONT_CARE
+            },
+        ),
+    )
+}
+
+/// The passes for `color` and `depth`.
+pub(crate) fn create_render_passes(
+    layer: &majestix_vk::Device,
+    color: vk::Format,
+    depth: vk::Format,
 ) -> anyhow::Result<RenderPasses> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let pass = |start| unsafe {
-        melon_base::gfx::vk_util::create_render_pass_resting(
-            device,
-            surface_format,
-            depth_format,
-            start,
-            rest,
-        )
+    let pass = |start| {
+        let (color, depth) = attachments(start, color, depth);
+        Pass::new(layer, &[color], Some(depth))
     };
     Ok(RenderPasses {
         clear: pass(PassStart::Clear)?,
@@ -65,44 +92,40 @@ pub(super) unsafe fn create_render_passes(
 /// The descriptor set layouts the pipelines are built against.
 pub(super) struct SetLayouts {
     /// Set 0: one texture.
-    pub texture: vk::DescriptorSetLayout,
-    pub gui: vk::DescriptorSetLayout,
+    pub texture: majestix_vk::DescriptorSetLayout,
+    pub gui: majestix_vk::DescriptorSetLayout,
     pub world: Layouts,
 }
 
 /// The set layouts; the globals' comes from [`GlobalBuffers`](crate::globals::GlobalBuffers),
 /// the GUI's from [`GuiUniforms`](crate::gui_uniforms::GuiUniforms).
-pub(super) unsafe fn create_set_layouts(
-    device: &ash::Device,
-    globals: vk::DescriptorSetLayout,
-    gui: vk::DescriptorSetLayout,
+pub(super) fn create_set_layouts(
+    layer: &majestix_vk::Device,
+    globals: majestix_vk::DescriptorSetLayout,
+    gui: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<SetLayouts> {
     Ok(SetLayouts {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        texture: unsafe { pipeline::create_descriptor_set_layout(device) }?,
+        texture: melon_base::gfx::texture::create_set_layout(layer)?,
         gui,
         world: Layouts {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            table: unsafe { crate::quad_table::create_layout(device) }?,
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            draws: unsafe { crate::indirect::create_layout(device) }?,
+            table: crate::quad_table::create_layout(layer)?,
+            draws: crate::indirect::create_layout(layer)?,
             globals,
         },
     })
 }
 
-/// Every built-in pipeline, in `render_pass`; the outline in `outline_pass`.
-pub(super) unsafe fn create(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    outline_pass: vk::RenderPass,
+/// Every built-in pipeline, for `render_pass`; the outline for `outline_pass`.
+pub(super) fn create(
+    device: &majestix_vk::Device,
+    render_pass: &Pass,
+    outline_pass: &Pass,
     layouts: &SetLayouts,
     multi_draw: bool,
 ) -> anyhow::Result<Pipelines> {
     let texture = layouts.texture;
     let in_pass = |pass, mode, geometry| {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { pipeline::world::create(device, pass, texture, &layouts.world, mode, geometry) }
+        pipeline::world::create(device, pass, texture, &layouts.world, mode, geometry)
     };
     let world = |mode| in_pass(render_pass, mode, Geometry::Vertices);
     let lines = |mode| in_pass(render_pass, mode, Geometry::Lines);
@@ -116,9 +139,9 @@ pub(super) unsafe fn create(
         )
     };
     Ok(Pipelines {
-        layout: texture,
+        layout: layouts.texture,
         ui: pipeline::ui::UiPipelines {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
+            // SAFETY: the build script's UI shaders, which read these sets.
             built_in: unsafe {
                 pipeline::ui::create_all(
                     device,
@@ -129,7 +152,7 @@ pub(super) unsafe fn create(
                 )
             }?,
             pack: [None, None, None],
-            // SAFETY: `device` is live, and the infos name only its own live handles.
+            // SAFETY: as above.
             glint: unsafe {
                 pipeline::ui::create(
                     device,
@@ -141,8 +164,7 @@ pub(super) unsafe fn create(
                 )
             }?,
         },
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        sky: unsafe { pipeline::sky::create(device, render_pass, texture) }?,
+        sky: pipeline::sky::create(device, render_pass, texture)?,
         solid: world(Mode::Solid)?,
         world: world(Mode::Opaque)?,
         translucent: world(Mode::Translucent)?,
@@ -176,7 +198,6 @@ pub(super) unsafe fn create(
             lines(Mode::LinesTranslucent)?,
             lines(Mode::LinesNoDepthWrite)?,
         ],
-        layouts: layouts.world,
         terrain: [terrain(Mode::Solid)?, terrain(Mode::Opaque)?],
         particles: [
             in_pass(render_pass, Mode::Opaque, Geometry::Particles)?,

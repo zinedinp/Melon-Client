@@ -48,11 +48,11 @@ impl UiVertices {
             .collect();
         let indices = layer.create_buffer_init(
             queue,
-            &BufferDesc {
-                size: (pattern.len() * size_of::<u32>()) as u64,
-                usage: vk::BufferUsageFlags::INDEX_BUFFER,
-                memory: MemoryUse::Device,
-            },
+            &BufferDesc::new(
+                (pattern.len() * size_of::<u32>()) as u64,
+                vk::BufferUsageFlags::INDEX_BUFFER,
+                MemoryUse::Device,
+            ),
             &pattern,
         )?;
         let ring = match Mapped::new(

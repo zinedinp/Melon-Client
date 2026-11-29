@@ -1,6 +1,7 @@
 //! GPU time per pass for F3, from timestamp queries.
 
 use ash::vk;
+use majestix_vk::QueryPool;
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 
@@ -39,15 +40,8 @@ impl std::ops::AddAssign for PassStats {
 /// How much each frame moves the average: about the last 30 frames count.
 const SMOOTHING: f32 = 1.0 / 30.0;
 
-pub(super) struct GpuTimer {
-    /// One per frame in flight; empty when the queue can't time.
-    pools: Vec<vk::QueryPool>,
-    /// What each slot's pool holds from its last frame, in order.
-    written: Vec<Vec<&'static str>>,
-    /// The frame being recorded: its pool, command buffer and labels so far.
-    pool: Cell<vk::QueryPool>,
-    cmd: Cell<vk::CommandBuffer>,
-    labels: RefCell<Vec<&'static str>>,
+/// Timestamps turned into milliseconds per pass.
+struct Times {
     /// Nanoseconds per timestamp tick.
     period_ns: f64,
     /// The bits a timestamp holds (`timestampValidBits`).
@@ -58,6 +52,20 @@ pub(super) struct GpuTimer {
     /// The newest frame read back, unsmoothed, for the benchmark.
     last: Vec<(&'static str, f32)>,
     last_total_ms: f32,
+}
+
+pub(super) struct GpuTimer {
+    /// What the pools are read back through.
+    layer: majestix_vk::Device,
+    /// One per frame in flight; empty when the queue can't time.
+    pools: Vec<QueryPool>,
+    /// What each slot's pool holds from its last frame, in order.
+    written: Vec<Vec<&'static str>>,
+    /// The frame being recorded: its pool, command buffer and labels so far.
+    pool: Cell<vk::QueryPool>,
+    cmd: Cell<vk::CommandBuffer>,
+    labels: RefCell<Vec<&'static str>>,
+    times: Times,
     /// `VK_EXT_debug_utils`, when on: names each pass in the command buffer
     /// for GPU profilers (Nsight Graphics, RenderDoc), see [`Self::pass`].
     pass_labels: Option<ash::ext::debug_utils::Device>,
@@ -69,7 +77,7 @@ pub(super) struct GpuTimer {
     /// Pipeline statistics, one pool per frame in flight; empty without
     /// `pipelineStatisticsQuery`. Like the timestamps: what each slot's pool
     /// holds, the frame's pool and passes so far, and whether one is open.
-    count_pools: Vec<vk::QueryPool>,
+    count_pools: Vec<QueryPool>,
     counted_written: Vec<Vec<&'static str>>,
     count_pool: Cell<vk::QueryPool>,
     counted: RefCell<Vec<&'static str>>,
@@ -86,8 +94,8 @@ pub(super) struct GpuTimer {
 
 impl GpuTimer {
     /// `valid_bits` is the queue family's `timestampValidBits`; 0 means no timer.
-    pub(super) unsafe fn new(
-        device: &ash::Device,
+    pub(super) fn new(
+        layer: &majestix_vk::Device,
         limits: &vk::PhysicalDeviceLimits,
         valid_bits: u32,
         frames: usize,
@@ -95,48 +103,46 @@ impl GpuTimer {
         statistics: bool,
     ) -> Self {
         let supported = valid_bits > 0 && limits.timestamp_compute_and_graphics == vk::TRUE;
-        let info = vk::QueryPoolCreateInfo::default()
-            .query_type(vk::QueryType::TIMESTAMP)
-            .query_count(MAX_MARKS);
         let pools = if supported {
             (0..frames)
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                .map_while(|_| unsafe { device.create_query_pool(&info, None) }.ok())
+                .map_while(|_| {
+                    layer
+                        .create_query_pool(vk::QueryType::TIMESTAMP, MAX_MARKS)
+                        .ok()
+                })
                 .collect()
         } else {
             Vec::new()
         };
-        let count_info = vk::QueryPoolCreateInfo::default()
-            .query_type(vk::QueryType::PIPELINE_STATISTICS)
-            .query_count(MAX_COUNTED)
-            .pipeline_statistics(COUNTED);
-        let count_pools: Vec<vk::QueryPool> = if statistics {
+        let count_pools: Vec<QueryPool> = if statistics {
             (0..frames)
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                .map_while(|_| unsafe { device.create_query_pool(&count_info, None) }.ok())
+                .map_while(|_| layer.create_statistics_pool(COUNTED, MAX_COUNTED).ok())
                 .collect()
         } else {
             Vec::new()
         };
         Self {
+            layer: layer.clone(),
             written: vec![Vec::new(); pools.len()],
             pools,
             pool: Cell::new(vk::QueryPool::null()),
             cmd: Cell::new(vk::CommandBuffer::null()),
             labels: RefCell::default(),
-            period_ns: f64::from(limits.timestamp_period),
-            valid_mask: if valid_bits >= 64 {
-                u64::MAX
-            } else {
-                (1u64 << valid_bits) - 1
+            times: Times {
+                period_ns: f64::from(limits.timestamp_period),
+                valid_mask: if valid_bits >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << valid_bits) - 1
+                },
+                phases: Vec::new(),
+                total_ms: 0.0,
+                last: Vec::new(),
+                last_total_ms: 0.0,
             },
-            phases: Vec::new(),
-            total_ms: 0.0,
-            last: Vec::new(),
-            last_total_ms: 0.0,
             pass_labels,
             label_open: Cell::new(false),
-            device: (!count_pools.is_empty()).then(|| device.clone()),
+            device: (!count_pools.is_empty()).then(|| layer.raw().clone()),
             counted_written: vec![Vec::new(); count_pools.len()],
             count_pools,
             count_pool: Cell::new(vk::QueryPool::null()),
@@ -149,10 +155,10 @@ impl GpuTimer {
         }
     }
 
-    pub(super) unsafe fn destroy(&mut self, device: &ash::Device) {
+    /// Retires the pools.
+    pub(super) fn destroy(&mut self) {
         for pool in self.pools.drain(..).chain(self.count_pools.drain(..)) {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { device.destroy_query_pool(pool, None) };
+            self.layer.retire(pool);
         }
     }
 
@@ -172,16 +178,12 @@ impl GpuTimer {
             return;
         };
         let written = std::mem::take(&mut self.written[slot]);
-        if written.len() > 1 {
-            let mut ticks = vec![0u64; written.len()];
-            // SAFETY: the slot's last frame finished (its fence was waited on), so its queries are written.
-            let read = unsafe {
-                device.get_query_pool_results(pool, 0, &mut ticks, vk::QueryResultFlags::TYPE_64)
-            };
-            if read.is_ok() {
-                self.take_in(&written, &ticks);
-            }
+        if written.len() > 1
+            && let Ok(Some(ticks)) = self.layer.query_results(pool, 0, written.len() as u32)
+        {
+            self.times.take_in(&written, &ticks);
         }
+        let pool = pool.raw();
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { device.cmd_reset_query_pool(cmd, pool, 0, MAX_MARKS) };
         self.pool.set(pool);
@@ -198,17 +200,13 @@ impl GpuTimer {
             return;
         };
         let written = std::mem::take(&mut self.counted_written[slot]);
-        if !written.is_empty() {
-            let mut results = vec![[0u64; 3]; written.len()];
-            // SAFETY: the slot's last frame finished (its fence was waited on), so its queries are written.
-            let read = unsafe {
-                device.get_query_pool_results(pool, 0, &mut results, vk::QueryResultFlags::TYPE_64)
-            };
-            if read.is_ok() {
-                self.last_stats = sum_by_pass(&written, &results);
-                self.stats_read += 1;
-            }
+        if !written.is_empty()
+            && let Ok(Some(results)) = self.layer.query_results(pool, 0, written.len() as u32)
+        {
+            self.last_stats = sum_by_pass(&written, results.as_chunks::<3>().0);
+            self.stats_read += 1;
         }
+        let pool = pool.raw();
         self.counted.borrow_mut().clear();
         self.frames_begun += 1;
         let counts = self.count_every > 0
@@ -332,6 +330,37 @@ impl GpuTimer {
         labels.push(label);
     }
 
+    /// The newest frame the GPU finished: its time and each pass's.
+    pub(super) fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
+        (self.times.last_total_ms, &self.times.last)
+    }
+
+    /// The newest counted frame's shading per pass, and how many were read
+    /// so far (a new count means a new frame).
+    pub(super) fn last_stats(&self) -> (u64, &[(&'static str, PassStats)]) {
+        (self.stats_read, &self.last_stats)
+    }
+
+    /// Counts the shading of every `every`th frame; 0 stops it.
+    pub(super) fn count_every(&mut self, every: u32) {
+        self.count_every = every;
+    }
+
+    /// The frame's GPU time and each pass's, smoothed, in the order first seen.
+    pub(super) fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
+        (self.times.total_ms, &self.times.phases)
+    }
+
+    /// F3's lines: the frame's GPU time, then each pass with its share.
+    pub(super) fn lines(&self) -> Vec<String> {
+        if self.pools.is_empty() {
+            return Vec::new();
+        }
+        self.times.lines()
+    }
+}
+
+impl Times {
     /// Folds one frame's timestamps into the averages.
     fn take_in(&mut self, labels: &[&'static str], ticks: &[u64]) {
         let ms = |from: u64, to: u64| {
@@ -364,32 +393,8 @@ impl GpuTimer {
         self.last_total_ms = total;
     }
 
-    /// The newest frame the GPU finished: its time and each pass's.
-    pub(super) fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
-        (self.last_total_ms, &self.last)
-    }
-
-    /// The newest counted frame's shading per pass, and how many were read
-    /// so far (a new count means a new frame).
-    pub(super) fn last_stats(&self) -> (u64, &[(&'static str, PassStats)]) {
-        (self.stats_read, &self.last_stats)
-    }
-
-    /// Counts the shading of every `every`th frame; 0 stops it.
-    pub(super) fn count_every(&mut self, every: u32) {
-        self.count_every = every;
-    }
-
-    /// The frame's GPU time and each pass's, smoothed, in the order first seen.
-    pub(super) fn smoothed(&self) -> (f32, &[(&'static str, f32)]) {
-        (self.total_ms, &self.phases)
-    }
-
-    /// F3's lines: the frame's GPU time, then each pass with its share.
-    pub(super) fn lines(&self) -> Vec<String> {
-        if self.pools.is_empty() {
-            return Vec::new();
-        }
+    /// The frame's GPU time, then each pass with its share.
+    fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!("Frame: {:.2} ms (GPU)", self.total_ms)];
         let total = self.total_ms.max(f32::EPSILON);
         lines.extend(
@@ -423,31 +428,14 @@ fn sum_by_pass(labels: &[&'static str], results: &[[u64; 3]]) -> Vec<(&'static s
 mod tests {
     use super::*;
 
-    fn timer() -> GpuTimer {
-        GpuTimer {
-            pools: vec![vk::QueryPool::null()],
-            written: vec![Vec::new()],
-            pool: Cell::new(vk::QueryPool::null()),
-            cmd: Cell::new(vk::CommandBuffer::null()),
-            labels: RefCell::default(),
+    fn timer() -> Times {
+        Times {
             period_ns: 1.0,
             valid_mask: u64::MAX,
             phases: Vec::new(),
             total_ms: 0.0,
             last: Vec::new(),
             last_total_ms: 0.0,
-            pass_labels: None,
-            label_open: Cell::new(false),
-            device: None,
-            count_pools: Vec::new(),
-            counted_written: Vec::new(),
-            count_pool: Cell::new(vk::QueryPool::null()),
-            counted: RefCell::default(),
-            count_open: Cell::new(false),
-            last_stats: Vec::new(),
-            stats_read: 0,
-            count_every: 0,
-            frames_begun: 0,
         }
     }
 

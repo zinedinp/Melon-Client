@@ -5,8 +5,7 @@ use glam::Mat4;
 
 use super::frame::WorldDraw;
 use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse,
-    Simple as _, Write,
+    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Write,
 };
 use melon_world::fog::FogData;
 use melon_world::lightmap::{self, LightmapParams};
@@ -217,24 +216,14 @@ struct Own {
     sets: Vec<DescriptorSet>,
 }
 
-/// The set layout, made apart from the renderer for the headless check.
+/// The globals' set layout, for the headless checks.
 #[cfg(test)]
-pub(super) unsafe fn create_layout(
-    device: &ash::Device,
-) -> anyhow::Result<vk::DescriptorSetLayout> {
-    let bindings = [vk::DescriptorSetLayoutBinding::default()
-        .binding(0)
-        .descriptor_type(TYPE)
-        .descriptor_count(1)
-        .stage_flags(STAGES)];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_descriptor_set_layout(
-            &vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings),
-            None,
-        )
-    }?)
-}
+pub(super) const BINDINGS: [majestix_vk::Binding; 1] = [majestix_vk::Binding {
+    binding: 0,
+    ty: TYPE,
+    count: 1,
+    stages: STAGES,
+}];
 
 impl GlobalBuffers {
     pub fn new(layer: &majestix_vk::Device, frames: &Frames) -> anyhow::Result<Self> {
@@ -292,8 +281,8 @@ impl GlobalBuffers {
     }
 
     /// Set 3 of the world pipelines.
-    pub fn layout(&self) -> vk::DescriptorSetLayout {
-        self.own().layout.raw()
+    pub fn set_layout(&self) -> majestix_vk::DescriptorSetLayout {
+        self.own().layout
     }
 
     /// Writes the frame's globals.

@@ -69,12 +69,17 @@ pub const CUBE_VERTICES: [Vertex; 36] = {
     ]
 };
 
-pub unsafe fn create(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    descriptor_set_layout: vk::DescriptorSetLayout,
+/// The sky pipeline, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+pub fn create(
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    descriptor_set_layout: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<Pass> {
-    // SAFETY: `device` is live, and the layout, pass and shaders named are its own.
+    // SAFETY: the build script's sky shaders, which read this set.
     unsafe {
         PipelineDesc {
             vert: VERT_SPV,
@@ -93,6 +98,6 @@ pub unsafe fn create(
             extra_sets: &[],
             depth_bias: None,
         }
-        .build(device, render_pass, descriptor_set_layout)
+        .build(device, pass, descriptor_set_layout)
     }
 }

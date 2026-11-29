@@ -1,40 +1,31 @@
 //! A renderer for 2D interfaces alone: one pass that draws a [`DrawList`].
 
-use super::descriptor_pools::DescriptorPools;
 use super::gui_uniforms::{GuiFrame, GuiUniforms};
 use super::pipeline::ui::{self, UiPipelines};
 use super::quad::{BlendMode, DrawList};
-use super::staging::Staging;
-use super::suballoc;
-use super::texture::{Texture, Uploader};
+use super::texture::{self, Texture, Uploader};
 use super::texture_update::{self, PendingInit};
 use super::ui_vertices::{UiVertices, VERTEX_CAPACITY};
 use super::{
-    PassStart, TextureId, choose_surface_format, create_depth_image, create_render_pass,
-    create_sampler, device, features, find_depth_format, instance, pipeline, vk_util,
+    TextureId, choose_surface_format, create_depth_image, create_sampler, device, features,
+    find_depth_format, instance, pass,
 };
 use ash::vk;
 use image::RgbaImage;
-use majestix_vk::{Frames, PresentConfig, Presenter};
+use majestix_vk::{
+    Attachment, Barriers, DescriptorSetLayout, Frames, Image, ImageView, Pass, PresentConfig,
+    Presenter, Sampler, Staging, Target, ViewDesc,
+};
 use numerobis::vulkan::swapchain::{Encoding, Extent, Output, Pacing};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::mem::ManuallyDrop;
 
 const FRAMES_IN_FLIGHT: usize = 2;
-/// Descriptor sets in the first pool; a full pool is followed by a bigger one.
-const TEXTURES: u32 = 256;
 
 pub struct Renderer2d {
-    /// Keeps the Vulkan loader loaded.
-    _entry: ash::Entry,
-    instance: ash::Instance,
-    debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
-    surface_loader: ash::khr::surface::Instance,
-    surface: vk::SurfaceKHR,
     info: super::DeviceInfo,
     /// The Vulkan loader's instance version, packed.
     loader_version: u32,
-    mem_props: vk::PhysicalDeviceMemoryProperties,
     /// `layer`'s device, for the calls the renderer still makes itself.
     device: ash::Device,
     /// majestix-vk's device and queue.
@@ -45,20 +36,23 @@ pub struct Renderer2d {
     presenter: Option<Presenter>,
     /// The window's size, which the next swapchain is made for.
     window: vk::Extent2D,
-    render_pass: vk::RenderPass,
+    /// Clears colour and depth; the depth isn't kept.
+    pass: Pass,
     depth_format: vk::Format,
     swapchain: Swapchain,
-    texture_layout: vk::DescriptorSetLayout,
+    texture_layout: DescriptorSetLayout,
     gui: GuiUniforms,
     pipelines: UiPipelines,
-    pools: DescriptorPools,
-    sampler: vk::Sampler,
+    sampler: Sampler,
     textures: Vec<Texture>,
     /// New textures' pixels, copied in at the start of the next frame.
     pending: Vec<PendingInit>,
-    staging: Vec<Staging>,
+    staging: Staging,
     white: TextureId,
     vertices: UiVertices,
+    /// The instance and surface, destroyed after every field above (some
+    /// hold the device): keep it last.
+    _teardown: super::instance::Teardown,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
@@ -73,10 +67,11 @@ struct Swapchain {
     /// What the render pass was made for.
     format: vk::Format,
     extent: vk::Extent2D,
-    images: Vec<vk::Image>,
-    views: Vec<vk::ImageView>,
-    depth: (vk::Image, vk::DeviceMemory, vk::ImageView),
-    framebuffers: Vec<vk::Framebuffer>,
+    images: Vec<Image>,
+    views: Vec<ImageView>,
+    depth: Option<(Image, ImageView)>,
+    /// One per image, drawn into with [`Renderer2d::pass`].
+    targets: Vec<Target>,
 }
 
 /// FIFO, in UNORM as the client's (an `_SRGB` format would encode the
@@ -146,36 +141,35 @@ impl Renderer2d {
         let device = layer.raw().clone();
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT as u32)?;
-        let mem_props = gpu.mem_props;
+        // Uploads up to 1 MiB keep their buffer; none is under 64 KiB.
+        let staging = Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
 
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let depth_format = unsafe { find_depth_format(&instance, gpu.physical) }?;
         let surface_format = choose_surface_format(&surface_loader, gpu.physical, surface)?.format;
-        let render_pass =
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { create_render_pass(&device, surface_format, depth_format, PassStart::Clear) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let texture_layout = unsafe { pipeline::create_descriptor_set_layout(&device) }?;
+        let pass = Pass::new(
+            &layer,
+            &[Attachment::cleared(surface_format)],
+            Some(Attachment {
+                store: vk::AttachmentStoreOp::DONT_CARE,
+                ..Attachment::cleared(depth_format)
+            }),
+        )?;
+        let texture_layout = texture::create_set_layout(&layer)?;
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
         let gui = GuiUniforms::new(&layer, &queue, &ring, &white)?;
-        let gui_layout = gui.layout();
+        let gui_layout = gui.set_layout();
         let pipelines = UiPipelines {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
+            // SAFETY: the build script's UI shaders, which read these sets.
             built_in: unsafe {
-                ui::create_all(
-                    &device,
-                    render_pass,
-                    texture_layout,
-                    gui_layout,
-                    ui::BUILT_IN,
-                )
+                ui::create_all(&layer, &pass, texture_layout, gui_layout, ui::BUILT_IN)
             }?,
             pack: [None, None, None],
-            // SAFETY: `device` is live, and the infos name only its own live handles.
+            // SAFETY: as above.
             glint: unsafe {
                 ui::create(
-                    &device,
-                    render_pass,
+                    &layer,
+                    &pass,
                     texture_layout,
                     gui_layout,
                     BlendMode::Alpha,
@@ -183,17 +177,12 @@ impl Renderer2d {
                 )
             }?,
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pools = unsafe { DescriptorPools::new(&device, TEXTURES) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let sampler = unsafe {
-            create_sampler(
-                &device,
-                vk::Filter::NEAREST,
-                false,
-                vk::SamplerAddressMode::CLAMP_TO_EDGE,
-            )
-        }?;
+        let sampler = create_sampler(
+            &layer,
+            vk::Filter::NEAREST,
+            false,
+            vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        )?;
         let vertices = UiVertices::new(&layer, &queue, &ring)?;
         // SAFETY: `surface` is the instance's, outlives the presenter (dropped
         // first in `Drop`), and `device::pick` chose a family that presents to it.
@@ -206,23 +195,23 @@ impl Renderer2d {
             .unwrap_or(vk::API_VERSION_1_0);
 
         let size = window.inner_size();
+        // SAFETY: the instance's own surface and messenger; the renderer
+        // keeps it last, so it drops after every clone of the device.
+        let teardown = unsafe {
+            super::instance::Teardown::new(entry, instance, debug, (surface_loader, surface))
+        };
         let mut renderer = Self {
-            _entry: entry,
+            _teardown: teardown,
             swapchain: Swapchain {
                 format: surface_format,
                 extent: vk::Extent2D::default(),
                 images: Vec::new(),
                 views: Vec::new(),
-                depth: Default::default(),
-                framebuffers: Vec::new(),
+                depth: None,
+                targets: Vec::new(),
             },
-            instance,
-            debug,
-            surface_loader,
-            surface,
             info: gpu.info.clone(),
             loader_version,
-            mem_props,
             device,
             layer: ManuallyDrop::new(Layer {
                 queue,
@@ -234,16 +223,15 @@ impl Renderer2d {
                 width: size.width.max(1),
                 height: size.height.max(1),
             },
-            render_pass,
+            pass,
             depth_format,
             texture_layout,
             gui,
             pipelines,
-            pools,
             sampler,
             textures: Vec::new(),
             pending: Vec::new(),
-            staging: (0..FRAMES_IN_FLIGHT).map(|_| Staging::default()).collect(),
+            staging,
             white: TextureId(0),
             vertices,
         };
@@ -275,14 +263,11 @@ impl Renderer2d {
     /// A texture sampled without smoothing; it can be drawn from the next frame on.
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let uploader = Uploader {
-            device: &self.device,
-            mem_props: &self.mem_props,
-            descriptor_pools: &self.pools,
-            descriptor_set_layout: self.texture_layout,
+            device: &self.layer.device,
+            layout: self.texture_layout,
             sampler: self.sampler,
         };
-        // SAFETY: the uploader records into this frame's init commands; the new image isn't in use yet.
-        let (texture, init) = unsafe { uploader.image_2d(rgba)? };
+        let (texture, init) = uploader.image_2d(rgba)?;
         self.pending.push(init);
         self.textures.push(texture);
         Ok(TextureId(self.textures.len() - 1))
@@ -311,81 +296,44 @@ impl Renderer2d {
         unsafe { self.render_inner(ui, ui_size, clear_color) }
     }
 
-    /// The views, depth buffer and framebuffers for `presenter`'s swapchain.
-    unsafe fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
+    /// The views, depth buffer and targets for `presenter`'s swapchain;
+    /// the old ones retire, so frames in flight keep drawing into them.
+    fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
         let Some((extent, format, _, _)) = presenter.current() else {
             return Ok(());
         };
         anyhow::ensure!(
             format == self.swapchain.format,
-            "the swapchain came in {format:?}, the render pass was made for {:?}",
+            "the swapchain came in {format:?}, the pass was made for {:?}",
             self.swapchain.format
         );
-        // The old targets may still be drawn into by a frame in flight.
-        self.layer.device.wait_idle()?;
-        // SAFETY: made by this device, and the wait above finished every frame using it.
-        unsafe { self.destroy_swapchain_resources() };
+        self.destroy_swapchain_resources();
+        let layer = &self.layer.device;
         self.swapchain.extent = extent;
-        self.swapchain.images = presenter.images().iter().map(|i| i.raw()).collect();
+        self.swapchain.images = presenter.images().to_vec();
+        let depth = create_depth_image(layer, self.depth_format, extent, false)?;
+        self.swapchain.depth = Some(depth);
         for &image in &self.swapchain.images {
-            let view_info = vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(format)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            let view = unsafe { self.device.create_image_view(&view_info, None) }?;
+            let view = layer.create_image_view(&ViewDesc::d2(image))?;
             self.swapchain.views.push(view);
-        }
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        self.swapchain.depth = unsafe {
-            create_depth_image(
-                &self.device,
-                &self.mem_props,
-                self.depth_format,
-                extent,
-                false,
-            )
-        }?;
-        for &view in &self.swapchain.views {
-            let attachments = [view, self.swapchain.depth.2];
-            let info = vk::FramebufferCreateInfo::default()
-                .render_pass(self.render_pass)
-                .attachments(&attachments)
-                .width(extent.width)
-                .height(extent.height)
-                .layers(1);
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            let framebuffer = unsafe { self.device.create_framebuffer(&info, None) }?;
-            self.swapchain.framebuffers.push(framebuffer);
+            self.swapchain
+                .targets
+                .push(Target::new(&self.pass, &[view], Some(depth.1))?);
         }
         Ok(())
     }
 
-    unsafe fn destroy_swapchain_resources(&mut self) {
-        for framebuffer in self.swapchain.framebuffers.drain(..) {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.device.destroy_framebuffer(framebuffer, None) };
-        }
+    fn destroy_swapchain_resources(&mut self) {
+        let layer = &self.layer.device;
+        // Each retires its framebuffer as it drops.
+        self.swapchain.targets.clear();
         for view in self.swapchain.views.drain(..) {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.device.destroy_image_view(view, None) };
+            layer.retire(view);
         }
         self.swapchain.images.clear();
-        let (image, memory, view) = std::mem::take(&mut self.swapchain.depth);
-        if image != vk::Image::null() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                self.device.destroy_image_view(view, None);
-                self.device.destroy_image(image, None);
-                vk_util::free_memory(&self.device, memory);
-            }
+        if let Some((image, view)) = self.swapchain.depth.take() {
+            layer.retire(view);
+            layer.retire(image);
         }
     }
 
@@ -432,30 +380,15 @@ impl Renderer2d {
 
         // Every allocation before an image is acquired: an image acquired and
         // then dropped costs the presenter a device wait.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe {
-            texture_update::prepare(
-                &mut self.staging[current],
-                &self.device,
-                &self.mem_props,
-                &self.pending,
-                &[],
-            )
-        }?;
+        texture_update::prepare(&mut self.staging, &frame, &self.pending, &[])?;
         let window = Extent::new(self.window.width, self.window.height);
         // Minimized: nothing to draw into, the frame is skipped.
         let Some(acquired) = presenter.acquire(&frame, window)? else {
             return Ok(());
         };
-        let fresh = presenter.images().len() != self.swapchain.images.len()
-            || presenter
-                .images()
-                .iter()
-                .zip(&self.swapchain.images)
-                .any(|(new, &old)| new.raw() != old);
-        if fresh || self.swapchain.framebuffers.is_empty() {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { self.rebuild_targets(presenter) }?;
+        if presenter.images() != self.swapchain.images.as_slice() || self.swapchain.targets.is_empty()
+        {
+            self.rebuild_targets(presenter)?;
         }
         let image_index = acquired.index as usize;
         let (width, height) = (self.swapchain.extent.width, self.swapchain.extent.height);
@@ -466,20 +399,17 @@ impl Renderer2d {
             &GuiFrame::without_level(ui_size, (width as f32, height as f32)),
         );
 
-        let rec = frame.record()?;
+        let mut rec = frame.record()?;
         let cmd = rec.raw();
         let inits = std::mem::take(&mut self.pending);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            texture_update::record(
-                &mut self.staging[current],
-                &self.device,
-                &self.mem_props,
-                cmd,
-                &inits,
-                &[],
-            )
-        }?;
+        texture_update::record(
+            &self.layer.device,
+            &mut self.staging,
+            &frame,
+            &mut rec,
+            &inits,
+            &[],
+        );
 
         let clear_values = [
             vk::ClearValue {
@@ -498,16 +428,17 @@ impl Renderer2d {
             offset: vk::Offset2D::default(),
             extent: self.swapchain.extent,
         };
-        let pass_info = vk::RenderPassBeginInfo::default()
-            .render_pass(self.render_pass)
-            .framebuffer(self.swapchain.framebuffers[image_index])
-            .render_area(full)
-            .clear_values(&clear_values);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device
-                .cmd_begin_render_pass(cmd, &pass_info, vk::SubpassContents::INLINE)
-        };
+        let image = self.swapchain.images[image_index];
+        let depth = self.swapchain.depth.map(|(image, _)| image);
+        let undefined = vk::ImageLayout::UNDEFINED;
+        let into: Vec<_> = std::iter::once(pass::color_in(image, undefined))
+            .chain(depth.map(|d| pass::depth_in(d, undefined)))
+            .collect();
+        rec.barrier(&Barriers {
+            images: &into,
+            ..Barriers::default()
+        });
+        let in_pass = rec.begin_pass(&self.swapchain.targets[image_index], &clear_values);
         let viewport = vk::Viewport {
             x: 0.0,
             y: 0.0,
@@ -533,11 +464,18 @@ impl Renderer2d {
                 ui_size,
                 calls,
                 full,
-                |texture| textures[texture.0].descriptor_set,
+                |texture| textures[texture.0].descriptor_set(),
             )
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_end_render_pass(cmd) };
+        drop(in_pass);
+        rec.barrier(&Barriers {
+            images: &[pass::color_out(
+                image,
+                vk::ImageLayout::PRESENT_SRC_KHR,
+                majestix_vk::Scope::NONE,
+            )],
+            ..Barriers::default()
+        });
         let recorded = rec.finish()?;
 
         let waits_on = [(
@@ -557,33 +495,16 @@ impl Drop for Renderer2d {
         unsafe {
             let _ = self.layer.device.wait_idle();
             self.vertices.destroy();
-            for texture in &self.textures {
-                self.device.destroy_image_view(texture.view, None);
-                self.device.destroy_image(texture.image, None);
-                suballoc::release(&self.device, texture.memory);
-            }
-            for staging in &mut self.staging {
-                staging.destroy(&self.device);
-            }
+            // The textures, the sampler, the set layout and the staging
+            // buffers are the layer's: they go with the device.
             self.destroy_swapchain_resources();
-            self.device.destroy_sampler(self.sampler, None);
-            self.pipelines.destroy(&self.device);
             self.gui.destroy();
-            self.device
-                .destroy_descriptor_set_layout(self.texture_layout, None);
-            self.pools.destroy(&self.device);
-            self.device.destroy_render_pass(self.render_pass, None);
-            suballoc::forget(&self.device);
             // The swapchain, then the frames (which destroy what was
-            // retired), then the device, all before the surface.
+            // retired), then the device; `_teardown` destroys the surface
+            // and the instance once the other fields are gone too.
             drop(self.presenter.take());
             drop(self.ring.take());
             ManuallyDrop::drop(&mut self.layer);
-            self.surface_loader.destroy_surface(self.surface, None);
-            if let Some((debug, messenger)) = self.debug.take() {
-                debug.destroy_debug_utils_messenger(messenger, None);
-            }
-            self.instance.destroy_instance(None);
         }
     }
 }

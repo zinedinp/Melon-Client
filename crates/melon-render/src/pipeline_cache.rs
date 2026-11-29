@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use majestix_vk::Simple as _;
 use melon_base::gfx::pipeline::cache::Installed;
 
 /// Under the home's `cache` directory.
@@ -28,9 +27,8 @@ impl PipelineCache {
                 return None;
             }
         };
-        // SAFETY: made on `layer`'s device, retired only after the guard is
-        // dropped (in `close`, or with the device).
-        let installed = unsafe { Installed::new(layer.raw(), cache.raw()) };
+        // Retired only after the guard is dropped (in `close`, or with the device).
+        let installed = Installed::new(layer, cache);
         Some(Self {
             cache,
             path,

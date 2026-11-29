@@ -66,8 +66,8 @@ impl Renderer {
             self.post
                 .set_chains(self.gui_uniforms.set_layout(), sources),
         );
-        // SAFETY: the scene's render pass, which lives as long as the renderer.
-        if let Err(e) = unsafe { self.post.set_blit(self.passes.clear, blit.as_ref()) } {
+        // SAFETY: the pack's blit, compiled to SPIR-V for its set.
+        if let Err(e) = unsafe { self.post.set_blit(&self.passes.clear, blit.as_ref()) } {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
@@ -411,7 +411,7 @@ impl Renderer {
         let Some(world) = &scene.world else {
             return;
         };
-        let Some((outline, framebuffer)) = self.post.outline() else {
+        let Some((outline, target)) = self.post.outline() else {
             return;
         };
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
@@ -425,21 +425,12 @@ impl Renderer {
             offset: vk::Offset2D::default(),
             extent,
         };
-        let clears = [vk::ClearValue {
-            color: vk::ClearColorValue { float32: [0.0; 4] },
-        }];
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_begin_render_pass(
-                cmd,
-                &vk::RenderPassBeginInfo::default()
-                    .render_pass(self.post.color_pass)
-                    .framebuffer(framebuffer)
-                    .render_area(area)
-                    .clear_values(&clears),
-                vk::SubpassContents::INLINE,
-            )
-        };
+        use melon_base::gfx::pass;
+        rec.barrier(&majestix_vk::Barriers {
+            images: &[pass::color_in(outline, READABLE)],
+            ..majestix_vk::Barriers::default()
+        });
+        let in_pass = rec.begin_pass(target, &[]);
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe {
             device.cmd_set_viewport(
@@ -488,11 +479,13 @@ impl Renderer {
                 };
             }
         }
-        // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-        unsafe {
-            device.cmd_end_render_pass(cmd);
-            self.gpu_timer.mark(device, "outline");
-        }
+        drop(in_pass);
+        rec.barrier(&majestix_vk::Barriers {
+            images: &[pass::color_out(outline, READABLE, pass::AFTER)],
+            ..majestix_vk::Barriers::default()
+        });
+        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+        unsafe { self.gpu_timer.mark(device, "outline") };
     }
 
     /// Pack `rendertype_outline`.
@@ -577,7 +570,7 @@ impl Renderer {
                     vk::PipelineBindPoint::GRAPHICS,
                     pack.pass.layout,
                     0,
-                    &[texture.descriptor_set, blocks],
+                    &[texture.descriptor_set(), blocks],
                     &[offset],
                 )
             };

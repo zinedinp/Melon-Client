@@ -24,7 +24,7 @@ impl Renderer {
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe {
             pipeline::ui::record(&target, frame.ui_size, calls, full_scissor, |texture| {
-                self.textures.list[texture.0].descriptor_set
+                self.textures.list[texture.0].descriptor_set()
             })
         };
     }
@@ -33,10 +33,17 @@ impl Renderer {
     /// cleared transparent, which the output pass lays over the scene.
     pub(crate) unsafe fn record_ui_layer(
         &self,
-        cmd: vk::CommandBuffer,
+        rec: &mut majestix_vk::Recording<'_>,
         frame: &Frame<'_>,
         calls: &[DrawCall],
     ) {
+        use melon_base::gfx::pass;
+        let (Some(target), Some(targets)) = (&self.swapchain.ui_target, &self.output.targets)
+        else {
+            return;
+        };
+        let ui = targets.ui;
+        let depth = self.swapchain.depth.0.map(|(image, _)| image);
         let extent = self.swapchain.extent;
         let whole = vk::Rect2D {
             offset: vk::Offset2D::default(),
@@ -53,17 +60,18 @@ impl Renderer {
                 },
             },
         ];
+        let undefined = vk::ImageLayout::UNDEFINED;
+        let into: Vec<_> = std::iter::once(pass::color_in(ui, undefined))
+            .chain(depth.map(|d| pass::depth_in(d, undefined)))
+            .collect();
+        rec.barrier(&majestix_vk::Barriers {
+            images: &into,
+            ..majestix_vk::Barriers::default()
+        });
+        let cmd = rec.raw();
+        let in_pass = rec.begin_pass(target, &clear);
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe {
-            self.device.cmd_begin_render_pass(
-                cmd,
-                &vk::RenderPassBeginInfo::default()
-                    .render_pass(self.passes.clear)
-                    .framebuffer(self.swapchain.ui_framebuffer)
-                    .render_area(whole)
-                    .clear_values(&clear),
-                vk::SubpassContents::INLINE,
-            );
             self.device.cmd_set_viewport(
                 cmd,
                 0,
@@ -78,7 +86,16 @@ impl Renderer {
             );
             self.device.cmd_set_scissor(cmd, 0, &[whole]);
             self.record_ui(cmd, frame, calls, whole);
-            self.device.cmd_end_render_pass(cmd);
         }
+        drop(in_pass);
+        // The output pass reads it.
+        rec.barrier(&majestix_vk::Barriers {
+            images: &[pass::color_out(
+                ui,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                pass::AFTER,
+            )],
+            ..majestix_vk::Barriers::default()
+        });
     }
 }

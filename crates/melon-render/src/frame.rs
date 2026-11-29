@@ -504,7 +504,7 @@ pub struct ParticleDraw {
 
 /// A baked quad corner in the quad table `terrain.vert` reads.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QuadCorner {
     pub pos: [f32; 3],
     pub uv: [u16; 2],

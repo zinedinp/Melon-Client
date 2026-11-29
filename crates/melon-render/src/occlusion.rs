@@ -12,9 +12,9 @@
 //! and every draw issued twice) costs more than it saves in open terrain.
 
 use ash::vk;
+use majestix_vk::Simple as _;
 use numerobis::elem::as_bytes;
 
-use super::pipeline::create_shader_module;
 use super::vk_util::{self, create_buffer, create_sampler};
 
 const HIZ_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hiz.comp.spv"));
@@ -112,7 +112,8 @@ pub(super) struct Occlusion {
     cull: vk::Pipeline,
     compact: vk::Pipeline,
     pool: vk::DescriptorPool,
-    sampler: vk::Sampler,
+    /// The layer's: it goes with the device.
+    sampler: majestix_vk::Sampler,
     /// One per pyramid level.
     reduce_sets: Vec<vk::DescriptorSet>,
     /// One per frame in flight.
@@ -173,8 +174,11 @@ pub(super) unsafe fn compute_pipeline(
     layout: vk::PipelineLayout,
     spirv: &[u8],
 ) -> anyhow::Result<vk::Pipeline> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let module = unsafe { create_shader_module(device, spirv) }?;
+    let words = ash::util::read_spv(&mut std::io::Cursor::new(spirv))?;
+    // SAFETY: `device` is live, and the build script's SPIR-V is valid for it.
+    let module = unsafe {
+        device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)
+    }?;
     let stage = vk::PipelineShaderStageCreateInfo::default()
         .stage(vk::ShaderStageFlags::COMPUTE)
         .module(module)
@@ -182,7 +186,7 @@ pub(super) unsafe fn compute_pipeline(
     let info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
         .layout(layout);
-    let cache = super::pipeline::cache::of(device);
+    let cache = super::pipeline::cache::raw_of(device);
     // SAFETY: `device` is live, and the infos name only its own live handles.
     let result = unsafe { device.create_compute_pipelines(cache, &[info], None) };
     // SAFETY: made by this device, and no frame in flight uses it any more.
@@ -243,11 +247,12 @@ pub(super) unsafe fn memory_barrier(
 impl Occlusion {
     /// `draw_count` may be `None` only where nothing is drawn (the tests).
     pub unsafe fn new(
-        device: &ash::Device,
+        layer: &majestix_vk::Device,
         mem_props: &vk::PhysicalDeviceMemoryProperties,
         frames: usize,
         draw_count: Option<vk::PFN_vkCmdDrawIndexedIndirectCount>,
     ) -> anyhow::Result<Self> {
+        let device = layer.raw();
         use vk::DescriptorType as Ty;
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let reduce_layout =
@@ -318,15 +323,12 @@ impl Occlusion {
         };
         let reduce_sets = allocate(reduce_layout, MAX_LEVELS)?;
         let cull_sets = allocate(cull_layout, frames)?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let sampler = unsafe {
-            create_sampler(
-                device,
-                vk::Filter::NEAREST,
-                true,
-                vk::SamplerAddressMode::CLAMP_TO_EDGE,
-            )
-        }?;
+        let sampler = create_sampler(
+            layer,
+            vk::Filter::NEAREST,
+            true,
+            vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        )?;
         Ok(Self {
             reduce_layout,
             cull_layout,
@@ -470,7 +472,7 @@ impl Occlusion {
                 (pyramid.levels[level as usize - 1], vk::ImageLayout::GENERAL)
             };
             let src_info = [vk::DescriptorImageInfo::default()
-                .sampler(self.sampler)
+                .sampler(self.sampler.raw())
                 .image_view(src)
                 .image_layout(src_layout)];
             let dst_info = [vk::DescriptorImageInfo::default()
@@ -552,7 +554,7 @@ impl Occlusion {
             buffer(buffers.counts),
         );
         let hiz = [vk::DescriptorImageInfo::default()
-            .sampler(self.sampler)
+            .sampler(self.sampler.raw())
             .image_view(pyramid.whole)
             .image_layout(vk::ImageLayout::GENERAL)];
         let set = self.cull_sets[frame];
@@ -879,7 +881,6 @@ impl Occlusion {
             self.release_sized(device);
             device.destroy_buffer(self.visible.buffer, None);
             vk_util::free_memory(device, self.visible.memory);
-            device.destroy_sampler(self.sampler, None);
             device.destroy_descriptor_pool(self.pool, None);
         }
         for pipeline in [self.hiz, self.select, self.cull, self.compact] {

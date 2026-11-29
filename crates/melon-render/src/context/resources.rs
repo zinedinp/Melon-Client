@@ -4,53 +4,46 @@
 use ash::vk;
 
 use crate::{
-    DepthImage, FrameWaits, Frames, MAX_FRAMES_IN_FLIGHT, SkyCube, Swapchain, Textures,
-    create_sampler, descriptor_pools::DescriptorPools, pipeline, staging::Staging,
+    DepthImage, FrameWaits, Frames, SkyCube, Swapchain, Textures,
+    create_sampler, pipeline,
 };
+use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;
-use melon_base::gfx::mapped;
 
 /// The samplers every texture picks from.
 pub(super) struct Samplers {
-    pub nearest: vk::Sampler,
-    pub mipmap: vk::Sampler,
-    pub linear: vk::Sampler,
-    pub repeat: vk::Sampler,
-    pub linear_repeat: vk::Sampler,
+    pub nearest: Sampler,
+    pub mipmap: Sampler,
+    pub linear: Sampler,
+    pub repeat: Sampler,
+    pub linear_repeat: Sampler,
 }
 
-pub(super) unsafe fn create_samplers(device: &ash::Device) -> anyhow::Result<Samplers> {
+pub(super) fn create_samplers(device: &majestix_vk::Device) -> anyhow::Result<Samplers> {
     const NEAREST: vk::Filter = vk::Filter::NEAREST;
     const LINEAR: vk::Filter = vk::Filter::LINEAR;
     use vk::SamplerAddressMode as Address;
     let clamp = Address::CLAMP_TO_EDGE;
     Ok(Samplers {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        nearest: unsafe { create_sampler(device, NEAREST, false, clamp) }?,
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        mipmap: unsafe { create_sampler(device, NEAREST, true, clamp) }?,
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        linear: unsafe { create_sampler(device, LINEAR, false, clamp) }?,
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        repeat: unsafe { create_sampler(device, NEAREST, false, Address::REPEAT) }?,
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        linear_repeat: unsafe { create_sampler(device, LINEAR, false, Address::REPEAT) }?,
+        nearest: create_sampler(device, NEAREST, false, clamp)?,
+        mipmap: create_sampler(device, NEAREST, true, clamp)?,
+        linear: create_sampler(device, LINEAR, false, clamp)?,
+        repeat: create_sampler(device, NEAREST, false, Address::REPEAT)?,
+        linear_repeat: create_sampler(device, LINEAR, false, Address::REPEAT)?,
     })
 }
 
 /// No textures yet; [`Textures::white`] is set once the renderer exists.
-pub(super) fn textures(descriptor_pools: DescriptorPools, samplers: Samplers) -> Textures {
+/// Rewrites stage through `update_staging`.
+pub(super) fn textures(samplers: Samplers, update_staging: Staging) -> Textures {
     Textures {
         list: Vec::new(),
         cubemaps: Vec::new(),
         pending_inits: Vec::new(),
         pending_init_bytes: 0,
         pending_updates: Vec::new(),
-        update_staging: (0..MAX_FRAMES_IN_FLIGHT)
-            .map(|_| Staging::default())
-            .collect(),
+        update_staging,
         white: TextureId(0),
-        descriptor_pools,
         nearest_sampler: samplers.nearest,
         mipmap_sampler: samplers.mipmap,
         linear_sampler: samplers.linear,
@@ -59,44 +52,30 @@ pub(super) fn textures(descriptor_pools: DescriptorPools, samplers: Samplers) ->
         free: Vec::new(),
         reuse: Default::default(),
         tracked: None,
-        retired: Vec::new(),
     }
 }
 
-/// The frames' bookkeeping, and the pool of one-off uploads.
-pub(super) unsafe fn create_frames(
-    device: &ash::Device,
-    queue_family: u32,
-) -> anyhow::Result<Frames> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let command_pool = unsafe {
-        device.create_command_pool(
-            &vk::CommandPoolCreateInfo::default()
-                .queue_family_index(queue_family)
-                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-            None,
-        )
-    }?;
-    Ok(Frames {
-        command_pool,
+/// The frames' bookkeeping.
+pub(super) fn create_frames() -> Frames {
+    Frames {
         current: 0,
-        number: 0,
-        submitted: [0; MAX_FRAMES_IN_FLIGHT],
         last_waits: FrameWaits::default(),
         applied_post_effects: Vec::new(),
-    })
+    }
 }
 
 /// The skybox's cube, uploaded once.
-pub(super) unsafe fn create_sky_cube(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
+pub(super) fn create_sky_cube(
+    device: &majestix_vk::Device,
+    queue: &majestix_vk::Queue,
 ) -> anyhow::Result<SkyCube> {
-    let usage = vk::BufferUsageFlags::VERTEX_BUFFER;
     let cube = &pipeline::sky::CUBE_VERTICES;
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let (buffer, memory) = unsafe { mapped::upload(device, mem_props, usage, cube) }?;
-    Ok(SkyCube { buffer, memory })
+    let desc = majestix_vk::BufferDesc::new(
+        std::mem::size_of_val(cube) as u64,
+        vk::BufferUsageFlags::VERTEX_BUFFER,
+        majestix_vk::MemoryUse::Device,
+    );
+    Ok(SkyCube(device.create_buffer_init(queue, &desc, cube)?))
 }
 
 /// No swapchain yet: the first frame's acquire makes it, for `window`.
@@ -119,9 +98,9 @@ pub(super) fn swapchain(
         depth_format,
         depth_sampled: false,
         depth: DepthImage::default(),
-        framebuffers: Vec::new(),
+        targets: Vec::new(),
         rest: vk::ImageLayout::PRESENT_SRC_KHR,
-        ui_framebuffer: vk::Framebuffer::null(),
+        ui_target: None,
         outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
             numerobis::vulkan::swapchain::Encoding::Unorm,
         )],

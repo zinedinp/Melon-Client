@@ -10,13 +10,17 @@ pub const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/blur.frag.
 /// `vec2 texel_step`, `float radius`, padded to a `vec4`.
 pub const PUSH_CONSTANT_SIZE: u32 = 16;
 
-/// The blur for whatever render pass `render_pass` is compatible with.
-pub unsafe fn create(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    descriptor_set_layout: vk::DescriptorSetLayout,
+/// The blur pipeline, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+pub fn create(
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    descriptor_set_layout: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<Pass> {
-    // SAFETY: `device` is live, and the layout, pass and shaders named are its own.
+    // SAFETY: the build script's blur shaders, which read this set.
     unsafe {
         PipelineDesc {
             vert: VERT_SPV,
@@ -35,6 +39,6 @@ pub unsafe fn create(
             extra_sets: &[],
             depth_bias: None,
         }
-        .build(device, render_pass, descriptor_set_layout)
+        .build(device, pass, descriptor_set_layout)
     }
 }

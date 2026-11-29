@@ -4,6 +4,8 @@ use super::globals::Globals;
 use super::record::scene::ScenePart;
 use super::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
+use melon_base::gfx::vk_util::PassStart;
+use super::scene_pass::ScenePass;
 use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::quad;
 use numerobis::vulkan::swapchain::Extent;
@@ -62,40 +64,24 @@ impl Renderer {
 
     /// The staging and draw buffers this frame grows into, and the gathered
     /// draws copied in; once the frame slot is free.
-    unsafe fn prepare_frame(&mut self) -> anyhow::Result<()> {
+    unsafe fn prepare_frame(&mut self, gpu_frame: &majestix_vk::Frame<'_>) -> anyhow::Result<()> {
         let current = self.frames.current;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe {
-            super::texture_update::prepare(
-                &mut self.textures.update_staging[current],
-                &self.device,
-                &self.mem_props,
-                &self.textures.pending_inits,
-                &self.textures.pending_updates,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.residency.refresh(&self.instance, self.physical_device) };
-        for arena in [
-            &mut self.meshes,
-            &mut self.quad_meshes,
-            &mut self.particle_meshes,
-            &mut self.line_meshes,
-            &mut self.index_lists,
-        ] {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { arena.prepare(&self.device, &self.mem_props, current) }?;
+        super::texture_update::prepare(
+            &mut self.textures.update_staging,
+            gpu_frame,
+            &self.textures.pending_inits,
+            &self.textures.pending_updates,
+        )?;
+        for arena in self.arenas() {
+            arena.prepare(gpu_frame)?;
         }
         if let Some(indirect) = &mut self.indirect {
             let draws = indirect.gathered();
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { indirect.prepare(&self.device, &self.mem_props, current, draws) }?;
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { indirect.upload(current, self.occlusion.is_some()) };
+            indirect.prepare(gpu_frame, draws)?;
+            indirect.upload(gpu_frame, self.occlusion.is_some());
             if let Some(expand) = &mut self.expand {
                 let buffers = indirect.expand_buffers(current);
-                // SAFETY: `device` is live, and the infos name only its own live handles.
-                unsafe { expand.prepare(&self.device, &self.mem_props, current, buffers) }?;
+                expand.prepare(gpu_frame, buffers)?;
             }
             if let Some(occlusion) = &mut self.occlusion
                 && draws > 0
@@ -109,6 +95,17 @@ impl Renderer {
             }
         }
         Ok(())
+    }
+
+    /// The mesh arenas, as the frame handles them alike.
+    fn arenas(&mut self) -> [&mut dyn super::mesh_arena::Uploads; 5] {
+        [
+            &mut self.meshes,
+            &mut self.quad_meshes,
+            &mut self.particle_meshes,
+            &mut self.line_meshes,
+            &mut self.index_lists,
+        ]
     }
 
     pub(super) unsafe fn render_inner(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
@@ -162,9 +159,6 @@ impl Renderer {
         let gpu_frame = ring.begin()?;
         let current = gpu_frame.slot().index() as usize;
         self.frames.current = current;
-        self.frames.submitted[current] = 0;
-        self.frames.number += 1;
-        self.destroy_retired_textures();
         waits.gpu = started.elapsed();
         // A capture this slot copied: its frame is done now.
         if let Some((_, readback)) = self
@@ -172,8 +166,7 @@ impl Renderer {
             .pending
             .take_if(|(slot, _)| *slot == current)
         {
-            // SAFETY: `begin` waited for the slot's last frame, which made the copy.
-            unsafe { self.finish_capture(readback) };
+            self.finish_capture(&gpu_frame, readback);
         }
         // The HDR10+ curve from what this slot's last frame counted.
         #[cfg(feature = "hdr")]
@@ -194,7 +187,7 @@ impl Renderer {
         // Out of memory (another program holding the VRAM) just skips the frame.
         let started = Instant::now();
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.prepare_frame() }?;
+        unsafe { self.prepare_frame(&gpu_frame) }?;
         waits.prepare = started.elapsed();
 
         let started = Instant::now();
@@ -210,7 +203,7 @@ impl Renderer {
                 .iter()
                 .zip(&self.swapchain.images)
                 .any(|(new, &old)| new.raw() != old);
-        if fresh || self.swapchain.framebuffers.is_empty() {
+        if fresh || self.swapchain.targets.is_empty() {
             // A new swapchain (or a rebuild that failed half-way).
             // SAFETY: `device` is live, and the infos name only its own live handles.
             unsafe { self.rebuild_targets(presenter) }?;
@@ -255,67 +248,37 @@ impl Renderer {
         let inits = std::mem::take(&mut self.textures.pending_inits);
         self.textures.pending_init_bytes = 0;
         let updates = std::mem::take(&mut self.textures.pending_updates);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            super::texture_update::record(
-                &mut self.textures.update_staging[self.frames.current],
-                &self.device,
-                &self.mem_props,
-                cmd,
-                &inits,
-                &updates,
-            )
-        }?;
-        let oldest_in_flight = self.frames.oldest_in_flight();
-        for arena in [
-            &mut self.meshes,
-            &mut self.quad_meshes,
-            &mut self.particle_meshes,
-            &mut self.line_meshes,
-            &mut self.index_lists,
-        ] {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                arena.record(
-                    &self.device,
-                    &self.mem_props,
-                    cmd,
-                    self.frames.current,
-                    oldest_in_flight,
-                )
-            }?;
-        }
+        super::texture_update::record(
+            &self.layer.device,
+            &mut self.textures.update_staging,
+            &gpu_frame,
+            &mut rec,
+            &inits,
+            &updates,
+        );
+        super::mesh_arena::record_all(&gpu_frame, &mut rec, &mut self.arenas());
         self.meshes.take_destroyed();
         self.index_lists.take_destroyed();
         self.particle_meshes.take_destroyed();
         self.line_meshes.take_destroyed();
         for buffer in self.quad_meshes.take_destroyed() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.quad_sets.forget(&self.device, buffer) };
+            self.quad_sets.forget(buffer);
         }
 
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.gpu_timer.mark(&self.device, "upload");
-            self.record_pictures(cmd, frame.pictures);
-        }
+        unsafe { self.gpu_timer.mark(&self.device, "upload") };
+        self.record_pictures(&mut rec, frame.pictures);
         if let (Some(expand), Some(indirect)) = (&self.expand, &self.indirect) {
             let (entries, eye) = indirect.expanding();
             let bounds = self.occlusion.is_some();
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                if entries > 0 {
-                    self.gpu_timer.pass("expand");
-                }
-                expand.record(
-                    &self.device,
-                    cmd,
-                    self.frames.current,
-                    (entries, eye, bounds),
-                );
-                if entries > 0 {
-                    self.gpu_timer.mark(&self.device, "expand");
-                }
+            if entries > 0 {
+                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+                unsafe { self.gpu_timer.pass("expand") };
+            }
+            expand.record(&gpu_frame, &mut rec, (entries, eye, bounds));
+            if entries > 0 {
+                // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
+                unsafe { self.gpu_timer.mark(&self.device, "expand") };
             }
         }
 
@@ -328,9 +291,6 @@ impl Renderer {
             && frame.scene.is_some_and(|scene| scene.world.is_some())
             && self.occlusion.as_ref().is_some_and(|o| o.ready());
         self.recording.occluding.set(occluding);
-        self.recording
-            .framebuffer
-            .set(self.swapchain.framebuffers[image_index as usize]);
         if occluding && let Some(occlusion) = &mut self.occlusion {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
@@ -374,24 +334,17 @@ impl Renderer {
             );
         }
         let split = !chains.is_empty() && self.swapchain.depth_sampled;
-        let render_pass_info = vk::RenderPassBeginInfo::default()
-            // Culling reads the depth phase 1 leaves, as a post chain does.
-            .render_pass(if split || occluding {
-                self.passes.split
-            } else {
-                self.passes.clear
-            })
-            .framebuffer(self.swapchain.framebuffers[image_index as usize])
-            .render_area(vk::Rect2D {
-                offset: vk::Offset2D::default(),
-                extent: self.swapchain.extent,
-            })
-            .clear_values(&clear_values);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device
-                .cmd_begin_render_pass(cmd, &render_pass_info, vk::SubpassContents::INLINE)
+        let index = image_index as usize;
+        let main = self.main_image(acquired.image);
+        let depth = self.swapchain.depth.0.map(|(image, _)| image);
+        let mut scene_pass = ScenePass::new(&mut rec, (main, self.swapchain.rest), depth, index);
+        // Culling reads the depth phase 1 leaves, as a post chain does.
+        let start = if split || occluding {
+            PassStart::SceneSplit
+        } else {
+            PassStart::Clear
         };
+        scene_pass.begin(start, self.scene_target(index, start), &clear_values);
 
         let viewport = vk::Viewport {
             x: 0.0,
@@ -442,17 +395,10 @@ impl Renderer {
         // blit, then the requested chains. The hand clears the depth those chains read.
         // TODO(parity): vanilla draws the hand into a depth of its own when chains follow and
         // merges it in (`integrate3DHudDepth`), so they see the level's depth too.
-        let resume = |render_pass: vk::RenderPass| {
+        let resume = |scene_pass: &mut ScenePass<'_, '_>, start| {
+            scene_pass.begin(start, self.scene_target(index, start), &[]);
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
-                self.device.cmd_begin_render_pass(
-                    cmd,
-                    &vk::RenderPassBeginInfo::default()
-                        .render_pass(render_pass)
-                        .framebuffer(self.swapchain.framebuffers[image_index as usize])
-                        .render_area(full_scissor),
-                    vk::SubpassContents::INLINE,
-                );
                 self.device.cmd_set_viewport(cmd, 0, &[viewport]);
                 self.device.cmd_set_scissor(cmd, 0, &[full_scissor]);
             }
@@ -465,41 +411,34 @@ impl Renderer {
             };
             let started = Instant::now();
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_scene(cmd, scene, part) };
+            unsafe { self.record_scene(cmd, scene, part, &mut scene_pass) };
             waits.record_scene = started.elapsed();
             if split && outlined {
+                scene_pass.end();
                 // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
-                unsafe {
-                    self.device.cmd_end_render_pass(cmd);
-                    self.record_outline_post(
-                        &mut rec,
-                        (self.main_image(acquired.image), image_index as usize),
-                        scene,
-                    );
-                }
+                unsafe { self.record_outline_post(scene_pass.recording(), (main, index), scene) };
                 // Keeps the depth for the chains that follow.
-                resume(if effects {
-                    self.passes.resume_keep
-                } else {
-                    self.passes.resume
-                });
+                resume(
+                    &mut scene_pass,
+                    if effects {
+                        PassStart::ResumeKeep
+                    } else {
+                        PassStart::Resume
+                    },
+                );
                 // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
                 unsafe {
-                    self.record_scene(cmd, scene, ScenePart::Hand);
+                    self.record_scene(cmd, scene, ScenePart::Hand, &mut scene_pass);
                     self.record_outline_blit(cmd, &chains);
                 }
             }
             if split && effects {
+                scene_pass.end();
                 // SAFETY: live handles of this device, a recording command buffer, nothing in flight freed.
                 unsafe {
-                    self.device.cmd_end_render_pass(cmd);
-                    self.record_effect_chains(
-                        &mut rec,
-                        (self.main_image(acquired.image), image_index as usize),
-                        &chains,
-                    );
+                    self.record_effect_chains(scene_pass.recording(), (main, index), &chains);
                 }
-                resume(self.passes.resume);
+                resume(&mut scene_pass, PassStart::Resume);
             }
         }
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
@@ -511,15 +450,13 @@ impl Renderer {
         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
         unsafe { self.gpu_timer.mark(&self.device, "ui") };
 
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_end_render_pass(cmd) };
+        scene_pass.end();
         if let Some(blur) = blur {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
                 self.record_blur(
-                    &mut rec,
-                    self.main_image(acquired.image),
-                    image_index as usize,
+                    &mut scene_pass,
+                    main,
                     blur.radius,
                     frame,
                     if layered { &[] } else { late },
@@ -527,14 +464,15 @@ impl Renderer {
                 self.gpu_timer.mark(&self.device, "menu");
             }
         }
+        let _ = scene_pass.finish();
         if layered {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_ui_layer(cmd, frame, late) };
+            unsafe { self.record_ui_layer(&mut rec, frame, late) };
         }
         let capture = self.capturing();
         let readback = if capture && !layered {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_capture(cmd, image_index as usize) }
+            unsafe { self.record_capture(cmd, gpu_frame.slot(), image_index as usize) }
         } else {
             None
         };
@@ -581,14 +519,16 @@ impl Renderer {
                 self.output.record_merge(&mut rec, self.swapchain.extent);
             }
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_capture(cmd, image_index as usize) }
+            unsafe { self.record_capture(cmd, gpu_frame.slot(), image_index as usize) }
         } else {
             readback
         };
         #[cfg(feature = "hdr")]
         let readback = match (readback, hdr_shot) {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            (Some(readback), Some(shot)) => Some(unsafe { self.record_hdr_capture(cmd, readback, shot) }),
+            (Some(readback), Some(shot)) => Some(unsafe {
+                self.record_hdr_capture(cmd, gpu_frame.slot(), readback, shot)
+            }),
             (readback, shot) => {
                 if let Some(shot) = shot {
                     self.output.retire_shot(shot);
@@ -600,8 +540,7 @@ impl Renderer {
         let recorded = match rec.finish() {
             Ok(recorded) => recorded,
             Err(e) => {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { self.drop_capture(readback) };
+                self.drop_capture(readback);
                 return Err(e.into());
             }
         };
@@ -614,35 +553,19 @@ impl Renderer {
         let submitted =
             gpu_frame.submit(&self.layer.queue, [recorded], &waits_on, &[acquired.signal]);
         if let Err(e) = submitted {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.drop_capture(readback) };
+            self.drop_capture(readback);
             return Err(e.into());
         }
         waits.submit = submitting.elapsed();
         waits.record =
             (submitting - recording).saturating_sub(waits.record_scene + waits.record_ui);
-        self.frames.submitted[self.frames.current] = self.frames.number;
-        for arena in [
-            &mut self.meshes,
-            &mut self.quad_meshes,
-            &mut self.particle_meshes,
-            &mut self.line_meshes,
-            &mut self.index_lists,
-        ] {
+        for arena in self.arenas() {
             arena.submitted();
         }
         if let Some(readback) = readback {
-            // Read when the slot comes round again; one copy at a time, so
-            // another still out (no one waited for it) is finished first.
-            if let Some((_, earlier)) = self.capture.pending.replace((current, readback)) {
-                if let Err(e) = self.layer.device.wait_idle() {
-                    // SAFETY: the device is waited idle (or lost), so nothing writes it any more.
-                    unsafe { self.drop_capture(Some(earlier)) };
-                    return Err(e.into());
-                }
-                // SAFETY: the device is idle, so the frame that copied it is done.
-                unsafe { self.finish_capture(earlier) };
-            }
+            // Read when the slot comes round again; `capturing` waits for
+            // it before the next copy.
+            self.capture.pending = Some((current, readback));
         }
 
         let started = Instant::now();

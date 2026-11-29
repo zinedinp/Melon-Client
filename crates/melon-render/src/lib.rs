@@ -27,6 +27,7 @@ pub mod post;
 mod quad_table;
 mod record;
 mod resources;
+mod scene_pass;
 mod submit;
 mod swapchain;
 #[cfg(test)]
@@ -38,12 +39,11 @@ pub use capture::FrameCapture;
 pub use capture::HdrCapture;
 pub use gpu_timer::PassStats;
 use melon_base::gfx::quad;
-use melon_base::gfx::residency::Residency;
 use melon_base::gfx::{DeviceInfo, TextureId};
-use melon_base::gfx::{descriptor_pools, gui_uniforms, staging, texture, texture_update, vk_util};
+use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
 pub use picture::{PictureDraw, pixel_projection};
 use vk_util::{
-    PassStart, Place, choose_surface_format, create_buffer, create_depth_image, create_render_pass,
+    PassStart, Place, choose_surface_format, create_depth_image,
     create_sampler, find_depth_format,
 };
 
@@ -54,15 +54,10 @@ pub use frame::{
 };
 
 use ash::vk;
-use melon_base::gfx::suballoc;
 use melon_base::gfx::ui_vertices::{UiVertices, VERTEX_CAPACITY};
 use numerobis::vulkan::swapchain::PresentMode;
 
 const MAX_FRAMES_IN_FLIGHT: usize = 2;
-/// Descriptor sets for 2D textures and cube maps in the first pool. Every
-/// baked item icon is one; a full pool is followed by one twice its size
-/// (see [`descriptor_pools`]).
-const MAX_TEXTURES: u32 = 4096;
 
 /// A resource pack's replacement for one of vanilla's GUI shaders, compiled to SPIR-V.
 pub struct GuiShader {
@@ -98,16 +93,10 @@ pub struct LineMeshId(pub usize);
 pub struct IndexMeshId(pub usize);
 
 pub struct Renderer {
-    /// Keeps the Vulkan loader loaded.
-    _entry: ash::Entry,
-    instance: ash::Instance,
-    debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
     surface_loader: ash::khr::surface::Instance,
     surface: vk::SurfaceKHR,
     physical_device: vk::PhysicalDevice,
     mem_props: vk::PhysicalDeviceMemoryProperties,
-    /// Where mesh blocks go, and the VRAM budget.
-    residency: Residency,
     /// `layer`'s device, for the calls the renderer still makes itself.
     device: ash::Device,
     /// majestix-vk's device and queue.
@@ -116,11 +105,10 @@ pub struct Renderer {
     ring: Option<majestix_vk::Frames>,
     /// The swapchain; lent out while a frame is rendered.
     presenter: Option<majestix_vk::Presenter>,
-    /// The passes in use: `pass_sets[0]` into the swapchain, `[1]` into the HDR output's scene image.
+    /// The scene's passes, in each way a frame starts one.
     passes: context::RenderPasses,
     /// Full HDR's light groups.
     light_gains: globals::LightGains,
-    pass_sets: [context::RenderPasses; 2],
     /// Post effect chains.
     post: post::gpu::Post,
     /// The menu background blur.
@@ -136,15 +124,15 @@ pub struct Renderer {
     /// Static cube for the sky pass, uploaded once at startup.
     sky_cube: SkyCube,
     /// Entity, fluid and other vertex meshes, slices of a few device-local buffers.
-    meshes: mesh_arena::MeshArena,
+    meshes: mesh_arena::MeshArena<melon_world::mesh::WorldVertex>,
     /// Terrain [`TerrainQuad`](melon_world::mesh::TerrainQuad) lists, the same way.
-    quad_meshes: mesh_arena::MeshArena,
+    quad_meshes: mesh_arena::MeshArena<melon_world::mesh::TerrainQuad>,
     /// The particles' [`ParticleQuad`](melon_world::particle::mesh::ParticleQuad)s, rebuilt every frame.
-    particle_meshes: mesh_arena::MeshArena,
+    particle_meshes: mesh_arena::MeshArena<melon_world::particle::mesh::ParticleQuad>,
     /// The block outline's and the gizmos' [`LineSegment`](melon_world::mesh::LineSegment)s.
-    line_meshes: mesh_arena::MeshArena,
+    line_meshes: mesh_arena::MeshArena<melon_world::mesh::LineSegment>,
     /// The translucent terrain's index lists, sorted far to near.
-    index_lists: mesh_arena::MeshArena,
+    index_lists: mesh_arena::MeshArena<u32>,
     /// Every baked block quad's corners, which terrain quads index.
     quad_table: Option<quad_table::QuadTable>,
     /// What the command buffer being recorded has bound and pushed.
@@ -181,6 +169,9 @@ pub struct Renderer {
     /// Full HDR's frame statistics for the HDR10+ curve.
     #[cfg(feature = "hdr")]
     hdr_stats: Option<hdr_stats::HdrStats>,
+    /// The instance and surface, destroyed after every field above (some
+    /// hold the device): keep it last.
+    _teardown: melon_base::gfx::instance::Teardown,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
@@ -210,11 +201,12 @@ struct Swapchain {
     depth_format: vk::Format,
     /// Whether the depth buffer can be read by shaders (a post chain is on).
     depth_sampled: bool,
-    /// One depth buffer shared by every framebuffer.
+    /// One depth buffer shared by every target.
     depth: DepthImage,
-    framebuffers: Vec<vk::Framebuffer>,
-    /// The HDR output's UI layer and the depth buffer; null without it.
-    ui_framebuffer: vk::Framebuffer,
+    /// Per image, a target for each way the scene's pass starts.
+    targets: Vec<swapchain::SceneTargets>,
+    /// The HDR output's UI layer and the depth buffer; `None` without it.
+    ui_target: Option<majestix_vk::Target>,
     /// Where the frame's colour rests between passes: `PRESENT_SRC_KHR` in
     /// the swapchain, `COLOR_ATTACHMENT_OPTIMAL` in the HDR output's scene image.
     rest: vk::ImageLayout,
@@ -224,7 +216,8 @@ struct Swapchain {
 
 /// The pipelines, all sharing one descriptor set layout.
 struct Pipelines {
-    layout: vk::DescriptorSetLayout,
+    /// The texture set's (set 0).
+    layout: majestix_vk::DescriptorSetLayout,
     /// The UI's, one per blend mode ([`quad::BlendMode`]), and a resource pack's replacements.
     ui: pipeline::ui::UiPipelines,
     sky: pipeline::Pass,
@@ -270,8 +263,6 @@ struct Pipelines {
     /// `LINES_DEPTH_BIAS`, `LINES_TRANSLUCENT` and
     /// `LINES_TRANSLUCENT_NO_DEPTH_WRITE`.
     lines: [pipeline::Pass; 4],
-    /// The sets after the texture's that the world pipelines share.
-    layouts: pipeline::world::Layouts,
     /// Terrain from [`TerrainQuad`](melon_world::mesh::TerrainQuad)s.
     terrain: [pipeline::Pass; 2],
     /// [`ParticleQuad`](melon_world::particle::mesh::ParticleQuad)s: cut out, then blended.
@@ -280,35 +271,13 @@ struct Pipelines {
 
 /// The frames in flight.
 struct Frames {
-    /// For [`texture_update::submit_now`]'s one-off uploads.
-    command_pool: vk::CommandPool,
     /// Which frame in flight is being recorded.
     current: usize,
-    /// Frames rendered so far.
-    number: u64,
-    /// By frame in flight: the [`Self::number`] of the frame it last
-    /// submitted, 0 once its fence was waited on.
-    submitted: [u64; MAX_FRAMES_IN_FLIGHT],
     /// Where the last [`Renderer::render`] waited.
     last_waits: FrameWaits,
     /// The post chains the last world frame ran, the entity outline's left
     /// out (`GameRenderer.getAppliedPostEffects`).
     applied_post_effects: Vec<String>,
-}
-
-impl Frames {
-    /// The oldest frame the GPU may still run: whatever only earlier frames
-    /// used can be reused or destroyed. Frames that end before they are
-    /// submitted (an allocation failing) count up [`Self::number`] without
-    /// taking a fence, so a count of frames since is not enough.
-    fn oldest_in_flight(&self) -> u64 {
-        self.submitted
-            .iter()
-            .copied()
-            .filter(|&n| n != 0)
-            .min()
-            .unwrap_or(u64::MAX)
-    }
 }
 
 /// What one [`Renderer::render`] spent blocked, for the F3 profiler.
@@ -334,10 +303,8 @@ pub struct FrameWaits {
     pub prepare: std::time::Duration,
 }
 
-struct SkyCube {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-}
+/// The layer's: it goes with the device.
+struct SkyCube(majestix_vk::Buffer);
 
 /// Textures and cube maps with their descriptor sets and samplers.
 struct Textures {
@@ -350,30 +317,26 @@ struct Textures {
     pending_init_bytes: u64,
     /// Texture regions to rewrite at the start of the next frame.
     pending_updates: Vec<texture_update::PendingUpdate>,
-    /// One staging buffer per frame in flight for those rewrites.
-    update_staging: Vec<staging::Staging>,
+    /// Per frame slot, the bytes of those inits and rewrites.
+    update_staging: majestix_vk::Staging,
     /// A 1x1 white texture, for untextured quads.
     white: TextureId,
-    descriptor_pools: descriptor_pools::DescriptorPools,
     /// Nearest: UI sprites and font (vanilla look).
-    nearest_sampler: vk::Sampler,
+    nearest_sampler: majestix_vk::Sampler,
     /// Nearest within a level, blended between levels: the block atlas.
-    mipmap_sampler: vk::Sampler,
+    mipmap_sampler: majestix_vk::Sampler,
     /// Linear: cubemap (vanilla `TextureMetadataSection(blur=true)`).
-    linear_sampler: vk::Sampler,
+    linear_sampler: majestix_vk::Sampler,
     /// Nearest and wrapping: GUI textures drawn tiled in one quad.
-    repeat_sampler: vk::Sampler,
+    repeat_sampler: majestix_vk::Sampler,
     /// Linear and wrapping: the enchanted glint (`blur: true`).
-    linear_repeat_sampler: vk::Sampler,
+    linear_repeat_sampler: majestix_vk::Sampler,
     /// Freed slots, handed out again by the next uploads.
     free: Vec<TextureId>,
     /// Slots the next uploads replace, in order.
     reuse: std::collections::VecDeque<TextureId>,
     /// The ids of uploads since [`Renderer::track_textures`].
     tracked: Option<Vec<TextureId>>,
-    /// Replaced textures and the frame they were last drawn in, destroyed once no frame in
-    /// flight uses them.
-    retired: Vec<(u64, texture::Texture)>,
 }
 
 impl Renderer {
@@ -433,144 +396,44 @@ pub fn is_device_lost(e: &anyhow::Error) -> bool {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
-        // SAFETY: the device is waited idle first, and every handle freed is this renderer's own.
-        unsafe {
-            let _ = self.device.device_wait_idle();
-            if let Some(cache) = self.pipeline_cache.take() {
-                cache.close(&self.layer.device);
-            }
-
-            self.ui_vertices.destroy();
-            self.device.destroy_buffer(self.sky_cube.buffer, None);
-            vk_util::free_memory(&self.device, self.sky_cube.memory);
-            self.meshes.destroy(&self.device);
-            self.quad_meshes.destroy(&self.device);
-            self.particle_meshes.destroy(&self.device);
-            self.line_meshes.destroy(&self.device);
-            self.index_lists.destroy(&self.device);
-            self.gpu_timer.destroy(&self.device);
-            if let Some(indirect) = &mut self.indirect {
-                indirect.destroy(&self.device);
-            }
-            if let Some(occlusion) = &mut self.occlusion {
-                occlusion.destroy(&self.device);
-            }
-            if let Some(expand) = &mut self.expand {
-                expand.destroy(&self.device);
-            }
-            self.globals.destroy();
-            self.gui_uniforms.destroy();
-            if let Some(table) = self.quad_table.take() {
-                table.destroy(&self.device);
-            }
-
-            let retired = self.textures.retired.iter().map(|(_, tex)| tex);
-            for tex in self
-                .textures
-                .list
-                .iter()
-                .chain(&self.textures.cubemaps)
-                .chain(retired)
-            {
-                if tex.shared {
-                    continue;
-                }
-                self.device.destroy_image_view(tex.view, None);
-                self.device.destroy_image(tex.image, None);
-                suballoc::release(&self.device, tex.memory);
-            }
-
-            let pending = self.capture.pending.take().map(|(_, readback)| readback);
-            self.drop_capture(pending);
-            self.blur.destroy(&self.device);
-            self.destroy_swapchain_resources();
-            self.output.destroy();
-            // Its ring retires its buffer when dropped, before the frames go.
-            #[cfg(feature = "hdr")]
-            if let Some(mut stats) = self.hdr_stats.take() {
-                stats.destroy();
-            }
-
-            self.device
-                .destroy_command_pool(self.frames.command_pool, None);
-            self.device
-                .destroy_sampler(self.textures.nearest_sampler, None);
-            self.device
-                .destroy_sampler(self.textures.mipmap_sampler, None);
-            self.device
-                .destroy_sampler(self.textures.linear_sampler, None);
-            self.device
-                .destroy_sampler(self.textures.repeat_sampler, None);
-            self.device
-                .destroy_sampler(self.textures.linear_repeat_sampler, None);
-            self.pipelines.ui.destroy(&self.device);
-            self.pipelines.sky.destroy(&self.device);
-            self.pipelines.solid.destroy(&self.device);
-            self.pipelines.world.destroy(&self.device);
-            self.pipelines.translucent.destroy(&self.device);
-            self.pipelines.translucent_terrain.destroy(&self.device);
-            if let Some(pass) = &self.pipelines.translucent_terrain_indirect {
-                pass.destroy(&self.device);
-            }
-            self.pipelines.lightning.destroy(&self.device);
-            self.pipelines.energy_swirl.destroy(&self.device);
-            self.pipelines.scrolled.destroy(&self.device);
-            self.pipelines.text.destroy(&self.device);
-            self.pipelines.entity_translucent.destroy(&self.device);
-            self.pipelines.clouds.destroy(&self.device);
-            self.pipelines.weather.destroy(&self.device);
-            self.pipelines.celestial.destroy(&self.device);
-            self.pipelines.sky_disc.destroy(&self.device);
-            self.pipelines.sky_glow.destroy(&self.device);
-            self.pipelines.crumbling.destroy(&self.device);
-            self.pipelines.water_mask.destroy(&self.device);
-            if let Some(pack) = self.pack_outline.take() {
-                pack.destroy(&self.device);
-            }
-            self.pipelines.outline.destroy(&self.device);
-            self.pipelines.glint.destroy(&self.device);
-            for pass in &self.pipelines.lines {
-                pass.destroy(&self.device);
-            }
-            for pass in self
-                .pipelines
-                .terrain
-                .iter()
-                .chain(&self.pipelines.particles)
-            {
-                pass.destroy(&self.device);
-            }
-            self.quad_sets.destroy(&self.device);
-            self.device
-                .destroy_descriptor_set_layout(self.pipelines.layouts.table, None);
-            self.device
-                .destroy_descriptor_set_layout(self.pipelines.layouts.draws, None);
-            self.textures.pending_inits.clear();
-            self.textures.pending_updates.clear();
-            for staging in &mut self.textures.update_staging {
-                staging.destroy(&self.device);
-            }
-            self.device
-                .destroy_descriptor_set_layout(self.pipelines.layout, None);
-            self.post.destroy();
-            self.textures.descriptor_pools.destroy(&self.device);
-            self.pictures.destroy(&self.device);
-            for passes in &self.pass_sets {
-                passes.destroy(&self.device);
-            }
-            suballoc::forget(&self.device);
-            // The swapchain, then the frames (which destroy what was
-            // retired), then the device, all before the surface.
-            drop(self.presenter.take());
-            drop(self.ring.take());
-            std::mem::ManuallyDrop::drop(&mut self.layer);
-
-            self.surface_loader.destroy_surface(self.surface, None);
-            if let Some((debug_instance, messenger)) = self.debug.take() {
-                debug_instance.destroy_debug_utils_messenger(messenger, None);
-            }
-            self.instance.destroy_instance(None);
+        let _ = self.layer.device.wait_idle();
+        if let Some(cache) = self.pipeline_cache.take() {
+            cache.close(&self.layer.device);
         }
+        self.ui_vertices.destroy();
+        self.gpu_timer.destroy();
+        if let Some(occlusion) = &mut self.occlusion {
+            // SAFETY: the device is idle, and the culling's handles are its own.
+            unsafe { occlusion.destroy(&self.device) };
+        }
+        self.globals.destroy();
+        self.gui_uniforms.destroy();
+        // The textures, pipelines, passes, set layouts and staging buffers
+        // are the layer's: they go with the device.
+        let pending = self.capture.pending.take().map(|(_, readback)| readback);
+        self.drop_capture(pending);
+        self.blur.destroy();
+        // SAFETY: the device is idle, and the swapchain's targets are its own.
+        unsafe { self.destroy_swapchain_resources() };
+        self.output.destroy();
+        // Its ring retires its buffer when dropped, before the frames go.
+        #[cfg(feature = "hdr")]
+        if let Some(mut stats) = self.hdr_stats.take() {
+            stats.destroy();
+        }
+        if let Some(pack) = self.pack_outline.take() {
+            pack.destroy();
+        }
+        self.textures.pending_inits.clear();
+        self.textures.pending_updates.clear();
+        self.post.destroy();
+        // The swapchain, then the frames (which destroy what was retired),
+        // then the device; `_teardown` destroys the surface and the
+        // instance once the other fields are gone too.
+        drop(self.presenter.take());
+        drop(self.ring.take());
+        // SAFETY: taken once, here, and not used after.
+        unsafe { std::mem::ManuallyDrop::drop(&mut self.layer) };
     }
 }
 

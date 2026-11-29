@@ -274,7 +274,6 @@ impl WorldResources {
                 loaded.textures = textures;
                 loaded.meshes = meshes;
                 renderer.bind_gui_glint(&loaded.glint.item_image);
-                renderer.compact_textures();
                 Ok(loaded)
             }
             Err(e) => {
@@ -330,7 +329,6 @@ impl WorldResources {
         for mesh in self.meshes.drain(..) {
             renderer.free_mesh(mesh);
         }
-        renderer.compact_textures();
     }
 
     fn build(

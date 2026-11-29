@@ -3,6 +3,7 @@
 use ash::vk;
 
 use super::{Pass, PipelineDesc};
+use majestix_vk::DescriptorSetLayout;
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
@@ -219,15 +220,15 @@ pub enum Geometry {
 #[derive(Clone, Copy)]
 pub struct Layouts {
     /// Set 1: the quad table.
-    pub table: vk::DescriptorSetLayout,
+    pub table: DescriptorSetLayout,
     /// Set 2: the multi-draws' offsets.
-    pub draws: vk::DescriptorSetLayout,
+    pub draws: DescriptorSetLayout,
     /// Set 3: the frame's globals.
-    pub globals: vk::DescriptorSetLayout,
+    pub globals: DescriptorSetLayout,
 }
 
 impl Layouts {
-    fn sets(&self) -> [vk::DescriptorSetLayout; 3] {
+    fn sets(&self) -> [DescriptorSetLayout; 3] {
         [self.table, self.draws, self.globals]
     }
 }
@@ -255,11 +256,15 @@ fn sky_depth<'a>() -> vk::PipelineDepthStencilStateCreateInfo<'a> {
         .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
 }
 
-/// The world pipeline.
-pub unsafe fn create(
-    device: &ash::Device,
-    render_pass: vk::RenderPass,
-    descriptor_set_layout: vk::DescriptorSetLayout,
+/// The world pipeline, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+pub fn create(
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    descriptor_set_layout: DescriptorSetLayout,
     layouts: &Layouts,
     mode: Mode,
     geometry: Geometry,
@@ -541,7 +546,7 @@ pub unsafe fn create(
     };
     let quad_sets = [layouts.table, layouts.draws, layouts.globals, layouts.table];
     let glint_sets = [descriptor_set_layout, layouts.draws, layouts.globals];
-    let extra_sets: &[vk::DescriptorSetLayout] = match (mode, geometry) {
+    let extra_sets: &[DescriptorSetLayout] = match (mode, geometry) {
         (Mode::Glint, Geometry::Vertices) => &glint_sets,
         (
             _,
@@ -549,7 +554,7 @@ pub unsafe fn create(
         ) => &layouts.sets(),
         (_, Geometry::Quads { .. }) => &quad_sets,
     };
-    // SAFETY: `device` is live, and the layout, pass and shaders named are its own.
+    // SAFETY: the build script's world shaders, which read these sets.
     unsafe {
         PipelineDesc {
             vert,
@@ -594,6 +599,6 @@ pub unsafe fn create(
                 _ => None,
             },
         }
-        .build(device, render_pass, descriptor_set_layout)
+        .build(device, pass, descriptor_set_layout)
     }
 }

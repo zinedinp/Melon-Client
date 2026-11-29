@@ -3,6 +3,7 @@
 
 use super::Renderer;
 use ash::vk;
+use melon_base::gfx::vk_util::PassStart;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
@@ -25,8 +26,54 @@ impl super::Swapchain {
     }
 }
 
+/// One image's targets, one for each way the scene's pass starts: the
+/// passes are compatible, but a framebuffer is made for one.
+pub(super) struct SceneTargets([majestix_vk::Target; 5]);
+
+/// The starts [`SceneTargets`] holds a target for, in order.
+const STARTS: [PassStart; 5] = [
+    PassStart::Clear,
+    PassStart::Overwrite,
+    PassStart::SceneSplit,
+    PassStart::Resume,
+    PassStart::ResumeKeep,
+];
+
+impl SceneTargets {
+    fn new(
+        passes: &super::context::RenderPasses,
+        color: majestix_vk::ImageView,
+        depth: majestix_vk::ImageView,
+    ) -> anyhow::Result<Self> {
+        let target = |start| majestix_vk::Target::new(passes.get(start), &[color], Some(depth));
+        Ok(Self([
+            target(STARTS[0])?,
+            target(STARTS[1])?,
+            target(STARTS[2])?,
+            target(STARTS[3])?,
+            target(STARTS[4])?,
+        ]))
+    }
+
+    /// The target `start`'s pass begins on.
+    pub(super) fn get(&self, start: PassStart) -> &majestix_vk::Target {
+        let start = if start == PassStart::Picture {
+            PassStart::Clear
+        } else {
+            start
+        };
+        let at = STARTS.iter().position(|&s| s == start).expect("every start");
+        &self.0[at]
+    }
+}
+
 impl Renderer {
-    /// The views, depth buffer, framebuffers and what is sized with them,
+    /// The target the scene's pass `start` begins on, for image `image_index`.
+    pub(super) fn scene_target(&self, image_index: usize, start: PassStart) -> &majestix_vk::Target {
+        self.swapchain.targets[image_index].get(start)
+    }
+
+    /// The views, depth buffer, targets and what is sized with them,
     /// for `presenter`'s swapchain.
     pub(super) unsafe fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
         let Some((extent, format, output, mode)) = presenter.current() else {
@@ -47,7 +94,6 @@ impl Renderer {
         unsafe { self.destroy_swapchain_resources() };
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
-        self.passes = self.pass_sets[usize::from(offscreen)];
         self.swapchain.rest = if offscreen {
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
         } else {
@@ -113,31 +159,18 @@ impl Renderer {
             }
         };
         self.swapchain.depth = super::DepthImage(Some((depth, depth_view)));
-        let depth_view = depth_view.raw();
 
-        let mut framebuffers = Vec::with_capacity(self.swapchain.images.len());
+        let mut targets = Vec::with_capacity(self.swapchain.images.len());
         for view in self.main_views() {
-            let attachments = [view.raw(), depth_view];
-            let fb_info = vk::FramebufferCreateInfo::default()
-                .render_pass(self.passes.clear)
-                .attachments(&attachments)
-                .width(extent.width)
-                .height(extent.height)
-                .layers(1);
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            framebuffers.push(unsafe { self.device.create_framebuffer(&fb_info, None) }?);
+            targets.push(SceneTargets::new(&self.passes, view, depth_view)?);
         }
-        self.swapchain.framebuffers = framebuffers;
-        if let Some(ui_view) = self.output.targets.as_ref().map(|t| t.ui_view.raw()) {
-            let attachments = [ui_view, depth_view];
-            let fb_info = vk::FramebufferCreateInfo::default()
-                .render_pass(self.passes.clear)
-                .attachments(&attachments)
-                .width(extent.width)
-                .height(extent.height)
-                .layers(1);
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            self.swapchain.ui_framebuffer = unsafe { self.device.create_framebuffer(&fb_info, None) }?;
+        self.swapchain.targets = targets;
+        if let Some(ui_view) = self.output.targets.as_ref().map(|t| t.ui_view) {
+            self.swapchain.ui_target = Some(majestix_vk::Target::new(
+                &self.passes.clear,
+                &[ui_view],
+                Some(depth_view),
+            )?);
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.occlusion {
@@ -167,8 +200,7 @@ impl Renderer {
     }
 
     pub(super) unsafe fn destroy_swapchain_resources(&mut self) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.blur.destroy_targets(&self.device) };
+        self.blur.destroy_targets();
         self.post.release_sized();
         self.output.release_targets();
         #[cfg(feature = "hdr")]
@@ -179,16 +211,9 @@ impl Renderer {
             // SAFETY: made by this device, and no frame in flight uses it any more.
             unsafe { occlusion.release_sized(&self.device) };
         }
-        for &fb in &self.swapchain.framebuffers {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.device.destroy_framebuffer(fb, None) };
-        }
-        self.swapchain.framebuffers.clear();
-        let ui = std::mem::replace(&mut self.swapchain.ui_framebuffer, vk::Framebuffer::null());
-        if ui != vk::Framebuffer::null() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.device.destroy_framebuffer(ui, None) };
-        }
+        // Each retires its framebuffer as it drops.
+        self.swapchain.targets.clear();
+        self.swapchain.ui_target = None;
         let layer = &self.layer.device;
         for view in self.swapchain.views.drain(..) {
             layer.retire(view);

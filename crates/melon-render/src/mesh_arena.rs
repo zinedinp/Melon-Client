@@ -1,74 +1,29 @@
-//! Where terrain and entity meshes live on the GPU.
+//! Where terrain and entity meshes live on the GPU: blocks of majestix-vk
+//! [`Arena`]s, each a buffer meshes take ranges of.
 //!
-//! A block the CPU can map (VRAM with resizable BAR, unified memory, host
-//! memory) is mapped for its life and uploads are written into it directly;
-//! into any other block they are copied from a staging buffer at the start
-//! of the next frame. Either way a mesh only goes where no frame in flight
-//! reads, so the write needs no wait.
-
-use std::ptr::NonNull;
+//! A block the CPU maps (VRAM with resizable BAR, unified memory, host
+//! memory) is written into directly as a mesh is placed; any other is
+//! copied into from a staging buffer at the start of the next frame. A
+//! freed range is reused only once the frames that drew it are done, so
+//! no write waits.
 
 use ash::vk;
-use melon_base::gfx::residency::Residency;
-use numerobis::elem::{Pod, as_bytes};
+use majestix_vk::{
+    Arena, Barriers, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range, Recording,
+    Scope, Staging,
+};
+use numerobis::elem::Pod;
 
-use super::create_buffer;
-use super::staging::Staging;
-use super::vk_util::{self, create_buffer_placed};
 use melon_world::mesh::QUAD_INDICES;
 
 /// Bytes per arena block.
 const BLOCK_BYTES: u64 = 64 << 20;
 /// A staging buffer up to this size is kept however little of it is used.
-const STAGING_KEPT: u64 = 4 << 20;
+const STAGING_KEPT: usize = 4 << 20;
+/// The smallest staging buffer.
+const STAGING_MIN: usize = 1 << 20;
 /// Quads one indexed draw can reach with `u16` indices.
 pub const QUADS_PER_DRAW: u32 = 1 << 14;
-
-/// First-fit free list over a block's vertex range, coalescing on free.
-struct FreeList {
-    /// Free `(offset, len)` regions, sorted by offset, never adjacent.
-    free: Vec<(u32, u32)>,
-}
-
-impl FreeList {
-    fn new(capacity: u32) -> Self {
-        Self {
-            free: vec![(0, capacity)],
-        }
-    }
-
-    fn alloc(&mut self, n: u32) -> Option<u32> {
-        let i = self.free.iter().position(|&(_, len)| len >= n)?;
-        let (offset, len) = self.free[i];
-        if len == n {
-            self.free.remove(i);
-        } else {
-            self.free[i] = (offset + n, len - n);
-        }
-        Some(offset)
-    }
-
-    fn release(&mut self, offset: u32, n: u32) {
-        let at = self.free.partition_point(|&(o, _)| o < offset);
-        self.free.insert(at, (offset, n));
-        if at + 1 < self.free.len() {
-            let (o, l) = self.free[at];
-            let (next, next_len) = self.free[at + 1];
-            if o + l == next {
-                self.free[at].1 += next_len;
-                self.free.remove(at + 1);
-            }
-        }
-        if at > 0 {
-            let (prev, prev_len) = self.free[at - 1];
-            let (o, l) = self.free[at];
-            if prev + prev_len == o {
-                self.free[at - 1].1 += l;
-                self.free.remove(at);
-            }
-        }
-    }
-}
 
 /// What an arena's elements are.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,22 +38,6 @@ pub enum Kind {
     Indices,
 }
 
-struct Block {
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    /// The whole block, where its memory is host visible and coherent.
-    mapped: Option<NonNull<u8>>,
-    capacity: u32,
-    free: FreeList,
-}
-
-impl Block {
-    /// No mesh in it, live or retired.
-    fn is_empty(&self) -> bool {
-        self.free.free == [(0, self.capacity)]
-    }
-}
-
 /// Where one mesh sits. Small, since gathering the terrain's draws reads
 /// one per draw from all over the slot table.
 #[derive(Clone, Copy)]
@@ -110,93 +49,86 @@ pub struct Slot {
     pub count: u32,
 }
 
-/// One queued copy: `bytes` of [`MeshArena::pending_bytes`] into a buffer.
-struct PendingCopy {
-    dst: vk::Buffer,
-    src_offset: u64,
-    dst_offset: u64,
-    size: u64,
+impl Slot {
+    /// The block the mesh is in and its first element there.
+    pub fn place(self) -> (u32, u32) {
+        (self.block, self.offset)
+    }
 }
 
-pub struct MeshArena {
-    /// Bytes per element.
-    element_size: u64,
+pub struct MeshArena<T: Pod> {
+    device: majestix_vk::Device,
+    /// How blocks are bound.
+    usage: vk::BufferUsageFlags,
+    /// Where blocks go: VRAM the CPU maps when it maps all of it.
+    memory: MemoryUse,
     /// Elements per block.
     block_elements: u32,
-    /// By [`Slot::block`]; `None` where an empty block was destroyed, so
-    /// the indices of the others stay put.
-    blocks: Vec<Option<Block>>,
-    /// Buffers of blocks [`Self::record`] destroyed, for the caller to drop
-    /// what it keeps per buffer (descriptor sets).
+    /// By [`Slot::block`]; `None` where an empty block went, so the indices
+    /// of the others stay put.
+    blocks: Vec<Option<Arena<T>>>,
+    /// Buffers of blocks that went, for the caller to drop what it keeps
+    /// per buffer (descriptor sets).
     destroyed: Vec<vk::Buffer>,
     /// By `MeshId`; `None` for a free id.
     slots: Vec<Option<Slot>>,
     free_ids: Vec<usize>,
-    /// Freed slots with the frame they were freed in.
-    retired: Vec<(u64, Slot)>,
-    pending: Vec<PendingCopy>,
-    pending_bytes: Vec<u8>,
-    staging: Vec<Staging>,
+    staging: Staging,
     /// [`QUAD_INDICES`] for [`QUADS_PER_DRAW`] quads, for vertex meshes.
-    index: Option<(vk::Buffer, vk::DeviceMemory)>,
-    /// How blocks are bound.
-    usage: vk::BufferUsageFlags,
-    /// The queued copies are in the frame being recorded.
-    recorded: bool,
+    index: Option<majestix_vk::Buffer>,
 }
 
-impl MeshArena {
-    /// An arena for `T`s of `kind`.
-    pub unsafe fn new<T: Pod>(
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frames_in_flight: usize,
+impl<T: Pod> MeshArena<T> {
+    /// An arena for `T`s of `kind`, its blocks in `memory`.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory (the quad index buffer).
+    pub fn new(
+        device: &majestix_vk::Device,
+        queue: &majestix_vk::Queue,
+        frames: &majestix_vk::Frames,
         kind: Kind,
+        memory: MemoryUse,
     ) -> anyhow::Result<Self> {
-        let element_size = std::mem::size_of::<T>() as u64;
-        let mut arena = Self {
-            element_size,
-            block_elements: (BLOCK_BYTES / element_size) as u32,
-            blocks: Vec::new(),
-            destroyed: Vec::new(),
-            slots: Vec::new(),
-            free_ids: Vec::new(),
-            retired: Vec::new(),
-            pending: Vec::new(),
-            pending_bytes: Vec::new(),
-            staging: (0..frames_in_flight).map(|_| Staging::default()).collect(),
-            index: None,
+        let index = if kind == Kind::Vertices {
+            let indices: Vec<u16> = (0..QUADS_PER_DRAW)
+                .flat_map(|q| QUAD_INDICES.map(|i| (q * 4) as u16 + i))
+                .collect();
+            let desc = BufferDesc {
+                // Every indexed draw reads it.
+                priority: Priority::High,
+                ..BufferDesc::new(
+                    std::mem::size_of_val(indices.as_slice()) as u64,
+                    vk::BufferUsageFlags::INDEX_BUFFER,
+                    MemoryUse::Device,
+                )
+            };
+            Some(device.create_buffer_init(queue, &desc, &indices)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            device: device.clone(),
             usage: match kind {
                 Kind::Vertices | Kind::Instances => vk::BufferUsageFlags::VERTEX_BUFFER,
                 Kind::Quads => vk::BufferUsageFlags::STORAGE_BUFFER,
                 Kind::Indices => vk::BufferUsageFlags::INDEX_BUFFER,
             },
-            recorded: false,
-        };
-        if kind == Kind::Vertices {
-            let indices: Vec<u16> = (0..QUADS_PER_DRAW)
-                .flat_map(|q| QUAD_INDICES.map(|i| (q * 4) as u16 + i))
-                .collect();
-            let size = std::mem::size_of_val(indices.as_slice()) as u64;
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            let (buffer, memory) = unsafe {
-                create_buffer(
-                    device,
-                    mem_props,
-                    size,
-                    vk::BufferUsageFlags::INDEX_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-                    super::Place::DEVICE,
-                )
-            }?;
-            arena.index = Some((buffer, memory));
-            arena.queue_copy(buffer, 0, as_bytes(&indices));
-        }
-        Ok(arena)
+            memory,
+            block_elements: (BLOCK_BYTES / size_of::<T>() as u64) as u32,
+            blocks: Vec::new(),
+            destroyed: Vec::new(),
+            slots: Vec::new(),
+            free_ids: Vec::new(),
+            staging: Staging::new(device, frames, STAGING_KEPT, STAGING_MIN),
+            index,
+        })
     }
 
     /// The shared quad index buffer; null for an arena without one.
     pub fn index_buffer(&self) -> vk::Buffer {
-        self.index.map_or(vk::Buffer::null(), |(buffer, _)| buffer)
+        self.index.map_or(vk::Buffer::null(), |b| b.raw())
     }
 
     /// The mesh's slot; `None` for a free id or an empty mesh, which has
@@ -210,11 +142,17 @@ impl MeshArena {
     }
 
     /// Every block's buffer.
+    #[cfg(test)]
     pub fn buffers(&self) -> impl Iterator<Item = vk::Buffer> + '_ {
-        self.blocks.iter().flatten().map(|block| block.buffer)
+        self.blocks.iter().flatten().map(|block| block.buffer().raw())
     }
 
-    /// Buffers of the blocks destroyed since the last call.
+    /// Every block's buffer, the layer's handle.
+    pub fn handles(&self) -> impl Iterator<Item = majestix_vk::Buffer> + '_ {
+        self.blocks.iter().flatten().map(Arena::buffer)
+    }
+
+    /// Buffers of the blocks that went since the last call.
     pub fn take_destroyed(&mut self) -> Vec<vk::Buffer> {
         std::mem::take(&mut self.destroyed)
     }
@@ -224,12 +162,7 @@ impl MeshArena {
         let block = self.blocks[slot.block as usize]
             .as_ref()
             .expect("a live mesh's block is kept");
-        (block.buffer, slot.offset)
-    }
-
-    /// The block a slot is in and its first element there.
-    pub fn place(slot: Slot) -> (u32, u32) {
-        (slot.block, slot.offset)
+        (block.buffer().raw(), slot.offset)
     }
 
     /// Block `block`'s buffer, while it lives.
@@ -237,7 +170,7 @@ impl MeshArena {
         self.blocks
             .get(block as usize)
             .and_then(Option::as_ref)
-            .map(|block| block.buffer)
+            .map(|block| block.buffer().raw())
     }
 
     /// Whether the slot's block is mapped, so uploads into it are written
@@ -246,70 +179,47 @@ impl MeshArena {
     pub(super) fn written_directly(&self, slot: Slot) -> bool {
         self.blocks[slot.block as usize]
             .as_ref()
-            .is_some_and(|block| block.mapped.is_some())
+            .is_some_and(Arena::is_mapped)
+    }
+
+    /// The slot's block and its first element there, majestix-vk's.
+    #[cfg(test)]
+    pub(super) fn block_handle(&self, slot: Slot) -> (majestix_vk::Buffer, u32) {
+        let block = self.blocks[slot.block as usize]
+            .as_ref()
+            .expect("a live mesh's block is kept");
+        (block.buffer(), slot.offset)
     }
 
     /// Bytes of a block of the usual size.
     #[cfg(test)]
     pub(super) fn block_bytes(&self) -> u64 {
-        u64::from(self.block_elements) * self.element_size
+        u64::from(self.block_elements) * size_of::<T>() as u64
     }
 
     /// Total and used bytes of the blocks, for F3.
     pub fn usage(&self) -> (u64, u64) {
-        let total: u64 = self
+        let (total, free) = self
             .blocks
             .iter()
             .flatten()
-            .map(|b| u64::from(b.capacity))
-            .sum();
-        let free: u64 = self
-            .blocks
-            .iter()
-            .flatten()
-            .flat_map(|b| b.free.free.iter())
-            .map(|&(_, len)| u64::from(len))
-            .sum();
-        (
-            total * self.element_size,
-            (total - free) * self.element_size,
-        )
-    }
-
-    /// Queues `bytes` to be copied into `dst` at `dst_offset` at the start of the next frame.
-    pub fn queue_copy(&mut self, dst: vk::Buffer, dst_offset: u64, bytes: &[u8]) {
-        if bytes.is_empty() {
-            return;
-        }
-        self.pending.push(PendingCopy {
-            dst,
-            src_offset: self.pending_bytes.len() as u64,
-            dst_offset,
-            size: bytes.len() as u64,
-        });
-        self.pending_bytes.extend_from_slice(bytes);
-    }
-
-    /// Drops the queued copies into `dst`, a buffer about to be destroyed.
-    pub fn cancel_copies(&mut self, dst: vk::Buffer) {
-        self.pending.retain(|copy| copy.dst != dst);
+            .fold((0u64, 0u64), |(total, free), b| {
+                (
+                    total + u64::from(b.capacity()),
+                    free + u64::from(b.free_len()),
+                )
+            });
+        let size = size_of::<T>() as u64;
+        (total * size, (total - free) * size)
     }
 
     /// Places `elements` in a block and writes them there, or queues their
-    /// upload; returns the mesh's id. A new block goes where `residency`
-    /// says, and counts against its VRAM room.
-    pub unsafe fn upload<T: Pod>(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        residency: &mut Residency,
-        elements: &[T],
-    ) -> anyhow::Result<usize> {
-        debug_assert_eq!(std::mem::size_of::<T>() as u64, self.element_size);
-        debug_assert!(
-            self.index.is_none() || elements.len().is_multiple_of(4),
-            "vertex meshes are lists of quads"
-        );
+    /// copy; returns the mesh's id.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory for a new block, or more elements than a `u32` counts.
+    pub fn upload(&mut self, elements: &[T]) -> anyhow::Result<usize> {
         let count = u32::try_from(elements.len())?;
         let slot = if count == 0 {
             Slot {
@@ -318,85 +228,39 @@ impl MeshArena {
                 count: 0,
             }
         } else {
-            let found = self.blocks.iter_mut().enumerate().find_map(|(i, block)| {
-                let offset = block.as_mut()?.free.alloc(count)?;
-                Some((i, offset))
-            });
-            let (block, offset) = match found {
+            let found = self
+                .blocks
+                .iter_mut()
+                .enumerate()
+                .find_map(|(i, block)| Some((i, block.as_mut()?.alloc(elements)?)));
+            let (block, range) = match found {
                 Some(found) => found,
                 None => {
                     let capacity = count.max(self.block_elements);
-                    let size = u64::from(capacity) * self.element_size;
-                    // SAFETY: `device` is live, and the infos name only its own live handles.
-                    let (buffer, memory, flags) = unsafe {
-                        create_buffer_placed(
-                            device,
-                            mem_props,
-                            size,
-                            // `TRANSFER_SRC` so a block can be read back.
-                            self.usage
-                                | vk::BufferUsageFlags::TRANSFER_DST
-                                | vk::BufferUsageFlags::TRANSFER_SRC,
-                            residency.mesh_memory(size),
-                        )
-                    }?;
-                    residency.allocated(size, flags);
-                    // A block that fails to map takes copies from staging.
-                    let mapped = flags
-                        .contains(
-                            vk::MemoryPropertyFlags::HOST_VISIBLE
-                                | vk::MemoryPropertyFlags::HOST_COHERENT,
-                        )
-                        // SAFETY: `device` is live, and the infos name only its own live handles.
-                        .then(|| unsafe {
-                            device.map_memory(memory, 0, size, vk::MemoryMapFlags::empty())
-                        })
-                        .and_then(Result::ok)
-                        .and_then(|at| NonNull::new(at.cast::<u8>()));
-                    let mut free = FreeList::new(capacity);
-                    let offset = free.alloc(count).expect("a new block fits its mesh");
-                    let block = Some(Block {
-                        buffer,
-                        memory,
-                        mapped,
+                    let mut arena = Arena::new(
+                        &self.device,
                         capacity,
-                        free,
-                    });
+                        self.usage,
+                        self.memory,
+                        Priority::Normal,
+                    )?;
+                    let range = arena.alloc(elements).expect("a new block fits its mesh");
                     let index = match self.blocks.iter().position(Option::is_none) {
                         Some(index) => {
-                            self.blocks[index] = block;
+                            self.blocks[index] = Some(arena);
                             index
                         }
                         None => {
-                            self.blocks.push(block);
+                            self.blocks.push(Some(arena));
                             self.blocks.len() - 1
                         }
                     };
-                    (index, offset)
+                    (index, range)
                 }
             };
-            let block = u32::try_from(block)?;
-            let (dst, mapped) = self.blocks[block as usize]
-                .as_ref()
-                .map(|block| (block.buffer, block.mapped))
-                .expect("a mesh's block is kept");
-            let at = u64::from(offset) * self.element_size;
-            let bytes = as_bytes(elements);
-            match mapped {
-                // Sequential, as the memory is write-combined.
-                // SAFETY: the block is mapped, the mesh's range lies inside it, and no frame in flight reads it.
-                Some(base) => unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        bytes.as_ptr(),
-                        base.as_ptr().add(at as usize),
-                        bytes.len(),
-                    )
-                },
-                None => self.queue_copy(dst, at, bytes),
-            }
             Slot {
-                block,
-                offset,
+                block: u32::try_from(block)?,
+                offset: range.offset,
                 count,
             }
         };
@@ -414,210 +278,140 @@ impl MeshArena {
     }
 
     /// Frees a mesh; its space is reused once no frame in flight can draw it.
-    pub fn free(&mut self, id: usize, frame_number: u64) {
+    pub fn free(&mut self, id: usize) {
         if let Some(slot) = self.slots.get_mut(id).and_then(Option::take) {
             self.free_ids.push(id);
-            if slot.count > 0 {
-                self.retired.push((frame_number, slot));
+            if slot.count > 0
+                && let Some(block) = &mut self.blocks[slot.block as usize]
+            {
+                block.free(Range {
+                    offset: slot.offset,
+                    len: slot.count,
+                });
             }
         }
     }
 
-    /// Room in this frame's staging buffer for the queued copies: done
-    /// before the frame acquires an image, so running out of memory skips
-    /// the frame instead of breaking it halfway.
-    pub unsafe fn prepare(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        frame: usize,
-    ) -> anyhow::Result<()> {
-        let needed = self.pending_bytes.len() as u64;
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.staging[frame].trim(device, needed, STAGING_KEPT) };
-        if self.pending.is_empty() {
-            return Ok(());
-        }
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.staging[frame].ensure(device, mem_props, needed, 1 << 20) }
+    /// Bytes the queued copies take in staging.
+    fn pending_bytes(&self) -> usize {
+        self.blocks.iter().flatten().map(Arena::pending_bytes).sum()
     }
 
-    /// The frame with the copies [`Self::record`] recorded was submitted:
-    /// they are done. Until then they stay queued, so a frame that fails
-    /// after recording them doesn't leave meshes drawn that were never
-    /// filled (whose garbage quads index past the quad table).
-    pub fn submitted(&mut self) {
-        if !std::mem::take(&mut self.recorded) {
-            return;
-        }
-        self.pending.clear();
-        self.pending_bytes.clear();
-        if self.pending_bytes.capacity() > 64 << 20 {
-            self.pending_bytes = Vec::new();
-        }
-    }
-
-    /// Releases retired slots no frame in flight can still draw and destroys blocks left empty.
-    pub unsafe fn record(
-        &mut self,
-        device: &ash::Device,
-        mem_props: &vk::PhysicalDeviceMemoryProperties,
-        cmd: vk::CommandBuffer,
-        frame: usize,
-        oldest_in_flight: u64,
-    ) -> anyhow::Result<()> {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { self.release_retired(device, oldest_in_flight) };
-        if self.pending.is_empty() {
-            return Ok(());
-        }
-        let staging = &mut self.staging[frame];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { staging.ensure(device, mem_props, self.pending_bytes.len() as u64, 1 << 20) }?;
-        let Some(mapped) = staging.mapped() else {
-            return Ok(());
-        };
-        // SAFETY: this frame's staging buffer; its fence was waited on before recording.
-        unsafe { mapped.write(0, &self.pending_bytes) };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::VERTEX_INPUT | vk::PipelineStageFlags::VERTEX_SHADER,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[],
-            )
-        };
-        for copy in &self.pending {
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe {
-                device.cmd_copy_buffer(
-                    cmd,
-                    mapped.buffer,
-                    copy.dst,
-                    &[vk::BufferCopy {
-                        src_offset: copy.src_offset,
-                        dst_offset: copy.dst_offset,
-                        size: copy.size,
-                    }],
-                )
-            };
-        }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::VERTEX_INPUT | vk::PipelineStageFlags::VERTEX_SHADER,
-                vk::DependencyFlags::empty(),
-                &[vk::MemoryBarrier::default()
-                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                    .dst_access_mask(
-                        vk::AccessFlags::VERTEX_ATTRIBUTE_READ
-                            | vk::AccessFlags::INDEX_READ
-                            | vk::AccessFlags::SHADER_READ,
-                    )],
-                &[],
-                &[],
-            )
-        };
-        self.recorded = true;
-        Ok(())
-    }
-
-    /// Gives the space of slots freed before `oldest_in_flight` back to
-    /// their blocks and destroys the blocks that leaves empty, all but one
-    /// of the usual size: a spare, so meshes that come and go (entities,
-    /// a column at the edge of the render distance) don't allocate and
-    /// free 64 MiB over and over.
-    pub(super) unsafe fn release_retired(&mut self, device: &ash::Device, oldest_in_flight: u64) {
-        let blocks = &mut self.blocks;
-        let mut released = false;
-        self.retired.retain(|&(freed_at, slot)| {
-            let done = freed_at < oldest_in_flight;
-            if done {
-                if let Some(block) = &mut blocks[slot.block as usize] {
-                    block.free.release(slot.offset, slot.count);
-                }
-                released = true;
-            }
-            !done
-        });
-        if !released {
-            return;
-        }
+    /// Lets go of the blocks left empty, all but one of the usual size: a
+    /// spare, so meshes that come and go (entities, a column at the edge
+    /// of the render distance) don't allocate and free 64 MiB over and
+    /// over. A block is empty once the frames that drew from it are done.
+    fn release_empty(&mut self) {
         let mut spare = false;
-        let first_destroyed = self.destroyed.len();
         for entry in &mut self.blocks {
-            let Some(block) = entry.as_ref().filter(|block| block.is_empty()) else {
+            let Some(block) = entry.as_mut() else {
                 continue;
             };
-            if !spare && block.capacity == self.block_elements {
+            if !block.is_unused() {
+                continue;
+            }
+            if !spare && block.capacity() == self.block_elements {
                 spare = true;
                 continue;
             }
-            // Every mesh in it was last drawn by a frame that is done:
-            // nothing in flight reads the buffer any more.
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_buffer(block.buffer, None);
-                vk_util::free_memory(device, block.memory);
-            }
-            self.destroyed.push(block.buffer);
+            self.destroyed.push(block.buffer().raw());
+            // Retires its buffer as it drops.
             *entry = None;
-        }
-        let gone = &self.destroyed[first_destroyed..];
-        if !gone.is_empty() {
-            // Uploads of meshes freed before a frame recorded them.
-            self.pending.retain(|copy| !gone.contains(&copy.dst));
         }
         while self.blocks.last().is_some_and(Option::is_none) {
             self.blocks.pop();
         }
     }
+}
 
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
-        for block in self.blocks.drain(..).flatten() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_buffer(block.buffer, None);
-                vk_util::free_memory(device, block.memory);
-            }
+/// What the frame does with every arena alike, whatever its elements.
+pub(super) trait Uploads {
+    /// Whether copies are queued.
+    fn has_copies(&self) -> bool;
+
+    /// Room in this frame's staging buffer for the queued copies: done
+    /// before the frame acquires an image, so running out of memory skips
+    /// the frame instead of breaking it halfway.
+    fn prepare(&mut self, frame: &Frame<'_>) -> anyhow::Result<()>;
+
+    /// Lets go of empty blocks and records the queued copies; whether
+    /// there were any.
+    fn record(&mut self, frame: &Frame<'_>, rec: &mut Recording<'_>) -> bool;
+
+    /// The frame [`Self::record`] recorded into was submitted: its copies
+    /// are done with. Until then they stay queued, so a frame that fails
+    /// after recording them doesn't leave meshes drawn that were never
+    /// filled (whose garbage quads index past the quad table).
+    fn submitted(&mut self);
+}
+
+impl<T: Pod> Uploads for MeshArena<T> {
+    fn has_copies(&self) -> bool {
+        self.pending_bytes() > 0
+    }
+
+    fn prepare(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        Ok(self.staging.prepare(frame, self.pending_bytes())?)
+    }
+
+    fn record(&mut self, frame: &Frame<'_>, rec: &mut Recording<'_>) -> bool {
+        self.release_empty();
+        let mut recorded = false;
+        for block in self.blocks.iter_mut().flatten() {
+            recorded |= block.record(frame, rec, &mut self.staging);
         }
-        for staging in &mut self.staging {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { staging.destroy(device) };
-        }
-        if let Some((buffer, memory)) = self.index.take() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_buffer(buffer, None);
-                vk_util::free_memory(device, memory);
-            }
+        recorded
+    }
+
+    fn submitted(&mut self) {
+        for block in self.blocks.iter_mut().flatten() {
+            block.submitted();
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn free_list_reuses_and_coalesces() {
-        let mut list = FreeList::new(100);
-        let a = list.alloc(10).unwrap();
-        let b = list.alloc(20).unwrap();
-        let c = list.alloc(30).unwrap();
-        assert_eq!((a, b, c), (0, 10, 30));
-        list.release(b, 20);
-        assert_eq!(list.alloc(15), Some(10));
-        list.release(10, 15);
-        list.release(a, 10);
-        list.release(c, 30);
-        assert_eq!(list.free, vec![(0, 100)]);
-        assert_eq!(list.alloc(101), None);
+/// Records every arena's copies, between the barriers they share: after
+/// what the last frames read, before what this one reads.
+pub(super) fn record_all(
+    frame: &Frame<'_>,
+    rec: &mut Recording<'_>,
+    arenas: &mut [&mut dyn Uploads],
+) {
+    const DRAWN: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
+        vk::PipelineStageFlags2::VERTEX_ATTRIBUTE_INPUT.as_raw()
+            | vk::PipelineStageFlags2::INDEX_INPUT.as_raw()
+            | vk::PipelineStageFlags2::VERTEX_SHADER.as_raw(),
+    );
+    const READ: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
+        vk::AccessFlags2::VERTEX_ATTRIBUTE_READ.as_raw()
+            | vk::AccessFlags2::INDEX_READ.as_raw()
+            | vk::AccessFlags2::SHADER_READ.as_raw(),
+    );
+    let copy = |access| Scope::new(vk::PipelineStageFlags2::COPY, access);
+    if !arenas.iter().any(|a| a.has_copies()) {
+        for arena in arenas {
+            arena.record(frame, rec);
+        }
+        return;
+    }
+    rec.barrier(&Barriers {
+        memory: &[MemoryBarrier {
+            src: Scope::new(DRAWN, vk::AccessFlags2::NONE),
+            dst: copy(vk::AccessFlags2::NONE),
+        }],
+        ..Barriers::default()
+    });
+    let mut recorded = false;
+    for arena in arenas {
+        recorded |= arena.record(frame, rec);
+    }
+    if recorded {
+        rec.barrier(&Barriers {
+            memory: &[MemoryBarrier {
+                src: copy(vk::AccessFlags2::TRANSFER_WRITE),
+                dst: Scope::new(DRAWN, READ),
+            }],
+            ..Barriers::default()
+        });
     }
 }

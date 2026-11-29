@@ -7,36 +7,33 @@ use numerobis::vulkan::memory::Memory;
 use numerobis::vulkan::swapchain::{self, Encoding, SurfaceFormat};
 use std::ffi::CStr;
 
-/// `mipmapped`.
+/// A sampler filtering with `filter`, between levels too when
+/// `mipmapped`, addressing with `address`.
 ///
-/// # Safety
+/// # Errors
 ///
-/// `device` must be live.
-pub unsafe fn create_sampler(
-    device: &ash::Device,
+/// Out of memory.
+pub fn create_sampler(
+    device: &majestix_vk::Device,
     filter: vk::Filter,
     mipmapped: bool,
     address: vk::SamplerAddressMode,
-) -> anyhow::Result<vk::Sampler> {
+) -> anyhow::Result<majestix_vk::Sampler> {
     let (mode, max_lod) = if mipmapped {
         (vk::SamplerMipmapMode::LINEAR, vk::LOD_CLAMP_NONE)
     } else {
         (vk::SamplerMipmapMode::NEAREST, 0.0)
     };
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_sampler(
-            &vk::SamplerCreateInfo::default()
-                .mag_filter(filter)
-                .min_filter(filter)
-                .mipmap_mode(mode)
-                .address_mode_u(address)
-                .address_mode_v(address)
-                .address_mode_w(address)
-                .max_lod(max_lod),
-            None,
-        )
-    }?)
+    Ok(device.create_sampler(
+        &vk::SamplerCreateInfo::default()
+            .mag_filter(filter)
+            .min_filter(filter)
+            .mipmap_mode(mode)
+            .address_mode_u(address)
+            .address_mode_v(address)
+            .address_mode_w(address)
+            .max_lod(max_lod),
+    )?)
 }
 
 /// Where a resource's memory goes: numerobis's waterfall for `usage`, host
@@ -238,142 +235,6 @@ pub enum PassStart {
     Picture,
 }
 
-/// The scene's render pass: one colour and one depth attachment, loaded as
-/// `start` says, the colour resting in `PRESENT_SRC_KHR` (the swapchain's).
-///
-/// # Safety
-///
-/// `device` must be live.
-pub unsafe fn create_render_pass(
-    device: &ash::Device,
-    format: vk::Format,
-    depth_format: vk::Format,
-    start: PassStart,
-) -> anyhow::Result<vk::RenderPass> {
-    // SAFETY: the caller's promise, passed on.
-    unsafe {
-        create_render_pass_resting(
-            device,
-            format,
-            depth_format,
-            start,
-            vk::ImageLayout::PRESENT_SRC_KHR,
-        )
-    }
-}
-
-/// [`create_render_pass`] with the colour resting in `rest` between passes
-/// (`COLOR_ATTACHMENT_OPTIMAL` for an image of the renderer's own). Passes
-/// differing only in it are compatible: pipelines serve both.
-///
-/// # Safety
-///
-/// `device` must be live.
-pub unsafe fn create_render_pass_resting(
-    device: &ash::Device,
-    format: vk::Format,
-    depth_format: vk::Format,
-    start: PassStart,
-    rest: vk::ImageLayout,
-) -> anyhow::Result<vk::RenderPass> {
-    let load_op = match start {
-        PassStart::Clear | PassStart::SceneSplit | PassStart::Picture => {
-            vk::AttachmentLoadOp::CLEAR
-        }
-        PassStart::Overwrite => vk::AttachmentLoadOp::DONT_CARE,
-        PassStart::Resume | PassStart::ResumeKeep => vk::AttachmentLoadOp::LOAD,
-    };
-    let resume = matches!(start, PassStart::Resume | PassStart::ResumeKeep);
-    let keep_depth = matches!(start, PassStart::SceneSplit | PassStart::ResumeKeep);
-    let color_attachment = vk::AttachmentDescription::default()
-        .format(format)
-        .samples(vk::SampleCountFlags::TYPE_1)
-        .load_op(load_op)
-        .store_op(vk::AttachmentStoreOp::STORE)
-        .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
-        .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-        .initial_layout(if resume {
-            rest
-        } else {
-            vk::ImageLayout::UNDEFINED
-        })
-        .final_layout(if start == PassStart::Picture {
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
-        } else {
-            rest
-        });
-    let depth_attachment = vk::AttachmentDescription::default()
-        .format(depth_format)
-        .samples(vk::SampleCountFlags::TYPE_1)
-        .load_op(load_op)
-        .store_op(if keep_depth {
-            vk::AttachmentStoreOp::STORE
-        } else {
-            vk::AttachmentStoreOp::DONT_CARE
-        })
-        .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
-        .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-        .initial_layout(if resume {
-            vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL
-        } else {
-            vk::ImageLayout::UNDEFINED
-        })
-        .final_layout(if keep_depth {
-            vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL
-        } else {
-            vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-        });
-    let attachments = [color_attachment, depth_attachment];
-
-    let color_ref = [vk::AttachmentReference {
-        attachment: 0,
-        layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-    }];
-    let depth_ref = vk::AttachmentReference {
-        attachment: 1,
-        layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-    };
-    let subpass = vk::SubpassDescription::default()
-        .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-        .color_attachments(&color_ref)
-        .depth_stencil_attachment(&depth_ref);
-    let subpasses = [subpass];
-
-    let dependency = vk::SubpassDependency::default()
-        .src_subpass(vk::SUBPASS_EXTERNAL)
-        .dst_subpass(0)
-        .src_stage_mask(
-            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
-                | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
-                | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS
-                | vk::PipelineStageFlags::TRANSFER
-                | vk::PipelineStageFlags::FRAGMENT_SHADER,
-        )
-        .dst_stage_mask(
-            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
-                | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
-                | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
-        )
-        .src_access_mask(
-            vk::AccessFlags::COLOR_ATTACHMENT_WRITE
-                | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
-        )
-        .dst_access_mask(
-            vk::AccessFlags::COLOR_ATTACHMENT_READ
-                | vk::AccessFlags::COLOR_ATTACHMENT_WRITE
-                | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ
-                | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
-        );
-    let dependencies = [dependency];
-
-    let info = vk::RenderPassCreateInfo::default()
-        .attachments(&attachments)
-        .subpasses(&subpasses)
-        .dependencies(&dependencies);
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe { device.create_render_pass(&info, None) }?)
-}
-
 /// The depth format: numerobis's first candidate shaders can also sample,
 /// else the first the device can attach at all.
 ///
@@ -406,101 +267,42 @@ pub fn aspect_mask(format: vk::Format) -> vk::ImageAspectFlags {
     vk::ImageAspectFlags::from_raw(format::aspect_mask(format.as_raw() as u32))
 }
 
-/// A depth image with its memory and view; `sampled` lets shaders read it.
+/// A depth image and its view; `sampled` lets shaders read it. One nothing
+/// samples is transient: tilers may never back it.
 ///
-/// # Safety
+/// # Errors
 ///
-/// `device` must be live, `mem_props` its physical device's.
-pub unsafe fn create_depth_image(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
+/// Out of memory.
+pub fn create_depth_image(
+    device: &majestix_vk::Device,
     format: vk::Format,
     extent: vk::Extent2D,
     sampled: bool,
-) -> anyhow::Result<(vk::Image, vk::DeviceMemory, vk::ImageView)> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let image = unsafe {
-        device.create_image(
-            &vk::ImageCreateInfo::default()
-                .image_type(vk::ImageType::TYPE_2D)
-                .format(format)
-                .extent(vk::Extent3D {
-                    width: extent.width,
-                    height: extent.height,
-                    depth: 1,
-                })
-                .mip_levels(1)
-                .array_layers(1)
-                .samples(vk::SampleCountFlags::TYPE_1)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(if sampled {
-                    vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
-                } else {
-                    vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                        | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
-                })
-                .sharing_mode(vk::SharingMode::EXCLUSIVE)
-                .initial_layout(vk::ImageLayout::UNDEFINED),
-            None,
-        )
-    }?;
-    let mut memory = vk::DeviceMemory::null();
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let view =
-        unsafe { depth_memory_and_view(device, mem_props, image, format, sampled, &mut memory) };
-    match view {
-        Ok(view) => Ok((image, memory, view)),
+) -> anyhow::Result<(majestix_vk::Image, majestix_vk::ImageView)> {
+    let mut desc = majestix_vk::ImageDesc::d2(
+        format,
+        extent.width,
+        extent.height,
+        if sampled {
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
+        } else {
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
+        },
+    );
+    if !sampled {
+        desc.memory = majestix_vk::MemoryUse::Transient;
+    }
+    // Read every frame: the last to page out.
+    desc.priority = majestix_vk::Priority::High;
+    let image = device.create_image(&desc)?;
+    match device.create_image_view(&majestix_vk::ViewDesc::d2(image)) {
+        Ok(view) => Ok((image, view)),
         Err(e) => {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                free_memory(device, memory);
-                device.destroy_image(image, None);
-            }
-            Err(e)
+            device.retire(image);
+            Err(e.into())
         }
     }
-}
-
-/// Binds memory to the depth `image` (left in `memory`, for the caller to free on failure) and makes its view.
-unsafe fn depth_memory_and_view(
-    device: &ash::Device,
-    mem_props: &vk::PhysicalDeviceMemoryProperties,
-    image: vk::Image,
-    format: vk::Format,
-    sampled: bool,
-    memory: &mut vk::DeviceMemory,
-) -> anyhow::Result<vk::ImageView> {
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let req = unsafe { device.get_image_memory_requirements(image) };
-    // Nothing samples an unsampled depth buffer: tilers may never back it.
-    let usage = if sampled {
-        Usage::Device
-    } else {
-        Usage::Transient
-    };
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    *memory = unsafe { allocate_for(device, mem_props, req, Place::new(usage)) }?.0;
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    unsafe { device.bind_image_memory(image, *memory, 0) }?;
-
-    let aspect_mask = aspect_mask(format);
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    Ok(unsafe {
-        device.create_image_view(
-            &vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(format)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                }),
-            None,
-        )
-    }?)
 }
 
 /// Once per run: a buffer went to a fallback memory because the preferred

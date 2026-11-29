@@ -4,11 +4,13 @@
 mod pipelines;
 
 use melon_base::gfx::{device, features, instance, residency};
-pub(super) use pipelines::RenderPasses;
+pub(super) use pipelines::{RenderPasses, attachments};
+#[cfg(test)]
+pub(super) use pipelines::create_render_passes;
 mod resources;
 
 use super::{
-    MAX_FRAMES_IN_FLIGHT, MAX_TEXTURES, Renderer, blur, choose_surface_format, find_depth_format,
+    MAX_FRAMES_IN_FLIGHT, Renderer, blur, choose_surface_format, find_depth_format,
     mesh_arena,
 };
 use ash::vk;
@@ -75,7 +77,7 @@ impl Renderer {
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
         let mem_props = gpu.mem_props;
-        let residency = residency::Residency::new(&features, gpu.info.gpu);
+        let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
 
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let depth_format = unsafe { find_depth_format(&instance, gpu.physical) }?;
@@ -99,47 +101,22 @@ impl Renderer {
         } else {
             surface_format
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let passes = unsafe {
-            pipelines::create_render_passes(
-                &device,
-                scene_format,
-                depth_format,
-                vk::ImageLayout::PRESENT_SRC_KHR,
-            )
-        }?;
-        // The same passes for the HDR output's scene image, which rests as an attachment.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let offscreen_passes = unsafe {
-            pipelines::create_render_passes(
-                &device,
-                scene_format,
-                depth_format,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            )
-        }?;
+        let passes = pipelines::create_render_passes(&layer, scene_format, depth_format)?;
         let post = super::post::gpu::Post::new(&layer, &queue, scene_format)?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pictures =
-            unsafe { super::picture::Pictures::new(&device, scene_format, depth_format) }?;
+        let pictures = super::picture::Pictures::new(&layer, scene_format, depth_format)?;
 
         let globals = super::globals::GlobalBuffers::new(&layer, &ring)?;
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
         let gui_uniforms = super::gui_uniforms::GuiUniforms::new(&layer, &queue, &ring, &white)?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let layouts = unsafe {
-            pipelines::create_set_layouts(&device, globals.layout(), gui_uniforms.layout())
-        }?;
+        let layouts =
+            pipelines::create_set_layouts(&layer, globals.set_layout(), gui_uniforms.set_layout())?;
         let indirect = if features.multi_draw() {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            Some(unsafe {
-                super::indirect::DrawBuffers::new(
-                    &device,
-                    MAX_FRAMES_IN_FLIGHT,
-                    layouts.world.draws,
-                )
-            }?)
+            Some(super::indirect::DrawBuffers::new(
+                &layer,
+                MAX_FRAMES_IN_FLIGHT,
+                layouts.world.draws,
+            ))
         } else {
             None
         };
@@ -158,7 +135,7 @@ impl Renderer {
             // SAFETY: `device` is live, and the infos name only its own live handles.
             Some(unsafe {
                 super::occlusion::Occlusion::new(
-                    &device,
+                    &layer,
                     &mem_props,
                     MAX_FRAMES_IN_FLIGHT,
                     Some(draw_count.load(&instance, &device)),
@@ -168,104 +145,53 @@ impl Renderer {
             None
         };
         let expand = if indirect.is_some() && super::expand::wanted() {
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            Some(unsafe { super::expand::Expand::new(&device, MAX_FRAMES_IN_FLIGHT) }?)
+            Some(super::expand::Expand::new(&layer, &ring)?)
         } else {
             None
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let pipelines = unsafe {
-            pipelines::create(
-                &device,
-                passes.clear,
-                post.color_pass,
-                &layouts,
-                features.multi_draw(),
-            )
-        }?;
+        let pipelines = pipelines::create(
+            &layer,
+            &passes.clear,
+            &post.color_pass,
+            &layouts,
+            features.multi_draw(),
+        )?;
 
-        let descriptor_pools =
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            unsafe { super::descriptor_pools::DescriptorPools::new(&device, MAX_TEXTURES) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let samplers = unsafe { resources::create_samplers(&device) }?;
+        let samplers = resources::create_samplers(&layer)?;
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let blur = unsafe {
             blur::Blur::new(
                 &layer,
                 scene_format,
-                passes.clear,
+                &passes.clear,
                 layouts.texture,
-                &descriptor_pools,
                 samplers.linear,
                 pipeline_cache
                     .as_ref()
                     .map(super::pipeline_cache::PipelineCache::handle),
             )
         }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let frames = unsafe { resources::create_frames(&device, gpu.queue_family) }?;
+        let frames = resources::create_frames();
+        // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
+        let update_staging = majestix_vk::Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
         let ui_vertices = super::UiVertices::new(&layer, &queue, &ring)?;
+        let sky_cube = resources::create_sky_cube(&layer, &queue)?;
+        use mesh_arena::{Kind, MeshArena};
+        let meshes = MeshArena::new(&layer, &queue, &ring, Kind::Vertices, mesh_memory)?;
+        let quad_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Quads, mesh_memory)?;
+        let particle_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Instances, mesh_memory)?;
+        let line_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Instances, mesh_memory)?;
+        let index_lists = MeshArena::new(&layer, &queue, &ring, Kind::Indices, mesh_memory)?;
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let sky_cube = unsafe { resources::create_sky_cube(&device, &mem_props) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let meshes = unsafe {
-            mesh_arena::MeshArena::new::<melon_world::mesh::WorldVertex>(
-                &device,
-                &mem_props,
-                MAX_FRAMES_IN_FLIGHT,
-                mesh_arena::Kind::Vertices,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let quad_meshes = unsafe {
-            mesh_arena::MeshArena::new::<melon_world::mesh::TerrainQuad>(
-                &device,
-                &mem_props,
-                MAX_FRAMES_IN_FLIGHT,
-                mesh_arena::Kind::Quads,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let particle_meshes = unsafe {
-            mesh_arena::MeshArena::new::<melon_world::particle::mesh::ParticleQuad>(
-                &device,
-                &mem_props,
-                MAX_FRAMES_IN_FLIGHT,
-                mesh_arena::Kind::Instances,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let line_meshes = unsafe {
-            mesh_arena::MeshArena::new::<melon_world::mesh::LineSegment>(
-                &device,
-                &mem_props,
-                MAX_FRAMES_IN_FLIGHT,
-                mesh_arena::Kind::Instances,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let index_lists = unsafe {
-            mesh_arena::MeshArena::new::<u32>(
-                &device,
-                &mem_props,
-                MAX_FRAMES_IN_FLIGHT,
-                mesh_arena::Kind::Indices,
-            )
-        }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let quad_sets = unsafe { super::quad_table::QuadSets::new(&device) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let gpu_timer = unsafe {
-            super::gpu_timer::GpuTimer::new(
-                &device,
-                &gpu.limits,
-                gpu.timestamp_bits,
-                MAX_FRAMES_IN_FLIGHT,
-                labels.then(|| ash::ext::debug_utils::Device::new(&instance, &device)),
-                features.statistics(),
-            )
-        };
+        let quad_sets = super::quad_table::QuadSets::new(&layer, layouts.world.table);
+        let gpu_timer = super::gpu_timer::GpuTimer::new(
+            &layer,
+            &gpu.limits,
+            gpu.timestamp_bits,
+            MAX_FRAMES_IN_FLIGHT,
+            labels.then(|| ash::ext::debug_utils::Device::new(&instance, &device)),
+            features.statistics(),
+        );
         let size = window.inner_size();
         let window_extent = vk::Extent2D {
             width: size.width.max(1),
@@ -293,15 +219,22 @@ impl Renderer {
         } else {
             None
         };
+        // SAFETY: the instance's own surface and messenger; the renderer
+        // keeps it last, so it drops after every clone of the device.
+        let teardown = unsafe {
+            melon_base::gfx::instance::Teardown::new(
+                entry,
+                instance.clone(),
+                debug,
+                (surface_loader.clone(), surface),
+            )
+        };
         let mut renderer = Self {
-            _entry: entry,
-            instance,
-            debug,
+            _teardown: teardown,
             surface_loader,
             surface,
             physical_device: gpu.physical,
             mem_props,
-            residency,
             device,
             layer: std::mem::ManuallyDrop::new(super::Layer {
                 queue,
@@ -310,7 +243,6 @@ impl Renderer {
             ring: Some(ring),
             presenter: Some(presenter),
             passes,
-            pass_sets: [passes, offscreen_passes],
             post,
             blur,
             pipeline_cache,
@@ -348,7 +280,7 @@ impl Renderer {
             recording: crate::record::Recording::new(),
             max_texture_side: gpu.limits.max_image_dimension2_d,
             tracked_meshes: None,
-            textures: resources::textures(descriptor_pools, samplers),
+            textures: resources::textures(samplers, update_staging),
         };
 
         renderer.swapchain.depth_sampled = renderer.occlusion.is_some();

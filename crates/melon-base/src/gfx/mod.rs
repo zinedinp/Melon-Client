@@ -11,7 +11,6 @@
 
 pub mod api;
 pub mod ascii8;
-pub mod descriptor_pools;
 pub mod device;
 pub mod device_info;
 pub mod device_pick;
@@ -19,13 +18,11 @@ pub mod features;
 pub mod gui_uniforms;
 pub mod instance;
 pub mod loader;
-pub mod mapped;
+pub mod pass;
 pub mod pipeline;
 pub mod quad;
 mod renderer2d;
 pub mod residency;
-pub mod staging;
-pub mod suballoc;
 pub mod texture;
 pub mod texture_update;
 pub mod ui_vertices;
@@ -34,8 +31,8 @@ pub mod vk_util;
 pub use device_info::read_device_info;
 pub use renderer2d::Renderer2d;
 pub use vk_util::{
-    PassStart, Place, choose_surface_format, create_buffer, create_depth_image, create_render_pass,
-    create_sampler, debug_callback, find_depth_format,
+    PassStart, Place, choose_surface_format, create_buffer, create_depth_image, create_sampler,
+    debug_callback, find_depth_format,
 };
 
 /// Handle to a 2D texture (UI sprites, font pages).

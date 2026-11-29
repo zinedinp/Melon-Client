@@ -169,3 +169,52 @@ pub unsafe fn create_surface(
     let surface = unsafe { ash_window::create_surface(entry, instance, display, window, None) }?;
     Ok((loader, surface))
 }
+
+/// What a renderer gives up last, after every clone of its device: the
+/// surface, the debug messenger, the instance, and the loader they came
+/// from. A renderer keeps it as its last field, so it drops after the
+/// others (which may hold the device).
+pub struct Teardown {
+    surface: (ash::khr::surface::Instance, vk::SurfaceKHR),
+    debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
+    instance: ash::Instance,
+    /// Dropped last: it unloads the Vulkan loader.
+    _entry: ash::Entry,
+}
+
+impl Teardown {
+    /// # Safety
+    ///
+    /// `surface` and `debug` were made on `instance`, `instance` from
+    /// `entry`; nothing else destroys them, and every device of `instance`
+    /// is gone before this drops.
+    #[must_use]
+    pub unsafe fn new(
+        entry: ash::Entry,
+        instance: ash::Instance,
+        debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
+        surface: (ash::khr::surface::Instance, vk::SurfaceKHR),
+    ) -> Self {
+        Self {
+            surface,
+            debug,
+            instance,
+            _entry: entry,
+        }
+    }
+}
+
+impl Drop for Teardown {
+    fn drop(&mut self) {
+        let (loader, surface) = &self.surface;
+        // SAFETY: made on this instance, which no device outlives (the
+        // promise of `new`); each is destroyed once, here.
+        unsafe {
+            loader.destroy_surface(*surface, None);
+            if let Some((debug, messenger)) = self.debug.take() {
+                debug.destroy_debug_utils_messenger(messenger, None);
+            }
+            self.instance.destroy_instance(None);
+        }
+    }
+}

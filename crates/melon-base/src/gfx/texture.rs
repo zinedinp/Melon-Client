@@ -2,78 +2,93 @@
 
 use ash::vk;
 use image::RgbaImage;
+use majestix_vk::{
+    DescriptorSet, DescriptorSetLayout, Descriptor, Image, ImageDesc, ImageView, MemoryUse,
+    Priority, Sampler, ViewDesc, Write,
+};
 
-use super::descriptor_pools::DescriptorPools;
-use super::suballoc::{self, Allocation};
 use super::texture_update::PendingInit;
 
+/// A sampled image, its view and the set that binds them (set 0).
 #[derive(Clone, Copy)]
 pub struct Texture {
-    pub image: vk::Image,
-    pub memory: Allocation,
-    pub view: vk::ImageView,
-    pub descriptor_set: vk::DescriptorSet,
+    pub image: Image,
+    pub view: ImageView,
+    pub set: DescriptorSet,
     /// 1 plus the smaller levels below the full-size image.
     pub mip_levels: u32,
     /// The handles belong to another slot (a freed slot showing the white texture).
     pub shared: bool,
 }
 
-/// Vulkan handles every texture upload needs, bundled so callers pass one value.
+impl Texture {
+    /// The set's raw handle, for the passes that still record raw.
+    #[must_use]
+    pub fn descriptor_set(&self) -> vk::DescriptorSet {
+        self.set.raw()
+    }
+
+    /// Hands its handles to the retire queue, unless they are another
+    /// slot's: destroyed once the frames that drew it are done.
+    pub fn retire(&self, device: &majestix_vk::Device) {
+        if !self.shared {
+            device.retire(self.set);
+            device.retire(self.view);
+            device.retire(self.image);
+        }
+    }
+}
+
+/// What every texture upload needs, bundled so callers pass one value.
 #[derive(Clone, Copy)]
 pub struct Uploader<'a> {
-    pub device: &'a ash::Device,
-    pub mem_props: &'a vk::PhysicalDeviceMemoryProperties,
-    pub descriptor_pools: &'a DescriptorPools,
-    pub descriptor_set_layout: vk::DescriptorSetLayout,
-    pub sampler: vk::Sampler,
+    pub device: &'a majestix_vk::Device,
+    /// The texture set's layout: one combined image sampler at binding 0.
+    pub layout: DescriptorSetLayout,
+    pub sampler: Sampler,
 }
 
 impl Uploader<'_> {
     /// A 2D texture of `rgba`, uploaded by the next frame.
     ///
-    /// # Safety
+    /// # Errors
     ///
-    /// The uploader's handles must be live and from one device.
-    pub unsafe fn image_2d(&self, rgba: &RgbaImage) -> anyhow::Result<(Texture, PendingInit)> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.upload(std::slice::from_ref(rgba), &[], vk::ImageViewType::TYPE_2D) }
+    /// Out of memory.
+    pub fn image_2d(&self, rgba: &RgbaImage) -> anyhow::Result<(Texture, PendingInit)> {
+        self.upload(std::slice::from_ref(rgba), &[], vk::ImageViewType::TYPE_2D)
     }
 
     /// A 2D texture with its smaller levels, each half the size of the one before.
     ///
-    /// # Safety
+    /// # Errors
     ///
-    /// The uploader's handles must be live and from one device.
-    pub unsafe fn image_2d_mipmapped(
+    /// Out of memory, or levels of the wrong size.
+    pub fn image_2d_mipmapped(
         &self,
         rgba: &RgbaImage,
         mips: &[RgbaImage],
     ) -> anyhow::Result<(Texture, PendingInit)> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.upload(std::slice::from_ref(rgba), mips, vk::ImageViewType::TYPE_2D) }
+        self.upload(std::slice::from_ref(rgba), mips, vk::ImageViewType::TYPE_2D)
     }
 
     /// Six equal-size faces in Vulkan cubemap order (+X, -X, +Y, -Y, +Z, -Z).
     ///
-    /// # Safety
+    /// # Errors
     ///
-    /// The uploader's handles must be live and from one device.
-    pub unsafe fn cubemap(&self, faces: &[RgbaImage; 6]) -> anyhow::Result<(Texture, PendingInit)> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { self.upload(faces, &[], vk::ImageViewType::CUBE) }
+    /// Out of memory, or faces of different sizes.
+    pub fn cubemap(&self, faces: &[RgbaImage; 6]) -> anyhow::Result<(Texture, PendingInit)> {
+        self.upload(faces, &[], vk::ImageViewType::CUBE)
     }
 
     /// A device-local `R8G8B8A8_UNORM` image, its view and descriptor set,
     /// ready to bind; its pixels are the [`PendingInit`], to record before
     /// the first draw that samples it (nothing here waits for the GPU).
-    unsafe fn upload(
+    fn upload(
         &self,
         layers: &[RgbaImage],
         mips: &[RgbaImage],
         view_type: vk::ImageViewType,
     ) -> anyhow::Result<(Texture, PendingInit)> {
-        let device = self.device;
         let first = layers
             .first()
             .ok_or_else(|| anyhow::anyhow!("texture upload without image data"))?;
@@ -95,140 +110,90 @@ impl Uploader<'_> {
         }
         let parts: Vec<(u32, u32, RgbaImage)> = layers
             .iter()
-            .enumerate()
-            .map(|(layer, image)| (layer as u32, 0, image.clone()))
-            .chain(
-                mips.iter()
-                    .enumerate()
-                    .map(|(level, image)| (0, level as u32 + 1, image.clone())),
-            )
+            .zip(0..)
+            .map(|(image, layer)| (layer, 0, image.clone()))
+            .chain(mips.iter().zip(1..).map(|(image, level)| (0, level, image.clone())))
             .collect();
-
-        // Everything made on the way is freed again when a later step
-        // fails (the descriptor pool full, the VRAM taken by another
-        // program): an upload that fails must not leave its image behind.
-        let mut made = Made::default();
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let result = unsafe { self.upload_parts(&parts, (width, height), view_type, &mut made) };
-        if result.is_err() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { self.descriptor_pools.free(device, made.set) };
-            if made.view != vk::ImageView::null() {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { device.destroy_image_view(made.view, None) };
+        let layer_count = u32::try_from(layers.len())?;
+        let mip_levels = 1 + u32::try_from(mips.len())?;
+        let image = self.device.create_image(&ImageDesc {
+            extent: vk::Extent3D {
+                width,
+                height,
+                depth: 1,
+            },
+            mips: mip_levels,
+            layers: layer_count,
+            flags: if view_type == vk::ImageViewType::CUBE {
+                vk::ImageCreateFlags::CUBE_COMPATIBLE
+            } else {
+                vk::ImageCreateFlags::empty()
+            },
+            memory: MemoryUse::Device,
+            priority: Priority::Normal,
+            ..ImageDesc::d2(
+                vk::Format::R8G8B8A8_UNORM,
+                width,
+                height,
+                vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
+            )
+        })?;
+        // What was made goes again when a later step fails (the VRAM
+        // taken by another program): retiring the image takes its view
+        // and set's validity with it.
+        let made = (|| -> anyhow::Result<Texture> {
+            let view = self.device.create_image_view(&ViewDesc {
+                ty: view_type,
+                ..ViewDesc::d2(image)
+            })?;
+            let set = self.device.create_descriptor_set(
+                self.layout,
+                &[Write::new(0, Descriptor::sampled(view, self.sampler))],
+            );
+            match set {
+                Ok(set) => Ok(Texture {
+                    image,
+                    view,
+                    set,
+                    mip_levels,
+                    shared: false,
+                }),
+                Err(e) => {
+                    self.device.retire(view);
+                    Err(e.into())
+                }
             }
-            if made.image != vk::Image::null() {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { device.destroy_image(made.image, None) };
+        })();
+        let texture = match made {
+            Ok(texture) => texture,
+            Err(e) => {
+                self.device.retire(image);
+                return Err(e);
             }
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { suballoc::release(device, made.memory) };
-        }
-        let texture = result?;
+        };
         Ok((
             texture,
             PendingInit {
-                image: texture.image,
-                mip_levels: texture.mip_levels,
-                layer_count: layers.len() as u32,
+                image,
+                mip_levels,
+                layer_count,
                 parts,
             },
         ))
     }
-
-    /// [`Self::upload`]'s work; what it creates goes into `made` as soon as
-    /// it exists, for the caller to free.
-    unsafe fn upload_parts(
-        &self,
-        parts: &[(u32, u32, RgbaImage)],
-        (width, height): (u32, u32),
-        view_type: vk::ImageViewType,
-        made: &mut Made,
-    ) -> anyhow::Result<Texture> {
-        let device = self.device;
-        let layer_count = parts.iter().filter(|&&(_, level, _)| level == 0).count() as u32;
-        let mip_levels = 1 + parts.iter().map(|&(_, level, _)| level).max().unwrap_or(0);
-        let mut image_info = vk::ImageCreateInfo::default()
-            .image_type(vk::ImageType::TYPE_2D)
-            .format(vk::Format::R8G8B8A8_UNORM)
-            .extent(vk::Extent3D {
-                width,
-                height,
-                depth: 1,
-            })
-            .mip_levels(mip_levels)
-            .array_layers(layer_count)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .initial_layout(vk::ImageLayout::UNDEFINED);
-        if view_type == vk::ImageViewType::CUBE {
-            image_info = image_info.flags(vk::ImageCreateFlags::CUBE_COMPATIBLE);
-        }
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let image = unsafe { device.create_image(&image_info, None) }?;
-        made.image = image;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let memory = unsafe { suballoc::bind_image(device, self.mem_props, image) }?;
-        made.memory = memory;
-
-        let subresource = vk::ImageSubresourceRange::default()
-            .aspect_mask(vk::ImageAspectFlags::COLOR)
-            .base_mip_level(0)
-            .level_count(mip_levels)
-            .base_array_layer(0)
-            .layer_count(layer_count);
-
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let view = unsafe {
-            device.create_image_view(
-                &vk::ImageViewCreateInfo::default()
-                    .image(image)
-                    .view_type(view_type)
-                    .format(vk::Format::R8G8B8A8_UNORM)
-                    .subresource_range(subresource),
-                None,
-            )
-        }?;
-        made.view = view;
-
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let descriptor_set = unsafe {
-            self.descriptor_pools
-                .allocate(device, self.descriptor_set_layout)
-        }?;
-        made.set = descriptor_set;
-
-        let descriptor_image = [vk::DescriptorImageInfo::default()
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-            .image_view(view)
-            .sampler(self.sampler)];
-        let write = vk::WriteDescriptorSet::default()
-            .dst_set(descriptor_set)
-            .dst_binding(0)
-            .dst_array_element(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .image_info(&descriptor_image);
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { device.update_descriptor_sets(&[write], &[]) };
-
-        Ok(Texture {
-            image,
-            memory,
-            view,
-            descriptor_set,
-            mip_levels,
-            shared: false,
-        })
-    }
 }
 
-/// What an upload has created so far (null: not yet).
-#[derive(Default)]
-struct Made {
-    image: vk::Image,
-    memory: Allocation,
-    view: vk::ImageView,
-    set: vk::DescriptorSet,
+/// The texture set's layout: one combined image sampler at binding 0, read
+/// by vertex and fragment shaders.
+///
+/// # Errors
+///
+/// Out of memory.
+pub fn create_set_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
+    Ok(device.create_descriptor_set_layout(&[majestix_vk::Binding {
+        binding: 0,
+        ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+        count: 1,
+        stages: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+    }])?)
 }

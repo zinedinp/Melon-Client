@@ -1,9 +1,8 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
 use super::Renderer;
-use super::vk_util::Place;
 use ash::vk;
-use melon_base::gfx::mapped::MappedBuffer;
+use majestix_vk::{Frame, Mapped, MemoryUse, Slot};
 
 #[derive(Default)]
 pub(super) struct Capture {
@@ -68,15 +67,16 @@ pub struct HdrCapture {
     pub mastering: keinbonus::hdr::formats::MasteringDisplay,
 }
 
-/// The host buffer one frame was copied to.
+/// The host buffer one frame was copied to, its slot's only: read in that
+/// slot's next frame, retired as it drops.
 pub(super) struct Readback {
-    buffer: MappedBuffer,
+    buffer: Mapped<u8>,
     /// The swapchain's size and byte order when it was copied: a resize may come before the read.
     extent: vk::Extent2D,
     bgra: bool,
     /// The HDR screenshot's copy and its image.
     #[cfg(feature = "hdr")]
-    hdr: Option<(MappedBuffer, super::output::HdrShot)>,
+    hdr: Option<(Mapped<u8>, super::output::HdrShot)>,
 }
 
 const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
@@ -111,9 +111,10 @@ impl Renderer {
         self.capture.hdr.take()
     }
 
-    /// Whether this frame is to be copied.
+    /// Whether this frame is to be copied: one copy at a time, so a request
+    /// waits for the one still on its way back.
     pub(super) fn capturing(&mut self) -> bool {
-        if !std::mem::take(&mut self.capture.requested) {
+        if self.capture.pending.is_some() || !std::mem::take(&mut self.capture.requested) {
             return false;
         }
         self.swapchain.can_copy
@@ -139,11 +140,12 @@ impl Renderer {
     pub(super) unsafe fn record_capture(
         &self,
         cmd: vk::CommandBuffer,
+        slot: Slot,
         image_index: usize,
     ) -> Option<Readback> {
         let (image, format) = self.capture_source(image_index);
         // SAFETY: the caller's promise.
-        let buffer = unsafe { self.record_copy(cmd, image, 4) }?;
+        let buffer = unsafe { self.record_copy(cmd, slot, image, 4) }?;
         let bgra = matches!(
             format,
             vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB
@@ -163,11 +165,12 @@ impl Renderer {
     pub(super) unsafe fn record_hdr_capture(
         &self,
         cmd: vk::CommandBuffer,
+        slot: Slot,
         mut readback: Readback,
         shot: super::output::HdrShot,
     ) -> Readback {
         // SAFETY: the caller's promise; the shot rests as an attachment, the frame's resting layout.
-        match unsafe { self.record_copy(cmd, shot.image.raw(), 8) } {
+        match unsafe { self.record_copy(cmd, slot, shot.image.raw(), 8) } {
             Some(buffer) => readback.hdr = Some((buffer, shot)),
             None => self.output.retire_shot(shot),
         }
@@ -175,26 +178,25 @@ impl Renderer {
     }
 
     /// Records the copy of `image` (the frame's size, `texel` bytes a
-    /// pixel, in the resting layout on entry and exit) into a host buffer.
+    /// pixel, in the resting layout on entry and exit) into a host buffer
+    /// of `slot`'s.
     unsafe fn record_copy(
         &self,
         cmd: vk::CommandBuffer,
+        slot: Slot,
         image: vk::Image,
         texel: u64,
-    ) -> Option<MappedBuffer> {
+    ) -> Option<Mapped<u8>> {
         let device = &self.device;
         let extent = self.swapchain.extent;
         let size = u64::from(extent.width) * u64::from(extent.height) * texel;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let buffer = unsafe {
-            MappedBuffer::new(
-                device,
-                &self.mem_props,
-                size,
-                vk::BufferUsageFlags::TRANSFER_DST,
-                Place::READBACK,
-            )
-        }
+        let buffer = Mapped::for_slot(
+            &self.layer.device,
+            slot,
+            usize::try_from(size).ok()?,
+            vk::BufferUsageFlags::TRANSFER_DST,
+            MemoryUse::Readback,
+        )
         .ok()?;
         let rest = self.swapchain.rest;
         let barrier = |old, new, src, dst| {
@@ -231,9 +233,9 @@ impl Renderer {
                 cmd,
                 image,
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                buffer.buffer,
+                buffer.buffer().raw(),
                 &[vk::BufferImageCopy {
-                    buffer_offset: 0,
+                    buffer_offset: buffer.offset(slot),
                     buffer_row_length: 0,
                     buffer_image_height: 0,
                     image_subresource: vk::ImageSubresourceLayers {
@@ -271,8 +273,9 @@ impl Renderer {
         Some(buffer)
     }
 
-    /// Reads the copy once the GPU finished it.
-    pub(super) unsafe fn finish_capture(&mut self, readback: Readback) {
+    /// Reads the copy in `frame`, the next of the slot that made it: its
+    /// last frame, the copy's, is done.
+    pub(super) fn finish_capture(&mut self, frame: &Frame<'_>, readback: Readback) {
         let Readback {
             buffer,
             extent,
@@ -283,10 +286,7 @@ impl Renderer {
         #[cfg(feature = "hdr")]
         {
             self.capture.hdr = hdr.map(|(buffer, shot)| {
-                // SAFETY: the copy's frame fence was waited on, so the GPU is done writing.
-                let scrgb = unsafe { buffer.read(0, buffer.size()) };
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { buffer.destroy(&self.device) };
+                let scrgb = buffer.get(frame).to_vec();
                 let capture = HdrCapture {
                     width: extent.width,
                     height: extent.height,
@@ -298,29 +298,25 @@ impl Renderer {
                 capture
             });
         }
-        // SAFETY: the copy's frame fence was waited on, so the GPU is done writing.
-        let bytes = unsafe { buffer.read(0, buffer.size()) };
         self.capture.image = Some(FrameCapture {
             width: extent.width,
             height: extent.height,
-            bytes,
+            bytes: buffer.get(frame).to_vec(),
             bgra,
         });
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { buffer.destroy(&self.device) };
     }
 
-    /// Frees the copy's buffer, read or not: no frame in flight may still write it.
-    pub(super) unsafe fn drop_capture(&self, readback: Option<Readback>) {
-        if let Some(readback) = readback {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { readback.buffer.destroy(&self.device) };
-            #[cfg(feature = "hdr")]
-            if let Some((buffer, shot)) = readback.hdr {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { buffer.destroy(&self.device) };
-                self.output.retire_shot(shot);
-            }
+    /// Lets the copy go unread: its buffers retire as they drop.
+    pub(super) fn drop_capture(&self, readback: Option<Readback>) {
+        #[cfg(feature = "hdr")]
+        if let Some(Readback {
+            hdr: Some((_, shot)),
+            ..
+        }) = readback
+        {
+            self.output.retire_shot(shot);
         }
+        #[cfg(not(feature = "hdr"))]
+        drop(readback);
     }
 }

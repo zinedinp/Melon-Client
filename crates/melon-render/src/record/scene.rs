@@ -57,6 +57,7 @@ impl Renderer {
         cmd: vk::CommandBuffer,
         scene: &SceneFrame,
         part: ScenePart,
+        pass: &mut crate::scene_pass::ScenePass<'_, '_>,
     ) {
         self.recording.forget_all();
         for layer in RenderLayer::ORDER {
@@ -82,7 +83,7 @@ impl Renderer {
                     let Some(world) = &scene.world else { continue };
                     let view_proj = self.world_view_projection(world, layer);
                     // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-                    unsafe { self.record_terrain(cmd, world, layer, view_proj) };
+                    unsafe { self.record_terrain(cmd, world, layer, view_proj, pass) };
                     if layer == RenderLayer::Translucent {
                         let fog = self.model_fog(world, layer);
                         // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
@@ -476,9 +477,9 @@ impl Renderer {
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
                 self.device
-                    .cmd_bind_vertex_buffers(cmd, 0, &[self.sky_cube.buffer], &[0])
+                    .cmd_bind_vertex_buffers(cmd, 0, &[self.sky_cube.0.raw()], &[0])
             };
-            self.recording.vertex_buffer.set(self.sky_cube.buffer);
+            self.recording.vertex_buffer.set(self.sky_cube.0.raw());
             // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
             unsafe {
                 self.device.cmd_bind_descriptor_sets(
@@ -486,7 +487,7 @@ impl Renderer {
                     vk::PipelineBindPoint::GRAPHICS,
                     self.pipelines.sky.layout,
                     0,
-                    &[texture.descriptor_set],
+                    &[texture.descriptor_set()],
                     &[],
                 )
             };
@@ -712,7 +713,7 @@ impl Renderer {
                 vk::PipelineBindPoint::GRAPHICS,
                 self.pipelines.world.layout,
                 0,
-                &[texture.descriptor_set],
+                &[texture.descriptor_set()],
                 &[],
             )
         };
@@ -757,7 +758,7 @@ impl Renderer {
                 vk::PipelineBindPoint::GRAPHICS,
                 pass.layout,
                 0,
-                &[item.descriptor_set, glint.descriptor_set],
+                &[item.descriptor_set(), glint.descriptor_set()],
                 &[],
             )
         };
@@ -838,7 +839,7 @@ impl Renderer {
                 vk::PipelineBindPoint::GRAPHICS,
                 pass.layout,
                 0,
-                &[texture.descriptor_set, table.set],
+                &[texture.descriptor_set(), table.set.raw()],
                 &[],
             )
         };
@@ -885,7 +886,7 @@ impl Renderer {
                 vk::PipelineBindPoint::GRAPHICS,
                 pass.layout,
                 0,
-                &[texture.descriptor_set],
+                &[texture.descriptor_set()],
                 &[],
             )
         };

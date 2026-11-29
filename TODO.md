@@ -4,7 +4,8 @@ What is open, per crate. Smaller spots stay in the code as
 `// TODO(<area>): …` (`perf`, `parity`, `mods`, `macos`, …), next to what
 they are about; this file holds the plans that span modules or crates.
 
-Melon is on majestix-vk 0.2.1 and numerobis 0.6.0.
+Melon is on majestix-vk 0.4.0 (patched in by path until it is published) and
+numerobis 0.7.0.
 
 **Next:** a live check of the post chains on a server with Lumiere, then
 the post work in "Post effects and shader packs".
@@ -34,29 +35,20 @@ melon-net's `Stream`, which `join_stream` takes. What the cut left behind:
 
 ### The renderer onto majestix-vk
 
-About 665 `unsafe` blocks are left: ~450 in melon-render, ~215 in
-melon-base's `gfx`. The memory modules go first, as melon-base and majestix-vk
-would otherwise keep two memory managers. In this order, each waiting on one gap in
-majestix-vk (see its section):
+Memory, textures, meshes, per-frame buffers, passes and pipelines are on
+it (see `notes/majestix.md`); 426 `unsafe` blocks are left, ~322 in
+melon-render, ~104 in melon-base's `gfx`. In this order:
 
-1. **Rings that grow.** `gfx/staging.rs` is a mapped buffer per frame in
-   flight that grows on demand (`Staging::ensure`) and shrinks after a
-   burst (`Staging::trim`); `Mapped` has a fixed length.
-2. **Textures.** `gfx/suballoc.rs` (images in shared blocks, a dedicated
-   allocation past half a block) is what majestix's blocks do already;
-   `gfx/texture.rs` moves to `create_image`, `gfx/texture_update.rs`'s
-   uploads to copies from the staging ring inside the frame.
-3. **Descriptor pools.** `gfx/descriptor_pools.rs` grows by doubling and
-   merges back into one pool on a reload.
-4. **Residency.** `gfx/residency.rs` puts meshes in the BAR when the CPU maps
-   all of VRAM (`MemoryUse::DeviceMapped`) and keeps new buffers within the
-   budget.
-5. **Mesh blocks in the BAR** (melon-render's `mesh_arena.rs`). Melon writes VRAM
-   it maps where its free list says, while the GPU reads other ranges of
-   the same block.
-
-Then the rest, `gfx` before melon-render, on generated wrappers once
-numerobis writes them (see its section).
+1. **The draws** (`record/*`, `post/record.rs`, `pipeline/ui.rs`) on
+   `InPass` instead of `rec.raw()`: the bind cache wraps an `InPass`,
+   the arenas hand out their majestix buffers.
+2. **Occlusion culling** (`occlusion.rs`): pipelines, sets and the pyramid
+   on majestix, recording with step 1; then the swapchain rebuild needs no
+   device wait.
+3. **The GPU timer's commands** once the recording hands out `Commands`.
+4. **What is left of `vk_util`** (raw buffers and render passes, for the
+   tests and the culling), then the crate split into blocks
+   (setup, memory, cull, pass, record, post, hdr, query, frame).
 
 ### Post effects and shader packs
 
@@ -145,39 +137,24 @@ path beside the 1.0 one:
 
 ## majestix-vk
 
-What Melon's renderer needs from it, most important first.
-
-### For the memory move
-
-- **`Mapped::reserve(len)`**: a larger buffer, the old one retired under the
-  current epoch, and a trim after quiet frames (step 1).
-- **Pool compaction.** Pools grow by 256 sets and are never destroyed
-  before the device; a pool whose sets were all freed could go (step 3).
-- **Budget per heap.** `available_vram` looks at the largest device-local
-  heap only; the BAR heap has a budget of its own (step 4).
-- **Ranges freed per finished epoch** in a mapped block: `Mapped` hands out
-  a frame's whole range only (step 5).
+What Melon's renderer needs from it, most important first. Done in 0.4.0:
+arenas and growing staging, priorities, dedicated allocations, budgets per
+heap, pool reuse, statistics and occlusion queries, `upload_images`,
+`InPass::end`, HDR metadata.
 
 ### Queries
 
-- **Pipeline statistics.** melon-render's `gpu_timer.rs` begins and ends a
-  `PIPELINE_STATISTICS` query around the frame and reads it on the host;
-  `create_query_pool` refuses that type (no statistics flags), and there is
-  no `begin_query` / `end_query`. Occlusion queries come with them.
+- **`copy_query_pool_results`**, for results read on the GPU.
 
 ### Descriptor sets
 
 - **Sets naming the host's images.** `Descriptor` takes majestix-vk's own
-  `ImageView` and `Sampler`, and a set is written whole, once. melon-base's
-  textures (views it destroys itself) need a view lent for as long as the
-  host says; the GUI's glint works around it with a copy of its own.
+  `ImageView` and `Sampler`; a raw view can't be adopted.
 - **Texel buffers and immutable samplers.** `create_descriptor_set` panics
   on `*_TEXEL_BUFFER` (no buffer views yet), and `Binding` has no immutable
   samplers.
 - **More than four dynamic buffers in a set** panic; the limits are kept
   inline in the `Copy` handle.
-- **Layout compatibility at bind.** A set bound with a pipeline layout whose
-  set layout differs is the validation layer's to catch.
 
 ### Pipelines
 
@@ -186,14 +163,14 @@ What Melon's renderer needs from it, most important first.
 
 ### Swapchain
 
-- **HDR metadata** (`vkSetHdrMetadataEXT`) for the `Hdr10` output, from
-  numerobis's `HdrMetadata`.
 - **`VK_EXT_swapchain_maintenance1`** present fences, so a recreate no
   longer waits for the device to go idle.
 
 ### Memory
 
 - **Defragmentation.** Blocks are freed when empty, never compacted.
+- **Priorities changed later** (`VK_EXT_pageable_device_local_memory`'s
+  `vkSetDeviceMemoryPriorityEXT`): a far mesh block lowered.
 
 ### Later
 

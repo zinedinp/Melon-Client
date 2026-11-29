@@ -5,15 +5,16 @@
 
 use ash::vk;
 use glam::{Mat4, Vec3};
+use majestix_vk::{
+    Barriers, Descriptor, Image, ImageDesc, ImageView, Pass, Priority, Recording, Scope, Target,
+    ViewDesc, Write,
+};
 use rustc_hash::FxHashMap;
 
 use super::frame::DEPTH_CLEAR;
 use super::pipeline::world::{DrawLight, Mode};
-use super::{
-    Blending, EntityDraw, PassStart, Renderer, blur, create_depth_image, create_render_pass,
-    texture, vk_util,
-};
-use melon_base::gfx::TextureId;
+use super::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
+use melon_base::gfx::{TextureId, pass};
 
 /// One picture for this frame: `entities` drawn into `target`.
 pub struct PictureDraw {
@@ -29,61 +30,41 @@ pub struct PictureDraw {
 }
 
 /// What a picture's colour texture needs besides itself.
-struct Target {
+struct Canvas {
     extent: vk::Extent2D,
-    depth: (vk::Image, vk::DeviceMemory, vk::ImageView),
-    framebuffer: vk::Framebuffer,
+    depth: (Image, ImageView),
+    /// The texture's view and the depth's, drawn into with [`Pictures::pass`].
+    target: Target,
 }
 
-impl Target {
-    unsafe fn destroy(&self, device: &ash::Device) {
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe {
-            device.destroy_framebuffer(self.framebuffer, None);
-            device.destroy_image_view(self.depth.2, None);
-            device.destroy_image(self.depth.0, None);
-            vk_util::free_memory(device, self.depth.1);
-        }
+impl Canvas {
+    /// Destroyed once the frames that draw into it are done (the target
+    /// retires its framebuffer as it drops).
+    fn retire(self, device: &majestix_vk::Device) {
+        drop(self.target);
+        device.retire(self.depth.1);
+        device.retire(self.depth.0);
     }
 }
 
 pub(super) struct Pictures {
-    /// [`PassStart::Picture`].
-    pass: vk::RenderPass,
-    targets: FxHashMap<usize, Target>,
-    /// Freed targets with the frame they were freed in.
-    retired: Vec<(u64, Target)>,
+    /// [`PassStart::Picture`]'s, compatible with the scene's: the world's
+    /// pipelines draw in it.
+    pass: Pass,
+    canvases: FxHashMap<usize, Canvas>,
 }
 
 impl Pictures {
-    pub(super) unsafe fn new(
-        device: &ash::Device,
+    pub(super) fn new(
+        layer: &majestix_vk::Device,
         format: vk::Format,
         depth_format: vk::Format,
     ) -> anyhow::Result<Self> {
+        let (color, depth) = super::context::attachments(PassStart::Picture, format, depth_format);
         Ok(Self {
-            // Made as the frame's pass is, so the world's pipelines fit it:
-            // render passes are compatible only with the same dependencies.
-            // SAFETY: `device` is live, and the infos name only its own live handles.
-            pass: unsafe { create_render_pass(device, format, depth_format, PassStart::Picture) }?,
-            targets: FxHashMap::default(),
-            retired: Vec::new(),
+            pass: Pass::new(layer, &[color], Some(depth))?,
+            canvases: FxHashMap::default(),
         })
-    }
-
-    pub(super) unsafe fn destroy(&mut self, device: &ash::Device) {
-        for target in self.targets.values() {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { target.destroy(device) };
-        }
-        for (_, target) in &self.retired {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe { target.destroy(device) };
-        }
-        self.targets.clear();
-        self.retired.clear();
-        // SAFETY: made by this device, and no frame in flight uses it any more.
-        unsafe { device.destroy_render_pass(self.pass, None) };
     }
 }
 
@@ -95,172 +76,109 @@ impl Renderer {
             width: width.max(1),
             height: height.max(1),
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let (tex, target) = unsafe { self.make_picture(extent)? };
+        let (tex, canvas) = self.make_picture(extent)?;
         let id = self.put_texture(tex);
-        self.pictures.targets.insert(id.0, target);
+        self.pictures.canvases.insert(id.0, canvas);
         Ok(id)
     }
 
-    unsafe fn make_picture(
-        &self,
-        extent: vk::Extent2D,
-    ) -> anyhow::Result<(texture::Texture, Target)> {
-        let device = &self.device;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let color = unsafe {
-            blur::create_image(
-                device,
-                &self.mem_props,
+    fn make_picture(&self, extent: vk::Extent2D) -> anyhow::Result<(texture::Texture, Canvas)> {
+        let layer = &self.layer.device;
+        let color = layer.create_image(&ImageDesc {
+            // Drawn into and sampled the same frame.
+            priority: Priority::High,
+            ..ImageDesc::d2(
                 self.swapchain.format,
-                extent,
+                extent.width,
+                extent.height,
                 vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
             )
-        }?;
-        let destroy_color = || {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_image_view(color.view, None);
-                device.destroy_image(color.image, None);
-                vk_util::free_memory(device, color.memory);
-            }
-        };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let depth = match unsafe {
-            create_depth_image(
-                device,
-                &self.mem_props,
-                self.swapchain.depth_format,
-                extent,
-                false,
-            )
-        } {
-            Ok(depth) => depth,
+        })?;
+        let view = match layer.create_image_view(&ViewDesc::d2(color)) {
+            Ok(view) => view,
             Err(e) => {
-                destroy_color();
-                return Err(e);
-            }
-        };
-        let destroy_depth = || {
-            // SAFETY: made by this device, and no frame in flight uses it any more.
-            unsafe {
-                device.destroy_image_view(depth.2, None);
-                device.destroy_image(depth.0, None);
-                vk_util::free_memory(device, depth.1);
-            }
-        };
-        let attachments = [color.view, depth.2];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let framebuffer = match unsafe {
-            device.create_framebuffer(
-                &vk::FramebufferCreateInfo::default()
-                    .render_pass(self.pictures.pass)
-                    .attachments(&attachments)
-                    .width(extent.width)
-                    .height(extent.height)
-                    .layers(1),
-                None,
-            )
-        } {
-            Ok(framebuffer) => framebuffer,
-            Err(e) => {
-                destroy_depth();
-                destroy_color();
+                layer.retire(color);
                 return Err(e.into());
             }
         };
-        let target = Target {
-            extent,
-            depth,
-            framebuffer,
+        let retire_color = || {
+            layer.retire(view);
+            layer.retire(color);
         };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let set = match unsafe {
-            self.textures
-                .descriptor_pools
-                .allocate(device, self.pipelines.layout)
-        } {
-            Ok(set) => set,
+        let set = layer
+            .create_descriptor_set(
+                self.pipelines.layout,
+                &[Write::new(
+                    0,
+                    Descriptor::sampled(view, self.textures.nearest_sampler),
+                )],
+            )
+            .inspect_err(|_| retire_color())?;
+        let depth = create_depth_image(layer, self.swapchain.depth_format, extent, false)
+            .inspect_err(|_| {
+                layer.retire(set);
+                retire_color();
+            })?;
+        let target = match Target::new(&self.pictures.pass, &[view], Some(depth.1)) {
+            Ok(target) => target,
             Err(e) => {
-                // SAFETY: made by this device, and no frame in flight uses it any more.
-                unsafe { target.destroy(device) };
-                destroy_color();
-                return Err(e);
+                layer.retire(depth.1);
+                layer.retire(depth.0);
+                layer.retire(set);
+                retire_color();
+                return Err(e.into());
             }
         };
-        let image_info = [vk::DescriptorImageInfo::default()
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-            .image_view(color.view)
-            .sampler(self.textures.nearest_sampler)];
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe {
-            device.update_descriptor_sets(
-                &[vk::WriteDescriptorSet::default()
-                    .dst_set(set)
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                    .image_info(&image_info)],
-                &[],
-            )
-        };
         let tex = texture::Texture {
-            image: color.image,
-            memory: melon_base::gfx::suballoc::Allocation::whole(color.memory),
-            view: color.view,
-            descriptor_set: set,
+            image: color,
+            view,
+            set,
             mip_levels: 1,
             shared: false,
         };
-        Ok((tex, target))
+        Ok((
+            tex,
+            Canvas {
+                extent,
+                depth,
+                target,
+            },
+        ))
     }
 
     /// The size [`Self::create_picture`] made `id` with.
     pub fn picture_size(&self, id: TextureId) -> Option<(u32, u32)> {
-        let extent = self.pictures.targets.get(&id.0)?.extent;
+        let extent = self.pictures.canvases.get(&id.0)?.extent;
         Some((extent.width, extent.height))
     }
 
     /// A freed texture's picture target goes with it, once no frame in
     /// flight draws into it.
     pub(super) fn retire_picture(&mut self, id: TextureId) {
-        if let Some(target) = self.pictures.targets.remove(&id.0) {
-            self.pictures.retired.push((self.frames.number, target));
+        if let Some(canvas) = self.pictures.canvases.remove(&id.0) {
+            canvas.retire(&self.layer.device);
         }
     }
 
-    pub(super) fn destroy_retired_pictures(&mut self, all: bool) {
-        let oldest_in_flight = self.frames.oldest_in_flight();
-        let device = &self.device;
-        self.pictures.retired.retain(|(frame, target)| {
-            if !all && *frame >= oldest_in_flight {
-                return true;
-            }
-            // SAFETY: its frame is past `oldest_in_flight` (or the device was waited idle for `all`).
-            unsafe { target.destroy(device) };
-            false
-        });
-    }
-
     /// Draws every picture of the frame, before its main pass.
-    pub(super) unsafe fn record_pictures(&self, cmd: vk::CommandBuffer, pictures: &[PictureDraw]) {
+    pub(super) fn record_pictures(&self, rec: &mut Recording<'_>, pictures: &[PictureDraw]) {
         for picture in pictures {
-            let Some(target) = self.pictures.targets.get(&picture.target.0) else {
+            let Some(canvas) = self.pictures.canvases.get(&picture.target.0) else {
                 continue;
             };
             let Some(texture) = self.textures.list.get(picture.target.0) else {
                 continue;
             };
-            // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-            unsafe { self.record_picture(cmd, picture, target, texture.image) };
+            self.record_picture(rec, picture, canvas, texture.image);
         }
     }
 
-    unsafe fn record_picture(
+    fn record_picture(
         &self,
-        cmd: vk::CommandBuffer,
+        rec: &mut Recording<'_>,
         picture: &PictureDraw,
-        target: &Target,
-        image: vk::Image,
+        canvas: &Canvas,
+        image: Image,
     ) {
         let clear_values = [
             vk::ClearValue {
@@ -275,37 +193,30 @@ impl Renderer {
         ];
         let area = vk::Rect2D {
             offset: vk::Offset2D::default(),
-            extent: target.extent,
+            extent: canvas.extent,
         };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_begin_render_pass(
-                cmd,
-                &vk::RenderPassBeginInfo::default()
-                    .render_pass(self.pictures.pass)
-                    .framebuffer(target.framebuffer)
-                    .render_area(area)
-                    .clear_values(&clear_values),
-                vk::SubpassContents::INLINE,
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_set_viewport(
-                cmd,
-                0,
-                &[vk::Viewport {
-                    x: 0.0,
-                    y: 0.0,
-                    width: target.extent.width as f32,
-                    height: target.extent.height as f32,
-                    min_depth: 0.0,
-                    max_depth: 1.0,
-                }],
-            )
-        };
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_set_scissor(cmd, 0, &[area]) };
+        let undefined = vk::ImageLayout::UNDEFINED;
+        rec.barrier(&Barriers {
+            images: &[
+                pass::color_in(image, undefined),
+                pass::depth_in(canvas.depth.0, undefined),
+            ],
+            ..Barriers::default()
+        });
+        let cmd = rec.raw();
+        let mut in_pass = rec.begin_pass(&canvas.target, &clear_values);
+        in_pass.set_viewport(
+            0,
+            &[vk::Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: canvas.extent.width as f32,
+                height: canvas.extent.height as f32,
+                min_depth: 0.0,
+                max_depth: 1.0,
+            }],
+        );
+        in_pass.set_scissor(0, &[area]);
         self.recording.forget_all();
         // Opaque first, then the blended ones, as the world's entities.
         let mut entities: Vec<&EntityDraw> = picture.entities.iter().collect();
@@ -351,30 +262,19 @@ impl Renderer {
                 }
             }
         }
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe { self.device.cmd_end_render_pass(cmd) };
+        drop(in_pass);
         // The UI samples it in the frame's pass.
-        let barrier = vk::ImageMemoryBarrier::default()
-            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-            .dst_access_mask(vk::AccessFlags::SHADER_READ)
-            .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(image)
-            .subresource_range(blur::COLOR);
-        // SAFETY: the command buffer is recording, and what it uses lives until the frame's fence.
-        unsafe {
-            self.device.cmd_pipeline_barrier(
-                cmd,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::FRAGMENT_SHADER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier],
-            )
-        };
+        rec.barrier(&Barriers {
+            images: &[pass::color_out(
+                image,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                Scope::new(
+                    vk::PipelineStageFlags2::FRAGMENT_SHADER,
+                    vk::AccessFlags2::SHADER_SAMPLED_READ,
+                ),
+            )],
+            ..Barriers::default()
+        });
     }
 }
 
