@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use pumpkin_data::game_rules::{GameRule, GameRuleRegistry, GameRuleValue};
-use pumpkin_world::world_info::MAXIMUM_SUPPORTED_WORLD_DATA_VERSION;
+use pumpkin_util::world_seed::Seed;
 use pumpkin_world::world_info::data_files::{read_game_rules, write_game_rules};
+use pumpkin_world::world_info::{LevelData, MAXIMUM_SUPPORTED_WORLD_DATA_VERSION, feature_flags};
 
 /// A rule's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,7 +297,11 @@ pub fn write_changes(world_dir: &Path, changes: &Changes) -> std::io::Result<()>
             _ => {}
         }
     }
-    write_game_rules(world_dir, &registry, MAXIMUM_SUPPORTED_WORLD_DATA_VERSION)
+    // Every feature on: the rules screen only offers what the world's packs allow.
+    let mut level = LevelData::default(Seed(0));
+    level.enabled_features = feature_flags::ALL.map(str::to_owned).to_vec();
+    level.game_rules = registry;
+    write_game_rules(world_dir, &level, MAXIMUM_SUPPORTED_WORLD_DATA_VERSION)
         .map_err(|e| std::io::Error::other(e.to_string()))
 }
 

@@ -529,9 +529,7 @@ fn rank_server_threads() {
 /// offline UUID of its name. Moved to the account's, once, where the
 /// account has none yet.
 fn migrate_offline_host(save_path: &std::path::Path, host: &Host) -> io::Result<()> {
-    let Ok(offline) = pumpkin::net::offline_uuid(&host.name) else {
-        return Ok(());
-    };
+    let offline = pumpkin::net::offline_uuid(&host.name);
     if offline == host.uuid {
         return Ok(());
     }
