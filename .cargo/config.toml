@@ -14,6 +14,13 @@ CXXSTDLIB_STATIC_x86_64_pc_windows_gnu = "1"
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-fuse-ld=lld"]
 
+# 64-bit ARM Linux cross-built (`gcc-aarch64-linux-gnu`);
+# The C and C++ code (shaderc, ring) picks the same prefix by itself;
+$ ALSA's pkg-config needs
+# `PKG_CONFIG_ALLOW_CROSS=1` and the arm64 `PKG_CONFIG_LIBDIR`.
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+
 # Links the MinGW runtimes statically. Otherwise melon.exe needs a libstdc++-6.dll (shaderc)
 # and Windows takes whichever one is on PATH (Git's, for example), which may lack symbols.
 # `+crt-static` covers only libgcc and winpthread: rustc ends its library list with `-Bdynamic`,
