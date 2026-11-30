@@ -476,7 +476,14 @@ pub struct PackWorld {
     pub eye_light: [u8; 2],
     pub night_vision: f32,
     pub blindness: f32,
+    /// Darkness' blend factor (`darknessFactor`), and its pulse in the
+    /// lightmap (`darknessLightFactor`).
     pub darkness: f32,
+    pub darkness_light: f32,
+    /// `EndFlashState`: the flash's intensity and its x and y angles in
+    /// degrees (`endFlashIntensity`, `endFlashPosition`).
+    pub end_flash: f32,
+    pub end_flash_angles: [f32; 2],
     /// `Options.gamma`.
     pub screen_brightness: f32,
     pub hide_gui: bool,
@@ -537,6 +544,9 @@ impl Default for PackWorld {
             night_vision: 0.0,
             blindness: 0.0,
             darkness: 0.0,
+            darkness_light: 0.0,
+            end_flash: 0.0,
+            end_flash_angles: [0.0; 2],
             screen_brightness: 0.0,
             hide_gui: false,
             held_items: [""; 2],

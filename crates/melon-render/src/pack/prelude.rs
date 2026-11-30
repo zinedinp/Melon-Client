@@ -191,15 +191,21 @@ vec3 _m_unshaded(vec3 color, uint face) {
 void _m_fog() {
     _m_Fog = _m_FogParameters(_m_frame.fog_color, _m_frame.fog.x, _m_frame.fog.y, _m_frame.fog.z, _m_frame.fog.w);
 }
+// The draw's texture (`TEXTURE_SET`), beside the pack's name for it.
+layout(set = 0, binding = 0) uniform sampler2D _m_t_draw;
 // The draw's `entityId`, `blockEntityId` (pushed in `view.yz`),
-// `renderStage` (`view.w`) and `entityColor` (the overlay in `offset.w`:
-// hurt red above 0, white below).
+// `renderStage` (`view.w`), `entityColor` (the overlay in `offset.w`:
+// hurt red above 0, white below) and `atlasSize`: the texture's size
+// where it is an atlas (terrain, crumbling, particles), else 0.
 void _m_draw() {
     _m_d_entityId = int(_m_pc.view.y);
     _m_d_blockEntityId = int(_m_pc.view.z);
     _m_d_renderStage = int(_m_pc.view.w);
     float overlay = _m_pc.offset.w;
     _m_d_entityColor = vec4(overlay > 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(1.0), abs(overlay));
+    int stage = _m_d_renderStage;
+    bool atlas = stage == 8 || stage == 9 || stage == 10 || stage == 13 || stage == 17 || stage == 18 || stage == 19;
+    _m_d_atlasSize = atlas ? textureSize(_m_t_draw, 0) : ivec2(0);
 }
 ";
 

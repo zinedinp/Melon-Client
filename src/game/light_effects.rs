@@ -180,6 +180,13 @@ impl InWorld {
         !config.hide_lightning_flash && self.light.sky_flash > 0
     }
 
+    /// The End flash's intensity at `partial` and its angles in degrees
+    /// (`SkyRenderer.extractRenderState`); `None` outside the End.
+    pub(super) fn end_flash(&self, partial: f32) -> Option<(f32, (f32, f32))> {
+        let flash = self.light.end_flash.as_ref()?;
+        Some((flash.intensity(partial), flash.angles()))
+    }
+
     /// Darkness' blend factor at `partial`, `None` without the effect.
     pub(super) fn darkness_blend(&self, partial: f32) -> Option<f32> {
         self.light.darkness.map(|blend| blend.at(partial))

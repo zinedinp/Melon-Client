@@ -109,9 +109,15 @@ pub const ATTRIBUTES: [&str; 5] = [
 ];
 
 /// Uniforms a draw sets, not the frame: an entity's id and overlay
-/// colour, a block entity's id. Each is a global the prologue fills from
-/// `_m_d_<name>`, which the draw's prelude sets.
-pub const DRAW_UNIFORMS: [&str; 4] = ["entityId", "blockEntityId", "entityColor", "renderStage"];
+/// colour, a block entity's id, the bound atlas' size. Each is a global
+/// the prologue fills from `_m_d_<name>`, which the draw's prelude sets.
+pub const DRAW_UNIFORMS: [&str; 5] = [
+    "entityId",
+    "blockEntityId",
+    "entityColor",
+    "renderStage",
+    "atlasSize",
+];
 
 /// The varying carrying a vertex's `blockEntityId` to a fragment stage
 /// that reads it (a mesh of many block entities has one per vertex).
@@ -816,6 +822,7 @@ int _m_d_entityId = -1;
 int _m_d_blockEntityId = -1;
 vec4 _m_d_entityColor = vec4(0.0);
 int _m_d_renderStage = 0;
+ivec2 _m_d_atlasSize = ivec2(0);
 vec4 _m_a_mc_midTexCoord;
 vec4 _m_a_at_tangent = vec4(1.0, 0.0, 0.0, 1.0);
 vec4 _m_a_at_midBlock;

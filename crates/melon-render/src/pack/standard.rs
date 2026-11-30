@@ -44,6 +44,14 @@ fn ease(value: f32, target: f32, (up, down): (f32, f32), dt: f32) -> f32 {
     target + (value - target) * keep
 }
 
+/// `SkyRenderer.renderEndFlash`: the flash 100 blocks up its turn, in
+/// player space.
+fn end_flash(x_angle: f32, y_angle: f32) -> Vec4 {
+    Mat4::from_rotation_y((180.0 - y_angle).to_radians())
+        * Mat4::from_rotation_x((-90.0 - x_angle).to_radians())
+        * Vec4::new(0.0, 100.0, 0.0, 0.0)
+}
+
 /// What carries from frame to frame: the last frame's matrices and
 /// camera, the smoothed values, and the custom uniforms' `smooth` state.
 #[derive(Debug)]
@@ -167,11 +175,15 @@ pub(crate) fn standard(
     v.insert("gbufferPreviousProjection", Value::Mat4(history.projection));
     v.insert("cameraPosition", dvec3(camera));
     v.insert("previousCameraPosition", dvec3(history.camera));
-    v.insert(
-        "cameraPositionInt",
-        Value::IVec3([int.x as i32, int.y as i32, int.z as i32]),
-    );
+    let ivec3 = |x: DVec3| Value::IVec3([x.x as i32, x.y as i32, x.z as i32]);
+    v.insert("cameraPositionInt", ivec3(int));
     v.insert("cameraPositionFract", dvec3(camera - int));
+    let previous_int = history.camera.floor();
+    v.insert("previousCameraPositionInt", ivec3(previous_int));
+    v.insert(
+        "previousCameraPositionFract",
+        dvec3(history.camera - previous_int),
+    );
     v.insert("eyeAltitude", Value::Float(camera.y as f32));
     v.insert("near", Value::Float(WORLD_Z_NEAR));
     v.insert("far", Value::Float(world.far / 4.0));
@@ -211,6 +223,11 @@ pub(crate) fn standard(
     v.insert("nightVision", Value::Float(pack.night_vision));
     v.insert("blindness", Value::Float(pack.blindness));
     v.insert("darknessFactor", Value::Float(pack.darkness));
+    v.insert("darknessLightFactor", Value::Float(pack.darkness_light));
+    v.insert("endFlashIntensity", Value::Float(pack.end_flash));
+    let [x_angle, y_angle] = pack.end_flash_angles;
+    let flash = end_flash(x_angle, y_angle);
+    v.insert("endFlashPosition", vec3((model_view * flash).truncate()));
     v.insert("screenBrightness", Value::Float(pack.screen_brightness));
     v.insert("hideGUI", Value::Int(i32::from(pack.hide_gui)));
     v.insert("handDepth", Value::Float(HAND_DEPTH));
@@ -449,6 +466,18 @@ mod tests {
         assert!((sky(0.0) - Vec3::new(0.0, 100.0, 0.0)).length() < 1e-3);
         let sunset = sky(TAU / 4.0);
         assert!(sunset.x < -99.0, "west: {sunset}");
+    }
+
+    /// At x angle 0 the flash sits on the horizon; -90 lifts it overhead.
+    #[test]
+    fn the_end_flash_sits_where_the_sky_draws_it() {
+        let level = end_flash(0.0, 180.0).truncate();
+        assert!(
+            level.y.abs() < 1e-3 && (level.length() - 100.0).abs() < 1e-3,
+            "{level}"
+        );
+        let up = end_flash(-90.0, 0.0).truncate();
+        assert!((up - Vec3::new(0.0, 100.0, 0.0)).length() < 1e-3, "{up}");
     }
 
     #[test]

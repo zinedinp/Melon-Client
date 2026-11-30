@@ -22,12 +22,15 @@ custom textures, `blend.*` and `separateAo` are in (`pack/`). A Melon
 shader type (with hardware ray tracing) comes after.
 
 - **Uniforms that read zero** (logged once per pack, "uniforms read
-  zero"): `darknessLightFactor`, `atlasSize`, `velocity`, the previous
-  camera's int/fract parts, `endFlash*`, the `dh*` ones, Iris's
-  `currentRenderedItemId` (items, armour and block items as they draw),
-  `biome_category` with `CAT_*` (vanilla has no categories since 1.19:
-  a table from the biome tags). Sildur's `isNether` is declared but read
-  nowhere.
+  zero"): the `dh*` ones, Iris's `currentRenderedItemId` (items, armour
+  and block items as they draw), `biome_category` with `CAT_*` (vanilla
+  has no categories since 1.19: a table from the biome tags). Sildur's
+  `isNether` and Complementary's `velocity` are declared but not
+  standard (neither set nor read).
+  `atlasSize` is the bound texture's size on the terrain, crumbling and
+  particle draws, 0 on the others: an entity or the hand drawing from
+  the block atlas (item entities, held blocks) reads 0 where Iris gives
+  the atlas.
   The biome ids follow vanilla's `Biomes` order of 26.3
   (`melon-shaderpack/src/biomes.rs`); Bliss writes the numbers of an
   older list (dark forest 11 is dappled forest now), so its swamp and

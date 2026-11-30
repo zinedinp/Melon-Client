@@ -21,6 +21,7 @@ impl InWorld {
         ];
         let (min_y, sections) = self.level.height();
         let eye_at = self.player.camera_eye();
+        let (end_flash, (x_angle, y_angle)) = self.end_flash(view.partial).unwrap_or_default();
         PackWorld {
             player: self.pack_player(config),
             eye: eye_at,
@@ -63,7 +64,10 @@ impl InWorld {
                 .copied()
                 .fold(0.0, f32::max),
             blindness: f32::from(u8::from(self.status_effects.get(BLINDNESS_ID).is_some())),
-            darkness: view.lightmap.darkness,
+            darkness: self.darkness_blend(view.partial).unwrap_or(0.0),
+            darkness_light: view.lightmap.darkness,
+            end_flash,
+            end_flash_angles: [x_angle, y_angle],
             screen_brightness: config.gamma as f32,
             hide_gui: self.hud_hidden,
             biome: self.pack_biome(eye),
