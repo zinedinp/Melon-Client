@@ -126,12 +126,15 @@ pub fn runtimes() -> String {
         };
         #[cfg(not(target_env = "gnu"))]
         let libc = format!("libc {}", std::env::consts::ARCH);
+        // Debian's multiarch folders are named after the CPU
+        // (`aarch64-linux-gnu`), Fedora's are `lib64` on every 64-bit one.
+        let arch = std::env::consts::ARCH;
         let dirs = [
-            "/usr/lib64",
-            "/usr/lib/x86_64-linux-gnu",
-            "/lib/x86_64-linux-gnu",
-            "/usr/lib",
-            "/lib64",
+            "/usr/lib64".to_owned(),
+            format!("/usr/lib/{arch}-linux-gnu"),
+            format!("/lib/{arch}-linux-gnu"),
+            "/usr/lib".to_owned(),
+            "/lib64".to_owned(),
         ];
         // The real file behind the soname tells the version: libstdc++.so.6.0.33.
         let cxx = dirs

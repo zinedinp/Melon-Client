@@ -26,11 +26,9 @@ pub fn scan(home: &Path) -> Option<Binary> {
     }
     if let Ok(cwd) = std::env::current_dir() {
         hits.extend(beside(&cwd, "working directory"));
-        hits.extend(beside(&cwd.join("target/release"), "target/release"));
-        hits.extend(beside(&cwd.join("target/debug"), "target/debug"));
+        hits.extend(build_outputs(&cwd));
     }
-    hits.extend(beside(&home.join("target/release"), "target/release"));
-    hits.extend(beside(&home.join("target/debug"), "target/debug"));
+    hits.extend(build_outputs(home));
     hits.extend(on_path());
     hits.sort_by_key(|b| rank(&b.path));
     let mut seen = Vec::new();
@@ -84,6 +82,26 @@ fn beside(folder: &Path, label: &str) -> Vec<Binary> {
         .collect()
 }
 
+/// The profiles a build lands under, the ones to ship first.
+const PROFILES: [&str; 5] = ["dist", "release", "dist-quick", "fast", "debug"];
+
+/// The build outputs under `root/target`: a plain build's
+/// (`target/<profile>`), and a `--target` build's for this binary's own
+/// triple (`target/<triple>/<profile>`), as on a cross-compiled machine.
+fn build_outputs(root: &Path) -> Vec<Binary> {
+    let target = root.join("target");
+    let triple = target.join(env!("MELON_TARGET"));
+    PROFILES
+        .iter()
+        .flat_map(|profile| {
+            let mut hits = beside(&target.join(profile), &format!("target/{profile}"));
+            let label = format!("target/{}/{profile}", env!("MELON_TARGET"));
+            hits.extend(beside(&triple.join(profile), &label));
+            hits
+        })
+        .collect()
+}
+
 fn on_path() -> Vec<Binary> {
     let Some(path) = std::env::var_os("PATH") else {
         return Vec::new();
@@ -103,16 +121,22 @@ fn on_path() -> Vec<Binary> {
     out
 }
 
+/// Build outputs first (an optimized profile before `debug`), then the
+/// rest, then the system's.
 fn rank(path: &Path) -> u8 {
-    let text = path.to_string_lossy();
-    if text.contains("target/release") {
-        0
-    } else if text.contains("target/debug") {
-        1
-    } else if text.contains("/usr") {
-        3
-    } else {
-        2
+    let profile = path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let built = path
+        .ancestors()
+        .any(|a| a.file_name().is_some_and(|n| n == "target"));
+    match (built, profile) {
+        (true, "debug") => 1,
+        (true, p) if PROFILES.contains(&p) => 0,
+        _ if path.starts_with("/usr") => 3,
+        _ => 2,
     }
 }
 
@@ -140,6 +164,24 @@ mod tests {
         assert!(hits.iter().any(|b| b.path == path));
         assert!(is_game_name(&path));
         assert!(!is_game_name(&dir.join("melon-launcher")));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A `--target` build's binary, and one of a plain build, outranking
+    /// a debug build.
+    #[test]
+    fn target_builds_are_found_by_triple_and_profile() {
+        let dir = std::env::temp_dir().join(format!("melon-target-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cross = dir.join("target").join(env!("MELON_TARGET")).join("fast");
+        let debug = dir.join("target/debug");
+        for folder in [&cross, &debug] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join(names()[0]), b"x").unwrap();
+        }
+        let hits = build_outputs(&dir);
+        assert!(hits.iter().any(|b| b.path == cross.join(names()[0])));
+        assert!(rank(&cross.join(names()[0])) < rank(&debug.join(names()[0])));
         let _ = fs::remove_dir_all(dir);
     }
 }

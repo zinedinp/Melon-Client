@@ -34,6 +34,10 @@ fn compile_shader(name: &str, out_dir: &str, stage: &str) {
 fn main() {
     let out_dir = std::env::var("OUT_DIR").unwrap();
     println!("cargo:rerun-if-env-changed=MELON_MS_CLIENT_ID");
+    // The triple this is built for: a `--target` build's binaries sit in
+    // `target/<triple>/<profile>/` (`prepare::binaries`).
+    let target = std::env::var("TARGET").unwrap();
+    println!("cargo:rustc-env=MELON_TARGET={target}");
     println!("cargo:rerun-if-changed=shaders/glint.glsl");
     compile_shader("ui.vert", &out_dir, "vertex");
     compile_shader("ui.frag", &out_dir, "fragment");
