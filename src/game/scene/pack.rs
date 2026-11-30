@@ -1,6 +1,6 @@
 //! What a shader pack's uniforms read of the world each frame.
 
-use melon_render::{PackPlayer, PackWorld};
+use melon_render::{PackBiome, PackPlayer, PackWorld};
 use melon_settings::options::Config;
 use melon_world::fog::FogType;
 
@@ -66,6 +66,32 @@ impl InWorld {
             darkness: view.lightmap.darkness,
             screen_brightness: config.gamma as f32,
             hide_gui: self.hud_hidden,
+            biome: self.pack_biome(eye),
+        }
+    }
+
+    /// The biome at `eye` (`ClientLevel.getBiome`); plains while its chunk
+    /// isn't loaded.
+    fn pack_biome(&self, eye: glam::IVec3) -> PackBiome {
+        use melon_shaderpack::biomes;
+        use melon_world::weather::Precipitation;
+        let biomes = &self.level_info.biomes;
+        let Some((index, name, biome)) = self
+            .level
+            .biome(eye.x, eye.y, eye.z)
+            .and_then(|i| Some((i, biomes.name(i)?, biomes.biome(i)?)))
+        else {
+            return PackBiome::default();
+        };
+        PackBiome {
+            id: biomes::id(name, index),
+            precipitation: match biome.precipitation() {
+                Precipitation::None => biomes::PPT_NONE,
+                Precipitation::Rain => biomes::PPT_RAIN,
+                Precipitation::Snow => biomes::PPT_SNOW,
+            },
+            temperature: biome.temperature,
+            rainfall: biome.downfall,
         }
     }
 

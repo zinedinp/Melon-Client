@@ -22,11 +22,16 @@ custom textures, `blend.*` and `separateAo` are in (`pack/`). A Melon
 shader type (with hardware ray tracing) comes after.
 
 - **Uniforms that read zero** (logged once per pack, "uniforms read
-  zero"): `biome` and the biome uniforms (Bliss's swamp, jungle, dark
-  forest and storm fog read numeric biome ids; Sildur's `BiomeTemp`),
-  `isNether`, `darknessLightFactor`, `atlasSize`, `velocity`, the previous
+  zero"): `darknessLightFactor`, `atlasSize`, `velocity`, the previous
   camera's int/fract parts, `endFlash*`, the `dh*` ones, Iris's
-  `currentRenderedItemId` (items, armour and block items as they draw).
+  `currentRenderedItemId` (items, armour and block items as they draw),
+  `biome_category` with `CAT_*` (vanilla has no categories since 1.19:
+  a table from the biome tags). Sildur's `isNether` is declared but read
+  nowhere.
+  The biome ids follow vanilla's `Biomes` order of 26.3
+  (`melon-shaderpack/src/biomes.rs`); Bliss writes the numbers of an
+  older list (dark forest 11 is dappled forest now), so its swamp and
+  mangrove match, its dark forest, jungle and snow storm ids don't.
 - **shaders.properties switches** besides `clouds`, `blend.*`,
   `separateAo`, `oldLighting` and `oldHandLight`: `sun`, `moon`,
   `underwaterOverlay`, `vignette`, `alphaTest.*`, `rain.depth`,

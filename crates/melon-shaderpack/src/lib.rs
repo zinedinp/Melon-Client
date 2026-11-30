@@ -5,6 +5,7 @@
 //! Written from the format's public documentation (shaders.properties)
 //! and the GLSL specification, not from any loader's code.
 
+pub mod biomes;
 pub mod blocks;
 pub mod cache;
 pub mod compile;

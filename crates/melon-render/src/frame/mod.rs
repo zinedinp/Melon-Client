@@ -494,6 +494,32 @@ pub struct PackWorld {
     pub cloud_height: f32,
     pub bedrock_level: i32,
     pub height_limit: i32,
+    pub biome: PackBiome,
+}
+
+/// The biome at the eye, as `biome`, `biome_precipitation`, `temperature`
+/// and `rainfall` read it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PackBiome {
+    /// `melon_shaderpack::biomes::id`.
+    pub id: i32,
+    /// `PPT_NONE`, `PPT_RAIN` or `PPT_SNOW`.
+    pub precipitation: i32,
+    /// The biome's temperature and downfall.
+    pub temperature: f32,
+    pub rainfall: f32,
+}
+
+impl Default for PackBiome {
+    /// Plains, as an unloaded chunk reads.
+    fn default() -> Self {
+        Self {
+            id: 1,
+            precipitation: 1,
+            temperature: 0.8,
+            rainfall: 0.4,
+        }
+    }
 }
 
 impl Default for PackWorld {
@@ -522,6 +548,7 @@ impl Default for PackWorld {
             cloud_height: 192.33,
             bedrock_level: -64,
             height_limit: 384,
+            biome: PackBiome::default(),
         }
     }
 }

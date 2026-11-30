@@ -34,7 +34,7 @@ mod vk_check;
 pub use frame::capture::FrameCapture;
 #[cfg(feature = "hdr")]
 pub use frame::capture::HdrCapture;
-pub use frame::{PackId, PackPlayer, PackWorld};
+pub use frame::{PackBiome, PackId, PackPlayer, PackWorld};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};

@@ -222,6 +222,10 @@ pub(crate) fn standard(
     v.insert("bedrockLevel", Value::Int(pack.bedrock_level));
     v.insert("heightLimit", Value::Int(pack.height_limit));
     v.insert("logicalHeightLimit", Value::Int(pack.height_limit));
+    v.insert("biome", Value::Int(pack.biome.id));
+    v.insert("biome_precipitation", Value::Int(pack.biome.precipitation));
+    v.insert("temperature", Value::Float(pack.biome.temperature));
+    v.insert("rainfall", Value::Float(pack.biome.rainfall));
 
     history.model_view = model_view;
     history.projection = projection;
@@ -333,8 +337,11 @@ impl Env for Lookup<'_> {
             .names
             .get(name)
             .or_else(|| self.values.get(name))
-            .copied()?;
-        Some(readable(value))
+            .copied();
+        match value {
+            Some(value) => Some(readable(value)),
+            None => melon_shaderpack::biomes::constant(name).map(expr::Value::Scalar),
+        }
     }
 
     fn smooth(&mut self, index: usize, value: f64, up: f64, down: f64) -> f64 {
@@ -473,6 +480,23 @@ mod tests {
         customs.evaluate(&values, &mut names, (&mut History::default(), 0.05));
         assert_eq!(names["half"], Value::Float(50.0));
         assert_eq!(names["twice"], Value::Int(200));
+    }
+
+    /// BSL's and Complementary's biome checks: `BIOME_*` constants, one
+    /// that 26.3 lacks among them.
+    #[test]
+    fn custom_uniforms_read_biome_constants() {
+        let customs = Customs::new(&[CustomUniform {
+            ty: "float".into(),
+            name: "isSwamp".into(),
+            expression: "if(in(biome, BIOME_SWAMP, BIOME_ICE_CAVES), 1, 0)".into(),
+            variable: false,
+        }]);
+        let mut values = FxHashMap::default();
+        values.insert("biome", Value::Int(6));
+        let mut names = FxHashMap::default();
+        customs.evaluate(&values, &mut names, (&mut History::default(), 0.05));
+        assert_eq!(names["isSwamp"], Value::Float(1.0));
     }
 
     /// Each uniform's `smooth` keeps its own state: Bliss's health (20)
