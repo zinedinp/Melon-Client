@@ -795,7 +795,7 @@ mod tests {
             name: "Steve".to_owned(),
             online: true,
         };
-        let offline = pumpkin::net::offline_uuid("Steve").unwrap();
+        let offline = pumpkin::net::offline_uuid("Steve");
         let data = dir.join("players").join("data");
         let advancements = dir.join("players").join("advancements");
         std::fs::create_dir_all(&data).unwrap();
