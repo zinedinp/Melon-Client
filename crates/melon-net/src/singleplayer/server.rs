@@ -436,9 +436,6 @@ pub fn start(options: Options) -> Result<(IntegratedServer, ClientPipe)> {
     melon_core::instances::ensure_dirs(&options.game_dir);
     pumpkin::data::set_data_dir(melon_base::home::dir().join("cache").join("server"));
     rank_server_threads();
-    if let Err(error) = prepare_new_world(&options) {
-        melon_base::warn!("World data packs not prepared: {error}");
-    }
     if let Err(error) = migrate_offline_host(&options.save_path, &options.host) {
         melon_base::warn!("The host's player data not moved to its account: {error}");
     }
@@ -625,20 +622,6 @@ async fn serve(
     pumpkin.shutdown(&tasks).await;
 }
 
-/// A new world with data packs or experiments gets its `level.dat` before the server starts.
-fn prepare_new_world(options: &Options) -> std::io::Result<()> {
-    let packs = &options.settings.data_packs;
-    if packs.is_empty() || options.save_path.join("level.dat").exists() {
-        return Ok(());
-    }
-    singleplayer::data_packs::prepare_level(&options.save_path, world_seed(options), packs)
-}
-
-/// The seed a new world is generated with.
-fn world_seed(options: &Options) -> i64 {
-    singleplayer::parse_seed(&options.settings.seed).unwrap_or_else(rand::random)
-}
-
 fn is_hardcore(options: &Options) -> bool {
     options.settings.game_mode == singleplayer::WorldCreationMode::Hardcore
 }
@@ -672,6 +655,11 @@ fn basic_config(options: &Options) -> BasicConfiguration {
         use_favicon: false,
         allow_chat_reports: false,
         accepts_transfers: false,
+        // `IntegratedServer.initServer`: `setFlightAllowed(true)`.
+        allow_flight: true,
+        // A new world's packs and experiments (`WorldDataConfiguration`);
+        // Pumpkin derives the feature flags from them.
+        initial_enabled_packs: singleplayer::data_packs::enabled_ids(&options.settings.data_packs),
         ..BasicConfiguration::default()
     }
 }
@@ -775,6 +763,8 @@ mod tests {
         assert_eq!(basic.default_level_name, "saves/world");
         assert_eq!(basic.spawn_protection, 0);
         assert!(!basic.hardcore);
+        assert!(basic.allow_flight);
+        assert_eq!(basic.initial_enabled_packs, ["vanilla"]);
 
         let advanced = advanced_config(&options);
         // Nothing listens until the world is published.

@@ -2,12 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use pumpkin_data::dimension::Dimension;
-use pumpkin_util::world_seed::Seed;
-use pumpkin_world::generation::generator::{GeneratorInit, VanillaGenerator};
-use pumpkin_world::world_info::anvil::{AnvilLevelInfo, LEVEL_DAT_FILE_NAME};
-use pumpkin_world::world_info::{LevelData, WorldInfoWriter};
-
 /// The id Pumpkin always has enabled.
 pub const VANILLA: &str = "vanilla";
 
@@ -73,20 +67,6 @@ pub fn enabled_ids(chosen: &[String]) -> Vec<String> {
         }
     }
     ids
-}
-
-/// Writes the new world's `level.dat` with these packs, as Pumpkin would make it.
-pub fn prepare_level(world_dir: &Path, seed: i64, chosen: &[String]) -> std::io::Result<()> {
-    if chosen.is_empty() || world_dir.join(LEVEL_DAT_FILE_NAME).exists() {
-        return Ok(());
-    }
-    let seed = Seed(seed as u64);
-    let generator = VanillaGenerator::new(seed, Dimension::OVERWORLD);
-    let mut level = LevelData::from_world_generator(seed, &generator);
-    level.data_packs.enabled = enabled_ids(chosen);
-    AnvilLevelInfo
-        .write_world_info(&level, world_dir)
-        .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
 /// Copies a folder's contents into `to` (`Util.copyBetweenDirs`), creating it first.

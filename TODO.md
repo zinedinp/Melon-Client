@@ -3,37 +3,77 @@
 What is open, per crate. Smaller spots stay in the code as
 `// TODO(<area>): …` (`perf`, `parity`, `mods`, `macos`, …), next to what
 they are about; this file holds the plans that span modules or crates.
+How the shader packs work is in `notes/post-and-shaderpacks.md`.
 
-Melon is on majestix-vk 0.4.2 and numerobis 0.7.0.
+Melon is on majestix-vk 0.4.4 and numerobis 0.7.1, and on Pumpkin's
+`mod-zip` branch (`cargo update -p pumpkin-config` follows it).
 
-**Next:** a live check of the post chains on a server with Lumiere, then
-the post work in "Post effects and shader packs".
+**Next:** the shader packs' open uniforms and switches (below), then the
+shadow pass's gaps.
 
 ## melon (the client)
 
-### The crate split
+### Shader packs
 
-What the cut into `crates/` left behind:
+OptiFine/Iris packs run (Bliss, BSL, Complementary, Sildur's, Kuda tried):
+the translator, the cache, Melon Settings, the loading bar, the
+full-screen passes, the gbuffers on every terrain path, the shadow pass,
+custom textures, `blend.*` and `separateAo` are in (`pack/`). A Melon
+shader type (with hardware ray tracing) comes after.
 
-- **Widened visibility.** What was `pub(crate)` in a moved module is `pub`
-  now, so the crates above still reach it. `unreachable_pub` catches only
-  `pub` in private modules (395: 124 in the bin, 108 in melon-render, 76 in
-  melon-world); what a public module exports but no other crate uses needs
-  a search across the crates.
-- **Test helpers outside tests.** Other crates' tests use
-  `util::xorshift`, `Lang::empty`/`from_pairs`, `assets::test_root` and
-  `test_post_chains`, `Chunk::new`, `TranslucentMesh::sorted_quads` and
-  `mesh::quads_of_index_list`, so they are compiled always; a
-  `test-support` feature in dev-dependencies would hide them again.
-- **`game` (22k lines) and `app`** stay one crate. `game`'s meshing and
-  scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
-  its loop and input would be the next cut.
+- **Uniforms that read zero** (logged once per pack, "uniforms read
+  zero"): `biome` and the biome uniforms (Bliss's swamp, jungle, dark
+  forest and storm fog read numeric biome ids; Sildur's `BiomeTemp`),
+  `isNether`, `darknessLightFactor`, `atlasSize`, `velocity`, the previous
+  camera's int/fract parts, `endFlash*`, the `dh*` ones, Iris's
+  `currentRenderedItemId` (items, armour and block items as they draw).
+- **shaders.properties switches** besides `clouds`, `blend.*`,
+  `separateAo`, `oldLighting` and `oldHandLight`: `sun`, `moon`,
+  `underwaterOverlay`, `vignette`, `alphaTest.*`, `rain.depth`,
+  `beacon.beam.depth`, `separateEntityDraws`... The alpha test is
+  vanilla's per category (0.1 where it cuts out).
+- **The shadow pass** (`pack/shadow.rs`) leaves out:
+  - the translucent terrain on the compact multi-draw path (water casts
+    no shadow there; its draws are the camera's);
+  - entities and block entities the camera culled;
+  - `shadowcomp` (compute in the test packs) and shadowcolor flips;
+  - the `shadowTerrain`/`shadowEntities`/`shadowBlockEntities` switches.
+  Its sections are culled on the frame's thread and its terrain drawn one
+  draw per run (CPU time to measure); a GPU test of a known quad's map is
+  still to write.
+- **Draws a pack doesn't see yet**: lines, the glint, crumbling, the water
+  mask and the outline aren't drawn while a pack draws the world.
+- **Ids and light**:
+  - block ids past 239 distinct ones are left out (Complementary has
+    about 400): the meshes carry a byte;
+  - the sentinel-lit draws other than entities and the hand (heads,
+    leads, text displays, the fishing line, crystal beams) push the
+    lightmap's colour, which the prelude reads as levels;
+  - block models drawn as entities (falling blocks, an enderman's block)
+    keep their cardinal shade: their vertices' `face` is a direction,
+    which a model draw can't tell from no shade.
+- **Pack features not read yet**: `flip.*`, `size.buffer.*`, raw custom
+  textures (`.dat` with a format) and resource-location ones, `.mcmeta`
+  filtering (the pack's textures read linear and repeating),
+  `sampler3D`/cube samplers, image load/store, compute and geometry
+  shaders.
+- **Fallbacks**: packs without gbuffers programs (composite only) draw as
+  vanilla; built-in programs for the missing ones.
+- **The 1.17+ matrices** (`modelViewMatrix`, ...) in a fragment stage are
+  the prelude's identity: the fragment prelude sets no matrices.
+- **Aperture packs** (experimental): their loader and backend.
+- **The matrices per frame** (`pack/standard.rs`, `pack/shadow.rs`): the
+  uniforms' matrices and inverses (`gbufferModelView*`,
+  `gbufferProjection*`, `shadowModelView*`, `shadowProjection*`, the
+  prelude's frame block) are built with glam on the CPU each frame and
+  written by name. Check whether numerobis' math calls (SIMD, as
+  `math/simd`) or a helper in the majestix-vk layer (a typed std140 matrix
+  write into the mapped ring) make it cheaper, measured against today's in
+  the bench CSV.
 
-### Post effects and shader packs
+### Post effects
 
-Resource packs' chains run as vanilla runs them; shader packs come in the
-OptiFine/Iris format, a Melon shader type (with hardware ray tracing) after
-that.
+Resource packs' chains run as vanilla runs them; left:
 
 - **The hand's own depth** when chains follow (`integrate3DHudDepth`):
   chains after the hand see only its depth today.
@@ -43,63 +83,7 @@ that.
 - **`gl_VertexIndex` in the pack outline pass** counts from the entity's
   place in the mesh arena; vanilla batches the frame's outlined vertices.
   Lumiere's markers read it.
-- **Shader packs**: reading, the translator, the cache, Melon Settings,
-  the loading bar over the kept frame, the full-screen passes and the
-  gbuffers (terrain on every path, water, sky, entities, clouds, the
-  hand), the shadow pass, with the standard and custom uniforms are in
-  (`pack/`); the shadow pass not seen in the game yet. Left, in order:
-  - ids left: Iris's `currentRenderedItemId` (items, armour and block
-    items as they draw);
-  - block ids past 239 distinct ones are left out (Complementary has
-    about 400): the meshes carry a byte;
-  - uniforms not given yet read zero (logged once per pack: "uniforms
-    read zero"): `biome` and the biome uniforms (Bliss's swamp, jungle,
-    dark forest and storm fog read numeric biome ids), `darknessLightFactor`, `atlasSize`, `velocity`, the previous camera's
-    int/fract parts, `endFlash*`, the `dh*` ones;
-  - light levels: entities and the hand push their block and sky levels
-    (`PackId::Entity`, `PackId::Lit`); the other sentinel-lit draws
-    (heads, leads, text displays, the fishing line, crystal beams) still
-    push the lightmap's colour, which the prelude reads as levels;
-  - the 1.17+ matrices (`modelViewMatrix`, ...) in a fragment stage are
-    the prelude's identity: the fragment prelude sets no matrices;
-  - block models drawn as entities (falling blocks, the block an
-    enderman carries) keep their cardinal shade under a pack: their
-    vertices' `face` is a direction, which a model draw can't tell from
-    no shade;
-  - lines, the glint, crumbling, the water mask and the outline aren't
-    drawn while a pack draws the world;
-  - shaders.properties' switches besides `clouds`, `blend.*`,
-    `separateAo`, `oldLighting`, `oldHandLight` (`sun`, `moon`,
-    `underwaterOverlay`, `vignette`, `alphaTest.*`, `rain.depth`,
-    `beacon.beam.depth`, `separateEntityDraws`...) aren't applied yet;
-    the alpha test is vanilla's per category (0.1 where it cuts out);
-  - packs without gbuffers programs (composite only) draw as vanilla:
-    built-in fallbacks for missing programs;
-  - the shadow pass (`pack/shadow.rs`, S7) leaves out: the translucent
-    terrain on the compact multi-draw path (water casts no shadow
-    there; its draws are the camera's), entities and block entities
-    the camera culled, `shadowcomp` (compute in the test packs) and
-    shadowcolor flips, the `shadowTerrain`/`shadowEntities`/
-    `shadowBlockEntities` switches; its sections are
-    culled on the frame's thread and its terrain drawn one draw per run
-    (CPU time to measure); a GPU test of a known quad's map is still to
-    write;
-  - `flip.*`, `size.buffer.*`, raw custom textures (`.dat` with a
-    format) and resource-location ones, `.mcmeta` filtering (the pack's
-    textures read linear and repeating), `sampler3D`/cube samplers,
-    image load/store, compute and geometry shaders;
-  - majestix 0.4.4 (specialization constants) and numerobis 0.7.1
-    (`Capability::IndependentBlend`) are the local checkouts
-    (`[patch.crates-io]`) until they are published;
-  - Aperture packs (experimental): their loader and backend.
-  - **The matrices per frame** (`pack/standard.rs`, `pack/shadow.rs`):
-    the uniforms' matrices and inverses (`gbufferModelView*`,
-    `gbufferProjection*`, `shadowModelView*`, `shadowProjection*`, the
-    prelude's frame block) are built with glam on the CPU each frame and
-    written by name. Check whether numerobis' math calls (SIMD, as
-    `math/simd`) or a helper in the majestix-vk layer (a typed std140
-    matrix write into the mapped ring) make it cheaper, measured
-    against today's in the bench CSV.
+- **A live check** of the chains on a server with Lumiere.
 
 ### Light and sky
 
@@ -154,7 +138,25 @@ RSS is the whole process; the segment heap gives freed memory back.
 - **The integrated server** (~450-520 MiB of heap) grows while terrain
   generates; Pumpkin's side, not Melon's.
 
-### Vulkan leftovers
+### The crate split
+
+What the cut into `crates/` left behind:
+
+- **Widened visibility.** What was `pub(crate)` in a moved module is `pub`
+  now, so the crates above still reach it. `unreachable_pub` catches only
+  `pub` in private modules (395: 124 in the bin, 108 in melon-render, 76 in
+  melon-world); what a public module exports but no other crate uses needs
+  a search across the crates.
+- **Test helpers outside tests.** Other crates' tests use
+  `util::xorshift`, `Lang::empty`/`from_pairs`, `assets::test_root` and
+  `test_post_chains`, `Chunk::new`, `TranslucentMesh::sorted_quads` and
+  `mesh::quads_of_index_list`, so they are compiled always; a
+  `test-support` feature in dev-dependencies would hide them again.
+- **`game` (22k lines) and `app`** stay one crate. `game`'s meshing and
+  scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
+  its loop and input would be the next cut.
+
+### Vulkan
 
 Everything after `Device::adopt` goes through majestix-vk. Outside the
 bring-up (loader, instance, device, probe, debug callback) `unsafe` is
@@ -164,6 +166,14 @@ left where SPIR-V is vouched for (`built_shader!` for the build script's,
 
 - **The GPU tests** read textures back with a raw copy: textures lack
   `TRANSFER_SRC`, which majestix checks, and only the test would need it.
+- **Paths not taken yet.** `features::GAME` asks for six capabilities;
+  each of these would add a path beside the 1.0 one:
+  - dynamic rendering (majestix-vk's passes take it when the plan has it;
+    `GAME` doesn't ask for it);
+  - host image copy (`VK_EXT_host_image_copy`): texture uploads without
+    the staging buffer and its copy;
+  - push descriptors, descriptor indexing, buffer device addresses: the
+    per-draw sets and bindless (see majestix-vk's "Later").
 
 ### Code audit leftovers
 
@@ -196,18 +206,6 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
 
-### Vulkan paths not taken yet
-
-`features::GAME` asks for six capabilities; these others would each add a
-path beside the 1.0 one:
-
-- **Dynamic rendering.** majestix-vk's passes take it when the plan has it;
-  `GAME` doesn't ask for it.
-- **Host image copy** (`VK_EXT_host_image_copy`): texture uploads without
-  the staging buffer and its copy.
-- **Push descriptors, descriptor indexing, buffer device addresses**: the
-  per-draw sets and bindless (see majestix-vk's "Later").
-
 ### Lints, tests, CI
 
 - **`clippy::pedantic`**, as majestix-vk and keinbonus have it. Shared lints
@@ -231,34 +229,21 @@ path beside the 1.0 one:
 
 What Melon's renderer needs from it, most important first.
 
-### Queries
-
-- **`copy_query_pool_results`**, for results read on the GPU.
-
-### Descriptor sets
-
-- **Sets naming the host's images.** `Descriptor` takes majestix-vk's own
-  `ImageView` and `Sampler`; a raw view can't be adopted.
-- **Texel buffers and immutable samplers.** `create_descriptor_set` panics
-  on `*_TEXEL_BUFFER` (no buffer views yet), and `Binding` has no immutable
-  samplers.
-- **More than four dynamic buffers in a set** panic; the limits are kept
-  inline in the `Copy` handle.
-
-### Pipelines
-
-- **Specialization constants, tessellation and geometry stages,
-  multisampled pipelines with sample shading**: `Graphics` has none.
-
-### Swapchain
-
-- **`VK_EXT_swapchain_maintenance1`** present fences, so a recreate no
-  longer waits for the device to go idle.
-
-### Memory
-
-- **Defragmentation.** Blocks are freed when empty, never compacted.
-- **Priorities changed later** (`VK_EXT_pageable_device_local_memory`'s
+- **Queries**: `copy_query_pool_results`, for results read on the GPU.
+- **Descriptor sets**:
+  - sets naming the host's images: `Descriptor` takes majestix-vk's own
+    `ImageView` and `Sampler`; a raw view can't be adopted;
+  - texel buffers and immutable samplers: `create_descriptor_set` panics
+    on `*_TEXEL_BUFFER` (no buffer views yet), and `Binding` has no
+    immutable samplers;
+  - more than four dynamic buffers in a set panic; the limits are kept
+    inline in the `Copy` handle.
+- **Pipelines**: tessellation and geometry stages, multisampled pipelines
+  with sample shading (a pack's geometry shaders need the stage).
+- **Swapchain**: `VK_EXT_swapchain_maintenance1` present fences, so a
+  recreate no longer waits for the device to go idle.
+- **Memory**: defragmentation (blocks are freed when empty, never
+  compacted); priorities changed later (`VK_EXT_pageable_device_local_memory`'s
   `vkSetDeviceMemoryPriorityEXT`): a far mesh block lowered.
 
 ### Later
@@ -279,10 +264,33 @@ Melon calls none of these today.
 - **CI** with lavapipe or SwiftShader for the GPU tests, and a benchmark of
   the liveness check's cost per command.
 
+## numerobis
+
+- **Timeline semaphores**, routed by the plan like the barriers: majestix's
+  `Frames` waits on fences, submits signal binary semaphores only.
+- **Generated wrappers for the remaining calls**: `scripts/gen-vulkan.py`
+  writes them into majestix's `src/generated.rs` from the same `vk.xml` pass
+  (each command's parent handle and its `externsync` parameters).
+- **The copy bounds** (`format::copy_end`) are data plus logic too and could
+  move beside `format::block` once a second host needs them.
+- **Image layouts between passes** stay the host's job (correctness, not
+  memory safety); a declarative pass list (which pass reads and writes
+  what) could derive them later.
+
 ## Pumpkin (the integrated server)
 
 Where the fork differs from a vanilla server. Melon follows vanilla, so
-these are fixed in Pumpkin, not worked around in Melon.
+these are fixed in Pumpkin (the `mod-zip` checkout), not worked around in
+Melon, and carried upstream from there.
+
+### Fixed in `mod-zip`, to carry upstream
+
+- **A loaded burning entity shows no fire** (`Entity::read_nbt`): it stored
+  `HasVisualFire` without setting the shared on-fire flag, and
+  `set_on_fire` only sends a change, so clients never saw the fire of an
+  entity that burned when its chunk was saved.
+
+### Open
 
 - **Button clicks reach the presser.** `ButtonBlock::press` plays its
   click with `play_block_sound` for everyone; vanilla's `ButtonBlock.playSound`
@@ -314,16 +322,3 @@ these are fixed in Pumpkin, not worked around in Melon.
     mostly zeroes too: check which chunk saves pass `sync: false`.
   - Vanilla: `NbtIo.writeCompressed` to a temporary file, then
     `Util.safeReplaceFile`, which keeps the old file as `_old`.
-
-## numerobis
-
-- **Timeline semaphores**, routed by the plan like the barriers: majestix's
-  `Frames` waits on fences, submits signal binary semaphores only.
-- **Generated wrappers for the remaining calls**: `scripts/gen-vulkan.py`
-  writes them into majestix's `src/generated.rs` from the same `vk.xml` pass
-  (each command's parent handle and its `externsync` parameters).
-- **The copy bounds** (`format::copy_end`) are data plus logic too and could
-  move beside `format::block` once a second host needs them.
-- **Image layouts between passes** stay the host's job (correctness, not
-  memory safety); a declarative pass list (which pass reads and writes
-  what) could derive them later.
