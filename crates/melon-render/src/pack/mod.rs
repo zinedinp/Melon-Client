@@ -200,6 +200,8 @@ struct Own {
     separate_ao: bool,
     /// Whether the uniforms nothing gives were logged.
     unfilled_logged: bool,
+    /// shaders.properties' `sun`, `vignette`, `shadowEntities`, ...
+    switches: melon_shaderpack::ir::Switches,
     /// The full-screen programs still to build, a few each frame ([`PackGpu::build`]).
     pending: VecDeque<(usize, Vec<vk::Format>)>,
     /// How many there were.
@@ -462,6 +464,7 @@ impl PackGpu {
             old_hand_light: pack.property("oldHandLight") != Some("false"),
             separate_ao: pack.property("separateAo") == Some("true"),
             unfilled_logged: false,
+            switches: pack.switches(),
             jobs,
             pending,
             cache: setup.cache,
@@ -1284,6 +1287,12 @@ impl crate::Renderer {
     /// pack, or one without `block.properties`).
     pub fn pack_blocks(&self) -> Option<Arc<melon_world::terrain::PackBlocks>> {
         self.pack.as_ref()?.pack_blocks()
+    }
+
+    /// The switches of the pack drawing the world (`vignette`,
+    /// `underwaterOverlay`, ...); `None`: no pack draws it.
+    pub fn pack_switches(&self) -> Option<melon_shaderpack::ir::Switches> {
+        self.pack_world()?.switches()
     }
 
     /// Whether a shader pack draws the world.

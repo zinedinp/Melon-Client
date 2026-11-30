@@ -37,12 +37,19 @@ impl InWorld {
         config: &Config,
         font: DebugFont<'_>,
     ) -> (SceneFrame, RenderStats) {
-        let view = self.frame_view(assets, aspect, now, config, renderer.block_gain());
+        let view = self.frame_view(
+            assets,
+            aspect,
+            now,
+            config,
+            (renderer.block_gain(), renderer.pack_switches()),
+        );
         self.profiler.mark("view");
         let cull::Culled {
             chunks,
             block_entities,
             entities: visible,
+            shadow_entities,
             leads,
             heads,
             own_visible,
@@ -55,6 +62,7 @@ impl InWorld {
             entities::EntityInput {
                 view: &view,
                 visible: &visible,
+                shadow_only: &shadow_entities,
                 leads,
                 heads,
                 block_entities,
@@ -95,7 +103,10 @@ impl InWorld {
         let sky = self.sky_layer(renderer, assets, &view, config, aspect);
         self.profiler.mark("sky");
         let pack = self.pack_world(&view, config);
-        let shadow = self.shadow_sections(renderer, &view, pack.sun_angle);
+        let mut shadow = self.shadow_sections(renderer, &view);
+        if let Some(shadow) = &mut shadow {
+            shadow.entities.append(&mut layer.shadow_draws);
+        }
         self.profiler.mark("shadow");
 
         let stats = RenderStats {

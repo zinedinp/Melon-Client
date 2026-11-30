@@ -970,6 +970,7 @@ impl LevelMeshes {
         out.chunks.clear();
         out.cutout.clear();
         out.translucent.clear();
+        out.entities.clear();
         let frame = CullFrame {
             culler,
             cull: culler.section_cull(),

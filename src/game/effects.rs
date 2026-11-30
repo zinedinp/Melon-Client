@@ -181,7 +181,7 @@ impl InWorld {
         assets: &WorldResources,
         look: &FrameEnvironment,
         partial: f32,
-        vignette: bool,
+        (vignette, underwater): (bool, bool),
         first_person: bool,
         effect_scale: f64,
     ) -> ScreenEffects {
@@ -211,7 +211,7 @@ impl InWorld {
         }
         if first_person && !spectator {
             effects.wall = self.view_blocking_sprite(assets);
-            if look.fog_type == FogType::Water {
+            if underwater && look.fog_type == FogType::Water {
                 let eye = self.player.tick_eye().floor().as_ivec3();
                 let (block, sky) = self.level.light_at(eye.x, eye.y, eye.z);
                 let raw = raw_brightness(block, sky, look.atmosphere.sky_light_level);

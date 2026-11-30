@@ -338,14 +338,32 @@ impl Renderer {
                 ],
             )
         };
+        let switches = self
+            .pack_switches_drawing()
+            .unwrap_or_else(|| melon_shaderpack::ir::Switches::of(&[]));
+        let terrain_on = if translucent {
+            switches.shadow_translucent
+        } else {
+            switches.shadow_terrain
+        };
         self.recording.layer.set(layer);
-        for &draws in terrain {
-            self.draw_terrain_layer(ip, world, draws, (view, &light), None, true);
+        if terrain_on {
+            for &draws in terrain {
+                self.draw_terrain_layer(ip, world, draws, (view, &light), None, true);
+            }
         }
         self.recording.layer.set(RenderLayer::Entities);
         let mut bound = None;
-        for entity in scene.entities.iter().filter(|e| {
-            e.layer == RenderLayer::Entities && (e.blend != Blending::Opaque) == translucent
+        for entity in scene.entities.iter().chain(&shadow.entities).filter(|e| {
+            e.layer == RenderLayer::Entities
+                && (e.blend != Blending::Opaque) == translucent
+                && match e.pack {
+                    crate::PackId::BlockEntities => switches.shadow_block_entities,
+                    crate::PackId::Entity { kind: "player", .. } => {
+                        switches.shadow_entities || switches.shadow_player
+                    }
+                    _ => switches.shadow_entities,
+                }
         }) {
             let block_entities = entity.pack == crate::PackId::BlockEntities;
             if self.recording.block_entities.replace(block_entities) != block_entities {
@@ -502,8 +520,15 @@ impl Renderer {
         };
         let clear = self.depth_clear();
         ip.set_viewport(0, &[viewport((clear, clear))]);
+        let switches = self.pack_switches_drawing();
         for body in &sky.celestials {
-            if self.bind_sky_pass(ip, body.atlas, (body.kind, body.part)) {
+            let shown = switches.is_none_or(|s| match body.part {
+                crate::SkyPart::Sun => s.sun,
+                crate::SkyPart::Moon => s.moon,
+                crate::SkyPart::Stars => s.stars,
+                _ => true,
+            });
+            if shown && self.bind_sky_pass(ip, body.atlas, (body.kind, body.part)) {
                 self.draw_world_mesh(
                     ip,
                     body.mesh,
@@ -638,6 +663,14 @@ impl Renderer {
                 mode,
                 self.recording.block_entities.get(),
             ));
+    }
+
+    /// The switches of the pack whose gbuffers or shadow pass is open.
+    pub(crate) fn pack_switches_drawing(&self) -> Option<melon_shaderpack::ir::Switches> {
+        self.pack
+            .as_ref()
+            .filter(|p| p.drawing())
+            .and_then(crate::pack::PackGpu::switches)
     }
 
     /// Whether a shader pack's shadow pass is open.

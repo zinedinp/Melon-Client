@@ -8,8 +8,8 @@ How the shader packs work is in `notes/post-and-shaderpacks.md`.
 Melon is on majestix-vk 0.4.4 and numerobis 0.7.1, and on Pumpkin's
 `mod-zip` branch (`cargo update -p pumpkin-config` follows it).
 
-**Next:** the shader packs' open uniforms and switches (below), then the
-shadow pass's gaps.
+**Next:** the shader packs' shadow pass gaps (below), then the draws a
+pack doesn't see yet.
 
 ## melon (the client)
 
@@ -18,7 +18,10 @@ shadow pass's gaps.
 OptiFine/Iris packs run (Bliss, BSL, Complementary, Sildur's, Kuda tried):
 the translator, the cache, Melon Settings, the loading bar, the
 full-screen passes, the gbuffers on every terrain path, the shadow pass,
-custom textures, `blend.*` and `separateAo` are in (`pack/`). A Melon
+custom textures and shaders.properties' switches (`clouds`, `blend.*`,
+`alphaTest.*`, `sun`/`moon`/`stars`, `vignette`, `underwaterOverlay`,
+`rain.depth`, the `shadow*` ones, `separateAo`, `oldLighting`,
+`oldHandLight`) are in (`pack/`). A Melon
 shader type (with hardware ray tracing) comes after.
 
 - **Uniforms that read zero** (logged once per pack, "uniforms read
@@ -35,20 +38,27 @@ shader type (with hardware ray tracing) comes after.
   (`melon-shaderpack/src/biomes.rs`); Bliss writes the numbers of an
   older list (dark forest 11 is dappled forest now), so its swamp and
   mangrove match, its dark forest, jungle and snow storm ids don't.
-- **shaders.properties switches** besides `clouds`, `blend.*`,
-  `separateAo`, `oldLighting` and `oldHandLight`: `sun`, `moon`,
-  `underwaterOverlay`, `vignette`, `alphaTest.*`, `rain.depth`,
-  `beacon.beam.depth`, `separateEntityDraws`... The alpha test is
-  vanilla's per category (0.1 where it cuts out).
+- **shaders.properties switches** not read: `beacon.beam.depth`,
+  `separateEntityDraws` (Bliss), `frustum.culling` (BSL turns it off),
+  `shadow.culling`, `particles.ordering`, `dynamicHandLight`. Taken in
+  part:
+  - `alphaTest.*` only as `GREATER`/`GEQUAL` or off (the pipelines' alpha
+    test is a `>` against a specialization constant); without one the
+    test is vanilla's per category (0.1 where it cuts out);
+  - `shadowPlayer` keeps every player in the shadow pass, Iris only the
+    local one.
 - **The shadow pass** (`pack/shadow.rs`) leaves out:
   - the translucent terrain on the compact multi-draw path (water casts
-    no shadow there; its draws are the camera's);
-  - entities and block entities the camera culled;
-  - `shadowcomp` (compute in the test packs) and shadowcolor flips;
-  - the `shadowTerrain`/`shadowEntities`/`shadowBlockEntities` switches.
-  Its sections are culled on the frame's thread and its terrain drawn one
-  draw per run (CPU time to measure); a GPU test of a known quad's map is
-  still to write.
+    no shadow there; its draws are the camera's). A compact mesh draws
+    only as the GPU culling's indirect runs, which hold the camera's
+    sections: the shadow pass needs runs of its own;
+  - block entities the camera culled (their merged mesh is the camera's);
+    entities it culled are drawn (`ShadowDraw::entities`);
+  - the own body in first person (Iris draws it with `shadowPlayer`);
+  - `shadowcomp` (compute in the test packs) and shadowcolor flips.
+  Its sections and entities are culled on the frame's thread and its
+  terrain drawn one draw per run (CPU time to measure); a GPU test of a
+  known quad's map is still to write.
 - **Draws a pack doesn't see yet**: lines, the glint, crumbling, the water
   mask and the outline aren't drawn while a pack draws the world.
 - **Ids and light**:

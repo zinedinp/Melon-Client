@@ -304,7 +304,7 @@ pub(crate) struct Build<'a> {
     /// The pass's attachments; the program writes its targets'.
     pub attachments: &'a [Attachment],
     pub cache: Option<PipelineCache>,
-    /// shaders.properties, for `blend.*`.
+    /// shaders.properties, for `blend.*`, `alphaTest.*` and `rain.depth`.
     pub pack: &'a melon_shaderpack::ir::CompiledPack,
 }
 
@@ -584,8 +584,10 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
         );
     }
     let (cull, depth, blend) = mode_parts(key.mode);
+    // `rain.depth=true`: rain and snow write depth.
+    let rain_depth = key.mode == Mode::Weather && build.pack.switches().rain_depth;
     let depth = (depth.depth_test_enable != 0).then(|| DepthTest {
-        write: depth.depth_write_enable != 0,
+        write: depth.depth_write_enable != 0 || rain_depth,
         compare: forward(depth.depth_compare_op),
     });
     let targets = &program.targets;
@@ -632,7 +634,12 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
             return Err(e.into());
         }
     };
-    let constants = [(0, alpha_reference(key.mode).to_bits())];
+    // `alphaTest.<program>` over the category's.
+    let alpha = build
+        .pack
+        .alpha_test(&program.name)
+        .unwrap_or_else(|| alpha_reference(key.mode));
+    let constants = [(0, alpha.to_bits())];
     // The prelude's `_m_shadow`: the shadow camera's matrices.
     let vertex_constants: &[(u32, u32)] = if shadow { &[(1, 1)] } else { &[] };
     let mut desc = Graphics::new(

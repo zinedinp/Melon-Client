@@ -151,6 +151,79 @@ impl CustomTexture {
     }
 }
 
+/// shaders.properties' switches ([`CompiledPack::switches`]): each on
+/// unless the pack turns it off, `rain.depth` and `shadowPlayer` off
+/// unless it turns them on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    /// The sky's sun, moon and stars.
+    pub sun: bool,
+    pub moon: bool,
+    pub stars: bool,
+    /// Vanilla's vignette and underwater overlay on the screen.
+    pub vignette: bool,
+    pub underwater_overlay: bool,
+    /// Rain and snow write depth.
+    pub rain_depth: bool,
+    /// What the shadow pass draws; `shadow_player`: players even without
+    /// the entities.
+    pub shadow_terrain: bool,
+    pub shadow_translucent: bool,
+    pub shadow_entities: bool,
+    pub shadow_block_entities: bool,
+    pub shadow_player: bool,
+}
+
+impl Switches {
+    /// Read from shaders.properties' entries.
+    pub fn of(properties: &[(String, String)]) -> Self {
+        let switch = |key| match property(properties, key)? {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        };
+        let on = |key| switch(key) != Some(false);
+        Self {
+            sun: on("sun"),
+            moon: on("moon"),
+            stars: on("stars"),
+            vignette: on("vignette"),
+            underwater_overlay: on("underwaterOverlay"),
+            rain_depth: switch("rain.depth") == Some(true),
+            shadow_terrain: on("shadowTerrain"),
+            shadow_translucent: on("shadowTranslucent"),
+            shadow_entities: on("shadowEntities"),
+            shadow_block_entities: on("shadowBlockEntities"),
+            shadow_player: switch("shadowPlayer") == Some(true),
+        }
+    }
+}
+
+/// The last entry `key` of shaders.properties' `properties`.
+fn property<'a>(properties: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    properties
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.trim())
+}
+
+/// An `alphaTest.*` value: `false`/`off` (-1), or `GREATER`/`GEQUAL` and
+/// the reference, as the `>` test Melon's pipelines take.
+fn alpha_test(value: &str) -> Option<f32> {
+    if matches!(value, "false" | "off") {
+        return Some(-1.0);
+    }
+    let (func, reference) = value.split_once(char::is_whitespace)?;
+    let reference: f32 = reference.trim().parse().ok()?;
+    match func {
+        "GREATER" => Some(reference),
+        // `>=` as `>` the next float down.
+        "GEQUAL" => Some(reference.next_down()),
+        _ => None,
+    }
+}
+
 /// shaders.properties' `clouds=`: vanilla's clouds as the pack wants them,
 /// over the player's setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,11 +277,7 @@ impl CompiledPack {
 
     /// shaders.properties' entry `key`, the last one when it repeats.
     pub fn property(&self, key: &str) -> Option<&str> {
-        self.properties
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.trim())
+        property(&self.properties, key)
     }
 
     /// `clouds=`; `None`: the player's setting.
@@ -219,6 +288,18 @@ impl CompiledPack {
             "fancy" => Some(Clouds::Fancy),
             _ => None,
         }
+    }
+
+    /// The switches Melon follows besides `clouds`, `blend.*` and
+    /// `alphaTest.*`.
+    pub fn switches(&self) -> Switches {
+        Switches::of(&self.properties)
+    }
+
+    /// `alphaTest.<program>`: the reference a fragment's alpha has to
+    /// pass, -1 for none; `None`: unset, or a test Melon can't take.
+    pub fn alpha_test(&self, program: &str) -> Option<f32> {
+        alpha_test(self.property(&format!("alphaTest.{program}"))?)
     }
 
     /// Whether a program samples `watershadow` (which moves `shadow`).
@@ -243,5 +324,43 @@ impl CompiledPack {
                 .iter()
                 .fold(0, |mask, &t| mask | 1 << flip::key(shadow, t))
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn switches_stay_on_unless_turned_off() {
+        let all = Switches::of(&[]);
+        assert!(all.sun && all.vignette && all.shadow_entities);
+        assert!(!all.rain_depth && !all.shadow_player);
+        let set = Switches::of(&entries(&[
+            ("vignette", "false"),
+            ("sun", "false"),
+            ("sun", "true"),
+            ("shadowEntities", "false"),
+            ("shadowPlayer", "true"),
+            ("rain.depth", "true"),
+        ]));
+        assert!(!set.vignette && set.sun, "the last entry counts");
+        assert!(!set.shadow_entities && set.shadow_player && set.rain_depth);
+    }
+
+    #[test]
+    fn alpha_tests_as_a_greater_reference() {
+        assert_eq!(alpha_test("GREATER 0.1"), Some(0.1));
+        assert_eq!(alpha_test("false"), Some(-1.0));
+        assert_eq!(alpha_test("off"), Some(-1.0));
+        assert!(alpha_test("GEQUAL 0.5").is_some_and(|r| r < 0.5 && r > 0.499));
+        assert_eq!(alpha_test("LESS 0.5"), None);
+        assert_eq!(alpha_test("GREATER x"), None);
     }
 }

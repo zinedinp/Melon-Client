@@ -78,6 +78,9 @@ pub struct ShadowDraw {
     pub chunks: Vec<ChunkDraw>,
     pub cutout: Vec<ChunkDraw>,
     pub translucent: Vec<ChunkDraw>,
+    /// The entities only the shadow camera sees (the camera culled them),
+    /// drawn in the shadow pass alone.
+    pub entities: Vec<EntityDraw>,
 }
 
 /// Rain or snow: the texture's drop streaks (`template`, static) drawn once

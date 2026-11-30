@@ -10,6 +10,7 @@ use melon_render::{MeshId, Renderer};
 use melon_settings::options::Config;
 use melon_world::culling::{Culler, occlusion};
 use melon_world::dimension::Skybox;
+use melon_world::entity::kind::EntityKind;
 use melon_world::entity::leash::Lead;
 use melon_world::fog::FogType;
 
@@ -25,6 +26,8 @@ pub(super) struct Culled {
     pub chunks: VisibleChunks,
     pub block_entities: [Option<(MeshId, IVec3)>; 2],
     pub entities: Vec<i32>,
+    /// The entities only a shader pack's shadow camera sees.
+    pub shadow_entities: Vec<i32>,
     pub leads: Vec<(i32, Lead)>,
     pub heads: Vec<[i32; 3]>,
     /// The own body is in the frustum (it is only drawn in third person).
@@ -32,18 +35,14 @@ pub(super) struct Culled {
 }
 
 impl InWorld {
-    /// What a shader pack's shadow pass draws of the terrain: the sections
-    /// in its camera's view (no fog, no cave culling: a shadow falls from
-    /// what the eye can't see). `None` without a shadow pass.
-    pub(super) fn shadow_sections(
-        &mut self,
-        renderer: &Renderer,
-        view: &FrameView,
-        sun_angle: f32,
-    ) -> Option<melon_render::ShadowDraw> {
+    /// A shader pack's shadow camera as a culler: no fog, no cave culling
+    /// (a shadow falls from what the eye can't see). `None` without a
+    /// shadow pass.
+    fn shadow_culler(&self, renderer: &Renderer, view: &FrameView) -> Option<Culler<'static>> {
         let eye = view.camera.position;
+        let sun_angle = view.look.atmosphere.day.sun_angle;
         let culling = renderer.pack_shadow_culling(eye, sun_angle)?;
-        let culler = Culler::new(
+        Some(Culler::new(
             melon_world::culling::frustum::Frustum::from_view_projection(culling),
             None,
             eye,
@@ -52,8 +51,48 @@ impl InWorld {
                 occlusion: false,
                 ..Default::default()
             },
-        );
+        ))
+    }
+
+    /// What a shader pack's shadow pass draws of the terrain: the sections
+    /// in its camera's view. `None` without a shadow pass.
+    pub(super) fn shadow_sections(
+        &mut self,
+        renderer: &Renderer,
+        view: &FrameView,
+    ) -> Option<melon_render::ShadowDraw> {
+        let culler = self.shadow_culler(renderer, view)?;
         Some(self.meshes.shadow_sections(&culler))
+    }
+
+    /// The entities the shadow camera sees and the camera's `seen` lacks,
+    /// while the shadow pass draws entities (`shadowEntities`, or players
+    /// for `shadowPlayer`).
+    fn shadow_entities(&self, renderer: &Renderer, view: &FrameView, seen: &[i32]) -> Vec<i32> {
+        let Some(switches) = renderer.pack_switches() else {
+            return Vec::new();
+        };
+        if !switches.shadow_entities && !switches.shadow_player {
+            return Vec::new();
+        }
+        let Some(culler) = self.shadow_culler(renderer, view) else {
+            return Vec::new();
+        };
+        let mut ids =
+            crate::game::entities::visible_entities(&self.entities, &culler, view.partial, |pos| {
+                self.meshes.section_compiled(pos)
+            });
+        let mut seen = seen.to_vec();
+        seen.sort_unstable();
+        ids.retain(|id| {
+            seen.binary_search(id).is_err()
+                && (switches.shadow_entities
+                    || self
+                        .entities
+                        .get(*id)
+                        .is_some_and(|e| e.kind == EntityKind::Player))
+        });
+        ids
     }
 
     /// Culls the level against the camera, fog and cave occlusion.
@@ -143,10 +182,13 @@ impl InWorld {
             let (min, max) = self.player.render_bounds();
             culler.sees_entity(min, max)
         };
+        // After the camera's culler, which holds the cave mask.
+        let shadow_entities = self.shadow_entities(renderer, view, &entities);
         Culled {
             chunks,
             block_entities,
             entities,
+            shadow_entities,
             leads,
             heads,
             own_visible,

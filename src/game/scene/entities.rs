@@ -19,6 +19,8 @@ use melon_world::player::ArmPoses;
 pub(super) struct EntityInput<'a> {
     pub view: &'a FrameView,
     pub visible: &'a [i32],
+    /// Entities for the shader pack's shadow pass alone.
+    pub shadow_only: &'a [i32],
     pub leads: Vec<(i32, Lead)>,
     pub heads: Vec<[i32; 3]>,
     pub block_entities: [Option<(MeshId, IVec3)>; 2],
@@ -34,6 +36,8 @@ pub(super) struct EntityLayer {
     pub glowing: Vec<(usize, [u8; 3])>,
     /// Entities drawn, the own body included.
     pub drawn: usize,
+    /// The draws of [`EntityInput::shadow_only`].
+    pub shadow_draws: Vec<EntityDraw>,
 }
 
 impl InWorld {
@@ -46,6 +50,7 @@ impl InWorld {
         let EntityInput {
             view,
             visible,
+            shadow_only,
             leads,
             heads,
             block_entities,
@@ -73,6 +78,18 @@ impl InWorld {
         }
         let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
+        let mut shadow_draws = Vec::new();
+        if !shadow_only.is_empty() {
+            let mut unseen = Vec::new();
+            self.entity_draws(
+                renderer,
+                assets,
+                shadow_only,
+                frame,
+                &mut shadow_draws,
+                &mut unseen,
+            );
+        }
         self.pickup_draws(assets, partial, params, &mut draws);
         self.head_draws(assets, &heads, params, &mut draws);
         self.lead_draws(renderer, assets, visible, leads, frame, &mut draws);
@@ -141,6 +158,7 @@ impl InWorld {
             draws,
             glowing,
             drawn,
+            shadow_draws,
         }
     }
 

@@ -539,6 +539,11 @@ impl PackGpu {
         self.gbuffers()?.drawing(d, slot, phase)
     }
 
+    /// shaders.properties' switches; `None` before the pack is set up.
+    pub fn switches(&self) -> Option<melon_shaderpack::ir::Switches> {
+        Some(self.own.as_ref()?.switches)
+    }
+
     /// Whether the shadow pass is open.
     pub fn drawing_shadow(&self) -> bool {
         self.drawing
