@@ -3,7 +3,7 @@
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::font::LINE_HEIGHT;
 use crate::widgets::button::Button;
-use crate::widgets::layout::{BUTTON_H, SPACING};
+use crate::widgets::layout::{BUTTON_H, SPACING, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Label, Ui};
 
@@ -15,6 +15,9 @@ const WRAP_MARGIN: f32 = 50.0;
 /// What a button does when clicked.
 pub type Choice = Box<dyn FnMut(&ScreenContext) -> ScreenAction>;
 
+/// The copy button's id, apart from the row's indices.
+const COPY: usize = usize::MAX;
+
 pub struct DialogScreen {
     paragraphs: Vec<(Label, [f32; 4])>,
     /// The paragraphs wrapped for the current width and language.
@@ -22,6 +25,8 @@ pub struct DialogScreen {
     /// The buttons, by their index in `choices`.
     widgets: WidgetSet<usize>,
     choices: Vec<Choice>,
+    /// What the button under the text copies (not in vanilla's).
+    copy: Option<String>,
     width: f32,
 }
 
@@ -32,8 +37,30 @@ impl DialogScreen {
             lines: Vec::new(),
             widgets: WidgetSet::new(),
             choices: Vec::new(),
+            copy: None,
             width: 0.0,
         }
+    }
+
+    /// Adds a button under the text that puts `text` on the clipboard: an
+    /// error to paste into a report.
+    pub fn copyable(mut self, text: impl Into<String>) -> Self {
+        self.copy = Some(text.into());
+        self.widgets = self.widgets.with_button(
+            COPY,
+            Button::sized("melon.copyError", WIDE_BUTTON_W, BUTTON_H),
+        );
+        self
+    }
+
+    /// The copy button was clicked: the text to the clipboard, the label
+    /// says so.
+    fn copy_clicked(&mut self) -> ScreenAction {
+        let Some(text) = self.copy.clone() else {
+            return ScreenAction::None;
+        };
+        self.widgets.button_mut(COPY).label = "melon.copied".into();
+        ScreenAction::Clipboard(text)
     }
 
     /// Adds a paragraph of text.
@@ -59,6 +86,9 @@ impl DialogScreen {
 
     fn choose(&mut self, index: usize, ctx: &ScreenContext) -> ScreenAction {
         ctx.click();
+        if index == COPY {
+            return self.copy_clicked();
+        }
         (self.choices[index])(ctx)
     }
 }
@@ -79,10 +109,16 @@ impl Screen for DialogScreen {
             .iter()
             .map(|(text, _)| font.wrap(text.resolve(ctx.lang), width - WRAP_MARGIN))
             .collect();
+        let copy_h = if self.copy.is_some() {
+            BUTTON_H + SPACING
+        } else {
+            0.0
+        };
         let text_h: f32 = wrapped
             .iter()
             .map(|lines| lines.len() as f32 * LINE_HEIGHT + SPACING)
-            .sum();
+            .sum::<f32>()
+            + copy_h;
         let mut y = ((height - text_h - BUTTON_H) / 2.0).floor();
         self.lines.clear();
         for (lines, &(_, color)) in wrapped.into_iter().zip(&self.paragraphs) {
@@ -91,6 +127,10 @@ impl Screen for DialogScreen {
                 y += LINE_HEIGHT;
             }
             y += SPACING;
+        }
+        if self.copy.is_some() {
+            self.widgets.centered_row(&[COPY], width, y, BUTTON_GAP);
+            y += copy_h;
         }
         let ids: Vec<usize> = (0..self.choices.len()).collect();
         self.widgets.centered_row(&ids, width, y, BUTTON_GAP);
@@ -125,5 +165,28 @@ impl Screen for DialogScreen {
             ui.centered(text, center, *y, *color);
         }
         self.widgets.draw(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_copy_button_copies_the_text_and_says_so() {
+        let mut dialog = DialogScreen::new()
+            .line("connect.failed", [1.0; 4])
+            .line("the reason".to_owned(), [1.0; 4])
+            .copyable("the reason")
+            .button("gui.back", WIDE_BUTTON_W, |_| ScreenAction::Back);
+        assert!(matches!(
+            dialog.copy_clicked(),
+            ScreenAction::Clipboard(text) if text == "the reason"
+        ));
+        assert!(matches!(
+            dialog.widgets.button(COPY).label,
+            Label::Key("melon.copied")
+        ));
+        assert_eq!(dialog.choices.len(), 1, "the row keeps only its own");
     }
 }

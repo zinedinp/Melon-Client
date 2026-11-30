@@ -7,7 +7,7 @@ use glam::{DVec3, IVec3, Vec3};
 use melon_core::math::{ChunkMap, SECTION_SIZE, radix, section_coord};
 use melon_render::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, Renderer, SectionCull, SectionDraw, SectionRecord,
-    TerrainMesh, TranslucentId,
+    ShadowDraw, TerrainMesh, TranslucentId,
 };
 use melon_world::block::direction::Direction;
 use melon_world::block_entity::BlockEntities;
@@ -18,7 +18,7 @@ use melon_world::dimension::Height;
 use melon_world::level::{FinishedMesh, Level};
 use melon_world::mesh::TerrainQuad;
 use melon_world::mesh::WorldVertex;
-use melon_world::terrain::{self, LayerMesh, SectionMesh, SortState, TranslucentMesh};
+use melon_world::terrain::{self, LayerMesh, PackBlocks, SectionMesh, SortState, TranslucentMesh};
 use melon_world::translucent_quad::TranslucentQuad;
 
 /// How many mesh bytes go to the GPU per frame at most.
@@ -533,6 +533,8 @@ pub struct LevelMeshes {
     spare_cutout: Vec<ChunkDraw>,
     spare_translucent: Vec<ChunkDraw>,
     spare_sections: Vec<SectionDraw>,
+    /// The shadow pass's lists, likewise.
+    spare_shadow: ShadowDraw,
     /// The sections with translucent faces the last frame drew.
     seen_translucent: Vec<SectionPos>,
     /// The sections' occlusion culling slots.
@@ -554,6 +556,7 @@ impl Default for LevelMeshes {
             spare_cutout: Vec::new(),
             spare_translucent: Vec::new(),
             spare_sections: Vec::new(),
+            spare_shadow: ShadowDraw::default(),
             seen_translucent: Vec::new(),
             slots: Slots::default(),
             sort_list: Vec::new(),
@@ -887,6 +890,7 @@ impl LevelMeshes {
             up: vertical(Direction::Up.index()),
             down: vertical(Direction::Down.index()),
             expand,
+            all_faces: false,
         };
         let columns = &self.columns;
         let helpers = self.cull_pool.helpers(columns.list.len());
@@ -958,6 +962,41 @@ impl LevelMeshes {
         visible
     }
 
+    /// The sections `culler` (a shader pack's shadow camera's) lets
+    /// through, every face of them and one draw per run: what the shadow
+    /// pass draws. On this thread; the order is the eye's, near to far.
+    pub fn shadow_sections(&mut self, culler: &Culler) -> ShadowDraw {
+        let mut out = std::mem::take(&mut self.spare_shadow);
+        out.chunks.clear();
+        out.cutout.clear();
+        out.translucent.clear();
+        let frame = CullFrame {
+            culler,
+            cull: culler.section_cull(),
+            eye: culler.eye(),
+            min_y: self.min_y,
+            up: u32::MAX,
+            down: u32::MAX,
+            expand: false,
+            all_faces: true,
+        };
+        let columns = &self.columns;
+        let part = &mut self.parts[0];
+        cull_columns(columns.iter(), &frame, part);
+        part.total = 0;
+        part.drawn = 0;
+        part.seen_translucent.clear();
+        part.solid.drain_sorted_into(&mut out.chunks);
+        part.cutout.drain_sorted_into(&mut out.cutout);
+        part.translucent.drain_sorted_into(&mut out.translucent);
+        out
+    }
+
+    /// Takes back the lists [`Self::shadow_sections`] handed out.
+    pub fn recycle_shadow(&mut self, shadow: ShadowDraw) {
+        self.spare_shadow = shadow;
+    }
+
     /// Takes back the draw lists [`Self::visible_sections`] handed out, to reuse them.
     pub fn recycle(
         &mut self,
@@ -989,6 +1028,8 @@ struct CullFrame<'a> {
     down: u32,
     /// Whether the quads go out as [`SectionDraw`]s.
     expand: bool,
+    /// Every face drawn, whichever way it faces (the shadow pass).
+    all_faces: bool,
 }
 
 /// One run of columns' share of [`LevelMeshes::visible_sections`].
@@ -1042,9 +1083,13 @@ fn cull_columns<'c>(
         let bottom = |y: u32| f64::from(min_y + y as i32 * SECTION_SIZE);
         let origin = DVec3::new(x, 0.0, z);
         // Bit per facing group: whether some face of it can face the eye.
-        let sides = (0..terrain::FACINGS).fold(0u32, |mask, group| {
-            mask | u32::from(faces_camera(group, origin, 0, frame.eye, min_y)) << group
-        });
+        let sides = if frame.all_faces {
+            (1 << terrain::FACINGS) - 1
+        } else {
+            (0..terrain::FACINGS).fold(0u32, |mask, group| {
+                mask | u32::from(faces_camera(group, origin, 0, frame.eye, min_y)) << group
+            })
+        };
         let vertical = 1 << Direction::Up.index() | 1 << Direction::Down.index();
         let corner = (cx * SECTION_SIZE, cz * SECTION_SIZE);
         let quads_origin = IVec3::new(corner.0, min_y, corner.1);
@@ -1435,6 +1480,8 @@ pub struct BlockEntityMeshes {
     still_for: Option<(u64, u64, DVec3)>,
     /// The block `still`'s vertices are relative to.
     still_origin: IVec3,
+    /// What a shader pack asks of block states (their ids, in the vertices).
+    pack_blocks: Option<std::sync::Arc<PackBlocks>>,
     moving: ChangingMesh,
 }
 
@@ -1466,22 +1513,37 @@ impl BlockEntityMeshes {
             (level_rev, anim_rev) != revisions
                 || center.distance_squared(eye) as f32 > STILL_STEP.powi(2)
         });
+        let pack = self.pack_blocks.as_deref();
         if stale {
             self.still.update(renderer, |out| {
-                block_entities.build_still(level, models, eye, out);
+                block_entities.build_still(level, models, (eye, pack), out);
                 shift(out, origin);
             });
             self.still_for = Some((revisions.0, revisions.1, eye));
             self.still_origin = origin;
         }
         let moving = self.moving.update(renderer, |out| {
-            block_entities.build_moving(level, models, culler, eye, partial, out);
+            block_entities.build_moving(level, models, culler, (eye, pack), partial, out);
             shift(out, origin);
         });
         [
             self.still.mesh.map(|mesh| (mesh, self.still_origin)),
             moving.map(|mesh| (mesh, origin)),
         ]
+    }
+
+    /// What a shader pack asks of block states (`None`: no pack); a new
+    /// one builds the still mesh again.
+    pub fn set_pack_blocks(&mut self, ids: Option<std::sync::Arc<PackBlocks>>) {
+        let same = match (&self.pack_blocks, &ids) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.pack_blocks = ids;
+            self.still_for = None;
+        }
     }
 
     /// Frees the meshes. Call when leaving the world.

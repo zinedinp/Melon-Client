@@ -114,7 +114,11 @@ impl<T: Pod> MeshArena<T> {
         Ok(Self {
             device: device.clone(),
             usage: match kind {
-                Kind::Vertices | Kind::Instances => vk::BufferUsageFlags::VERTEX_BUFFER,
+                // A shader pack's model prelude reads a quad's corners.
+                Kind::Vertices => {
+                    vk::BufferUsageFlags::VERTEX_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER
+                }
+                Kind::Instances => vk::BufferUsageFlags::VERTEX_BUFFER,
                 Kind::Quads => vk::BufferUsageFlags::STORAGE_BUFFER,
                 // The compact translucent quads' shader reads their orders.
                 Kind::Indices => {

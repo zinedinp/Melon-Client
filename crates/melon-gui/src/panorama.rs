@@ -79,6 +79,7 @@ impl Panorama {
             glint_armor: None,
             glowing: Vec::new(),
             post_effects: Vec::new(),
+            shadow: None,
         }
     }
 }

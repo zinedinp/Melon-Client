@@ -1,13 +1,11 @@
 //! One frame on the GPU.
 
+use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
-use crate::pass::scene::ScenePass;
-use crate::record::scene::ScenePart;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
 use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::quad;
-use melon_base::gfx::vk_util::PassStart;
 use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
@@ -222,13 +220,16 @@ impl Renderer {
 
         self.ui_vertices.write(&gpu_frame, &frame.ui.vertices);
 
+        let features = self.world_features();
+        self.recording.features.set(features);
         let mut globals = frame
             .scene
             .and_then(|scene| scene.world.as_ref())
             .map_or_else(Globals::plain, |world| {
                 Globals::for_world(world, self.aspect_ratio())
             });
-        if self.hdr.surface_info.hdr_scene
+        if features.light_gains
+            && self.hdr.surface_info.hdr_scene
             && let Some(world) = frame.scene.and_then(|scene| scene.world.as_ref())
         {
             globals.with_gains(&self.light_gains, &world.lightmap);
@@ -245,6 +246,22 @@ impl Renderer {
             .write(&gpu_frame, &self.gui_frame(frame.ui_size, world));
         if let Some(scene) = frame.scene {
             self.prepare_pack_outline(&gpu_frame, scene);
+        }
+        let aspect = self.aspect_ratio();
+        if self
+            .pack
+            .as_ref()
+            .is_some_and(crate::pack::PackGpu::draws_world)
+        {
+            // A pack's model prelude reads the vertex meshes through set 4.
+            let meshes = self.memory.meshes.handles();
+            if let Err(e) = self.memory.quad_sets.sync(meshes) {
+                melon_base::warn!("Shader pack: vertex mesh sets: {e:#}");
+            }
+        }
+        if let Some(pack) = self.pack.as_mut().filter(|p| p.draws_world()) {
+            let world = frame.scene.and_then(|s| s.world.as_ref());
+            pack.prepare(&gpu_frame, world, (aspect, &globals.lightmap));
         }
 
         let mut rec = gpu_frame.record()?;
@@ -283,7 +300,8 @@ impl Renderer {
             .indirect
             .as_ref()
             .map_or((0, 0), |i| (i.gathered(), i.run_count()));
-        let occluding = draws > 0
+        let occluding = features.occlusion
+            && draws > 0
             && frame.scene.is_some_and(|scene| scene.world.is_some())
             && self
                 .cull
@@ -297,52 +315,9 @@ impl Renderer {
             self.gpu_timer.mark(&mut rec, "occlusion");
         }
 
-        let clear_values = [
-            vk::ClearValue {
-                color: vk::ClearColorValue {
-                    float32: frame.clear_color,
-                },
-            },
-            vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: crate::frame::DEPTH_CLEAR,
-                    stencil: 0,
-                },
-            },
-        ];
-        let chains = frame
-            .scene
-            .map(|scene| self.post_chains(scene))
-            .unwrap_or_default();
-        self.post.running(&chains);
-        let outlined = chains
-            .iter()
-            .any(|c| c == crate::post::record::OUTLINE_CHAIN);
-        let effects = chains
-            .iter()
-            .any(|c| c != crate::post::record::OUTLINE_CHAIN);
-        if frame.scene.is_some_and(|scene| scene.world.is_some()) {
-            self.frames.applied_post_effects.clear();
-            self.frames.applied_post_effects.extend(
-                chains
-                    .iter()
-                    .filter(|c| *c != crate::post::record::OUTLINE_CHAIN)
-                    .cloned(),
-            );
-        }
-        let split = !chains.is_empty() && self.swapchain.depth_sampled;
+        let chains = self.world_chains(frame, features);
         let index = image_index as usize;
         let main = self.main_image(acquired.image);
-        let depth = self.swapchain.depth.0.map(|(image, _)| image);
-        let mut scene_pass = ScenePass::new(&mut rec, (main, self.swapchain.rest), depth, index);
-        // Culling reads the depth phase 1 leaves, as a post chain does.
-        let start = if split || occluding {
-            PassStart::SceneSplit
-        } else {
-            PassStart::Clear
-        };
-        scene_pass.begin(start, self.scene_target(index, start), &clear_values);
-        self.set_full_view(scene_pass.in_pass());
         let full_scissor = vk::Rect2D {
             offset: vk::Offset2D::default(),
             extent: self.swapchain.extent,
@@ -370,44 +345,18 @@ impl Renderer {
             (early, late)
         };
 
-        // `GameRenderer.render`: the level (the outline's chain in it), the hand, the outline's
-        // blit, then the requested chains. The hand clears the depth those chains read.
-        // TODO(parity): vanilla draws the hand into a depth of its own when chains follow and
-        // merges it in (`integrate3DHudDepth`), so they see the level's depth too.
-        let resume = |scene_pass: &mut ScenePass<'_, '_>, start| {
-            scene_pass.begin(start, self.scene_target(index, start), &[]);
-            self.set_full_view(scene_pass.in_pass());
+        let target = WorldTarget {
+            main,
+            index,
+            depth: self.swapchain.depth.0.map(|(image, _)| image),
         };
-        if let Some(scene) = frame.scene {
-            let part = if split && outlined {
-                ScenePart::World
-            } else {
-                ScenePart::All
-            };
-            let started = Instant::now();
-            self.record_scene(scene, part, &mut scene_pass);
-            waits.record_scene = started.elapsed();
-            if split && outlined {
-                scene_pass.end();
-                self.record_outline_post(scene_pass.recording(), (main, index), scene);
-                // Keeps the depth for the chains that follow.
-                resume(
-                    &mut scene_pass,
-                    if effects {
-                        PassStart::ResumeKeep
-                    } else {
-                        PassStart::Resume
-                    },
-                );
-                self.record_scene(scene, ScenePart::Hand, &mut scene_pass);
-                self.record_outline_blit(scene_pass.in_pass(), &chains);
-            }
-            if split && effects {
-                scene_pass.end();
-                self.record_effect_chains(scene_pass.recording(), (main, index), &chains);
-                resume(&mut scene_pass, PassStart::Resume);
-            }
-        }
+        let mut scene_pass = self.record_world(
+            &mut rec,
+            frame,
+            target,
+            (&chains, occluding),
+            &mut waits.record_scene,
+        );
         self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
         let started = Instant::now();
         self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);

@@ -188,6 +188,9 @@ impl Renderer {
         if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.resize(depth, extent)?;
         }
+        if let Some(pack) = &mut self.pack {
+            pack.resize(extent)?;
+        }
         Ok(())
     }
 
@@ -205,6 +208,9 @@ impl Renderer {
     pub(crate) fn destroy_swapchain_resources(&mut self) {
         self.blur.destroy_targets();
         self.post.release_sized();
+        if let Some(pack) = &mut self.pack {
+            pack.release_sized();
+        }
         self.hdr.output.release_targets();
         #[cfg(feature = "hdr")]
         if let Some(stats) = &mut self.hdr.stats {

@@ -1090,6 +1090,9 @@ mod tests {
             .particle_look(state_of(&Block::GRASS_BLOCK))
             .expect("grass block");
         assert_eq!(Some(grass.uv), models.sprite("minecraft:block/dirt"));
+        for id in crate::entity::flame::SPRITES {
+            assert!(models.sprite(id).is_some(), "{id}");
+        }
         assert_eq!(grass.tint, TintKind::None);
         assert_eq!(grass.rgb, [1.0; 3]);
         let oak = models

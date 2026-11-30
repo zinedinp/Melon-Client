@@ -4,9 +4,10 @@
 //! its [`TerrainQuad`] and the model's offset, a water face as its block,
 //! side, corner heights and flow.
 //!
-//! Word 4's top byte tells them apart: a block face's tint alpha is
-//! always 255, a water face's header keeps it below. Both kinds stay in
-//! the order they were meshed, so ties sort as vanilla's do.
+//! Word 4's top byte tells them apart: a block face's is
+//! [`BLOCK_BASE`] plus its block's id for a shader pack, a water face's
+//! header keeps it below (its id is word 5's top byte). Both kinds stay
+//! in the order they were meshed, so ties sort as vanilla's do.
 //!
 //! [`TranslucentQuad::vertices`] is the shader's arithmetic on the CPU,
 //! operation for operation (no fused multiply-add), the reference
@@ -17,7 +18,7 @@ use numerobis::elem::Pod;
 use crate::block_models::BlockModels;
 use crate::fluid::{FluidSprites, OFFSET};
 use crate::geometry::{QUAD_CORNERS, QUAD_CORNERS_FLIPPED, atlas_uv};
-use crate::mesh::{TerrainQuad, WorldVertex as Vertex};
+use crate::mesh::{MAX_BLOCK_ID, TerrainQuad, WorldVertex as Vertex};
 
 /// One translucent face, 8 words.
 #[repr(C)]
@@ -41,6 +42,16 @@ pub enum FluidSide {
 }
 
 impl FluidSide {
+    /// Its `Direction` ordinal (down, up, north, south, west, east), as
+    /// [`Vertex::face`] holds it.
+    pub fn direction(self) -> u8 {
+        match self {
+            Self::Up => 1,
+            Self::Down => 0,
+            other => other as u8,
+        }
+    }
+
     const ALL: [Self; 6] = [
         Self::Up,
         Self::Down,
@@ -80,18 +91,31 @@ pub struct FluidFace {
     pub color: [u8; 3],
     /// Block and sky light, `0..=15`.
     pub light: [u8; 2],
+    /// Its block's id for a shader pack ([`MAX_BLOCK_ID`]), 0 without one.
+    pub block_id: u8,
 }
 
-/// Word 4's top byte of a block face.
-const BLOCK_MARK: u32 = 0xFF;
+/// Word 4's top byte of a block face without an id; with one, the id is
+/// added. A water face's header stays below.
+pub const BLOCK_BASE: u32 = 0x10;
+const _: () = assert!(BLOCK_BASE + MAX_BLOCK_ID as u32 <= 0xFF);
 
 impl TranslucentQuad {
     /// A block face: `quad` and the offset the vertex path adds to it.
     pub fn block(quad: TerrainQuad, offset: [f32; 3]) -> Self {
         let [a, b, c, d, e] = quad.0;
-        debug_assert_eq!(e >> 24, BLOCK_MARK);
+        let id = u32::from(quad.block_id().min(MAX_BLOCK_ID));
         let [x, y, z] = offset.map(f32::to_bits);
-        Self([a, b, c, d, e, x, y, z])
+        Self([
+            a,
+            b,
+            c,
+            d,
+            e & 0x00FF_FFFF | (BLOCK_BASE + id) << 24,
+            x,
+            y,
+            z,
+        ])
     }
 
     /// A water face.
@@ -118,14 +142,23 @@ impl TranslucentQuad {
             h2,
             h3,
             header,
-            u32::from_le_bytes([r, g, b, 255]),
+            u32::from_le_bytes([r, g, b, face.block_id]),
             s.to_bits(),
             c.to_bits(),
         ])
     }
 
     pub fn is_fluid(self) -> bool {
-        self.0[4] >> 24 != BLOCK_MARK
+        self.0[4] >> 24 < BLOCK_BASE
+    }
+
+    /// Its block's id for a shader pack, 0 without one.
+    pub fn block_id(self) -> u8 {
+        if self.is_fluid() {
+            (self.0[5] >> 24) as u8
+        } else {
+            ((self.0[4] >> 24) - BLOCK_BASE) as u8
+        }
     }
 
     /// The four vertices it draws, as the vertex path meshes them: a block
@@ -144,7 +177,10 @@ impl TranslucentQuad {
         let [ox, oy, oz] = [self.0[5], self.0[6], self.0[7]].map(f32::from_bits);
         let [x, y, z] = quad.block();
         let at = [x as f32 + ox, (y & 15) as f32 + oy, z as f32 + oz];
-        models.corner_vertices(quad, at, cardinal)
+        let id = self.block_id();
+        models
+            .corner_vertices(quad, at, cardinal)
+            .map(|v| Vertex { block_id: id, ..v })
     }
 
     fn fluid_vertices(self, sprites: &FluidSprites) -> [Vertex; 4] {
@@ -215,7 +251,7 @@ impl TranslucentQuad {
                 ]
             }
         };
-        let [r, g, b, _] = self.0[5].to_le_bytes();
+        let [r, g, b, id] = self.0[5].to_le_bytes();
         let order = if flipped {
             QUAD_CORNERS_FLIPPED
         } else {
@@ -225,6 +261,8 @@ impl TranslucentQuad {
             let (pos, uv) = corners[i];
             let mut v = Vertex::new(pos, uv, [0.0; 3]).with_light(light[0], light[1]);
             v.color = [r, g, b, 255];
+            v.block_id = id;
+            v.face = side.direction();
             v
         })
     }

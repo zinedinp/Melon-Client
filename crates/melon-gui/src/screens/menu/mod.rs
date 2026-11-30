@@ -11,5 +11,6 @@ pub mod experiments;
 pub mod game_rules;
 pub mod multiplayer;
 pub mod placeholder;
+pub mod shaderpack_loading;
 pub mod singleplayer;
 pub mod title;

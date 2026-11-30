@@ -377,18 +377,17 @@ impl ItemModel {
             } else {
                 shade_frame * quad.normal
             };
-            let shade = if quad.shade {
-                geometry::shade(shade_normal.normalize_or_zero())
-            } else {
-                1.0
-            };
+            // 26.3's elements have no `shade` switch (`CuboidModelElement`).
+            let shade = geometry::shade(shade_normal.normalize_or_zero());
             let color = quad.tint.map(|c| f32::from(c) / 255.0 * shade);
             let corners = std::array::from_fn(|i| {
                 let pos = display.transform_point3(quad.corners[i]);
                 let uv = origin + quad.uvs[i] * size;
                 (pos.to_array(), uv.to_array())
             });
+            let start = out.len();
             geometry::push_quad(&mut out, corners, color, false);
+            geometry::mark_shade(&mut out[start..], shade);
         }
         out
     }
@@ -1127,8 +1126,6 @@ pub struct ItemQuad {
     pub normal: Vec3,
     pub texture: String,
     pub tint: [u8; 3],
-    /// The element's `shade`, default true (`FaceBakery`).
-    pub shade: bool,
     /// What its render type's see-through-ness is read from
     /// (`BakedQuad.MaterialInfo`).
     pub alpha: AlphaRule,
@@ -1200,7 +1197,6 @@ fn layer_quads(
                 &model.elements
             };
             for element in elements {
-                let shade = element["shade"].as_bool().unwrap_or(true);
                 for mut quad in element_quads(element) {
                     if mirrors {
                         quad.corners.reverse();
@@ -1227,7 +1223,6 @@ fn layer_quads(
                             .tint
                             .and_then(|i| tints.get(i).copied())
                             .unwrap_or([255, 255, 255]),
-                        shade,
                         alpha,
                     });
                 }
@@ -1248,7 +1243,6 @@ fn layer_quads(
                         normal: face.normal,
                         texture: part.texture.clone(),
                         tint: [255, 255, 255],
-                        shade: true,
                         alpha: AlphaRule::Whole,
                     });
                 });

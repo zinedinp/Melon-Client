@@ -321,6 +321,57 @@ pub struct MeshContext<'a> {
     pub compact_translucent: bool,
     /// Biome colours and the blend radius.
     pub tints: &'a TintSettings,
+    /// What a shader pack asks of each block state: its id, written into
+    /// the meshes, and its layer.
+    pub pack_blocks: Option<&'a PackBlocks>,
+}
+
+impl MeshContext<'_> {
+    /// Block state `state`'s id for the shader pack, 0 without one.
+    fn block_id(&self, state: u16) -> u8 {
+        self.pack_blocks.map_or(0, |p| p.id(state))
+    }
+}
+
+/// What a shader pack asks of the meshes by block state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PackBlocks {
+    /// The dense id `block.properties` gives it ([`crate::mesh::MAX_BLOCK_ID`]),
+    /// 0 for none.
+    pub ids: Vec<u8>,
+    /// The layer `layer.*` moves it to: [`ChunkLayer`] + 1, 0 for its own.
+    pub layers: Vec<u8>,
+}
+
+impl PackBlocks {
+    /// Block state `state`'s id, 0 without one.
+    pub fn id(&self, state: u16) -> u8 {
+        self.ids.get(usize::from(state)).copied().unwrap_or(0)
+    }
+
+    /// The layer the pack moves block state `state` to.
+    pub fn layer(&self, state: u16) -> Option<ChunkLayer> {
+        match self.layers.get(usize::from(state)) {
+            Some(1) => Some(ChunkLayer::Solid),
+            Some(2) => Some(ChunkLayer::Cutout),
+            Some(3) => Some(ChunkLayer::Translucent),
+            _ => None,
+        }
+    }
+
+    /// Moves block state `state` to `layer`.
+    pub fn move_to(&mut self, state: u16, layer: ChunkLayer) {
+        let at = usize::from(state);
+        if self.layers.len() <= at {
+            self.layers.resize(at + 1, 0);
+        }
+        self.layers[at] = layer as u8 + 1;
+    }
+
+    /// Whether it asks nothing of the meshes.
+    pub fn is_empty(&self) -> bool {
+        self.ids.iter().all(|&i| i == 0) && self.layers.iter().all(|&l| l == 0)
+    }
 }
 
 /// A layer being built: a list per facing group.
@@ -404,7 +455,9 @@ impl TranslucentBuilder {
             let offset = crate::block::offset::unpack(quad.offset());
             self.quads.push(TranslucentQuad::block(quad, offset));
         } else {
-            self.vertices.extend(vertices);
+            let id = quad.block_id();
+            self.vertices
+                .extend(vertices.map(|v| crate::mesh::WorldVertex { block_id: id, ..v }));
         }
     }
 
@@ -591,6 +644,8 @@ fn fill_section(
                 let x = todo.trailing_zeros() as i32;
                 todo &= todo - 1;
                 let id = neighborhood.block(s, x, y, z).unwrap_or(0);
+                let block_id = context.block_id(id);
+                let moved = context.pack_blocks.and_then(|p| p.layer(id));
                 let fluid = fluid::fluid_of(id);
                 let flags = context.models.mesh_flags(id);
                 let pos = [world_x + x, base_y + y, world_z + z];
@@ -640,12 +695,13 @@ fn fill_section(
                             flat_corners(light_cache, light_pos, center, quad.emission)
                         };
                         let tint = tints.color(quad.tint, pos);
-                        let terrain = TerrainQuad::tinted(quad.index, block, corners, offset, tint);
-                        let chunk_layer = if opaque_leaves {
+                        let terrain = TerrainQuad::tinted(quad.index, block, corners, offset, tint)
+                            .with_block_id(block_id);
+                        let chunk_layer = moved.unwrap_or(if opaque_leaves {
                             ChunkLayer::Solid
                         } else {
                             quad.layer
-                        };
+                        });
                         if chunk_layer == ChunkLayer::Translucent {
                             translucent.block(context.models, terrain, local_y, &context.cardinal);
                             continue;
@@ -664,10 +720,13 @@ fn fill_section(
                         section: s,
                         pos: [x, y, z],
                     };
+                    // The pack's id of the fluid, not of the block it fills.
+                    let fluid_id =
+                        fluid::fluid_block_state(id).map_or(block_id, |s| context.block_id(s));
                     fluid::mesh(
                         around,
                         origin,
-                        id,
+                        (id, fluid_id),
                         (context.fluids, &context.cardinal),
                         water_tint,
                         &mut lava.groups[SLANTED],
@@ -840,6 +899,7 @@ mod tests {
             min_y: 0,
             cardinal: [1.0; 6],
             tints: PLAINS_TINTS.get_or_init(TintSettings::plains),
+            pack_blocks: None,
         };
         Some(Built {
             sections: mesh_chunk(neighborhood, &context),
@@ -1226,6 +1286,7 @@ mod tests {
             min_y: chunk.min_y(),
             cardinal: [1.0; 6],
             tints: &tints,
+            pack_blocks: None,
         };
         let mesh = mesh_section(&Neighborhood::alone(&chunk), 0, &context);
         let desert =
@@ -1455,6 +1516,141 @@ mod tests {
     /// The compact quads draw what the vertices draw: decoded as the shader
     /// decodes them, every vertex bit for bit, the same centroids, and so
     /// every sort the same order.
+    /// A shader pack's block ids reach every kind of mesh: the opaque
+    /// quads, lava's vertices, and the translucent blocks and water as
+    /// vertices and as compact quads.
+    #[test]
+    fn a_packs_block_ids_reach_every_mesh() {
+        use pumpkin_data::Block;
+        let Some((models, fluids)) = test_models() else {
+            return;
+        };
+        let id = |block: &Block| block.default_state.id.as_u16();
+        let (stone, glass, water, lava) = (
+            id(&Block::STONE),
+            id(&Block::GLASS),
+            id(&Block::WATER),
+            id(&Block::LAVA),
+        );
+        let mut table = PackBlocks {
+            ids: vec![0u8; usize::from(stone.max(glass).max(water).max(lava)) + 1],
+            layers: Vec::new(),
+        };
+        for (state, dense) in [(stone, 1), (glass, 2), (water, 3), (lava, 4)] {
+            table.ids[usize::from(state)] = dense;
+        }
+        let chunk = chunk_with(&[
+            (1, 1, 1, stone),
+            (4, 1, 4, glass),
+            (8, 1, 8, water),
+            (12, 1, 12, lava),
+        ]);
+        let neighborhood = Neighborhood::alone(&chunk);
+        for compact in [false, true] {
+            let context = MeshContext {
+                smooth_lighting: true,
+                cutout_leaves: true,
+                compact_translucent: compact,
+                models,
+                fluids: &fluids,
+                min_y: 0,
+                cardinal: [1.0; 6],
+                tints: PLAINS_TINTS.get_or_init(TintSettings::plains),
+                pack_blocks: Some(&table),
+            };
+            let sections = mesh_chunk(&neighborhood, &context);
+            let solid: Vec<u8> = sections
+                .iter()
+                .flat_map(|s| s.solid.items.iter().map(|q| q.block_id()))
+                .collect();
+            assert!(
+                !solid.is_empty() && solid.iter().all(|&i| i == 1),
+                "{solid:?}"
+            );
+            let lava: Vec<u8> = sections
+                .iter()
+                .flat_map(|s| s.lava.items.iter().map(|v| v.block_id))
+                .collect();
+            assert!(!lava.is_empty() && lava.iter().all(|&i| i == 4), "{lava:?}");
+            let mut translucent: Vec<u8> = sections
+                .iter()
+                .flat_map(|s| {
+                    let t = &s.translucent;
+                    t.vertices
+                        .iter()
+                        .map(|v| v.block_id)
+                        .chain(t.quads.iter().map(|q| q.block_id()))
+                })
+                .collect();
+            translucent.sort_unstable();
+            translucent.dedup();
+            assert_eq!(translucent, [2, 3], "glass and water, compact {compact}");
+            if compact {
+                let quads: Vec<_> = sections
+                    .iter()
+                    .flat_map(|s| s.translucent.quads.iter().copied())
+                    .collect();
+                assert!(
+                    quads
+                        .iter()
+                        .all(|q| q.block_id() == if q.is_fluid() { 3 } else { 2 }),
+                    "a block face stays a block face with its id"
+                );
+            }
+        }
+    }
+
+    /// `layer.*` moves a block's faces: glass into the solid layer, stone
+    /// among the translucent faces.
+    #[test]
+    fn a_packs_layers_move_blocks() {
+        use pumpkin_data::Block;
+        let Some((models, fluids)) = test_models() else {
+            return;
+        };
+        let (stone, glass) = (
+            Block::STONE.default_state.id.as_u16(),
+            Block::GLASS.default_state.id.as_u16(),
+        );
+        let mut pack = PackBlocks {
+            ids: vec![0; usize::from(stone.max(glass)) + 1],
+            layers: Vec::new(),
+        };
+        pack.ids[usize::from(stone)] = 1;
+        pack.ids[usize::from(glass)] = 2;
+        pack.move_to(glass, ChunkLayer::Solid);
+        pack.move_to(stone, ChunkLayer::Translucent);
+        let chunk = chunk_with(&[(1, 1, 1, stone), (4, 1, 4, glass)]);
+        let context = MeshContext {
+            smooth_lighting: true,
+            cutout_leaves: true,
+            compact_translucent: true,
+            models,
+            fluids: &fluids,
+            min_y: 0,
+            cardinal: [1.0; 6],
+            tints: PLAINS_TINTS.get_or_init(TintSettings::plains),
+            pack_blocks: Some(&pack),
+        };
+        let sections = mesh_chunk(&Neighborhood::alone(&chunk), &context);
+        let solid: Vec<u8> = sections
+            .iter()
+            .flat_map(|s| s.solid.items.iter().map(|q| q.block_id()))
+            .collect();
+        let translucent: Vec<u8> = sections
+            .iter()
+            .flat_map(|s| s.translucent.quads.iter().map(|q| q.block_id()))
+            .collect();
+        assert!(
+            !solid.is_empty() && solid.iter().all(|&i| i == 2),
+            "{solid:?}"
+        );
+        assert!(
+            !translucent.is_empty() && translucent.iter().all(|&i| i == 1),
+            "{translucent:?}"
+        );
+    }
+
     #[test]
     fn compact_translucent_quads_decode_to_the_vertex_path() {
         use pumpkin_data::Block;

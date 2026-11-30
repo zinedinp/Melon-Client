@@ -1,0 +1,105 @@
+//! What a shader pack's uniforms read of the world each frame.
+
+use melon_render::{PackPlayer, PackWorld};
+use melon_settings::options::Config;
+use melon_world::fog::FogType;
+
+use super::view::FrameView;
+use crate::game::InWorld;
+
+impl InWorld {
+    /// The frame's [`PackWorld`].
+    pub(super) fn pack_world(&self, view: &FrameView, config: &Config) -> PackWorld {
+        use melon_world::player::status_effects::BLINDNESS_ID;
+        let atmosphere = &view.look.atmosphere;
+        let day = &atmosphere.day;
+        let eye = self.player.tick_eye().floor().as_ivec3();
+        let (block, sky) = self.level.light_at(eye.x, eye.y, eye.z);
+        let hands = [
+            self.inventory.selected_stack(),
+            &self.inventory.slots()[melon_world::inventory::OFFHAND_SLOT],
+        ];
+        let (min_y, sections) = self.level.height();
+        let eye_at = self.player.camera_eye();
+        PackWorld {
+            player: self.pack_player(config),
+            eye: eye_at,
+            look: view.camera.forward(),
+            cloud_height: atmosphere.cloud_height,
+            bedrock_level: min_y,
+            height_limit: sections * 16,
+            held_items: hands.map(|s| {
+                if s.is_empty() {
+                    ""
+                } else {
+                    s.item.registry_key
+                }
+            }),
+            held_light: hands.map(|s| {
+                if s.is_empty() {
+                    return 0;
+                }
+                pumpkin_data::Block::from_item_id(s.item.id)
+                    .map_or(0, |b| b.default_state.luminance.min(15))
+            }),
+            world_time: day.day_time as i32,
+            world_day: day.day as i32,
+            moon_phase: i32::from(day.moon_phase),
+            sun_angle: day.sun_angle,
+            rain: self.weather.rain,
+            thunder: self.weather.thunder,
+            sky_color: atmosphere.sky_color,
+            eye_in: match view.look.fog_type {
+                FogType::Water => 1,
+                FogType::Lava => 2,
+                FogType::PowderSnow => 3,
+                _ => 0,
+            },
+            eye_light: [block, sky],
+            night_vision: view
+                .lightmap
+                .night_vision
+                .iter()
+                .copied()
+                .fold(0.0, f32::max),
+            blindness: f32::from(u8::from(self.status_effects.get(BLINDNESS_ID).is_some())),
+            darkness: view.lightmap.darkness,
+            screen_brightness: config.gamma as f32,
+            hide_gui: self.hud_hidden,
+        }
+    }
+
+    /// The player's status for a pack.
+    fn pack_player(&self, config: &Config) -> PackPlayer {
+        use melon_world::game_mode::GameMode;
+        let status = &self.status;
+        let mode = self.game_mode.current;
+        // Health, hunger and air are -1 in creative and spectator mode.
+        let survives = !matches!(mode, GameMode::Creative | GameMode::Spectator);
+        let fraction = |value: f32, most: f32| {
+            if !survives {
+                [-1.0, -1.0]
+            } else {
+                [(value / most.max(1.0)).clamp(0.0, 1.0), most]
+            }
+        };
+        let spectator = mode == GameMode::Spectator;
+        let invisibility = pumpkin_data::effect::StatusEffect::INVISIBILITY.id as i32;
+        PackPlayer {
+            health: fraction(status.health, status.max_health),
+            hunger: fraction(status.food as f32, 20.0),
+            air: fraction(status.air as f32, 300.0),
+            // The maximum stays in every mode.
+            armor: [(status.armor as f32 / 50.0).clamp(0.0, 1.0), 50.0],
+            sneaking: self.player.crouching(),
+            sprinting: self.player.sprinting(),
+            hurt: self.body.hurt > 0,
+            invisible: spectator || self.status_effects.get(invisibility).is_some(),
+            burning: self.effects.on_fire(),
+            on_ground: self.player.on_ground(),
+            spectator,
+            right_handed: config.main_hand == melon_world::entity::player::Arm::Right,
+            mood: self.mood(),
+        }
+    }
+}

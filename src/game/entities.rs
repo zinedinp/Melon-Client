@@ -57,6 +57,8 @@ pub(super) struct EntityMeshes {
     /// The orbs' and fireballs' camera-facing quads.
     pub(super) sprites: entity_sprites::SpriteMeshes,
     pub(super) beams: super::crystal_beams::BeamMeshes,
+    /// The fire on burning entities.
+    pub(super) flames: super::flames::FlameMeshes,
     pub(super) paintings: super::paintings::PaintingMeshes,
     pub(super) text_displays: super::text_displays::TextDisplayMeshes,
     /// The mobs' part matrices from the frame before, for those standing
@@ -83,6 +85,7 @@ impl EntityMeshes {
         self.fishing.clear(renderer);
         self.sprites.clear(renderer);
         self.beams.clear(renderer);
+        self.flames.clear(renderer);
         self.paintings.clear(renderer);
         self.text_displays.clear(renderer);
         self.poses.clear();
@@ -391,9 +394,15 @@ impl InWorld {
 
     /// `EntityRenderer.getPackedLightCoords`.
     pub(super) fn light_at_eye(&self, eye: Vec3, glow: u8, params: &LightmapParams) -> [f32; 3] {
+        let [block, sky] = self.levels_at_eye(eye, glow);
+        lightmap::sample_lit(block, sky, params)
+    }
+
+    /// [`Self::light_at_eye`]'s block and sky levels, `0..15`.
+    pub(super) fn levels_at_eye(&self, eye: Vec3, glow: u8) -> [u8; 2] {
         let at = eye.floor().as_ivec3();
         let (block, sky) = self.level.light_at(at.x, at.y, at.z);
-        lightmap::sample_lit(block.max(glow), sky, params)
+        [block.max(glow), sky]
     }
 
     /// The draws and shadows of the entities in `visible`.
@@ -425,6 +434,8 @@ impl InWorld {
             let outline = self.outline_color(entity);
             if entity.kind.is_display() {
                 self.submit_display(assets, entity, frame, out);
+                let levels = self.levels_at_eye(entity.eye(partial), 0);
+                identify(&mut out[first..], entity, levels);
                 mark_glowing(glowing, first..out.len(), outline);
                 if let Some(state) = entity.display.as_deref()
                     && !entity.appearance.invisible()
@@ -443,6 +454,8 @@ impl InWorld {
             }
             if entity.kind.is_item_frame() {
                 self.submit_item_frame(assets, entity, partial, params, out);
+                let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
+                identify(&mut out[first..], entity, levels);
                 mark_glowing(glowing, first..out.len(), outline);
                 continue;
             }
@@ -456,18 +469,20 @@ impl InWorld {
                 self.entity_meshes
                     .paintings
                     .draw(renderer, assets, &self.level, entity, out);
+                let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
+                identify(&mut out[first..], entity, levels);
                 mark_glowing(glowing, first..out.len(), outline);
                 continue;
             }
             let glow = mobs::block_glow(entity);
-            let light = if entity.kind == EntityKind::ExperienceOrb {
+            let levels = if entity.kind == EntityKind::ExperienceOrb {
                 // `ExperienceOrbRenderer.getBlockLightLevel`: the block's + 7.
-                let at = entity.eye(partial).floor().as_ivec3();
-                let (block, sky) = self.level.light_at(at.x, at.y, at.z);
-                lightmap::sample_lit((block + 7).min(15), sky, params)
+                let [block, sky] = self.levels_at_eye(entity.eye(partial), 0);
+                [(block + 7).min(15), sky]
             } else {
-                self.light_at_eye(entity.eye(partial), glow, params)
+                self.levels_at_eye(entity.eye(partial), glow)
             };
+            let light = lightmap::sample_lit(levels[0], levels[1], params);
             let at = entity.pos(partial);
             let origin = at.floor().as_ivec3();
             let feet = at.as_vec3();
@@ -510,6 +525,7 @@ impl InWorld {
                 );
                 submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
                 if spectator {
+                    identify(&mut out[first..], entity, levels);
                     mark_glowing(glowing, first..out.len(), outline);
                     continue;
                 }
@@ -574,6 +590,21 @@ impl InWorld {
                     }
                 }
             }
+            // `EntityRenderDispatcher.submit`: the fire after the entity,
+            // at its light (block light 15 while it burns).
+            if mobs::burns(entity) {
+                let burning = super::flames::Burning {
+                    size: entity.size(),
+                    feet: from_block(entity.pos(partial), origin),
+                    origin,
+                    camera_yaw: frame.angles.0,
+                    light,
+                };
+                self.entity_meshes
+                    .flames
+                    .draw(renderer, assets, &burning, out);
+            }
+            identify(&mut out[first..], entity, levels);
             mark_glowing(glowing, first..out.len(), outline);
             // `extractShadow`: none for an invisible entity, even one whose
             // armor still shows.
@@ -686,6 +717,7 @@ impl InWorld {
                     .mesh(state.block_state, |kind| self.level.tint_at(kind, at))
                 {
                     out.push(EntityDraw {
+                        pack: melon_render::PackId::None,
                         scroll: None,
                         alpha: 1.0,
                         mesh,
@@ -743,6 +775,7 @@ impl InWorld {
         let frame = assets.held.block(model);
         for (mesh, atlas, translucent) in frame.filter(|_| !entity.appearance.invisible()) {
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,
@@ -849,7 +882,8 @@ impl InWorld {
         frame: EntityFrame<'_>,
         out: &mut Vec<EntityDraw>,
     ) {
-        let light = self.light_at_eye(self.player.tick_eye().as_vec3(), 0, frame.lightmap);
+        let levels = self.levels_at_eye(self.player.tick_eye().as_vec3(), 0);
+        let light = lightmap::sample_lit(levels[0], levels[1], frame.lightmap);
         let mut state = state;
         let at = self.player.pos();
         let origin = at.floor().as_ivec3();
@@ -872,7 +906,35 @@ impl InWorld {
             light,
             overlay: mobs::hurt_overlay(self.body.hurt > 0 || self.body.death > 0),
         };
+        let first = out.len();
         submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
+        for draw in &mut out[first..] {
+            draw.pack = melon_render::PackId::Entity {
+                kind: "player",
+                light: levels,
+            };
+        }
+        // Its fire, at block light 15.
+        if !spectator && self.effects.on_fire() {
+            let (min, max) = self.player.render_bounds();
+            let burning = super::flames::Burning {
+                size: ((max.x - min.x) as f32, (max.y - min.y) as f32),
+                feet: from_block(at, origin),
+                origin,
+                camera_yaw: frame.angles.0,
+                light: lightmap::sample_lit(15, levels[1], frame.lightmap),
+            };
+            let fire = out.len();
+            self.entity_meshes
+                .flames
+                .draw(renderer, assets, &burning, out);
+            for draw in &mut out[fire..] {
+                draw.pack = melon_render::PackId::Entity {
+                    kind: "player",
+                    light: [15, levels[1]],
+                };
+            }
+        }
         if !spectator {
             // `LivingEntityRenderer.getShadowRadius`: times the `scale`
             // attribute.
@@ -1097,6 +1159,17 @@ fn block_at(entity: &ClientEntity) -> [i32; 3] {
     [at.x as i32, at.y as i32, at.z as i32]
 }
 
+/// The draws an entity added: a shader pack knows them by its type
+/// (`entityId`) and reads the light `levels` (block, sky) at it.
+fn identify(draws: &mut [EntityDraw], entity: &ClientEntity, levels: [u8; 2]) {
+    for draw in draws {
+        draw.pack = melon_render::PackId::Entity {
+            kind: entity.ty.resource_name,
+            light: levels,
+        };
+    }
+}
+
 /// `FallingBlockRenderer.submit`.
 fn submit_block_entity(
     assets: &WorldResources,
@@ -1133,6 +1206,7 @@ fn submit_block_entity(
         )
     };
     out.push(EntityDraw {
+        pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
         mesh,
@@ -1185,6 +1259,7 @@ fn submit_minecart_block(
     };
     let swell = (tnt && fuse > -1.0 && fuse < 10.0).then(|| tnt::swell_amount(fuse));
     out.push(EntityDraw {
+        pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
         mesh,
@@ -1231,6 +1306,7 @@ fn submit_swallowed_block(
         mobs::overlay(entity, &input.living, partial)
     };
     out.push(EntityDraw {
+        pack: melon_render::PackId::None,
         scroll: None,
         alpha: 1.0,
         mesh,
@@ -1474,6 +1550,7 @@ fn submit_mob(
         && let Some(mesh) = assets.blocks.mesh(state, tint)
     {
         out.push(EntityDraw {
+            pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
             mesh,
@@ -1579,6 +1656,7 @@ fn submit_flower(assets: &WorldResources, arm: Mat4, placed: Placed, out: &mut V
         * Mat4::rot_x_deg(-90.0);
     for &(mesh, atlas, translucent) in &parts {
         out.push(EntityDraw {
+            pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
             mesh,
@@ -1609,6 +1687,7 @@ fn submit_pumpkin(
         * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625));
     for &(mesh, atlas, translucent) in &parts {
         out.push(EntityDraw {
+            pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
             mesh,
@@ -1648,6 +1727,7 @@ fn submit_mushrooms(
     for model in places {
         for &(mesh, atlas, translucent) in &parts {
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,
@@ -1722,6 +1802,7 @@ fn submit_held(
 ) {
     for (mesh, atlas, translucent) in parts {
         out.push(EntityDraw {
+            pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
             mesh,

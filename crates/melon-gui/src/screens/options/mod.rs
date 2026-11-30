@@ -13,6 +13,8 @@ pub mod keybinds;
 pub mod language;
 pub mod melon;
 pub mod mouse;
+pub mod shaderpack_options;
+pub mod shaderpacks;
 pub mod skin;
 pub mod sounds;
 pub mod video;

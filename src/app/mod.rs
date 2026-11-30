@@ -6,11 +6,13 @@ mod dialogs;
 mod frame;
 #[cfg(feature = "hdr")]
 mod hdr;
+mod heartbeat;
 pub mod input;
 mod reload;
 pub mod screen_stack;
 mod screenshot;
 mod settings;
+mod shaderpack;
 mod world_icon;
 
 use std::time::Instant;
@@ -153,6 +155,10 @@ struct RunningState {
     capture_for: Option<frame::CaptureFor>,
     /// The volume sliders' sounds outside a world.
     sound_preview: melon_audio::preview::SoundPreview,
+    /// The shader pack running and the one loading.
+    shader_packs: shaderpack::ShaderPacks,
+    /// The log file's line every few seconds.
+    heartbeat: heartbeat::Heartbeat,
 }
 
 impl App {
@@ -258,6 +264,8 @@ impl App {
             screenshots: screenshot::Screenshots::default(),
             capture_for: None,
             sound_preview: Default::default(),
+            shader_packs: Default::default(),
+            heartbeat: Default::default(),
         };
         let scale = state.scale();
         let ctx = state.env.ctx(scale);
@@ -271,6 +279,11 @@ impl App {
             let connecting = ConnectingScreen::new(target, &ctx);
             state.screens.push(Box::new(connecting), &ctx);
             state.bench = Some(bench::BenchRun::new(bench_options));
+        }
+        if state.bench.is_none()
+            && let Some(name) = state.env.config.shader_pack.pack.clone()
+        {
+            state.load_shader_pack(&name);
         }
         state.apply_display_options();
         if state.bench.is_some() {
@@ -418,6 +431,80 @@ impl RunningState {
                 self.answer_server_packs(accept);
             }
             ScreenAction::Dialog(request) => self.apply_dialog(request),
+            ScreenAction::SetShaderPack(settings) => {
+                self.close_top_screen();
+                let pack = settings.pack.clone();
+                self.set_config(Config {
+                    shader_pack: settings,
+                    ..self.env.config.clone()
+                });
+                match pack {
+                    Some(name) => self.load_shader_pack(&name),
+                    None => {
+                        self.shader_packs.clear();
+                        self.renderer.thaw();
+                        if let Err(e) = self.renderer.set_shader_pack(None) {
+                            melon_base::warn!("Shader pack not unloaded: {e:#}");
+                        }
+                    }
+                }
+            }
+            ScreenAction::ReloadShaderPack(name) => {
+                self.close_top_screen();
+                if self.env.config.shader_pack.pack.as_deref() == Some(name.as_str()) {
+                    self.load_shader_pack(&name);
+                }
+            }
+            ScreenAction::ClearShaderCache => {
+                if self.shader_packs.is_loading() {
+                    melon_base::warn!("Shader cache not cleared: a pack is loading");
+                } else if let Err(e) = melon_shaderpack::cache::clear(&shaderpack::cache_root()) {
+                    melon_base::warn!("Shader cache not cleared: {e}");
+                } else {
+                    melon_base::info!("Shader cache cleared");
+                }
+            }
+        }
+    }
+
+    /// Starts loading shader pack `name` behind the loading screen.
+    fn load_shader_pack(&mut self, name: &str) {
+        let folder = self.env.assets.game_dir().join("shaderpacks");
+        let aperture = self.env.config.shader_pack.aperture;
+        let progress = self
+            .shader_packs
+            .start(name, &folder, aperture, shaderpack::cache_root());
+        // The world stands still behind the bar while the pack compiles.
+        if self.world.is_some()
+            && let Err(e) = self.renderer.freeze()
+        {
+            melon_base::warn!("No frame kept for the shader pack's load: {e:#}");
+        }
+        let ctx = self.env.ctx(self.scale());
+        let screen = melon_gui::screens::menu::shaderpack_loading::ShaderPackLoadingScreen::new(
+            name.to_owned(),
+            progress,
+        );
+        self.screens.push(Box::new(screen), &ctx);
+    }
+
+    /// A pack the worker finished goes to the renderer, which builds its
+    /// pipelines a few each frame behind the bar; once no load runs any
+    /// more, the world moves again.
+    fn poll_shader_pack(&mut self) {
+        /// The frame time the pipelines may take.
+        const BUILD_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+        if let Some(pack) = self.shader_packs.poll()
+            && let Err(e) = self.renderer.set_shader_pack(Some(pack))
+        {
+            self.shader_packs.built(Err(e));
+        }
+        if self.shader_packs.is_building() {
+            let built = self.renderer.build_shader_pack(BUILD_BUDGET);
+            self.shader_packs.built(built);
+        }
+        if !self.shader_packs.is_loading() {
+            self.renderer.thaw();
         }
     }
 

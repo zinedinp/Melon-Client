@@ -21,6 +21,9 @@ pub const GAME: &[Cap] = &[
     Cap::DrawIndirectCount,
     // How much each pass shades, for the benchmark.
     Cap::PipelineStatistics,
+    // A shader pack's gbuffers leave the buffers a program doesn't
+    // write alone: a blend state per attachment.
+    Cap::IndependentBlend,
     // A read past a buffer's end gives zeros instead of a GPU page fault
     // that loses the device (Xid 13 on NVIDIA); `MELON_NO_ROBUST_BUFFERS`
     // turns it off.
@@ -28,6 +31,8 @@ pub const GAME: &[Cap] = &[
     // When another program fills the VRAM, the driver moves allocations to
     // system memory instead of failing them (as DXVK and vkd3d ask too).
     Cap::PageableDeviceLocalMemory,
+    // The VRAM's budget and use: the log's heartbeat, a warning past it.
+    Cap::MemoryBudget,
     Cap::FifoLatestReady,
     // The mastering display and content light levels of an HDR swapchain.
     #[cfg(feature = "hdr")]
@@ -52,6 +57,11 @@ pub struct Features {
 }
 
 impl Features {
+    /// `independentBlend`.
+    pub fn independent_blend(&self) -> bool {
+        self.plan.has(Cap::IndependentBlend)
+    }
+
     /// `multiDrawIndirect` and `drawIndirectFirstInstance`.
     pub fn multi_draw(&self) -> bool {
         self.plan.has(Cap::MultiDrawIndirect)

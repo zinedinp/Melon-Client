@@ -62,6 +62,21 @@ static FLUIDS: LazyLock<Vec<u8>> = LazyLock::new(|| {
     table
 });
 
+/// The block state the fluid in `state` is drawn as: `state` itself for a
+/// water or lava block, else (seagrass, kelp, a waterlogged block) its
+/// fluid's source. A shader pack's `block.properties` names it so.
+pub fn fluid_block_state(state: u16) -> Option<u16> {
+    let fluid = fluid_of(state)?;
+    let block = Block::from_state_id(BlockStateId::new(state)?);
+    if block.id == Block::WATER.id || block.id == Block::LAVA.id {
+        return Some(state);
+    }
+    Some(match fluid.kind {
+        FluidKind::Water => Block::WATER.default_state.id.as_u16(),
+        FluidKind::Lava => Block::LAVA.default_state.id.as_u16(),
+    })
+}
+
 /// The fluid in a block state, if any.
 pub fn fluid_of(state: u16) -> Option<FluidState> {
     let packed = *FLUIDS.get(usize::from(state))?;
@@ -80,6 +95,20 @@ pub fn fluid_of(state: u16) -> Option<FluidState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The water in seagrass is water's, not seagrass's.
+    #[test]
+    fn a_waterlogged_blocks_fluid_is_water() {
+        let water = Block::WATER.default_state.id.as_u16();
+        let seagrass = Block::SEAGRASS.default_state.id.as_u16();
+        assert_eq!(fluid_block_state(seagrass), Some(water));
+        let flowing = Block::WATER.states[3].id.as_u16();
+        assert_eq!(fluid_block_state(flowing), Some(flowing));
+        assert_eq!(
+            fluid_block_state(Block::STONE.default_state.id.as_u16()),
+            None
+        );
+    }
 
     #[test]
     fn levels_and_waterlogging() {

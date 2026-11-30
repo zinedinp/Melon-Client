@@ -30,6 +30,11 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
         .unwrap_or_else(|| melon_core::instances::MELON.to_owned());
     assets = assets.with_instance(&instance)?;
     melon_core::instances::ensure_dirs(assets.game_dir());
+    let logs = melon_core::instances::logs_dir(assets.game_dir());
+    if let Err(e) = melon_base::util::log::to_file(&logs) {
+        melon_base::warn!("no log file in {}: {e}", logs.display());
+    }
+    melon_base::util::log::log_panics();
     let _probe = start_probe(&args, &assets);
 
     let options = match command {
@@ -37,6 +42,9 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
         cli::Command::Packets(_) => unreachable!("handled above"),
         cli::Command::Play(options) => options,
     };
+    if options.crash_diagnostic {
+        melon_base::gfx::instance::crash_diagnostic_to(&logs.join("crash-diagnostic"));
+    }
 
     let mut config = Config::load(assets.game_dir());
     if let Some(language) = std::env::var("MELON_LANG")

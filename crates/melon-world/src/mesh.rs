@@ -71,6 +71,12 @@ impl CornerLight {
     }
 }
 
+/// The most block ids a shader pack's terrain carries: its
+/// `block.properties` ids made dense, `1..=MAX_BLOCK_ID` (0 is none), a
+/// byte each in the meshes. A compact translucent quad's mark takes the
+/// rest of the byte ([`crate::translucent_quad`]).
+pub const MAX_BLOCK_ID: u8 = 239;
+
 /// One block face of a terrain mesh.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,8 +103,20 @@ impl TerrainQuad {
             x | z << 4 | y << 8 | (offset & 0xFFF) << 20,
             light(corners[0]) | light(corners[1]) << 12 | (ao >> 8 & 0xFF) << 24,
             light(corners[2]) | light(corners[3]) << 12 | (ao >> 16) << 24,
-            u32::from_le_bytes([255, 255, 255, 255]),
+            u32::from_le_bytes([255, 255, 255, 0]),
         ])
+    }
+
+    /// With its block's id for a shader pack (see [`MAX_BLOCK_ID`]) in the
+    /// tint's spare byte.
+    pub fn with_block_id(mut self, id: u8) -> Self {
+        self.0[4] = self.0[4] & 0x00FF_FFFF | u32::from(id) << 24;
+        self
+    }
+
+    /// [`Self::with_block_id`]'s id, 0 without one.
+    pub fn block_id(self) -> u8 {
+        (self.0[4] >> 24) as u8
     }
 
     /// [`Self::new`] with a biome colour the shader multiplies onto the shade.
@@ -110,7 +128,7 @@ impl TerrainQuad {
         tint: [u8; 3],
     ) -> Self {
         let mut quad = Self::new(index, pos, corners, offset);
-        quad.0[4] = u32::from_le_bytes([tint[0], tint[1], tint[2], 255]);
+        quad.0[4] = u32::from_le_bytes([tint[0], tint[1], tint[2], 0]);
         quad
     }
 
@@ -164,7 +182,8 @@ pub struct WorldVertex {
     pub light: [u8; 2],
     /// The direction (`Direction` ordinal, `0..6`) a baked block quad's shade was taken for.
     pub face: u8,
-    pub _pad: u8,
+    /// A block's id for a shader pack ([`MAX_BLOCK_ID`]), 0 without one.
+    pub block_id: u8,
 }
 
 impl WorldVertex {
@@ -178,7 +197,7 @@ impl WorldVertex {
             color: [unorm8(color[0]), unorm8(color[1]), unorm8(color[2]), 255],
             light: Self::SENTINEL_LIGHT,
             face: 0,
-            _pad: 0,
+            block_id: 0,
         }
     }
 

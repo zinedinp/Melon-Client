@@ -341,6 +341,7 @@ impl Slot<LineSegment> {
 impl Slot<WorldVertex> {
     fn draw(&self, atlas: TextureId, layer: RenderLayer, blend: Blending) -> Option<EntityDraw> {
         Some(EntityDraw {
+            pack: melon_render::PackId::None,
             scroll: None,
             alpha: 1.0,
             mesh: self.mesh?,

@@ -1,0 +1,531 @@
+//! The format's standard uniforms from a frame's world, as its
+//! documentation defines them, and the pack's own (`uniform.*` /
+//! `variable.*` in `shaders.properties`) on top.
+//!
+//! Spaces: `gbufferModelView` takes player space (the world relative to
+//! the eye) to view space, with the view bobbing and the nausea warp in
+//! it; `gbufferProjection` is GL's perspective (near 0.05, Melon's far).
+//! `far` is the render distance in blocks (a quarter of that far).
+
+use std::f32::consts::TAU;
+
+use glam::{DVec3, Mat4, Vec3, Vec4};
+use melon_shaderpack::expr::{self, Env, Expr};
+use melon_shaderpack::ir::CustomUniform;
+use melon_world::projection::{WORLD_Z_NEAR, world_projection};
+use rustc_hash::FxHashMap;
+
+use super::prelude::{FrameBlock, HAND_DEPTH};
+use super::shadow::ShadowCamera;
+use super::uniforms::Value;
+use crate::WorldDraw;
+
+/// A tick, in seconds.
+const TICK: f32 = 0.05;
+
+/// The pack's projection for a field of view of `fov_y_degrees`.
+pub(crate) fn projection(fov_y_degrees: f32, aspect: f32, far: f32) -> Mat4 {
+    glam::camera::rh::proj::opengl::perspective(
+        fov_y_degrees.to_radians(),
+        aspect,
+        WORLD_Z_NEAR,
+        far,
+    )
+}
+
+/// `value` moved toward `target` with half-lives in ticks, over `dt`
+/// seconds: `up` while it rises, `down` while it falls.
+fn ease(value: f32, target: f32, (up, down): (f32, f32), dt: f32) -> f32 {
+    let half_life = if target > value { up } else { down };
+    if half_life <= 0.0 {
+        return target;
+    }
+    let keep = 0.5f32.powf(dt / TICK / half_life);
+    target + (value - target) * keep
+}
+
+/// What carries from frame to frame: the last frame's matrices and
+/// camera, the smoothed values, and the custom uniforms' `smooth` state.
+#[derive(Debug)]
+pub(crate) struct History {
+    model_view: Mat4,
+    projection: Mat4,
+    camera: DVec3,
+    eye_light: [f32; 2],
+    wetness: f32,
+    smooth: Vec<f64>,
+    random: u32,
+    first: bool,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            model_view: Mat4::IDENTITY,
+            projection: Mat4::IDENTITY,
+            camera: DVec3::ZERO,
+            eye_light: [0.0; 2],
+            wetness: 0.0,
+            smooth: Vec::new(),
+            random: 0x2545_F491,
+            first: true,
+        }
+    }
+}
+
+/// The half-lives the pack sets, in ticks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HalfLives {
+    pub eye_brightness: f32,
+    pub wetness: f32,
+    pub dryness: f32,
+}
+
+/// A frame's standard uniforms by name, and Melon's frame block for the
+/// preludes.
+pub(crate) fn standard(
+    world: &WorldDraw,
+    (aspect, sun_path_rotation, shadow): (f32, f32, &ShadowCamera),
+    (history, half): (&mut History, HalfLives),
+    dt: f32,
+) -> (FxHashMap<&'static str, Value>, FrameBlock) {
+    let mut rotation = world.view;
+    rotation.w_axis = Vec4::W;
+    let model_view = world.bob * world.distortion * rotation;
+    let projection = projection(world.fov_y_degrees, aspect, world.far);
+    let hand_projection = self::projection(world.hand_fov_y_degrees, aspect, world.far);
+    let block = FrameBlock::new(
+        (
+            world_projection(world.fov_y_degrees, aspect, world.far),
+            projection,
+        ),
+        (
+            world_projection(world.hand_fov_y_degrees, aspect, world.far),
+            hand_projection,
+        ),
+        [
+            world.fog.color[0],
+            world.fog.color[1],
+            world.fog.color[2],
+            1.0,
+        ],
+        {
+            let (start, end) = (world.fog.environmental_start, world.fog.environmental_end);
+            [0.0, start, end, 1.0 / (end - start).max(1e-3)]
+        },
+        shadow.projection,
+    );
+    if history.first {
+        history.model_view = model_view;
+        history.projection = projection;
+        history.camera = world.eye;
+        history.first = false;
+    }
+    let pack = &world.pack;
+    let eye_light = [
+        f32::from(pack.eye_light[0]) * 16.0,
+        f32::from(pack.eye_light[1]) * 16.0,
+    ];
+    let eye_half = (half.eye_brightness, half.eye_brightness);
+    history.eye_light = [
+        ease(history.eye_light[0], eye_light[0], eye_half, dt),
+        ease(history.eye_light[1], eye_light[1], eye_half, dt),
+    ];
+    history.wetness = ease(history.wetness, pack.rain, (half.wetness, half.dryness), dt);
+
+    // The sun 100 blocks up the sky's turn.
+    let sky = super::shadow::sky(pack.sun_angle, sun_path_rotation);
+    let sun = (model_view * sky * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
+    let up = (model_view * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
+    let sun_angle = (pack.sun_angle / TAU + 0.25).rem_euclid(1.0);
+    let day = sun_angle < 0.5;
+    let shadow_angle = if day { sun_angle } else { sun_angle - 0.5 };
+    let camera = world.eye;
+    let int = camera.floor();
+
+    let mut v: FxHashMap<&'static str, Value> = FxHashMap::default();
+    let vec3 = |x: Vec3| Value::Vec3(x.to_array());
+    let dvec3 = |x: DVec3| Value::Vec3([x.x as f32, x.y as f32, x.z as f32]);
+    v.insert("gbufferModelView", Value::Mat4(model_view));
+    v.insert("gbufferModelViewInverse", Value::Mat4(model_view.inverse()));
+    v.insert("gbufferProjection", Value::Mat4(projection));
+    v.insert(
+        "gbufferProjectionInverse",
+        Value::Mat4(projection.inverse()),
+    );
+    v.insert("shadowModelView", Value::Mat4(shadow.model_view));
+    v.insert(
+        "shadowModelViewInverse",
+        Value::Mat4(shadow.model_view.inverse()),
+    );
+    v.insert("shadowProjection", Value::Mat4(shadow.projection));
+    v.insert(
+        "shadowProjectionInverse",
+        Value::Mat4(shadow.projection.inverse()),
+    );
+    v.insert("gbufferPreviousModelView", Value::Mat4(history.model_view));
+    v.insert("gbufferPreviousProjection", Value::Mat4(history.projection));
+    v.insert("cameraPosition", dvec3(camera));
+    v.insert("previousCameraPosition", dvec3(history.camera));
+    v.insert(
+        "cameraPositionInt",
+        Value::IVec3([int.x as i32, int.y as i32, int.z as i32]),
+    );
+    v.insert("cameraPositionFract", dvec3(camera - int));
+    v.insert("eyeAltitude", Value::Float(camera.y as f32));
+    v.insert("near", Value::Float(WORLD_Z_NEAR));
+    v.insert("far", Value::Float(world.far / 4.0));
+    v.insert("sunPosition", vec3(sun));
+    v.insert("moonPosition", vec3(-sun));
+    v.insert("shadowLightPosition", vec3(if day { sun } else { -sun }));
+    v.insert("upPosition", vec3(up));
+    v.insert("sunAngle", Value::Float(sun_angle));
+    v.insert("shadowAngle", Value::Float(shadow_angle));
+    v.insert("worldTime", Value::Int(pack.world_time));
+    v.insert("worldDay", Value::Int(pack.world_day));
+    v.insert("moonPhase", Value::Int(pack.moon_phase));
+    v.insert("rainStrength", Value::Float(pack.rain));
+    v.insert("thunderStrength", Value::Float(pack.thunder));
+    v.insert("wetness", Value::Float(history.wetness));
+    v.insert("isEyeInWater", Value::Int(pack.eye_in));
+    v.insert(
+        "eyeBrightness",
+        Value::IVec2([eye_light[0] as i32, eye_light[1] as i32]),
+    );
+    v.insert(
+        "eyeBrightnessSmooth",
+        Value::IVec2([
+            history.eye_light[0].round() as i32,
+            history.eye_light[1].round() as i32,
+        ]),
+    );
+    v.insert("skyColor", Value::Vec3(pack.sky_color));
+    v.insert(
+        "fogColor",
+        Value::Vec3([world.fog.color[0], world.fog.color[1], world.fog.color[2]]),
+    );
+    v.insert("fogStart", Value::Float(world.fog.environmental_start));
+    v.insert("fogEnd", Value::Float(world.fog.environmental_end));
+    // GL_LINEAR.
+    v.insert("fogMode", Value::Int(9729));
+    v.insert("nightVision", Value::Float(pack.night_vision));
+    v.insert("blindness", Value::Float(pack.blindness));
+    v.insert("darknessFactor", Value::Float(pack.darkness));
+    v.insert("screenBrightness", Value::Float(pack.screen_brightness));
+    v.insert("hideGUI", Value::Int(i32::from(pack.hide_gui)));
+    v.insert("handDepth", Value::Float(HAND_DEPTH));
+    player(&mut v, &pack.player);
+    v.insert("eyePosition", dvec3(pack.eye));
+    v.insert("relativeEyePosition", dvec3(camera - pack.eye));
+    v.insert("playerLookVector", vec3(pack.look));
+    v.insert("cloudHeight", Value::Float(pack.cloud_height));
+    v.insert("bedrockLevel", Value::Int(pack.bedrock_level));
+    v.insert("heightLimit", Value::Int(pack.height_limit));
+    v.insert("logicalHeightLimit", Value::Int(pack.height_limit));
+
+    history.model_view = model_view;
+    history.projection = projection;
+    history.camera = camera;
+    (v, block)
+}
+
+/// The custom uniforms, parsed once, each with where its calls' state
+/// starts in [`History`]'s (`smooth` keeps one per call).
+pub(crate) struct Customs {
+    list: Vec<(CustomUniform, Option<Expr>, usize)>,
+}
+
+impl Customs {
+    pub fn new(list: &[CustomUniform]) -> Self {
+        let mut calls = 0;
+        Self {
+            list: list
+                .iter()
+                .map(|u| {
+                    let expr = expr::parse(&u.expression)
+                        .inspect_err(|e| {
+                            melon_base::warn!("Shader pack: {} {}: {e:#}", u.ty, u.name);
+                        })
+                        .ok();
+                    let first = calls;
+                    calls += expr.as_ref().map_or(0, Expr::calls);
+                    (u.clone(), expr, first)
+                })
+                .collect(),
+        }
+    }
+
+    /// Evaluates each in order into `values`, which they read (and the
+    /// ones before them); `dt` drives `smooth`.
+    pub fn evaluate(
+        &self,
+        values: &FxHashMap<&'static str, Value>,
+        names: &mut FxHashMap<String, Value>,
+        (history, dt): (&mut History, f32),
+    ) {
+        for (uniform, expr, first) in &self.list {
+            let Some(expr) = expr else {
+                continue;
+            };
+            let mut env = Lookup {
+                values,
+                names,
+                history: &mut *history,
+                dt,
+                first: *first,
+            };
+            let Ok(result) = expr::eval(expr, &mut env) else {
+                continue;
+            };
+            names.insert(uniform.name.clone(), typed(&uniform.ty, &result));
+        }
+    }
+}
+
+/// An expression's result as uniform type `ty`.
+fn typed(ty: &str, value: &expr::Value) -> Value {
+    let all: Vec<f32> = match value {
+        expr::Value::Scalar(v) => vec![*v as f32],
+        expr::Value::Vector(v) => v.iter().map(|&c| c as f32).collect(),
+    };
+    let at = |i: usize| all.get(i).copied().unwrap_or(0.0);
+    match ty {
+        "int" => Value::Int(at(0) as i32),
+        "bool" => Value::Int(i32::from(at(0) != 0.0)),
+        "vec2" => Value::Vec2([at(0), at(1)]),
+        "vec3" => Value::Vec3([at(0), at(1), at(2)]),
+        "vec4" => Value::Vec4([at(0), at(1), at(2), at(3)]),
+        "ivec2" => Value::IVec2([at(0) as i32, at(1) as i32]),
+        "ivec3" => Value::IVec3([at(0) as i32, at(1) as i32, at(2) as i32]),
+        _ => Value::Float(at(0)),
+    }
+}
+
+/// A uniform's value as an expression reads it.
+fn readable(value: Value) -> expr::Value {
+    let f = |v: &[f32]| expr::Value::Vector(v.iter().map(|&c| f64::from(c)).collect());
+    match value {
+        Value::Float(v) => expr::Value::Scalar(f64::from(v)),
+        Value::Int(v) => expr::Value::Scalar(f64::from(v)),
+        Value::Vec2(v) => f(&v),
+        Value::Vec3(v) => f(&v),
+        Value::Vec4(v) => f(&v),
+        Value::IVec2(v) => f(&v.map(|c| c as f32)),
+        Value::IVec3(v) => f(&v.map(|c| c as f32)),
+        Value::Mat4(m) => f(&m.to_cols_array()),
+    }
+}
+
+/// What an expression reads: the standard uniforms, the custom ones so
+/// far, and the frame's state.
+struct Lookup<'a> {
+    values: &'a FxHashMap<&'static str, Value>,
+    names: &'a FxHashMap<String, Value>,
+    history: &'a mut History,
+    dt: f32,
+    /// Where this uniform's calls' state starts.
+    first: usize,
+}
+
+impl Env for Lookup<'_> {
+    fn var(&mut self, name: &str) -> Option<expr::Value> {
+        let value = self
+            .names
+            .get(name)
+            .or_else(|| self.values.get(name))
+            .copied()?;
+        Some(readable(value))
+    }
+
+    fn smooth(&mut self, index: usize, value: f64, up: f64, down: f64) -> f64 {
+        let index = self.first + index;
+        let smooth = &mut self.history.smooth;
+        if smooth.len() <= index {
+            smooth.resize(index + 1, value);
+        }
+        let new = fade(smooth[index], value, (up, down), f64::from(self.dt));
+        smooth[index] = new;
+        new
+    }
+
+    fn random(&mut self) -> f64 {
+        let r = &mut self.history.random;
+        *r ^= *r << 13;
+        *r ^= *r >> 17;
+        *r ^= *r << 5;
+        f64::from(*r) / f64::from(u32::MAX)
+    }
+}
+
+/// What's left of the way from `old` to `value` after a fade's time.
+const FADE_LEFT: f64 = 0.01;
+
+/// `smooth`: `old` toward `value` over `dt` seconds, rising in `up` and
+/// falling in `down` seconds; a fade's time leaves [`FADE_LEFT`] of the
+/// way (Bliss ends its water effect below 0.01 of `smooth(.., 0, 5)`:
+/// after 5 s).
+fn fade(old: f64, value: f64, (up, down): (f64, f64), dt: f64) -> f64 {
+    let time = if value > old { up } else { down };
+    if time <= 0.0 {
+        return value;
+    }
+    value + (old - value) * FADE_LEFT.powf(dt / time)
+}
+
+/// The player's status uniforms, as the Iris documentation's "Player
+/// Status" page has them.
+fn player(v: &mut FxHashMap<&'static str, Value>, p: &crate::PackPlayer) {
+    for (current, max, [value, most]) in [
+        ("currentPlayerHealth", "maxPlayerHealth", p.health),
+        ("currentPlayerHunger", "maxPlayerHunger", p.hunger),
+        ("currentPlayerAir", "maxPlayerAir", p.air),
+        ("currentPlayerArmor", "maxPlayerArmor", p.armor),
+    ] {
+        v.insert(current, Value::Float(value));
+        v.insert(max, Value::Float(most));
+    }
+    for (name, on) in [
+        ("is_sneaking", p.sneaking),
+        ("is_sprinting", p.sprinting),
+        ("is_hurt", p.hurt),
+        ("is_invisible", p.invisible),
+        ("is_burning", p.burning),
+        ("is_on_ground", p.on_ground),
+        ("isSpectator", p.spectator),
+        ("isRightHanded", p.right_handed),
+    ] {
+        v.insert(name, Value::Int(i32::from(on)));
+    }
+    v.insert("playerMood", Value::Float(p.mood));
+    // No bolt drawn: `vec4(0.0)`.
+    v.insert("lightningBoltPosition", Value::Vec4([0.0; 4]));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A living player isn't dead to a pack: Bliss's `isDead` is
+    /// `currentPlayerHealth * maxPlayerHealth <= 0 && currentPlayerHealth > -1`.
+    #[test]
+    fn the_player_lives_unless_its_health_is_gone() {
+        let health = |p: &crate::PackPlayer| {
+            let mut v = FxHashMap::default();
+            player(&mut v, p);
+            let (Some(Value::Float(current)), Some(Value::Float(max))) =
+                (v.get("currentPlayerHealth"), v.get("maxPlayerHealth"))
+            else {
+                panic!("both are floats");
+            };
+            current * max <= 0.0 && *current > -1.0
+        };
+        assert!(!health(&crate::PackPlayer::default()));
+        let creative = crate::PackPlayer {
+            health: [-1.0, -1.0],
+            ..Default::default()
+        };
+        assert!(!health(&creative), "creative: -1, not dead");
+        let gone = crate::PackPlayer {
+            health: [0.0, 20.0],
+            ..Default::default()
+        };
+        assert!(health(&gone));
+    }
+    #[test]
+    fn the_sun_is_up_at_noon_and_sets_in_the_west() {
+        let sky = |angle: f32| {
+            (Mat4::from_rotation_y(-90f32.to_radians())
+                * Mat4::from_rotation_x(angle)
+                * Vec4::new(0.0, 100.0, 0.0, 0.0))
+            .truncate()
+        };
+        assert!((sky(0.0) - Vec3::new(0.0, 100.0, 0.0)).length() < 1e-3);
+        let sunset = sky(TAU / 4.0);
+        assert!(sunset.x < -99.0, "west: {sunset}");
+    }
+
+    #[test]
+    fn easing_halves_per_half_life() {
+        let after = ease(0.0, 1.0, (10.0, 10.0), 10.0 * TICK);
+        assert!((after - 0.5).abs() < 1e-5);
+        assert_eq!(ease(0.3, 1.0, (0.0, 0.0), 1.0), 1.0);
+    }
+
+    #[test]
+    fn custom_uniforms_read_the_standard_ones_and_each_other() {
+        let customs = Customs::new(&[
+            CustomUniform {
+                ty: "float".into(),
+                name: "half".into(),
+                expression: "viewWidth / 2".into(),
+                variable: false,
+            },
+            CustomUniform {
+                ty: "int".into(),
+                name: "twice".into(),
+                expression: "half * 4".into(),
+                variable: false,
+            },
+        ]);
+        let mut values = FxHashMap::default();
+        values.insert("viewWidth", Value::Float(100.0));
+        let mut names = FxHashMap::default();
+        customs.evaluate(&values, &mut names, (&mut History::default(), 0.05));
+        assert_eq!(names["half"], Value::Float(50.0));
+        assert_eq!(names["twice"], Value::Int(200));
+    }
+
+    /// Each uniform's `smooth` keeps its own state: Bliss's health (20)
+    /// leaked into its damage and water flags when they shared one.
+    #[test]
+    fn smooth_calls_keep_their_own_state() {
+        let custom = |name: &str, expression: &str| CustomUniform {
+            ty: "float".into(),
+            name: name.into(),
+            expression: expression.into(),
+            variable: false,
+        };
+        let customs = Customs::new(&[
+            custom("health", "smooth(20, 0, 1)"),
+            custom("water", "smooth(if(true, 0, 1), 0, 5)"),
+        ]);
+        let mut history = History::default();
+        for _ in 0..3 {
+            let mut names = FxHashMap::default();
+            customs.evaluate(&FxHashMap::default(), &mut names, (&mut history, 0.05));
+            assert_eq!(names["health"], Value::Float(20.0));
+            assert_eq!(names["water"], Value::Float(0.0));
+        }
+    }
+
+    /// A fade's time takes all but 1 % of the way, in any steps.
+    #[test]
+    fn smooth_fades_in_its_time() {
+        let mut v = 1.0;
+        for _ in 0..100 {
+            v = fade(v, 0.0, (0.0, 5.0), 0.05);
+        }
+        assert!((v - FADE_LEFT).abs() < 1e-9, "{v}");
+        assert_eq!(fade(0.0, 1.0, (0.0, 5.0), 0.05), 1.0, "rises at once");
+    }
+
+    /// Matrices read as `matrix.<column>.<row>` (Bliss's `cosFov` and
+    /// shadow vectors).
+    #[test]
+    fn custom_uniforms_read_matrices() {
+        let customs = Customs::new(&[CustomUniform {
+            ty: "float".into(),
+            name: "x".into(),
+            expression: "inverse.3.0 + inverse.1.1".into(),
+            variable: false,
+        }]);
+        let mut values = FxHashMap::default();
+        values.insert(
+            "inverse",
+            Value::Mat4(Mat4::from_translation(Vec3::new(5.0, 0.0, 0.0))),
+        );
+        let mut names = FxHashMap::default();
+        customs.evaluate(&values, &mut names, (&mut History::default(), 0.05));
+        assert_eq!(names["x"], Value::Float(6.0));
+    }
+}

@@ -1,8 +1,15 @@
 //! Contract between the three layers, and a frame's flow on the GPU
 //! ([`submit`]) and its captures.
+//!
+//! A frame's stages, in [`submit`]: prepare (allocations, before the
+//! image is acquired), uploads with the terrain's expansion and culling,
+//! the world ([`world`]: the stage a shader pack replaces), the UI and
+//! menu blur, the HDR output and captures.
 
 pub(crate) mod capture;
+pub(crate) mod freeze;
 pub(crate) mod submit;
+pub(crate) mod world;
 
 use glam::Mat4;
 use numerobis::elem::Pod;
@@ -58,6 +65,19 @@ pub struct SceneFrame {
     pub glowing: Vec<(usize, [u8; 3])>,
     /// Post effect chains the scene asks for (`creeper`, `invert`...), by id.
     pub post_effects: Vec<String>,
+    /// What a shader pack's shadow pass draws of the terrain
+    /// ([`crate::Renderer::pack_shadow_culling`]); `None` without one.
+    pub shadow: Option<ShadowDraw>,
+}
+
+/// The terrain in the shadow camera's view: every face of its sections,
+/// one draw per run (the GPU's expansion is the camera's), as
+/// [`WorldDraw`]'s lists.
+#[derive(Default)]
+pub struct ShadowDraw {
+    pub chunks: Vec<ChunkDraw>,
+    pub cutout: Vec<ChunkDraw>,
+    pub translucent: Vec<ChunkDraw>,
 }
 
 /// Rain or snow: the texture's drop streaks (`template`, static) drawn once
@@ -141,6 +161,29 @@ pub struct EntityDraw {
     pub alpha: f32,
     /// `OffsetTextureTransform`; additive draws are energy swirls.
     pub scroll: Option<[f32; 2]>,
+    /// What a shader pack knows it as.
+    pub pack: PackId,
+}
+
+/// What a shader pack knows a draw as: an entity of a type (its
+/// `entity.properties` id is `entityId`), or block entities (each
+/// vertex's block id is its `blockEntityId`; they draw through
+/// `gbuffers_block`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PackId {
+    #[default]
+    None,
+    /// The type's registry name (`zombie`), and the block and sky light
+    /// levels at it (`0..15`): the `UV2` a pack reads where vanilla
+    /// draws the colour they give.
+    Entity {
+        kind: &'static str,
+        light: [u8; 2],
+    },
+    /// No entity the pack names (the first-person hand and what it holds),
+    /// lit at these block and sky levels.
+    Lit([u8; 2]),
+    BlockEntities,
 }
 
 /// How an [`EntityDraw`] meets what is drawn already. In the order they are
@@ -232,7 +275,7 @@ impl Glint {
 }
 
 /// The world's draw order, vanilla's (`LevelRenderer.renderLevel`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum RenderLayer {
     /// The cubemap or sky, behind everything. Drawn after the opaque
     /// terrain where the depth is still clear, which looks the same as
@@ -305,9 +348,25 @@ pub enum SkyKind {
     Celestial,
 }
 
+/// Which part of the sky a [`CelestialDraw`] is (a pack's `renderStage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkyPart {
+    /// The sky's disc (`SKY`), the sunrise's fan (`SUNSET`), the dark disc
+    /// below the horizon (`VOID`).
+    Sky,
+    Sunset,
+    Void,
+    Sun,
+    Moon,
+    Stars,
+    /// The End's sky box (`CUSTOM_SKY`).
+    Custom,
+}
+
 /// One mesh of the sky, camera-local (`SkyRenderer`).
 pub struct CelestialDraw {
     pub kind: SkyKind,
+    pub part: SkyPart,
     pub mesh: MeshId,
     pub atlas: TextureId,
     pub model: Mat4,
@@ -353,6 +412,8 @@ pub struct WorldDraw {
     pub bob: Mat4,
     /// One past the highest [`SectionCull::slot`] in use.
     pub section_slots: u32,
+    /// What a shader pack's uniforms read of the world.
+    pub pack: PackWorld,
 }
 
 impl WorldDraw {
@@ -391,6 +452,121 @@ impl WorldDraw {
             overlay: 0.0,
             glint_scale: 0.0,
             scroll: None,
+            pack_ids: [-1.0; 2],
+        }
+    }
+}
+
+/// What a shader pack's uniforms read of the world beyond the draws
+/// (the format's `worldTime`, `rainStrength`, `eyeBrightness`, ...).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PackWorld {
+    /// Ticks into the day (`0..24000`), and whole days.
+    pub world_time: i32,
+    pub world_day: i32,
+    pub moon_phase: i32,
+    /// The sun's angle in radians (`EnvironmentAttributes.SUN_ANGLE`: 0 at noon).
+    pub sun_angle: f32,
+    pub rain: f32,
+    pub thunder: f32,
+    pub sky_color: [f32; 3],
+    /// What the eye is in: 0 air, 1 water, 2 lava, 3 powder snow.
+    pub eye_in: i32,
+    /// Block and sky light at the eye, `0..15`.
+    pub eye_light: [u8; 2],
+    pub night_vision: f32,
+    pub blindness: f32,
+    pub darkness: f32,
+    /// `Options.gamma`.
+    pub screen_brightness: f32,
+    pub hide_gui: bool,
+    /// The main and off hand's item (`stone`; empty for none), for
+    /// `heldItemId`.
+    pub held_items: [&'static str; 2],
+    /// The light the main and off hand's block items give, `0..15`.
+    pub held_light: [u8; 2],
+    pub player: PackPlayer,
+    /// The player's eye in the world (the camera's in first person), and
+    /// where it looks.
+    pub eye: glam::DVec3,
+    pub look: glam::Vec3,
+    /// The dimension's cloud height, its bottom and its height in blocks.
+    pub cloud_height: f32,
+    pub bedrock_level: i32,
+    pub height_limit: i32,
+}
+
+impl Default for PackWorld {
+    fn default() -> Self {
+        Self {
+            world_time: 0,
+            world_day: 0,
+            moon_phase: 0,
+            sun_angle: 0.0,
+            rain: 0.0,
+            thunder: 0.0,
+            sky_color: [0.0; 3],
+            eye_in: 0,
+            eye_light: [0; 2],
+            night_vision: 0.0,
+            blindness: 0.0,
+            darkness: 0.0,
+            screen_brightness: 0.0,
+            hide_gui: false,
+            held_items: [""; 2],
+            held_light: [0; 2],
+            player: PackPlayer::default(),
+            eye: glam::DVec3::ZERO,
+            look: glam::Vec3::NEG_Z,
+            // Vanilla's overworld.
+            cloud_height: 192.33,
+            bedrock_level: -64,
+            height_limit: 384,
+        }
+    }
+}
+
+/// The player as a shader pack's status uniforms read it
+/// (`currentPlayerHealth`, `is_sneaking`, ...).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PackPlayer {
+    /// Health, hunger, air and armour: the current value over the
+    /// maximum (`0..1`), and the maximum. -1 where the format has none
+    /// (health, hunger and air in creative and spectator mode).
+    pub health: [f32; 2],
+    pub hunger: [f32; 2],
+    pub air: [f32; 2],
+    pub armor: [f32; 2],
+    pub sneaking: bool,
+    pub sprinting: bool,
+    /// Hurt, and for a moment after.
+    pub hurt: bool,
+    pub invisible: bool,
+    pub burning: bool,
+    pub on_ground: bool,
+    pub spectator: bool,
+    pub right_handed: bool,
+    /// `LocalPlayer.getCurrentMood`, `0..1`.
+    pub mood: f32,
+}
+
+impl Default for PackPlayer {
+    /// A player at full health on the ground, as no world gives one.
+    fn default() -> Self {
+        Self {
+            health: [1.0, 20.0],
+            hunger: [1.0, 20.0],
+            air: [1.0, 300.0],
+            armor: [0.0, 50.0],
+            sneaking: false,
+            sprinting: false,
+            hurt: false,
+            invisible: false,
+            burning: false,
+            on_ground: true,
+            spectator: false,
+            right_handed: true,
+            mood: 0.0,
         }
     }
 }
@@ -636,6 +812,7 @@ mod tests {
             distortion: Mat4::IDENTITY,
             bob: Mat4::IDENTITY,
             section_slots: 0,
+            pack: PackWorld::default(),
         };
         for x in [1216, 1232, -1008, -992] {
             let a = world.offset(glam::IVec3::new(x, 0, -992));

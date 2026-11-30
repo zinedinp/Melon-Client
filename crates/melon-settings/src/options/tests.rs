@@ -78,6 +78,10 @@ fn reads_back_what_it_writes() {
         show_subtitles: true,
         directional_audio: true,
         speaker_layout: SpeakerLayout::Surround51,
+        shader_pack: ShaderPackSettings {
+            pack: Some("Pack v2.zip".into()),
+            aperture: true,
+        },
         music_frequency: MusicFrequency::Constant,
         music_toast: MusicToast::PauseAndToast,
         input: InputSettings {

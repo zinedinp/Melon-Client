@@ -52,6 +52,13 @@ pub enum ScreenAction {
     /// The HDR info's re-query: the display, OS and compositor asked again,
     /// and a new swapchain.
     RequeryDisplay,
+    /// The shader pack screen's Done: these settings saved, the pack loaded
+    /// (or none), then back.
+    SetShaderPack(melon_settings::options::ShaderPackSettings),
+    /// A shader pack's options were saved: load it again if it runs.
+    ReloadShaderPack(String),
+    /// The shader pack screen's Clear Cache.
+    ClearShaderCache,
     /// World Options' Apply Changes, then back.
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
 }

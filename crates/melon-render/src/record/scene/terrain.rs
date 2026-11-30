@@ -90,8 +90,9 @@ impl Renderer {
     }
 
     /// One terrain layer's draws: `phase`'s multi-draws, when there are
-    /// any, and with `rest` the draws they leave out.
-    fn draw_terrain_layer(
+    /// any, and with `rest` the draws they leave out. In a pack's shadow
+    /// pass, its lists one draw per run, untimed (the pass is timed whole).
+    pub(super) fn draw_terrain_layer(
         &self,
         ip: &mut InPass<'_, '_>,
         world: &WorldDraw,
@@ -107,14 +108,19 @@ impl Renderer {
             Mode::TranslucentTerrain => "translucent",
             _ => "terrain",
         };
-        self.gpu_timer.counted_pass(ip, label);
+        let shadow = self.pack_shadow();
+        if !shadow {
+            self.gpu_timer.counted_pass(ip, label);
+        }
         if let Some(phase) = phase
             && by_multi
         {
             self.draw_terrain_multi(ip, world, mode, view_proj, light, phase);
         }
+        // The gathered translucent multi-draws are the camera's.
         let rest = rest
             && !(mode == Mode::TranslucentTerrain
+                && !shadow
                 && (self.draw_compact_multi(ip, world, view_proj, light)
                     || self.draw_sorted_multi(ip, world, view_proj, light)));
         let mut bound: Option<bool> = None;
@@ -146,7 +152,6 @@ impl Renderer {
                 }
                 TerrainMesh::Vertices(id) => self.draw_world_mesh(
                     ip,
-                    self.pipelines.world.layout,
                     id,
                     at,
                     &light.fogged(FogInput::Chunk),
@@ -166,7 +171,9 @@ impl Renderer {
             // What follows draws through the shared quad indices again.
             ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         }
-        self.gpu_timer.mark(ip, label);
+        if !shadow {
+            self.gpu_timer.mark(ip, label);
+        }
     }
 
     /// The translucent sections as gathered multi-draws of compact quads
@@ -178,11 +185,14 @@ impl Renderer {
         view_proj: Mat4,
         light: &DrawLight,
     ) -> bool {
-        let (Some(indirect), Some(pass), Some(compact)) = (
-            &self.cull.indirect,
-            &self.pipelines.translucent_compact,
-            &self.memory.compact,
-        ) else {
+        use crate::pack::prelude::DrawKind;
+        let pass = match self.pack_pipeline(Mode::TranslucentTerrain, DrawKind::Compact) {
+            Some(pack) => pack,
+            None => self.pipelines.translucent_compact.as_ref(),
+        };
+        let (Some(indirect), Some(pass), Some(compact)) =
+            (&self.cull.indirect, pass, &self.memory.compact)
+        else {
             return false;
         };
         if !indirect.sorted_ready() || !indirect.sorted_compact() {
@@ -197,6 +207,7 @@ impl Renderer {
         if !self.bind_world_pipeline(ip, world.atlas, pass) {
             return false;
         }
+        self.recording.stage.set(17);
         let layout = pass.layout;
         let graphics = vk::PipelineBindPoint::GRAPHICS;
         ip.bind_descriptor_sets(graphics, layout, 1, &[tables, draws], &[]);
@@ -236,10 +247,12 @@ impl Renderer {
         view_proj: Mat4,
         light: &DrawLight,
     ) -> bool {
-        let (Some(indirect), Some(pass)) = (
-            &self.cull.indirect,
-            &self.pipelines.translucent_terrain_indirect,
-        ) else {
+        use crate::pack::prelude::DrawKind;
+        let pass = match self.pack_pipeline(Mode::TranslucentTerrain, DrawKind::BlocksMulti) {
+            Some(pack) => pack,
+            None => self.pipelines.translucent_terrain_indirect.as_ref(),
+        };
+        let (Some(indirect), Some(pass)) = (&self.cull.indirect, pass) else {
             return false;
         };
         if !indirect.sorted_ready() || indirect.sorted_compact() {
@@ -255,6 +268,7 @@ impl Renderer {
         if !self.bind_world_pipeline(ip, world.atlas, pass) {
             return false;
         }
+        self.recording.stage.set(17);
         let layout = pass.layout;
         let stride = crate::cull::indirect::COMMAND_SIZE;
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
@@ -328,7 +342,7 @@ impl Renderer {
         if !self.bind_terrain_pass(ip, world.atlas, mode) {
             return;
         }
-        let layout = self.pipelines.terrain[0].layout;
+        let layout = self.bound_layout();
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
         // Culled, each phase draws what the GPU packed for it (see `occlusion.rs`).
         let packed = self
@@ -410,7 +424,7 @@ impl Renderer {
             return;
         };
         let (buffer, base) = self.memory.quad_meshes.location(slot);
-        let layout = self.pipelines.terrain[0].layout;
+        let layout = self.bound_layout();
         self.bind_quads(ip, layout, buffer);
         self.push_world(ip, layout, mvp, offset, light);
         for (first, n) in quad_draws(quads, slot.count) {
@@ -446,13 +460,18 @@ impl Renderer {
         if bound.replace(wanted) != Some(wanted) {
             ip.bind_index_buffer(index_buffer, 0, kind);
         }
-        self.push_world(ip, self.pipelines.world.layout, mvp, offset, light);
+        self.push_world(ip, self.bound_layout(), mvp, offset, light);
         ip.draw_indexed(mesh.count / 4 * 6, 1, first, base as i32, 0);
         true
     }
 
     /// Binds mesh buffer `buffer` as the terrain shader's quads (set 4).
-    fn bind_quads(&self, ip: &mut InPass<'_, '_>, layout: PipelineLayout, buffer: Buffer) {
+    pub(crate) fn bind_quads(
+        &self,
+        ip: &mut InPass<'_, '_>,
+        layout: PipelineLayout,
+        buffer: Buffer,
+    ) {
         if self.recording.quads.replace(Some(buffer)) == Some(buffer) {
             return;
         }

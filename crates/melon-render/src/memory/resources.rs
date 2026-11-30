@@ -298,6 +298,17 @@ impl Renderer {
         Some(vram.budget?.saturating_sub(vram.usage?))
     }
 
+    /// The largest device-local heap's use and budget, as of the last
+    /// read; `None` without `VK_EXT_memory_budget`.
+    pub fn vram(&self) -> Option<(u64, u64)> {
+        let heaps = self.layer.device.heaps();
+        let vram = heaps
+            .iter()
+            .filter(|h| h.device_local)
+            .max_by_key(|h| h.size)?;
+        Some((vram.usage?, vram.budget?))
+    }
+
     /// Bytes of mesh memory allocated and in use.
     pub fn mesh_memory(&self) -> (u64, u64) {
         let (a, b) = self.memory.meshes.usage();

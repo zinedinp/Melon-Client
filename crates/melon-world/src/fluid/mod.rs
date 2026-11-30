@@ -4,7 +4,7 @@ mod mesh;
 mod state;
 
 pub use mesh::{Around, FluidOut, mesh};
-pub use state::{FluidKind, FluidState, fluid_of};
+pub use state::{FluidKind, FluidState, fluid_block_state, fluid_of};
 
 /// Atlas rectangles of the fluid textures.
 #[derive(Clone, Copy)]

@@ -116,6 +116,7 @@ impl InWorld {
                 .into_iter()
                 .flatten()
                 .map(|(mesh, origin)| EntityDraw {
+                    pack: melon_render::PackId::BlockEntities,
                     scroll: None,
                     alpha: 1.0,
                     mesh,
@@ -158,6 +159,7 @@ impl InWorld {
         let eye = (camera.position - origin.as_dvec3()).as_vec3();
         let hands =
             self.first_person_hands(eye, config.main_hand, config.model_parts, view.partial);
+        let first = out.len();
         for draw in hands {
             match draw {
                 HandDraw::Arm {
@@ -184,6 +186,7 @@ impl InWorld {
                     let pose = HandPose::first_person(arm);
                     for (mesh, atlas, translucent) in assets.held.get(stack, pose, using) {
                         out.push(EntityDraw {
+                            pack: melon_render::PackId::None,
                             scroll: None,
                             alpha: 1.0,
                             mesh,
@@ -202,6 +205,11 @@ impl InWorld {
                     }
                 }
             }
+        }
+        // A shader pack reads the light at the eye as levels.
+        let levels = self.levels_at_eye(camera.position.as_vec3(), 0);
+        for draw in &mut out[first..] {
+            draw.pack = melon_render::PackId::Lit(levels);
         }
     }
 

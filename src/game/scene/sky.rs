@@ -23,7 +23,12 @@ impl InWorld {
         aspect: f32,
     ) -> SkyLayer {
         let camera = &view.camera;
-        let celestials = self.sky_draws(assets, &view.look, camera, renderer.white_texture());
+        let celestials = self.sky_draws(
+            assets,
+            &view.look,
+            camera,
+            (renderer.white_texture(), renderer.pack_draws_world()),
+        );
         let (clouds, weather) = self.atmosphere_draws(renderer, assets, view, config, aspect);
         SkyLayer {
             celestials,

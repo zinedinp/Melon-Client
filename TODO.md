@@ -35,8 +35,6 @@ Resource packs' chains run as vanilla runs them; shader packs come in the
 OptiFine/Iris format, a Melon shader type (with hardware ray tracing) after
 that.
 
-- **A graph core** for the shader packs' composite passes, grown from
-  `post/gpu.rs`.
 - **The hand's own depth** when chains follow (`integrate3DHudDepth`):
   chains after the hand see only its depth today.
 - **The spectated entity's chain** (creeper, spider, enderman): needs
@@ -45,8 +43,63 @@ that.
 - **`gl_VertexIndex` in the pack outline pass** counts from the entity's
   place in the mesh arena; vanilla batches the frame's outlined vertices.
   Lumiere's markers read it.
-- **Shader packs**: loading and picking (M2), the GLSL translator (M3), the
-  pipeline (M4), breadth (M5).
+- **Shader packs**: reading, the translator, the cache, Melon Settings,
+  the loading bar over the kept frame, the full-screen passes and the
+  gbuffers (terrain on every path, water, sky, entities, clouds, the
+  hand), the shadow pass, with the standard and custom uniforms are in
+  (`pack/`); the shadow pass not seen in the game yet. Left, in order:
+  - ids left: Iris's `currentRenderedItemId` (items, armour and block
+    items as they draw);
+  - block ids past 239 distinct ones are left out (Complementary has
+    about 400): the meshes carry a byte;
+  - uniforms not given yet read zero (logged once per pack: "uniforms
+    read zero"): `biome` and the biome uniforms (Bliss's swamp, jungle,
+    dark forest and storm fog read numeric biome ids), `darknessLightFactor`, `atlasSize`, `velocity`, the previous camera's
+    int/fract parts, `endFlash*`, the `dh*` ones;
+  - light levels: entities and the hand push their block and sky levels
+    (`PackId::Entity`, `PackId::Lit`); the other sentinel-lit draws
+    (heads, leads, text displays, the fishing line, crystal beams) still
+    push the lightmap's colour, which the prelude reads as levels;
+  - the 1.17+ matrices (`modelViewMatrix`, ...) in a fragment stage are
+    the prelude's identity: the fragment prelude sets no matrices;
+  - block models drawn as entities (falling blocks, the block an
+    enderman carries) keep their cardinal shade under a pack: their
+    vertices' `face` is a direction, which a model draw can't tell from
+    no shade;
+  - lines, the glint, crumbling, the water mask and the outline aren't
+    drawn while a pack draws the world;
+  - shaders.properties' switches besides `clouds`, `blend.*`,
+    `separateAo`, `oldLighting`, `oldHandLight` (`sun`, `moon`,
+    `underwaterOverlay`, `vignette`, `alphaTest.*`, `rain.depth`,
+    `beacon.beam.depth`, `separateEntityDraws`...) aren't applied yet;
+    the alpha test is vanilla's per category (0.1 where it cuts out);
+  - packs without gbuffers programs (composite only) draw as vanilla:
+    built-in fallbacks for missing programs;
+  - the shadow pass (`pack/shadow.rs`, S7) leaves out: the translucent
+    terrain on the compact multi-draw path (water casts no shadow
+    there; its draws are the camera's), entities and block entities
+    the camera culled, `shadowcomp` (compute in the test packs) and
+    shadowcolor flips, the `shadowTerrain`/`shadowEntities`/
+    `shadowBlockEntities` switches; its sections are
+    culled on the frame's thread and its terrain drawn one draw per run
+    (CPU time to measure); a GPU test of a known quad's map is still to
+    write;
+  - `flip.*`, `size.buffer.*`, raw custom textures (`.dat` with a
+    format) and resource-location ones, `.mcmeta` filtering (the pack's
+    textures read linear and repeating), `sampler3D`/cube samplers,
+    image load/store, compute and geometry shaders;
+  - majestix 0.4.4 (specialization constants) and numerobis 0.7.1
+    (`Capability::IndependentBlend`) are the local checkouts
+    (`[patch.crates-io]`) until they are published;
+  - Aperture packs (experimental): their loader and backend.
+  - **The matrices per frame** (`pack/standard.rs`, `pack/shadow.rs`):
+    the uniforms' matrices and inverses (`gbufferModelView*`,
+    `gbufferProjection*`, `shadowModelView*`, `shadowProjection*`, the
+    prelude's frame block) are built with glam on the CPU each frame and
+    written by name. Check whether numerobis' math calls (SIMD, as
+    `math/simd`) or a helper in the majestix-vk layer (a typed std140
+    matrix write into the mapped ring) make it cheaper, measured
+    against today's in the bench CSV.
 
 ### Light and sky
 
@@ -241,6 +294,26 @@ these are fixed in Pumpkin, not worked around in Melon.
   `redstone/buttons.rs`, "Todo: The sounds should be from BlockSetType"):
   others hear plain wood for cherry, bamboo, crimson and warped where
   vanilla's `BlockSetType` has their own sounds.
+- **World files survive a system crash.** After a bluescreen (2026-11-29)
+  a world's `level.dat` and `level.dat_old`, `data/minecraft/*.dat`
+  (`world_gen_settings.dat` with the only copy of a random seed), the
+  player's `.dat` and advancements, and two `poi` regions were all
+  zeroes: NTFS had kept their names and sizes, not their bytes. The world
+  no longer opens ("NBT reading was cut short: invalid gzip header").
+  - `AnvilLevelInfo::write_world_info` (`world_info/anvil.rs`) writes
+    `level.dat_new` and renames it over `level.dat` without syncing it
+    first, and its `fs::copy` to `level.dat_old` isn't synced either, so
+    both go at once; `write_level_dat` and the `data/` and player files
+    are overwritten in place (`File::create`), unsynced.
+  - Fix: every such file through `chunk::io::write_file_atomically`
+    with `sync` (a temporary file, `sync_data`, rename), the folder
+    synced after the rename (the helper doesn't yet); `level.dat_old`
+    from the last good `level.dat` by rename, not a copy written
+    alongside.
+  - Two region files written in the last second (`r.2.4`, `r.2.5`) are
+    mostly zeroes too: check which chunk saves pass `sync: false`.
+  - Vanilla: `NbtIo.writeCompressed` to a temporary file, then
+    `Util.safeReplaceFile`, which keeps the old file as `_old`.
 
 ## numerobis
 

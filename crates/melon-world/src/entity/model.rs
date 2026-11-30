@@ -456,9 +456,13 @@ impl Model {
                     geometry::atlas_uv([0.0, 0.0, 1.0, 1.0], u, v),
                 )
             });
+            let start = out.len();
             geometry::push_quad(&mut out, corners, [shade; 3], false);
+            geometry::mark_shade(&mut out[start..], shade);
             if two_sided {
+                let start = out.len();
                 geometry::push_quad(&mut out, corners, [back_shade; 3], true);
+                geometry::mark_shade(&mut out[start..], back_shade);
             }
         });
         out

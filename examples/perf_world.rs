@@ -144,6 +144,7 @@ fn main() -> anyhow::Result<()> {
         min_y: -64,
         cardinal: [1.0; 6],
         tints: &plains_tints,
+        pack_blocks: None,
     };
     let mut times = Vec::new();
     let mut vis_times = Vec::new();

@@ -421,7 +421,6 @@ impl Renderer {
                 let colour = [r, g, b].map(|c| f32::from(c) / 255.0);
                 self.draw_world_mesh(
                     &mut in_pass,
-                    self.pipelines.outline.layout,
                     entity.mesh,
                     (
                         view_proj * world.relative_to(entity.model, entity.origin),

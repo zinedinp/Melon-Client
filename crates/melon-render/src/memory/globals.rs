@@ -192,6 +192,18 @@ const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
 );
 
+/// The globals' set layout: one uniform buffer at binding 0.
+pub(crate) fn create_layout(
+    device: &majestix_vk::Device,
+) -> anyhow::Result<majestix_vk::DescriptorSetLayout> {
+    Ok(device.create_descriptor_set_layout(&[Binding {
+        binding: 0,
+        ty: TYPE,
+        count: 1,
+        stages: STAGES,
+    }])?)
+}
+
 /// A range per frame slot and the set binding it.
 pub(crate) struct GlobalBuffers {
     /// majestix-vk's part; given up in [`Self::destroy`], before the device goes.

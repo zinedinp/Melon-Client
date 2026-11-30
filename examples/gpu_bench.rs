@@ -279,6 +279,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 let mesh = renderer.upload_mesh(&verts)?;
                 atmosphere_meshes.push(mesh);
                 atmosphere.push(EntityDraw {
+                    pack: melon_render::PackId::None,
                     scroll: None,
                     alpha: 1.0,
                     mesh,
@@ -320,6 +321,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                         distortion: glam::Mat4::IDENTITY,
                         bob: glam::Mat4::IDENTITY,
                         section_slots: visible.slots,
+                        pack: Default::default(),
                     }),
                     entities: Vec::new(),
                     particles: Vec::new(),
@@ -336,6 +338,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                     glint_armor: None,
                     glowing: Vec::new(),
                     post_effects: Vec::new(),
+                    shadow: None,
                 };
                 let started = Instant::now();
                 renderer.render(&Frame {

@@ -568,4 +568,17 @@ pub(super) const KEYS: &[OptionKey] = &[
         read: |c, v| c.cull.occlusion = v != "false",
         write: |c| c.cull.occlusion.to_string(),
     },
+    OptionKey {
+        name: "melon.shaderPack",
+        read: |c, v| {
+            let name = v.trim_matches('"');
+            c.shader_pack.pack = (!name.is_empty()).then(|| name.to_owned());
+        },
+        write: |c| format!("\"{}\"", c.shader_pack.pack.as_deref().unwrap_or_default()),
+    },
+    OptionKey {
+        name: "melon.shaderPackAperture",
+        read: |c, v| c.shader_pack.aperture = flag(v),
+        write: |c| c.shader_pack.aperture.to_string(),
+    },
 ];

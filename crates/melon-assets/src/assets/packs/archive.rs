@@ -85,7 +85,7 @@ impl ZipPack {
 
 /// `Source.findEND` and `initCEN`.
 fn read_central_directory(file: &File, len: u64) -> anyhow::Result<HashMap<Box<str>, Entry>> {
-    ensure!(len >= END_LEN as u64, "zu kurz fuer ein Zip");
+    ensure!(len >= END_LEN as u64, "too short for a zip");
     let tail_len = len.min(END_LEN as u64 + 0xFFFF);
     let tail_start = len - tail_len;
     let mut tail = vec![0u8; tail_len as usize];
@@ -106,7 +106,7 @@ fn read_central_directory(file: &File, len: u64) -> anyhow::Result<HashMap<Box<s
             let end64_pos = u64_at(&locator, 8);
             let mut end64 = [0u8; 56];
             read_exact_at(file, &mut end64, end64_pos)?;
-            ensure!(u32_at(&end64, 0) == END64_SIG, "kaputter Zip64-Endsatz");
+            ensure!(u32_at(&end64, 0) == END64_SIG, "broken Zip64 end record");
             cen_len = u64_at(&end64, 40);
             cen_off = u64_at(&end64, 48);
             cen_end = end64_pos;

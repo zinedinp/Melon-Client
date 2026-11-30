@@ -6,7 +6,8 @@ use super::world_resources::WorldResources;
 use glam::Mat4;
 use melon_render::{CloudDraw, EntityDraw, MeshId, Renderer, WeatherDraw};
 use melon_settings::options::Config;
-use melon_world::clouds::{self, CloudFrame};
+use melon_shaderpack::ir::Clouds;
+use melon_world::clouds::{self, CloudFrame, CloudStatus};
 use melon_world::mesh::WorldVertex;
 use melon_world::weather::{self, WeatherQuery};
 
@@ -63,8 +64,15 @@ impl InWorld {
         let camera_block = camera.position.floor();
         let model = Mat4::from_translation((camera.position - camera_block).as_vec3());
         let camera_origin = camera_block.as_ivec3();
+        // A shader pack's `clouds=` over the player's setting.
+        let status = match renderer.pack_clouds() {
+            Some(Clouds::Off) => CloudStatus::Off,
+            Some(Clouds::Fast) => CloudStatus::Fast,
+            Some(Clouds::Fancy) => CloudStatus::Fancy,
+            None => config.clouds,
+        };
         let cloud_frame = CloudFrame {
-            status: config.clouds,
+            status,
             color: look.atmosphere.cloud_color,
             bottom_y: look.atmosphere.cloud_height,
             range_chunks: config.cloud_range,
@@ -88,6 +96,7 @@ impl InWorld {
         let clouds = self.sky.cloud_mesh.map(|mesh| CloudDraw {
             color: cloud_frame.color,
             draw: EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,

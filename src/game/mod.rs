@@ -25,6 +25,7 @@ pub use melon_gui::screens::ingame::loading::LoadingReason;
 mod crystal_beams;
 mod entity_sprites;
 mod fishing;
+mod flames;
 pub mod held_items;
 mod interaction;
 pub mod keys;
@@ -552,6 +553,11 @@ impl InWorld {
             .update(self.joined.session.stats(), audio, mspt, threads);
     }
 
+    /// The dimension the player is in (`minecraft:the_nether`).
+    pub fn dimension(&self) -> &str {
+        &self.level_info.dimension
+    }
+
     /// Whether the world is hardcore: dying ends it.
     pub fn hardcore(&self) -> bool {
         self.status.hardcore
@@ -607,6 +613,16 @@ impl InWorld {
 
     /// Translucent faces as the renderer's compact quads
     /// ([`melon_render::Renderer::compact_translucent`]).
+    /// What a shader pack asks of block states, for the meshes (`None`:
+    /// no pack).
+    pub fn set_pack_blocks(
+        &mut self,
+        blocks: Option<std::sync::Arc<melon_world::terrain::PackBlocks>>,
+    ) {
+        self.block_entity_meshes.set_pack_blocks(blocks.clone());
+        self.level.set_pack_blocks(blocks);
+    }
+
     pub fn set_compact_translucent(&mut self, on: bool) {
         self.level.set_compact_translucent(on);
     }

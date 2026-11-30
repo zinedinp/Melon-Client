@@ -60,6 +60,7 @@ fn main() -> anyhow::Result<()> {
         min_y: -64,
         cardinal: [1.0; 6],
         tints: &plains_tints,
+        pack_blocks: None,
     };
     let chunks = frozen().context("run pipeline_bench once first")?;
     let by_key: HashMap<_, _> = chunks.iter().map(|c| ((c.x, c.z), c)).collect();

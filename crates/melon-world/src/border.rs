@@ -278,7 +278,7 @@ impl WorldBorder {
                     color: [r, g, b, alpha],
                     light: WorldVertex::SENTINEL_LIGHT,
                     face: 0,
-                    _pad: 0,
+                    block_id: 0,
                 }
             };
             let quad = [

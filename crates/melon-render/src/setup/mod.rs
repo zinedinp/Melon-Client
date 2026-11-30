@@ -255,6 +255,14 @@ impl Renderer {
             gpu_timer,
             recording: crate::record::Recording::new(),
             max_texture_side: gpu.limits.max_image_dimension2_d,
+            max_color_attachments: gpu.limits.max_color_attachments,
+            independent_blend: features.independent_blend(),
+            max_stage_samplers: gpu
+                .limits
+                .max_per_stage_descriptor_samplers
+                .min(gpu.limits.max_per_stage_descriptor_sampled_images),
+            pack: None,
+            freeze: None,
             memory: crate::memory::Memory {
                 sky_cube,
                 meshes,

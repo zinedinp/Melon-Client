@@ -53,6 +53,21 @@ pub fn shade(normal: Vec3) -> f32 {
         .min(1.0)
 }
 
+/// The [`WorldVertex::face`](crate::mesh::WorldVertex::face) of a model's
+/// vertex with `shade` baked into its colour: 0x80 and the shade in
+/// 127ths, for a shader pack to take back out.
+pub fn shaded_face(shade: f32) -> u8 {
+    0x80 | (shade.clamp(0.0, 1.0) * 127.0).round() as u8
+}
+
+/// Marks `vertices` as shaded by `shade` ([`shaded_face`]).
+pub fn mark_shade(vertices: &mut [Vertex], shade: f32) {
+    let face = shaded_face(shade);
+    for v in vertices {
+        v.face = face;
+    }
+}
+
 /// `TextureAtlasSprite.uvShrinkRatio`.
 pub const UV_INSET: f32 = 1.0 / 512.0;
 

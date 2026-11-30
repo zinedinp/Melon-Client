@@ -104,7 +104,8 @@ impl EditWorldScreen {
             }
             Err(e) => dialog
                 .line("selectWorld.edit.backupFailed", [1.0, 0.33, 0.33, 1.0])
-                .line(e.to_string(), GRAY),
+                .line(e.to_string(), GRAY)
+                .copyable(e.to_string()),
         };
         ScreenAction::Replace(Box::new(
             dialog.button("gui.done", BUTTON_W, |_| ScreenAction::Back),

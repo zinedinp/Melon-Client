@@ -50,6 +50,8 @@ fn main() {
     // The menu background blur: a full-screen triangle, one axis per run.
     compile_shader("../../shaders/blur.vert", &out_dir, "vertex");
     compile_shader("../../shaders/blur.frag", &out_dir, "fragment");
+    // A shader pack's last image, and the frame kept while one loads.
+    compile_shader("../../shaders/pack_compose.frag", &out_dir, "fragment");
     // The HDR output pass, one variant per swapchain encoding, its stages
     // in `hdr/`. The vertex half is the blur's full-screen triangle.
     for stage in [

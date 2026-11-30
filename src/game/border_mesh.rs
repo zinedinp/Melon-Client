@@ -40,6 +40,7 @@ impl BorderMesh {
             Ok(mesh) => {
                 self.mesh = Some(mesh);
                 out.push(EntityDraw {
+                    pack: melon_render::PackId::None,
                     scroll: None,
                     alpha: 1.0,
                     mesh,

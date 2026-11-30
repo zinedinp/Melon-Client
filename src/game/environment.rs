@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use super::InWorld;
 use super::camera::Camera;
 use super::world_resources::WorldResources;
-use melon_render::{CelestialDraw, SkyKind};
+use melon_render::{CelestialDraw, SkyKind, SkyPart};
 use melon_settings::options::Config;
 use melon_world::atmosphere::{Atmosphere, BiomeMix};
 use melon_world::dimension::Skybox;
@@ -207,7 +207,7 @@ impl InWorld {
         assets: &WorldResources,
         look: &FrameEnvironment,
         camera: &Camera,
-        white: melon_base::gfx::TextureId,
+        (white, pack): (melon_base::gfx::TextureId, bool),
     ) -> Vec<CelestialDraw> {
         let atmosphere = &look.atmosphere;
         let mut out = Vec::new();
@@ -215,6 +215,7 @@ impl InWorld {
             Skybox::None => {}
             Skybox::End => out.push(CelestialDraw {
                 kind: SkyKind::Glow,
+                part: SkyPart::Custom,
                 mesh: assets.sky.end_sky_mesh,
                 atlas: assets.sky.end_sky,
                 model: Mat4::IDENTITY,
@@ -224,25 +225,44 @@ impl InWorld {
                 let [r, g, b] = atmosphere.sky_color;
                 out.push(CelestialDraw {
                     kind: SkyKind::Disc,
+                    part: SkyPart::Sky,
                     mesh: assets.sky.disc_mesh,
                     atlas: white,
                     model: Mat4::from_translation(Vec3::ZERO),
                     tint: [r, g, b, 1.0],
                 });
+                // A shader pack draws the sky below the disc too.
+                if pack {
+                    out.push(CelestialDraw {
+                        kind: SkyKind::Disc,
+                        part: SkyPart::Sky,
+                        mesh: assets.sky.horizon_mesh,
+                        atlas: white,
+                        model: Mat4::IDENTITY,
+                        tint: [r, g, b, 1.0],
+                    });
+                }
                 let day = &atmosphere.day;
                 let glow = atmosphere.sunrise_sunset_color;
                 if glow[3] > 0.001 {
                     out.push(CelestialDraw {
                         kind: SkyKind::Glow,
+                        part: SkyPart::Sunset,
                         mesh: assets.sky.sunrise_mesh,
                         atlas: white,
                         model: sky::sunrise_model(day.sun_angle, glow[3]),
                         tint: glow,
                     });
                 }
-                for (mesh, atlas, model) in [
-                    (assets.sky.sun_mesh, assets.sky.sun, sky::sun_model(day)),
+                for (part, mesh, atlas, model) in [
                     (
+                        SkyPart::Sun,
+                        assets.sky.sun_mesh,
+                        assets.sky.sun,
+                        sky::sun_model(day),
+                    ),
+                    (
+                        SkyPart::Moon,
                         assets.sky.moon_mesh,
                         assets.sky.moon[day.moon_phase as usize],
                         sky::moon_model(day),
@@ -250,6 +270,7 @@ impl InWorld {
                 ] {
                     out.push(CelestialDraw {
                         kind: SkyKind::Celestial,
+                        part,
                         mesh,
                         atlas,
                         model,
@@ -260,6 +281,7 @@ impl InWorld {
                     let b = day.star_brightness;
                     out.push(CelestialDraw {
                         kind: SkyKind::Celestial,
+                        part: SkyPart::Stars,
                         mesh: assets.sky.star_mesh,
                         atlas: white,
                         model: sky::star_model(day),
@@ -270,6 +292,7 @@ impl InWorld {
                 {
                     out.push(CelestialDraw {
                         kind: SkyKind::Disc,
+                        part: SkyPart::Void,
                         mesh: assets.sky.dark_disc_mesh,
                         atlas: white,
                         model: Mat4::from_translation(Vec3::new(0.0, 12.0, 0.0)),

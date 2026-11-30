@@ -337,11 +337,13 @@ pub fn pieces(
         let [lr, lg, lb] = *lit[pair].get_or_insert_with(|| {
             crate::lightmap::sample(column.block_light, column.sky_light, lightmap)
         });
-        let place = WorldVertex::rgba(
+        let mut place = WorldVertex::rgba(
             [relative_x, relative_z, half_x],
             [half_z, y0],
             [lr, lg, lb, alpha],
         );
+        // The levels too, for a shader pack's `gbuffers_weather` (`UV2`).
+        place.light = [(column.block_light & 15) * 16, (column.sky_light & 15) * 16];
         let out = if column.snow { &mut snow } else { &mut rain };
         // Repeat `k` holds `v` in `k..k + 1`, 4 blocks of the column each.
         // (Culling each piece as well halved the vertices but not the GPU

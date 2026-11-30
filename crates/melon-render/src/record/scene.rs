@@ -26,6 +26,10 @@ pub(crate) enum ScenePart {
     All,
     World,
     Hand,
+    /// A shader pack's gbuffers before the deferred passes (the hand
+    /// apart, after `depthtex2` is copied), and after them.
+    PackOpaque,
+    PackTranslucent,
 }
 
 /// The GPU timer's and the profilers' name for `layer`; terrain and
@@ -44,12 +48,45 @@ fn layer_label(layer: RenderLayer) -> Option<&'static str> {
     })
 }
 
+/// The category a model draws in; `writes_depth`: a blended one writes
+/// depth (entities and the hand, not particles).
+fn model_mode(entity: &crate::EntityDraw, writes_depth: bool) -> Mode {
+    match entity.blend {
+        Blending::Additive if entity.scroll.is_some() => Mode::EnergySwirl,
+        _ if entity.scroll.is_some() => Mode::Scrolled,
+        Blending::Translucent if writes_depth => Mode::EntityTranslucent,
+        Blending::Translucent => Mode::Translucent,
+        Blending::Text => Mode::Text,
+        Blending::Opaque => Mode::Opaque,
+        Blending::Additive => Mode::Lightning,
+    }
+}
+
 impl ScenePart {
     fn has(self, layer: RenderLayer) -> bool {
         match self {
             Self::All => true,
             Self::World => layer != RenderLayer::Hand,
             Self::Hand => layer == RenderLayer::Hand,
+            Self::PackOpaque => matches!(
+                layer,
+                RenderLayer::Terrain
+                    | RenderLayer::Sky
+                    | RenderLayer::Entities
+                    | RenderLayer::Particles
+                    | RenderLayer::Crumbling
+                    | RenderLayer::WaterMask
+            ),
+            // What draws before the deferred passes draws nothing here
+            // (`Gbuffers::drawing` says which pass a draw is in).
+            Self::PackTranslucent => matches!(
+                layer,
+                RenderLayer::Entities
+                    | RenderLayer::Translucent
+                    | RenderLayer::Particles
+                    | RenderLayer::Atmosphere
+                    | RenderLayer::Hand
+            ),
         }
     }
 }
@@ -63,14 +100,18 @@ impl Renderer {
         pass: &mut ScenePass<'_, '_>,
     ) {
         self.recording.forget_all();
+        let features = self.recording.features.get();
         for layer in RenderLayer::ORDER {
-            if !part.has(layer) {
+            if !part.has(layer) || (layer == RenderLayer::Shadows && !features.blob_shadows) {
                 continue;
             }
             if let Some(label) = layer_label(layer) {
                 self.gpu_timer.counted_pass(pass.in_pass(), label);
             }
-            if layer.clears_depth() {
+            self.recording.layer.set(layer);
+            // A pack's hand keeps the depth: its own is scaled toward the
+            // middle (`MC_HAND_DEPTH`).
+            if layer.clears_depth() && !self.pack_drawing() {
                 self.clear_depth(pass.in_pass());
             }
             match layer {
@@ -108,7 +149,6 @@ impl Renderer {
                             .truncate();
                         self.draw_world_mesh(
                             ip,
-                            self.pipelines.clouds.layout,
                             clouds.draw.mesh,
                             (view_proj, at),
                             &world.light(clouds.color).fogged(fog),
@@ -193,36 +233,19 @@ impl Renderer {
                     self.draw_lines(ip, scene, world, (view_proj, fog), style);
                 }
             }
-            let (mode, pass) = match entity.blend {
-                Blending::Additive if entity.scroll.is_some() => {
-                    (Mode::EnergySwirl, &self.pipelines.energy_swirl)
-                }
-                _ if entity.scroll.is_some() => (Mode::Scrolled, &self.pipelines.scrolled),
-                Blending::Translucent if writes_depth => {
-                    (Mode::EntityTranslucent, &self.pipelines.entity_translucent)
-                }
-                Blending::Translucent => (Mode::Translucent, &self.pipelines.translucent),
-                Blending::Text => (Mode::Text, &self.pipelines.text),
-                Blending::Opaque => (Mode::Opaque, &self.pipelines.world),
-                Blending::Additive => (Mode::Lightning, &self.pipelines.lightning),
-            };
+            let mode = model_mode(entity, writes_depth);
             let at = (
                 view_proj * world.relative_to(entity.model, entity.origin),
                 Vec3::ZERO,
             );
-            let light = {
-                let [r, g, b] =
-                    entity
-                        .light
-                        .unwrap_or([world.ambient[0], world.ambient[1], world.ambient[2]]);
-                world
-                    .light([r, g, b, entity.alpha])
-                    .fogged(fog)
-                    .overlaid(entity.overlay)
-                    .scrolled(entity.scroll)
-            };
+            let light = self.model_light(world, entity, fog);
+            // Block entities through `gbuffers_block`: another pipeline.
+            let block_entities = entity.pack == crate::PackId::BlockEntities;
+            if self.recording.block_entities.replace(block_entities) != block_entities {
+                bound = None;
+            }
             if self.bind_world_pass_once(ip, entity.atlas, mode, &mut bound) {
-                self.draw_world_mesh(ip, pass.layout, entity.mesh, at, &light, None);
+                self.draw_world_mesh(ip, entity.mesh, at, &light, None);
             }
             if entity.glint.on() {
                 bound = None;
@@ -236,7 +259,6 @@ impl Renderer {
                 {
                     self.draw_world_mesh(
                         ip,
-                        self.pipelines.glint.layout,
                         entity.mesh,
                         at,
                         &light.glinted(entity.glint.scale()),
@@ -245,6 +267,7 @@ impl Renderer {
                 }
             }
         }
+        self.recording.block_entities.set(false);
         if layer == RenderLayer::Particles {
             self.draw_particles(ip, scene, world, (view_proj, fog));
         }
@@ -258,6 +281,89 @@ impl Renderer {
         }
     }
 
+    /// A model's light: its own or the eye's colour, its alpha, overlay
+    /// and scroll; while a pack draws, its ids and light levels.
+    fn model_light(
+        &self,
+        world: &WorldDraw,
+        entity: &crate::EntityDraw,
+        fog: FogInput,
+    ) -> DrawLight {
+        let [r, g, b] =
+            entity
+                .light
+                .unwrap_or([world.ambient[0], world.ambient[1], world.ambient[2]]);
+        let light = world
+            .light([r, g, b, entity.alpha])
+            .fogged(fog)
+            .overlaid(entity.overlay)
+            .scrolled(entity.scroll)
+            .identified(self.pack_ids_of(entity.pack));
+        // A pack reads light levels, not vanilla's colour.
+        match entity.pack {
+            crate::PackId::Entity { light: levels, .. } | crate::PackId::Lit(levels)
+                if self.pack_drawing() =>
+            {
+                light.leveled(levels)
+            }
+            _ => light,
+        }
+    }
+
+    /// Half of a pack's shadow pass from the shadow camera's `view`: the
+    /// terrain's solid and cutout runs and the opaque entities, or
+    /// (`translucent`) the translucent terrain and the blended entities.
+    /// Each through the shadow program for it; what has none casts no
+    /// shadow.
+    pub(crate) fn record_shadow(
+        &self,
+        ip: &mut InPass<'_, '_>,
+        scene: &SceneFrame,
+        (world, shadow): (&WorldDraw, &crate::ShadowDraw),
+        (view, translucent): (Mat4, bool),
+    ) {
+        self.recording.forget_all();
+        let light = world.light([1.0; 4]);
+        let (layer, terrain): (RenderLayer, &[(Mode, &[crate::ChunkDraw])]) = if translucent {
+            (
+                RenderLayer::Translucent,
+                &[(Mode::TranslucentTerrain, &shadow.translucent)],
+            )
+        } else {
+            (
+                RenderLayer::Terrain,
+                &[
+                    (Mode::Solid, &shadow.chunks),
+                    (Mode::Opaque, &shadow.cutout),
+                ],
+            )
+        };
+        self.recording.layer.set(layer);
+        for &draws in terrain {
+            self.draw_terrain_layer(ip, world, draws, (view, &light), None, true);
+        }
+        self.recording.layer.set(RenderLayer::Entities);
+        let mut bound = None;
+        for entity in scene.entities.iter().filter(|e| {
+            e.layer == RenderLayer::Entities && (e.blend != Blending::Opaque) == translucent
+        }) {
+            let block_entities = entity.pack == crate::PackId::BlockEntities;
+            if self.recording.block_entities.replace(block_entities) != block_entities {
+                bound = None;
+            }
+            let mode = model_mode(entity, true);
+            if self.bind_world_pass_once(ip, entity.atlas, mode, &mut bound) {
+                let light = self.model_light(world, entity, FogInput::None);
+                let at = (
+                    view * world.relative_to(entity.model, entity.origin),
+                    Vec3::ZERO,
+                );
+                self.draw_world_mesh(ip, entity.mesh, at, &light, None);
+            }
+        }
+        self.recording.block_entities.set(false);
+    }
+
     /// The water mask, the block breaking overlay or the shadows: `layer`'s
     /// entities, each through one pipeline.
     fn record_overlays(
@@ -269,35 +375,16 @@ impl Renderer {
     ) {
         let view_proj = self.world_view_projection(world, layer);
         let fog = self.model_fog(world, layer);
-        let (mode, pass, light) = match layer {
-            RenderLayer::WaterMask => (
-                Mode::WaterMask,
-                &self.pipelines.water_mask,
-                DrawLight::tint([1.0; 4]),
-            ),
-            RenderLayer::Crumbling => (
-                Mode::Crumbling,
-                &self.pipelines.crumbling,
-                DrawLight::tint([1.0; 4]),
-            ),
-            _ => (
-                Mode::Translucent,
-                &self.pipelines.translucent,
-                DrawLight::tint([1.0; 4]).fogged(fog),
-            ),
+        let (mode, light) = match layer {
+            RenderLayer::WaterMask => (Mode::WaterMask, DrawLight::tint([1.0; 4])),
+            RenderLayer::Crumbling => (Mode::Crumbling, DrawLight::tint([1.0; 4])),
+            _ => (Mode::Translucent, DrawLight::tint([1.0; 4]).fogged(fog)),
         };
         let mut bound = None;
         for entity in scene.entities.iter().filter(|e| e.layer == layer) {
             if self.bind_world_pass_once(ip, entity.atlas, mode, &mut bound) {
                 let mvp = view_proj * world.relative_to(entity.model, entity.origin);
-                self.draw_world_mesh(
-                    ip,
-                    pass.layout,
-                    entity.mesh,
-                    (mvp, Vec3::ZERO),
-                    &light,
-                    None,
-                );
+                self.draw_world_mesh(ip, entity.mesh, (mvp, Vec3::ZERO), &light, None);
             }
         }
         if layer == RenderLayer::Shadows {
@@ -335,6 +422,15 @@ impl Renderer {
             * Mat4::from_translation(-world.eye_fraction())
     }
 
+    /// The depth a cleared pixel has: Melon's reversed one, or a pack's 1.
+    pub(crate) fn depth_clear(&self) -> f32 {
+        if self.pack_drawing() {
+            1.0
+        } else {
+            crate::frame::DEPTH_CLEAR
+        }
+    }
+
     /// Resets the depth buffer inside the render pass, for a layer drawn on top.
     pub(crate) fn clear_depth(&self, ip: &mut InPass<'_, '_>) {
         let clear = vk::ClearAttachment {
@@ -362,6 +458,7 @@ impl Renderer {
     /// opaque terrain, only where its depth is still clear.
     pub(crate) fn record_sky(&self, ip: &mut InPass<'_, '_>, sky: &Sky, world: Option<&WorldDraw>) {
         if let Some(cubemap) = sky.cubemap
+            && !self.pack_drawing()
             && let Some(texture) = self.memory.textures.cubemaps.get(cubemap.0)
         {
             let projection = glam::camera::rh::proj::vulkan::perspective(
@@ -403,13 +500,12 @@ impl Renderer {
             min_depth: depth.0,
             max_depth: depth.1,
         };
-        let clear = crate::frame::DEPTH_CLEAR;
+        let clear = self.depth_clear();
         ip.set_viewport(0, &[viewport((clear, clear))]);
         for body in &sky.celestials {
-            if self.bind_sky_pass(ip, body.atlas, body.kind) {
+            if self.bind_sky_pass(ip, body.atlas, (body.kind, body.part)) {
                 self.draw_world_mesh(
                     ip,
-                    self.pipelines.celestial.layout,
                     body.mesh,
                     (view_proj * body.model, Vec3::ZERO),
                     &DrawLight::tint(body.tint),
@@ -478,7 +574,26 @@ impl Renderer {
         (view_proj, fog): (Mat4, FogInput),
     ) {
         let light = world.light([1.0; 4]).fogged(fog);
-        for (translucent, pass) in [false, true].into_iter().zip(&self.pipelines.particles) {
+        self.recording
+            .stage
+            .set(crate::pack::geometry::render_stage(
+                RenderLayer::Particles,
+                Mode::Opaque,
+                false,
+            ));
+        for (translucent, vanilla) in [false, true].into_iter().zip(&self.pipelines.particles) {
+            // A pack's `gbuffers_particles` (and `_translucent`), each in
+            // its own pass.
+            let mode = if translucent {
+                Mode::Translucent
+            } else {
+                Mode::Opaque
+            };
+            let pass = match self.pack_pipeline(mode, crate::pack::prelude::DrawKind::Particles) {
+                Some(Some(pass)) => pass,
+                Some(None) => continue,
+                None => vanilla,
+            };
             for draw in scene
                 .particles
                 .iter()
@@ -507,7 +622,74 @@ impl Renderer {
         atlas: TextureId,
         mode: Mode,
     ) -> bool {
-        let pass = match mode {
+        let Some(pass) = self.world_pipeline(mode) else {
+            return false;
+        };
+        self.set_stage(mode);
+        self.bind_world_pipeline(ip, atlas, pass)
+    }
+
+    /// `renderStage` for draws of `mode` in the layer being drawn.
+    fn set_stage(&self, mode: Mode) {
+        self.recording
+            .stage
+            .set(crate::pack::geometry::render_stage(
+                self.recording.layer.get(),
+                mode,
+                self.recording.block_entities.get(),
+            ));
+    }
+
+    /// Whether a shader pack's shadow pass is open.
+    pub(crate) fn pack_shadow(&self) -> bool {
+        self.pack
+            .as_ref()
+            .is_some_and(crate::pack::PackGpu::drawing_shadow)
+    }
+
+    /// Whether a shader pack's gbuffers pass is open: draws take its
+    /// pipelines, and none without one.
+    pub(crate) fn pack_drawing(&self) -> bool {
+        self.pack
+            .as_ref()
+            .is_some_and(crate::pack::PackGpu::drawing)
+    }
+
+    /// The pack's pipeline for a draw of `mode` as `kind` in the layer
+    /// being drawn; `Some(None)`: the pack draws but not this.
+    pub(crate) fn pack_pipeline(
+        &self,
+        mode: Mode,
+        kind: crate::pack::prelude::DrawKind,
+    ) -> Option<Option<&pipeline::Pass>> {
+        let pack = self.pack.as_ref().filter(|p| p.drawing())?;
+        let block_entities = self.recording.block_entities.get();
+        Some(pack.pipeline_for((self.recording.layer.get(), mode, kind, block_entities)))
+    }
+
+    /// `entityId` and `blockEntityId` for a draw `id` names, while a pack
+    /// draws (-1 otherwise).
+    fn pack_ids_of(&self, id: crate::PackId) -> [i32; 2] {
+        match self.pack.as_ref().filter(|p| p.drawing()) {
+            Some(pack) => pack.ids_of(id),
+            None => [-1, -1],
+        }
+    }
+
+    /// The pipeline drawing vertex meshes of category `mode`: where a
+    /// shader pack's gbuffers programs take vanilla's place.
+    fn world_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+        use crate::pack::prelude::DrawKind;
+        let kind = match self.recording.layer.get() {
+            _ if mode == Mode::Weather => DrawKind::Weather,
+            RenderLayer::Hand => DrawKind::Hand,
+            RenderLayer::Terrain | RenderLayer::Translucent => DrawKind::Blocks,
+            _ => DrawKind::Models,
+        };
+        if let Some(pack) = self.pack_pipeline(mode, kind) {
+            return pack;
+        }
+        Some(match mode {
             Mode::Solid => &self.pipelines.solid,
             Mode::Opaque => &self.pipelines.world,
             Mode::Translucent => &self.pipelines.translucent,
@@ -529,9 +711,8 @@ impl Renderer {
             Mode::LinesDepthBias => &self.pipelines.lines[1],
             Mode::LinesTranslucent => &self.pipelines.lines[2],
             Mode::LinesNoDepthWrite => &self.pipelines.lines[3],
-            Mode::Glint => return false,
-        };
-        self.bind_world_pipeline(ip, atlas, pass)
+            Mode::Glint => return None,
+        })
     }
 
     /// [`Self::bind_world_pass`] unless `bound` says `mode` and `atlas` are
@@ -572,6 +753,9 @@ impl Renderer {
         item: TextureId,
         glint: TextureId,
     ) -> bool {
+        if self.pack_drawing() {
+            return false;
+        }
         let (Some(item), Some(glint)) = (
             self.memory.textures.list.get(item.0),
             self.memory.textures.list.get(glint.0),
@@ -592,9 +776,14 @@ impl Renderer {
     ) {
         ip.bind_pipeline(pass.pipeline);
         self.recording.forget_pushes();
+        self.recording.layout.set(Some(pass.layout));
         ip.bind_descriptor_sets(GRAPHICS, pass.layout, 0, sets, &[]);
         let globals = self.memory.globals.set(self.frames.current);
         ip.bind_descriptor_sets(GRAPHICS, pass.layout, 3, &[globals], &[]);
+        // A pack's pipeline: its program's samplers and the pack's uniforms.
+        if let Some(sets) = self.pack.as_ref().and_then(|p| p.sets_for(pass.layout)) {
+            ip.bind_descriptor_sets(GRAPHICS, pass.layout, 5, &sets, &[]);
+        }
         ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
     }
 
@@ -611,7 +800,30 @@ impl Renderer {
         ) else {
             return false;
         };
-        let pass = match mode {
+        let Some(pass) = self.terrain_pipeline(mode) else {
+            return false;
+        };
+        self.set_stage(mode);
+        self.bind_textured(ip, pass, &[texture.set, table.set]);
+        self.recording.quads.set(None);
+        true
+    }
+
+    /// The pipeline drawing terrain quads of category `mode`: where a
+    /// shader pack's terrain programs take vanilla's place.
+    fn terrain_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+        use crate::pack::prelude::DrawKind;
+        // Built as multi-draws when the device has them, as vanilla's; the
+        // shadow pass draws its own lists one by one.
+        let kind = if self.cull.indirect.is_some() && !self.pack_shadow() {
+            DrawKind::TerrainMulti
+        } else {
+            DrawKind::Terrain
+        };
+        if let Some(pack) = self.pack_pipeline(mode, kind) {
+            return pack;
+        }
+        Some(match mode {
             Mode::Solid => &self.pipelines.terrain[0],
             Mode::Opaque => &self.pipelines.terrain[1],
             Mode::Translucent
@@ -633,33 +845,35 @@ impl Renderer {
             | Mode::Lines
             | Mode::LinesDepthBias
             | Mode::LinesTranslucent
-            | Mode::LinesNoDepthWrite => return false,
-        };
-        self.bind_textured(ip, pass, &[texture.set, table.set]);
-        self.recording.quads.set(None);
-        true
+            | Mode::LinesNoDepthWrite => return None,
+        })
     }
 
-    /// Binds the pipeline of a sky mesh of `kind` with `atlas`.
+    /// Binds the pipeline of a sky mesh of `kind` with `atlas` (a pack's
+    /// while one draws).
     pub(crate) fn bind_sky_pass(
         &self,
         ip: &mut InPass<'_, '_>,
         atlas: TextureId,
-        kind: SkyKind,
+        (kind, part): (SkyKind, crate::SkyPart),
     ) -> bool {
-        let pass = match kind {
-            SkyKind::Disc => &self.pipelines.sky_disc,
-            SkyKind::Glow => &self.pipelines.sky_glow,
-            SkyKind::Celestial => &self.pipelines.celestial,
+        let mode = match kind {
+            SkyKind::Disc => Mode::SkyDisc,
+            SkyKind::Glow => Mode::SkyGlow,
+            SkyKind::Celestial => Mode::Celestial,
         };
-        self.bind_world_pipeline(ip, atlas, pass)
+        let bound = self.bind_world_pass(ip, atlas, mode);
+        self.recording
+            .stage
+            .set(crate::pack::geometry::sky_stage(part));
+        bound
     }
 
-    /// Draws `vertices` of a mesh (all of it for `None`) with the bound pipeline.
+    /// Draws `vertices` of a mesh (all of it for `None`) with the bound
+    /// pipeline, through its layout (a shader pack's while one draws).
     pub(crate) fn draw_world_mesh(
         &self,
         ip: &mut InPass<'_, '_>,
-        layout: PipelineLayout,
         mesh: MeshId,
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
@@ -673,8 +887,14 @@ impl Renderer {
         if range.is_empty() {
             return;
         }
+        let layout = self.bound_layout();
         let (buffer, base) = self.memory.meshes.location(slot);
         self.bind_vertices(ip, buffer);
+        if self.pack_drawing() {
+            // Models read their quads' corners (set 4) from the base.
+            self.recording.base.set(base);
+            self.bind_quads(ip, layout, buffer);
+        }
         self.push_world(ip, layout, mvp, offset, light);
         let mut quad = range.start / 4;
         let end = range.end / 4;
@@ -710,7 +930,7 @@ impl Renderer {
         self.bind_vertices(ip, buffer);
         let offset = u64::from(piece_base) * std::mem::size_of::<WorldVertex>() as u64;
         ip.bind_vertex_buffers(1, &[(piece_buffer, offset)]);
-        self.push_world(ip, self.pipelines.weather.layout, mvp, Vec3::ZERO, light);
+        self.push_world(ip, self.bound_layout(), mvp, Vec3::ZERO, light);
         let quads = quads.min(mesh_arena::QUADS_PER_DRAW);
         ip.draw_indexed(quads * 6, instances, 0, base as i32, 0);
     }
@@ -747,6 +967,14 @@ impl Renderer {
         }
         let mut view = light.fog.bytes();
         view[3] = light.glint_scale;
+        if self.pack_drawing() {
+            // A pack has its own fog and no glint: the fields carry the
+            // mesh's base, the draw's ids and its `renderStage`.
+            view[0] = self.recording.base.get() as f32;
+            view[1] = light.pack_ids[0];
+            view[2] = light.pack_ids[1];
+            view[3] = self.recording.stage.get() as f32;
+        }
         let view = pipeline::world::PushBlock(view);
         if self.recording.view.get() != Some(view) {
             self.recording.view.set(Some(view));

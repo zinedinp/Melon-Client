@@ -1,0 +1,717 @@
+//! A pack compiled under chosen option values: its programs for every
+//! dimension folder ([`crate::dimension`]), preprocessed, translated and compiled on all cores.
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use anyhow::{Context as _, bail};
+
+use crate::dimension::DimensionMap;
+use crate::ir::{CompiledPack, CustomTexture, CustomUniform, Dimension, Kind, KindVertex, Program};
+use crate::optifine::directives::{Consts, Settings, mipmapped};
+use crate::optifine::prelude;
+use crate::optifine::programs::{self, ProgramSet};
+use crate::optifine::samplers;
+use crate::optifine::translate::{Emit, Interface, Link, Shader, Stage};
+use crate::options::Values;
+use crate::pack::ShaderPack;
+use crate::report::{Report, Step};
+
+/// Descriptor sets the translated programs use: samplers, the pack's
+/// uniform block, and the prelude's draw block.
+pub const SAMPLER_SET: u32 = 0;
+pub const UNIFORM_SET: u32 = 1;
+
+/// How the renderer feeds the gbuffers and shadow programs Melon's
+/// vertex data: a vertex prelude per kind of draw it has (each program's
+/// vertex stage is compiled once per kind), the fragment prelude, and
+/// where the draw's texture and the pack's own sets go.
+#[derive(Clone, Copy, Debug)]
+pub struct Geometry<'a> {
+    /// Each kind's name and prelude: declares Melon's inputs and
+    /// `void _m_init()`, which fills the fixed-function globals.
+    pub kinds: &'a [(&'a str, &'a str)],
+    pub fragment: &'a str,
+    /// Set and binding of the draw's own texture (`texture`, `gtexture`).
+    pub texture: (u32, u32),
+    /// The sets of the pack's samplers and of its uniform block.
+    pub sampler_set: u32,
+    pub uniform_set: u32,
+}
+
+impl Geometry<'_> {
+    /// What tells one apart from another, for the cache's key.
+    pub fn fingerprint(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (name, prelude) in self.kinds {
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend_from_slice(prelude.as_bytes());
+            out.push(0);
+        }
+        out.extend_from_slice(self.fragment.as_bytes());
+        for n in [
+            self.texture.0,
+            self.texture.1,
+            self.sampler_set,
+            self.uniform_set,
+        ] {
+            out.extend_from_slice(&n.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// How far a compile is, for a progress bar.
+#[derive(Debug, Default)]
+pub struct Progress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    step: Mutex<String>,
+    /// Set once the load is over: in use, or why not.
+    outcome: Mutex<Option<Result<(), String>>>,
+}
+
+impl Progress {
+    /// `0..=1`.
+    pub fn fraction(&self) -> f32 {
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return 0.0;
+        }
+        self.done.load(Ordering::Relaxed) as f32 / total as f32
+    }
+
+    /// What it is doing.
+    pub fn step(&self) -> String {
+        self.step.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Ends the load: the pack is in use, or why it isn't.
+    pub fn finish(&self, outcome: Result<(), String>) {
+        if let Ok(mut o) = self.outcome.lock() {
+            *o = Some(outcome);
+        }
+    }
+
+    /// How the load ended, once it has.
+    pub fn outcome(&self) -> Option<Result<(), String>> {
+        self.outcome.lock().ok().and_then(|o| o.clone())
+    }
+
+    /// Sets what it is doing now.
+    pub fn set(&self, step: &str) {
+        if let Ok(mut s) = self.step.lock() {
+            step.clone_into(&mut s);
+        }
+    }
+
+    fn advance(&self) {
+        self.done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many steps are done, and how many there are.
+    pub fn counts(&self) -> (usize, usize) {
+        (
+            self.done.load(Ordering::Relaxed),
+            self.total.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Sets them: for steps after the compile (the renderer's pipelines).
+    pub fn set_counts(&self, done: usize, total: usize) {
+        self.total.store(total, Ordering::Relaxed);
+        self.done.store(done, Ordering::Relaxed);
+    }
+}
+
+/// Runs `work` for each of `items` on all cores, results in order.
+fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, std::num::NonZero::get)
+        .min(items.len().max(1));
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<R>>> = Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(at) else {
+                        break;
+                    };
+                    let result = work(item);
+                    if let Ok(mut all) = results.lock() {
+                        all[at] = Some(result);
+                    }
+                }
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.expect("every item ran"))
+        .collect()
+}
+
+/// A stage analysed, and its preprocessed code.
+type Analyzed = (Shader, String);
+
+/// One program to build: its files and kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Job {
+    name: String,
+    vertex: String,
+    fragment: String,
+    kind: Kind,
+}
+
+/// How a stage of a program is put together: a full-screen one with the
+/// pack's sets, a geometry one with the renderer's, its outputs to
+/// `attachments` (its pass's buffers: colortex, or shadowcolor).
+fn emit_of<'e>(
+    prelude: &'e str,
+    fullscreen: bool,
+    geometry: &Geometry<'_>,
+    attachments: &'e [u32],
+) -> Emit<'e> {
+    if fullscreen {
+        Emit {
+            prelude,
+            alpha_test: None,
+            sampler_set: SAMPLER_SET,
+            uniform_set: UNIFORM_SET,
+            texture: None,
+            attachments: None,
+            alpha_constant: false,
+        }
+    } else {
+        Emit {
+            prelude,
+            alpha_test: None,
+            sampler_set: geometry.sampler_set,
+            uniform_set: geometry.uniform_set,
+            texture: Some(geometry.texture),
+            attachments: Some(attachments),
+            alpha_constant: true,
+        }
+    }
+}
+
+/// Compiles `pack` under `values`; on failure, a [`Report`] of every
+/// program that failed.
+pub fn compile(
+    pack: &ShaderPack,
+    values: &Values,
+    geometry: &Geometry<'_>,
+    progress: &Progress,
+) -> anyhow::Result<CompiledPack> {
+    progress.set("Reading the pack");
+    let mut report = Report::default();
+    let props = report
+        .check(
+            "shaders/shaders.properties",
+            Step::Read,
+            pack.properties("shaders/shaders.properties", values),
+        )
+        .flatten();
+    let ids = report
+        .check("block, entity and item ids", Step::Read, pack.ids(values))
+        .unwrap_or_default();
+    let dimension_map = DimensionMap::read(pack, values)?;
+
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut sets = Vec::new();
+    for folder in dimension_map.variants() {
+        let set = ProgramSet::resolve(pack, folder.as_deref(), props.as_ref(), values)?;
+        let mut job_of = |program: &programs::Program, kind: Kind| -> anyhow::Result<usize> {
+            if program.geometry.is_some() {
+                bail!("{}: geometry shaders aren't supported yet", program.name);
+            }
+            let job = Job {
+                name: program.name.clone(),
+                vertex: program.vertex.clone().unwrap_or_default(),
+                fragment: program.fragment.clone().unwrap_or_default(),
+                kind,
+            };
+            Ok(match jobs.iter().position(|j| *j == job) {
+                Some(at) => at,
+                None => {
+                    jobs.push(job);
+                    jobs.len() - 1
+                }
+            })
+        };
+        let mut geometry = Vec::new();
+        let mut names: Vec<&&str> = set.geometry.keys().collect();
+        names.sort();
+        for name in names {
+            if let Some(program) = set.drawing(name) {
+                geometry.push(((*name).to_owned(), job_of(program, Kind::Geometry)?));
+            }
+        }
+        let passes = set
+            .passes
+            .iter()
+            .map(|(phase, program)| Ok((*phase, job_of(program, Kind::Fullscreen)?)))
+            .collect::<anyhow::Result<_>>()?;
+        sets.push(Dimension {
+            folder: set.folder.clone(),
+            geometry,
+            passes,
+        });
+    }
+    // Each program translated, its fragment stage compiled, and its vertex
+    // stage once (full-screen) or per kind of draw.
+    let steps: usize = jobs
+        .iter()
+        .map(|j| match j.kind {
+            Kind::Fullscreen => 3,
+            Kind::Geometry => 3 + geometry.kinds.len(),
+        })
+        .sum();
+    progress.total.store(steps, Ordering::Relaxed);
+
+    progress.set("Translating");
+    let analyzed = parallel(&jobs, |job| {
+        let stage = |file: &str, stage| -> anyhow::Result<Analyzed> {
+            let out = pack.preprocess(file, values)?;
+            let shader = Shader::analyze(stage, &out.code, out.version.as_deref())
+                .with_context(|| file.to_owned())?;
+            Ok((shader, out.code))
+        };
+        let result = stage(&job.vertex, Stage::Vertex)
+            .and_then(|v| Ok((v, stage(&job.fragment, Stage::Fragment)?)));
+        progress.advance();
+        result
+    });
+    // The programs that failed are reported; the others go on, so the
+    // report has every failure.
+    let shaders: Vec<Option<(Analyzed, Analyzed)>> = jobs
+        .iter()
+        .zip(analyzed)
+        .map(|(job, result)| report.check(&job.name, Step::Translate, result))
+        .collect();
+
+    let mut consts = Consts::default();
+    for ((_, vertex_code), (_, fragment_code)) in shaders.iter().flatten() {
+        consts.scan(fragment_code);
+        consts.scan(vertex_code);
+    }
+    let samples_gdepth = shaders
+        .iter()
+        .flatten()
+        .flat_map(|((v, _), (f, _))| v.samplers.iter().chain(&f.samplers))
+        .any(|(_, name)| name == "gdepth");
+    let settings = Settings::read(&consts, samples_gdepth);
+    let interface = Interface::build(shaders.iter().flatten().flat_map(|((v, _), (f, _))| [v, f]))?;
+    // The gbuffers draw into two passes, before the deferred passes and
+    // after: each attaches the buffers its programs write. A program a
+    // gbuffers name of each reaches (by fallback) has a fragment stage for
+    // each.
+    let mut phases = vec![(false, false); jobs.len()];
+    for dimension in &sets {
+        for (name, at) in &dimension.geometry {
+            if name.starts_with("shadow") {
+                continue;
+            }
+            if programs::translucent(name) {
+                phases[*at].1 = true;
+            } else {
+                phases[*at].0 = true;
+            }
+        }
+    }
+    let union = |translucent: bool| -> Vec<u32> {
+        let mut targets: Vec<u32> = shaders
+            .iter()
+            .zip(&phases)
+            .filter(|(_, (opaque, late))| if translucent { *late } else { *opaque })
+            .filter_map(|(shader, _)| shader.as_ref())
+            .flat_map(|(_, (f, _))| f.targets())
+            .collect();
+        targets.sort_unstable();
+        targets.dedup();
+        targets
+    };
+    let (opaque_targets, translucent_targets) = (union(false), union(true));
+    // The shadow programs draw into one pass, every buffer one writes.
+    let mut shadow_targets: Vec<u32> = jobs
+        .iter()
+        .zip(&shaders)
+        .filter(|(job, _)| job.kind == Kind::Geometry && job.name.starts_with("shadow"))
+        .filter_map(|(_, shader)| shader.as_ref())
+        .flat_map(|(_, (f, _))| f.targets())
+        .collect();
+    shadow_targets.sort_unstable();
+    shadow_targets.dedup();
+
+    progress.set("Compiling");
+    let work: Vec<(usize, &Job, &Analyzed, &Analyzed)> = jobs
+        .iter()
+        .zip(&shaders)
+        .enumerate()
+        .filter_map(|(at, (job, shader))| shader.as_ref().map(|(v, f)| (at, job, v, f)))
+        .collect();
+    let watershadow = interface.samplers.iter().any(|(n, _)| n == "watershadow");
+    let compiled = parallel(
+        &work,
+        |&(at, job, (v, _), (f, fragment_code))| -> anyhow::Result<Program> {
+            let link = Link::new(&[v, f])?;
+            let fullscreen = job.kind == Kind::Fullscreen;
+            let shadow = job.name.starts_with("shadow");
+            let (opaque, late) = phases[at];
+            // A vertex stage's outputs aren't attachments: either list does.
+            let emit_for =
+                |prelude, attachments| emit_of(prelude, fullscreen, geometry, attachments);
+            let early: &[u32] = if shadow {
+                &shadow_targets
+            } else if opaque || !late {
+                &opaque_targets
+            } else {
+                &translucent_targets
+            };
+            let emit = |prelude| emit_for(prelude, early);
+            let compile_vertex = |prelude| -> anyhow::Result<Vec<u32>> {
+                let words = crate::compile::compile(
+                    &job.vertex,
+                    Stage::Vertex,
+                    &v.emit(&interface, &link, &emit(prelude))?,
+                )
+                .with_context(|| job.vertex.clone())?;
+                progress.advance();
+                Ok(words)
+            };
+            let (vertex, kinds) = if fullscreen {
+                (compile_vertex(prelude::FULLSCREEN_VERTEX)?, Vec::new())
+            } else {
+                let kinds = geometry
+                    .kinds
+                    .iter()
+                    .map(|&(kind, prelude)| {
+                        Ok(KindVertex {
+                            kind: kind.to_owned(),
+                            spirv: compile_vertex(prelude)
+                                .with_context(|| format!("for {kind} draws"))?,
+                        })
+                    })
+                    .collect::<anyhow::Result<_>>()?;
+                (Vec::new(), kinds)
+            };
+            let fragment_prelude = if fullscreen {
+                prelude::FULLSCREEN_FRAGMENT
+            } else {
+                geometry.fragment
+            };
+            let fragment = crate::compile::compile(
+                &job.fragment,
+                Stage::Fragment,
+                &f.emit(&interface, &link, &emit(fragment_prelude))?,
+            )
+            .with_context(|| job.fragment.clone())?;
+            progress.advance();
+            let fragment_translucent = if !fullscreen && !shadow && opaque && late {
+                crate::compile::compile(
+                    &job.fragment,
+                    Stage::Fragment,
+                    &f.emit(
+                        &interface,
+                        &link,
+                        &emit_for(geometry.fragment, &translucent_targets),
+                    )?,
+                )
+                .with_context(|| job.fragment.clone())?
+            } else {
+                Vec::new()
+            };
+            if !fullscreen {
+                progress.advance();
+            }
+            // A gbuffers program's own texture is the draw's, bound with it.
+            let mut samplers: Vec<(u32, String, String)> = v
+                .samplers
+                .iter()
+                .chain(&f.samplers)
+                .filter(|(_, name)| {
+                    fullscreen || samplers::source(name, watershadow) != samplers::Source::Atlas
+                })
+                .filter_map(|(ty, name)| Some((interface.binding(name)?, name.clone(), ty.clone())))
+                .collect();
+            samplers.sort();
+            samplers.dedup();
+            Ok(Program {
+                name: job.name.clone(),
+                vertex_file: job.vertex.clone(),
+                fragment_file: job.fragment.clone(),
+                kind: job.kind,
+                targets: f.targets(),
+                samplers,
+                uniforms: !v.uniforms.is_empty() || !f.uniforms.is_empty(),
+                mipmaps: if fullscreen {
+                    mipmapped(fragment_code)
+                } else {
+                    Vec::new()
+                },
+                vertex,
+                kinds,
+                fragment,
+                fragment_translucent,
+            })
+        },
+    );
+    let programs: Vec<Program> = work
+        .iter()
+        .zip(compiled)
+        .filter_map(|((_, job, _, _), result)| report.check(&job.name, Step::Compile, result))
+        .collect();
+
+    let mut custom_uniforms = Vec::new();
+    let mut properties = Vec::new();
+    for (key, value) in props.iter().flat_map(|p| p.iter()) {
+        let custom = key
+            .strip_prefix("uniform.")
+            .map(|rest| (rest, false))
+            .or_else(|| key.strip_prefix("variable.").map(|rest| (rest, true)));
+        match custom.and_then(|(rest, variable)| {
+            rest.split_once('.').map(|(ty, name)| (ty, name, variable))
+        }) {
+            Some((ty, name, variable)) => custom_uniforms.push(CustomUniform {
+                ty: ty.to_owned(),
+                name: name.to_owned(),
+                expression: value.to_owned(),
+                variable,
+            }),
+            None => properties.push((key.to_owned(), value.to_owned())),
+        }
+    }
+    let textures = custom_textures(pack, &properties);
+    progress.set("Done");
+    report.into_result(|| CompiledPack {
+        interface,
+        settings,
+        ids,
+        custom_uniforms,
+        properties,
+        programs,
+        dimensions: sets,
+        dimension_map,
+        opaque_targets,
+        translucent_targets,
+        shadow_targets,
+        textures,
+    })
+}
+
+/// The textures `properties` bring (`texture.noise`, `texture.<stage>.<sampler>`),
+/// read from `pack`. Raw textures (a path with a format after it) and
+/// resource locations aren't read yet.
+fn custom_textures(pack: &ShaderPack, properties: &[(String, String)]) -> Vec<CustomTexture> {
+    let mut out: Vec<CustomTexture> = Vec::new();
+    for (key, value) in properties {
+        let Some(rest) = key.strip_prefix("texture.") else {
+            continue;
+        };
+        let (stage, sampler) = match rest.split_once('.') {
+            None if rest == "noise" => (None, "noisetex"),
+            Some((stage, sampler)) if CustomTexture::STAGES.contains(&stage) => {
+                (Some(stage.to_owned()), sampler)
+            }
+            _ => continue,
+        };
+        let mut words = value.split_whitespace();
+        let (Some(path), None) = (words.next(), words.next()) else {
+            continue;
+        };
+        if path.contains(':') {
+            continue;
+        }
+        let path = format!("shaders/{}", path.trim_start_matches('/'));
+        let bytes = pack.source.read(&path).unwrap_or_default();
+        // The last one of a sampler and stage wins.
+        out.retain(|t| (t.stage.as_deref(), t.sampler.as_str()) != (stage.as_deref(), sampler));
+        out.push(CustomTexture {
+            stage,
+            sampler: sampler.to_owned(),
+            path,
+            bytes,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// The pack in `MELON_SHADERPACK` (local only) compiles whole, and a
+    /// second load comes from the cache.
+    #[test]
+    fn the_local_test_pack_loads_and_caches() {
+        let Some(path) = std::env::var_os("MELON_SHADERPACK") else {
+            eprintln!("MELON_SHADERPACK not set: skipped");
+            return;
+        };
+        let start = std::time::Instant::now();
+        let pack = ShaderPack::open(std::path::Path::new(&path)).unwrap();
+        let values = Values::default();
+        let progress = Progress::default();
+        let compiled = compile(&pack, &values, &generic(), &progress).unwrap();
+        let compile_time = start.elapsed();
+        assert!((progress.fraction() - 1.0).abs() < 1e-6);
+        let root = crate::source::tests::temp_dir("sildur-cache");
+        let (hash, key) = (
+            crate::cache::pack_hash(&pack.source),
+            crate::cache::variant_key(&values, &crate::load::tests::generic()),
+        );
+        crate::cache::store(&root, &hash, &key, &compiled).unwrap();
+        let start = std::time::Instant::now();
+        let cached = crate::cache::load(&root, &hash, &key).unwrap();
+        let load_time = start.elapsed();
+        assert_eq!(cached, compiled);
+        // Sildur's: its own clouds by default (`Clouds 3`), vanilla's off.
+        if path.to_string_lossy().contains("Sildur") {
+            assert_eq!(compiled.clouds(), Some(crate::ir::Clouds::Off));
+        }
+        let s = &compiled.settings;
+        eprintln!(
+            "{} programs in {compile_time:?}, cached load {load_time:?}; shadow {} at {}, sun path {}, colortex formats {:?}",
+            compiled.programs.len(),
+            s.shadow_map_resolution,
+            s.shadow_distance,
+            s.sun_path_rotation,
+            s.colortex
+                .iter()
+                .map(|b| b.format.as_str())
+                .collect::<Vec<_>>(),
+        );
+        for d in &compiled.dimensions {
+            let passes: Vec<_> = d
+                .passes
+                .iter()
+                .map(|(_, p)| compiled.programs[*p].name.as_str())
+                .collect();
+            let terrain = d
+                .drawing("gbuffers_terrain")
+                .map(|p| compiled.programs[p].name.as_str());
+            eprintln!("{:?}: terrain by {terrain:?}, passes {passes:?}", d.folder);
+        }
+        let targets: Vec<_> = compiled
+            .programs
+            .iter()
+            .filter(|p| p.vertex_file.starts_with("shaders/") && !p.vertex_file.contains("world"))
+            .map(|p| (p.name.as_str(), p.targets.clone()))
+            .collect();
+        eprintln!("targets {targets:?}");
+        eprintln!(
+            "custom uniforms {:?}",
+            compiled
+                .custom_uniforms
+                .iter()
+                .map(|u| format!("{} {} = {}", u.ty, u.name, u.expression))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// `texture.*` lines name the textures the pack brings, by stage.
+    #[test]
+    fn custom_textures_by_stage() {
+        let dir = crate::source::tests::temp_dir("custom-textures");
+        let path = dir.join("p.zip");
+        crate::source::tests::write_zip(
+            &path,
+            &[
+                ("shaders/final.vsh", ""),
+                ("shaders/final.fsh", ""),
+                ("shaders/texture/noise.png", "png"),
+                ("shaders/texture/blue.png", "blue"),
+            ],
+        );
+        let pack = ShaderPack::open(&path).unwrap();
+        let properties: Vec<(String, String)> = [
+            ("texture.noise", "texture/noise.png"),
+            ("texture.composite.colortex6", "/texture/blue.png"),
+            (
+                "texture.gbuffers.raw",
+                "texture/raw.dat TEXTURE_3D RGBA8 64 64 64",
+            ),
+            ("texture.nonsense.x", "texture/blue.png"),
+            ("clouds", "off"),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        let textures = custom_textures(&pack, &properties);
+        assert_eq!(textures.len(), 2, "{textures:?}");
+        assert_eq!(
+            (textures[0].stage.as_deref(), textures[0].sampler.as_str()),
+            (None, "noisetex")
+        );
+        assert_eq!(textures[0].bytes, b"png");
+        let blue = &textures[1];
+        assert_eq!(blue.bytes, b"blue");
+        assert!(blue.in_phase(crate::optifine::programs::Phase::Final));
+        assert!(!blue.in_phase(crate::optifine::programs::Phase::Deferred));
+        assert!(!blue.in_geometry(false));
+    }
+
+    /// Every pack in the folder `MELON_SHADERPACKS` (local test inputs,
+    /// never in the repository) loads under its defaults; a pack that
+    /// doesn't prints its report's causes.
+    #[test]
+    fn every_local_pack_loads() {
+        let Some(dir) = std::env::var_os("MELON_SHADERPACKS") else {
+            eprintln!("MELON_SHADERPACKS not set: skipped");
+            return;
+        };
+        let mut packs: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir() || p.extension().is_some_and(|e| e == "zip"))
+            .collect();
+        packs.sort();
+        let mut failed = Vec::new();
+        for path in &packs {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let result = ShaderPack::open(path).and_then(|pack| {
+                compile(&pack, &Values::default(), &generic(), &Progress::default())
+            });
+            match result {
+                Ok(compiled) => eprintln!("{name}: {} programs", compiled.programs.len()),
+                Err(e) => {
+                    match e.downcast_ref::<Report>() {
+                        Some(report) => {
+                            eprintln!("{name}: {} programs failed", report.failures.len());
+                            for (cause, programs) in report.causes() {
+                                eprintln!(
+                                    "  {cause}  [{} programs: {}]",
+                                    programs.len(),
+                                    programs[0]
+                                );
+                            }
+                        }
+                        None => eprintln!("{name}: {e:#}"),
+                    }
+                    failed.push(name.into_owned());
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:?} failed");
+    }
+
+    /// The generic preludes as the one kind there is, for tests.
+    pub(crate) fn generic() -> Geometry<'static> {
+        let vertex: &'static str = Box::leak(prelude::generic_vertex().into_boxed_str());
+        let fragment: &'static str = Box::leak(prelude::generic_fragment().into_boxed_str());
+        let kinds: &'static [(&str, &str)] = Box::leak(Box::new([("generic", vertex)]));
+        Geometry {
+            kinds,
+            fragment,
+            texture: (3, 0),
+            sampler_set: SAMPLER_SET,
+            uniform_set: UNIFORM_SET,
+        }
+    }
+}

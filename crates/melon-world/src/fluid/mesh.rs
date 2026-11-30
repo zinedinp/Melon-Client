@@ -211,7 +211,12 @@ pub trait FluidOut {
 
 impl FluidOut for Vec<Vertex> {
     fn face(&mut self, corners: [([f32; 3], [f32; 2]); 4], color: [f32; 3], face: &FluidFace) {
+        let start = self.len();
         geometry::push_quad_lit(self, corners, color, face.flipped, face.light);
+        for v in &mut self[start..] {
+            v.block_id = face.block_id;
+            v.face = face.side.direction();
+        }
     }
 }
 
@@ -249,7 +254,7 @@ fn scaled(color: [f32; 3], shade: f32) -> [f32; 3] {
 pub fn mesh(
     around: Around,
     origin: [f32; 3],
-    state: u16,
+    (state, block_id): (u16, u8),
     (sprites, cardinal): (&FluidSprites, &[f32; 6]),
     water_tint: [f32; 3],
     solid: &mut Vec<Vertex>,
@@ -294,6 +299,7 @@ pub fn mesh(
         flow,
         color: [0; 3],
         light,
+        block_id,
     };
 
     let own = around.height(kind, 0, 0);
@@ -501,7 +507,7 @@ mod tests {
         mesh(
             around,
             [4.0, 4.0, 4.0],
-            water,
+            (water, 0),
             (&sprites(), &[1.0; 6]),
             crate::fluid::WATER_TINT,
             &mut solid,
@@ -598,7 +604,7 @@ mod tests {
             mesh(
                 around,
                 [4.0, 4.0, 4.0],
-                water,
+                (water, 0),
                 (&sprites(), cardinal),
                 crate::fluid::WATER_TINT,
                 &mut solid,

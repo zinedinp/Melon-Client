@@ -12,13 +12,13 @@ use melon_gui::overlay::container::ContainerOverlay;
 use melon_gui::overlay::{ChatExit, OverlayKind};
 use melon_net::play::SWAP_CHANNEL;
 use melon_net::play::game::PlayerAction;
-use melon_world::{block_placement, block_use};
 use melon_world::entity::interact::{self as entity_interact, EntityUse, Holder};
 use melon_world::entity::kind::EntityKind;
 use melon_world::inventory::{ClickType, OFFHAND_SLOT, empty};
 use melon_world::pick::{self, BlockHit, EntityHit, Hit};
 use melon_world::player::hands::{Hand, ItemUse, Swing, UseAnimation, UsingItem};
 use melon_world::player::mining::{Miner, breaks_blocks_in_creative, enchantment_level};
+use melon_world::{block_placement, block_use};
 use pumpkin_data::data_component_impl::PiercingWeaponImpl;
 
 /// `TridentItem.releaseUsing`: the least ticks held for a throw or a spin.

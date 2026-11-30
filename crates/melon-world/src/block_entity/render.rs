@@ -13,6 +13,7 @@ use crate::entity::skull;
 use crate::level::Level;
 use crate::mesh::WorldVertex as Vertex;
 use crate::model_part::{Sprite, emit};
+use crate::terrain::PackBlocks;
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use melon_core::math::angle::{self, HALF_PI, PI, Rotation, TAU};
 
@@ -34,23 +35,35 @@ pub fn at_rest(state: u16, models: &BlockModels, out: &mut Vec<Vertex>) -> bool 
     true
 }
 
+/// `vertices`' block id: block state `state`'s in `pack`, 0 without.
+fn identify(vertices: &mut [Vertex], pack: Option<&PackBlocks>, state: u16) {
+    let id = pack.map_or(0, |p| p.id(state));
+    for v in vertices {
+        v.block_id = id;
+    }
+}
+
 /// The middle of the block at `pos`.
 fn block_center(pos: [i32; 3]) -> DVec3 {
     DVec3::from_array(pos.map(f64::from)) + DVec3::splat(0.5)
 }
 
 impl BlockEntities {
-    /// Builds the block entities at rest into `out` (world positions).
+    /// Builds the block entities at rest into `out` (world positions),
+    /// each vertex with its block's id in `pack` (a shader pack's).
     pub fn build_still(
         &self,
         level: &Level,
         models: &BlockModels,
-        center: DVec3,
+        (center, pack): (DVec3, Option<&PackBlocks>),
         out: &mut Vec<Vertex>,
     ) -> usize {
         let mut built = 0;
         for pos in level.block_entities() {
-            let Some(kind) = level.block_state(pos[0], pos[1], pos[2]).and_then(kind_of) else {
+            let Some(state) = level.block_state(pos[0], pos[1], pos[2]) else {
+                continue;
+            };
+            let Some(kind) = kind_of(state) else {
                 continue;
             };
             let middle = block_center(pos);
@@ -61,26 +74,32 @@ impl BlockEntities {
                 continue;
             }
             built += 1;
+            let start = out.len();
             build_lit(level, pos, out, |out| {
                 self.build_one(pos, kind, models, 0.0, out)
             });
+            identify(&mut out[start..], pack, state);
         }
         built
     }
 
     /// Builds the moving block entities `culler` lets through into `out`
+    /// (see [`Self::build_still`] for `pack`)
     pub fn build_moving(
         &self,
         level: &Level,
         models: &BlockModels,
         culler: &Culler,
-        eye: DVec3,
+        (eye, pack): (DVec3, Option<&PackBlocks>),
         partial: f32,
         out: &mut Vec<Vertex>,
     ) -> usize {
         let mut drawn = 0;
         for pos in level.block_entities() {
-            let Some(kind) = level.block_state(pos[0], pos[1], pos[2]).and_then(kind_of) else {
+            let Some(state) = level.block_state(pos[0], pos[1], pos[2]) else {
+                continue;
+            };
+            let Some(kind) = kind_of(state) else {
                 continue;
             };
             let center = block_center(pos);
@@ -93,9 +112,11 @@ impl BlockEntities {
                 continue;
             }
             drawn += 1;
+            let start = out.len();
             build_lit(level, pos, out, |out| {
                 self.build_one(pos, kind, models, partial, out);
             });
+            identify(&mut out[start..], pack, state);
         }
         drawn
     }

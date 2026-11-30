@@ -27,6 +27,20 @@ pub(crate) struct Recording {
     pub view: Cell<Option<PushBlock<4>>>,
     /// Whether this frame culls the terrain's multi-draws (see `occlusion.rs`).
     pub occluding: Cell<bool>,
+    /// What of vanilla's world this frame draws.
+    pub features: Cell<crate::frame::world::WorldFeatures>,
+    /// The layout of the pipeline last bound, which draws push and bind
+    /// with: whichever pipeline drew a category, vanilla's or a pack's.
+    pub layout: Cell<Option<majestix_vk::PipelineLayout>>,
+    /// The layer being drawn: a shader pack's pipelines go by it.
+    pub layer: Cell<crate::RenderLayer>,
+    /// The vertex mesh drawn's first vertex, which a pack's model prelude
+    /// reads its quad's corners from.
+    pub base: Cell<u32>,
+    /// Block entities are drawn: a pack draws them through `gbuffers_block`.
+    pub block_entities: Cell<bool>,
+    /// What a pack's `renderStage` reads for the draws bound now.
+    pub stage: Cell<i32>,
 }
 
 impl Recording {
@@ -38,6 +52,12 @@ impl Recording {
             offset: Cell::new(None),
             view: Cell::new(None),
             occluding: Cell::new(false),
+            features: Cell::new(crate::frame::world::WorldFeatures::VANILLA),
+            layout: Cell::new(None),
+            layer: Cell::new(crate::RenderLayer::Terrain),
+            base: Cell::new(0),
+            block_entities: Cell::new(false),
+            stage: Cell::new(0),
         }
     }
 
@@ -57,10 +77,22 @@ impl Recording {
 }
 
 impl Renderer {
+    /// The bound pipeline's layout (the world pipeline's before any).
+    pub(crate) fn bound_layout(&self) -> majestix_vk::PipelineLayout {
+        self.recording
+            .layout
+            .get()
+            .unwrap_or(self.pipelines.world.layout)
+    }
+
     /// The viewport and scissor over the whole swapchain image, which every
     /// pass over the scene draws with.
     pub(crate) fn set_full_view(&self, ip: &mut majestix_vk::InPass<'_, '_>) {
-        let extent = self.swapchain.extent;
+        self.set_view(ip, self.swapchain.extent);
+    }
+
+    /// The viewport and scissor over all of an `extent` target.
+    pub(crate) fn set_view(&self, ip: &mut majestix_vk::InPass<'_, '_>, extent: vk::Extent2D) {
         ip.set_viewport(
             0,
             &[vk::Viewport {

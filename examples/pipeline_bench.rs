@@ -245,6 +245,7 @@ fn main() -> anyhow::Result<()> {
         min_y: melon_world::dimension::Height::OVERWORLD.min_y,
         cardinal: [1.0; 6],
         tints: &plains_tints,
+        pack_blocks: None,
     };
     mesh_single(&mut report, &chunks, &by_key, &context);
     mesh_parallel(&mut report, &chunks, &by_key, &context);

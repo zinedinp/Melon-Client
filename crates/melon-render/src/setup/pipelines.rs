@@ -160,6 +160,7 @@ pub(super) fn create(
             )?,
         },
         sky: pipeline::sky::create(device, render_pass, texture)?,
+        compose: pipeline::compose::create(device, render_pass, texture)?,
         solid: world(Mode::Solid)?,
         world: world(Mode::Opaque)?,
         translucent: world(Mode::Translucent)?,

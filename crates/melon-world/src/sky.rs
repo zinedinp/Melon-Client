@@ -70,6 +70,40 @@ pub fn sky_disc(y: f32) -> Vec<WorldVertex> {
     out
 }
 
+/// The sky below the disc's rim, for shader packs: a band round the eye
+/// from the rim's height (as seen from the eye) down, closed by a disc
+/// below, `radius` out; each face both ways round. A pack's
+/// `gbuffers_skybasic` draws the whole sky on it where vanilla leaves
+/// the frame's clear colour.
+pub fn horizon(radius: f32) -> Vec<WorldVertex> {
+    const SEGMENTS: i32 = 16;
+    // The disc's rim: 16 up at its radius.
+    let top = radius * 16.0 / SKY_DISC_RADIUS;
+    let bottom = -radius;
+    let ring = |step: i32, y: f32| {
+        let angle = (step as f32 * 360.0 / SEGMENTS as f32).to_radians();
+        [radius * angle::cos(angle), y, radius * angle::sin(angle)]
+    };
+    let corner = |at: [f32; 3]| WorldVertex::new(at, [0.0, 0.0], [1.0; 3]);
+    let mut out = Vec::with_capacity(SEGMENTS as usize * 16);
+    let mut both = |quad: [[f32; 3]; 4]| {
+        out.extend(quad.map(corner));
+        let [a, b, c, d] = quad;
+        out.extend([d, c, b, a].map(corner));
+    };
+    for step in 0..SEGMENTS {
+        both([
+            ring(step, top),
+            ring(step + 1, top),
+            ring(step + 1, bottom),
+            ring(step, bottom),
+        ]);
+        let center = [0.0, bottom, 0.0];
+        both([center, ring(step, bottom), ring(step + 1, bottom), center]);
+    }
+    out
+}
+
 /// `SkyRenderer.buildSunriseFan`.
 pub fn sunrise_fan() -> Vec<WorldVertex> {
     const STEPS: usize = 16;
@@ -226,6 +260,19 @@ fn rotate_towards(dir: Vec3, up: Vec3) -> Mat3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The horizon meets the disc's rim as the eye sees it and reaches
+    /// below it, every quad drawn both ways round.
+    #[test]
+    fn the_horizon_closes_the_sky_below_the_disc() {
+        let band = horizon(64.0);
+        assert_eq!(band.len() % 8, 0);
+        let highest = band.iter().map(|v| v.pos[1]).fold(f32::MIN, f32::max);
+        let rim = 16.0 / SKY_DISC_RADIUS;
+        assert!((highest / 64.0 - rim).abs() < 1e-6);
+        assert!(band.iter().all(|v| v.pos[1] >= -64.0));
+        assert!(band.iter().any(|v| v.pos == [0.0, -64.0, 0.0]));
+    }
     use crate::clock::Environment;
 
     #[test]

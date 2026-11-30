@@ -26,6 +26,8 @@ pub(super) struct Job {
     pub cutout_leaves: bool,
     /// The renderer draws translucent faces as compact quads.
     pub compact_translucent: bool,
+    /// What a shader pack asks of the meshes.
+    pub pack_blocks: Option<Arc<crate::terrain::PackBlocks>>,
     /// The dimension's face shading, relative to the default.
     pub cardinal: [f32; 6],
     /// Where the camera was, to sort the translucent faces from.
@@ -211,6 +213,7 @@ fn build(job: &Job, models: &BlockModels, fluids: FluidSprites) -> Option<Done> 
         min_y: 0,
         cardinal: job.cardinal,
         tints: &job.tints,
+        pack_blocks: job.pack_blocks.as_deref(),
     };
     Some(Done {
         pos: job.pos,

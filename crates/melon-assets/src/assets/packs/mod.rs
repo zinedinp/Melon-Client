@@ -1,6 +1,6 @@
 //! Resource packs over the vanilla `assets/` tree, like vanilla's `PackRepository`.
 
-mod archive;
+pub mod archive;
 pub mod meta;
 pub mod repository;
 pub mod server;

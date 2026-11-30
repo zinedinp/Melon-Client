@@ -274,12 +274,18 @@ mod tests {
     #[test]
     fn a_fence_gate_opens_away_from_the_player() {
         // Facing south, looked at from the south (the player faces north).
-        let state = with(&Block::CRIMSON_FENCE_GATE, &[Property::Facing(Dir::South.facing())]);
+        let state = with(
+            &Block::CRIMSON_FENCE_GATE,
+            &[Property::Facing(Dir::South.facing())],
+        );
         let used = use_without_item(&|_| state, [0; 3], 180.0, &mut || 0.0).expect("use");
         let edit = Edit::of_state(used.changes[0].1);
         assert_eq!(edit.facing(), Some(Dir::North));
         assert!(open(used.changes[0].1));
-        assert_eq!(used.sound.map(|s| s.0), Some("block.nether_wood_fence_gate.open"));
+        assert_eq!(
+            used.sound.map(|s| s.0),
+            Some("block.nether_wood_fence_gate.open")
+        );
     }
 
     #[test]

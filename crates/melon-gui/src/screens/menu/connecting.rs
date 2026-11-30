@@ -24,7 +24,8 @@ pub fn disconnected_screen(
 ) -> DialogScreen {
     DialogScreen::new()
         .line(title_key, FAILURE_TITLE_COLOR)
-        .line(reason, [1.0; 4])
+        .line(reason.clone(), [1.0; 4])
+        .copyable(reason)
         .button(button_key, WIDE_BUTTON_W, |_| ScreenAction::Back)
 }
 

@@ -22,6 +22,7 @@ melon-net = { path = "../melon-net" }
 melon-protocol = { path = "../melon-protocol" }
 melon-render = { path = "../melon-render", default-features = false }
 melon-settings = { path = "../melon-settings" }
+melon-shaderpack = { path = "../melon-shaderpack" }
 melon-world = { path = "../melon-world" }
 anyhow.workspace = true
 flate2.workspace = true

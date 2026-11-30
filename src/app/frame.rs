@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
-use super::RunningState;
+use super::{RunningState, heartbeat};
 use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
@@ -19,6 +19,13 @@ impl RunningState {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame);
         self.last_frame = now;
+        self.heartbeat.frame(now, dt, |line| {
+            let (allocated, used) = self.renderer.mesh_memory();
+            let vram = self.renderer.vram();
+            let pack = self.shader_packs.active_name().unwrap_or("none");
+            let in_world = self.world.is_some();
+            heartbeat::describe(line, (allocated, used), vram, (pack, in_world));
+        });
         self.env.gui_assets.sync_font(&mut self.renderer);
         // A getter, no query: the swapchain may have been made anew.
         self.env.hdr.output = self.renderer.current_output();
@@ -35,6 +42,7 @@ impl RunningState {
             crate::game::sync_head_objects(&self.env.gui_assets.font, &mut resources.players);
         }
 
+        self.poll_shader_pack();
         if let Some(action) = self.screens.poll() {
             self.apply(action, event_loop);
         }
@@ -253,6 +261,10 @@ impl RunningState {
                 &env.lang,
             );
         }
+        // The shader pack's programs for this dimension.
+        self.renderer.set_pack_dimension(world.dimension());
+        // Its block ids in the meshes: new ones mesh the world again.
+        world.set_pack_blocks(self.renderer.pack_blocks());
         let (scene, render) = world.scene(
             &mut self.renderer,
             world_resources,

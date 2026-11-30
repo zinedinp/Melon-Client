@@ -61,6 +61,7 @@ impl LeadMeshes {
         }
         if let Some(mesh) = kept.mesh {
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,

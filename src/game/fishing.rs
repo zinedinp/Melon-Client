@@ -90,6 +90,7 @@ impl FishingMeshes {
         }
         if let Some(mesh) = kept.mesh {
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,
@@ -223,6 +224,7 @@ impl InWorld {
             if let (Some(mesh), Some(texture)) = (sprite, texture) {
                 let facing = display::orientation(3, (0.0, 0.0), view.frame.angles);
                 out.push(EntityDraw {
+                    pack: melon_render::PackId::None,
                     scroll: None,
                     alpha: 1.0,
                     mesh,

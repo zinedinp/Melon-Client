@@ -82,6 +82,9 @@ pub struct DrawLight {
     pub glint_scale: f32,
     /// `OffsetTextureTransform`, sent in the lightmap's place (unread there).
     pub scroll: Option<[f32; 2]>,
+    /// A shader pack's `entityId` and `blockEntityId` of the draw (-1:
+    /// none), pushed in `view.yz` while a pack draws.
+    pub pack_ids: [f32; 2],
 }
 
 impl DrawLight {
@@ -93,7 +96,24 @@ impl DrawLight {
             overlay: 0.0,
             glint_scale: 0.0,
             scroll: None,
+            pack_ids: [-1.0; 2],
         }
+    }
+
+    /// The same, with a shader pack's ids for the draw.
+    pub const fn identified(mut self, [entity, block_entity]: [i32; 2]) -> Self {
+        self.pack_ids = [entity as f32, block_entity as f32];
+        self
+    }
+
+    /// The same with a shader pack's `UV2` for the sentinel-lit vertices
+    /// in the ambient colour's place: block and sky levels over 15, which
+    /// the pack's prelude reads as 240ths.
+    pub fn leveled(mut self, [block, sky]: [u8; 2]) -> Self {
+        self.ambient[0] = f32::from(block.min(15)) / 15.0;
+        self.ambient[1] = f32::from(sky.min(15)) / 15.0;
+        self.ambient[2] = 0.0;
+        self
     }
 
     /// The same, fogged as `fog` says.
@@ -141,7 +161,7 @@ pub fn push_bytes(view_proj: &glam::Mat4, light: &DrawLight) -> [f32; 24] {
 }
 
 /// Which world-shaped pipeline to build.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     /// Fully opaque terrain (vanilla's `SOLID` chunk layer).
     Solid,
@@ -253,20 +273,16 @@ fn sky_depth<'a>() -> vk::PipelineDepthStencilStateCreateInfo<'a> {
         .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
 }
 
-/// The world pipeline, for `pass` and the passes compatible with it.
-///
-/// # Errors
-///
-/// Out of memory, or shaders the driver refuses.
-pub fn create(
-    device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    descriptor_set_layout: DescriptorSetLayout,
-    layouts: &Layouts,
+/// A mode's culling, depth test and blending, as vanilla draws it
+/// (reversed depth: nearer is greater).
+pub(crate) fn mode_parts(
     mode: Mode,
-    geometry: Geometry,
-) -> anyhow::Result<Pass> {
-    let (cull, depth, blend) = match mode {
+) -> (
+    vk::CullModeFlags,
+    vk::PipelineDepthStencilStateCreateInfo<'static>,
+    vk::PipelineColorBlendAttachmentState,
+) {
+    match mode {
         Mode::Solid | Mode::Opaque => (
             vk::CullModeFlags::BACK,
             vk::PipelineDepthStencilStateCreateInfo::default()
@@ -430,7 +446,38 @@ pub fn create(
                 .dst_alpha_blend_factor(vk::BlendFactor::ONE)
                 .alpha_blend_op(vk::BlendOp::ADD),
         ),
-    };
+    }
+}
+
+/// A mode's depth bias, constant and by slope, as vanilla draws it.
+pub(crate) fn mode_bias(mode: Mode) -> Option<(f32, f32)> {
+    match mode {
+        Mode::Crumbling => Some((40.0, 3.0)),
+        // Vanilla's `DepthStencilState(GREATER_THAN_OR_EQUAL, true, 1, 1)`.
+        Mode::LinesDepthBias => Some((1.0, 1.0)),
+        // Only text is offset; entities, cutout terrain and the glint
+        // over them have none, as vanilla (`DepthStencilState.DEFAULT`).
+        // A slope bias pulled faces seen edge-on (a box's inner sides
+        // under armor or leaves) through the faces they meet.
+        Mode::Text => Some((16.0, 2.0)),
+        _ => None,
+    }
+}
+
+/// The world pipeline, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+pub fn create(
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    descriptor_set_layout: DescriptorSetLayout,
+    layouts: &Layouts,
+    mode: Mode,
+    geometry: Geometry,
+) -> anyhow::Result<Pass> {
+    let (cull, depth, blend) = mode_parts(mode);
     let vertex_attributes = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
@@ -591,17 +638,21 @@ pub fn create(
         depth,
         blend,
         extra_sets,
-        depth_bias: match mode {
-            Mode::Crumbling => Some((40.0, 3.0)),
-            // Vanilla's `DepthStencilState(GREATER_THAN_OR_EQUAL, true, 1, 1)`.
-            Mode::LinesDepthBias => Some((1.0, 1.0)),
-            // Only text is offset; entities, cutout terrain and the glint
-            // over them have none, as vanilla (`DepthStencilState.DEFAULT`).
-            // A slope bias pulled faces seen edge-on (a box's inner sides
-            // under armor or leaves) through the faces they meet.
-            Mode::Text => Some((16.0, 2.0)),
-            _ => None,
-        },
+        depth_bias: mode_bias(mode),
     }
     .build(device, pass, descriptor_set_layout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pack's prelude reads `ambient.xy * 240` as `UV2`: levels × 16.
+    #[test]
+    fn levels_go_where_the_prelude_reads_uv2() {
+        let light = DrawLight::tint([0.9, 0.8, 0.2, 0.5]).leveled([3, 15]);
+        assert_eq!((light.ambient[0] * 240.0).round(), 48.0);
+        assert_eq!((light.ambient[1] * 240.0).round(), 240.0);
+        assert_eq!(light.ambient[3], 0.5, "the alpha stays");
+    }
 }

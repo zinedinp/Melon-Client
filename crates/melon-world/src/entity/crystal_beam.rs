@@ -52,6 +52,7 @@ pub fn vertices(delta: Vec3, time_in_ticks: f32) -> Vec<WorldVertex> {
         out.extend(geometry::QUAD_CORNERS_FLIPPED.map(|i| quad[i]));
         (last_sin, last_cos, last_u) = (sin, cos, u);
     }
+    geometry::mark_shade(&mut out, shade);
     out
 }
 

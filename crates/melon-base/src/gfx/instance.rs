@@ -1,6 +1,8 @@
 //! The Vulkan instance, its debug messenger and the window's surface.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, CString, c_char};
+use std::path::Path;
+use std::sync::OnceLock;
 
 use ash::vk;
 use numerobis::vulkan::ApiVersion;
@@ -24,8 +26,30 @@ pub struct Instance {
     pub color_spaces: bool,
 }
 
+/// Where the crash diagnostic layer writes, once asked for.
+static CRASH_DIAGNOSTIC: OnceLock<CString> = OnceLock::new();
+
+/// How long the crash diagnostic layer waits for a submission before it
+/// dumps what the GPU was doing: under Windows' two seconds, so the dump
+/// is written before a hang resets the driver (or takes the system down).
+const WATCHDOG_MS: u64 = 1500;
+
+/// Turns on `VK_LAYER_LUNARG_crash_diagnostic` (Vulkan SDK) for the
+/// instances made from now on: on a lost device or a hang it writes what
+/// each queue was running, command by command, into `dir`.
+pub fn crash_diagnostic_to(dir: &Path) {
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        crate::warn!("vulkan: no crash diagnostic folder {}: {e}", dir.display());
+        return;
+    }
+    if let Ok(path) = CString::new(dir.to_string_lossy().into_owned()) {
+        let _ = CRASH_DIAGNOSTIC.set(path);
+    }
+}
+
 /// The instance, with `VK_LAYER_KHRONOS_validation` if asked for and
-/// installed.
+/// installed, and the crash diagnostic layer after
+/// [`crash_diagnostic_to`].
 ///
 /// # Safety
 ///
@@ -38,14 +62,25 @@ pub unsafe fn create(
     let mut extension_names = ash_window::enumerate_required_extensions(display)?.to_vec();
     let mut layer_names: Vec<*const c_char> = Vec::new();
     let validation_layer = c"VK_LAYER_KHRONOS_validation";
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    let validation_available = unsafe { entry.enumerate_instance_layer_properties() }?
-        .iter()
-        // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
-        .any(|l| unsafe { CStr::from_ptr(l.layer_name.as_ptr()) } == validation_layer);
+    let crash_layer = c"VK_LAYER_LUNARG_crash_diagnostic";
+    // SAFETY: `entry` is loaded.
+    let layers = unsafe { entry.enumerate_instance_layer_properties() }?;
+    let has_layer = |name: &CStr| {
+        layers
+            .iter()
+            // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
+            .any(|l| unsafe { CStr::from_ptr(l.layer_name.as_ptr()) } == name)
+    };
+    let validation_available = has_layer(validation_layer);
     let use_validation = enable_validation && validation_available;
     if enable_validation && !validation_available {
         crate::warn!("vulkan: VK_LAYER_KHRONOS_validation not found, going on without validation");
+    }
+    let crash_dir = CRASH_DIAGNOSTIC.get().filter(|_| has_layer(crash_layer));
+    if CRASH_DIAGNOSTIC.get().is_some() && crash_dir.is_none() {
+        crate::warn!(
+            "vulkan: VK_LAYER_LUNARG_crash_diagnostic not found (Vulkan SDK), going on without it"
+        );
     }
     // SAFETY: `instance` is live, and the physical device and surface are its own.
     let available = unsafe { entry.enumerate_instance_extension_properties(None) }?;
@@ -67,6 +102,42 @@ pub unsafe fn create(
     }
     if use_validation {
         layer_names.push(validation_layer.as_ptr());
+    }
+    if crash_dir.is_some() {
+        layer_names.push(crash_layer.as_ptr());
+    }
+    // The layers' own settings: synchronization validation on too (hazards
+    // between commands and submissions, which may hang a GPU), and where
+    // and when the crash diagnostic layer dumps.
+    let layer_settings_name = c"VK_EXT_layer_settings";
+    let layer_offers_settings = |layer: &CStr| {
+        // SAFETY: `entry` is loaded and the layer was listed above.
+        unsafe { entry.enumerate_instance_extension_properties(Some(layer)) }
+            .unwrap_or_default()
+            .iter()
+            // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
+            .any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) } == layer_settings_name)
+    };
+    let settings = (use_validation && layer_offers_settings(validation_layer))
+        || (crash_dir.is_some() && layer_offers_settings(crash_layer));
+    if settings {
+        extension_names.push(layer_settings_name.as_ptr());
+    }
+    if let Some(dir) = crash_dir {
+        crate::info!(
+            "vulkan: crash diagnostic on, dumps to {} ({WATCHDOG_MS} ms watchdog)",
+            dir.to_string_lossy()
+        );
+    }
+    if use_validation {
+        crate::info!(
+            "vulkan: validation on, synchronization validation {}",
+            if settings {
+                "on"
+            } else {
+                "off (no VK_EXT_layer_settings)"
+            }
+        );
     }
     let labels = debug_utils || use_validation;
     if labels {
@@ -107,11 +178,69 @@ pub unsafe fn create(
     } else {
         vk::InstanceCreateFlags::empty()
     };
-    let instance_info = vk::InstanceCreateInfo::default()
+    let on = 1u32.to_ne_bytes();
+    let watchdog = WATCHDOG_MS.to_ne_bytes();
+    let output: [*const c_char; 1] = [crash_dir.map_or(c"".as_ptr(), |d| d.as_ptr())];
+    let on_crash: [*const c_char; 1] = [c"on_crash".as_ptr()];
+    // One value each (ash's `values` would count bytes).
+    let one = |layer: &'static CStr,
+               name: &'static CStr,
+               ty: vk::LayerSettingTypeEXT,
+               values: *const std::ffi::c_void| {
+        let mut setting = vk::LayerSettingEXT::default()
+            .layer_name(layer)
+            .setting_name(name)
+            .ty(ty);
+        setting.value_count = 1;
+        setting.p_values = values;
+        setting
+    };
+    let (bool32, uint64, string) = (
+        vk::LayerSettingTypeEXT::BOOL32,
+        vk::LayerSettingTypeEXT::UINT64,
+        vk::LayerSettingTypeEXT::STRING,
+    );
+    let mut list = Vec::new();
+    if use_validation {
+        list.push(one(
+            validation_layer,
+            c"validate_sync",
+            bool32,
+            on.as_ptr().cast(),
+        ));
+    }
+    if crash_dir.is_some() {
+        list.extend([
+            one(crash_layer, c"output_path", string, output.as_ptr().cast()),
+            one(
+                crash_layer,
+                c"watchdog_timeout_ms",
+                uint64,
+                watchdog.as_ptr().cast(),
+            ),
+            one(
+                crash_layer,
+                c"instrument_all_commands",
+                bool32,
+                on.as_ptr().cast(),
+            ),
+            one(
+                crash_layer,
+                c"dump_shaders",
+                string,
+                on_crash.as_ptr().cast(),
+            ),
+        ]);
+    }
+    let mut layer_settings = vk::LayerSettingsCreateInfoEXT::default().settings(&list);
+    let mut instance_info = vk::InstanceCreateInfo::default()
         .flags(flags)
         .application_info(&app_info)
         .enabled_layer_names(&layer_names)
         .enabled_extension_names(&extension_names);
+    if settings {
+        instance_info = instance_info.push_next(&mut layer_settings);
+    }
     // SAFETY: `instance` is live, and the physical device and surface are its own.
     let instance = unsafe { entry.create_instance(&instance_info, None) }?;
 
@@ -216,5 +345,34 @@ impl Drop for Teardown {
             }
             self.instance.destroy_instance(None);
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// With validation and the crash diagnostic layer, both with their
+    /// settings, an instance comes up (the SDK's layers, where installed).
+    #[test]
+    fn an_instance_takes_the_layers_settings() {
+        // SAFETY: the loader is loaded once here.
+        let Ok(entry) = (unsafe { crate::gfx::loader::load() }) else {
+            eprintln!("no Vulkan loader: skipped");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("melon-cdl-{}", std::process::id()));
+        crash_diagnostic_to(&dir);
+        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: no surface is made, so no display has to outlive it.
+        let made = unsafe { create(&entry, display, true) }.expect("instance");
+        // SAFETY: made here, destroyed once.
+        unsafe {
+            if let Some((debug, messenger)) = made.debug {
+                debug.destroy_debug_utils_messenger(messenger, None);
+            }
+            made.instance.destroy_instance(None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -244,6 +244,7 @@ pub fn submit(
             };
             let tint = orb_tint(age);
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 128.0 / 255.0,
                 mesh,
@@ -265,6 +266,7 @@ pub fn submit(
                 return;
             };
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,
@@ -286,6 +288,7 @@ pub fn submit(
                 return;
             };
             out.push(EntityDraw {
+                pack: melon_render::PackId::None,
                 scroll: None,
                 alpha: 1.0,
                 mesh,

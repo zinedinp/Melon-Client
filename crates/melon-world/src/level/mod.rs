@@ -236,6 +236,11 @@ impl Level {
     }
 
     /// Translucent faces as the renderer's compact quads; changing it remeshes everything.
+    /// What a shader pack asks of the meshes (`None`: no pack).
+    pub fn set_pack_blocks(&mut self, blocks: Option<std::sync::Arc<crate::terrain::PackBlocks>>) {
+        self.meshing.set_pack_blocks(blocks);
+    }
+
     pub fn set_compact_translucent(&mut self, on: bool) {
         self.meshing.set_compact_translucent(on);
     }

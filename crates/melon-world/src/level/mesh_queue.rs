@@ -12,7 +12,7 @@ use crate::chunk::Chunk;
 use crate::culling::occlusion::SectionPos;
 use crate::dimension::Height;
 use crate::fluid::FluidSprites;
-use crate::terrain::{self, SectionMesh};
+use crate::terrain::{self, PackBlocks, SectionMesh};
 use melon_core::math::{ChunkMap, SECTION_SIZE, SectionMap, section_coord};
 
 use super::mesher::{Job, Mesher};
@@ -98,6 +98,8 @@ pub(super) struct MeshQueue {
     opaque_leaves: bool,
     /// Translucent faces as compact quads ([`MeshContext::compact_translucent`]).
     compact_translucent: bool,
+    /// What a shader pack asks of the meshes ([`MeshContext::pack_blocks`]).
+    pack_blocks: Option<Arc<PackBlocks>>,
     /// The "Chunk Builder" option.
     chunk_builder: ChunkBuilder,
     /// Rebuilds handed out in a row (`SectionTaskDynamicQueue`'s quota).
@@ -149,6 +151,21 @@ impl MeshQueue {
             return;
         }
         self.compact_translucent = on;
+        self.queue_all();
+    }
+
+    /// What a shader pack asks of the meshes (`None`: no pack); a new
+    /// one meshes everything again.
+    pub fn set_pack_blocks(&mut self, ids: Option<Arc<PackBlocks>>) {
+        let same = match (&self.pack_blocks, &ids) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.pack_blocks = ids;
         self.queue_all();
     }
 
@@ -287,6 +304,7 @@ impl MeshQueue {
                     smooth_lighting: !self.flat_lighting,
                     cutout_leaves: !self.opaque_leaves,
                     compact_translucent: self.compact_translucent,
+                    pack_blocks: self.pack_blocks.clone(),
                     cardinal,
                     camera,
                     tints: tints.clone(),
@@ -353,6 +371,7 @@ impl MeshQueue {
                 smooth_lighting: !self.flat_lighting,
                 cutout_leaves: !self.opaque_leaves,
                 compact_translucent: self.compact_translucent,
+                pack_blocks: self.pack_blocks.clone(),
                 cardinal,
                 camera,
                 tints: tints.clone(),

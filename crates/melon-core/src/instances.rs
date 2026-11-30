@@ -10,7 +10,14 @@ pub const MELON: &str = "melon";
 const FILE: &str = "instances.json";
 const OWN: &str = "instances";
 /// Folders every instance has.
-const GAME_DIRS: [&str; 5] = ["mods", "plugins", "saves", "resourcepacks", "logs"];
+const GAME_DIRS: [&str; 6] = [
+    "mods",
+    "plugins",
+    "saves",
+    "resourcepacks",
+    "shaderpacks",
+    "logs",
+];
 
 /// The folder of the instance `id`.
 pub fn dir(main: &Path, id: &str) -> PathBuf {

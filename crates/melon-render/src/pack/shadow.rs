@@ -1,0 +1,228 @@
+//! The shadow pass's camera, from the format's documentation: it looks
+//! along the sun's (by night the moon's) light, 100 blocks toward it from
+//! the player, its place snapped to `shadowIntervalSize`; orthographic
+//! over `shadowDistance` each way, or a perspective of `shadowMapFov`.
+//!
+//! `shadowModelView` takes player space (the world relative to the eye),
+//! as `gbufferModelViewInverse` gives it; its rotation turns the light's
+//! direction to `+z`, so `shadowLightPosition` and the shadow map agree.
+//!
+//! The maps ([`ShadowMaps`]): `shadowtex0` with all of it, `shadowtex1`
+//! copied before the translucent draws, and the shadowcolor buffers, one
+//! image each (no `shadowcomp` flips them yet).
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use ash::vk;
+use glam::camera::rh::proj::opengl;
+use glam::{DVec3, Mat4, Vec3};
+use majestix_vk::Device;
+use melon_shaderpack::optifine::directives::Settings;
+
+use super::targets::{BufferFormat, Depth, Half, make_half, retire_half};
+
+/// How far toward the light the camera stands, in blocks.
+const DISTANCE: f32 = 100.0;
+/// The shadow map's side, at most.
+const MAX_SIDE: u32 = 8192;
+
+/// The shadow pass's images, `shadowMapResolution` square.
+pub(crate) struct ShadowMaps {
+    pub extent: vk::Extent2D,
+    /// `shadowtex0` (drawn into), `shadowtex1`.
+    pub depths: [Depth; 2],
+    /// By buffer, the shadowcolor ones the pack uses.
+    pub colors: Vec<Option<(BufferFormat, Half)>>,
+}
+
+impl ShadowMaps {
+    pub fn new(
+        device: &Device,
+        side: u32,
+        depth_format: vk::Format,
+        formats: &[Option<BufferFormat>],
+    ) -> anyhow::Result<Self> {
+        let side = side.clamp(16, MAX_SIDE);
+        let extent = vk::Extent2D {
+            width: side,
+            height: side,
+        };
+        let first = Depth::new(device, depth_format, extent)?;
+        let second = match Depth::new(device, depth_format, extent) {
+            Ok(d) => d,
+            Err(e) => {
+                first.retire(device);
+                return Err(e);
+            }
+        };
+        let mut made = Self {
+            extent,
+            depths: [first, second],
+            colors: Vec::new(),
+        };
+        for format in formats {
+            let color = match format {
+                Some(format) => match make_half(device, format, extent) {
+                    Ok(half) => Some((*format, half)),
+                    Err(e) => {
+                        made.retire(device);
+                        return Err(e);
+                    }
+                },
+                None => None,
+            };
+            made.colors.push(color);
+        }
+        Ok(made)
+    }
+
+    /// Buffer `n`'s image, if made.
+    pub fn color(&self, n: u32) -> Option<&(BufferFormat, Half)> {
+        self.colors.get(n as usize)?.as_ref()
+    }
+
+    pub fn retire(self, device: &Device) {
+        for depth in self.depths {
+            depth.retire(device);
+        }
+        for (_, half) in self.colors.into_iter().flatten() {
+            retire_half(device, half);
+        }
+    }
+}
+
+/// The sky's turn for a body at `angle` (`SkyRenderer`: y by -90°, the
+/// path's tilt about z, then the angle about x); its up is the body.
+pub(crate) fn sky(angle: f32, sun_path_rotation: f32) -> Mat4 {
+    Mat4::from_rotation_y(-FRAC_PI_2)
+        * Mat4::from_rotation_z(sun_path_rotation.to_radians())
+        * Mat4::from_rotation_x(angle)
+}
+
+/// The shadow camera of a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShadowCamera {
+    pub model_view: Mat4,
+    /// GL's (depth `-1..1`).
+    pub projection: Mat4,
+}
+
+impl ShadowCamera {
+    /// For an eye at `eye` and the sun at `sun_angle` (radians, 0 at noon).
+    pub fn new(settings: &Settings, eye: DVec3, sun_angle: f32) -> Self {
+        // The format's `sunAngle`: 0 at sunrise, below 0.5 by day.
+        let day = (sun_angle / TAU + 0.25).rem_euclid(1.0) < 0.5;
+        let light = if day { sun_angle } else { sun_angle + PI };
+        let rotation =
+            Mat4::from_rotation_x(FRAC_PI_2) * sky(light, settings.sun_path_rotation).transpose();
+        let interval = f64::from(settings.shadow_interval_size);
+        let snap = if interval > 0.0 {
+            let half = interval / 2.0;
+            DVec3::new(
+                eye.x.rem_euclid(interval) - half,
+                eye.y.rem_euclid(interval) - half,
+                eye.z.rem_euclid(interval) - half,
+            )
+            .as_vec3()
+        } else {
+            Vec3::ZERO
+        };
+        let model_view = Mat4::from_translation(Vec3::new(0.0, 0.0, -DISTANCE))
+            * rotation
+            * Mat4::from_translation(snap);
+        let (near, far) = (settings.shadow_near_plane, settings.shadow_far_plane);
+        let projection = match settings.shadow_map_fov {
+            Some(fov) => opengl::perspective(fov.to_radians(), 1.0, near, far),
+            None => {
+                let d = settings.shadow_distance;
+                opengl::orthographic(-d, d, -d, d, near, far)
+            }
+        };
+        Self {
+            model_view,
+            projection,
+        }
+    }
+
+    /// Its view volume for culling: player space to Vulkan's clip space
+    /// (depth `0..1`), as [`melon_world::culling::frustum::Frustum`] takes it.
+    pub fn culling(&self) -> Mat4 {
+        let depth = Mat4::from_cols_array(&[
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
+            0.0, 0.0, 0.5, 0.0, //
+            0.0, 0.0, 0.5, 1.0,
+        ]);
+        depth * self.projection * self.model_view
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec4;
+
+    fn settings(sun_path_rotation: f32) -> Settings {
+        let mut s = Settings::read(&Default::default(), false);
+        s.sun_path_rotation = sun_path_rotation;
+        s
+    }
+
+    /// The light's direction turns to `+z` (toward the camera), by day
+    /// the sun's and by night the moon's, whatever the path's tilt.
+    #[test]
+    fn the_camera_looks_along_the_light() {
+        for spr in [0.0, -40.0, 25.0] {
+            for angle in [0.0, 0.7, -1.2, 2.5, PI, 4.0] {
+                let camera = ShadowCamera::new(&settings(spr), DVec3::ZERO, angle);
+                let day = (angle / TAU + 0.25).rem_euclid(1.0) < 0.5;
+                let sun = (sky(angle, spr) * Vec4::Y).truncate();
+                let light = if day { sun } else { -sun };
+                let seen = camera.model_view.transform_vector3(light);
+                assert!((seen - Vec3::Z).length() < 1e-4, "{spr} {angle}: {seen}");
+            }
+        }
+    }
+
+    /// At noon the light is straight up: the camera stands above the
+    /// player and the player is in the middle of the map.
+    #[test]
+    fn at_noon_the_player_is_below_the_camera_in_the_middle() {
+        let s = settings(0.0);
+        let camera = ShadowCamera::new(&s, DVec3::new(0.5, 70.25, -3.0), 0.0);
+        let eye = camera.model_view.transform_point3(Vec3::ZERO);
+        assert!(eye.x.abs() <= 1.0 && eye.y.abs() <= 1.0, "{eye}");
+        assert!((eye.z + DISTANCE).abs() <= 1.0, "{eye}");
+        let above = camera
+            .model_view
+            .transform_point3(Vec3::new(0.0, 10.0, 0.0));
+        assert!(above.z > eye.z, "nearer the camera");
+        let clip = camera.projection * camera.model_view * Vec4::new(0.0, 0.0, 0.0, 1.0);
+        assert!(clip.z.abs() < clip.w, "inside the depth range");
+    }
+
+    /// Moving within a snap cell moves nothing on the map: a world point
+    /// keeps its place in shadow space.
+    #[test]
+    fn the_camera_snaps_to_the_interval() {
+        let s = settings(0.0);
+        let point = DVec3::new(10.0, 64.0, 10.0);
+        let at = |eye: DVec3| {
+            let camera = ShadowCamera::new(&s, eye, 0.3);
+            camera.model_view.transform_point3((point - eye).as_vec3())
+        };
+        let a = at(DVec3::new(0.2, 70.1, 0.3));
+        let b = at(DVec3::new(1.7, 71.9, 1.1));
+        assert!((a - b).length() < 1e-3, "{a} {b}");
+    }
+
+    /// The culling matrix keeps what the camera draws.
+    #[test]
+    fn culling_keeps_the_player() {
+        let camera = ShadowCamera::new(&settings(0.0), DVec3::new(3.0, 80.0, 3.0), 0.4);
+        let frustum =
+            melon_world::culling::frustum::Frustum::from_view_projection(camera.culling());
+        assert!(frustum.sees_box(Vec3::splat(-1.0), Vec3::splat(1.0)));
+        assert!(!frustum.sees_box(Vec3::splat(500.0), Vec3::splat(501.0)));
+    }
+}

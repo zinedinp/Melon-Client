@@ -269,10 +269,13 @@ pub fn faces(part: &Part, transform: Mat4, visit: &mut impl FnMut(Face)) {
 /// Writes `part` and its children through `transform` (model pixels to the target space).
 pub fn emit(part: &Part, transform: Mat4, sprite: &Sprite, tint: [f32; 3], out: &mut Vec<Vertex>) {
     faces(part, transform, &mut |face| {
-        let color = tint.map(|c| c * geometry::shade(face.normal));
+        let shade = geometry::shade(face.normal);
+        let color = tint.map(|c| c * shade);
         let corners =
             std::array::from_fn(|i| (face.corners[i].to_array(), sprite.atlas_uv(face.texels[i])));
+        let start = out.len();
         geometry::push_quad(out, corners, color, face.flipped);
+        geometry::mark_shade(&mut out[start..], shade);
     });
 }
 

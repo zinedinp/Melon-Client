@@ -90,6 +90,7 @@ pub fn quads(
             corners.map(|(x, y, z, u, v)| ((at + turn * Vec3::new(x, y, z)).to_array(), [u, v]));
         let start = out.len();
         geometry::push_quad(out, corners, [shade; 3], false);
+        geometry::mark_shade(&mut out[start..], shade);
         for vertex in &mut out[start..] {
             vertex.light = [light[0] * 16, light[1] * 16];
         }

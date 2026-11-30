@@ -13,6 +13,9 @@ pub enum Command {
 pub struct LaunchOptions {
     /// `--vulkan-validation`: the Vulkan validation layers.
     pub validation: bool,
+    /// `--vulkan-crash-diagnostic`: the SDK's crash diagnostic layer,
+    /// dumping into `logs/crash-diagnostic`.
+    pub crash_diagnostic: bool,
     /// `--join <address>`: connecting instead of the title screen.
     pub join: Option<String>,
     /// `--bench`: the benchmark instead of playing.
@@ -49,6 +52,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
     Ok(Command::Play(LaunchOptions {
         validation: args.iter().any(|a| a == "--vulkan-validation"),
+        crash_diagnostic: args.iter().any(|a| a == "--vulkan-crash-diagnostic"),
         join: value_of("--join")?,
         bench: bench_options(args)?,
     }))

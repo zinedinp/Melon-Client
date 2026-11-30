@@ -52,6 +52,11 @@ impl EffectState {
         self.sky_light_level
     }
 
+    /// Whether the player burns (shared flag 0).
+    pub fn on_fire(&self) -> bool {
+        self.on_fire
+    }
+
     pub fn set_on_fire(&mut self, on: bool) {
         self.on_fire = on;
     }

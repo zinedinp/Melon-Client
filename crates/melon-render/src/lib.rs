@@ -9,11 +9,19 @@
 //! - `hdr`: the HDR output.
 //! - `query`: GPU time and shading per pass.
 //! - `frame`: what a frame is, its flow on the GPU, captures.
+//!
+//! Where a shader pack goes (see `notes/renderer.md`): it replaces the
+//! world stage (`frame::world`), turns vanilla's parts off through
+//! `WorldFeatures`, draws Melon's geometry with its own programs where
+//! `world_pipeline` and `terrain_pipeline` pick a category's pipeline
+//! (draws push and bind with the bound pipeline's layout), and keeps its
+//! buffers to itself, composed into the world stage's main image.
 
 pub mod cull;
 mod frame;
 pub mod hdr;
 mod memory;
+mod pack;
 mod pass;
 mod pipeline;
 pub mod post;
@@ -26,10 +34,16 @@ mod vk_check;
 pub use frame::capture::FrameCapture;
 #[cfg(feature = "hdr")]
 pub use frame::capture::HdrCapture;
+pub use frame::{PackId, PackPlayer, PackWorld};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
 pub use memory::globals::LightGains;
+pub use pack::PackBuild;
+/// The preludes and sets shader packs are compiled with for this renderer.
+pub use pack::prelude::geometry as pack_geometry;
+/// A shader pack uniform's value, as the world gives them.
+pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
 pub use query::gpu_timer::PassStats;
 use vk_util::{
@@ -39,7 +53,7 @@ use vk_util::{
 pub use frame::{
     Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, LineDraw,
     LineStyle, ParticleDraw, QuadCorner, RenderLayer, SceneFrame, SectionCull, SectionDraw,
-    SectionRecord, Sky, SkyKind, TerrainMesh, WeatherDraw, WorldDraw,
+    SectionRecord, ShadowDraw, Sky, SkyKind, SkyPart, TerrainMesh, WeatherDraw, WorldDraw,
 };
 
 use ash::vk;
@@ -112,6 +126,16 @@ pub struct Renderer {
     recording: record::Recording,
     /// `maxImageDimension2D`.
     max_texture_side: u32,
+    /// `maxPerStageDescriptorSamplers`, or of sampled images if fewer.
+    max_stage_samplers: u32,
+    /// `maxColorAttachments`.
+    max_color_attachments: u32,
+    /// `independentBlend` is on: a shader pack's gbuffers can draw.
+    independent_blend: bool,
+    /// The shader pack in use.
+    pack: Option<pack::PackGpu>,
+    /// The frame kept while a pack loads.
+    freeze: Option<frame::freeze::Frozen>,
     /// GPU time per pass, for F3.
     gpu_timer: query::gpu_timer::GpuTimer,
     /// Vanilla's GUI uniform blocks, for pack shaders, per frame in flight.
@@ -182,6 +206,8 @@ struct Pipelines {
     /// The UI's, one per blend mode ([`quad::BlendMode`]), and a resource pack's replacements.
     ui: pipeline::ui::UiPipelines,
     sky: pipeline::Pass,
+    /// A shader pack's last image, or the frame kept while one loads.
+    compose: pipeline::Pass,
     /// [`pipeline::world`] without `discard`, for fully opaque terrain.
     solid: pipeline::Pass,
     /// Terrain with holes, and entities.
@@ -373,6 +399,10 @@ impl Drop for Renderer {
         let pending = self.capture.pending.take().map(|(_, readback)| readback);
         self.drop_capture(pending);
         self.blur.destroy();
+        self.thaw();
+        if let Some(mut pack) = self.pack.take() {
+            pack.destroy();
+        }
         self.destroy_swapchain_resources();
         self.hdr.output.destroy();
         // Its ring retires its buffer when dropped, before the frames go.

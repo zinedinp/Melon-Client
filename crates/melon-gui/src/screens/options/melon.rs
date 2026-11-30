@@ -10,6 +10,7 @@ use melon_settings::options::Config;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MelonOption {
     PresentMode,
+    ShaderPacks,
     #[cfg(feature = "hdr")]
     Hdr,
     SpeakerLayout,
@@ -20,6 +21,7 @@ static SECTIONS: [Section<MelonOption>; 2] = [
         header: Some("melon.options.presentation.header"),
         options: &[
             MelonOption::PresentMode,
+            MelonOption::ShaderPacks,
             #[cfg(feature = "hdr")]
             MelonOption::Hdr,
         ],
@@ -37,10 +39,16 @@ impl OptionEntry for MelonOption {
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
             #[cfg(feature = "hdr")]
             Self::Hdr => {}
+            Self::ShaderPacks => {}
         })
     }
 
     fn open(self, ctx: &ScreenContext) -> Option<ScreenAction> {
+        if self == Self::ShaderPacks {
+            return Some(ScreenAction::open(
+                super::shaderpacks::ShaderPacksScreen::new(ctx),
+            ));
+        }
         #[cfg(feature = "hdr")]
         if self == Self::Hdr {
             return Some(ScreenAction::open(super::hdr::hdr_settings_screen(ctx)));
@@ -54,6 +62,7 @@ impl OptionEntry for MelonOption {
         match self {
             #[cfg(feature = "hdr")]
             Self::Hdr => lang.get("melon.options.hdr.title").to_owned(),
+            Self::ShaderPacks => lang.get("melon.shaderPacks.button").to_owned(),
             Self::PresentMode => value_label(
                 lang,
                 "melon.options.presentMode",
@@ -71,6 +80,7 @@ impl OptionEntry for MelonOption {
         match self {
             Self::PresentMode => Some(config.present_mode.tooltip_key()),
             Self::SpeakerLayout => Some("melon.options.speakerLayout.tooltip"),
+            Self::ShaderPacks => Some("melon.shaderPacks.tooltip"),
             #[cfg(feature = "hdr")]
             Self::Hdr => Some("melon.options.hdr.tooltip"),
         }

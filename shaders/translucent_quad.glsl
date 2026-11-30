@@ -142,9 +142,13 @@ TranslucentVertex fluid_vertex(uint words[8], uint k) {
     return v;
 }
 
+// `translucent_quad::BLOCK_BASE`: word 4's top byte of a block face is it
+// or above (plus the block's id for a shader pack), a water face's below.
+const uint BLOCK_BASE = 16u;
+
 // Vertex `k` of the quad: a block face unless word 4's top byte says water.
 TranslucentVertex translucent_vertex(uint words[8], uint k) {
-    if ((words[4] >> 24) == 255u) {
+    if ((words[4] >> 24) >= BLOCK_BASE) {
         return block_vertex(words, k);
     }
     return fluid_vertex(words, k);

@@ -4,6 +4,7 @@
 mod cull;
 mod entities;
 mod overlays;
+mod pack;
 mod particles;
 mod sky;
 mod view;
@@ -93,6 +94,9 @@ impl InWorld {
         self.profiler.mark("overlays");
         let sky = self.sky_layer(renderer, assets, &view, config, aspect);
         self.profiler.mark("sky");
+        let pack = self.pack_world(&view, config);
+        let shadow = self.shadow_sections(renderer, &view, pack.sun_angle);
+        self.profiler.mark("shadow");
 
         let stats = RenderStats {
             sections_drawn: chunks.count.drawn,
@@ -137,6 +141,7 @@ impl InWorld {
                 distortion: view.distortion,
                 bob: camera.bob,
                 section_slots: chunks.slots,
+                pack,
             }),
             entities: layer.draws,
             particles: particle_draws,
@@ -147,6 +152,7 @@ impl InWorld {
             glint_armor: Some(assets.glint.armor),
             glowing: layer.glowing,
             post_effects: self.requested_post_effects(),
+            shadow,
         };
         (scene, stats)
     }
@@ -168,6 +174,9 @@ impl InWorld {
                 (world.chunks, world.cutout, world.translucent),
                 world.sections,
             );
+        }
+        if let Some(shadow) = scene.shadow {
+            self.meshes.recycle_shadow(shadow);
         }
         self.spare_entities = scene.entities;
         self.spare_particles = scene.particles;

@@ -113,7 +113,20 @@ impl Gpu {
         let extensions = [
             ash::ext::debug_utils::NAME.as_ptr(),
             ash::khr::surface::NAME.as_ptr(),
+            c"VK_EXT_layer_settings".as_ptr(),
         ];
+        // Synchronization validation too: hazards between commands and
+        // submissions.
+        let on = 1u32.to_ne_bytes();
+        let mut sync = vk::LayerSettingEXT::default()
+            .layer_name(layer)
+            .setting_name(c"validate_sync")
+            .ty(vk::LayerSettingTypeEXT::BOOL32)
+            .values(&on);
+        // ash counts the bytes; a BOOL32 setting has one value.
+        sync.value_count = 1;
+        let sync = [sync];
+        let mut settings = vk::LayerSettingsCreateInfoEXT::default().settings(&sync);
         let mut messenger_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
             .message_severity(
                 vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
@@ -129,7 +142,8 @@ impl Gpu {
             .application_info(&app_info)
             .enabled_layer_names(&layers)
             .enabled_extension_names(&extensions)
-            .push_next(&mut messenger_info);
+            .push_next(&mut messenger_info)
+            .push_next(&mut settings);
         // SAFETY: `instance` is live, and the physical device and surface are its own.
         let instance = unsafe { entry.create_instance(&instance_info, None) }?;
         let debug = ash::ext::debug_utils::Instance::new(&entry, &instance);
@@ -446,6 +460,49 @@ fn khronos_validation_layer_is_on_the_loader_path() {
     );
 }
 
+/// The tests' synchronization validation is on: two writes to a buffer
+/// without a barrier between them are a hazard it reports.
+#[test]
+fn synchronization_validation_sees_a_missing_barrier() {
+    use majestix_vk::{BufferDesc, MemoryUse};
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let buffer = layer
+            .create_buffer(&BufferDesc::new(
+                256,
+                vk::BufferUsageFlags::TRANSFER_DST,
+                MemoryUse::Device,
+            ))
+            .expect("buffer");
+        let frame = frames.begin().expect("frame");
+        let mut rec = frame.record().expect("record");
+        rec.fill_buffer(buffer, 0, 256, 1);
+        rec.fill_buffer(buffer, 0, 256, 2);
+        let recorded = rec.finish().expect("finish");
+        frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        layer.wait_idle().expect("idle");
+        layer.retire(buffer);
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let mut messages = messages();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("WRITE_AFTER_WRITE hazard")),
+        "no hazard reported:\n{}",
+        messages.join("\n")
+    );
+    messages.clear();
+}
+
 /// Many small textures share a few memory blocks, and once retired and
 /// the device idle, their memory and sets are gone again, with validation on.
 #[test]
@@ -734,9 +791,8 @@ fn empty_mesh_blocks_are_released() {
         let upload = |arena: &mut MeshArena<TerrainQuad>, n: usize| {
             arena.upload(&quads[..n]).expect("mesh upload")
         };
-        let buffer = |arena: &MeshArena<TerrainQuad>, id: usize| {
-            arena.location(arena.slot(id).unwrap()).0
-        };
+        let buffer =
+            |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0;
 
         let full = upload(&mut arena, per_block);
         let halves = [
@@ -2000,6 +2056,7 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
                 cutout_leaves: true,
                 cardinal,
                 tints: &tints,
+                pack_blocks: None,
                 compact_translucent: compact,
             },
         )
@@ -2296,5 +2353,1014 @@ fn the_unorm_table_converts_as_the_format_does() {
             "
 "
         )
+    );
+}
+
+/// Writes a small pack's files into a folder of its own and compiles it.
+fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::CompiledPack {
+    let dir = std::env::temp_dir().join(format!("melon-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        std::fs::write(path, text).expect("file");
+    }
+    let pack = melon_shaderpack::pack::ShaderPack::open(&dir).expect("pack");
+    let progress = melon_shaderpack::load::Progress::default();
+    let compiled = melon_shaderpack::load::compile(
+        &pack,
+        &Default::default(),
+        &crate::pack::prelude::geometry(),
+        &progress,
+    )
+    .expect("compiled");
+    let _ = std::fs::remove_dir_all(&dir);
+    compiled
+}
+
+/// A pack's full-screen passes against GL's conventions: rows bottom
+/// first and the compose turning them upright, `gl_FragCoord` agreeing
+/// with the texture coordinates, a pass reading what the one before it
+/// wrote (the ping-pong), a buffer kept from frame to frame (`Clear`
+/// off, its one flip a frame alternating the frames' starts), mips made
+/// before the pass that wants them, and `viewWidth`.
+#[test]
+fn a_pack_runs_as_gl_lays_its_images_out() {
+    use majestix_vk::{Attachment, Barriers, ImageBarrier, ImageDesc, Scope, Target, ViewDesc};
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-gpu",
+        &[
+            ("shaders/composite.vsh", VERTEX),
+            ("shaders/composite1.vsh", VERTEX),
+            ("shaders/composite2.vsh", VERTEX),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/composite.fsh",
+                "#version 120\nuniform float viewHeight;\nvarying vec2 texcoord;\n/* DRAWBUFFERS:13 */\nvoid main() {\n    gl_FragData[0] = vec4(texcoord.y, gl_FragCoord.y / viewHeight, 0.0, 1.0);\n    float checker = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0);\n    gl_FragData[1] = vec4(vec3(checker), 1.0);\n}\n",
+            ),
+            (
+                "shaders/composite1.fsh",
+                "#version 120\nconst bool colortex3MipmapEnabled = true;\nuniform sampler2D colortex1;\nuniform sampler2D colortex3;\nvarying vec2 texcoord;\n/* DRAWBUFFERS:1 */\nvoid main() {\n    vec4 c = texture2D(colortex1, texcoord);\n    float mip = texture2DLod(colortex3, vec2(0.5), 20.0).r;\n    gl_FragData[0] = vec4(c.x, (c.y + mip) * 0.5, 0.0, 1.0);\n}\n",
+            ),
+            (
+                "shaders/composite2.fsh",
+                "#version 120\nconst bool colortex2Clear = false;\nuniform sampler2D colortex2;\nuniform float viewWidth;\nvarying vec2 texcoord;\n/* DRAWBUFFERS:2 */\nvoid main() {\n    gl_FragData[0] = texture2D(colortex2, texcoord) + vec4(0.25 * step(63.5, viewWidth));\n}\n",
+            ),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex1;\nuniform sampler2D colortex2;\nvarying vec2 texcoord;\nvoid main() {\n    vec4 c = texture2D(colortex1, texcoord);\n    gl_FragColor = vec4(c.x, c.y, texture2D(colortex2, texcoord).r, 1.0);\n}\n",
+            ),
+        ],
+    );
+    let (width, height) = (64u32, 48u32);
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let depth = find_depth_format(&layer).expect("depth format");
+        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let setup = crate::pack::Setup {
+            device: &layer,
+            queue: &queue,
+            frames: &frames,
+            depth_format: depth,
+            compose_layout: texture_layout,
+            max_samplers: 16,
+            max_attachments: 8,
+            independent_blend: true,
+            cache: None,
+        };
+        let mut pack =
+            crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        let mut steps = 0;
+        while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
+            steps += 1;
+        }
+        assert_eq!(
+            steps + 1,
+            pack.built().1,
+            "one pipeline a step at no budget"
+        );
+        let extent = vk::Extent2D { width, height };
+        pack.resize(extent).expect("resize");
+
+        // The frame's image, and a pass like the scene's to compose into.
+        let color = vk::Format::R8G8B8A8_UNORM;
+        let main_pass =
+            majestix_vk::Pass::new(&layer, &[Attachment::cleared(color)], None).expect("pass");
+        let compose =
+            crate::pipeline::compose::create(&layer, &main_pass, texture_layout).expect("compose");
+        let main = layer
+            .create_image(&ImageDesc::d2(
+                color,
+                width,
+                height,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::TRANSFER_SRC,
+            ))
+            .expect("main");
+        let view = layer.create_image_view(&ViewDesc::d2(main)).expect("view");
+        let target = Target::new(&main_pass, &[view], None).expect("target");
+        let attachment = Scope::new(
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        );
+        let sampled = Scope::new(
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::SHADER_READ,
+        );
+        for _ in 0..3 {
+            let frame = frames.begin().expect("frame");
+            pack.prepare(&frame, None, (1.0, &[[0; 4]; 64]));
+            let mut rec = frame.record().expect("record");
+            let set = pack
+                .record(&mut rec, frame.slot().index() as usize, [0.0; 4])
+                .expect("the compose's set");
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    sampled,
+                    attachment,
+                    vk::ImageLayout::UNDEFINED,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            {
+                let clear = [vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }];
+                let mut ip = rec.begin_pass(&target, &clear);
+                ip.set_viewport(
+                    0,
+                    &[vk::Viewport {
+                        x: 0.0,
+                        y: 0.0,
+                        width: width as f32,
+                        height: height as f32,
+                        min_depth: 0.0,
+                        max_depth: 1.0,
+                    }],
+                );
+                ip.set_scissor(
+                    0,
+                    &[vk::Rect2D {
+                        offset: vk::Offset2D::default(),
+                        extent,
+                    }],
+                );
+                ip.bind_pipeline(compose.pipeline);
+                ip.bind_descriptor_sets(
+                    vk::PipelineBindPoint::GRAPHICS,
+                    compose.layout,
+                    0,
+                    &[set],
+                    &[],
+                );
+                ip.push_constants(compose.layout, vk::ShaderStageFlags::FRAGMENT, 0, &[1.0f32]);
+                ip.draw(3, 1, 0, 0);
+            }
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    attachment,
+                    sampled,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        }
+        let pixels = read_back(&layer, (&mut frames, &queue), main, (0, 0), (width, height));
+
+        let near = |got: u8, want: f32, what: &str, row: u32| {
+            let want = (want * 255.0).round();
+            assert!(
+                (f32::from(got) - want).abs() <= 3.0,
+                "{what} at row {row}: {got}, not {want}"
+            );
+        };
+        for row in [0, 1, height / 2, height - 1] {
+            let p = pixels.get_pixel(width / 2, row).0;
+            // The composed image's top row is GL's last.
+            let gl_row = (height - 1 - row) as f32;
+            let v = (gl_row + 0.5) / height as f32;
+            near(p[0], v, "the texture coordinate", row);
+            near(
+                p[1],
+                (v + 0.5) * 0.5,
+                "gl_FragCoord with the mips' average",
+                row,
+            );
+            near(p[2], 0.75, "three frames kept", row);
+        }
+
+        pack.destroy();
+        compose.retire(&layer);
+        drop(target);
+        layer.retire(view);
+        layer.retire(main);
+        layer.retire(texture_layout);
+        layer.wait_idle().expect("idle");
+        drop(main_pass);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// The pack in `MELON_SHADERPACK` (local only): its full-screen passes
+/// build and run a few frames in every dimension, the layer silent.
+#[test]
+fn the_local_test_pack_runs_its_passes() {
+    let Some(path) = std::env::var_os("MELON_SHADERPACK") else {
+        eprintln!("MELON_SHADERPACK not set: skipped");
+        return;
+    };
+    let pack = melon_shaderpack::pack::ShaderPack::open(std::path::Path::new(&path)).expect("pack");
+    let progress = melon_shaderpack::load::Progress::default();
+    let compiled = melon_shaderpack::load::compile(
+        &pack,
+        &Default::default(),
+        &crate::pack::prelude::geometry(),
+        &progress,
+    )
+    .expect("compiled");
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let depth = find_depth_format(&layer).expect("depth format");
+        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let setup = crate::pack::Setup {
+            device: &layer,
+            queue: &queue,
+            frames: &frames,
+            depth_format: depth,
+            compose_layout: texture_layout,
+            max_samplers: 16,
+            max_attachments: 8,
+            independent_blend: true,
+            cache: None,
+        };
+        let started = std::time::Instant::now();
+        let mut pack =
+            crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        let mut steps = 0;
+        while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
+            steps += 1;
+        }
+        assert_eq!(
+            steps + 1,
+            pack.built().1,
+            "one pipeline a step at no budget"
+        );
+        pack.resize(vk::Extent2D {
+            width: 1280,
+            height: 720,
+        })
+        .expect("resize");
+        eprintln!("built in {:?}", started.elapsed());
+        // The vanilla three and one a datapack adds.
+        for id in [
+            "minecraft:overworld",
+            "minecraft:the_nether",
+            "minecraft:the_end",
+            "mod:moon",
+        ] {
+            pack.set_dimension(id);
+            for _ in 0..3 {
+                let frame = frames.begin().expect("frame");
+                pack.prepare(&frame, None, (1.0, &[[0; 4]; 64]));
+                let mut rec = frame.record().expect("record");
+                pack.record(
+                    &mut rec,
+                    frame.slot().index() as usize,
+                    [0.5, 0.6, 0.9, 1.0],
+                )
+                .expect("the compose's set");
+                let recorded = rec.finish().expect("finish");
+                frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+            }
+        }
+        layer.wait_idle().expect("idle");
+        pack.destroy();
+        layer.retire(texture_layout);
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// A model drawn through a pack's `gbuffers_entities` as the renderer
+/// draws one: Melon's vertices and push constants, the pack's program
+/// rebuilding the modelview from them and projecting with GL's matrix,
+/// into the gbuffers pass, then `final` and the compose. The quad lands
+/// where Melon's own projection puts it, front faces kept, upright.
+#[test]
+fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
+    use crate::RenderLayer;
+    use crate::pack::gbuffers::OPAQUE;
+    use crate::pack::prelude::DrawKind;
+    use crate::pipeline::world::{Mode, PUSH_STAGES};
+    use majestix_vk::{
+        Attachment, Barriers, BufferDesc, Descriptor, ImageBarrier, ImageDesc, MemoryUse, Scope,
+        Target, ViewDesc, Write,
+    };
+    use melon_base::gfx::vk_util::PassStart;
+    use melon_world::mesh::WorldVertex;
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-model",
+        &[
+            (
+                "shaders/gbuffers_entities.vsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_Position = ftransform(); color = gl_Color; }\n",
+            ),
+            (
+                "shaders/gbuffers_entities.fsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_FragData[0] = color; }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+            ),
+        ],
+    );
+    let (width, height) = (64u32, 48u32);
+    let aspect = width as f32 / height as f32;
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let depth = find_depth_format(&layer).expect("depth format");
+        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let setup = crate::pack::Setup {
+            device: &layer,
+            queue: &queue,
+            frames: &frames,
+            depth_format: depth,
+            compose_layout: texture_layout,
+            max_samplers: 16,
+            max_attachments: 8,
+            independent_blend: true,
+            cache: None,
+        };
+        let mut pack =
+            crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        while !pack
+            .build(std::time::Duration::from_secs(1))
+            .expect("pipelines")
+        {}
+        let extent = vk::Extent2D { width, height };
+        pack.resize(extent).expect("resize");
+        pack.set_dimension("minecraft:overworld");
+        assert!(pack.draws_world());
+
+        // A red quad in front of the eye, its lower edge on the horizon.
+        let vertex = |x: f32, y: f32| WorldVertex {
+            pos: [x, y, -2.0],
+            uv: [0.0, 0.0],
+            color: [255, 0, 0, 255],
+            light: [240, 240],
+            face: 0,
+            block_id: 0,
+        };
+        let quad = [
+            vertex(-1.0, 0.0),
+            vertex(1.0, 0.0),
+            vertex(1.0, 1.0),
+            vertex(-1.0, 1.0),
+        ];
+        let vertices = layer
+            .create_buffer_init(
+                &queue,
+                &BufferDesc::new(
+                    std::mem::size_of_val(&quad) as u64,
+                    vk::BufferUsageFlags::VERTEX_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER,
+                    MemoryUse::Device,
+                ),
+                &quad,
+            )
+            .expect("vertices");
+        let indices = layer
+            .create_buffer_init(
+                &queue,
+                &BufferDesc::new(12, vk::BufferUsageFlags::INDEX_BUFFER, MemoryUse::Device),
+                &[0u16, 1, 2, 0, 2, 3],
+            )
+            .expect("indices");
+        let table_layout = crate::memory::quad_table::create_layout(&layer).expect("layout");
+        let vertex_set = layer
+            .create_descriptor_set(table_layout, &[Write::new(0, Descriptor::buffer(vertices))])
+            .expect("set");
+
+        // Melon's world draw: the projection the pack's prelude undoes.
+        let world = crate::WorldDraw {
+            chunks: Vec::new(),
+            cutout: Vec::new(),
+            translucent: Vec::new(),
+            sections: Vec::new(),
+            atlas: melon_base::gfx::TextureId(0),
+            view: glam::Mat4::IDENTITY,
+            eye: glam::DVec3::new(0.0, 64.0, 0.0),
+            game_time: 0.0,
+            fov_y_degrees: 70.0,
+            hand_fov_y_degrees: 70.0,
+            far: 256.0,
+            ambient: [1.0; 3],
+            lightmap: melon_world::lightmap::LightmapParams::overworld([1.0; 3], 0.5),
+            fog: melon_world::fog::FogData::NONE,
+            cardinal: [1.0; 6],
+            distortion: glam::Mat4::IDENTITY,
+            bob: glam::Mat4::IDENTITY,
+            section_slots: 0,
+            pack: crate::PackWorld::default(),
+        };
+        let view_proj = melon_world::projection::world_projection(70.0, aspect, 256.0);
+
+        let color = vk::Format::R8G8B8A8_UNORM;
+        let main_pass =
+            majestix_vk::Pass::new(&layer, &[Attachment::cleared(color)], None).expect("pass");
+        let compose =
+            crate::pipeline::compose::create(&layer, &main_pass, texture_layout).expect("compose");
+        let main = layer
+            .create_image(&ImageDesc::d2(
+                color,
+                width,
+                height,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::TRANSFER_SRC,
+            ))
+            .expect("main");
+        let view = layer.create_image_view(&ViewDesc::d2(main)).expect("view");
+        let target = Target::new(&main_pass, &[view], None).expect("target");
+        let attachment = Scope::new(
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        );
+        let sampled = Scope::new(
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::SHADER_READ,
+        );
+        let full_view = |ip: &mut majestix_vk::InPass<'_, '_>| {
+            ip.set_viewport(
+                0,
+                &[vk::Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: width as f32,
+                    height: height as f32,
+                    min_depth: 0.0,
+                    max_depth: 1.0,
+                }],
+            );
+            ip.set_scissor(
+                0,
+                &[vk::Rect2D {
+                    offset: vk::Offset2D::default(),
+                    extent,
+                }],
+            );
+        };
+        {
+            let frame = frames.begin().expect("frame");
+            let slot = frame.slot().index() as usize;
+            pack.prepare(&frame, Some(&world), (aspect, &[[0; 4]; 64]));
+            let mut rec = frame.record().expect("record");
+            let pf = pack
+                .begin_frame(&mut rec, slot, [0.0, 0.0, 1.0, 1.0])
+                .expect("a frame");
+            let (gtarget, colors, gdepth) = pack.gbuffers_target(&pf, OPAQUE).expect("a target");
+            pack.set_drawing(Some((&pf, OPAQUE)));
+            {
+                let readable = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+                let mut scene = crate::pass::scene::ScenePass::with_colors(
+                    &mut rec,
+                    (colors.to_vec(), readable),
+                    Some(gdepth),
+                    0,
+                );
+                scene.begin(PassStart::ResumeKeep, gtarget, &[]);
+                let ip = scene.in_pass();
+                full_view(ip);
+                let pipeline = pack
+                    .pipeline_for((RenderLayer::Entities, Mode::Opaque, DrawKind::Models, false))
+                    .expect("gbuffers_entities draws opaque entities");
+                ip.bind_pipeline(pipeline.pipeline);
+                let graphics = vk::PipelineBindPoint::GRAPHICS;
+                ip.bind_descriptor_sets(graphics, pipeline.layout, 4, &[vertex_set], &[]);
+                let sets = pack.sets_for(pipeline.layout).expect("sets 5 and 6");
+                ip.bind_descriptor_sets(graphics, pipeline.layout, 5, &sets, &[]);
+                let mut push = view_proj.to_cols_array().to_vec();
+                push.extend([1.0, 1.0, 1.0, 1.0]); // ambient
+                push.extend([0.0; 4]); // params
+                push.extend([0.0; 4]); // offset
+                push.extend([0.0; 4]); // view: the base vertex 0
+                ip.push_constants(pipeline.layout, PUSH_STAGES, 0, &push);
+                ip.bind_vertex_buffers(0, &[(vertices, 0)]);
+                ip.bind_index_buffer(indices, 0, vk::IndexType::UINT16);
+                ip.draw_indexed(6, 1, 0, 0, 0);
+                scene.finish();
+            }
+            pack.set_drawing(None);
+            pack.after_opaque(&mut rec, &pf);
+            let set = pack.end_frame(&mut rec, &pf).expect("the compose's set");
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    sampled,
+                    attachment,
+                    vk::ImageLayout::UNDEFINED,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            {
+                let clear = [vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }];
+                let mut ip = rec.begin_pass(&target, &clear);
+                full_view(&mut ip);
+                ip.bind_pipeline(compose.pipeline);
+                ip.bind_descriptor_sets(
+                    vk::PipelineBindPoint::GRAPHICS,
+                    compose.layout,
+                    0,
+                    &[set],
+                    &[],
+                );
+                ip.push_constants(compose.layout, vk::ShaderStageFlags::FRAGMENT, 0, &[1.0f32]);
+                ip.draw(3, 1, 0, 0);
+            }
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    attachment,
+                    sampled,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        }
+        let pixels = read_back(&layer, (&mut frames, &queue), main, (0, 0), (width, height));
+        // Where Melon's projection puts the quad: above the middle row.
+        let on_screen = |x: f32, y: f32| {
+            let clip = view_proj * glam::Vec4::new(x, y, -2.0, 1.0);
+            let ndc = clip.truncate() / clip.w;
+            (
+                (ndc.x + 1.0) * 0.5 * width as f32,
+                (ndc.y + 1.0) * 0.5 * height as f32,
+            )
+        };
+        let (_, top) = on_screen(0.0, 1.0);
+        let (_, bottom) = on_screen(0.0, 0.0);
+        assert!(top < bottom, "Melon's projection: y up is a smaller row");
+        let inside = pixels.get_pixel(width / 2, ((top + bottom) / 2.0) as u32).0;
+        assert_eq!(inside, [255, 0, 0, 255], "the quad, its front kept");
+        let below = pixels
+            .get_pixel(width / 2, (bottom as u32 + 3).min(height - 1))
+            .0;
+        assert_eq!(below, [0, 0, 255, 255], "gcolor's clear, the fog's");
+
+        pack.destroy();
+        compose.retire(&layer);
+        drop(target);
+        layer.retire(view);
+        layer.retire(main);
+        layer.retire(vertex_set);
+        layer.retire(table_layout);
+        layer.retire(vertices);
+        layer.retire(indices);
+        layer.retire(texture_layout);
+        layer.wait_idle().expect("idle");
+        drop(main_pass);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// A gbuffers program reading a buffer its pass draws into (Sildur's
+/// water and colortex4) reads it as the pass found it: before the pass,
+/// what `deferred` wrote is copied to the other image of the pair, the
+/// one the program reads.
+#[test]
+fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-snapshot",
+        &[
+            ("shaders/deferred.vsh", VERTEX),
+            (
+                "shaders/deferred.fsh",
+                "#version 120\n/* DRAWBUFFERS:4 */\nvoid main() { gl_FragData[0] = vec4(0.0, 1.0, 0.0, 1.0); }\n",
+            ),
+            ("shaders/gbuffers_water.vsh", VERTEX),
+            (
+                "shaders/gbuffers_water.fsh",
+                "#version 120\nuniform sampler2D colortex4;\nvarying vec2 texcoord;\n/* DRAWBUFFERS:4 */\nvoid main() { gl_FragData[0] = texture2D(colortex4, texcoord) * 0.5; }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex4;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex4, texcoord); }\n",
+            ),
+        ],
+    );
+    let (width, height) = (32u32, 16u32);
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let depth = find_depth_format(&layer).expect("depth format");
+        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let setup = crate::pack::Setup {
+            device: &layer,
+            queue: &queue,
+            frames: &frames,
+            depth_format: depth,
+            compose_layout: texture_layout,
+            max_samplers: 16,
+            max_attachments: 8,
+            independent_blend: true,
+            cache: None,
+        };
+        let mut pack =
+            crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        while !pack
+            .build(std::time::Duration::from_secs(1))
+            .expect("pipelines")
+        {}
+        pack.resize(vk::Extent2D { width, height }).expect("resize");
+        pack.set_dimension("minecraft:overworld");
+        let copies = pack.snapshot_copies(crate::pack::gbuffers::TRANSLUCENT);
+        assert!(!copies.is_empty(), "the water's colortex4 is copied");
+        assert!(copies.iter().all(|(drawn, read)| drawn != read));
+        // Two frames: each start of the ping-pong once.
+        for _ in 0..2 {
+            let frame = frames.begin().expect("frame");
+            let mut rec = frame.record().expect("record");
+            pack.record(&mut rec, frame.slot().index() as usize, [0.0; 4])
+                .expect("the compose's set");
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        }
+        layer.wait_idle().expect("idle");
+        for (_, read) in copies {
+            let pixels = read_back(&layer, (&mut frames, &queue), read, (0, 0), (width, height));
+            assert_eq!(
+                pixels.get_pixel(width / 2, height / 2).0,
+                [0, 255, 0, 255],
+                "deferred's green, copied for the water to read"
+            );
+        }
+        pack.destroy();
+        layer.retire(texture_layout);
+        layer.wait_idle().expect("idle");
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
+    );
+}
+
+/// A particle drawn through a pack's `gbuffers_particles` as the
+/// renderer draws one: a `ParticleQuad` an instance at binding 1, its
+/// corners made by the pack's prelude. It lands where Melon's projection
+/// puts it, front kept, upright.
+#[test]
+fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
+    use crate::RenderLayer;
+    use crate::pack::gbuffers::OPAQUE;
+    use crate::pack::prelude::DrawKind;
+    use crate::pipeline::world::{Mode, PUSH_STAGES};
+    use majestix_vk::{
+        Attachment, Barriers, BufferDesc, ImageBarrier, ImageDesc, MemoryUse, Scope, Target,
+        ViewDesc,
+    };
+    use melon_base::gfx::vk_util::PassStart;
+    use melon_world::particle::mesh::ParticleQuad;
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-particle",
+        &[
+            (
+                "shaders/gbuffers_particles.vsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_Position = ftransform(); color = gl_Color; }\n",
+            ),
+            (
+                "shaders/gbuffers_particles.fsh",
+                "#version 120\nvarying vec4 color;\nvoid main() { gl_FragData[0] = color; }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+            ),
+        ],
+    );
+    let (width, height) = (64u32, 48u32);
+    let aspect = width as f32 / height as f32;
+    let _serial = serial();
+    messages().clear();
+    // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
+    unsafe {
+        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let depth = find_depth_format(&layer).expect("depth format");
+        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let setup = crate::pack::Setup {
+            device: &layer,
+            queue: &queue,
+            frames: &frames,
+            depth_format: depth,
+            compose_layout: texture_layout,
+            max_samplers: 16,
+            max_attachments: 8,
+            independent_blend: true,
+            cache: None,
+        };
+        let mut pack =
+            crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        while !pack
+            .build(std::time::Duration::from_secs(1))
+            .expect("pipelines")
+        {}
+        let extent = vk::Extent2D { width, height };
+        pack.resize(extent).expect("resize");
+        pack.set_dimension("minecraft:overworld");
+        assert!(pack.draws_world());
+
+        // A red particle in front of the eye, its lower edge on the horizon.
+        let mut quad = [ParticleQuad::new(
+            [0.0, 0.5, -2.0],
+            [0.0, 0.0, 1.0, 1.0],
+            [1.0, 0.0, 0.0, 1.0],
+            [240, 240],
+        )];
+        let mut scratch = Vec::new();
+        // Right, then up: half the quad's width and height.
+        ParticleQuad::encode_axes(&mut quad, &[1.0, 0.0, 0.0, 0.0, 0.5, 0.0], &mut scratch);
+        let vertices = layer
+            .create_buffer_init(
+                &queue,
+                &BufferDesc::new(
+                    std::mem::size_of_val(&quad) as u64,
+                    vk::BufferUsageFlags::VERTEX_BUFFER,
+                    MemoryUse::Device,
+                ),
+                &quad,
+            )
+            .expect("particles");
+        let indices = layer
+            .create_buffer_init(
+                &queue,
+                &BufferDesc::new(12, vk::BufferUsageFlags::INDEX_BUFFER, MemoryUse::Device),
+                &[0u16, 1, 2, 0, 2, 3],
+            )
+            .expect("indices");
+
+        // Melon's world draw: the projection the pack's prelude undoes.
+        let world = crate::WorldDraw {
+            chunks: Vec::new(),
+            cutout: Vec::new(),
+            translucent: Vec::new(),
+            sections: Vec::new(),
+            atlas: melon_base::gfx::TextureId(0),
+            view: glam::Mat4::IDENTITY,
+            eye: glam::DVec3::new(0.0, 64.0, 0.0),
+            game_time: 0.0,
+            fov_y_degrees: 70.0,
+            hand_fov_y_degrees: 70.0,
+            far: 256.0,
+            ambient: [1.0; 3],
+            lightmap: melon_world::lightmap::LightmapParams::overworld([1.0; 3], 0.5),
+            fog: melon_world::fog::FogData::NONE,
+            cardinal: [1.0; 6],
+            distortion: glam::Mat4::IDENTITY,
+            bob: glam::Mat4::IDENTITY,
+            section_slots: 0,
+            pack: crate::PackWorld::default(),
+        };
+        let view_proj = melon_world::projection::world_projection(70.0, aspect, 256.0);
+
+        let color = vk::Format::R8G8B8A8_UNORM;
+        let main_pass =
+            majestix_vk::Pass::new(&layer, &[Attachment::cleared(color)], None).expect("pass");
+        let compose =
+            crate::pipeline::compose::create(&layer, &main_pass, texture_layout).expect("compose");
+        let main = layer
+            .create_image(&ImageDesc::d2(
+                color,
+                width,
+                height,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::TRANSFER_SRC,
+            ))
+            .expect("main");
+        let view = layer.create_image_view(&ViewDesc::d2(main)).expect("view");
+        let target = Target::new(&main_pass, &[view], None).expect("target");
+        let attachment = Scope::new(
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        );
+        let sampled = Scope::new(
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::SHADER_READ,
+        );
+        let full_view = |ip: &mut majestix_vk::InPass<'_, '_>| {
+            ip.set_viewport(
+                0,
+                &[vk::Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: width as f32,
+                    height: height as f32,
+                    min_depth: 0.0,
+                    max_depth: 1.0,
+                }],
+            );
+            ip.set_scissor(
+                0,
+                &[vk::Rect2D {
+                    offset: vk::Offset2D::default(),
+                    extent,
+                }],
+            );
+        };
+        {
+            let frame = frames.begin().expect("frame");
+            let slot = frame.slot().index() as usize;
+            pack.prepare(&frame, Some(&world), (aspect, &[[0; 4]; 64]));
+            let mut rec = frame.record().expect("record");
+            let pf = pack
+                .begin_frame(&mut rec, slot, [0.0, 0.0, 1.0, 1.0])
+                .expect("a frame");
+            let (gtarget, colors, gdepth) = pack.gbuffers_target(&pf, OPAQUE).expect("a target");
+            pack.set_drawing(Some((&pf, OPAQUE)));
+            {
+                let readable = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+                let mut scene = crate::pass::scene::ScenePass::with_colors(
+                    &mut rec,
+                    (colors.to_vec(), readable),
+                    Some(gdepth),
+                    0,
+                );
+                scene.begin(PassStart::ResumeKeep, gtarget, &[]);
+                let ip = scene.in_pass();
+                full_view(ip);
+                let pipeline = pack
+                    .pipeline_for((
+                        RenderLayer::Particles,
+                        Mode::Opaque,
+                        DrawKind::Particles,
+                        false,
+                    ))
+                    .expect("gbuffers_particles draws opaque particles");
+                ip.bind_pipeline(pipeline.pipeline);
+                let graphics = vk::PipelineBindPoint::GRAPHICS;
+                let sets = pack.sets_for(pipeline.layout).expect("sets 5 and 6");
+                ip.bind_descriptor_sets(graphics, pipeline.layout, 5, &sets, &[]);
+                let mut push = view_proj.to_cols_array().to_vec();
+                push.extend([1.0, 1.0, 1.0, 1.0]); // ambient
+                push.extend([0.0; 4]); // params
+                push.extend([0.0; 4]); // offset
+                push.extend([0.0; 4]); // view: the base vertex 0
+                ip.push_constants(pipeline.layout, PUSH_STAGES, 0, &push);
+                ip.bind_vertex_buffers(1, &[(vertices, 0)]);
+                ip.bind_index_buffer(indices, 0, vk::IndexType::UINT16);
+                ip.draw_indexed(6, 1, 0, 0, 0);
+                scene.finish();
+            }
+            pack.set_drawing(None);
+            pack.after_opaque(&mut rec, &pf);
+            let set = pack.end_frame(&mut rec, &pf).expect("the compose's set");
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    sampled,
+                    attachment,
+                    vk::ImageLayout::UNDEFINED,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            {
+                let clear = [vk::ClearValue {
+                    color: vk::ClearColorValue { float32: [0.0; 4] },
+                }];
+                let mut ip = rec.begin_pass(&target, &clear);
+                full_view(&mut ip);
+                ip.bind_pipeline(compose.pipeline);
+                ip.bind_descriptor_sets(
+                    vk::PipelineBindPoint::GRAPHICS,
+                    compose.layout,
+                    0,
+                    &[set],
+                    &[],
+                );
+                ip.push_constants(compose.layout, vk::ShaderStageFlags::FRAGMENT, 0, &[1.0f32]);
+                ip.draw(3, 1, 0, 0);
+            }
+            rec.barrier(&Barriers {
+                images: &[ImageBarrier::whole(
+                    main,
+                    attachment,
+                    sampled,
+                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                )],
+                ..Barriers::default()
+            });
+            let recorded = rec.finish().expect("finish");
+            frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+        }
+        let pixels = read_back(&layer, (&mut frames, &queue), main, (0, 0), (width, height));
+        // Where Melon's projection puts the quad: above the middle row.
+        let on_screen = |x: f32, y: f32| {
+            let clip = view_proj * glam::Vec4::new(x, y, -2.0, 1.0);
+            let ndc = clip.truncate() / clip.w;
+            (
+                (ndc.x + 1.0) * 0.5 * width as f32,
+                (ndc.y + 1.0) * 0.5 * height as f32,
+            )
+        };
+        let (_, top) = on_screen(0.0, 1.0);
+        let (_, bottom) = on_screen(0.0, 0.0);
+        assert!(top < bottom, "Melon's projection: y up is a smaller row");
+        let inside = pixels.get_pixel(width / 2, ((top + bottom) / 2.0) as u32).0;
+        assert_eq!(inside, [255, 0, 0, 255], "the particle, its front kept");
+        let below = pixels
+            .get_pixel(width / 2, (bottom as u32 + 3).min(height - 1))
+            .0;
+        assert_eq!(below, [0, 0, 255, 255], "gcolor's clear, the fog's");
+
+        pack.destroy();
+        compose.retire(&layer);
+        drop(target);
+        layer.retire(view);
+        layer.retire(main);
+        layer.retire(vertices);
+        layer.retire(indices);
+        layer.retire(texture_layout);
+        layer.wait_idle().expect("idle");
+        drop(main_pass);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+    }
+    let messages = messages();
+    assert!(
+        messages.is_empty(),
+        "Vulkan validation:\n{}",
+        messages.join("\n")
     );
 }

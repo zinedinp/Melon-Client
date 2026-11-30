@@ -8,6 +8,7 @@ pub mod crystal_beam;
 pub mod display;
 pub mod equipment_asset;
 pub mod fishing;
+pub mod flame;
 pub mod horse_sim;
 pub mod humanoid;
 pub mod interact;

@@ -108,11 +108,18 @@ pub fn overlay(entity: &ClientEntity, state: &LivingRenderState, partial: f32) -
     0.0
 }
 
+/// `Entity.isOnFire` on the client: the shared flag, unless the type
+/// can't burn. Its fire shows (`displayFireAnimation`) but on a
+/// spectator.
+pub fn burns(entity: &ClientEntity) -> bool {
+    entity.appearance.on_fire_flag() && !entity.ty.fire_immune
+}
+
 /// `EntityRenderer.getBlockLightLevel` and its overrides: 15 for a
 /// burning entity (`Entity.isOnFire` on the client), and the kinds that
 /// glow (`GlowSquidRenderer` and others).
 pub fn block_glow(entity: &ClientEntity) -> u8 {
-    if entity.appearance.on_fire_flag() && !entity.ty.fire_immune {
+    if burns(entity) {
         return 15;
     }
     match entity.kind {

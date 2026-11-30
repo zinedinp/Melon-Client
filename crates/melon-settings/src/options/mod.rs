@@ -16,6 +16,7 @@ mod chat;
 mod choices;
 mod hdr;
 mod keys;
+mod shaderpack;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,7 @@ pub use hdr::*;
 use keys::*;
 pub use melon_world::level::ChunkBuilder;
 pub use melon_world::particle::ParticleStatus;
+pub use shaderpack::*;
 
 /// `Options.fov`'s range and default, in degrees.
 pub const FOV_RANGE: (u8, u8) = (30, 110);
@@ -126,6 +128,8 @@ pub struct Config {
     pub directional_audio: bool,
     /// The output's speakers (Melon's own).
     pub speaker_layout: SpeakerLayout,
+    /// The shader pack (Melon's own).
+    pub shader_pack: ShaderPackSettings,
     pub music_frequency: MusicFrequency,
     pub music_toast: MusicToast,
     /// Mouse, toggles, sprint window and key binds.
@@ -197,6 +201,7 @@ impl Default for Config {
             show_subtitles: false,
             directional_audio: false,
             speaker_layout: SpeakerLayout::Auto,
+            shader_pack: ShaderPackSettings::default(),
             music_frequency: MusicFrequency::Default,
             music_toast: MusicToast::Never,
             input: InputSettings::default(),

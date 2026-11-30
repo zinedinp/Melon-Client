@@ -21,8 +21,9 @@ pub(crate) struct ScenePass<'r, 'a> {
     state: State<'r, 'a>,
     /// The open pass's start, for the layouts it leaves.
     open: Option<PassStart>,
-    /// The image the frame draws into and its depth buffer.
-    color: Image,
+    /// The images the pass draws into (the frame's, or a pack's
+    /// buffers) and its depth buffer.
+    colors: Vec<Image>,
     depth: Option<Image>,
     /// Where `color` rests between passes.
     rest: vk::ImageLayout,
@@ -48,10 +49,20 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         depth: Option<Image>,
         image_index: usize,
     ) -> Self {
+        Self::with_colors(rec, (vec![color], rest), depth, image_index)
+    }
+
+    /// A pass over several colour images resting in `rest`.
+    pub(crate) fn with_colors(
+        rec: &'r mut Recording<'a>,
+        (colors, rest): (Vec<Image>, vk::ImageLayout),
+        depth: Option<Image>,
+        image_index: usize,
+    ) -> Self {
         Self {
             state: State::Out(rec),
             open: None,
-            color,
+            colors,
             depth,
             rest,
             image_index,
@@ -98,7 +109,10 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         } else {
             (undefined, undefined)
         };
-        let barriers: Vec<ImageBarrier> = std::iter::once(pass::color_in(self.color, color_rest))
+        let barriers: Vec<ImageBarrier> = self
+            .colors
+            .iter()
+            .map(|&c| pass::color_in(c, color_rest))
             .chain(self.depth.map(|d| pass::depth_in(d, depth_rest)))
             .collect();
         rec.barrier(&Barriers {
@@ -119,14 +133,16 @@ impl<'r, 'a> ScenePass<'r, 'a> {
             unreachable!("a pass is open");
         };
         let rec = in_pass.end();
-        let barriers: Vec<ImageBarrier> =
-            std::iter::once(pass::color_out(self.color, self.rest, pass::AFTER))
-                .chain(
-                    self.depth
-                        .filter(|_| keeps(start))
-                        .map(|d| pass::depth_out(d, DEPTH_KEPT, pass::AFTER)),
-                )
-                .collect();
+        let barriers: Vec<ImageBarrier> = self
+            .colors
+            .iter()
+            .map(|&c| pass::color_out(c, self.rest, pass::AFTER))
+            .chain(
+                self.depth
+                    .filter(|_| keeps(start))
+                    .map(|d| pass::depth_out(d, DEPTH_KEPT, pass::AFTER)),
+            )
+            .collect();
         rec.barrier(&Barriers {
             images: &barriers,
             ..Barriers::default()

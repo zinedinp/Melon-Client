@@ -181,6 +181,8 @@ pub struct SkyResources {
     /// The sky's disc, and the dark one below the horizon.
     pub disc_mesh: MeshId,
     pub dark_disc_mesh: MeshId,
+    /// [`sky::horizon`]: a shader pack's sky below the disc.
+    pub horizon_mesh: MeshId,
     /// The dusk glow's fan.
     pub sunrise_mesh: MeshId,
     pub end_sky_mesh: MeshId,
@@ -203,6 +205,8 @@ impl SkyResources {
             star_mesh: renderer.upload_mesh(&sky::star_quads())?,
             disc_mesh: renderer.upload_mesh(&sky::sky_disc(16.0))?,
             dark_disc_mesh: renderer.upload_mesh(&sky::sky_disc(-16.0))?,
+            // Near enough for any far plane.
+            horizon_mesh: renderer.upload_mesh(&sky::horizon(64.0))?,
             sunrise_mesh: renderer.upload_mesh(&sky::sunrise_fan())?,
             end_sky_mesh: renderer.upload_mesh(&sky::end_sky_box())?,
         })

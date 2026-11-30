@@ -221,19 +221,16 @@ impl Renderer {
         let mut entities: Vec<&EntityDraw> = picture.entities.iter().collect();
         entities.sort_by_key(|e| e.blend);
         for entity in entities {
-            let (mode, layout) = match entity.blend {
-                Blending::Opaque => (Mode::Opaque, self.pipelines.world.layout),
-                Blending::Text => (Mode::Text, self.pipelines.text.layout),
-                Blending::Translucent | Blending::Additive => (
-                    Mode::EntityTranslucent,
-                    self.pipelines.entity_translucent.layout,
-                ),
+            let mode = match entity.blend {
+                Blending::Opaque => Mode::Opaque,
+                Blending::Text => Mode::Text,
+                Blending::Translucent | Blending::Additive => Mode::EntityTranslucent,
             };
             let at = (picture.view_proj * entity.model, Vec3::ZERO);
             let [r, g, b] = entity.light.unwrap_or([1.0; 3]);
             let light = DrawLight::tint([r, g, b, entity.alpha]).overlaid(entity.overlay);
             if self.bind_world_pass(&mut in_pass, entity.atlas, mode) {
-                self.draw_world_mesh(&mut in_pass, layout, entity.mesh, at, &light, None);
+                self.draw_world_mesh(&mut in_pass, entity.mesh, at, &light, None);
             }
             if entity.glint.on() {
                 let glint = if entity.glint.is_armor() {
@@ -246,7 +243,6 @@ impl Renderer {
                 {
                     self.draw_world_mesh(
                         &mut in_pass,
-                        self.pipelines.glint.layout,
                         entity.mesh,
                         at,
                         &light.glinted(entity.glint.scale()),

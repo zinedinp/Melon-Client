@@ -7,6 +7,7 @@ pub mod edit_box;
 pub mod layout;
 pub mod multiline_edit;
 pub mod options_list;
+pub mod progress_bar;
 pub mod row_icon;
 pub mod scroll_list;
 pub mod set;

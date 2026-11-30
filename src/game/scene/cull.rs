@@ -32,6 +32,30 @@ pub(super) struct Culled {
 }
 
 impl InWorld {
+    /// What a shader pack's shadow pass draws of the terrain: the sections
+    /// in its camera's view (no fog, no cave culling: a shadow falls from
+    /// what the eye can't see). `None` without a shadow pass.
+    pub(super) fn shadow_sections(
+        &mut self,
+        renderer: &Renderer,
+        view: &FrameView,
+        sun_angle: f32,
+    ) -> Option<melon_render::ShadowDraw> {
+        let eye = view.camera.position;
+        let culling = renderer.pack_shadow_culling(eye, sun_angle)?;
+        let culler = Culler::new(
+            melon_world::culling::frustum::Frustum::from_view_projection(culling),
+            None,
+            eye,
+            self.level.height(),
+            melon_world::culling::CullSettings {
+                occlusion: false,
+                ..Default::default()
+            },
+        );
+        Some(self.meshes.shadow_sections(&culler))
+    }
+
     /// Culls the level against the camera, fog and cave occlusion.
     pub(super) fn cull(
         &mut self,
