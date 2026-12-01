@@ -11,17 +11,32 @@ RUST_MIN_STACK = "268435456"
 CXXSTDLIB_STATIC_x86_64_pc_windows_gnu = "1"
 # The same for libc++ on 64-bit ARM Windows (below).
 CXXSTDLIB_STATIC_aarch64_pc_windows_gnullvm = "1"
+# Linux builds C and C++ (shaderc, ring) with clang, as they link (below); `cc` adds
+# `--target` itself when it cross-compiles.
+CC_x86_64_unknown_linux_gnu = "clang"
+CXX_x86_64_unknown_linux_gnu = "clang++"
+CC_aarch64_unknown_linux_gnu = "clang"
+CXX_aarch64_unknown_linux_gnu = "clang++"
 
-# lld links much faster than the default linker
+# Linux links through clang with lld, natively and cross-built: lld links much faster than
+# GNU ld, and `--target` lets the one clang link either architecture.
 [target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=--target=x86_64-unknown-linux-gnu",
+    "-C", "link-arg=-fuse-ld=lld",
+]
 
-# 64-bit ARM Linux cross-built (`gcc-aarch64-linux-gnu`);
-# The C and C++ code (shaderc, ring) picks the same prefix by itself;
-# ALSA's pkg-config needs
-# `PKG_CONFIG_ALLOW_CROSS=1` and the arm64 `PKG_CONFIG_LIBDIR`.
+# The sysroot is the cross build server's arm64 glibc (`libc6-dev-arm64-cross`); built on
+# arm64 itself, clang finds the system's own through GCC's install. ALSA's pkg-config needs
+# `PKG_CONFIG_ALLOW_CROSS=1` and the arm64 `PKG_CONFIG_LIBDIR` when cross-built.
 [target.aarch64-unknown-linux-gnu]
-linker = "aarch64-linux-gnu-gcc"
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=--target=aarch64-unknown-linux-gnu",
+    "-C", "link-arg=-fuse-ld=lld",
+    "-C", "link-arg=--sysroot=/usr/aarch64-linux-gnu",
+]
 
 # Links the MinGW runtimes statically. Otherwise melon.exe needs a libstdc++-6.dll (shaderc)
 # and Windows takes whichever one is on PATH (Git's, for example), which may lack symbols.

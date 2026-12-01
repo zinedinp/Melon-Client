@@ -7,8 +7,34 @@
 //! layer's own `DISABLE_VULKAN_OBS_CAPTURE` switch. OBS's Window and Display
 //! Capture still see the game; only Game Capture needs the hook.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// Set (to anything but `0`) to keep OBS's hook in, for OBS Game Capture.
 pub const OBS_CAPTURE_ENV: &str = "MELON_OBS_CAPTURE";
+
+/// Whether [`driver_defaults`] set turnip to render untiled.
+static TURNIP_UNTILED: AtomicBool = AtomicBool::new(false);
+
+/// Driver switches Melon sets unless the user set them; call before any thread starts.
+///
+/// Turnip (Mesa, Adreno) renders untiled (`TU_DEBUG=sysmem`): tiled (GMEM), which its
+/// autotuner picks from the framebuffer's bandwidth alone, replays every terrain draw
+/// per tile and took 2.8 times the frame time on an Adreno X1-45. `TU_DEBUG` or
+/// `TU_AUTOTUNE_ALGO` set, even empty, leaves the choice to turnip.
+pub fn driver_defaults() {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("TU_DEBUG").is_none() && std::env::var_os("TU_AUTOTUNE_ALGO").is_none() {
+        // SAFETY: no other thread exists yet, so none reads the environment.
+        unsafe { std::env::set_var("TU_DEBUG", "sysmem") };
+        TURNIP_UNTILED.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether [`driver_defaults`] set turnip to render untiled.
+#[must_use]
+pub fn turnip_untiled() -> bool {
+    TURNIP_UNTILED.load(Ordering::Relaxed)
+}
 
 /// `ash::Entry::load`, with OBS's hook kept out unless [`OBS_CAPTURE_ENV`] asks for it.
 ///

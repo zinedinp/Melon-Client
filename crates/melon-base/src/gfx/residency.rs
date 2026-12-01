@@ -5,7 +5,7 @@
 
 use majestix_vk::MemoryUse;
 use numerobis::pci::bar::{self, ResizableBar, UploadPath};
-use numerobis::vulkan::DeviceInfo;
+use numerobis::vulkan::{DeviceInfo, DriverId};
 use numerobis::vulkan::memory::bytes;
 
 /// Starts numerobis's PCI scan on its own thread, so it runs beside the
@@ -31,8 +31,16 @@ impl Residency {
     pub fn new(device: &majestix_vk::Device, gpu: numerobis::pci::Gpu) -> Self {
         let path = device.upload_path();
         crate::info!("gpu: uploads {path}");
-        if let Some(soc) = device.plan().device_info().and_then(DeviceInfo::soc) {
+        let info = device.plan().device_info();
+        if let Some(soc) = info.and_then(DeviceInfo::soc) {
             crate::info!("gpu: {soc}");
+        }
+        if info.and_then(|i| i.driver_id) == Some(DriverId::MESA_TURNIP) {
+            if super::loader::turnip_untiled() {
+                crate::info!("gpu: turnip renders untiled (TU_DEBUG=sysmem; TU_DEBUG= leaves it to turnip)");
+            } else {
+                crate::info!("gpu: turnip's tiling as TU_DEBUG and TU_AUTOTUNE_ALGO set it");
+            }
         }
         log_bar(path, gpu);
         let off = std::env::var_os("MELON_NO_DIRECT_UPLOAD").is_some();
