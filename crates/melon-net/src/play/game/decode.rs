@@ -327,6 +327,39 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
     if let Some(event) = super::recipes::decode(pid, &mut r)? {
         return Ok(Some(GameEvent::Recipes(event)));
     }
+    let groups: [Group; 3] = [player_state, level_state, world_change];
+    for group in groups {
+        if let Some(event) = group(pid, &mut r)? {
+            return Ok(Some(event));
+        }
+    }
+    Ok(match pid {
+        id::CB_GAME_EVENT => game_event(&mut r)?,
+        id::CB_PLAYER_INFO_UPDATE => match read_player_info(&mut r) {
+            Ok(players) => Some(GameEvent::PlayerInfo(players)),
+            Err(e) => {
+                melon_base::warn!("Player list unreadable: {e:#}");
+                None
+            }
+        },
+        crate::play::chat::commands::CB_COMMANDS => {
+            match crate::play::chat::commands::CommandTree::decode(body) {
+                Ok(tree) => Some(GameEvent::Commands(tree)),
+                Err(e) => {
+                    melon_base::warn!("Command tree unreadable: {e:#}");
+                    None
+                }
+            }
+        }
+        _ => scores_or_chat(pid, body),
+    })
+}
+
+/// A group of packets: `None` when `pid` isn't one of them.
+type Group = fn(i32, &mut Reader<'_>) -> Result<Option<GameEvent>>;
+
+/// The player's health, inventory, screens and effects.
+fn player_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
     Ok(Some(match pid {
         id::CB_SET_HEALTH => GameEvent::Health {
             health: r.f32_be()?,
@@ -338,21 +371,7 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
             level: r.var_int()?,
             total: r.var_int()?,
         },
-        id::CB_CONTAINER_SET_CONTENT => {
-            let container = r.var_int()?;
-            let state_id = r.var_int()?;
-            let count = r.list_count()?;
-            let mut slots = Vec::with_capacity(initial_capacity(count));
-            for _ in 0..count {
-                slots.push(r.item_stack()?);
-            }
-            GameEvent::ContainerContent {
-                container,
-                state_id,
-                slots,
-                carried: r.item_stack()?,
-            }
-        }
+        id::CB_CONTAINER_SET_CONTENT => container_content(r)?,
         id::CB_OPEN_MOUNT_SCREEN => GameEvent::OpenMount {
             container: i32::from(r.u8()?),
             columns: r.var_int()?,
@@ -379,7 +398,7 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
         },
         id::CB_MERCHANT_OFFERS => GameEvent::MerchantOffers {
             container: r.var_int()?,
-            offers: merchant_offers(&mut r)?,
+            offers: merchant_offers(r)?,
         },
         id::CB_SET_CURSOR_ITEM => GameEvent::CursorItem(r.item_stack()?),
         id::CB_SET_PLAYER_INVENTORY => GameEvent::PlayerInventorySlot {
@@ -387,6 +406,34 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
             item: r.item_stack()?,
         },
         id::CB_SET_HELD_SLOT => GameEvent::HeldSlot(r.var_int()?),
+        id::CB_PLAYER_ABILITIES => GameEvent::Abilities {
+            flags: r.u8()?,
+            flying_speed: r.f32_be()?,
+            walking_speed: r.f32_be()?,
+        },
+        id::CB_UPDATE_MOB_EFFECT => {
+            let (entity_id, effect, amplifier, duration, flags) =
+                melon_world::entity::wire::read_update_effect(r)?;
+            GameEvent::MobEffect {
+                entity_id,
+                effect,
+                amplifier,
+                duration,
+                flags,
+            }
+        }
+        id::CB_REMOVE_MOB_EFFECT => {
+            let (entity_id, effect) = melon_world::entity::wire::read_remove_effect(r)?;
+            GameEvent::RemoveMobEffect { entity_id, effect }
+        }
+        id::CB_ENTITY_EVENT => entity_event(r)?,
+        _ => return Ok(None),
+    }))
+}
+
+/// The border, level settings, boss bars, clocks and the player's vehicle.
+fn level_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
+    Ok(Some(match pid {
         id::CB_MOVE_VEHICLE => GameEvent::MoveVehicle {
             pos: [r.f64_be()?, r.f64_be()?, r.f64_be()?],
             yaw: r.f32_be()?,
@@ -441,41 +488,15 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
             frozen: r.bool()?,
         }),
         id::CB_TICKING_STEP => GameEvent::Level(LevelSetting::TickingStep(r.var_int()?)),
-        id::CB_BOSS_EVENT => GameEvent::Boss(super::boss::decode(&mut r)?),
-        id::CB_GAME_EVENT => {
-            let event = r.u8()?;
-            let value = r.f32_be()?;
-            match event {
-                GAME_EVENT_NO_RESPAWN_BLOCK => GameEvent::NoRespawnBlock,
-                GAME_EVENT_IMMEDIATE_RESPAWN | GAME_EVENT_LEVEL_CHUNKS_LOAD_START => {
-                    GameEvent::Ignored
-                }
-                e if GAME_EVENT_UNSHOWN.contains(&e) => GameEvent::Ignored,
-                GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
-                GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),
-                GAME_EVENT_CHANGE_GAME_MODE => {
-                    GameEvent::GameMode(GameMode::from_id(value.saturating_as::<i32>()))
-                }
-                GAME_EVENT_RAIN_LEVEL_CHANGE => GameEvent::RainLevel(value),
-                GAME_EVENT_THUNDER_LEVEL_CHANGE => GameEvent::ThunderLevel(value),
-                _ => return Ok(None),
-            }
-        }
-        id::CB_UPDATE_MOB_EFFECT => {
-            let (entity_id, effect, amplifier, duration, flags) =
-                melon_world::entity::wire::read_update_effect(&mut r)?;
-            GameEvent::MobEffect {
-                entity_id,
-                effect,
-                amplifier,
-                duration,
-                flags,
-            }
-        }
-        id::CB_REMOVE_MOB_EFFECT => {
-            let (entity_id, effect) = melon_world::entity::wire::read_remove_effect(&mut r)?;
-            GameEvent::RemoveMobEffect { entity_id, effect }
-        }
+        id::CB_BOSS_EVENT => GameEvent::Boss(super::boss::decode(r)?),
+        id::CB_SET_TIME => time(r)?,
+        _ => return Ok(None),
+    }))
+}
+
+/// Blocks, sounds, particles and what entities do in the world.
+fn world_change(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
+    Ok(Some(match pid {
         id::CB_SET_ENTITY_MOTION => {
             let entity_id = r.var_int()?;
             GameEvent::EntityMotion {
@@ -483,105 +504,32 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
                 velocity: r.lp_vec3()?,
             }
         }
-        id::CB_EXPLODE => GameEvent::Explosion(super::sound::read_explosion(&mut r)?),
-        id::CB_LEVEL_PARTICLES => {
-            GameEvent::Particles(super::particle::read_level_particles(&mut r)?)
-        }
+        id::CB_EXPLODE => GameEvent::Explosion(super::sound::read_explosion(r)?),
+        id::CB_LEVEL_PARTICLES => GameEvent::Particles(super::particle::read_level_particles(r)?),
         id::CB_ANIMATE => GameEvent::Animate {
             entity: r.var_int()?,
             action: r.u8()?,
         },
-        id::CB_SOUND => GameEvent::Sound(super::sound::read_sound(&mut r)?),
-        id::CB_SOUND_ENTITY => GameEvent::Sound(super::sound::read_entity_sound(&mut r)?),
-        id::CB_LEVEL_EVENT => GameEvent::LevelEvent(super::sound::read_level_event(&mut r)?),
+        id::CB_SOUND => GameEvent::Sound(super::sound::read_sound(r)?),
+        id::CB_SOUND_ENTITY => GameEvent::Sound(super::sound::read_entity_sound(r)?),
+        id::CB_LEVEL_EVENT => GameEvent::LevelEvent(super::sound::read_level_event(r)?),
         id::CB_BLOCK_CHANGED_ACK => GameEvent::BlockChangedAck(r.var_int()?),
         id::CB_BLOCK_UPDATE => {
             let pos = r.block_pos()?;
             GameEvent::BlocksChanged(vec![(pos, (r.var_int()?).wrapping_as::<u16>())])
         }
-        id::CB_SECTION_BLOCKS_UPDATE => {
-            let section = r.i64_be()?;
-            let origin = [
-                (section >> 42) as i32 * 16,
-                (section << 44 >> 44) as i32 * 16,
-                (section << 22 >> 42) as i32 * 16,
-            ];
-            let count = r.list_count()?;
-            let mut changes = Vec::with_capacity(count.min(4096));
-            for _ in 0..count {
-                let entry = r.var_long()?;
-                let local = entry & 0xFFF;
-                let pos = [
-                    origin[0] + (local >> 8 & 15) as i32,
-                    origin[1] + (local & 15) as i32,
-                    origin[2] + (local >> 4 & 15) as i32,
-                ];
-                changes.push((pos, (entry >> 12).wrapping_as::<u16>()));
-            }
-            GameEvent::BlocksChanged(changes)
-        }
+        id::CB_SECTION_BLOCKS_UPDATE => section_blocks(r)?,
         id::CB_BLOCK_DESTRUCTION => GameEvent::BlockDestruction {
             breaker: r.var_int()?,
             pos: r.block_pos()?,
             stage: i32::from((r.u8()?).wrapping_as::<i8>()),
         },
-        id::CB_BLOCK_ENTITY_DATA => {
-            use pumpkin_protocol::ser::NetworkReadSliceExt;
-            let pos = r.block_pos()?;
-            r.var_int()?;
-            let tag = r
-                .remaining()
-                .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_3)
-                .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
-            GameEvent::BlockEntityData {
-                pos,
-                head: tag
-                    .as_ref()
-                    .and_then(crate::play::level::chunk::head_of_tag),
-            }
-        }
+        id::CB_BLOCK_ENTITY_DATA => block_entity_data(r)?,
         id::CB_BLOCK_EVENT => GameEvent::BlockEvent {
             pos: r.block_pos()?,
             action: r.u8()?,
             param: r.u8()?,
         },
-        id::CB_PLAYER_ABILITIES => GameEvent::Abilities {
-            flags: r.u8()?,
-            flying_speed: r.f32_be()?,
-            walking_speed: r.f32_be()?,
-        },
-        id::CB_ENTITY_EVENT => {
-            let entity_id = r.i32_be()?;
-            let event = r.u8()?;
-            if !(24..=28).contains(&event) {
-                return Ok(Some(GameEvent::Entity(
-                    melon_world::entity::wire::EntityPacket::Event {
-                        id: entity_id,
-                        event,
-                    },
-                )));
-            }
-            GameEvent::PermissionLevel {
-                entity_id,
-                level: event - 24,
-            }
-        }
-        id::CB_PLAYER_INFO_UPDATE => match read_player_info(&mut r) {
-            Ok(players) => GameEvent::PlayerInfo(players),
-            Err(e) => {
-                melon_base::warn!("Player list unreadable: {e:#}");
-                return Ok(None);
-            }
-        },
-        crate::play::chat::commands::CB_COMMANDS => {
-            match crate::play::chat::commands::CommandTree::decode(body) {
-                Ok(tree) => GameEvent::Commands(tree),
-                Err(e) => {
-                    melon_base::warn!("Command tree unreadable: {e:#}");
-                    return Ok(None);
-                }
-            }
-        }
         id::CB_PLAYER_INFO_REMOVE => {
             let count = r.list_count()?;
             let mut removed = Vec::with_capacity(initial_capacity(count));
@@ -590,46 +538,142 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
             }
             GameEvent::PlayersRemoved(removed)
         }
-        id::CB_SET_TIME => {
-            let game_time = r.i64_be()?;
-            let count = r.list_count()?;
-            let mut clocks = Vec::with_capacity(initial_capacity(count));
-            for _ in 0..count {
-                clocks.push(ClockUpdate {
-                    id: r.var_int()?,
-                    total_ticks: r.var_long()?,
-                    partial_tick: r.f32_be()?,
-                    rate: r.f32_be()?,
-                });
-            }
-            GameEvent::Time { game_time, clocks }
-        }
-        _ => {
-            match super::scores::decode(pid, body) {
-                Ok(Some(packet)) => return Ok(Some(GameEvent::Scores(packet))),
-                Ok(None) => {}
-                Err(e) => {
-                    melon_base::warn!("Scoreboard packet {pid} unreadable: {e:#}");
-                    melon_core::probe::note(
-                        "decode.error",
-                        format!("scoreboard packet {pid}"),
-                        || format!("{e:#}"),
-                    );
-                    return Ok(None);
-                }
-            }
-            return Ok(match crate::play::chat::decode(pid, body) {
-                Ok(event) => event.map(GameEvent::Chat),
-                Err(e) => {
-                    melon_base::warn!("Chat packet {pid} unreadable: {e:#}");
-                    melon_core::probe::note("decode.error", format!("chat packet {pid}"), || {
-                        format!("{e:#}")
-                    });
-                    None
-                }
-            });
-        }
+        _ => return Ok(None),
     }))
+}
+
+/// `ClientboundContainerSetContentPacket`.
+fn container_content(r: &mut Reader<'_>) -> Result<GameEvent> {
+    let container = r.var_int()?;
+    let state_id = r.var_int()?;
+    let count = r.list_count()?;
+    let mut slots = Vec::with_capacity(initial_capacity(count));
+    for _ in 0..count {
+        slots.push(r.item_stack()?);
+    }
+    Ok(GameEvent::ContainerContent {
+        container,
+        state_id,
+        slots,
+        carried: r.item_stack()?,
+    })
+}
+
+/// `ClientboundEntityEventPacket`: events 24 to 28 set the permission level.
+fn entity_event(r: &mut Reader<'_>) -> Result<GameEvent> {
+    let entity_id = r.i32_be()?;
+    let event = r.u8()?;
+    Ok(if (24..=28).contains(&event) {
+        GameEvent::PermissionLevel {
+            entity_id,
+            level: event - 24,
+        }
+    } else {
+        GameEvent::Entity(melon_world::entity::wire::EntityPacket::Event {
+            id: entity_id,
+            event,
+        })
+    })
+}
+
+/// `ClientboundSetTimePacket`.
+fn time(r: &mut Reader<'_>) -> Result<GameEvent> {
+    let game_time = r.i64_be()?;
+    let count = r.list_count()?;
+    let mut clocks = Vec::with_capacity(initial_capacity(count));
+    for _ in 0..count {
+        clocks.push(ClockUpdate {
+            id: r.var_int()?,
+            total_ticks: r.var_long()?,
+            partial_tick: r.f32_be()?,
+            rate: r.f32_be()?,
+        });
+    }
+    Ok(GameEvent::Time { game_time, clocks })
+}
+
+/// `ClientboundSectionBlocksUpdatePacket`.
+fn section_blocks(r: &mut Reader<'_>) -> Result<GameEvent> {
+    let section = r.i64_be()?;
+    let origin = [
+        (section >> 42) as i32 * 16,
+        (section << 44 >> 44) as i32 * 16,
+        (section << 22 >> 42) as i32 * 16,
+    ];
+    let count = r.list_count()?;
+    let mut changes = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let entry = r.var_long()?;
+        let local = entry & 0xFFF;
+        let pos = [
+            origin[0] + (local >> 8 & 15) as i32,
+            origin[1] + (local & 15) as i32,
+            origin[2] + (local >> 4 & 15) as i32,
+        ];
+        changes.push((pos, (entry >> 12).wrapping_as::<u16>()));
+    }
+    Ok(GameEvent::BlocksChanged(changes))
+}
+
+/// `ClientboundBlockEntityDataPacket`.
+fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
+    use pumpkin_protocol::ser::NetworkReadSliceExt;
+    let pos = r.block_pos()?;
+    r.var_int()?;
+    let tag = r
+        .remaining()
+        .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_3)
+        .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
+    Ok(GameEvent::BlockEntityData {
+        pos,
+        head: tag
+            .as_ref()
+            .and_then(crate::play::level::chunk::head_of_tag),
+    })
+}
+
+/// `ClientboundGameEventPacket`: `None` for an unknown event.
+fn game_event(r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
+    let event = r.u8()?;
+    let value = r.f32_be()?;
+    Ok(Some(match event {
+        GAME_EVENT_NO_RESPAWN_BLOCK => GameEvent::NoRespawnBlock,
+        GAME_EVENT_IMMEDIATE_RESPAWN | GAME_EVENT_LEVEL_CHUNKS_LOAD_START => GameEvent::Ignored,
+        e if GAME_EVENT_UNSHOWN.contains(&e) => GameEvent::Ignored,
+        GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
+        GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),
+        GAME_EVENT_CHANGE_GAME_MODE => {
+            GameEvent::GameMode(GameMode::from_id(value.saturating_as::<i32>()))
+        }
+        GAME_EVENT_RAIN_LEVEL_CHANGE => GameEvent::RainLevel(value),
+        GAME_EVENT_THUNDER_LEVEL_CHANGE => GameEvent::ThunderLevel(value),
+        _ => return Ok(None),
+    }))
+}
+
+/// A scoreboard or chat packet; an unreadable one is logged and dropped.
+fn scores_or_chat(pid: i32, body: &[u8]) -> Option<GameEvent> {
+    match super::scores::decode(pid, body) {
+        Ok(Some(packet)) => return Some(GameEvent::Scores(packet)),
+        Ok(None) => {}
+        Err(e) => {
+            melon_base::warn!("Scoreboard packet {pid} unreadable: {e:#}");
+            melon_core::probe::note("decode.error", format!("scoreboard packet {pid}"), || {
+                format!("{e:#}")
+            });
+            return None;
+        }
+    }
+    match crate::play::chat::decode(pid, body) {
+        Ok(event) => event.map(GameEvent::Chat),
+        Err(e) => {
+            melon_base::warn!("Chat packet {pid} unreadable: {e:#}");
+            melon_core::probe::note("decode.error", format!("chat packet {pid}"), || {
+                format!("{e:#}")
+            });
+            None
+        }
+    }
 }
 
 /// The offers of `ClientboundMerchantOffersPacket`.

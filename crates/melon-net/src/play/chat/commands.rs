@@ -286,45 +286,7 @@ impl CommandTree {
                 _ => None,
             });
             if i == last {
-                let mut literals: Vec<String> = children
-                    .iter()
-                    .filter_map(|&c| match &self.nodes[c].kind {
-                        NodeKind::Literal(name) if name.starts_with(word) => Some(name.to_string()),
-                        _ => None,
-                    })
-                    .collect();
-                literals.sort();
-                literals.dedup();
-                let arguments: Vec<Argument> = children
-                    .iter()
-                    .filter_map(|&c| match &self.nodes[c].kind {
-                        NodeKind::Argument(argument) => Some(argument.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                let mut unparsed = false;
-                if !word.is_empty() {
-                    let kind = if literal(word).is_some() {
-                        SpanKind::Literal
-                    } else if !arguments.is_empty() {
-                        SpanKind::Argument
-                    } else {
-                        unparsed = true;
-                        SpanKind::Unparsed
-                    };
-                    spans.push(Span {
-                        range: start..command.len(),
-                        kind,
-                    });
-                }
-                return Completion {
-                    start,
-                    parent: node,
-                    spans,
-                    unparsed,
-                    literals,
-                    arguments,
-                };
+                return self.complete_last(node, start, word, command.len(), spans);
             }
             if let Some(c) = literal(word) {
                 spans.push(Span {
@@ -374,6 +336,60 @@ impl CommandTree {
             });
             node = c;
             i += count;
+        }
+    }
+
+    /// The completion of `word`, the last one, among the children of `node`.
+    fn complete_last(
+        &self,
+        node: usize,
+        start: usize,
+        word: &str,
+        end: usize,
+        mut spans: Vec<Span>,
+    ) -> Completion {
+        let children = self.children(node);
+        let exact = children
+            .iter()
+            .any(|&c| matches!(&self.nodes[c].kind, NodeKind::Literal(name) if **name == *word));
+        let mut literals: Vec<String> = children
+            .iter()
+            .filter_map(|&c| match &self.nodes[c].kind {
+                NodeKind::Literal(name) if name.starts_with(word) => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        literals.sort();
+        literals.dedup();
+        let arguments: Vec<Argument> = children
+            .iter()
+            .filter_map(|&c| match &self.nodes[c].kind {
+                NodeKind::Argument(argument) => Some(argument.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut unparsed = false;
+        if !word.is_empty() {
+            let kind = if exact {
+                SpanKind::Literal
+            } else if !arguments.is_empty() {
+                SpanKind::Argument
+            } else {
+                unparsed = true;
+                SpanKind::Unparsed
+            };
+            spans.push(Span {
+                range: start..end,
+                kind,
+            });
+        }
+        Completion {
+            start,
+            parent: node,
+            spans,
+            unparsed,
+            literals,
+            arguments,
         }
     }
 

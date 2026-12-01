@@ -811,13 +811,17 @@ impl PlayListener {
     }
 }
 
-fn handle_play_packet(
-    pid: i32,
-    body: &[u8],
-    listener: &mut PlayListener,
-) -> Result<(Option<Reply>, Play)> {
-    let batches = &mut listener.batches;
+/// What a Play packet makes: the reply to send, and what the game is told.
+type Handled = (Option<Reply>, Play);
+
+fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Result<Handled> {
     let mut r = Reader::new(body);
+    if let Some(handled) = level_packet(pid, body, &mut r, listener)? {
+        return Ok(handled);
+    }
+    if let Some(handled) = connection_packet(pid, body, &mut r)? {
+        return Ok(handled);
+    }
     Ok(match pid {
         id::CB_PLAY_KEEP_ALIVE => (
             Some(Reply {
@@ -826,121 +830,8 @@ fn handle_play_packet(
             }),
             Play::Nothing,
         ),
-        id::CB_PLAY_PING => {
-            let ping_id = i32::from_be_bytes(body.try_into().unwrap_or([0; 4]));
-            if listener.ack_teleports {
-                if melon_core::probe::enabled() {
-                    melon_core::probe::trace_io(
-                        false,
-                        "ping",
-                        format!("id={ping_id} handler=net-thread pong (join, no game loop)"),
-                    );
-                }
-                (
-                    Some(Reply {
-                        id: id::SB_PLAY_PONG,
-                        body: body.to_vec(),
-                    }),
-                    Play::Nothing,
-                )
-            } else {
-                if melon_core::probe::enabled() {
-                    melon_core::probe::trace_io(
-                        false,
-                        "ping",
-                        format!("id={ping_id} handler=queued for game-thread pong"),
-                    );
-                }
-                (None, Play::Event(WorldEvent::Ping(ping_id)))
-            }
-        }
-        id::CB_PLAY_CHUNK_BATCH_START => {
-            batches.on_batch_start();
-            (None, Play::Nothing)
-        }
-        id::CB_PLAY_CHUNK_BATCH_FINISHED => {
-            batches.on_batch_finished(r.var_int()?);
-            let mut reply = Vec::new();
-            packet::write_f32_be(&mut reply, batches.desired_chunks_per_tick())?;
-            (
-                Some(Reply {
-                    id: id::SB_PLAY_CHUNK_BATCH_RECEIVED,
-                    body: reply,
-                }),
-                Play::Nothing,
-            )
-        }
-        id::CB_PLAY_LEVEL_CHUNK_WITH_LIGHT => (
-            None,
-            Play::Event(WorldEvent::ChunkLoaded(chunk::decode(
-                body,
-                listener.height,
-            )?)),
-        ),
-        id::CB_PLAY_LIGHT_UPDATE => {
-            let x = r.var_int()?;
-            let z = r.var_int()?;
-            let update = chunk::decode_light(&mut r)?;
-            (None, Play::Event(WorldEvent::LightUpdated { x, z, update }))
-        }
-        id::CB_PLAY_CHUNKS_BIOMES => {
-            let columns = chunk::decode_biomes(body, listener.height)?;
-            (None, Play::Event(WorldEvent::BiomesChanged(columns)))
-        }
-        id::CB_PLAY_FORGET_LEVEL_CHUNK => {
-            let key = r.i64_be()?;
-            let event = WorldEvent::ChunkUnloaded(key.wrapping_as::<i32>(), (key >> 32) as i32);
-            (None, Play::Event(event))
-        }
-        id::CB_PLAY_PLAYER_POSITION => {
-            let mut teleport = read_player_position(&mut r)?;
-            let reply = if listener.ack_teleports {
-                teleport.acked = true;
-                if melon_core::probe::enabled() {
-                    melon_core::probe::trace_io(
-                        false,
-                        "player_position",
-                        format!(
-                            "id={} pos=({:.5},{:.5},{:.5}) delta={:?} yaw={} pitch={} {} handler=net-thread accept (join)",
-                            teleport.id,
-                            teleport.pos.0,
-                            teleport.pos.1,
-                            teleport.pos.2,
-                            teleport.delta,
-                            teleport.yaw,
-                            teleport.pitch,
-                            melon_core::probe::relative_flags(teleport.relative),
-                        ),
-                    );
-                }
-                Some(confirm_teleport(
-                    teleport.id,
-                    teleport.pos,
-                    teleport.yaw,
-                    teleport.pitch,
-                )?)
-            } else {
-                if melon_core::probe::enabled() {
-                    melon_core::probe::trace_io(
-                        false,
-                        "player_position",
-                        format!(
-                            "id={} pos=({:.5},{:.5},{:.5}) delta={:?} yaw={} pitch={} {} handler=queued for game-thread apply+accept",
-                            teleport.id,
-                            teleport.pos.0,
-                            teleport.pos.1,
-                            teleport.pos.2,
-                            teleport.delta,
-                            teleport.yaw,
-                            teleport.pitch,
-                            melon_core::probe::relative_flags(teleport.relative),
-                        ),
-                    );
-                }
-                None
-            };
-            (reply, Play::Event(WorldEvent::Teleport(teleport)))
-        }
+        id::CB_PLAY_PING => ping(body, listener.ack_teleports),
+        id::CB_PLAY_PLAYER_POSITION => player_position(&mut r, listener.ack_teleports)?,
         game::id::CB_RESPAWN => {
             let spawn = login::read_spawn_info(&mut r)?;
             let data_to_keep = r.u8()?;
@@ -973,6 +864,76 @@ fn handle_play_packet(
             None,
             Play::Disconnected(Reader::new(body).component_text().unwrap_or_default()),
         ),
+        pid if IGNORED.contains(&pid) => (None, Play::Nothing),
+        _ => {
+            let decoded = game::decode(pid, body);
+            match &decoded {
+                Ok(None) => listener.debug.unresolved(pid, body, None),
+                Err(e) => listener.debug.unresolved(pid, body, Some(format!("{e:#}"))),
+                Ok(Some(_)) => {}
+            }
+            (
+                None,
+                decoded?.map_or(Play::Nothing, |e| Play::Event(WorldEvent::Game(e))),
+            )
+        }
+    })
+}
+
+/// The chunk packets: `None` when `pid` isn't one of them.
+fn level_packet(
+    pid: i32,
+    body: &[u8],
+    r: &mut Reader<'_>,
+    listener: &mut PlayListener,
+) -> Result<Option<Handled>> {
+    let batches = &mut listener.batches;
+    Ok(Some(match pid {
+        id::CB_PLAY_CHUNK_BATCH_START => {
+            batches.on_batch_start();
+            (None, Play::Nothing)
+        }
+        id::CB_PLAY_CHUNK_BATCH_FINISHED => {
+            batches.on_batch_finished(r.var_int()?);
+            let mut reply = Vec::new();
+            packet::write_f32_be(&mut reply, batches.desired_chunks_per_tick())?;
+            (
+                Some(Reply {
+                    id: id::SB_PLAY_CHUNK_BATCH_RECEIVED,
+                    body: reply,
+                }),
+                Play::Nothing,
+            )
+        }
+        id::CB_PLAY_LEVEL_CHUNK_WITH_LIGHT => (
+            None,
+            Play::Event(WorldEvent::ChunkLoaded(chunk::decode(
+                body,
+                listener.height,
+            )?)),
+        ),
+        id::CB_PLAY_LIGHT_UPDATE => {
+            let x = r.var_int()?;
+            let z = r.var_int()?;
+            let update = chunk::decode_light(r)?;
+            (None, Play::Event(WorldEvent::LightUpdated { x, z, update }))
+        }
+        id::CB_PLAY_CHUNKS_BIOMES => {
+            let columns = chunk::decode_biomes(body, listener.height)?;
+            (None, Play::Event(WorldEvent::BiomesChanged(columns)))
+        }
+        id::CB_PLAY_FORGET_LEVEL_CHUNK => {
+            let key = r.i64_be()?;
+            let event = WorldEvent::ChunkUnloaded(key.wrapping_as::<i32>(), (key >> 32) as i32);
+            (None, Play::Event(event))
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// Packs, dialogs, links, tags, payloads and cookies: `None` when `pid` isn't one of them.
+fn connection_packet(pid: i32, body: &[u8], r: &mut Reader<'_>) -> Result<Option<Handled>> {
+    Ok(Some(match pid {
         id::CB_PLAY_RESOURCE_PACK_PUSH => {
             login::read_pack_push(body)?;
             (None, Play::Nothing)
@@ -1001,22 +962,73 @@ fn handle_play_packet(
             crate::dialog::connection::read_tags(body)?;
             (None, Play::Nothing)
         }
-        pid if pid == cb::CUSTOM_PAYLOAD.0 => (None, read_custom_payload(&mut r)?),
-        pid if pid == cb::COOKIE_REQUEST.0 => (Some(cookie_response(&mut r)?), Play::Nothing),
-        pid if IGNORED.contains(&pid) => (None, Play::Nothing),
-        _ => {
-            let decoded = game::decode(pid, body);
-            match &decoded {
-                Ok(None) => listener.debug.unresolved(pid, body, None),
-                Err(e) => listener.debug.unresolved(pid, body, Some(format!("{e:#}"))),
-                Ok(Some(_)) => {}
-            }
-            (
-                None,
-                decoded?.map_or(Play::Nothing, |e| Play::Event(WorldEvent::Game(e))),
-            )
-        }
-    })
+        pid if pid == cb::CUSTOM_PAYLOAD.0 => (None, read_custom_payload(r)?),
+        pid if pid == cb::COOKIE_REQUEST.0 => (Some(cookie_response(r)?), Play::Nothing),
+        _ => return Ok(None),
+    }))
+}
+
+/// `ClientboundPingPacket`: answered here while joining, else by the game thread.
+fn ping(body: &[u8], answer_here: bool) -> Handled {
+    let ping_id = i32::from_be_bytes(body.try_into().unwrap_or([0; 4]));
+    if melon_core::probe::enabled() {
+        let handler = if answer_here {
+            "net-thread pong (join, no game loop)"
+        } else {
+            "queued for game-thread pong"
+        };
+        melon_core::probe::trace_io(false, "ping", format!("id={ping_id} handler={handler}"));
+    }
+    if answer_here {
+        (
+            Some(Reply {
+                id: id::SB_PLAY_PONG,
+                body: body.to_vec(),
+            }),
+            Play::Nothing,
+        )
+    } else {
+        (None, Play::Event(WorldEvent::Ping(ping_id)))
+    }
+}
+
+/// `ClientboundPlayerPositionPacket`: accepted here while joining, else by the game thread.
+fn player_position(r: &mut Reader<'_>, accept_here: bool) -> Result<Handled> {
+    let mut teleport = read_player_position(r)?;
+    teleport.acked = accept_here;
+    if melon_core::probe::enabled() {
+        let handler = if accept_here {
+            "net-thread accept (join)"
+        } else {
+            "queued for game-thread apply+accept"
+        };
+        melon_core::probe::trace_io(
+            false,
+            "player_position",
+            format!(
+                "id={} pos=({:.5},{:.5},{:.5}) delta={:?} yaw={} pitch={} {} handler={handler}",
+                teleport.id,
+                teleport.pos.0,
+                teleport.pos.1,
+                teleport.pos.2,
+                teleport.delta,
+                teleport.yaw,
+                teleport.pitch,
+                melon_core::probe::relative_flags(teleport.relative),
+            ),
+        );
+    }
+    let reply = if accept_here {
+        Some(confirm_teleport(
+            teleport.id,
+            teleport.pos,
+            teleport.yaw,
+            teleport.pitch,
+        )?)
+    } else {
+        None
+    };
+    Ok((reply, Play::Event(WorldEvent::Teleport(teleport))))
 }
 
 /// The session's packet loop.

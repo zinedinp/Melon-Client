@@ -50,5 +50,9 @@ windows-sys = { workspace = true, features = ["Win32_NetworkManagement_Dns"] }
 [dev-dependencies]
 melon-assets = { path = "../melon-assets", features = ["test-support"] }
 
-[lints]
-workspace = true
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }
