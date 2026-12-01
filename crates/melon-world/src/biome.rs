@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::colormap::{self, ColorMaps};
 use crate::dimension::{Rgb, rgb};
+use miraculix::cast::Cast;
 
 /// `Biome.TemperatureModifier`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -164,7 +165,7 @@ impl Biome {
         let float = |key: &str, default: f32| {
             json.get(key)
                 .and_then(Value::as_f64)
-                .map_or(default, |v| v as f32)
+                .map_or(default, |v| v.nearest_as::<f32>())
         };
         let effects = json.get("effects");
         let color = |value: Option<&Value>| value.and_then(parse_rgb);
@@ -202,7 +203,7 @@ impl Biome {
                     .and_then(|a| a.get("minecraft:visual/water_fog_end_distance"))
                     .and_then(|v| v.get("argument"))
                     .and_then(Value::as_f64)
-                    .map(|v| v as f32),
+                    .map(|v| v.nearest_as::<f32>()),
             },
             ambient_particles: crate::particle::client::ambient::from_attributes(attributes),
             ambient_sounds: attributes
@@ -261,7 +262,7 @@ impl Biome {
 fn parse_rgb(value: &Value) -> Option<Rgb> {
     let packed = match value {
         Value::String(text) => u32::from_str_radix(text.trim_start_matches('#'), 16).ok()?,
-        Value::Number(n) => n.as_i64()? as u32,
+        Value::Number(n) => (n.as_i64()?).wrapping_as::<u32>(),
         _ => return None,
     };
     Some(rgb(packed & 0x00ff_ffff))
@@ -355,9 +356,9 @@ impl ChunkBiomes {
         };
         let section = usize::try_from(y >> 4).unwrap_or(0).min(last);
         self.sections[section].cell(
-            ((x & 15) >> 2) as usize,
-            ((y & 15) >> 2) as usize,
-            ((z & 15) >> 2) as usize,
+            ((x & 15) >> 2).wrapping_as::<usize>(),
+            ((y & 15) >> 2).wrapping_as::<usize>(),
+            ((z & 15) >> 2).wrapping_as::<usize>(),
         )
     }
 }

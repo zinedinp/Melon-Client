@@ -8,6 +8,7 @@ use super::magic_name::Magic;
 use super::model::{LayerDefinition, Model, ModelPose, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::Rotation;
+use miraculix::cast::Cast;
 
 /// `PlayerModelType`: the arms' width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -57,8 +58,8 @@ pub const DEFAULT_SKINS: [(&str, PlayerModelType); 18] = {
 pub fn default_skin(uuid: uuid::Uuid) -> usize {
     let (high, low) = uuid.as_u64_pair();
     let both = high ^ low;
-    let hash = ((both >> 32) as u32 ^ both as u32) as i32;
-    hash.rem_euclid(DEFAULT_SKINS.len() as i32) as usize
+    let hash = ((both >> 32) as u32 ^ both.wrapping_as::<u32>()) as i32;
+    hash.rem_euclid(DEFAULT_SKINS.len().wrapping_as::<i32>()) as usize
 }
 
 /// The texture of default skin `index`, as an asset id.

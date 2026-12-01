@@ -3,7 +3,7 @@
 use rodio::cpal::Device;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
 
-/// Drivers that are no use as an output: no sound, or they fight PipeWire.
+/// Drivers that are no use as an output: no sound, or they fight `PipeWire`.
 const BLOCKED: &[&str] = &[
     "null",
     "jack",
@@ -39,7 +39,7 @@ pub(crate) fn pick_output_device() -> Option<Device> {
     let devices = usable_devices();
     if let Some(device) = devices
         .iter()
-        .find(|d| matches!(driver_of(d).as_deref(), Some("pipewire") | Some("pulse")))
+        .find(|d| matches!(driver_of(d).as_deref(), Some("pipewire" | "pulse")))
     {
         return Some(device.clone());
     }

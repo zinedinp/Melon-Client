@@ -172,6 +172,7 @@ impl Default for Language {
 
 impl Language {
     /// Filename stem to `Language`, for `MELON_LANG` / `options.txt`.
+    #[must_use]
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|l| l.code() == code)
     }

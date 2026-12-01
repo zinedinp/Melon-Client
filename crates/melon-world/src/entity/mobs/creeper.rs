@@ -8,6 +8,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::entity::quadruped::{Legs, look};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 pub fn layer() -> LayerDefinition {
     body(0.0)
@@ -73,7 +74,7 @@ pub(crate) fn swell_scale(swelling: f32) -> Vec3 {
 
 /// `CreeperRenderer.getWhiteOverlayProgress`, as how far toward white the creeper flashes.
 pub(crate) fn white_flash(swelling: f32) -> f32 {
-    if ((swelling * 10.0) as i32) % 2 == 0 {
+    if ((swelling * 10.0).saturating_as::<i32>()) % 2 == 0 {
         return 0.0;
     }
     let progress = swelling.clamp(0.5, 1.0);

@@ -12,6 +12,7 @@ use glam::Vec3;
 use melon_core::math::radix;
 
 use crate::mesh::{WorldVertex as Vertex, quad_index_list};
+use miraculix::cast::Cast;
 
 /// A translucent mesh's quads as its sorts see them.
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -98,7 +99,7 @@ impl SortState {
     /// is stable), as the index list [`quad_index_list`] makes, into `out`.
     /// Sorts one `u64` per quad ([`far_first_key`], radix sort for many).
     pub fn sort(&mut self, eye: Vec3, out: &mut Vec<u32>) {
-        let vertices = (self.quad_count() * 4) as u32;
+        let vertices = (self.quad_count() * 4).wrapping_as::<u32>();
         self.sorted(eye, |order| quad_index_list(order, vertices, out));
     }
 
@@ -137,7 +138,7 @@ impl SortState {
                         .map(|(index, &d)| far_first_key(d, index)),
                 );
                 radix::sort(keys, scratch);
-                f(&mut keys.iter().map(|&key| key as u32));
+                f(&mut keys.iter().map(|&key| key.wrapping_as::<u32>()));
             },
         );
         self.sorted_from = eye;

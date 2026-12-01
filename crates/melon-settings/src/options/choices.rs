@@ -1,7 +1,9 @@
 //! The options that pick one of a few values, each with the vanilla name it has in
 //! `options.txt`.
 
-use super::*;
+use super::{ChunkBuilder, CloudStatus, Config, Cycle, ParticleStatus};
+use crate::options::Toggle;
+use miraculix::cast::Cast;
 
 /// `InactivityFpsLimit`: when the framerate drops while nobody plays.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +17,7 @@ pub enum InactivityFpsLimit {
 
 impl InactivityFpsLimit {
     /// The `options.txt` value.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Minimized => "minimized",
@@ -22,6 +25,7 @@ impl InactivityFpsLimit {
         }
     }
 
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Minimized => "options.inactivityFpsLimit.minimized",
@@ -37,7 +41,7 @@ impl Cycle for InactivityFpsLimit {
 /// How finished frames reach the display (Melon's own option). `Auto`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PresentMode {
-    /// FIFO with VSync on, else Immediate, else Mailbox.
+    /// FIFO with `VSync` on, else Immediate, else Mailbox.
     #[default]
     Auto,
     /// Waits for vblank, never tears, a queue of frames adds latency.
@@ -52,6 +56,7 @@ pub enum PresentMode {
 
 impl PresentMode {
     /// The `options.txt` value.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Auto => "auto",
@@ -62,6 +67,7 @@ impl PresentMode {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Self {
         Self::ALL
             .iter()
@@ -70,6 +76,7 @@ impl PresentMode {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Auto => "melon.options.presentMode.auto",
@@ -80,6 +87,7 @@ impl PresentMode {
         }
     }
 
+    #[must_use]
     pub fn tooltip_key(self) -> &'static str {
         match self {
             Self::Auto => "melon.options.presentMode.auto.tooltip",
@@ -117,6 +125,7 @@ pub enum SpeakerLayout {
 
 impl SpeakerLayout {
     /// The `options.txt` value.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Auto => "auto",
@@ -128,6 +137,7 @@ impl SpeakerLayout {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Self {
         Self::ALL
             .iter()
@@ -137,6 +147,7 @@ impl SpeakerLayout {
     }
 
     /// The output channels to ask the device for; `None` for its own.
+    #[must_use]
     pub fn channels(self) -> Option<u16> {
         match self {
             Self::Auto => None,
@@ -148,6 +159,7 @@ impl SpeakerLayout {
         }
     }
 
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Auto => "melon.options.speakerLayout.auto",
@@ -186,6 +198,7 @@ impl GraphicsPreset {
     pub const ALL: [Self; 4] = [Self::Fast, Self::Fancy, Self::Fabulous, Self::Custom];
 
     /// The `options.txt` value.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Fast => "fast",
@@ -195,6 +208,7 @@ impl GraphicsPreset {
         }
     }
 
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Fast => "options.graphics.fast",
@@ -251,9 +265,11 @@ impl GraphicsPreset {
         config.render_distance = render;
         config.chunk_builder = builder;
         config.simulation_distance = simulation;
-        config.smooth_lighting = smooth;
-        config.cutout_leaves = self != Self::Fast;
-        config.entity_shadows = self != Self::Fast;
+        config.toggles.set(Toggle::SmoothLighting, smooth);
+        config.toggles.set(Toggle::CutoutLeaves, self != Self::Fast);
+        config
+            .toggles
+            .set(Toggle::EntityShadows, self != Self::Fast);
         config.cull.entity_distance = entities;
         config.clouds = clouds;
         config.cloud_range = cloud_range;
@@ -277,14 +293,18 @@ pub enum AttackIndicator {
 
 impl AttackIndicator {
     /// `BY_ID` with `OutOfBoundsStrategy.WRAP`.
+    #[must_use]
     pub fn from_id(id: i64) -> Self {
-        Self::ALL[id.rem_euclid(Self::ALL.len() as i64) as usize]
+        let len = Self::ALL.len().saturating_as::<i64>();
+        Self::ALL[id.rem_euclid(len).saturating_as::<usize>()]
     }
 
+    #[must_use]
     pub fn id(self) -> u8 {
         self as u8
     }
 
+    #[must_use]
     pub fn caption_key(self) -> &'static str {
         match self {
             Self::Off => "options.off",
@@ -309,6 +329,7 @@ pub enum ChatVisibility {
 }
 
 impl ChatVisibility {
+    #[must_use]
     pub fn from_id(id: i64) -> Self {
         match id {
             1 => Self::System,
@@ -318,6 +339,7 @@ impl ChatVisibility {
     }
 
     /// `ChatVisiblity.getKey`.
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Full => "options.chat.visibility.full",

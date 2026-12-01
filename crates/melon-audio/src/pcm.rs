@@ -2,14 +2,18 @@
 //! (`JOrbisAudioStream`'s `AudioFormat(rate, 16, channels)`), half the
 //! memory of floats, read back as floats the way OpenAL does.
 
+use miraculix::cast::Cast;
 use rodio::source::SeekError;
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// `ChunkedSampleByteBuf.addSample`: a float sample as vanilla stores it.
+#[must_use]
 pub fn quantize(sample: f32) -> i16 {
-    ((sample * 32767.5 - 0.5) as i32).clamp(-32768, 32767) as i16
+    ((sample * 32767.5 - 0.5).saturating_as::<i32>())
+        .clamp(-32768, 32767)
+        .wrapping_as::<i16>()
 }
 
 /// A decoded sound, cheap to clone: the samples are shared.
@@ -74,13 +78,13 @@ impl Source for PcmBuffer {
     fn total_duration(&self) -> Option<Duration> {
         let frames = self.data.len() / usize::from(self.channels.get());
         Some(Duration::from_secs_f64(
-            frames as f64 / f64::from(self.rate.get()),
+            frames.nearest_as::<f64>() / f64::from(self.rate.get()),
         ))
     }
 
     fn try_seek(&mut self, position: Duration) -> Result<(), SeekError> {
         let channels = usize::from(self.channels.get());
-        let frame = (position.as_secs_f64() * f64::from(self.rate.get())) as usize;
+        let frame = (position.as_secs_f64() * f64::from(self.rate.get())).saturating_as::<usize>();
         self.pos = (frame * channels).min(self.data.len());
         Ok(())
     }

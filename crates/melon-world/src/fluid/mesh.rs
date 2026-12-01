@@ -14,6 +14,7 @@ use crate::translucent_quad::{FluidFace, FluidSide, FluidSprite};
 use super::state::{FluidKind, FluidState, fluid_of};
 use super::{FluidSprites, MAX_FLUID_HEIGHT, OFFSET};
 use melon_core::math::angle::{self, HALF_PI};
+use miraculix::cast::Cast;
 
 /// What the fluid mesher looks up around one block: the block at `pos` in
 /// section `section` of `neighborhood`.
@@ -128,8 +129,8 @@ impl Around<'_> {
             } else {
                 own - height
             };
-            fx += dx as f32 * diff;
-            fz += dz as f32 * diff;
+            fx += dx.nearest_as::<f32>() * diff;
+            fz += dz.nearest_as::<f32>() * diff;
         }
         let length = (fx * fx + fz * fz).sqrt();
         if length < 1e-6 {
@@ -288,7 +289,7 @@ pub fn mesh(
     };
 
     let light = around.fluid_light(0);
-    let pos = around.pos.map(|p| p as u32);
+    let pos = around.pos.map(|p| p.wrapping_as::<u32>());
     let face = |side, sprite, heights, flow, light| FluidFace {
         pos,
         side,

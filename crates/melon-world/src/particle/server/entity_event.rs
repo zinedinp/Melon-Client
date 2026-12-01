@@ -7,6 +7,7 @@ use super::super::motion::emitter::Emitter;
 use super::super::{EntityBox, Kind, ParticleEngine, ParticleSpec, Spawn, World};
 use crate::java_random::JavaRandom;
 use crate::particle::client::entity as own;
+use miraculix::cast::Cast;
 
 /// `EntityEvent` ids that spawn particles.
 pub mod id {
@@ -198,9 +199,9 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
         }
         id::JUMP if body.name == "rabbit" => {
             let on = [
-                body.pos.x.floor() as i32,
-                (body.pos.y - 0.2).floor() as i32,
-                body.pos.z.floor() as i32,
+                body.pos.x.floor().saturating_as::<i32>(),
+                (body.pos.y - 0.2).floor().saturating_as::<i32>(),
+                body.pos.z.floor().saturating_as::<i32>(),
             ];
             let state = world.level.block_state(on[0], on[1], on[2]).unwrap_or(0);
             own::sprint_dust(body.pos, body.width, body.vel, (on, state), rng, &mut out);

@@ -42,6 +42,7 @@ pub struct LoginHandle {
     pub events: Receiver<LoginEvent>,
 }
 
+#[must_use]
 pub fn start_login(client_id: String, game_dir: PathBuf) -> LoginHandle {
     let (tx, rx) = channel();
     std::thread::spawn(move || run_login(&client_id, &game_dir, &tx));
@@ -49,6 +50,7 @@ pub fn start_login(client_id: String, game_dir: PathBuf) -> LoginHandle {
 }
 
 /// Refreshes the selected account's session, or checks that its token still works.
+#[must_use]
 pub fn start_restore(client_id: Option<String>, game_dir: PathBuf) -> LoginHandle {
     let (tx, rx) = channel();
     std::thread::spawn(
@@ -66,6 +68,7 @@ pub fn start_restore(client_id: Option<String>, game_dir: PathBuf) -> LoginHandl
 
 /// Signs in with another service's email (or name) and password; Ely.by's 2FA code goes after
 /// the password as `password:code`.
+#[must_use]
 pub fn start_alt_login(
     provider: alt_sessions::Provider,
     login: String,
@@ -103,6 +106,7 @@ pub fn start_alt_login(
 }
 
 /// Finishes a sign-in that had several profiles with the one the user picked.
+#[must_use]
 pub fn start_alt_select(
     pending: PendingLogin,
     profile: alt_sessions::Profile,
@@ -258,6 +262,7 @@ fn restore_session(client_id: Option<&str>, game_dir: &Path) -> anyhow::Result<S
 pub(crate) const PUBLIC_CLIENT_ID: &str = "061962da-2e9c-4d36-af8d-0b00b8828580";
 
 /// Azure public-client ID for Melon's own app registration.
+#[must_use]
 pub fn microsoft_client_id(home: &Path) -> Option<String> {
     from_env("MELON_MS_CLIENT_ID")
         .or_else(|| {
@@ -327,6 +332,7 @@ fn unix_now() -> u64 {
 }
 
 /// The selected account as stored, without asking any service.
+#[must_use]
 pub fn load_selected(game_dir: &Path) -> Option<Account> {
     Accounts::load(game_dir).selected().cloned()
 }
@@ -419,8 +425,7 @@ mod tests {
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .map_or(0, |d| d.as_nanos())
         ));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("client_id.txt"), "  abc-own-app  \n").unwrap();
@@ -446,8 +451,7 @@ mod tests {
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+                .map_or(0, |d| d.as_nanos())
         ));
         let _ = std::fs::create_dir_all(&dir);
         let id = microsoft_client_id(&dir);

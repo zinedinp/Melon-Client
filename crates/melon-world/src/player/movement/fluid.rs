@@ -10,6 +10,7 @@ use super::state::{MoveState, Travel, priority};
 use crate::fluid::FluidKind;
 use crate::level::Level;
 use crate::physics;
+use miraculix::cast::Cast;
 
 pub(super) struct Water;
 
@@ -66,9 +67,9 @@ impl PlayerState {
         let head = self.feet + DVec3::new(0.0, 1.0 - 0.1, 0.0);
         let above = physics::fluid_at(
             env.level,
-            head.x.floor() as i32,
-            head.y.floor() as i32,
-            head.z.floor() as i32,
+            head.x.floor().saturating_as::<i32>(),
+            head.y.floor().saturating_as::<i32>(),
+            head.z.floor().saturating_as::<i32>(),
         );
         if look <= 0.0 || env.input.jump || above.is_some() {
             self.velocity.y += (f64::from(look) - self.velocity.y) * multiplier;
@@ -83,9 +84,9 @@ impl PlayerState {
         let efficiency =
             self.attributes.water_movement_efficiency() * if self.on_ground { 1.0 } else { 0.5 };
         let mut slow_down = if self.sprinting {
-            WATER_SPRINT_DRAG as f32
+            WATER_SPRINT_DRAG.nearest_as::<f32>()
         } else {
-            WATER_DRAG as f32
+            WATER_DRAG.nearest_as::<f32>()
         };
         let mut acceleration = WATER_ACCELERATION;
         if efficiency > 0.0 {
@@ -105,7 +106,7 @@ impl PlayerState {
         let drag = f64::from(slow_down);
         self.velocity.x *= drag;
         self.velocity.z *= drag;
-        self.velocity.y *= f64::from(WATER_DRAG as f32);
+        self.velocity.y *= f64::from(WATER_DRAG.nearest_as::<f32>());
         self.velocity.y = self.fluid_falling_adjusted(gravity, falling, self.velocity.y);
         self.jump_out_of_fluid(env.level, old_y);
     }
@@ -123,7 +124,7 @@ impl PlayerState {
         if shallow {
             self.velocity.x *= LAVA_DRAG;
             self.velocity.z *= LAVA_DRAG;
-            self.velocity.y *= f64::from(WATER_DRAG as f32);
+            self.velocity.y *= f64::from(WATER_DRAG.nearest_as::<f32>());
             self.velocity.y = self.fluid_falling_adjusted(gravity, falling, self.velocity.y);
         } else {
             self.velocity *= LAVA_DRAG;

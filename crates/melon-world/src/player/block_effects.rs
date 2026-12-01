@@ -5,6 +5,7 @@ use crate::fluid::FluidKind;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
 use glam::DVec3;
+use miraculix::cast::Cast;
 use pumpkin_data::{Block, BlockStateId};
 
 /// `Entity.applyCurrentTo`'s scales.
@@ -135,9 +136,9 @@ impl PlayerState {
         }
         let bounds: Aabb = self.bounding_box().deflate(1.0e-5);
         let feet_cell = (
-            self.feet.x.floor() as i32,
-            self.feet.y.floor() as i32,
-            self.feet.z.floor() as i32,
+            self.feet.x.floor().saturating_as::<i32>(),
+            self.feet.y.floor().saturating_as::<i32>(),
+            self.feet.z.floor().saturating_as::<i32>(),
         );
         let mut stuck = None;
         for cell in physics::cells(&bounds, -1.0e-9, 0) {

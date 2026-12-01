@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::super::Kind;
+use miraculix::cast::Cast;
 
 /// The particles of a biome's `attributes`, as `(type, chance)`.
 pub(crate) fn from_attributes(attributes: Option<&Value>) -> Vec<(Kind, f32)> {
@@ -23,7 +24,7 @@ pub(crate) fn from_attributes(attributes: Option<&Value>) -> Vec<(Kind, f32)> {
             if super::super::options::has_data(kind) {
                 return None;
             }
-            let chance = particle.get("probability")?.as_f64()? as f32;
+            let chance = (particle.get("probability")?.as_f64()?).nearest_as::<f32>();
             Some((kind, chance))
         })
         .collect()

@@ -1,5 +1,5 @@
 //! Names a loader gives programs whether or not they declare them: the
-//! 1.17+ "core" attributes and uniforms of OptiFine's `shaders.txt`
+//! 1.17+ "core" attributes and uniforms of `OptiFine`'s `shaders.txt`
 //! ("Attributes", the 1.17+ uniforms), which Iris lets compatibility
 //! code use too. Each is a global Melon fills from the prelude's own, in
 //! place of the pack's declaration.
@@ -75,6 +75,7 @@ pub(crate) const IMPLICIT: [Implicit; 16] = [
 ];
 
 /// The implicit name `name`, if it is one.
+#[must_use]
 pub fn implicit(name: &str) -> Option<&'static Implicit> {
     IMPLICIT.iter().find(|i| i.name == name)
 }

@@ -51,6 +51,7 @@ impl Default for Site {
 }
 
 impl Site {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             window: AtomicU64::new(0),

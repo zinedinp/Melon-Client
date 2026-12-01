@@ -2,7 +2,7 @@
 //! its folder beside this file, `x86/lanes.rs`, `aarch64/lanes.rs`): `N` lanes of doubles
 //! and of floats, loads and stores, widening and narrowing. A kernel is
 //! written once against [`Lanes`] and runs on every tier that implements
-//! it; every method is `#[inline(always)]`, so inside a kernel's
+//! it; every method is `#[inline]`, so inside a kernel's
 //! `target_feature` body the whole loop compiles to that tier's vector
 //! instructions and nothing goes back to a scalar between load and store.
 

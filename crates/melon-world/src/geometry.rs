@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use crate::block::direction::Direction;
 use crate::mesh::WorldVertex as Vertex;
+use miraculix::cast::Cast;
 
 /// Corners of a quad in the order they are stored, front facing.
 pub(crate) const QUAD_CORNERS: [usize; 4] = [0, 1, 2, 3];
@@ -34,7 +35,7 @@ pub(crate) fn closest_direction(normal: Vec3) -> Option<Direction> {
     let mut best = None;
     let mut closest = 0.0;
     for direction in Direction::ALL {
-        let [x, y, z] = direction.step().map(|v| v as f32);
+        let [x, y, z] = direction.step().map(|v| v.nearest_as::<f32>());
         let product = normal.dot(Vec3::new(x, y, z));
         if product >= 0.0 && product > closest {
             closest = product;
@@ -57,7 +58,9 @@ pub fn shade(normal: Vec3) -> f32 {
 /// vertex with `shade` baked into its colour: 0x80 and the shade in
 /// 127ths, for a shader pack to take back out.
 pub fn shaded_face(shade: f32) -> u8 {
-    0x80 | (shade.clamp(0.0, 1.0) * 127.0).round() as u8
+    0x80 | (shade.clamp(0.0, 1.0) * 127.0)
+        .round()
+        .saturating_as::<u8>()
 }
 
 /// Marks `vertices` as shaded by `shade` ([`shaded_face`]).

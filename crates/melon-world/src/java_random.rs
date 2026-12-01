@@ -1,5 +1,7 @@
 //! The one `java.util.Random` / vanilla `LegacyRandomSource`.
 
+use miraculix::cast::Cast;
+
 const MULTIPLIER: u64 = 0x5_DEEC_E66D;
 const ADDEND: u64 = 0xB;
 const MASK: u64 = (1 << 48) - 1;
@@ -22,7 +24,7 @@ impl JavaRandom {
     }
 
     pub(crate) fn set_seed(&mut self, seed: i64) {
-        self.seed = (seed as u64 ^ MULTIPLIER) & MASK;
+        self.seed = (seed.wrapping_as::<u64>() ^ MULTIPLIER) & MASK;
         self.next_gaussian = None;
     }
 
@@ -34,14 +36,14 @@ impl JavaRandom {
     /// `Random.next(bits)`: the top `bits` bits of the next state, signed.
     pub fn next(&mut self, bits: u32) -> i32 {
         self.seed = self.seed.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND) & MASK;
-        (self.seed >> (48 - bits)) as i32
+        (self.seed >> (48 - bits)).wrapping_as::<i32>()
     }
 
     /// `Random.nextInt(bound)`, for a positive `bound`.
     pub fn next_int(&mut self, bound: i32) -> i32 {
         debug_assert!(bound > 0);
         if bound.isolate_lowest_one() == bound {
-            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31).wrapping_as::<i32>();
         }
         loop {
             let bits = self.next(31);
@@ -70,13 +72,13 @@ impl JavaRandom {
     }
 
     pub fn next_float(&mut self) -> f32 {
-        self.next(24) as f32 / ((1 << 24) as f32)
+        self.next(24).nearest_as::<f32>() / ((1 << 24).nearest_as::<f32>())
     }
 
     pub(crate) fn next_double(&mut self) -> f64 {
         let high = i64::from(self.next(26)) << 27;
         let low = i64::from(self.next(27));
-        (high + low) as f64 * (1.0 / ((1i64 << 53) as f64))
+        (high + low).nearest_as::<f64>() * (1.0 / ((1i64 << 53).nearest_as::<f64>()))
     }
 
     /// `Random.nextGaussian`: polar rejection, one spare sample kept.

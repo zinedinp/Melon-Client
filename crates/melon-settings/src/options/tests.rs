@@ -1,8 +1,33 @@
 use super::*;
+use crate::flags::{Flag, Flags};
+use crate::input::InputToggle;
+
+/// Vanilla's defaults with `pairs` set.
+fn toggled<T: Flag>(pairs: &[(T, bool)]) -> Flags<T> {
+    let mut flags = Flags::default();
+    for &(flag, on) in pairs {
+        flags.set(flag, on);
+    }
+    flags
+}
 
 #[test]
 fn reads_back_what_it_writes() {
     let config = Config {
+        toggles: toggled(&[
+            (Toggle::SmoothLighting, false),
+            (Toggle::CutoutLeaves, false),
+            (Toggle::Vignette, false),
+            (Toggle::HideLightningFlash, true),
+            (Toggle::Fullscreen, true),
+            (Toggle::Vsync, false),
+            (Toggle::PauseOnLostFocus, false),
+            (Toggle::ShowSubtitles, true),
+            (Toggle::DirectionalAudio, true),
+            (Toggle::BobView, false),
+            (Toggle::HighContrastBlockOutline, true),
+            (Toggle::EntityShadows, false),
+        ]),
         lang: Language::from_code("de_de").unwrap_or(Language::EnUs),
         fov: 95,
         render_distance: 20,
@@ -13,58 +38,27 @@ fn reads_back_what_it_writes() {
             entity_distance: 2.25,
         },
         graphics_preset: GraphicsPreset::Custom,
-        smooth_lighting: false,
-        cutout_leaves: false,
         chunk_builder: ChunkBuilder::Nearby,
         biome_blend: 5,
         clouds: CloudStatus::Fast,
         cloud_range: 32,
         weather_radius: 5,
-        vignette: false,
         screen_effect_scale: 0.5,
         fov_effect_scale: 0.25,
         damage_tilt_strength: 0.5,
         darkness_effect_scale: 0.25,
-        hide_lightning_flash: true,
         gui_scale: 3,
-        fullscreen: true,
-        vsync: false,
-        pause_on_lost_focus: false,
         debug_gui_scale: 2,
         present_mode: PresentMode::Mailbox,
-        hdr: HdrSettings {
-            output: HdrOutput::Hdr10,
-            mode: HdrMode::Full,
-            depth: OutputDepth::Float16,
-            peak: 1400,
-            paper_white: 240,
-            ui_brightness: 90,
-            gamut: Gamut::Expanded,
-            tone_map: ToneMapping::Hgig,
-            expansion: Expansion::Strong,
-            metadata: false,
-            gains: LightGroups {
-                sky: 300,
-                celestial: 500,
-                block: 250,
-                glow: 100,
-                particles: 125,
-            },
-            screenshots: ScreenshotFiles {
-                hdr_png: false,
-                sdr_png: true,
-                exr: true,
-            },
-        },
+        hdr: sample_hdr(),
         max_fps: 60,
         inactivity_fps_limit: InactivityFpsLimit::Minimized,
         gamma: 1.0,
         chat: ChatSettings {
+            toggles: toggled(&[(ChatToggle::Colors, false), (ChatToggle::SaveDrafts, true)]),
             visibility: ChatVisibility::System,
-            colors: false,
             opacity: 0.25,
             delay: 1.5,
-            save_drafts: true,
             ..ChatSettings::default()
         },
         sound_volumes: {
@@ -75,8 +69,6 @@ fn reads_back_what_it_writes() {
             volumes
         },
         sound_device: "Built-in \"Audio\"".to_owned(),
-        show_subtitles: true,
-        directional_audio: true,
         speaker_layout: SpeakerLayout::Surround51,
         shader_pack: ShaderPackSettings {
             pack: Some("Pack v2.zip".into()),
@@ -84,19 +76,7 @@ fn reads_back_what_it_writes() {
         },
         music_frequency: MusicFrequency::Constant,
         music_toast: MusicToast::PauseAndToast,
-        input: InputSettings {
-            sensitivity: 0.75,
-            invert_y: true,
-            toggle_crouch: true,
-            toggle_sprint: true,
-            auto_jump: true,
-            sprint_window: 3,
-            binds: {
-                let mut binds = crate::input::KeyBinds::default();
-                binds.set(Action::Forward, InputBind::parse("key.keyboard.up"));
-                binds
-            },
-        },
+        input: sample_input(),
         model_parts: {
             let mut parts = ShownParts::default();
             parts.set(PlayerModelPart::Cape, false);
@@ -104,15 +84,57 @@ fn reads_back_what_it_writes() {
             parts
         },
         main_hand: Arm::Left,
-        bob_view: false,
-        high_contrast_block_outline: true,
         attack_indicator: AttackIndicator::Hotbar,
         particles: ParticleStatus::Decreased,
-        entity_shadows: false,
         resource_packs: vec!["vanilla".to_owned(), "file/Faithful 32x.zip".to_owned()],
         incompatible_resource_packs: vec!["file/Old \"Pack\"".to_owned()],
     };
     assert_eq!(Config::parse(&config.serialize()), config);
+}
+
+fn sample_hdr() -> HdrSettings {
+    HdrSettings {
+        output: HdrOutput::Hdr10,
+        mode: HdrMode::Full,
+        depth: OutputDepth::Float16,
+        peak: 1400,
+        paper_white: 240,
+        ui_brightness: 90,
+        gamut: Gamut::Expanded,
+        tone_map: ToneMapping::Hgig,
+        expansion: Expansion::Strong,
+        metadata: false,
+        gains: LightGroups {
+            sky: 300,
+            celestial: 500,
+            block: 250,
+            glow: 100,
+            particles: 125,
+        },
+        screenshots: ScreenshotFiles {
+            hdr_png: false,
+            sdr_png: true,
+            exr: true,
+        },
+    }
+}
+
+fn sample_input() -> InputSettings {
+    InputSettings {
+        toggles: toggled(&[
+            (InputToggle::InvertY, true),
+            (InputToggle::ToggleCrouch, true),
+            (InputToggle::ToggleSprint, true),
+            (InputToggle::AutoJump, true),
+        ]),
+        sensitivity: 0.75,
+        sprint_window: 3,
+        binds: {
+            let mut binds = crate::input::KeyBinds::default();
+            binds.set(Action::Forward, InputBind::parse("key.keyboard.up"));
+            binds
+        },
+    }
 }
 
 #[test]
@@ -144,7 +166,7 @@ fn reads_vanillas_encoding_and_clamps() {
     assert_eq!(Config::parse("").chat.height_unfocused, 0.4375);
     assert_eq!(Config::parse("maxFps:1000").framerate_limit(), None);
     assert_eq!(Config::parse("maxFps:3").framerate_limit(), Some(10));
-    assert!(Config::parse("").vsync);
+    assert!(Config::parse("").toggles.on(Toggle::Vsync));
     assert_eq!(Config::parse("").present_mode, PresentMode::Auto);
     assert_eq!(Config::parse("").hdr, HdrSettings::default());
     assert_eq!(Config::parse("").hdr.output, HdrOutput::Sdr);
@@ -170,7 +192,12 @@ fn reads_vanillas_encoding_and_clamps() {
         Config::parse("mouseSensitivity:0.25").input.sensitivity,
         0.25
     );
-    assert!(Config::parse("invertYMouse:true").input.invert_y);
+    assert!(
+        Config::parse("invertYMouse:true")
+            .input
+            .toggles
+            .on(InputToggle::InvertY)
+    );
     assert_eq!(Config::parse("sprintWindow:99").input.sprint_window, 10);
     assert_eq!(
         Config::parse("key_key.forward:key.keyboard.up")
@@ -184,8 +211,8 @@ fn reads_vanillas_encoding_and_clamps() {
         Config::parse("").input.binds.get(Action::Attack).name(),
         "key.mouse.left"
     );
-    assert!(Config::parse("").smooth_lighting);
-    assert!(!Config::parse("ao:false").smooth_lighting);
+    assert!(Config::parse("").toggles.on(Toggle::SmoothLighting));
+    assert!(!Config::parse("ao:false").toggles.on(Toggle::SmoothLighting));
     assert_eq!(Config::parse("").graphics_preset, GraphicsPreset::Fancy);
     assert_eq!(
         Config::parse("graphicsPreset:\"fast\"").graphics_preset,
@@ -219,7 +246,7 @@ fn presets_set_vanillas_values() {
             config.render_distance,
             config.chunk_builder,
             config.simulation_distance,
-            config.smooth_lighting,
+            config.toggles.on(Toggle::SmoothLighting),
             config.cull.entity_distance
         ),
         (8, ChunkBuilder::None, 6, false, 0.75)
@@ -228,13 +255,13 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.clouds, CloudStatus::Fast);
     assert_eq!(config.cloud_range, 32);
     assert_eq!(config.weather_radius, 5);
-    assert!(!config.entity_shadows);
+    assert!(!config.toggles.on(Toggle::EntityShadows));
     GraphicsPreset::Fabulous.apply(&mut config);
     assert_eq!(
         (
             config.render_distance,
             config.chunk_builder,
-            config.smooth_lighting,
+            config.toggles.on(Toggle::SmoothLighting),
             config.cull.entity_distance
         ),
         (32, ChunkBuilder::PlayerAffected, true, 1.25)
@@ -243,7 +270,7 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.clouds, CloudStatus::Fancy);
     assert_eq!(config.cloud_range, 128);
     assert_eq!(config.weather_radius, 10);
-    assert!(config.entity_shadows);
+    assert!(config.toggles.on(Toggle::EntityShadows));
     let before = config.clone();
     GraphicsPreset::Custom.apply(&mut config);
     assert_eq!(config, before);
@@ -255,12 +282,12 @@ fn the_screen_options_read_and_write() {
         "biomeBlendRadius:9\nvignette:false\nscreenEffectScale:0.25\nfovEffectScale:0",
     );
     assert_eq!(config.biome_blend, 7);
-    assert!(!config.vignette);
+    assert!(!config.toggles.on(Toggle::Vignette));
     assert_eq!(config.screen_effect_scale, 0.25);
     assert_eq!(config.fov_effect_scale, 0.0);
     let defaults = Config::parse("");
     assert_eq!(defaults.biome_blend, 2);
-    assert!(defaults.vignette);
+    assert!(defaults.toggles.on(Toggle::Vignette));
     assert_eq!(defaults.screen_effect_scale, 1.0);
     let text = config.serialize();
     assert!(text.contains("biomeBlendRadius:7\n"));

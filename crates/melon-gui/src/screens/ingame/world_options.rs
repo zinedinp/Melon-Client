@@ -778,8 +778,9 @@ impl Screen for WorldOptionsScreen {
         let (general, multiplayer) = self.headers;
         let header = |ui: &mut Ui, key: &'static str, y: f32| {
             let style = TextStyle {
-                bold: true,
-                underlined: true,
+                formats: melon_assets::text::Formats::default()
+                    .with(melon_assets::text::Format::Bold)
+                    .with(melon_assets::text::Format::Underlined),
                 ..Default::default()
             };
             let mut text = StyledText::default();

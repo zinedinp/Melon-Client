@@ -5,6 +5,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 /// What one of the two models is made of.
 struct Shape {
@@ -92,11 +93,15 @@ fn layer_of(shape: &Shape) -> LayerDefinition {
     let mut z = -3.5;
     let mut places = Vec::with_capacity(shape.sizes.len());
     for (i, (&[w, h, d], &[u, v])) in shape.sizes.iter().zip(shape.texs).enumerate() {
-        let (w, h, d) = (w as f32, h as f32, d as f32);
+        let (w, h, d) = (
+            w.nearest_as::<f32>(),
+            h.nearest_as::<f32>(),
+            d.nearest_as::<f32>(),
+        );
         root.add_or_replace_child(
             SEGMENTS[i],
             vec![Cube::new(
-                (u as f32, v as f32),
+                (u.nearest_as::<f32>(), v.nearest_as::<f32>()),
                 (w * -0.5, 0.0, d * -0.5),
                 (w, h, d),
             )],
@@ -104,7 +109,7 @@ fn layer_of(shape: &Shape) -> LayerDefinition {
         );
         places.push(z);
         if let Some(&[_, _, next]) = shape.sizes.get(i + 1) {
-            z += (d + next as f32) * 0.5;
+            z += (d + next.nearest_as::<f32>()) * 0.5;
         }
     }
     for (i, layer) in shape.layers.iter().enumerate() {
@@ -112,9 +117,20 @@ fn layer_of(shape: &Shape) -> LayerDefinition {
         root.add_or_replace_child(
             LAYERS[i],
             vec![Cube::new(
-                (layer.tex[0] as f32, layer.tex[1] as f32),
-                (left, 0.0, shape.sizes[layer.start_of][2] as f32 * -0.5),
-                (width, height, shape.sizes[layer.depth_of][2] as f32),
+                (
+                    layer.tex[0].nearest_as::<f32>(),
+                    layer.tex[1].nearest_as::<f32>(),
+                ),
+                (
+                    left,
+                    0.0,
+                    shape.sizes[layer.start_of][2].nearest_as::<f32>() * -0.5,
+                ),
+                (
+                    width,
+                    height,
+                    shape.sizes[layer.depth_of][2].nearest_as::<f32>(),
+                ),
             )],
             Pose::offset(0.0, layer.y, places[layer.at]),
         );
@@ -184,8 +200,8 @@ pub(crate) fn setup_anim(parts: &SegmentedParts, pose: &mut ModelPose, state: &L
     let mut yaws = [0.0; MAX_SEGMENTS];
     let mut xs = [0.0; MAX_SEGMENTS];
     for i in 0..count {
-        let phase = state.age_in_ticks * 0.9 + i as f32 * 0.15 * PI;
-        let from_middle = (i as i32 - 2).abs() as f32;
+        let phase = state.age_in_ticks * 0.9 + i.nearest_as::<f32>() * 0.15 * PI;
+        let from_middle = (i.wrapping_as::<i32>() - 2).abs() as f32;
         yaws[i] = angle::cos(phase) * PI * turn * (1.0 + from_middle);
         xs[i] = angle::sin(phase) * PI * slide * from_middle;
         let part = &mut pose[parts.segments[i]].pose;

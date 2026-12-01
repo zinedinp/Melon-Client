@@ -101,7 +101,7 @@ impl KeyBindsScreen {
         let mut label = StyledText::default();
         if selected == Some(action) {
             let underlined = TextStyle {
-                underlined: true,
+                formats: white.formats.with(melon_assets::text::Format::Underlined),
                 ..white
             };
             let key = if collision {

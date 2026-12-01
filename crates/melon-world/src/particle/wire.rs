@@ -6,6 +6,7 @@ use crate::particle::Kind;
 use crate::particle::options::{Codec, ParticleData, ParticleSpec, PositionSource, codec};
 use crate::particle::server::{LevelParticles, Randomization};
 use melon_protocol::packet::Reader;
+use miraculix::cast::Cast;
 
 /// `ParticleTypes.STREAM_CODEC`: the type id, then its data.
 pub fn particle(r: &mut Reader<'_>) -> Result<ParticleSpec> {
@@ -19,17 +20,17 @@ pub fn particle(r: &mut Reader<'_>) -> Result<ParticleSpec> {
         Codec::Block => ParticleData::Block(state_id(r.var_int()?)),
         Codec::Item => ParticleData::Item(particle_item(r)?),
         Codec::Dust => ParticleData::Dust {
-            rgb: r.i32_be()? as u32,
+            rgb: (r.i32_be()?).wrapping_as::<u32>(),
             scale: r.f32_be()?.clamp(0.01, 4.0),
         },
         Codec::DustTransition => ParticleData::DustTransition {
-            from: r.i32_be()? as u32,
-            to: r.i32_be()? as u32,
+            from: (r.i32_be()?).wrapping_as::<u32>(),
+            to: (r.i32_be()?).wrapping_as::<u32>(),
             scale: r.f32_be()?.clamp(0.01, 4.0),
         },
-        Codec::Color => ParticleData::Color(r.i32_be()? as u32),
+        Codec::Color => ParticleData::Color((r.i32_be()?).wrapping_as::<u32>()),
         Codec::Spell => ParticleData::Spell {
-            rgb: r.i32_be()? as u32,
+            rgb: (r.i32_be()?).wrapping_as::<u32>(),
             power: r.f32_be()?,
         },
         Codec::Power => ParticleData::Power(r.f32_be()?),
@@ -51,7 +52,7 @@ pub fn particle(r: &mut Reader<'_>) -> Result<ParticleSpec> {
         }
         Codec::Trail => ParticleData::Trail {
             target: r.vec3_f64()?,
-            rgb: r.i32_be()? as u32,
+            rgb: (r.i32_be()?).wrapping_as::<u32>(),
             ticks: r.var_int()?,
         },
         Codec::Geyser => ParticleData::Geyser {

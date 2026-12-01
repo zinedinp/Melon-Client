@@ -12,6 +12,7 @@ use melon_world::clock::ClockUpdate;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::merchant::{Offer, Offers};
 use melon_world::level_settings::{LevelSetting, SpawnPoint};
+use miraculix::cast::Cast;
 
 /// `ClientboundGameEventPacket` type ids.
 const GAME_EVENT_NO_RESPAWN_BLOCK: u8 = 0;
@@ -253,7 +254,10 @@ mod player_info {
 }
 
 fn read_player_info(r: &mut Reader) -> Result<Vec<PlayerInfoUpdate>> {
-    use player_info::*;
+    use player_info::{
+        ADD_PLAYER, INITIALIZE_CHAT, UPDATE_DISPLAY_NAME, UPDATE_GAME_MODE, UPDATE_HAT,
+        UPDATE_LATENCY, UPDATE_LIST_ORDER, UPDATE_LISTED,
+    };
     let actions = r.u8()?;
     let count = r.list_count()?;
     let mut players = Vec::with_capacity(initial_capacity(count));
@@ -311,6 +315,10 @@ fn read_player_info(r: &mut Reader) -> Result<Vec<PlayerInfoUpdate>> {
 }
 
 /// Decodes `pid` if it is one of the packets above.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
     let mut r = Reader::new(body);
     if let Some(packet) = melon_world::entity::wire::decode(pid, &mut r)? {
@@ -445,7 +453,9 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
                 e if GAME_EVENT_UNSHOWN.contains(&e) => GameEvent::Ignored,
                 GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
                 GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),
-                GAME_EVENT_CHANGE_GAME_MODE => GameEvent::GameMode(GameMode::from_id(value as i32)),
+                GAME_EVENT_CHANGE_GAME_MODE => {
+                    GameEvent::GameMode(GameMode::from_id(value.saturating_as::<i32>()))
+                }
                 GAME_EVENT_RAIN_LEVEL_CHANGE => GameEvent::RainLevel(value),
                 GAME_EVENT_THUNDER_LEVEL_CHANGE => GameEvent::ThunderLevel(value),
                 _ => return Ok(None),
@@ -487,7 +497,7 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
         id::CB_BLOCK_CHANGED_ACK => GameEvent::BlockChangedAck(r.var_int()?),
         id::CB_BLOCK_UPDATE => {
             let pos = r.block_pos()?;
-            GameEvent::BlocksChanged(vec![(pos, r.var_int()? as u16)])
+            GameEvent::BlocksChanged(vec![(pos, (r.var_int()?).wrapping_as::<u16>())])
         }
         id::CB_SECTION_BLOCKS_UPDATE => {
             let section = r.i64_be()?;
@@ -506,14 +516,14 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<GameEvent>> {
                     origin[1] + (local & 15) as i32,
                     origin[2] + (local >> 4 & 15) as i32,
                 ];
-                changes.push((pos, (entry >> 12) as u16));
+                changes.push((pos, (entry >> 12).wrapping_as::<u16>()));
             }
             GameEvent::BlocksChanged(changes)
         }
         id::CB_BLOCK_DESTRUCTION => GameEvent::BlockDestruction {
             breaker: r.var_int()?,
             pos: r.block_pos()?,
-            stage: i32::from(r.u8()? as i8),
+            stage: i32::from((r.u8()?).wrapping_as::<i8>()),
         },
         id::CB_BLOCK_ENTITY_DATA => {
             use pumpkin_protocol::ser::NetworkReadSliceExt;
@@ -672,7 +682,7 @@ fn item_cost(r: &mut Reader<'_>) -> Result<ItemStack> {
         .ok()
         .and_then(Item::from_id)
         .ok_or_else(|| anyhow::anyhow!("unknown item {id}"))?;
-    Ok(ItemStack::new(count as u8, item))
+    Ok(ItemStack::new(count.wrapping_as::<u8>(), item))
 }
 
 #[cfg(test)]
@@ -701,14 +711,14 @@ mod tests {
         }
     }
 
-    /// HugoSMP auction items put Latin-1 umlauts in protocol strings.
+    /// `HugoSMP` auction items put Latin-1 umlauts in protocol strings.
     #[test]
     fn an_item_stack_with_latin1_in_a_protocol_string_still_decodes() {
         let mut body = vec![1, 1, 1, 0, 17, 0, 0, 1];
         let mut text = vec![b'x'; 65];
         text.push(0xE4);
         text.extend_from_slice(b"ufer");
-        body.push(text.len() as u8);
+        body.push(text.len().wrapping_as::<u8>());
         body.extend_from_slice(&text);
         body.push(0);
         let mut r = Reader::new(&body);
@@ -782,11 +792,11 @@ mod block_packet_tests {
         );
 
         let section: i64 =
-            ((-2i64 & 0x3FFFFF) << 42) | ((3i64 & 0x3FFFFF) << 20) | (-4i64 & 0xFFFFF);
+            ((-2i64 & 0x003F_FFFF) << 42) | ((3i64 & 0x003F_FFFF) << 20) | (-4i64 & 0xFFFFF);
         let mut body = section.to_be_bytes().to_vec();
         body.push(1);
         let entry: i64 = (42 << 12) | (2 << 8) | (7 << 4) | 5;
-        let mut v = entry as u64;
+        let mut v = entry.wrapping_as::<u64>();
         loop {
             let byte = (v & 0x7F) as u8;
             v >>= 7;
@@ -836,13 +846,13 @@ mod block_packet_tests {
     fn start_and_stop_raining_match_vanilla_client() {
         let start = decode(id::CB_GAME_EVENT, &[1, 0, 0, 0, 0]).unwrap();
         let stop = decode(id::CB_GAME_EVENT, &[2, 0, 0, 0, 0]).unwrap();
-        assert!(matches!(start, Some(GameEvent::RainLevel(v)) if v == 0.0));
-        assert!(matches!(stop, Some(GameEvent::RainLevel(v)) if v == 1.0));
+        assert!(matches!(start, Some(GameEvent::RainLevel(v)) if v.to_bits() == 0.0f32.to_bits()));
+        assert!(matches!(stop, Some(GameEvent::RainLevel(v)) if v.to_bits() == 1.0f32.to_bits()));
         let mut rain = vec![7];
         rain.extend_from_slice(&0.5f32.to_be_bytes());
         assert!(matches!(
             decode(id::CB_GAME_EVENT, &rain).unwrap(),
-            Some(GameEvent::RainLevel(v)) if v == 0.5
+            Some(GameEvent::RainLevel(v)) if v.to_bits() == 0.5f32.to_bits()
         ));
     }
 

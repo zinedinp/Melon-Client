@@ -7,6 +7,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::magic_name::Magic;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 /// `EntityEvent.RABBIT_JUMP_ANIMATION`.
 pub(crate) const EVENT_JUMP: u8 = 1;
@@ -293,7 +294,7 @@ impl RabbitClock {
             jump_ticks: 0,
             jump_duration: 0,
             idle_timeout: 0,
-            rng: (seed as u32).wrapping_mul(2_654_435_761) | 1,
+            rng: (seed.wrapping_as::<u32>()).wrapping_mul(2_654_435_761) | 1,
         };
         clock.idle_timeout = clock.next_timeout();
         clock
@@ -304,7 +305,7 @@ impl RabbitClock {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 17;
         self.rng ^= self.rng << 5;
-        (self.rng % 40) as i32 + 180
+        (self.rng % 40).wrapping_as::<i32>() + 180
     }
 
     /// `handleEntityEvent(1)`.

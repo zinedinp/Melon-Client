@@ -519,6 +519,7 @@ pub fn compare_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melon_assets::text::Format;
 
     #[test]
     fn names_compare_without_case() {
@@ -680,18 +681,20 @@ mod tests {
         let red = TextColor::RED.rgb();
         let a = span("A");
         assert_eq!(a.style.color, Some(TextColor([0x12, 0xab, 0x34]).rgb()));
-        assert!(a.style.bold);
+        assert!(a.style.formats.on(Format::Bold));
         assert_eq!(a.style.font.as_deref(), Some("minecraft:alt"));
-        assert!(span("[").style.italic && span("[").style.bold);
-        assert!(span("x").style.obfuscated);
+        assert!(
+            span("[").style.formats.on(Format::Italic) && span("[").style.formats.on(Format::Bold)
+        );
+        assert!(span("x").style.formats.on(Format::Obfuscated));
         assert!(text.spans.iter().any(|s| s.style.sprite.is_some()));
-        assert!(span("B").style.bold && span("B").style.color == Some(red));
+        assert!(span("B").style.formats.on(Format::Bold) && span("B").style.color == Some(red));
         assert_eq!(
             span("N").style.color,
             Some(TextColor([0x12, 0xab, 0x34]).rgb())
         );
         assert_eq!(span("Alex").style.color, Some(red));
-        assert!(!span("Alex").style.bold);
+        assert!(!span("Alex").style.formats.on(Format::Bold));
         assert_ne!(span("!").style.color, Some(red));
     }
 

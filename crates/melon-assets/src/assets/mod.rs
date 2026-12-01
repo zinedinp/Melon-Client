@@ -5,9 +5,11 @@ pub mod packs;
 pub mod palette;
 pub mod shaders;
 
+use miraculix::cast::Cast;
 use std::path::{Path, PathBuf};
 
 /// Vanilla's game directory.
+#[must_use]
 pub fn game_dir(assets_root: &Path) -> &Path {
     let mut dir = assets_root;
     if let Some(name) = dir.file_name().and_then(|n| n.to_str())
@@ -22,6 +24,7 @@ pub fn game_dir(assets_root: &Path) -> &Path {
 }
 
 /// `namespace:path`, with `minecraft` when the namespace is left out.
+#[must_use]
 pub fn split_id(identifier: &str) -> (&str, &str) {
     identifier
         .split_once(':')
@@ -29,6 +32,7 @@ pub fn split_id(identifier: &str) -> (&str, &str) {
 }
 
 /// A resource file's bytes.
+#[must_use]
 pub fn resource(
     assets_root: &Path,
     kind: &str,
@@ -53,6 +57,7 @@ pub fn resource(
 }
 
 /// Whether [`resource`] would find the file, without reading it.
+#[must_use]
 pub fn resource_exists(assets_root: &Path, kind: &str, identifier: &str, extension: &str) -> bool {
     let (namespace, path) = split_id(identifier);
     packs::active().contains(
@@ -63,6 +68,7 @@ pub fn resource_exists(assets_root: &Path, kind: &str, identifier: &str, extensi
 }
 
 /// [`resource`], parsed as JSON.
+#[must_use]
 pub fn json_resource(
     assets_root: &Path,
     kind: &str,
@@ -74,6 +80,7 @@ pub fn json_resource(
 
 /// A texture's PNG (`textures/<path>.png`) with its `.png.mcmeta`, looked up through the
 /// resource packs.
+#[must_use]
 pub fn texture_with_meta(
     assets_root: &Path,
     identifier: &str,
@@ -94,6 +101,7 @@ pub fn texture_with_meta(
 }
 
 /// A texture, decoded.
+#[must_use]
 pub fn texture_image(assets_root: &Path, identifier: &str) -> Option<image::RgbaImage> {
     texture_with_meta(assets_root, identifier)
         .and_then(|(bytes, _)| decode_png(&bytes))
@@ -111,6 +119,7 @@ pub fn texture_image(assets_root: &Path, identifier: &str) -> Option<image::Rgba
 }
 
 /// Vanilla's `MissingTextureAtlasSprite`.
+#[must_use]
 pub fn missing_texture() -> image::RgbaImage {
     image::RgbaImage::from_fn(16, 16, |x, y| {
         if (x < 8) == (y < 8) {
@@ -160,17 +169,20 @@ fn decode_png_ignoring_checksums(bytes: &[u8]) -> Option<image::RgbaImage> {
 }
 
 /// A sound's Ogg file: `sounds/<path>.ogg`.
+#[must_use]
 pub fn sound(assets_root: &Path, identifier: &str) -> Option<Vec<u8>> {
     resource(assets_root, "sounds", identifier, "ogg")
 }
 
 /// Every copy of `namespace:path` (vanilla's first, then each pack's), for files the packs
 /// merge.
+#[must_use]
 pub fn resource_stack(assets_root: &Path, namespace: &str, path: &str) -> Vec<Vec<u8>> {
     packs::active().find_all(assets_root, namespace, path)
 }
 
 /// The copy of `namespace:path` that wins: the top pack's, else vanilla's.
+#[must_use]
 pub fn resource_top(assets_root: &Path, namespace: &str, path: &str) -> Option<Vec<u8>> {
     packs::active()
         .find(assets_root, namespace, path)
@@ -178,6 +190,7 @@ pub fn resource_top(assets_root: &Path, namespace: &str, path: &str) -> Option<V
 }
 
 /// Every namespace any layer has files in.
+#[must_use]
 pub fn namespaces(assets_root: &Path) -> std::collections::BTreeSet<String> {
     packs::active().namespaces(assets_root)
 }
@@ -191,6 +204,7 @@ pub(crate) fn launcher_root() -> Option<PathBuf> {
 }
 
 /// The assets for tests and tools.
+#[must_use]
 pub fn default_root() -> PathBuf {
     Assets::discover().map_or_else(
         |_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
@@ -210,7 +224,12 @@ pub fn test_root() -> Option<PathBuf> {
 
 /// The post chains tests check: the one in `MELON_PACK_JSON`, else every
 /// vanilla `post_effect/*.json` under `root`.
+///
+/// # Panics
+///
+/// When a chain file can't be read or isn't JSON.
 #[cfg(any(test, feature = "test-support"))]
+#[must_use]
 pub fn test_post_chains(root: Option<&Path>) -> Vec<(String, serde_json::Value)> {
     let read = |path: &Path| {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -244,6 +263,7 @@ pub struct Assets {
 
 impl Assets {
     /// Known root, skip `discover()`.
+    #[must_use]
     pub fn from_root(root: PathBuf) -> Self {
         Self {
             root,
@@ -251,6 +271,11 @@ impl Assets {
         }
     }
 
+    /// Finds the vanilla tree: the launcher's, else one beside the game or in Melon's home.
+    ///
+    /// # Errors
+    ///
+    /// When none has `minecraft/`.
     pub fn discover() -> anyhow::Result<Self> {
         if let Some(root) = launcher_root() {
             return Ok(Self::from_root(root));
@@ -282,6 +307,10 @@ impl Assets {
     }
 
     /// Decodes the PNG behind a texture identifier (`namespace:path` to `textures/<path>.png`).
+    ///
+    /// # Errors
+    ///
+    /// When no pack has the texture or its PNG doesn't decode.
     pub fn image(&self, identifier: &str) -> anyhow::Result<image::RgbaImage> {
         let (namespace, path) = split_id(identifier);
         let bytes = packs::active()
@@ -291,11 +320,13 @@ impl Assets {
         decode_png(&bytes).ok_or_else(|| anyhow::anyhow!("Textur kaputt: {identifier}"))
     }
 
+    #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
     /// The game folder: the instance's, if one was picked, else the main one.
+    #[must_use]
     pub fn game_dir(&self) -> &Path {
         self.instance_dir
             .as_deref()
@@ -303,11 +334,16 @@ impl Assets {
     }
 
     /// The main game folder, where accounts and the launcher's settings live.
+    #[must_use]
     pub fn launcher_dir(&self) -> &Path {
         game_dir(&self.root)
     }
 
     /// Plays in the instance `name` (see [`melon_core::instances`]).
+    ///
+    /// # Errors
+    ///
+    /// When the launcher has no instance `name`.
     pub fn with_instance(mut self, name: &str) -> anyhow::Result<Self> {
         let dir = melon_core::instances::find(self.launcher_dir(), name)
             .ok_or_else(|| anyhow::anyhow!("no instance named {name}"))?;
@@ -321,7 +357,7 @@ impl Assets {
 pub fn tint(img: &mut image::RgbaImage, color: [u8; 3]) {
     for pixel in img.pixels_mut() {
         for (channel, &tint) in pixel.0.iter_mut().zip(&color) {
-            *channel = ((u16::from(*channel) * u16::from(tint)) / 255) as u8;
+            *channel = ((u16::from(*channel) * u16::from(tint)) / 255).wrapping_as::<u8>();
         }
     }
 }
@@ -348,12 +384,18 @@ mod path_tests {
 #[cfg(test)]
 mod png_tests {
     use super::decode_png;
+    use miraculix::cast::Cast;
 
     /// A PNG of one palette-less pixel row with every chunk's CRC ruined.
     fn spoiled_png() -> (image::RgbaImage, Vec<u8>) {
         let mut image = image::RgbaImage::new(4, 2);
         for (i, pixel) in image.pixels_mut().enumerate() {
-            *pixel = image::Rgba([i as u8 * 30, 10, 200, 255 - i as u8 * 20]);
+            *pixel = image::Rgba([
+                i.wrapping_as::<u8>() * 30,
+                10,
+                200,
+                255 - i.wrapping_as::<u8>() * 20,
+            ]);
         }
         let mut bytes = Vec::new();
         image

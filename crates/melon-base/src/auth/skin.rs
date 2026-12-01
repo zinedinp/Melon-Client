@@ -4,6 +4,7 @@ use super::alt_sessions::Provider;
 use super::http;
 use anyhow::Context;
 use image::RgbaImage;
+use miraculix::cast::Cast;
 use serde::Deserialize;
 use std::sync::RwLock;
 
@@ -19,6 +20,7 @@ pub struct SkinSource {
 }
 
 impl SkinSource {
+    #[must_use]
     pub fn mojang() -> Self {
         Self {
             session: super::minecraft::MOJANG_SESSION.to_owned(),
@@ -27,6 +29,7 @@ impl SkinSource {
         }
     }
 
+    #[must_use]
     pub fn of(provider: &Provider) -> Self {
         Self {
             session: provider.session_base(),
@@ -95,6 +98,10 @@ pub struct DownloadedSkin {
 }
 
 /// [`fetch_head`] from a given service.
+///
+/// # Errors
+///
+/// As `fetch_skin`.
 pub fn fetch_head_from(source: &SkinSource, uuid: &str) -> anyhow::Result<RgbaImage> {
     let skin = fetch_skin_from(source, uuid)?;
     head_from_skin(&skin.image).context("the skin has no face")
@@ -111,6 +118,10 @@ pub struct SignedProperty {
 /// The account `uuid`'s properties with their signatures
 /// (`session/minecraft/profile/<uuid>?unsigned=false`), from the service
 /// skins come from: what a server sends other players so they see its skin.
+///
+/// # Errors
+///
+/// When the service can't be reached or the profile doesn't parse.
 pub fn fetch_signed_properties(uuid: &str) -> anyhow::Result<Vec<SignedProperty>> {
     #[derive(Deserialize)]
     struct Signed {
@@ -126,6 +137,10 @@ pub fn fetch_signed_properties(uuid: &str) -> anyhow::Result<Vec<SignedProperty>
 }
 
 /// The skin of the account `uuid` (with or without dashes), made a 64x64 image.
+///
+/// # Errors
+///
+/// When the profile or the skin can't be fetched, or the skin isn't a skin image.
 pub fn fetch_skin(uuid: &str) -> anyhow::Result<DownloadedSkin> {
     fetch_skin_from(&source(), uuid)
 }
@@ -146,6 +161,10 @@ pub(crate) fn fetch_skin_from(source: &SkinSource, uuid: &str) -> anyhow::Result
 }
 
 /// The skin of the account called `name`.
+///
+/// # Errors
+///
+/// When there is no such player, or as [`fetch_skin`].
 pub fn fetch_skin_by_name(name: &str) -> anyhow::Result<DownloadedSkin> {
     #[derive(Deserialize)]
     struct Found {
@@ -173,6 +192,10 @@ pub fn fetch_skin_by_name(name: &str) -> anyhow::Result<DownloadedSkin> {
 
 /// The skin a profile's `textures` property (Base64 JSON, as Mojang and servers send it) points
 /// at.
+///
+/// # Errors
+///
+/// When the property doesn't decode or its skin can't be fetched.
 pub fn skin_from_textures(value: &str) -> anyhow::Result<DownloadedSkin> {
     skin_from_textures_of(&source(), value)
 }
@@ -298,10 +321,13 @@ pub(crate) fn process_legacy_skin(image: RgbaImage) -> Option<RgbaImage> {
         ] {
             for row in 0..h {
                 for column in 0..w {
-                    let pixel = *full.get_pixel((x + column) as u32, (y + row) as u32);
+                    let pixel = *full.get_pixel(
+                        (x + column).wrapping_as::<u32>(),
+                        (y + row).wrapping_as::<u32>(),
+                    );
                     let tx = x + dx + (w - 1 - column);
                     let ty = y + dy + row;
-                    full.put_pixel(tx as u32, ty as u32, pixel);
+                    full.put_pixel(tx.wrapping_as::<u32>(), ty.wrapping_as::<u32>(), pixel);
                 }
             }
         }

@@ -38,6 +38,7 @@ pub(crate) fn backup_stamp(millis: i64) -> String {
 }
 
 /// `Util.localizedDateFormatter(FormatStyle.SHORT)` for the system locale.
+#[must_use]
 pub fn short(millis: i64) -> String {
     format_short(local(millis), &system_locale())
 }

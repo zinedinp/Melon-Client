@@ -1,5 +1,6 @@
 //! `SlotDisplay` and `RecipeDisplay`.
 
+use miraculix::cast::Cast;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::{RegistryKey, get_tag_ids};
@@ -274,8 +275,9 @@ pub(crate) fn place_recipe(
     let mut index = 0;
     let mut y = 0;
     while y < grid_h {
-        let center_y = (recipe_h as f32) < grid_h as f32 / 2.0;
-        let start_y = (grid_h as f32 / 2.0 - recipe_h as f32 / 2.0).floor() as usize;
+        let center_y = (recipe_h.nearest_as::<f32>()) < grid_h.nearest_as::<f32>() / 2.0;
+        let start_y = (grid_h.nearest_as::<f32>() / 2.0 - recipe_h.nearest_as::<f32>() / 2.0)
+            .floor() as usize;
         if center_y && start_y > y {
             index += grid_w;
             y += 1;
@@ -284,8 +286,9 @@ pub(crate) fn place_recipe(
             if out.len() == entries {
                 return out;
             }
-            let center_x = (recipe_w as f32) < grid_w as f32 / 2.0;
-            let start_x = (grid_w as f32 / 2.0 - recipe_w as f32 / 2.0).floor() as usize;
+            let center_x = (recipe_w.nearest_as::<f32>()) < grid_w.nearest_as::<f32>() / 2.0;
+            let start_x = (grid_w.nearest_as::<f32>() / 2.0 - recipe_w.nearest_as::<f32>() / 2.0)
+                .floor() as usize;
             let (span, add) = if center_x {
                 (start_x + recipe_w, start_x <= x && x < start_x + recipe_w)
             } else {

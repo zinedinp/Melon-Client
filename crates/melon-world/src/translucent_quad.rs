@@ -19,6 +19,7 @@ use crate::block_models::BlockModels;
 use crate::fluid::{FluidSprites, OFFSET};
 use crate::geometry::{QUAD_CORNERS, QUAD_CORNERS_FLIPPED, atlas_uv};
 use crate::mesh::{MAX_BLOCK_ID, TerrainQuad, WorldVertex as Vertex};
+use miraculix::cast::Cast;
 
 /// One translucent face, 8 words.
 #[repr(C)]
@@ -157,7 +158,7 @@ impl TranslucentQuad {
         if self.is_fluid() {
             (self.0[5] >> 24) as u8
         } else {
-            ((self.0[4] >> 24) - BLOCK_BASE) as u8
+            ((self.0[4] >> 24) - BLOCK_BASE).wrapping_as::<u8>()
         }
     }
 
@@ -176,7 +177,11 @@ impl TranslucentQuad {
         let quad = TerrainQuad([self.0[0], self.0[1], self.0[2], self.0[3], self.0[4]]);
         let [ox, oy, oz] = [self.0[5], self.0[6], self.0[7]].map(f32::from_bits);
         let [x, y, z] = quad.block();
-        let at = [x as f32 + ox, (y & 15) as f32 + oy, z as f32 + oz];
+        let at = [
+            x.nearest_as::<f32>() + ox,
+            (y & 15).nearest_as::<f32>() + oy,
+            z.nearest_as::<f32>() + oz,
+        ];
         let id = self.block_id();
         models
             .corner_vertices(quad, at, cardinal)
@@ -185,9 +190,9 @@ impl TranslucentQuad {
 
     fn fluid_vertices(self, sprites: &FluidSprites) -> [Vertex; 4] {
         let header = self.0[4];
-        let x = (header & 15) as f32;
-        let z = (header >> 4 & 15) as f32;
-        let y = (header >> 8 & 15) as f32;
+        let x = (header & 15).nearest_as::<f32>();
+        let z = (header >> 4 & 15).nearest_as::<f32>();
+        let y = (header >> 8 & 15).nearest_as::<f32>();
         let side = FluidSide::ALL[(header >> 12 & 7) as usize];
         let flipped = header >> 15 & 1 != 0;
         let sprite = match header >> 16 & 3 {

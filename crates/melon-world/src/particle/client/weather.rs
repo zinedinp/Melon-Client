@@ -7,6 +7,7 @@ use super::{block_name, lit};
 use crate::fluid::{self, FluidKind};
 use crate::java_random::JavaRandom;
 use crate::particle::ParticleStatus;
+use miraculix::cast::Cast;
 
 /// The rain's splashes this tick, up to `radius` blocks around `camera`.
 pub fn rain_splashes(
@@ -27,7 +28,7 @@ pub fn rain_splashes(
     } else {
         1
     };
-    let drops = (0.225 * (diameter * diameter) as f32 * rain * rain) as i32 / thin;
+    let drops = (0.225 * (diameter * diameter).nearest_as::<f32>() * rain * rain) as i32 / thin;
     let min_y = world.level.height().0;
     for _ in 0..drops {
         let x = camera.x + rng.next_int(diameter) - radius;

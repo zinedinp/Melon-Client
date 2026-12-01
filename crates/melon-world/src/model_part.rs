@@ -6,6 +6,7 @@ use crate::block::direction::{Direction, Directions};
 use crate::geometry;
 use crate::mesh::WorldVertex as Vertex;
 use melon_core::math::angle::Rotation;
+use miraculix::cast::Cast;
 
 /// All six faces.
 pub(crate) const ALL_FACES: Directions = Directions(0b11_1111);
@@ -255,8 +256,13 @@ pub fn faces(part: &Part, transform: Mat4, visit: &mut impl FnMut(Face)) {
             visit(Face {
                 corners: corners.map(|c| transform.transform_point3(c / 16.0)),
                 texels,
-                normal: (normal_matrix * Vec3::new(sx as f32, sy as f32, sz as f32))
-                    .normalize_or_zero(),
+                normal: (normal_matrix
+                    * Vec3::new(
+                        sx.nearest_as::<f32>(),
+                        sy.nearest_as::<f32>(),
+                        sz.nearest_as::<f32>(),
+                    ))
+                .normalize_or_zero(),
                 flipped,
             });
         }

@@ -1,6 +1,7 @@
 //! The keys that steer the player, with vanilla's default bindings.
 
-use melon_net::play::game::PlayerInput;
+use melon_net::play::game::{InputKey, PlayerInput};
+use melon_settings::input::InputToggle;
 use melon_settings::input::{Action, InputBind, InputSettings};
 use melon_world::player::MoveInput;
 
@@ -56,8 +57,8 @@ impl Keys {
     fn set_action(&mut self, action: Action, pressed: bool, input: &InputSettings) {
         let toggle = action.is_toggle()
             && match action {
-                Action::Sneak => input.toggle_crouch,
-                Action::Sprint => input.toggle_sprint,
+                Action::Sneak => input.toggles.on(InputToggle::ToggleCrouch),
+                Action::Sprint => input.toggles.on(InputToggle::ToggleSprint),
                 _ => false,
             };
         if toggle {
@@ -146,15 +147,14 @@ fn impulse(positive: bool, negative: bool) -> f32 {
 
 /// `ServerboundPlayerInputPacket`'s flags for a movement input.
 pub fn player_input(input: MoveInput) -> PlayerInput {
-    PlayerInput {
-        forward: input.forward > 0.0,
-        backward: input.forward < 0.0,
-        left: input.strafe < 0.0,
-        right: input.strafe > 0.0,
-        jump: input.jump,
-        sneak: input.sneak,
-        sprint: input.sprint,
-    }
+    PlayerInput::default()
+        .with(InputKey::Forward, input.forward > 0.0)
+        .with(InputKey::Backward, input.forward < 0.0)
+        .with(InputKey::Left, input.strafe < 0.0)
+        .with(InputKey::Right, input.strafe > 0.0)
+        .with(InputKey::Jump, input.jump)
+        .with(InputKey::Sneak, input.sneak)
+        .with(InputKey::Sprint, input.sprint)
 }
 
 pub use melon_gui::overlay::container_input::hotbar_key;

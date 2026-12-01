@@ -1,15 +1,21 @@
-//! VarInt wire format: 7 data bits per byte, high bit = "more bytes follow".
+//! `VarInt` wire format: 7 data bits per byte, high bit = "more bytes follow".
 
+use miraculix::cast::Cast;
 use std::io::{self, Read, Write};
 
+/// Writes `value` as a `VarInt`: 7 bits per byte, low first.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_var_int(w: &mut impl Write, value: i32) -> io::Result<()> {
-    let mut v = value as u32;
+    let mut v = value.wrapping_as::<u32>();
     loop {
         if v & !0x7Fu32 == 0 {
-            w.write_all(&[v as u8])?;
+            w.write_all(&[v.wrapping_as::<u8>()])?;
             return Ok(());
         }
-        w.write_all(&[((v & 0x7F) | 0x80) as u8])?;
+        w.write_all(&[((v & 0x7F) | 0x80).wrapping_as::<u8>()])?;
         v >>= 7;
     }
 }

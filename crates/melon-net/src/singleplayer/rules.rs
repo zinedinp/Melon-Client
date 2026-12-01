@@ -31,6 +31,7 @@ pub enum Category {
 }
 
 impl Category {
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Category::Chat => "chat",
@@ -44,6 +45,7 @@ impl Category {
     }
 
     /// `GameRuleCategory.label`: `gamerule.category.<id>`.
+    #[must_use]
     pub fn lang_key(self) -> String {
         format!("gamerule.category.{}", self.id())
     }
@@ -63,6 +65,7 @@ pub struct Rule {
 
 impl Rule {
     /// `GameRule.serialize`: the text of a value.
+    #[must_use]
     pub fn text(value: Value) -> String {
         match value {
             Value::Bool(b) => b.to_string(),
@@ -71,6 +74,7 @@ impl Rule {
     }
 
     /// `GameRule.deserialize` for an integer rule: a number in range.
+    #[must_use]
     pub fn parse_int(&self, text: &str) -> Option<i64> {
         let n: i64 = text.trim().parse().ok()?;
         (self.min..=self.max).contains(&n).then_some(n)
@@ -220,6 +224,7 @@ fn value_of(registry: &GameRuleRegistry, rule: &GameRule) -> Value {
 }
 
 /// Every rule, by display name.
+#[must_use]
 pub fn all() -> Vec<Rule> {
     let defaults = GameRuleRegistry::default();
     let mut rules: Vec<Rule> = GameRule::all()
@@ -242,6 +247,7 @@ pub fn all() -> Vec<Rule> {
 }
 
 /// The language key of a rule's caption, `gamerule.<camelCase>`.
+#[must_use]
 pub fn lang_key(name: &str) -> String {
     let mut key = String::from("gamerule.");
     let mut upper = false;
@@ -259,6 +265,7 @@ pub fn lang_key(name: &str) -> String {
 }
 
 /// `max_entity_cramming` as "Max Entity Cramming".
+#[must_use]
 pub fn humanized(name: &str) -> String {
     name.split('_')
         .map(|word| {
@@ -272,6 +279,7 @@ pub fn humanized(name: &str) -> String {
 }
 
 /// The rules a world's file has that differ from the defaults.
+#[must_use]
 pub fn read_changes(world_dir: &Path) -> Changes {
     let defaults = GameRuleRegistry::default();
     let stored = read_game_rules(world_dir);
@@ -285,6 +293,10 @@ pub fn read_changes(world_dir: &Path) -> Changes {
 }
 
 /// Writes the world's rules: the defaults with `changes`.
+///
+/// # Errors
+///
+/// When the file can't be written.
 pub fn write_changes(world_dir: &Path, changes: &Changes) -> std::io::Result<()> {
     let mut registry = GameRuleRegistry::default();
     for rule in GameRule::all() {

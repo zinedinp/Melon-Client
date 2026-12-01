@@ -1,6 +1,7 @@
 //! How the renderer places a mob.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// How the renderer places the model.
 pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
@@ -21,7 +22,7 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
         EntityKind::SulfurCube => {
             let a = &entity.appearance;
             let (scale, offset) = sulfur_cube::placement(
-                a.size as f32,
+                a.size.nearest_as::<f32>(),
                 entity.squish(partial),
                 sulfur_cube::swallowed_block(entity).is_some(),
                 sulfur_cube::fuse_remaining(entity.fuse_ticks, partial),
@@ -32,7 +33,7 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
             placement.offset = offset;
         }
         EntityKind::Slime | EntityKind::MagmaCube => {
-            let size = entity.appearance.size as f32;
+            let size = entity.appearance.size.nearest_as::<f32>();
             let squish = entity.squish(partial);
             let w = 1.0 / (squish / (size * 0.5 + 1.0) + 1.0);
             let hair = if entity.kind == EntityKind::Slime {
@@ -130,8 +131,8 @@ pub fn block_glow(entity: &ClientEntity) -> u8 {
         EntityKind::DragonFireball => 15,
         EntityKind::ThrownItem if projectile::thrown_look(entity.ty).1 => 15,
         EntityKind::GlowSquid => {
-            let lit = 1.0 - entity.appearance.dark_ticks as f32 / 10.0;
-            (lit.clamp(0.0, 1.0) * 15.0) as u8
+            let lit = 1.0 - entity.appearance.dark_ticks.nearest_as::<f32>() / 10.0;
+            (lit.clamp(0.0, 1.0) * 15.0).saturating_as::<u8>()
         }
         _ => 0,
     }
@@ -163,8 +164,8 @@ pub fn shadow_radius(entity: &ClientEntity) -> f32 {
     match entity.kind {
         // `AbstractCubeMobRenderer` / `PufferfishRenderer` replace the
         // radius outright: no age scale.
-        k if k.is_cube() => 0.25 * a.size as f32,
-        EntityKind::Pufferfish => 0.1 + 0.1 * a.puff_state as f32,
+        k if k.is_cube() => 0.25 * a.size.nearest_as::<f32>(),
+        EntityKind::Pufferfish => 0.1 + 0.1 * a.puff_state.nearest_as::<f32>(),
         kind => {
             // `LivingEntityRenderer.getShadowRadius`: times the scale.
             let radius = kind.look().shadow * entity.entity_scale();

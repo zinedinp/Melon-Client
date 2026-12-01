@@ -26,6 +26,10 @@ pub struct Gpu {
 /// # Safety
 ///
 /// `instance` and `surface` must be live, `surface` made from `instance`.
+///
+/// # Errors
+///
+/// When no GPU can draw to `surface`.
 pub unsafe fn pick(
     instance: &ash::Instance,
     api: ApiVersion,
@@ -57,6 +61,10 @@ pub unsafe fn pick(
 /// # Safety
 ///
 /// `gpu` must come from [`pick`] on `instance`, `features` from probing it.
+///
+/// # Errors
+///
+/// When `vkCreateDevice` fails.
 pub unsafe fn create(
     instance: &ash::Instance,
     gpu: &Gpu,
@@ -79,6 +87,10 @@ pub unsafe fn create(
 /// # Safety
 ///
 /// `physical` must belong to `instance`, `features` must be probed on it.
+///
+/// # Errors
+///
+/// When `vkCreateDevice` fails.
 pub unsafe fn create_with(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,

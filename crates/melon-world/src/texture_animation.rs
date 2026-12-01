@@ -6,6 +6,7 @@ use image::RgbaImage;
 use serde_json::Value;
 
 use crate::block_models::mipmap;
+use miraculix::cast::Cast;
 
 /// An animated texture's frames and schedule (`(frame, ticks)` in play order).
 pub struct Frames {
@@ -39,7 +40,7 @@ impl Frames {
         let chain = mipmap::chain(&strip, holes);
         let (width, height) = self.images[0].dimensions();
         let per_row = (strip.width() / width).max(1);
-        (0..self.images.len() as u32)
+        (0..self.images.len().wrapping_as::<u32>())
             .map(|i| {
                 let (x, y) = ((i % per_row) * width, (i / per_row) * height);
                 std::iter::once(&strip)
@@ -173,7 +174,12 @@ pub(crate) fn frames_of(strip: &RgbaImage, animation: &Value) -> Option<Frames> 
 
 /// `AnimationMetadataSection.calculateFrameSize`.
 pub fn frame_size(animation: &Value, image_width: u32, image_height: u32) -> (u32, u32) {
-    let side = |key: &str| animation[key].as_u64().filter(|&n| n > 0).map(|n| n as u32);
+    let side = |key: &str| {
+        animation[key]
+            .as_u64()
+            .filter(|&n| n > 0)
+            .map(|n| n.wrapping_as::<u32>())
+    };
     let square = image_width.min(image_height);
     let (width, height) = match (side("width"), side("height")) {
         (Some(w), Some(h)) => (w, h),
@@ -186,17 +192,21 @@ pub fn frame_size(animation: &Value, image_width: u32, image_height: u32) -> (u3
 
 /// `AnimationMetadataSection.frames`.
 pub fn schedule(animation: &Value, count: usize) -> Vec<(usize, u32)> {
-    let default_time = animation["frametime"].as_u64().unwrap_or(1).max(1) as u32;
+    let default_time = animation["frametime"]
+        .as_u64()
+        .unwrap_or(1)
+        .max(1)
+        .wrapping_as::<u32>();
     match animation["frames"].as_array() {
         Some(list) => list
             .iter()
             .filter_map(|entry| match entry {
-                Value::Number(n) => Some((n.as_u64()? as usize, default_time)),
+                Value::Number(n) => Some(((n.as_u64()?).wrapping_as::<usize>(), default_time)),
                 Value::Object(_) => Some((
-                    entry["index"].as_u64()? as usize,
+                    (entry["index"].as_u64()?).wrapping_as::<usize>(),
                     entry["time"]
                         .as_u64()
-                        .map_or(default_time, |t| t.max(1) as u32),
+                        .map_or(default_time, |t| t.max(1).wrapping_as::<u32>()),
                 )),
                 _ => None,
             })
@@ -247,7 +257,8 @@ impl SpriteAnimation {
             return current.clone();
         }
         let next = &self.levels[self.schedule[(self.step + 1) % self.schedule.len()].0];
-        let progress = (self.sub_tick as f32 / time as f32 * 1000.0) as u16;
+        let progress =
+            (self.sub_tick.nearest_as::<f32>() / time.nearest_as::<f32>() * 1000.0) as u16;
         current
             .iter()
             .zip(next)

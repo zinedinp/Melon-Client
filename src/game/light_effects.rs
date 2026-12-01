@@ -9,6 +9,7 @@ use super::InWorld;
 use super::environment::FrameEnvironment;
 use melon_core::math::angle;
 use melon_settings::options::Config;
+use melon_settings::options::Toggle;
 use melon_world::end_flash::EndFlash;
 use melon_world::entity::kind::EntityKind;
 use melon_world::java_random::JavaRandom;
@@ -177,7 +178,7 @@ impl InWorld {
 
     /// `ClientLevel.getSkyFlashTime() > 0`.
     pub(super) fn sky_flashing(&self, config: &Config) -> bool {
-        !config.hide_lightning_flash && self.light.sky_flash > 0
+        !config.toggles.on(Toggle::HideLightningFlash) && self.light.sky_flash > 0
     }
 
     /// The End flash's intensity at `partial` and its angles in degrees
@@ -204,7 +205,7 @@ impl InWorld {
         let state = &self.light;
         let mut sky_factor = atmosphere.sky_light_factor;
         if let Some(flash) = &state.end_flash
-            && !config.hide_lightning_flash
+            && !config.toggles.on(Toggle::HideLightningFlash)
         {
             let intensity = flash.intensity(partial);
             sky_factor += if self.hud.bosses.creates_world_fog() {

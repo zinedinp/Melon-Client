@@ -282,6 +282,7 @@ pub(crate) fn keywords(version: u32) -> FxHashSet<&'static str> {
 }
 
 /// The words `version` reserves for future use.
+#[must_use]
 pub fn reserved(version: u32) -> FxHashSet<&'static str> {
     let mut set = FxHashSet::default();
     for tier in tiers(version) {
@@ -294,6 +295,7 @@ pub fn reserved(version: u32) -> FxHashSet<&'static str> {
 }
 
 /// The built-in functions of `version`, by name.
+#[must_use]
 pub fn functions(version: u32) -> FxHashSet<&'static str> {
     tiers(version)
         .flat_map(|t| t.functions.iter().copied())

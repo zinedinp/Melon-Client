@@ -10,6 +10,7 @@ use glam::{DVec3, Mat4, Vec3};
 use melon_core::math::angle::{self, PI, Rotation};
 use melon_core::math::euler::{self, Look};
 use melon_core::math::wrap_degrees;
+use miraculix::cast::Cast;
 
 impl PlayerState {
     /// Once a frame.
@@ -27,7 +28,7 @@ impl PlayerState {
 
     /// `Player.getRopeHoldPosition`.
     pub fn rope_hold(&self, main_arm: Arm) -> Vec3 {
-        let height = self.box_height() as f32;
+        let height = self.box_height().nearest_as::<f32>();
         crate::entity::leash::player_hold(
             self.pos.as_vec3(),
             self.yaw_degrees + 180.0,
@@ -124,7 +125,7 @@ impl PlayerState {
             shown,
             death_time: 0.0,
             upside_down: None,
-            scale: self.scale() as f32,
+            scale: self.scale().nearest_as::<f32>(),
             swim: Swim {
                 amount: self.swim_amount_old
                     + (self.swim_amount - self.swim_amount_old) * self.partial,

@@ -9,6 +9,7 @@ use melon_world::chunk::{
 };
 use melon_world::dimension::Height;
 use melon_world::head_profile::{HeadProfile, is_player_head};
+use miraculix::cast::Cast;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use std::sync::Arc;
 
@@ -23,6 +24,10 @@ const BLOCK_INDIRECT_MIN_BITS: u32 = 4;
 const GLOBAL_MAX_BITS: u32 = 16;
 
 /// Reads one `LevelChunkWithLight` packet body of a level `height` tall.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
     let mut r = Reader::new(body);
     let x = r.i32_be()?;
@@ -40,7 +45,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
         r.skip(bytes)?;
     }
 
-    let data_len = r.var_int()? as usize;
+    let data_len = (r.var_int()?).wrapping_as::<usize>();
     let mut data = r.take(data_len)?;
 
     let mut scan = ChunkScan::default();
@@ -91,21 +96,25 @@ pub(crate) fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32
     if !(0..=65_536).contains(&count) {
         bail!("{count} chunk biome entries");
     }
-    let mut columns = Vec::with_capacity(count as usize);
+    let mut columns = Vec::with_capacity(count.wrapping_as::<usize>());
     for _ in 0..count {
         let key = r.i64_be()?;
         let len = r.var_int()?;
         if !(0..=2_097_152).contains(&len) {
             bail!("biome buffer of {len} bytes");
         }
-        let mut data = r.take(len as usize)?;
+        let mut data = r.take(len.wrapping_as::<usize>())?;
         let mut sections = Vec::with_capacity(height.sections());
         for _ in 0..height.sections() {
             let mut cells = [0u16; BIOMES_PER_SECTION];
             read_paletted(&mut data, &mut cells, BIOME_INDIRECT_MAX_BITS, |_| false)?;
             sections.push(SectionBiomes::from_cells(cells));
         }
-        columns.push((key as i32, (key >> 32) as i32, ChunkBiomes { sections }));
+        columns.push((
+            key.wrapping_as::<i32>(),
+            (key >> 32) as i32,
+            ChunkBiomes { sections },
+        ));
     }
     Ok(columns)
 }
@@ -122,13 +131,13 @@ pub(crate) fn decode_light(r: &mut Reader) -> Result<LightUpdate> {
     })
 }
 
-/// `ByteBufCodecs.BIT_SET`: VarInt byte length, then `BitSet.toByteArray()`
+/// `ByteBufCodecs.BIT_SET`: `VarInt` byte length, then `BitSet.toByteArray()`
 fn read_bit_set(r: &mut Reader) -> Result<Vec<u64>> {
     let len = r.var_int()?;
     if len < 0 {
         bail!("negative BitSet length");
     }
-    let bytes = r.slice(len as usize)?;
+    let bytes = r.slice(len.wrapping_as::<usize>())?;
     let mut words = vec![0u64; bytes.len().div_ceil(8)];
     for (i, &byte) in bytes.iter().enumerate() {
         words[i / 8] |= u64::from(byte) << ((i % 8) * 8);
@@ -144,13 +153,15 @@ fn read_data_layers(r: &mut Reader) -> Result<Vec<LightSection>> {
     }
     // Only the up-front reservation is capped (vanilla: `Math.min(count, 65536)`);
     // a lying count still fails on the first missing array.
-    let mut arrays = Vec::with_capacity((count as usize).min(4096));
+    let mut arrays = Vec::with_capacity((count.wrapping_as::<usize>()).min(4096));
     for _ in 0..count {
         let len = r.var_int()?;
-        if !(0..=LIGHT_NIBBLES as i32).contains(&len) {
+        if !(0..=LIGHT_NIBBLES.wrapping_as::<i32>()).contains(&len) {
             bail!("light array of {len} bytes");
         }
-        arrays.push(LightSection::from_bytes(r.slice(len as usize)?));
+        arrays.push(LightSection::from_bytes(
+            r.slice(len.wrapping_as::<usize>())?,
+        ));
     }
     Ok(arrays)
 }
@@ -215,10 +226,10 @@ fn skip_nbt_payload(r: &mut Reader, ty: u8, depth: u32) -> Result<()> {
             if len < 0 {
                 bail!("negative NBT byte array");
             }
-            r.skip(len as usize)
+            r.skip(len.wrapping_as::<usize>())
         }
         8 => {
-            let len = r.i16_be()? as u16 as usize;
+            let len = (r.i16_be()?).wrapping_as::<u16>() as usize;
             r.skip(len)
         }
         9 => {
@@ -240,7 +251,7 @@ fn skip_nbt_payload(r: &mut Reader, ty: u8, depth: u32) -> Result<()> {
             if elem == 0 {
                 return Ok(());
             }
-            let name_len = r.i16_be()? as u16 as usize;
+            let name_len = (r.i16_be()?).wrapping_as::<u16>() as usize;
             r.skip(name_len)?;
             skip_nbt_payload(r, elem, depth + 1)?;
         },
@@ -249,14 +260,14 @@ fn skip_nbt_payload(r: &mut Reader, ty: u8, depth: u32) -> Result<()> {
             if len < 0 {
                 bail!("negative NBT int array");
             }
-            r.skip(len as usize * 4)
+            r.skip(len.wrapping_as::<usize>() * 4)
         }
         12 => {
             let len = r.i32_be()?;
             if len < 0 {
                 bail!("negative NBT long array");
             }
-            r.skip(len as usize * 8)
+            r.skip(len.wrapping_as::<usize>() * 8)
         }
         other => bail!("unknown NBT type {other}"),
     }
@@ -280,22 +291,25 @@ fn read_paletted(
     };
 
     if bits_per_entry == 0 {
-        let value = r.var_int()? as u16;
+        let value = (r.var_int()?).wrapping_as::<u16>();
         out.fill(value);
         return Ok(wanted(value));
     }
 
     if bits_per_entry <= indirect_max_bits {
-        let palette_len = r.var_int()? as usize;
+        let palette_len = (r.var_int()?).wrapping_as::<usize>();
         if palette_len > MAX_PALETTE {
             bail!("palette of {palette_len} entries");
         }
         let mut palette = [0u16; MAX_PALETTE];
         for entry in &mut palette[..palette_len] {
-            *entry = r.var_int()? as u16;
+            *entry = (r.var_int()?).wrapping_as::<u16>();
         }
         read_packed_indices(r, out, bits_per_entry.max(min_bits), |index| {
-            palette.get(index as usize).copied().unwrap_or(0)
+            palette
+                .get(index.wrapping_as::<usize>())
+                .copied()
+                .unwrap_or(0)
         })?;
         return Ok(palette[..palette_len].iter().any(|&id| wanted(id)));
     }
@@ -303,7 +317,12 @@ fn read_paletted(
     if bits_per_entry > GLOBAL_MAX_BITS {
         bail!("{bits_per_entry} bits per global palette entry");
     }
-    read_packed_indices(r, out, bits_per_entry, |id| id as u16)?;
+    read_packed_indices(
+        r,
+        out,
+        bits_per_entry,
+        miraculix::cast::Cast::wrapping_as::<u16>,
+    )?;
     Ok(true)
 }
 
@@ -317,9 +336,9 @@ fn read_packed_indices(
     let entries_per_long = 64 / bits_per_entry as usize;
     let mask: u64 = (1u64 << bits_per_entry) - 1;
     for chunk in out.chunks_mut(entries_per_long) {
-        let word = r.i64_be()? as u64;
+        let word = (r.i64_be()?).wrapping_as::<u64>();
         for (slot, value) in chunk.iter_mut().enumerate() {
-            *value = map((word >> (slot as u32 * bits_per_entry)) & mask);
+            *value = map((word >> (slot.wrapping_as::<u32>() * bits_per_entry)) & mask);
         }
     }
     Ok(())
@@ -358,14 +377,16 @@ mod tests {
         let mut body = Vec::new();
         write_var_int(&mut body, 2).unwrap();
         for (x, z, biome) in [(3i32, -2i32, 5), (-1, 4, 2)] {
-            body.extend_from_slice(&((i64::from(z) << 32) | i64::from(x as u32)).to_be_bytes());
+            body.extend_from_slice(
+                &((i64::from(z) << 32) | i64::from(x.wrapping_as::<u32>())).to_be_bytes(),
+            );
             let mut buffer = Vec::new();
             for s in 0..OVERWORLD_SECTIONS {
                 buffer.push(0);
                 let id = if biome == 5 && s == 1 { 7 } else { biome };
                 write_var_int(&mut buffer, id).unwrap();
             }
-            write_var_int(&mut body, buffer.len() as i32).unwrap();
+            write_var_int(&mut body, buffer.len().wrapping_as::<i32>()).unwrap();
             body.extend_from_slice(&buffer);
         }
         let columns = decode_biomes(&body, Height::OVERWORLD).unwrap();
@@ -419,7 +440,7 @@ mod tests {
         body.extend_from_slice(&3i32.to_be_bytes());
         body.extend_from_slice(&(-2i32).to_be_bytes());
         write_var_int(&mut body, 0).unwrap();
-        write_var_int(&mut body, data.len() as i32).unwrap();
+        write_var_int(&mut body, data.len().wrapping_as::<i32>()).unwrap();
         body.extend_from_slice(&data);
         body
     }
@@ -459,7 +480,7 @@ mod tests {
     fn write_section(data: &mut Vec<u8>, bits: u32, blocks: &[u16; BLOCKS_PER_SECTION]) {
         data.extend_from_slice(&0i16.to_be_bytes());
         data.extend_from_slice(&0i16.to_be_bytes());
-        data.push(bits as u8);
+        data.push(bits.wrapping_as::<u8>());
         let indices: Vec<u64> = if bits == 0 {
             write_var_int(data, i32::from(blocks[0])).unwrap();
             Vec::new()
@@ -467,7 +488,7 @@ mod tests {
             let mut palette: Vec<u16> = blocks.to_vec();
             palette.sort_unstable();
             palette.dedup();
-            write_var_int(data, palette.len() as i32).unwrap();
+            write_var_int(data, palette.len().wrapping_as::<i32>()).unwrap();
             for &id in &palette {
                 write_var_int(data, i32::from(id)).unwrap();
             }
@@ -482,7 +503,7 @@ mod tests {
                 let word: u64 = chunk
                     .iter()
                     .enumerate()
-                    .map(|(slot, &v)| v << (slot as u32 * bits))
+                    .map(|(slot, &v)| v << (slot.wrapping_as::<u32>() * bits))
                     .sum();
                 data.extend_from_slice(&word.to_be_bytes());
             }
@@ -505,7 +526,6 @@ mod tests {
         sections[4].fill(stone);
         let bits = |s: usize| match s {
             0 | 1 => 4,
-            2 | 4 => 0,
             3 => 15,
             _ => 0,
         };
@@ -517,7 +537,7 @@ mod tests {
         body.extend_from_slice(&5i32.to_be_bytes());
         body.extend_from_slice(&7i32.to_be_bytes());
         write_var_int(&mut body, 0).unwrap();
-        write_var_int(&mut body, data.len() as i32).unwrap();
+        write_var_int(&mut body, data.len().wrapping_as::<i32>()).unwrap();
         body.extend_from_slice(&data);
 
         let chunk = decode(&body, Height::OVERWORLD).unwrap();
@@ -544,7 +564,7 @@ mod tests {
         let mut body = Vec::new();
         body.extend_from_slice(&[0; 8]);
         write_var_int(&mut body, 0).unwrap();
-        write_var_int(&mut body, data.len() as i32).unwrap();
+        write_var_int(&mut body, data.len().wrapping_as::<i32>()).unwrap();
         body.extend_from_slice(&data);
         let chunk = decode(&body, Height::OVERWORLD).unwrap();
         assert_eq!(&*chunk.sections[0].to_array(), &blocks);
@@ -564,14 +584,14 @@ mod tests {
             bytes.extend_from_slice(&word.to_le_bytes());
         }
         let trimmed = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-        write_var_int(out, trimmed as i32).unwrap();
+        write_var_int(out, trimmed.wrapping_as::<i32>()).unwrap();
         out.extend_from_slice(&bytes[..trimmed]);
     }
 
     fn write_layers(out: &mut Vec<u8>, layers: &[&[u8]]) {
-        write_var_int(out, layers.len() as i32).unwrap();
+        write_var_int(out, layers.len().wrapping_as::<i32>()).unwrap();
         for layer in layers {
-            write_var_int(out, layer.len() as i32).unwrap();
+            write_var_int(out, layer.len().wrapping_as::<i32>()).unwrap();
             out.extend_from_slice(layer);
         }
     }

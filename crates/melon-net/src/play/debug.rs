@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use miraculix::cast::Cast;
 
 /// How many of each unresolved packet are written out in full.
 const SHOWN: u32 = 3;
@@ -222,10 +223,12 @@ fn start_capture(path: &Path) -> Result<Capture> {
 
 /// One packet.
 fn record(capture: &mut Capture, pid: i32, body: &[u8]) -> std::io::Result<()> {
-    let millis = capture.start.elapsed().as_millis() as u32;
+    let millis = capture.start.elapsed().as_millis().wrapping_as::<u32>();
     capture.out.write_all(&millis.to_be_bytes())?;
     capture.out.write_all(&pid.to_be_bytes())?;
-    capture.out.write_all(&(body.len() as u32).to_be_bytes())?;
+    capture
+        .out
+        .write_all(&(body.len().wrapping_as::<u32>()).to_be_bytes())?;
     capture.out.write_all(body)?;
     capture.out.flush()
 }
@@ -254,6 +257,10 @@ fn read_capture(path: &Path) -> Result<Vec<(u32, i32, Vec<u8>)>> {
 }
 
 /// `melon --packets <file>`.
+///
+/// # Errors
+///
+/// When the capture can't be read.
 pub fn replay(path: &Path) -> Result<()> {
     let packets = read_capture(path)?;
     let spec = std::env::var("MELON_PACKET_DEBUG").unwrap_or_else(|_| "unresolved".into());

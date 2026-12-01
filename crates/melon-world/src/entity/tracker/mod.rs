@@ -30,6 +30,7 @@ use crate::level::Level;
 use crate::physics::{self, Aabb};
 use crate::player::hands::{Hand, SwingState};
 use melon_core::math::wrap_degrees;
+use miraculix::cast::Cast;
 
 mod drive;
 mod entities;
@@ -550,7 +551,8 @@ impl ClientEntity {
                     self.rabbit.jump();
                 }
                 if self.kind == EntityKind::Warden {
-                    self.warden.event(event, &mut self.anim, self.age as i32);
+                    self.warden
+                        .event(event, &mut self.anim, self.age.wrapping_as::<i32>());
                 }
                 if self.kind == EntityKind::IronGolem {
                     match event {
@@ -564,7 +566,7 @@ impl ClientEntity {
             EntityPacket::Leash { holder, .. } => self.leash_holder = holder,
             EntityPacket::Attributes { values, .. } => {
                 for (attribute, value) in values {
-                    let value = value as f32;
+                    let value = value.nearest_as::<f32>();
                     if attribute == crate::entity::wire::ATTRIBUTE_MAX_HEALTH {
                         self.max_health = value;
                     } else if attribute == crate::entity::wire::ATTRIBUTE_MOVEMENT_SPEED {
@@ -606,7 +608,7 @@ fn type_attr(ty: &EntityType, id: i32, fallback: f32) -> f32 {
     ty.attributes
         .iter()
         .find(|(a, _)| a.id as i32 == id)
-        .map_or(fallback, |(_, v)| *v as f32)
+        .map_or(fallback, |(_, v)| (*v).nearest_as::<f32>())
 }
 
 /// `Entity.isPickable`.
@@ -623,5 +625,5 @@ fn pickable(ty: &EntityType) -> bool {
 fn bob_offset(uuid: uuid::Uuid) -> f32 {
     let (hi, lo) = uuid.as_u64_pair();
     let bits = (hi ^ lo.rotate_left(17)) >> 40;
-    bits as f32 / (1u64 << 24) as f32 * std::f32::consts::TAU
+    bits.nearest_as::<f32>() / (1u64 << 24).nearest_as::<f32>() * std::f32::consts::TAU
 }

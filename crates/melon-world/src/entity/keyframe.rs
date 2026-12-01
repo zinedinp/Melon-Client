@@ -3,6 +3,7 @@
 use glam::Vec3;
 
 use super::model::{Model, ModelPose, PartId};
+use miraculix::cast::Cast;
 
 /// What a channel moves (`AnimationChannel.Targets`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,13 +133,15 @@ pub(crate) const fn pos_vec(x: f32, y: f32, z: f32) -> Vec3 {
 
 /// `KeyframeAnimations.degreeVec`.
 pub(crate) const fn degree_vec(x: f32, y: f32, z: f32) -> Vec3 {
-    const RADIANS: f32 = (melon_core::math::angle::double::PI / 180.0) as f32;
+    // `(float)(Math.PI / 180.0)`, the same bits as `Mth.DEG_TO_RAD`.
+    const RADIANS: f32 = melon_core::math::DEG_TO_RAD;
     Vec3::new(x * RADIANS, y * RADIANS, z * RADIANS)
 }
 
 /// `KeyframeAnimations.scaleVec`: the offset from a scale of 1.
 pub(crate) const fn scale_vec(x: f64, y: f64, z: f64) -> Vec3 {
-    Vec3::new((x - 1.0) as f32, (y - 1.0) as f32, (z - 1.0) as f32)
+    use melon_core::math::narrow;
+    Vec3::new(narrow(x - 1.0), narrow(y - 1.0), narrow(z - 1.0))
 }
 
 /// `Mth.catmullrom`.
@@ -221,7 +224,7 @@ impl AnimationState {
     /// `getTimeInMillis`, if it runs.
     pub(crate) fn time_in_millis(&self, age_in_ticks: f32) -> Option<i64> {
         self.start_tick
-            .map(|start| ((age_in_ticks - start as f32) * 50.0) as i64)
+            .map(|start| ((age_in_ticks - start.nearest_as::<f32>()) * 50.0) as i64)
     }
 }
 
@@ -373,7 +376,7 @@ impl KeyframeAnimation {
         speed_factor: f32,
         scale_factor: f32,
     ) {
-        let millis = (walk_position * 50.0 * speed_factor) as i64;
+        let millis = (walk_position * 50.0 * speed_factor).saturating_as::<i64>();
         self.apply(pose, millis, (walk_speed * scale_factor).min(1.0));
     }
 
@@ -402,7 +405,7 @@ impl KeyframeAnimation {
 
 /// `getElapsedSeconds`: a loop starts over at its length.
 fn elapsed_seconds(definition: &AnimationDefinition, millis: i64) -> f32 {
-    let seconds = millis as f32 / 1000.0;
+    let seconds = millis.nearest_as::<f32>() / 1000.0;
     if definition.looping {
         seconds % definition.length_in_seconds
     } else {

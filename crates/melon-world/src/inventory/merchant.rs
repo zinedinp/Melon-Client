@@ -1,5 +1,6 @@
 //! A villager's or wandering trader's offers, as `ClientboundMerchantOffersPacket`
 
+use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
 
 /// `MerchantOffer`.
@@ -23,12 +24,13 @@ impl Offer {
     /// `getCostA`.
     pub fn cost_a(&self) -> ItemStack {
         let base = i32::from(self.base_cost_a.item_count);
-        let demand = (base as f32 * self.demand as f32 * self.price_multiplier)
-            .floor()
-            .max(0.0) as i32;
+        let demand =
+            (base.nearest_as::<f32>() * self.demand.nearest_as::<f32>() * self.price_multiplier)
+                .floor()
+                .max(0.0) as i32;
         let max = i32::from(self.base_cost_a.get_max_stack_size());
         let count = (base + demand + self.special_price_diff).clamp(1, max);
-        self.base_cost_a.copy_with_count(count as u8)
+        self.base_cost_a.copy_with_count(count.wrapping_as::<u8>())
     }
 }
 
@@ -50,7 +52,7 @@ const LEVEL_XP: [i32; 5] = [0, 10, 70, 150, 250];
 /// `VillagerData.getMinXpPerLevel`; nothing past the top level.
 pub fn min_xp(level: i32) -> i32 {
     if can_level_up(level) {
-        LEVEL_XP[(level - 1) as usize]
+        LEVEL_XP[(level - 1).wrapping_as::<usize>()]
     } else {
         0
     }
@@ -59,7 +61,7 @@ pub fn min_xp(level: i32) -> i32 {
 /// `VillagerData.getMaxXpPerLevel`: where the next level starts.
 pub fn max_xp(level: i32) -> i32 {
     if can_level_up(level) {
-        LEVEL_XP[level as usize]
+        LEVEL_XP[level.wrapping_as::<usize>()]
     } else {
         0
     }

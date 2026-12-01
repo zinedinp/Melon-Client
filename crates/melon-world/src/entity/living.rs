@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 
 use melon_core::math::angle::Rotation;
 use melon_core::math::wrap_degrees;
+use miraculix::cast::Cast;
 
 /// How a swimming body is laid down.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -243,7 +244,8 @@ impl BodyRotation {
         } else {
             self.head_stable_time += 1;
             if self.head_stable_time > 10 {
-                let fraction = ((self.head_stable_time - 10) as f32 / 10.0).clamp(0.0, 1.0);
+                let fraction =
+                    ((self.head_stable_time - 10).nearest_as::<f32>() / 10.0).clamp(0.0, 1.0);
                 *body = rotate_if_necessary(*body, *head, Self::MAX_HEAD * (1.0 - fraction));
             }
         }

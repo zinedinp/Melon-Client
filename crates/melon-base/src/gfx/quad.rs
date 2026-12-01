@@ -1,4 +1,5 @@
 use super::TextureId;
+use miraculix::cast::Cast;
 
 /// 2D affine (scale, rotate, translate). Splash text is the only rotated draw.
 #[derive(Clone, Copy)]
@@ -10,10 +11,11 @@ pub struct Transform2D {
 }
 
 impl Transform2D {
-    pub fn apply(&self, p: [f32; 2]) -> [f32; 2] {
+    #[must_use]
+    pub fn apply(&self, point: [f32; 2]) -> [f32; 2] {
         let (s, c) = self.sin_cos;
-        let x = p[0] * self.scale;
-        let y = p[1] * self.scale;
+        let x = point[0] * self.scale;
+        let y = point[1] * self.scale;
         [
             x * c - y * s + self.translate[0],
             x * s + y * c + self.translate[1],
@@ -37,7 +39,7 @@ unsafe impl numerobis::elem::Pod for Vertex {}
 /// `0..=1` as a byte, rounded to the nearest; `+ 0.5` and a cast, as x86-64
 /// has no inline `round` before SSE4.1.
 fn unorm8(color: [f32; 4]) -> [u8; 4] {
-    color.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+    color.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5).saturating_as::<u8>())
 }
 
 /// Which blend function a draw call wants. Vanilla picks a `RenderPipeline`
@@ -71,6 +73,7 @@ pub enum Program {
 impl Program {
     pub const ALL: [Program; 3] = [Program::Sprite, Program::Fill, Program::Text];
 
+    #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
@@ -109,6 +112,7 @@ fn rect_uvs([u0, v0, u1, v1]: [f32; 4]) -> [[f32; 2]; 4] {
 }
 
 impl DrawList {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             vertices: Vec::new(),
@@ -137,6 +141,7 @@ impl DrawList {
     }
 
     /// Where the next vertex goes, for [`Self::scale_since`].
+    #[must_use]
     pub fn vertices_len(&self) -> usize {
         self.vertices.len()
     }
@@ -161,6 +166,7 @@ impl DrawList {
     }
 
     /// The clip rectangle in force, to restore after a nested one.
+    #[must_use]
     pub fn scissor(&self) -> Option<[f32; 4]> {
         self.current_scissor
     }
@@ -210,7 +216,7 @@ impl DrawList {
         colors: [[u8; 4]; 4],
         program: Program,
     ) {
-        let first = (self.vertices.len() / 4 * 6) as u32;
+        let first = (self.vertices.len() / 4 * 6).wrapping_as::<u32>();
         let vertex = |i: usize| Vertex {
             pos: corners[i],
             uv: uvs[i],

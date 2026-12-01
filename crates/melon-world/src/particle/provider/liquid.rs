@@ -2,6 +2,7 @@
 
 use super::smoke::{AshSmoke, ash_smoke};
 use super::*;
+use miraculix::cast::Cast;
 
 /// `BubbleColumnUp`.
 pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -17,7 +18,7 @@ pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Option<Particle>
     let mut drift =
         |a: f64| a * f64::from(0.2f32) + f64::from((rng.next_float() * 2.0 - 1.0) * 0.02);
     p.vel = DVec3::new(drift(aux.x), drift(aux.y), drift(aux.z));
-    p.lifetime = (40.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (40.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::InWater;
     Some(p)
 }
@@ -28,7 +29,7 @@ pub(super) fn current_down(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = uv;
-    p.lifetime = (rng.next_float() * 60.0) as i32 + 30;
+    p.lifetime = (rng.next_float() * 60.0).saturating_as::<i32>() + 30;
     p.physics = false;
     p.vel = DVec3::new(0.0, -0.05, 0.0);
     p.width = 0.02;
@@ -49,7 +50,7 @@ pub(super) fn bubble(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size *= rng.next_float() * 0.6 + 0.2;
     let mut drift = |a: f64| a * 0.2 + f64::from((rng.next_float() * 2.0 - 1.0) * 0.02);
     p.vel = DVec3::new(drift(aux.x), drift(aux.y), drift(aux.z));
-    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::Bubble;
     Some(p)
 }
@@ -82,7 +83,7 @@ pub(super) fn lava(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel *= f64::from(0.8f32);
     p.vel.y = f64::from(rng.next_float() * 0.4 + 0.05);
     p.quad_size *= rng.next_float() * 2.0 + 0.2;
-    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.look.size = SizeCurve::Lava;
     p.look.glow = Glow::Block;
     p.behavior = Behavior::Lava;
@@ -100,7 +101,7 @@ pub(super) fn rain(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.width = 0.01;
     p.height = 0.01;
     p.gravity = 0.06;
-    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::WaterDrop;
     if kind == P::Splash {
         p.gravity = 0.04;
@@ -122,7 +123,7 @@ pub(super) fn squid_ink(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     } else {
         [0.0; 3]
     });
-    p.lifetime = (p.quad_size * 12.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (p.quad_size * 12.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.physics = false;
     p.vel = aux;
     p.look.animated = true;
@@ -196,8 +197,8 @@ pub(super) fn geyser_base(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     let mut off = |spread: f32| f64::from((rng.next_float() - 0.5) * spread);
     let at = pos + DVec3::new(off(0.5), off(0.5) + f64::from(0.2f32), off(0.5));
-    let burst = impulse + 0.25 * water_blocks as f32;
-    let size = 3.0 + 0.125 * water_blocks as f32;
+    let burst = impulse + 0.25 * water_blocks.nearest_as::<f32>();
+    let size = 3.0 + 0.125 * water_blocks.nearest_as::<f32>();
     let mut p = ash_smoke(
         kind,
         at,
@@ -215,7 +216,7 @@ pub(super) fn geyser_base(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.friction = 0.725;
     p.set_rgb([1.0; 3]);
     p.vel.y = p.vel.y.abs();
-    p.lifetime = (25.0 * (0.8 + 0.2 * rng.next_float())) as i32;
+    p.lifetime = (25.0 * (0.8 + 0.2 * rng.next_float())).saturating_as::<i32>();
     Some(p)
 }
 
@@ -244,16 +245,16 @@ pub(super) fn geyser_plume(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         (rng.next_float() - 0.5) * 0.2,
     ];
     p.friction = 1.0;
-    let propulsion = if water_blocks == 1 { 1.5 } else { 1.0 } * height as f32 * 1.45;
+    let propulsion = if water_blocks == 1 { 1.5 } else { 1.0 } * height.nearest_as::<f32>() * 1.45;
     p.gravity = -propulsion;
     let randomized = p.quad_size * 0.75;
-    let min_size = randomized * (2.0 + height as f32 / 8.0);
-    let max_size = randomized * (3.0 + height as f32 / 8.0);
+    let min_size = randomized * (2.0 + height.nearest_as::<f32>() / 8.0);
+    let max_size = randomized * (3.0 + height.nearest_as::<f32>() / 8.0);
     p.quad_size = min_size;
     p.look.animated = true;
     p.behavior = Behavior::GeyserPlume(Plume {
         start_y: p.pos().y,
-        height: height as f32,
+        height: height.nearest_as::<f32>(),
         propulsion,
         spray,
         min_size,
@@ -278,7 +279,7 @@ pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel.z *= f64::from(0.3f32);
     p.width = 0.01;
     p.height = 0.01;
-    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.gravity = 0.0;
     p.vel = aux;
     p.look.uv = ctx.sprites.at_age(kind, p.age, p.lifetime);
@@ -299,8 +300,11 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
     p.gravity = 0.06;
     let water = Some(FluidKind::Water);
     let lava = Some(FluidKind::Lava);
-    let fall_and_land = |rng: &mut JavaRandom| (64.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
-    let land = |rng: &mut JavaRandom, of: f32| (of / (rng.next_float() * 0.8 + 0.2)) as i32;
+    let fall_and_land =
+        |rng: &mut JavaRandom| (64.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
+    let land = |rng: &mut JavaRandom, of: f32| {
+        (of / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>()
+    };
     let (fluid, stage, next, cooling, rgb) = match kind {
         P::DrippingWater => (water, DripStage::Hang, Some(P::FallingWater), false, WATER),
         P::FallingWater => (water, DripStage::FallAndLand, Some(P::Splash), false, WATER),
@@ -390,7 +394,7 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
             p.gravity = 0.007;
         }
         P::FallingSporeBlossom => {
-            p.lifetime = (64.0 / lerp(rng.next_float(), 0.1, 0.9)) as i32;
+            p.lifetime = (64.0 / lerp(rng.next_float(), 0.1, 0.9)).saturating_as::<i32>();
             p.gravity = 0.005;
         }
         P::FallingObsidianTear => p.gravity = 0.01,

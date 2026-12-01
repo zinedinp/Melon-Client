@@ -1,4 +1,4 @@
-//! Microsoft OAuth2 device-code flow (RFC 8628). Access token feeds [`crate::auth::xbox`].
+//! Microsoft `OAuth2` device-code flow (RFC 8628). Access token feeds [`crate::auth::xbox`].
 
 use anyhow::{Context, bail};
 use serde::Deserialize;

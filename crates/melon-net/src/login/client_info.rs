@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use melon_protocol::{packet, varint};
+use melon_settings::options::ChatToggle;
 use melon_world::entity::player::{Arm, ShownParts};
 use std::io::Write;
 
@@ -39,12 +40,13 @@ impl Default for ClientInfo {
 
 impl ClientInfo {
     /// What the server is told about these options.
+    #[must_use]
     pub fn from_config(config: &melon_settings::options::Config) -> Self {
         Self {
             language: config.lang.code().to_owned(),
             view_distance: config.render_distance,
             chat_visibility: config.chat.visibility as u8,
-            chat_colors: config.chat.colors,
+            chat_colors: config.chat.toggles.on(ChatToggle::Colors),
             model_parts: config.model_parts,
             main_hand: config.main_hand,
             particle_status: config.particles.id(),
@@ -53,6 +55,10 @@ impl ClientInfo {
 }
 
 /// `ClientInformation`'s fields, the same in configuration and play.
+///
+/// # Errors
+///
+/// When `buf` can't take the fields (it can: it's memory).
 pub fn write_client_information(buf: &mut Vec<u8>, info: &ClientInfo) -> Result<()> {
     packet::write_string(buf, &info.language)?;
     buf.write_all(&[info.view_distance])?;

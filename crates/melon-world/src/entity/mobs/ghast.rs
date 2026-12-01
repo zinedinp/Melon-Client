@@ -6,6 +6,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::java_random::JavaRandom;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `MeshTransformer.scaling(4.5)`.
 pub(crate) const SCALE: f32 = 4.5;
@@ -46,8 +47,8 @@ pub fn layer() -> LayerDefinition {
     );
     let mut random = JavaRandom::with_seed(1660);
     for i in 0..TENTACLES {
-        let (column, row) = ((i % 3) as f32, (i / 3) as f32);
-        let x = ((column - (i / 3 % 2) as f32 * 0.5 + 0.25) / 2.0 * 2.0 - 1.0) * 5.0;
+        let (column, row) = ((i % 3).nearest_as::<f32>(), (i / 3).nearest_as::<f32>());
+        let x = ((column - (i / 3 % 2).nearest_as::<f32>() * 0.5 + 0.25) / 2.0 * 2.0 - 1.0) * 5.0;
         let z = (row / 2.0 * 2.0 - 1.0) * 5.0;
         let length = random.next_int(7) + 8;
         root.add_or_replace_child(
@@ -55,7 +56,7 @@ pub fn layer() -> LayerDefinition {
             vec![Cube::new(
                 (0.0, 0.0),
                 (-1.0, 0.0, -1.0),
-                (2.0, length as f32, 2.0),
+                (2.0, length.nearest_as::<f32>(), 2.0),
             )],
             Pose::offset(x, 24.6, z),
         );
@@ -214,7 +215,7 @@ pub(crate) fn harness_setup_anim(
 fn sway(tentacles: &[PartId; TENTACLES], pose: &mut ModelPose, state: &LivingRenderState) {
     for (i, tentacle) in tentacles.iter().enumerate() {
         pose[*tentacle].pose.rotation.x =
-            0.2 * angle::sin(state.age_in_ticks * 0.3 + i as f32) + 0.4;
+            0.2 * angle::sin(state.age_in_ticks * 0.3 + i.nearest_as::<f32>()) + 0.4;
     }
 }
 

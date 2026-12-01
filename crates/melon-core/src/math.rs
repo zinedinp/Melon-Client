@@ -1,5 +1,7 @@
 //! Vanilla `Mth` and `SectionPos` helpers.
 
+use miraculix::cast::Cast;
+
 pub mod angle;
 pub mod bytes;
 pub mod euler;
@@ -19,11 +21,19 @@ pub use std::f32::consts::SQRT_2;
 
 pub use angle::{DEG_TO_RAD, RAD_TO_DEG, cos, sin, sin_cos_deg as sin_cos_degrees, wrap_degrees};
 
+/// `f64` to the nearest `f32`, as Java's `(float)`: for `const` code, where
+/// `miraculix::cast`'s methods can't run.
+#[must_use]
+pub const fn narrow(x: f64) -> f32 {
+    x as f32
+}
+
 /// Vanilla's packed `0xAARRGGBB` colours (`ARGB`, the ints the decomp
 /// spells colours as) as `0..1` channels, red first.
+#[must_use]
 pub const fn argb(color: u32) -> [f32; 4] {
     const fn channel(color: u32, shift: u32) -> f32 {
-        ((color >> shift) & 0xFF) as f32 / 255.0
+        color.to_le_bytes()[(shift / 8) as usize] as f32 / 255.0
     }
     [
         channel(color, 16),
@@ -38,18 +48,21 @@ pub const SECTION_SIZE: i32 = 16;
 
 /// `SectionPos.blockToSectionCoord`.
 #[inline]
+#[must_use]
 pub const fn section_coord(block: i32) -> i32 {
     block >> 4
 }
 
 /// `SectionPos.sectionRelative`.
 #[inline]
+#[must_use]
 pub const fn section_relative(block: i32) -> i32 {
     block & 15
 }
 
 /// `SectionPos.sectionToBlockCoord`: a section's lowest block coordinate.
 #[inline]
+#[must_use]
 pub const fn section_to_block(section: i32) -> i32 {
     section << 4
 }
@@ -101,7 +114,7 @@ impl std::hash::Hasher for ChunkHasher {
 
     #[inline]
     fn write_i32(&mut self, n: i32) {
-        self.add(u64::from(n as u32));
+        self.add(u64::from(n.wrapping_as::<u32>()));
     }
 }
 

@@ -6,6 +6,7 @@ use pumpkin_data::painting_variant::PaintingVariant;
 
 use crate::geometry;
 use crate::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// `PaintingRenderer.BACK_SPRITE_LOCATION`, on the paintings atlas.
 pub const BACK_TEXTURE: &str = "minecraft:painting/back";
@@ -42,20 +43,27 @@ fn horizontal(direction: i32) -> Option<i32> {
 /// `extractRenderState`: the block each segment takes its light from,
 /// by `segment_x + segment_y * width`.
 pub fn light_blocks(variant: PaintingVariant, direction: i32, center: DVec3) -> Vec<IVec3> {
-    let (w, h) = (variant.width() as i32, variant.height() as i32);
+    let (w, h) = (
+        variant.width().wrapping_as::<i32>(),
+        variant.height().wrapping_as::<i32>(),
+    );
     let (offset_x, offset_y) = (-w as f64 / 2.0, -h as f64 / 2.0);
     let block = center.floor().as_ivec3();
-    let mut out = Vec::with_capacity((w * h) as usize);
+    let mut out = Vec::with_capacity((w * h).wrapping_as::<usize>());
     for segment_y in 0..h {
         for segment_x in 0..w {
             let sx = f64::from(segment_x) + offset_x + 0.5;
             let sy = f64::from(segment_y) + offset_y + 0.5;
-            let mut at = IVec3::new(block.x, (center.y + sy).floor() as i32, block.z);
+            let mut at = IVec3::new(
+                block.x,
+                (center.y + sy).floor().saturating_as::<i32>(),
+                block.z,
+            );
             match direction {
-                2 => at.x = (center.x + sx).floor() as i32,
-                4 => at.z = (center.z - sx).floor() as i32,
-                3 => at.x = (center.x - sx).floor() as i32,
-                5 => at.z = (center.z + sx).floor() as i32,
+                2 => at.x = (center.x + sx).floor().saturating_as::<i32>(),
+                4 => at.z = (center.z - sx).floor().saturating_as::<i32>(),
+                3 => at.x = (center.x - sx).floor().saturating_as::<i32>(),
+                5 => at.z = (center.z + sx).floor().saturating_as::<i32>(),
                 _ => {}
             }
             out.push(at);
@@ -74,10 +82,16 @@ pub fn quads(
     lights: &[[u8; 2]],
 ) -> Option<(Vec<WorldVertex>, Vec<WorldVertex>)> {
     let d2 = horizontal(direction)?;
-    let (w, h) = (variant.width() as i32, variant.height() as i32);
-    let turn = glam::Quat::from_rotation_y(((180 - d2 * 90) as f32).to_radians());
+    let (w, h) = (
+        variant.width().wrapping_as::<i32>(),
+        variant.height().wrapping_as::<i32>(),
+    );
+    let turn = glam::Quat::from_rotation_y(((180 - d2 * 90).nearest_as::<f32>()).to_radians());
     let at = (center - origin.as_dvec3()).as_vec3();
-    let (offset_x, offset_y) = (-w as f32 / 2.0, -h as f32 / 2.0);
+    let (offset_x, offset_y) = (
+        (-w).nearest_as::<f32>() / 2.0,
+        (-h).nearest_as::<f32>() / 2.0,
+    );
     let mut front = Vec::new();
     let mut back = Vec::new();
     let push = |out: &mut Vec<WorldVertex>,
@@ -95,22 +109,22 @@ pub fn quads(
             vertex.light = [light[0] * 16, light[1] * 16];
         }
     };
-    let (du, dv) = (1.0 / w as f32, 1.0 / h as f32);
+    let (du, dv) = (1.0 / w.nearest_as::<f32>(), 1.0 / h.nearest_as::<f32>());
     let z = HALF_DEPTH;
     for segment_x in 0..w {
         for segment_y in 0..h {
-            let x0 = offset_x + (segment_x + 1) as f32;
-            let x1 = offset_x + segment_x as f32;
-            let y0 = offset_y + (segment_y + 1) as f32;
-            let y1 = offset_y + segment_y as f32;
+            let x0 = offset_x + (segment_x + 1).nearest_as::<f32>();
+            let x1 = offset_x + segment_x.nearest_as::<f32>();
+            let y0 = offset_y + (segment_y + 1).nearest_as::<f32>();
+            let y1 = offset_y + segment_y.nearest_as::<f32>();
             let light = lights
-                .get((segment_x + segment_y * w) as usize)
+                .get((segment_x + segment_y * w).wrapping_as::<usize>())
                 .copied()
                 .unwrap_or([0, 15]);
-            let fu0 = du * (w - segment_x) as f32;
-            let fu1 = du * (w - (segment_x + 1)) as f32;
-            let fv0 = dv * (h - segment_y) as f32;
-            let fv1 = dv * (h - (segment_y + 1)) as f32;
+            let fu0 = du * (w - segment_x).nearest_as::<f32>();
+            let fu1 = du * (w - (segment_x + 1)).nearest_as::<f32>();
+            let fv0 = dv * (h - segment_y).nearest_as::<f32>();
+            let fv1 = dv * (h - (segment_y + 1)).nearest_as::<f32>();
             push(
                 &mut front,
                 [

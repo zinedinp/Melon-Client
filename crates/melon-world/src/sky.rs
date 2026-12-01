@@ -7,6 +7,7 @@ use crate::geometry;
 use crate::java_random::JavaRandom;
 use crate::mesh::WorldVertex;
 use melon_core::math::angle::{self, HALF_PI, PI, Rotation, TAU};
+use miraculix::cast::Cast;
 
 /// `SkyRenderer.SUN_HEIGHT` / `MOON_HEIGHT`.
 const BODY_HEIGHT: f32 = 100.0;
@@ -54,7 +55,7 @@ pub fn rotation_view(view: Mat4) -> Mat4 {
 pub fn sky_disc(y: f32) -> Vec<WorldVertex> {
     let x = y.signum() * SKY_DISC_RADIUS;
     let ring = |degrees: i32| {
-        let angle = (degrees as f32).to_radians();
+        let angle = (degrees.nearest_as::<f32>()).to_radians();
         [
             x * angle::cos(angle),
             y,
@@ -81,7 +82,7 @@ pub fn horizon(radius: f32) -> Vec<WorldVertex> {
     let top = radius * 16.0 / SKY_DISC_RADIUS;
     let bottom = -radius;
     let ring = |step: i32, y: f32| {
-        let angle = (step as f32 * 360.0 / SEGMENTS as f32).to_radians();
+        let angle = (step.nearest_as::<f32>() * 360.0 / SEGMENTS.nearest_as::<f32>()).to_radians();
         [radius * angle::cos(angle), y, radius * angle::sin(angle)]
     };
     let corner = |at: [f32; 3]| WorldVertex::new(at, [0.0, 0.0], [1.0; 3]);
@@ -114,7 +115,7 @@ pub fn sunrise_fan() -> Vec<WorldVertex> {
     };
     let center = at([0.0, 100.0, 0.0], 255);
     let ring = |i: usize| {
-        let angle = i as f32 * TAU / STEPS as f32;
+        let angle = i.nearest_as::<f32>() * TAU / STEPS.nearest_as::<f32>();
         at(
             [
                 angle::sin(angle) * SUNRISE_RADIUS,
@@ -159,7 +160,8 @@ pub fn end_sky_box() -> Vec<WorldVertex> {
     for pose in face_poses {
         for tx in 0..TILES {
             for tz in 0..TILES {
-                let x = |i: usize| -100.0 + 200.0 * i as f32 / TILES as f32;
+                let x =
+                    |i: usize| -100.0 + 200.0 * i.nearest_as::<f32>() / TILES.nearest_as::<f32>();
                 let (x0, x1, z0, z1) = (x(tx), x(tx + 1), x(tz), x(tz + 1));
                 for (px, pz, u, v) in [
                     (x0, z0, 0.0, 0.0),

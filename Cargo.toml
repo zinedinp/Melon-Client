@@ -44,7 +44,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
 majestix-vk = "^0.4.5"
-miraculix = "^0.7.1"
+miraculix = "^0.7.2"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
 numerobis = { version = "^0.8.0", default-features = false, features = ["vulkan"] }

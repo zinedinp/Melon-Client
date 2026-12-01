@@ -21,7 +21,7 @@ pub use melon_world::entity::wire::{
     FLAG_ON_FIRE, LIVING_OFF_HAND, LIVING_USING_ITEM, MoveEntity, NAUSEA_ID, SetPosition, relative,
 };
 pub use serverbound::{
-    PlayerAction, PlayerCommand, PlayerInput, write_container_click, write_creative_slot,
+    InputKey, PlayerAction, PlayerCommand, PlayerInput, write_container_click, write_creative_slot,
 };
 
 pub mod id {

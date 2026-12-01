@@ -9,6 +9,10 @@ use crate::packet::Reader;
 
 impl Reader<'_> {
     /// `ItemStack.OPTIONAL_STREAM_CODEC`, through Pumpkin's decoder.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the stack is malformed.
     pub fn item_stack(&mut self) -> Result<ItemStack> {
         ItemStackSerializer::read(self.remaining())
             .map(ItemStackSerializer::to_stack)
@@ -16,6 +20,10 @@ impl Reader<'_> {
     }
 
     /// `Item.STREAM_CODEC`: the item's registry number.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the number names no item.
     pub fn item_by_id(&mut self) -> Result<&'static Item> {
         let id = self.var_int()?;
         match u16::try_from(id).ok().and_then(Item::from_id) {
@@ -25,6 +33,10 @@ impl Reader<'_> {
     }
 
     /// `ItemStackTemplate.STREAM_CODEC`.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the number names no item.
     pub fn item_template(&mut self) -> Result<ItemStack> {
         let item = self.var_int()?;
         let count = self.var_int()?;

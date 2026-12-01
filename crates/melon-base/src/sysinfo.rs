@@ -1,10 +1,12 @@
 //! General facts about the machine for logs and bug reports. Nothing about the user: paths that
 //! lie in the home folder are shown from `~`.
 
+use miraculix::cast::Cast;
 use std::path::Path;
 
 /// The operating system, e.g. "Windows 11 Pro 24H2 (build 26100.2605)" or
 /// "Arch Linux, kernel 6.11.5-arch1-1".
+#[must_use]
 pub fn os() -> String {
     #[cfg(windows)]
     {
@@ -17,12 +19,8 @@ pub fn os() -> String {
         if build >= 22000 {
             name = name.replace("Windows 10", "Windows 11");
         }
-        let release = win::string(KEY, "DisplayVersion")
-            .map(|v| format!(" {v}"))
-            .unwrap_or_default();
-        let ubr = win::dword(KEY, "UBR")
-            .map(|u| format!(".{u}"))
-            .unwrap_or_default();
+        let release = win::string(KEY, "DisplayVersion").map_or_default(|v| format!(" {v}"));
+        let ubr = win::dword(KEY, "UBR").map_or_default(|u| format!(".{u}"));
         format!("{name}{release} (build {build}{ubr})")
     }
     #[cfg(target_os = "linux")]
@@ -47,6 +45,7 @@ pub fn os() -> String {
 }
 
 /// The CPU's name and how many threads it runs, e.g. "AMD Ryzen 7 5800X3D, 16 threads".
+#[must_use]
 pub fn cpu() -> String {
     #[cfg(windows)]
     let name = win::string(
@@ -76,6 +75,7 @@ pub fn cpu() -> String {
 }
 
 /// Installed memory, e.g. "31.9 GiB".
+#[must_use]
 pub fn memory() -> Option<String> {
     #[cfg(windows)]
     let bytes = win::total_memory();
@@ -95,11 +95,17 @@ pub fn memory() -> Option<String> {
         });
     #[cfg(not(any(windows, target_os = "linux")))]
     let bytes: Option<u64> = None;
-    bytes.map(|b| format!("{:.1} GiB", b as f64 / (1u64 << 30) as f64))
+    bytes.map(|b| {
+        format!(
+            "{:.1} GiB",
+            b.nearest_as::<f64>() / (1u64 << 30).nearest_as::<f64>()
+        )
+    })
 }
 
 /// The C and C++ runtimes a game binary would load, e.g. "glibc 2.40, libstdc++.so.6.0.33".
 /// On Windows Melon links them in, so this names a libstdc++ on PATH that could get in between.
+#[must_use]
 pub fn runtimes() -> String {
     #[cfg(windows)]
     {
@@ -151,6 +157,7 @@ pub fn runtimes() -> String {
 }
 
 /// The desktop session on Linux, e.g. "wayland, KDE"; nothing elsewhere.
+#[must_use]
 pub fn session() -> Option<String> {
     if !cfg!(target_os = "linux") {
         return None;
@@ -163,6 +170,7 @@ pub fn session() -> Option<String> {
 }
 
 /// `path` with the home folder written as `~`, so a log does not carry the user's name.
+#[must_use]
 pub fn home_relative(path: &Path) -> String {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     match home
@@ -176,11 +184,12 @@ pub fn home_relative(path: &Path) -> String {
 
 #[cfg(windows)]
 mod win {
+    use miraculix::cast::Cast;
     use std::ffi::c_void;
 
     type Hkey = isize;
     // (HKEY)(LONG)0x80000002, sign-extended.
-    const HKEY_LOCAL_MACHINE: Hkey = 0x8000_0002_u32 as i32 as isize;
+    const HKEY_LOCAL_MACHINE: Hkey = -0x7FFF_FFFE;
     const RRF_RT_REG_SZ: u32 = 0x2;
     const RRF_RT_REG_DWORD: u32 = 0x10;
 
@@ -219,7 +228,7 @@ mod win {
         s.encode_utf16().chain([0]).collect()
     }
 
-    /// A string value under HKEY_LOCAL_MACHINE.
+    /// A string value under `HKEY_LOCAL_MACHINE`.
     pub(super) fn string(key: &str, value: &str) -> Option<String> {
         let (key, value) = (wide(key), wide(value));
         let mut len = 0u32;
@@ -233,7 +242,7 @@ mod win {
                 flags,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &mut len,
+                &raw mut len,
             );
             if probe != 0 || len == 0 {
                 return None;
@@ -246,7 +255,7 @@ mod win {
                 flags,
                 std::ptr::null_mut(),
                 buf.as_mut_ptr().cast(),
-                &mut len,
+                &raw mut len,
             );
             if read != 0 {
                 return None;
@@ -256,7 +265,7 @@ mod win {
         }
     }
 
-    /// A DWORD value under HKEY_LOCAL_MACHINE.
+    /// A DWORD value under `HKEY_LOCAL_MACHINE`.
     pub(super) fn dword(key: &str, value: &str) -> Option<u32> {
         let (key, value) = (wide(key), wide(value));
         let (mut data, mut len) = (0u32, 4u32);
@@ -269,7 +278,7 @@ mod win {
                 RRF_RT_REG_DWORD,
                 std::ptr::null_mut(),
                 (&raw mut data).cast(),
-                &mut len,
+                &raw mut len,
             )
         };
         (read == 0).then_some(data)
@@ -278,7 +287,7 @@ mod win {
     /// Installed physical memory in bytes.
     pub(super) fn total_memory() -> Option<u64> {
         let mut status = MemoryStatusEx {
-            length: size_of::<MemoryStatusEx>() as u32,
+            length: (size_of::<MemoryStatusEx>()).wrapping_as::<u32>(),
             memory_load: 0,
             total_phys: 0,
             avail_phys: 0,
@@ -289,7 +298,7 @@ mod win {
             avail_extended_virtual: 0,
         };
         // SAFETY: `length` is set as the call requires.
-        (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.total_phys)
+        (unsafe { GlobalMemoryStatusEx(&raw mut status) } != 0).then_some(status.total_phys)
     }
 }
 

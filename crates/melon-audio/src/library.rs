@@ -1,5 +1,6 @@
 //! `sounds.json`.
 
+use miraculix::cast::Cast;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -59,7 +60,11 @@ fn plain(name: &str) -> &str {
 }
 
 fn number(value: &Value, key: &str, default: f64) -> f32 {
-    value.get(key).and_then(Value::as_f64).unwrap_or(default) as f32
+    value
+        .get(key)
+        .and_then(Value::as_f64)
+        .unwrap_or(default)
+        .nearest_as::<f32>()
 }
 
 impl SoundEvents {
@@ -175,7 +180,8 @@ impl SoundEvents {
         }
         let entries = self.events.get(event)?;
         let total: u32 = entries.iter().map(|e| e.weight).sum();
-        let mut target = (roll.clamp(0.0, 0.999_999) * total as f32) as u32;
+        let mut target =
+            (roll.clamp(0.0, 0.999_999) * total.nearest_as::<f32>()).saturating_as::<u32>();
         let entry = entries.iter().find(|e| {
             if target < e.weight {
                 true
@@ -204,11 +210,12 @@ fn parse_entry(value: &Value) -> Option<Entry> {
         ));
     }
     let name = plain(value.get("name")?.as_str()?);
-    let weight = value
+    let weight = (value
         .get("weight")
         .and_then(Value::as_u64)
         .unwrap_or(1)
-        .max(1) as u32;
+        .max(1))
+    .wrapping_as::<u32>();
     let (volume, pitch) = (number(value, "volume", 1.0), number(value, "pitch", 1.0));
     if value.get("type").and_then(Value::as_str) == Some("event") {
         return Some(Entry {

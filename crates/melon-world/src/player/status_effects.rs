@@ -1,5 +1,6 @@
 //! The status effects on the local player (vanilla `MobEffectInstance`s).
 
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::IDSetContent;
 use pumpkin_data::effect::{MobEffectCategory, StatusEffect};
 
@@ -150,7 +151,7 @@ impl ActiveEffects {
 
     /// The player's `MOVEMENT_SPEED` from the effects.
     pub fn speed_factor(&self) -> f32 {
-        let level = |id| self.get(id).map(|e| (e.amplifier + 1) as f32);
+        let level = |id| self.get(id).map(|e| (e.amplifier + 1).nearest_as::<f32>());
         let mut factor = 1.0;
         if let Some(l) = level(SPEED_ID) {
             factor *= 1.0 + 0.2 * l;

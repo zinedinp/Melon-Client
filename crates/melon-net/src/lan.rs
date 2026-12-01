@@ -41,6 +41,7 @@ pub(crate) fn parse_motd(ping: &str) -> String {
 }
 
 /// `LanServerPinger.parseAddress`: the port, if the ping is well formed.
+#[must_use]
 pub fn parse_address(ping: &str) -> Option<&str> {
     const END_MOTD: &str = "[/MOTD]";
     let end_motd = ping.find(END_MOTD)? + END_MOTD.len();

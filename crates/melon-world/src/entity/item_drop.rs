@@ -3,6 +3,7 @@
 use glam::Vec3;
 
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// A model flatter than this is stacked along Z (`submitMultipleFromCount`).
 pub(crate) const FLAT_DEPTH: f32 = 0.0625;
@@ -41,10 +42,14 @@ pub fn offsets(count: u8, depth: f32, seed: i64) -> Vec<Vec3> {
         }
     } else {
         let step = depth * 1.5;
-        let first = -(step * (copies - 1) as f32 / 2.0);
+        let first = -(step * (copies - 1).nearest_as::<f32>() / 2.0);
         out.push(Vec3::new(0.0, 0.0, first));
         for i in 1..copies {
-            out.push(Vec3::new(spread(0.5), spread(0.5), first + step * i as f32));
+            out.push(Vec3::new(
+                spread(0.5),
+                spread(0.5),
+                first + step * i.nearest_as::<f32>(),
+            ));
         }
     }
     out

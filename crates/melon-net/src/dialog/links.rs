@@ -68,6 +68,7 @@ pub struct ServerLink {
 
 impl ServerLink {
     /// `Entry.displayName`.
+    #[must_use]
     pub fn display_name(&self) -> Component {
         match &self.kind {
             Ok(known) => {
@@ -80,6 +81,10 @@ impl ServerLink {
 
 /// `ClientboundServerLinksPacket`, with `handleServerLinks`' check: links
 /// that are not http(s) are dropped.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn read(body: &[u8]) -> Result<Vec<ServerLink>> {
     let mut r = Reader::new(body);
     let count = r.list_count()?;

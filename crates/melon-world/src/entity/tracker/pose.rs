@@ -1,6 +1,7 @@
 //! What a tracked entity looks like this frame.
 
 use super::*;
+use miraculix::cast::Cast;
 
 impl ClientEntity {
     pub fn pos(&self, partial: f32) -> DVec3 {
@@ -43,7 +44,7 @@ impl ClientEntity {
         if self.kind.is_cube() {
             // `AbstractCubeMob.getDefaultDimensions`: by size alone, a baby
             // sulfur cube is simply size 1.
-            self.appearance.size as f32
+            self.appearance.size.nearest_as::<f32>()
         } else if self.kind == EntityKind::Phantom {
             // `Phantom.getDefaultDimensions`.
             crate::entity::mobs::phantom::size_scale(self.appearance.size)
@@ -149,7 +150,7 @@ impl ClientEntity {
             age_in_ticks: self.age_in_ticks(partial),
             bite: mobs::projectile::bite_progress(self.fangs_life, partial),
             shake: if self.arrow_shake > 0 {
-                self.arrow_shake as f32 - partial
+                self.arrow_shake.nearest_as::<f32>() - partial
             } else {
                 0.0
             },
@@ -169,7 +170,7 @@ impl ClientEntity {
     pub(crate) fn vehicle_shake(&self, partial: f32) -> mobs::vehicle::Shake {
         let a = &self.appearance;
         mobs::vehicle::Shake {
-            hurt: a.vehicle_hurt as f32 - partial,
+            hurt: a.vehicle_hurt.nearest_as::<f32>() - partial,
             damage: (a.vehicle_damage - partial).max(0.0),
             dir: a.vehicle_hurt_dir,
         }
@@ -226,7 +227,7 @@ impl ClientEntity {
         if self.using_ticks == 0 {
             0.0
         } else {
-            self.using_ticks as f32 + partial
+            self.using_ticks.nearest_as::<f32>() + partial
         }
     }
 
@@ -257,7 +258,7 @@ impl ClientEntity {
             }
             None => rot_lerp(partial, self.prev_body, self.body),
         };
-        let age = self.age as f32 + partial;
+        let age = self.age.nearest_as::<f32>() + partial;
         let riding = self.vehicle.is_some();
         let shake = if self.appearance.shaking() {
             (age.floor() * 3.25).cos() * melon_core::math::angle::PI * 0.4
@@ -284,7 +285,7 @@ impl ClientEntity {
             },
             age_in_ticks: age,
             death_time: if self.death_time > 0 {
-                self.death_time as f32 + partial
+                self.death_time.nearest_as::<f32>() + partial
             } else {
                 0.0
             },
@@ -299,8 +300,9 @@ impl ClientEntity {
 
     /// `Creeper.getSwelling`: 0 to about 1 as the fuse burns.
     pub fn swelling(&self, partial: f32) -> f32 {
-        let swell = self.prev_swell as f32 + (self.swell - self.prev_swell) as f32 * partial;
-        swell / (MAX_SWELL - 2) as f32
+        let swell = self.prev_swell.nearest_as::<f32>()
+            + (self.swell - self.prev_swell).nearest_as::<f32>() * partial;
+        swell / (MAX_SWELL - 2).nearest_as::<f32>()
     }
 
     /// `ChickenRenderState.flap` and `flapSpeed`.

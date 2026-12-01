@@ -10,6 +10,7 @@ use melon_gui::overlay::inventory::InventoryOverlay;
 use melon_gui::overlay::recipe_book::RecipeAction;
 use melon_gui::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayKind};
 use melon_gui::screen::ScreenAction;
+use melon_settings::options::ChatToggle;
 
 /// The menus the server opens and what the overlays keep of them.
 #[derive(Default)]
@@ -265,7 +266,7 @@ impl InWorld {
                 self.joined.session.send_command(command);
             }
             OverlayAction::OpenUrl(url) => {
-                return if ui.config.chat.links_prompt {
+                return if ui.config.chat.toggles.on(ChatToggle::LinksPrompt) {
                     ScreenAction::open(melon_gui::screens::menu::confirm_link::confirm_link_screen(
                         url,
                     ))

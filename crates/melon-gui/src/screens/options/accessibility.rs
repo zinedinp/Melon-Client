@@ -32,6 +32,7 @@ pub(crate) enum AccessibilityOption {
 const DARKNESS_STEPS: u32 = 100;
 
 use AccessibilityOption as A;
+use melon_settings::options::Toggle;
 
 // TODO(accessibility): vanilla's options Melon doesn't have yet, in its order:
 // `highContrast` (the resource pack), `menuBackgroundBlurriness`,
@@ -94,11 +95,11 @@ impl OptionEntry for AccessibilityOption {
             A::Video(o) => o.press(ctx),
             A::Controls | A::DarknessPulsing => Box::new(|_| {}),
             A::HideSkyFlashes => Box::new(|config| {
-                config.hide_lightning_flash = !config.hide_lightning_flash;
+                config.toggles.flip(Toggle::HideLightningFlash);
             }),
-            A::BobView => Box::new(|config| config.bob_view = !config.bob_view),
+            A::BobView => Box::new(|config| config.toggles.flip(Toggle::BobView)),
             A::HighContrastBlockOutline => Box::new(|config| {
-                config.high_contrast_block_outline = !config.high_contrast_block_outline;
+                config.toggles.flip(Toggle::HighContrastBlockOutline);
             }),
         }
     }
@@ -109,7 +110,11 @@ impl OptionEntry for AccessibilityOption {
             A::Sound(o) => o.label(config, lang),
             A::Video(o) => o.label(config, lang),
             A::Controls => lang.get("options.controls").to_owned(),
-            A::BobView => on_off_label(lang, "options.viewBobbing", config.bob_view),
+            A::BobView => on_off_label(
+                lang,
+                "options.viewBobbing",
+                config.toggles.on(Toggle::BobView),
+            ),
             A::DarknessPulsing => percent_label(
                 lang,
                 "options.darknessEffectScale",
@@ -118,12 +123,12 @@ impl OptionEntry for AccessibilityOption {
             A::HideSkyFlashes => on_off_label(
                 lang,
                 "options.hideLightningFlashes",
-                config.hide_lightning_flash,
+                config.toggles.on(Toggle::HideLightningFlash),
             ),
             A::HighContrastBlockOutline => on_off_label(
                 lang,
                 "options.accessibility.high_contrast_block_outline",
-                config.high_contrast_block_outline,
+                config.toggles.on(Toggle::HighContrastBlockOutline),
             ),
         }
     }

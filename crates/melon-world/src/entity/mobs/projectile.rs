@@ -12,6 +12,7 @@ use crate::entity::kind::EntityKind;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD, PI, Rotation};
+use miraculix::cast::Cast;
 
 pub(crate) const WITHER_TEXTURE: &str = "minecraft:entity/wither/wither";
 pub(crate) const WITHER_INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_invulnerable";
@@ -394,7 +395,7 @@ pub(crate) fn bite_progress(life_ticks: Option<i32>, partial: f32) -> f32 {
     if life <= 0 {
         1.0
     } else {
-        1.0 - (life as f32 - partial) / 20.0
+        1.0 - (life.nearest_as::<f32>() - partial) / 20.0
     }
 }
 
@@ -469,15 +470,15 @@ pub fn thrown_look(ty: &pumpkin_data::entity::EntityType) -> (f32, bool) {
 
 /// `Direction.fromYRot(yRot).toYRot()`: the look snapped to a side.
 pub(crate) fn snapped_yaw(y_rot: f32) -> f32 {
-    let quarter = ((y_rot / 90.0 + 0.5).floor() as i32).rem_euclid(4);
+    let quarter = ((y_rot / 90.0 + 0.5).floor().saturating_as::<i32>()).rem_euclid(4);
     // `Direction.from2DDataValue`: south, west, north, east.
-    quarter as f32 * 90.0
+    quarter.nearest_as::<f32>() * 90.0
 }
 
 /// `ShulkerBulletRenderer`'s glow: the model again, half as big again,
 /// at `0x26` alpha (`654311423` is `0x26FFFFFF`).
 pub(crate) const SHULKER_GLOW_SCALE: f32 = 1.5;
-pub(crate) const SHULKER_GLOW_ALPHA: f32 = 0x26 as f32 / 255.0;
+pub(crate) const SHULKER_GLOW_ALPHA: f32 = 38.0 / 255.0;
 
 /// The projectile and end crystal renderers.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {

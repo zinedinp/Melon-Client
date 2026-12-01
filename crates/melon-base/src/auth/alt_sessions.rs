@@ -1,4 +1,4 @@
-//! Alternative sessions: sign-in services other than Microsoft (Ely.by, LittleSkin, Drasl,
+//! Alternative sessions: sign-in services other than Microsoft (Ely.by, `LittleSkin`, Drasl,
 //! Blessing Skin, ...). They speak the API of Mojang's old account service, codenamed
 //! "Yggdrasil", as authlib-injector specifies it: one API root with `authserver/` and
 //! `sessionserver/` under it, and the service's metadata at the root itself.
@@ -32,11 +32,13 @@ pub struct Provider {
 
 impl Provider {
     /// The root's host, which tells services apart.
+    #[must_use]
     pub fn host(&self) -> &str {
         host_of(&self.root)
     }
 
     /// The base the `session/minecraft/...` paths go under.
+    #[must_use]
     pub fn session_base(&self) -> String {
         format!("{}/sessionserver", self.root)
     }
@@ -180,6 +182,10 @@ fn parse_metadata(root: &str, body: &str) -> anyhow::Result<Provider> {
 
 /// The service an address names: follows its API Location Indication to the API root and
 /// reads the metadata there.
+///
+/// # Errors
+///
+/// When the address isn't a URL, the service can't be reached or sends no metadata.
 pub fn resolve(input: &str) -> anyhow::Result<Provider> {
     let url = with_scheme(input)?;
     let mut response = http::check("Sign-in service", http::get(&url).call())?;
@@ -204,6 +210,10 @@ pub fn resolve(input: &str) -> anyhow::Result<Provider> {
 }
 
 /// The metadata at the API root, as authlib-injector wants it prefetched.
+///
+/// # Errors
+///
+/// When the service can't be reached.
 pub fn fetch_metadata(root: &str) -> anyhow::Result<String> {
     let mut response = http::check("Sign-in service", http::get(root).call())?;
     Ok(response.body_mut().read_to_string()?)
@@ -335,12 +345,17 @@ struct Tokens<'a> {
 }
 
 /// A fresh client token: one per sign-in.
+#[must_use]
 pub fn new_client_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
 /// Signs in with an email (or a name, where the service allows it) and a password. Ely.by's
 /// 2FA code goes after the password as `password:code`.
+///
+/// # Errors
+///
+/// When the service can't be reached, refuses the login or sends no session.
 pub fn authenticate(
     provider: &Provider,
     login: &str,
@@ -362,6 +377,10 @@ pub fn authenticate(
 }
 
 /// A new access token for the session; with `profile`, binds it to that profile.
+///
+/// # Errors
+///
+/// When the service can't be reached, refuses the token or sends no session.
 pub fn refresh(
     provider: &Provider,
     access_token: &str,
@@ -379,6 +398,10 @@ pub fn refresh(
 }
 
 /// Whether the access token still works. An error only when the service cannot be asked.
+///
+/// # Errors
+///
+/// When the service can't be reached.
 pub fn validate(
     provider: &Provider,
     access_token: &str,
@@ -530,7 +553,7 @@ mod tests {
 
     /// Needs the network: `cargo test -p melon-base -- --ignored public_services`.
     #[test]
-    #[ignore]
+    #[ignore = "needs the network"]
     fn public_services_resolve_from_their_websites() {
         let ely = resolve("ely.by").unwrap();
         assert_eq!(

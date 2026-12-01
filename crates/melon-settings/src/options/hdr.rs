@@ -59,7 +59,7 @@ choice! {
         /// Linear BT.2020 in 16-bit float, for Wayland compositors with
         /// colour management.
         Bt2020Linear = "bt2020_linear",
-        /// AMD FreeSync 2: the display's own primaries and range.
+        /// AMD `FreeSync` 2: the display's own primaries and range.
         FreeSync2 = "freesync2",
     }
 }

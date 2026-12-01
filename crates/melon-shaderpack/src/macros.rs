@@ -41,7 +41,7 @@ pub(crate) const IRIS_VERSION: i64 = 1_08_00;
 /// `MC_GLSL_VERSION`): what the translation accepts.
 pub(crate) const GL_VERSION: i64 = 460;
 
-/// The macros of fixed value (`""`: defined, no value), from OptiFine's
+/// The macros of fixed value (`""`: defined, no value), from `OptiFine`'s
 /// `shaders.txt` "Standard Macros" and the Iris documentation's macro
 /// pages. Those for options Melon doesn't have (`MC_OLD_LIGHTING`,
 /// `MC_OLD_HAND_LIGHT`, `MC_FXAA_LEVEL`, `MC_ANISOTROPIC_FILTERING`)

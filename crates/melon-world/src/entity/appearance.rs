@@ -22,6 +22,7 @@ use super::player::{Arm, ShownParts};
 use crate::entity::wire::DataValue;
 use crate::entity::wire::{LIVING_OFF_HAND, LIVING_USING_ITEM};
 use crate::player::hands::Hand;
+use miraculix::cast::Cast;
 
 /// `PrimedTnt.DEFAULT_FUSE_TIME`.
 pub(crate) const DEFAULT_FUSE: i32 = 80;
@@ -488,10 +489,14 @@ impl Appearance {
                 self.tamable_flags = value.byte().unwrap_or(self.tamable_flags);
             }
             K::Wolf if i == index(wolf::DATA_COLLAR_COLOR) => {
-                self.collar = value.int().map_or(self.collar, |c| c.clamp(0, 15) as u8);
+                self.collar = value
+                    .int()
+                    .map_or(self.collar, |c| c.clamp(0, 15).wrapping_as::<u8>());
             }
             K::Cat if i == index(cat::DATA_COLLAR_COLOR) => {
-                self.collar = value.int().map_or(self.collar, |c| c.clamp(0, 15) as u8);
+                self.collar = value
+                    .int()
+                    .map_or(self.collar, |c| c.clamp(0, 15).wrapping_as::<u8>());
             }
             K::Wolf if i == index(wolf::DATA_VARIANT_ID) => {
                 self.wolf_variant = value.int().unwrap_or(self.wolf_variant);
@@ -702,7 +707,7 @@ impl Appearance {
             K::Cushion if i == index(cushion::DATA_COLOR) => {
                 self.thing.color = value
                     .int()
-                    .map_or(self.thing.color, |c| c.clamp(0, 15) as u8);
+                    .map_or(self.thing.color, |c| c.clamp(0, 15).wrapping_as::<u8>());
             }
             K::ZombieNautilus if i == index(zombie_nautilus::DATA_VARIANT_ID) => {
                 self.thing.variant = value.int().unwrap_or(self.thing.variant);

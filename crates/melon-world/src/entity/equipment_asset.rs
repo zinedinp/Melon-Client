@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::{DyedColorImpl, EquippableImpl};
 use pumpkin_data::item_stack::ItemStack;
 
@@ -90,7 +91,7 @@ fn parse_layer(json: &serde_json::Value) -> Option<Layer> {
     let dyeable = json.get("dyeable").map(|d| {
         d.get("color_when_undyed")
             .and_then(serde_json::Value::as_i64)
-            .map(|c| c as u32 & 0xFF_FFFF)
+            .map(|c| c.wrapping_as::<u32>() & 0xFF_FFFF)
     });
     Some(Layer {
         texture: with_namespace(texture),
@@ -157,7 +158,7 @@ pub(crate) fn each_texture(
     };
     let dye = stack
         .get_data_component::<DyedColorImpl>()
-        .map(|d| d.rgb as u32 & 0xFF_FFFF);
+        .map(|d| d.rgb.wrapping_as::<u32>() & 0xFF_FFFF);
     each_asset_texture(asset, layer_type, dye, each);
 }
 
@@ -184,7 +185,7 @@ pub(crate) fn each_asset_texture(
         });
         each(
             texture,
-            [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0),
+            [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF).nearest_as::<f32>() / 255.0),
         );
     }
 }

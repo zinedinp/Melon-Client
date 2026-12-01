@@ -28,6 +28,7 @@ use ao_shape::AoShape;
 use atlas::{PackedAtlas, pack_atlas};
 use block_state::{BlockState, ModelRef, Options, condition_holds, parse_block_state};
 use melon_core::math::angle::Rotation;
+use miraculix::cast::Cast;
 use tint::bake_tint;
 use variants::{Part, RandomModel, StateModel};
 
@@ -301,9 +302,9 @@ impl BlockModels {
         let [x, y, z] = quad.block();
         let [ox, oy, oz] = crate::block::offset::unpack(quad.offset());
         let at = [
-            (base[0] + x as i32) as f32 + ox,
-            (base[1] + y as i32) as f32 + oy,
-            (base[2] + z as i32) as f32 + oz,
+            (base[0] + x.wrapping_as::<i32>()) as f32 + ox,
+            (base[1] + y.wrapping_as::<i32>()) as f32 + oy,
+            (base[2] + z.wrapping_as::<i32>()) as f32 + oz,
         ];
         self.corner_vertices(quad, at, cardinal)
     }
@@ -325,7 +326,8 @@ impl BlockModels {
             let [tr, tg, tb] = quad.tint();
             let scale = cardinal[usize::from(v.face).min(5)];
             let shade = |c: u8, t: u8| {
-                ((u32::from(c) * gray / 255 * u32::from(t) / 255) as f32 * scale).min(255.0) as u8
+                ((u32::from(c) * gray / 255 * u32::from(t) / 255).nearest_as::<f32>() * scale)
+                    .min(255.0) as u8
             };
             WorldVertex {
                 pos: [at[0] + px, at[1] + py, at[2] + pz],
@@ -480,7 +482,7 @@ impl BlockModels {
                                 *index_of.entry(corner_key(&vertices)).or_insert_with(|| {
                                     corners.push(vertices);
                                     shapes.push(AoShape::of(vertices.map(|v| Vec3::from(v.pos))));
-                                    (corners.len() - 1) as u32
+                                    (corners.len() - 1).wrapping_as::<u32>()
                                 });
                             quad
                         })
@@ -493,7 +495,7 @@ impl BlockModels {
             .enumerate()
             .map(|(id, model)| {
                 let model = model.map(&mut finish);
-                mod_hints::apply(id as u16, &model).unwrap_or(model)
+                mod_hints::apply(id.wrapping_as::<u16>(), &model).unwrap_or(model)
             })
             .collect();
         let sprites = baker
@@ -515,7 +517,7 @@ impl BlockModels {
         let flags = by_state
             .iter()
             .enumerate()
-            .map(|(id, model)| MeshFlags::of(id as u16, model))
+            .map(|(id, model)| MeshFlags::of(id.wrapping_as::<u16>(), model))
             .collect();
         let smooth = by_state
             .iter()
@@ -633,22 +635,23 @@ impl PendingQuad {
     fn finish(&self, packed: &PackedAtlas) -> ([WorldVertex; 4], BakedQuad) {
         let [u0, v0, u1, v1] = packed.rects[self.texture];
         let (w, h) = packed.sizes[self.texture];
-        let texel_inset = (16.0 * UV_INSET).max(packed.longest_side() as f32 / 65535.0);
+        let texel_inset =
+            (16.0 * UV_INSET).max(packed.longest_side().nearest_as::<f32>() / 65535.0);
         let inset = Vec2::new(
-            (texel_inset / w.max(1) as f32).min(0.25),
-            (texel_inset / h.max(1) as f32).min(0.25),
+            (texel_inset / w.max(1).nearest_as::<f32>()).min(0.25),
+            (texel_inset / h.max(1).nearest_as::<f32>()).min(0.25),
         );
         let vertices = std::array::from_fn(|i| {
             let uv = self.uvs[i].clamp(inset, Vec2::ONE - inset);
             let uv = [u0 + uv.x * (u1 - u0), v0 + uv.y * (v1 - v0)];
             WorldVertex::new(self.corners[i].to_array(), uv, self.color)
-                .with_face(self.shade_face.index() as u8)
+                .with_face(self.shade_face.index().wrapping_as::<u8>())
         });
         let group = crate::terrain::facing_group(normal_of(&self.corners));
         let quad = BakedQuad {
             cullface: self.cullface,
             facing: Direction::ALL.get(group).copied(),
-            group: group as u8,
+            group: group.wrapping_as::<u8>(),
             layer: ChunkLayer::of(self.alpha.judge(&packed.alpha[self.texture])),
             index: 0,
             emission: self.emission,
@@ -1005,7 +1008,8 @@ fn probe_block_state(assets_root: &Path, block: &str, parsed: Option<&BlockState
 
 /// `BlockModelRotation`.
 fn variant_rotation(x: i64, y: i64) -> Mat3 {
-    let turn = Mat3::rot_y(-(y as f32).to_radians()) * Mat3::rot_x(-(x as f32).to_radians());
+    let turn = Mat3::rot_y(-(y.nearest_as::<f32>()).to_radians())
+        * Mat3::rot_x(-(x.nearest_as::<f32>()).to_radians());
     Mat3::from_cols_array(&turn.to_cols_array().map(f32::round))
 }
 
@@ -1031,7 +1035,11 @@ fn nearest_direction(v: Vec3) -> Direction {
         .max_by(|a, b| {
             let dot = |d: Direction| {
                 let [x, y, z] = d.step();
-                v.dot(Vec3::new(x as f32, y as f32, z as f32))
+                v.dot(Vec3::new(
+                    x.nearest_as::<f32>(),
+                    y.nearest_as::<f32>(),
+                    z.nearest_as::<f32>(),
+                ))
             };
             dot(*a).total_cmp(&dot(*b))
         })
@@ -1040,7 +1048,14 @@ fn nearest_direction(v: Vec3) -> Direction {
 
 fn rotate_direction(rotation: Mat3, direction: Direction) -> Direction {
     let [x, y, z] = direction.step();
-    nearest_direction(rotation * Vec3::new(x as f32, y as f32, z as f32))
+    nearest_direction(
+        rotation
+            * Vec3::new(
+                x.nearest_as::<f32>(),
+                y.nearest_as::<f32>(),
+                z.nearest_as::<f32>(),
+            ),
+    )
 }
 
 #[cfg(test)]

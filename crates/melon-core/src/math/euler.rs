@@ -19,16 +19,19 @@ pub struct Look {
 }
 
 impl Look {
+    #[must_use]
     pub const fn new(y_rot: f32, x_rot: f32) -> Self {
         Self { y_rot, x_rot }
     }
 
     /// From Melon's player yaw, where 0 looks north.
+    #[must_use]
     pub fn from_melon(yaw: f32, pitch: f32) -> Self {
         Self::new(yaw + 180.0, pitch)
     }
 
     /// `Camera.setRotation(yRot + 180, -xRot)`: the front view's.
+    #[must_use]
     pub fn mirrored(self) -> Self {
         Self::new(self.y_rot + 180.0, -self.x_rot)
     }
@@ -36,6 +39,7 @@ impl Look {
     /// `Entity.calculateViewVector`: where an entity looks, as gameplay
     /// (picking, gliding, swimming) reads it, from `Mth`'s table.
     #[inline]
+    #[must_use]
     pub fn view_vector(self) -> Vec3 {
         let x_rad = self.x_rot * DEG_TO_RAD;
         let y_rad = -self.y_rot * DEG_TO_RAD;
@@ -47,6 +51,7 @@ impl Look {
     /// `Camera.setRotation`'s `rotation`: camera space (`-Z` ahead) to
     /// world space.
     #[inline]
+    #[must_use]
     pub fn camera_rotation(self) -> Quat {
         rotation_yxz(PI - self.y_rot * DEG_TO_RAD, -self.x_rot * DEG_TO_RAD, 0.0)
     }
@@ -69,6 +74,7 @@ pub struct Orientation {
 }
 
 impl Orientation {
+    #[must_use]
     pub fn new(look: Look) -> Self {
         let rotation = look.camera_rotation();
         Self {
@@ -107,6 +113,7 @@ pub(crate) fn rotation_yxz(angle_y: f32, angle_x: f32, angle_z: f32) -> Quat {
 /// JOML `Quaternionf.transform(Vector3f)`: `v` turned by `q`, which
 /// needn't be quite of unit length.
 #[inline]
+#[must_use]
 pub fn transform(q: Quat, v: Vec3) -> Vec3 {
     let (xx, yy, zz, ww) = (q.x * q.x, q.y * q.y, q.z * q.z, q.w * q.w);
     let (xy, xz, yz) = (q.x * q.y, q.x * q.z, q.y * q.z);
@@ -134,6 +141,7 @@ pub fn transform(q: Quat, v: Vec3) -> Vec3 {
 
 /// JOML `Matrix4f.rotation(Quaternionfc)`.
 #[inline]
+#[must_use]
 pub fn rotation_matrix(q: Quat) -> Mat3 {
     let (w2, x2, y2, z2) = (q.w * q.w, q.x * q.x, q.y * q.y, q.z * q.z);
     let twice = |a: f32, b: f32| {
@@ -301,7 +309,7 @@ mod tests {
                 for row in 0..3 {
                     // A zero's sign aside (`-0.0` and `0.0` draw the same).
                     let (ours, theirs) = (view[col * 4 + row], matrix[col * 4 + row]);
-                    if theirs & 0x7fff_ffff == 0 {
+                    if theirs.trailing_zeros() >= 31 {
                         assert_eq!(ours, 0.0, "view {y_rot} {x_rot} [{col}][{row}]");
                     } else {
                         assert_eq!(

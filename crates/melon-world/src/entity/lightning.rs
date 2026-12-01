@@ -4,6 +4,7 @@
 
 use crate::geometry;
 use crate::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// `java.util.Random`, as `RandomSource.createThreadLocalInstance` makes it
 /// (`SingleThreadedRandomSource`).
@@ -18,13 +19,13 @@ impl JavaRandom {
 
     fn next(&mut self, bits: u32) -> i32 {
         self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & ((1 << 48) - 1);
-        (self.0 >> (48 - bits)) as i32
+        (self.0 >> (48 - bits)).wrapping_as::<i32>()
     }
 
     /// `nextInt(bound)`.
     fn next_int(&mut self, bound: i32) -> i32 {
         if bound.isolate_lowest_one() == bound {
-            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31).wrapping_as::<i32>();
         }
         loop {
             let bits = self.next(31);
@@ -49,8 +50,8 @@ pub fn quads(seed: i64) -> Vec<WorldVertex> {
     for segment in (0..8).rev() {
         x_offsets[segment] = x_offset;
         z_offsets[segment] = z_offset;
-        x_offset += (random.next_int(11) - 5) as f32;
-        z_offset += (random.next_int(11) - 5) as f32;
+        x_offset += (random.next_int(11) - 5).nearest_as::<f32>();
+        z_offset += (random.next_int(11) - 5).nearest_as::<f32>();
     }
     let mut out = Vec::new();
     for layer in 0..4 {
@@ -59,22 +60,22 @@ pub fn quads(seed: i64) -> Vec<WorldVertex> {
             let trunk = branch == 0;
             let start = 7 - branch;
             let end = if trunk { 0 } else { start - 3 + 1 };
-            let mut start_x = x_offsets[start as usize] - x_offset;
-            let mut start_z = z_offsets[start as usize] - z_offset;
+            let mut start_x = x_offsets[start.wrapping_as::<usize>()] - x_offset;
+            let mut start_z = z_offsets[start.wrapping_as::<usize>()] - z_offset;
             for segment in (end..=start).rev() {
                 let (end_x, end_z) = (start_x, start_z);
                 if trunk {
-                    start_x += (random.next_int(11) - 5) as f32;
-                    start_z += (random.next_int(11) - 5) as f32;
+                    start_x += (random.next_int(11) - 5).nearest_as::<f32>();
+                    start_z += (random.next_int(11) - 5).nearest_as::<f32>();
                 } else {
-                    start_x += (random.next_int(31) - 15) as f32;
-                    start_z += (random.next_int(31) - 15) as f32;
+                    start_x += (random.next_int(31) - 15).nearest_as::<f32>();
+                    start_z += (random.next_int(31) - 15).nearest_as::<f32>();
                 }
-                let mut top = 0.1 + layer as f32 * 0.2;
+                let mut top = 0.1 + layer.nearest_as::<f32>() * 0.2;
                 let mut bottom = top;
                 if trunk {
-                    top *= segment as f32 * 0.1 + 1.0;
-                    bottom *= (segment - 1) as f32 * 0.1 + 1.0;
+                    top *= segment.nearest_as::<f32>() * 0.1 + 1.0;
+                    bottom *= (segment - 1).nearest_as::<f32>() * 0.1 + 1.0;
                 }
                 let at = Segment {
                     start: (start_x, start_z),
@@ -108,8 +109,8 @@ impl Segment {
     /// high, the whole bolt 128.
     fn quad(&self, out: &mut Vec<WorldVertex>, [rx, rz, lx, lz]: [bool; 4]) {
         let sign = |positive: bool, r: f32| if positive { r } else { -r };
-        let y0 = self.segment as f32 * 16.0;
-        let y1 = (self.segment + 1) as f32 * 16.0;
+        let y0 = self.segment.nearest_as::<f32>() * 16.0;
+        let y1 = (self.segment + 1).nearest_as::<f32>() * 16.0;
         let corner = |x: f32, y: f32, z: f32| ([x, y, z], [0.5, 0.5]);
         let corners = [
             corner(
@@ -136,7 +137,7 @@ impl Segment {
         let first = out.len();
         geometry::push_quad(out, corners, COLOR, false);
         for vertex in &mut out[first..] {
-            vertex.color[3] = (ALPHA * 255.0).round() as u8;
+            vertex.color[3] = (ALPHA * 255.0).round().saturating_as::<u8>();
         }
     }
 }

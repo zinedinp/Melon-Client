@@ -3,6 +3,7 @@
 use melon::app::{self, cli};
 use melon_assets::assets::Assets;
 use melon_assets::i18n::languages::Language;
+use melon_assets::text::Format;
 use melon_settings::options::Config;
 
 fn main() -> anyhow::Result<()> {
@@ -81,17 +82,18 @@ fn connect(address: &str, assets: &Assets) -> anyhow::Result<()> {
             match action {
                 packs::Action::Prompt(prompt) => {
                     println!(
-                        "Server-Ressourcenpaket angefragt (Pflicht: {})",
+                        "Server resource pack requested (required: {})",
                         prompt.required
                     );
-                    packs::answer_prompt(true);
+                    // No server list here to note the policy in.
+                    let _ = packs::answer_prompt(true);
                 }
                 packs::Action::Reload => {
                     let loaded = packs::active_packs();
-                    println!("Server-Ressourcenpakete geladen: {}", loaded.len());
+                    println!("Server resource packs loaded: {}", loaded.len());
                     packs::reload_finished(true);
                 }
-                packs::Action::Disconnect(reason) => println!("Trennen: {reason}"),
+                packs::Action::Disconnect(reason) => println!("Disconnect: {reason}"),
             }
         }
     };
@@ -108,7 +110,7 @@ fn connect(address: &str, assets: &Assets) -> anyhow::Result<()> {
     };
     let identity = melon_net::Identity::saved(assets.launcher_dir());
     println!(
-        "Verbunden mit {address} als {}: {:#?}",
+        "Connected to {address} as {}: {:#?}",
         identity.username(),
         session.info
     );
@@ -128,11 +130,11 @@ fn connect(address: &str, assets: &Assets) -> anyhow::Result<()> {
         if std::time::Instant::now() >= command_at
             && let Some(command) = command.take()
         {
-            println!("Sende /{command}");
+            println!("Sending /{command}");
             session.send_command(&command);
         }
         if let Some(reason) = session.ended() {
-            println!("Verbindung beendet: {reason}");
+            println!("Connection ended: {reason}");
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -180,7 +182,7 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
             overlay: true,
         })) => println!("Actionbar: {}", text(content)),
         melon_net::WorldEvent::Game(GameEvent::Scores(ScorePacket::TabList { header, footer })) => {
-            println!("Tab-Kopf: {}\nTab-Fuss: {}", text(header), text(footer));
+            println!("Tab header: {}\nTab footer: {}", text(header), text(footer));
         }
         melon_net::WorldEvent::Game(GameEvent::Scores(ScorePacket::Scoreboard(update))) => {
             match update {
@@ -197,23 +199,23 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
                     score
                         .display
                         .as_ref()
-                        .map(|d| format!(" als {}", text(d)))
+                        .map(|d| format!(" as {}", text(d)))
                         .unwrap_or_default()
                 ),
                 ScoreUpdate::Team {
                     name,
                     action: TeamAction::Add { look, .. } | TeamAction::Change(look),
                 } => println!(
-                    "Team {name}: Praefix {} Suffix {}",
+                    "Team {name}: prefix {} suffix {}",
                     text(&look.prefix),
                     text(&look.suffix)
                 ),
                 _ => {}
             }
         }
-        melon_net::WorldEvent::Reconfiguring => println!("Server: zurueck in die Konfiguration"),
+        melon_net::WorldEvent::Reconfiguring => println!("Server: back to configuration"),
         melon_net::WorldEvent::Rejoined(info, events) => {
-            println!("Neue Welt: {info:#?}");
+            println!("New world: {info:#?}");
             for event in events {
                 log_event(event, lang);
             }
@@ -223,7 +225,7 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
         melon_net::WorldEvent::Game(GameEvent::ContainerContent {
             container, slots, ..
         }) => {
-            println!("Inhalt von Container {container}:");
+            println!("Contents of container {container}:");
             for (i, stack) in slots.iter().enumerate() {
                 item(format!("Slot {i}"), stack);
             }
@@ -249,19 +251,19 @@ fn styled(text: &melon_gui::text::StyledText) -> String {
                 let byte = |c: f32| (c * 255.0).round() as u8;
                 marks.push(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)));
             }
-            for (on, mark) in [
-                (style.bold, "fett"),
-                (style.italic, "kursiv"),
-                (style.underlined, "unterstrichen"),
-                (style.strikethrough, "durchgestrichen"),
-                (style.obfuscated, "verschleiert"),
+            for (format, mark) in [
+                (Format::Bold, "bold"),
+                (Format::Italic, "italic"),
+                (Format::Underlined, "underlined"),
+                (Format::Strikethrough, "strikethrough"),
+                (Format::Obfuscated, "obfuscated"),
             ] {
-                if on {
+                if style.formats.on(format) {
                     marks.push(mark.to_owned());
                 }
             }
             if let Some(font) = &style.font {
-                marks.push(format!("Schrift {font}"));
+                marks.push(format!("font {font}"));
             }
             format!("«{}»{{{}}}", span.text, marks.join(" "))
         })

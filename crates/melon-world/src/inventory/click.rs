@@ -6,6 +6,7 @@ use super::{
     empty, equipment_slot, may_place, quick_craft_place_count, shrink, slot_max, split_slot,
     stacks_equal,
 };
+use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
 
 impl Inventory {
@@ -56,7 +57,7 @@ impl Inventory {
         }
         let changed = (0..SLOT_COUNT)
             .filter(|&i| !stacks_equal(&before[i], &self.slots[i]))
-            .map(|i| i as i16)
+            .map(|i| i.wrapping_as::<i16>())
             .collect();
         Click {
             slot,
@@ -124,7 +125,7 @@ impl Inventory {
     /// `ContainerInput.SWAP`.
     pub(super) fn swap(&mut self, index: usize, button: i8) {
         let target = match button {
-            0..=8 => HOTBAR_SLOTS.start + button as usize,
+            0..=8 => HOTBAR_SLOTS.start + button.wrapping_as::<usize>(),
             SWAP_OFFHAND_BUTTON => OFFHAND_SLOT,
             _ => return,
         };
@@ -217,7 +218,7 @@ impl Inventory {
                     return;
                 }
                 if drag.slots.len() == 1 {
-                    self.pickup(drag.slots[0] as i16, drag.kind);
+                    self.pickup(drag.slots[0].wrapping_as::<i16>(), drag.kind);
                     return;
                 }
                 let source = self.carried.clone();
@@ -235,12 +236,12 @@ impl Inventory {
                     let placed =
                         (quick_craft_place_count(count, drag.kind, &source) + carry).min(max);
                     remaining -= placed - carry;
-                    self.slots[index] = source.copy_with_count(placed as u8).into();
+                    self.slots[index] = source.copy_with_count(placed.wrapping_as::<u8>()).into();
                 }
                 self.carried = if remaining <= 0 {
                     empty().into()
                 } else {
-                    source.copy_with_count(remaining as u8).into()
+                    source.copy_with_count(remaining.wrapping_as::<u8>()).into()
                 };
             }
         }

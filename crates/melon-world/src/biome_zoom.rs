@@ -1,5 +1,7 @@
 //! `BiomeManager.getBiome`: which biome a block is in.
 
+use miraculix::cast::Cast;
+
 /// `LinearCongruentialGenerator.next`.
 #[inline]
 fn lcg(rval: i64, add: i64) -> i64 {
@@ -13,7 +15,7 @@ fn lcg(rval: i64, add: i64) -> i64 {
 /// `BiomeManager.getFiddle`.
 #[inline]
 fn fiddle(rval: i64) -> f64 {
-    let uniform = (rval >> 24).rem_euclid(1024) as f64 / 1024.0;
+    let uniform = (rval >> 24).rem_euclid(1024).nearest_as::<f64>() / 1024.0;
     (uniform - 0.5) * 0.9
 }
 

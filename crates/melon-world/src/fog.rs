@@ -5,6 +5,7 @@ use glam::Vec3;
 use crate::atmosphere::Atmosphere;
 use crate::dimension::Rgb;
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `FogType`, without `NONE`: what the camera is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,7 +228,11 @@ fn blindness(fog: &mut FogData, effects: &FogEffects, render_distance: f32) {
     let distance = if infinite {
         5.0
     } else {
-        lerp((ticks as f32 / 20.0).min(1.0), render_distance, 5.0)
+        lerp(
+            (ticks.nearest_as::<f32>() / 20.0).min(1.0),
+            render_distance,
+            5.0,
+        )
     };
     fog.environmental_start = distance * 0.25;
     fog.environmental_end = distance;
@@ -246,13 +251,14 @@ fn color(atmosphere: &Atmosphere, context: &FogContext) -> Rgb {
     let [mut r, mut g, mut b] = base;
 
     let range = context.void_darkness_range;
-    let mut darkness = ((range + context.min_y as f32 - context.camera_y) / range).clamp(0.0, 1.0);
+    let mut darkness =
+        ((range + context.min_y.nearest_as::<f32>() - context.camera_y) / range).clamp(0.0, 1.0);
     if let Some(blend) = context.effects.darkness {
         darkness = darkness.max(blend);
     }
     if let Some((ticks, _)) = context.effects.blindness {
         darkness = if ticks <= 19 {
-            (ticks as f32 / 20.0).max(darkness)
+            (ticks.nearest_as::<f32>() / 20.0).max(darkness)
         } else {
             1.0
         };

@@ -8,6 +8,7 @@ use crate::level::Level;
 use crate::lightmap;
 use crate::mesh::WorldVertex;
 use crate::physics::block_at;
+use miraculix::cast::Cast;
 
 /// `AvatarRenderer` / `LivingEntityRenderer` player shadow.
 pub const PLAYER_RADIUS: f32 = 0.5;
@@ -39,8 +40,11 @@ impl ShadowLight {
     /// `Level.getMaxLocalRawBrightness`: block light, or the sky's less
     /// the darkening of the time of day.
     fn raw_brightness(self, block: u8, sky: u8) -> u8 {
-        let darken = (15.0 - self.sky_light_level).round().clamp(0.0, 15.0) as i32;
-        block.max((i32::from(sky) - darken).clamp(0, 15) as u8)
+        let darken = (15.0 - self.sky_light_level)
+            .round()
+            .clamp(0.0, 15.0)
+            .saturating_as::<i32>();
+        block.max((i32::from(sky) - darken).clamp(0, 15).wrapping_as::<u8>())
     }
 
     /// `Lightmap.getBrightness(dimensionType, level)`.
@@ -70,12 +74,12 @@ pub fn quads(
         return Vec::new();
     }
     let depth = (pow / HEIGHT_FALLOFF - 1.0).min(radius);
-    let x0 = (feet.x - radius).floor() as i32;
-    let x1 = (feet.x + radius).floor() as i32;
-    let z0 = (feet.z - radius).floor() as i32;
-    let z1 = (feet.z + radius).floor() as i32;
-    let y0 = (feet.y - depth).floor() as i32;
-    let y1 = feet.y.floor() as i32;
+    let x0 = (feet.x - radius).floor().saturating_as::<i32>();
+    let x1 = (feet.x + radius).floor().saturating_as::<i32>();
+    let z0 = (feet.z - radius).floor().saturating_as::<i32>();
+    let z1 = (feet.z + radius).floor().saturating_as::<i32>();
+    let y0 = (feet.y - depth).floor().saturating_as::<i32>();
+    let y1 = feet.y.floor().saturating_as::<i32>();
 
     let mut out = Vec::new();
     for z in z0..=z1 {
@@ -111,15 +115,15 @@ fn piece(
         return;
     }
     let light = shadow_light.brightness(brightness);
-    let power_at_depth = pow - (feet.y - y as f32) * HEIGHT_FALLOFF;
+    let power_at_depth = pow - (feet.y - y.nearest_as::<f32>()) * HEIGHT_FALLOFF;
     let alpha = (power_at_depth * 0.5 * light).clamp(0.0, 1.0);
     if alpha <= 0.0 {
         return;
     }
-    let y_top = y as f32 + Y_BIAS;
-    let x0 = x as f32;
+    let y_top = y.nearest_as::<f32>() + Y_BIAS;
+    let x0 = x.nearest_as::<f32>();
     let x1 = x0 + 1.0;
-    let z0 = z as f32;
+    let z0 = z.nearest_as::<f32>();
     let z1 = z0 + 1.0;
     let u = |world_x: f32| -(world_x - feet.x) / 2.0 / radius + 0.5;
     let v = |world_z: f32| -(world_z - feet.z) / 2.0 / radius + 0.5;
@@ -137,7 +141,7 @@ fn piece(
     );
     let start = out.len().saturating_sub(4);
     for vertex in &mut out[start..] {
-        vertex.color[3] = (alpha * 255.0).round() as u8;
+        vertex.color[3] = (alpha * 255.0).round().saturating_as::<u8>();
     }
 }
 

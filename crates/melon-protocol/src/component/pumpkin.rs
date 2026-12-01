@@ -6,13 +6,16 @@ use serde_json::{Map, Value};
 use super::{Component, Contents, decode};
 
 /// A component of a stack's data, as a [`Component`].
+#[must_use]
 pub fn from_pumpkin(component: &TextComponent) -> Component {
-    serde_json::to_value(component)
-        .map(|json| decode::component(&json))
-        .unwrap_or_else(|_| Component::text(component.clone().get_text()))
+    serde_json::to_value(component).map_or_else(
+        |_| Component::text(component.clone().get_text()),
+        |json| decode::component(&json),
+    )
 }
 
 /// A [`Component`] as the stack's data holds it.
+#[must_use]
 pub fn to_pumpkin(component: &Component) -> TextComponent {
     serde_json::from_value(json(component))
         .unwrap_or_else(|_| TextComponent::text(component.plain_text()))

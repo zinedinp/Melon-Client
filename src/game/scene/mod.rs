@@ -17,6 +17,7 @@ use super::world_resources::WorldResources;
 use melon_gui::hud::debug::RenderStats;
 use melon_render::{Renderer, SceneFrame, Sky, WorldDraw};
 use melon_settings::options::Config;
+use melon_settings::options::Toggle;
 use melon_world::lightmap;
 use std::time::Instant;
 
@@ -94,7 +95,7 @@ impl InWorld {
                 fov_setting: f32::from(config.fov),
                 visible: &visible,
                 partial: view.partial,
-                high_contrast: config.high_contrast_block_outline,
+                high_contrast: config.toggles.on(Toggle::HighContrastBlockOutline),
                 font,
             },
             &mut layer.draws,

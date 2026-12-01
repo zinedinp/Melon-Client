@@ -8,6 +8,7 @@ use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
 use melon_world::particle::ParticleSpec;
 use melon_world::particle::server::explosion::Debris;
+use miraculix::cast::Cast;
 
 /// Where a server sound is heard from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,7 +53,7 @@ fn read_event(r: &mut Reader) -> Result<String> {
         return Ok(name);
     }
     Sound::NAMES
-        .get((id - 1) as usize)
+        .get((id - 1).wrapping_as::<usize>())
         .map(|name| (*name).to_owned())
         .ok_or_else(|| anyhow::anyhow!("unknown sound event {id}"))
 }
@@ -174,7 +175,7 @@ mod tests {
             .position(|n| *n == "block.stone.break")
             .unwrap();
         let mut body = Vec::new();
-        write_var_int(&mut body, stone_break as i32 + 1).unwrap();
+        write_var_int(&mut body, stone_break.wrapping_as::<i32>() + 1).unwrap();
         write_var_int(&mut body, 4).unwrap();
         for eighths in [80i32, -16, 8] {
             body.extend_from_slice(&eighths.to_be_bytes());
@@ -210,7 +211,7 @@ mod tests {
                 }
             }
             write_var_int(&mut body, i32::from(particle.to_id())).unwrap();
-            write_var_int(&mut body, blast as i32 + 1).unwrap();
+            write_var_int(&mut body, blast.wrapping_as::<i32>() + 1).unwrap();
             write_var_int(&mut body, 0).unwrap();
             write_bool(&mut body, play).unwrap();
             body

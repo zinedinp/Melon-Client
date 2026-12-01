@@ -1,6 +1,7 @@
 //! Mipmaps for the block atlas (vanilla `MipmapGenerator`).
 
 use image::RgbaImage;
+use miraculix::cast::Cast;
 
 /// Levels below the full-size image (vanilla's default `mipmapLevels`).
 pub const LEVELS: u32 = 4;
@@ -54,7 +55,7 @@ pub(crate) fn solidify(image: &mut RgbaImage) {
             if nx < 0 || ny < 0 || nx >= i64::from(w) || ny >= i64::from(h) {
                 continue;
             }
-            let (nx, ny) = (nx as u32, ny as u32);
+            let (nx, ny) = (nx.wrapping_as::<u32>(), ny.wrapping_as::<u32>());
             let next = index(nx, ny);
             if distance[next] > distance[here] + 1 {
                 distance[next] = distance[here] + 1;
@@ -100,7 +101,7 @@ pub(super) fn halve(image: &RgbaImage) -> RgbaImage {
                 out.push(to_srgb[(linear / 4) as usize]);
             }
             let alpha: u32 = quad.iter().map(|p| u32::from(p[3])).sum();
-            out.push((alpha / 4) as u8);
+            out.push((alpha / 4).wrapping_as::<u8>());
         }
     }
     RgbaImage::from_raw(nw, nh, out).expect("nw * nh pixels")
@@ -112,22 +113,24 @@ fn srgb_luts() -> &'static ([u16; 256], [u8; 1024]) {
     static LUTS: std::sync::OnceLock<([u16; 256], [u8; 1024])> = std::sync::OnceLock::new();
     LUTS.get_or_init(|| {
         let to_linear = std::array::from_fn(|i| {
-            let x = i as f32 / 255.0;
+            let x = i.nearest_as::<f32>() / 255.0;
             let linear = if x >= 0.04045 {
-                ((f64::from(x) + 0.055) / 1.055).powf(2.4) as f32
+                ((f64::from(x) + 0.055) / 1.055)
+                    .powf(2.4)
+                    .nearest_as::<f32>()
             } else {
                 x / 12.92
             };
-            (linear * 1023.0).round() as u16
+            (linear * 1023.0).round().saturating_as::<u16>()
         });
         let to_srgb = std::array::from_fn(|i| {
-            let x = i as f32 / 1023.0;
+            let x = i.nearest_as::<f32>() / 1023.0;
             let srgb = if x >= 0.003_130_8 {
-                (1.055 * f64::from(x).powf(0.416_666_666_666_666_7) - 0.055) as f32
+                (1.055 * f64::from(x).powf(0.416_666_666_666_666_7) - 0.055).nearest_as::<f32>()
             } else {
                 12.92 * x
             };
-            (srgb * 255.0).round() as u8
+            (srgb * 255.0).round().saturating_as::<u8>()
         });
         (to_linear, to_srgb)
     })
@@ -158,7 +161,7 @@ fn coverage(image: &RgbaImage, scale: f32) -> f32 {
             total += f32::from(hits) / 16.0;
         }
     }
-    total / (w.saturating_sub(1) * h.saturating_sub(1)) as f32
+    total / (w.saturating_sub(1) * h.saturating_sub(1)).nearest_as::<f32>()
 }
 
 /// How many of a texel's 4x4 bilinear samples between its corner alphas
@@ -166,9 +169,9 @@ fn coverage(image: &RgbaImage, scale: f32) -> f32 {
 fn samples_over_cutoff([a00, a10, a01, a11]: [f32; 4]) -> u8 {
     let mut hits = 0;
     for sy in 0..4 {
-        let fy = (sy as f32 + 0.5) / 4.0;
+        let fy = (sy.nearest_as::<f32>() + 0.5) / 4.0;
         for sx in 0..4 {
-            let fx = (sx as f32 + 0.5) / 4.0;
+            let fx = (sx.nearest_as::<f32>() + 0.5) / 4.0;
             let a = a00 * (1.0 - fx) * (1.0 - fy)
                 + a10 * fx * (1.0 - fy)
                 + a01 * (1.0 - fx) * fy
@@ -202,7 +205,7 @@ fn scale_to_coverage(image: &mut RgbaImage, desired: f32) {
     }
     for p in image.pixels_mut() {
         let alpha = (f32::from(p.0[3]) / 255.0 * best_scale + 0.025).clamp(0.0, 1.0);
-        p.0[3] = (alpha * 255.0).floor() as u8;
+        p.0[3] = (alpha * 255.0).floor().saturating_as::<u8>();
     }
 }
 

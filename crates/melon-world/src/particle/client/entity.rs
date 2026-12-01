@@ -4,6 +4,7 @@ use glam::DVec3;
 
 use super::super::{Kind, ParticleSpec, Spawn};
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// `spawnSprintParticle`: one crumb of the block underfoot, kicked back.
 pub fn sprint_dust(
@@ -45,7 +46,7 @@ pub fn water_splash(
 ) {
     let w = f64::from(width);
     let surface = feet.y.floor() + 1.0;
-    let count = (1.0 + width * 20.0) as i32;
+    let count = (1.0 + width * 20.0).saturating_as::<i32>();
     for _ in 0..count {
         let xo = (rng.next_double() * 2.0 - 1.0) * w;
         let zo = (rng.next_double() * 2.0 - 1.0) * w;

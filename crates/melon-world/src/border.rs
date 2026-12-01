@@ -4,6 +4,7 @@ use glam::DVec3;
 
 use crate::mesh::WorldVertex;
 use crate::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// `WorldBorder.MAX_SIZE`: a border this wide is no border.
 const DEFAULT_SIZE: f64 = 5.999_996_8E7;
@@ -130,7 +131,7 @@ impl WorldBorder {
         if !self.moving() {
             return self.to;
         }
-        let done = (self.total - self.left) as f64 / self.total as f64;
+        let done = (self.total - self.left).nearest_as::<f64>() / self.total.nearest_as::<f64>();
         self.from + (self.to - self.from) * done
     }
 
@@ -171,7 +172,7 @@ impl WorldBorder {
     /// How red the vignette is at `(x, z)`, `0..=1` (`Gui.updateVignette`).
     pub fn warning(&self, x: f64, z: f64) -> f32 {
         let speed = if self.moving() {
-            (self.to - self.from).abs() / (self.total as f64 * 50.0)
+            (self.to - self.from).abs() / (self.total.nearest_as::<f64>() * 50.0)
         } else {
             0.0
         };
@@ -180,7 +181,7 @@ impl WorldBorder {
         let reach = reach.max(f64::from(self.warning_blocks));
         let distance = self.distance_to(x, z);
         if distance < reach {
-            (1.0 - distance / reach) as f32
+            (1.0 - distance / reach).nearest_as::<f32>()
         } else {
             0.0
         }
@@ -241,7 +242,8 @@ impl WorldBorder {
             if distance >= range {
                 continue;
             }
-            let alpha = ((1.0 - distance / range).powi(4) as f32 * 255.0).round() as u8;
+            let alpha =
+                ((1.0 - distance / range).powi(4).nearest_as::<f32>() * 255.0).round() as u8;
             if alpha == 0 {
                 continue;
             }
@@ -259,13 +261,13 @@ impl WorldBorder {
             if end <= start {
                 continue;
             }
-            let u0 = scroll + (start * 0.5).rem_euclid(1.0) as f32;
-            let u1 = u0 + ((end - start) * 0.5) as f32;
+            let u0 = scroll + (start * 0.5).rem_euclid(1.0).nearest_as::<f32>();
+            let u1 = u0 + ((end - start) * 0.5).nearest_as::<f32>();
             let bottom = camera.y - height;
             let top = camera.y + height;
-            let v_of = |y: f64| scroll + (y * 0.5).rem_euclid(1.0) as f32;
+            let v_of = |y: f64| scroll + (y * 0.5).rem_euclid(1.0).nearest_as::<f32>();
             let v_bottom = v_of(bottom);
-            let v_top = v_bottom + ((top - bottom) * 0.5) as f32;
+            let v_top = v_bottom + ((top - bottom) * 0.5).nearest_as::<f32>();
             let corner = |along: f64, y: f64, u: f32, v: f32| {
                 let p = if along_z {
                     DVec3::new(line, y, along)

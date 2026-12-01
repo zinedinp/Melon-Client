@@ -7,6 +7,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::kind::EntityKind;
 use crate::player::MoveInput;
+use miraculix::cast::Cast;
 
 /// How a vehicle takes what its rider does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,16 +134,16 @@ impl JumpCharge {
         }
         if self.held && !jump {
             self.ticks = -10;
-            sent = Some((self.scale * 100.0).floor() as i32);
+            sent = Some((self.scale * 100.0).floor().saturating_as::<i32>());
         } else if !self.held && jump {
             self.ticks = 0;
             self.scale = 0.0;
         } else if self.held {
             self.ticks += 1;
             self.scale = if self.ticks < 10 {
-                self.ticks as f32 * 0.1
+                self.ticks.nearest_as::<f32>() * 0.1
             } else {
-                0.8 + 2.0 / (self.ticks - 9) as f32 * 0.1
+                0.8 + 2.0 / (self.ticks - 9).nearest_as::<f32>() * 0.1
             };
         }
         self.held = jump;

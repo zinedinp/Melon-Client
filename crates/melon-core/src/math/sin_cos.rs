@@ -27,6 +27,10 @@ pub fn sin_cos(angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
 }
 
 /// [`sin_cos`] on `tier`, for the tests to try each.
+///
+/// # Panics
+///
+/// When the three slices differ in length.
 pub fn sin_cos_on(tier: Tier, angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
     assert_eq!(angles.len(), sin.len());
     assert_eq!(angles.len(), cos.len());
@@ -171,13 +175,14 @@ fn kernel<L: Lanes>(l: L, x: L::F64) -> (L::F64, L::F64) {
 mod tests {
     use super::*;
     use crate::math::angle::{HALF_PI, PI};
+    use miraculix::cast::Cast;
 
     /// Every tier the CPU has gives every angle `sin_cos_exact`'s bits,
     /// odd lengths and the far and NaN ones included.
     #[test]
     fn every_tier_gives_sin_cos_exacts_bits() {
         let mut angles: Vec<f32> = (0..200_003u32)
-            .map(|k| (k as f32 * 0.618_034 - 60_000.0) * 0.013)
+            .map(|k| (k.nearest_as::<f32>() * 0.618_034 - 60_000.0) * 0.013)
             .collect();
         angles.extend([
             0.0,

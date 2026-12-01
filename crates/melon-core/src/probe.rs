@@ -1,6 +1,7 @@
 //! The tester.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -120,8 +121,12 @@ const CATEGORIES: &[(&str, &str)] = &[
 /// Starts recording into `path`.
 pub fn enable(path: PathBuf) {
     let now = Instant::now();
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State {
+    *STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(now);
+    *STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(State {
         path,
         started: now,
         written: now,
@@ -145,7 +150,9 @@ pub fn note(category: &'static str, key: impl AsRef<str>, detail: impl FnOnce() 
     }
     let key = key.as_ref();
     {
-        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = STATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(state) = guard.as_mut() else {
             return;
         };
@@ -160,7 +167,9 @@ pub fn note(category: &'static str, key: impl AsRef<str>, detail: impl FnOnce() 
         }
     }
     let text = detail();
-    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(state) = guard.as_mut() else {
         return;
     };
@@ -190,7 +199,9 @@ pub fn trace_packet(label: &'static str) {
     if !enabled() {
         return;
     }
-    let mut ring = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ring = RECENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() >= 80 {
         ring.pop_front();
     }
@@ -205,7 +216,9 @@ pub fn trace_move(line: String) {
     if !enabled() {
         return;
     }
-    let mut ring = MOVES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ring = MOVES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() >= 40 {
         ring.pop_front();
     }
@@ -213,8 +226,13 @@ pub fn trace_move(line: String) {
 }
 
 pub fn recent_moves() -> String {
-    let ring = MOVES.lock().unwrap_or_else(|e| e.into_inner());
-    ring.iter().map(|l| format!("\n  {l}")).collect()
+    let ring = MOVES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    ring.iter().fold(String::new(), |mut out, l| {
+        let _ = write!(out, "\n  {l}");
+        out
+    })
 }
 
 static SENT: Mutex<std::collections::VecDeque<(Instant, i32)>> =
@@ -225,7 +243,9 @@ pub fn trace_sent(id: i32) {
     if !enabled() {
         return;
     }
-    let mut ring = SENT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ring = SENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() >= 120 {
         ring.pop_front();
     }
@@ -234,7 +254,9 @@ pub fn trace_sent(id: i32) {
 
 /// The play packets sent in the last `secs` seconds, named by `name`, runs folded.
 pub fn recent_sent(secs: u64, name: impl Fn(i32) -> Option<&'static str>) -> String {
-    let ring = SENT.lock().unwrap_or_else(|e| e.into_inner());
+    let ring = SENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut out: Vec<(i32, u32)> = Vec::new();
     for (at, id) in ring.iter() {
         if at.elapsed().as_secs() > secs {
@@ -275,7 +297,7 @@ pub fn trace_io(tx: bool, name: impl Into<String>, detail: impl Into<String>) {
     if !enabled() {
         return;
     }
-    let mut ring = IO.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ring = IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() >= IO_KEEP {
         ring.pop_front();
     }
@@ -288,6 +310,7 @@ pub fn trace_io(tx: bool, name: impl Into<String>, detail: impl Into<String>) {
 }
 
 /// `Relative` bits as names, for a teleport's flags.
+#[must_use]
 pub fn relative_flags(rel: i32) -> String {
     const NAMES: &[(i32, &str)] = &[
         (1 << 0, "X"),
@@ -319,27 +342,31 @@ fn format_io(started: Instant, line: &IoLine) -> String {
 }
 
 fn format_io_lines(started: Instant) -> String {
-    let ring = IO.lock().unwrap_or_else(|e| e.into_inner());
-    ring.iter()
-        .map(|line| format!("\n  {}", format_io(started, line)))
-        .collect()
+    let ring = IO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ring.iter().fold(String::new(), |mut out, line| {
+        let _ = write!(out, "\n  {}", format_io(started, line));
+        out
+    })
 }
 
 fn recording_started() -> Instant {
     STARTED
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .unwrap_or_else(Instant::now)
 }
 
 /// The last movement packets, oldest first, for a hold or the report.
+#[must_use]
 pub fn recent_io() -> String {
     format_io_lines(recording_started())
 }
 
 /// The packets of the last `secs` seconds, oldest first, runs of one kind folded.
 pub fn recent_packets(secs: u64) -> String {
-    let ring = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    let ring = RECENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut out: Vec<(&str, u32)> = Vec::new();
     for (at, label) in ring.iter() {
         if at.elapsed().as_secs() > secs {
@@ -372,7 +399,9 @@ pub fn section(title: &str, text: String) {
     if !enabled() {
         return;
     }
-    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(state) = guard.as_mut() {
         match state.extra.iter_mut().find(|(t, _)| t == title) {
             Some(slot) => slot.1 = text,
@@ -387,7 +416,9 @@ pub fn flush_if_due() {
         return;
     }
     let due = {
-        let guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = STATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .as_ref()
             .is_some_and(|s| s.written.elapsed() >= WRITE_EVERY)
@@ -399,7 +430,9 @@ pub fn flush_if_due() {
 
 /// Writes the report now.
 pub fn write_report() {
-    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(state) = guard.as_mut() else {
         return;
     };
@@ -415,11 +448,13 @@ pub fn write_report() {
 
 /// Where the next screenshot goes, if one is due: every few seconds, three kept in turn.
 pub fn screenshot_due() -> Option<PathBuf> {
+    static SHOTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if !enabled() {
         return None;
     }
-    static SHOTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let state = guard.as_ref()?;
     let due = state.started.elapsed().as_secs() / 6;
     let taken = SHOTS.load(Ordering::Relaxed);
@@ -434,7 +469,7 @@ pub fn screenshot_due() -> Option<PathBuf> {
 pub fn report_path() -> Option<PathBuf> {
     STATE
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .map(|s| s.path.clone())
 }
@@ -442,13 +477,14 @@ pub fn report_path() -> Option<PathBuf> {
 fn render(state: &State) -> String {
     let mut out = String::new();
     out.push_str("# Melon tester report\n\n");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "Melon {}, recorded for {} s.\n\n",
         env!("CARGO_PKG_VERSION"),
         state.started.elapsed().as_secs()
-    ));
+    );
     for (title, text) in &state.extra {
-        out.push_str(&format!("## {title}\n\n{text}\n\n"));
+        let _ = write!(out, "## {title}\n\n{text}\n\n");
     }
     let io = format_io_lines(state.started);
     if !io.is_empty() {
@@ -461,22 +497,23 @@ fn render(state: &State) -> String {
         let Some(map) = state.notes.get(category) else {
             continue;
         };
-        out.push_str(&format!("## {category}: {meaning}\n\n"));
+        let _ = write!(out, "## {category}: {meaning}\n\n");
         let mut rows: Vec<_> = map.iter().collect();
         rows.sort_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(b.0)));
         for (key, entry) in rows {
             if entry.detail.is_empty() {
-                out.push_str(&format!("- `{key}` x{}\n", entry.count));
+                let _ = writeln!(out, "- `{key}` x{}", entry.count);
             } else {
-                out.push_str(&format!(
-                    "- `{key}` x{}: {}\n",
+                let _ = writeln!(
+                    out,
+                    "- `{key}` x{}: {}",
                     entry.count,
                     entry.detail.replace('\n', " ")
-                ));
+                );
             }
         }
         if let Some(dropped) = state.dropped.get(category) {
-            out.push_str(&format!("- ... and {dropped} more kept out\n"));
+            let _ = writeln!(out, "- ... and {dropped} more kept out");
         }
         out.push('\n');
     }

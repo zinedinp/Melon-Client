@@ -5,8 +5,10 @@
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
 use serde_json::Value;
+use std::fmt::Write as _;
 
 use melon_protocol::component::ClickEvent;
+use miraculix::cast::Cast;
 
 /// `Action.ValueGetter`: an input's value, as a command template takes it
 /// and as a payload carries it.
@@ -92,6 +94,7 @@ impl DialogClick {
 impl Action {
     /// `Action.createAction`: the click with the inputs' values, by key in
     /// the order the dialog declares them.
+    #[must_use]
     pub fn resolve(&self, values: &[(String, InputValue)]) -> DialogClick {
         match self {
             Self::Static(event) => DialogClick::from_event(event.clone()),
@@ -101,8 +104,7 @@ impl Action {
                         .iter()
                         .rev()
                         .find(|(key, _)| key == name)
-                        .map(|(_, value)| value.text.clone())
-                        .unwrap_or_default()
+                        .map_or_default(|(_, value)| value.text.clone())
                 });
                 DialogClick::Event(ClickEvent::RunCommand { command })
             }
@@ -136,6 +138,7 @@ pub struct Template {
 impl Template {
     /// `StringTemplate.fromString`: `None` for an unterminated or invalid
     /// variable, or for text with no variable at all, as vanilla refuses.
+    #[must_use]
     pub fn parse(input: &str) -> Option<Self> {
         let mut segments = Vec::new();
         let mut variables = Vec::new();
@@ -193,6 +196,7 @@ pub(crate) fn is_variable_name(name: &str) -> bool {
 
 /// `StringTag.escapeWithoutQuotes`: quotes and backslashes escaped, and
 /// control characters as SNBT writes them.
+#[must_use]
 pub fn escape_without_quotes(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for c in input.chars() {
@@ -206,7 +210,9 @@ pub fn escape_without_quotes(input: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\u{c}' => out.push_str("\\f"),
             '\r' => out.push_str("\\r"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\x{:02X}", c as u32)),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\x{:02X}", u32::from(c));
+            }
             c => out.push(c),
         }
     }
@@ -250,7 +256,7 @@ pub(crate) fn write_payload(out: &mut Vec<u8>, payload: Option<&NbtTag>) -> Opti
     if tag.len() > 65536 {
         return None;
     }
-    melon_protocol::varint::write_var_int(out, tag.len() as i32).ok()?;
+    melon_protocol::varint::write_var_int(out, tag.len().wrapping_as::<i32>()).ok()?;
     out.extend_from_slice(&tag);
     Some(())
 }
@@ -270,7 +276,7 @@ mod tests {
         assert_eq!(
             Template::parse("$(a)$(b)")
                 .unwrap()
-                .instantiate(|n| n.to_uppercase()),
+                .instantiate(str::to_uppercase),
             "AB"
         );
         assert!(Template::parse("say hi").is_none(), "no variables");

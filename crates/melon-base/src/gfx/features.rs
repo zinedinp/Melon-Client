@@ -58,32 +58,38 @@ pub struct Features {
 
 impl Features {
     /// `independentBlend`.
+    #[must_use]
     pub fn independent_blend(&self) -> bool {
         self.plan.has(Cap::IndependentBlend)
     }
 
     /// `multiDrawIndirect` and `drawIndirectFirstInstance`.
+    #[must_use]
     pub fn multi_draw(&self) -> bool {
         self.plan.has(Cap::MultiDrawIndirect)
     }
 
     /// `vkCmdDrawIndexedIndirectCount` (core 1.2 or the extension), with
     /// [`multi_draw`](Self::multi_draw) only.
+    #[must_use]
     pub fn draw_count(&self) -> bool {
         self.multi_draw() && self.plan.has(Cap::DrawIndirectCount)
     }
 
+    #[must_use]
     pub fn statistics(&self) -> bool {
         self.plan.has(Cap::PipelineStatistics)
     }
 
     /// The heaps and types, with the budget when the device offers
     /// `VK_EXT_memory_budget`.
+    #[must_use]
     pub fn memory(&self) -> Option<&Memory> {
         self.plan.memory()
     }
 
     /// The device extensions to enable: `VK_KHR_swapchain`, then the plan's.
+    #[must_use]
     pub fn extensions(&self) -> Vec<&'static CStr> {
         let swapchain = ash::khr::swapchain::NAME;
         let planned = self.plan.extensions().iter().copied();

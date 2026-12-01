@@ -160,9 +160,9 @@ const fn remap_inverse() -> [[u8; 4]; 6] {
     let mut out = [[0u8; 4]; 6];
     let mut d = 0;
     while d < 6 {
-        let mut k = 0;
+        let mut k: u8 = 0;
         while k < 4 {
-            out[d][REMAP[d][k]] = k as u8;
+            out[d][REMAP[d][k as usize]] = k;
             k += 1;
         }
         d += 1;
@@ -171,10 +171,10 @@ const fn remap_inverse() -> [[u8; 4]; 6] {
 }
 
 const fn remap_group(d: usize, slot: usize) -> u8 {
-    let mut g = 0;
+    let mut g: u8 = 0;
     while g < 4 {
-        if REMAP[d][g] == slot {
-            return g as u8;
+        if REMAP[d][g as usize] == slot {
+            return g;
         }
         g += 1;
     }

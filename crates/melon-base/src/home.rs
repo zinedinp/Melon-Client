@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 pub const VERSION: &str = "26.3";
 
 /// The folder that holds `launcher.json`, `instances/`
+#[must_use]
 pub fn dir() -> PathBuf {
     if let Some(home) = std::env::var_os("MELON_HOME") {
         return PathBuf::from(home);
@@ -48,6 +49,7 @@ pub(crate) fn platform_data() -> PathBuf {
 }
 
 /// Where extracted `assets/minecraft` go when settings do not pick a folder.
+#[must_use]
 pub fn default_assets_dir() -> PathBuf {
     if std::env::var_os("MELON_HOME").is_some() {
         dir().join("assets")
@@ -57,6 +59,7 @@ pub fn default_assets_dir() -> PathBuf {
 }
 
 /// Folder name for a Minecraft version: letters, digits, `.`, `-`, `_`.
+#[must_use]
 pub fn version_folder(version: &str) -> Option<&str> {
     let ok = !version.is_empty()
         && version != "."
@@ -68,11 +71,13 @@ pub fn version_folder(version: &str) -> Option<&str> {
 }
 
 /// `base/<version>` — the tree that holds `minecraft/` for that version.
+#[must_use]
 pub fn version_assets(base: &Path, version: &str) -> PathBuf {
     base.join(version_folder(version).unwrap_or(VERSION))
 }
 
 /// Folder-picker result.
+#[must_use]
 pub fn assets_base_from_pick(path: &Path) -> PathBuf {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return path.to_owned();
@@ -98,8 +103,7 @@ fn dirs_data() -> PathBuf {
     }
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
     } else if cfg!(windows) {
@@ -112,11 +116,13 @@ fn dirs_data() -> PathBuf {
 }
 
 /// Prepared vanilla tree next to `home` (tests and `MELON_HOME` layouts).
+#[must_use]
 pub fn assets_root(home: &Path) -> PathBuf {
     home.join("assets")
 }
 
 /// Official-launcher layout for jars and the asset index.
+#[must_use]
 pub fn minecraft_cache(home: &Path) -> PathBuf {
     home.join("minecraft")
 }
@@ -127,11 +133,13 @@ pub(crate) fn prepared_marker(assets: &Path) -> PathBuf {
 }
 
 /// Whether `home/assets` is a playable `assets/minecraft` tree.
+#[must_use]
 pub fn is_prepared(home: &Path) -> bool {
     is_prepared_at(&assets_root(home))
 }
 
 /// Whether this assets folder already has a playable `minecraft` tree.
+#[must_use]
 pub fn is_prepared_at(assets: &Path) -> bool {
     let minecraft = assets.join("minecraft");
     prepared_marker(assets).is_file()

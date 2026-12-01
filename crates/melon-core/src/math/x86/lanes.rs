@@ -1,5 +1,5 @@
-//! [`Lanes`] on x86_64: SSE2 (four floats as two pairs of doubles, every
-//! x86_64 has it), AVX (four doubles) and AVX-512F (eight). The arithmetic
+//! [`Lanes`] on `x86_64`: SSE2 (four floats as two pairs of doubles, every
+//! `x86_64` has it), AVX (four doubles) and AVX-512F (eight). The arithmetic
 //! is `miraculix`'s, widening and narrowing too (`cvtps2pd`, `cvtpd2ps`).
 
 use miraculix::x86::FeatureSet;
@@ -19,6 +19,7 @@ pub struct Sse2Lanes {
 }
 
 impl Sse2Lanes {
+    #[must_use]
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
             sse2: Sse2::from_features(features)?,
@@ -127,6 +128,7 @@ pub struct AvxLanes {
 }
 
 impl AvxLanes {
+    #[must_use]
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
             avx: Avx::from_features(features)?,
@@ -135,6 +137,7 @@ impl AvxLanes {
 
     /// The token that proves this tier's features to a `*_fn!` kernel.
     #[inline(always)]
+    #[must_use]
     pub fn proof(self) -> Avx {
         self.avx
     }
@@ -226,6 +229,7 @@ pub struct Avx512Lanes {
 }
 
 impl Avx512Lanes {
+    #[must_use]
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
             avx: Avx::from_features(features)?,
@@ -235,6 +239,7 @@ impl Avx512Lanes {
 
     /// The token that proves this tier's features to a `*_fn!` kernel.
     #[inline(always)]
+    #[must_use]
     pub fn proof(self) -> Avx512f {
         self.avx512
     }

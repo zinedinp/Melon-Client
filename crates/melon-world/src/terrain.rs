@@ -19,6 +19,7 @@ use crate::smooth_light::{LightCache, flat_corners, smooth_corners};
 pub use crate::sort_state::SortState;
 use crate::sort_state::quad_centroid;
 pub use crate::translucent_quad::{FluidFace, TranslucentQuad};
+use miraculix::cast::Cast;
 
 /// A chunk and the eight around it.
 pub struct Neighborhood<'a> {
@@ -62,16 +63,22 @@ impl<'a> Neighborhood<'a> {
     pub fn block(&self, s: usize, x: i32, y: i32, z: i32) -> Option<u16> {
         if let Some((flat_s, flat)) = self.flat
             && flat_s == s
-            && ((x | y | z) as u32) < 16
+            && ((x | y | z).wrapping_as::<u32>()) < 16
         {
-            return Some(flat[Section::index(x as usize, y as usize, z as usize)]);
+            return Some(
+                flat[Section::index(
+                    x.wrapping_as::<usize>(),
+                    y.wrapping_as::<usize>(),
+                    z.wrapping_as::<usize>(),
+                )],
+            );
         }
         let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
         if !(-1..=1).contains(&cx) || !(-1..=1).contains(&cz) {
             return None;
         }
-        let chunk = self.chunks[((cx + 1) + (cz + 1) * 3) as usize]?;
-        let section = s as i32 + y.div_euclid(16);
+        let chunk = self.chunks[((cx + 1) + (cz + 1) * 3).wrapping_as::<usize>()]?;
+        let section = s.wrapping_as::<i32>() + y.div_euclid(16);
         let Some(section) = usize::try_from(section)
             .ok()
             .and_then(|i| chunk.sections.get(i))
@@ -79,7 +86,11 @@ impl<'a> Neighborhood<'a> {
             return Some(0);
         };
         let (lx, ly, lz) = (x.rem_euclid(16), y.rem_euclid(16), z.rem_euclid(16));
-        Some(section.get(Section::index(lx as usize, ly as usize, lz as usize)))
+        Some(section.get(Section::index(
+            lx.wrapping_as::<usize>(),
+            ly.wrapping_as::<usize>(),
+            lz.wrapping_as::<usize>(),
+        )))
     }
 
     /// Block and sky light at section-relative `(x, y, z)` of section `s`.
@@ -88,10 +99,10 @@ impl<'a> Neighborhood<'a> {
         if !(-1..=1).contains(&cx) || !(-1..=1).contains(&cz) {
             return (0, 0);
         }
-        let Some(chunk) = self.chunks[((cx + 1) + (cz + 1) * 3) as usize] else {
+        let Some(chunk) = self.chunks[((cx + 1) + (cz + 1) * 3).wrapping_as::<usize>()] else {
             return (0, 0);
         };
-        let world_y = chunk.light.min_y() + (s as i32 + 1) * 16 + y;
+        let world_y = chunk.light.min_y() + (s.wrapping_as::<i32>() + 1) * 16 + y;
         chunk.light.at(x, world_y, z)
     }
 
@@ -102,7 +113,7 @@ impl<'a> Neighborhood<'a> {
         if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dz) {
             return 0;
         }
-        self.chunks[((dx + 1) + (dz + 1) * 3) as usize]
+        self.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()]
             .map_or(0, |chunk| chunk.biomes.at(x, y - chunk.min_y(), z))
     }
 }
@@ -133,7 +144,12 @@ pub(crate) fn facing_group(normal: Vec3) -> usize {
     GROUP_NORMALS
         .iter()
         .position(|&[x, y, z]| {
-            let along = Vec3::new(x as f32, y as f32, z as f32).normalize();
+            let along = Vec3::new(
+                x.nearest_as::<f32>(),
+                y.nearest_as::<f32>(),
+                z.nearest_as::<f32>(),
+            )
+            .normalize();
             normal.dot(along) > 0.999
         })
         .unwrap_or(SLANTED)
@@ -399,9 +415,9 @@ impl<T: Copy> LayerBuilder<T> {
         let total = self.groups.iter().map(Vec::len).sum();
         let mut items = Vec::with_capacity(total);
         let groups = std::array::from_fn(|g| {
-            let start = items.len() as u32;
+            let start = items.len().wrapping_as::<u32>();
             items.extend_from_slice(&self.groups[g]);
-            start..items.len() as u32
+            start..items.len().wrapping_as::<u32>()
         });
         LayerMesh { items, groups }
     }
@@ -625,9 +641,9 @@ fn fill_section(
     if rows.draws.iter().all(|&row| row == 0) {
         return;
     }
-    let local_y = section_to_block(s as i32);
+    let local_y = section_to_block(s.wrapping_as::<i32>());
     let base_y = context.min_y + local_y;
-    debug_assert!(local_y + 16 <= TerrainQuad::MAX_HEIGHT as i32);
+    debug_assert!(local_y + 16 <= TerrainQuad::MAX_HEIGHT.wrapping_as::<i32>());
     let center = neighborhood.center();
     let (world_x, world_z) = (center.x * 16, center.z * 16);
     let solid = SolidCache::new(neighborhood, s, &rows.solid);
@@ -643,11 +659,11 @@ fn fill_section(
     light_cache.start(neighborhood, s);
     for y in 0..16 {
         for z in 0..16 {
-            let row = (y * 16 + z) as usize;
-            let mut todo =
-                rows.draws[row] & !(solid.enclosed(y, z) as u16 & rows.buried_hidden[row]);
+            let row = (y * 16 + z).wrapping_as::<usize>();
+            let mut todo = rows.draws[row]
+                & !(solid.enclosed(y, z).wrapping_as::<u16>() & rows.buried_hidden[row]);
             while todo != 0 {
-                let x = todo.trailing_zeros() as i32;
+                let x = todo.trailing_zeros().wrapping_as::<i32>();
                 todo &= todo - 1;
                 let id = neighborhood.block(s, x, y, z).unwrap_or(0);
                 let block_id = context.block_id(id);
@@ -660,7 +676,11 @@ fn fill_section(
                 } else {
                     0
                 };
-                let block = [x as u32, (local_y + y) as u32, z as u32];
+                let block = [
+                    x.wrapping_as::<u32>(),
+                    (local_y + y).wrapping_as::<u32>(),
+                    z.wrapping_as::<u32>(),
+                ];
                 let here = [x, y, z];
                 let center = light_cache.flags(here);
                 let smooth = context.smooth_lighting
@@ -717,7 +737,11 @@ fn fill_section(
                     }
                 });
                 if fluid.is_some() {
-                    let origin = [x as f32, y as f32, z as f32];
+                    let origin = [
+                        x.nearest_as::<f32>(),
+                        y.nearest_as::<f32>(),
+                        z.nearest_as::<f32>(),
+                    ];
                     let water_tint = tints
                         .color(TintKind::Water, pos)
                         .map(|c| f32::from(c) / 255.0);
@@ -757,8 +781,12 @@ impl SolidCache {
     /// `inside`, and the neighbouring sections' layers against it.
     fn new(neighborhood: &Neighborhood, s: usize, inside: &[u16; 256]) -> Self {
         let beside = |dx: i32, dy: i32, dz: i32| {
-            neighborhood.chunks[((dx + 1) + (dz + 1) * 3) as usize]
-                .and_then(|chunk| chunk.sections.get(usize::try_from(s as i32 + dy).ok()?))
+            neighborhood.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()]
+                .and_then(|chunk| {
+                    chunk
+                        .sections
+                        .get(usize::try_from(s.wrapping_as::<i32>() + dy).ok()?)
+                })
                 .map_or([0; 256], |section| solid_rows(section))
         };
         let [west, east] = [beside(-1, 0, 0), beside(1, 0, 0)];
@@ -767,14 +795,14 @@ impl SolidCache {
         let mut rows = [0u32; PADDED * PADDED];
         for y in 0..16 {
             for z in 0..16 {
-                let i = (y * 16 + z) as usize;
+                let i = (y * 16 + z).wrapping_as::<usize>();
                 rows[Self::row(y, z)] = u32::from(inside[i]) << 1
                     | u32::from(west[i] >> 15)
                     | u32::from(east[i] & 1) << 17;
             }
         }
         for i in 0..16 {
-            let u = i as usize;
+            let u = i.wrapping_as::<usize>();
             rows[Self::row(-1, i)] = u32::from(below[15 * 16 + u]) << 1;
             rows[Self::row(16, i)] = u32::from(above[u]) << 1;
             rows[Self::row(i, -1)] = u32::from(north[u * 16 + 15]) << 1;
@@ -785,7 +813,7 @@ impl SolidCache {
 
     #[inline]
     fn row(y: i32, z: i32) -> usize {
-        (y + 1) as usize * PADDED + (z + 1) as usize
+        (y + 1).wrapping_as::<usize>() * PADDED + (z + 1).wrapping_as::<usize>()
     }
 
     /// Whether the block at section-local `(x, y, z)` (`-1..=16`) is solid.

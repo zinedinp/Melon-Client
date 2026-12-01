@@ -1,5 +1,6 @@
 //! Resource packs a server sends (vanilla `DownloadedPackSource`).
 
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,6 +26,7 @@ pub enum Policy {
 
 impl Policy {
     /// `acceptTextures` in the server list: missing means prompt.
+    #[must_use]
     pub fn from_accept(accept: Option<bool>) -> Self {
         match accept {
             Some(true) => Self::Enabled,
@@ -33,6 +35,7 @@ impl Policy {
         }
     }
 
+    #[must_use]
     pub fn accept(self) -> Option<bool> {
         match self {
             Self::Enabled => Some(true),
@@ -42,6 +45,7 @@ impl Policy {
     }
 
     /// `manageServer.resourcePack.<key>`.
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::Enabled => "enabled",
@@ -51,6 +55,7 @@ impl Policy {
     }
 
     /// The button's next value: enabled, disabled, prompt, enabled...
+    #[must_use]
     pub fn next(self) -> Self {
         match self {
             Self::Enabled => Self::Disabled,
@@ -152,7 +157,9 @@ struct Manager {
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
 fn manager() -> MutexGuard<'static, Option<Manager>> {
-    MANAGER.lock().unwrap_or_else(|e| e.into_inner())
+    MANAGER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Before joining.
@@ -215,7 +222,7 @@ pub fn end() {
 pub fn push(
     id: Uuid,
     url: String,
-    hash: String,
+    hash: &str,
     required: bool,
     message: Option<melon_protocol::component::Component>,
 ) {
@@ -227,7 +234,7 @@ pub fn push(
         m.send(id, Status::InvalidUrl);
         return;
     }
-    let hash = valid_sha1(&hash);
+    let hash = valid_sha1(hash);
     let ask = m.policy == Policy::Prompt || (required && m.policy == Policy::Disabled);
     if ask {
         m.prompted.push((id, url, hash));
@@ -262,6 +269,7 @@ pub fn pop(id: Option<Uuid>) {
 }
 
 /// The player answered `PackConfirmScreen`.
+#[must_use]
 pub fn answer_prompt(accept: bool) -> Option<(String, Policy)> {
     let mut guard = manager();
     let m = guard.as_mut()?;
@@ -292,6 +300,7 @@ pub fn answer_prompt(accept: bool) -> Option<(String, Policy)> {
 }
 
 /// What the game loop should do now, if anything.
+#[must_use]
 pub fn poll() -> Option<Action> {
     let mut guard = manager();
     let m = guard.as_mut()?;
@@ -597,7 +606,12 @@ fn file_sha1(path: &Path) -> std::io::Result<String> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
 }
 
 #[cfg(test)]

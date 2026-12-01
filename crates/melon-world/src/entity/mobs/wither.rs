@@ -6,6 +6,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 const RIBCAGE_X_ROT: f32 = 0.204_203_52;
 const RIBCAGE_X_ROT_OFFSET: f32 = 0.065;
@@ -17,7 +18,7 @@ pub(crate) const ARMOR_TEXTURE: &str = "minecraft:entity/wither/wither_armor";
 
 /// `WitherBossRenderer.getTextureLocation`.
 pub fn texture(invulnerable_ticks: f32) -> &'static str {
-    let ticks = invulnerable_ticks.floor() as i32;
+    let ticks = invulnerable_ticks.floor().saturating_as::<i32>();
     if ticks > 0 && (ticks > 80 || ticks / 5 % 2 != 1) {
         INVULNERABLE_TEXTURE
     } else {
@@ -28,7 +29,7 @@ pub fn texture(invulnerable_ticks: f32) -> &'static str {
 /// `WitherBossRenderer.scale`: twice the model, shrinking while it charges.
 pub fn scale(invulnerable_ticks: i32, partial: f32) -> f32 {
     let ticks = if invulnerable_ticks > 0 {
-        invulnerable_ticks as f32 - partial
+        invulnerable_ticks.nearest_as::<f32>() - partial
     } else {
         0.0
     };
@@ -147,7 +148,10 @@ pub(crate) fn setup_anim(
 pub(super) fn push_layers(entity: &ClientEntity, age_in_ticks: f32, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
     let plain = LayerSpec::plain;
-    out.push(plain(M::Wither, texture(a.wither_invul as f32)));
+    out.push(plain(
+        M::Wither,
+        texture(a.wither_invul.nearest_as::<f32>()),
+    ));
     if powered(a.health, entity.max_health) {
         let t = age_in_ticks;
         out.push(

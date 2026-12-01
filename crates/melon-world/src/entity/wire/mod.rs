@@ -16,6 +16,7 @@ pub use spawn::AddEntity;
 
 use crate::player::hands::{Hand, Swing};
 use melon_protocol::packet::Reader;
+use miraculix::cast::Cast;
 
 /// `Entity.FLAG_ON_FIRE`.
 pub const FLAG_ON_FIRE: u8 = 0;
@@ -155,7 +156,7 @@ fn read_attributes(r: &mut Reader<'_>) -> Result<EntityPacket> {
         for _ in 0..modifiers {
             let modifier_id = r.string()?;
             let amount = r.f64_be()?;
-            let operation = r.u8()? as i8;
+            let operation = (r.u8()?).wrapping_as::<i8>();
             list.push((operation, amount));
             named.push((modifier_id.to_string(), amount, operation));
         }

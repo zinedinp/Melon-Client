@@ -1,6 +1,15 @@
 //! `Options.processOptions`.
 
-use super::*;
+use miraculix::cast::Cast;
+
+use super::{
+    Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE, ChatVisibility, ChunkBuilder,
+    CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOV_RANGE, FromStr, GAIN_RANGE, Gamut,
+    GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language, MAX_FPS_RANGE,
+    MusicFrequency, MusicToast, OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresentMode,
+    RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToneMapping,
+    UI_BRIGHTNESS_RANGE, WEATHER_RADIUS_RANGE, input,
+};
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
 pub(super) fn string_list(value: &str) -> Option<Vec<String>> {
@@ -79,7 +88,7 @@ pub(super) const KEYS: &[OptionKey] = &[
             if let Ok(stored) = v.parse::<f64>() {
                 let degrees = (stored * 40.0 + 70.0).round();
                 let (min, max) = FOV_RANGE;
-                c.fov = degrees.clamp(min.into(), max.into()) as u8;
+                c.fov = degrees.clamp(min.into(), max.into()).saturating_as::<u8>();
             }
         },
         write: |c| ((f64::from(c.fov) - 70.0) / 40.0).to_string(),
@@ -109,16 +118,6 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.cull.entity_distance.to_string(),
     },
     OptionKey {
-        name: "ao",
-        read: |c, v| c.smooth_lighting = flag(v),
-        write: |c| c.smooth_lighting.to_string(),
-    },
-    OptionKey {
-        name: "cutoutLeaves",
-        read: |c, v| c.cutout_leaves = flag(v),
-        write: |c| c.cutout_leaves.to_string(),
-    },
-    OptionKey {
         name: "soundDevice",
         read: |c, v| {
             if let Ok(name) = serde_json::from_str::<String>(v) {
@@ -126,16 +125,6 @@ pub(super) const KEYS: &[OptionKey] = &[
             }
         },
         write: |c| serde_json::to_string(&c.sound_device).unwrap_or_else(|_| "\"\"".to_owned()),
-    },
-    OptionKey {
-        name: "showSubtitles",
-        read: |c, v| c.show_subtitles = flag(v),
-        write: |c| c.show_subtitles.to_string(),
-    },
-    OptionKey {
-        name: "directionalAudio",
-        read: |c, v| c.directional_audio = flag(v),
-        write: |c| c.directional_audio.to_string(),
     },
     OptionKey {
         name: "musicFrequency",
@@ -207,11 +196,6 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.weather_radius.to_string(),
     },
     OptionKey {
-        name: "vignette",
-        read: |c, v| c.vignette = flag(v),
-        write: |c| c.vignette.to_string(),
-    },
-    OptionKey {
         name: "screenEffectScale",
         read: |c, v| c.screen_effect_scale = unit(v).unwrap_or(c.screen_effect_scale),
         write: |c| c.screen_effect_scale.to_string(),
@@ -232,34 +216,14 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.darkness_effect_scale.to_string(),
     },
     OptionKey {
-        name: "hideLightningFlashes",
-        read: |c, v| c.hide_lightning_flash = flag(v),
-        write: |c| c.hide_lightning_flash.to_string(),
-    },
-    OptionKey {
         name: "guiScale",
         read: |c, v| c.gui_scale = clamped(v, 0, 255).unwrap_or(c.gui_scale),
         write: |c| c.gui_scale.to_string(),
     },
     OptionKey {
-        name: "fullscreen",
-        read: |c, v| c.fullscreen = flag(v),
-        write: |c| c.fullscreen.to_string(),
-    },
-    OptionKey {
         name: "debugGuiScale",
         read: |c, v| c.debug_gui_scale = v.parse::<i32>().unwrap_or(0).max(-1),
         write: |c| c.debug_gui_scale.to_string(),
-    },
-    OptionKey {
-        name: "pauseOnLostFocus",
-        read: |c, v| c.pause_on_lost_focus = flag(v),
-        write: |c| c.pause_on_lost_focus.to_string(),
-    },
-    OptionKey {
-        name: "enableVsync",
-        read: |c, v| c.vsync = flag(v),
-        write: |c| c.vsync.to_string(),
     },
     OptionKey {
         name: "speakerLayout",
@@ -289,7 +253,7 @@ pub(super) const KEYS: &[OptionKey] = &[
     OptionKey {
         name: "hdrPaperWhite",
         read: |c, v| {
-            c.hdr.paper_white = clamped(v, 0, PAPER_WHITE_RANGE.1).unwrap_or(c.hdr.paper_white)
+            c.hdr.paper_white = clamped(v, 0, PAPER_WHITE_RANGE.1).unwrap_or(c.hdr.paper_white);
         },
         write: |c| c.hdr.paper_white.to_string(),
     },
@@ -399,21 +363,6 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| (c.chat.visibility as u8).to_string(),
     },
     OptionKey {
-        name: "chatColors",
-        read: |c, v| c.chat.colors = flag(v),
-        write: |c| c.chat.colors.to_string(),
-    },
-    OptionKey {
-        name: "chatLinks",
-        read: |c, v| c.chat.links = flag(v),
-        write: |c| c.chat.links.to_string(),
-    },
-    OptionKey {
-        name: "chatLinksPrompt",
-        read: |c, v| c.chat.links_prompt = flag(v),
-        write: |c| c.chat.links_prompt.to_string(),
-    },
-    OptionKey {
         name: "chatOpacity",
         read: |c, v| c.chat.opacity = unit(v).unwrap_or(c.chat.opacity),
         write: |c| c.chat.opacity.to_string(),
@@ -422,11 +371,6 @@ pub(super) const KEYS: &[OptionKey] = &[
         name: "textBackgroundOpacity",
         read: |c, v| c.chat.background_opacity = unit(v).unwrap_or(c.chat.background_opacity),
         write: |c| c.chat.background_opacity.to_string(),
-    },
-    OptionKey {
-        name: "backgroundForChatOnly",
-        read: |c, v| c.chat.background_for_chat_only = flag(v),
-        write: |c| c.chat.background_for_chat_only.to_string(),
     },
     OptionKey {
         name: "chatScale",
@@ -459,54 +403,9 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.chat.height_unfocused.to_string(),
     },
     OptionKey {
-        name: "autoSuggestions",
-        read: |c, v| c.chat.auto_suggestions = flag(v),
-        write: |c| c.chat.auto_suggestions.to_string(),
-    },
-    OptionKey {
-        name: "hideMatchedNames",
-        read: |c, v| c.chat.hide_matched_names = flag(v),
-        write: |c| c.chat.hide_matched_names.to_string(),
-    },
-    OptionKey {
-        name: "reducedDebugInfo",
-        read: |c, v| c.chat.reduced_debug_info = flag(v),
-        write: |c| c.chat.reduced_debug_info.to_string(),
-    },
-    OptionKey {
-        name: "onlyShowSecureChat",
-        read: |c, v| c.chat.only_show_secure_chat = flag(v),
-        write: |c| c.chat.only_show_secure_chat.to_string(),
-    },
-    OptionKey {
-        name: "saveChatDrafts",
-        read: |c, v| c.chat.save_drafts = flag(v),
-        write: |c| c.chat.save_drafts.to_string(),
-    },
-    OptionKey {
         name: "mouseSensitivity",
         read: |c, v| c.input.sensitivity = unit(v).unwrap_or(c.input.sensitivity),
         write: |c| c.input.sensitivity.to_string(),
-    },
-    OptionKey {
-        name: "invertYMouse",
-        read: |c, v| c.input.invert_y = flag(v),
-        write: |c| c.input.invert_y.to_string(),
-    },
-    OptionKey {
-        name: "autoJump",
-        read: |c, v| c.input.auto_jump = flag(v),
-        write: |c| c.input.auto_jump.to_string(),
-    },
-    OptionKey {
-        name: "toggleCrouch",
-        read: |c, v| c.input.toggle_crouch = flag(v),
-        write: |c| c.input.toggle_crouch.to_string(),
-    },
-    OptionKey {
-        name: "toggleSprint",
-        read: |c, v| c.input.toggle_sprint = flag(v),
-        write: |c| c.input.toggle_sprint.to_string(),
     },
     OptionKey {
         name: "sprintWindow",
@@ -533,21 +432,6 @@ pub(super) const KEYS: &[OptionKey] = &[
             }
         },
         write: |c| c.particles.id().to_string(),
-    },
-    OptionKey {
-        name: "entityShadows",
-        read: |c, v| c.entity_shadows = flag(v),
-        write: |c| c.entity_shadows.to_string(),
-    },
-    OptionKey {
-        name: "bobView",
-        read: |c, v| c.bob_view = flag(v),
-        write: |c| c.bob_view.to_string(),
-    },
-    OptionKey {
-        name: "highContrastBlockOutline",
-        read: |c, v| c.high_contrast_block_outline = flag(v),
-        write: |c| c.high_contrast_block_outline.to_string(),
     },
     OptionKey {
         name: "mainHand",

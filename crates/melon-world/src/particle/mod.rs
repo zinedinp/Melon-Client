@@ -26,6 +26,7 @@ pub use kind::Kind;
 pub use options::{ParticleData, ParticleSpec, PositionSource};
 
 use animation::SpriteSets;
+use miraculix::cast::Cast;
 
 /// `ParticleGroup.MAX_PARTICLES`: at most this many of a group at once.
 pub(crate) const MAX_PER_GROUP: usize = 16_384;
@@ -138,10 +139,13 @@ impl<'a> World<'a> {
     /// `getMaxLocalRawBrightness`.
     pub fn raw_brightness(&self, pos: glam::IVec3) -> u8 {
         let (block, sky) = self.level.light_at(pos.x, pos.y, pos.z);
-        let darken = (15.0 - self.sky_light).round().clamp(0.0, 15.0) as i32;
+        let darken = (15.0 - self.sky_light)
+            .round()
+            .clamp(0.0, 15.0)
+            .saturating_as::<i32>();
         block
             .min(15)
-            .max((i32::from(sky) - darken).clamp(0, 15) as u8)
+            .max((i32::from(sky) - darken).clamp(0, 15).wrapping_as::<u8>())
     }
 
     pub fn ctx<'b>(&'b self, looks: &'b Looks) -> TickCtx<'b> {
@@ -246,7 +250,7 @@ impl Default for ParticleEngine {
 fn seed() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as i64)
+        .map_or(0, |d| d.as_nanos().wrapping_as::<i64>())
 }
 
 impl ParticleEngine {
@@ -427,7 +431,8 @@ fn admit_to_group(size: usize, rng: &mut JavaRandom) -> bool {
     if size < RESERVOIR_START {
         return true;
     }
-    let room = (MAX_PER_GROUP - size) as f32 / (MAX_PER_GROUP - RESERVOIR_START) as f32;
+    let room = (MAX_PER_GROUP - size).nearest_as::<f32>()
+        / (MAX_PER_GROUP - RESERVOIR_START).nearest_as::<f32>();
     rng.next_float() < room * room
 }
 
@@ -443,7 +448,7 @@ pub enum ParticleStatus {
 impl ParticleStatus {
     /// `BY_ID` with `OutOfBoundsStrategy.WRAP`.
     pub fn from_id(id: i64) -> Self {
-        Self::ALL[id.rem_euclid(Self::ALL.len() as i64) as usize]
+        Self::ALL[id.rem_euclid(Self::ALL.len().wrapping_as::<i64>()) as usize]
     }
 
     pub fn id(self) -> u8 {

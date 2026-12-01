@@ -17,7 +17,7 @@ pub enum Account {
     Offline {
         username: String,
     },
-    /// Signed in with another service (Ely.by, LittleSkin, Drasl, ...).
+    /// Signed in with another service (Ely.by, `LittleSkin`, Drasl, ...).
     Alternative(AltAccount),
 }
 
@@ -41,12 +41,14 @@ pub struct AltAccount {
 }
 
 impl AltAccount {
+    #[must_use]
     pub fn key(&self) -> String {
         format!("alt:{}:{}", self.provider.host(), self.uuid)
     }
 }
 
 impl Account {
+    #[must_use]
     pub fn username(&self) -> &str {
         match self {
             Account::Microsoft(account) => &account.username,
@@ -61,11 +63,13 @@ impl Account {
     }
 
     /// Signed in with a service, so it can join online-mode servers.
+    #[must_use]
     pub fn is_online(&self) -> bool {
         !matches!(self, Account::Offline { .. })
     }
 
     /// The service a [`Account::Alternative`] signs in with.
+    #[must_use]
     pub fn provider(&self) -> Option<&Provider> {
         match self {
             Account::Alternative(account) => Some(&account.provider),
@@ -74,6 +78,7 @@ impl Account {
     }
 
     /// The profile id: the service's, or the one an offline name gets.
+    #[must_use]
     pub fn uuid(&self) -> String {
         match self {
             Account::Microsoft(account) => account.uuid.clone(),
@@ -83,6 +88,7 @@ impl Account {
     }
 
     /// What tells accounts apart.
+    #[must_use]
     pub fn key(&self) -> String {
         match self {
             Account::Microsoft(account) => account.uuid.clone(),
@@ -107,6 +113,7 @@ pub struct Meta {
 }
 
 /// The UUID an offline profile gets.
+#[must_use]
 pub fn offline_uuid(name: &str) -> uuid::Uuid {
     uuid::Builder::from_md5_bytes(super::md5::digest(
         format!("OfflinePlayer:{name}").as_bytes(),
@@ -123,6 +130,7 @@ pub fn record_play(game_dir: &Path, key: &str, secs: u64) {
     }
 }
 
+#[must_use]
 pub fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -140,8 +148,8 @@ pub struct Accounts {
     /// The [`Account::key`] of the account Play starts as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selected: Option<String>,
-    #[serde(default)]
-    accounts: Vec<Account>,
+    #[serde(default, rename = "accounts")]
+    list: Vec<Account>,
     /// By [`Account::key`].
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     meta: HashMap<String, Meta>,
@@ -169,6 +177,7 @@ struct OtherServices {
 impl Accounts {
     /// `accounts.json` and `accounts_alternative.json`, or the single account an earlier version
     /// kept in `account.json`.
+    #[must_use]
     pub fn load(game_dir: &Path) -> Self {
         let mut accounts = match crate::json_file::load::<Accounts>(&path(game_dir)) {
             Some(accounts) => accounts,
@@ -177,7 +186,7 @@ impl Accounts {
                     let account = Account::Microsoft(account);
                     Self {
                         selected: Some(account.key()),
-                        accounts: vec![account],
+                        list: vec![account],
                         meta: HashMap::new(),
                     }
                 }
@@ -186,8 +195,8 @@ impl Accounts {
         };
         if let Some(others) = crate::json_file::load::<OtherServices>(&others_path(game_dir)) {
             for account in others.accounts {
-                if !accounts.accounts.iter().any(|a| a.key() == account.key()) {
-                    accounts.accounts.push(Account::Alternative(account));
+                if !accounts.list.iter().any(|a| a.key() == account.key()) {
+                    accounts.list.push(Account::Alternative(account));
                 }
             }
             let place = |account: &Account| {
@@ -198,22 +207,26 @@ impl Accounts {
                     .position(|k| *k == key)
                     .unwrap_or(usize::MAX)
             };
-            accounts.accounts.sort_by_key(place);
+            accounts.list.sort_by_key(place);
         }
         accounts.take_from_keyring();
         accounts
     }
 
     /// Writes `accounts.json` and `accounts_alternative.json`, readable by their owner only.
+    ///
+    /// # Errors
+    ///
+    /// When a file can't be written.
     pub fn save(&self, game_dir: &Path) -> std::io::Result<()> {
         let mut on_disk = self.clone();
         on_disk.put_in_keyring();
-        let order = on_disk.accounts.iter().map(Account::key).collect();
+        let order = on_disk.list.iter().map(Account::key).collect();
         let mut others = OtherServices {
             accounts: Vec::new(),
             order,
         };
-        on_disk.accounts.retain(|account| match account {
+        on_disk.list.retain(|account| match account {
             Account::Alternative(account) => {
                 others.accounts.push(account.clone());
                 false
@@ -230,7 +243,7 @@ impl Accounts {
 
     /// Moves the tokens of every account that has them to the keyring.
     fn put_in_keyring(&mut self) {
-        for account in &mut self.accounts {
+        for account in &mut self.list {
             let key = account.key();
             match account {
                 // Not read back (the keyring was locked): they are still there.
@@ -239,7 +252,8 @@ impl Accounts {
                 Account::Alternative(account)
                     if account.in_keyring && account.access_token.is_empty() => {}
                 Account::Microsoft(account) => {
-                    let kept = store_tokens(&key, &account.access_token, &account.refresh_token);
+                    let kept =
+                        store_tokens(&key, &account.access_token, account.refresh_token.as_ref());
                     account.in_keyring = kept;
                     if kept {
                         account.access_token.clear();
@@ -248,7 +262,7 @@ impl Accounts {
                 }
                 Account::Alternative(account) => {
                     let client = Some(account.client_token.clone());
-                    let kept = store_tokens(&key, &account.access_token, &client);
+                    let kept = store_tokens(&key, &account.access_token, client.as_ref());
                     account.in_keyring = kept;
                     if kept {
                         account.access_token.clear();
@@ -262,7 +276,7 @@ impl Accounts {
 
     /// Fills in the tokens of accounts that were saved to the keyring.
     fn take_from_keyring(&mut self) {
-        for account in &mut self.accounts {
+        for account in &mut self.list {
             let key = account.key();
             match account {
                 Account::Microsoft(account)
@@ -286,27 +300,30 @@ impl Accounts {
         }
     }
 
+    #[must_use]
     pub fn list(&self) -> &[Account] {
-        &self.accounts
+        &self.list
     }
 
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.accounts.is_empty()
+        self.list.is_empty()
     }
 
     /// The list index of the account Play starts as.
+    #[must_use]
     pub fn selected_index(&self) -> Option<usize> {
         let key = self.selected.as_deref()?;
-        self.accounts.iter().position(|a| a.key() == key)
+        self.list.iter().position(|a| a.key() == key)
     }
 
+    #[must_use]
     pub fn selected(&self) -> Option<&Account> {
-        self.selected_index().map(|i| &self.accounts[i])
+        self.selected_index().map(|i| &self.list[i])
     }
 
     pub fn select(&mut self, index: usize) {
-        if let Some(account) = self.accounts.get(index) {
+        if let Some(account) = self.list.get(index) {
             self.selected = Some(account.key());
         }
     }
@@ -326,9 +343,9 @@ impl Accounts {
     /// Saves a Microsoft account's fresh tokens.
     pub(crate) fn store(&mut self, account: Account, add: bool) {
         let key = account.key();
-        match self.accounts.iter().position(|a| a.key() == key) {
-            Some(index) => self.accounts[index] = account,
-            None if add => self.accounts.push(account),
+        match self.list.iter().position(|a| a.key() == key) {
+            Some(index) => self.list[index] = account,
+            None if add => self.list.push(account),
             None => return,
         }
         if add {
@@ -342,43 +359,44 @@ impl Accounts {
         let Some(target) = index.checked_add_signed(by) else {
             return false;
         };
-        if index >= self.accounts.len() || target >= self.accounts.len() {
+        if index >= self.list.len() || target >= self.list.len() {
             return false;
         }
-        self.accounts.swap(index, target);
+        self.list.swap(index, target);
         true
     }
 
     /// Removes an account; the selection moves to the first one left.
     pub fn remove(&mut self, index: usize) {
-        if index >= self.accounts.len() {
+        if index >= self.list.len() {
             return;
         }
-        let removed = self.accounts.remove(index);
+        let removed = self.list.remove(index);
         self.meta.remove(&removed.key());
         if removed.is_online() {
             secrets::delete(&removed.key());
         }
         if self.selected.as_deref() == Some(removed.key().as_str()) {
-            self.selected = self.accounts.first().map(Account::key);
+            self.selected = self.list.first().map(Account::key);
         }
     }
 }
 
 impl Accounts {
+    #[must_use]
     pub fn meta(&self, account: &Account) -> Meta {
         self.meta.get(&account.key()).copied().unwrap_or_default()
     }
 
     pub fn set_locked(&mut self, index: usize, locked: bool) {
-        if let Some(account) = self.accounts.get(index) {
+        if let Some(account) = self.list.get(index) {
             self.meta.entry(account.key()).or_default().locked = locked;
         }
     }
 
     /// The game ran for `secs` with the account `key`, ending `now`.
     pub fn record_play(&mut self, key: &str, secs: u64, now: u64) {
-        if self.accounts.iter().any(|a| a.key() == key) {
+        if self.list.iter().any(|a| a.key() == key) {
             let meta = self.meta.entry(key.to_owned()).or_default();
             meta.last_played = now;
             meta.play_secs += secs;
@@ -387,23 +405,23 @@ impl Accounts {
 
     /// Gives the offline profile at `index` another name.
     pub fn rename_offline(&mut self, index: usize, name: &str) -> bool {
-        let Some(Account::Offline { .. }) = self.accounts.get(index) else {
+        let Some(Account::Offline { .. }) = self.list.get(index) else {
             return false;
         };
         let renamed = Account::Offline {
             username: name.to_owned(),
         };
         let taken = self
-            .accounts
+            .list
             .iter()
             .enumerate()
             .any(|(i, a)| i != index && a.key() == renamed.key());
         if !valid_offline_name(name) || taken {
             return false;
         }
-        let old_key = self.accounts[index].key();
+        let old_key = self.list[index].key();
         let new_key = renamed.key();
-        self.accounts[index] = renamed;
+        self.list[index] = renamed;
         if self.selected.as_deref() == Some(old_key.as_str()) {
             self.selected = Some(new_key.clone());
         }
@@ -416,13 +434,13 @@ impl Accounts {
 
 /// Keeps an account's tokens in the keyring under its key. `false` if there is nothing to keep
 /// or the keyring refused.
-fn store_tokens(key: &str, access_token: &str, second: &Option<String>) -> bool {
+fn store_tokens(key: &str, access_token: &str, second: Option<&String>) -> bool {
     if access_token.is_empty() {
         return false;
     }
     let tokens = Tokens {
         access_token: access_token.to_owned(),
-        refresh_token: second.clone(),
+        refresh_token: second.cloned(),
     };
     serde_json::to_string(&tokens).is_ok_and(|secret| secrets::store(key, &secret))
 }
@@ -581,6 +599,17 @@ mod tests {
 
     #[test]
     fn other_services_keep_their_own_file_and_their_place() {
+        /// `accounts.json` as a client from before other services reads it.
+        #[derive(Deserialize)]
+        struct OldAccounts {
+            accounts: Vec<OldAccount>,
+        }
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "lowercase")]
+        enum OldAccount {
+            Microsoft(StoredAccount),
+            Offline { username: String },
+        }
         let dir = scratch("ygg");
         let mut accounts = Accounts::default();
         accounts.add_offline("Steve");
@@ -607,16 +636,6 @@ mod tests {
         );
 
         // A client from before other services reads accounts.json alone.
-        #[derive(Deserialize)]
-        struct OldAccounts {
-            accounts: Vec<OldAccount>,
-        }
-        #[derive(Deserialize)]
-        #[serde(tag = "kind", rename_all = "lowercase")]
-        enum OldAccount {
-            Microsoft(StoredAccount),
-            Offline { username: String },
-        }
         let old: OldAccounts = serde_json::from_str(&main).unwrap();
         let [
             OldAccount::Offline { username },

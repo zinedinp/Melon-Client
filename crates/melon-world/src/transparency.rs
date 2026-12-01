@@ -9,6 +9,7 @@ use glam::Vec2;
 use image::RgbaImage;
 
 use crate::texture_animation::Frames;
+use miraculix::cast::Cast;
 
 /// Whether some texel is fully clear and whether some is partly
 /// see-through (vanilla `Transparency`).
@@ -133,11 +134,14 @@ impl AlphaMap {
         if min == Vec2::ZERO && max == Vec2::ONE {
             return self.whole;
         }
-        let (w, h) = (self.width as f32, self.height as f32);
-        let x0 = (min.x * w).floor().clamp(0.0, w) as usize;
-        let y0 = (min.y * h).floor().clamp(0.0, h) as usize;
-        let x1 = (max.x * w).ceil().clamp(0.0, w) as usize;
-        let y1 = (max.y * h).ceil().clamp(0.0, h) as usize;
+        let (w, h) = (
+            self.width.nearest_as::<f32>(),
+            self.height.nearest_as::<f32>(),
+        );
+        let x0 = (min.x * w).floor().clamp(0.0, w).saturating_as::<usize>();
+        let y0 = (min.y * h).floor().clamp(0.0, h).saturating_as::<usize>();
+        let x1 = (max.x * w).ceil().clamp(0.0, w).saturating_as::<usize>();
+        let y1 = (max.y * h).ceil().clamp(0.0, h).saturating_as::<usize>();
         let mut bits = 0;
         for y in y0..y1 {
             let row = y * self.width as usize;

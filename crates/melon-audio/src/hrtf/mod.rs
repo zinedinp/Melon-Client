@@ -6,6 +6,7 @@
 
 use super::spatial::{Listener, ListenerPose, linear_gain};
 use melon_core::math::slices;
+use miraculix::cast::Cast;
 use rodio::source::{SeekError, UniformSourceIterator};
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 use std::sync::{Arc, OnceLock};
@@ -23,7 +24,8 @@ const DELAY_FRACTION: f32 = 4.0;
 const HISTORY: usize = 128;
 /// Frames rendered at once, each block fading to the filters for where the
 /// listener is then: about 5 ms.
-const BLOCK: usize = 256;
+const BLOCK_FRAMES: u16 = 256;
+const BLOCK: usize = BLOCK_FRAMES as usize;
 /// The rate the responses are for; sounds are brought to it first.
 #[cfg(test)]
 pub(crate) const RATE: u32 = 48_000;
@@ -103,7 +105,7 @@ impl HrtfStore {
             let mut response = [0.0; TAPS];
             for (tap, value) in response.iter_mut().zip(raw.as_chunks::<3>().0) {
                 let int = i32::from_le_bytes([0, value[0], value[1], value[2]]) >> 8;
-                *tap = int as f32 / 8_388_608.0;
+                *tap = int.nearest_as::<f32>() / 8_388_608.0;
             }
             coeffs.push(response);
         }
@@ -136,10 +138,11 @@ impl HrtfStore {
     pub(crate) fn filters(&self, elevation: f32, azimuth: f32) -> EarFilters {
         use std::f32::consts::{FRAC_PI_2, PI, TAU};
         let last = self.elevations.len() - 1;
-        let ev = ((FRAC_PI_2 + elevation) / PI * last as f32).clamp(0.0, last as f32);
-        let ev0 = ev.floor() as usize;
+        let ev = ((FRAC_PI_2 + elevation) / PI * last.nearest_as::<f32>())
+            .clamp(0.0, last.nearest_as::<f32>());
+        let ev0 = ev.floor().saturating_as::<usize>();
         let ev1 = (ev0 + 1).min(last);
-        let ev_frac = ev - ev0 as f32;
+        let ev_frac = ev - ev0.nearest_as::<f32>();
         // Each ring's two neighbours and their weights, and the mirrored
         // index of each for the right ear.
         let mut picks = [(0usize, 0usize, 0.0f32); 4];
@@ -148,8 +151,8 @@ impl HrtfStore {
             .enumerate()
         {
             let ring = self.elevations[index];
-            let az = (TAU + azimuth).rem_euclid(TAU) / TAU * ring.azimuths as f32;
-            let az0 = az.floor() as usize % ring.azimuths;
+            let az = (TAU + azimuth).rem_euclid(TAU) / TAU * ring.azimuths.nearest_as::<f32>();
+            let az0 = az.floor().saturating_as::<usize>() % ring.azimuths;
             let az1 = (az0 + 1) % ring.azimuths;
             let az_frac = az - az.floor();
             let mirror = |a: usize| ring.first + (ring.azimuths - a) % ring.azimuths;
@@ -172,7 +175,7 @@ impl HrtfStore {
         }
         EarFilters {
             taps,
-            delays: delays.map(|d| d.round() as usize),
+            delays: delays.map(|d| d.round().saturating_as::<usize>()),
         }
     }
 }
@@ -192,9 +195,9 @@ fn direction(pose: &ListenerPose, emitter: [f32; 3]) -> (f32, f32, f32) {
 /// Each frame's share of the new filters over a block: 0 up to almost 1.
 static FADE: [f32; BLOCK] = {
     let mut fade = [0.0; BLOCK];
-    let mut i = 0;
-    while i < BLOCK {
-        fade[i] = i as f32 / BLOCK as f32;
+    let mut i = 0u16;
+    while i < BLOCK_FRAMES {
+        fade[i as usize] = i as f32 / BLOCK_FRAMES as f32;
         i += 1;
     }
     fade
@@ -211,16 +214,16 @@ struct Ears {
 }
 
 impl Ears {
-    fn new(filters: EarFilters) -> Self {
+    fn new(filters: &EarFilters) -> Self {
         Self {
             samples: Box::new([0.0; HISTORY + BLOCK]),
-            old: filters,
-            new: filters,
+            old: *filters,
+            new: *filters,
         }
     }
 
-    fn retarget(&mut self, filters: EarFilters) {
-        self.old = std::mem::replace(&mut self.new, filters);
+    fn retarget(&mut self, filters: &EarFilters) {
+        self.old = std::mem::replace(&mut self.new, *filters);
     }
 
     /// The sample of the block's frame `frame`.
@@ -283,14 +286,14 @@ impl<I: Source> Binaural<I> {
         range: f32,
     ) -> Self {
         let inputs = usize::from(input.channels().get()).clamp(1, 2);
-        let channels = ChannelCount::new(inputs as u16).expect("one or two");
+        let channels = ChannelCount::new(inputs.wrapping_as::<u16>()).expect("one or two");
         let rate = SampleRate::new(store.rate).expect("a data set has a rate");
         let mut binaural = Self {
             input: UniformSourceIterator::new(input, channels, rate),
             inputs,
             store,
             listener,
-            emitter: emitter.map(|c| c as f32),
+            emitter: emitter.map(Cast::nearest_as::<f32>),
             range,
             sources: Vec::with_capacity(inputs),
             heard: Box::new([[0.0; BLOCK]; 2]),
@@ -298,7 +301,7 @@ impl<I: Source> Binaural<I> {
             next: 0,
         };
         for filters in binaural.targets().into_iter().take(inputs) {
-            binaural.sources.push(Ears::new(filters));
+            binaural.sources.push(Ears::new(&filters));
         }
         binaural
     }
@@ -324,7 +327,7 @@ impl<I: Source> Binaural<I> {
     fn render(&mut self) -> bool {
         let targets = self.targets();
         for (ears, filters) in self.sources.iter_mut().zip(targets) {
-            ears.retarget(filters);
+            ears.retarget(&filters);
         }
         let mut frames = 0;
         'fill: while frames < BLOCK {
@@ -479,7 +482,7 @@ mod tests {
         let one = ChannelCount::new(1).unwrap();
         let rate = SampleRate::new(RATE).unwrap();
         let noise: Vec<f32> = (0..4000)
-            .map(|i| ((i * 7919) % 200) as f32 / 100.0 - 1.0)
+            .map(|i| ((i * 7919) % 200).nearest_as::<f32>() / 100.0 - 1.0)
             .collect();
         let binaural = Binaural::new(
             SamplesBuffer::new(one, rate, noise),

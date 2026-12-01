@@ -9,6 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+miraculix.workspace = true
 melon-assets = { path = "../melon-assets" }
 melon-base = { path = "../melon-base", default-features = false }
 melon-core = { path = "../melon-core" }
@@ -17,5 +18,10 @@ rand.workspace = true
 rodio.workspace = true
 serde_json.workspace = true
 
-[lints]
-workspace = true
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

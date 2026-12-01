@@ -9,6 +9,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `Axolotl.Variant` names by id: lucy, wild, gold, cyan, blue.
 pub fn texture(variant: i32, baby: bool) -> &'static str {
@@ -201,8 +202,9 @@ impl Eased {
     }
 
     pub(crate) fn factor(&self, partial: f32) -> f32 {
-        let linear =
-            (self.old as f32 + (self.ticks - self.old) as f32 * partial) / Self::LENGTH as f32;
+        let linear = (self.old.nearest_as::<f32>()
+            + (self.ticks - self.old).nearest_as::<f32>() * partial)
+            / Self::LENGTH.nearest_as::<f32>();
         -(angle::cos(PI * linear) - 1.0) / 2.0
     }
 }

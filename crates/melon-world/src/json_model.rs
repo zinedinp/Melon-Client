@@ -7,6 +7,7 @@ use std::sync::Arc;
 use glam::{Mat3, Vec2, Vec3};
 use image::RgbaImage;
 use melon_core::math::angle::{self, Rotation};
+use miraculix::cast::Cast;
 use serde_json::Value;
 
 /// `ItemTransform`: the model's placement in one display context.
@@ -147,9 +148,9 @@ impl Model {
 pub fn vec3(value: &Value) -> Option<Vec3> {
     let a = value.as_array()?;
     Some(Vec3::new(
-        a.first()?.as_f64()? as f32,
-        a.get(1)?.as_f64()? as f32,
-        a.get(2)?.as_f64()? as f32,
+        (a.first()?.as_f64()?).nearest_as::<f32>(),
+        (a.get(1)?.as_f64()?).nearest_as::<f32>(),
+        (a.get(2)?.as_f64()?).nearest_as::<f32>(),
     ))
 }
 
@@ -295,10 +296,10 @@ pub(crate) fn element_quads(element: &Value) -> Vec<Quad> {
             .as_array()
             .and_then(|a| {
                 Some([
-                    a.first()?.as_f64()? as f32,
-                    a.get(1)?.as_f64()? as f32,
-                    a.get(2)?.as_f64()? as f32,
-                    a.get(3)?.as_f64()? as f32,
+                    (a.first()?.as_f64()?).nearest_as::<f32>(),
+                    (a.get(1)?.as_f64()?).nearest_as::<f32>(),
+                    (a.get(2)?.as_f64()?).nearest_as::<f32>(),
+                    (a.get(3)?.as_f64()?).nearest_as::<f32>(),
                 ])
             })
             .unwrap_or(default_uv);
@@ -308,14 +309,16 @@ pub(crate) fn element_quads(element: &Value) -> Vec<Quad> {
             Vec2::new(uv[2], uv[3]),
             Vec2::new(uv[2], uv[1]),
         ];
-        let turns = (face["rotation"].as_i64().unwrap_or(0) / 90).rem_euclid(4) as usize;
+        let turns = (face["rotation"].as_i64().unwrap_or(0) / 90)
+            .rem_euclid(4)
+            .wrapping_as::<usize>();
         uvs.rotate_left(turns);
         quads.push(Quad {
             corners: corners.map(&rotate),
             uvs: uvs.map(|uv| uv / 16.0),
             normal: rotate(normal + Vec3::splat(8.0)) - rotate(Vec3::splat(8.0)),
             texture: face["texture"].as_str().unwrap_or("").to_owned(),
-            tint: face["tintindex"].as_u64().map(|i| i as usize),
+            tint: face["tintindex"].as_u64().map(|i| i.wrapping_as::<usize>()),
             cullface: face["cullface"].as_str().map(str::to_owned),
             shade_override: element["shade_direction_override"]
                 .as_str()
@@ -329,7 +332,10 @@ pub(crate) fn element_quads(element: &Value) -> Vec<Quad> {
 /// `BlockElementRotation`.
 pub(crate) fn element_rotation(rotation: &Value) -> impl Fn(Vec3) -> Vec3 {
     let origin = vec3(&rotation["origin"]).unwrap_or(Vec3::splat(8.0));
-    let angle = rotation["angle"].as_f64().unwrap_or(0.0) as f32;
+    let angle = rotation["angle"]
+        .as_f64()
+        .unwrap_or(0.0)
+        .nearest_as::<f32>();
     let axis = rotation["axis"].as_str().unwrap_or("y").to_owned();
     let rescale = rotation["rescale"].as_bool().unwrap_or(false);
     let radians = angle.to_radians();

@@ -41,6 +41,10 @@ pub(crate) fn turnip_untiled() -> bool {
 /// # Safety
 ///
 /// As `ash::Entry::load`: the library found must be a Vulkan loader.
+///
+/// # Errors
+///
+/// When no Vulkan loader is installed.
 pub unsafe fn load() -> Result<ash::Entry, ash::LoadingError> {
     keep_obs_out();
     // SAFETY: `device` is live, and the infos name only its own live handles.

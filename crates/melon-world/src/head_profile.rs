@@ -1,5 +1,6 @@
 //! Vanilla `ResolvableProfile` as far as a player head needs it.
 
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::ProfileImpl;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_nbt::tag::NbtTag;
@@ -32,7 +33,7 @@ impl HeadProfile {
     /// `None` for a profile that names nobody.
     pub fn from_component(profile: &ProfileImpl) -> Option<Self> {
         let id = profile.id.map(|[a, b, c, d]| {
-            let part = |v: i32| u128::from(v as u32);
+            let part = |v: i32| u128::from(v.wrapping_as::<u32>());
             Uuid::from_u128(part(a) << 96 | part(b) << 64 | part(c) << 32 | part(d))
         });
         let textures = profile

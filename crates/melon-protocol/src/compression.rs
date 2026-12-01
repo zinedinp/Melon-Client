@@ -4,12 +4,17 @@ use anyhow::{Context, Result, bail};
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
+use miraculix::cast::Cast;
 use std::io::{Read, Write};
 
 /// `CompressionDecoder.MAXIMUM_UNCOMPRESSED_LENGTH`.
 pub(crate) const MAXIMUM_UNCOMPRESSED_LENGTH: i32 = 8_388_608;
 
 /// Inflates zlib `src` into exactly `uncompressed_len` bytes.
+///
+/// # Errors
+///
+/// When `uncompressed_len` is out of vanilla's range or the data doesn't inflate to it.
 pub fn inflate(src: &[u8], uncompressed_len: i32) -> Result<Vec<u8>> {
     if uncompressed_len <= 0 || uncompressed_len > MAXIMUM_UNCOMPRESSED_LENGTH {
         bail!(
@@ -17,7 +22,7 @@ pub fn inflate(src: &[u8], uncompressed_len: i32) -> Result<Vec<u8>> {
         );
     }
     let mut decoder = ZlibDecoder::new(src);
-    let mut out = vec![0u8; uncompressed_len as usize];
+    let mut out = vec![0u8; uncompressed_len.wrapping_as::<usize>()];
     decoder
         .read_exact(&mut out)
         .context("badly compressed packet")?;
@@ -32,6 +37,10 @@ pub fn inflate(src: &[u8], uncompressed_len: i32) -> Result<Vec<u8>> {
 }
 
 /// Deflates `data` as zlib. Vanilla `CompressionEncoder` uses `new Deflater()`
+///
+/// # Errors
+///
+/// When the encoder fails (it writes to memory, so it doesn't).
 pub fn deflate(data: &[u8]) -> Result<Vec<u8>> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(data).context("compressing packet")?;
@@ -47,7 +56,10 @@ mod tests {
         let src = b"Hello, compressed world!";
         let compressed = deflate(src).unwrap();
         assert_ne!(&compressed[..], src as &[u8]);
-        assert_eq!(inflate(&compressed, src.len() as i32).unwrap(), src);
+        assert_eq!(
+            inflate(&compressed, src.len().wrapping_as::<i32>()).unwrap(),
+            src
+        );
     }
 
     #[test]

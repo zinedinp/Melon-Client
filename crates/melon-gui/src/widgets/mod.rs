@@ -182,8 +182,9 @@ impl<'a> Ui<'a> {
     /// A list's section header, as vanilla's `OptionsList.HeaderEntry` draws it.
     pub(crate) fn section_header(&mut self, text: &str, y: f32) {
         let style = crate::text::TextStyle {
-            bold: true,
-            underlined: true,
+            formats: melon_assets::text::Formats::default()
+                .with(melon_assets::text::Format::Bold)
+                .with(melon_assets::text::Format::Underlined),
             ..Default::default()
         };
         let mut styled = crate::text::StyledText::default();

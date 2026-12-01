@@ -1,6 +1,7 @@
 //! `CommandSuggestions`.
 
 use super::*;
+use melon_settings::options::ChatToggle;
 
 /// What completing a command draws on.
 pub(super) struct Completer<'a> {
@@ -121,7 +122,7 @@ impl ChatInput {
         completer: &Completer,
     ) -> OverlayAction {
         let text = self.input.before_cursor();
-        if !text.starts_with('/') || !(settings.auto_suggestions || forced) {
+        if !text.starts_with('/') || !(settings.toggles.on(ChatToggle::AutoSuggestions) || forced) {
             return OverlayAction::None;
         }
         let completion = completer.tree.complete(&text[1..]);

@@ -1,5 +1,7 @@
 //! Vanilla's sound sources (`SoundSource`) and the volume of each.
 
+use miraculix::cast::Cast;
+
 /// What a sound is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SoundSource {
@@ -33,6 +35,7 @@ impl SoundSource {
     ];
 
     /// `SoundSource.getName()`: the name in `options.txt`
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             SoundSource::Master => "master",
@@ -49,11 +52,13 @@ impl SoundSource {
         }
     }
 
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|source| source.name() == name)
     }
 
     /// The slider's caption: `soundCategory.<name>`.
+    #[must_use]
     pub fn lang_key(self) -> &'static str {
         match self {
             SoundSource::Master => "soundCategory.master",
@@ -70,6 +75,7 @@ impl SoundSource {
         }
     }
 
+    #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
@@ -113,6 +119,7 @@ impl Default for Volumes {
 }
 
 impl Volumes {
+    #[must_use]
     pub fn get(&self, source: SoundSource) -> f64 {
         self.0[source.index()]
     }
@@ -125,9 +132,9 @@ impl Volumes {
     pub(crate) fn final_volume(&self, source: SoundSource) -> f32 {
         let own = self.get(source);
         if source == SoundSource::Master {
-            own as f32
+            own.nearest_as::<f32>()
         } else {
-            (own * self.get(SoundSource::Master)) as f32
+            (own * self.get(SoundSource::Master)).nearest_as::<f32>()
         }
     }
 }

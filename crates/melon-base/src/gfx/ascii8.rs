@@ -206,6 +206,7 @@ pub const CELL: u32 = 8;
 pub const COLS: u32 = 16;
 pub const ATLAS: u32 = 128;
 
+#[must_use]
 pub fn rows_for(code: u32) -> Option<&'static [u8; 8]> {
     if (32..128).contains(&code) {
         Some(&BASIC[(code - 32) as usize])
@@ -217,6 +218,7 @@ pub fn rows_for(code: u32) -> Option<&'static [u8; 8]> {
 }
 
 /// A 128×128 atlas: 16×16 cells of 8×8, code point `n` at (n % 16, n / 16).
+#[must_use]
 pub fn atlas() -> RgbaImage {
     let mut img = RgbaImage::new(ATLAS, ATLAS);
     for code in 0u32..256 {
@@ -237,6 +239,7 @@ pub fn atlas() -> RgbaImage {
     img
 }
 
+#[must_use]
 pub fn glyph_width(rows: &[u8; 8]) -> u32 {
     for x in (0..8).rev() {
         if rows.iter().any(|row| row & (1 << x) != 0) {

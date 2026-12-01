@@ -20,6 +20,7 @@ const GAME_DIRS: [&str; 6] = [
 ];
 
 /// The folder of the instance `id`.
+#[must_use]
 pub fn dir(main: &Path, id: &str) -> PathBuf {
     main.join(OWN).join(id)
 }
@@ -47,6 +48,7 @@ struct Store {
 
 /// The folder of the instance an id or display name (any case) names; [`MELON`] always has
 /// one, so the game runs without the launcher.
+#[must_use]
 pub fn find(main: &Path, query: &str) -> Option<PathBuf> {
     let query = query.trim();
     if is_folder_name(query) && (query == MELON || dir(main, query).is_dir()) {
@@ -67,6 +69,7 @@ pub fn find(main: &Path, query: &str) -> Option<PathBuf> {
 }
 
 /// `logs/` of this game folder.
+#[must_use]
 pub fn logs_dir(game_dir: &Path) -> PathBuf {
     game_dir.join("logs")
 }
@@ -96,6 +99,7 @@ pub struct LauncherSettings {
 }
 
 impl LauncherSettings {
+    #[must_use]
     pub fn load(main: &Path) -> Self {
         melon_base::json_file::load(&main.join("launcher.json")).unwrap_or_default()
     }
@@ -124,6 +128,7 @@ impl LauncherSettings {
     }
 
     /// Folder the game reads (`assets/<VERSION>/`, or the flat `assets/` of old).
+    #[must_use]
     pub fn melon_play_assets(&self, home: &Path) -> PathBuf {
         let versioned =
             melon_base::home::version_assets(&self.assets_dir(home), melon_base::home::VERSION);

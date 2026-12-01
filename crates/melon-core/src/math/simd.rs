@@ -7,11 +7,11 @@
 //! [`byte_tier`] after that, a load of a cached value. A kernel sits beside
 //! the scalar code it speeds up (`sin_cos.rs` beside `angle.rs`,
 //! `section_decode.rs` beside `section.rs`), written once against its
-//! family's trait; its x86_64 `target_feature` bodies are in the `x86/`
+//! family's trait; its `x86_64` `target_feature` bodies are in the `x86/`
 //! folder beside it, each architecture's lanes in `x86/` and `aarch64/`
 //! here.
 //!
-//! x86_64 and AArch64 have kernels; other CPUs (RISC-V, PowerPC, wasm)
+//! `x86_64` and `AArch64` have kernels; other CPUs (RISC-V, PowerPC, wasm)
 //! run the scalar code for now.
 
 use std::sync::OnceLock;
@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 pub enum Tier {
     /// No vector unit Melon has kernels for.
     Scalar,
-    /// Every x86_64: two doubles a register.
+    /// Every `x86_64`: two doubles a register.
     #[cfg(target_arch = "x86_64")]
     Sse2(super::x86::lanes::Sse2Lanes),
     #[cfg(target_arch = "x86_64")]
@@ -34,6 +34,7 @@ pub enum Tier {
 }
 
 impl Tier {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Tier::Scalar => "scalar",
@@ -49,6 +50,7 @@ impl Tier {
     }
 
     /// Every tier this CPU can run, widest first, [`Tier::Scalar`] last.
+    #[must_use]
     pub fn available() -> Vec<Tier> {
         let mut tiers = Self::vector();
         tiers.push(Tier::Scalar);
@@ -89,10 +91,10 @@ impl Tier {
 #[derive(Clone, Copy)]
 pub enum ByteTier {
     Scalar,
-    /// Every x86_64: unpacks and compares, no `pshufb` (K8, K10, Pentium 4).
+    /// Every `x86_64`: unpacks and compares, no `pshufb` (K8, K10, Pentium 4).
     #[cfg(target_arch = "x86_64")]
     Sse2(super::x86::bytes::Sse2Bytes),
-    /// `pshufb`: nearly every x86_64 since 2006.
+    /// `pshufb`: nearly every `x86_64` since 2006.
     #[cfg(target_arch = "x86_64")]
     Ssse3(super::x86::bytes::Ssse3Bytes),
     #[cfg(target_arch = "x86_64")]
@@ -106,6 +108,7 @@ pub enum ByteTier {
 }
 
 impl ByteTier {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             ByteTier::Scalar => "scalar",
@@ -124,6 +127,7 @@ impl ByteTier {
 
     /// Every tier this CPU can run, widest first, [`ByteTier::Scalar`]
     /// last.
+    #[must_use]
     pub fn available() -> Vec<ByteTier> {
         let mut tiers = Self::vector();
         tiers.push(ByteTier::Scalar);
@@ -180,7 +184,7 @@ fn os_saves_zmm() -> bool {
 
 /// Every tier name in the order CPUs gained them, for `MELON_SIMD`: a
 /// cap admits the tiers up to its own, as on a CPU that stops there.
-/// Neon is AArch64's baseline, as SSE2 is x86_64's.
+/// Neon is `AArch64`'s baseline, as SSE2 is `x86_64`'s.
 const RANKS: [(&str, u32); 8] = [
     ("scalar", 0),
     ("SSE2", 1),
@@ -266,7 +270,7 @@ pub fn byte_tier() -> ByteTier {
 mod tests {
     use super::*;
 
-    /// The baseline every x86_64 and AArch64 has is found, so its kernels
+    /// The baseline every `x86_64` and `AArch64` has is found, so its kernels
     /// run (and their tests test them) everywhere.
     #[test]
     fn the_baseline_tier_is_there() {

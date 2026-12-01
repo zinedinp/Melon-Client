@@ -6,6 +6,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 const RODS: usize = 12;
 
@@ -33,20 +34,20 @@ pub fn layer() -> LayerDefinition {
     for i in 0..RODS {
         let (angle, radius, y) = match ring(i) {
             0 => (
-                i as f32 * melon_core::math::angle::HALF_PI,
+                i.nearest_as::<f32>() * melon_core::math::angle::HALF_PI,
                 9.0,
-                -2.0 + angle::cos(i as f32 * 2.0 * 0.25),
+                -2.0 + angle::cos(i.nearest_as::<f32>() * 2.0 * 0.25),
             ),
             1 => (
                 melon_core::math::angle::QUARTER_PI
-                    + (i - 4) as f32 * melon_core::math::angle::HALF_PI,
+                    + (i - 4).nearest_as::<f32>() * melon_core::math::angle::HALF_PI,
                 7.0,
-                2.0 + angle::cos(i as f32 * 2.0 * 0.25),
+                2.0 + angle::cos(i.nearest_as::<f32>() * 2.0 * 0.25),
             ),
             _ => (
-                0.471_238_9 + (i - 8) as f32 * melon_core::math::angle::HALF_PI,
+                0.471_238_9 + (i - 8).nearest_as::<f32>() * melon_core::math::angle::HALF_PI,
                 5.0,
-                11.0 + angle::cos(i as f32 * 1.5 * 0.5),
+                11.0 + angle::cos(i.nearest_as::<f32>() * 1.5 * 0.5),
             ),
         };
         root.add_or_replace_child(
@@ -86,8 +87,8 @@ pub(crate) fn setup_anim(parts: &BlazeParts, pose: &mut ModelPose, state: &Livin
         for k in 0..4 {
             let i = ring * 4 + k;
             let bob = match ring {
-                2 => angle::cos((i as f32 * 1.5 + age) * 0.5),
-                _ => angle::cos((i as f32 * 2.0 + age) * 0.25),
+                2 => angle::cos((i.nearest_as::<f32>() * 1.5 + age) * 0.5),
+                _ => angle::cos((i.nearest_as::<f32>() * 2.0 + age) * 0.25),
             };
             let part = &mut pose[parts.rods[i]].pose;
             part.offset.y = base_y + bob;

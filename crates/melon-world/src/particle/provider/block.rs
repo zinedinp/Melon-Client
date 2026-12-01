@@ -1,6 +1,7 @@
 //! Blocks: their breaking, markers, falling dust and item crumbs.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `Block | BlockCrumble | DustPillar`.
 pub(super) fn block(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -71,8 +72,8 @@ pub(super) fn falling_dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let mut p = Particle::at(kind, pos, rng);
     p.set_rgb([r, g, b]);
     p.quad_size *= 0.674_999_95;
-    let base = (32.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
-    p.lifetime = ((base as f32 * 0.9) as i32).max(1);
+    let base = (32.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
+    p.lifetime = ((base.nearest_as::<f32>() * 0.9) as i32).max(1);
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
     let spin = (rng.next_float() - 0.5) * 0.1;

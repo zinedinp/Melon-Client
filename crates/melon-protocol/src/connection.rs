@@ -12,6 +12,10 @@ use std::io::{self, Read, Write};
 pub trait Stream: Read + Write + Send {
     /// Splits into independent read and write ends, so one thread can block on reading while
     /// another writes.
+    ///
+    /// # Errors
+    ///
+    /// When the OS can't duplicate the stream.
     fn split(self: Box<Self>) -> io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send>)>;
 }
 
@@ -53,10 +57,20 @@ impl Connection {
         self.compression = (threshold >= 0).then_some(threshold);
     }
 
+    /// Reads the next packet: its ID and body.
+    ///
+    /// # Errors
+    ///
+    /// When the stream fails or the packet is malformed.
     pub fn read_packet(&mut self) -> Result<(i32, Vec<u8>)> {
         packet::read_packet(self, self.compression)
     }
 
+    /// Writes one packet, compressed past the threshold.
+    ///
+    /// # Errors
+    ///
+    /// When the stream fails.
     pub fn write_packet(
         &mut self,
         id: i32,
@@ -91,6 +105,10 @@ impl Write for Connection {
 
 impl Connection {
     /// Splits once logged in.
+    ///
+    /// # Errors
+    ///
+    /// When the stream can't be split.
     pub fn into_split(self) -> io::Result<(ReadHalf, WriteHalf)> {
         let (read, write) = self.stream.split()?;
         Ok((
@@ -126,6 +144,11 @@ impl Read for ReadHalf {
 }
 
 impl ReadHalf {
+    /// Reads the next packet: its ID and body.
+    ///
+    /// # Errors
+    ///
+    /// When the stream fails or the packet is malformed.
     pub fn read_packet(&mut self) -> Result<(i32, Vec<u8>)> {
         packet::read_packet(self, self.compression)
     }
@@ -142,15 +165,22 @@ pub struct WriteHalf {
 }
 
 impl WriteHalf {
+    #[must_use]
     pub fn compression(&self) -> Option<i32> {
         self.compression
     }
 
     /// Why writing stopped: every write after a failed one fails the same way.
+    #[must_use]
     pub fn failed(&self) -> Option<io::ErrorKind> {
         self.failed
     }
 
+    /// Writes one packet, compressed past the threshold.
+    ///
+    /// # Errors
+    ///
+    /// When the stream fails.
     pub fn write_packet(
         &mut self,
         id: i32,
@@ -255,6 +285,7 @@ fn write_encrypted(
 mod tests {
     use super::*;
     use crate::packet::write_packet;
+    use miraculix::cast::Cast;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
@@ -375,7 +406,7 @@ mod tests {
     fn small_packets_take_one_read_not_one_per_byte() {
         let stream = Trickle::new(usize::MAX);
         for i in 0..100 {
-            stream.push(&packet(i, &[i as u8; 300]));
+            stream.push(&packet(i, &[i.wrapping_as::<u8>(); 300]));
         }
         let reads = Arc::clone(&stream.reads);
         let mut conn = Connection::new(stream);
@@ -398,7 +429,7 @@ mod tests {
 
         let mut cipher = Encryptor::<Aes128>::new(&key.into(), &key.into());
         let mut secret = packet(2, b"secret");
-        secret.extend(packet(3, &[9; 70_000]));
+        secret.extend(packet(3, &vec![9; 70_000]));
         cipher.encrypt(&mut secret);
         incoming.push(&secret);
 
@@ -422,7 +453,7 @@ mod tests {
 
         let mut cipher = Encryptor::<Aes128>::new(&key.into(), &key.into());
         let mut secret = packet_with(Some(threshold), 2, b"tiny");
-        secret.extend(packet_with(Some(threshold), 3, &[9; 70_000]));
+        secret.extend(packet_with(Some(threshold), 3, &vec![9; 70_000]));
         cipher.encrypt(&mut secret);
         incoming.push(&secret);
 

@@ -23,6 +23,7 @@ pub(crate) enum SoundOption {
 }
 
 use SoundOption::*;
+use melon_settings::options::Toggle;
 
 static SECTIONS: [Section<SoundOption>; 1] = [Section {
     header: None,
@@ -93,8 +94,8 @@ impl OptionEntry for SoundOption {
                     config.sound_device = next_device(&devices, &config.sound_device);
                 })
             }
-            Subtitles => Box::new(|c| c.show_subtitles = !c.show_subtitles),
-            DirectionalAudio => Box::new(|c| c.directional_audio = !c.directional_audio),
+            Subtitles => Box::new(|c| c.toggles.flip(Toggle::ShowSubtitles)),
+            DirectionalAudio => Box::new(|c| c.toggles.flip(Toggle::DirectionalAudio)),
             MusicFrequency => Box::new(|c| c.music_frequency = c.music_frequency.next()),
             MusicToast => Box::new(|c| c.music_toast = c.music_toast.next()),
         }
@@ -107,10 +108,16 @@ impl OptionEntry for SoundOption {
                 lang.get("options.audioDevice.default").to_owned()
             }
             Device => config.sound_device.clone(),
-            Subtitles => on_off_label(lang, "options.showSubtitles", config.show_subtitles),
-            DirectionalAudio => {
-                on_off_label(lang, "options.directionalAudio", config.directional_audio)
-            }
+            Subtitles => on_off_label(
+                lang,
+                "options.showSubtitles",
+                config.toggles.on(Toggle::ShowSubtitles),
+            ),
+            DirectionalAudio => on_off_label(
+                lang,
+                "options.directionalAudio",
+                config.toggles.on(Toggle::DirectionalAudio),
+            ),
             MusicFrequency => value_label(
                 lang,
                 "options.music_frequency",
@@ -132,7 +139,7 @@ impl OptionEntry for SoundOption {
     fn tooltip(self, config: &Config) -> Option<&'static str> {
         match self {
             Subtitles => Some("options.showSubtitles.tooltip"),
-            DirectionalAudio => Some(if config.directional_audio {
+            DirectionalAudio => Some(if config.toggles.on(Toggle::DirectionalAudio) {
                 "options.directionalAudio.on.tooltip"
             } else {
                 "options.directionalAudio.off.tooltip"

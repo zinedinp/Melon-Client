@@ -1,6 +1,7 @@
 //! Enchantment glint (`ItemStack.hasFoil`, `TextureTransform.setupGlintTexturing`).
 
 use glam::Vec2;
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::{
     EnchantmentGlintOverrideImpl, EnchantmentsImpl, LodestoneTrackerImpl,
 };
@@ -79,15 +80,15 @@ impl GlintUv {
 
 /// A wrapping sample of `texture` at `uv`.
 pub fn sample(texture: &image::RgbaImage, uv: Vec2) -> image::Rgba<u8> {
-    let w = texture.width() as i32;
-    let h = texture.height() as i32;
+    let w = texture.width().wrapping_as::<i32>();
+    let h = texture.height().wrapping_as::<i32>();
     if w <= 0 || h <= 0 {
         return image::Rgba([0; 4]);
     }
-    let x = uv.x.rem_euclid(1.0) * w as f32;
-    let y = uv.y.rem_euclid(1.0) * h as f32;
-    let tx = (x as i32).rem_euclid(w) as u32;
-    let ty = (y as i32).rem_euclid(h) as u32;
+    let x = uv.x.rem_euclid(1.0) * w.nearest_as::<f32>();
+    let y = uv.y.rem_euclid(1.0) * h.nearest_as::<f32>();
+    let tx = (x.saturating_as::<i32>()).rem_euclid(w) as u32;
+    let ty = (y.saturating_as::<i32>()).rem_euclid(h) as u32;
     *texture.get_pixel(tx, ty)
 }
 

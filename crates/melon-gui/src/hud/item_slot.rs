@@ -15,6 +15,7 @@ use crate::text::font::{Font, Glyphs};
 use crate::text::{self, StyledText, TextPaint, TextStyle, colors};
 use crate::widgets::tooltip;
 use melon_assets::i18n::Lang;
+use melon_assets::text::Format;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{DrawList, Program};
 use melon_core::math::argb;
@@ -218,7 +219,7 @@ pub fn styled_hover_name(lang: &Lang, stack: &ItemStack) -> StyledText {
     let mut out = StyledText::default();
     match stack.get_custom_name() {
         Some(custom) => {
-            style.italic = true;
+            style.formats.set(Format::Italic, true);
             out.push_component(
                 &melon_protocol::component::pumpkin::from_pumpkin(custom),
                 &style,
@@ -352,7 +353,7 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
     }
     if let Some(lore) = stack.get_data_component::<LoreImpl>() {
         let mut style = TextStyle::colored(colors::DARK_PURPLE);
-        style.italic = true;
+        style.formats.set(Format::Italic, true);
         for line in &lore.lines {
             let mut text = StyledText::default();
             text.push_component(
@@ -623,11 +624,11 @@ mod tests {
         let lines = tooltip_lines(&Lang::empty(), &stack);
         let name = &lines[0].spans[0].style;
         assert_eq!(name.color, Some(colors::GOLD));
-        assert!(name.italic);
+        assert!(name.formats.on(Format::Italic));
         assert_eq!(lines[1].to_plain(), "old");
         assert_eq!(lines[1].spans[0].style.color, Some(colors::DARK_PURPLE));
-        assert!(lines[1].spans[0].style.italic);
-        assert!(!lines[2].spans[0].style.italic);
+        assert!(lines[1].spans[0].style.formats.on(Format::Italic));
+        assert!(!lines[2].spans[0].style.formats.on(Format::Italic));
     }
 
     #[test]

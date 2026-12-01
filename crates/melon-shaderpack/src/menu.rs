@@ -53,6 +53,7 @@ pub struct Menu {
 }
 
 impl Menu {
+    #[must_use]
     pub fn read(props: &Properties) -> Self {
         let screen = |entries: &str, columns: Option<&str>| Screen {
             entries: entries.split_whitespace().map(entry).collect(),
@@ -71,8 +72,7 @@ impl Menu {
             .collect();
         let sliders = props
             .get("sliders")
-            .map(|list| list.split_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|list| list.split_whitespace().map(str::to_owned).collect());
         let profiles = props
             .with_prefix("profile.")
             .filter(|(name, _)| !name.contains('.'))
@@ -93,6 +93,7 @@ impl Menu {
 
     /// The values profile `name` sets (others it names first), and the
     /// programs it turns off.
+    #[must_use]
     pub fn profile(&self, name: &str, options: &Options) -> (Values, Vec<String>) {
         let mut values = Values::default();
         let mut off = Vec::new();
@@ -128,6 +129,7 @@ impl Menu {
     }
 
     /// The profile `values` match, if one does.
+    #[must_use]
     pub fn current_profile(&self, options: &Options, values: &Values) -> Option<&str> {
         self.profiles
             .iter()
@@ -141,6 +143,7 @@ impl Menu {
     }
 
     /// The options no screen shows, in declaration order (what `*` lists).
+    #[must_use]
     pub fn unplaced<'a>(&self, options: &'a Options) -> Vec<&'a str> {
         let placed: FxHashSet<&str> = self
             .main
@@ -208,6 +211,7 @@ impl Lang {
     }
 
     /// `other`'s names where this one has none (a locale over `en_US`).
+    #[must_use]
     pub fn over(mut self, other: &Self) -> Self {
         for (k, v) in &other.0 {
             self.0.entry(k.clone()).or_insert_with(|| v.clone());
@@ -220,6 +224,7 @@ impl Lang {
     }
 
     /// An option's shown name: the language's, else the name itself.
+    #[must_use]
     pub fn option(&self, name: &str) -> String {
         self.get(&format!("option.{name}"))
             .unwrap_or(name)
@@ -229,20 +234,21 @@ impl Lang {
     /// A value's shown text, with the prefix and suffix around it.
     pub fn value(&self, name: &str, value: &str, options: &Options) -> String {
         let toggle = options.get(name).is_some_and(|o| o.kind == Kind::Toggle);
-        let shown = self
-            .get(&format!("value.{name}.{value}"))
-            .map(str::to_owned)
-            .unwrap_or_else(|| match (toggle, value) {
+        let shown = self.get(&format!("value.{name}.{value}")).map_or_else(
+            || match (toggle, value) {
                 (true, "true") => "ON".to_owned(),
                 (true, "false") => "OFF".to_owned(),
                 _ => value.to_owned(),
-            });
+            },
+            str::to_owned,
+        );
         let prefix = self.get(&format!("prefix.{name}")).unwrap_or_default();
         let suffix = self.get(&format!("suffix.{name}")).unwrap_or_default();
         format!("{prefix}{shown}{suffix}")
     }
 
     /// A screen's shown name.
+    #[must_use]
     pub fn screen(&self, name: &str) -> String {
         self.get(&format!("screen.{name}"))
             .unwrap_or(name)

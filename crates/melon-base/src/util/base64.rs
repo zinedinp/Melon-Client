@@ -1,9 +1,12 @@
 //! Base64 as `java.util.Base64` reads and writes it: the server icon, the skin textures
 //! property, and the sign-in service's metadata handed to authlib-injector.
 
+use miraculix::cast::Cast;
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// The basic alphabet with padding, as `getEncoder()` writes it.
+#[must_use]
 pub fn encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -26,6 +29,7 @@ pub fn encode(data: &[u8]) -> String {
 
 /// The basic alphabet, padding optional. `None` where Java throws: another
 /// character, a wrong ending unit or anything after the padding.
+#[must_use]
 pub fn decode(text: &str) -> Option<Vec<u8>> {
     let text = text.as_bytes();
     let end = text.iter().position(|&b| b == b'=').unwrap_or(text.len());
@@ -53,7 +57,7 @@ pub fn decode(text: &str) -> Option<Vec<u8>> {
         count += 6;
         if count >= 8 {
             count -= 8;
-            out.push((bits >> count) as u8);
+            out.push((bits >> count).wrapping_as::<u8>());
             bits &= (1 << count) - 1;
         }
     }

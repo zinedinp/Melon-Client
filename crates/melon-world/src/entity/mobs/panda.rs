@@ -7,6 +7,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::entity::quadruped::{self, QuadrupedParts};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, HALF_PI, PI, QUARTER_PI};
+use miraculix::cast::Cast;
 
 /// `Panda.FLAG_*` on `DATA_ID_FLAGS`.
 pub(crate) const FLAG_SNEEZE: u8 = 2;
@@ -185,9 +186,10 @@ pub(crate) fn setup_anim(
 
     if panda.sneezing {
         if panda.sneeze_time < 15 {
-            pose[head].pose.rotation.x = (-QUARTER_PI) * panda.sneeze_time as f32 / 14.0;
+            pose[head].pose.rotation.x =
+                (-QUARTER_PI) * panda.sneeze_time.nearest_as::<f32>() / 14.0;
         } else if panda.sneeze_time < 20 {
-            let internal = (panda.sneeze_time as f32 - 15.0) / 5.0;
+            let internal = (panda.sneeze_time.nearest_as::<f32>() - 15.0) / 5.0;
             pose[head].pose.rotation.x = -QUARTER_PI + QUARTER_PI * internal;
         }
     }

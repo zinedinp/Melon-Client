@@ -12,6 +12,7 @@ use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::entity::tracker::ClientEntity;
 use crate::entity::wire::EquipmentSlot;
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 pub(crate) const OUTER: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer";
 pub(crate) const OUTER_SMALL: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer_small";
@@ -71,7 +72,7 @@ pub fn swallowed_block(entity: &ClientEntity) -> Option<u16> {
 /// while primed, 0 otherwise.
 pub fn fuse_remaining(fuse: i32, partial: f32) -> f32 {
     if fuse >= 0 {
-        fuse as f32 - partial + 1.0
+        fuse.nearest_as::<f32>() - partial + 1.0
     } else {
         0.0
     }

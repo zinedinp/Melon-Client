@@ -6,6 +6,7 @@ use crate::fluid::{self, FluidKind};
 use crate::level::Level;
 use crate::physics::{self, Aabb};
 use melon_core::math::angle::{DEG_TO_RAD, cos, sin};
+use miraculix::cast::Cast;
 
 /// `AbstractBoat.getDefaultGravity`.
 const GRAVITY: f64 = 0.04;
@@ -141,19 +142,25 @@ impl BoatSim {
 
     /// `checkInWater`.
     fn check_in_water(&mut self, level: &Level, bounds: &Aabb) -> bool {
-        let (x0, x1) = (bounds.min.x.floor() as i32, bounds.max.x.ceil() as i32);
-        let (y0, y1) = (
-            bounds.min.y.floor() as i32,
-            (bounds.min.y + 0.001).ceil() as i32,
+        let (x0, x1) = (
+            bounds.min.x.floor().saturating_as::<i32>(),
+            bounds.max.x.ceil().saturating_as::<i32>(),
         );
-        let (z0, z1) = (bounds.min.z.floor() as i32, bounds.max.z.ceil() as i32);
+        let (y0, y1) = (
+            bounds.min.y.floor().saturating_as::<i32>(),
+            (bounds.min.y + 0.001).ceil().saturating_as::<i32>(),
+        );
+        let (z0, z1) = (
+            bounds.min.z.floor().saturating_as::<i32>(),
+            bounds.max.z.ceil().saturating_as::<i32>(),
+        );
         let mut in_water = false;
         self.water_level = -f64::MAX;
         for x in x0..x1 {
             for y in y0..y1 {
                 for z in z0..z1 {
                     if let Some((height, _)) = water_at(level, x, y, z) {
-                        let top = f64::from(y as f32 + height);
+                        let top = f64::from(y.nearest_as::<f32>() + height);
                         self.water_level = self.water_level.max(top);
                         in_water |= bounds.min.y < top;
                     }
@@ -165,10 +172,16 @@ impl BoatSim {
 
     /// `getWaterLevelAbove`: the surface above the boat's top.
     fn water_level_above(&self, level: &Level, bounds: &Aabb) -> f64 {
-        let (x0, x1) = (bounds.min.x.floor() as i32, bounds.max.x.ceil() as i32);
-        let y0 = bounds.max.y.floor() as i32;
-        let y1 = (bounds.max.y - self.last_yd).ceil() as i32;
-        let (z0, z1) = (bounds.min.z.floor() as i32, bounds.max.z.ceil() as i32);
+        let (x0, x1) = (
+            bounds.min.x.floor().saturating_as::<i32>(),
+            bounds.max.x.ceil().saturating_as::<i32>(),
+        );
+        let y0 = bounds.max.y.floor().saturating_as::<i32>();
+        let y1 = (bounds.max.y - self.last_yd).ceil().saturating_as::<i32>();
+        let (z0, z1) = (
+            bounds.min.z.floor().saturating_as::<i32>(),
+            bounds.max.z.ceil().saturating_as::<i32>(),
+        );
         for y in y0..y1 {
             let mut height = 0.0_f32;
             let mut full = false;
@@ -184,7 +197,7 @@ impl BoatSim {
                 }
             }
             if !full {
-                return f64::from(y as f32 + height);
+                return f64::from(y.nearest_as::<f32>() + height);
             }
         }
         f64::from(y1) + 1.0
@@ -296,15 +309,24 @@ impl BoatSim {
 /// `isUnderwater`.
 fn under_water(level: &Level, bounds: &Aabb) -> Option<Status> {
     let top = bounds.max.y + 0.001;
-    let (x0, x1) = (bounds.min.x.floor() as i32, bounds.max.x.ceil() as i32);
-    let (y0, y1) = (bounds.max.y.floor() as i32, top.ceil() as i32);
-    let (z0, z1) = (bounds.min.z.floor() as i32, bounds.max.z.ceil() as i32);
+    let (x0, x1) = (
+        bounds.min.x.floor().saturating_as::<i32>(),
+        bounds.max.x.ceil().saturating_as::<i32>(),
+    );
+    let (y0, y1) = (
+        bounds.max.y.floor().saturating_as::<i32>(),
+        top.ceil().saturating_as::<i32>(),
+    );
+    let (z0, z1) = (
+        bounds.min.z.floor().saturating_as::<i32>(),
+        bounds.max.z.ceil().saturating_as::<i32>(),
+    );
     let mut under = false;
     for x in x0..x1 {
         for y in y0..y1 {
             for z in z0..z1 {
                 if let Some((height, source)) = water_at(level, x, y, z)
-                    && top < f64::from(y as f32 + height)
+                    && top < f64::from(y.nearest_as::<f32>() + height)
                 {
                     if !source {
                         return Some(Status::UnderFlowingWater);
@@ -328,16 +350,16 @@ fn ground_friction(level: &Level, bounds: &Aabb) -> f32 {
         max: underside.max,
     };
     let (x0, x1) = (
-        probe.min.x.floor() as i32 - 1,
-        probe.max.x.ceil() as i32 + 1,
+        probe.min.x.floor().saturating_as::<i32>() - 1,
+        probe.max.x.ceil().saturating_as::<i32>() + 1,
     );
     let (y0, y1) = (
-        probe.min.y.floor() as i32 - 1,
-        probe.max.y.ceil() as i32 + 1,
+        probe.min.y.floor().saturating_as::<i32>() - 1,
+        probe.max.y.ceil().saturating_as::<i32>() + 1,
     );
     let (z0, z1) = (
-        probe.min.z.floor() as i32 - 1,
-        probe.max.z.ceil() as i32 + 1,
+        probe.min.z.floor().saturating_as::<i32>() - 1,
+        probe.max.z.ceil().saturating_as::<i32>() + 1,
     );
     let mut friction = 0.0;
     let mut count = 0;
@@ -369,7 +391,7 @@ fn ground_friction(level: &Level, bounds: &Aabb) -> f32 {
     if count == 0 {
         0.0
     } else {
-        friction / count as f32
+        friction / count.nearest_as::<f32>()
     }
 }
 

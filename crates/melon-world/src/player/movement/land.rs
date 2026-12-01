@@ -7,6 +7,7 @@ use super::super::{
 };
 use super::state::{MoveState, Travel, priority};
 use crate::level::Level;
+use miraculix::cast::Cast;
 
 pub(super) struct Land;
 
@@ -57,7 +58,7 @@ impl PlayerState {
 
         let air_drag = self.attributes.air_drag_modifier();
         let vertical = f64::from(attributes::modified_friction(
-            VERTICAL_DRAG as f32,
+            VERTICAL_DRAG.nearest_as::<f32>(),
             air_drag,
         ));
         self.velocity.y = (self.velocity.y - self.effective_gravity()) * vertical;

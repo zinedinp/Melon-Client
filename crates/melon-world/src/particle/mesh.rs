@@ -11,6 +11,7 @@ use super::base::{Atlas, Facing};
 use super::behavior::Behavior;
 use crate::culling::frustum::Frustum;
 use crate::level::Level;
+use miraculix::cast::Cast;
 
 /// The quads of one texture and blend mode.
 #[derive(Default)]
@@ -86,7 +87,7 @@ pub fn build(
         }
         let mut rgba = [p.color[0], p.color[1], p.color[2], alpha];
         if let Behavior::DustTransition { from, to } = p.behavior {
-            let t = (p.age as f32 + partial) / (p.lifetime as f32 + 1.0);
+            let t = (p.age.nearest_as::<f32>() + partial) / (p.lifetime.nearest_as::<f32>() + 1.0);
             for i in 0..3 {
                 rgba[i] = from[i] + (to[i] - from[i]) * t;
             }
@@ -106,8 +107,10 @@ pub fn build(
                 prev_pitch,
                 ..
             } => {
-                let sway =
-                    ((p.age as f32 + partial - melon_core::math::angle::TAU) * 0.05).sin() * 2.0;
+                let sway = ((p.age.nearest_as::<f32>() + partial - melon_core::math::angle::TAU)
+                    * 0.05)
+                    .sin()
+                    * 2.0;
                 let rot = prev_rot + (rot - prev_rot) * partial;
                 let pitch =
                     prev_pitch + (pitch - prev_pitch) * partial + melon_core::math::angle::HALF_PI;
@@ -214,7 +217,7 @@ impl ParticleQuad {
         let (u0, u1) = unorm16_inward(u0, u1);
         let (v0, v1) = unorm16_inward(v0, v1);
         // `+ 0.5` and a cast: x86-64 has no inline `round` before SSE4.1.
-        let unorm8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let unorm8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5).saturating_as::<u8>();
         Self {
             center,
             axes: [0; 6],
@@ -244,7 +247,7 @@ impl ParticleQuad {
 fn unorm16_inward(a: f32, b: f32) -> (u16, u16) {
     let scale = |v: f32| v.clamp(0.0, 1.0) * f32::from(u16::MAX);
     // Casts truncate, so `floor` and `ceil` stay inline.
-    let floor = |v: f32| v as u16;
+    let floor = |v: f32| v.saturating_as::<u16>();
     let ceil = |v: f32| floor(v) + u16::from(f32::from(floor(v)) < v);
     // Edges within one step of each other meet at its start.
     let inward = |lo: f32, hi: f32| match (ceil(lo), floor(hi)) {

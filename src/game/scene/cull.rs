@@ -8,6 +8,7 @@ use crate::game::level_meshes::VisibleChunks;
 use crate::game::world_resources::WorldResources;
 use melon_render::{MeshId, Renderer};
 use melon_settings::options::Config;
+use melon_shaderpack::ir::Switch;
 use melon_world::culling::{Culler, occlusion};
 use melon_world::dimension::Skybox;
 use melon_world::entity::kind::EntityKind;
@@ -72,7 +73,7 @@ impl InWorld {
         let Some(switches) = renderer.pack_switches() else {
             return Vec::new();
         };
-        if !switches.shadow_entities && !switches.shadow_player {
+        if !switches.on(Switch::ShadowEntities) && !switches.on(Switch::ShadowPlayer) {
             return Vec::new();
         }
         let Some(culler) = self.shadow_culler(renderer, view) else {
@@ -86,7 +87,7 @@ impl InWorld {
         seen.sort_unstable();
         ids.retain(|id| {
             seen.binary_search(id).is_err()
-                && (switches.shadow_entities
+                && (switches.on(Switch::ShadowEntities)
                     || self
                         .entities
                         .get(*id)

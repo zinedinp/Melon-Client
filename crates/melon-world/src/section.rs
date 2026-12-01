@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::section_decode::{self, ROWS};
+use miraculix::cast::Cast;
 
 /// Blocks in one section.
 pub const BLOCKS_PER_SECTION: usize = 16 * 16 * 16;
@@ -43,7 +44,7 @@ impl Packed {
     #[inline]
     fn index(&self, i: usize) -> usize {
         let offset = i * self.bits as usize;
-        ((self.words[offset >> 6] >> (offset & 63)) & ((1 << self.bits) - 1)) as usize
+        ((self.words[offset >> 6] >> (offset & 63)) & ((1 << self.bits) - 1)).wrapping_as::<usize>()
     }
 
     #[inline]
@@ -109,7 +110,11 @@ impl Section {
     /// [`Section::index`] for any block coordinates, taking their low four bits.
     #[inline]
     pub(crate) const fn index_of_block(x: i32, y: i32, z: i32) -> usize {
-        Self::index((x & 15) as usize, (y & 15) as usize, (z & 15) as usize)
+        Self::index(
+            (x & 15).unsigned_abs() as usize,
+            (y & 15).unsigned_abs() as usize,
+            (z & 15).unsigned_abs() as usize,
+        )
     }
 
     /// All air.
@@ -152,7 +157,7 @@ impl Section {
                             break 0;
                         }
                         palette.push(id);
-                        slots[slot] = palette.len() as u16;
+                        slots[slot] = palette.len().wrapping_as::<u16>();
                         break palette.len() - 1;
                     }
                     n if palette[n as usize - 1] == id => break n as usize - 1,
@@ -164,8 +169,8 @@ impl Section {
                     store: Store::Flat(Box::new(*blocks)),
                 };
             }
-            indices[i] = index as u8;
-            previous = (id, index as u8);
+            indices[i] = index.wrapping_as::<u8>();
+            previous = (id, index.wrapping_as::<u8>());
         }
         let bits = match palette.len() {
             0..=2 => 1,

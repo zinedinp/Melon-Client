@@ -4,6 +4,7 @@ use super::{LayerSpec, ModelId as M};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD, PI, wrap_degrees};
+use miraculix::cast::Cast;
 
 const NECK: usize = 5;
 const TAIL: usize = 12;
@@ -68,14 +69,14 @@ pub fn layer() -> LayerDefinition {
         root.add_or_replace_child(
             neck_name(i),
             spine(),
-            Pose::offset(0.0, 20.0, -12.0 - i as f32 * 10.0),
+            Pose::offset(0.0, 20.0, -12.0 - i.nearest_as::<f32>() * 10.0),
         );
     }
     for i in 0..TAIL {
         root.add_or_replace_child(
             tail_name(i),
             spine(),
-            Pose::offset(0.0, 10.0, 60.0 + i as f32 * 10.0),
+            Pose::offset(0.0, 10.0, 60.0 + i.nearest_as::<f32>() * 10.0),
         );
     }
     let body = root.add_or_replace_child(
@@ -337,7 +338,7 @@ pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: Drag
     let rot2 = wrap_degrees(0.0);
     let rot = wrap_degrees(rot2 / 2.0);
     for i in 0..NECK {
-        let neck_x_rot = angle::cos(i as f32 * 0.45 + flap) * 0.15;
+        let neck_x_rot = angle::cos(i.nearest_as::<f32>() * 0.45 + flap) * 0.15;
         let neck = &mut pose[parts.neck[i]].pose;
         neck.rotation.y = wrap_degrees(0.0) * (DEG_TO_RAD) * 1.5;
         neck.rotation.x = neck_x_rot + 0.0;
@@ -405,7 +406,7 @@ pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: Drag
     zz = pose[parts.tail[0]].pose.offset.z;
     xx = pose[parts.tail[0]].pose.offset.x;
     for i in 0..TAIL {
-        tail_x_rot += angle::sin(i as f32 * 0.45 + flap) * 0.05;
+        tail_x_rot += angle::sin(i.nearest_as::<f32>() * 0.45 + flap) * 0.05;
         let tail = &mut pose[parts.tail[i]].pose;
         tail.rotation.y = (wrap_degrees(0.0) * 1.5 + 180.0) * (DEG_TO_RAD);
         tail.rotation.x = tail_x_rot;

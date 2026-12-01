@@ -12,17 +12,20 @@ pub struct Parity(pub u32);
 
 impl Parity {
     /// The image (0 or 1) holding buffer `key`'s newest contents.
+    #[must_use]
     pub fn newer(self, key: u32) -> usize {
         (self.0 >> key & 1) as usize
     }
 
     /// The image a pass writing buffer `key` draws into.
+    #[must_use]
     pub fn older(self, key: u32) -> usize {
         1 - self.newer(key)
     }
 }
 
 /// The bit of colour buffer `index`, or of shadow colour buffer `index`.
+#[must_use]
 pub fn key(shadow: bool, index: u32) -> u32 {
     if shadow { 16 + index } else { index }
 }
@@ -43,17 +46,20 @@ impl Plan {
     }
 
     /// The parity before pass `at` of a frame starting at `start`.
+    #[must_use]
     pub fn before(&self, start: Parity, at: usize) -> Parity {
         Parity(self.writes[..at].iter().fold(start.0, |p, w| p ^ w))
     }
 
     /// Where a frame starting at `start` ends: the next one's start.
+    #[must_use]
     pub fn end(&self, start: Parity) -> Parity {
         self.before(start, self.writes.len())
     }
 
     /// The starts frames take in turn: one, or two when a frame flips a
     /// buffer an odd number of times.
+    #[must_use]
     pub fn starts(&self) -> Vec<Parity> {
         let first = Parity::default();
         let second = self.end(first);

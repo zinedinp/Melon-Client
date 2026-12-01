@@ -4,6 +4,7 @@ use super::PlayerState;
 use crate::level::Level;
 use crate::physics;
 use glam::DVec3;
+use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 
@@ -63,9 +64,9 @@ impl PlayerState {
             return false;
         }
         let (x, y, z) = (
-            self.feet.x.floor() as i32,
-            self.feet.y.floor() as i32,
-            self.feet.z.floor() as i32,
+            self.feet.x.floor().saturating_as::<i32>(),
+            self.feet.y.floor().saturating_as::<i32>(),
+            self.feet.z.floor().saturating_as::<i32>(),
         );
         is_climbable_state(
             physics::block_at(level, x, y, z),

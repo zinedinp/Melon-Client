@@ -14,6 +14,7 @@ pub mod stats;
 
 use library::{Sound, SoundEvents};
 use melon_assets::assets::Assets;
+use miraculix::cast::Cast;
 use pcm::PcmBuffer;
 use rodio::mixer::Mixer;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Sample, Source};
@@ -59,22 +60,26 @@ impl<'a> SoundInstance<'a> {
         }
     }
 
+    #[must_use]
     pub fn on(mut self, source: SoundSource) -> Self {
         self.source = source;
         self
     }
 
+    #[must_use]
     pub fn volume(mut self, volume: f32) -> Self {
         self.volume = volume;
         self
     }
 
+    #[must_use]
     pub fn pitch(mut self, pitch: f32) -> Self {
         self.pitch = pitch;
         self
     }
 
     /// Heard from this place in the world.
+    #[must_use]
     pub fn at(mut self, position: [f64; 3]) -> Self {
         self.position = Some(position);
         self
@@ -114,7 +119,7 @@ pub struct Heard {
 }
 
 pub struct AudioEngine {
-    _stream: Option<MixerDeviceSink>,
+    stream: Option<MixerDeviceSink>,
     mixer: Option<Mixer>,
     /// The output's speakers, which every sound is rendered into.
     layout: Layout,
@@ -246,7 +251,7 @@ impl AudioEngine {
         let gains = Arc::new(Gains::default());
         gains.set(&Volumes::default());
         Self {
-            _stream: stream,
+            stream,
             mixer,
             layout,
             channels,
@@ -347,7 +352,7 @@ impl AudioEngine {
 
     /// Moves the output to the device with this name (the system default when empty).
     pub fn set_device(&mut self, device: &str) {
-        self.device = device.to_owned();
+        device.clone_into(&mut self.device);
         self.reopen();
     }
 
@@ -369,15 +374,15 @@ impl AudioEngine {
     }
 
     fn reopen(&mut self) {
-        self._stream = None;
+        self.stream = None;
         let channels = if self.hrtf.is_some() {
             Some(2)
         } else {
             self.channels
         };
-        self._stream = open_output(&self.device, channels);
-        self.mixer = self._stream.as_ref().map(|s| s.mixer().clone());
-        self.layout = layout_of(self._stream.as_ref());
+        self.stream = open_output(&self.device, channels);
+        self.mixer = self.stream.as_ref().map(|s| s.mixer().clone());
+        self.layout = layout_of(self.stream.as_ref());
     }
 
     /// The camera, for sounds that have a place (`SoundEngine.updateSource`):
@@ -398,8 +403,7 @@ impl AudioEngine {
     pub fn take_heard(&self) -> Vec<Heard> {
         self.heard
             .lock()
-            .map(|mut heard| std::mem::take(&mut *heard))
-            .unwrap_or_default()
+            .map_or_default(|mut heard| std::mem::take(&mut *heard))
     }
 
     /// The sliders changed: every sound, playing or not, follows.
@@ -425,7 +429,8 @@ impl AudioEngine {
         if !self.start(instance, Some(Watch(Arc::clone(&playing)))) {
             return None;
         }
-        self.stats.played(started.elapsed().as_nanos() as u64);
+        self.stats
+            .played(started.elapsed().as_nanos().wrapping_as::<u64>());
         Some(playing)
     }
 
@@ -446,7 +451,8 @@ impl AudioEngine {
     pub fn play(&self, instance: &SoundInstance) {
         let started = std::time::Instant::now();
         if self.start(instance, None) {
-            self.stats.played(started.elapsed().as_nanos() as u64);
+            self.stats
+                .played(started.elapsed().as_nanos().wrapping_as::<u64>());
         }
     }
 
@@ -591,7 +597,7 @@ fn load_buffer(cache: &Cache, name: &Arc<str>, stats: &AudioStats) -> Option<Pcm
     }
     let started = std::time::Instant::now();
     let buffer = decode(&cache.root, name);
-    stats.decoded(started.elapsed().as_nanos() as u64);
+    stats.decoded(started.elapsed().as_nanos().wrapping_as::<u64>());
     let mut decoded = cache.decoded.lock().ok()?;
     let entry = decoded.entry(Arc::clone(name)).or_insert_with(|| {
         if buffer.is_none() {
@@ -666,17 +672,17 @@ mod tests {
             "random/click_stereo",
         )
         .expect("assets/minecraft/sounds/random/click_stereo.ogg unreadable");
-        let mut decoder = Decoder::new(std::io::Cursor::new(bytes))
-            .expect("Decoder::new sollte click_stereo.ogg dekodieren");
+        let decoder = Decoder::new(std::io::Cursor::new(bytes))
+            .expect("Decoder::new should decode click_stereo.ogg");
         assert_eq!(
             decoder.channels().get(),
             2,
-            "click_stereo.ogg sollte stereo sein"
+            "click_stereo.ogg should be stereo"
         );
-        let sample_count = (0..).take_while(|_| decoder.next().is_some()).count();
+        let sample_count = decoder.count();
         assert!(
             sample_count > 1000,
-            "erwarte mehrere tausend Samples, bekam {sample_count}"
+            "expected thousands of samples, got {sample_count}"
         );
     }
 

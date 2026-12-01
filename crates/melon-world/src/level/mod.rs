@@ -23,6 +23,7 @@ use crate::head_profile::{HeadProfile, is_player_head};
 use crate::terrain::SectionMesh;
 use melon_core::math::{ChunkMap, SectionSet, section_coord, section_relative};
 use mesh_queue::MeshQueue;
+use miraculix::cast::Cast;
 
 struct LoadedChunk {
     /// Shared with mesh jobs in flight; a block change copies it if one holds it.
@@ -311,7 +312,7 @@ impl Level {
             let Some(slot) = self
                 .chunks
                 .get_mut(&(x, z))
-                .and_then(|loaded| loaded.visibility.get_mut(s as usize))
+                .and_then(|loaded| loaded.visibility.get_mut(s.wrapping_as::<usize>()))
             else {
                 continue;
             };
@@ -338,7 +339,10 @@ impl Level {
 
     /// Where the world starts and how many sections it has from there.
     pub fn height(&self) -> (i32, i32) {
-        (self.height.min_y, self.height.sections() as i32)
+        (
+            self.height.min_y,
+            self.height.sections().wrapping_as::<i32>(),
+        )
     }
 
     /// The dimension's height.
@@ -387,7 +391,7 @@ impl Level {
         };
         let visibility = loaded
             .visibility
-            .get(y as usize)
+            .get(y.wrapping_as::<usize>())
             .copied()
             .unwrap_or(VisibilitySet::ALL);
         SectionState::Loaded(visibility)
@@ -495,10 +499,10 @@ impl Level {
             .sections
             .iter()
             .enumerate()
-            .take(sections.max(0) as usize)
+            .take(sections.max(0).wrapping_as::<usize>())
             .rev()
         {
-            let base = min_y + s as i32 * 16;
+            let base = min_y + s.wrapping_as::<i32>() * 16;
             for y in (base..base + 16).rev() {
                 let id = section.get(Section::index_of_block(x, y, z));
                 if crate::block::state_flags::is_drawn(id) {

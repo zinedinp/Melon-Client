@@ -1,5 +1,6 @@
 //! Vanilla 26.3 `WorldClock` / `ClientClockManager` and the overworld day.
 
+use miraculix::cast::Cast;
 use rustc_hash::FxHashMap;
 
 /// Length of one overworld day, in ticks (`Timelines.OVERWORLD_DAY`).
@@ -84,9 +85,10 @@ impl ClientClocks {
             return;
         }
         for clock in self.clocks.values_mut() {
-            let new_partial = f64::from(clock.partial_tick) + delta as f64 * f64::from(clock.rate);
-            let full = new_partial.floor() as i64;
-            clock.partial_tick = (new_partial - full as f64) as f32;
+            let new_partial =
+                f64::from(clock.partial_tick) + delta.nearest_as::<f64>() * f64::from(clock.rate);
+            let full = new_partial.floor().saturating_as::<i64>();
+            clock.partial_tick = (new_partial - full.nearest_as::<f64>()) as f32;
             clock.total_ticks += full;
         }
     }
@@ -99,7 +101,7 @@ impl ClientClocks {
     /// Fractional overworld ticks for this frame.
     pub(crate) fn overworld_time(&self, partial: f32) -> f64 {
         let clock = self.overworld();
-        clock.total_ticks as f64
+        clock.total_ticks.nearest_as::<f64>()
             + f64::from(clock.partial_tick)
             + f64::from(partial.clamp(0.0, 1.0)) * f64::from(clock.rate)
     }
@@ -169,10 +171,12 @@ impl Environment {
             sky_light_factor: sample_sky_light_factor(day_time),
             sky_level_multiplier: sample_sky_level_multiplier(day_time),
             sky_light_color: sample_sky_light_color(day_time),
-            moon_phase: ((time.div_euclid(f64::from(MOON_PHASE_TICKS)) as i64)
-                .rem_euclid(i64::from(MOON_PHASES))) as u8,
-            day: time.div_euclid(f64::from(DAY_TICKS)) as i64,
-            day_time: day_time as i64,
+            moon_phase: ((time
+                .div_euclid(f64::from(MOON_PHASE_TICKS))
+                .saturating_as::<i64>())
+            .rem_euclid(i64::from(MOON_PHASES))) as u8,
+            day: time.div_euclid(f64::from(DAY_TICKS)).saturating_as::<i64>(),
+            day_time: day_time.saturating_as::<i64>(),
         }
     }
 
@@ -199,7 +203,7 @@ fn sample_sun_angle(day_time: f64) -> f32 {
     } else {
         (day_time - 6_000.0) / 24_000.0
     };
-    sky_angle_ease(t as f32) * 360.0
+    sky_angle_ease(t.nearest_as::<f32>()) * 360.0
 }
 
 /// `EasingType.CubicBezier` for `symmetricCubicBezier(0.362, 0.241)`.
@@ -354,7 +358,7 @@ fn sample_sunrise_sunset(day_time: f64) -> [f32; 4] {
     ];
     let keys: Vec<(f64, [f32; 4])> = KEYS
         .iter()
-        .map(|&(t, argb)| (t, melon_core::math::argb(argb as u32)))
+        .map(|&(t, argb)| (t, melon_core::math::argb(argb.wrapping_as::<u32>())))
         .collect();
     sample_wrapped_vec4(day_time, &keys)
 }
@@ -421,13 +425,17 @@ fn sample_star_brightness(day_time: f64) -> f32 {
 /// Period-24000 piecewise-linear sample.
 fn sample_wrapped_scalar(day_time: f64, keys: &[(f64, f32)]) -> f32 {
     let (t0, a, t1, b) = wrap_segment(day_time, keys);
-    let alpha = ((day_time - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
+    let alpha = ((day_time - t0) / (t1 - t0))
+        .clamp(0.0, 1.0)
+        .nearest_as::<f32>();
     a + (b - a) * alpha
 }
 
 fn sample_wrapped_vec3(day_time: f64, keys: &[(f64, [f32; 3])]) -> [f32; 3] {
     let (t0, a, t1, b) = wrap_segment(day_time, keys);
-    let alpha = ((day_time - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
+    let alpha = ((day_time - t0) / (t1 - t0))
+        .clamp(0.0, 1.0)
+        .nearest_as::<f32>();
     [
         a[0] + (b[0] - a[0]) * alpha,
         a[1] + (b[1] - a[1]) * alpha,
@@ -437,7 +445,9 @@ fn sample_wrapped_vec3(day_time: f64, keys: &[(f64, [f32; 3])]) -> [f32; 3] {
 
 fn sample_wrapped_vec4(day_time: f64, keys: &[(f64, [f32; 4])]) -> [f32; 4] {
     let (t0, a, t1, b) = wrap_segment(day_time, keys);
-    let alpha = ((day_time - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
+    let alpha = ((day_time - t0) / (t1 - t0))
+        .clamp(0.0, 1.0)
+        .nearest_as::<f32>();
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha)
 }
 

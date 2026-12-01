@@ -5,6 +5,7 @@
 //! ignored meanwhile.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// The steered vehicle and the client's simulation of it.
 pub(super) struct Driven {
@@ -208,7 +209,9 @@ fn drive_horse(
     let rearing = entity.appearance.horse_rearing();
     sim.tick(level, colliders, &mut body, input, rearing);
     let moved = body.pos - entity.pos;
-    let distance = (moved.x * moved.x + moved.z * moved.z).sqrt() as f32;
+    let distance = (moved.x * moved.x + moved.z * moved.z)
+        .sqrt()
+        .nearest_as::<f32>();
     entity.walk.tick(distance, entity.appearance.baby);
     entity.pos = body.pos;
     entity.yaw = body.yaw;

@@ -1,15 +1,16 @@
 //! Item rules the clicks follow.
 
 use super::{ARMOR_SLOTS, HOTBAR_SLOTS, OFFHAND_SLOT, RESULT_SLOT};
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::{EquipmentSlot, EquippableImpl};
 use pumpkin_data::item_stack::ItemStack;
 
 /// The menu slot showing `Inventory` index `index` (0-8 hotbar, 9-35 the rest).
 pub fn menu_slot_of_inventory_index(index: i32) -> Option<usize> {
     Some(match index {
-        0..=8 => HOTBAR_SLOTS.start + index as usize,
-        9..=35 => index as usize,
-        36..=39 => ARMOR_SLOTS.end - 1 - (index as usize - 36),
+        0..=8 => HOTBAR_SLOTS.start + index.wrapping_as::<usize>(),
+        9..=35 => index.wrapping_as::<usize>(),
+        36..=39 => ARMOR_SLOTS.end - 1 - (index.wrapping_as::<usize>() - 36),
         40 => OFFHAND_SLOT,
         _ => return None,
     })
@@ -89,7 +90,7 @@ pub fn can_item_quick_replace(slot: &ItemStack, stack: &ItemStack, ignore_size: 
 /// `AbstractContainerMenu.getQuickCraftPlaceCount`.
 pub fn quick_craft_place_count(slots: usize, kind: i8, stack: &ItemStack) -> i32 {
     match kind {
-        0 => i32::from(stack.item_count) / slots.max(1) as i32,
+        0 => i32::from(stack.item_count) / slots.max(1).wrapping_as::<i32>(),
         1 => 1,
         2 => i32::from(stack.get_max_stack_size()),
         _ => i32::from(stack.item_count),

@@ -1,5 +1,6 @@
 //! Small OS services shared by both binaries.
 
+use miraculix::cast::Cast;
 #[cfg(target_os = "linux")]
 use std::io::ErrorKind;
 #[cfg(target_os = "linux")]
@@ -38,7 +39,7 @@ fn powershell_string(text: &str) -> String {
     out
 }
 
-/// A double-quoted AppleScript string: quotes and backslashes escaped.
+/// A double-quoted `AppleScript` string: quotes and backslashes escaped.
 #[cfg(any(target_os = "macos", test))]
 fn applescript_string(text: &str) -> String {
     let mut out = String::from("\"");
@@ -53,6 +54,7 @@ fn applescript_string(text: &str) -> String {
 }
 
 /// Native file dialog (zenity / kdialog / osascript / PowerShell). No Python, no Java.
+#[must_use]
 pub fn pick_file(title: &str, extension: &str) -> Option<std::path::PathBuf> {
     let output = {
         #[cfg(target_os = "linux")]
@@ -111,6 +113,7 @@ pub fn pick_file(title: &str, extension: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Native folder dialog (zenity / kdialog / osascript / PowerShell).
+#[must_use]
 pub fn pick_folder(title: &str) -> Option<std::path::PathBuf> {
     let output = {
         #[cfg(target_os = "linux")]
@@ -243,6 +246,7 @@ pub fn copy_to_clipboard(text: &str) {
 }
 
 /// `KeyboardHandler.getClipboard`: `None` when empty or unavailable.
+#[must_use]
 pub fn clipboard_text() -> Option<String> {
     with_clipboard(|clipboard| clipboard.get_text().ok())
         .ok()
@@ -250,6 +254,7 @@ pub fn clipboard_text() -> Option<String> {
 }
 
 /// The processor's marketing name (`GLX._getCpuInfo()`).
+#[must_use]
 pub fn cpu_name() -> Option<String> {
     #[cfg(target_os = "linux")]
     if let Some(name) = std::fs::read_to_string("/proc/cpuinfo")
@@ -293,6 +298,8 @@ fn cpuid_name() -> Option<String> {
 /// `PROCESS_MEMORY_COUNTERS` and `K32GetProcessMemoryInfo`, declared once.
 #[cfg(windows)]
 mod win_memory {
+    use miraculix::cast::Cast;
+
     #[repr(C)]
     #[derive(Default)]
     pub(super) struct ProcessMemoryCounters {
@@ -318,16 +325,17 @@ mod win_memory {
     /// This process's counters.
     pub(super) fn counters() -> Option<ProcessMemoryCounters> {
         let mut c = ProcessMemoryCounters {
-            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            cb: (std::mem::size_of::<ProcessMemoryCounters>()).wrapping_as::<u32>(),
             ..Default::default()
         };
         // SAFETY: `c` is a zeroed `PROCESS_MEMORY_COUNTERS` with its size in `cb`.
-        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut c, c.cb) };
         (ok != 0).then_some(c)
     }
 }
 
 /// Resident set size of this process.
+#[must_use]
 pub fn resident_set_bytes() -> Option<u64> {
     // `VmRSS`: `statm` counts pages, which are 16 or 64 KiB on some ARM kernels.
     #[cfg(target_os = "linux")]
@@ -361,6 +369,7 @@ pub struct MemoryDetails {
     pub swapped: Option<u64>,
 }
 
+#[must_use]
 pub fn memory_details() -> Option<MemoryDetails> {
     #[cfg(target_os = "linux")]
     {
@@ -436,6 +445,10 @@ mod stack_tests {
 const APP_ID: &str = "melon";
 
 /// Creates a window in the middle of its monitor.
+///
+/// # Errors
+///
+/// When the window can't be created.
 pub fn create_centered_window(
     event_loop: &winit::event_loop::ActiveEventLoop,
     attributes: winit::window::WindowAttributes,
@@ -467,7 +480,11 @@ pub fn create_centered_window(
     if let Some(monitor) = monitor {
         let (origin, area, size) = (monitor.position(), monitor.size(), window.outer_size());
         let centre = |origin: i32, area: u32, size: u32| {
-            origin + (i64::from(area) - i64::from(size)).max(0) as i32 / 2
+            origin
+                + (i64::from(area) - i64::from(size))
+                    .max(0)
+                    .wrapping_as::<i32>()
+                    / 2
         };
         window.set_outer_position(winit::dpi::PhysicalPosition::new(
             centre(origin.x, area.width, size.width),
@@ -500,6 +517,7 @@ pub fn drop_cargo_stack() {
 /// The name and time on a core (user and kernel, in ns) of every thread of
 /// this process. It takes milliseconds: the kernel's snapshot lists the whole system's threads.
 #[cfg(windows)]
+#[must_use]
 pub fn thread_cpu_times() -> Vec<(String, u64)> {
     win_threads::all()
 }
@@ -512,6 +530,7 @@ pub fn name_main_thread() {
 
 /// The calling thread's time on a core: user and kernel, in ns.
 #[cfg(windows)]
+#[must_use]
 pub fn current_thread_cpu() -> Option<(u64, u64)> {
     win_threads::current()
 }
@@ -519,6 +538,7 @@ pub fn current_thread_cpu() -> Option<(u64, u64)> {
 /// Kernel32's thread snapshot and times, declared once.
 #[cfg(windows)]
 mod win_threads {
+    use miraculix::cast::Cast;
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -624,10 +644,13 @@ mod win_threads {
         let mut text: *mut u16 = std::ptr::null_mut();
         // SAFETY: on success `text` is a NUL-terminated string to `LocalFree`.
         unsafe {
-            if describe(thread, &mut text) < 0 || text.is_null() {
+            if describe(thread, &raw mut text) < 0 || text.is_null() {
                 return None;
             }
-            let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+            let mut len = 0;
+            while *text.add(len) != 0 {
+                len += 1;
+            }
             let name = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
             LocalFree(text.cast());
             Some(name)
@@ -664,7 +687,7 @@ mod win_threads {
             }
             let process = GetCurrentProcessId();
             let mut entry = ThreadEntry32 {
-                size: std::mem::size_of::<ThreadEntry32>() as u32,
+                size: (std::mem::size_of::<ThreadEntry32>()).wrapping_as::<u32>(),
                 usage: 0,
                 thread_id: 0,
                 owner_process_id: 0,
@@ -672,7 +695,7 @@ mod win_threads {
                 delta_priority: 0,
                 flags: 0,
             };
-            let mut more = Thread32First(snapshot, &mut entry) != 0;
+            let mut more = Thread32First(snapshot, &raw mut entry) != 0;
             while more {
                 if entry.owner_process_id == process {
                     let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.thread_id);
@@ -686,7 +709,7 @@ mod win_threads {
                         CloseHandle(thread);
                     }
                 }
-                more = Thread32Next(snapshot, &mut entry) != 0;
+                more = Thread32Next(snapshot, &raw mut entry) != 0;
             }
             CloseHandle(snapshot);
         }

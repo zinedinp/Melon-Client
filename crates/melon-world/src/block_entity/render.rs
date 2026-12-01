@@ -16,6 +16,7 @@ use crate::model_part::{Sprite, emit};
 use crate::terrain::PackBlocks;
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use melon_core::math::angle::{self, HALF_PI, PI, Rotation, TAU};
+use miraculix::cast::Cast;
 
 /// `BuiltInBlockModels`' special models of a block drawn away from its
 /// block entity (in a minecart, as a falling block or a display): a chest
@@ -67,7 +68,7 @@ impl BlockEntities {
                 continue;
             };
             let middle = block_center(pos);
-            if middle.distance_squared(center) as f32 > VIEW_DISTANCE * VIEW_DISTANCE
+            if middle.distance_squared(center).nearest_as::<f32>() > VIEW_DISTANCE * VIEW_DISTANCE
                 || self.is_moving(pos, kind)
                 || drawn_with_skin(level, pos, kind)
             {
@@ -105,7 +106,7 @@ impl BlockEntities {
             let center = block_center(pos);
             if !self.is_moving(pos, kind)
                 || drawn_with_skin(level, pos, kind)
-                || center.distance_squared(eye) as f32 > VIEW_DISTANCE * VIEW_DISTANCE
+                || center.distance_squared(eye).nearest_as::<f32>() > VIEW_DISTANCE * VIEW_DISTANCE
                 || !culler.sees_box(center - DVec3::ONE, center + DVec3::ONE)
                 || !culler.reaches(culler.section_of(center))
             {
@@ -153,7 +154,11 @@ impl BlockEntities {
             rect: models.sprite(id).unwrap_or([0.0; 4]),
             size,
         };
-        let min = Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
+        let min = Vec3::new(
+            pos[0].nearest_as::<f32>(),
+            pos[1].nearest_as::<f32>(),
+            pos[2].nearest_as::<f32>(),
+        );
         let at = Mat4::from_translation(min);
         match kind {
             Kind::Chest {
@@ -209,8 +214,8 @@ impl BlockEntities {
                 let clock = (pos[0] as i64 * 7
                     + pos[1] as i64 * 9
                     + pos[2] as i64 * 13
-                    + self.ticks as i64)
-                    .rem_euclid(100) as f32;
+                    + self.ticks.wrapping_as::<i64>())
+                .rem_euclid(100) as f32;
                 let phase = (clock + partial) / 100.0;
                 model.flag.pose.rotation.x = (-0.0125 + 0.01 * angle::cos(TAU * phase)) * PI;
                 emit(
@@ -256,7 +261,7 @@ impl BlockEntities {
                     direction,
                 }) = self.anims.get(&pos)
                 {
-                    let t = *ticks as f32 + partial;
+                    let t = (*ticks).nearest_as::<f32>() + partial;
                     let swing = angle::sin(t / PI) / (4.0 + t / 3.0);
                     match direction {
                         Direction::North => body.pose.rotation.x = -swing,
@@ -323,7 +328,7 @@ impl BlockEntities {
         out: &mut Vec<Vertex>,
     ) {
         let lerp = |a: f32, b: f32| a + (b - a) * partial;
-        let time = book.time as f32 + partial;
+        let time = book.time.nearest_as::<f32>() + partial;
         let flip = lerp(book.old_flip, book.flip);
         let open = lerp(book.old_open, book.open);
         let y_rot = book.old_rot + wrap_radians(book.rot - book.old_rot) * partial;
@@ -355,8 +360,8 @@ impl BlockEntities {
 
     /// `DecoratedPotRenderer.submit`'s wobble.
     pub(super) fn pot_wobble(&self, started: u64, negative: bool, partial: f32) -> Mat4 {
-        let duration = pot_duration(negative) as f32;
-        let progress = ((self.ticks - started) as f32 + partial) / duration;
+        let duration = pot_duration(negative).nearest_as::<f32>();
+        let progress = ((self.ticks - started).nearest_as::<f32>() + partial) / duration;
         if !(0.0..=1.0).contains(&progress) {
             return Mat4::IDENTITY;
         }
@@ -444,9 +449,9 @@ pub fn skull_transform(placement: Placement) -> Mat4 {
         Placement::Wall(facing) => {
             let [sx, _, sz] = facing.step();
             Mat4::from_translation(Vec3::new(
-                0.5 - sx as f32 * 0.25,
+                0.5 - sx.nearest_as::<f32>() * 0.25,
                 0.25,
-                0.5 - sz as f32 * 0.25,
+                0.5 - sz.nearest_as::<f32>() * 0.25,
             )) * Mat4::rot_y(-facing.opposite().y_rot().to_radians())
                 * flip
         }

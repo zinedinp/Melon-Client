@@ -6,6 +6,8 @@
 //! the server registers them in, so packs that write the numbers keep
 //! working; other biomes come after.
 
+use miraculix::cast::Cast;
+
 /// Vanilla's biomes in the order `Biomes` declares them.
 pub const VANILLA: &[&str] = &[
     "the_void",
@@ -79,10 +81,12 @@ pub const VANILLA: &[&str] = &[
 
 /// The `biome` id of a registered biome: `name` (`minecraft:plains`) and
 /// its registry index.
+#[must_use]
 pub fn id(name: &str, index: u16) -> i32 {
     name.strip_prefix("minecraft:")
         .and_then(|path| VANILLA.iter().position(|v| *v == path))
-        .unwrap_or(VANILLA.len() + usize::from(index)) as i32
+        .unwrap_or(VANILLA.len() + usize::from(index))
+        .wrapping_as::<i32>()
 }
 
 /// `biome_precipitation`'s values.
@@ -92,12 +96,13 @@ pub const PPT_SNOW: i32 = 2;
 
 /// A constant an expression may read. A `BIOME_` name vanilla doesn't
 /// have reads -1, which no biome is: the pack's other names still match.
+#[must_use]
 pub fn constant(name: &str) -> Option<f64> {
     if let Some(biome) = name.strip_prefix("BIOME_") {
         let id = VANILLA
             .iter()
             .position(|v| v.eq_ignore_ascii_case(biome))
-            .map_or(-1, |i| i as i32);
+            .map_or(-1, miraculix::cast::Cast::wrapping_as::<i32>);
         return Some(f64::from(id));
     }
     let value = match name {
@@ -118,8 +123,11 @@ mod tests {
         assert_eq!(id("minecraft:the_void", 40), 0);
         assert_eq!(id("minecraft:plains", 7), 1);
         assert_eq!(id("minecraft:swamp", 0), 6);
-        assert_eq!(id("minecraft:end_barrens", 0), VANILLA.len() as i32 - 1);
-        assert_eq!(id("mod:glade", 3), VANILLA.len() as i32 + 3);
+        assert_eq!(
+            id("minecraft:end_barrens", 0),
+            VANILLA.len().wrapping_as::<i32>() - 1
+        );
+        assert_eq!(id("mod:glade", 3), VANILLA.len().wrapping_as::<i32>() + 3);
     }
 
     #[test]

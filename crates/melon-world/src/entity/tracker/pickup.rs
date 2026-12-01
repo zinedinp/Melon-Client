@@ -1,6 +1,7 @@
 //! `ClientboundTakeItemEntityPacket`.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `ItemPickupParticle`: it lives this many ticks.
 pub(super) const PICKUP_TICKS: u8 = 3;
@@ -46,7 +47,9 @@ impl Entities {
         };
         self.pickup_sounds.push(PickupSound {
             at: entity.pos,
-            jitter: ((entity.age as f32 * 0.618 + item as f32 * 0.37).fract()).abs(),
+            jitter: ((entity.age.nearest_as::<f32>() * 0.618 + item.nearest_as::<f32>() * 0.37)
+                .fract())
+            .abs(),
         });
         if entity.kind != EntityKind::Item {
             self.remove(item);
@@ -66,7 +69,7 @@ impl Entities {
         if left <= 0 {
             self.remove(item);
         } else {
-            entity.item.item_count = left as u8;
+            entity.item.item_count = left.wrapping_as::<u8>();
         }
     }
 

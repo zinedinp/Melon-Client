@@ -20,6 +20,10 @@ pub struct PackSource {
 
 impl PackSource {
     /// Opens the folder or zip at `path`; fails without a `shaders/` folder.
+    ///
+    /// # Errors
+    ///
+    /// When the zip can't be read or there is no `shaders/` folder.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let files = if path.is_dir() {
             Files::Folder(path.to_path_buf())
@@ -32,6 +36,7 @@ impl PackSource {
     }
 
     /// The file `name` (`/`-separated, below the root), if it is there.
+    #[must_use]
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
         let name = clean(name)?;
         let full = format!("{}{name}", self.root);
@@ -43,6 +48,7 @@ impl PackSource {
 
     /// The file `name` as text (Latin-1 bytes kept as their code points
     /// when it isn't UTF-8), carriage returns dropped.
+    #[must_use]
     pub fn read_text(&self, name: &str) -> Option<String> {
         let bytes = self.read(name)?;
         let text = match String::from_utf8(bytes) {
@@ -52,6 +58,7 @@ impl PackSource {
         Some(text.replace("\r\n", "\n").replace('\r', "\n"))
     }
 
+    #[must_use]
     pub fn contains(&self, name: &str) -> bool {
         let Some(name) = clean(name) else {
             return false;

@@ -13,6 +13,7 @@ pub enum MusicFrequency {
 
 impl MusicFrequency {
     /// The `options.txt` value (`StringRepresentable` names).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Default => "DEFAULT",
@@ -21,10 +22,12 @@ impl MusicFrequency {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|v| v.id() == id)
     }
 
+    #[must_use]
     pub fn caption(self) -> &'static str {
         match self {
             Self::Default => "options.music_frequency.default",
@@ -48,6 +51,7 @@ pub enum MusicToast {
 }
 
 impl MusicToast {
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Never => "never",
@@ -56,10 +60,12 @@ impl MusicToast {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|v| v.id() == id)
     }
 
+    #[must_use]
     pub fn text(self) -> &'static str {
         match self {
             Self::Never => "options.musicToast.never",
@@ -68,6 +74,7 @@ impl MusicToast {
         }
     }
 
+    #[must_use]
     pub fn tooltip(self) -> &'static str {
         match self {
             Self::Never => "options.musicToast.never.tooltip",

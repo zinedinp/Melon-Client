@@ -14,6 +14,7 @@ use crate::text::{self, StyledText, TextStyle, colors};
 use history::CommandHistory;
 use melon_assets::i18n::Lang;
 use melon_net::play::chat::{BoundChatType, ChatEvent, ChatTypes};
+use melon_settings::options::ChatToggle;
 use melon_settings::options::{ChatSettings, ChatVisibility};
 
 /// `ChatComponent.MAX_CHAT_HISTORY`.
@@ -239,11 +240,13 @@ impl Chat {
                     return None;
                 }
                 let secure = sender == self.local_player || signature.is_some();
-                if self.settings.only_show_secure_chat && !secure {
+                if self.settings.toggles.on(ChatToggle::OnlyShowSecureChat) && !secure {
                     return None;
                 }
                 let body = match unsigned_content {
-                    Some(content) if !self.settings.only_show_secure_chat => content,
+                    Some(content) if !self.settings.toggles.on(ChatToggle::OnlyShowSecureChat) => {
+                        content
+                    }
                     _ => Component::text(message),
                 };
                 let content = self.decorate(&bound, &body, lang);
@@ -395,7 +398,8 @@ impl Chat {
             .retain(|m| m.signature.as_deref() != Some(signature));
         let marker = TextStyle {
             color: Some(colors::GRAY),
-            italic: true,
+            formats: melon_assets::text::Formats::default()
+                .with(melon_assets::text::Format::Italic),
             ..TextStyle::default()
         };
         let mut changed = false;

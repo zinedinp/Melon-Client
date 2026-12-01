@@ -6,6 +6,7 @@ use majestix_vk::{
     Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Image, ImageDesc, ImageView,
     Mapped, MemoryUse, Queue, Sampler, Slot, ViewDesc, Write,
 };
+use miraculix::cast::Cast;
 use numerobis::elem::Pod;
 
 /// Each block's binding in set 1, by the name a shader declares it with.
@@ -51,9 +52,9 @@ impl Globals {
     pub fn of(frame: &GuiFrame) -> Self {
         let block = frame.camera.map(f64::floor);
         Self {
-            camera_block_pos: block.map(|c| c as i32),
+            camera_block_pos: block.map(miraculix::cast::Cast::saturating_as::<i32>),
             glint_alpha: 1.0,
-            camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]) as f32),
+            camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]).nearest_as::<f32>()),
             game_time: frame.game_time,
             screen_size: [frame.screen_size.0, frame.screen_size.1],
             menu_blur_radius: 5,
@@ -81,6 +82,7 @@ pub struct GuiFrame {
 
 impl GuiFrame {
     /// A frame without a level.
+    #[must_use]
     pub fn without_level(gui_size: (f32, f32), screen_size: (f32, f32)) -> Self {
         Self {
             gui_size,
@@ -99,7 +101,8 @@ pub fn glint_millis() -> f32 {
         .elapsed()
         .as_secs_f64()
         * 1000.0
-        * 8.0) as f32
+        * 8.0)
+        .nearest_as::<f32>()
 }
 
 /// `ProjMat` for GUI coordinates.
@@ -124,8 +127,8 @@ fn projection(w: f32, h: f32) -> [f32; 16] {
     ]
 }
 
-/// Binding of the item-glint sampler in set 1.
-pub(crate) const GLINT_BINDING: u32 = BLOCKS.len() as u32;
+/// Binding of the item-glint sampler in set 1: after the three [`BLOCKS`].
+pub(crate) const GLINT_BINDING: u32 = 3;
 
 /// The blocks' stages.
 const BLOCK_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
@@ -179,6 +182,10 @@ struct Own {
 impl GuiUniforms {
     /// The blocks of every slot of `frames` in one ring, each slot with its
     /// set, `glint` uploaded on `queue` as the item glint.
+    ///
+    /// # Errors
+    ///
+    /// When the ring, the sets or the glint can't be made.
     pub fn new(
         layer: &majestix_vk::Device,
         queue: &Queue,
@@ -189,7 +196,7 @@ impl GuiUniforms {
         let made = Mapped::<u8>::new(
             layer,
             frames,
-            (STRIDE * BLOCKS.len() as u64) as usize,
+            (STRIDE * BLOCKS.len() as u64).wrapping_as::<usize>(),
             vk::BufferUsageFlags::UNIFORM_BUFFER,
             MemoryUse::Upload,
         )
@@ -233,11 +240,16 @@ impl GuiUniforms {
     }
 
     /// Set 1 of the GUI pipelines, majestix-vk's.
+    #[must_use]
     pub fn set_layout(&self) -> DescriptorSetLayout {
         self.own().layout
     }
 
     /// Writes the frame's blocks.
+    ///
+    /// # Panics
+    ///
+    /// After [`Self::destroy`].
     pub fn write(&mut self, frame: &majestix_vk::Frame<'_>, gui: &GuiFrame) {
         let own = self
             .own
@@ -250,7 +262,7 @@ impl GuiUniforms {
             model_offset: [0.0, 0.0, 0.0, glint_millis()],
         };
         let globals = Globals::of(gui);
-        let stride = STRIDE as usize;
+        let stride = STRIDE.wrapping_as::<usize>();
         own.ring.write(frame, 0, &transforms);
         own.ring
             .write(frame, stride, &projection(gui.gui_size.0, gui.gui_size.1));
@@ -259,6 +271,14 @@ impl GuiUniforms {
 
     /// Uploads `glint` on `queue` as the item glint, in new sets; the old
     /// ones and the old glint are retired, so frames in flight keep theirs.
+    ///
+    /// # Errors
+    ///
+    /// When the glint can't be uploaded.
+    ///
+    /// # Panics
+    ///
+    /// After [`Self::destroy`].
     pub fn bind_glint(&mut self, queue: &Queue, glint: &RgbaImage) -> anyhow::Result<()> {
         let own = self.own.as_mut().expect("gui uniforms bound after destroy");
         let device = &own.device;
@@ -285,6 +305,7 @@ impl GuiUniforms {
     }
 
     /// Frame slot `slot`'s set.
+    #[must_use]
     pub fn set(&self, slot: usize) -> DescriptorSet {
         self.own().sets[slot]
     }

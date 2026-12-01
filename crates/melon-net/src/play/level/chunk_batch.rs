@@ -1,5 +1,6 @@
 //! Vanilla `ChunkBatchSizeCalculator`.
 
+use miraculix::cast::Cast;
 use std::time::Instant;
 
 /// Nanoseconds per chunk assumed before the first batch.
@@ -35,7 +36,7 @@ impl ChunkBatchSizeCalculator {
 
     /// `ClientboundChunkBatchFinishedPacket` arrived, closing a batch of `batch_size` chunks.
     pub(crate) fn on_batch_finished(&mut self, batch_size: i32) {
-        let nanos = self.batch_start.elapsed().as_nanos() as f64;
+        let nanos = self.batch_start.elapsed().as_nanos().nearest_as::<f64>();
         self.add_sample(nanos, batch_size);
     }
 
@@ -52,13 +53,14 @@ impl ChunkBatchSizeCalculator {
     }
 
     /// The average time a chunk took to take in, for F3.
+    #[must_use]
     pub fn nanos_per_chunk(&self) -> f64 {
         self.aggregated_nanos_per_chunk
     }
 
     /// What `ServerboundChunkBatchReceivedPacket` reports.
     pub(crate) fn desired_chunks_per_tick(&self) -> f32 {
-        (BUDGET_NANOS_PER_TICK / self.aggregated_nanos_per_chunk) as f32
+        (BUDGET_NANOS_PER_TICK / self.aggregated_nanos_per_chunk).nearest_as::<f32>()
     }
 }
 
@@ -76,7 +78,7 @@ mod tests {
     fn one_fast_batch_moves_the_rate_only_a_third() {
         let mut calc = ChunkBatchSizeCalculator::default();
         calc.add_sample(1_000_000.0, 10);
-        let expected = (2_000_000.0 + 2_000_000.0 / 3.0) / 2.0;
+        let expected = f64::midpoint(2_000_000.0, 2_000_000.0 / 3.0);
         assert!((calc.aggregated_nanos_per_chunk - expected).abs() < 1e-6);
         assert_eq!(calc.old_samples_weight, 2);
     }

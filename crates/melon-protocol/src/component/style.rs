@@ -2,6 +2,7 @@
 
 use super::Component;
 use super::contents::Profile;
+use miraculix::cast::Cast;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -34,12 +35,17 @@ impl TextColor {
     pub const RED: Self = Self::NAMED[12].1;
 
     /// `TextColor.parseColor`: `#RRGGBB` or a colour's name.
+    #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         if let Some(hex) = text.strip_prefix('#') {
             let value = u32::from_str_radix(hex, 16)
                 .ok()
                 .filter(|v| *v <= 0xFF_FFFF)?;
-            return Some(Self([(value >> 16) as u8, (value >> 8) as u8, value as u8]));
+            return Some(Self([
+                (value >> 16).wrapping_as::<u8>(),
+                (value >> 8).wrapping_as::<u8>(),
+                value.wrapping_as::<u8>(),
+            ]));
         }
         Self::NAMED
             .iter()
@@ -48,6 +54,7 @@ impl TextColor {
     }
 
     /// The colour as RGB floats.
+    #[must_use]
     pub fn rgb(self) -> [f32; 3] {
         self.0.map(|c| f32::from(c) / 255.0)
     }
@@ -124,6 +131,7 @@ pub struct Style {
 }
 
 impl Style {
+    #[must_use]
     pub fn colored(color: TextColor) -> Self {
         Self {
             color: Some(color),
@@ -133,6 +141,7 @@ impl Style {
 }
 
 impl Profile {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.name.is_none()
             && self.id.is_none()

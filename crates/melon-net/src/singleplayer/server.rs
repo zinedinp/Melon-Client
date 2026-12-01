@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::singleplayer;
+use miraculix::cast::Cast;
 
 /// The protocol the integrated server speaks.
 #[cfg(test)]
@@ -110,17 +111,20 @@ struct Published {
 
 impl IntegratedServer {
     /// The world's folder, `saves/<folder>/`.
+    #[must_use]
     pub fn save_path(&self) -> &std::path::Path {
         &self.save_path
     }
 
     /// Pumpkin's average time per tick over the last 100 ticks, in ms.
+    #[must_use]
     pub fn mspt(&self) -> Option<f64> {
         self.pumpkin.upgrade().map(|server| server.get_mspt())
     }
 
     /// Pumpkin's world of `dimension` (e.g. `minecraft:overworld`), for the
     /// F3 entries vanilla reads off its integrated server.
+    #[must_use]
     pub fn world(&self, dimension: &str) -> Option<Arc<pumpkin::world::World>> {
         let server = self.pumpkin.upgrade()?;
         let worlds = server.worlds.load();
@@ -144,6 +148,7 @@ impl IntegratedServer {
     }
 
     /// How the world is open to others, while it is.
+    #[must_use]
     pub fn published(&self) -> Option<Publish> {
         self.published.as_ref().map(|p| p.publish)
     }
@@ -151,6 +156,10 @@ impl IntegratedServer {
     /// `IntegratedServer.publishServer`: listens on `publish.port` for Java
     /// clients (and on `publish.bedrock` for Bedrock ones), and says so on the
     /// LAN. The game no longer pauses after this.
+    ///
+    /// # Errors
+    ///
+    /// When the server isn't running or a port can't be listened on.
     pub fn publish(&mut self, publish: Publish) -> Result<()> {
         if self.published.is_some() {
             return Err(anyhow!("already published"));
@@ -233,6 +242,7 @@ impl IntegratedServer {
     }
 
     /// The world's "Allow Commands".
+    #[must_use]
     pub fn allow_commands(&self) -> bool {
         self.pumpkin
             .upgrade()
@@ -249,6 +259,7 @@ impl IntegratedServer {
     }
 
     /// `getGuestCommandAccess`.
+    #[must_use]
     pub fn guest_command_access(&self) -> bool {
         self.pumpkin
             .upgrade()
@@ -265,6 +276,7 @@ impl IntegratedServer {
     }
 
     /// `forceGameMode`.
+    #[must_use]
     pub fn force_game_mode(&self) -> bool {
         self.pumpkin
             .upgrade()
@@ -280,6 +292,7 @@ impl IntegratedServer {
     }
 
     /// The world's game mode, which new players start in.
+    #[must_use]
     pub fn default_game_mode(&self) -> Option<GameMode> {
         self.pumpkin
             .upgrade()
@@ -294,6 +307,7 @@ impl IntegratedServer {
     }
 
     /// `getPersonalGameMode`: the host's own.
+    #[must_use]
     pub fn personal_game_mode(&self) -> Option<GameMode> {
         let server = self.pumpkin.upgrade()?;
         let player = server.get_player_by_uuid(self.host.uuid)?;
@@ -433,6 +447,10 @@ impl Write for ClientPipe {
 }
 
 /// Opens the world and returns once the server is up and waiting for the client.
+///
+/// # Errors
+///
+/// When the server thread can't start or the world fails to open.
 pub fn start(options: Options) -> Result<(IntegratedServer, ClientPipe)> {
     melon_core::instances::ensure_dirs(&options.game_dir);
     pumpkin::data::set_data_dir(melon_base::home::dir().join("cache").join("server"));
@@ -629,7 +647,9 @@ fn basic_config(options: &Options) -> BasicConfiguration {
     let hardcore = is_hardcore(options);
     BasicConfiguration {
         seed: Seed(
-            singleplayer::parse_seed(&options.settings.seed).unwrap_or_else(rand::random) as u64,
+            singleplayer::parse_seed(&options.settings.seed)
+                .unwrap_or_else(rand::random)
+                .wrapping_as::<u64>(),
         ),
         default_difficulty: if hardcore {
             Difficulty::Hard

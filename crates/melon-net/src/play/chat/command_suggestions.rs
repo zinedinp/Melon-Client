@@ -36,6 +36,10 @@ impl Registries {
     }
 
     /// Records a registry data packet's entry ids.
+    ///
+    /// # Errors
+    ///
+    /// When the body or its NBT is malformed.
     pub fn read_packet(&mut self, body: &[u8]) -> Result<()> {
         let mut r = Reader::new(body);
         let registry = r.string()?;
@@ -70,6 +74,7 @@ impl Registries {
 
     /// A registry's ids, `None` when Melon doesn't know it.
     /// The network id of `id` in `registry`, as the server sent it.
+    #[must_use]
     pub fn index_of(&self, registry: &str, id: &str) -> Option<i32> {
         let at = self
             .synced
@@ -375,7 +380,10 @@ mod tests {
         assert_eq!(suggest(&target, "@a[l", &source), None);
         source.selectors = false;
         assert_eq!(texts(suggest(&target, "", &source)), ["Steve", "Alex"]);
-        assert!(texts(suggest(&target, "@", &source)).is_empty());
+        assert_eq!(
+            texts(suggest(&target, "@", &source)),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]

@@ -30,6 +30,10 @@ pub struct Properties {
 
 impl Properties {
     /// Reads `text` (the file `file`) with `defines` in force.
+    ///
+    /// # Errors
+    ///
+    /// When the file's `#if` lines don't preprocess.
     pub fn parse(file: &str, text: &str, defines: &Defines) -> anyhow::Result<Self> {
         // Properties files mark comments with `#` too: a line that isn't a
         // preprocessor directive is no directive to the preprocessor. A
@@ -80,6 +84,7 @@ impl Properties {
     }
 
     /// The last value of `key`.
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
         self.entries
             .iter()
@@ -103,6 +108,7 @@ impl Properties {
     }
 
     /// `key` as a boolean (`true`/`false`, `on`/`off`).
+    #[must_use]
     pub fn flag(&self, key: &str) -> Option<bool> {
         match self.get(key)? {
             "true" | "on" => Some(true),

@@ -14,6 +14,7 @@ use crate::mesh::CornerLight;
 use crate::nibble_decode;
 use crate::section::{BLOCKS_PER_SECTION, Section};
 use crate::terrain::Neighborhood;
+use miraculix::cast::Cast;
 
 /// `LightCoordsUtil.pack`.
 fn pack(block: u32, sky: u32) -> u32 {
@@ -47,7 +48,7 @@ fn smooth_blend(mut n1: u32, mut n2: u32, mut n3: u32, center: u32) -> u32 {
 
 /// Java `(int)float` toward zero, then `& 0xFF` as `smoothPack` does.
 fn java_u8(v: f32) -> u32 {
-    (v as i32 as u32) & 0xFF
+    (v.saturating_as::<i32>() as u32) & 0xFF
 }
 
 /// `LightCoordsUtil.smoothWeightedBlend` of four smooth coordinates.
@@ -55,8 +56,8 @@ fn smooth_weighted_blend(coords: [u32; 4], weights: [f32; 4]) -> u32 {
     let mut sky = 0.0f32;
     let mut block = 0.0f32;
     for (c, w) in coords.into_iter().zip(weights) {
-        sky += (c >> 16 & 0xFF) as f32 * w;
-        block += (c & 0xFF) as f32 * w;
+        sky += (c >> 16 & 0xFF).nearest_as::<f32>() * w;
+        block += (c & 0xFF).nearest_as::<f32>() * w;
     }
     java_u8(block) | java_u8(sky) << 16
 }
@@ -116,7 +117,8 @@ impl Cell {
 /// How far around the section faces look.
 const SHELL: i32 = 2;
 /// Side of the cached cube: a section plus the shell on every side.
-const SIDE: usize = 16 + 2 * SHELL as usize;
+const SIDE_I32: i32 = 16 + 2 * SHELL;
+const SIDE: usize = SIDE_I32.unsigned_abs() as usize;
 const CELLS: usize = SIDE * SIDE * SIDE;
 
 /// Index of section-relative `(x, y, z)` in `-2..=17`.
@@ -128,7 +130,8 @@ fn cell_index(x: i32, y: i32, z: i32) -> usize {
             && (-SHELL..16 + SHELL).contains(&z),
         "{x},{y},{z} outside the cache"
     );
-    ((y + SHELL) as usize * SIDE + (z + SHELL) as usize) * SIDE + (x + SHELL) as usize
+    ((y + SHELL).wrapping_as::<usize>() * SIDE + (z + SHELL).wrapping_as::<usize>()) * SIDE
+        + (x + SHELL).wrapping_as::<usize>()
 }
 
 /// The light and flags of a section's blocks and their neighbours, filled
@@ -184,10 +187,10 @@ impl Levels<'_> {
         match usize::try_from(slot).ok().and_then(|i| layers.get(i)) {
             Some(LightSection::Data(data)) => Levels::Nibbles(data),
             Some(LightSection::Uniform(level)) => Levels::One(*level),
-            Some(LightSection::Empty) if top && slot as usize + 1 == layers.len() => {
+            Some(LightSection::Empty) if top && slot.wrapping_as::<usize>() + 1 == layers.len() => {
                 Levels::One(15)
             }
-            None if top && slot >= layers.len() as i32 => Levels::One(15),
+            None if top && slot >= layers.len().wrapping_as::<i32>() => Levels::One(15),
             _ => Levels::One(0),
         }
     }
@@ -213,15 +216,15 @@ impl Overlap {
     }
 
     fn width(self) -> usize {
-        (self.hi[0] - self.lo[0]) as usize
+        (self.hi[0] - self.lo[0]).wrapping_as::<usize>()
     }
 
     /// Each row of x: its first section index and first cell, in order.
     fn rows(self) -> impl Iterator<Item = (usize, usize)> {
-        let lx = (self.lo[0] - self.base[0]) as usize;
+        let lx = (self.lo[0] - self.base[0]).wrapping_as::<usize>();
         (self.lo[1]..self.hi[1]).flat_map(move |y| {
             (self.lo[2]..self.hi[2]).map(move |z| {
-                let row = ((y - self.base[1]) * 16 + (z - self.base[2])) as usize;
+                let row = ((y - self.base[1]) * 16 + (z - self.base[2])).wrapping_as::<usize>();
                 (row * 16 + lx, cell_index(self.lo[0], y, z))
             })
         })
@@ -245,8 +248,8 @@ impl LightCache {
     fn fill_slab(&mut self, neighborhood: &Neighborhood, slab: [i32; 3]) {
         let overlap = Overlap::of(slab);
         let centre = slab == [0; 3];
-        let chunk = neighborhood.chunks[((slab[0] + 1) + (slab[2] + 1) * 3) as usize];
-        let index = self.section as i32 + slab[1];
+        let chunk = neighborhood.chunks[((slab[0] + 1) + (slab[2] + 1) * 3).wrapping_as::<usize>()];
+        let index = self.section.wrapping_as::<i32>() + slab[1];
 
         let states =
             match chunk.and_then(|c| usize::try_from(index).ok().and_then(|i| c.sections.get(i))) {
@@ -358,7 +361,7 @@ const fn adjacent(direction: Direction) -> [Direction; 4] {
 /// A step along `d` as an offset between cells.
 const fn delta(d: Direction) -> isize {
     let [x, y, z] = d.step();
-    (x + (z + y * SIDE as i32) * SIDE as i32) as isize
+    (x + (z + y * SIDE_I32) * SIDE_I32) as isize
 }
 
 /// A face's neighbourhood as cell offsets: the side it faces, the four
@@ -406,7 +409,7 @@ fn corner(smooth: u32, ao: f32, emission: u8) -> CornerLight {
         sky = (sky >> 4).max(emission) << 4;
     }
     let quarter = |v: u32| ((v + 2) / 4).min(60) as u8;
-    let gray = (ao * 255.0).floor() as u32;
+    let gray = (ao * 255.0).floor().saturating_as::<u32>();
     let ao = (gray * 60).div_ceil(255).min(60) as u8;
     CornerLight {
         block: quarter(block),

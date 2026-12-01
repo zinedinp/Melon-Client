@@ -91,24 +91,25 @@ impl PositionReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melon_net::play::game::InputKey;
 
     #[test]
     fn a_new_player_keeps_its_input_only_with_its_entity_data() {
         let moving = || {
             let mut sent = LastSent::default();
-            sent.input.forward = true;
+            sent.input = sent.input.with(InputKey::Forward, true);
             sent.sprinting = true;
             sent.position.reminder = 7;
             sent
         };
         let mut kept = moving();
         kept.respawned(true);
-        assert!(kept.input.forward && kept.sprinting);
+        assert!(kept.input.on(InputKey::Forward) && kept.sprinting);
         assert_eq!(kept.position.reminder, 0);
 
         let mut fresh = moving();
         fresh.respawned(false);
-        assert!(!fresh.input.forward && !fresh.sprinting);
+        assert!(!fresh.input.on(InputKey::Forward) && !fresh.sprinting);
     }
 
     #[test]

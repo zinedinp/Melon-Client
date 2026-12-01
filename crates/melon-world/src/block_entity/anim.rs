@@ -5,13 +5,14 @@ use crate::block::direction::Direction;
 use crate::level::Level;
 use glam::Vec3;
 use melon_core::math::angle::{PI, TAU};
+use miraculix::cast::Cast;
 
 impl BlockEntities {
     pub(super) fn random(&mut self, bound: u32) -> i32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
         self.seed ^= self.seed << 17;
-        (self.seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as i32 % bound as i32
+        (self.seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as i32 % bound.wrapping_as::<i32>()
     }
 
     /// `BlockEntity.triggerEvent`.
@@ -137,9 +138,9 @@ impl BlockEntities {
         book.old_open = book.open;
         book.old_rot = book.rot;
         let center = Vec3::new(
-            pos[0] as f32 + 0.5,
-            pos[1] as f32 + 0.5,
-            pos[2] as f32 + 0.5,
+            pos[0].nearest_as::<f32>() + 0.5,
+            pos[1].nearest_as::<f32>() + 0.5,
+            pos[2].nearest_as::<f32>() + 0.5,
         );
         if player.distance_squared(center) < 3.0 * 3.0 {
             book.target_rot = (player.z - center.z).atan2(player.x - center.x);
@@ -147,7 +148,7 @@ impl BlockEntities {
             if book.open < 0.5 || self.random(40) == 0 {
                 let old = book.flip_target;
                 while book.flip_target == old {
-                    book.flip_target += (self.random(4) - self.random(4)) as f32;
+                    book.flip_target += (self.random(4) - self.random(4)).nearest_as::<f32>();
                 }
             }
         } else {

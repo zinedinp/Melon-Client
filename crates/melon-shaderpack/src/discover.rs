@@ -24,6 +24,7 @@ pub struct Found {
 }
 
 /// The format of the pack in `source`, `None` if it has neither kind.
+#[must_use]
 pub fn format_of(source: &PackSource) -> Option<Format> {
     let names = source.names();
     let program = names.iter().any(|name| {
@@ -44,6 +45,7 @@ pub fn format_of(source: &PackSource) -> Option<Format> {
 }
 
 /// Every pack in `folder` (zips and folders), by name.
+#[must_use]
 pub fn discover(folder: &Path) -> Vec<Found> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();

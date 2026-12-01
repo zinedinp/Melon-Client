@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::super::{Kind, ParticleEngine, ParticleSpec, World, provider};
 use crate::block::direction::Direction;
 use crate::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// `getShape`'s boxes of `state` at `pos`, block-relative.
 fn shape_boxes(world: &World, pos: [i32; 3]) -> Vec<Aabb> {
@@ -43,7 +44,7 @@ pub fn destroy(engine: &mut ParticleEngine, world: &World, pos: [i32; 3], state:
     engine.with_ctx(world, |ctx, engine| {
         for b in boxes {
             let size = (b.max - b.min).min(DVec3::ONE);
-            let count = |w: f64| ((w / 0.25).ceil() as i32).max(2);
+            let count = |w: f64| ((w / 0.25).ceil().saturating_as::<i32>()).max(2);
             let (cx, cy, cz) = (count(size.x), count(size.y), count(size.z));
             for xx in 0..cx {
                 for yy in 0..cy {

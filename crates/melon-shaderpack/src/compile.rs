@@ -10,13 +10,19 @@ thread_local! {
 }
 
 /// Compiles `source` (named `name` in messages) as `stage`.
+///
+/// # Errors
+///
+/// When there is no shaderc or `source` doesn't compile.
 pub fn compile(name: &str, stage: Stage, source: &str) -> anyhow::Result<Vec<u32>> {
     COMPILER.with(|cell| {
         let mut cell = cell.borrow_mut();
         if cell.is_none() {
             *cell = Some(shaderc::Compiler::new()?);
         }
-        let compiler = cell.as_ref().expect("made above");
+        let Some(compiler) = cell.as_ref() else {
+            anyhow::bail!("no shader compiler");
+        };
         let mut options = shaderc::CompileOptions::new()?;
         options.set_target_env(
             shaderc::TargetEnv::Vulkan,

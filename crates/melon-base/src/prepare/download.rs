@@ -119,6 +119,10 @@ fn fetch_file(url: &str, sha1: &str, path: &Path, limit: u64) -> Result<bool, St
 }
 
 /// Downloads the client, its index and the objects into `<home>/minecraft`
+///
+/// # Errors
+///
+/// When a download fails, a file doesn't parse or Mojang lists no such version.
 pub fn fetch(
     home: &Path,
     local_jar: Option<&Found>,
@@ -129,7 +133,7 @@ pub fn fetch(
             done,
             total,
             message,
-        })
+        });
     };
     say(0, 3, format!("Asking Mojang for Minecraft {VERSION}…"));
     let manifest: Manifest = serde_json::from_slice(&get(MANIFEST, 64 << 20)?)
@@ -147,18 +151,17 @@ pub fn fetch(
         .join("versions")
         .join(VERSION)
         .join(format!("{VERSION}.jar"));
-    let (jar, label) = match local_jar {
-        Some(local) => (local.jar.clone(), local.label.clone()),
-        None => {
-            say(1, 3, format!("Client jar {VERSION}…"));
-            fetch_file(
-                &version.downloads.client.url,
-                &version.downloads.client.sha1,
-                &jar,
-                JAR_LIMIT,
-            )?;
-            (jar, "Mojang download".to_owned())
-        }
+    let (jar, label) = if let Some(local) = local_jar {
+        (local.jar.clone(), local.label.clone())
+    } else {
+        say(1, 3, format!("Client jar {VERSION}…"));
+        fetch_file(
+            &version.downloads.client.url,
+            &version.downloads.client.sha1,
+            &jar,
+            JAR_LIMIT,
+        )?;
+        (jar, "Mojang download".to_owned())
     };
 
     let index_path = root
@@ -283,11 +286,11 @@ mod tests {
 
     /// Downloads ~220 MB: `MELON_TEST_FETCH=1 cargo test -- --ignored fetches_a_real_client`.
     #[test]
-    #[ignore]
+    #[ignore = "downloads ~220 MB"]
     fn fetches_a_real_client() {
         let home = std::env::temp_dir().join("melon-fetch-test");
         let found = fetch(&home, None, &|p| {
-            eprintln!("{}/{} {}", p.done, p.total, p.message)
+            eprintln!("{}/{} {}", p.done, p.total, p.message);
         })
         .expect("download");
         assert!(found.jar.is_file() && found.asset_index.is_some());

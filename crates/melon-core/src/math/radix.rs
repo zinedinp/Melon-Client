@@ -2,6 +2,8 @@
 //! is sorted, below a 32-bit sort key (the draw lists' distances, the
 //! translucent quads').
 
+use miraculix::cast::Cast;
+
 /// Short lists go to `sort_unstable`: under this, the 4 x 256-entry
 /// histograms cost more than the compares they save.
 const SMALL: usize = 64;
@@ -15,11 +17,14 @@ pub fn sort(keys: &mut Vec<u64>, scratch: &mut Vec<u64>) {
         keys.sort_unstable();
         return;
     }
-    debug_assert!(keys.windows(2).all(|w| (w[0] as u32) < (w[1] as u32)));
+    debug_assert!(
+        keys.windows(2)
+            .all(|w| (w[0].wrapping_as::<u32>()) < (w[1].wrapping_as::<u32>()))
+    );
     let mut counts = [[0u32; 256]; 4];
     for &key in keys.iter() {
         for (pass, count) in counts.iter_mut().enumerate() {
-            count[(key >> (32 + 8 * pass)) as usize & 0xFF] += 1;
+            count[(key >> (32 + 8 * pass)).wrapping_as::<usize>() & 0xFF] += 1;
         }
     }
     scratch.clear();
@@ -35,7 +40,7 @@ pub fn sort(keys: &mut Vec<u64>, scratch: &mut Vec<u64>) {
             sum += n;
         }
         for &key in keys.iter() {
-            let digit = (key >> (32 + 8 * pass)) as usize & 0xFF;
+            let digit = (key >> (32 + 8 * pass)).wrapping_as::<usize>() & 0xFF;
             scratch[at[digit] as usize] = key;
             at[digit] += 1;
         }
@@ -58,7 +63,7 @@ mod tests {
         for len in [0, 1, 63, 64, 65, 500, 6000] {
             for spread in [1u64, 16, 1 << 20, u64::MAX] {
                 let mut keys: Vec<u64> = (0..len)
-                    .map(|i| (next() % spread) << 32 | i as u64)
+                    .map(|i| (next() % spread) << 32 | i.wrapping_as::<u64>())
                     .collect();
                 let mut want = keys.clone();
                 want.sort_unstable();

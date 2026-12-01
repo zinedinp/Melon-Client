@@ -9,11 +9,13 @@ use super::{Pack, ResourceStack};
 pub const VANILLA_ID: &str = "vanilla";
 
 /// `<game dir>/resourcepacks`.
+#[must_use]
 pub fn folder(game_dir: &Path) -> PathBuf {
     game_dir.join("resourcepacks")
 }
 
 /// Every pack in the folder, by id.
+#[must_use]
 pub fn discover(game_dir: &Path) -> Vec<Arc<Pack>> {
     let dir = folder(game_dir);
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -42,6 +44,7 @@ pub fn discover(game_dir: &Path) -> Vec<Arc<Pack>> {
 }
 
 /// Extracted zip-mods as resource packs (`assets/` under `mods/.cache`).
+#[must_use]
 pub fn discover_mods(game_dir: &Path) -> Vec<Arc<Pack>> {
     pumpkin_mod::extracted_mods(&game_dir.join("mods").join(".cache"))
         .into_iter()
@@ -58,6 +61,7 @@ pub fn discover_mods(game_dir: &Path) -> Vec<Arc<Pack>> {
 
 /// The packs of `selected` (ids, lowest first, as `options.txt` keeps them), with the server's
 /// on top.
+#[must_use]
 pub fn stack(available: &[Arc<Pack>], selected: &[String], server: &[Arc<Pack>]) -> ResourceStack {
     let mut packs: Vec<Arc<Pack>> = selected
         .iter()

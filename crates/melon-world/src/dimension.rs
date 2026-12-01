@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use melon_core::math::argb;
+use miraculix::cast::Cast;
 use serde_json::Value;
 
 /// Blocks along Y in a chunk section.
@@ -28,7 +29,7 @@ impl Height {
 
     /// Block sections in a chunk column.
     pub const fn sections(self) -> usize {
-        (self.height / SECTION_HEIGHT) as usize
+        (self.height / SECTION_HEIGHT).unsigned_abs() as usize
     }
 
     /// One past the highest block.
@@ -231,8 +232,8 @@ impl DimensionType {
     pub fn from_json(json: &Value, base: &Self) -> Result<Self> {
         let int = |key: &str| json.get(key).and_then(Value::as_i64);
         let flag = |key: &str, default: bool| json.get(key).and_then(as_bool).unwrap_or(default);
-        let min_y = int("min_y").map_or(base.height.min_y, |v| v as i32);
-        let height = int("height").map_or(base.height.height, |v| v as i32);
+        let min_y = int("min_y").map_or(base.height.min_y, |v| v.wrapping_as::<i32>());
+        let height = int("height").map_or(base.height.height, |v| v.wrapping_as::<i32>());
         anyhow::ensure!(
             height > 0 && height % SECTION_HEIGHT == 0 && min_y % SECTION_HEIGHT == 0,
             "dimension of {height} blocks from {min_y} doesn't fill whole sections"
@@ -248,7 +249,7 @@ impl DimensionType {
             ambient_light: json
                 .get("ambient_light")
                 .and_then(Value::as_f64)
-                .map_or(base.ambient_light, |v| v as f32),
+                .map_or(base.ambient_light, |v| v.nearest_as::<f32>()),
             coordinate_scale: json
                 .get("coordinate_scale")
                 .and_then(Value::as_f64)
@@ -276,7 +277,11 @@ impl DimensionType {
 impl Attributes {
     fn from_json(json: &Value, base: &DimensionType) -> Self {
         let color = |key: &str| json.get(key).and_then(parse_color);
-        let float = |key: &str| json.get(key).and_then(Value::as_f64).map(|v| v as f32);
+        let float = |key: &str| {
+            json.get(key)
+                .and_then(Value::as_f64)
+                .map(|v| v.nearest_as::<f32>())
+        };
         let _ = base;
         Self {
             ambient_sounds: json
@@ -371,18 +376,17 @@ fn parse_argb(value: &Value) -> Option<[f32; 4]> {
 fn parse_packed(value: &Value) -> Option<u32> {
     match value {
         Value::String(text) => u32::from_str_radix(text.trim_start_matches('#'), 16).ok(),
-        Value::Number(n) => n.as_i64().map(|v| v as u32),
+        Value::Number(n) => n.as_i64().map(|v| v.wrapping_as::<u32>()),
         _ => None,
     }
 }
 
 /// `0xRRGGBB` as `0..1` channels.
 pub const fn rgb(hex: u32) -> Rgb {
-    [
-        ((hex >> 16) & 0xff) as f32 / 255.0,
-        ((hex >> 8) & 0xff) as f32 / 255.0,
-        (hex & 0xff) as f32 / 255.0,
-    ]
+    {
+        let [b, g, r, _] = hex.to_le_bytes();
+        [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+    }
 }
 
 #[cfg(test)]

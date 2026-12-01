@@ -9,6 +9,8 @@ use crate::game::entities::EntityFrame;
 use crate::game::environment::FrameEnvironment;
 use crate::game::world_resources::WorldResources;
 use melon_settings::options::Config;
+use melon_settings::options::Toggle;
+use melon_shaderpack::ir::Switch;
 use melon_shaderpack::ir::Switches;
 use melon_world::fog::FogType;
 use melon_world::lightmap::LightmapParams;
@@ -67,7 +69,7 @@ impl InWorld {
             camera::far_plane(config.render_distance),
         );
         camera.bob = self.hurt_bob(config.damage_tilt_strength as f32, partial);
-        if config.bob_view {
+        if config.toggles.on(Toggle::BobView) {
             camera.bob *= self.player.view_bob();
         }
         self.update_rain_fog(&camera, aspect, partial, now);
@@ -102,8 +104,8 @@ impl InWorld {
             partial,
             // A shader pack's `vignette=false` and `underwaterOverlay=false`.
             (
-                config.vignette && pack.is_none_or(|s| s.vignette),
-                pack.is_none_or(|s| s.underwater_overlay),
+                config.toggles.on(Toggle::Vignette) && pack.is_none_or(|s| s.on(Switch::Vignette)),
+                pack.is_none_or(|s| s.on(Switch::UnderwaterOverlay)),
             ),
             self.camera_mode == camera::CameraMode::FirstPerson,
             config.screen_effect_scale,

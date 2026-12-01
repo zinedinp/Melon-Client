@@ -4,6 +4,7 @@ use crate::biome::{Biome, Biomes};
 use crate::clock::Environment as Day;
 use crate::dimension::{DimensionType, Rgb, Skybox, rgb};
 use melon_core::math::argb;
+use miraculix::cast::Cast;
 
 /// `EnvironmentAttributes` defaults, for what neither the dimension nor the biome sets.
 const FOG_END: f32 = 1024.0;
@@ -43,7 +44,11 @@ impl BiomeMix {
         let at = position * 0.25 - 0.5;
         let base = at.floor();
         let rel = at - base;
-        let (bx, by, bz) = (base.x as i32, base.y as i32, base.z as i32);
+        let (bx, by, bz) = (
+            base.x.saturating_as::<i32>(),
+            base.y.saturating_as::<i32>(),
+            base.z.saturating_as::<i32>(),
+        );
         let weight = |rel: f64, i: usize| KERNEL[i + 1] * (1.0 - rel) + KERNEL[i] * rel;
         let mut mix = Self::default();
         for z in 0..6 {
@@ -55,7 +60,11 @@ impl BiomeMix {
                     if w <= 0.0 {
                         continue;
                     }
-                    let cell = (bx - 2 + x as i32, by - 2 + y as i32, bz - 2 + z as i32);
+                    let cell = (
+                        bx - 2 + x.wrapping_as::<i32>(),
+                        by - 2 + y.wrapping_as::<i32>(),
+                        bz - 2 + z.wrapping_as::<i32>(),
+                    );
                     if let Some(id) = biome_at(cell.0 * 4, cell.1 * 4, cell.2 * 4) {
                         mix.add(id, w);
                     }
@@ -113,7 +122,7 @@ impl Mix for f32 {
         self + other
     }
     fn scaled(self, by: f64) -> Self {
-        (f64::from(self) * by) as f32
+        (f64::from(self) * by).nearest_as::<f32>()
     }
 }
 
@@ -125,7 +134,7 @@ impl Mix for [f32; 3] {
         [self[0] + o[0], self[1] + o[1], self[2] + o[2]]
     }
     fn scaled(self, by: f64) -> Self {
-        self.map(|c| (f64::from(c) * by) as f32)
+        self.map(|c| (f64::from(c) * by).nearest_as::<f32>())
     }
 }
 

@@ -37,6 +37,7 @@ pub enum BlockSound {
 
 impl SoundType {
     /// The sound type of the block with this name (`stone`, `oak_planks`);
+    #[must_use]
     pub fn of(block: &str) -> &'static SoundType {
         let index = data::BLOCKS
             .binary_search_by(|(name, _)| (*name).cmp(block))
@@ -45,17 +46,18 @@ impl SoundType {
     }
 
     /// The sound to play.
+    #[must_use]
     pub fn sound(&self, kind: BlockSound) -> Option<SoundInstance<'static>> {
         let (event, volume, pitch, source) = match kind {
             BlockSound::Break => (
                 self.break_sound,
-                (self.volume + 1.0) / 2.0,
+                f32::midpoint(self.volume, 1.0),
                 self.pitch * 0.8,
                 SoundSource::Blocks,
             ),
             BlockSound::Place => (
                 self.place_sound,
-                (self.volume + 1.0) / 2.0,
+                f32::midpoint(self.volume, 1.0),
                 self.pitch * 0.8,
                 SoundSource::Blocks,
             ),

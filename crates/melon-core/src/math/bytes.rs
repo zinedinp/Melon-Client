@@ -2,7 +2,7 @@
 //! its folder beside this file, `x86/bytes.rs`, `aarch64/bytes.rs`):
 //! unpacking narrow bit fields to bytes, looking bytes up in a table of up
 //! to 256, and turning bytes back into words or bit masks. Like
-//! [`super::lanes::Lanes`], every method is `#[inline(always)]`, so inside
+//! [`super::lanes::Lanes`], every method is `#[inline]`, so inside
 //! a kernel's `target_feature` body a whole loop stays in vector registers
 //! from the packed load to the store.
 //!
@@ -38,6 +38,7 @@ pub trait Bytes: Copy {
 
 /// Table chunks needed for `len` entries, `per` to a chunk.
 #[inline(always)]
+#[must_use]
 pub fn chunks(len: usize, per: usize) -> usize {
     len.div_ceil(per).max(1)
 }

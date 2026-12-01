@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// `LanguageManager.getLanguages()`.
+#[must_use]
 pub fn available_languages(assets: &Assets) -> Vec<Language> {
     let mut languages: Vec<Language> = Language::ALL
         .iter()
@@ -120,6 +121,7 @@ fn merge_extracted_lang_dir(dir: &Path, code: &str, strings: &mut Strings) {
 
 impl Lang {
     /// `en_us` baseline, then `code` on top. Vanilla English fallback for missing keys.
+    #[must_use]
     pub fn load(assets: &Assets, language: Language) -> Self {
         let mut strings = HashMap::new();
         load_lang_stack(assets, "en_us", &mut strings);
@@ -153,11 +155,13 @@ impl Lang {
     }
 
     /// `Component.translatable` runs `String.format` even with no args, so `%%` to `%`
+    #[must_use]
     pub fn get(&self, key: &'static str) -> &str {
         self.get_dynamic(key)
     }
 
     /// [`get`](Self::get) for a key built at runtime.
+    #[must_use]
     pub fn get_dynamic<'a>(&'a self, key: &'a str) -> &'a str {
         match self.unescaped.get(key) {
             Some(s) => s,
@@ -166,11 +170,13 @@ impl Lang {
     }
 
     /// `Component.translatable(key, args)`: the translation with its `%s`
+    #[must_use]
     pub fn format(&self, key: &'static str, args: &[&str]) -> String {
         fill(self.raw(key), args)
     }
 
     /// [`format`](Self::format) for a key built at runtime.
+    #[must_use]
     pub fn format_dynamic(&self, key: &str, args: &[&str]) -> String {
         fill(self.raw(key), args)
     }
@@ -180,23 +186,27 @@ impl Lang {
     }
 
     /// The untranslated pattern of `key`, placeholders and `%%` as they are.
+    #[must_use]
     pub fn raw_dynamic(&self, key: &str) -> Option<&str> {
         self.strings.get(key).map(|s| &**s)
     }
 
     /// Whether `key` has a translation.
+    #[must_use]
     pub fn has(&self, key: &str) -> bool {
         self.strings.contains_key(key)
     }
 
     /// A language with no strings, for tests.
     #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
     pub fn empty() -> Self {
         Self::from_strings(Language::EnUs, HashMap::new())
     }
 
     /// A language with just these strings, for tests.
     #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
     pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
         Self::from_strings(
             Language::EnUs,

@@ -5,6 +5,7 @@ use majestix_vk::{DescriptorSet, DescriptorSetLayout, InPass, PipelineLayout, Sp
 
 use super::{Pass, PipelineDesc, depth_disabled};
 use crate::gfx::quad::{BlendMode, Program, Vertex};
+use miraculix::cast::Cast;
 
 const VERT: Spirv = crate::built_shader!("ui.vert");
 const FRAG: Spirv = crate::built_shader!("ui.frag");
@@ -50,6 +51,7 @@ pub struct UiPipelines {
 }
 
 impl UiPipelines {
+    #[must_use]
     pub fn pass(&self, program: Program, blend: BlendMode) -> &Pass {
         if program == Program::Glint {
             return &self.glint;
@@ -60,6 +62,7 @@ impl UiPipelines {
         &passes[blend as usize]
     }
 
+    #[must_use]
     pub fn layout(&self) -> PipelineLayout {
         self.built_in[0].layout
     }
@@ -153,7 +156,7 @@ pub fn create(
         frag: shaders.frag,
         push_constant_size: PUSH_CONSTANT_SIZE,
         push_stages: vk::ShaderStageFlags::VERTEX,
-        vertex_stride: std::mem::size_of::<Vertex>() as u32,
+        vertex_stride: (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
         attributes: &[
             (vk::Format::R32G32_SFLOAT, 0),
             (vk::Format::R32G32_SFLOAT, 8),
@@ -213,8 +216,8 @@ pub fn record(
     let graphics = vk::PipelineBindPoint::GRAPHICS;
     pass.bind_descriptor_sets(graphics, ui.layout(), 1, &[target.gui_set], &[]);
 
-    let scale_x = target.extent.width as f32 / ui_size.0;
-    let scale_y = target.extent.height as f32 / ui_size.1;
+    let scale_x = target.extent.width.nearest_as::<f32>() / ui_size.0;
+    let scale_y = target.extent.height.nearest_as::<f32>() / ui_size.1;
     let mut applied_scissor = full_scissor;
     pass.set_scissor(0, &[full_scissor]);
     for call in calls {
@@ -245,10 +248,10 @@ pub fn record(
 /// A GUI scissor `[x, y, w, h]` in pixels, cut to `extent`: Vulkan allows no negative offset.
 fn scissor_pixels([x, y, w, h]: [f32; 4], scale: (f32, f32), extent: vk::Extent2D) -> vk::Rect2D {
     let span = |start: f32, len: f32, scale: f32, max: u32| {
-        let from = (start * scale).round() as i64;
-        let to = from + (len * scale).round().max(0.0) as i64;
+        let from = (start * scale).round().saturating_as::<i64>();
+        let to = from + (len * scale).round().max(0.0).saturating_as::<i64>();
         let (from, to) = (from.clamp(0, max.into()), to.clamp(0, max.into()));
-        (from as i32, (to - from) as u32)
+        (from.wrapping_as::<i32>(), (to - from).wrapping_as::<u32>())
     };
     let (x, width) = span(x, w, scale.0, extent.width);
     let (y, height) = span(y, h, scale.1, extent.height);

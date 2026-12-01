@@ -23,6 +23,7 @@ impl Stage {
 }
 
 /// `shaders/core/<name>.<vsh|fsh>` from the resource packs, and whether a pack replaced it.
+#[must_use]
 pub fn core_source(assets_root: &Path, name: &str, stage: Stage) -> Option<(String, bool)> {
     let path = format!("shaders/core/{name}.{}", stage.extension());
     let (bytes, layer) = packs::active().find(assets_root, "minecraft", &path)?;
@@ -31,6 +32,7 @@ pub fn core_source(assets_root: &Path, name: &str, stage: Stage) -> Option<(Stri
 }
 
 /// The shader `id` (`minecraft:post/blit`, `core/screenquad`) for `stage`.
+#[must_use]
 pub fn source(assets_root: &Path, id: &str, stage: Stage) -> Option<(String, bool)> {
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
     let file = format!("shaders/{path}.{}", stage.extension());
@@ -54,6 +56,10 @@ thread_local! {
 }
 
 /// `source` (named `name` in messages) compiled for `stage` with `defines`
+///
+/// # Errors
+///
+/// When there is no shaderc or the source doesn't compile.
 pub fn compile(
     assets_root: &Path,
     name: &str,
@@ -154,6 +160,10 @@ const STORAGE_BUFFER: u32 = 12;
 
 /// Gives every uniform, sampler and (for a vertex shader) input the set, binding or location
 /// Melon's pipelines use.
+///
+/// # Errors
+///
+/// When the SPIR-V is malformed or uses a name `interface` doesn't have.
 pub fn rebind(words: &mut [u32], stage: Stage, interface: &Interface) -> anyhow::Result<()> {
     anyhow::ensure!(words.len() > 5 && words[0] == 0x0723_0203, "not SPIR-V");
     let mut names: HashMap<u32, String> = HashMap::new();
@@ -229,6 +239,7 @@ pub fn rebind(words: &mut [u32], stage: Stage, interface: &Interface) -> anyhow:
 }
 
 /// The locations of a vertex shader's inputs (its built-ins left out).
+#[must_use]
 pub fn input_locations(words: &[u32]) -> Vec<u32> {
     let mut inputs = Vec::new();
     let mut locations = HashMap::new();

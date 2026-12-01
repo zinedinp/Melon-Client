@@ -5,6 +5,7 @@ pub mod ui;
 
 use ash::vk;
 use majestix_vk::{DepthBias, DepthTest, DescriptorSetLayout, Graphics, Shader, Spirv};
+use miraculix::cast::Cast;
 
 /// A built pipeline and its layout, the layer's: retired, not destroyed.
 #[derive(Clone, Copy)]
@@ -142,7 +143,7 @@ impl PipelineDesc<'_> {
             })
             .collect();
         if let Some((_, instanced)) = self.instance {
-            let first = self.attributes.len() as u32;
+            let first = self.attributes.len().wrapping_as::<u32>();
             attributes.extend(
                 (first..)
                     .zip(instanced)
@@ -187,6 +188,11 @@ pub fn depth_disabled<'a>() -> vk::PipelineDepthStencilStateCreateInfo<'a> {
 }
 
 /// `data` as push-constant bytes.
+///
+/// # Panics
+///
+/// When `data` isn't `size` bytes.
+#[must_use]
 pub fn push_constant_bytes(data: &[f32], size: u32) -> &[u8] {
     let bytes = numerobis::elem::as_bytes(data);
     assert_eq!(bytes.len(), size as usize);

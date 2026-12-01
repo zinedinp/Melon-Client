@@ -6,6 +6,7 @@ use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnima
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 /// Animation slots (`PoseInput::anim`).
 pub(crate) const SIT: usize = 0;
@@ -245,7 +246,7 @@ impl CamelClock {
     pub(crate) fn new(seed: i32) -> Self {
         Self {
             idle_timeout: 0,
-            rng: (seed as u32).wrapping_mul(2_654_435_761) | 1,
+            rng: (seed.wrapping_as::<u32>()).wrapping_mul(2_654_435_761) | 1,
         }
     }
 
@@ -253,7 +254,7 @@ impl CamelClock {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 17;
         self.rng ^= self.rng << 5;
-        (self.rng % 40) as i32 + 80
+        (self.rng % 40).wrapping_as::<i32>() + 80
     }
 
     /// `Camel.setupAnimationStates`, given whether it sits.

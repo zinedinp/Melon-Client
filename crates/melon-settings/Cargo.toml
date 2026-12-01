@@ -9,6 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+miraculix.workspace = true
 melon-assets = { path = "../melon-assets" }
 melon-audio = { path = "../melon-audio" }
 melon-base = { path = "../melon-base", default-features = false }
@@ -21,5 +22,10 @@ winit.workspace = true
 [dev-dependencies]
 melon-assets = { path = "../melon-assets", features = ["test-support"] }
 
-[lints]
-workspace = true
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

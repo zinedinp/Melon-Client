@@ -8,6 +8,7 @@ use melon_core::math::angle;
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M, dye_tint};
 use melon_core::math::angle::QUARTER_PI as Q;
+use miraculix::cast::Cast;
 
 /// A part with one box.
 fn part(
@@ -635,7 +636,10 @@ impl Wobble {
 /// `TropicalFish.Pattern`'s packed id (`base | index << 8`) to the shape and pattern.
 pub(crate) fn tropical_pattern(packed: i32) -> (bool, usize) {
     let large = packed & 0xFF == 1;
-    (large, ((packed >> 8) & 0xFF).clamp(0, 5) as usize)
+    (
+        large,
+        ((packed >> 8) & 0xFF).clamp(0, 5).wrapping_as::<usize>(),
+    )
 }
 
 /// The pattern texture of a shape and number.

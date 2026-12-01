@@ -9,6 +9,7 @@ use super::kind::EntityKind;
 use crate::entity::wire::DataValue;
 use crate::item_model::KeyedStack;
 use melon_protocol::component::Component;
+use miraculix::cast::Cast;
 
 /// `Display.DATA_*`: the entity data indices after `Entity`'s 0-7.
 mod index {
@@ -300,7 +301,7 @@ impl DisplayState {
             }
             index::OPACITY if kind == EntityKind::TextDisplay => {
                 if let Some(v) = value.byte() {
-                    self.opacity = v as i8;
+                    self.opacity = v.wrapping_as::<i8>();
                     self.dirty_style = true;
                 }
             }
@@ -338,7 +339,7 @@ impl DisplayState {
             self.shadow_to = self.shadow;
         }
         if std::mem::take(&mut self.dirty_style) {
-            let now = (i32::from(self.opacity as u8), self.background);
+            let now = (i32::from(self.opacity.wrapping_as::<u8>()), self.background);
             self.style_from = if self.duration != 0 && self.style_shown {
                 self.style_value(self.last_progress.get())
             } else {
@@ -354,23 +355,31 @@ impl DisplayState {
         if progress >= 1.0 {
             return self.style_to;
         }
-        let lerp = |a: i32, b: i32| (a as f32 + progress * (b - a) as f32).floor() as i32;
-        let (from, to) = (self.style_from.1 as u32, self.style_to.1 as u32);
+        let lerp = |a: i32, b: i32| {
+            (a.nearest_as::<f32>() + progress * (b - a).nearest_as::<f32>()).floor() as i32
+        };
+        let (from, to) = (
+            self.style_from.1.wrapping_as::<u32>(),
+            self.style_to.1.wrapping_as::<u32>(),
+        );
         let mut bg = 0u32;
         for shift in [24, 16, 8, 0] {
             let c = lerp(
-                ((from >> shift) & 0xFF) as i32,
-                ((to >> shift) & 0xFF) as i32,
+                ((from >> shift) & 0xFF).wrapping_as::<i32>(),
+                ((to >> shift) & 0xFF).wrapping_as::<i32>(),
             );
-            bg |= (c as u32 & 0xFF) << shift;
+            bg |= (c.wrapping_as::<u32>() & 0xFF) << shift;
         }
-        (lerp(self.style_from.0, self.style_to.0), bg as i32)
+        (
+            lerp(self.style_from.0, self.style_to.0),
+            bg.wrapping_as::<i32>(),
+        )
     }
 
     /// The opacity and background to draw now.
     pub fn style(&self, tick: i32, partial: f32) -> (u8, u32) {
         let (o, b) = self.style_value(self.progress(tick, partial));
-        (o as u8, b as u32)
+        (o.wrapping_as::<u8>(), b.wrapping_as::<u32>())
     }
 
     fn shadow_value(&self, progress: f32) -> (f32, f32) {
@@ -392,8 +401,8 @@ impl DisplayState {
             self.last_progress.set(1.0);
             return 1.0;
         }
-        let elapsed = tick.wrapping_sub(self.start_tick) as f32 + partial;
-        let progress = (elapsed / self.duration as f32).clamp(0.0, 1.0);
+        let elapsed = tick.wrapping_sub(self.start_tick).nearest_as::<f32>() + partial;
+        let progress = (elapsed / self.duration.nearest_as::<f32>()).clamp(0.0, 1.0);
         self.last_progress.set(progress);
         progress
     }
@@ -415,7 +424,7 @@ impl DisplayState {
     /// The sky and block light of a brightness override, `None` for the world's light.
     pub fn light_override(&self) -> Option<(u8, u8)> {
         (self.brightness != -1).then(|| {
-            let packed = self.brightness as u32;
+            let packed = self.brightness.wrapping_as::<u32>();
             (((packed >> 4) & 15) as u8, ((packed >> 20) & 15) as u8)
         })
     }

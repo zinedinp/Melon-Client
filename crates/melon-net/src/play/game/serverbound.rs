@@ -7,8 +7,13 @@ use std::io::Write;
 
 use melon_protocol::packet;
 use melon_protocol::varint::write_var_int;
+use miraculix::cast::Cast;
 
 /// `ServerboundSetCreativeModeSlotPacket`.
+///
+/// # Errors
+///
+/// When `buf` can't take the fields (it can: it's memory).
 pub fn write_creative_slot(buf: &mut Vec<u8>, slot: i16, stack: &ItemStack) -> Result<()> {
     buf.write_all(&slot.to_be_bytes())?;
     ItemStackSerializer::from(stack.clone())
@@ -20,6 +25,10 @@ pub fn write_creative_slot(buf: &mut Vec<u8>, slot: i16, stack: &ItemStack) -> R
 }
 
 /// `ServerboundContainerClickPacket`: `click` with the stacks it `changed`.
+///
+/// # Errors
+///
+/// When `buf` can't take the fields (it can: it's memory).
 pub fn write_container_click(
     buf: &mut Vec<u8>,
     container: i32,
@@ -33,7 +42,7 @@ pub fn write_container_click(
     buf.write_all(&click.slot.to_be_bytes())?;
     buf.write_all(&click.button.to_be_bytes())?;
     write_var_int(buf, click.kind as i32)?;
-    write_var_int(buf, changed.len() as i32)?;
+    write_var_int(buf, changed.len().wrapping_as::<i32>())?;
     for (slot, stack) in changed {
         buf.write_all(&slot.to_be_bytes())?;
         write_hashed_stack(buf, stack)?;
@@ -54,7 +63,7 @@ fn write_hashed_stack(buf: &mut Vec<u8>, stack: &ItemStack) -> Result<()> {
         .iter()
         .filter_map(|(id, data)| Some((id, data.as_ref()?)))
         .collect();
-    write_var_int(buf, added.len() as i32)?;
+    write_var_int(buf, added.len().wrapping_as::<i32>())?;
     for (id, data) in added {
         write_var_int(buf, i32::from(id.to_id()))?;
         buf.write_all(&data.get_hash().to_be_bytes())?;
@@ -64,7 +73,7 @@ fn write_hashed_stack(buf: &mut Vec<u8>, stack: &ItemStack) -> Result<()> {
         .iter()
         .filter(|(_, data)| data.is_none())
         .collect();
-    write_var_int(buf, removed.len() as i32)?;
+    write_var_int(buf, removed.len().wrapping_as::<i32>())?;
     for (id, _) in removed {
         write_var_int(buf, i32::from(id.to_id()))?;
     }
@@ -99,31 +108,40 @@ pub enum PlayerCommand {
     StartFallFlying = 8,
 }
 
-/// `ServerboundPlayerInputPacket`'s flags.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct PlayerInput {
-    pub forward: bool,
-    pub backward: bool,
-    pub left: bool,
-    pub right: bool,
-    pub jump: bool,
-    pub sneak: bool,
-    pub sprint: bool,
+/// A key of `ServerboundPlayerInputPacket`, in the order of its bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputKey {
+    Forward,
+    Backward,
+    Left,
+    Right,
+    Jump,
+    Sneak,
+    Sprint,
 }
 
+/// `ServerboundPlayerInputPacket`'s flags.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayerInput(u8);
+
 impl PlayerInput {
-    pub fn bits(self) -> u8 {
-        [
-            self.forward,
-            self.backward,
-            self.left,
-            self.right,
-            self.jump,
-            self.sneak,
-            self.sprint,
-        ]
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (i, &set)| bits | (u8::from(set) << i))
+    #[must_use]
+    pub const fn on(self, key: InputKey) -> bool {
+        self.0 & 1 << key as u8 != 0
+    }
+
+    /// These flags with `key` set to `on`.
+    #[must_use]
+    pub const fn with(self, key: InputKey, on: bool) -> Self {
+        if on {
+            Self(self.0 | 1 << key as u8)
+        } else {
+            Self(self.0 & !(1 << key as u8))
+        }
+    }
+
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
     }
 }

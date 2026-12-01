@@ -5,6 +5,7 @@ use ash::vk;
 use majestix_vk::{Buffer, BufferDesc, Frame, Frames, Mapped, MemoryUse, Queue};
 
 use super::quad::Vertex;
+use miraculix::cast::Cast;
 
 /// Vertices a frame's UI holds at most.
 pub const VERTEX_CAPACITY: usize = 1 << 16;
@@ -43,7 +44,7 @@ impl UiVertices {
         queue: &Queue,
         frames: &Frames,
     ) -> anyhow::Result<Self> {
-        let pattern: Vec<u32> = (0..(VERTEX_CAPACITY / 4) as u32)
+        let pattern: Vec<u32> = (0..(VERTEX_CAPACITY / 4).wrapping_as::<u32>())
             .flat_map(|quad| [0, 1, 2, 2, 3, 0].map(|corner| quad * 4 + corner))
             .collect();
         let indices = layer.create_buffer_init(
@@ -80,6 +81,11 @@ impl UiVertices {
     }
 
     /// Frame slot `slot`'s vertices and the indices.
+    ///
+    /// # Panics
+    ///
+    /// After [`Self::destroy`].
+    #[must_use]
     pub fn bound(&self, slot: usize) -> Bound {
         let own = self.own.as_ref().expect("UI vertices used after destroy");
         Bound {
@@ -90,6 +96,10 @@ impl UiVertices {
     }
 
     /// Writes the frame's vertices, at most [`VERTEX_CAPACITY`] of them.
+    ///
+    /// # Panics
+    ///
+    /// After [`Self::destroy`].
     pub fn write(&mut self, frame: &Frame<'_>, vertices: &[Vertex]) {
         let own = self
             .own

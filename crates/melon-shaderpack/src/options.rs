@@ -37,6 +37,7 @@ pub struct ShaderOption {
 
 impl ShaderOption {
     /// The values to pick from.
+    #[must_use]
     pub fn values(&self) -> Vec<String> {
         match &self.kind {
             Kind::Toggle => vec!["true".into(), "false".into()],
@@ -60,14 +61,17 @@ impl Options {
         self.list.iter()
     }
 
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&ShaderOption> {
         self.by_name.get(name).map(|&at| &self.list[at])
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.list.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
@@ -90,6 +94,7 @@ impl Options {
     }
 
     /// Scans `files` (name, text) for options.
+    #[must_use]
     pub fn scan(files: &[(String, String)]) -> Self {
         let tested = tested_names(files);
         let mut options = Self::default();
@@ -104,6 +109,7 @@ impl Options {
     }
 
     /// `text` with `values` written into its option lines.
+    #[must_use]
     pub fn apply(&self, text: &str, values: &Values) -> String {
         let mut out = String::with_capacity(text.len() + 64);
         let mut in_comment = false;
@@ -136,7 +142,7 @@ impl Options {
                 },
             ) => {
                 let on = chosen == "true";
-                if on == !commented {
+                if on != commented {
                     return None;
                 }
                 let rest = line[indent..].trim_start_matches('/').trim_start();
@@ -164,6 +170,7 @@ impl Options {
 
     /// The macros the options define under `values`: value options and
     /// toggles that are on (constants aren't macros).
+    #[must_use]
     pub fn defines(&self, values: &Values) -> Vec<(String, String)> {
         self.list
             .iter()
@@ -190,6 +197,7 @@ pub fn read_values(text: &str) -> Values {
 }
 
 /// Writes the values that differ from the defaults, sorted.
+#[must_use]
 pub fn write_values(options: &Options, values: &Values) -> String {
     let mut lines: Vec<String> = values
         .iter()

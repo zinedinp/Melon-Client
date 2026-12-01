@@ -9,6 +9,7 @@ use crate::block::direction::Direction;
 use crate::block::state_flags;
 use crate::block_tint::TintKind;
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// The block's animation, if it has one here.
 pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
@@ -177,7 +178,7 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
 
 /// `Direction.getRandom`: one of the six in vanilla's order.
 fn random_direction(rng: &mut JavaRandom) -> Direction {
-    Direction::ALL[rng.next_int(6) as usize]
+    Direction::ALL[rng.next_int(6).wrapping_as::<usize>()]
 }
 
 /// Whether the neighbour toward `dir` closes that side (`canOcclude` and a full face).
@@ -328,9 +329,9 @@ fn enchanting_table(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut V
                 let between = block_at(pos + IVec3::new(x / 2, y, z / 2)).ends_with("air");
                 if shelf && between {
                     let aux = DVec3::new(
-                        f64::from(x as f32 + rng.next_float() - 0.5),
-                        f64::from(y as f32 - rng.next_float() - 1.0),
-                        f64::from(z as f32 + rng.next_float() - 0.5),
+                        f64::from(x.nearest_as::<f32>() + rng.next_float() - 0.5),
+                        f64::from(y.nearest_as::<f32>() - rng.next_float() - 1.0),
+                        f64::from(z.nearest_as::<f32>() + rng.next_float() - 0.5),
                     );
                     let at = pos.as_dvec3() + DVec3::new(0.5, 2.0, 0.5);
                     out.push(Spawn::simple(Kind::Enchant, at, aux));
@@ -455,7 +456,7 @@ fn wire_color(power: u8) -> u32 {
     let red = power * 0.6 + if power > 0.0 { 0.4 } else { 0.3 };
     let green = (power * power * 0.7 - 0.5).clamp(0.0, 1.0);
     let blue = (power * power * 0.6 - 0.7).clamp(0.0, 1.0);
-    let byte = |c: f32| (c * 255.0).floor() as u32;
+    let byte = |c: f32| (c * 255.0).floor().saturating_as::<u32>();
     byte(red) << 16 | byte(green) << 8 | byte(blue)
 }
 
@@ -480,8 +481,8 @@ fn redstone_wire(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Sp
             return;
         }
         let on_line = from + span * rng.next_float();
-        let [sx, sy, sz] = side.step().map(|s| 0.4375 * s as f32);
-        let [ax, ay, az] = along.step().map(|a| on_line * a as f32);
+        let [sx, sy, sz] = side.step().map(|s| 0.4375 * s.nearest_as::<f32>());
+        let [ax, ay, az] = along.step().map(|a| on_line * a.nearest_as::<f32>());
         let at = base
             + DVec3::new(
                 0.5 + f64::from(sx + ax),

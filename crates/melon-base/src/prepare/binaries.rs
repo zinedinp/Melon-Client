@@ -10,6 +10,7 @@ pub struct Binary {
 }
 
 /// Newest-looking local binary we can run as the Melon client.
+#[must_use]
 pub fn scan(home: &Path) -> Option<Binary> {
     let mut hits = Vec::new();
     hits.extend(beside(home, "Melon folder"));
@@ -51,6 +52,7 @@ fn names() -> &'static [&'static str] {
 }
 
 /// The game client, not `melon-launcher`.
+#[must_use]
 pub fn is_game_name(path: &Path) -> bool {
     path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
         let n = n.to_ascii_lowercase();

@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 
 use super::spawn::unpack_degrees;
 use melon_protocol::packet::Reader;
+use miraculix::cast::Cast;
 
 /// `ClientboundMoveEntityPacket.Pos`, `PosRot` and `Rot`.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +45,7 @@ pub mod relative {
 
 /// The packed var-int in front of a delta: on ground, and how many steps.
 fn properties(r: &mut Reader<'_>) -> Result<(bool, usize)> {
-    let properties = r.var_int()? as u32;
+    let properties = (r.var_int()?).wrapping_as::<u32>();
     Ok((properties & 1 != 0, (properties >> 1) as usize))
 }
 

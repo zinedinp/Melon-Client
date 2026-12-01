@@ -1,7 +1,7 @@
 //! Which of a pack's program folders a dimension draws with. With a
 //! `dimension.properties`, the folders it names (`dimension.<folder> =
 //! <id> ...`, `*` for every dimension no folder names); without one,
-//! OptiFine's `world0`, `world-1` and `world1` for the vanilla three. A
+//! `OptiFine`'s `world0`, `world-1` and `world1` for the vanilla three. A
 //! dimension no folder takes draws with the pack's root programs, as a
 //! program missing from a folder does.
 //!
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::options::Values;
 use crate::pack::ShaderPack;
 
-/// OptiFine's folders for the vanilla dimensions.
+/// `OptiFine`'s folders for the vanilla dimensions.
 const OPTIFINE: [(&str, &str); 3] = [
     ("world0", "minecraft:overworld"),
     ("world-1", "minecraft:the_nether"),
@@ -82,6 +82,7 @@ impl DimensionMap {
     }
 
     /// The folder dimension `id` draws with; `None`: the root's programs.
+    #[must_use]
     pub fn folder(&self, id: &str) -> Option<&str> {
         let id = namespaced(id);
         self.named
@@ -93,6 +94,7 @@ impl DimensionMap {
 
     /// The programs a pack is compiled with: the root's first, then each
     /// folder's.
+    #[must_use]
     pub fn variants(&self) -> Vec<Option<String>> {
         let mut out = vec![None];
         for folder in self

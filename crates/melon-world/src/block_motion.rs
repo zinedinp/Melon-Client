@@ -3,6 +3,7 @@
 use crate::level::Level;
 use crate::physics;
 use glam::DVec3;
+use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 
@@ -12,7 +13,12 @@ pub(crate) const BELOW: f64 = 0.500_001;
 /// The block at the cell holding `at`; air outside loaded chunks.
 pub fn block_at(level: &Level, at: DVec3) -> &'static Block {
     let cell = at.floor();
-    let id = physics::block_at(level, cell.x as i32, cell.y as i32, cell.z as i32);
+    let id = physics::block_at(
+        level,
+        cell.x.saturating_as::<i32>(),
+        cell.y.saturating_as::<i32>(),
+        cell.z.saturating_as::<i32>(),
+    );
     Block::from_state_id(BlockStateId::new_or_air(id))
 }
 
@@ -32,7 +38,11 @@ pub fn on_pos(
 ) -> (i32, i32, i32) {
     let Some((x, y, z)) = supporting else {
         let cell = (feet - DVec3::new(0.0, offset, 0.0)).floor();
-        return (cell.x as i32, cell.y as i32, cell.z as i32);
+        return (
+            cell.x.saturating_as::<i32>(),
+            cell.y.saturating_as::<i32>(),
+            cell.z.saturating_as::<i32>(),
+        );
     };
     if offset <= f64::from(1.0e-5_f32) {
         return (x, y, z);
@@ -45,7 +55,7 @@ pub fn on_pos(
     {
         return (x, y, z);
     }
-    (x, (feet.y - offset).floor() as i32, z)
+    (x, (feet.y - offset).floor().saturating_as::<i32>(), z)
 }
 
 /// The block at [`on_pos`].

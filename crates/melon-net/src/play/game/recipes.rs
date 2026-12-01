@@ -10,6 +10,7 @@ use melon_world::recipes::book::{BookSettings, Category, Entry, RecipeId, TypeSe
 use melon_world::recipes::display::Shown;
 use melon_world::recipes::sets::{PropertySet, StonecutterOption};
 use melon_world::recipes::{ItemSet, RecipeDisplay, RecipeSets, SlotDisplay};
+use miraculix::cast::Cast;
 
 /// A recipe packet, decoded.
 pub enum RecipeEvent {
@@ -36,6 +37,11 @@ pub const FLAG_HIGHLIGHT: u8 = 2;
 /// Deepest nesting of slot displays read (a malformed packet's recursion).
 const MAX_DEPTH: u32 = 16;
 
+/// Decodes `pid` if it is a recipe packet.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn decode(pid: i32, r: &mut Reader) -> Result<Option<RecipeEvent>> {
     use pumpkin_data::packet::clientbound::play as cb;
     Ok(Some(match pid {
@@ -164,8 +170,8 @@ pub(crate) fn recipe_display(r: &mut Reader<'_>) -> Result<RecipeDisplay> {
             }
         }
         1 => {
-            let width = r.var_int()?.clamp(0, 64) as usize;
-            let height = r.var_int()?.clamp(0, 64) as usize;
+            let width = r.var_int()?.clamp(0, 64).wrapping_as::<usize>();
+            let height = r.var_int()?.clamp(0, 64).wrapping_as::<usize>();
             let ingredients = slot_displays(r)?;
             if ingredients.len() != width * height {
                 bail!(
@@ -246,6 +252,10 @@ pub(crate) fn recipe_entry(r: &mut Reader<'_>) -> Result<Entry> {
 }
 
 /// `ClientboundUpdateRecipesPacket.STREAM_CODEC`.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn recipe_sets(r: &mut Reader<'_>) -> Result<RecipeSets> {
     let count = r.list_count()?;
     let mut sets = HashMap::with_capacity(initial_capacity(count));
@@ -309,7 +319,7 @@ mod tests {
         });
         let mut r = Reader::new(&body);
         let entry = recipe_entry(&mut r).unwrap();
-        assert!(r.remaining().is_empty());
+        assert_eq!(*r.remaining(), [] as [u8; 0]);
         assert_eq!(entry.id, RecipeId(5));
         assert_eq!(entry.group, Some(2));
         assert_eq!(entry.category, Category::CraftingMisc);
@@ -364,7 +374,7 @@ mod tests {
         });
         let mut r = Reader::new(&body);
         let sets = recipe_sets(&mut r).unwrap();
-        assert!(r.remaining().is_empty());
+        assert_eq!(*r.remaining(), [] as [u8; 0]);
         assert!(sets.accepts(
             melon_world::recipes::sets::FURNACE_INPUT,
             &ItemStack::new(1, &Item::BEEF)

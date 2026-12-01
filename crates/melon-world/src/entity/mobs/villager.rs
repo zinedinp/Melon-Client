@@ -7,6 +7,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 use glam::{Mat4, Vec3};
 use melon_core::math::angle::{self, HALF_PI, PI, Rotation, THIRD_PI};
+use miraculix::cast::Cast;
 
 /// `VillagerMetadataSection.Hat`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -482,7 +483,7 @@ pub(crate) fn setup_anim(
     pose[parts.right_leg].pose.rotation.y = 0.0;
     pose[parts.left_leg].pose.rotation.y = 0.0;
     if let Some(witch) = villager.witch {
-        let speed = 0.01 * (witch.entity_id % 10) as f32;
+        let speed = 0.01 * (witch.entity_id % 10).nearest_as::<f32>();
         let nose = &mut pose[parts.nose].pose;
         nose.rotation.x = angle::sin(living.age_in_ticks * speed) * 4.5 * (PI / 180.0);
         nose.rotation.z = angle::cos(living.age_in_ticks * speed) * 2.5 * (PI / 180.0);

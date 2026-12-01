@@ -13,6 +13,10 @@ const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
 
 impl Reader<'_> {
     /// A text component (NBT since 1.20.3), turned into JSON by Pumpkin's reader.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the NBT isn't a text component.
     pub fn component(&mut self) -> Result<Component> {
         let tag = self
             .remaining()
@@ -24,11 +28,19 @@ impl Reader<'_> {
     }
 
     /// A text component as plain text (keys of translated parts stay keys).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::component`].
     pub fn component_text(&mut self) -> Result<String> {
         Ok(self.component()?.plain_text())
     }
 
     /// A `Style` on its own (`Style.Serializer.TRUSTED_STREAM_CODEC`).
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the NBT isn't a style.
     pub fn style(&mut self) -> Result<Style> {
         let tag = self
             .remaining()

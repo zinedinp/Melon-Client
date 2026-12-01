@@ -6,6 +6,7 @@ use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 /// `EntityEvent` 19: the tentacles start a new stroke.
 pub(crate) const EVENT_STROKE: u8 = 19;
@@ -36,9 +37,14 @@ pub fn layer(baby: bool) -> LayerDefinition {
         Pose::offset(0.0, 8.0, 0.0),
     );
     for i in 0..TENTACLES {
-        let around = i as f64 * melon_core::math::angle::double::PI * 2.0 / TENTACLES as f64;
-        let (x, z) = (around.cos() as f32 * 5.0, around.sin() as f32 * 5.0);
-        let turn = (i as f64 * melon_core::math::angle::double::PI * -2.0 / TENTACLES as f64
+        let around = i.nearest_as::<f64>() * melon_core::math::angle::double::PI * 2.0
+            / TENTACLES.nearest_as::<f64>();
+        let (x, z) = (
+            around.cos().nearest_as::<f32>() * 5.0,
+            around.sin().nearest_as::<f32>() * 5.0,
+        );
+        let turn = (i.nearest_as::<f64>() * melon_core::math::angle::double::PI * -2.0
+            / TENTACLES.nearest_as::<f64>()
             + melon_core::math::angle::double::HALF_PI) as f32;
         root.add_or_replace_child(
             tentacle_name(i),
@@ -111,8 +117,8 @@ pub(crate) struct Swim {
 impl Swim {
     /// A squid of this `id`.
     pub(crate) fn new(id: i32) -> Self {
-        let hash = (id as u32).wrapping_mul(2_654_435_761) >> 8;
-        let random = (hash & 0xFFFF) as f32 / 65_536.0;
+        let hash = (id.wrapping_as::<u32>()).wrapping_mul(2_654_435_761) >> 8;
+        let random = (hash & 0xFFFF).nearest_as::<f32>() / 65_536.0;
         Self {
             tentacle_movement: 0.0,
             old_tentacle_movement: 0.0,
@@ -158,9 +164,9 @@ impl Swim {
             }
             let horizontal = moved.x.hypot(moved.z);
             if horizontal * horizontal + moved.y * moved.y > 1.0e-12 {
-                let toward_y = -(moved.x.atan2(moved.z) as f32).to_degrees();
+                let toward_y = -(moved.x.atan2(moved.z).nearest_as::<f32>()).to_degrees();
                 self.y_body += (toward_y - self.y_body) * 0.1;
-                let toward_x = -(horizontal.atan2(moved.y) as f32).to_degrees();
+                let toward_x = -(horizontal.atan2(moved.y).nearest_as::<f32>()).to_degrees();
                 self.x_body += (toward_x - self.x_body) * 0.1;
             }
             self.z_body += PI * self.rotate_speed * 1.5;

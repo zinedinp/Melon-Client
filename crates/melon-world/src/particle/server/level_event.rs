@@ -6,6 +6,7 @@ use super::super::client::{faces, terrain};
 use super::super::{Kind, ParticleEngine, ParticleSpec, Spawn, World};
 use crate::block::direction::Direction;
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// `LevelEvent` ids that spawn particles.
 pub mod id {
@@ -187,7 +188,15 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, event: i32, pos: [i32; 
                 if (0..3).contains(&data) {
                     let count = 10 + rng.next_int(10);
                     let kind = Kind::ElectricSpark;
-                    faces::along_axis(base, data as usize, 0.125, kind, count, rng, &mut out);
+                    faces::along_axis(
+                        base,
+                        data.wrapping_as::<usize>(),
+                        0.125,
+                        kind,
+                        count,
+                        rng,
+                        &mut out,
+                    );
                 } else {
                     faces::on_faces(base, Kind::ElectricSpark, (3, 5), 0.55, rng, &mut out);
                 }
@@ -306,7 +315,7 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, event: i32, pos: [i32; 
             terrain::destroy(engine, world, pos, state);
         }
         id::BREAKING_BLOCK | id::BREAKING_BLOCK_SOUND => {
-            let face = Direction::ALL[data.clamp(0, 5) as usize];
+            let face = Direction::ALL[data.clamp(0, 5).wrapping_as::<usize>()];
             terrain::crack(engine, world, pos, face);
         }
         _ => {}
@@ -346,7 +355,7 @@ fn potion_splash(base: DVec3, rgb: i32, kind: Kind, rng: &mut JavaRandom, out: &
         );
         out.push(Spawn::new(shards, at, aux));
     }
-    let [r, g, b] = super::super::provider::rgb_of(rgb as u32);
+    let [r, g, b] = super::super::provider::rgb_of(rgb.wrapping_as::<u32>());
     for _ in 0..100 {
         let dist = rng.next_double() * 4.0;
         let angle = rng.next_double() * melon_core::math::angle::double::TAU;
@@ -356,12 +365,12 @@ fn potion_splash(base: DVec3, rgb: i32, kind: Kind, rng: &mut JavaRandom, out: &
             angle.sin() * dist,
         );
         let shade = 0.75 + rng.next_float() * 0.25;
-        let color = |c: f32| ((c * shade).clamp(0.0, 1.0) * 255.0) as u32;
+        let color = |c: f32| ((c * shade).clamp(0.0, 1.0) * 255.0).saturating_as::<u32>();
         let spec = ParticleSpec {
             kind,
             data: super::super::ParticleData::Spell {
                 rgb: color(r) << 16 | color(g) << 8 | color(b),
-                power: dist as f32,
+                power: dist.nearest_as::<f32>(),
             },
         };
         let pos = at + DVec3::new(aux.x * 0.1, 0.3, aux.z * 0.1);
@@ -462,7 +471,7 @@ fn sculk_charge(
     use melon_core::math::angle::PI;
     let count = data >> 6;
     if count > 0 {
-        if rng.next_float() < 0.3 + count as f32 * 0.1 {
+        if rng.next_float() < 0.3 + count.nearest_as::<f32>() * 0.1 {
             rng.next_float();
             rng.next_float();
         }
@@ -552,14 +561,14 @@ fn smash_attack(
     let spec = ParticleSpec::block(Kind::DustPillar, state);
     let center = base + DVec3::new(0.5, 1.0, 0.5);
     let mut i = 0;
-    while (i as f32) < count as f32 / 3.0 {
+    while (i.nearest_as::<f32>()) < count.nearest_as::<f32>() / 3.0 {
         let at = center + DVec3::new(rng.next_gaussian() / 2.0, 0.0, rng.next_gaussian() / 2.0);
         let mut g = || rng.next_gaussian() * f64::from(0.2f32);
         out.push(Spawn::new(spec, at, DVec3::new(g(), g(), g())));
         i += 1;
     }
     let mut i = 0;
-    while (i as f32) < count as f32 / 1.5 {
+    while (i.nearest_as::<f32>()) < count.nearest_as::<f32>() / 1.5 {
         let angle = f64::from(i);
         let at = center
             + DVec3::new(

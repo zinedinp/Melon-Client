@@ -3,6 +3,7 @@
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 /// `SlimeModel.createInnerBodyLayer`: the core, eyes and mouth.
 pub fn inner() -> LayerDefinition {
@@ -66,14 +67,14 @@ pub(crate) fn magma_cube() -> LayerDefinition {
     for i in 0..SEGMENTS {
         let (u, v) = match i {
             0 => (0.0, 0.0),
-            1..=3 => (0.0, 9.0 * i as f32),
-            _ => (32.0, 9.0 * i as f32 - 36.0),
+            1..=3 => (0.0, 9.0 * i.nearest_as::<f32>()),
+            _ => (32.0, 9.0 * i.nearest_as::<f32>() - 36.0),
         };
         root.add_or_replace_child(
             segment_name(i),
             vec![Cube::new(
                 (u, v),
-                (-4.0, 16.0 + i as f32, -4.0),
+                (-4.0, 16.0 + i.nearest_as::<f32>(), -4.0),
                 (8.0, 1.0, 8.0),
             )],
             Pose::ZERO,
@@ -105,7 +106,7 @@ impl MagmaParts {
 pub(crate) fn setup_anim(parts: &MagmaParts, pose: &mut ModelPose, squish: f32) {
     let squish = squish.max(0.0);
     for (i, &cube) in parts.cubes.iter().enumerate() {
-        pose[cube].pose.offset.y = -(4.0 - i as f32) * squish * 1.7;
+        pose[cube].pose.offset.y = -(4.0 - i.nearest_as::<f32>()) * squish * 1.7;
     }
 }
 

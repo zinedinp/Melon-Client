@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use pumpkin_data::{Block, BlockStateId};
 
 use crate::block_models::variants::seed;
+use miraculix::cast::Cast;
 
 /// How a block is moved.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -117,10 +118,11 @@ const MOVES_SHAPE: u8 = 0x80;
 static BY_STATE: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut table = vec![0u8; usize::from(BlockStateId::COUNT)];
     for (block, offset) in offset_blocks() {
-        let kind = KINDS
+        let kind = (KINDS
             .iter()
             .position(|&k| k == offset)
-            .expect("listed below") as u8
+            .expect("listed below"))
+        .wrapping_as::<u8>()
             + 1;
         for state in block.states {
             table[usize::from(state.id.as_u16())] = kind;
@@ -163,7 +165,7 @@ pub fn packed(state: u16, x: i32, z: i32) -> u16 {
     if kind == 0 {
         return 0;
     }
-    u16::from(kind) << 12 | (seed(x, 0, z) & 0xFFF) as u16
+    u16::from(kind) << 12 | (seed(x, 0, z) & 0xFFF).wrapping_as::<u16>()
 }
 
 /// The offset [`packed`] stands for, as the vertex shader works it out.
@@ -180,11 +182,15 @@ fn column_offset(kind: Offset, x: i32, z: i32) -> [f32; 3] {
 }
 
 fn nibble_offset(kind: Offset, seed: i64) -> [f32; 3] {
-    let nibble = |shift: u32| f64::from(((seed >> shift) & 15) as f32 / 15.0);
+    let nibble = |shift: u32| f64::from(((seed >> shift) & 15).nearest_as::<f32>() / 15.0);
     let max = f64::from(kind.max_horizontal);
-    let horizontal = |shift| ((nibble(shift) - 0.5) * 0.5).clamp(-max, max) as f32;
+    let horizontal = |shift| {
+        ((nibble(shift) - 0.5) * 0.5)
+            .clamp(-max, max)
+            .nearest_as::<f32>()
+    };
     let y = if kind.vertical {
-        ((nibble(4) - 1.0) * f64::from(kind.max_vertical)) as f32
+        ((nibble(4) - 1.0) * f64::from(kind.max_vertical)).nearest_as::<f32>()
     } else {
         0.0
     };

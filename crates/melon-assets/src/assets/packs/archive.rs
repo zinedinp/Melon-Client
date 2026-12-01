@@ -6,6 +6,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use anyhow::{Context, bail, ensure};
+use miraculix::cast::Cast;
 
 /// Larger files are refused, so a broken size field can't ask for gigabytes.
 const MAX_ENTRY_SIZE: u64 = 256 << 20;
@@ -38,6 +39,11 @@ pub struct ZipPack {
 }
 
 impl ZipPack {
+    /// Opens a zip pack and indexes its entries.
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be read or isn't a zip.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let file = File::open(path)?;
         let len = file.metadata()?.len();
@@ -45,10 +51,12 @@ impl ZipPack {
         Ok(Self { file, index })
     }
 
+    #[must_use]
     pub fn contains(&self, name: &str) -> bool {
         self.index.contains_key(name)
     }
 
+    #[must_use]
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
         let entry = *self.index.get(name)?;
         let mut header = [0u8; LOC_LEN];
@@ -61,7 +69,7 @@ impl ZipPack {
         if entry.compressed > MAX_ENTRY_SIZE {
             return None;
         }
-        let mut data = vec![0u8; entry.compressed as usize];
+        let mut data = vec![0u8; entry.compressed.wrapping_as::<usize>()];
         read_exact_at(&self.file, &mut data, start).ok()?;
         match entry.method {
             0 => Some(data),
@@ -88,7 +96,7 @@ fn read_central_directory(file: &File, len: u64) -> anyhow::Result<HashMap<Box<s
     ensure!(len >= END_LEN as u64, "too short for a zip");
     let tail_len = len.min(END_LEN as u64 + 0xFFFF);
     let tail_start = len - tail_len;
-    let mut tail = vec![0u8; tail_len as usize];
+    let mut tail = vec![0u8; tail_len.wrapping_as::<usize>()];
     read_exact_at(file, &mut tail, tail_start)?;
     let end_at = (0..=tail.len() - END_LEN)
         .rev()
@@ -117,7 +125,7 @@ fn read_central_directory(file: &File, len: u64) -> anyhow::Result<HashMap<Box<s
         .and_then(|p| p.checked_sub(cen_off))
         .context("central directory outside the file")?;
     ensure!(cen_len <= 64 << 20, "central directory too large");
-    let mut cen = vec![0u8; cen_len as usize];
+    let mut cen = vec![0u8; cen_len.wrapping_as::<usize>()];
     read_exact_at(file, &mut cen, base + cen_off)?;
 
     let mut index = HashMap::new();
@@ -255,7 +263,7 @@ mod tests {
             failed.len(),
             &failed[..failed.len().min(5)]
         );
-        assert!(failed.is_empty());
+        assert_eq!(failed, [] as [&std::string::String; 0]);
         assert!(pack.read("pack.mcmeta").is_some());
     }
 
@@ -280,7 +288,7 @@ mod tests {
         let name_len = usize::from(u16_at(&bytes, 26));
         bytes[4..30].fill(0);
         bytes.drain(30..30 + name_len);
-        let shift = name_len as u32;
+        let shift = name_len.wrapping_as::<u32>();
         let cen = cen - name_len;
         let local = u32_at(&bytes, cen + 42);
         assert_eq!(local, 0);

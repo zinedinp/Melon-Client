@@ -9,6 +9,7 @@ use super::{Kind, Spawn, TickCtx};
 use crate::fluid::FluidKind;
 use crate::java_random::JavaRandom;
 use crate::physics;
+use miraculix::cast::Cast;
 
 /// Where a drip is in its fall (`DripParticle`'s inner classes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,7 +233,7 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
         }
         Behavior::Lava => {
             if !p.removed {
-                let odds = p.age as f32 / p.lifetime.max(1) as f32;
+                let odds = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
                 if rng.next_float() > odds {
                     out.push(Spawn::new(
                         ParticleSpec::simple(Kind::Smoke),
@@ -264,7 +265,9 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
         }
         Behavior::Animated { fade } => {
             if p.age > p.lifetime / 2 {
-                p.color[3] = 1.0 - (p.age - p.lifetime / 2) as f32 / p.lifetime.max(1) as f32;
+                p.color[3] = 1.0
+                    - (p.age - p.lifetime / 2).nearest_as::<f32>()
+                        / p.lifetime.max(1).nearest_as::<f32>();
                 if let Some([r, g, b]) = fade {
                     p.color[0] += (r - p.color[0]) * 0.2;
                     p.color[1] += (g - p.color[1]) * 0.2;
@@ -278,7 +281,9 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
                 return;
             }
             if p.age > p.lifetime / 2 {
-                p.color[3] = 1.0 - (p.age - p.lifetime / 2) as f32 / p.lifetime.max(1) as f32;
+                p.color[3] = 1.0
+                    - (p.age - p.lifetime / 2).nearest_as::<f32>()
+                        / p.lifetime.max(1).nearest_as::<f32>();
             }
             let cell = p.pos().floor().as_ivec3();
             if ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0) == 0 {
@@ -382,10 +387,10 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
         } => sulfur_bubble(p, ctx, rng, y_start, y_prev, size_start),
         Behavior::NoxiousGas => {
             p.base_tick(ctx);
-            let fade_start = p.lifetime as f32 / 2.0;
-            if p.age as f32 > fade_start {
-                let life = p.lifetime as f32;
-                p.color[3] = (life - (p.age as f32 - fade_start)) / life;
+            let fade_start = p.lifetime.nearest_as::<f32>() / 2.0;
+            if p.age.nearest_as::<f32>() > fade_start {
+                let life = p.lifetime.nearest_as::<f32>();
+                p.color[3] = (life - (p.age.nearest_as::<f32>() - fade_start)) / life;
             }
         }
         Behavior::GeyserPlume(plume) => geyser_plume(p, ctx, plume),
@@ -398,7 +403,7 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             p.vel.y -= f64::from(p.gravity);
             p.move_by(ctx, p.vel);
             p.vel *= f64::from(0.98f32);
-            let size = life as f32 * 0.001;
+            let size = life.nearest_as::<f32>() * 0.001;
             p.width = size;
             p.height = size;
             p.look.uv = ctx.sprites.at_age(p.kind, life % 4, 4);
@@ -422,7 +427,7 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             if p.age_out() {
                 return;
             }
-            let t = p.age as f32 / p.lifetime.max(1) as f32;
+            let t = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
             p.set_pos(start + p.vel * f64::from(1.0 - t));
             let [a, r, g, b] = srgb_lerp(t, from, to);
             p.color = [r, g, b, a];
@@ -435,7 +440,8 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
                 p.removed = true;
                 return;
             }
-            let progress = (p.age as f32 / p.lifetime.max(1) as f32).clamp(0.0, 1.0);
+            let progress =
+                (p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>()).clamp(0.0, 1.0);
             p.color[3] = super::animation::fade::firefly_fade(progress, 0.3, 0.5);
             if rng.next_float() > 0.95 || p.age == 1 {
                 let mut speed = || f64::from(-0.05 + 0.1 * rng.next_float());
@@ -461,9 +467,9 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
 /// `ARGB.srgbLerp`: each channel straight between the two, as `[a, r, g, b]`.
 fn srgb_lerp(t: f32, from: u32, to: u32) -> [f32; 4] {
     std::array::from_fn(|i| {
-        let shift = 24 - 8 * i as u32;
-        let a = ((from >> shift) & 0xFF) as f32;
-        let b = ((to >> shift) & 0xFF) as f32;
+        let shift = 24 - 8 * i.wrapping_as::<u32>();
+        let a = ((from >> shift) & 0xFF).nearest_as::<f32>();
+        let b = ((to >> shift) & 0xFF).nearest_as::<f32>();
         (a + t * (b - a)).floor() / 255.0
     })
 }
@@ -499,7 +505,7 @@ fn sulfur_bubble(
     p.vel.x += wiggle();
     p.vel.z += wiggle();
     p.move_by(ctx, DVec3::new(p.vel.x, 0.0, p.vel.z));
-    let progress = ((p.pos().y - y_start) / RISE) as f32;
+    let progress = ((p.pos().y - y_start) / RISE).nearest_as::<f32>();
     p.quad_size = size_start + progress * (0.15 - size_start);
     p.behavior = Behavior::SulfurBubble {
         y_start,
@@ -519,10 +525,10 @@ fn geyser_plume(p: &mut Particle, ctx: &TickCtx, mut plume: Plume) {
         plume.done = true;
     }
     let linear = ((p.pos().y - plume.start_y) / (max_y - plume.start_y)).clamp(0.0, 1.0);
-    p.gravity = plume.propulsion * linear.powi(3) as f32 * 0.12;
+    p.gravity = plume.propulsion * linear.powi(3).nearest_as::<f32>() * 0.12;
     p.vel.x = linear * f64::from(plume.spray[0]);
     p.vel.z = linear * f64::from(plume.spray[1]);
-    p.quad_size = plume.min_size + (linear as f32) * (plume.max_size - plume.min_size);
+    p.quad_size = plume.min_size + (linear.nearest_as::<f32>()) * (plume.max_size - plume.min_size);
     p.behavior = Behavior::GeyserPlume(plume);
 }
 
@@ -534,7 +540,7 @@ fn falling_leaf(p: &mut Particle, ctx: &TickCtx, mut leaf: Leaf) {
     if p.count_down() {
         return;
     }
-    let alive = LIFE - p.lifetime as f32;
+    let alive = LIFE - p.lifetime.nearest_as::<f32>();
     let age = (alive / LIFE).min(1.0);
     let mut push = [0.0f64; 2];
     if leaf.flow_away {
@@ -603,8 +609,8 @@ fn tick_drip(p: &mut Particle, drip: Drip, ctx: &TickCtx, out: &mut Vec<Spawn>) 
     p.begin_tick();
     if drip.cooling {
         p.color[0] = 1.0;
-        p.color[1] = 16.0 / (40 - p.lifetime + 16) as f32;
-        p.color[2] = 4.0 / (40 - p.lifetime + 8) as f32;
+        p.color[1] = 16.0 / (40 - p.lifetime + 16).nearest_as::<f32>();
+        p.color[2] = 4.0 / (40 - p.lifetime + 8).nearest_as::<f32>();
     }
     if p.count_down() {
         if drip.stage == DripStage::Hang

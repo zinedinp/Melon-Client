@@ -16,6 +16,7 @@ use pumpkin_data::item_stack::ItemStack;
 use winit::keyboard::{Key, NamedKey};
 
 use melon_gui::hud::debug_entries::Entry;
+use melon_settings::options::Toggle;
 
 /// `VersionCommand.dumpVersion` for what Melon knows of its version: the
 /// build time and the pack formats are not among it.
@@ -203,9 +204,9 @@ impl InWorld {
                 }
                 // `keyDebugFocusPause`.
                 "p" => {
-                    let on = !ui.config.pause_on_lost_focus;
+                    let on = !ui.config.toggles.on(Toggle::PauseOnLostFocus);
                     action = ScreenAction::ChangeConfig(Box::new(move |config| {
-                        config.pause_on_lost_focus = on;
+                        config.toggles.set(Toggle::PauseOnLostFocus, on);
                     }));
                     feedback(
                         self,

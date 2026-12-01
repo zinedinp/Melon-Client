@@ -40,9 +40,11 @@ pub(super) mod glide {
 
 /// Riptide, the one impulse source so far.
 pub(super) mod impulse {
+    use miraculix::cast::Cast;
+
     /// Riptide: `1.5 + 0.75 * (level - 1)` blocks of push; 20 spin ticks.
     pub(crate) fn riptide_strength(level: u32) -> f32 {
-        1.5 + 0.75 * level.saturating_sub(1) as f32
+        1.5 + 0.75 * level.saturating_sub(1).nearest_as::<f32>()
     }
     pub(crate) const RIPTIDE_SPIN_TICKS: u32 = 20;
 }

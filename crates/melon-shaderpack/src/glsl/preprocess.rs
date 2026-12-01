@@ -6,6 +6,7 @@
 
 use anyhow::{Context as _, bail};
 use rustc_hash::FxHashMap;
+use std::fmt::Write as _;
 
 use super::lexer::{Kind, Token, render, tokenize};
 
@@ -54,6 +55,7 @@ impl Defines {
     }
 
     /// An object-like macro's value as text.
+    #[must_use]
     pub fn value(&self, name: &str) -> Option<String> {
         let m = self.0.get(name)?;
         m.params.is_none().then(|| render(&m.body))
@@ -146,15 +148,67 @@ pub(crate) fn resolve_include(file: &str, name: &str) -> String {
     parts.join("/")
 }
 
+/// Where an `#if` level is in its branches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Branch {
+    /// No branch taken yet.
+    Waiting,
+    /// In the branch taken.
+    Active,
+    /// Past the branch taken.
+    Done,
+}
+
 /// One `#if` level.
 #[derive(Clone, Copy, Debug)]
 struct Cond {
     /// Whether the level around it is active.
     outer: bool,
-    /// Whether a branch was taken already.
-    taken: bool,
-    active: bool,
+    branch: Branch,
     after_else: bool,
+}
+
+impl Cond {
+    /// An `#if` whose condition is `value`, inside a level that is `outer`.
+    fn new(outer: bool, value: bool) -> Self {
+        Self {
+            outer,
+            branch: if value {
+                Branch::Active
+            } else {
+                Branch::Waiting
+            },
+            after_else: false,
+        }
+    }
+
+    fn active(self) -> bool {
+        self.branch == Branch::Active
+    }
+
+    /// Whether an `#elif` here may still be taken.
+    fn waiting(self) -> bool {
+        self.outer && self.branch == Branch::Waiting && !self.after_else
+    }
+
+    /// An `#elif` whose condition is `value`.
+    fn elif(&mut self, value: bool) {
+        self.branch = match (self.branch, value) {
+            (Branch::Waiting, true) => Branch::Active,
+            (Branch::Waiting, false) => Branch::Waiting,
+            _ => Branch::Done,
+        };
+    }
+
+    /// The `#else`: taken when nothing was.
+    fn enter_else(&mut self) {
+        self.branch = if self.outer && self.branch == Branch::Waiting {
+            Branch::Active
+        } else {
+            Branch::Done
+        };
+        self.after_else = true;
+    }
 }
 
 struct State<'a> {
@@ -177,7 +231,7 @@ impl State<'_> {
         let tokens = tokenize(source);
         let mut conds: Vec<Cond> = Vec::new();
         for line in tokens.split(|t| t.kind == Kind::Newline) {
-            let active = conds.last().is_none_or(|c| c.active);
+            let active = conds.last().is_none_or(|c| c.active());
             let Some(first) = line.iter().position(|t| !t.is_blank()) else {
                 // A line of comments only: kept where active, packs'
                 // directives live in comments.
@@ -211,32 +265,22 @@ impl State<'_> {
                             "ifdef" => self.defines.is_defined(&first_ident(args)),
                             _ => !self.defines.is_defined(&first_ident(args)),
                         };
-                    conds.push(Cond {
-                        outer: active,
-                        taken: value,
-                        active: value,
-                        after_else: false,
-                    });
+                    conds.push(Cond::new(active, value));
                 }
                 "elif" => {
                     let Some(cond) = conds.last().copied() else {
                         bail!("{}: #elif without #if", place());
                     };
-                    let value = cond.outer
-                        && !cond.taken
-                        && !cond.after_else
-                        && self.eval(args, number).with_context(place)?;
-                    let last = conds.last_mut().expect("checked above");
-                    last.active = value;
-                    last.taken |= value;
+                    let value = cond.waiting() && self.eval(args, number).with_context(place)?;
+                    if let Some(last) = conds.last_mut() {
+                        last.elif(value);
+                    }
                 }
                 "else" => {
                     let Some(cond) = conds.last_mut() else {
                         bail!("{}: #else without #if", place());
                     };
-                    cond.active = cond.outer && !cond.taken;
-                    cond.taken = true;
-                    cond.after_else = true;
+                    cond.enter_else();
                 }
                 "endif" => {
                     if conds.pop().is_none() {
@@ -246,25 +290,7 @@ impl State<'_> {
                 _ if !active => {}
                 "define" => self.define(args).with_context(place)?,
                 "undef" => self.defines.remove(&first_ident(args)),
-                "include" => {
-                    let Some(quoted) = args.iter().find(|t| t.kind == Kind::Str) else {
-                        bail!("{}: #include without a file", place());
-                    };
-                    let name = quoted.text.trim_matches('"');
-                    let path = resolve_include(file, name);
-                    if self.depth >= MAX_DEPTH {
-                        bail!("{}: includes nest deeper than {MAX_DEPTH}", place());
-                    }
-                    let Some(text) = (self.read)(&path) else {
-                        bail!("{}: can't include {path}", place());
-                    };
-                    if !self.files.contains(&path) {
-                        self.files.push(path.clone());
-                    }
-                    self.depth += 1;
-                    self.run(&path, &text)?;
-                    self.depth -= 1;
-                }
+                "include" => self.include(file, args, &place())?,
                 "version" => {
                     if self.version.is_none() {
                         self.version = Some(render(args).trim().to_owned());
@@ -281,6 +307,28 @@ impl State<'_> {
         Ok(())
     }
 
+    /// `#include` in `file` (at `place`): the file `args` names, run in place.
+    fn include(&mut self, file: &str, args: &[Token], place: &str) -> anyhow::Result<()> {
+        let Some(quoted) = args.iter().find(|t| t.kind == Kind::Str) else {
+            bail!("{place}: #include without a file");
+        };
+        let name = quoted.text.trim_matches('"');
+        let path = resolve_include(file, name);
+        if self.depth >= MAX_DEPTH {
+            bail!("{place}: includes nest deeper than {MAX_DEPTH}");
+        }
+        let Some(text) = (self.read)(&path) else {
+            bail!("{place}: can't include {path}");
+        };
+        if !self.files.contains(&path) {
+            self.files.push(path.clone());
+        }
+        self.depth += 1;
+        self.run(&path, &text)?;
+        self.depth -= 1;
+        Ok(())
+    }
+
     /// Writes one line of `text` from `file`'s line `number`.
     fn emit(&mut self, file: &str, number: u32, text: &str) {
         if file != self.out_file || number != self.out_line {
@@ -290,7 +338,7 @@ impl State<'_> {
                     self.out.push('\n');
                 }
             } else {
-                self.out.push_str(&format!("#line {number} \"{file}\"\n"));
+                let _ = writeln!(self.out, "#line {number} \"{file}\"");
             }
             file.clone_into(&mut self.out_file);
         }
@@ -453,8 +501,7 @@ fn first_ident(tokens: &[Token]) -> String {
     tokens
         .iter()
         .find(|t| t.kind == Kind::Ident)
-        .map(|t| t.text.clone())
-        .unwrap_or_default()
+        .map_or_default(|t| t.text.clone())
 }
 
 /// Without blanks at either end.
@@ -532,10 +579,10 @@ fn paste(tokens: &[Token]) -> Vec<Token> {
             while out.last().is_some_and(Token::is_blank) {
                 out.pop();
             }
-            let left = out.pop().map(|t| t.text).unwrap_or_default();
+            let left = out.pop().map_or_default(|t| t.text);
             let mut j = i + 1;
             skip_blank(tokens, &mut j);
-            let right = tokens.get(j).map(|t| t.text.as_str()).unwrap_or_default();
+            let right = tokens.get(j).map_or_default(|t| t.text.as_str());
             let line = tokens[i].line;
             out.extend(
                 tokenize(&format!("{left}{right}"))

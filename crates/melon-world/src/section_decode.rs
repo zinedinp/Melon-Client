@@ -14,6 +14,7 @@ use crate::section::BLOCKS_PER_SECTION;
 ))]
 use melon_core::math::bytes::Bytes;
 use melon_core::math::simd::{self, ByteTier};
+use miraculix::cast::Cast;
 
 /// Rows of 16 blocks along x in a section, index `y * 16 + z`.
 pub const ROWS: usize = 256;
@@ -137,7 +138,7 @@ pub(crate) fn row_indices(bits: u8, words: &[u64], row: usize) -> [u8; 16] {
 fn row_in_word<const BITS: usize>(words: &[u64], row: usize) -> [u8; 16] {
     let offset = row * 16 * BITS;
     let word = words[offset >> 6] >> (offset & 63);
-    std::array::from_fn(|x| (word >> (x * BITS) & ((1 << BITS) - 1)) as u8)
+    std::array::from_fn(|x| (word >> (x * BITS) & ((1 << BITS) - 1)).wrapping_as::<u8>())
 }
 
 fn decode_scalar(bits: u8, words: &[u64], palette: &[u16], out: &mut [u16; BLOCKS_PER_SECTION]) {
@@ -280,9 +281,9 @@ fn flag_steps<B: Bytes, const BITS: usize>(
     for (step, bytes) in bytes.chunks_exact(packed).enumerate() {
         let flags = b.lookup(table, b.unpack::<BITS>(bytes));
         for (k, masks) in out.iter_mut().enumerate() {
-            let mask = b.bit_mask(flags, k as u32);
+            let mask = b.bit_mask(flags, k.wrapping_as::<u32>());
             for (r, row) in masks[step * rows..][..rows].iter_mut().enumerate() {
-                *row = (mask >> (16 * r)) as u16;
+                *row = (mask >> (16 * r)).wrapping_as::<u16>();
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Nature: spores and the underwater haze, snow, leaves, fireflies.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `Underwater | CrimsonSpore | WarpedSpore | SporeBlossomAir`.
 pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -27,7 +28,7 @@ pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.height = 0.01;
     let grow = if kind == P::Underwater { 0.2 } else { 0.6 };
     p.quad_size *= rng.next_float() * 0.6 + grow;
-    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.physics = false;
     p.friction = 1.0;
     p.gravity = 0.0;
@@ -57,7 +58,7 @@ pub(super) fn snowflake(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let mut wobble = || f64::from((rng.next_float() * 2.0 - 1.0) * 0.05);
     p.vel = DVec3::new(aux.x + wobble(), aux.y + wobble(), aux.z + wobble());
     p.quad_size = 0.1 * (rng.next_float() * rng.next_float() + 1.0);
-    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)) as i32 + 2;
+    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>() + 2;
     p.look.animated = true;
     p.set_rgb([0.923, 0.964, 0.999]);
     p.behavior = Behavior::Snowflake;
@@ -97,8 +98,8 @@ pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         swirl,
         flow_away,
         flow: [
-            (flow_turn.cos() * f64::from(side)) as f32,
-            (flow_turn.sin() * f64::from(side)) as f32,
+            (flow_turn.cos() * f64::from(side)).nearest_as::<f32>(),
+            (flow_turn.sin() * f64::from(side)).nearest_as::<f32>(),
         ],
         swirl_period: (1000.0 + r * 3000.0).to_radians(),
     });

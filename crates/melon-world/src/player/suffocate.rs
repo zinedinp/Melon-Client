@@ -3,6 +3,7 @@
 use super::PlayerState;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
+use miraculix::cast::Cast;
 
 /// The sides tried, in vanilla's order.
 const SIDES: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
@@ -21,7 +22,10 @@ impl PlayerState {
 
     /// One corner of `moveTowardsClosestSpace(x, z)`.
     fn move_towards_closest_space(&mut self, level: &Level, x: f64, z: f64) {
-        let (cx, cz) = (x.floor() as i32, z.floor() as i32);
+        let (cx, cz) = (
+            x.floor().saturating_as::<i32>(),
+            z.floor().saturating_as::<i32>(),
+        );
         if !self.suffocates_at(level, cx, cz) {
             return;
         }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::fluid::FluidKind;
+use miraculix::cast::Cast;
 
 /// How a projectile moves itself each tick, on the client as on the server
 /// (`Projectile.getMoveSimulationType` is `SERVER_AND_CLIENT`).
@@ -170,8 +171,8 @@ impl ClientEntity {
             r(relative::Y, target.y, p.pos[1]),
             r(relative::Z, target.z, p.pos[2]),
         );
-        let yaw = r(relative::Y_ROT, f64::from(yaw), f64::from(p.yaw)) as f32;
-        let pitch = r(relative::X_ROT, f64::from(pitch), f64::from(p.pitch)) as f32;
+        let yaw = r(relative::Y_ROT, f64::from(yaw), f64::from(p.yaw)).nearest_as::<f32>();
+        let pitch = r(relative::X_ROT, f64::from(pitch), f64::from(p.pitch)).nearest_as::<f32>();
         self.base = pos;
         self.on_ground = p.on_ground;
         if let Some(v) = p.velocity {
@@ -195,7 +196,11 @@ impl ClientEntity {
     pub(super) fn simulate(&mut self, level: &Level) -> bool {
         let at = self.pos.floor();
         if level
-            .block_state(at.x as i32, (at.y as i32).clamp(-2048, 2048), at.z as i32)
+            .block_state(
+                at.x.saturating_as::<i32>(),
+                (at.y.saturating_as::<i32>()).clamp(-2048, 2048),
+                at.z.saturating_as::<i32>(),
+            )
             .is_none()
         {
             return false;
@@ -391,8 +396,9 @@ impl ClientEntity {
                 if in_water {
                     self.velocity *= water_drag;
                 }
-                let yaw = (movement.x.atan2(movement.z) as f32).to_degrees();
-                let pitch = (movement.y.atan2(horizontal(movement)) as f32).to_degrees();
+                let yaw = (movement.x.atan2(movement.z).nearest_as::<f32>()).to_degrees();
+                let pitch =
+                    (movement.y.atan2(horizontal(movement)).nearest_as::<f32>()).to_degrees();
                 self.pitch = lerp_rotation(self.pitch, pitch);
                 self.yaw = lerp_rotation(self.yaw, yaw);
                 let end = self.pos + movement;
@@ -416,8 +422,8 @@ impl ClientEntity {
     /// movement, from last tick's angles.
     fn update_rotation(&mut self) {
         let movement = self.velocity;
-        let pitch = (movement.y.atan2(horizontal(movement)) as f32).to_degrees();
-        let yaw = (movement.x.atan2(movement.z) as f32).to_degrees();
+        let pitch = (movement.y.atan2(horizontal(movement)).nearest_as::<f32>()).to_degrees();
+        let yaw = (movement.x.atan2(movement.z).nearest_as::<f32>()).to_degrees();
         self.pitch = lerp_rotation(self.prev_pitch, pitch);
         self.yaw = lerp_rotation(self.prev_yaw, yaw);
     }
@@ -430,8 +436,8 @@ impl ClientEntity {
             return;
         }
         let flat = horizontal(movement);
-        let yaw = (movement.z.atan2(movement.x) as f32).to_degrees() + 90.0;
-        let pitch = (flat.atan2(movement.y) as f32).to_degrees() - 90.0;
+        let yaw = (movement.z.atan2(movement.x).nearest_as::<f32>()).to_degrees() + 90.0;
+        let pitch = (flat.atan2(movement.y).nearest_as::<f32>()).to_degrees() - 90.0;
         let unwrap = |to: f32, mut from: f32| {
             while to - from < -180.0 {
                 from -= 360.0;

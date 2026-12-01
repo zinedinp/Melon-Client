@@ -11,6 +11,7 @@ use melon_protocol::packet::{self, Reader, write_packet};
 use melon_protocol::{id, varint};
 use melon_world::dimension::{DimensionTypes, Height};
 use melon_world::player::hands::Hand;
+use miraculix::cast::Cast;
 use pumpkin_data::packet::clientbound::play as cb;
 use std::io::Write;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -101,6 +102,7 @@ impl Teleport {
     pub const ROTATE_DELTA: i32 = 1 << 8;
 
     /// `PositionMoveRotation.calculateAbsolute` for one value.
+    #[must_use]
     pub fn resolve(&self, flag: i32, current: f64, new: f64) -> f64 {
         if self.relative & flag != 0 {
             current + new
@@ -125,6 +127,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// Starts the session on its own connection thread.
+    ///
+    /// # Errors
+    ///
+    /// When a thread can't be spawned.
     pub fn start(
         mut reader: ReadHalf,
         writer: Arc<Mutex<WriteHalf>>,
@@ -772,6 +779,7 @@ impl Default for PlayListener {
 }
 
 impl PlayListener {
+    #[must_use]
     pub fn new(dimensions: DimensionTypes) -> Self {
         Self {
             batches: ChunkBatchSizeCalculator::default(),
@@ -792,6 +800,11 @@ impl PlayListener {
         self.debug = debug;
     }
 
+    /// Handles one Play packet: the reply to send, and what the game is told.
+    ///
+    /// # Errors
+    ///
+    /// When the packet is malformed.
     pub fn handle(&mut self, pid: i32, body: &[u8]) -> Result<(Option<Reply>, Play)> {
         self.debug.received(pid, body);
         handle_play_packet(pid, body, self)
@@ -876,7 +889,7 @@ fn handle_play_packet(
         }
         id::CB_PLAY_FORGET_LEVEL_CHUNK => {
             let key = r.i64_be()?;
-            let event = WorldEvent::ChunkUnloaded(key as i32, (key >> 32) as i32);
+            let event = WorldEvent::ChunkUnloaded(key.wrapping_as::<i32>(), (key >> 32) as i32);
             (None, Play::Event(event))
         }
         id::CB_PLAY_PLAYER_POSITION => {
@@ -1026,7 +1039,11 @@ pub(super) fn read_loop(
         }
         let started = std::time::Instant::now();
         let (reply, play) = listener.handle(pid, &body)?;
-        stats.packet(pid, body.len(), started.elapsed().as_nanos() as u64);
+        stats.packet(
+            pid,
+            body.len(),
+            started.elapsed().as_nanos().wrapping_as::<u64>(),
+        );
         stats.set_nanos_per_chunk(listener.batches.nanos_per_chunk());
         if let Some(reply) = reply {
             let mut writer = writer
@@ -1323,7 +1340,7 @@ mod tests {
         assert_eq!(r.vec3_f64().unwrap(), [10.0, 64.0, -3.5]);
         assert_eq!(r.f32_be().unwrap(), 90.0);
         assert_eq!(r.f32_be().unwrap(), 15.0);
-        assert!(r.remaining().is_empty());
+        assert_eq!(*r.remaining(), [] as [u8; 0]);
     }
 
     #[test]

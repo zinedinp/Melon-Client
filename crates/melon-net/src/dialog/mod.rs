@@ -64,6 +64,7 @@ pub struct CommonData {
 
 impl CommonData {
     /// `CommonDialogData.computeExternalTitle`.
+    #[must_use]
     pub fn external_title(&self) -> &Component {
         self.external_title.as_ref().unwrap_or(&self.title)
     }
@@ -100,6 +101,7 @@ pub struct ActionButton {
 
 impl ActionButton {
     /// A button that only closes, labelled with a translation.
+    #[must_use]
     pub fn plain(key: &str, width: u32) -> Self {
         Self {
             button: ButtonData {
@@ -166,11 +168,13 @@ pub struct Dialog {
 impl Dialog {
     /// `Dialog.DIRECT_CODEC` over a dialog's JSON (NBT turned to JSON with
     /// bytes as booleans). `None` for one vanilla would refuse.
+    #[must_use]
     pub fn from_json(value: &serde_json::Value) -> Option<Self> {
         parse::dialog(value)
     }
 
     /// `Dialog.onCancel`: what Escape (or closing) does.
+    #[must_use]
     pub fn on_cancel(&self) -> Option<&Action> {
         match &self.kind {
             DialogKind::Notice { action } => action.action.as_ref(),
@@ -183,6 +187,7 @@ impl Dialog {
 
     /// `Dialog.CODEC`: a registry name or a dialog given whole, as a
     /// `show_dialog` click event carries it.
+    #[must_use]
     pub fn reference(value: &serde_json::Value) -> Option<DialogRef> {
         parse::dialog_ref(value)
     }

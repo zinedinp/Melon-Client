@@ -9,6 +9,7 @@ use super::RunningState;
 use melon_assets::i18n::Lang;
 use melon_assets::i18n::languages::Language;
 use melon_net::ClientInfo;
+use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config, PresentMode};
 
 impl RunningState {
@@ -21,7 +22,10 @@ impl RunningState {
             PresentMode::Immediate => Some(Mode::Immediate),
             PresentMode::FifoLatestReady => Some(Mode::FifoLatestReady),
         };
-        if let Err(e) = self.renderer.set_present(self.env.config.vsync, requested) {
+        if let Err(e) = self
+            .renderer
+            .set_present(self.env.config.toggles.on(Toggle::Vsync), requested)
+        {
             melon_base::warn!("Present mode not changed: {e:#}");
         }
         #[cfg(feature = "hdr")]
@@ -36,7 +40,8 @@ impl RunningState {
         let fullscreen = self
             .env
             .config
-            .fullscreen
+            .toggles
+            .on(Toggle::Fullscreen)
             .then_some(Fullscreen::Borderless(None));
         if self.window.fullscreen().is_some() != fullscreen.is_some() {
             self.window.set_fullscreen(fullscreen);
@@ -66,16 +71,24 @@ impl RunningState {
         }
         config.save(self.env.assets.game_dir());
         let rescale = config.gui_scale != old.gui_scale;
-        let display = (config.vsync, config.present_mode, config.fullscreen)
-            != (old.vsync, old.present_mode, old.fullscreen)
-            || config.hdr != old.hdr;
+        let display = (
+            config.toggles.on(Toggle::Vsync),
+            config.present_mode,
+            config.toggles.on(Toggle::Fullscreen),
+        ) != (
+            old.toggles.on(Toggle::Vsync),
+            old.present_mode,
+            old.toggles.on(Toggle::Fullscreen),
+        ) || config.hdr != old.hdr;
         if config.sound_device != old.sound_device {
             self.env.audio.set_device(&config.sound_device);
             self.env.audio.play_click();
         }
-        if config.directional_audio != old.directional_audio {
+        if config.toggles.on(Toggle::DirectionalAudio) != old.toggles.on(Toggle::DirectionalAudio) {
             // Vanilla reloads the sound engine, then clicks.
-            self.env.audio.set_directional(config.directional_audio);
+            self.env
+                .audio
+                .set_directional(config.toggles.on(Toggle::DirectionalAudio));
             self.env.audio.play_click();
         }
         // `Options.createSoundSliderOptionInstance`: outside a world the
@@ -106,9 +119,9 @@ impl RunningState {
         }
         if let Some(world) = &mut self.world {
             world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
-            world.set_smooth_lighting(self.env.config.smooth_lighting);
-            world.set_cutout_leaves(self.env.config.cutout_leaves);
-            world.set_entity_shadows(self.env.config.entity_shadows);
+            world.set_smooth_lighting(self.env.config.toggles.on(Toggle::SmoothLighting));
+            world.set_cutout_leaves(self.env.config.toggles.on(Toggle::CutoutLeaves));
+            world.set_entity_shadows(self.env.config.toggles.on(Toggle::EntityShadows));
             world.set_chunk_builder(self.env.config.chunk_builder);
             world.set_biome_blend(self.env.config.biome_blend);
         }
@@ -132,10 +145,9 @@ impl RunningState {
 
     /// `Options.keyFullscreen`, anywhere.
     pub(super) fn toggle_fullscreen(&mut self) {
-        self.set_config(Config {
-            fullscreen: !self.env.config.fullscreen,
-            ..self.env.config.clone()
-        });
+        let mut config = self.env.config.clone();
+        config.toggles.flip(Toggle::Fullscreen);
+        self.set_config(config);
     }
 
     /// `FramerateLimitTracker.getFramerateLimit`.

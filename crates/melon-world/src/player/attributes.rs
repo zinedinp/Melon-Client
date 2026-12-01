@@ -1,5 +1,6 @@
 //! The attributes the server sets on the local player and how movement reads them.
 
+use miraculix::cast::Cast;
 use pumpkin_data::attributes::Attributes as A;
 
 /// `LivingEntity.SPEED_MODIFIER_SPRINTING_ID`.
@@ -123,26 +124,29 @@ impl PlayerAttributes {
         let sprint = (SPRINTING_MODIFIER.to_owned(), 0.3_f32 as f64, 2);
         let value = kept.value(sprinting.then_some(&sprint));
         let (min, max) = range(id);
-        Some(value.clamp(min, max) as f32)
+        Some(value.clamp(min, max).nearest_as::<f32>())
     }
 
     /// `MINING_EFFICIENCY` once the server sent it (Efficiency and tool
     /// modifiers); before that the miner reads the enchantment itself.
     pub fn mining_efficiency(&self) -> Option<f32> {
         let id = A::MINING_EFFICIENCY.id;
-        self.has(id).then(|| self.value(id, 0.0) as f32)
+        self.has(id)
+            .then(|| self.value(id, 0.0).nearest_as::<f32>())
     }
 
     /// `BLOCK_BREAK_SPEED`: a factor on the whole destroy speed.
     pub fn block_break_speed(&self) -> f32 {
-        self.value(A::BLOCK_BREAK_SPEED.id, A::BLOCK_BREAK_SPEED.default_value) as f32
+        self.value(A::BLOCK_BREAK_SPEED.id, A::BLOCK_BREAK_SPEED.default_value)
+            .nearest_as::<f32>()
     }
 
     pub fn step_height(&self) -> f64 {
         self.value(A::STEP_HEIGHT.id, 0.6)
     }
     pub(crate) fn jump_strength(&self) -> f32 {
-        self.value(A::JUMP_STRENGTH.id, 0.42_f32 as f64) as f32
+        self.value(A::JUMP_STRENGTH.id, 0.42_f32 as f64)
+            .nearest_as::<f32>()
     }
     pub fn gravity(&self) -> f64 {
         self.value(A::GRAVITY.id, 0.08)
@@ -152,28 +156,33 @@ impl PlayerAttributes {
     }
     /// `Attributes.SNEAKING_SPEED`.
     pub(crate) fn sneaking_speed(&self) -> f32 {
-        self.value(A::SNEAKING_SPEED.id, 0.3) as f32
+        self.value(A::SNEAKING_SPEED.id, 0.3).nearest_as::<f32>()
     }
     pub(crate) fn water_movement_efficiency(&self) -> f32 {
-        self.value(A::WATER_MOVEMENT_EFFICIENCY.id, 0.0) as f32
+        self.value(A::WATER_MOVEMENT_EFFICIENCY.id, 0.0)
+            .nearest_as::<f32>()
     }
     pub(crate) fn movement_efficiency(&self) -> f32 {
-        self.value(A::MOVEMENT_EFFICIENCY.id, 0.0) as f32
+        self.value(A::MOVEMENT_EFFICIENCY.id, 0.0)
+            .nearest_as::<f32>()
     }
     pub(crate) fn air_drag_modifier(&self) -> f32 {
-        self.value(A::AIR_DRAG_MODIFIER.id, 1.0) as f32
+        self.value(A::AIR_DRAG_MODIFIER.id, 1.0).nearest_as::<f32>()
     }
     pub(crate) fn friction_modifier(&self) -> f32 {
-        self.value(A::FRICTION_MODIFIER.id, 1.0) as f32
+        self.value(A::FRICTION_MODIFIER.id, 1.0).nearest_as::<f32>()
     }
     /// `LivingEntity.getMaxHealth`.
     pub fn max_health(&self) -> f32 {
-        self.value(A::MAX_HEALTH.id, A::MAX_HEALTH.default_value) as f32
+        self.value(A::MAX_HEALTH.id, A::MAX_HEALTH.default_value)
+            .nearest_as::<f32>()
     }
 
     /// `LivingEntity.getArmorValue`: the attribute, floored.
     pub fn armor(&self) -> i32 {
-        self.value(A::ARMOR.id, A::ARMOR.default_value).floor() as i32
+        self.value(A::ARMOR.id, A::ARMOR.default_value)
+            .floor()
+            .saturating_as::<i32>()
     }
 
     /// `Attributes.SAFE_FALL_DISTANCE`.

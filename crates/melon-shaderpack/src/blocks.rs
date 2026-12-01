@@ -36,6 +36,7 @@ pub(crate) const UNNAMED: i32 = 65535;
 
 impl Ids {
     /// Reads the three files' entries; a block keeps the first id it gets.
+    #[must_use]
     pub fn read(
         blocks: Option<&Properties>,
         entities: Option<&Properties>,
@@ -105,6 +106,7 @@ impl Ids {
 
     /// `entityId` of entity type `name` (`minecraft:` optional): 0 without
     /// `entity.properties`, [`UNNAMED`] for one it doesn't name.
+    #[must_use]
     pub fn entity(&self, name: &str) -> i32 {
         let name = name.strip_prefix("minecraft:").unwrap_or(name);
         match self.entities.get(name) {
@@ -116,12 +118,14 @@ impl Ids {
 
     /// `blockEntityId` of a block entity whose block has no id: 0 without
     /// `block.properties`, else [`UNNAMED`].
+    #[must_use]
     pub const fn unnamed_block_entity(&self) -> i32 {
         if self.files[0] { UNNAMED } else { 0 }
     }
 
     /// `heldItemId` of item `name` (empty for none): 0 without
     /// `item.properties`, -1 for what it doesn't name (nothing among it).
+    #[must_use]
     pub fn item(&self, name: &str) -> i32 {
         match self.items.get(name) {
             Some(&id) => id,
@@ -145,6 +149,7 @@ pub struct DenseBlocks {
 
 impl Ids {
     /// [`Self::blocks`] made dense, at most `most` ids, the smallest first.
+    #[must_use]
     pub fn dense_blocks(&self, most: usize) -> DenseBlocks {
         let mut distinct: Vec<i32> = self.blocks.values().copied().collect();
         distinct.sort_unstable();

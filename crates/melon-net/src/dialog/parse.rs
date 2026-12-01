@@ -16,6 +16,7 @@ use super::{
     DialogRef, DialogSet,
 };
 use melon_protocol::component::{ClickEvent, Component, decode};
+use miraculix::cast::Cast;
 
 type Fields = Map<String, Value>;
 
@@ -41,18 +42,18 @@ pub(super) fn dialog(value: &Value) -> Option<Dialog> {
             }
             DialogKind::MultiAction {
                 actions,
-                exit: optional(map, "exit_action", action_button)?,
+                exit: optional(map, "exit_action", action_button).ok()?,
                 columns: positive(map, "columns", 2)?,
             }
         }
         "server_links" => DialogKind::ServerLinks {
-            exit: optional(map, "exit_action", action_button)?,
+            exit: optional(map, "exit_action", action_button).ok()?,
             columns: positive(map, "columns", 2)?,
             button_width: width(map, "button_width", DEFAULT_BUTTON_WIDTH)?,
         },
         "dialog_list" => DialogKind::DialogList {
             dialogs: dialog_set(map.get("dialogs")?)?,
-            exit: optional(map, "exit_action", action_button)?,
+            exit: optional(map, "exit_action", action_button).ok()?,
             columns: positive(map, "columns", 2)?,
             button_width: width(map, "button_width", DEFAULT_BUTTON_WIDTH)?,
         },
@@ -84,12 +85,14 @@ fn common(map: &Fields) -> Option<CommonData> {
     };
     Some(CommonData {
         title: component(map, "title")?,
-        external_title: optional(map, "external_title", |v| Some(decode::component(v)))?,
+        external_title: optional(map, "external_title", |v| Some(decode::component(v))).ok()?,
         can_close_with_escape: boolean(map, "can_close_with_escape", true)?,
         pause,
         after_action,
         body,
-        inputs: optional(map, "inputs", |v| list(v, input))?.unwrap_or_default(),
+        inputs: optional(map, "inputs", |v| list(v, input))
+            .ok()?
+            .unwrap_or_default(),
     })
 }
 
@@ -104,7 +107,7 @@ fn body(value: &Value) -> Option<DialogBody> {
                 id: item.0,
                 count: item.1,
                 components: item.2,
-                description: optional(map, "description", plain_message)?,
+                description: optional(map, "description", plain_message).ok()?,
                 show_decorations: boolean(map, "show_decorations", true)?,
                 show_tooltip: boolean(map, "show_tooltip", true)?,
                 width: ranged(map, "width", 16, 1, 256)?,
@@ -180,15 +183,18 @@ fn input(value: &Value) -> Option<Input> {
                             i32::try_from(n.as_i64()?)
                                 .ok()
                                 .filter(|&n| n > 0)
-                                .map(|n| n as u32)
-                        })?,
+                                .map(miraculix::cast::Cast::wrapping_as::<u32>)
+                        })
+                        .ok()?,
                         height: optional(m, "height", |n| {
                             u32::try_from(n.as_i64()?)
                                 .ok()
                                 .filter(|n| (1..=512).contains(n))
-                        })?,
+                        })
+                        .ok()?,
                     })
-                })?,
+                })
+                .ok()?,
             })
         }
         "boolean" => InputControl::Boolean(BooleanInput {
@@ -211,12 +217,14 @@ fn input(value: &Value) -> Option<Input> {
         }
         "number_range" => {
             let range = RangeInfo {
-                start: map.get("start")?.as_f64()? as f32,
-                end: map.get("end")?.as_f64()? as f32,
-                initial: optional(map, "initial", |v| Some(v.as_f64()? as f32))?,
+                start: (map.get("start")?.as_f64()?).nearest_as::<f32>(),
+                end: (map.get("end")?.as_f64()?).nearest_as::<f32>(),
+                initial: optional(map, "initial", |v| Some((v.as_f64()?).nearest_as::<f32>()))
+                    .ok()?,
                 step: optional(map, "step", |v| {
-                    Some(v.as_f64()? as f32).filter(|&s| s > 0.0)
-                })?,
+                    Some((v.as_f64()?).nearest_as::<f32>()).filter(|&s| s > 0.0)
+                })
+                .ok()?,
             };
             if let Some(initial) = range.initial {
                 let (min, max) = (range.start.min(range.end), range.start.max(range.end));
@@ -251,7 +259,7 @@ fn option_entry(value: &Value) -> Option<OptionEntry> {
     let map = value.as_object()?;
     Some(OptionEntry {
         id: map.get("id")?.as_str()?.to_owned(),
-        display: optional(map, "display", |v| Some(decode::component(v)))?,
+        display: optional(map, "display", |v| Some(decode::component(v))).ok()?,
         initial: boolean(map, "initial", false)?,
     })
 }
@@ -262,10 +270,10 @@ fn action_button(value: &Value) -> Option<ActionButton> {
     Some(ActionButton {
         button: ButtonData {
             label: component(map, "label")?,
-            tooltip: optional(map, "tooltip", |v| Some(decode::component(v)))?,
+            tooltip: optional(map, "tooltip", |v| Some(decode::component(v))).ok()?,
             width: width(map, "width", DEFAULT_BUTTON_WIDTH)?,
         },
-        action: optional(map, "action", action)?,
+        action: optional(map, "action", action).ok()?,
     })
 }
 
@@ -279,7 +287,7 @@ fn action(value: &Value) -> Option<Action> {
         }
         "dynamic/custom" => Action::Custom {
             id: identifier(map.get("id")?.as_str()?),
-            additions: optional(map, "additions", |v| v.as_object().cloned())?,
+            additions: optional(map, "additions", |v| v.as_object().cloned()).ok()?,
         },
         kind => {
             let mut fields = map.clone();
@@ -330,12 +338,18 @@ fn component(map: &Fields, key: &str) -> Option<Component> {
     map.get(key).map(decode::component)
 }
 
-/// An optional field: `Some(None)` when missing, `None` when present but
-/// unreadable (vanilla's `optionalFieldOf` fails on a bad value).
-fn optional<T>(map: &Fields, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<Option<T>> {
+/// A field present but unreadable: vanilla's `optionalFieldOf` fails on it.
+struct Unreadable;
+
+/// An optional field: `Ok(None)` when missing.
+fn optional<T>(
+    map: &Fields,
+    key: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Option<T>, Unreadable> {
     match map.get(key) {
-        None => Some(None),
-        Some(value) => read(value).map(Some),
+        None => Ok(None),
+        Some(value) => read(value).map(Some).ok_or(Unreadable),
     }
 }
 

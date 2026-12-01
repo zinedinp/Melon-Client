@@ -12,11 +12,13 @@
 use glam::{IVec3, Vec3};
 
 use melon_core::math::SECTION_SIZE;
+use miraculix::cast::Cast;
 
 /// Sections a column can have: one bit each in a `u32`.
 pub(crate) const LANES: usize = 32;
 /// Half a section's side.
-const HALF: f32 = SECTION_SIZE as f32 / 2.0;
+const HALF: f32 = 8.0;
+const _: () = assert!(SECTION_SIZE == 16);
 
 /// One value per section height, aligned for vector loads.
 #[repr(C, align(64))]
@@ -49,7 +51,8 @@ impl SectionCull {
         min_y: i32,
     ) -> Self {
         let center_y = |y: usize| {
-            (min_y + y as i32 * SECTION_SIZE - eye_block.y) as f32 - eye_fraction.y + HALF
+            (min_y + y.wrapping_as::<i32>() * SECTION_SIZE - eye_block.y) as f32 - eye_fraction.y
+                + HALF
         };
         let across = planes.map_or([(0.0, 0.0); 6], |planes| planes.map(|(n, ..)| (n.x, n.z)));
         let planes = planes.map(|planes| {
@@ -79,7 +82,7 @@ impl SectionCull {
     #[inline]
     pub fn column(&self, (x, z): (i32, i32)) -> u32 {
         let center = |block: i32, eye: i32, fraction: f32| {
-            (block * SECTION_SIZE - eye) as f32 - fraction + HALF
+            (block * SECTION_SIZE - eye).nearest_as::<f32>() - fraction + HALF
         };
         let cx = center(x, self.eye_block.x, self.eye_fraction.x);
         let cz = center(z, self.eye_block.z, self.eye_fraction.z);

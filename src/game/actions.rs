@@ -175,7 +175,8 @@ impl InWorld {
             lang.get("debug.prefix"),
             &TextStyle {
                 color: Some(colors::YELLOW),
-                bold: true,
+                formats: melon_assets::text::Formats::default()
+                    .with(melon_assets::text::Format::Bold),
                 ..TextStyle::default()
             },
         );

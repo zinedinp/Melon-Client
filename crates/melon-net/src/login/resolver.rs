@@ -7,6 +7,8 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use crate::status::CannotResolve;
+#[cfg(any(not(windows), test))]
+use miraculix::cast::Cast;
 
 const DEFAULT_PORT: u16 = 25565;
 #[cfg(not(windows))]
@@ -22,6 +24,7 @@ pub struct Resolved {
 
 /// `ServerAddress.parseString` (Guava's `HostAndPort.fromString`): `None` where vanilla falls
 /// back to `server.invalid`. Bracketed ports take ASCII digits only, where Guava allows any.
+#[must_use]
 pub fn parse_address(input: &str) -> Option<(&str, u16)> {
     let (host, port) = if let Some(bracketed) = input.strip_prefix('[') {
         let close = bracketed.rfind(']')?;
@@ -49,6 +52,10 @@ pub fn parse_address(input: &str) -> Option<(&str, u16)> {
 
 /// `resolveAddress`: the SRV redirect is looked up even when the host itself
 /// does not resolve (a name with only an SRV record).
+///
+/// # Errors
+///
+/// When neither the host nor an SRV redirect resolves.
 pub fn resolve(host: &str, port: u16) -> Result<Resolved, CannotResolve> {
     if port == DEFAULT_PORT
         && host.parse::<IpAddr>().is_err()
@@ -121,7 +128,10 @@ fn lookup_srv(host: &str) -> Option<(String, u16)> {
                 let target = if srv.pNameTarget.is_null() {
                     String::new()
                 } else {
-                    let length = (0..).take_while(|&i| *srv.pNameTarget.add(i) != 0).count();
+                    let mut length = 0;
+                    while *srv.pNameTarget.add(length) != 0 {
+                        length += 1;
+                    }
                     String::from_utf16_lossy(std::slice::from_raw_parts(srv.pNameTarget, length))
                 };
                 (srv.wPriority, target, srv.wPort)
@@ -193,7 +203,7 @@ fn srv_query(name: &str, id: u16) -> Option<Vec<u8>> {
         if label.is_empty() || label.len() > 63 {
             return None;
         }
-        query.push(label.len() as u8);
+        query.push(label.len().wrapping_as::<u8>());
         query.extend(label.as_bytes());
     }
     query.push(0);
@@ -281,24 +291,24 @@ mod tests {
     fn response() -> Vec<u8> {
         let mut m = vec![0x4D, 0x4C, 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0];
         for label in ["_minecraft", "_tcp", "a", "b"] {
-            m.push(label.len() as u8);
+            m.push(label.len().wrapping_as::<u8>());
             m.extend(label.as_bytes());
         }
         m.extend([0, 0, 33, 0, 1]);
         let mut far = vec![0, 10, 0, 5, 0x04, 0x57];
         for label in ["far", "example"] {
-            far.push(label.len() as u8);
+            far.push(label.len().wrapping_as::<u8>());
             far.extend(label.as_bytes());
         }
         far.push(0);
         m.extend([0xC0, 12, 0, 33, 0, 1, 0, 0, 0, 60]);
-        m.extend((far.len() as u16).to_be_bytes());
+        m.extend((far.len().wrapping_as::<u16>()).to_be_bytes());
         m.extend(far);
         let mut near = vec![0, 1, 0, 5, 0x63, 0xDD, 4];
         near.extend(b"play");
         near.extend([0xC0, 12 + 11 + 5]);
         m.extend([0xC0, 12, 0, 33, 0, 1, 0, 0, 0, 60]);
-        m.extend((near.len() as u16).to_be_bytes());
+        m.extend((near.len().wrapping_as::<u16>()).to_be_bytes());
         m.extend(near);
         m
     }
@@ -325,7 +335,7 @@ mod tests {
     fn a_public_srv_record_redirects() {
         let resolved = resolve("hypixel.net", DEFAULT_PORT).unwrap();
         assert_eq!(resolved.host, "mc.hypixel.net");
-        assert!(!resolved.addrs.is_empty());
+        assert_ne!(resolved.addrs, [] as [std::net::SocketAddr; 0]);
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! temporary folder and renamed into place; one whose files don't match
 //! their manifest is compiled again.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -24,10 +25,14 @@ pub(crate) const TRANSLATOR_VERSION: u32 = 1;
 pub(crate) const KEEP: usize = 8;
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    bytes.iter().take(8).fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
 }
 
 /// A hash of every file of the pack, names and bytes.
+#[must_use]
 pub fn pack_hash(source: &PackSource) -> String {
     let mut hasher = Sha1::new();
     for name in source.names() {
@@ -42,6 +47,7 @@ pub fn pack_hash(source: &PackSource) -> String {
 }
 
 /// A hash of what else decides the output: `values`, the translator.
+#[must_use]
 pub fn variant_key(values: &Values, geometry: &crate::load::Geometry<'_>) -> String {
     let mut hasher = Sha1::new();
     hasher.update(geometry.fingerprint());
@@ -122,6 +128,7 @@ fn read_spirv(path: &Path, blob: &Blob) -> Option<Vec<u32>> {
 }
 
 /// The cached variant, if it is there whole.
+#[must_use]
 pub fn load(root: &Path, pack: &str, key: &str) -> Option<CompiledPack> {
     let dir = variant_dir(root, pack, key);
     let manifest: Manifest =
@@ -171,6 +178,10 @@ pub fn load(root: &Path, pack: &str, key: &str) -> Option<CompiledPack> {
 }
 
 /// Writes a variant; another writer of the same one may win the rename.
+///
+/// # Errors
+///
+/// When a file can't be written.
 pub fn store(root: &Path, pack: &str, key: &str, compiled: &CompiledPack) -> anyhow::Result<()> {
     let dir = variant_dir(root, pack, key);
     let parent = dir
@@ -244,6 +255,10 @@ fn evict(pack_dir: &Path, keep: usize) {
 }
 
 /// Removes every cached pack.
+///
+/// # Errors
+///
+/// When the cache folder can't be removed.
 pub fn clear(root: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(root) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

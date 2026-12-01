@@ -1,6 +1,7 @@
 //! What the server list knows about each server.
 
 use super::*;
+use melon_assets::text::Format;
 
 /// One server's answer, ready to draw.
 pub(super) struct Answer {
@@ -73,7 +74,11 @@ pub(super) fn sprite_slots(font: &Font, line: &StyledText) -> Vec<(f32, usize)> 
                 slots.push((x, index));
             }
             x += font.advance_in(span.style.font.as_deref(), c)
-                + if span.style.bold { 1.0 } else { 0.0 };
+                + if span.style.formats.on(Format::Bold) {
+                    1.0
+                } else {
+                    0.0
+                };
         }
     }
     slots

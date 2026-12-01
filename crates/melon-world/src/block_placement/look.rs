@@ -4,6 +4,7 @@
 use pumpkin_data::block_properties::{Axis, Facing};
 
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `Direction` in 3D data order (a hit's `face`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,24 +139,27 @@ impl Dir {
     }
 
     fn from_2d(value: i32) -> Dir {
-        [Dir::South, Dir::West, Dir::North, Dir::East][(value & 3) as usize]
+        [Dir::South, Dir::West, Dir::North, Dir::East][(value & 3).wrapping_as::<usize>()]
     }
 
     /// `Direction.fromYRot`.
     pub(crate) fn from_y_rot(yaw: f64) -> Dir {
-        Dir::from_2d((yaw / 90.0 + 0.5).floor() as i32)
+        Dir::from_2d((yaw / 90.0 + 0.5).floor().saturating_as::<i32>())
     }
 }
 
 /// `RotationSegment.convertToSegment(float)`, halves rounded up.
 pub(super) fn rotation_segment(degrees: f32) -> u8 {
-    ((degrees * (16.0 / 360.0_f32) + 0.5).floor() as i32 & 15) as u8
+    ((degrees * (16.0 / 360.0_f32) + 0.5)
+        .floor()
+        .saturating_as::<i32>()
+        & 15) as u8
 }
 
 /// `RotationSegment.convertToSegment(Direction)`.
 pub(super) fn direction_segment(dir: Dir) -> u8 {
     if dir.is_horizontal() {
-        (dir.data_2d() << 2) as u8
+        (dir.data_2d() << 2).wrapping_as::<u8>()
     } else {
         0
     }
@@ -174,7 +178,7 @@ pub(super) fn segment_direction(segment: u8) -> Option<Dir> {
 
 /// `Direction.orderedByNearest` (vanilla degrees).
 pub(super) fn ordered_by_nearest(yaw: f32, pitch: f32) -> [Dir; 6] {
-    let to_radians = (std::f64::consts::PI / 180.0) as f32;
+    let to_radians = (std::f64::consts::PI / 180.0).nearest_as::<f32>();
     let pitch = pitch * to_radians;
     let yaw = -yaw * to_radians;
     let (pitch_sin, pitch_cos) = (angle::sin(pitch), angle::cos(pitch));

@@ -30,6 +30,10 @@ pub struct Report {
 }
 
 /// Looks for 26.3 next to `home` and in the default launcher folders.
+///
+/// # Errors
+///
+/// When there is no client on this computer and the download fails, or as [`from_path`].
 pub fn from_local(
     home: &Path,
     assets_dir: &Path,
@@ -52,6 +56,10 @@ pub fn from_local(
 }
 
 /// Unzip a chosen client jar into `assets_dir`. Zip only: no Python, no Java.
+///
+/// # Errors
+///
+/// When the jar can't be read or a file can't be written.
 pub fn from_path(jar: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<Report, String> {
     if !jar.is_file() {
         return Err(format!("{} is not a file.", jar.display()));
@@ -63,6 +71,10 @@ pub fn from_path(jar: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Resul
 /// fetched (only what is missing) into Melon's cache under `home`, else the
 /// one already cached, else the jar alone. The jar's own panoramas are 1x1
 /// placeholders and most sounds exist only in the index.
+///
+/// # Errors
+///
+/// As [`from_path`].
 pub fn from_path_in(
     home: &Path,
     jar: &Path,
@@ -96,6 +108,11 @@ pub fn from_path_in(
     extract_into(found, assets_dir, log)
 }
 
+/// Extracts the found client's assets into `assets_dir`.
+///
+/// # Errors
+///
+/// When the jar can't be read or a file can't be written.
 pub fn extract_into(
     found: Found,
     assets_dir: &Path,
@@ -109,6 +126,7 @@ pub fn extract_into(
 }
 
 /// Welcome stays up when the folder is empty or the extracted jar no longer matches.
+#[must_use]
 pub fn needs_extract(home: &Path, assets_dir: &Path) -> bool {
     !home::is_prepared_at(assets_dir) || is_stale(assets_dir, scan(home).as_ref())
 }
@@ -156,6 +174,10 @@ fn extract(found: &Found, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<(
 }
 
 /// Unzip `assets/minecraft/` from `jar` into `dest` (the minecraft assets tree).
+///
+/// # Errors
+///
+/// When the jar can't be read or a file can't be written.
 pub fn extract_jar_assets(jar: &Path, dest: &Path, log: &dyn Fn(Progress)) -> Result<(), String> {
     unzip_minecraft_assets(jar, dest, log)
 }
@@ -289,10 +311,11 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
+#[must_use]
 pub fn sha1_file(path: &Path) -> Option<String> {
     let mut file = fs::File::open(path).ok()?;
     let mut hasher = Sha1::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 64 * 1024];
     loop {
         let n = file.read(&mut buf).ok()?;
         if n == 0 {

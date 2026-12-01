@@ -51,6 +51,7 @@ impl ObjectInfo {
     pub(crate) const DEFAULT_ATLAS: &'static str = "minecraft:blocks";
 
     /// `ObjectInfo.defaultFallback`.
+    #[must_use]
     pub fn default_fallback(&self) -> String {
         let short = |id: &str| id.strip_prefix("minecraft:").unwrap_or(id).to_owned();
         match self {

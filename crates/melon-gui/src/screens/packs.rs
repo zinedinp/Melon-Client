@@ -675,8 +675,9 @@ impl Screen for PackSelectionScreen {
                 Side::Selected => "pack.selected.title",
             };
             let style = crate::text::TextStyle {
-                bold: true,
-                underlined: true,
+                formats: melon_assets::text::Formats::default()
+                    .with(melon_assets::text::Format::Bold)
+                    .with(melon_assets::text::Format::Underlined),
                 ..Default::default()
             };
             let mut header = StyledText::default();

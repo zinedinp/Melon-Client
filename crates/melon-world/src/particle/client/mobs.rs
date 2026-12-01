@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{EntityBox, Kind, Spawn, World};
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// An entity as its tick sees it.
 #[derive(Clone, Copy, Debug)]
@@ -97,9 +98,9 @@ pub fn tick(world: &World, entity: &Ticking, rng: &mut JavaRandom, out: &mut Vec
     let in_lava = fluid == Some(crate::fluid::FluidKind::Lava);
     if entity.sprinting && !entity.crouching && !in_water && !in_lava {
         let on = [
-            body.pos.x.floor() as i32,
-            (body.pos.y - 0.2).floor() as i32,
-            body.pos.z.floor() as i32,
+            body.pos.x.floor().saturating_as::<i32>(),
+            (body.pos.y - 0.2).floor().saturating_as::<i32>(),
+            body.pos.z.floor().saturating_as::<i32>(),
         ];
         let state = world.level.block_state(on[0], on[1], on[2]).unwrap_or(0);
         super::entity::sprint_dust(body.pos, body.width, body.vel, (on, state), rng, out);

@@ -5,6 +5,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 /// `MeshTransformer.scaling(2.35)` of the elder.
 pub(crate) const ELDER_SCALE: f32 = 2.35;
@@ -37,7 +38,7 @@ fn spike_name(i: usize) -> &'static str {
 }
 
 fn spike_offset(i: usize, age: f32, withdrawal: f32) -> f32 {
-    1.0 + angle::cos(age * 1.5 + i as f32) * 0.01 - withdrawal
+    1.0 + angle::cos(age * 1.5 + i.nearest_as::<f32>()) * 0.01 - withdrawal
 }
 
 fn spike_position(i: usize, age: f32, withdrawal: f32) -> (f32, f32, f32) {
@@ -172,7 +173,7 @@ impl Swim {
             old_tail: 0.0,
             spikes: 0.0,
             old_spikes: 0.0,
-            random: (id as u32).wrapping_mul(2_654_435_761) | 1,
+            random: (id.wrapping_as::<u32>()).wrapping_mul(2_654_435_761) | 1,
         }
     }
 
@@ -182,7 +183,7 @@ impl Swim {
         x ^= x >> 17;
         x ^= x << 5;
         self.random = x;
-        (x >> 8) as f32 / (1u32 << 24) as f32
+        (x >> 8).nearest_as::<f32>() / (1u32 << 24).nearest_as::<f32>()
     }
 
     pub(crate) fn tick(&mut self, in_water: bool, moving: bool) {

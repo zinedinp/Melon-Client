@@ -15,6 +15,7 @@ default = ["hdr"]
 hdr = []
 
 [dependencies]
+miraculix.workspace = true
 anyhow.workspace = true
 arboard.workspace = true
 ash.workspace = true
@@ -40,5 +41,10 @@ windows-sys = { workspace = true, features = ["Win32_Security_Credentials"] }
 # The login Keychain keeps the account tokens.
 security-framework = "3.7.0"
 
-[lints]
-workspace = true
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

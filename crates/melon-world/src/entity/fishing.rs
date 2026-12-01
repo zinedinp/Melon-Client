@@ -3,6 +3,7 @@
 use glam::Vec3;
 
 use crate::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// Steps the line is drawn in (`FishingHookRenderer.submit`).
 pub const STEPS: usize = 16;
@@ -86,7 +87,7 @@ pub fn swing_of(attack: f32) -> f32 {
 
 /// Where along the line, `i` of [`STEPS`] steps from the bobber to the rod.
 pub(crate) fn line_point(offset: Vec3, i: usize) -> Vec3 {
-    let a = i as f32 / STEPS as f32;
+    let a = i.nearest_as::<f32>() / STEPS.nearest_as::<f32>();
     Vec3::new(
         offset.x * a,
         offset.y * (a * a + a) * 0.5 + LINE_LIFT,

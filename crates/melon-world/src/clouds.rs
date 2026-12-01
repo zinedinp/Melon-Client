@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::block::direction::Direction;
 use crate::mesh::WorldVertex;
 use melon_core::cycle::Cycle;
+use miraculix::cast::Cast;
 
 /// `CloudRenderer.CELL_SIZE_IN_BLOCKS`.
 pub(crate) const CELL_SIZE: f32 = 12.0;
@@ -87,19 +88,21 @@ impl CloudTexture {
         else {
             return Self::empty();
         };
-        let width = rgba.width() as i32;
-        let height = rgba.height() as i32;
+        let width = rgba.width().wrapping_as::<i32>();
+        let height = rgba.height().wrapping_as::<i32>();
         if width == 0 || height == 0 {
             return Self::empty();
         }
-        let mut cells = vec![0u32; (width * height) as usize];
+        let mut cells = vec![0u32; (width * height).wrapping_as::<usize>()];
         for y in 0..height {
             for x in 0..width {
-                let p = rgba.get_pixel(x as u32, y as u32).0;
+                let p = rgba
+                    .get_pixel(x.wrapping_as::<u32>(), y.wrapping_as::<u32>())
+                    .0;
                 if p[3] < EMPTY_ALPHA {
                     continue;
                 }
-                cells[(x + y * width) as usize] = u32::from(p[3]) << 24
+                cells[(x + y * width).wrapping_as::<usize>()] = u32::from(p[3]) << 24
                     | u32::from(p[0]) << 16
                     | u32::from(p[1]) << 8
                     | u32::from(p[2]);
@@ -118,7 +121,7 @@ impl CloudTexture {
         }
         let x = x.rem_euclid(self.width);
         let z = z.rem_euclid(self.height);
-        self.cells[(x + z * self.width) as usize]
+        self.cells[(x + z * self.width).wrapping_as::<usize>()]
     }
 
     fn empty_at(&self, x: i32, z: i32) -> bool {
@@ -158,18 +161,23 @@ pub struct CloudKey {
 }
 
 fn cell_of(texture: &CloudTexture, frame: &CloudFrame) -> (i32, i32, f32, f32) {
-    let offset =
-        (frame.game_time % (i64::from(texture.width) * TICKS_PER_CELL)) as f32 + frame.partial_tick;
+    let offset = (frame.game_time % (i64::from(texture.width) * TICKS_PER_CELL))
+        .nearest_as::<f32>()
+        + frame.partial_tick;
     let mut cloud_x = frame.camera.x + f64::from(offset * DRIFT);
     let mut cloud_z = frame.camera.z + f64::from(Z_BIAS);
     let tex_w = f64::from(texture.width) * f64::from(CELL_SIZE);
     let tex_h = f64::from(texture.height) * f64::from(CELL_SIZE);
     cloud_x -= (cloud_x / tex_w).floor() * tex_w;
     cloud_z -= (cloud_z / tex_h).floor() * tex_h;
-    let cell_x = (cloud_x / f64::from(CELL_SIZE)).floor() as i32;
-    let cell_z = (cloud_z / f64::from(CELL_SIZE)).floor() as i32;
-    let x_in_cell = (cloud_x - f64::from(cell_x) * f64::from(CELL_SIZE)) as f32;
-    let z_in_cell = (cloud_z - f64::from(cell_z) * f64::from(CELL_SIZE)) as f32;
+    let cell_x = (cloud_x / f64::from(CELL_SIZE))
+        .floor()
+        .saturating_as::<i32>();
+    let cell_z = (cloud_z / f64::from(CELL_SIZE))
+        .floor()
+        .saturating_as::<i32>();
+    let x_in_cell = (cloud_x - f64::from(cell_x) * f64::from(CELL_SIZE)).nearest_as::<f32>();
+    let z_in_cell = (cloud_z - f64::from(cell_z) * f64::from(CELL_SIZE)).nearest_as::<f32>();
     (cell_x, cell_z, x_in_cell, z_in_cell)
 }
 
@@ -227,15 +235,19 @@ fn build_with(
         return;
     }
     let radius_blocks = f32::from(frame.range_chunks) * 16.0;
-    let radius_cells = (radius_blocks / CELL_SIZE).ceil() as i32;
+    let radius_cells = (radius_blocks / CELL_SIZE).ceil().saturating_as::<i32>();
     let (cell_x, cell_z, x_in_cell, z_in_cell) = cell_of(texture, &frame);
     let (x_in_cell, z_in_cell) = if anchored {
         (0.0, 0.0)
     } else {
         (x_in_cell, z_in_cell)
     };
-    let relative_bottom = (f64::from(frame.bottom_y) - frame.camera.y) as f32;
-    let shift = if anchored { frame.camera.y as f32 } else { 0.0 };
+    let relative_bottom = (f64::from(frame.bottom_y) - frame.camera.y).nearest_as::<f32>();
+    let shift = if anchored {
+        frame.camera.y.nearest_as::<f32>()
+    } else {
+        0.0
+    };
     let cells = Cells {
         texture,
         cell: (cell_x, cell_z),
@@ -286,8 +298,8 @@ fn push_cell(out: &mut Vec<WorldVertex>, cells: &Cells, rel_x: i32, rel_z: i32) 
     if color == 0 {
         return;
     }
-    let x0 = rel_x as f32 * CELL_SIZE - x_in_cell;
-    let z0 = rel_z as f32 * CELL_SIZE - z_in_cell;
+    let x0 = rel_x.nearest_as::<f32>() * CELL_SIZE - x_in_cell;
+    let z0 = rel_z.nearest_as::<f32>() * CELL_SIZE - z_in_cell;
     let x1 = x0 + CELL_SIZE;
     let z1 = z0 + CELL_SIZE;
     let y0 = bottom + shift;

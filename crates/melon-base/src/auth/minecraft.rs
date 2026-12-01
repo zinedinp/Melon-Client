@@ -59,6 +59,10 @@ pub const MOJANG_SESSION: &str = "https://sessionserver.mojang.com";
 
 /// `MinecraftSessionService.joinServer`, on the session server under `session_base`: Mojang's,
 /// or another sign-in service's.
+///
+/// # Errors
+///
+/// When the session server can't be reached or refuses the join.
 pub fn join_server(
     session_base: &str,
     access_token: &str,

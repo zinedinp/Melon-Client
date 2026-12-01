@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use miraculix::cast::Cast;
 use pumpkin_data::{Block, BlockStateId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,7 +33,7 @@ static FLUIDS: LazyLock<Vec<u8>> = LazyLock::new(|| {
         for (level, state) in block.states.iter().enumerate() {
             let (amount, falling) = match level {
                 0 => (8, false),
-                1..=7 => (8 - level as u8, false),
+                1..=7 => (8 - level.wrapping_as::<u8>(), false),
                 _ => (8, true),
             };
             table[usize::from(state.id.as_u16())] = kind | amount | if falling { 0x80 } else { 0 };

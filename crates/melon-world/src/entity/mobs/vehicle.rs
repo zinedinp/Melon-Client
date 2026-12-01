@@ -10,6 +10,7 @@ use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, Rotation};
+use miraculix::cast::Cast;
 
 pub(crate) const MINECART_TEXTURE: &str = "minecraft:entity/minecart/minecart";
 
@@ -278,7 +279,7 @@ impl Shake {
         if self.hurt <= 0.0 {
             return 0.0;
         }
-        angle::sin(self.hurt) * self.hurt * self.damage / 10.0 * self.dir as f32
+        angle::sin(self.hurt) * self.hurt * self.damage / 10.0 * self.dir.nearest_as::<f32>()
     }
 }
 
@@ -338,7 +339,11 @@ pub fn minecart_block_matrix(root: Mat4, offset: i32, tnt_swell: Option<f32>) ->
     let mut m = root
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
         * Mat4::from_scale(Vec3::splat(0.75))
-        * Mat4::from_translation(Vec3::new(-0.5, (offset - 8) as f32 / 16.0, 0.5))
+        * Mat4::from_translation(Vec3::new(
+            -0.5,
+            (offset - 8).nearest_as::<f32>() / 16.0,
+            0.5,
+        ))
         * Mat4::rot_y_deg(90.0);
     if let Some(swell) = tnt_swell {
         m = m

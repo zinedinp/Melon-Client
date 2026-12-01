@@ -1,5 +1,6 @@
 //! How fast the player breaks blocks.
 
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::{EnchantmentsImpl, ToolImpl};
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{Block, BlockStateId};
@@ -84,14 +85,14 @@ impl Miner<'_> {
             speed += self.efficiency.unwrap_or_else(|| {
                 let level = enchantment_level(self.held, "minecraft:efficiency");
                 if level > 0 {
-                    (level * level + 1) as f32
+                    (level * level + 1).nearest_as::<f32>()
                 } else {
                     0.0
                 }
             });
         }
         if let Some(amplifier) = self.effects.dig_speed() {
-            speed *= 1.0 + (amplifier + 1) as f32 * 0.2;
+            speed *= 1.0 + (amplifier + 1).nearest_as::<f32>() * 0.2;
         }
         if let Some(amplifier) = self.effects.mining_fatigue {
             speed *= 0.3f32.powi(amplifier + 1);

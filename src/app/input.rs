@@ -15,6 +15,8 @@ use melon_base::platform::clipboard_text;
 use melon_gui::overlay::container_input::MouseButtonKind;
 use melon_gui::screen::{CursorKind, TextEvent};
 use melon_settings::input::InputBind;
+use melon_settings::input::InputToggle;
+use melon_settings::options::Toggle;
 
 /// What the window last said about input, and the cursor grab.
 pub(super) struct InputState {
@@ -218,7 +220,12 @@ impl RunningState {
             (&mut self.world, event)
         {
             let input = &self.env.config.input;
-            world.look(dx as f32, dy as f32, input.sensitivity, input.invert_y);
+            world.look(
+                dx as f32,
+                dy as f32,
+                input.sensitivity,
+                input.toggles.on(InputToggle::InvertY),
+            );
             self.input.last_input = Instant::now();
         }
     }
@@ -458,7 +465,7 @@ impl RunningState {
     /// world that nothing else covers.
     pub(super) fn pause_if_inactive(&mut self) {
         let now = Instant::now();
-        if self.input.focused || !self.env.config.pause_on_lost_focus {
+        if self.input.focused || !self.env.config.toggles.on(Toggle::PauseOnLostFocus) {
             self.input.last_active = now;
             return;
         }

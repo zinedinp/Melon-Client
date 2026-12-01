@@ -6,6 +6,7 @@ use super::{
 };
 use crate::item_model::KeyedStack;
 use melon_assets::text::StyledText;
+use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
 
 /// Player inventory portion of every vanilla container: 27 main + 9 hotbar.
@@ -284,7 +285,7 @@ impl OpenContainer {
         }
         let changed: Vec<i16> = (0..self.slots.len())
             .filter(|&i| !stacks_equal(&before[i], &self.slots[i]))
-            .map(|i| i as i16)
+            .map(|i| i.wrapping_as::<i16>())
             .collect();
         Click {
             slot,
@@ -344,7 +345,7 @@ impl OpenContainer {
         }
         let hotbar_start = n - 9;
         let target = match button {
-            0..=8 => hotbar_start + button as usize,
+            0..=8 => hotbar_start + button.wrapping_as::<usize>(),
             _ => return,
         };
         if index == target {
@@ -479,7 +480,7 @@ impl OpenContainer {
                 if drag.slots.is_empty() || carried.is_empty() {
                     return;
                 }
-                let n = drag.slots.len() as u8;
+                let n = drag.slots.len().wrapping_as::<u8>();
                 let each = match drag.kind {
                     0 => carried.item_count / n.max(1),
                     1 => 1,

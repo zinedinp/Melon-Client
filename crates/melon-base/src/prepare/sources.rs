@@ -14,6 +14,7 @@ pub struct Found {
 }
 
 /// Newest 26.3 jar we can see, official layout preferred (it has the index).
+#[must_use]
 pub fn scan(home: &Path) -> Option<Found> {
     let mut hits = Vec::new();
     hits.extend(beside_melon(home));
@@ -95,12 +96,10 @@ fn known_installs() -> Vec<Found> {
     let Some(home) = home else {
         return Vec::new();
     };
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"));
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+    let data =
+        std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
+    let config =
+        std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     let mut roots: Vec<(&str, PathBuf)> = vec![
         ("the official launcher", home.join(".minecraft")),
         (
@@ -224,6 +223,7 @@ fn newest_index(root: &Path) -> Option<PathBuf> {
 }
 
 /// A jar the player picked: look for an official `assets/` tree next to it.
+#[must_use]
 pub fn from_jar(jar: PathBuf) -> Found {
     let folder = jar.parent().unwrap_or(Path::new(".")).to_path_buf();
     let root = folder

@@ -2,6 +2,7 @@
 
 use super::{StyledText, TextStyle};
 use crate::text::font::{self, BASELINE_ASCENT, Font, GlyphKind, shadow_color};
+use melon_assets::text::Format;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 
@@ -43,7 +44,7 @@ pub fn width(font: &Font, text: &StyledText) -> f32 {
             let face = span.style.font.as_deref();
             span.text
                 .chars()
-                .map(|c| font.styled_advance_in(face, c, span.style.bold))
+                .map(|c| font.styled_advance_in(face, c, span.style.formats.on(Format::Bold)))
                 .sum::<f32>()
         })
         .sum()
@@ -95,15 +96,20 @@ fn draw_glyphs(
                         draw_list.push_rect(quad.texture, [pen, y - 1.0, 8.0, 8.0], quad.uv, color);
                     }
                 }
-                pen += 8.0 + if style.bold { 1.0 } else { 0.0 };
+                pen += 8.0
+                    + if style.formats.on(Format::Bold) {
+                        1.0
+                    } else {
+                        0.0
+                    };
                 continue;
             }
-            if style.obfuscated {
+            if style.formats.on(Format::Obfuscated) {
                 ch = paint.font.random_glyph_in(face, ch, &mut seed);
             }
             let glyph = paint.font.glyph_in(face, ch);
             let advance = paint.font.advance_in(face, ch)
-                + if style.bold {
+                + if style.formats.on(Format::Bold) {
                     glyph.map_or(1.0, |g| g.bold)
                 } else {
                     0.0
@@ -124,7 +130,7 @@ fn draw_glyphs(
                 let uv = [u0, v0, u1, v1];
                 let top = y + (BASELINE_ASCENT - ascent as f32);
                 let mut glyph_at = |dx: f32, dy: f32, color: [f32; 4]| {
-                    if style.italic {
+                    if style.formats.on(Format::Italic) {
                         let up = top - y;
                         draw_list.push_rect_sheared(
                             texture,
@@ -142,7 +148,7 @@ fn draw_glyphs(
                         );
                     }
                 };
-                let bold = if style.bold { 2 } else { 1 };
+                let bold = if style.formats.on(Format::Bold) { 2 } else { 1 };
                 if paint.shadow && shadow[3] > 0.0 {
                     for i in 0..bold {
                         glyph_at(glyph.shadow + i as f32 * glyph.bold, glyph.shadow, shadow);
@@ -173,10 +179,10 @@ fn draw_glyphs(
             } else {
                 0.0
             };
-            if style.strikethrough {
+            if style.formats.on(Format::Strikethrough) {
                 line(y + 3.5 + offset, color);
             }
-            if style.underlined {
+            if style.formats.on(Format::Underlined) {
                 line(y + 8.0 + offset, color);
             }
         }
@@ -194,7 +200,7 @@ pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
         .collect();
     let advance = |&(c, i): &(char, usize)| {
         let style = &text.spans[i].style;
-        font.styled_advance_in(style.font.as_deref(), c, style.bold)
+        font.styled_advance_in(style.font.as_deref(), c, style.formats.on(Format::Bold))
     };
     let mut lines = Vec::new();
     let mut start = 0;
@@ -254,7 +260,7 @@ pub fn style_at<'a>(font: &Font, text: &'a StyledText, x: f32) -> Option<&'a Tex
     for span in &text.spans {
         let face = span.style.font.as_deref();
         for c in span.text.chars() {
-            pen += font.styled_advance_in(face, c, span.style.bold);
+            pen += font.styled_advance_in(face, c, span.style.formats.on(Format::Bold));
             if x < pen {
                 return Some(&span.style);
             }

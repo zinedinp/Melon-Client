@@ -1099,7 +1099,7 @@ fn a_lead_ties_a_pig_to_the_player_and_lets_go() {
 #[test]
 #[ignore = "starts an integrated server"]
 fn a_click_boards_a_boat_and_sneaking_gets_off() {
-    use melon_net::play::game::PlayerInput;
+    use melon_net::play::game::{InputKey, PlayerInput};
     use melon_world::entity::kind::EntityKind;
     use melon_world::entity::ride::Steering;
     use melon_world::player::hands::Hand;
@@ -1136,10 +1136,9 @@ fn a_click_boards_a_boat_and_sneaking_gets_off() {
                 Steering::Carried
             }
         );
-        mobs.world.session.send_player_input(PlayerInput {
-            sneak: true,
-            ..Default::default()
-        });
+        mobs.world
+            .session
+            .send_player_input(PlayerInput::default().with(InputKey::Sneak, true));
         mobs.wait(&format!("off the {name}"), |e| e.own_vehicle().is_none());
         mobs.world.session.send_player_input(PlayerInput::default());
         mobs.world
@@ -1156,7 +1155,7 @@ fn a_click_boards_a_boat_and_sneaking_gets_off() {
 #[test]
 #[ignore = "starts an integrated server"]
 fn a_steered_boat_follows_its_client_until_it_jumps() {
-    use melon_net::play::game::PlayerInput;
+    use melon_net::play::game::{InputKey, PlayerInput};
     use melon_world::entity::kind::EntityKind;
     use melon_world::player::hands::Hand;
 
@@ -1192,10 +1191,9 @@ fn a_steered_boat_follows_its_client_until_it_jumps() {
     let back = mobs.vehicle_resets[0];
     assert!((back[0] - near[0]).abs() < 1e-3, "{back:?} {near:?}");
 
-    mobs.world.session.send_player_input(PlayerInput {
-        sneak: true,
-        ..Default::default()
-    });
+    mobs.world
+        .session
+        .send_player_input(PlayerInput::default().with(InputKey::Sneak, true));
     mobs.wait("off the boat, the paddles at rest", |e| {
         e.own_vehicle().is_none() && e.get(id).unwrap().appearance.paddles == (false, false)
     });

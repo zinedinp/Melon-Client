@@ -7,6 +7,7 @@ use crate::screens::options::{on_off_label, value_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_settings::input;
+use melon_settings::input::InputToggle;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +51,9 @@ impl ControlOption {
 
     fn apply_press(self, config: &mut Config) {
         match self {
-            Self::ToggleCrouch => config.input.toggle_crouch = !config.input.toggle_crouch,
-            Self::ToggleSprint => config.input.toggle_sprint = !config.input.toggle_sprint,
-            Self::AutoJump => config.input.auto_jump = !config.input.auto_jump,
+            Self::ToggleCrouch => config.input.toggles.flip(InputToggle::ToggleCrouch),
+            Self::ToggleSprint => config.input.toggles.flip(InputToggle::ToggleSprint),
+            Self::AutoJump => config.input.toggles.flip(InputToggle::AutoJump),
             _ => {}
         }
     }
@@ -61,9 +62,21 @@ impl ControlOption {
         match self {
             Self::MouseSettings => lang.get("options.mouse_settings").to_owned(),
             Self::KeyBinds => lang.get("controls.keybinds").to_owned(),
-            Self::ToggleCrouch => hold_toggle_label(lang, "key.sneak", config.input.toggle_crouch),
-            Self::ToggleSprint => hold_toggle_label(lang, "key.sprint", config.input.toggle_sprint),
-            Self::AutoJump => on_off_label(lang, "options.autoJump", config.input.auto_jump),
+            Self::ToggleCrouch => hold_toggle_label(
+                lang,
+                "key.sneak",
+                config.input.toggles.on(InputToggle::ToggleCrouch),
+            ),
+            Self::ToggleSprint => hold_toggle_label(
+                lang,
+                "key.sprint",
+                config.input.toggles.on(InputToggle::ToggleSprint),
+            ),
+            Self::AutoJump => on_off_label(
+                lang,
+                "options.autoJump",
+                config.input.toggles.on(InputToggle::AutoJump),
+            ),
             Self::SprintWindow => {
                 let value = if config.input.sprint_window == 0 {
                     lang.get("options.off").to_owned()

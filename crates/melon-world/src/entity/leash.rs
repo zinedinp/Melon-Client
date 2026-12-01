@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use crate::mesh::WorldVertex;
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `LeashFeatureRenderer.LEASH_RENDER_STEPS`.
 const STEPS: usize = 24;
@@ -73,9 +74,10 @@ impl Lead {
         };
         let start = self.start - origin;
         let pair = |k: usize, fudge: f32, backwards: bool| {
-            let progress = k as f32 / STEPS as f32;
-            let lerp =
-                |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * progress) as u8;
+            let progress = k.nearest_as::<f32>() / STEPS.nearest_as::<f32>();
+            let lerp = |a: u8, b: u8| {
+                (f32::from(a) + (f32::from(b) - f32::from(a)) * progress).saturating_as::<u8>()
+            };
             let light = [
                 lerp(self.start_light.0, self.end_light.0) * 16,
                 lerp(self.start_light.1, self.end_light.1) * 16,

@@ -19,6 +19,7 @@ pub struct ServerEntry {
 }
 
 /// The saved server at `address`, if there is one.
+#[must_use]
 pub fn find(game_dir: &Path, address: &str) -> Option<ServerEntry> {
     load(game_dir).into_iter().find(|s| s.ip == address)
 }
@@ -40,6 +41,7 @@ fn path(game_dir: &Path) -> PathBuf {
     game_dir.join("servers.json")
 }
 
+#[must_use]
 pub fn load(game_dir: &Path) -> Vec<ServerEntry> {
     melon_base::json_file::load(&path(game_dir)).unwrap_or_default()
 }

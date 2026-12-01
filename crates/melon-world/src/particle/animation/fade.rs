@@ -1,6 +1,7 @@
 //! What changes over a particle's life without moving it.
 
 use melon_core::math::angle::PI;
+use miraculix::cast::Cast;
 
 /// `getQuadSize(partial)`, by class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -29,8 +30,8 @@ pub enum SizeCurve {
 impl SizeCurve {
     /// The factor on `quad_size` at `age + partial` of `lifetime`.
     pub fn factor(self, age: i32, lifetime: i32, partial: f32) -> f32 {
-        let life = lifetime.max(1) as f32;
-        let s = (age as f32 + partial) / life;
+        let life = lifetime.max(1).nearest_as::<f32>();
+        let s = (age.nearest_as::<f32>() + partial) / life;
         match self {
             Self::Fixed => 1.0,
             Self::GrowIn => (s * 32.0).clamp(0.0, 1.0),
@@ -40,9 +41,11 @@ impl SizeCurve {
                 let rest = 1.0 - s;
                 1.0 - rest * rest
             }
-            Self::ReversePortal => 1.0 - (age as f32 + partial) / (life * 1.5),
+            Self::ReversePortal => 1.0 - (age.nearest_as::<f32>() + partial) / (life * 1.5),
             Self::Marker => 1.0,
-            Self::Flash => 7.1 * melon_core::math::sin((age as f32 + partial - 1.0) * 0.25 * PI),
+            Self::Flash => {
+                7.1 * melon_core::math::sin((age.nearest_as::<f32>() + partial - 1.0) * 0.25 * PI)
+            }
             Self::Shriek => (s * 0.75).clamp(0.0, 1.0),
         }
     }
@@ -69,9 +72,10 @@ pub enum Glow {
 impl Glow {
     /// The `[block, sky]` light of a particle in `world` light.
     pub fn light(self, world: [u8; 2], age: i32, lifetime: i32, partial: f32) -> [u8; 2] {
-        let s = ((age as f32 + partial) / lifetime.max(1) as f32).clamp(0.0, 1.0);
+        let s = ((age.nearest_as::<f32>() + partial) / lifetime.max(1).nearest_as::<f32>())
+            .clamp(0.0, 1.0);
         let emit = |amount: f32| {
-            let block = u16::from(world[0]) + (amount * 240.0) as u16;
+            let block = u16::from(world[0]) + (amount * 240.0).saturating_as::<u16>();
             [block.min(240) as u8, world[1]]
         };
         match self {
@@ -80,10 +84,16 @@ impl Glow {
             Self::Block => [240, world[1]],
             Self::Emission => emit(s),
             Self::EmissionQuartic => {
-                let b = (age as f32 / lifetime.max(1) as f32).clamp(0.0, 1.0);
+                let b =
+                    (age.nearest_as::<f32>() / lifetime.max(1).nearest_as::<f32>()).clamp(0.0, 1.0);
                 emit(b * b * b * b)
             }
-            Self::Firefly => [(255.0 * firefly_fade(s, 0.1, 0.3)).min(240.0) as u8, 0],
+            Self::Firefly => [
+                (255.0 * firefly_fade(s, 0.1, 0.3))
+                    .min(240.0)
+                    .saturating_as::<u8>(),
+                0,
+            ],
         }
     }
 }
@@ -125,7 +135,7 @@ impl LifetimeAlpha {
         if (self.start - self.end).abs() < 1.0e-5 {
             return self.start;
         }
-        let s = (age as f32 + partial) / lifetime.max(1) as f32;
+        let s = (age.nearest_as::<f32>() + partial) / lifetime.max(1).nearest_as::<f32>();
         let t = if (self.to - self.from).abs() < 1.0e-6 {
             0.0
         } else {

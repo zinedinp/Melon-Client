@@ -3,6 +3,7 @@
 use crate::game_mode::Abilities;
 use crate::physics::Aabb;
 use glam::DVec3;
+use miraculix::cast::Cast;
 
 mod attributes;
 mod block_effects;
@@ -318,7 +319,7 @@ impl PlayerState {
 
     /// The pose's eye height (`EntityDimensions.eyeHeight`).
     fn eye_height(&self) -> f32 {
-        self.base_eye_height() * self.scale() as f32
+        self.base_eye_height() * self.scale().nearest_as::<f32>()
     }
 
     fn base_eye_height(&self) -> f32 {

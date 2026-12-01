@@ -55,6 +55,7 @@ pub const TRANSLUCENT: [&str; 7] = [
 ];
 
 /// Whether gbuffers `name` is drawn after the deferred passes.
+#[must_use]
 pub fn translucent(name: &str) -> bool {
     TRANSLUCENT.contains(&name)
 }
@@ -92,6 +93,7 @@ impl Phase {
         Self::Final,
     ];
 
+    #[must_use]
     pub fn base(self) -> &'static str {
         match self {
             Self::Begin => "begin",

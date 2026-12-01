@@ -1,6 +1,7 @@
 //! `WorldCreationUiState.WorldTypeEntry`.
 
 use melon_core::cycle::Cycle;
+use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WorldType {
@@ -34,6 +35,7 @@ impl WorldType {
     ];
 
     /// The world preset's id under `minecraft:worldgen/world_preset`.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             WorldType::Default => "normal",
@@ -45,6 +47,7 @@ impl WorldType {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Self {
         Self::EXTENDED
             .into_iter()
@@ -53,6 +56,7 @@ impl WorldType {
     }
 
     /// `describePreset`: `generator.minecraft.<preset>`.
+    #[must_use]
     pub fn translation_key(self) -> &'static str {
         match self {
             WorldType::Default => "generator.minecraft.normal",
@@ -70,20 +74,27 @@ impl WorldType {
     }
 
     /// Whether the integrated server can generate it.
+    #[must_use]
     pub fn pumpkin_supported(self) -> bool {
         self == WorldType::Default
     }
 
     /// The list the World Type button steps through (`Alt` = extended).
+    #[must_use]
     pub fn list(alt: bool) -> &'static [WorldType] {
         if alt { &Self::EXTENDED } else { &Self::NORMAL }
     }
 
     /// The type `delta` places on, wrapping, in the list [`Self::list`] gives.
+    #[must_use]
     pub fn stepped(self, alt: bool, delta: isize) -> Self {
         let list = Self::list(alt);
-        let at = list.iter().position(|&t| t == self).unwrap_or(0) as isize;
-        list[(at + delta).rem_euclid(list.len() as isize) as usize]
+        let at = list
+            .iter()
+            .position(|&t| t == self)
+            .unwrap_or(0)
+            .wrapping_as::<isize>();
+        list[(at + delta).rem_euclid(list.len().wrapping_as::<isize>()) as usize]
     }
 }
 

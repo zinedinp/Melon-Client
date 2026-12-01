@@ -64,7 +64,8 @@ impl ChatInput {
         let style = if self.is_draft {
             TextStyle {
                 color: Some(colors::GRAY),
-                italic: true,
+                formats: melon_assets::text::Formats::default()
+                    .with(melon_assets::text::Format::Italic),
                 ..TextStyle::default()
             }
         } else {

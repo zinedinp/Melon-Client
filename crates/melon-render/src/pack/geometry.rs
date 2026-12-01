@@ -20,6 +20,7 @@ use super::format::Numeric;
 use super::prelude::DrawKind;
 use crate::RenderLayer;
 use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, PUSH_STAGES, mode_bias, mode_parts};
+use melon_shaderpack::ir::Switch;
 
 /// The first word of SPIR-V.
 const MAGIC: u32 = 0x0723_0203;
@@ -585,7 +586,7 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
     }
     let (cull, depth, blend) = mode_parts(key.mode);
     // `rain.depth=true`: rain and snow write depth.
-    let rain_depth = key.mode == Mode::Weather && build.pack.switches().rain_depth;
+    let rain_depth = key.mode == Mode::Weather && build.pack.switches().on(Switch::RainDepth);
     let depth = (depth.depth_test_enable != 0).then(|| DepthTest {
         write: depth.depth_write_enable != 0 || rain_depth,
         compare: forward(depth.depth_compare_op),

@@ -3,6 +3,7 @@
 use anyhow::Result;
 
 use melon_protocol::packet::Reader;
+use miraculix::cast::Cast;
 
 /// `ClientboundAddEntityPacket`. Angles are vanilla's, in degrees.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,7 +24,7 @@ pub struct AddEntity {
 
 /// `Mth.unpackDegrees`: a byte angle in degrees.
 pub(super) fn unpack_degrees(byte: u8) -> f32 {
-    f32::from(byte as i8) * 360.0 / 256.0
+    f32::from(byte.wrapping_as::<i8>()) * 360.0 / 256.0
 }
 
 pub(super) fn read_add_entity(r: &mut Reader<'_>) -> Result<AddEntity> {

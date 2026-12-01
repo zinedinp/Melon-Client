@@ -6,6 +6,8 @@
 use std::sync::OnceLock;
 
 use super::simd;
+#[cfg(any(test, not(any(target_arch = "x86_64", target_arch = "aarch64"))))]
+use miraculix::cast::Cast;
 
 /// `miraculix`'s `reduce` rungs in `available_tiers` order (scalar, SSE2,
 /// AVX, AVX2, AVX2 with FMA, AVX-512F) as `MELON_SIMD` ranks.
@@ -127,7 +129,7 @@ fn lerp_u8_scalar(a: &[u8], b: &[u8], num: u16, den: u16, out: &mut [u8]) {
     let (num, den) = (u32::from(num), u32::from(den));
     for ((&x, &y), o) in a.iter().zip(b).zip(out) {
         let sum = u32::from(x) * (den - num) + u32::from(y) * num;
-        *o = ((2 * sum + den) / (2 * den)) as u8;
+        *o = ((2 * sum + den) / (2 * den)).wrapping_as::<u8>();
     }
 }
 
@@ -198,23 +200,36 @@ mod tests {
 
     #[test]
     fn slice_ops_match_the_scalar_definitions() {
-        let a: Vec<f32> = (0..70).map(|i| i as f32 * 0.25 - 3.0).collect();
-        let b: Vec<f32> = (0..70).map(|i| 1.0 - i as f32 / 64.0).collect();
+        let a: Vec<f32> = (0..70)
+            .map(|i| i.nearest_as::<f32>() * 0.25 - 3.0)
+            .collect();
+        let b: Vec<f32> = (0..70)
+            .map(|i| 1.0 - i.nearest_as::<f32>() / 64.0)
+            .collect();
         let taps = [0.5, -0.25, 2.0];
         let mut out = vec![0.0; 68];
         sliding_dot(&a, &taps, &mut out);
-        assert!((0..68).all(|i| out[i] == a[i] * 0.5 - a[i + 1] * 0.25 + a[i + 2] * 2.0));
+        assert!(
+            (0..68)
+                .all(|i| out[i].to_bits()
+                    == (a[i] * 0.5 - a[i + 1] * 0.25 + a[i + 2] * 2.0).to_bits())
+        );
         let mut out = vec![0.0; 70];
         fmadd(&a, &b, &a, &mut out);
         assert!((0..70).all(|i| (out[i] - (a[i] * b[i] + a[i])).abs() < 1e-5));
         sub(&a, &b, &mut out);
-        assert!((0..70).all(|i| out[i] == a[i] - b[i]));
-        let x: Vec<u8> = (0..70).map(|i| (i * 37 % 256) as u8).collect();
-        let y: Vec<u8> = (0..70).map(|i| (255 - i * 11 % 256) as u8).collect();
+        assert!((0..70).all(|i| out[i].to_bits() == (a[i] - b[i]).to_bits()));
+        let x: Vec<u8> = (0..70)
+            .map(|i| (i * 37 % 256).wrapping_as::<u8>())
+            .collect();
+        let y: Vec<u8> = (0..70)
+            .map(|i| (255 - i * 11 % 256).wrapping_as::<u8>())
+            .collect();
         let mut out = vec![0; 70];
         lerp_u8(&x, &y, 333, 1000, &mut out);
-        let want =
-            |i: usize| ((u32::from(x[i]) * 1334 + u32::from(y[i]) * 666 + 1000) / 2000) as u8;
+        let want = |i: usize| {
+            ((u32::from(x[i]) * 1334 + u32::from(y[i]) * 666 + 1000) / 2000).wrapping_as::<u8>()
+        };
         assert!((0..70).all(|i| out[i] == want(i)));
     }
 
@@ -231,10 +246,18 @@ mod tests {
         use crate::util::xorshift::XorShift;
         let mut rng = XorShift(0x2545_F491_4F6C_DD1D);
         for len in [0, 1, 7, 15, 16, 17, 31, 33, 63, 65, 130] {
-            let a: Vec<u8> = (0..len).map(|_| rng.next_u64() as u8).collect();
-            let b: Vec<u8> = (0..len).map(|_| rng.next_u64() as u8).collect();
-            let signal: Vec<f32> = (0..len + 7).map(|_| rng.next_f64() as f32 - 0.5).collect();
-            let taps: Vec<f32> = (0..8).map(|_| rng.next_f64() as f32 - 0.5).collect();
+            let a: Vec<u8> = (0..len)
+                .map(|_| rng.next_u64().wrapping_as::<u8>())
+                .collect();
+            let b: Vec<u8> = (0..len)
+                .map(|_| rng.next_u64().wrapping_as::<u8>())
+                .collect();
+            let signal: Vec<f32> = (0..len + 7)
+                .map(|_| rng.next_f64().nearest_as::<f32>() - 0.5)
+                .collect();
+            let taps: Vec<f32> = (0..8)
+                .map(|_| rng.next_f64().nearest_as::<f32>() - 0.5)
+                .collect();
             for (num, den) in [(0, 1), (1, 1), (333, 1000), (1, 3), (32766, 32767)] {
                 let mut want = vec![0; len];
                 lerp_u8_scalar(&a, &b, num, den, &mut want);

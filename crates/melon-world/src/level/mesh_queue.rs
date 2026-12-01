@@ -17,6 +17,7 @@ use melon_core::math::{ChunkMap, SECTION_SIZE, SectionMap, section_coord};
 
 use super::mesher::{Job, Mesher};
 use super::{AROUND, LoadedChunk, MeshStats};
+use miraculix::cast::Cast;
 
 /// Chunks this close to the camera (squared, in chunks) are meshed without waiting for their
 /// neighbours.
@@ -112,7 +113,7 @@ impl MeshQueue {
     /// A chunk of `sections` sections arrived: each needs its first mesh.
     pub(super) fn added(&mut self, key: (i32, i32), sections: usize) {
         self.arrivals += 1;
-        for s in 0..sections as i32 {
+        for s in 0..sections.wrapping_as::<i32>() {
             self.versions.insert((key.0, s, key.1), Versions::default());
         }
         self.queue_column(key);
@@ -477,7 +478,10 @@ fn distance_sq((x, s, z): SectionPos, eye: IVec3, min_y: i32) -> i64 {
 /// The chunk at `key` and the eight around it.
 fn neighborhood_of(chunks: &Chunks, key: (i32, i32)) -> [Option<Arc<Chunk>>; 9] {
     std::array::from_fn(|i| {
-        let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
+        let (dx, dz) = (
+            i.wrapping_as::<i32>() % 3 - 1,
+            i.wrapping_as::<i32>() / 3 - 1,
+        );
         chunks
             .get(&(key.0 + dx, key.1 + dz))
             .map(|c| Arc::clone(&c.chunk))

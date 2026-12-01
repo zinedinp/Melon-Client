@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::directives::ALIASES;
+use miraculix::cast::Cast;
 
 /// A sampler's resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -35,12 +36,13 @@ fn numbered(name: &str, prefix: &str, count: u32) -> Option<u32> {
 /// The resource the sampler `name` reads (as the translator names it:
 /// `texture` is `_m_u_texture`). `watershadow` is whether the pack
 /// samples `watershadow`, which makes `shadow` the map without water.
+#[must_use]
 pub fn source(name: &str, watershadow: bool) -> Source {
     if let Some(n) = numbered(name, "colortex", 16) {
         return Source::ColorTex(n);
     }
     if let Some(at) = ALIASES.iter().position(|a| *a == name) {
-        return Source::ColorTex(at as u32);
+        return Source::ColorTex(at.wrapping_as::<u32>());
     }
     if let Some(n) = numbered(name, "depthtex", 3) {
         return Source::DepthTex(n);

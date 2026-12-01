@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::i18n::Lang;
 use melon_protocol::component::{ClickEvent, Component, Contents, HoverEvent, ObjectInfo, Style};
+use miraculix::cast::Cast;
 
 /// The font a run without one of its own is drawn in.
 pub const DEFAULT_FONT: &str = "minecraft:default";
@@ -15,18 +16,20 @@ pub const SPRITE_FIRST: char = '\u{E000}';
 pub const SPRITE_COUNT: usize = 256;
 
 /// Which sprite a placeholder character stands for.
+#[must_use]
 pub fn sprite_index(c: char) -> Option<usize> {
     let offset = (c as usize).checked_sub(SPRITE_FIRST as usize)?;
     (offset < SPRITE_COUNT).then_some(offset)
 }
 
 /// The placeholder character for sprite `index`.
+#[must_use]
 pub fn sprite_char(index: usize) -> Option<char> {
     char::from_u32(
         SPRITE_FIRST as u32
             + u32::try_from(index)
                 .ok()
-                .filter(|i| *i < SPRITE_COUNT as u32)?,
+                .filter(|i| *i < SPRITE_COUNT.wrapping_as::<u32>())?,
     )
 }
 
@@ -59,22 +62,19 @@ pub fn apply_code(style: &mut TextStyle, code: char, base: &TextStyle) {
                 color: Some(rgb(FORMATTING_COLORS[index])),
                 ..base.clone()
             };
-            style.bold = false;
-            style.italic = false;
-            style.underlined = false;
-            style.strikethrough = false;
-            style.obfuscated = false;
+            style.formats = Formats::default();
         }
-        'k' => style.obfuscated = true,
-        'l' => style.bold = true,
-        'm' => style.strikethrough = true,
-        'n' => style.underlined = true,
-        'o' => style.italic = true,
+        'k' => style.formats.set(Format::Obfuscated, true),
+        'l' => style.formats.set(Format::Bold, true),
+        'm' => style.formats.set(Format::Strikethrough, true),
+        'n' => style.formats.set(Format::Underlined, true),
+        'o' => style.formats.set(Format::Italic, true),
         'r' => *style = base.clone(),
         _ => {}
     }
 }
 
+#[must_use]
 pub fn rgb(color: [u8; 3]) -> [f32; 3] {
     color.map(|c| f32::from(c) / 255.0)
 }
@@ -108,16 +108,66 @@ pub enum Hover {
     Entity(StyledText),
 }
 
+/// `ChatFormatting`'s style codes: `§l`, `§o`, `§n`, `§m`, `§k`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Bold,
+    Italic,
+    Underlined,
+    Strikethrough,
+    Obfuscated,
+}
+
+impl Format {
+    pub const ALL: [Self; 5] = [
+        Self::Bold,
+        Self::Italic,
+        Self::Underlined,
+        Self::Strikethrough,
+        Self::Obfuscated,
+    ];
+
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// Which [`Format`]s a run has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Formats(u8);
+
+impl Formats {
+    #[must_use]
+    pub const fn on(self, format: Format) -> bool {
+        self.0 & format.bit() != 0
+    }
+
+    pub fn set(&mut self, format: Format, on: bool) {
+        if on {
+            self.0 |= format.bit();
+        } else {
+            self.0 &= !format.bit();
+        }
+    }
+
+    pub fn flip(&mut self, format: Format) {
+        self.0 ^= format.bit();
+    }
+
+    /// These with `format` on.
+    #[must_use]
+    pub const fn with(self, format: Format) -> Self {
+        Self(self.0 | format.bit())
+    }
+}
+
 /// One run's look and events (`Style`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextStyle {
     /// `None`: the colour the text is drawn in.
     pub color: Option<[f32; 3]>,
-    pub bold: bool,
-    pub italic: bool,
-    pub underlined: bool,
-    pub strikethrough: bool,
-    pub obfuscated: bool,
+    /// Bold, italic, underlined, struck through, obfuscated.
+    pub formats: Formats,
     /// `Style.shadowColor`.
     pub shadow_color: Option<[f32; 4]>,
     /// `Style.font`: the font the run is drawn in, `None` for the default.
@@ -134,6 +184,7 @@ pub struct TextStyle {
 pub const OBJECT_CHAR: char = '\u{FFFC}';
 
 impl TextStyle {
+    #[must_use]
     pub fn colored(color: [f32; 3]) -> Self {
         Self {
             color: Some(color),
@@ -147,12 +198,17 @@ impl TextStyle {
         if let Some(color) = style.color {
             out.color = Some(color.rgb());
         }
-        let flag = |own: Option<bool>, inherited: bool| own.unwrap_or(inherited);
-        out.bold = flag(style.bold, out.bold);
-        out.italic = flag(style.italic, out.italic);
-        out.underlined = flag(style.underlined, out.underlined);
-        out.strikethrough = flag(style.strikethrough, out.strikethrough);
-        out.obfuscated = flag(style.obfuscated, out.obfuscated);
+        for (format, own) in [
+            (Format::Bold, style.bold),
+            (Format::Italic, style.italic),
+            (Format::Underlined, style.underlined),
+            (Format::Strikethrough, style.strikethrough),
+            (Format::Obfuscated, style.obfuscated),
+        ] {
+            if let Some(on) = own {
+                out.formats.set(format, on);
+            }
+        }
         if let Some(c) = style.shadow_color {
             out.shadow_color = Some(c.map(|v| f32::from(v) / 255.0));
         }
@@ -215,22 +271,26 @@ impl From<String> for StyledText {
 
 impl StyledText {
     /// Unstyled text.
+    #[must_use]
     pub fn plain(text: &str) -> Self {
         Self::formatted(text)
     }
 
     /// Text in `color`; its `§` codes override it, `§r` returns to it.
+    #[must_use]
     pub fn colored(text: &str, color: [f32; 3]) -> Self {
         let mut out = Self::default();
         out.push_formatted(text, &TextStyle::colored(color));
         out
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.spans.iter().all(|s| s.text.is_empty())
     }
 
     /// `Component.getString`: the text without its styles.
+    #[must_use]
     pub fn to_plain(&self) -> String {
         let mut out = String::new();
         for span in &self.spans {
@@ -270,6 +330,7 @@ impl StyledText {
     }
 
     /// `Component.withStyle` for all runs that don't set their own colour.
+    #[must_use]
     pub fn with_default_color(mut self, color: [f32; 3]) -> Self {
         for span in &mut self.spans {
             span.style.color.get_or_insert(color);
@@ -295,6 +356,7 @@ impl StyledText {
         self.push(&run, &style);
     }
 
+    #[must_use]
     pub fn formatted(text: &str) -> Self {
         let mut out = Self::default();
         out.push_formatted(text, &TextStyle::default());
@@ -302,6 +364,7 @@ impl StyledText {
     }
 
     /// A component, translated with `lang`.
+    #[must_use]
     pub fn from_component(component: &Component, lang: &Lang) -> Self {
         let mut out = Self::default();
         out.push_base(component, &TextStyle::default(), lang);
@@ -437,7 +500,7 @@ mod tests {
         let text = StyledText::formatted("a§cb§lc§rd");
         assert_eq!(text.spans.len(), 4);
         assert_eq!(text.spans[1].style.color, Some(rgb([255, 85, 85])));
-        assert!(text.spans[2].style.bold);
+        assert!(text.spans[2].style.formats.on(Format::Bold));
         assert_eq!(text.spans[2].style.color, Some(rgb([255, 85, 85])));
         assert_eq!(text.spans[3].style, TextStyle::default());
         assert_eq!(text.to_plain(), "abcd");
@@ -489,6 +552,6 @@ mod tests {
         assert_eq!(text.spans[1].text, "\u{FFFC}");
         assert!(text.spans[0].style.sprite.is_none());
         assert!(text.spans[1].style.sprite.is_some());
-        assert!(text.spans[1].style.bold);
+        assert!(text.spans[1].style.formats.on(Format::Bold));
     }
 }

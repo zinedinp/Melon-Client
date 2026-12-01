@@ -20,6 +20,11 @@ pub struct ShaderPack {
 }
 
 impl ShaderPack {
+    /// Opens the shader pack at `path` (folder or zip).
+    ///
+    /// # Errors
+    ///
+    /// As [`PackSource::open`].
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let source = PackSource::open(path)?;
         let list = crate::options::shader_files(&source);
@@ -32,6 +37,7 @@ impl ShaderPack {
     }
 
     /// The loader's macros and the options' under `values`.
+    #[must_use]
     pub fn defines(&self, values: &Values) -> Defines {
         let mut defines = Defines::default();
         crate::macros::standard(&mut defines);
@@ -42,6 +48,7 @@ impl ShaderPack {
     }
 
     /// `name` with the options under `values` written into it.
+    #[must_use]
     pub fn file(&self, name: &str, values: &Values) -> Option<String> {
         let text = match self.files.get(name) {
             Some(text) => text.clone(),
@@ -65,6 +72,10 @@ impl ShaderPack {
 
     /// The properties file `name` (`shaders/shaders.properties`) under
     /// `values`, `None` if the pack has none.
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be read or parsed.
     pub fn properties(&self, name: &str, values: &Values) -> anyhow::Result<Option<Properties>> {
         let Some(text) = self.source.read_text(name) else {
             return Ok(None);
@@ -73,6 +84,10 @@ impl ShaderPack {
     }
 
     /// The block, entity and item ids under `values`.
+    ///
+    /// # Errors
+    ///
+    /// When one of the files can't be read or parsed.
     pub fn ids(&self, values: &Values) -> anyhow::Result<Ids> {
         let blocks = self.properties("shaders/block.properties", values)?;
         let entities = self.properties("shaders/entity.properties", values)?;

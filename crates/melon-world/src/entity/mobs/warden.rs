@@ -7,6 +7,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, HALF_PI, PI};
+use miraculix::cast::Cast;
 
 /// Animation slots (`PoseInput::anim`).
 pub(crate) const EMERGE: usize = 0;
@@ -273,12 +274,12 @@ impl WardenClock {
 }
 
 fn lerp(partial: f32, (old, now): (i32, i32)) -> f32 {
-    old as f32 + partial * (now - old) as f32
+    old.nearest_as::<f32>() + partial * (now - old).nearest_as::<f32>()
 }
 
 /// `getHeartBeatDelay`: 40 ticks, down to 10 at `AngerLevel.ANGRY` (80).
 fn heart_beat_delay(anger: i32) -> i32 {
-    40 - ((anger as f32 / 80.0).clamp(0.0, 1.0) * 30.0).floor() as i32
+    40 - ((anger.nearest_as::<f32>() / 80.0).clamp(0.0, 1.0) * 30.0).floor() as i32
 }
 
 /// `WardenModel.createTendrilsLayer`.

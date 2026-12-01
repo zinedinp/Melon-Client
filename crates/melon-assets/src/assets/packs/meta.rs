@@ -1,5 +1,6 @@
 //! `pack.mcmeta`.
 
+use miraculix::cast::Cast;
 use regex::Regex;
 use serde_json::Value;
 
@@ -30,6 +31,7 @@ impl Compatibility {
     }
 
     /// `pack.incompatible.<key>`, and `pack.incompatible.confirm.<key>`.
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::TooOld => "old",
@@ -69,6 +71,7 @@ impl PackMeta {
     }
 
     /// `None` without a `pack` section, as vanilla skips such a pack.
+    #[must_use]
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let json: Value = serde_json::from_slice(strip_bom(bytes)).ok()?;
         let pack = json.get("pack")?.as_object()?;
@@ -78,20 +81,16 @@ impl PackMeta {
             .unwrap_or(Value::String(String::new()));
         let overlays = json["overlays"]["entries"]
             .as_array()
-            .map(|entries| entries.iter().filter_map(overlay).collect())
-            .unwrap_or_default();
-        let filter = json["filter"]["block"]
-            .as_array()
-            .map(|rules| {
-                rules
-                    .iter()
-                    .map(|rule| FilterRule {
-                        namespace: rule["namespace"].as_str().and_then(|p| Regex::new(p).ok()),
-                        path: rule["path"].as_str().and_then(|p| Regex::new(p).ok()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+            .map_or_default(|entries| entries.iter().filter_map(overlay).collect());
+        let filter = json["filter"]["block"].as_array().map_or_default(|rules| {
+            rules
+                .iter()
+                .map(|rule| FilterRule {
+                    namespace: rule["namespace"].as_str().and_then(|p| Regex::new(p).ok()),
+                    path: rule["path"].as_str().and_then(|p| Regex::new(p).ok()),
+                })
+                .collect()
+        });
         Some(Self {
             description,
             formats: pack_formats(pack),
@@ -100,6 +99,7 @@ impl PackMeta {
         })
     }
 
+    #[must_use]
     pub fn compatibility(&self) -> Compatibility {
         Compatibility::for_range(self.formats)
     }
@@ -114,6 +114,7 @@ impl PackMeta {
     }
 
     /// Whether this pack hides `namespace:path` of the packs below it.
+    #[must_use]
     pub fn filters(&self, namespace: &str, path: &str) -> bool {
         self.filters_namespace(namespace)
             && self
@@ -132,6 +133,7 @@ impl PackMeta {
 }
 
 /// UTF-8 files saved by some editors start with a byte order mark.
+#[must_use]
 pub fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
@@ -147,7 +149,7 @@ fn pack_formats(pack: &serde_json::Map<String, Value>) -> Option<(Format, Format
     if let Some((min, max)) = pack.get("supported_formats").and_then(int_range) {
         return Some(((min, 0), (max, u32::MAX)));
     }
-    let single = pack.get("pack_format")?.as_u64()? as u32;
+    let single = (pack.get("pack_format")?.as_u64()?).wrapping_as::<u32>();
     Some(((single, 0), (single, u32::MAX)))
 }
 
@@ -160,15 +162,14 @@ fn overlay(entry: &Value) -> Option<(String, (Format, Format))> {
     if !valid {
         return None;
     }
-    let range = match (
+    let range = if let (Some(min), Some(max)) = (
         entry.get("min_format").and_then(|v| format(v, 0)),
         entry.get("max_format").and_then(|v| format(v, u32::MAX)),
     ) {
-        (Some(min), Some(max)) => (min, max),
-        _ => {
-            let (min, max) = entry.get("formats").and_then(int_range)?;
-            ((min, 0), (max, u32::MAX))
-        }
+        (min, max)
+    } else {
+        let (min, max) = entry.get("formats").and_then(int_range)?;
+        ((min, 0), (max, u32::MAX))
     };
     Some((directory.to_owned(), range))
 }

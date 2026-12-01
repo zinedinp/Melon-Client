@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use crate::java_random::JavaRandom;
 use crate::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 const TABLE: usize = 32;
 const HALF: i32 = 16;
@@ -93,14 +94,16 @@ impl Prepared {
         let (u_offset, v_offset, snow) = match self.fall {
             Fall::Rain { tick_offset, speed } => {
                 let texture_offset =
-                    -(ticks as f32 + tick_offset as f32 + partial_tick) / 32.0 * speed;
+                    -(ticks.nearest_as::<f32>() + tick_offset.nearest_as::<f32>() + partial_tick)
+                        / 32.0
+                        * speed;
                 (0.0, texture_offset % 32.0, false)
             }
             Fall::Snow { a, b, c, d } => {
-                let time = ticks as f32 + partial_tick;
+                let time = ticks.nearest_as::<f32>() + partial_tick;
                 let u = a + time * 0.01 * b;
                 let v = c + time * d * 0.001;
-                let v_offset = -((game_time & 511) as f32 + partial_tick) / 512.0;
+                let v_offset = -((game_time & 511).nearest_as::<f32>() + partial_tick) / 512.0;
                 (u, v_offset + v, true)
             }
         };
@@ -131,9 +134,9 @@ pub fn prepare(query: &WeatherQuery<'_>) -> Vec<Prepared> {
     if query.radius <= 0 {
         return Vec::new();
     }
-    let cam_x = query.camera.x.floor() as i32;
-    let cam_y = query.camera.y.floor() as i32;
-    let cam_z = query.camera.z.floor() as i32;
+    let cam_x = query.camera.x.floor().saturating_as::<i32>();
+    let cam_y = query.camera.y.floor().saturating_as::<i32>();
+    let cam_z = query.camera.z.floor().saturating_as::<i32>();
     let r = query.radius;
     let mut out = Vec::new();
     for z in (cam_z - r)..=(cam_z + r) {
@@ -161,12 +164,16 @@ pub fn prepare(query: &WeatherQuery<'_>) -> Vec<Prepared> {
                     sky,
                 ),
                 Precipitation::Snow => {
-                    let a = rng.next_double() as f32;
-                    let b = rng.next_gaussian() as f32;
-                    let c = rng.next_double() as f32;
-                    let d = rng.next_gaussian() as f32;
-                    let block = ((i32::from(block) * 3 + 15) / 4).clamp(0, 15) as u8;
-                    let sky = ((i32::from(sky) * 3 + 15) / 4).clamp(0, 15) as u8;
+                    let a = rng.next_double().nearest_as::<f32>();
+                    let b = rng.next_gaussian().nearest_as::<f32>();
+                    let c = rng.next_double().nearest_as::<f32>();
+                    let d = rng.next_gaussian().nearest_as::<f32>();
+                    let block = ((i32::from(block) * 3 + 15) / 4)
+                        .clamp(0, 15)
+                        .wrapping_as::<u8>();
+                    let sky = ((i32::from(sky) * 3 + 15) / 4)
+                        .clamp(0, 15)
+                        .wrapping_as::<u8>();
                     (Fall::Snow { a, b, c, d }, block, sky)
                 }
                 Precipitation::None => continue,
@@ -260,13 +267,13 @@ pub fn streaks(image: &image::RgbaImage) -> Vec<Streak> {
 /// width, `light` the corner (`0..4`) and the copy.
 pub fn template(streaks: &[Streak], width: u32, height: u32) -> Vec<WorldVertex> {
     let mut out = Vec::with_capacity(streaks.len() * 8);
-    let (w, h) = (width as f32, height as f32);
+    let (w, h) = (width.nearest_as::<f32>(), height.nearest_as::<f32>());
     for copy in 0..2 {
         for streak in streaks {
             let pos = [
-                streak.column as f32,
-                streak.top as f32 / h,
-                streak.bottom as f32 / h,
+                streak.column.nearest_as::<f32>(),
+                streak.top.nearest_as::<f32>() / h,
+                streak.bottom.nearest_as::<f32>() / h,
             ];
             for corner in 0..4 {
                 let mut v = WorldVertex::new(pos, [1.0 / w, 0.0], [1.0; 3]);
@@ -308,17 +315,17 @@ pub fn pieces(
     if radius <= 0 {
         return (rain, snow);
     }
-    let radius_sq = (radius * radius) as f32;
-    let cam_x = camera.x.floor() as i32;
-    let cam_z = camera.z.floor() as i32;
+    let radius_sq = (radius * radius).nearest_as::<f32>();
+    let cam_x = camera.x.floor().saturating_as::<i32>();
+    let cam_z = camera.z.floor().saturating_as::<i32>();
     let sizes = column_sizes();
     // Most columns share their light: each pair sampled once.
     let mut lit = [None; 256];
     for column in columns {
-        let relative_x = (f64::from(column.x) + 0.5 - camera.x) as f32;
-        let relative_z = (f64::from(column.z) + 0.5 - camera.z) as f32;
-        let y1 = (f64::from(column.top_y) - camera.y) as f32;
-        let y0 = (f64::from(column.bottom_y) - camera.y) as f32;
+        let relative_x = (f64::from(column.x) + 0.5 - camera.x).nearest_as::<f32>();
+        let relative_z = (f64::from(column.z) + 0.5 - camera.z).nearest_as::<f32>();
+        let y1 = (f64::from(column.top_y) - camera.y).nearest_as::<f32>();
+        let y0 = (f64::from(column.bottom_y) - camera.y).nearest_as::<f32>();
         let min = glam::Vec3::new(relative_x - 1.0, y0, relative_z - 1.0);
         let max = glam::Vec3::new(relative_x + 1.0, y1, relative_z + 1.0);
         if !sees(min, max) {
@@ -328,11 +335,12 @@ pub fn pieces(
         let max_alpha = if column.snow { 0.8 } else { 1.0 };
         let t = (dist_sq / radius_sq).min(1.0);
         let alpha = (max_alpha + (0.5 - max_alpha) * t) * intensity;
-        let idx = ((column.z - cam_z + HALF) * TABLE as i32 + (column.x - cam_x + HALF)) as usize;
+        let idx = ((column.z - cam_z + HALF) * TABLE.wrapping_as::<i32>()
+            + (column.x - cam_x + HALF)) as usize;
         let (half_x, half_z) = sizes.get(idx).copied().unwrap_or((0.5, 0.0));
         // `v` grows downwards: `v0` at the top, `v1` at the bottom.
-        let v0 = column.bottom_y as f32 * 0.25 + column.v_offset;
-        let v1 = column.top_y as f32 * 0.25 + column.v_offset;
+        let v0 = column.bottom_y.nearest_as::<f32>() * 0.25 + column.v_offset;
+        let v1 = column.top_y.nearest_as::<f32>() * 0.25 + column.v_offset;
         let pair = usize::from(column.block_light & 15) | usize::from(column.sky_light & 15) << 4;
         let [lr, lg, lb] = *lit[pair].get_or_insert_with(|| {
             crate::lightmap::sample(column.block_light, column.sky_light, lightmap)
@@ -348,8 +356,12 @@ pub fn pieces(
         // Repeat `k` holds `v` in `k..k + 1`, 4 blocks of the column each.
         // (Culling each piece as well halved the vertices but not the GPU
         // time, and cost more CPU than the whole column test.)
-        for k in v0.floor() as i32..v1.ceil() as i32 {
-            let span = WorldVertex::new([y1, column.u_offset, v0], [k as f32, 0.0], [1.0; 3]);
+        for k in v0.floor().saturating_as::<i32>()..v1.ceil().saturating_as::<i32>() {
+            let span = WorldVertex::new(
+                [y1, column.u_offset, v0],
+                [k.nearest_as::<f32>(), 0.0],
+                [1.0; 3],
+            );
             out.vertices.extend([place, span]);
         }
         out.wraps |= column.u_offset.fract() != 0.0;
@@ -363,8 +375,8 @@ fn column_sizes() -> &'static [(f32, f32); TABLE * TABLE] {
         let mut out = [(0.0, 0.0); TABLE * TABLE];
         for z in 0..TABLE {
             for x in 0..TABLE {
-                let dx = x as f32 - 16.0;
-                let dz = z as f32 - 16.0;
+                let dx = x.nearest_as::<f32>() - 16.0;
+                let dz = z.nearest_as::<f32>() - 16.0;
                 let len = (dx * dx + dz * dz).sqrt().max(1e-6);
                 out[z * TABLE + x] = ((-dz / len) * 0.5, (dx / len) * 0.5);
             }

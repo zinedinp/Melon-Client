@@ -16,6 +16,7 @@ use crate::texture_animation;
 use crate::transparency::{AlphaMap, AlphaRule};
 use crate::{block_entity, geometry, model_part};
 use melon_core::math::angle::{self, DEG_TO_RAD, HALF_PI, PI, Rotation};
+use miraculix::cast::Cast;
 
 mod key;
 
@@ -64,7 +65,7 @@ fn count_cuts(model: &Value, max_stack: i32, out: &mut Vec<i32>) {
                 let (unit, scale) = count_unit(model, max_stack);
                 for entry in entries {
                     if let Some(threshold) = entry["threshold"].as_f64() {
-                        out.push((threshold / scale * unit).ceil() as i32);
+                        out.push((threshold / scale * unit).ceil().saturating_as::<i32>());
                     }
                 }
             }
@@ -97,8 +98,12 @@ pub fn potion_color(stack: &ItemStack) -> Option<[u8; 3]> {
     use pumpkin_data::data_component_impl::PotionContentsImpl;
     let contents = stack.get_data_component::<PotionContentsImpl>()?;
     if let Some(color) = contents.custom_color {
-        let color = color as u32;
-        return Some([(color >> 16) as u8, (color >> 8) as u8, color as u8]);
+        let color = color.wrapping_as::<u32>();
+        return Some([
+            (color >> 16).wrapping_as::<u8>(),
+            (color >> 8).wrapping_as::<u8>(),
+            color.wrapping_as::<u8>(),
+        ]);
     }
     let potion = contents
         .potion_id
@@ -110,14 +115,20 @@ pub fn potion_color(stack: &ItemStack) -> Option<[u8; 3]> {
         .iter()
         .filter(|e| e.show_icon || e.show_particles)
     {
-        let color = effect.effect_type.color as u32;
+        let color = effect.effect_type.color.wrapping_as::<u32>();
         let amplifier = u32::from(effect.amplifier) + 1;
         r += amplifier * ((color >> 16) & 255);
         g += amplifier * ((color >> 8) & 255);
         b += amplifier * (color & 255);
         weight += amplifier;
     }
-    (weight > 0).then(|| [(r / weight) as u8, (g / weight) as u8, (b / weight) as u8])
+    (weight > 0).then(|| {
+        [
+            (r / weight).wrapping_as::<u8>(),
+            (g / weight).wrapping_as::<u8>(),
+            (b / weight).wrapping_as::<u8>(),
+        ]
+    })
 }
 
 /// One thing an item definition draws in a GUI slot (`ItemModel.Unbaked`).
@@ -733,7 +744,7 @@ fn animate_packed(
     };
     for (i, &start) in starts.iter().enumerate() {
         let end = starts.get(i + 1).copied().unwrap_or(period);
-        let time = (end - start) as u32;
+        let time = (end - start).wrapping_as::<u32>();
         if i > 0 {
             textures.set_tick(start);
             let (image, _) = pack_textures(quads, textures)?;
@@ -776,9 +787,16 @@ fn pack_textures(
     let mut x = 0;
     for (id, image) in images {
         image::imageops::replace(&mut packed, &image, i64::from(x), 0);
-        let size = Vec2::new(image.width() as f32, image.height() as f32);
-        let whole = Vec2::new(width as f32, height as f32);
-        places.push((id, Vec2::new(x as f32, 0.0) / whole, size / whole));
+        let size = Vec2::new(
+            image.width().nearest_as::<f32>(),
+            image.height().nearest_as::<f32>(),
+        );
+        let whole = Vec2::new(width.nearest_as::<f32>(), height.nearest_as::<f32>());
+        places.push((
+            id,
+            Vec2::new(x.nearest_as::<f32>(), 0.0) / whole,
+            size / whole,
+        ));
         x += image.width();
     }
     Some((packed, places))
@@ -1001,7 +1019,7 @@ fn trim_namespace(id: &str) -> &str {
 
 /// A property's `index` (default 0).
 fn index_of(model: &Value) -> usize {
-    model["index"].as_u64().unwrap_or(0) as usize
+    model["index"].as_u64().unwrap_or(0).wrapping_as::<usize>()
 }
 
 /// Whether a `select` case's `when` (one value or a list) has `value`.
@@ -1056,7 +1074,7 @@ fn transformation(value: &Value) -> Mat4 {
         let numbers: Vec<f32> = rows
             .iter()
             .filter_map(|n| n.as_f64())
-            .map(|n| n as f32)
+            .map(|n| n.nearest_as::<f32>())
             .collect();
         return match <[f32; 16]>::try_from(numbers) {
             Ok(rows) => Mat4::from_cols_array(&rows).transpose(),
@@ -1070,14 +1088,15 @@ fn transformation(value: &Value) -> Mat4 {
         if let Some([x, y, z, w]) = value
             .as_array()
             .and_then(|a| <[Value; 4]>::try_from(a.clone()).ok())
-            .map(|a| a.map(|n| n.as_f64().unwrap_or(0.0) as f32))
+            .map(|a| a.map(|n| n.as_f64().unwrap_or(0.0).nearest_as::<f32>()))
         {
             return Quat::from_xyzw(x, y, z, w).normalize();
         }
         match (vec3(&value["axis"]), value["angle"].as_f64()) {
-            (Some(axis), Some(angle)) => {
-                angle::axis_angle(axis.normalize_or_zero(), angle as f32 * DEG_TO_RAD)
-            }
+            (Some(axis), Some(angle)) => angle::axis_angle(
+                axis.normalize_or_zero(),
+                angle.nearest_as::<f32>() * DEG_TO_RAD,
+            ),
             _ => Quat::IDENTITY,
         }
     };
@@ -1109,8 +1128,12 @@ fn tint_color(source: &Value, variant: Option<&Variant>) -> [u8; 3] {
     };
     match argb {
         Some(argb) => {
-            let argb = argb as u32;
-            [(argb >> 16) as u8, (argb >> 8) as u8, argb as u8]
+            let argb = argb.wrapping_as::<u32>();
+            [
+                (argb >> 16).wrapping_as::<u8>(),
+                (argb >> 8).wrapping_as::<u8>(),
+                argb.wrapping_as::<u8>(),
+            ]
         }
         None => [255, 255, 255],
     }
@@ -1273,21 +1296,27 @@ fn extruded_elements(model: &Model, textures: &mut TextureCache) -> Vec<Value> {
         let Some(image) = textures.get(&id) else {
             continue;
         };
-        let (width, height) = (image.width() as i32, image.height() as i32);
-        let (sx, sy) = (16.0 / width as f32, 16.0 / height as f32);
+        let (width, height) = (
+            image.width().wrapping_as::<i32>(),
+            image.height().wrapping_as::<i32>(),
+        );
+        let (sx, sy) = (
+            16.0 / width.nearest_as::<f32>(),
+            16.0 / height.nearest_as::<f32>(),
+        );
         let clear = |x: i32, y: i32| {
             x < 0
                 || y < 0
                 || x >= width
                 || y >= height
-                || image.get_pixel(x as u32, y as u32)[3] == 0
+                || image.get_pixel(x.wrapping_as::<u32>(), y.wrapping_as::<u32>())[3] == 0
         };
         for y in 0..height {
             for x in 0..width {
                 if clear(x, y) {
                     continue;
                 }
-                let (fx, fy) = (x as f32, y as f32);
+                let (fx, fy) = (x.nearest_as::<f32>(), y.nearest_as::<f32>());
                 let (left, right) = (fx * sx, (fx + 1.0) * sx);
                 let (top, bottom) = (16.0 - fy * sy, 16.0 - (fy + 1.0) * sy);
                 let (u0, u1) = ((fx + SHRINK) * sx, (fx + 1.0 - SHRINK) * sx);

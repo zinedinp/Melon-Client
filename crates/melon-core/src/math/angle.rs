@@ -1,6 +1,7 @@
 //! Angles and the circle functions every part of Melon shares.
 
 use glam::{Mat3, Mat4, Quat, Vec3};
+use miraculix::cast::Cast;
 
 pub use std::f32::consts::FRAC_PI_2 as HALF_PI;
 pub use std::f32::consts::FRAC_PI_3 as THIRD_PI;
@@ -30,10 +31,12 @@ const STEPS_PER_RADIAN: f32 = 10430.378;
 const QUARTER: f32 = 16384.0;
 /// Steps between two entries of [`COARSE`].
 const FINE_BITS: u32 = 8;
-const COARSE_LEN: usize = 1 << (16 - FINE_BITS);
-const FINE_LEN: usize = 1 << FINE_BITS;
+const COARSE_COUNT: u32 = 1 << (16 - FINE_BITS);
+const COARSE_LEN: usize = COARSE_COUNT as usize;
+const FINE_COUNT: u32 = 1 << FINE_BITS;
+const FINE_LEN: usize = FINE_COUNT as usize;
 /// One step in radians.
-const STEP: f64 = double::TAU / STEPS as f64;
+const STEP: f64 = double::TAU / (COARSE_COUNT * FINE_COUNT) as f64;
 
 /// `sin(x)` for `0 <= x <= π/2`, Taylor series to `x^23`: below `1e-17`
 const fn sin_quarter(x: f64) -> f64 {
@@ -65,13 +68,13 @@ struct Aligned<T>(T);
 
 /// The sine at every 256th step, by quadrant symmetry from the first.
 static COARSE: Aligned<[f64; COARSE_LEN]> = Aligned({
-    let quarter = COARSE_LEN / 4;
-    let step = double::TAU / COARSE_LEN as f64;
+    let quarter = COARSE_COUNT / 4;
+    let step = double::TAU / COARSE_COUNT as f64;
     let mut table = [0.0; COARSE_LEN];
     let mut i = 0;
-    while i < COARSE_LEN {
+    while i < COARSE_COUNT {
         let within = i % quarter;
-        table[i] = match i / quarter {
+        table[i as usize] = match i / quarter {
             0 => sin_quarter(within as f64 * step),
             1 => sin_quarter((quarter - within) as f64 * step),
             2 => -sin_quarter(within as f64 * step),
@@ -87,9 +90,9 @@ static COARSE: Aligned<[f64; COARSE_LEN]> = Aligned({
 static FINE: Aligned<[[f64; 2]; FINE_LEN]> = Aligned({
     let mut table = [[0.0; 2]; FINE_LEN];
     let mut i = 0;
-    while i < FINE_LEN {
+    while i < FINE_COUNT {
         let d = i as f64 * STEP;
-        table[i] = [sin_quarter(d), cos_small(d)];
+        table[i as usize] = [sin_quarter(d), cos_small(d)];
         i += 1;
     }
     table
@@ -98,37 +101,40 @@ static FINE: Aligned<[[f64; 2]; FINE_LEN]> = Aligned({
 /// Sine and cosine of vanilla's step `index`.
 #[inline]
 fn step(index: i64) -> (f32, f32) {
-    let index = (index & (STEPS - 1)) as usize;
+    let index = (index & (STEPS - 1)).wrapping_as::<usize>();
     let coarse = index >> FINE_BITS;
     let [sin_d, cos_d] = FINE.0[index & (FINE_LEN - 1)];
     let sin_a = COARSE.0[coarse];
     let cos_a = COARSE.0[(coarse + COARSE_LEN / 4) & (COARSE_LEN - 1)];
     (
-        (sin_a * cos_d + cos_a * sin_d) as f32,
-        (cos_a * cos_d - sin_a * sin_d) as f32,
+        (sin_a * cos_d + cos_a * sin_d).nearest_as::<f32>(),
+        (cos_a * cos_d - sin_a * sin_d).nearest_as::<f32>(),
     )
 }
 
 /// `Mth.sin`.
 #[inline]
+#[must_use]
 pub fn sin(radians: f32) -> f32 {
-    step((radians * STEPS_PER_RADIAN) as i64).0
+    step((radians * STEPS_PER_RADIAN).saturating_as::<i64>()).0
 }
 
 /// `Mth.cos`: vanilla's own index, a quarter turn on before rounding.
 #[inline]
+#[must_use]
 pub fn cos(radians: f32) -> f32 {
-    step((radians * STEPS_PER_RADIAN + QUARTER) as i64).0
+    step((radians * STEPS_PER_RADIAN + QUARTER).saturating_as::<i64>()).0
 }
 
 /// [`sin`] and [`cos`] together.
 #[inline]
+#[must_use]
 pub fn sin_cos(radians: f32) -> (f32, f32) {
     let scaled = radians * STEPS_PER_RADIAN;
-    let sin_index = scaled as i64;
-    let cos_index = (scaled + QUARTER) as i64;
+    let sin_index = scaled.saturating_as::<i64>();
+    let cos_index = (scaled + QUARTER).saturating_as::<i64>();
     let (sin, cos) = step(sin_index);
-    if cos_index == sin_index + QUARTER as i64 {
+    if cos_index == sin_index + QUARTER.saturating_as::<i64>() {
         (sin, cos)
     } else {
         (sin, step(cos_index).0)
@@ -137,18 +143,21 @@ pub fn sin_cos(radians: f32) -> (f32, f32) {
 
 /// Sine and cosine of one and the same table step.
 #[inline]
+#[must_use]
 pub fn unit(radians: f32) -> (f32, f32) {
-    step((radians * STEPS_PER_RADIAN) as i64)
+    step((radians * STEPS_PER_RADIAN).saturating_as::<i64>())
 }
 
 /// `(sin, cos)` of an angle in degrees, as vanilla's movement code takes it.
 #[inline]
+#[must_use]
 pub fn sin_cos_deg(degrees: f32) -> (f32, f32) {
     sin_cos(degrees * DEG_TO_RAD)
 }
 
 /// `Mth.wrapDegrees`: the same angle in `[-180, 180)`.
 #[inline]
+#[must_use]
 pub fn wrap_degrees(degrees: f32) -> f32 {
     let wrapped = degrees % 360.0;
     if wrapped >= 180.0 {
@@ -221,10 +230,11 @@ fn kernel_sin_cos(r: f64) -> (f64, f64) {
 /// for the angles a frame turns by.
 // Many at once: [`sin_cos_exact_slice`].
 #[inline]
+#[must_use]
 pub fn sin_cos_exact(x: f32) -> (f32, f32) {
     if x.is_nan() || x.abs() > REDUCE_LIMIT {
         let x = f64::from(x);
-        return (x.sin() as f32, x.cos() as f32);
+        return (x.sin().nearest_as::<f32>(), x.cos().nearest_as::<f32>());
     }
     let x = f64::from(x);
     let rounded = x * FRAC_2_PI + ROUND_MAGIC;
@@ -239,8 +249,8 @@ pub fn sin_cos_exact(x: f32) -> (f32, f32) {
     let sin_sign = (quadrant & 2) << 62;
     let cos_sign = (quadrant.wrapping_add(1) & 2) << 62;
     (
-        f64::from_bits(sin.to_bits() ^ sin_sign) as f32,
-        f64::from_bits(cos.to_bits() ^ cos_sign) as f32,
+        f64::from_bits(sin.to_bits() ^ sin_sign).nearest_as::<f32>(),
+        f64::from_bits(cos.to_bits() ^ cos_sign).nearest_as::<f32>(),
     )
 }
 
@@ -263,7 +273,7 @@ pub(crate) fn cos_from_sin(sin: f32, angle: f32) -> f32 {
     // JOML's `PI_f`, `PI2_f` and `PIHalf_f`: the same floats.
     let cos = (1.0 - sin * sin).sqrt();
     let a = angle + HALF_PI;
-    let mut b = a - (a / TAU) as i32 as f32 * TAU;
+    let mut b = a - ((a / TAU).saturating_as::<i32>()).nearest_as::<f32>() * TAU;
     if f64::from(b) < 0.0 {
         b += TAU;
     }
@@ -281,14 +291,17 @@ pub trait Rotation: Sized {
 
     /// `Axis.XP.rotationDegrees`.
     #[inline]
+    #[must_use]
     fn rot_x_deg(degrees: f32) -> Self {
         Self::rot_x(degrees * DEG_TO_RAD)
     }
     #[inline]
+    #[must_use]
     fn rot_y_deg(degrees: f32) -> Self {
         Self::rot_y(degrees * DEG_TO_RAD)
     }
     #[inline]
+    #[must_use]
     fn rot_z_deg(degrees: f32) -> Self {
         Self::rot_z(degrees * DEG_TO_RAD)
     }
@@ -300,6 +313,7 @@ pub trait Rotation: Sized {
 /// [`Rotation::euler_zyx`] from its angles' sines and cosines, worked
 /// out beforehand (many at once by [`sin_cos_exact_slice`]).
 #[inline]
+#[must_use]
 pub fn euler_zyx_of(sin: Vec3, cos: Vec3) -> Mat3 {
     let (sx, sy, sz) = (sin.x, sin.y, sin.z);
     let (cx, cy, cz) = (cos.x, cos.y, cos.z);
@@ -361,6 +375,7 @@ impl Rotation for Mat4 {
 
 /// A rotation of `radians` about `axis` (a unit vector), as a quaternion.
 #[inline]
+#[must_use]
 pub fn axis_angle(axis: Vec3, radians: f32) -> Quat {
     let (s, c) = sin_cos_exact(radians * 0.5);
     let v = axis * s;
@@ -373,7 +388,9 @@ mod tests {
 
     /// Vanilla's table: `(float) Math.sin(i * 2π / 65536)`.
     fn vanilla(i: i64) -> f32 {
-        ((i as f64) * double::PI * 2.0 / STEPS as f64).sin() as f32
+        ((i.nearest_as::<f64>()) * double::PI * 2.0 / STEPS.nearest_as::<f64>())
+            .sin()
+            .nearest_as::<f32>()
     }
 
     /// The shortened literals are fdlibm's longer ones to the bit (its hex notes).
@@ -420,9 +437,10 @@ mod tests {
     #[test]
     fn lookups_index_like_mth() {
         for k in -7200..=7200 {
-            let x = k as f32 * 0.001_7;
-            let vanilla_sin = vanilla((x * STEPS_PER_RADIAN) as i64 & (STEPS - 1));
-            let vanilla_cos = vanilla((x * STEPS_PER_RADIAN + QUARTER) as i64 & (STEPS - 1));
+            let x = k.nearest_as::<f32>() * 0.001_7;
+            let vanilla_sin = vanilla((x * STEPS_PER_RADIAN).saturating_as::<i64>() & (STEPS - 1));
+            let vanilla_cos =
+                vanilla((x * STEPS_PER_RADIAN + QUARTER).saturating_as::<i64>() & (STEPS - 1));
             assert_eq!(sin(x), vanilla_sin, "sin {x}");
             assert_eq!(cos(x), vanilla_cos, "cos {x}");
             assert_eq!(sin_cos(x), (vanilla_sin, vanilla_cos), "sin_cos {x}");
@@ -450,7 +468,7 @@ mod tests {
     #[test]
     fn rotations_keep_lengths() {
         for k in -100..100 {
-            let a = k as f32 * 0.037;
+            let a = k.nearest_as::<f32>() * 0.037;
             let (s, c) = unit(a);
             assert!((s * s + c * c - 1.0).abs() < 1e-6, "{a}");
             let m = Mat3::euler_zyx(Vec3::new(a, -a * 0.5, a * 2.0));
@@ -484,7 +502,10 @@ mod tests {
         let mut mismatches = 0;
         let mut check = |x: f32| {
             let (s, c) = sin_cos_exact(x);
-            let (want_s, want_c) = (f64::from(x).sin() as f32, f64::from(x).cos() as f32);
+            let (want_s, want_c) = (
+                f64::from(x).sin().nearest_as::<f32>(),
+                f64::from(x).cos().nearest_as::<f32>(),
+            );
             if s.to_bits() != want_s.to_bits() || c.to_bits() != want_c.to_bits() {
                 mismatches += 1;
                 assert!(
@@ -502,7 +523,7 @@ mod tests {
         }
         // Degrees and spins as vanilla hands them in, far out too.
         for k in 0..2_000_000u32 {
-            let x = (k as f32 * 0.618_034 - 600_000.0) * DEG_TO_RAD;
+            let x = (k.nearest_as::<f32>() * 0.618_034 - 600_000.0) * DEG_TO_RAD;
             check(x);
         }
         for x in [
@@ -526,7 +547,7 @@ mod tests {
     #[test]
     fn cos_from_sin_takes_the_half_turns_sign() {
         for k in -40..40 {
-            let a = k as f32 * 0.3;
+            let a = k.nearest_as::<f32>() * 0.3;
             let s = sin_exact(a);
             assert!((cos_from_sin(s, a) - a.cos()).abs() < 1e-6, "{a}");
         }

@@ -16,6 +16,7 @@ use majestix_vk::{
     Attachment, Barriers, DescriptorSetLayout, Frames, Image, ImageView, Pass, PresentConfig,
     Presenter, Sampler, Staging, Target, ViewDesc,
 };
+use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::{Encoding, Extent, Output, Pacing};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::mem::ManuallyDrop;
@@ -84,7 +85,89 @@ fn present_config() -> PresentConfig {
     }
 }
 
+/// What [`bring_up`] made: the instance, surface, GPU and device.
+struct BringUp {
+    entry: ash::Entry,
+    instance: ash::Instance,
+    debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
+    surface_loader: ash::khr::surface::Instance,
+    surface: vk::SurfaceKHR,
+    gpu: device::Gpu,
+    layer: majestix_vk::Device,
+    queue: majestix_vk::Queue,
+}
+
+/// Loads Vulkan and makes the instance, `window`'s surface, the device on
+/// the GPU [`device::pick`] chooses, and its queue.
+///
+/// # Safety
+///
+/// As [`Renderer2d::new`]: the handles are made here, so their rules start out true.
+unsafe fn bring_up(
+    window: &winit::window::Window,
+    enable_validation: bool,
+) -> anyhow::Result<BringUp> {
+    // SAFETY: `device` is live, and the infos name only its own live handles.
+    let entry = unsafe { super::loader::load() }?;
+    let display = window.display_handle()?.as_raw();
+    let instance::Instance {
+        instance,
+        debug,
+        api,
+        extensions,
+        ..
+    // SAFETY: `device` is live, and the infos name only its own live handles.
+    } = unsafe { instance::create(&entry, display, enable_validation) }?;
+    let (surface_loader, surface) =
+        // SAFETY: `instance` is live, and the physical device and surface are its own.
+        unsafe { instance::create_surface(&entry, &instance, display, window.window_handle()?.as_raw()) }?;
+    // SAFETY: `device` is live, and the infos name only its own live handles.
+    let gpu = unsafe { device::pick(&instance, api, &surface_loader, surface) }?;
+    // SAFETY: `device` is live, and the infos name only its own live handles.
+    let features = unsafe {
+        features::probe(
+            &instance,
+            gpu.physical,
+            api,
+            &extensions,
+            &[
+                numerobis::vulkan::Capability::RobustBufferAccess,
+                numerobis::vulkan::Capability::PageableDeviceLocalMemory,
+            ],
+        )
+    };
+    // SAFETY: `device` is live, and the infos name only its own live handles.
+    let (raw_device, _) = unsafe { device::create(&instance, &gpu, &features) }?;
+    // SAFETY: made just now from `features.plan` on `gpu.physical`, with one
+    // queue of `gpu.queue_family`; the layer is dropped before the instance.
+    let layer = unsafe {
+        majestix_vk::Device::adopt(
+            &instance,
+            gpu.physical,
+            raw_device,
+            features.plan.clone(),
+            &[(gpu.queue_family, 1)],
+        )
+    }?;
+    let queue = layer.queue(gpu.queue_family, 0)?;
+    Ok(BringUp {
+        entry,
+        instance,
+        debug,
+        surface_loader,
+        surface,
+        gpu,
+        layer,
+        queue,
+    })
+}
+
 impl Renderer2d {
+    /// The 2D renderer for `window`, with the validation layer if asked for.
+    ///
+    /// # Errors
+    ///
+    /// When Vulkan, a GPU or the swapchain can't be set up.
     pub fn new(window: &winit::window::Window, enable_validation: bool) -> anyhow::Result<Self> {
         // SAFETY: the renderer makes every handle itself, so the module's rules start out true.
         unsafe { Self::new_inner(window, enable_validation) }
@@ -94,50 +177,18 @@ impl Renderer2d {
         window: &winit::window::Window,
         enable_validation: bool,
     ) -> anyhow::Result<Self> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let entry = unsafe { super::loader::load() }?;
-        let display = window.display_handle()?.as_raw();
-        let instance::Instance {
+        // SAFETY: the caller's promise, passed on.
+        let BringUp {
+            entry,
             instance,
             debug,
-            api,
-            extensions,
-            ..
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        } = unsafe { instance::create(&entry, display, enable_validation) }?;
-        let (surface_loader, surface) =
-            // SAFETY: `instance` is live, and the physical device and surface are its own.
-            unsafe { instance::create_surface(&entry, &instance, display, window.window_handle()?.as_raw()) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let gpu = unsafe { device::pick(&instance, api, &surface_loader, surface) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let features = unsafe {
-            features::probe(
-                &instance,
-                gpu.physical,
-                api,
-                &extensions,
-                &[
-                    numerobis::vulkan::Capability::RobustBufferAccess,
-                    numerobis::vulkan::Capability::PageableDeviceLocalMemory,
-                ],
-            )
-        };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let (raw_device, _) = unsafe { device::create(&instance, &gpu, &features) }?;
-        // SAFETY: made just now from `features.plan` on `gpu.physical`, with one
-        // queue of `gpu.queue_family`; the layer is dropped before the instance.
-        let layer = unsafe {
-            majestix_vk::Device::adopt(
-                &instance,
-                gpu.physical,
-                raw_device,
-                features.plan.clone(),
-                &[(gpu.queue_family, 1)],
-            )
-        }?;
-        let queue = layer.queue(gpu.queue_family, 0)?;
-        let ring = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT as u32)?;
+            surface_loader,
+            surface,
+            gpu,
+            layer,
+            queue,
+        } = unsafe { bring_up(window, enable_validation) }?;
+        let ring = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
         // Uploads up to 1 MiB keep their buffer; none is under 64 KiB.
         let staging = Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
 
@@ -229,11 +280,13 @@ impl Renderer2d {
     }
 
     /// The GPU it draws with.
+    #[must_use]
     pub fn device_info(&self) -> &super::DeviceInfo {
         &self.info
     }
 
     /// The Vulkan loader's version, e.g. "1.4.304".
+    #[must_use]
     pub fn loader_version(&self) -> String {
         let v = self.loader_version;
         format!(
@@ -245,11 +298,16 @@ impl Renderer2d {
     }
 
     /// A 1x1 white texture, for untextured quads.
+    #[must_use]
     pub fn white_texture(&self) -> TextureId {
         self.white
     }
 
     /// A texture sampled without smoothing; it can be drawn from the next frame on.
+    ///
+    /// # Errors
+    ///
+    /// When the texture can't be made or uploaded.
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let uploader = Uploader {
             device: &self.layer.device,
@@ -263,6 +321,10 @@ impl Renderer2d {
     }
 
     /// The window's new size; the next frame makes the swapchain for it.
+    ///
+    /// # Errors
+    ///
+    /// None today; the `Result` leaves room for a resize that recreates now.
     pub fn resize(&mut self, width: u32, height: u32) -> anyhow::Result<()> {
         if width == 0 || height == 0 {
             return Ok(());
@@ -275,6 +337,10 @@ impl Renderer2d {
     }
 
     /// Draws `ui`, whose coordinates span `ui_size`, over `clear_color`.
+    ///
+    /// # Errors
+    ///
+    /// When recording or presenting the frame fails.
     pub fn render(
         &mut self,
         ui: &DrawList,
@@ -384,7 +450,10 @@ impl Renderer2d {
         self.vertices.write(&frame, &ui.vertices);
         self.gui.write(
             &frame,
-            &GuiFrame::without_level(ui_size, (width as f32, height as f32)),
+            &GuiFrame::without_level(
+                ui_size,
+                (width.nearest_as::<f32>(), height.nearest_as::<f32>()),
+            ),
         );
 
         let mut rec = frame.record()?;
@@ -398,6 +467,31 @@ impl Renderer2d {
             &[],
         );
 
+        self.record_pass(&mut rec, image_index, current, ui_size, calls, clear_color);
+        let recorded = rec.finish()?;
+
+        let waits_on = [(
+            acquired.wait,
+            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+        )];
+        frame.submit(&self.layer.queue, [recorded], &waits_on, &[acquired.signal])?;
+        // Out of date or resized: the next acquire makes a new swapchain.
+        presenter.present(&self.layer.queue, acquired)?;
+        Ok(())
+    }
+
+    /// The pass drawing `calls` into swapchain image `image_index`, with the
+    /// barriers into and out of it.
+    fn record_pass(
+        &self,
+        rec: &mut majestix_vk::Recording<'_>,
+        image_index: usize,
+        current: usize,
+        ui_size: (f32, f32),
+        calls: &[super::quad::DrawCall],
+        clear_color: [f32; 4],
+    ) {
+        let (width, height) = (self.swapchain.extent.width, self.swapchain.extent.height);
         let clear_values = [
             vk::ClearValue {
                 color: vk::ClearColorValue {
@@ -429,8 +523,8 @@ impl Renderer2d {
         let viewport = vk::Viewport {
             x: 0.0,
             y: 0.0,
-            width: width as f32,
-            height: height as f32,
+            width: width.nearest_as::<f32>(),
+            height: height.nearest_as::<f32>(),
             min_depth: 0.0,
             max_depth: 1.0,
         };
@@ -458,16 +552,6 @@ impl Renderer2d {
             )],
             ..Barriers::default()
         });
-        let recorded = rec.finish()?;
-
-        let waits_on = [(
-            acquired.wait,
-            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-        )];
-        frame.submit(&self.layer.queue, [recorded], &waits_on, &[acquired.signal])?;
-        // Out of date or resized: the next acquire makes a new swapchain.
-        presenter.present(&self.layer.queue, acquired)?;
-        Ok(())
     }
 }
 

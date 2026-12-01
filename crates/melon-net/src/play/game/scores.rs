@@ -21,6 +21,10 @@ pub enum ScorePacket {
 }
 
 /// Decodes `pid` if it is one of these packets.
+///
+/// # Errors
+///
+/// When the body is malformed or a team method unknown.
 pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ScorePacket>> {
     let mut r = Reader::new(body);
     let update = match pid {
@@ -85,7 +89,7 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ScorePacket>> {
                 2 => TeamAction::Change(Box::new(team_look(&mut r)?)),
                 3 => TeamAction::Join(players(&mut r)?),
                 4 => TeamAction::Leave(players(&mut r)?),
-                method => anyhow::bail!("Team-Methode {method}"),
+                method => anyhow::bail!("unknown team method {method}"),
             };
             ScoreUpdate::Team { name, action }
         }

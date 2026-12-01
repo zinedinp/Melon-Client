@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use miraculix::cast::Cast;
 use serde_json::Value;
 
 /// One model a state shows, as `blockstates/*.json` names it.
@@ -81,7 +82,7 @@ fn options(value: &Value) -> Option<Options> {
                     .as_u64()
                     .unwrap_or(1)
                     .min(u64::from(u32::MAX));
-                Some((weight as u32, model_ref(entry)?))
+                Some((weight.wrapping_as::<u32>(), model_ref(entry)?))
             })
             .filter(|&(weight, _)| weight > 0)
             .collect(),

@@ -6,12 +6,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// The file's contents, or `None` when it is missing or unreadable.
+#[must_use]
 pub fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
 
 /// Writes `value` pretty-printed.
+///
+/// # Errors
+///
+/// When `value` doesn't serialize or the file can't be written.
 pub fn save<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
     replace(path, &serde_json::to_string_pretty(value)?, false)
 }

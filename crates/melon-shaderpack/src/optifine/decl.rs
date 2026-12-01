@@ -18,6 +18,7 @@ pub enum Item {
 }
 
 impl Item {
+    #[must_use]
     pub fn tokens(&self) -> &[Token] {
         match self {
             Self::Directive(t) | Self::Declaration(t) | Self::Function(t) | Self::Other(t) => t,
@@ -26,6 +27,7 @@ impl Item {
 }
 
 /// Splits `tokens` into top-level items.
+#[must_use]
 pub fn items(tokens: &[Token]) -> Vec<Item> {
     let mut out = Vec::new();
     let mut current: Vec<Token> = Vec::new();
@@ -275,6 +277,7 @@ pub(crate) fn function_name(tokens: &[Token]) -> Option<&str> {
 }
 
 /// Text of the tokens, as written.
+#[must_use]
 pub fn text(tokens: &[Token]) -> String {
     render(tokens)
 }

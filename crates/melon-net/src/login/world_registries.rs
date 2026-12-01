@@ -22,6 +22,10 @@ pub struct WorldRegistries {
 
 impl WorldRegistries {
     /// Takes in a registry data packet if it is one of those kept.
+    ///
+    /// # Errors
+    ///
+    /// When the body is malformed.
     pub fn read_packet(&mut self, body: &[u8]) -> Result<()> {
         let mut r = Reader::new(body);
         match r.string()?.as_str() {
@@ -93,6 +97,7 @@ pub mod tests {
     use super::*;
     use melon_protocol::{packet, varint};
     use melon_world::dimension::{Height, rgb};
+    use miraculix::cast::Cast;
 
     /// The synced registry as the server's data holds it, as a packet.
     pub(crate) fn registry_packet(registry: &str) -> Vec<u8> {
@@ -103,7 +108,7 @@ pub mod tests {
             .expect("the registry exists");
         let mut body = Vec::new();
         packet::write_string(&mut body, registry).unwrap();
-        varint::write_var_int(&mut body, reg.registry_entries.len() as i32).unwrap();
+        varint::write_var_int(&mut body, reg.registry_entries.len().wrapping_as::<i32>()).unwrap();
         for entry in &reg.registry_entries {
             packet::write_string(&mut body, &entry.entry_id).unwrap();
             body.push(1);
@@ -122,21 +127,20 @@ pub mod tests {
         let named = |name: &str| {
             (0..128)
                 .find(|&i| biomes.name(i) == Some(name))
-                .map(|i| biomes.get(i))
-                .unwrap_or_else(|| panic!("{name} missing"))
+                .map_or_else(|| panic!("{name} missing"), |i| biomes.get(i))
         };
         assert_eq!(
             named("minecraft:nether_wastes").visuals.fog_color,
-            Some(rgb(0x330808))
+            Some(rgb(0x0033_0808))
         );
         assert_eq!(
             named("minecraft:crimson_forest").visuals.fog_color,
-            Some(rgb(0x330303))
+            Some(rgb(0x0033_0303))
         );
-        assert_eq!(named("minecraft:warm_ocean").water_color, rgb(0x43d5ee));
+        assert_eq!(named("minecraft:warm_ocean").water_color, rgb(0x0043_d5ee));
         assert_eq!(
             named("minecraft:plains").visuals.sky_color,
-            Some(rgb(0x78a7ff))
+            Some(rgb(0x0078_a7ff))
         );
         assert_eq!(
             named("minecraft:swamp").visuals.water_fog_end_scale,
@@ -154,8 +158,7 @@ pub mod tests {
         let named = |name: &str| {
             (0..8)
                 .find(|&i| types.name(i) == Some(name))
-                .map(|i| types.get(i))
-                .unwrap_or_else(|| panic!("{name} missing"))
+                .map_or_else(|| panic!("{name} missing"), |i| types.get(i))
         };
         assert_eq!(named("minecraft:overworld").height, Height::OVERWORLD);
         let nether = named("minecraft:the_nether");

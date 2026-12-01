@@ -5,6 +5,7 @@ use melon_protocol::component::Component;
 use uuid::Uuid;
 
 use melon_protocol::packet::Reader;
+use miraculix::cast::Cast;
 
 /// `BossEvent.BossBarColor`, in ordinal order.
 pub const COLORS: usize = 7;
@@ -32,11 +33,16 @@ pub enum BossEvent {
 fn ordinal(r: &mut Reader, count: usize) -> Result<u8> {
     let value = r.var_int()?;
     match usize::try_from(value) {
-        Ok(v) if v < count => Ok(v as u8),
+        Ok(v) if v < count => Ok(v.wrapping_as::<u8>()),
         _ => bail!("boss bar: unknown ordinal {value}"),
     }
 }
 
+/// `ClientboundBossEventPacket`.
+///
+/// # Errors
+///
+/// When the body is malformed or the operation unknown.
 pub fn decode(r: &mut Reader) -> Result<BossEvent> {
     let id = r.uuid()?;
     Ok(match r.var_int()? {

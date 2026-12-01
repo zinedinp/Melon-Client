@@ -12,12 +12,12 @@ struct StateBits([u64; WORDS]);
 macro_rules! state_bits {
     ($rule:path) => {{
         let mut words = [0u64; WORDS];
-        let mut id = 0;
-        while id < STATES {
-            if let Some(state) = BlockStateId::new(id as u16)
+        let mut id: u16 = 0;
+        while (id as usize) < STATES {
+            if let Some(state) = BlockStateId::new(id)
                 && $rule(state)
             {
-                words[id / 64] |= 1 << (id % 64);
+                words[id as usize / 64] |= 1 << (id % 64);
             }
             id += 1;
         }

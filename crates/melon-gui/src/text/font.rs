@@ -13,6 +13,7 @@ mod load;
 pub mod unihex;
 
 use load::load_provider_file;
+use melon_assets::text::Format;
 use std::cell::RefCell;
 use std::rc::Rc;
 use unihex::Lazy;
@@ -618,7 +619,8 @@ impl Font {
             let paint = self.paint(page_textures, color, true);
             let mut styled = StyledText::default();
             let italic = super::TextStyle {
-                italic: true,
+                formats: melon_assets::text::Formats::default()
+                    .with(melon_assets::text::Format::Italic),
                 ..Default::default()
             };
             styled.push_formatted(text, &italic);
@@ -766,7 +768,7 @@ impl LineWidth {
                     self.done += std::mem::take(&mut self.run);
                     self.run_style = Some(self.style.clone());
                 }
-                self.run += font.styled_advance_in(None, c, self.style.bold);
+                self.run += font.styled_advance_in(None, c, self.style.formats.on(Format::Bold));
             }
         }
     }

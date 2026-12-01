@@ -5,6 +5,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 /// Rest pitch of an adult hoglin's head (`DEFAULT_HEAD_X_ROT`).
 const DEFAULT_HEAD_X_ROT: f32 = 0.87266463;
@@ -195,7 +196,7 @@ pub(crate) fn setup_anim(
     pose[parts.left_ear].pose.rotation.z = PI * 2.0 / 9.0 + speed * angle::sin(pos);
     pose[parts.head].pose.rotation.y = living.y_rot.to_radians();
     let remaining = hoglin.attack_animation_remaining_ticks;
-    let headbutt = 1.0 - (10 - 2 * remaining).unsigned_abs() as f32 / 10.0;
+    let headbutt = 1.0 - (10 - 2 * remaining).unsigned_abs().nearest_as::<f32>() / 10.0;
     animate_headbutt(parts, pose, headbutt);
     let right_front = angle::cos(pos) * 1.2 * speed;
     let left_front = angle::cos(pos + PI) * 1.2 * speed;

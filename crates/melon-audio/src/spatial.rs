@@ -8,6 +8,7 @@
 //! The mixer runs with the output's channels and every sound is rendered
 //! straight into them: mono, stereo, quad, 5.1 or 7.1.
 
+use miraculix::cast::Cast;
 use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate};
 use rodio::{Sample, Source};
@@ -54,6 +55,7 @@ pub struct ListenerPose {
 
 impl ListenerPose {
     /// `ListenerTransform.right`: forward cross up.
+    #[must_use]
     pub fn right(&self) -> [f32; 3] {
         let (f, u) = (self.forward, self.up);
         [
@@ -75,7 +77,7 @@ impl Listener {
                 slot.store(value.to_bits(), Ordering::Relaxed);
             }
         };
-        store(&self.position, position.map(|c| c as f32));
+        store(&self.position, position.map(Cast::nearest_as::<f32>));
         store(&self.forward, forward);
         store(&self.up, up);
     }
@@ -112,8 +114,8 @@ pub struct Layout {
     front_right: usize,
 }
 
-const fn deg(degrees: f32) -> Option<f32> {
-    Some(degrees * std::f32::consts::PI / 180.0)
+const fn deg(degrees: f32) -> f32 {
+    degrees * std::f32::consts::PI / 180.0
 }
 
 impl Layout {
@@ -125,56 +127,62 @@ impl Layout {
         let mut azimuth = [None; MAX_CHANNELS];
         let alsa = cfg!(target_os = "linux");
         let speakers: &[Option<f32>] = match channels {
-            1 => &[deg(0.0)],
-            4 => &[deg(-45.0), deg(45.0), deg(-135.0), deg(135.0)],
+            1 => &[Some(deg(0.0))],
+            4 => &[
+                Some(deg(-45.0)),
+                Some(deg(45.0)),
+                Some(deg(-135.0)),
+                Some(deg(135.0)),
+            ],
             6 if alsa => &[
-                deg(-30.0),
-                deg(30.0),
-                deg(-110.0),
-                deg(110.0),
-                deg(0.0),
+                Some(deg(-30.0)),
+                Some(deg(30.0)),
+                Some(deg(-110.0)),
+                Some(deg(110.0)),
+                Some(deg(0.0)),
                 None,
             ],
             6 => &[
-                deg(-30.0),
-                deg(30.0),
-                deg(0.0),
+                Some(deg(-30.0)),
+                Some(deg(30.0)),
+                Some(deg(0.0)),
                 None,
-                deg(-110.0),
-                deg(110.0),
+                Some(deg(-110.0)),
+                Some(deg(110.0)),
             ],
             8 if alsa => &[
-                deg(-30.0),
-                deg(30.0),
-                deg(-150.0),
-                deg(150.0),
-                deg(0.0),
+                Some(deg(-30.0)),
+                Some(deg(30.0)),
+                Some(deg(-150.0)),
+                Some(deg(150.0)),
+                Some(deg(0.0)),
                 None,
-                deg(-90.0),
-                deg(90.0),
+                Some(deg(-90.0)),
+                Some(deg(90.0)),
             ],
             8 => &[
-                deg(-30.0),
-                deg(30.0),
-                deg(0.0),
+                Some(deg(-30.0)),
+                Some(deg(30.0)),
+                Some(deg(0.0)),
                 None,
-                deg(-150.0),
-                deg(150.0),
-                deg(-90.0),
-                deg(90.0),
+                Some(deg(-150.0)),
+                Some(deg(150.0)),
+                Some(deg(-90.0)),
+                Some(deg(90.0)),
             ],
             // Stereo, and anything else: the first two are left and right.
-            _ => &[deg(-30.0), deg(30.0)],
+            _ => &[Some(deg(-30.0)), Some(deg(30.0))],
         };
         azimuth[..speakers.len()].copy_from_slice(speakers);
         Self {
             channels,
             azimuth,
             front_left: 0,
-            front_right: if channels == 1 { 0 } else { 1 },
+            front_right: usize::from(channels != 1),
         }
     }
 
+    #[must_use]
     pub fn channels(&self) -> usize {
         self.channels
     }
@@ -232,7 +240,7 @@ impl Layout {
         let t = (ahead(from) / span).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
         // Overhead or underfoot spreads over every speaker.
         let spread = 1.0 - horizontal;
-        let each = spread / (speakers().count() as f32).sqrt();
+        let each = spread / (speakers().count().nearest_as::<f32>()).sqrt();
         for (i, _) in speakers() {
             gains[i] = each;
         }
@@ -243,6 +251,7 @@ impl Layout {
 
     /// How each input channel (`inputs` of them, the first two used) is
     /// spread over the outputs: `gains[input][output]`.
+    #[must_use]
     pub fn gains(
         &self,
         inputs: usize,
@@ -294,7 +303,8 @@ impl<I: Source> Placed<I> {
     /// `place` is the listener, the emitter and how far the sound carries.
     pub fn new(input: I, layout: Layout, place: Option<(Arc<Listener>, [f64; 3], f32)>) -> Self {
         let inputs = usize::from(input.channels().get());
-        let place = place.map(|(listener, at, range)| (listener, at.map(|c| c as f32), range));
+        let place =
+            place.map(|(listener, at, range)| (listener, at.map(Cast::nearest_as::<f32>), range));
         let mut placed = Self {
             input,
             inputs,
@@ -358,7 +368,8 @@ impl<I: Source> Source for Placed<I> {
     }
 
     fn channels(&self) -> ChannelCount {
-        ChannelCount::new(self.layout.channels as u16).expect("a layout has a channel")
+        ChannelCount::new(self.layout.channels.wrapping_as::<u16>())
+            .expect("a layout has a channel")
     }
 
     fn sample_rate(&self) -> SampleRate {

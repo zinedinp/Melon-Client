@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// A state's models.
 pub(crate) enum StateModel<Q> {
@@ -104,7 +105,7 @@ impl<Q> Part<Q> {
             out(only);
             return;
         }
-        let mut selection = random.next_int(self.total.max(1) as i32) as i64;
+        let mut selection = random.next_int(self.total.max(1).wrapping_as::<i32>()) as i64;
         for (weight, quads) in &self.options {
             selection -= i64::from(*weight);
             if selection < 0 {

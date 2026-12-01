@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::base::Particle;
 use super::options::PositionSource;
 use super::{EntityBox, TickCtx};
+use miraculix::cast::Cast;
 
 pub mod emitter;
 
@@ -14,7 +15,7 @@ pub fn portal(p: &mut Particle, start: DVec3) {
     if p.age_out() {
         return;
     }
-    let a = p.age as f32 / p.lifetime.max(1) as f32;
+    let a = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
     let pos = 1.0 - (-a + a * a * 2.0);
     let pos = f64::from(pos);
     p.set_pos(DVec3::new(
@@ -30,7 +31,7 @@ pub(crate) fn reverse_portal(p: &mut Particle) {
     if p.age_out() {
         return;
     }
-    let speed = f64::from(p.age as f32 / p.lifetime.max(1) as f32);
+    let speed = f64::from(p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>());
     p.set_pos(p.pos() + p.vel * speed);
 }
 
@@ -40,7 +41,7 @@ pub(crate) fn fly_towards(p: &mut Particle, start: DVec3) {
     if p.age_out() {
         return;
     }
-    let pos = 1.0 - p.age as f32 / p.lifetime.max(1) as f32;
+    let pos = 1.0 - p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
     let mut pp = 1.0 - pos;
     pp *= pp;
     pp *= pp;
@@ -80,8 +81,10 @@ pub fn destination(to: PositionSource, ctx: &TickCtx) -> Option<DVec3> {
 /// The yaw and pitch from `to` back to `from` (`VibrationSignalParticle`'s rotation).
 pub fn heading(from: DVec3, to: DVec3) -> (f32, f32) {
     let d = from - to;
-    let rot = d.x.atan2(d.z) as f32;
-    let pitch = d.y.atan2((d.x * d.x + d.z * d.z).sqrt()) as f32;
+    let rot = d.x.atan2(d.z).nearest_as::<f32>();
+    let pitch =
+        d.y.atan2((d.x * d.x + d.z * d.z).sqrt())
+            .nearest_as::<f32>();
     (rot, pitch)
 }
 

@@ -18,6 +18,7 @@ use crate::fluid::FluidKind;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
 use glam::DVec3;
+use miraculix::cast::Cast;
 
 impl PlayerState {
     /// One game tick. Does nothing while the chunk under the player hasn't
@@ -27,7 +28,10 @@ impl PlayerState {
         self.walk_dist_old = self.walk_dist;
         self.camera_eye_old = self.camera_eye;
         self.camera_eye += (self.eye_height() - self.camera_eye) * 0.5;
-        if !level.is_loaded_at(self.feet.x.floor() as i32, self.feet.z.floor() as i32) {
+        if !level.is_loaded_at(
+            self.feet.x.floor().saturating_as::<i32>(),
+            self.feet.z.floor().saturating_as::<i32>(),
+        ) {
             return;
         }
         self.update_bob();
@@ -42,7 +46,9 @@ impl PlayerState {
             });
         }
         let moved = self.feet - self.prev_feet;
-        let horizontal = (moved.x * moved.x + moved.z * moved.z).sqrt() as f32;
+        let horizontal = (moved.x * moved.x + moved.z * moved.z)
+            .sqrt()
+            .nearest_as::<f32>();
         self.walk_dist += horizontal * 0.6;
         self.walk.tick(horizontal, false);
     }
@@ -52,7 +58,7 @@ impl PlayerState {
     fn update_bob(&mut self) {
         let target = if self.on_ground && !self.swimming {
             let v = self.velocity;
-            ((v.x * v.x + v.z * v.z).sqrt() as f32).min(0.1)
+            ((v.x * v.x + v.z * v.z).sqrt().nearest_as::<f32>()).min(0.1)
         } else {
             0.0
         };
@@ -175,9 +181,9 @@ impl PlayerState {
         let under_water = self.eye_in_water && self.in_water;
         let feet_in_water = physics::fluid_at(
             level,
-            self.feet.x.floor() as i32,
-            self.feet.y.floor() as i32,
-            self.feet.z.floor() as i32,
+            self.feet.x.floor().saturating_as::<i32>(),
+            self.feet.y.floor().saturating_as::<i32>(),
+            self.feet.z.floor().saturating_as::<i32>(),
         ) == Some(FluidKind::Water);
         self.swimming = !self.abilities.flying
             && !self.spectator
@@ -233,7 +239,7 @@ impl PlayerState {
         let power = f64::from(
             self.attributes.jump_strength()
                 * self.block_factor(env.level, false, crate::block_motion::jump_multiplier)
-                + 0.1 * self.jump_boost as f32,
+                + 0.1 * self.jump_boost.nearest_as::<f32>(),
         );
         if power <= 1.0e-5 {
             return;
@@ -336,7 +342,7 @@ impl PlayerState {
                 crate::block_motion::block_underfoot(level, self.feet, self.support.block)
             });
             let air_drag = super::attributes::modified_friction(
-                VERTICAL_DRAG as f32,
+                VERTICAL_DRAG.nearest_as::<f32>(),
                 self.attributes.air_drag_modifier(),
             );
             self.velocity = crate::block_motion::restituted(
@@ -375,7 +381,7 @@ impl PlayerState {
 
     /// `Player.isAboveGround`.
     fn is_above_ground(&self, level: &Level, aabb: Aabb) -> bool {
-        let step = f64::from(self.attributes.step_height() as f32);
+        let step = f64::from(self.attributes.step_height().nearest_as::<f32>());
         self.on_ground
             || (self.fall_distance < step
                 && !physics::can_fall_at_least(

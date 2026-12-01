@@ -43,6 +43,7 @@ use melon_gui::screens::menu::title::TitleScreen;
 use melon_net::join::{Joined, Target};
 use melon_render::Renderer;
 use melon_settings::options::Config;
+use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;
 
 /// Runs the game until its window closes.
@@ -220,7 +221,7 @@ impl App {
             &assets,
             &config.sound_device,
             config.speaker_layout.channels(),
-            config.directional_audio,
+            config.toggles.on(Toggle::DirectionalAudio),
         );
         audio.set_volumes(&config.sound_volumes);
         let background = load_panorama(&mut renderer, &assets);
@@ -563,9 +564,9 @@ impl RunningState {
         }
         let mut world = InWorld::enter(joined, self.env.assets.game_dir(), self.lasting);
         world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
-        world.set_smooth_lighting(self.env.config.smooth_lighting);
-        world.set_cutout_leaves(self.env.config.cutout_leaves);
-        world.set_entity_shadows(self.env.config.entity_shadows);
+        world.set_smooth_lighting(self.env.config.toggles.on(Toggle::SmoothLighting));
+        world.set_cutout_leaves(self.env.config.toggles.on(Toggle::CutoutLeaves));
+        world.set_entity_shadows(self.env.config.toggles.on(Toggle::EntityShadows));
         world.set_compact_translucent(self.renderer.compact_translucent());
         world.set_chunk_builder(self.env.config.chunk_builder);
         if let Some(assets) = &self.world_resources {

@@ -1,6 +1,7 @@
 //! A tracked entity's client tick.
 
 use super::*;
+use miraculix::cast::Cast;
 
 impl ClientEntity {
     /// The client-side tick.
@@ -20,7 +21,7 @@ impl ClientEntity {
             self.fuse_ticks -= 1;
         }
         if let Some(display) = &mut self.display {
-            display.tick(self.age as i32);
+            display.tick(self.age.wrapping_as::<i32>());
         }
         match self.kind {
             EntityKind::Cat => {
@@ -59,7 +60,12 @@ impl ClientEntity {
                 } else {
                     self.armadillo_ticks = self.armadillo_ticks.saturating_add(1);
                 }
-                armadillo::tick_anim(&mut self.anim, self.age as i32, state, self.armadillo_ticks);
+                armadillo::tick_anim(
+                    &mut self.anim,
+                    self.age.wrapping_as::<i32>(),
+                    state,
+                    self.armadillo_ticks,
+                );
             }
             EntityKind::Camel | EntityKind::CamelHusk => {
                 let sitting = self.appearance.camel_pose_tick < 0;
@@ -74,7 +80,7 @@ impl ClientEntity {
                 let standing_up = !sitting && self.appearance.camel_pose_tick != 0 && age < 52;
                 self.camel.tick(
                     &mut self.anim,
-                    self.age as i32,
+                    self.age.wrapping_as::<i32>(),
                     sitting,
                     sitting_down,
                     self.appearance.camel_dashing,
@@ -84,27 +90,41 @@ impl ClientEntity {
             EntityKind::Sniffer => {
                 sniffer::tick_anim(
                     &mut self.anim,
-                    self.age as i32,
+                    self.age.wrapping_as::<i32>(),
                     self.appearance.sniffer_state,
                 );
             }
             EntityKind::Warden => {
-                warden::tick_anim(&mut self.anim, self.age as i32, self.appearance.pose);
+                warden::tick_anim(
+                    &mut self.anim,
+                    self.age.wrapping_as::<i32>(),
+                    self.appearance.pose,
+                );
                 let beat = self
                     .warden
-                    .tick(self.age as i32, self.appearance.warden_anger);
+                    .tick(self.age.wrapping_as::<i32>(), self.appearance.warden_anger);
                 if beat && !self.appearance.silent {
                     self.sounds.push("entity.warden.heartbeat");
                 }
             }
             EntityKind::Breeze => {
-                breeze::tick_anim(&mut self.anim, self.age as i32, self.appearance.pose);
+                breeze::tick_anim(
+                    &mut self.anim,
+                    self.age.wrapping_as::<i32>(),
+                    self.appearance.pose,
+                );
             }
             EntityKind::Creaking => {
-                creaking::tick_anim(&mut self.anim, self.age as i32, false, false, false);
+                creaking::tick_anim(
+                    &mut self.anim,
+                    self.age.wrapping_as::<i32>(),
+                    false,
+                    false,
+                    false,
+                );
             }
             EntityKind::CopperGolem => {
-                let tick = self.age as i32;
+                let tick = self.age.wrapping_as::<i32>();
                 let state = self.appearance.copper_state;
                 use copper_golem::{
                     CHEST_ITEM_DROP, CHEST_ITEM_NODROP, CHEST_NOITEM_GET, CHEST_NOITEM_NOGET, IDLE,
@@ -134,7 +154,7 @@ impl ClientEntity {
                 }
             }
             EntityKind::Frog => {
-                let tick = self.age as i32;
+                let tick = self.age.wrapping_as::<i32>();
                 let pose = self.appearance.pose;
                 self.anim[mobs::frog::JUMP]
                     .animate_when(pose == mobs::frog::POSE_LONG_JUMPING, tick);
@@ -145,11 +165,14 @@ impl ClientEntity {
                 self.anim[mobs::frog::IDLE_WATER].animate_when(idle_water, tick);
             }
             EntityKind::Rabbit => {
-                self.rabbit
-                    .tick(&mut self.anim, self.age as i32, self.leash_holder.is_some());
+                self.rabbit.tick(
+                    &mut self.anim,
+                    self.age.wrapping_as::<i32>(),
+                    self.leash_holder.is_some(),
+                );
             }
             EntityKind::Bat => {
-                let tick = self.age as i32;
+                let tick = self.age.wrapping_as::<i32>();
                 let resting = self.appearance.resting;
                 self.anim[mobs::bat::REST].animate_when(resting, tick);
                 self.anim[mobs::bat::FLY].animate_when(!resting, tick);
@@ -182,7 +205,7 @@ impl ClientEntity {
         };
 
         if let Some(lerp) = &mut self.lerp {
-            let t = 1.0 / lerp.steps as f32;
+            let t = 1.0 / lerp.steps.nearest_as::<f32>();
             self.pos += (lerp.pos - self.pos) / f64::from(lerp.steps);
             self.yaw = rot_lerp(t, self.yaw, lerp.yaw);
             self.pitch += (lerp.pitch - self.pitch) * t;
@@ -192,7 +215,7 @@ impl ClientEntity {
             }
         }
         if let Some((target, steps)) = &mut self.head_lerp {
-            self.head = rot_lerp(1.0 / *steps as f32, self.head, *target);
+            self.head = rot_lerp(1.0 / (*steps).nearest_as::<f32>(), self.head, *target);
             *steps -= 1;
             if *steps == 0 {
                 self.head_lerp = None;
@@ -228,7 +251,7 @@ impl ClientEntity {
             } else {
                 side.sqrt()
             };
-            self.update_walk_animation(distance as f32);
+            self.update_walk_animation(distance.nearest_as::<f32>());
         }
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
@@ -305,7 +328,7 @@ impl ClientEntity {
         if moved.x * moved.x + moved.z * moved.z <= 0.002_500_000_2 {
             return self.body;
         }
-        let walk = (moved.z.atan2(moved.x) as f32).to_degrees() - 90.0;
+        let walk = (moved.z.atan2(moved.x).nearest_as::<f32>()).to_degrees() - 90.0;
         let off = (wrap_degrees(self.yaw) - walk).abs();
         if 95.0 < off && off < 265.0 {
             walk - 180.0
@@ -334,7 +357,7 @@ impl ClientEntity {
             || self.yaw != self.prev_yaw;
         self.axolotl.moving.tick(moving);
         if self.appearance.baby {
-            let tick = self.age as i32;
+            let tick = self.age.wrapping_as::<i32>();
             let target = if dead {
                 ax::PLAY_DEAD
             } else if moving {
@@ -387,7 +410,7 @@ impl ClientEntity {
     pub fn golem_pose(&self, partial: f32) -> golem::GolemPose {
         golem::GolemPose {
             attack: if self.golem.0 > 0 {
-                self.golem.0 as f32 - partial
+                self.golem.0.nearest_as::<f32>() - partial
             } else {
                 0.0
             },
@@ -408,12 +431,12 @@ impl ClientEntity {
 
     /// `TntRenderState.fuseRemainingInTicks`: `getFuse - partial + 1`.
     pub fn fuse_remaining(&self, partial: f32) -> f32 {
-        self.appearance.fuse as f32 - partial + 1.0
+        self.appearance.fuse.nearest_as::<f32>() - partial + 1.0
     }
 
     /// `ageInTicks`: the entity's ticks with the partial one.
     pub fn age_in_ticks(&self, partial: f32) -> f32 {
-        self.age as f32 + partial
+        self.age.nearest_as::<f32>() + partial
     }
 
     /// `LivingEntityRenderer.isEntityUpsideDown`: a `Dinnerbone`.

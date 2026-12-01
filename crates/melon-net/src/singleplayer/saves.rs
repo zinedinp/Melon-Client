@@ -1,5 +1,6 @@
 //! The worlds in `saves/`.
 
+use miraculix::cast::Cast;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ impl WorldCreationMode {
         WorldCreationMode::Hardcore,
     ];
 
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             WorldCreationMode::Survival => "survival",
@@ -31,6 +33,7 @@ impl WorldCreationMode {
     }
 
     /// `Component.translatable("gameMode." + gameMode.getName())`.
+    #[must_use]
     pub fn translation_key(self) -> &'static str {
         match self {
             WorldCreationMode::Survival => "gameMode.survival",
@@ -72,6 +75,7 @@ impl Difficulty {
         Difficulty::Hard,
     ];
 
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Difficulty::Peaceful => "peaceful",
@@ -100,6 +104,7 @@ impl Difficulty {
         }
     }
 
+    #[must_use]
     pub fn translation_key(self) -> &'static str {
         match self {
             Difficulty::Peaceful => "options.difficulty.peaceful",
@@ -115,6 +120,7 @@ impl melon_core::cycle::Cycle for Difficulty {
 }
 
 /// Vanilla `WorldOptions.parseSeed`.
+#[must_use]
 pub fn parse_seed(seed: &str) -> Option<i64> {
     let seed = seed.trim();
     if seed.is_empty() {
@@ -255,6 +261,7 @@ pub struct WorldEntry {
 }
 
 impl WorldEntry {
+    #[must_use]
     pub fn settings(&self) -> WorldSettings {
         WorldSettings {
             name: self.name.clone(),
@@ -274,17 +281,19 @@ fn saves_dir(game_dir: &Path) -> PathBuf {
 }
 
 /// `saves/<folder>/`.
+#[must_use]
 pub fn world_dir(game_dir: &Path, folder: &str) -> PathBuf {
     saves_dir(game_dir).join(folder)
 }
 
 /// `SelectWorldScreen`'s list: every `saves/<folder>/melon_world.json`, the last played first.
+#[must_use]
 pub fn list_worlds(game_dir: &Path) -> Vec<WorldEntry> {
     let Ok(read_dir) = std::fs::read_dir(saves_dir(game_dir)) else {
         return Vec::new();
     };
     let mut worlds: Vec<WorldEntry> = read_dir
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| {
             let folder = e.file_name().to_string_lossy().into_owned();
@@ -371,6 +380,7 @@ fn is_portable(name: &str) -> bool {
 }
 
 /// `FileUtil.findAvailableName(savesDir, name, "")`.
+#[must_use]
 pub fn folder_name_for(game_dir: &Path, world_name: &str) -> String {
     let name = world_name.trim();
     let name = if name.is_empty() { "World" } else { name };
@@ -417,6 +427,10 @@ fn split_copy_counter(name: &str) -> Option<(&str, u32)> {
 }
 
 /// Writes `saves/<folder>/melon_world.json`.
+///
+/// # Errors
+///
+/// When the file can't be written.
 pub fn save_world(game_dir: &Path, folder: &str, settings: &WorldSettings) -> io::Result<()> {
     let dir = saves_dir(game_dir).join(folder);
     std::fs::create_dir_all(&dir)?;
@@ -433,6 +447,7 @@ pub fn save_world(game_dir: &Path, folder: &str, settings: &WorldSettings) -> io
 }
 
 /// The seed the integrated server generated the world with, from its `level.dat`.
+#[must_use]
 pub fn read_seed(game_dir: &Path, folder: &str) -> Option<i64> {
     use pumpkin_world::world_info::WorldInfoReader;
     pumpkin_world::world_info::anvil::AnvilLevelInfo
@@ -442,20 +457,29 @@ pub fn read_seed(game_dir: &Path, folder: &str) -> Option<i64> {
 }
 
 /// `LevelStorageAccess.renameLevel`.
+///
+/// # Errors
+///
+/// When the world has no `melon_world.json` or it can't be written.
 pub fn rename_world(game_dir: &Path, folder: &str, name: &str) -> io::Result<()> {
     let path = world_dir(game_dir, folder).join("melon_world.json");
     let mut file: WorldFile = melon_base::json_file::load(&path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "melon_world.json"))?;
-    file.name = name.to_owned();
+    name.clone_into(&mut file.name);
     melon_base::json_file::save(&path, &file)
 }
 
 /// `saves/<folder>/icon.png`: the world's list icon, which Reset Icon removes.
+#[must_use]
 pub fn icon_path(game_dir: &Path, folder: &str) -> PathBuf {
     world_dir(game_dir, folder).join("icon.png")
 }
 
 /// `LevelStorageAccess.makeWorldBackup`.
+///
+/// # Errors
+///
+/// When the world can't be read or the zip written.
 pub fn backup_world(game_dir: &Path, folder: &str) -> io::Result<(PathBuf, u64)> {
     use std::io::Write;
     let backups = backups_dir(game_dir);
@@ -509,6 +533,7 @@ pub fn backup_world(game_dir: &Path, folder: &str) -> io::Result<(PathBuf, u64)>
 }
 
 /// Vanilla `LevelStorageSource.getBackupPath`: `<gameDir>/backups`.
+#[must_use]
 pub fn backups_dir(game_dir: &Path) -> PathBuf {
     game_dir.join("backups")
 }
@@ -516,12 +541,17 @@ pub fn backups_dir(game_dir: &Path) -> PathBuf {
 fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| d.as_millis().wrapping_as::<i64>())
 }
 
 fn modified_millis(path: &Path) -> Option<i64> {
     let time = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(time.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+    Some(
+        time.duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis()
+            .wrapping_as::<i64>(),
+    )
 }
 
 /// The world's `level.dat`, if it has been played.
@@ -532,6 +562,11 @@ fn read_level(dir: &Path) -> Option<pumpkin_world::world_info::LevelData> {
         .ok()
 }
 
+/// Deletes the world `folder`.
+///
+/// # Errors
+///
+/// When it can't be removed.
 pub fn delete_world(game_dir: &Path, folder: &str) -> io::Result<()> {
     std::fs::remove_dir_all(saves_dir(game_dir).join(folder))
 }

@@ -8,6 +8,7 @@ use super::behavior::Behavior;
 use super::{Kind, TickCtx};
 use crate::java_random::JavaRandom;
 use crate::physics::{self, Aabb};
+use miraculix::cast::Cast;
 
 /// `Particle.MAXIMUM_COLLISION_VELOCITY_SQUARED`.
 const MAX_COLLISION_SPEED_SQ: f64 = 100.0 * 100.0;
@@ -98,7 +99,7 @@ pub struct Particle {
 impl Particle {
     /// `Particle(level, x, y, z)`: still, 0.2 wide, a random short life.
     pub fn at(kind: Kind, pos: DVec3, rng: &mut JavaRandom) -> Self {
-        let lifetime = (4.0 / (rng.next_float() * 0.9 + 0.1)) as i32;
+        let lifetime = (4.0 / (rng.next_float() * 0.9 + 0.1)).saturating_as::<i32>();
         let quad_size = 0.1 * (rng.next_float() * 0.5 + 0.5) * 2.0;
         Self {
             kind,

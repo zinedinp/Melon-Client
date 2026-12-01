@@ -4,6 +4,7 @@ use super::super::humanoid::{self, HumanoidParts};
 use super::super::model::{LayerDefinition, ModelPose};
 use super::{LayerSpec, ModelId as M};
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 /// Where `createMesh(NONE, -14)` stands the body.
 const Y_OFFSET: f32 = -14.0;
@@ -61,7 +62,7 @@ pub(crate) fn creepy_shake(age_in_ticks: f32, scale: f32) -> (f32, f32) {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
-        state as f32 / u32::MAX as f32
+        state.nearest_as::<f32>() / u32::MAX.nearest_as::<f32>()
     };
     let mut gaussian = || (0..12).map(|_| uniform()).sum::<f32>() - 6.0;
     let d = 0.02 * scale;

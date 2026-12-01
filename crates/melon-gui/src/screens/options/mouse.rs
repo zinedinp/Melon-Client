@@ -5,6 +5,7 @@ use crate::screens::options::{on_off_label, value_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_settings::input;
+use melon_settings::input::InputToggle;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +39,11 @@ impl MouseOption {
     fn caption(self, config: &Config, lang: &Lang) -> String {
         match self {
             Self::Sensitivity => sensitivity_label(lang, config.input.sensitivity),
-            Self::InvertY => on_off_label(lang, "options.invertMouseY", config.input.invert_y),
+            Self::InvertY => on_off_label(
+                lang,
+                "options.invertMouseY",
+                config.input.toggles.on(InputToggle::InvertY),
+            ),
         }
     }
 }
@@ -69,7 +74,7 @@ impl OptionEntry for MouseOption {
     }
 
     fn press(self, _ctx: &ScreenContext) -> ConfigChange {
-        Box::new(|config| config.input.invert_y = !config.input.invert_y)
+        Box::new(|config| config.input.toggles.flip(InputToggle::InvertY))
     }
 
     fn label(self, config: &Config, lang: &Lang) -> String {

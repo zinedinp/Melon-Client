@@ -141,7 +141,8 @@ pub(super) fn saved_message(
         .unwrap_or("Saved screenshot as %s");
     let (before, after) = pattern.split_once("%s").unwrap_or((pattern, ""));
     let link = TextStyle {
-        underlined: true,
+        formats: melon_assets::text::Formats::default()
+            .with(melon_assets::text::Format::Underlined),
         click: Some(std::sync::Arc::new(ClickEvent::OpenFile {
             path: file.to_string_lossy().into_owned(),
         })),

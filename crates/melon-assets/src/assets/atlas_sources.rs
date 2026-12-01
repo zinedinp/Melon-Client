@@ -33,6 +33,7 @@ pub enum SpriteFile {
 /// sources of every copy of its JSON, vanilla's first, applied in order
 /// (a later source replaces an earlier one's sprite of the same name).
 /// `directory` sources over a folder in `skip_dirs` are left out.
+#[must_use]
 pub fn sprites(
     stack: &ResourceStack,
     assets_root: &Path,
@@ -151,6 +152,7 @@ static ALIASES: RwLock<Option<(Arc<ResourceStack>, Arc<Aliases>)>> = RwLock::new
 /// The file behind sprite `id` of the item or block atlas, when it is not
 /// `textures/<id>.png` itself: a prefixed folder, a renamed single or a
 /// paletted permutation. Worked out once per pack stack.
+#[must_use]
 pub fn resolve(assets_root: &Path, stack: &Arc<ResourceStack>, id: &str) -> Option<SpriteFile> {
     let aliases = aliases(assets_root, stack);
     if aliases.is_empty() {
@@ -160,7 +162,9 @@ pub fn resolve(assets_root: &Path, stack: &Arc<ResourceStack>, id: &str) -> Opti
 }
 
 fn aliases(assets_root: &Path, stack: &Arc<ResourceStack>) -> Arc<Aliases> {
-    if let Some((known, aliases)) = &*ALIASES.read().unwrap_or_else(|e| e.into_inner())
+    if let Some((known, aliases)) = &*ALIASES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         && Arc::ptr_eq(known, stack)
     {
         return aliases.clone();
@@ -174,11 +178,14 @@ fn aliases(assets_root: &Path, stack: &Arc<ResourceStack>) -> Arc<Aliases> {
         }
     }
     let built = Arc::new(built);
-    *ALIASES.write().unwrap_or_else(|e| e.into_inner()) = Some((stack.clone(), built.clone()));
+    *ALIASES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((stack.clone(), built.clone()));
     built
 }
 
 /// `namespace:path`, `minecraft` when none is given.
+#[must_use]
 pub fn canonical(id: &str) -> String {
     let (namespace, path) = super::split_id(id);
     format!("{namespace}:{path}")
@@ -189,7 +196,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn run(sources: Value) -> BTreeMap<String, SpriteFile> {
+    fn run(sources: &Value) -> BTreeMap<String, SpriteFile> {
         let stack = ResourceStack::default();
         let root = Path::new("/nonexistent");
         let mut out = BTreeMap::new();
@@ -201,7 +208,7 @@ mod tests {
 
     #[test]
     fn singles_permutations_and_filters_name_their_sprites() {
-        let out = run(json!([
+        let out = run(&json!([
             {"type": "single", "resource": "pack:custom/sword"},
             {"type": "minecraft:single", "resource": "pack:art/axe_v2", "sprite": "pack:item/axe"},
             {"type": "paletted_permutations", "palette_key": "trim_base",

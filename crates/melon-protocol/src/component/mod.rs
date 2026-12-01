@@ -10,6 +10,7 @@ pub use contents::{AtlasSprite, Contents, NbtSource, ObjectInfo, PlayerSprite, P
 pub use style::{ClickEvent, FontDescription, HoverEvent, Style, TextColor};
 
 /// `Util.parseAndValidateUntrustedUri`: a scheme, and it is http or https.
+#[must_use]
 pub fn is_trusted_url(url: &str) -> bool {
     url.split_once(':').is_some_and(|(scheme, rest)| {
         !rest.is_empty()
@@ -33,6 +34,7 @@ impl Default for Component {
 }
 
 impl Component {
+    #[must_use]
     pub fn new(contents: Contents) -> Self {
         Self {
             contents: Box::new(contents),
@@ -56,23 +58,27 @@ impl Component {
     }
 
     /// `Component.empty`.
+    #[must_use]
     pub fn empty() -> Self {
         Self::text("")
     }
 
     /// `MutableComponent.withStyle`.
+    #[must_use]
     pub fn with_style(mut self, style: Style) -> Self {
         self.style = Box::new(style);
         self
     }
 
     /// `MutableComponent.append`.
+    #[must_use]
     pub fn append(mut self, sibling: Component) -> Self {
         self.extra.push(sibling);
         self
     }
 
     /// `Component.getString` without a language.
+    #[must_use]
     pub fn plain_text(&self) -> String {
         let mut out = String::new();
         self.write_plain(&mut out);

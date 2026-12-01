@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// 256×256 colour map, row-major, packed `0xAARRGGBB`.
 #[derive(Clone, Debug)]
@@ -48,9 +49,9 @@ impl ColorMap {
     pub fn get(&self, temp: f32, rain: f32) -> u32 {
         let temp = temp.clamp(0.0, 1.0);
         let rain = (rain.clamp(0.0, 1.0) * temp) as f64;
-        let x = ((1.0 - f64::from(temp)) * 255.0) as i32;
-        let y = ((1.0 - rain) * 255.0) as i32;
-        let index = (y << 8 | x) as usize;
+        let x = ((1.0 - f64::from(temp)) * 255.0).saturating_as::<i32>();
+        let y = ((1.0 - rain) * 255.0).saturating_as::<i32>();
+        let index = (y << 8 | x).wrapping_as::<usize>();
         self.pixels.get(index).copied().unwrap_or(self.default)
     }
 }
@@ -99,7 +100,11 @@ impl ColorMaps {
 
 /// `ARGB` channels of a packed colour.
 pub fn unpack(color: u32) -> [u8; 3] {
-    [(color >> 16) as u8, (color >> 8) as u8, color as u8]
+    [
+        (color >> 16).wrapping_as::<u8>(),
+        (color >> 8).wrapping_as::<u8>(),
+        color.wrapping_as::<u8>(),
+    ]
 }
 
 pub fn pack(rgb: [u8; 3]) -> u32 {
@@ -107,7 +112,7 @@ pub fn pack(rgb: [u8; 3]) -> u32 {
 }
 
 pub(crate) fn pack_f32(rgb: [f32; 3]) -> u32 {
-    pack(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
+    pack(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>()))
 }
 
 /// Swamp grass: `0x4C763C` when the noise is below `-0.1`, else `0x6A7039`.
@@ -133,8 +138,8 @@ fn simplex2(xin: f64, yin: f64) -> f64 {
     const F2: f64 = 0.5 * (1.732_050_807_568_877_2 - 1.0);
     const G2: f64 = (3.0 - 1.732_050_807_568_877_2) / 6.0;
     let s = (xin + yin) * F2;
-    let i = (xin + s).floor() as i32;
-    let j = (yin + s).floor() as i32;
+    let i = (xin + s).floor().saturating_as::<i32>();
+    let j = (yin + s).floor().saturating_as::<i32>();
     let t = f64::from(i + j) * G2;
     let x0 = xin - (f64::from(i) - t);
     let y0 = yin - (f64::from(j) - t);
@@ -144,7 +149,7 @@ fn simplex2(xin: f64, yin: f64) -> f64 {
     let x2 = x0 - 1.0 + 2.0 * G2;
     let y2 = y0 - 1.0 + 2.0 * G2;
     let perms = simplex_perms();
-    let permute = |x: i32| perms[(x & 0xFF) as usize] as i32;
+    let permute = |x: i32| perms[(x & 0xFF).wrapping_as::<usize>()] as i32;
     let ii = i & 0xFF;
     let jj = j & 0xFF;
     let gi0 = permute(ii + permute(jj)) % 12;
@@ -180,7 +185,7 @@ fn corner(index: i32, x: f64, y: f64) -> f64 {
         return 0.0;
     }
     t *= t;
-    let (gx, gy, gz) = GRADIENT[index as usize];
+    let (gx, gy, gz) = GRADIENT[index.wrapping_as::<usize>()];
     t * t * (f64::from(gx) * x + f64::from(gy) * y + f64::from(gz) * 0.0)
 }
 
@@ -194,10 +199,10 @@ fn simplex_perms() -> &'static [u8; 256] {
         rng.next_double();
         let mut perms = [0u8; 256];
         for (i, p) in perms.iter_mut().enumerate() {
-            *p = i as u8;
+            *p = i.wrapping_as::<u8>();
         }
         for i in 0..256 {
-            let offset = rng.next_int((256 - i) as i32) as usize;
+            let offset = rng.next_int((256 - i).wrapping_as::<i32>()) as usize;
             perms.swap(i, offset + i);
         }
         perms

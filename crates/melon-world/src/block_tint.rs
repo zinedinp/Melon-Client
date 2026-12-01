@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::biome::{Biome, Biomes, GrassModifier};
 use crate::biome_zoom;
 use crate::colormap::{self, ColorMaps};
+use miraculix::cast::Cast;
 
 /// `Options.biomeBlendRadius`'s default.
 pub const BIOME_BLEND_DEFAULT: u8 = 2;
@@ -98,7 +99,7 @@ impl TintSettings {
     /// Works the registry's colours out of the colour maps.
     pub fn new(biomes: &Biomes, maps: &ColorMaps, blend: u8, zoom_seed: Option<i64>) -> Self {
         let tints = (0..biomes.len())
-            .map(|id| BiomeTint::of(&biomes.get(id as u16), maps))
+            .map(|id| BiomeTint::of(&biomes.get(id.wrapping_as::<u16>()), maps))
             .collect();
         Self {
             biomes: tints,
@@ -238,7 +239,7 @@ fn column_biome(
     gx: i32,
     gz: i32,
 ) -> u16 {
-    let slot = &mut row.ids[(gz * grid.side + gx) as usize];
+    let slot = &mut row.ids[(gz * grid.side + gx).wrapping_as::<usize>()];
     if *slot != NO_BIOME {
         return *slot;
     }
@@ -255,7 +256,8 @@ fn column_biome(
                 let at = |i: usize| {
                     let c = biome_zoom::corner(parent, i);
                     let cell = ((c[2] - grid.quart_min[1]) * grid.quart_side + c[0]
-                        - grid.quart_min[0]) as usize;
+                        - grid.quart_min[0])
+                        .wrapping_as::<usize>();
                     (if i & 2 == 0 { low } else { high }, cell, c)
                 };
                 let mut ids = [0u16; 8];
@@ -360,7 +362,7 @@ impl TintSampler<'_> {
             return colormap::unpack(self.blend_uncached(source, [x, y, z]));
         }
         let layer = self.layer(source, y);
-        let cell = (lz * 16 + lx) as usize;
+        let cell = (lz * 16 + lx).wrapping_as::<usize>();
         let cached = self.layers[layer].blended[cell];
         if cached != UNSET {
             return colormap::unpack(cached);
@@ -405,7 +407,8 @@ impl TintSampler<'_> {
                 self.ids.push(BiomeRow {
                     y,
                     corners,
-                    ids: vec![NO_BIOME; (grid.side * grid.side) as usize].into_boxed_slice(),
+                    ids: vec![NO_BIOME; (grid.side * grid.side).wrapping_as::<usize>()]
+                        .into_boxed_slice(),
                 });
                 self.ids.len() - 1
             }
@@ -422,10 +425,10 @@ impl TintSampler<'_> {
             source, columns, ..
         } = &mut layers[layer];
         let biomes = &mut ids[biomes];
-        let width = (2 * radius + 1) as usize;
+        let width = (2 * radius + 1).wrapping_as::<usize>();
         let mut sum = 0u64;
         for gz in lz..=lz + 2 * radius {
-            let start = (gz * grid.side + lx) as usize;
+            let start = (gz * grid.side + lx).wrapping_as::<usize>();
             let row = &mut columns[start..start + width];
             if row.contains(&NO_COLUMN) {
                 for (gx, slot) in (lx..).zip(row.iter_mut()) {
@@ -447,7 +450,7 @@ impl TintSampler<'_> {
         if let Some(i) = self.corners.iter().position(|r| r.qy == qy) {
             return i;
         }
-        let cells = (grid.quart_side * grid.quart_side) as usize;
+        let cells = (grid.quart_side * grid.quart_side).wrapping_as::<usize>();
         self.corners.push(CornerRow {
             qy,
             corners: vec![Corner::UNKNOWN; cells].into_boxed_slice(),
@@ -473,7 +476,7 @@ impl TintSampler<'_> {
 }
 
 fn side_count(radius: i32) -> u32 {
-    let side = (2 * radius + 1) as u32;
+    let side = (2 * radius + 1).wrapping_as::<u32>();
     side * side
 }
 
@@ -488,7 +491,7 @@ fn add(sum: &mut [u32; 3], color: u32) {
 #[inline]
 fn average_spread(sum: u64, count: u32) -> u32 {
     let mask = (1u64 << CHANNEL_BITS) - 1;
-    let channel = |shift: u32| ((sum >> shift) & mask) as u32;
+    let channel = |shift: u32| ((sum >> shift) & mask).wrapping_as::<u32>();
     average(
         [channel(2 * CHANNEL_BITS), channel(CHANNEL_BITS), channel(0)],
         count,
@@ -497,7 +500,7 @@ fn average_spread(sum: u64, count: u32) -> u32 {
 
 /// `ARGB.color(255, ...)` of the channel averages, so never [`UNSET`].
 fn average(sum: [u32; 3], count: u32) -> u32 {
-    colormap::pack(sum.map(|s| (s / count) as u8))
+    colormap::pack(sum.map(|s| (s / count).wrapping_as::<u8>()))
 }
 
 #[cfg(test)]

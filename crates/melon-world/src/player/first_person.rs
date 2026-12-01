@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 
 use crate::entity::player::Arm;
 use melon_core::math::angle::{self, PI, Rotation};
+use miraculix::cast::Cast;
 
 fn invert(arm: Arm) -> f32 {
     match arm {
@@ -73,8 +74,8 @@ pub fn swing_item(arm: Arm, attack: f32) -> Mat4 {
 /// `applyEatTransform`.
 pub fn eat(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
-    let usage = remaining as f32 - partial + 1.0;
-    let scaled = usage / duration.max(1) as f32;
+    let usage = remaining.nearest_as::<f32>() - partial + 1.0;
+    let scaled = usage / duration.max(1).nearest_as::<f32>();
     let mut matrix = Mat4::IDENTITY;
     if scaled < 0.8 {
         let bob = (angle::cos(usage / 4.0 * PI) * 0.1).abs();
@@ -91,7 +92,7 @@ pub fn eat(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
 /// `ItemUseAnimation.BOW` after `applyItemArmTransform`.
 pub fn draw_bow(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
-    let held = duration as f32 - (remaining as f32 - partial + 1.0);
+    let held = duration.nearest_as::<f32>() - (remaining.nearest_as::<f32>() - partial + 1.0);
     let power = (held / 20.0).max(0.0);
     let power = ((power * power + power * 2.0) / 3.0).min(1.0);
     Mat4::from_translation(Vec3::new(invert * -0.278_568_2, 0.183_443_87, 0.157_315_31))
@@ -107,7 +108,7 @@ pub fn draw_bow(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
 /// `ItemUseAnimation.TRIDENT` after `applyItemArmTransform`.
 pub fn draw_trident(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
-    let held = duration as f32 - (remaining as f32 - partial + 1.0);
+    let held = duration.nearest_as::<f32>() - (remaining.nearest_as::<f32>() - partial + 1.0);
     let power = (held / 10.0).clamp(0.0, 1.0);
     Mat4::from_translation(Vec3::new(invert * -0.5, 0.7, 0.1))
         * rotate_x(-55.0)

@@ -7,6 +7,7 @@ use super::{
     AtlasSprite, ClickEvent, Component, Contents, FontDescription, HoverEvent, NbtSource,
     ObjectInfo, PlayerSprite, Profile, Style, TextColor,
 };
+use miraculix::cast::Cast;
 
 /// The component `value` holds; unreadable ones are empty text.
 pub fn component(value: &Value) -> Component {
@@ -31,7 +32,7 @@ pub fn component(value: &Value) -> Component {
 
 /// A style on its own (its keys are a component's).
 pub fn style_of(value: &Value) -> Style {
-    value.as_object().map(style).unwrap_or_default()
+    value.as_object().map_or_default(style)
 }
 
 fn string(map: &Map<String, Value>, key: &str) -> Option<String> {
@@ -245,7 +246,7 @@ fn uuid(value: &Value) -> Option<Uuid> {
         Value::Array(parts) if parts.len() == 4 => {
             let mut bits = [0u8; 16];
             for (i, part) in parts.iter().enumerate() {
-                let n = part.as_i64()? as i32;
+                let n = (part.as_i64()?).wrapping_as::<i32>();
                 bits[i * 4..i * 4 + 4].copy_from_slice(&n.to_be_bytes());
             }
             Some(Uuid::from_bytes(bits))
@@ -258,9 +259,13 @@ fn style(map: &Map<String, Value>) -> Style {
     Style {
         color: map.get("color").and_then(|c| match c {
             Value::String(s) => TextColor::parse(s),
-            Value::Number(n) => n
-                .as_i64()
-                .map(|v| TextColor([(v >> 16) as u8, (v >> 8) as u8, v as u8])),
+            Value::Number(n) => n.as_i64().map(|v| {
+                TextColor([
+                    (v >> 16).wrapping_as::<u8>(),
+                    (v >> 8).wrapping_as::<u8>(),
+                    v.wrapping_as::<u8>(),
+                ])
+            }),
             _ => None,
         }),
         shadow_color: map.get("shadow_color").and_then(shadow_color),
@@ -280,13 +285,20 @@ fn style(map: &Map<String, Value>) -> Style {
 fn shadow_color(value: &Value) -> Option<[u8; 4]> {
     match value {
         Value::Number(n) => {
-            let v = n.as_i64()? as u32;
-            Some([(v >> 16) as u8, (v >> 8) as u8, v as u8, (v >> 24) as u8])
+            let v = (n.as_i64()?).wrapping_as::<u32>();
+            Some([
+                (v >> 16).wrapping_as::<u8>(),
+                (v >> 8).wrapping_as::<u8>(),
+                v.wrapping_as::<u8>(),
+                (v >> 24) as u8,
+            ])
         }
         Value::Array(parts) if parts.len() == 4 => {
             let mut out = [0u8; 4];
             for (slot, part) in out.iter_mut().zip(parts) {
-                *slot = (part.as_f64()?.clamp(0.0, 1.0) * 255.0).round() as u8;
+                *slot = (part.as_f64()?.clamp(0.0, 1.0) * 255.0)
+                    .round()
+                    .saturating_as::<u8>();
             }
             Some(out)
         }
@@ -296,6 +308,7 @@ fn shadow_color(value: &Value) -> Option<[u8; 4]> {
 
 /// `ClickEvent.CODEC`, the actions a server may send: `action` and the
 /// action's fields.
+#[must_use]
 pub fn click_event(value: &Value) -> Option<ClickEvent> {
     click(value)
 }
@@ -315,7 +328,7 @@ fn click(value: &Value) -> Option<ClickEvent> {
             command: string(map, "command")?,
         },
         "change_page" => ClickEvent::ChangePage {
-            page: map.get("page")?.as_i64()? as i32,
+            page: (map.get("page")?.as_i64()?).wrapping_as::<i32>(),
         },
         "copy_to_clipboard" => ClickEvent::CopyToClipboard {
             value: string(map, "value")?,
@@ -348,11 +361,12 @@ fn hover(value: &Value) -> Option<HoverEvent> {
                         Some(Value::String(s)) => Some(s.clone()),
                         _ => None,
                     })?,
-                count: map
+                count: (map
                     .get("count")
                     .or_else(|| inner.and_then(|inner| inner.get("count")))
                     .and_then(Value::as_i64)
-                    .unwrap_or(1) as i32,
+                    .unwrap_or(1))
+                .wrapping_as::<i32>(),
                 components: map
                     .get("components")
                     .cloned()
@@ -554,7 +568,7 @@ mod tests {
     fn an_object_type_still_renders_when_its_sprite_is_thin() {
         let c = component(&json!({"type": "object", "object": "atlas"}));
         assert!(matches!(*c.contents, Contents::Object { .. }));
-        assert!(!c.plain_text().is_empty());
+        assert_ne!(c.plain_text(), "");
     }
 
     #[test]

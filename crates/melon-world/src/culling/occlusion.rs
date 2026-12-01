@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::visgraph::VisibilitySet;
 use crate::block::direction::{Direction, Directions};
 use melon_core::math::{SECTION_SIZE, section_coord};
+use miraculix::cast::Cast;
 
 /// A section position.
 pub type SectionPos = (i32, i32, i32);
@@ -57,12 +58,15 @@ impl SectionGrid {
         mut column: impl FnMut(i32, i32) -> Column<'a>,
     ) -> Self {
         let radius = view_distance + 1;
-        let side = (2 * radius + 1) as usize;
+        let side = (2 * radius + 1).wrapping_as::<usize>();
         let area = side * side;
-        let h = height.max(0) as usize;
+        let h = height.max(0).wrapping_as::<usize>();
         let mut cells = vec![Self::MISSING; area * h];
         for i in 0..area {
-            let (dx, dz) = ((i % side) as i32 - radius, (i / side) as i32 - radius);
+            let (dx, dz) = (
+                (i % side).wrapping_as::<i32>() - radius,
+                (i / side).wrapping_as::<i32>() - radius,
+            );
             if h == 0 || !within_view_distance(dx, dz, view_distance) {
                 continue;
             }
@@ -103,7 +107,8 @@ impl SectionGrid {
                     if !within_view_distance(x, z, view_distance) {
                         continue;
                     }
-                    let cell = &mut grid.cells[((y * side + dz) * side + dx) as usize];
+                    let cell =
+                        &mut grid.cells[((y * side + dz) * side + dx).wrapping_as::<usize>()];
                     if let SectionState::Loaded(set) = section((center.0 + x, y, center.1 + z)) {
                         *cell = set.bits();
                     }
@@ -124,7 +129,7 @@ impl SectionGrid {
         if !(0..side).contains(&dx) || !(0..side).contains(&dz) || !(0..self.height).contains(&y) {
             return SectionState::Missing;
         }
-        let cell = self.cells[((y * side + dz) * side + dx) as usize];
+        let cell = self.cells[((y * side + dz) * side + dx).wrapping_as::<usize>()];
         if cell == Self::MISSING {
             SectionState::Missing
         } else {
@@ -165,8 +170,8 @@ enum Sky {
 
 impl OcclusionMask {
     fn new(center: (i32, i32), radius: i32, height: i32) -> Self {
-        let side = (2 * radius + 1) as usize;
-        let cells = side * side * height.max(0) as usize;
+        let side = (2 * radius + 1).wrapping_as::<usize>();
+        let cells = side * side * height.max(0).wrapping_as::<usize>();
         Self {
             center,
             radius,
@@ -187,7 +192,7 @@ impl OcclusionMask {
         if !(0..side).contains(&dx) || !(0..side).contains(&dz) || !(0..self.height).contains(&y) {
             return None;
         }
-        Some(((y * side + dz) * side + dx) as usize)
+        Some(((y * side + dz) * side + dx).wrapping_as::<usize>())
     }
 
     #[inline]
@@ -238,7 +243,7 @@ impl OcclusionMask {
         (0..self.sky_from.min(self.height))
             .flat_map(move |y| (0..side).flat_map(move |z| (0..side).map(move |x| (x, y, z))))
             .filter(move |_| traced)
-            .filter(move |&(x, y, z)| self.has(((y * side + z) * side + x) as usize))
+            .filter(move |&(x, y, z)| self.has(((y * side + z) * side + x).wrapping_as::<usize>()))
             .map(move |(x, y, z)| {
                 (
                     x + self.center.0 - self.radius,
@@ -259,10 +264,10 @@ impl OcclusionMask {
             return walked;
         }
         let side = 2 * self.radius + 1;
-        let area = (side * side) as usize;
+        let area = (side * side).wrapping_as::<usize>();
         let columns = match self.sky {
             Sky::OverReached => {
-                let top = (self.sky_from - 1) as usize * area;
+                let top = (self.sky_from - 1).wrapping_as::<usize>() * area;
                 (top..top + area).filter(|&slot| self.has(slot)).count()
             }
             Sky::All(false) => 0,
@@ -276,7 +281,7 @@ impl OcclusionMask {
                 })
                 .count(),
         };
-        walked + columns * (self.height - self.sky_from) as usize
+        walked + columns * (self.height - self.sky_from).wrapping_as::<usize>()
     }
 }
 
@@ -341,25 +346,25 @@ fn walk_grid(
     let in_view: Vec<bool> = (0..area)
         .map(|i| within_view_distance(i % side - radius, i / side - radius, view_distance))
         .collect();
-    let mut entered = vec![0u8; (area * height) as usize];
-    let mut travelled = vec![0u8; (area * height) as usize];
+    let mut entered = vec![0u8; (area * height).wrapping_as::<usize>()];
+    let mut travelled = vec![0u8; (area * height).wrapping_as::<usize>()];
     let mut rays = eye.map(|eye| Rays::new(eye, camera, radius, height));
     let mut queue = Vec::new();
     let start = Queued {
-        x: radius as u16,
-        y: camera.1.clamp(0, height - 1) as u16,
-        z: radius as u16,
+        x: radius.wrapping_as::<u16>(),
+        y: camera.1.clamp(0, height - 1).wrapping_as::<u16>(),
+        z: radius.wrapping_as::<u16>(),
         step: 0,
     };
     let mut steps = if traced {
-        vec![0u16; (area * height) as usize]
+        vec![0u16; (area * height).wrapping_as::<usize>()]
     } else {
         Vec::new()
     };
     let top = if sky_band {
         let open = VisibilitySet::ALL.bits();
         let highest = (0..height).rev().find(|&y| {
-            let layer = (y * area) as usize..((y + 1) * area) as usize;
+            let layer = (y * area).wrapping_as::<usize>()..((y + 1) * area).wrapping_as::<usize>();
             grid.cells[layer]
                 .iter()
                 .any(|&cell| cell != open && cell != SectionGrid::MISSING)
@@ -371,14 +376,14 @@ fn walk_grid(
     } else {
         height - 1
     };
-    mask.set(((i32::from(start.y) * side + radius) * side + radius) as usize);
+    mask.set(((i32::from(start.y) * side + radius) * side + radius).wrapping_as::<usize>());
     queue.push(start);
 
     let mut next_in_queue = 0;
     while let Some(&at) = queue.get(next_in_queue) {
         next_in_queue += 1;
         let (x, y, z) = (i32::from(at.x), i32::from(at.y), i32::from(at.z));
-        let slot = ((y * side + z) * side + x) as usize;
+        let slot = ((y * side + z) * side + x).wrapping_as::<usize>();
         let cell = grid.cells[slot];
         if cell == SectionGrid::MISSING {
             continue;
@@ -397,7 +402,7 @@ fn walk_grid(
             if !(0..side).contains(&nx) || !(0..side).contains(&nz) || !(0..=top).contains(&ny) {
                 continue;
             }
-            if !in_view[(nz * side + nx) as usize] {
+            if !in_view[(nz * side + nx).wrapping_as::<usize>()] {
                 continue;
             }
             if distant
@@ -406,7 +411,7 @@ fn walk_grid(
             {
                 continue;
             }
-            let next = ((ny * side + nz) * side + nx) as usize;
+            let next = ((ny * side + nz) * side + nx).wrapping_as::<usize>();
             if mask.has(next) {
                 entered[next] |= exit.bit();
             } else {
@@ -418,9 +423,9 @@ fn walk_grid(
                     steps[next] = step;
                 }
                 queue.push(Queued {
-                    x: nx as u16,
-                    y: ny as u16,
-                    z: nz as u16,
+                    x: nx.wrapping_as::<u16>(),
+                    y: ny.wrapping_as::<u16>(),
+                    z: nz.wrapping_as::<u16>(),
                     step,
                 });
             }
@@ -436,7 +441,7 @@ fn walk_grid(
     mask.sky = if eye.is_none() {
         Sky::OverReached
     } else {
-        let layer = (top * area) as usize..((top + 1) * area) as usize;
+        let layer = (top * area).wrapping_as::<usize>()..((top + 1) * area).wrapping_as::<usize>();
         Sky::All(layer.into_iter().any(|slot| mask.has(slot)))
     };
     mask
@@ -455,7 +460,7 @@ fn exits_of(cell: u64, entered: u8, travelled: u8) -> u8 {
         let mut exits = 0;
         for from in 0..6 {
             if through >> from & 1 != 0 {
-                exits |= (cell >> (from * 6)) as u8 & ALL_DIRECTIONS;
+                exits |= (cell >> (from * 6)).wrapping_as::<u8>() & ALL_DIRECTIONS;
             }
         }
         exits
@@ -469,7 +474,7 @@ const SEES: u8 = u8::MAX;
 /// `floor(v) as i32`, without a call into libm.
 #[inline]
 fn floor_i32(v: f64) -> i32 {
-    let t = v as i32;
+    let t = v.saturating_as::<i32>();
     if f64::from(t) > v { t - 1 } else { t }
 }
 
@@ -498,7 +503,10 @@ impl Rays {
             cam: [eye.position.x, eye.position.y, eye.position.z],
             min_y,
             top: min_y + f64::from(height) * size - 1.0,
-            known: vec![0; ((2 * radius + 2) * (2 * radius + 2) * (height + 1)) as usize],
+            known: vec![
+                0;
+                ((2 * radius + 2) * (2 * radius + 2) * (height + 1)).wrapping_as::<usize>()
+            ],
         }
     }
 
@@ -521,7 +529,8 @@ impl Rays {
         };
         let corner = [x + far(0), y + far(1), z + far(2)];
         let side = 2 * self.radius + 2;
-        let slot = ((corner[2] * side + corner[0]) * (self.height + 1) + corner[1]) as usize;
+        let slot =
+            ((corner[2] * side + corner[0]) * (self.height + 1) + corner[1]).wrapping_as::<usize>();
         let known = self.known[slot];
         if known == SEES {
             return true;
@@ -560,7 +569,7 @@ impl Rays {
             }
             let section = (
                 section_coord(floor_i32(check[0])),
-                section_coord(floor_i32(check[1]) - min_y as i32),
+                section_coord(floor_i32(check[1]) - min_y.saturating_as::<i32>()),
                 section_coord(floor_i32(check[2])),
             );
             if !mask.contains(section) {

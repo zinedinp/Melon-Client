@@ -12,6 +12,7 @@ use pumpkin_data::data_component_impl::{DamageImpl, MaxDamageImpl};
 use pumpkin_data::item_stack::ItemStack;
 
 use super::{COUNT_CUTS, Count, count_cuts, definition_id, potion_color};
+use miraculix::cast::Cast;
 
 /// Which model a stack shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -330,7 +331,7 @@ fn model_count(
         cuts.iter()
             .rev()
             .find(|&&cut| cut <= count)
-            .map_or(1, |&cut| cut.clamp(1, 255) as u8)
+            .map_or(1, |&cut| cut.clamp(1, 255).wrapping_as::<u8>())
     };
     // Looked up by `&str`, once: the key is only allocated the first time
     // an item's definition is read, not on every call.

@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::book::{Category, Entry, RecipeId};
 use super::display::{ItemSet, RecipeDisplay, Shown, SlotDisplay};
+use miraculix::cast::Cast;
 
 /// The recipes added and removed by mods.
 #[derive(Debug, Default)]
@@ -69,7 +70,7 @@ impl Layer {
         group: Option<i32>,
         requirements: Option<Vec<ItemSet>>,
     ) {
-        let id = RecipeId(-1 - self.entries.len() as i32);
+        let id = RecipeId(-1 - self.entries.len().wrapping_as::<i32>());
         self.entries.push(Entry {
             id,
             display,
@@ -174,8 +175,14 @@ impl Layer {
                     fuel: SlotDisplay::AnyFuel,
                     result,
                     station: SlotDisplay::Item(station),
-                    duration: json["cookingtime"].as_i64().unwrap_or(default_time) as i32,
-                    experience: json["experience"].as_f64().unwrap_or(0.0) as f32,
+                    duration: json["cookingtime"]
+                        .as_i64()
+                        .unwrap_or(default_time)
+                        .wrapping_as::<i32>(),
+                    experience: json["experience"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        .nearest_as::<f32>(),
                 };
                 self.add(display, category, group, Some(vec![set]));
                 true
@@ -279,7 +286,7 @@ fn group_number(name: &str) -> i32 {
     for b in name.bytes() {
         hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
     }
-    (hash >> 1) as i32
+    (hash >> 1).wrapping_as::<i32>()
 }
 
 fn crafting_category(name: &str) -> Category {

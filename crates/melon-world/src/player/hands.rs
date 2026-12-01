@@ -10,6 +10,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use crate::entity::humanoid::ArmPose;
 use crate::entity::player::Arm;
+use miraculix::cast::Cast;
 
 /// `InteractionHand`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +100,8 @@ impl SwingState {
             return;
         };
         if swing.duration > 0 {
-            self.animation = (self.ticks as f32 / swing.duration as f32).min(1.0);
+            self.animation =
+                (self.ticks.nearest_as::<f32>() / swing.duration.nearest_as::<f32>()).min(1.0);
         }
         let ticks = self.ticks;
         self.ticks += 1;
@@ -164,7 +166,7 @@ impl ItemUse {
             return false;
         }
         let used = self.duration - remaining;
-        let wait = (self.duration as f32 * 0.21875) as i32;
+        let wait = (self.duration.nearest_as::<f32>() * 0.21875) as i32;
         used > wait && remaining % 4 == 0
     }
 
@@ -178,7 +180,10 @@ impl ItemUse {
                     ConsumeAnimation::Block => UseAnimation::Block,
                     _ => UseAnimation::None,
                 };
-                (animation, (consumable.consume_seconds * 20.0) as i32)
+                (
+                    animation,
+                    (consumable.consume_seconds * 20.0).saturating_as::<i32>(),
+                )
             } else if stack.get_data_component::<BlocksAttacksImpl>().is_some() {
                 (UseAnimation::Block, 72_000)
             } else {
@@ -271,7 +276,7 @@ pub fn attack_delay(stack: &ItemStack) -> f32 {
         let value = speed + add;
         speed = (value + value * base) * total;
     }
-    (1.0 / speed.max(1.0e-3) * 20.0) as f32
+    (1.0 / speed.max(1.0e-3) * 20.0).nearest_as::<f32>()
 }
 
 /// The same item, so a change to it (fewer, damaged) doesn't restart the use.
@@ -346,7 +351,7 @@ impl Hands {
 
         self.swing.tick();
 
-        let swap = (self.swap_ticker as f32 + 1.0) / attack_delay(main);
+        let swap = (self.swap_ticker.nearest_as::<f32>() + 1.0) / attack_delay(main);
         let swap = swap.clamp(0.0, 1.0);
         for (index, next) in [main, off].into_iter().enumerate() {
             self.old_height[index] = self.height[index];
@@ -369,7 +374,7 @@ impl Hands {
 
     /// `Player.getAttackStrengthScale(0)` with `main` held.
     pub fn attack_strength(&self, main: &ItemStack) -> f32 {
-        (self.swap_ticker as f32 / attack_delay(main)).clamp(0.0, 1.0)
+        (self.swap_ticker.nearest_as::<f32>() / attack_delay(main)).clamp(0.0, 1.0)
     }
 
     /// `resetAttackStrengthTicker`.

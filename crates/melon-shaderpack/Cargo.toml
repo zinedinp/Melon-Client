@@ -9,6 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+miraculix.workspace = true
 melon-assets = { path = "../melon-assets" }
 anyhow.workspace = true
 pumpkin-data.workspace = true
@@ -22,5 +23,10 @@ shaderc.workspace = true
 [dev-dependencies]
 zip.workspace = true
 
-[lints]
-workspace = true
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

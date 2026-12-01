@@ -41,6 +41,7 @@ pub struct LevelSound {
 }
 
 impl LevelSound {
+    #[must_use]
     pub fn of(event: i32) -> Option<&'static LevelSound> {
         let table = data::LEVEL_SOUNDS;
         table

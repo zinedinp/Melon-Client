@@ -1,6 +1,7 @@
 //! [`Entities`]: every tracked entity by id, and the packets that change them.
 
 use super::*;
+use miraculix::cast::Cast;
 use std::collections::HashSet;
 
 /// Every entity the server tracks for this client but the player itself.
@@ -225,7 +226,7 @@ impl Entities {
             }
             // A stand-in for the dragon's random: well spread over ticks
             // and dragons.
-            let roll = (u64::from(dragon.age) ^ (dragon.id as u64).rotate_left(32))
+            let roll = (u64::from(dragon.age) ^ (dragon.id.wrapping_as::<u64>()).rotate_left(32))
                 .wrapping_mul(0x9E37_79B9_7F4A_7C15)
                 >> 32;
             if !roll.is_multiple_of(10) {
@@ -268,9 +269,9 @@ impl Entities {
                 let eye = entity.pos + DVec3::new(0.0, f64::from(entity.ty.eye_height), 0.0);
                 entity.in_water = crate::physics::fluid_at(
                     level,
-                    eye.x.floor() as i32,
-                    eye.y.floor() as i32,
-                    eye.z.floor() as i32,
+                    eye.x.floor().saturating_as::<i32>(),
+                    eye.y.floor().saturating_as::<i32>(),
+                    eye.z.floor().saturating_as::<i32>(),
                 ) == Some(crate::fluid::FluidKind::Water);
             } else if entity.kind.is_aquatic()
                 || (matches!(

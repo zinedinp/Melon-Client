@@ -6,6 +6,7 @@ use super::super::base::Particle;
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{Kind, Spawn, TickCtx};
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Emitter {
@@ -38,7 +39,11 @@ pub fn tick(
                 out.push(Spawn::new(
                     ParticleSpec::simple(Kind::Explosion),
                     at,
-                    DVec3::new(f64::from(p.age as f32 / p.lifetime as f32), 0.0, 0.0),
+                    DVec3::new(
+                        f64::from(p.age.nearest_as::<f32>() / p.lifetime.nearest_as::<f32>()),
+                        0.0,
+                        0.0,
+                    ),
                 ));
             }
             p.age += 1;
@@ -78,7 +83,8 @@ pub fn tick(
                 for _ in 0..3 {
                     let mut spread = || (rng.next_double() - rng.next_double()) * scale;
                     let at = p.pos() + DVec3::new(spread(), spread(), spread());
-                    let progress = f64::from(p.age as f32 / p.lifetime as f32);
+                    let progress =
+                        f64::from(p.age.nearest_as::<f32>() / p.lifetime.nearest_as::<f32>());
                     out.push(Spawn::simple(
                         Kind::Gust,
                         at,

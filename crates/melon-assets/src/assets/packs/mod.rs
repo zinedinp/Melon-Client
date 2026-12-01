@@ -106,6 +106,10 @@ pub struct Pack {
 
 impl Pack {
     /// Opens a folder or zip pack.
+    ///
+    /// # Errors
+    ///
+    /// When the path is neither a folder nor a readable zip.
     pub fn open(id: String, title: String, path: &Path) -> anyhow::Result<Self> {
         let source = if path.is_dir() {
             Source::Folder(path.to_path_buf())
@@ -138,6 +142,7 @@ impl Pack {
     }
 
     /// `pack.png`, if there is one.
+    #[must_use]
     pub fn icon(&self) -> Option<Vec<u8>> {
         self.source.read("pack.png")
     }
@@ -173,6 +178,7 @@ impl Pack {
     }
 
     /// How many files the pack has under each `assets/<namespace>/<folder>/`
+    #[must_use]
     pub fn inventory(&self) -> std::collections::BTreeMap<(String, String), usize> {
         let mut out = std::collections::BTreeMap::new();
         let mut names = BTreeSet::new();
@@ -233,6 +239,7 @@ pub type Layer = usize;
 
 impl ResourceStack {
     /// The top file at `namespace:path` and its layer. A pack's `filter`
+    #[must_use]
     pub fn find(&self, root: &Path, namespace: &str, path: &str) -> Option<(Vec<u8>, Layer)> {
         if !valid_namespace(namespace) || !valid_path(path) {
             return None;
@@ -251,6 +258,7 @@ impl ResourceStack {
     }
 
     /// Whether some layer has `namespace:path`, without reading it.
+    #[must_use]
     pub fn contains(&self, root: &Path, namespace: &str, path: &str) -> bool {
         if !valid_namespace(namespace) || !valid_path(path) {
             return false;
@@ -273,6 +281,7 @@ impl ResourceStack {
     }
 
     /// `path.mcmeta` for a file from `layer`.
+    #[must_use]
     pub fn find_metadata(
         &self,
         root: &Path,
@@ -325,6 +334,7 @@ impl ResourceStack {
     }
 
     /// The paths (relative to `namespace`) of every file under `dir/`, all layers merged.
+    #[must_use]
     pub fn list(&self, root: &Path, namespace: &str, dir: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         if !valid_namespace(namespace) || !valid_path(dir) {
@@ -341,6 +351,7 @@ impl ResourceStack {
     }
 
     /// Every namespace with files in some layer.
+    #[must_use]
     pub fn namespaces(&self, root: &Path) -> BTreeSet<String> {
         let mut out: BTreeSet<String> = std::fs::read_dir(root)
             .into_iter()
@@ -357,6 +368,7 @@ impl ResourceStack {
     }
 
     /// The pack ids, lowest first: what [`activate`] was last given.
+    #[must_use]
     pub fn ids(&self) -> Vec<String> {
         self.packs.iter().map(|p| p.id.clone()).collect()
     }
@@ -370,14 +382,16 @@ static NONE_ACTIVE: LazyLock<Arc<ResourceStack>> = LazyLock::new(Arc::default);
 pub fn active() -> Arc<ResourceStack> {
     ACTIVE
         .read()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .unwrap_or_else(|| NONE_ACTIVE.clone())
 }
 
 /// Reads through `stack` from now on.
 pub fn activate(stack: ResourceStack) {
-    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(stack));
+    *ACTIVE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(stack));
 }
 
 /// `Identifier.isValidNamespace`.

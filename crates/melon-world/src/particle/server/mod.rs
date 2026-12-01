@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::Spawn;
 use super::options::ParticleSpec;
 use crate::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 pub mod entity_event;
 pub mod explosion;
@@ -61,7 +62,9 @@ impl LevelParticles {
             out.push(spawn(at, aux));
             return;
         }
-        let count = self.count.clamp(0, super::MAX_PER_GROUP as i32);
+        let count = self
+            .count
+            .clamp(0, super::MAX_PER_GROUP.wrapping_as::<i32>());
         for _ in 0..count {
             let (offset, aux) = match self.randomization {
                 Randomization::Default => {

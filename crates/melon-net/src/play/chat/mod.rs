@@ -12,6 +12,7 @@ use std::io::Write;
 use melon_protocol::component::{self, Component, Style};
 use melon_protocol::packet::{self, Reader};
 use melon_protocol::varint::write_var_int;
+use miraculix::cast::Cast;
 
 pub mod id {
     use pumpkin_data::packet::{clientbound::play as cb, serverbound::play as sb};
@@ -199,6 +200,10 @@ fn bound_chat_type(r: &mut Reader<'_>) -> Result<BoundChatType> {
 }
 
 /// Decodes `pid` if it is a chat packet.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
     let mut r = Reader::new(body);
     Ok(Some(match pid {
@@ -265,8 +270,8 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
         }
         id::CB_COMMAND_SUGGESTIONS => {
             let transaction = r.var_int()?;
-            let start = r.var_int()?.max(0) as usize;
-            let length = r.var_int()?.max(0) as usize;
+            let start = r.var_int()?.max(0).wrapping_as::<usize>();
+            let length = r.var_int()?.max(0).wrapping_as::<usize>();
             let count = r.list_count()?;
             let mut matches = Vec::with_capacity(count.min(1024));
             for _ in 0..count {
@@ -298,7 +303,8 @@ pub(crate) fn write_chat(buf: &mut Vec<u8>, message: &str, offset: i32) -> Resul
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as i64;
+        .as_millis()
+        .wrapping_as::<i64>();
     buf.write_all(&now.to_be_bytes())?;
     buf.write_all(&rand::random::<i64>().to_be_bytes())?;
     packet::write_bool(buf, false)?;
@@ -331,15 +337,16 @@ pub(crate) fn write_suggestion_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melon_assets::text::Format;
 
     /// A compound of string entries as the network writes it (no root name).
     fn compound(entries: &[(&str, &str)]) -> Vec<u8> {
         let mut out = vec![0x0A];
         for (name, value) in entries {
             out.push(8);
-            out.extend((name.len() as u16).to_be_bytes());
+            out.extend((name.len().wrapping_as::<u16>()).to_be_bytes());
             out.extend(name.as_bytes());
-            out.extend((value.len() as u16).to_be_bytes());
+            out.extend((value.len().wrapping_as::<u16>()).to_be_bytes());
             out.extend(value.as_bytes());
         }
         out.push(0);
@@ -403,7 +410,7 @@ mod tests {
             &melon_assets::i18n::Lang::empty(),
         );
         assert_eq!(text.to_plain(), "Coins: 5");
-        assert!(text.spans[0].style.bold);
+        assert!(text.spans[0].style.formats.on(Format::Bold));
         assert_eq!(
             text.spans[0].style.color,
             Some(melon_assets::text::colors::GOLD)

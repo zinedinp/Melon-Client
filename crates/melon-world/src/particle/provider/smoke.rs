@@ -1,6 +1,7 @@
 //! Smoke, fire and wind: flames, smoke, ash, explosions, gusts, souls.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `CampfireCosySmoke | CampfireSignalSmoke`.
 pub(super) fn campfire_smoke(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -37,8 +38,8 @@ pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let col = 1.0 - rng.next_float() * 0.3;
     p.set_rgb([col; 3]);
     p.quad_size *= 1.875;
-    let base = (8.0 / (rng.next_float() * 0.8 + 0.3)) as i32;
-    p.lifetime = ((base as f32 * 2.5) as i32).max(1);
+    let base = (8.0 / (rng.next_float() * 0.8 + 0.3)).saturating_as::<i32>();
+    p.lifetime = ((base.nearest_as::<f32>() * 2.5) as i32).max(1);
     p.physics = false;
     p.look.animated = true;
     p.look.translucent = true;
@@ -82,7 +83,7 @@ pub(super) fn dragon_breath(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         lerp(rng.next_float(), 0.823_529_4, 0.976_470_6),
     ]);
     p.quad_size *= 0.75;
-    p.lifetime = (20.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (20.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.physics = false;
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
@@ -109,7 +110,7 @@ pub(super) fn explosion(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.lifetime = 6 + rng.next_int(4);
     let col = rng.next_float() * 0.6 + 0.4;
     p.set_rgb([col; 3]);
-    p.quad_size = 2.0 * (1.0 - aux.x as f32 * 0.5);
+    p.quad_size = 2.0 * (1.0 - aux.x.nearest_as::<f32>() * 0.5);
     if kind == P::SonicBoom {
         p.lifetime = 16;
         p.quad_size = 1.5;
@@ -198,7 +199,7 @@ pub(super) fn poof(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let col = rng.next_float() * 0.3 + 0.7;
     p.set_rgb([col; 3]);
     p.quad_size = 0.1 * (rng.next_float() * rng.next_float() * 6.0 + 1.0);
-    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)) as i32 + 2;
+    p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>() + 2;
     p.look.animated = true;
     Some(p)
 }
@@ -240,7 +241,7 @@ pub(super) fn noxious_gas(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         rng,
     );
     p.set_rgb([1.0; 3]);
-    p.lifetime = (6.0 / (rng.next_float() * 0.5 + 0.5) as f64 * 3.0) as i32;
+    p.lifetime = (6.0 / (rng.next_float() * 0.5 + 0.5) as f64 * 3.0).saturating_as::<i32>();
     p.look.translucent = true;
     p.behavior = Behavior::NoxiousGas;
     Some(p)
@@ -319,7 +320,7 @@ fn rising(kind: Kind, pos: DVec3, aux: DVec3, uv: [f32; 4], rng: &mut JavaRandom
     let mut jitter = || f64::from((rng.next_float() - rng.next_float()) * 0.05);
     p.set_pos(p.pos() + DVec3::new(jitter(), jitter(), jitter()));
     p.reset_prev();
-    p.lifetime = (8.0 / (rng.next_double() * 0.8 + 0.2)) as i32 + 4;
+    p.lifetime = (8.0 / (rng.next_double() * 0.8 + 0.2)).saturating_as::<i32>() + 4;
     p
 }
 
@@ -361,8 +362,8 @@ pub(super) fn ash_smoke(
     p.set_rgb([col; 3]);
     p.quad_size *= 0.75 * scale;
     p.lifetime = ((f64::from(max_lifetime) / (rng.next_double() * 0.8 + 0.2) * f64::from(scale))
-        as i32)
-        .max(1);
+        .saturating_as::<i32>())
+    .max(1);
     p.physics = physics;
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;

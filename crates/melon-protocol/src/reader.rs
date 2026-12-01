@@ -2,20 +2,35 @@
 
 use super::varint::{read_var_int, write_var_int};
 use anyhow::{Result, bail};
+use miraculix::cast::Cast;
 use std::io::{Read, Write};
 
+/// Writes a `VarInt`-prefixed UTF-8 string.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_string(w: &mut impl Write, s: &str) -> Result<()> {
-    write_var_int(w, s.len() as i32)?;
+    write_var_int(w, s.len().wrapping_as::<i32>())?;
     w.write_all(s.as_bytes())?;
     Ok(())
 }
 
+/// Writes a bool as one byte.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_bool(w: &mut impl Write, b: bool) -> Result<()> {
     w.write_all(&[u8::from(b)])?;
     Ok(())
 }
 
 /// `LpVec3.write`.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_lp_vec3(w: &mut impl Write, value: [f64; 3]) -> Result<()> {
     const LIMIT: f64 = 1.717_986_918_3e10;
     let [x, y, z] = value.map(|v| {
@@ -30,25 +45,42 @@ pub fn write_lp_vec3(w: &mut impl Write, value: [f64; 3]) -> Result<()> {
         w.write_all(&[0])?;
         return Ok(());
     }
-    let scale = longest.ceil() as u64;
+    let scale = longest.ceil().saturating_as::<u64>();
     let partial = scale & 3 != scale;
     let markers = if partial { scale & 3 | 4 } else { scale };
-    let scale_f = scale as f64;
-    let pack = |v: f64| ((v / scale_f * 0.5 + 0.5) * 32766.0).round() as u64;
+    let scale_f = scale.nearest_as::<f64>();
+    let pack = |v: f64| {
+        ((v / scale_f * 0.5 + 0.5) * 32766.0)
+            .round()
+            .saturating_as::<u64>()
+    };
     let buffer = markers | pack(x) << 3 | pack(y) << 18 | pack(z) << 33;
-    w.write_all(&[buffer as u8, (buffer >> 8) as u8])?;
-    w.write_all(&((buffer >> 16) as u32).to_be_bytes())?;
+    w.write_all(&[
+        buffer.wrapping_as::<u8>(),
+        (buffer >> 8).wrapping_as::<u8>(),
+    ])?;
+    w.write_all(&((buffer >> 16).wrapping_as::<u32>()).to_be_bytes())?;
     if partial {
-        write_var_int(w, (scale >> 2) as i32)?;
+        write_var_int(w, (scale >> 2).wrapping_as::<i32>())?;
     }
     Ok(())
 }
 
+/// Writes a UUID as its 16 bytes.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_uuid(w: &mut impl Write, uuid: &uuid::Uuid) -> Result<()> {
     w.write_all(uuid.as_bytes())?;
     Ok(())
 }
 
+/// Writes a big-endian float.
+///
+/// # Errors
+///
+/// When the writer fails.
 pub fn write_f32_be(w: &mut impl Write, v: f32) -> Result<()> {
     w.write_all(&v.to_be_bytes())?;
     Ok(())
@@ -60,16 +92,26 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    #[must_use]
     pub fn new(buf: &'a [u8]) -> Self {
         Self { buf }
     }
 
+    /// A `VarInt`.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the `VarInt` is longer than 5 bytes.
     pub fn var_int(&mut self) -> Result<i32> {
         Ok(read_var_int(&mut self.buf)?)
     }
 
     /// `ByteBufCodecs.readCount`: a collection's size, an error past `max`.
     /// A negative size is an error too, as vanilla's allocation of it throws.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first, or the size is negative or past `max`.
     pub fn count(&mut self, max: usize) -> Result<usize> {
         let count = self.var_int()?;
         match usize::try_from(count) {
@@ -80,38 +122,71 @@ impl<'a> Reader<'a> {
     }
 
     /// `ByteBufCodecs.list()`: a collection's size, limited only by the `VarInt`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::count`].
     pub fn list_count(&mut self) -> Result<usize> {
         self.count(i32::MAX as usize)
     }
 
     /// `FriendlyByteBuf.readVarIntArray()`: at most as many entries as bytes remain.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::count`].
     pub fn var_int_array_count(&mut self) -> Result<usize> {
         let max = self.buf.len();
         self.count(max)
     }
 
+    /// One byte.
+    ///
+    /// # Errors
+    ///
+    /// When the body has ended.
     pub fn u8(&mut self) -> Result<u8> {
         let mut b = [0u8; 1];
         self.buf.read_exact(&mut b)?;
         Ok(b[0])
     }
 
+    /// A byte, true unless 0.
+    ///
+    /// # Errors
+    ///
+    /// When the body has ended.
     pub fn bool(&mut self) -> Result<bool> {
         Ok(self.u8()? != 0)
     }
 
+    /// A big-endian short.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn i16_be(&mut self) -> Result<i16> {
         let mut b = [0u8; 2];
         self.buf.read_exact(&mut b)?;
         Ok(i16::from_be_bytes(b))
     }
 
+    /// A big-endian int.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn i32_be(&mut self) -> Result<i32> {
         let mut b = [0u8; 4];
         self.buf.read_exact(&mut b)?;
         Ok(i32::from_be_bytes(b))
     }
 
+    /// A big-endian long.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn i64_be(&mut self) -> Result<i64> {
         let mut b = [0u8; 8];
         self.buf.read_exact(&mut b)?;
@@ -119,6 +194,10 @@ impl<'a> Reader<'a> {
     }
 
     /// `VarLong`: 7 bits per byte, low first, up to 10 bytes.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the `VarLong` is longer than 10 bytes.
     pub fn var_long(&mut self) -> Result<i64> {
         let mut value = 0i64;
         for shift in (0..70).step_by(7) {
@@ -132,16 +211,30 @@ impl<'a> Reader<'a> {
     }
 
     /// `BlockPos.STREAM_CODEC`.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn block_pos(&mut self) -> Result<[i32; 3]> {
         Ok(unpack_block_pos(self.i64_be()?))
     }
 
+    /// A big-endian float.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn f32_be(&mut self) -> Result<f32> {
         let mut b = [0u8; 4];
         self.buf.read_exact(&mut b)?;
         Ok(f32::from_be_bytes(b))
     }
 
+    /// A big-endian double.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn f64_be(&mut self) -> Result<f64> {
         let mut b = [0u8; 8];
         self.buf.read_exact(&mut b)?;
@@ -149,20 +242,25 @@ impl<'a> Reader<'a> {
     }
 
     /// `LpVec3.read`.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn lp_vec3(&mut self) -> Result<[f64; 3]> {
         let lowest = u64::from(self.u8()?);
         if lowest == 0 {
             return Ok([0.0; 3]);
         }
         let middle = u64::from(self.u8()?);
-        let highest = u64::from(self.i32_be()? as u32);
+        let highest = u64::from((self.i32_be()?).wrapping_as::<u32>());
         let packed = highest << 16 | middle << 8 | lowest;
         let mut scale = lowest & 3;
         if lowest & 4 != 0 {
-            scale |= u64::from(self.var_int()? as u32) << 2;
+            scale |= u64::from((self.var_int()?).wrapping_as::<u32>()) << 2;
         }
-        let unpack = |bits: u64| ((bits & 0x7FFF) as f64).min(32766.0) * 2.0 / 32766.0 - 1.0;
-        let scale = scale as f64;
+        let unpack =
+            |bits: u64| ((bits & 0x7FFF).nearest_as::<f64>()).min(32766.0) * 2.0 / 32766.0 - 1.0;
+        let scale = scale.nearest_as::<f64>();
         Ok([
             unpack(packed >> 3) * scale,
             unpack(packed >> 18) * scale,
@@ -171,16 +269,28 @@ impl<'a> Reader<'a> {
     }
 
     /// Three big-endian doubles (`Vec3.STREAM_CODEC`).
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn vec3_f64(&mut self) -> Result<[f64; 3]> {
         Ok([self.f64_be()?, self.f64_be()?, self.f64_be()?])
     }
 
     /// A string of at most vanilla's default 32767 characters.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::string_max`].
     pub fn string(&mut self) -> Result<String> {
         self.string_max(32767)
     }
 
     /// A string of at most `max_chars` characters, checked the way vanilla's `readUtf` does.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first or the string is longer than allowed.
     pub fn string_max(&mut self, max_chars: usize) -> Result<String> {
         let len = self.var_int()?;
         let max_bytes = max_chars.saturating_mul(3);
@@ -198,6 +308,11 @@ impl<'a> Reader<'a> {
         Ok(text)
     }
 
+    /// Skips `n` bytes.
+    ///
+    /// # Errors
+    ///
+    /// When fewer than `n` remain.
     pub fn skip(&mut self, n: usize) -> Result<()> {
         if n > self.buf.len() {
             bail!("tried to skip {n} bytes but only {} remain", self.buf.len());
@@ -207,13 +322,21 @@ impl<'a> Reader<'a> {
     }
 
     /// `UUIDUtil.STREAM_CODEC`: two big-endian longs.
+    ///
+    /// # Errors
+    ///
+    /// When the body ends first.
     pub fn uuid(&mut self) -> Result<uuid::Uuid> {
-        let high = self.i64_be()? as u64;
-        let low = self.i64_be()? as u64;
+        let high = (self.i64_be()?).wrapping_as::<u64>();
+        let low = (self.i64_be()?).wrapping_as::<u64>();
         Ok(uuid::Uuid::from_u64_pair(high, low))
     }
 
     /// Reads `n` raw bytes (the DER public key, verify token or shared secret).
+    ///
+    /// # Errors
+    ///
+    /// When fewer than `n` remain.
     pub fn bytes(&mut self, n: usize) -> Result<Vec<u8>> {
         if n > self.buf.len() {
             bail!("tried to read {n} bytes but only {} remain", self.buf.len());
@@ -229,6 +352,10 @@ impl<'a> Reader<'a> {
     }
 
     /// Splits off and returns the next `n` bytes as their own sub-slice.
+    ///
+    /// # Errors
+    ///
+    /// When fewer than `n` remain.
     pub fn slice(&mut self, n: usize) -> Result<&'a [u8]> {
         if n > self.buf.len() {
             bail!("tried to read {n} bytes but only {} remain", self.buf.len());
@@ -238,6 +365,11 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
+    /// The next `n` bytes as a reader of their own.
+    ///
+    /// # Errors
+    ///
+    /// When fewer than `n` remain.
     pub fn take(&mut self, n: usize) -> Result<Reader<'a>> {
         if n > self.buf.len() {
             bail!("tried to take {n} bytes but only {} remain", self.buf.len());
@@ -252,11 +384,13 @@ impl<'a> Reader<'a> {
 pub(crate) const MAX_INITIAL_COLLECTION_SIZE: usize = 65_536;
 
 /// Room to reserve for `count` elements, as vanilla's `Math.min(count, 65536)`.
+#[must_use]
 pub fn initial_capacity(count: usize) -> usize {
     count.min(MAX_INITIAL_COLLECTION_SIZE)
 }
 
 /// `BlockPos.of(long)`.
+#[must_use]
 pub fn unpack_block_pos(packed: i64) -> [i32; 3] {
     [
         (packed >> 38) as i32,
@@ -266,6 +400,7 @@ pub fn unpack_block_pos(packed: i64) -> [i32; 3] {
 }
 
 /// `BlockPos.asLong`: x in the top 26 bits, z in the next 26, y in the low 12.
+#[must_use]
 pub fn pack_block_pos([x, y, z]: [i32; 3]) -> i64 {
     ((i64::from(x) & 0x3FF_FFFF) << 38)
         | ((i64::from(z) & 0x3FF_FFFF) << 12)

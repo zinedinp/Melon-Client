@@ -63,6 +63,7 @@ pub struct KindVertex {
 
 impl Program {
     /// The vertex stage for draws of `kind`.
+    #[must_use]
     pub fn vertex_for(&self, kind: &str) -> Option<&[u32]> {
         self.kinds
             .iter()
@@ -85,6 +86,7 @@ pub struct Dimension {
 
 impl Dimension {
     /// The program drawing gbuffers or shadow name `name`.
+    #[must_use]
     pub fn drawing(&self, name: &str) -> Option<usize> {
         self.geometry
             .iter()
@@ -133,6 +135,7 @@ impl CustomTexture {
     ];
 
     /// Whether it is read in a full-screen pass of `phase`.
+    #[must_use]
     pub fn in_phase(&self, phase: Phase) -> bool {
         match self.stage.as_deref() {
             None => true,
@@ -143,6 +146,7 @@ impl CustomTexture {
 
     /// Whether it is read by the gbuffers programs (`shadow`: the shadow
     /// programs).
+    #[must_use]
     pub fn in_geometry(&self, shadow: bool) -> bool {
         match self.stage.as_deref() {
             None => true,
@@ -151,51 +155,96 @@ impl CustomTexture {
     }
 }
 
-/// shaders.properties' switches ([`CompiledPack::switches`]): each on
-/// unless the pack turns it off, `rain.depth` and `shadowPlayer` off
-/// unless it turns them on.
+/// A shaders.properties switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Switches {
+pub enum Switch {
     /// The sky's sun, moon and stars.
-    pub sun: bool,
-    pub moon: bool,
-    pub stars: bool,
+    Sun,
+    Moon,
+    Stars,
     /// Vanilla's vignette and underwater overlay on the screen.
-    pub vignette: bool,
-    pub underwater_overlay: bool,
+    Vignette,
+    UnderwaterOverlay,
     /// Rain and snow write depth.
-    pub rain_depth: bool,
-    /// What the shadow pass draws; `shadow_player`: players even without
+    RainDepth,
+    /// What the shadow pass draws; `ShadowPlayer`: players even without
     /// the entities.
-    pub shadow_terrain: bool,
-    pub shadow_translucent: bool,
-    pub shadow_entities: bool,
-    pub shadow_block_entities: bool,
-    pub shadow_player: bool,
+    ShadowTerrain,
+    ShadowTranslucent,
+    ShadowEntities,
+    ShadowBlockEntities,
+    ShadowPlayer,
 }
+
+impl Switch {
+    pub const ALL: [Self; 11] = [
+        Self::Sun,
+        Self::Moon,
+        Self::Stars,
+        Self::Vignette,
+        Self::UnderwaterOverlay,
+        Self::RainDepth,
+        Self::ShadowTerrain,
+        Self::ShadowTranslucent,
+        Self::ShadowEntities,
+        Self::ShadowBlockEntities,
+        Self::ShadowPlayer,
+    ];
+
+    /// Its key in shaders.properties.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Sun => "sun",
+            Self::Moon => "moon",
+            Self::Stars => "stars",
+            Self::Vignette => "vignette",
+            Self::UnderwaterOverlay => "underwaterOverlay",
+            Self::RainDepth => "rain.depth",
+            Self::ShadowTerrain => "shadowTerrain",
+            Self::ShadowTranslucent => "shadowTranslucent",
+            Self::ShadowEntities => "shadowEntities",
+            Self::ShadowBlockEntities => "shadowBlockEntities",
+            Self::ShadowPlayer => "shadowPlayer",
+        }
+    }
+
+    /// On unless the pack turns it off; `rain.depth` and `shadowPlayer`
+    /// off unless it turns them on.
+    const fn default_on(self) -> bool {
+        !matches!(self, Self::RainDepth | Self::ShadowPlayer)
+    }
+
+    const fn bit(self) -> u16 {
+        1 << self as u16
+    }
+}
+
+/// shaders.properties' switches ([`CompiledPack::switches`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches(u16);
 
 impl Switches {
     /// Read from shaders.properties' entries.
+    #[must_use]
     pub fn of(properties: &[(String, String)]) -> Self {
-        let switch = |key| match property(properties, key)? {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        };
-        let on = |key| switch(key) != Some(false);
-        Self {
-            sun: on("sun"),
-            moon: on("moon"),
-            stars: on("stars"),
-            vignette: on("vignette"),
-            underwater_overlay: on("underwaterOverlay"),
-            rain_depth: switch("rain.depth") == Some(true),
-            shadow_terrain: on("shadowTerrain"),
-            shadow_translucent: on("shadowTranslucent"),
-            shadow_entities: on("shadowEntities"),
-            shadow_block_entities: on("shadowBlockEntities"),
-            shadow_player: switch("shadowPlayer") == Some(true),
+        let mut bits = 0;
+        for switch in Switch::ALL {
+            let on = match property(properties, switch.key()) {
+                Some("true") => true,
+                Some("false") => false,
+                _ => switch.default_on(),
+            };
+            if on {
+                bits |= switch.bit();
+            }
         }
+        Self(bits)
+    }
+
+    #[must_use]
+    pub const fn on(self, switch: Switch) -> bool {
+        self.0 & switch.bit() != 0
     }
 }
 
@@ -262,6 +311,7 @@ pub struct CompiledPack {
 impl CompiledPack {
     /// Which of [`Self::dimensions`] dimension `id` runs: its folder's,
     /// else the root's.
+    #[must_use]
     pub fn dimension_index(&self, id: &str) -> usize {
         let folder = self.dimension_map.folder(id);
         self.dimensions
@@ -271,16 +321,19 @@ impl CompiledPack {
     }
 
     /// What dimension `id` runs.
+    #[must_use]
     pub fn dimension(&self, id: &str) -> Option<&Dimension> {
         self.dimensions.get(self.dimension_index(id))
     }
 
     /// shaders.properties' entry `key`, the last one when it repeats.
+    #[must_use]
     pub fn property(&self, key: &str) -> Option<&str> {
         property(&self.properties, key)
     }
 
     /// `clouds=`; `None`: the player's setting.
+    #[must_use]
     pub fn clouds(&self) -> Option<Clouds> {
         match self.property("clouds")? {
             "off" => Some(Clouds::Off),
@@ -292,17 +345,20 @@ impl CompiledPack {
 
     /// The switches Melon follows besides `clouds`, `blend.*` and
     /// `alphaTest.*`.
+    #[must_use]
     pub fn switches(&self) -> Switches {
         Switches::of(&self.properties)
     }
 
     /// `alphaTest.<program>`: the reference a fragment's alpha has to
     /// pass, -1 for none; `None`: unset, or a test Melon can't take.
+    #[must_use]
     pub fn alpha_test(&self, program: &str) -> Option<f32> {
         alpha_test(self.property(&format!("alphaTest.{program}"))?)
     }
 
     /// Whether a program samples `watershadow` (which moves `shadow`).
+    #[must_use]
     pub fn watershadow(&self) -> bool {
         self.interface
             .samplers
@@ -312,6 +368,7 @@ impl CompiledPack {
 
     /// The flips of `dimension`'s full-screen passes: `shadowcomp` writes
     /// the shadow colour buffers, `final` the screen.
+    #[must_use]
     pub fn flip_plan(&self, dimension: &Dimension) -> Plan {
         Plan::new(dimension.passes.iter().map(|&(phase, at)| {
             let shadow = match phase {
@@ -340,8 +397,8 @@ mod tests {
     #[test]
     fn switches_stay_on_unless_turned_off() {
         let all = Switches::of(&[]);
-        assert!(all.sun && all.vignette && all.shadow_entities);
-        assert!(!all.rain_depth && !all.shadow_player);
+        assert!(all.on(Switch::Sun) && all.on(Switch::Vignette) && all.on(Switch::ShadowEntities));
+        assert!(!all.on(Switch::RainDepth) && !all.on(Switch::ShadowPlayer));
         let set = Switches::of(&entries(&[
             ("vignette", "false"),
             ("sun", "false"),
@@ -350,8 +407,15 @@ mod tests {
             ("shadowPlayer", "true"),
             ("rain.depth", "true"),
         ]));
-        assert!(!set.vignette && set.sun, "the last entry counts");
-        assert!(!set.shadow_entities && set.shadow_player && set.rain_depth);
+        assert!(
+            !set.on(Switch::Vignette) && set.on(Switch::Sun),
+            "the last entry counts"
+        );
+        assert!(
+            !set.on(Switch::ShadowEntities)
+                && set.on(Switch::ShadowPlayer)
+                && set.on(Switch::RainDepth)
+        );
     }
 
     #[test]

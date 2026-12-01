@@ -1,6 +1,7 @@
 //! Creatures and combat: hearts, villagers' moods, crits and sweeps.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `Heart`.
 pub(super) fn heart(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -30,7 +31,7 @@ pub(super) fn composter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.height = 0.02;
     p.quad_size *= rng.next_float() * 0.6 + 0.5;
     p.vel *= f64::from(0.02f32);
-    p.lifetime = (20.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (20.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::Town;
     match kind {
         P::Composter => {
@@ -70,7 +71,7 @@ pub(super) fn crit(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let col = rng.next_float() * 0.3 + 0.6;
     p.set_rgb([col; 3]);
     p.quad_size *= 0.75;
-    p.lifetime = ((6.0 / (rng.next_float() * 0.8 + 0.6)) as i32).max(1);
+    p.lifetime = ((6.0 / (rng.next_float() * 0.8 + 0.6)).saturating_as::<i32>()).max(1);
     p.physics = false;
     p.look.size = SizeCurve::GrowIn;
     p.behavior = Behavior::Crit;
@@ -93,7 +94,7 @@ pub(super) fn sweep_attack(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.lifetime = 4;
     let col = rng.next_float() * 0.6 + 0.4;
     p.set_rgb([col; 3]);
-    p.quad_size = 1.0 - aux.x as f32 * 0.5;
+    p.quad_size = 1.0 - aux.x.nearest_as::<f32>() * 0.5;
     p.look.animated = true;
     p.look.glow = Glow::Full;
     p.behavior = Behavior::Still;

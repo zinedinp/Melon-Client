@@ -52,6 +52,7 @@ mod imp {
 /// 2560 bytes, less than a Microsoft refresh and access token together.
 #[cfg(windows)]
 mod imp {
+    use miraculix::cast::Cast;
     use windows_sys::Win32::Security::Credentials::{
         CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW,
         CredDeleteW, CredFree, CredReadW, CredWriteW,
@@ -75,14 +76,14 @@ mod imp {
         let credential = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
             TargetName: name.as_mut_ptr(),
-            CredentialBlobSize: bytes.len() as u32,
+            CredentialBlobSize: bytes.len().wrapping_as::<u32>(),
             CredentialBlob: bytes.as_ptr().cast_mut(),
             Persist: CRED_PERSIST_LOCAL_MACHINE,
             ..Default::default()
         };
         // SAFETY: `credential` points at `name` and `bytes`, both live for the call, which only
         // reads them.
-        unsafe { CredWriteW(&credential, 0) != 0 }
+        unsafe { CredWriteW(&raw const credential, 0) != 0 }
     }
 
     fn read(account: &str, part: usize) -> Option<Vec<u8>> {
@@ -91,7 +92,7 @@ mod imp {
         // SAFETY: `name` is NUL-terminated; on success `credential` is a block the system
         // allocated, read once here and given back with `CredFree`.
         unsafe {
-            if CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) == 0 {
+            if CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &raw mut credential) == 0 {
                 return None;
             }
             let blob = &*credential;
@@ -201,7 +202,7 @@ mod tests {
     fn a_secret_longer_than_one_credential_comes_back_whole() {
         let account = format!("test-{}", uuid::Uuid::new_v4());
         let long: String = (0..6000)
-            .map(|i| char::from(b'a' + (i % 26) as u8))
+            .map(|i| char::from(b"abcdefghijklmnopqrstuvwxyz"[i % 26]))
             .collect();
         assert!(super::store(&account, &long));
         assert_eq!(super::load(&account).as_deref(), Some(long.as_str()));

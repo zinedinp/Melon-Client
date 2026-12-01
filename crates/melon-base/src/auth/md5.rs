@@ -1,5 +1,7 @@
 //! MD5, only for vanilla's offline UUIDs (`UUID.nameUUIDFromBytes`).
 
+use miraculix::cast::Cast;
+
 const SHIFTS: [u32; 64] = [
     7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
     14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
@@ -14,10 +16,10 @@ pub(super) fn digest(data: &[u8]) -> [u8; 16] {
     }
     message.extend_from_slice(&((data.len() as u64) * 8).to_le_bytes());
 
-    let k: Vec<u32> = (0..64)
-        .map(|i| ((i as f64 + 1.0).sin().abs() * 4294967296.0) as u32)
+    let sines: Vec<u32> = (0..64)
+        .map(|step| ((f64::from(step) + 1.0).sin().abs() * 4_294_967_296.0).saturating_as::<u32>())
         .collect();
-    let mut state: [u32; 4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+    let mut state: [u32; 4] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
     for block in message.as_chunks::<64>().0 {
         let words: Vec<u32> = block
             .as_chunks::<4>()
@@ -26,18 +28,18 @@ pub(super) fn digest(data: &[u8]) -> [u8; 16] {
             .map(|w| u32::from_le_bytes(*w))
             .collect();
         let [mut a, mut b, mut c, mut d] = state;
-        for i in 0..64 {
-            let (f, g) = match i / 16 {
-                0 => ((b & c) | (!b & d), i),
-                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
-                2 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | !d), (7 * i) % 16),
+        for step in 0..64 {
+            let (mix, word) = match step / 16 {
+                0 => ((b & c) | (!b & d), step),
+                1 => ((d & b) | (!d & c), (5 * step + 1) % 16),
+                2 => (b ^ c ^ d, (3 * step + 5) % 16),
+                _ => (c ^ (b | !d), (7 * step) % 16),
             };
             let rotated = a
-                .wrapping_add(f)
-                .wrapping_add(k[i])
-                .wrapping_add(words[g])
-                .rotate_left(SHIFTS[i]);
+                .wrapping_add(mix)
+                .wrapping_add(sines[step])
+                .wrapping_add(words[word])
+                .rotate_left(SHIFTS[step]);
             a = d;
             d = c;
             c = b;
@@ -57,9 +59,13 @@ pub(super) fn digest(data: &[u8]) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn hex(bytes: [u8; 16]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
+        bytes.iter().fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
     }
 
     #[test]

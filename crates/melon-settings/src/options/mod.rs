@@ -1,8 +1,10 @@
 //! Vanilla `options.txt`: `key:value` lines next to `assets/`
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use crate::flags::{Flags, flags};
 use crate::input::{self, Action, InputBind, InputSettings};
 use melon_assets::i18n::languages::Language;
 use melon_audio::music::{MusicFrequency, MusicToast};
@@ -23,10 +25,42 @@ mod tests;
 pub use chat::*;
 pub use choices::*;
 pub use hdr::*;
-use keys::*;
+use keys::{KEYS, flag, unit};
 pub use melon_world::level::ChunkBuilder;
 pub use melon_world::particle::ParticleStatus;
 pub use shaderpack::*;
+
+flags! {
+    /// `Options`' on/off video, sound and accessibility options.
+    pub enum Toggle {
+        /// `Options.ambientOcclusion`, "Smooth Lighting".
+        SmoothLighting = "ao", on;
+        /// `Options.cutoutLeaves`, "See-Through Leaves".
+        CutoutLeaves = "cutoutLeaves", on;
+        /// `Options.vignette`: the darkened screen edges.
+        Vignette = "vignette", on;
+        /// `Options.hideLightningFlash` ("Hide Sky Flashes").
+        HideLightningFlash = "hideLightningFlashes", off;
+        /// `Options.fullscreen` (borderless, on the current monitor).
+        Fullscreen = "fullscreen", off;
+        /// `Options.enableVsync`: present at the display's refresh rate.
+        Vsync = "enableVsync", on;
+        /// `Options.pauseOnLostFocus` (F3 + P): the pause menu opens when the
+        /// window loses the focus.
+        PauseOnLostFocus = "pauseOnLostFocus", on;
+        /// `Options.showSubtitles` ("Closed Captions").
+        ShowSubtitles = "showSubtitles", off;
+        /// `Options.directionalAudio`.
+        DirectionalAudio = "directionalAudio", off;
+        /// `Options.bobView` ("View Bobbing"): the view sways while walking.
+        BobView = "bobView", on;
+        /// `Options.highContrastBlockOutline`: the block outline in cyan over a
+        /// wide black one.
+        HighContrastBlockOutline = "highContrastBlockOutline", off;
+        /// `Options.entityShadows`.
+        EntityShadows = "entityShadows", on;
+    }
+}
 
 /// `Options.fov`'s range and default, in degrees.
 pub const FOV_RANGE: (u8, u8) = (30, 110);
@@ -59,6 +93,8 @@ pub const GAMMA_STEPS: u32 = 100;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    /// The on/off options.
+    pub toggles: Flags<Toggle>,
     pub lang: Language,
     /// Vertical field of view, degrees.
     pub fov: u8,
@@ -70,10 +106,6 @@ pub struct Config {
     pub cull: CullSettings,
     /// `Options.graphicsPreset`: what last set the quality options.
     pub graphics_preset: GraphicsPreset,
-    /// `Options.ambientOcclusion`, "Smooth Lighting".
-    pub smooth_lighting: bool,
-    /// `Options.cutoutLeaves`, "See-Through Leaves".
-    pub cutout_leaves: bool,
     /// `Options.prioritizeChunkUpdates`.
     pub chunk_builder: ChunkBuilder,
     /// `Options.biomeBlendRadius`.
@@ -84,8 +116,6 @@ pub struct Config {
     pub cloud_range: u8,
     /// `Options.weatherRadius`, in blocks.
     pub weather_radius: u8,
-    /// `Options.vignette`: the darkened screen edges.
-    pub vignette: bool,
     /// `Options.screenEffectScale` ("Distortion Effects").
     pub screen_effect_scale: f64,
     /// `Options.fovEffectScale` ("FOV Effects").
@@ -94,17 +124,8 @@ pub struct Config {
     pub damage_tilt_strength: f64,
     /// `Options.darknessEffectScale` ("Darkness Pulsing").
     pub darkness_effect_scale: f64,
-    /// `Options.hideLightningFlash` ("Hide Sky Flashes").
-    pub hide_lightning_flash: bool,
     /// `Options.guiScale`: `0` is Auto, the largest scale that fits.
     pub gui_scale: u8,
-    /// `Options.fullscreen` (borderless, on the current monitor).
-    pub fullscreen: bool,
-    /// `Options.enableVsync`: present at the display's refresh rate.
-    pub vsync: bool,
-    /// `Options.pauseOnLostFocus` (F3 + P): the pause menu opens when the
-    /// window loses the focus.
-    pub pause_on_lost_focus: bool,
     /// `Options.debugGuiScale`: the F3 overlay's own GUI scale, `-1` the
     /// game's, `0` half the largest.
     pub debug_gui_scale: i32,
@@ -122,10 +143,6 @@ pub struct Config {
     pub sound_volumes: Volumes,
     /// `Options.soundDevice`.
     pub sound_device: String,
-    /// `Options.showSubtitles` ("Closed Captions").
-    pub show_subtitles: bool,
-    /// `Options.directionalAudio`.
-    pub directional_audio: bool,
     /// The output's speakers (Melon's own).
     pub speaker_layout: SpeakerLayout,
     /// The shader pack (Melon's own).
@@ -138,17 +155,10 @@ pub struct Config {
     pub model_parts: ShownParts,
     /// `Options.mainHand`.
     pub main_hand: Arm,
-    /// `Options.bobView` ("View Bobbing"): the view sways while walking.
-    pub bob_view: bool,
-    /// `Options.highContrastBlockOutline`: the block outline in cyan over a
-    /// wide black one.
-    pub high_contrast_block_outline: bool,
     /// `Options.attackIndicator`.
     pub attack_indicator: AttackIndicator,
     /// `Options.particles`: how many particles show.
     pub particles: ParticleStatus,
-    /// `Options.entityShadows`.
-    pub entity_shadows: bool,
     /// `Options.resourcePacks`.
     pub resource_packs: Vec<String>,
     /// `Options.incompatibleResourcePacks`.
@@ -157,6 +167,7 @@ pub struct Config {
 
 impl Config {
     /// The framerate limit, `None` for unlimited.
+    #[must_use]
     pub fn framerate_limit(&self) -> Option<u32> {
         (self.max_fps < MAX_FPS_RANGE.1).then_some(self.max_fps)
     }
@@ -166,29 +177,23 @@ impl Default for Config {
     /// Vanilla's defaults (`Options.languageCode = "en_us"`).
     fn default() -> Self {
         Self {
+            toggles: Flags::default(),
             lang: Language::EnUs,
             fov: FOV_DEFAULT,
             render_distance: RENDER_DISTANCE_DEFAULT,
             simulation_distance: SIMULATION_DISTANCE_DEFAULT,
             cull: CullSettings::default(),
             graphics_preset: GraphicsPreset::Fancy,
-            smooth_lighting: true,
-            cutout_leaves: true,
             chunk_builder: ChunkBuilder::None,
             biome_blend: BIOME_BLEND_DEFAULT,
             clouds: CloudStatus::Fancy,
             cloud_range: CLOUD_RANGE_DEFAULT,
             weather_radius: WEATHER_RADIUS_DEFAULT,
-            vignette: true,
             screen_effect_scale: 1.0,
             fov_effect_scale: 1.0,
             damage_tilt_strength: 1.0,
             darkness_effect_scale: 1.0,
-            hide_lightning_flash: false,
             gui_scale: 0,
-            fullscreen: false,
-            vsync: true,
-            pause_on_lost_focus: true,
             debug_gui_scale: 0,
             present_mode: PresentMode::Auto,
             hdr: HdrSettings::default(),
@@ -198,8 +203,6 @@ impl Default for Config {
             chat: ChatSettings::default(),
             sound_volumes: Volumes::default(),
             sound_device: String::new(),
-            show_subtitles: false,
-            directional_audio: false,
             speaker_layout: SpeakerLayout::Auto,
             shader_pack: ShaderPackSettings::default(),
             music_frequency: MusicFrequency::Default,
@@ -207,11 +210,8 @@ impl Default for Config {
             input: InputSettings::default(),
             model_parts: ShownParts::default(),
             main_hand: Arm::Right,
-            bob_view: true,
-            high_contrast_block_outline: false,
             attack_indicator: AttackIndicator::Crosshair,
             particles: ParticleStatus::All,
-            entity_shadows: true,
             resource_packs: vec!["vanilla".to_owned()],
             incompatible_resource_packs: Vec::new(),
         }
@@ -225,17 +225,20 @@ impl Config {
     }
 
     /// Missing file or keys: defaults.
+    #[must_use]
     pub fn load(game_dir: &Path) -> Self {
-        std::fs::read_to_string(Self::path(game_dir))
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+        std::fs::read_to_string(Self::path(game_dir)).map_or_default(|text| Self::parse(&text))
     }
 
     fn parse(text: &str) -> Self {
         let mut config = Self::default();
         for (name, value) in text.lines().filter_map(|line| line.split_once(':')) {
             let value = value.trim();
-            if let Some(key) = KEYS.iter().find(|key| key.name == name) {
+            if config.toggles.read(name, value)
+                || config.chat.toggles.read(name, value)
+                || config.input.toggles.read(name, value)
+            {
+            } else if let Some(key) = KEYS.iter().find(|key| key.name == name) {
                 (key.read)(&mut config, value);
             } else if let Some(source) = name
                 .strip_prefix("soundCategory_")
@@ -260,24 +263,28 @@ impl Config {
     }
 
     fn serialize(&self) -> String {
-        let mut out: String = KEYS
-            .iter()
-            .map(|key| format!("{}:{}\n", key.name, (key.write)(self)))
-            .collect();
+        let mut out = String::new();
+        for key in KEYS {
+            let _ = writeln!(out, "{}:{}", key.name, (key.write)(self));
+        }
+        self.toggles.write(&mut out);
+        self.chat.toggles.write(&mut out);
+        self.input.toggles.write(&mut out);
         for source in SoundSource::ALL {
             let volume = self.sound_volumes.get(source);
-            out.push_str(&format!("soundCategory_{}:{volume:?}\n", source.name()));
+            let _ = writeln!(out, "soundCategory_{}:{volume:?}", source.name());
         }
         for part in PlayerModelPart::ALL {
             let shown = self.model_parts.shows(part);
-            out.push_str(&format!("modelPart_{}:{shown}\n", part.id()));
+            let _ = writeln!(out, "modelPart_{}:{shown}", part.id());
         }
         for &action in Action::ALL {
-            out.push_str(&format!(
-                "key_{}:{}\n",
+            let _ = writeln!(
+                out,
+                "key_{}:{}",
                 action.vanilla_name(),
                 self.input.binds.get(action).name()
-            ));
+            );
         }
         out
     }

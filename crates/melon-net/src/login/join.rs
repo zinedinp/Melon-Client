@@ -13,6 +13,7 @@ use melon_protocol::{crypto, id, packet, varint};
 use melon_world::biome::Biomes;
 use melon_world::dimension::DimensionTypes;
 use melon_world::game_mode::GameMode;
+use miraculix::cast::Cast;
 use pumpkin_data::packet::clientbound::{config, login as login_cb};
 use pumpkin_data::packet::serverbound::{config as config_sb, login as login_sb};
 use std::io::Write;
@@ -72,6 +73,10 @@ impl std::fmt::Debug for JoinInfo {
 }
 
 /// Connects to `addr` (`host:port`) and runs Handshake -> Login ->
+///
+/// # Errors
+///
+/// When the address doesn't resolve or connect, or the login fails.
 pub fn connect_and_join(
     addr: &str,
     identity: &Identity,
@@ -84,6 +89,10 @@ pub fn connect_and_join(
 }
 
 /// Joins the server at `addr` (`host:port`) and keeps the connection alive.
+///
+/// # Errors
+///
+/// When the address doesn't resolve or connect, or the login fails.
 pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Result<Session> {
     let (stream, host, port) = connect_tcp(addr)?;
     let control = stream.try_clone().context("cloning the socket")?;
@@ -127,6 +136,10 @@ pub(super) fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
 }
 
 /// Joins over an already open `stream`, such as the pipe to the integrated server.
+///
+/// # Errors
+///
+/// When the stream fails or the server refuses the login.
 pub fn join_stream(
     stream: impl Stream + 'static,
     identity: &Identity,
@@ -215,6 +228,10 @@ fn custom_action_sender(writer: &SharedWriter) -> crate::dialog::connection::Sen
 }
 
 /// `ClientboundResourcePackPushPacket`, handed to the pack manager.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn read_pack_push(body: &[u8]) -> Result<()> {
     let mut r = Reader::new(body);
     let pack = r.uuid()?;
@@ -226,11 +243,15 @@ pub fn read_pack_push(body: &[u8]) -> Result<()> {
     } else {
         None
     };
-    melon_assets::assets::packs::server::push(pack, url, hash, required, prompt);
+    melon_assets::assets::packs::server::push(pack, url, &hash, required, prompt);
     Ok(())
 }
 
 /// `ClientboundResourcePackPopPacket`: one pack, or all.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn read_pack_pop(body: &[u8]) -> Result<()> {
     let mut r = Reader::new(body);
     let pack = if r.bool()? { Some(r.uuid()?) } else { None };
@@ -301,9 +322,9 @@ pub(super) fn handle_encryption_request(
     identity: &Identity,
 ) -> Result<()> {
     let server_id = r.string()?;
-    let key_len = r.var_int()? as usize;
+    let key_len = (r.var_int()?).wrapping_as::<usize>();
     let public_key_der = r.bytes(key_len)?;
-    let token_len = r.var_int()? as usize;
+    let token_len = (r.var_int()?).wrapping_as::<usize>();
     let verify_token = r.bytes(token_len)?;
     let should_authenticate = r.bool()?;
 
@@ -334,9 +355,9 @@ pub(super) fn handle_encryption_request(
     }
 
     conn.write_packet(id::SB_LOGIN_ENCRYPTION_RESPONSE, |buf| {
-        varint::write_var_int(buf, encrypted_secret.len() as i32)?;
+        varint::write_var_int(buf, encrypted_secret.len().wrapping_as::<i32>())?;
         buf.extend_from_slice(&encrypted_secret);
-        varint::write_var_int(buf, encrypted_token.len() as i32)?;
+        varint::write_var_int(buf, encrypted_token.len().wrapping_as::<i32>())?;
         buf.extend_from_slice(&encrypted_token);
         Ok(())
     })?;
@@ -366,6 +387,10 @@ pub(super) fn configure(
 }
 
 /// The configuration phase's packets up to `FinishConfiguration`.
+///
+/// # Errors
+///
+/// When the stream fails, a packet is malformed or the server asks for what Melon can't give.
 pub fn configure_loop(
     reader: &mut ReadHalf,
     writer: &SharedWriter,
@@ -456,6 +481,10 @@ const JOIN_WAIT: Duration = Duration::from_secs(30);
 
 /// Reads Play packets until the `Login` packet and the first position sync, or until
 /// [`JOIN_WAIT`] after the `Login` (vanilla lets the player in anyway then).
+///
+/// # Errors
+///
+/// When the stream fails, the server disconnects, or the join doesn't finish in time.
 pub fn play(
     reader: &mut ReadHalf,
     writer: &SharedWriter,
@@ -509,6 +538,10 @@ pub fn play(
 }
 
 /// Field order and presence are the 26.3 branch of `CLogin::write_packet_data`.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
     let entity_id = r.i32_be()?;
     let hardcore = r.bool()?;
@@ -538,10 +571,10 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         is_flat: spawn.is_flat,
         online_mode,
         chat_types: chat::ChatTypes::default(),
-        registries: Default::default(),
+        registries: command_suggestions::Registries::default(),
         dimension_types: DimensionTypes::default(),
         biomes: Biomes::default(),
-        damage_effects: Default::default(),
+        damage_effects: Arc::default(),
     })
 }
 
@@ -555,6 +588,11 @@ pub struct SpawnInfo {
     pub is_flat: bool,
 }
 
+/// The respawn fields `Login` and `Respawn` share.
+///
+/// # Errors
+///
+/// When the body is malformed.
 pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
     let dimension_id = r.var_int()?;
     let dimension_name = r.string()?;
@@ -591,7 +629,7 @@ mod tests {
         let identity = Identity::Offline {
             username: "MelonTest".to_owned(),
         };
-        let mut session = join_server(&addr, &identity, &Default::default()).expect("join");
+        let mut session = join_server(&addr, &identity, &ClientInfo::default()).expect("join");
         let mut chunks = 0;
         let mut spawn = None;
         let until = std::time::Instant::now() + Duration::from_secs(60);

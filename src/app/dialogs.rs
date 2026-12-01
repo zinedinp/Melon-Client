@@ -12,6 +12,7 @@ use melon_net::dialog::{AfterAction, Dialog, DialogClick};
 use melon_protocol::component::ClickEvent;
 
 use super::RunningState;
+use melon_settings::options::ChatToggle;
 
 impl RunningState {
     /// Once a frame: the dialogs the server showed or cleared.
@@ -81,7 +82,7 @@ impl RunningState {
     fn run_dialog_action(&mut self, click: Option<DialogClick>, then: AfterAction) {
         // `clickUrlAction` with links off does nothing, the dialog included.
         if let Some(DialogClick::Event(ClickEvent::OpenUrl { .. })) = &click
-            && !self.env.config.chat.links
+            && !self.env.config.chat.toggles.on(ChatToggle::Links)
         {
             return;
         }
@@ -122,7 +123,7 @@ impl RunningState {
                 if !melon_protocol::component::is_trusted_url(&url) {
                     return;
                 }
-                if self.env.config.chat.links_prompt {
+                if self.env.config.chat.toggles.on(ChatToggle::LinksPrompt) {
                     let ctx = self.env.ctx(self.scale());
                     let screen = melon_gui::screens::menu::confirm_link::confirm_link_screen(url);
                     self.screens.push(Box::new(screen), &ctx);

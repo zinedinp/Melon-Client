@@ -5,6 +5,12 @@
 use anyhow::{anyhow, bail};
 
 use crate::glsl::lexer::{Kind, Token};
+use miraculix::cast::Cast;
+
+/// `x == y` as Java's `==` on doubles: NaN equals nothing, -0 equals 0.
+fn same(x: f64, y: f64) -> bool {
+    x.partial_cmp(&y) == Some(std::cmp::Ordering::Equal)
+}
 
 /// Binary operators by binding power, loosest first.
 const BINARY: [(&str, u8); 18] = [
@@ -52,7 +58,7 @@ pub(crate) fn parse_number(text: &str) -> Option<(f64, bool)> {
         let digits = hex.trim_end_matches('u');
         return i64::from_str_radix(digits, 16)
             .ok()
-            .map(|v| (v as f64, true));
+            .map(|v| (v.nearest_as::<f64>(), true));
     }
     let is_float = lower.contains('.') || lower.contains('e') || lower.ends_with('f');
     let digits = lower.trim_end_matches(['u', 'f', 'l']);
@@ -62,9 +68,12 @@ pub(crate) fn parse_number(text: &str) -> Option<(f64, bool)> {
     if digits.len() > 1 && digits.starts_with('0') {
         return i64::from_str_radix(digits, 8)
             .ok()
-            .map(|v| (v as f64, true));
+            .map(|v| (v.nearest_as::<f64>(), true));
     }
-    digits.parse::<i64>().ok().map(|v| (v as f64, true))
+    digits
+        .parse::<i64>()
+        .ok()
+        .map(|v| (v.nearest_as::<f64>(), true))
 }
 
 /// `#if`'s expression over preprocessed tokens: names left are 0.
@@ -100,7 +109,7 @@ impl<'a> IfParser<'a> {
             }
             self.at += 1;
             let no = self.ternary()?;
-            return Ok(if cond.value != 0.0 { yes } else { no });
+            return Ok(if cond.value == 0.0 { no } else { yes });
         }
         Ok(cond)
     }
@@ -137,7 +146,9 @@ impl<'a> IfParser<'a> {
                 ..v
             }),
             (Kind::Punct, "+") => self.unary(),
-            (Kind::Punct, "~") => self.unary().map(|v| Num::int(!(v.value as i64) as f64)),
+            (Kind::Punct, "~") => self
+                .unary()
+                .map(|v| Num::int((!(v.value.saturating_as::<i64>())).nearest_as::<f64>())),
             (Kind::Punct, "(") => {
                 let v = self.ternary()?;
                 if !self.peek().is_some_and(|t| t.is(")")) {
@@ -160,21 +171,23 @@ fn apply(op: &str, a: Num, b: Num) -> anyhow::Result<Num> {
     let int = a.int && b.int;
     let (x, y) = (a.value, b.value);
     let bool_of = |v: bool| Num::int(f64::from(v));
-    let ints = |f: fn(i64, i64) -> i64| Num::int(f(x as i64, y as i64) as f64);
+    let ints = |f: fn(i64, i64) -> i64| {
+        Num::int(f(x.saturating_as::<i64>(), y.saturating_as::<i64>()).nearest_as::<f64>())
+    };
     Ok(match op {
         "||" => bool_of(x != 0.0 || y != 0.0),
         "&&" => bool_of(x != 0.0 && y != 0.0),
         "|" => ints(|a, b| a | b),
         "^" => ints(|a, b| a ^ b),
         "&" => ints(|a, b| a & b),
-        "==" => bool_of(x == y),
-        "!=" => bool_of(x != y),
+        "==" => bool_of(same(x, y)),
+        "!=" => bool_of(!same(x, y)),
         "<" => bool_of(x < y),
         ">" => bool_of(x > y),
         "<=" => bool_of(x <= y),
         ">=" => bool_of(x >= y),
-        "<<" => ints(|a, b| a.wrapping_shl(b as u32)),
-        ">>" => ints(|a, b| a.wrapping_shr(b as u32)),
+        "<<" => ints(|a, b| a.wrapping_shl(b.wrapping_as::<u32>())),
+        ">>" => ints(|a, b| a.wrapping_shr(b.wrapping_as::<u32>())),
         "+" => Num { value: x + y, int },
         "-" => Num { value: x - y, int },
         "*" => Num { value: x * y, int },
@@ -226,6 +239,7 @@ pub enum Value {
 }
 
 impl Value {
+    #[must_use]
     pub fn scalar(&self) -> f64 {
         match self {
             Self::Scalar(v) => *v,
@@ -256,6 +270,10 @@ pub trait Env {
 }
 
 /// Parses `text`.
+///
+/// # Errors
+///
+/// When `text` isn't an expression.
 pub fn parse(text: &str) -> anyhow::Result<Expr> {
     let tokens = lex(text)?;
     let mut parser = Parser {
@@ -375,7 +393,7 @@ impl Parser<'_> {
             self.at += 1;
             let index = match self.tokens.get(self.at) {
                 Some(Tok::Name(n)) => component(n),
-                Some(Tok::Num(n)) => Some(*n as usize),
+                Some(Tok::Num(n)) => Some((*n).saturating_as::<usize>()),
                 _ => None,
             }
             .ok_or_else(|| anyhow!("bad component"))?;
@@ -444,6 +462,10 @@ fn component(name: &str) -> Option<usize> {
 }
 
 /// Evaluates `expr`; unknown names are an error.
+///
+/// # Errors
+///
+/// On an unknown name, a missing component or mismatched vector sizes.
 pub fn eval(expr: &Expr, env: &mut dyn Env) -> anyhow::Result<Value> {
     use Value::Scalar;
     Ok(match expr {
@@ -518,27 +540,49 @@ fn binary(op: &str, x: f64, y: f64) -> anyhow::Result<f64> {
         ">" => f64::from(x > y),
         "<=" => f64::from(x <= y),
         ">=" => f64::from(x >= y),
-        "==" => f64::from(x == y),
-        "!=" => f64::from(x != y),
+        "==" => f64::from(same(x, y)),
+        "!=" => f64::from(!same(x, y)),
         _ => bail!("operator {op} isn't for numbers here"),
     })
 }
 
+/// `if(c1, v1, c2, v2, ..., else)`: only the branch taken is evaluated.
+fn call_if(args: &[Expr], env: &mut dyn Env) -> anyhow::Result<Value> {
+    let mut at = 0;
+    while at + 1 < args.len() {
+        if eval(&args[at], env)?.truthy() {
+            return eval(&args[at + 1], env);
+        }
+        at += 2;
+    }
+    match args.get(at) {
+        Some(otherwise) => eval(otherwise, env),
+        None => Ok(Value::Scalar(0.0)),
+    }
+}
+
+/// `vec2`/`vec3`/`vec4` of `values`: their components in order, one
+/// scalar alone filling every component, the rest zero.
+fn vector(name: &str, values: &[Value]) -> Value {
+    let n = usize::from(name.as_bytes()[3] - b'0');
+    let mut out: Vec<f64> = values
+        .iter()
+        .flat_map(|v| match v {
+            Value::Scalar(x) => vec![*x],
+            Value::Vector(c) => c.clone(),
+        })
+        .collect();
+    if out.len() == 1 {
+        out = vec![out[0]; n];
+    }
+    out.resize(n, 0.0);
+    Value::Vector(out)
+}
+
 fn call(name: &str, args: &[Expr], index: usize, env: &mut dyn Env) -> anyhow::Result<Value> {
     use Value::Scalar;
-    // `if(c1, v1, c2, v2, ..., else)`: only the branch taken is evaluated.
     if name == "if" {
-        let mut at = 0;
-        while at + 1 < args.len() {
-            if eval(&args[at], env)?.truthy() {
-                return eval(&args[at + 1], env);
-            }
-            at += 2;
-        }
-        return match args.get(at) {
-            Some(otherwise) => eval(otherwise, env),
-            None => Ok(Scalar(0.0)),
-        };
+        return call_if(args, env);
     }
     let values: Vec<Value> = args
         .iter()
@@ -552,21 +596,7 @@ fn call(name: &str, args: &[Expr], index: usize, env: &mut dyn Env) -> anyhow::R
     };
     let one = |f: fn(f64) -> f64| -> anyhow::Result<Value> { Ok(Scalar(f(arg(0)?))) };
     match name {
-        "vec2" | "vec3" | "vec4" => {
-            let n = usize::from(name.as_bytes()[3] - b'0');
-            let mut out: Vec<f64> = values
-                .iter()
-                .flat_map(|v| match v {
-                    Scalar(x) => vec![*x],
-                    Value::Vector(c) => c.clone(),
-                })
-                .collect();
-            if out.len() == 1 {
-                out = vec![out[0]; n];
-            }
-            out.resize(n, 0.0);
-            Ok(Value::Vector(out))
-        }
+        "vec2" | "vec3" | "vec4" => Ok(vector(name, &values)),
         "sin" => one(f64::sin),
         "cos" => one(f64::cos),
         "tan" => one(f64::tan),

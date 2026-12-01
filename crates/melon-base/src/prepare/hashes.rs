@@ -25,6 +25,7 @@ pub enum Verdict {
 }
 
 /// Look up the official client SHA-1 for `version` and compare it to `sha1`.
+#[must_use]
 pub fn verify(version: &str, sha1: &str) -> Verdict {
     match official_client_sha1(version) {
         Ok(Some(expected)) if expected.eq_ignore_ascii_case(sha1) => Verdict::Match,
@@ -131,7 +132,7 @@ struct Artifact {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"
+    const SAMPLE: &str = r"
 return {
 	['19w12b'] = {
 		client = '2fc0501773a90d120c9f6476037c4bfba554a549',
@@ -145,7 +146,7 @@ return {
 		json_package = '1594d6f7242d2065c2b61c242397f40677e5123c'
     },
 }
-"#;
+";
 
     #[test]
     fn wiki_lua_yields_the_client_hash() {

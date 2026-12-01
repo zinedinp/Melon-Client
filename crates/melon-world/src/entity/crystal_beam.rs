@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3};
 
 use crate::geometry;
 use crate::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// `EnderDragonRenderer.CRYSTAL_BEAM_LOCATION`.
 pub const TEXTURE: &str = "minecraft:entity/end_crystal/end_crystal_beam";
@@ -39,9 +40,9 @@ pub fn vertices(delta: Vec3, time_in_ticks: f32) -> Vec<WorldVertex> {
     let mut out = Vec::with_capacity(8 * 8);
     let (mut last_sin, mut last_cos, mut last_u) = (0.0f32, 0.75f32, 0.0f32);
     for i in 1..=8 {
-        let angle = i as f32 * std::f32::consts::TAU / 8.0;
+        let angle = i.nearest_as::<f32>() * std::f32::consts::TAU / 8.0;
         let (sin, cos) = (angle.sin() * 0.75, angle.cos() * 0.75);
-        let u = i as f32 / 8.0;
+        let u = i.nearest_as::<f32>() / 8.0;
         let quad = [
             WorldVertex::new(at(last_sin * 0.2, last_cos * 0.2, 0.0), [last_u, v0], dark),
             WorldVertex::new(at(last_sin, last_cos, length), [last_u, v1], lit),

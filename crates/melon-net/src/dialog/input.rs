@@ -2,6 +2,7 @@
 //! input's value goes to the buttons' actions under its key.
 
 use melon_protocol::component::Component;
+use miraculix::cast::Cast;
 
 /// `Input`: a control and the key its value goes by.
 #[derive(Clone, Debug)]
@@ -42,10 +43,14 @@ impl Multiline {
     /// `TextInputHandler`: the box's height, the given one or enough for
     /// `max_lines` (4 without), at most 512. Java's `int` wraps for huge
     /// counts; the negative heights that gives are 0 here.
+    #[must_use]
     pub fn box_height(self) -> u32 {
         self.height.unwrap_or_else(|| {
-            let lines = self.max_lines.unwrap_or(4) as i32;
-            9i32.wrapping_mul(lines).wrapping_add(8).clamp(0, 512) as u32
+            let lines = self.max_lines.unwrap_or(4).wrapping_as::<i32>();
+            9i32.wrapping_mul(lines)
+                .wrapping_add(8)
+                .clamp(0, 512)
+                .wrapping_as::<u32>()
         })
     }
 }
@@ -70,6 +75,7 @@ pub struct SingleOptionInput {
 
 impl SingleOptionInput {
     /// The entry marked initial, else the first.
+    #[must_use]
     pub fn initial(&self) -> usize {
         self.entries.iter().position(|e| e.initial).unwrap_or(0)
     }
@@ -85,6 +91,7 @@ pub struct OptionEntry {
 
 impl OptionEntry {
     /// `displayOrDefault`: the display text, else the id.
+    #[must_use]
     pub fn display(&self) -> Component {
         self.display
             .clone()
@@ -104,6 +111,7 @@ pub struct NumberRangeInput {
 
 impl NumberRangeInput {
     /// `computeLabel`.
+    #[must_use]
     pub fn label_for(&self, value: &str) -> Component {
         Component::translatable(
             self.label_format.as_str(),
@@ -125,6 +133,7 @@ pub struct RangeInfo {
 impl RangeInfo {
     /// `computeScaledValue`: the slider's `0..=1` as a value, on a step
     /// counted from the initial value and kept inside the range.
+    #[must_use]
     pub fn scaled(&self, slider: f32) -> f32 {
         let in_range = self.start + slider * (self.end - self.start);
         let Some(step) = self.step else {
@@ -132,12 +141,12 @@ impl RangeInfo {
         };
         let initial = self.initial_value();
         let steps = java_round((in_range - initial) / step);
-        let result = initial + steps as f32 * step;
+        let result = initial + steps.nearest_as::<f32>() * step;
         if !self.out_of_range(result) {
             return result;
         }
         let one_less = steps - steps.signum();
-        initial + one_less as f32 * step
+        initial + one_less.nearest_as::<f32>() * step
     }
 
     fn out_of_range(&self, value: f32) -> bool {
@@ -147,17 +156,19 @@ impl RangeInfo {
 
     /// `initialScaledValue`: the given one, else the middle.
     fn initial_value(&self) -> f32 {
-        self.initial.unwrap_or((self.start + self.end) / 2.0)
+        self.initial.unwrap_or(f32::midpoint(self.start, self.end))
     }
 
     /// `initialSliderValue`.
+    #[must_use]
     pub fn initial_slider(&self) -> f32 {
         self.slider_position(self.initial_value())
     }
 
     /// `scaledValueToSlider`.
     fn slider_position(&self, value: f32) -> f32 {
-        if self.start == self.end {
+        // `start == end` on floats, as Java compares them.
+        if self.start.partial_cmp(&self.end) == Some(std::cmp::Ordering::Equal) {
             0.5
         } else {
             (value - self.start) / (self.end - self.start)
@@ -167,14 +178,15 @@ impl RangeInfo {
 
 /// `Math.round(float)`.
 fn java_round(value: f32) -> i32 {
-    (value + 0.5).floor() as i32
+    (value + 0.5).floor().saturating_as::<i32>()
 }
 
 /// `NumberRangeHandler.valueToString`: whole values without a fraction,
 /// others as `Float.toString` writes them.
+#[must_use]
 pub fn value_to_string(value: f32) -> String {
-    if value.is_finite() && value.trunc() == value && value.abs() < 2_147_483_648.0 {
-        return (value as i32).to_string();
+    if value.is_finite() && value.fract() == 0.0 && value.abs() < 2_147_483_648.0 {
+        return (value.saturating_as::<i32>()).to_string();
     }
     java_float_string(value)
 }

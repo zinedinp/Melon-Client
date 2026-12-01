@@ -2,6 +2,7 @@
 
 use crate::java_random::JavaRandom;
 use melon_core::math::angle;
+use miraculix::cast::Cast;
 
 /// `FLASH_INTERVAL_IN_TICKS`.
 const INTERVAL: i64 = 600;
@@ -40,7 +41,7 @@ impl EndFlash {
         let mut random = JavaRandom::new(seed);
         random.next_float();
         self.offset = random.next_int(MAX_OFFSET + 1);
-        let longest = MAX_DURATION.min(INTERVAL as i32 - self.offset);
+        let longest = MAX_DURATION.min(INTERVAL.wrapping_as::<i32>() - self.offset);
         self.duration = MIN_DURATION + random.next_int(longest - MIN_DURATION + 1);
         self.x_angle = random.next_float() * 70.0 - 60.0;
         self.y_angle = random.next_float() * 360.0 - 180.0;
@@ -53,7 +54,10 @@ impl EndFlash {
         if self.duration == 0 || within < self.offset || within > self.offset + self.duration {
             return 0.0;
         }
-        angle::sin((within - self.offset) as f32 * angle::PI / self.duration as f32)
+        angle::sin(
+            (within - self.offset).nearest_as::<f32>() * angle::PI
+                / self.duration.nearest_as::<f32>(),
+        )
     }
 
     /// `getIntensity`.

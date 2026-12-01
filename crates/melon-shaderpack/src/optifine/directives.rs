@@ -110,11 +110,9 @@ pub struct Settings {
 
 /// `vec4(r, g, b, a)` (or one number for all four).
 fn color(text: &str) -> Option<[f32; 4]> {
-    let inner = text
-        .trim()
-        .strip_prefix("vec4")
-        .map(|t| t.trim().trim_start_matches('(').trim_end_matches(')'))
-        .unwrap_or(text);
+    let inner = text.trim().strip_prefix("vec4").map_or(text, |t| {
+        t.trim().trim_start_matches('(').trim_end_matches(')')
+    });
     let parts: Vec<f32> = inner
         .split(',')
         .map(|p| p.trim().trim_end_matches(['f', 'F']).parse().ok())
@@ -129,6 +127,7 @@ fn color(text: &str) -> Option<[f32; 4]> {
 impl Settings {
     /// The settings `consts` make; `samples_gdepth` is whether a program
     /// samples `gdepth` (its default format is then RGBA32F).
+    #[must_use]
     pub fn read(consts: &Consts, samples_gdepth: bool) -> Self {
         let buffer = |names: &[&str], default_format: &str| Buffer {
             format: names
@@ -182,7 +181,7 @@ impl Settings {
             shadowcolor,
             shadow_map_resolution: consts
                 .number("shadowMapResolution")
-                .map_or(1024, |v| v as u32),
+                .map_or(1024, miraculix::cast::Cast::saturating_as::<u32>),
             shadow_distance: consts.number("shadowDistance").unwrap_or(160.0),
             shadow_distance_render_mul: consts.number("shadowDistanceRenderMul").unwrap_or(-1.0),
             shadow_interval_size: consts.number("shadowIntervalSize").unwrap_or(2.0),
@@ -194,7 +193,7 @@ impl Settings {
             ambient_occlusion_level: consts.number("ambientOcclusionLevel").unwrap_or(1.0),
             noise_texture_resolution: consts
                 .number("noiseTextureResolution")
-                .map_or(256, |v| v as u32),
+                .map_or(256, miraculix::cast::Cast::saturating_as::<u32>),
             eye_brightness_half_life: consts.number("eyeBrightnessHalflife").unwrap_or(10.0),
             center_depth_half_life: consts.number("centerDepthHalflife").unwrap_or(1.0),
             wetness_half_life: consts.number("wetnessHalflife").unwrap_or(600.0),
@@ -205,6 +204,7 @@ impl Settings {
 
 /// The colortex buffers a program's fragment code wants mipmapped
 /// before it runs (`const bool colortexNMipmapEnabled = true;`).
+#[must_use]
 pub fn mipmapped(code: &str) -> Vec<u32> {
     let mut out: Vec<u32> = consts(code)
         .into_iter()
@@ -214,7 +214,12 @@ pub fn mipmapped(code: &str) -> Vec<u32> {
             buffer
                 .strip_prefix("colortex")
                 .and_then(|n| n.parse().ok())
-                .or_else(|| ALIASES.iter().position(|a| *a == buffer).map(|i| i as u32))
+                .or_else(|| {
+                    ALIASES
+                        .iter()
+                        .position(|a| *a == buffer)
+                        .map(miraculix::cast::Cast::wrapping_as::<u32>)
+                })
         })
         .collect();
     out.sort_unstable();

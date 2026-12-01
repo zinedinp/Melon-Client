@@ -9,6 +9,7 @@ use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
 use melon_render::{Blur, Frame};
+use melon_settings::options::Toggle;
 
 /// `Options.menuBackgroundBlurriness`'s default.
 const MENU_BACKGROUND_BLURRINESS: f32 = 5.0;
@@ -205,7 +206,8 @@ impl RunningState {
         if world.debug_extended() {
             world.set_sound_cache(env.audio.cache_stats());
         }
-        env.audio.set_subtitles(env.config.show_subtitles);
+        env.audio
+            .set_subtitles(env.config.toggles.on(Toggle::ShowSubtitles));
         if world.take_stop_all() {
             env.audio.stop_all();
         }

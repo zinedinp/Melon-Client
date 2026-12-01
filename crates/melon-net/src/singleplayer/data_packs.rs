@@ -23,11 +23,13 @@ pub struct FoundPack {
     pub icon: Option<Vec<u8>>,
 }
 
+#[must_use]
 pub fn folder(world_dir: &Path) -> PathBuf {
     world_dir.join("datapacks")
 }
 
 /// The packs in a `datapacks` folder, by id.
+#[must_use]
 pub fn discover(packs_dir: &Path) -> Vec<FoundPack> {
     let Ok(entries) = std::fs::read_dir(packs_dir) else {
         return Vec::new();
@@ -70,6 +72,10 @@ pub(crate) fn enabled_ids(chosen: &[String]) -> Vec<String> {
 }
 
 /// Copies a folder's contents into `to` (`Util.copyBetweenDirs`), creating it first.
+///
+/// # Errors
+///
+/// When a folder or file can't be read or written.
 pub fn copy_into(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {

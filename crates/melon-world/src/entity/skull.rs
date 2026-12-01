@@ -6,6 +6,7 @@ use crate::block_entity::models::{self, SkullType};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Part, Pose};
 use melon_core::math::angle::{self, PI};
+use miraculix::cast::Cast;
 
 /// Names for a head's child parts, in [`models::skull`]'s order.
 const CHILDREN: [&str; 4] = ["child0", "child1", "child2", "child3"];
@@ -45,7 +46,7 @@ pub(crate) fn animate_part(skull: SkullType, part: &mut Part, animation: f32) {
 
 /// `SkullModelBase.State.animationPos` of a placed head.
 pub(crate) fn placed_animation(ticks: u32, animating: bool, partial: f32) -> f32 {
-    ticks as f32 + if animating { partial } else { 0.0 }
+    ticks.nearest_as::<f32>() + if animating { partial } else { 0.0 }
 }
 
 /// One kind of head as a model.

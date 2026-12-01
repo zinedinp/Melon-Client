@@ -18,12 +18,14 @@
 
 use anyhow::{Context as _, anyhow, bail};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::fmt::Write as _;
 
 use super::builtins::{self, Implicit};
 use super::decl::{Decl, Item, function_name, items};
 use super::samplers::{self, Source};
 use crate::glsl::lexer::{Kind, Token, render, tokenize};
 use crate::glsl::versions;
+use miraculix::cast::Cast;
 
 /// A shader stage.
 #[derive(
@@ -179,15 +181,14 @@ fn is_opaque(ty: &str) -> bool {
 }
 
 /// A literal array size.
-fn array_len(text: &Option<String>) -> anyhow::Result<Option<u32>> {
-    text.as_deref()
-        .map(|t| {
-            crate::expr::parse_number(t.trim())
-                .filter(|(_, int)| *int)
-                .map(|(v, _)| v as u32)
-                .ok_or_else(|| anyhow!("array size {t:?} isn't a number"))
-        })
-        .transpose()
+fn array_len(text: Option<&str>) -> anyhow::Result<Option<u32>> {
+    text.map(|t| {
+        crate::expr::parse_number(t.trim())
+            .filter(|(_, int)| *int)
+            .map(|(v, _)| v.saturating_as::<u32>())
+            .ok_or_else(|| anyhow!("array size {t:?} isn't a number"))
+    })
+    .transpose()
 }
 
 impl Shader {
@@ -285,7 +286,7 @@ impl Shader {
                     self.uniforms.push(Uniform {
                         ty: decl.ty.clone(),
                         name: var.name.clone(),
-                        array: array_len(&var.array)?,
+                        array: array_len(var.array.as_deref())?,
                         default: var.init.as_ref().map(|t| render(t)),
                     });
                 }
@@ -320,7 +321,7 @@ impl Shader {
                 self.varyings.push(Varying {
                     ty: decl.ty.clone(),
                     name: var.name.clone(),
-                    array: array_len(&var.array)?,
+                    array: array_len(var.array.as_deref())?,
                     flat: decl.has("flat"),
                 });
             }
@@ -348,6 +349,7 @@ impl Shader {
             .map_or_else(Vec::new, |max| (0..=max).collect())
     }
 
+    #[must_use]
     pub fn uses(&self, name: &str) -> bool {
         self.uses.contains(name)
     }
@@ -357,7 +359,7 @@ impl Shader {
 fn output_location(layout: Option<u32>, name: &str, order: usize) -> u32 {
     layout
         .or_else(|| name.strip_prefix("outColor").and_then(|n| n.parse().ok()))
-        .unwrap_or(order as u32)
+        .unwrap_or(order.wrapping_as::<u32>())
 }
 
 /// The last `/* RENDERTARGETS: 0,1 */` or `/* DRAWBUFFERS:01 */`.
@@ -475,7 +477,7 @@ fn rename(tokens: &mut [Token], stage: Stage, (version, extensions): (u32, &[&st
             continue;
         }
         if t.text == "gl_FragColor" {
-            t.text = "_m_FragData[0]".to_owned();
+            "_m_FragData[0]".clone_into(&mut t.text);
         } else if let Some(new) = owned.get(&t.text) {
             t.text.clone_from(new);
         } else if let Some(new) = map.get(t.text.as_str()) {
@@ -599,6 +601,10 @@ pub struct Interface {
 
 impl Interface {
     /// The layout for `shaders` (all of a pack's stages).
+    ///
+    /// # Errors
+    ///
+    /// When two stages give a uniform different types, or a type has no std140 layout.
     pub fn build<'a>(shaders: impl IntoIterator<Item = &'a Shader>) -> anyhow::Result<Self> {
         let mut uniforms: FxHashMap<String, Uniform> = FxHashMap::default();
         let mut samplers: FxHashMap<String, String> = FxHashMap::default();
@@ -651,11 +657,12 @@ impl Interface {
     }
 
     /// A sampler's binding.
+    #[must_use]
     pub fn binding(&self, name: &str) -> Option<u32> {
         self.samplers
             .iter()
             .position(|(n, _)| n == name)
-            .map(|at| at as u32)
+            .map(miraculix::cast::Cast::wrapping_as::<u32>)
     }
 }
 
@@ -670,6 +677,10 @@ pub struct Link {
 
 impl Link {
     /// The varyings `shaders` pass, by name: built-ins first, the rest sorted.
+    ///
+    /// # Errors
+    ///
+    /// When two stages give a varying different types.
     pub fn new(shaders: &[&Shader]) -> anyhow::Result<Self> {
         fn add(all: &mut Vec<Varying>, v: Varying) -> anyhow::Result<()> {
             match all.iter_mut().find(|o| o.name == v.name) {
@@ -747,6 +758,7 @@ impl Link {
     }
 
     /// The locations they take, together.
+    #[must_use]
     pub fn locations(&self) -> u32 {
         self.varyings.last().map_or(0, |(v, at)| {
             at + v.array.unwrap_or(1) * if v.ty.starts_with("mat") { 4 } else { 1 }
@@ -782,7 +794,7 @@ impl Emit<'_> {
             (Some(all), Some(b)) => all
                 .iter()
                 .position(|&a| a == b)
-                .map(|at| at as u32)
+                .map(miraculix::cast::Cast::wrapping_as::<u32>)
                 .ok_or_else(|| anyhow!("buffer {b} isn't among the pass's attachments")),
             _ => Ok(order),
         }
@@ -901,6 +913,10 @@ impl Shader {
     }
 
     /// The stage as Vulkan GLSL with `interface` and `link`.
+    ///
+    /// # Errors
+    ///
+    /// When a sampler has no binding in `interface`.
     pub fn emit(
         &self,
         interface: &Interface,
@@ -921,12 +937,84 @@ impl Shader {
             // A bias exists in fragment shaders only.
             out.push_str("vec4 _m_shadow2D(sampler2DShadow s, vec3 c, float bias) { return vec4(texture(s, c, bias)); }\n");
         }
+        self.emit_resources(&mut out, interface, emit)?;
+        // The program's varyings.
+        let direction = match self.stage {
+            Stage::Vertex => Some("out"),
+            Stage::Fragment => Some("in"),
+            Stage::Geometry => None,
+        };
+        if let Some(direction) = direction {
+            for (v, location) in &link.varyings {
+                if link.unread.contains(&v.name) {
+                    let array = v.array.map_or_default(|n| format!("[{n}]"));
+                    let _ = writeln!(out, "{} {}{array};", v.ty, v.name);
+                    continue;
+                }
+                let flat = if v.flat || v.ty.starts_with('i') || v.ty.starts_with('u') {
+                    "flat "
+                } else {
+                    ""
+                };
+                let array = v.array.map_or_default(|n| format!("[{n}]"));
+                let _ = writeln!(
+                    out,
+                    "layout(location = {location}) {flat}{direction} {} {}{array};",
+                    v.ty, v.name
+                );
+            }
+        } else {
+            bail!("geometry shaders aren't supported yet");
+        }
+        // The attachments.
+        if fragment {
+            let targets = self.targets();
+            if self.outputs.is_empty() {
+                for (order, &buffer) in targets.iter().enumerate() {
+                    let location = emit.location(order.wrapping_as::<u32>(), Some(buffer))?;
+                    let _ = writeln!(out, "layout(location = {location}) out vec4 _m_out{order};");
+                }
+            } else {
+                for (i, (layout, ty, name)) in self.outputs.iter().enumerate() {
+                    let order = output_location(*layout, name, i);
+                    let location = emit.location(order, targets.get(order as usize).copied())?;
+                    let _ = writeln!(out, "layout(location = {location}) out {ty} {name};");
+                }
+            }
+            if emit.alpha_constant {
+                out.push_str("layout(constant_id = 0) const float _m_alpha_ref = -1.0;\n");
+            }
+        }
+        // The pack's attributes and draw uniforms, filled from the prelude's.
+        for (ty, name) in self.attributes.iter().chain(&self.draw_uniforms) {
+            let _ = writeln!(out, "{ty} {name};");
+        }
+        for implicit in &self.implicit {
+            let _ = writeln!(out, "{} {};", implicit.ty, implicit.name);
+        }
+        out.push_str(emit.prelude);
+        out.push('\n');
+
+        let initializers = self.emit_items(&mut out);
+        out.push_str("\n#line 1 \"melon\"\n");
+        out.push_str(&self.epilogue(&initializers, emit, link));
+        Ok(out)
+    }
+
+    /// The pack's uniform block at the pack's offsets, and its samplers.
+    fn emit_resources(
+        &self,
+        out: &mut String,
+        interface: &Interface,
+        emit: &Emit<'_>,
+    ) -> anyhow::Result<()> {
         // The pack's uniforms, at the pack's offsets.
         if !self.uniforms.is_empty() {
-            out.push_str(&format!(
-                "layout(set = {}, binding = 0, std140) uniform _m_Uniforms {{\n",
+            let _ = writeln!(
+                *out,
+                "layout(set = {}, binding = 0, std140) uniform _m_Uniforms {{",
                 emit.uniform_set
-            ));
+            );
             let mut mine: Vec<&Slot> = self
                 .uniforms
                 .iter()
@@ -935,15 +1023,12 @@ impl Shader {
             mine.sort_by_key(|s| s.offset);
             mine.dedup_by_key(|s| s.offset);
             for slot in mine {
-                let array = slot
-                    .uniform
-                    .array
-                    .map(|n| format!("[{n}]"))
-                    .unwrap_or_default();
-                out.push_str(&format!(
-                    "    layout(offset = {}) {} {}{array};\n",
+                let array = slot.uniform.array.map_or_default(|n| format!("[{n}]"));
+                let _ = writeln!(
+                    *out,
+                    "    layout(offset = {}) {} {}{array};",
                     slot.offset, slot.uniform.ty, slot.uniform.name
-                ));
+                );
             }
             out.push_str("};\n");
         }
@@ -957,68 +1042,17 @@ impl Shader {
                         .ok_or_else(|| anyhow!("sampler {name} has no binding"))?,
                 ),
             };
-            out.push_str(&format!(
-                "layout(set = {set}, binding = {binding}) uniform {ty} {name};\n"
-            ));
+            let _ = writeln!(
+                *out,
+                "layout(set = {set}, binding = {binding}) uniform {ty} {name};"
+            );
         }
-        // The program's varyings.
-        let direction = match self.stage {
-            Stage::Vertex => Some("out"),
-            Stage::Fragment => Some("in"),
-            Stage::Geometry => None,
-        };
-        if let Some(direction) = direction {
-            for (v, location) in &link.varyings {
-                if link.unread.contains(&v.name) {
-                    let array = v.array.map(|n| format!("[{n}]")).unwrap_or_default();
-                    out.push_str(&format!("{} {}{array};\n", v.ty, v.name));
-                    continue;
-                }
-                let flat = if v.flat || v.ty.starts_with('i') || v.ty.starts_with('u') {
-                    "flat "
-                } else {
-                    ""
-                };
-                let array = v.array.map(|n| format!("[{n}]")).unwrap_or_default();
-                out.push_str(&format!(
-                    "layout(location = {location}) {flat}{direction} {} {}{array};\n",
-                    v.ty, v.name
-                ));
-            }
-        } else {
-            bail!("geometry shaders aren't supported yet");
-        }
-        // The attachments.
-        if fragment {
-            let targets = self.targets();
-            if self.outputs.is_empty() {
-                for (order, &buffer) in targets.iter().enumerate() {
-                    let location = emit.location(order as u32, Some(buffer))?;
-                    out.push_str(&format!(
-                        "layout(location = {location}) out vec4 _m_out{order};\n"
-                    ));
-                }
-            } else {
-                for (i, (layout, ty, name)) in self.outputs.iter().enumerate() {
-                    let order = output_location(*layout, name, i);
-                    let location = emit.location(order, targets.get(order as usize).copied())?;
-                    out.push_str(&format!("layout(location = {location}) out {ty} {name};\n"));
-                }
-            }
-            if emit.alpha_constant {
-                out.push_str("layout(constant_id = 0) const float _m_alpha_ref = -1.0;\n");
-            }
-        }
-        // The pack's attributes and draw uniforms, filled from the prelude's.
-        for (ty, name) in self.attributes.iter().chain(&self.draw_uniforms) {
-            out.push_str(&format!("{ty} {name};\n"));
-        }
-        for implicit in &self.implicit {
-            out.push_str(&format!("{} {};\n", implicit.ty, implicit.name));
-        }
-        out.push_str(emit.prelude);
-        out.push('\n');
+        Ok(())
+    }
 
+    /// The pack's code: `main` renamed, globals with an initializer
+    /// declared bare. Returns the initializers, for the start of `main`.
+    fn emit_items(&self, out: &mut String) -> String {
         let mut initializers = String::new();
         for item in &self.items {
             match item {
@@ -1028,7 +1062,7 @@ impl Shader {
                         .iter_mut()
                         .find(|t| t.kind == Kind::Ident && t.text == "main")
                     {
-                        t.text = "_m_main".to_owned();
+                        "_m_main".clone_into(&mut t.text);
                     }
                     out.push_str(&render(&tokens));
                 }
@@ -1040,18 +1074,15 @@ impl Shader {
                     Some(decl) => {
                         let qualifiers = decl.qualifiers.join(" ");
                         for var in &decl.vars {
-                            let array = var
-                                .array
-                                .as_ref()
-                                .map(|a| format!("[{a}]"))
-                                .unwrap_or_default();
-                            out.push_str(&format!("{qualifiers} {} {}{array};", decl.ty, var.name));
+                            let array = var.array.as_ref().map_or_default(|a| format!("[{a}]"));
+                            let _ = write!(*out, "{qualifiers} {} {}{array};", decl.ty, var.name);
                             if let Some(init) = &var.init {
-                                initializers.push_str(&format!(
-                                    "    {} = {};\n",
+                                let _ = writeln!(
+                                    initializers,
+                                    "    {} = {};",
                                     var.name,
                                     render(&without_directives(init))
-                                ));
+                                );
                             }
                         }
                         let newlines = tokens.iter().filter(|t| t.kind == Kind::Newline).count();
@@ -1062,9 +1093,7 @@ impl Shader {
                 other => out.push_str(&render(other.tokens())),
             }
         }
-        out.push_str("\n#line 1 \"melon\"\n");
-        out.push_str(&self.epilogue(&initializers, emit, link));
-        Ok(out)
+        initializers
     }
 
     /// The generated `main` and what it runs around the pack's.
@@ -1100,16 +1129,14 @@ impl Shader {
             } else {
                 format!("{ty}(0)")
             };
-            derive.push_str(&format!("    {name} = {value};\n"));
+            let _ = writeln!(derive, "    {name} = {value};");
         }
         let carried = link
             .varyings
             .iter()
             .any(|(v, _)| v.name == BLOCK_ENTITY_VARYING);
         if carried && self.stage == Stage::Vertex {
-            derive.push_str(&format!(
-                "    {BLOCK_ENTITY_VARYING} = _m_d_blockEntityId;\n"
-            ));
+            let _ = writeln!(derive, "    {BLOCK_ENTITY_VARYING} = _m_d_blockEntityId;");
         }
         for (ty, name) in &self.draw_uniforms {
             let source = if carried && self.stage == Stage::Fragment && name == "blockEntityId" {
@@ -1117,15 +1144,15 @@ impl Shader {
             } else {
                 format!("_m_d_{name}")
             };
-            derive.push_str(&format!("    {name} = {ty}({source});\n"));
+            let _ = writeln!(derive, "    {name} = {ty}({source});");
         }
         for implicit in &self.implicit {
-            derive.push_str(&format!("    {} = {};\n", implicit.name, implicit.value));
+            let _ = writeln!(derive, "    {} = {};", implicit.name, implicit.value);
         }
         // The pack's own outputs start at zero too.
         if self.stage == Stage::Fragment {
             for (_, ty, name) in &self.outputs {
-                derive.push_str(&format!("    {name} = {ty}(0);\n"));
+                let _ = writeln!(derive, "    {name} = {ty}(0);");
             }
         }
         let mut finish = String::new();
@@ -1148,22 +1175,21 @@ impl Shader {
                         "NEVER" => "false &&",
                         _ => "true ||",
                     };
-                    finish.push_str(&format!(
-                        "    if (!(_m_FragData[0].a {op} {reference:?})) discard;\n"
-                    ));
+                    let _ = writeln!(
+                        finish,
+                        "    if (!(_m_FragData[0].a {op} {reference:?})) discard;"
+                    );
                 }
                 if emit.alpha_constant {
                     let alpha = match self.outputs.first() {
                         Some((_, _, name)) => format!("{name}.a"),
                         None => "_m_FragData[0].a".to_owned(),
                     };
-                    finish.push_str(&format!("    if (!({alpha} > _m_alpha_ref)) discard;\n"));
+                    let _ = writeln!(finish, "    if (!({alpha} > _m_alpha_ref)) discard;");
                 }
                 if self.outputs.is_empty() {
                     for location in 0..self.targets().len() {
-                        finish.push_str(&format!(
-                            "    _m_out{location} = _m_FragData[{location}];\n"
-                        ));
+                        let _ = writeln!(finish, "    _m_out{location} = _m_FragData[{location}];");
                     }
                 }
             }

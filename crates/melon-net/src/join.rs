@@ -35,6 +35,7 @@ pub enum Target {
 
 impl Target {
     /// `connect.connecting` for a server, `connect.joining` for a world.
+    #[must_use]
     pub fn status_key(&self) -> &'static str {
         match self {
             Target::Server(_) => "connect.connecting",
@@ -44,6 +45,10 @@ impl Target {
 }
 
 /// Connects and logs in, telling the server about the options in `client`.
+///
+/// # Errors
+///
+/// When the server can't be reached or the login fails.
 pub fn join(
     target: Target,
     identity: &Identity,

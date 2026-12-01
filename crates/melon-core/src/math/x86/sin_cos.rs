@@ -1,6 +1,6 @@
 //! [`crate::math::sin_cos`]'s loop under AVX and AVX-512F: one
 //! `target_feature` body each, the whole loop inside, so every lane op
-//! inlines to vector instructions. (SSE2 is every x86_64's baseline and
+//! inlines to vector instructions. (SSE2 is every `x86_64`'s baseline and
 //! needs none.)
 
 use miraculix::x86::ops::avx::avx::Avx;
@@ -15,7 +15,7 @@ pub fn avx(lanes: AvxLanes, angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
 
 miraculix::avx_fn! {
     fn avx_body(_proof: Avx, lanes: AvxLanes, angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
-        run(lanes, angles, sin, cos)
+        run(lanes, angles, sin, cos);
     }
 }
 
@@ -31,6 +31,6 @@ miraculix::avx512f_fn! {
         sin: &mut [f32],
         cos: &mut [f32],
     ) {
-        run(lanes, angles, sin, cos)
+        run(lanes, angles, sin, cos);
     }
 }

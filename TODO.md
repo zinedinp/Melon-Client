@@ -233,14 +233,18 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
 
 ### Lints, tests, CI
 
-- **`clippy::pedantic`**, as majestix-vk and keinbonus have it. Shared lints
-  live in `[workspace.lints]`; pedantic gives 5777 warnings: melon-world
-  2856, melon-gui 973, the bin 445, melon-base and melon-render 302 each,
-  melon-net 264, melon-core 247, melon-protocol 125, melon-assets 107,
-  melon-audio 95, melon-settings 61. ~2000 `must_use_candidate`, ~2200
-  casts (mostly game math), the rest docs and style. Fixed in code, not
-  allowed, crate by crate from the small ones up; a crate that is clean
-  takes its own `[lints]` (the workspace's plus pedantic) until all are.
+- **`clippy::pedantic`**, crate by crate, fixed in code, not allowed; a
+  clean crate takes its own `[lints]` (the workspace's plus pedantic).
+  Clean: melon-settings, melon-audio, melon-protocol, melon-assets,
+  melon-base, melon-shaderpack. Left: melon-net, melon-gui, melon-render,
+  melon-world, the bin. Casts go through `miraculix::cast` (`nearest_as`,
+  `saturating_as`, `wrapping_as`: the value `as` gives); in `const` code a
+  counter of a narrower type widens without a cast. Bool-heavy structs
+  became flag sets (`melon_settings::flags`, `text::Formats`).
+  melon-core stays without pedantic: its lane and byte ops need
+  `#[inline(always)]` (`inline_always`), `#[inline]` made the AVX sine 15
+  times slower, posing 2-3 times, meshing 7 %; the fdlibm kernel keeps its
+  one-letter names.
 - **CI.** There is none. The GPU checks (melon-render's `vk_check.rs`) are unit
   tests that need a device and the Khronos validation layer; with lavapipe
   or SwiftShader they could run on a runner, as majestix-vk's could.

@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 
 use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
+use miraculix::cast::Cast;
 
 pub(crate) const CB_COMMANDS: i32 = pumpkin_data::packet::clientbound::play::COMMANDS.0;
 
@@ -202,6 +203,11 @@ fn validate(nodes: &[Node]) -> Result<()> {
 }
 
 impl CommandTree {
+    /// `ClientboundCommandsPacket`: the command tree.
+    ///
+    /// # Errors
+    ///
+    /// When the body is malformed or the tree's links are out of range.
     pub fn decode(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
         let count = r.list_count()?;
@@ -209,10 +215,10 @@ impl CommandTree {
         for _ in 0..count {
             let flags = r.u8()?;
             let children = (0..r.var_int_array_count()?)
-                .map(|_| r.var_int().map(|c| c as usize))
+                .map(|_| r.var_int().map(miraculix::cast::Cast::wrapping_as::<usize>))
                 .collect::<Result<Vec<_>>>()?;
             let redirect = if flags & HAS_REDIRECT != 0 {
-                Some(r.var_int()? as usize)
+                Some((r.var_int()?).wrapping_as::<usize>())
             } else {
                 None
             };
@@ -251,7 +257,7 @@ impl CommandTree {
                 redirect,
             });
         }
-        let root = r.var_int()? as usize;
+        let root = (r.var_int()?).wrapping_as::<usize>();
         if root >= nodes.len() {
             bail!("command root {root} out of range");
         }
@@ -260,6 +266,7 @@ impl CommandTree {
     }
 
     /// Walks `command` (no slash) down the tree as Brigadier parses it.
+    #[must_use]
     pub fn complete(&self, command: &str) -> Completion {
         let words = split_words(command);
         let last = words.len() - 1;
@@ -431,6 +438,7 @@ impl CommandTree {
     }
 
     /// `CommandSuggestions.fillNodeUsage`.
+    #[must_use]
     pub fn smart_usage(&self, node: usize) -> Vec<String> {
         let optional = self.nodes[node].executable;
         self.children(node)
@@ -465,7 +473,7 @@ mod tests {
         parser: Option<i32>,
     ) {
         buf.push(flags);
-        write_var_int(buf, children.len() as i32).unwrap();
+        write_var_int(buf, children.len().wrapping_as::<i32>()).unwrap();
         for &c in children {
             write_var_int(buf, c).unwrap();
         }
@@ -500,7 +508,7 @@ mod tests {
         let mode = tree.complete("gamemode ");
         assert_eq!(mode.start, 9);
         assert_eq!(mode.literals, ["creative", "survival"]);
-        assert!(mode.arguments.is_empty());
+        assert_eq!(mode.arguments, [] as [Argument; 0]);
         let count = tree.complete("give 1");
         assert_eq!(count.start, 5);
         assert_eq!(count.arguments.len(), 1);
@@ -531,7 +539,7 @@ mod tests {
     fn rejects_trees_vanilla_rejects() {
         let tree = |nodes: &[&[i32]]| {
             let mut buf = Vec::new();
-            write_var_int(&mut buf, nodes.len() as i32).unwrap();
+            write_var_int(&mut buf, nodes.len().wrapping_as::<i32>()).unwrap();
             node(&mut buf, 0, nodes[0], None, None);
             for children in &nodes[1..] {
                 node(&mut buf, 1, children, Some("a"), None);

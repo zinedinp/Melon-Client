@@ -1,6 +1,7 @@
 //! Magic and signals: effects, enchanting, portals, dust, sculk, spawners.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `Dust | DustColorTransition`.
 pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
@@ -21,8 +22,8 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.speed_up_when_blocked = true;
     p.vel *= f64::from(0.1f32);
     p.quad_size *= 0.75 * scale;
-    let base = (8.0 / (rng.next_double() * 0.8 + 0.2)) as i32;
-    p.lifetime = ((base as f32 * scale) as i32).max(1);
+    let base = (8.0 / (rng.next_double() * 0.8 + 0.2)).saturating_as::<i32>();
+    p.lifetime = ((base.nearest_as::<f32>() * scale) as i32).max(1);
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
     let base = rng.next_float() * 0.4 + 0.6;
@@ -65,7 +66,7 @@ pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.vel.z *= f64::from(0.1f32);
     }
     p.quad_size *= 0.75;
-    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
+    p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.physics = false;
     p.look.animated = true;
     p.look.translucent = true;
@@ -76,7 +77,7 @@ pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         }
         ParticleData::Color(argb) => {
             p.set_rgb(rgb_of(argb));
-            p.color[3] = (argb >> 24) as f32 / 255.0;
+            p.color[3] = (argb >> 24).nearest_as::<f32>() / 255.0;
         }
         _ if kind == P::Witch => {
             let br = rng.next_float() * 0.5 + 0.35;
@@ -103,7 +104,7 @@ pub(super) fn enchant(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.set_rgb([0.9 * br, 0.9 * br, br]);
     p.physics = false;
     p.free_move = true;
-    p.lifetime = (rng.next_float() * 10.0) as i32 + 30;
+    p.lifetime = (rng.next_float() * 10.0).saturating_as::<i32>() + 30;
     p.look.glow = Glow::EmissionQuartic;
     p.behavior = Behavior::FlyTowards { start: pos };
     if kind == P::VaultConnection {
@@ -188,7 +189,7 @@ pub(super) fn glow(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
                 p.vel.x *= f64::from(0.1f32);
                 p.vel.z *= f64::from(0.1f32);
             }
-            p.lifetime = (8.0 / (rng.next_double() * 0.8 + 0.2)) as i32;
+            p.lifetime = (8.0 / (rng.next_double() * 0.8 + 0.2)).saturating_as::<i32>();
         }
         P::ElectricSpark => {
             p.set_rgb([1.0, 0.9, 1.0]);
@@ -226,7 +227,7 @@ pub(super) fn note(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.speed_up_when_blocked = true;
     p.vel *= f64::from(0.01f32);
     p.vel.y += 0.2;
-    let note = aux.x as f32;
+    let note = aux.x.nearest_as::<f32>();
     let channel = |offset: f32| {
         ((note + offset) * melon_core::math::angle::TAU)
             .sin()
@@ -249,14 +250,14 @@ pub(super) fn portal(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size = 0.1 * (rng.next_float() * 0.2 + 0.5);
     let br = rng.next_float() * 0.6 + 0.4;
     p.set_rgb([br * 0.9, br * 0.3, br]);
-    p.lifetime = (rng.next_float() * 10.0) as i32 + 40;
+    p.lifetime = (rng.next_float() * 10.0).saturating_as::<i32>() + 40;
     p.free_move = true;
     p.look.size = SizeCurve::Portal;
     p.look.glow = Glow::EmissionQuartic;
     p.behavior = Behavior::Portal { start: pos };
     if kind == P::ReversePortal {
         p.quad_size *= 1.5;
-        p.lifetime = (rng.next_float() * 2.0) as i32 + 60;
+        p.lifetime = (rng.next_float() * 2.0).saturating_as::<i32>() + 60;
         p.look.size = SizeCurve::ReversePortal;
         p.behavior = Behavior::ReversePortal;
     }
@@ -445,7 +446,7 @@ pub(super) fn trial_spawner_detection(c: &Cx, rng: &mut JavaRandom) -> Option<Pa
     p.vel = DVec3::new(0.0, p.vel.y * 0.9, 0.0) + aux;
     p.quad_size *= 0.75 * SCALE;
     let between = rng.next_float() * 0.5 + 0.5;
-    p.lifetime = ((8.0 / between * SCALE) as i32).max(1);
+    p.lifetime = ((8.0 / between * SCALE).saturating_as::<i32>()).max(1);
     p.look.animated = true;
     p.look.glow = Glow::Block;
     p.look.facing = crate::particle::base::Facing::Upright;
@@ -465,7 +466,7 @@ pub(super) fn ominous_spawning(c: &Cx, rng: &mut JavaRandom) -> Option<Particle>
     p.quad_size = 0.1 * (rng.next_float() * 0.5 + 0.2);
     p.physics = false;
     p.free_move = true;
-    p.lifetime = (rng.next_float() * 5.0) as i32 + 25;
+    p.lifetime = (rng.next_float() * 5.0).saturating_as::<i32>() + 25;
     p.look.glow = Glow::Block;
     p.behavior = Behavior::FlyStraight {
         start: pos,

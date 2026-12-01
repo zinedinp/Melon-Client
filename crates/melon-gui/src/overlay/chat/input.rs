@@ -41,6 +41,7 @@ const USAGE_OFFSET: f32 = 27.0;
 mod draw;
 mod suggest;
 
+use melon_settings::options::ChatToggle;
 use suggest::{Completer, SuggestionList};
 
 pub struct ChatInput {
@@ -240,7 +241,7 @@ impl ChatInput {
         }
         match style.click.as_deref() {
             Some(ClickEvent::OpenUrl { url }) => {
-                if settings.links {
+                if settings.toggles.on(ChatToggle::Links) {
                     return OverlayAction::OpenUrl(url.to_string());
                 }
             }
@@ -373,7 +374,7 @@ impl Overlay for ChatInput {
         ctx.chat.reset_scroll();
         let keep = match exit {
             ChatExit::Interrupted => true,
-            ChatExit::Intentional => ctx.chat_settings.save_drafts,
+            ChatExit::Intentional => ctx.chat_settings.toggles.on(ChatToggle::SaveDrafts),
             ChatExit::Done => false,
         };
         ctx.chat.draft = if keep { self.draft() } else { None };

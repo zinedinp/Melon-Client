@@ -20,11 +20,13 @@ pub enum Identity {
 impl Identity {
     /// The account the launcher selected (`accounts.json` in the game folder). Skins come from
     /// its service from now on.
+    #[must_use]
     pub fn saved(game_dir: &std::path::Path) -> Self {
         Self::of(melon_base::auth::load_or_refresh(game_dir))
     }
 
     /// [`Self::saved`] as stored, its session not refreshed: no service is asked.
+    #[must_use]
     pub fn stored(game_dir: &std::path::Path) -> Self {
         Self::of(melon_base::auth::load_selected(game_dir))
     }
@@ -62,12 +64,14 @@ impl Identity {
         Identity::Offline { username }
     }
 
+    #[must_use]
     pub fn username(&self) -> &str {
         match self {
             Identity::Offline { username } | Identity::Online { username, .. } => username,
         }
     }
 
+    #[must_use]
     pub fn uuid(&self) -> uuid::Uuid {
         match self {
             Identity::Offline { username } => melon_base::auth::accounts::offline_uuid(username),

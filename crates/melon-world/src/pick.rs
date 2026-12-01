@@ -6,6 +6,7 @@ use pumpkin_data::block_properties::COLLISION_SHAPES;
 
 use crate::level::Level;
 use crate::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// `Attributes.BLOCK_INTERACTION_RANGE`.
 pub const SURVIVAL_RANGE: f64 = 4.5;
@@ -130,9 +131,9 @@ impl BlockHit {
     /// Hit point relative to the block, for `USE_ITEM_ON`'s cursor.
     pub fn cursor(&self) -> [f32; 3] {
         [
-            (self.location.x - f64::from(self.pos[0])) as f32,
-            (self.location.y - f64::from(self.pos[1])) as f32,
-            (self.location.z - f64::from(self.pos[2])) as f32,
+            (self.location.x - f64::from(self.pos[0])).nearest_as::<f32>(),
+            (self.location.y - f64::from(self.pos[1])).nearest_as::<f32>(),
+            (self.location.z - f64::from(self.pos[2])).nearest_as::<f32>(),
         ]
     }
 }

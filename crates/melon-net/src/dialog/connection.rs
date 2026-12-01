@@ -19,6 +19,7 @@ use pumpkin_util::version::JavaMinecraftVersion;
 use super::links::ServerLink;
 use super::{Dialog, DialogRef, DialogSet};
 use melon_protocol::reader::{Reader, initial_capacity};
+use miraculix::cast::Cast;
 
 const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
 const REGISTRY: &str = "minecraft:dialog";
@@ -76,6 +77,7 @@ pub fn end() {
 }
 
 /// The next thing the server asked for, if any.
+#[must_use]
 pub fn poll() -> Option<Request> {
     state().as_mut()?.requests.pop_front()
 }
@@ -119,7 +121,7 @@ pub(crate) fn read_tags(body: &[u8]) -> Result<()> {
             let ids = r.list_count()?;
             let mut entries = Vec::with_capacity(initial_capacity(ids));
             for _ in 0..ids {
-                entries.push(r.var_int()?.max(0) as usize);
+                entries.push(r.var_int()?.max(0).wrapping_as::<usize>());
             }
             tags.insert(name, entries);
         }
@@ -139,14 +141,15 @@ pub(crate) fn read_show(body: &[u8], play: bool) -> Result<()> {
     let dialog = if play {
         match r.var_int()? {
             0 => read_dialog(&mut r)?,
-            id => resolve(&DialogRef::Id((id - 1).max(0) as usize)),
+            id => resolve(&DialogRef::Id((id - 1).max(0).wrapping_as::<usize>())),
         }
     } else {
         read_dialog(&mut r)?
     };
-    match dialog {
-        Some(dialog) => with(|state| state.requests.push_back(Request::Show(dialog))),
-        None => melon_base::warn!("Dialog from the server unreadable, not shown"),
+    if let Some(dialog) = dialog {
+        with(|state| state.requests.push_back(Request::Show(dialog)));
+    } else {
+        melon_base::warn!("Dialog from the server unreadable, not shown");
     }
     Ok(())
 }
@@ -179,15 +182,14 @@ fn read_json(r: &mut Reader) -> Result<Option<serde_json::Value>> {
 }
 
 /// The server's links, as last sent.
+#[must_use]
 pub fn links() -> Vec<ServerLink> {
-    state()
-        .as_ref()
-        .map(|s| s.links.clone())
-        .unwrap_or_default()
+    state().as_ref().map_or_default(|s| s.links.clone())
 }
 
 /// A dialog by reference: given whole, or the registry's (a registry name
 /// that isn't there falls back to vanilla's built-in one, if it is one).
+#[must_use]
 pub fn resolve(dialog: &DialogRef) -> Option<Arc<Dialog>> {
     match dialog {
         DialogRef::Inline(dialog) => Some(Arc::clone(dialog)),
@@ -250,6 +252,7 @@ fn builtin(name: &str) -> Option<Arc<Dialog>> {
 
 /// `PauseScreen.getCustomAdditions`: the tag's one dialog, `custom_options`
 /// for several, else `server_links` when the server sent links.
+#[must_use]
 pub fn pause_screen_addition() -> Option<Arc<Dialog>> {
     let additions = tagged(PAUSE_SCREEN_ADDITIONS);
     match additions.len() {
@@ -262,6 +265,7 @@ pub fn pause_screen_addition() -> Option<Arc<Dialog>> {
 
 /// `Minecraft.getQuickActionsDialog`: the tag's one dialog, or
 /// `quick_actions` for several.
+#[must_use]
 pub fn quick_actions() -> Option<Arc<Dialog>> {
     let actions = tagged(QUICK_ACTIONS);
     match actions.len() {
@@ -274,9 +278,10 @@ pub fn quick_actions() -> Option<Arc<Dialog>> {
 /// `ServerboundCustomClickActionPacket`.
 pub fn send_custom(id: &str, payload: Option<&NbtTag>) {
     let sender = state().as_ref().and_then(|s| s.sender.clone());
-    match sender {
-        Some(send) => send(id, payload),
-        None => melon_base::warn!("Custom action {id} without a connection"),
+    if let Some(send) = sender {
+        send(id, payload);
+    } else {
+        melon_base::warn!("Custom action {id} without a connection");
     }
 }
 
@@ -318,7 +323,7 @@ mod tests {
         varint::write_var_int(&mut tags, 1).unwrap();
         reader::write_string(&mut tags, PAUSE_SCREEN_ADDITIONS).unwrap();
         varint::write_var_int(&mut tags, 1).unwrap();
-        varint::write_var_int(&mut tags, index as i32).unwrap();
+        varint::write_var_int(&mut tags, index.wrapping_as::<i32>()).unwrap();
         read_tags(&tags).unwrap();
         let addition = pause_screen_addition().unwrap();
         assert_eq!(
@@ -327,7 +332,7 @@ mod tests {
         );
 
         let mut show = Vec::new();
-        varint::write_var_int(&mut show, index as i32 + 1).unwrap();
+        varint::write_var_int(&mut show, index.wrapping_as::<i32>() + 1).unwrap();
         read_show(&show, true).unwrap();
         clear();
         assert!(matches!(poll(), Some(Request::Show(_))));

@@ -5,6 +5,7 @@ use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
+use miraculix::cast::Cast;
 
 /// `EntityEvent.IRON_GOLEM_ATTACK`: the arms swing for ten ticks.
 pub(crate) const EVENT_ATTACK: u8 = 4;
@@ -139,7 +140,7 @@ pub(crate) fn setup_anim(
         (up, up)
     } else if golem.offer_flower > 0 {
         (
-            -0.8 + 0.025 * triangle_wave(golem.offer_flower as f32, 70.0),
+            -0.8 + 0.025 * triangle_wave(golem.offer_flower.nearest_as::<f32>(), 70.0),
             0.0,
         )
     } else {

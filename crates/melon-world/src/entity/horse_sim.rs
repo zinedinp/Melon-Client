@@ -7,6 +7,7 @@ use crate::fluid::FluidKind;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
 use melon_core::math::angle::DEG_TO_RAD;
+use miraculix::cast::Cast;
 
 /// `Attributes.GRAVITY`'s default.
 const GRAVITY: f64 = 0.08;
@@ -71,7 +72,7 @@ impl HorseSim {
         self.jump_pending = if power >= 90 {
             1.0
         } else {
-            0.4 + 0.4 * power as f32 / 90.0
+            0.4 + 0.4 * power.nearest_as::<f32>() / 90.0
         };
     }
 

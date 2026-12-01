@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::biome::ChunkBiomes;
 use crate::dimension::Height;
+use miraculix::cast::Cast;
 
 pub use crate::section::{BLOCKS_PER_SECTION, Section};
 /// `DataLayer.SIZE`: 4096 nibbles packed into 2048 bytes.
@@ -179,7 +180,11 @@ impl ChunkLight {
     pub fn at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
         match self.slot(y) {
             Some(i) => {
-                let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
+                let (lx, ly, lz) = (
+                    (x & 15).wrapping_as::<usize>(),
+                    (y & 15).wrapping_as::<usize>(),
+                    (z & 15).wrapping_as::<usize>(),
+                );
                 (
                     self.block[i].get(lx, ly, lz),
                     self.sky_at_slot(i, lx, ly, lz),
@@ -199,7 +204,11 @@ impl ChunkLight {
     /// One layer at world `(x, y, z)`.
     pub(crate) fn layer_at(&self, sky: bool, x: i32, y: i32, z: i32) -> Option<u8> {
         let i = self.slot(y)?;
-        let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
+        let (lx, ly, lz) = (
+            (x & 15).wrapping_as::<usize>(),
+            (y & 15).wrapping_as::<usize>(),
+            (z & 15).wrapping_as::<usize>(),
+        );
         Some(if sky {
             self.sky_at_slot(i, lx, ly, lz)
         } else {
@@ -222,9 +231,9 @@ impl ChunkLight {
         };
         let layer = if sky { &mut self.sky } else { &mut self.block };
         layer[i].set(
-            (x & 15) as usize,
-            (y & 15) as usize,
-            (z & 15) as usize,
+            (x & 15).wrapping_as::<usize>(),
+            (y & 15).wrapping_as::<usize>(),
+            (z & 15).wrapping_as::<usize>(),
             value,
         );
     }
@@ -328,9 +337,16 @@ impl ChunkScan {
         }
         for (i, id) in section.iter().enumerate() {
             if kinds.contains(id) {
-                let (lx, ly, lz) = (i as i32 & 15, i as i32 >> 8, i as i32 >> 4 & 15);
-                self.block_entities
-                    .push([x * 16 + lx, min_y + s as i32 * 16 + ly, z * 16 + lz]);
+                let (lx, ly, lz) = (
+                    i.wrapping_as::<i32>() & 15,
+                    i.wrapping_as::<i32>() >> 8,
+                    i.wrapping_as::<i32>() >> 4 & 15,
+                );
+                self.block_entities.push([
+                    x * 16 + lx,
+                    min_y + s.wrapping_as::<i32>() * 16 + ly,
+                    z * 16 + lz,
+                ]);
             }
         }
     }
@@ -416,7 +432,7 @@ impl Chunk {
 
         let mut out = String::new();
         for (i, section) in self.sections.iter().enumerate() {
-            let y0 = self.height.min_y + i as i32 * 16;
+            let y0 = self.height.min_y + i.wrapping_as::<i32>() * 16;
             let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
             for id in section.iter() {
                 if id != 0 {

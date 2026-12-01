@@ -1,6 +1,7 @@
 //! What the world hands the renderer: the vertex and quad formats its meshes
 //! are built in, and the index lists that draw them.
 
+use miraculix::cast::Cast;
 use numerobis::elem::Pod;
 
 /// `0, 1, 2, 0, 2, 3` per quad: both triangles counter-clockwise.
@@ -162,7 +163,7 @@ impl TerrainQuad {
 
     /// What [`Self::new`] got as `offset`.
     pub fn offset(self) -> u16 {
-        ((self.0[0] >> 21 & 7) << 12 | self.0[1] >> 20) as u16
+        ((self.0[0] >> 21 & 7) << 12 | self.0[1] >> 20).wrapping_as::<u16>()
     }
 }
 
@@ -262,7 +263,9 @@ impl LineSegment {
             a: [0.0; 3],
             color: color.map(unorm8),
             b: [0.0; 3],
-            width: round_up_from_half(width.max(0.0) * 16.0).min(u32::from(u16::MAX)) as u16,
+            width: round_up_from_half(width.max(0.0) * 16.0)
+                .min(u32::from(u16::MAX))
+                .wrapping_as::<u16>(),
             point: 0,
             _pad: 0,
         }
@@ -296,7 +299,7 @@ impl LineSegment {
 /// `(v.clamp(0.0, 1.0) * 255.0).round() as u8`.
 #[inline]
 pub fn unorm8(v: f32) -> u8 {
-    round_up_from_half(v.clamp(0.0, 1.0) * 255.0) as u8
+    round_up_from_half(v.clamp(0.0, 1.0) * 255.0).wrapping_as::<u8>()
 }
 
 /// `x.round() as u32` for `x >= 0`, NaN to 0: below 2^23 the fraction is
@@ -305,8 +308,8 @@ pub fn unorm8(v: f32) -> u8 {
 /// of building a debug line.
 #[inline]
 fn round_up_from_half(x: f32) -> u32 {
-    let whole = x as u32;
-    whole.saturating_add(u32::from(x - whole as f32 >= 0.5))
+    let whole = x.saturating_as::<u32>();
+    whole.saturating_add(u32::from(x - whole.nearest_as::<f32>() >= 0.5))
 }
 
 const _: () = assert!(std::mem::size_of::<WorldVertex>() == 28);

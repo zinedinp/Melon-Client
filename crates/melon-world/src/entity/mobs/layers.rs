@@ -1,11 +1,12 @@
 //! Which layers a mob shows; each family's `push_layers` sits beside its model.
 
 use super::*;
+use miraculix::cast::Cast;
 
 /// `DyeColor.getTextureDiffuseColor` as factors (collars).
 pub(super) fn dye_tint(color: pumpkin_data::dye_color::DyeColor) -> [f32; 3] {
     let rgb = color.texture_diffuse_color();
-    [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0)
+    [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF).nearest_as::<f32>() / 255.0)
 }
 
 /// A layer's texture id: a literal, or a path built from an item and

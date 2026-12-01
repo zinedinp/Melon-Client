@@ -8,6 +8,7 @@ use image::RgbaImage;
 use super::mipmap;
 use crate::texture_animation::{self, Frames, SpriteAnimation, TextureAnimator};
 use crate::transparency::AlphaMap;
+use miraculix::cast::Cast;
 
 /// The packed atlas.
 pub(super) struct PackedAtlas {
@@ -130,10 +131,10 @@ pub(super) fn pack_atlas(
         let (x, y) = places[slot];
         let (w, h) = sprite.image.dimensions();
         rects.push([
-            x as f32 / width as f32,
-            y as f32 / height as f32,
-            (x + w) as f32 / width as f32,
-            (y + h) as f32 / height as f32,
+            x.nearest_as::<f32>() / width.nearest_as::<f32>(),
+            y.nearest_as::<f32>() / height.nearest_as::<f32>(),
+            (x + w).nearest_as::<f32>() / width.nearest_as::<f32>(),
+            (y + h).nearest_as::<f32>() / height.nearest_as::<f32>(),
         ]);
         sizes.push((w, h));
     }
@@ -251,7 +252,7 @@ fn pack(cells: &[(u32, u32)], max_side: u32) -> (u32, u32, Vec<(u32, u32)>) {
         .map(|&(w, h)| u64::from(w) * u64::from(h))
         .sum();
     let widest = cells.iter().map(|c| c.0).max().unwrap_or(mipmap::ALIGN);
-    let square = ((area as f64).sqrt().ceil() as u32)
+    let square = ((area.nearest_as::<f64>()).sqrt().ceil() as u32)
         .max(widest)
         .max(mipmap::ALIGN);
     /// Area, width, height and corners of the best packing so far.

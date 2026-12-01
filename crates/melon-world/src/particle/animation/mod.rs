@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::Kind;
 use super::kind;
+use miraculix::cast::Cast;
 
 pub mod fade;
 
@@ -71,7 +72,7 @@ impl SpriteSets {
         let set = self.set(kind);
         match set.len() {
             0 => self.missing,
-            n => set[((roll * n as f32) as usize).min(n - 1)],
+            n => set[((roll * n.nearest_as::<f32>()) as usize).min(n - 1)],
         }
     }
 }
@@ -81,8 +82,10 @@ pub fn sprite_index(age: i32, lifetime: i32, n: usize) -> usize {
     if n <= 1 || lifetime <= 0 {
         return 0;
     }
-    let last = n as i32 - 1;
-    (age.clamp(0, lifetime) * last / lifetime).clamp(0, last) as usize
+    let last = n.wrapping_as::<i32>() - 1;
+    (age.clamp(0, lifetime) * last / lifetime)
+        .clamp(0, last)
+        .wrapping_as::<usize>()
 }
 
 /// Particle types registered without a sprite set (`ParticleEngine` gives them none).

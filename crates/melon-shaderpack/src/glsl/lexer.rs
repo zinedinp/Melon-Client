@@ -39,6 +39,7 @@ impl Token {
         matches!(self.kind, Kind::Space | Kind::Comment)
     }
 
+    #[must_use]
     pub fn is(&self, punct: &str) -> bool {
         self.kind == Kind::Punct && self.text == punct
     }
@@ -158,6 +159,7 @@ pub(crate) fn tokenize(source: &str) -> Vec<Token> {
 }
 
 /// Tokens back to text.
+#[must_use]
 pub fn render(tokens: &[Token]) -> String {
     tokens.iter().map(|t| t.text.as_str()).collect()
 }

@@ -11,6 +11,7 @@ use serde_json::Value;
 use melon_assets::text::{SPRITE_COUNT, sprite_char};
 use melon_protocol::packet::{self, Reader, read_packet, write_packet};
 use melon_protocol::varint;
+use miraculix::cast::Cast;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -44,6 +45,11 @@ pub struct ServerStatus {
     pub favicon: Option<RgbaImage>,
 }
 
+/// `ServerStatusPinger`: the server list entry of `addr`, by the modern ping, else the legacy one.
+///
+/// # Errors
+///
+/// When the address doesn't resolve or neither ping gets an answer.
 pub fn ping(addr: &str) -> Result<ServerStatus> {
     let (host, port) = super::login::resolver::parse_address(addr).ok_or(CannotResolve)?;
     let targets = super::login::resolver::resolve(host, port)?.addrs;
@@ -100,7 +106,10 @@ fn modern_ping(mut stream: TcpStream, host: &str, port: u16) -> Result<ServerSta
             .filter_map(|player| player["name"].as_str().map(str::to_owned))
             .collect(),
         version_name: json["version"]["name"].as_str().unwrap_or("").to_owned(),
-        protocol: json["version"]["protocol"].as_i64().unwrap_or(0) as i32,
+        protocol: json["version"]["protocol"]
+            .as_i64()
+            .unwrap_or(0)
+            .wrapping_as::<i32>(),
         latency_ms,
         favicon: json["favicon"].as_str().and_then(decode_favicon),
     })
@@ -138,7 +147,7 @@ fn sanitize_description(component: &Value, depth: u32, sprites: &mut Vec<String>
                 map.remove("atlas");
                 map.insert(
                     "text".to_owned(),
-                    Value::String(placeholder.map(String::from).unwrap_or_default()),
+                    Value::String(placeholder.map_or_default(String::from)),
                 );
             }
             for key in ["extra", "with"] {
@@ -159,7 +168,7 @@ fn sanitize_description(component: &Value, depth: u32, sprites: &mut Vec<String>
 fn legacy_ping(mut stream: TcpStream, host: &str, port: u16) -> Result<ServerStatus> {
     let utf16 =
         |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_be_bytes).collect() };
-    let units = |text: &str| (text.encode_utf16().count() as u16).to_be_bytes();
+    let units = |text: &str| (text.encode_utf16().count().wrapping_as::<u16>()).to_be_bytes();
     let mut payload = vec![127];
     payload.extend(units(host));
     payload.extend(utf16(host));
@@ -167,7 +176,7 @@ fn legacy_ping(mut stream: TcpStream, host: &str, port: u16) -> Result<ServerSta
     let mut request = vec![0xFE, 0x01, 0xFA];
     request.extend(units("MC|PingHost"));
     request.extend(utf16("MC|PingHost"));
-    request.extend((payload.len() as u16).to_be_bytes());
+    request.extend((payload.len().wrapping_as::<u16>()).to_be_bytes());
     request.extend(payload);
 
     let sent = Instant::now();

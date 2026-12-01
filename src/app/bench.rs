@@ -14,6 +14,7 @@ use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldSettings, rules, rules::Value,
 };
 use melon_render::Renderer;
+use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config};
 
 /// Where the runs' CSV and summaries go without `--out`, from the working
@@ -220,8 +221,8 @@ pub(super) fn override_config(
         config.render_distance = chunks;
         config.simulation_distance = chunks;
     }
-    config.vsync = false;
-    config.fullscreen = true;
+    config.toggles.set(Toggle::Vsync, false);
+    config.toggles.set(Toggle::Fullscreen, true);
     config.max_fps = options::MAX_FPS_RANGE.1;
     if let Some(run) = hdr {
         config.hdr.output = run.output;

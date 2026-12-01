@@ -1,5 +1,6 @@
 //! What the connection thread took in, for F3 and the benchmark.
 
+use miraculix::cast::Cast;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Play packet ids are well below this.
@@ -103,7 +104,7 @@ impl NetStats {
         let mut all: Vec<(i32, u64, u64)> = (0..IDS)
             .map(|i| {
                 (
-                    i as i32,
+                    i.wrapping_as::<i32>(),
                     self.bytes_by_id[i].load(Relaxed),
                     self.count_by_id[i].load(Relaxed),
                 )
@@ -118,8 +119,10 @@ impl NetStats {
 
 impl NetTotals {
     /// Rates per second between `earlier` and `self`, `seconds` apart.
+    #[must_use]
     pub fn rates_since(&self, earlier: &NetTotals, seconds: f64) -> (f64, f64, f64, f64) {
-        let per = |now: u64, then: u64| now.saturating_sub(then) as f64 / seconds.max(1e-9);
+        let per =
+            |now: u64, then: u64| now.saturating_sub(then).nearest_as::<f64>() / seconds.max(1e-9);
         (
             per(self.bytes, earlier.bytes) / 1024.0,
             per(self.packets, earlier.packets),

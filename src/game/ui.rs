@@ -10,6 +10,7 @@ use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::overlay::{OverlayDraw, OverlayKind, OverlayTextures};
 use melon_render::Renderer;
 use melon_settings::options::Config;
+use melon_settings::options::Toggle;
 use std::time::Instant;
 
 impl InWorld {
@@ -80,7 +81,7 @@ impl InWorld {
             self.hud.draw_title(draw_list, painter, size, partial);
         }
         // Hidden, the subtitles still show over an open in-game screen.
-        if config.show_subtitles && (shown || self.overlay.is_some()) {
+        if config.toggles.on(Toggle::ShowSubtitles) && (shown || self.overlay.is_some()) {
             let ears = self.listener();
             let listener = melon_gui::hud::subtitles::Listener {
                 position: ears.position,
@@ -96,7 +97,7 @@ impl InWorld {
                 background,
                 Instant::now(),
             );
-        } else if !config.show_subtitles {
+        } else if !config.toggles.on(Toggle::ShowSubtitles) {
             self.hud.subtitles.clear();
         }
         let chat_open = self.overlay_kind() == Some(OverlayKind::Chat);

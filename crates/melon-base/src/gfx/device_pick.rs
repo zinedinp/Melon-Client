@@ -1,6 +1,7 @@
 //! Which GPU renders.
 
 use ash::vk;
+use miraculix::cast::Cast;
 use std::ffi::CStr;
 
 /// What the ranking looks at.
@@ -41,6 +42,7 @@ impl Candidate {
 }
 
 /// Index of the best candidate, the first on a tie; `None` when empty.
+#[must_use]
 pub fn best(candidates: &[Candidate]) -> Option<usize> {
     candidates
         .iter()
@@ -66,6 +68,10 @@ fn forced(candidates: &[Candidate], setting: &str) -> Option<usize> {
 /// # Safety
 ///
 /// `instance` and `surface` must be live, `surface` made from `instance`.
+///
+/// # Errors
+///
+/// When the GPUs can't be listed or none can draw to `surface`.
 pub unsafe fn pick(
     instance: &ash::Instance,
     surface_loader: &ash::khr::surface::Instance,
@@ -92,7 +98,7 @@ pub unsafe fn pick(
             .iter()
             .enumerate()
             .find_map(|(idx, p)| {
-                let idx = idx as u32;
+                let idx = idx.wrapping_as::<u32>();
                 let graphics = p.queue_flags.contains(vk::QueueFlags::GRAPHICS);
                 let present =
                     // SAFETY: `instance` is live, and the physical device and surface are its own.

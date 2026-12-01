@@ -23,6 +23,7 @@ pub struct CreationState {
 }
 
 impl CreationState {
+    #[must_use]
     pub fn new(name: String) -> Self {
         Self {
             name,
@@ -42,11 +43,13 @@ impl CreationState {
     }
 
     /// The mode the button shows; `None` for the Debug world's Spectator.
+    #[must_use]
     pub fn game_mode(&self) -> Option<WorldCreationMode> {
         (!self.is_debug()).then_some(self.game_mode)
     }
 
     /// The mode the world is made with (a Debug world is Spectator, which starts as Creative).
+    #[must_use]
     pub fn world_game_mode(&self) -> WorldCreationMode {
         if self.is_debug() {
             WorldCreationMode::Creative
@@ -65,6 +68,7 @@ impl CreationState {
     }
 
     /// `getDifficulty`: Hard in Hardcore.
+    #[must_use]
     pub fn difficulty(&self) -> Difficulty {
         if self.is_hardcore() {
             Difficulty::Hard
@@ -78,6 +82,7 @@ impl CreationState {
     }
 
     /// `isAllowCommands`.
+    #[must_use]
     pub fn allow_commands(&self) -> bool {
         if self.is_debug() {
             true
@@ -94,6 +99,7 @@ impl CreationState {
     }
 
     /// `isGenerateStructures`.
+    #[must_use]
     pub fn generate_structures(&self) -> bool {
         !self.is_debug() && self.generate_structures
     }
@@ -103,6 +109,7 @@ impl CreationState {
     }
 
     /// `isBonusChest`.
+    #[must_use]
     pub fn bonus_chest(&self) -> bool {
         !self.is_debug() && !self.is_hardcore() && self.bonus_chest
     }
@@ -111,26 +118,32 @@ impl CreationState {
         self.bonus_chest = on;
     }
 
+    #[must_use]
     pub fn game_mode_active(&self) -> bool {
         !self.is_debug()
     }
 
+    #[must_use]
     pub fn difficulty_active(&self) -> bool {
         !self.is_hardcore()
     }
 
+    #[must_use]
     pub fn allow_commands_active(&self) -> bool {
         !self.is_debug() && !self.is_hardcore()
     }
 
+    #[must_use]
     pub fn structures_active(&self) -> bool {
         !self.is_debug()
     }
 
+    #[must_use]
     pub fn bonus_chest_active(&self) -> bool {
         !self.is_hardcore() && !self.is_debug()
     }
 
+    #[must_use]
     pub fn customize_active(&self) -> bool {
         !self.is_debug() && self.world_type.has_editor()
     }

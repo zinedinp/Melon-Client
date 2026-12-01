@@ -4,6 +4,7 @@ use super::DYES;
 use super::models::{ChestHalf, SkullType};
 use crate::block_models::ExtraTexture;
 use image::RgbaImage;
+use miraculix::cast::Cast;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -38,7 +39,14 @@ pub(super) fn banner_flag(assets_root: &Path, color: usize) -> Option<RgbaImage>
     let mut flag = load(BANNER_BASE)?;
     let mut dyed = load("minecraft:entity/banner/base")?;
     let rgb = DYES[color].1;
-    melon_assets::assets::tint(&mut dyed, [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]);
+    melon_assets::assets::tint(
+        &mut dyed,
+        [
+            (rgb >> 16).wrapping_as::<u8>(),
+            (rgb >> 8).wrapping_as::<u8>(),
+            rgb.wrapping_as::<u8>(),
+        ],
+    );
     image::imageops::overlay(&mut flag, &dyed, 0, 0);
     Some(flag)
 }

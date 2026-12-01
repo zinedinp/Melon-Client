@@ -16,18 +16,18 @@ fn compile_shader(name: &str, out_dir: &str, stage: &str) {
         .arg(&out_path)
         .status()
         .unwrap_or_else(|e| panic!("failed to run glslc (is it installed?): {e}"));
-    if !status.success() {
-        panic!("glslc failed to compile {}", src.display());
-    }
+    assert!(
+        status.success(),
+        "glslc failed to compile {}",
+        src.display()
+    );
     let status = Command::new("spirv-val")
         .arg("--target-env")
         .arg("vulkan1.0")
         .arg(&out_path)
         .status()
         .unwrap_or_else(|e| panic!("failed to run spirv-val (is it installed?): {e}"));
-    if !status.success() {
-        panic!("spirv-val rejected {out_path}");
-    }
+    assert!(status.success(), "spirv-val rejected {out_path}");
     println!("cargo:rerun-if-changed={}", src.display());
 }
 

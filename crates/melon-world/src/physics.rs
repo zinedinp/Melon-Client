@@ -6,6 +6,7 @@ use pumpkin_data::BlockStateId;
 use crate::block::state_flags;
 use crate::fluid::{self, FluidKind};
 use crate::level::Level;
+use miraculix::cast::Cast;
 
 /// `Shapes.EPSILON`, below which movement counts as none.
 const EPSILON: f64 = 1.0e-7;
@@ -91,8 +92,8 @@ pub fn block_at(level: &Level, x: i32, y: i32, z: i32) -> u16 {
 
 /// The block cells `region` reaches into, grown by `grow` on every side.
 pub fn cells(region: &Aabb, grow: f64, extra_below: i32) -> impl Iterator<Item = (i32, i32, i32)> {
-    let lo = |v: f64| (v - grow).floor() as i32;
-    let hi = |v: f64| (v + grow).floor() as i32;
+    let lo = |v: f64| (v - grow).floor().saturating_as::<i32>();
+    let hi = |v: f64| (v + grow).floor().saturating_as::<i32>();
     let (x0, x1) = (lo(region.min.x), hi(region.max.x));
     let (y0, y1) = (lo(region.min.y) - extra_below, hi(region.max.y));
     let (z0, z1) = (lo(region.min.z), hi(region.max.z));
@@ -282,10 +283,10 @@ pub(crate) fn collide(
         let mut heights: Vec<f32> = Vec::new();
         for b in step_boxes.iter() {
             for y in [b.min.y, b.max.y] {
-                let h = (y - grounded.min.y) as f32;
+                let h = (y - grounded.min.y).nearest_as::<f32>();
                 if h >= 0.0
-                    && h != moved.y as f32
-                    && h <= step_height as f32
+                    && h != moved.y.nearest_as::<f32>()
+                    && h <= step_height.nearest_as::<f32>()
                     && !heights.contains(&h)
                 {
                     heights.push(h);

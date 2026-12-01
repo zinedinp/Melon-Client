@@ -4,6 +4,7 @@ use super::{LayerSpec, ModelId as M};
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD};
+use miraculix::cast::Cast;
 
 pub const TEXTURE: &str = "minecraft:entity/phantom/phantom";
 /// `PhantomEyesLayer`, drawn glowing (`RenderTypes.eyes`).
@@ -11,12 +12,12 @@ pub(crate) const EYES: &str = "minecraft:entity/phantom/phantom_eyes";
 
 /// `Phantom.getUniqueFlapTickOffset`: `id * 3`.
 pub(crate) fn flap_time(id: i32, age_in_ticks: f32) -> f32 {
-    id.wrapping_mul(3) as f32 + age_in_ticks
+    id.wrapping_mul(3).nearest_as::<f32>() + age_in_ticks
 }
 
 /// `PhantomRenderer.scale`: `1 + 0.15 * size`.
 pub(crate) fn size_scale(size: i32) -> f32 {
-    1.0 + 0.15 * size as f32
+    1.0 + 0.15 * size.nearest_as::<f32>()
 }
 
 pub fn layer() -> LayerDefinition {

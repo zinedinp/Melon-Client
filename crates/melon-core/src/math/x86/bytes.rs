@@ -1,4 +1,4 @@
-//! [`Bytes`] on x86_64: SSE2 (16 lanes, compare lookups), SSSE3 (16,
+//! [`Bytes`] on `x86_64`: SSE2 (16 lanes, compare lookups), SSSE3 (16,
 //! `pshufb` lookups), AVX2 (32, two
 //! 16-lane halves) and AVX-512 VBMI (64, `vpermi2b` over 128 entries at a
 //! time). Every op is a `miraculix` token method, so the tier holding the
@@ -17,14 +17,15 @@ use miraculix::x86::ops::sse::sse2::Sse2;
 use miraculix::x86::ops::sse::ssse3::Ssse3;
 
 use crate::math::bytes::{BIT_1, Bytes, HIGH_2, LOW_2, SPREAD_1, SPREAD_2, chunks, load, load_low};
+use miraculix::cast::Cast;
 
 /// `pattern` (16 bytes) once a 128-bit lane, each lane's bytes moved on by
 /// `step` from the last's: the in-lane shuffles of the wide tiers.
 const fn lanes<const N: usize>(pattern: [u8; 16], step: u8) -> [u8; N] {
     let mut out = [0u8; N];
-    let mut i = 0;
-    while i < N {
-        out[i] = pattern[i % 16] + step * (i / 16) as u8;
+    let mut i = 0u8;
+    while (i as usize) < N {
+        out[i as usize] = pattern[(i % 16) as usize] + step * (i / 16);
         i += 1;
     }
     out
@@ -51,7 +52,7 @@ fn quarter<const N: usize>(v: [u8; N], k: usize) -> [u8; 16] {
 fn signed<const N: usize>(v: [u8; N]) -> [i8; N] {
     let mut out = [0; N];
     for i in 0..N {
-        out[i] = v[i] as i8;
+        out[i] = v[i].wrapping_as::<i8>();
     }
     out
 }
@@ -60,7 +61,7 @@ fn signed<const N: usize>(v: [u8; N]) -> [i8; N] {
 fn unsigned<const N: usize>(v: [i8; N]) -> [u8; N] {
     let mut out = [0; N];
     for i in 0..N {
-        out[i] = v[i] as u8;
+        out[i] = v[i].wrapping_as::<u8>();
     }
     out
 }
@@ -90,7 +91,7 @@ fn store_pairs(v: &[u8], out: &mut [u16]) {
     }
 }
 
-/// 16 lanes on SSE2 alone, every x86_64's baseline: no `pshufb`, so the
+/// 16 lanes on SSE2 alone, every `x86_64`'s baseline: no `pshufb`, so the
 /// spreads are byte unpacks and the lookups compares or loads.
 #[derive(Clone, Copy)]
 pub struct Sse2Bytes(Sse2);
@@ -172,7 +173,7 @@ impl Bytes for Sse2Bytes {
             return table;
         }
         for (i, &entry) in entries.iter().enumerate().filter(|(_, e)| **e != 0) {
-            table.few[table.count] = ([i as u8; 16], [entry; 16]);
+            table.few[table.count] = ([i.wrapping_as::<u8>(); 16], [entry; 16]);
             table.count += 1;
         }
         table
@@ -230,6 +231,7 @@ pub struct Ssse3Bytes {
 }
 
 impl Ssse3Bytes {
+    #[must_use]
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
             sse2: Sse2Bytes::new(features)?,
@@ -239,6 +241,7 @@ impl Ssse3Bytes {
 
     /// The token that proves this tier's features to a `*_fn!` kernel.
     #[inline(always)]
+    #[must_use]
     pub fn proof(self) -> Ssse3 {
         self.ssse3
     }
@@ -322,6 +325,7 @@ pub struct Avx2Bytes {
 }
 
 impl Avx2Bytes {
+    #[must_use]
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
             ssse3: Ssse3Bytes::new(features)?,
@@ -331,6 +335,7 @@ impl Avx2Bytes {
 
     /// The token that proves this tier's features to a `*_fn!` kernel.
     #[inline(always)]
+    #[must_use]
     pub fn proof(self) -> Avx2 {
         self.avx2
     }
@@ -444,6 +449,7 @@ impl VbmiBytes {
 
     /// The token that proves this tier's features to a `*_fn!` kernel.
     #[inline(always)]
+    #[must_use]
     pub fn proof(self) -> V4Vbmi {
         self.0
     }
@@ -471,9 +477,9 @@ const HIGH_2_512: [u8; 64] = lanes(HIGH_2, 0);
 /// `vpermt2b` indices: lane `i` from `a[i / 2]` when even, else `b[i / 2]`.
 const ZIP: [u8; 64] = {
     let mut out = [0; 64];
-    let mut i = 0;
+    let mut i = 0u8;
     while i < 64 {
-        out[i] = (i / 2) as u8 + if i % 2 == 0 { 0 } else { 64 };
+        out[i as usize] = i / 2 + if i.is_multiple_of(2) { 0 } else { 64 };
         i += 1;
     }
     out
@@ -485,7 +491,7 @@ const fn qwords(words: [u8; 8]) -> [u8; 64] {
     let mut out = [0; 64];
     let mut i = 0;
     while i < 64 {
-        out[i] = words[i / 8] * 8 + (i % 8) as u8;
+        out[i as usize] = words[(i / 8) as usize] * 8 + i % 8;
         i += 1;
     }
     out

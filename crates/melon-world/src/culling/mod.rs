@@ -13,6 +13,7 @@ use frustum::Frustum;
 #[cfg(test)]
 use melon_core::math::SECTION_SIZE;
 use melon_core::math::section_coord;
+use miraculix::cast::Cast;
 use occlusion::{OcclusionMask, SectionPos};
 
 /// Which culling runs. All on is vanilla.
@@ -185,7 +186,7 @@ impl<'a> Culler<'a> {
         while rest != 0 {
             let y = rest.trailing_zeros();
             rest &= rest - 1;
-            let y = y as i32;
+            let y = y.wrapping_as::<i32>();
             if !(0..self.height).contains(&y) || occlusion.contains((x, y, z)) {
                 reached |= 1 << y;
             }

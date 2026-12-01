@@ -1,6 +1,7 @@
 //! Vanilla `PalettedPermutations` / `PaletteMapping`.
 
 use image::{Rgba, RgbaImage};
+use miraculix::cast::Cast;
 use std::path::Path;
 
 /// A palette mapping: each base colour (RGB) and what it becomes.
@@ -8,6 +9,7 @@ pub(crate) type ColorMapping = rustc_hash::FxHashMap<[u8; 3], [u8; 4]>;
 
 /// `PaletteMapping.create`: `None` when the palettes differ in size (vanilla
 /// throws, and the sprite is not made); a colour listed twice takes its last entry.
+#[must_use]
 pub fn mapping(base: &RgbaImage, target: &RgbaImage) -> Option<ColorMapping> {
     if base.pixels().len() != target.pixels().len() {
         return None;
@@ -22,6 +24,7 @@ pub fn mapping(base: &RgbaImage, target: &RgbaImage) -> Option<ColorMapping> {
 }
 
 /// `PaletteMapping.apply` over every pixel.
+#[must_use]
 pub fn apply(image: &RgbaImage, map: &ColorMapping) -> RgbaImage {
     let mut out = image.clone();
     for pixel in out.pixels_mut() {
@@ -30,7 +33,7 @@ pub fn apply(image: &RgbaImage, map: &ColorMapping) -> RgbaImage {
             continue;
         }
         if let Some(&[tr, tg, tb, ta]) = map.get(&[r, g, b]) {
-            let alpha = (u16::from(a) * u16::from(ta) / 255) as u8;
+            let alpha = (u16::from(a) * u16::from(ta) / 255).wrapping_as::<u8>();
             *pixel = Rgba([tr, tg, tb, alpha]);
         }
     }
@@ -54,6 +57,7 @@ pub(crate) fn recolor(assets_root: &Path, base_id: &str, palette_id: &str) -> Op
 
 /// `PalettedPermutations`: `base` (`textures/<id>.png`) with the colours of
 /// palette `key` swapped for those of `palette` (both `textures/palettes/`).
+#[must_use]
 pub fn permute(assets_root: &Path, base_id: &str, key: &str, palette: &str) -> Option<RgbaImage> {
     let (png, _) = crate::assets::texture_with_meta(assets_root, base_id)?;
     let base = crate::assets::decode_png(&png)?;
@@ -63,6 +67,7 @@ pub fn permute(assets_root: &Path, base_id: &str, key: &str, palette: &str) -> O
 }
 
 /// Atlas `paletted_permutations` for item trims: `trims/items/chestplate_trim_gold`
+#[must_use]
 pub fn resolve(assets_root: &Path, identifier: &str) -> Option<RgbaImage> {
     let (_, path) = crate::assets::split_id(identifier);
     if let Some((base, palette)) = path.split_once('#') {

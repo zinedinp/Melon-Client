@@ -3,11 +3,10 @@
 use crate::block_tint::TintKind;
 
 pub(super) const fn rgb(hex: u32) -> [f32; 3] {
-    [
-        ((hex >> 16) & 0xFF) as f32 / 255.0,
-        ((hex >> 8) & 0xFF) as f32 / 255.0,
-        (hex & 0xFF) as f32 / 255.0,
-    ]
+    {
+        let [b, g, r, _] = hex.to_le_bytes();
+        [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+    }
 }
 
 /// Colour baked into the quad (`1,1,1` when the mesher applies a biome colour).

@@ -14,6 +14,7 @@ use ash::vk;
 use glam::{Mat4, Vec3};
 use majestix_vk::{Buffer, DescriptorSet, InPass, PipelineLayout};
 use melon_base::gfx::TextureId;
+use melon_shaderpack::ir::Switch;
 use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::projection::world_projection;
@@ -342,9 +343,9 @@ impl Renderer {
             .pack_switches_drawing()
             .unwrap_or_else(|| melon_shaderpack::ir::Switches::of(&[]));
         let terrain_on = if translucent {
-            switches.shadow_translucent
+            switches.on(Switch::ShadowTranslucent)
         } else {
-            switches.shadow_terrain
+            switches.on(Switch::ShadowTerrain)
         };
         self.recording.layer.set(layer);
         if terrain_on {
@@ -358,11 +359,11 @@ impl Renderer {
             e.layer == RenderLayer::Entities
                 && (e.blend != Blending::Opaque) == translucent
                 && match e.pack {
-                    crate::PackId::BlockEntities => switches.shadow_block_entities,
+                    crate::PackId::BlockEntities => switches.on(Switch::ShadowBlockEntities),
                     crate::PackId::Entity { kind: "player", .. } => {
-                        switches.shadow_entities || switches.shadow_player
+                        switches.on(Switch::ShadowEntities) || switches.on(Switch::ShadowPlayer)
                     }
-                    _ => switches.shadow_entities,
+                    _ => switches.on(Switch::ShadowEntities),
                 }
         }) {
             let block_entities = entity.pack == crate::PackId::BlockEntities;
@@ -523,9 +524,9 @@ impl Renderer {
         let switches = self.pack_switches_drawing();
         for body in &sky.celestials {
             let shown = switches.is_none_or(|s| match body.part {
-                crate::SkyPart::Sun => s.sun,
-                crate::SkyPart::Moon => s.moon,
-                crate::SkyPart::Stars => s.stars,
+                crate::SkyPart::Sun => s.on(Switch::Sun),
+                crate::SkyPart::Moon => s.on(Switch::Moon),
+                crate::SkyPart::Stars => s.on(Switch::Stars),
                 _ => true,
             });
             if shown && self.bind_sky_pass(ip, body.atlas, (body.kind, body.part)) {

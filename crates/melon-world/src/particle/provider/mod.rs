@@ -23,6 +23,7 @@ use super::{Kind, TickCtx};
 use crate::fluid::FluidKind;
 use crate::java_random::JavaRandom;
 use glam::DVec3;
+use miraculix::cast::Cast;
 
 /// What `ParticleProvider.createParticle` is handed: the options, where,
 /// the packet's or caller's `aux` (speed or offset), and the level.
@@ -170,9 +171,9 @@ fn provider(kind: Kind) -> Option<Provider> {
 /// `0xRRGGBB` as floats.
 pub(crate) fn rgb_of(rgb: u32) -> [f32; 3] {
     [
-        ((rgb >> 16) & 0xFF) as f32 / 255.0,
-        ((rgb >> 8) & 0xFF) as f32 / 255.0,
-        (rgb & 0xFF) as f32 / 255.0,
+        ((rgb >> 16) & 0xFF).nearest_as::<f32>() / 255.0,
+        ((rgb >> 8) & 0xFF).nearest_as::<f32>() / 255.0,
+        (rgb & 0xFF).nearest_as::<f32>() / 255.0,
     ]
 }
 
