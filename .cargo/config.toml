@@ -9,6 +9,8 @@ RUST_MIN_STACK = "268435456"
 # `+crt-static` nor `-static-libstdc++` (below) changes. This makes `cc` ask for
 # `static:-bundle=stdc++` instead, on this target only.
 CXXSTDLIB_STATIC_x86_64_pc_windows_gnu = "1"
+# The same for libc++ on 64-bit ARM Windows (below).
+CXXSTDLIB_STATIC_aarch64_pc_windows_gnullvm = "1"
 
 # lld links much faster than the default linker
 [target.x86_64-unknown-linux-gnu]
@@ -16,7 +18,7 @@ rustflags = ["-C", "link-arg=-fuse-ld=lld"]
 
 # 64-bit ARM Linux cross-built (`gcc-aarch64-linux-gnu`);
 # The C and C++ code (shaderc, ring) picks the same prefix by itself;
-$ ALSA's pkg-config needs
+# ALSA's pkg-config needs
 # `PKG_CONFIG_ALLOW_CROSS=1` and the arm64 `PKG_CONFIG_LIBDIR`.
 [target.aarch64-unknown-linux-gnu]
 linker = "aarch64-linux-gnu-gcc"
@@ -27,3 +29,12 @@ linker = "aarch64-linux-gnu-gcc"
 # so the `-lstdc++` the g++ driver appends goes dynamic unless `-static-libstdc++` is given too.
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-static-libstdc++"]
+
+# 64-bit ARM Windows (Snapdragon X) cross-built on Linux with llvm-mingw: MinGW's GCC has
+# no ARM64 Windows, so the target is `gnullvm` and the linker its clang. The C and C++
+# code (shaderc, ring) picks the same prefix by itself. `+crt-static` links libunwind
+# statically, and libc++ goes static through `CXXSTDLIB_STATIC` above: melon.exe needs
+# no libc++.dll or libunwind.dll beside it.
+[target.aarch64-pc-windows-gnullvm]
+linker = "aarch64-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static"]

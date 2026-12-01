@@ -1,15 +1,12 @@
-//! What the CPU reaches of the GPU's memory, read once for the run:
-//! numerobis's [`Memory`] from the probe and its PCI scan (the BAR
-//! aperture, resizable BAR). Meshes are written straight into VRAM when the
-//! CPU maps all of it; the budget (host memory first past it) is
-//! majestix-vk's.
+//! Where meshes go, read once for the run: majestix-vk's [`UploadPath`],
+//! decided from numerobis's scan (a GPU that shares system RAM, a card's
+//! BAR) and the memory types. Meshes are written straight into GPU memory
+//! unless only a staging copy reaches it; the budget is majestix-vk's.
 
 use majestix_vk::MemoryUse;
-use numerobis::pci::bar::{self, ResizableBar};
-use numerobis::vulkan::Memory;
+use numerobis::pci::bar::{self, ResizableBar, UploadPath};
+use numerobis::vulkan::DeviceInfo;
 use numerobis::vulkan::memory::bytes;
-
-use super::features::Features;
 
 /// Starts numerobis's PCI scan on its own thread, so it runs beside the
 /// instance creation; numerobis keeps the result for the process.
@@ -28,15 +25,19 @@ pub struct Residency {
 }
 
 impl Residency {
-    /// From what the probe read of `gpu`'s memory; logs the PCI side.
+    /// From `device`'s upload path; logs it, the `SoC` and the PCI side.
     /// `MELON_NO_DIRECT_UPLOAD` keeps every upload on the staging path.
     #[must_use]
-    pub fn new(features: &Features, gpu: numerobis::pci::Gpu) -> Self {
-        let memory = features.memory();
-        log_bar(memory, gpu);
+    pub fn new(device: &majestix_vk::Device, gpu: numerobis::pci::Gpu) -> Self {
+        let path = device.upload_path();
+        crate::info!("gpu: uploads {path}");
+        if let Some(soc) = device.plan().device_info().and_then(DeviceInfo::soc) {
+            crate::info!("gpu: {soc}");
+        }
+        log_bar(path, gpu);
         let off = std::env::var_os("MELON_NO_DIRECT_UPLOAD").is_some();
         Self {
-            direct: !off && memory.is_some_and(Memory::full_cpu_access),
+            direct: !off && path != UploadPath::Staging,
         }
     }
 
@@ -46,14 +47,14 @@ impl Residency {
         Self { direct }
     }
 
-    /// Whether the CPU maps all of VRAM (resizable BAR, a large BAR,
-    /// unified memory), so meshes are written there directly.
+    /// Whether meshes are written straight into GPU memory: shared system
+    /// RAM, or VRAM the CPU maps whole.
     #[must_use]
     pub fn direct(&self) -> bool {
         self.direct
     }
 
-    /// Where mesh blocks go: VRAM the CPU maps when [`Self::direct`].
+    /// Where mesh blocks go: memory the CPU maps when [`Self::direct`].
     #[must_use]
     pub fn mesh_memory(&self) -> MemoryUse {
         if self.direct {
@@ -64,14 +65,14 @@ impl Residency {
     }
 }
 
-/// Logs the card's BAR as the OS reports it, and what to turn on in the
-/// firmware when Vulkan lets the CPU map less than all of the VRAM.
-fn log_bar(memory: Option<&Memory>, gpu: numerobis::pci::Gpu) {
+/// Logs the GPU as the OS reports it, and what to turn on in the firmware
+/// when a card's VRAM goes through staging.
+fn log_bar(path: UploadPath, gpu: numerobis::pci::Gpu) {
     let Some(card) = bar::find(gpu.vendor.id(), gpu.device, None) else {
         return;
     };
     crate::info!("pci: {card}");
-    if memory.is_none_or(Memory::full_cpu_access) {
+    if path != UploadPath::Staging {
         return;
     }
     match card.resizable_bar() {

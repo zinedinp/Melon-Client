@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.12.1+mc26.3"
+version = "0.12.2+mc26.3"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.0"
@@ -43,11 +43,11 @@ exr = "1.74.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.4.4"
+majestix-vk = "^0.4.5"
 miraculix = "^0.7.1"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
-numerobis = { version = "^0.7.0", default-features = false, features = ["vulkan"] }
+numerobis = { version = "^0.8.0", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
 png = "0.18.1"
 pumpkin = { package = "pumpkin-core", git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }

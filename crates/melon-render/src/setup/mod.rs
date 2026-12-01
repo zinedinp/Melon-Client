@@ -79,7 +79,7 @@ impl Renderer {
         let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
         let queue = layer.queue(gpu.queue_family, 0)?;
         let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
-        let mesh_memory = residency::Residency::new(&features, gpu.info.gpu).mesh_memory();
+        let mesh_memory = residency::Residency::new(&layer, gpu.info.gpu).mesh_memory();
 
         // The config waits for the formats; there is no swapchain before the
         // first acquire.
