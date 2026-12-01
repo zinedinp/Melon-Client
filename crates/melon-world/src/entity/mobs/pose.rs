@@ -1,6 +1,12 @@
 //! What a mob's pose reads each frame ([`PoseInput`]).
 
-use super::*;
+use super::{
+    Arm, ArmPose, AttackStyle, ChargedProjectilesImpl, ClientEntity, EntityKind, EquipmentSlot,
+    HumanoidRenderState, Item, PoseInput, SwingPose, Taggable, allay, armadillo, armor_stand, bee,
+    dragon, enderman, feline, fox, frog, ghast, goat, golem, hoglin, horse, illager, panda, parrot,
+    phantom, piglin, placement, projectile, ravager, shulker, sniffer, strider, turtle, vehicle,
+    vex, villager, wither, wolf,
+};
 
 /// Everything the pose of `entity` reads this frame.
 pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
@@ -222,12 +228,12 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
         ) {
             entity.guardian_pose(partial)
         } else {
-            Default::default()
+            super::guardian::GuardianPose::default()
         },
         axolotl: if entity.kind == EntityKind::Axolotl {
             entity.axolotl_factors(partial)
         } else {
-            Default::default()
+            super::axolotl::Factors::default()
         },
         squid_angle: if entity.kind.is_squid() {
             entity.squid_pose(partial).0
@@ -244,7 +250,7 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
         rowing: if entity.kind == EntityKind::Boat {
             entity.rowing(partial)
         } else {
-            Default::default()
+            vehicle::Rowing::default()
         },
         fox: fox_pose,
         polar_stand: if entity.kind == EntityKind::PolarBear {

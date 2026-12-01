@@ -110,6 +110,7 @@ pub(crate) fn zombie_coral() -> LayerDefinition {
 }
 
 /// `NautilusArmorModel.createBodyLayer`.
+#[must_use]
 pub fn armor() -> LayerDefinition {
     let mut layer = adult();
     layer.root.child_mut("root").add_or_replace_child(
@@ -125,6 +126,7 @@ pub fn armor() -> LayerDefinition {
 }
 
 /// `NautilusSaddleModel.createSaddleLayer`: the shell grown by 0.2.
+#[must_use]
 pub fn saddle() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let root = r.add_or_replace_child("root", vec![], Pose::offset(0.0, 29.0, -6.0));
@@ -159,6 +161,7 @@ pub fn saddle() -> LayerDefinition {
     LayerDefinition::new(r, 128.0, 128.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let root = r.add_or_replace_child("root", vec![], Pose::offset(-0.5, 28.0, -0.5));
@@ -203,6 +206,7 @@ pub struct NautilusParts {
 }
 
 impl NautilusParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),

@@ -25,6 +25,7 @@ impl BookType {
         Self::Smoker,
     ];
 
+    #[must_use]
     pub fn index(self) -> usize {
         self as usize
     }
@@ -42,10 +43,12 @@ pub struct TypeSettings {
 pub struct BookSettings([TypeSettings; 4]);
 
 impl BookSettings {
+    #[must_use]
     pub fn new(settings: [TypeSettings; 4]) -> Self {
         Self(settings)
     }
 
+    #[must_use]
     pub fn get(&self, book: BookType) -> TypeSettings {
         self.0[book.index()]
     }
@@ -90,6 +93,7 @@ impl Category {
         Self::Campfire,
     ];
 
+    #[must_use]
     pub fn from_wire(id: i32) -> Option<Self> {
         usize::try_from(id)
             .ok()
@@ -97,6 +101,7 @@ impl Category {
     }
 
     /// The book that lists this category, if one does.
+    #[must_use]
     pub fn book(self) -> Option<BookType> {
         Some(match self {
             Self::CraftingBuildingBlocks
@@ -111,6 +116,7 @@ impl Category {
     }
 
     /// The tab's icon sprite, `recipe_book/<name>` in the GUI atlas.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::CraftingBuildingBlocks => "crafting_building_blocks",
@@ -163,6 +169,7 @@ impl Tab {
 pub struct RecipeId(pub i32);
 
 impl RecipeId {
+    #[must_use]
     pub fn is_local(self) -> bool {
         self.0 < 0
     }
@@ -280,6 +287,7 @@ impl Default for RecipeBook {
 }
 
 impl RecipeBook {
+    #[must_use]
     pub fn with_layer(layer: Arc<Layer>) -> Self {
         let mut book = Self {
             known: BTreeMap::new(),
@@ -317,15 +325,18 @@ impl RecipeBook {
         self.highlight.remove(&id);
     }
 
+    #[must_use]
     pub fn will_highlight(&self, id: RecipeId) -> bool {
         self.highlight.contains(&id)
     }
 
     /// Changes whenever the recipes or the settings do, for whoever caches what they show.
+    #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
+    #[must_use]
     pub fn settings(&self) -> &BookSettings {
         &self.settings
     }
@@ -340,6 +351,7 @@ impl RecipeBook {
         self.settings.set(book, TypeSettings { open, filtering });
     }
 
+    #[must_use]
     pub fn get(&self, id: RecipeId) -> Option<&Entry> {
         self.known
             .get(&id)
@@ -377,16 +389,17 @@ impl RecipeBook {
                 continue;
             }
             match entry.group {
-                Some(group) => match by_group.get(&(entry.category, group)) {
-                    Some(&at) => collections[at].entries.push(entry.id),
-                    None => {
+                Some(group) => {
+                    if let Some(&at) = by_group.get(&(entry.category, group)) {
+                        collections[at].entries.push(entry.id);
+                    } else {
                         by_group.insert((entry.category, group), collections.len());
                         collections.push(Collection {
                             category: entry.category,
                             entries: vec![entry.id],
                         });
                     }
-                },
+                }
                 None => collections.push(Collection {
                     category: entry.category,
                     entries: vec![entry.id],
@@ -403,15 +416,18 @@ impl RecipeBook {
             .filter(move |c| tab.includes(c.category))
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.collections.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.collections.is_empty()
     }
 
     /// The recipes of `collection` the stock can craft (one without requirements never is).
+    #[must_use]
     pub fn craftable<'a>(&'a self, collection: &'a Collection, stock: &Stock) -> Vec<&'a Entry> {
         collection
             .entries

@@ -20,6 +20,7 @@ pub(crate) fn size_scale(size: i32) -> f32 {
     1.0 + 0.15 * size.nearest_as::<f32>()
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
@@ -76,6 +77,7 @@ pub struct PhantomParts {
 }
 
 impl PhantomParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             left_wing_base: model.part("left_wing_base"),
@@ -90,7 +92,7 @@ impl PhantomParts {
 
 /// `PhantomModel.setupAnim`.
 pub(crate) fn setup_anim(parts: &PhantomParts, pose: &mut ModelPose, flap_time: f32) {
-    let anim = flap_time * 7.448451 * DEG_TO_RAD;
+    let anim = flap_time * 7.448_451 * DEG_TO_RAD;
     let flap = angle::cos(anim) * 16.0 * DEG_TO_RAD;
     pose[parts.left_wing_base].pose.rotation.z = flap;
     pose[parts.left_wing_tip].pose.rotation.z = flap;

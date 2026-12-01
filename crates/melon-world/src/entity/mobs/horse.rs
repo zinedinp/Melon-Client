@@ -76,16 +76,19 @@ fn adult_root(g: f32) -> PartDefinition {
 }
 
 /// A horse, scaled by 1.1 when placed (`livingHorseScale`).
+#[must_use]
 pub fn horse() -> LayerDefinition {
     LayerDefinition::new(adult_root(0.0), 64.0, 64.0)
 }
 
 /// `HORSE_ARMOR`: the equine mesh grown by a tenth of a pixel.
+#[must_use]
 pub fn armor() -> LayerDefinition {
     LayerDefinition::new(adult_root(0.1), 64.0, 64.0)
 }
 
 /// `EquineSaddleModel.createSaddleLayer`.
+#[must_use]
 pub fn saddle() -> LayerDefinition {
     let mut root = adult_root(0.0);
     root.child_mut("body").add_or_replace_child(
@@ -128,6 +131,7 @@ pub fn saddle() -> LayerDefinition {
 }
 
 /// `DonkeyModel.createBodyLayer`.
+#[must_use]
 pub fn donkey() -> LayerDefinition {
     let mut root = adult_root(0.0);
     let chest = || vec![Cube::new((26.0, 21.0), (-4.0, 0.0, -2.0), (8.0, 8.0, 3.0))];
@@ -286,6 +290,7 @@ pub struct EquineParts {
 }
 
 impl EquineParts {
+    #[must_use]
     pub fn find(model: &Model, build: Build) -> Self {
         Self {
             body: model.part("body"),

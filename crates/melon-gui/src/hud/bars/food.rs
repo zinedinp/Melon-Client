@@ -4,6 +4,7 @@ use super::{Layout, fill};
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 /// Empty, half and full, plain and with hunger.
 pub struct Sprites {
@@ -25,8 +26,10 @@ impl Sprites {
 }
 
 /// Whether the icons shake this tick, which is not every tick.
+#[must_use]
 pub fn shakes(status: &PlayerStatus, ticks: u32) -> bool {
-    status.saturation <= 0.0 && ticks.is_multiple_of(status.food.clamp(0, 20) as u32 * 3 + 1)
+    status.saturation <= 0.0
+        && ticks.is_multiple_of(status.food.clamp(0, 20).wrapping_as::<u32>() * 3 + 1)
 }
 
 pub fn draw(
@@ -47,9 +50,9 @@ pub fn draw(
     for i in 0..10 {
         let mut y = layout.base;
         if shaking {
-            y += (random.next_int(3) - 1) as f32;
+            y += (random.next_int(3) - 1).nearest_as::<f32>();
         }
-        let x = layout.right() - i as f32 * 8.0 - 9.0;
+        let x = layout.right() - i.nearest_as::<f32>() * 8.0 - 9.0;
         set[0].draw(draw_list, x, y, ICON, ICON);
         let state = fill(i, food);
         if state > 0 {

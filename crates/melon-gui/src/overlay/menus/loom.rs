@@ -12,6 +12,7 @@ use crate::sprite::GuiSprite;
 use melon_base::gfx::TextureId;
 use melon_core::math::argb;
 use melon_world::inventory::{OpenContainer, loom};
+use miraculix::cast::Cast;
 
 const COLUMNS: usize = 4;
 const ROWS: usize = 4;
@@ -131,7 +132,8 @@ impl LoomScreen {
     }
 
     fn set_row_from_bar(&mut self) {
-        self.start_row = (self.scroll.offs() * self.offscreen_rows() as f32 + 0.5) as usize;
+        self.start_row = (self.scroll.offs() * self.offscreen_rows().nearest_as::<f32>() + 0.5)
+            .saturating_as::<usize>();
     }
 
     /// The shown buttons: pattern index and panel position.
@@ -142,8 +144,8 @@ impl LoomScreen {
                 (self.display && index < self.patterns.len()).then_some({
                     (
                         index,
-                        GRID.0 + column as f32 * BUTTON,
-                        GRID.1 + row as f32 * BUTTON,
+                        GRID.0 + column.nearest_as::<f32>() * BUTTON,
+                        GRID.1 + row.nearest_as::<f32>() * BUTTON,
                     )
                 })
             })
@@ -233,11 +235,11 @@ impl MenuScreen for LoomScreen {
             .find(|&(_, x, y)| frame.hovers(x, y, BUTTON, BUTTON))
             .map(|(index, ..)| index);
         if let Some(index) = hit {
-            menu.set_data(0, index as i16);
+            menu.set_data(0, index.wrapping_as::<i16>());
             return Some(
                 OverlayAction::MenuButton {
                     container: menu.id,
-                    button: index as i32,
+                    button: index.wrapping_as::<i32>(),
                 }
                 .with_sound("ui.loom.select_pattern"),
             );
@@ -341,11 +343,17 @@ mod tests {
         menu.slots[1] = ItemStack::new(1, &Item::RED_DYE).into();
         screen.refresh(&menu);
         assert!(screen.display);
-        assert!(!screen.patterns.is_empty());
+        assert_ne!(
+            screen.patterns,
+            [] as [pumpkin_data::banner_pattern::BannerPattern; 0]
+        );
         menu.slots[1] = empty().into();
         screen.refresh(&menu);
         assert!(!screen.display);
-        assert!(screen.patterns.is_empty());
+        assert_eq!(
+            screen.patterns,
+            [] as [pumpkin_data::banner_pattern::BannerPattern; 0]
+        );
     }
 
     #[test]

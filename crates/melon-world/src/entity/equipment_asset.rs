@@ -45,7 +45,9 @@ static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
 
 /// Reads the assets from `assets_root` from now on, forgetting those read.
 pub fn install(assets_root: &Path) {
-    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     store.root = Some(assets_root.to_path_buf());
     store.cache.clear();
 }
@@ -54,15 +56,16 @@ fn info(asset: &str) -> Arc<Info> {
     if !asset.contains(':') {
         return info(&with_namespace(asset));
     }
-    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(info) = store.cache.get(asset) {
         return Arc::clone(info);
     }
     // A missing file draws nothing, as vanilla's `EquipmentClientInfo` default.
     let info = Arc::new(match &store.root {
         Some(root) => melon_assets::assets::json_resource(root, "equipment", asset)
-            .map(|json| parse(&json))
-            .unwrap_or_default(),
+            .map_or_default(|json| parse(&json)),
         None => built_in(asset),
     });
     store.cache.insert(asset.to_owned(), Arc::clone(&info));
@@ -73,7 +76,7 @@ fn parse(json: &serde_json::Value) -> Info {
     let by_type = json
         .get("layers")
         .and_then(serde_json::Value::as_object)
-        .map(|layers| {
+        .map_or_default(|layers| {
             layers
                 .iter()
                 .map(|(ty, list)| {
@@ -81,8 +84,7 @@ fn parse(json: &serde_json::Value) -> Info {
                     (ty.clone(), list.iter().filter_map(parse_layer).collect())
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Info { by_type, any: None }
 }
 
@@ -191,6 +193,7 @@ pub(crate) fn each_asset_texture(
 }
 
 /// [`each_texture`] collected.
+#[must_use]
 pub fn textures(stack: &ItemStack, layer_type: &str) -> Vec<(Arc<str>, [f32; 3])> {
     let mut out = Vec::new();
     each_texture(stack, layer_type, |texture, tint| out.push((texture, tint)));
@@ -235,7 +238,7 @@ mod tests {
                     {"texture": "minecraft:armadillo_scute"},
                     {"texture": "armadillo_scute_overlay", "dyeable": {}}
                 ],
-                "humanoid": [{"texture": "minecraft:leather", "dyeable": {"color_when_undyed": -6265536}}]
+                "humanoid": [{"texture": "minecraft:leather", "dyeable": {"color_when_undyed": -6_265_536}}]
             }
         }));
         let wolf = info.layers("wolf_body");
@@ -243,7 +246,7 @@ mod tests {
         assert_eq!(wolf[1].texture, "minecraft:armadillo_scute_overlay");
         assert_eq!(wolf[1].dyeable, Some(None));
         assert_eq!(info.layers("humanoid")[0].dyeable, Some(Some(0xA0_6540)));
-        assert!(info.layers("horse_body").is_empty());
+        assert_eq!(info.layers("horse_body"), []);
     }
 
     #[test]

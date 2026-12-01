@@ -15,6 +15,7 @@ use melon_world::entity::kind::EntityKind;
 use melon_world::java_random::JavaRandom;
 use melon_world::lightmap::{BLOCK_FACTOR, LightmapParams};
 use melon_world::player::status_effects::{CONDUIT_POWER_ID, DARKNESS_ID, NIGHT_VISION_ID};
+use miraculix::cast::Cast;
 
 /// `MobEffects.DARKNESS.setBlendDuration(22)`: in, out and the advance.
 const DARKNESS_BLEND: i32 = 22;
@@ -67,7 +68,7 @@ impl Blend {
         self.previous = self.factor;
         let has = duration == -1 || duration > DARKNESS_BLEND;
         let target = if has { 1.0 } else { 0.0 };
-        let step = 1.0 / DARKNESS_BLEND as f32;
+        let step = 1.0 / DARKNESS_BLEND.nearest_as::<f32>();
         self.factor += (target - self.factor).clamp(-step, step);
     }
 
@@ -214,10 +215,10 @@ impl InWorld {
                 intensity
             };
         }
-        let scale = config.darkness_effect_scale as f32;
+        let scale = config.darkness_effect_scale.nearest_as::<f32>();
         let darkness = self.darkness_blend(partial).unwrap_or(0.0) * scale;
         let pulse = {
-            let ticks = self.ticks as f32 - partial;
+            let ticks = self.ticks.nearest_as::<f32>() - partial;
             (angle::cos(ticks * angle::PI * 0.025) * 0.45 * darkness).max(0.0)
         };
         let effects = &self.status_effects;
@@ -232,7 +233,7 @@ impl InWorld {
         };
         LightmapParams {
             sky: atmosphere.sky_light_color.map(|c| c * sky_factor),
-            gamma: (config.gamma as f32 - darkness).max(0.0),
+            gamma: (config.gamma.nearest_as::<f32>() - darkness).max(0.0),
             ambient: atmosphere.ambient_light_color,
             block_tint: atmosphere.block_light_tint,
             block_factor: BLOCK_FACTOR + state.flicker,

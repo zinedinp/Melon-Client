@@ -5,6 +5,7 @@ use glam::{Mat4, Vec3};
 use melon_core::math::angle::Rotation;
 
 /// Where a dolphin holds it.
+#[must_use]
 pub fn dolphin(root: Mat4, x_rot: f32) -> Mat4 {
     let tilt = x_rot.abs() / 60.0;
     let (y, z) = if x_rot < 0.0 {
@@ -30,6 +31,7 @@ pub struct FoxMouth {
 }
 
 /// `FoxHeldItemLayer`.
+#[must_use]
 pub fn fox(root: Mat4, fox: FoxMouth) -> Mat4 {
     let mut at = root * Mat4::from_translation(fox.head);
     if fox.baby {

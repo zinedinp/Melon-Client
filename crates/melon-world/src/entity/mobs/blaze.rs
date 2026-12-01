@@ -23,6 +23,7 @@ fn ring(i: usize) -> usize {
     i / 4
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -66,6 +67,7 @@ pub struct BlazeParts {
 }
 
 impl BlazeParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -87,7 +89,7 @@ pub(crate) fn setup_anim(parts: &BlazeParts, pose: &mut ModelPose, state: &Livin
         for k in 0..4 {
             let i = ring * 4 + k;
             let bob = match ring {
-                2 => angle::cos((i.nearest_as::<f32>() * 1.5 + age) * 0.5),
+                2 => angle::cos(f32::midpoint(i.nearest_as::<f32>() * 1.5, age)),
                 _ => angle::cos((i.nearest_as::<f32>() * 2.0 + age) * 0.25),
             };
             let part = &mut pose[parts.rods[i]].pose;

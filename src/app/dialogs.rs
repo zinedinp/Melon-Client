@@ -45,7 +45,11 @@ impl RunningState {
         let local_server = self.world.as_ref().is_some_and(InWorld::is_integrated);
         let ctx = self.env.ctx(self.scale());
         let screen = Box::new(DialogScreen::new(dialog, local_server, &ctx));
-        match self.screens.top().and_then(|s| s.dialog_layer()) {
+        match self
+            .screens
+            .top()
+            .and_then(melon_gui::screen::Screen::dialog_layer)
+        {
             Some(DialogLayer::Warning) => {
                 let replace = self
                     .screens
@@ -62,7 +66,11 @@ impl RunningState {
 
     /// `clearDialog`: the dialog closes, or leaves from behind the warning.
     fn clear_dialog(&mut self) {
-        match self.screens.top().and_then(|s| s.dialog_layer()) {
+        match self
+            .screens
+            .top()
+            .and_then(melon_gui::screen::Screen::dialog_layer)
+        {
             Some(DialogLayer::Warning) => {
                 if self
                     .screens
@@ -108,15 +116,20 @@ impl RunningState {
     /// `Screen.defaultHandleGameClickEvent` for a dialog's click.
     fn run_click_event(&mut self, event: ClickEvent) {
         match event {
-            ClickEvent::RunCommand { command } => match &self.world {
-                Some(world) => world.run_command(&command),
-                // `ClientConfigurationPacketListenerImpl`'s dialog access.
-                None => melon_base::warn!("No commands in the configuration phase: {command}"),
-            },
+            ClickEvent::RunCommand { command } => {
+                if let Some(world) = &self.world {
+                    world.run_command(&command);
+                } else {
+                    melon_base::warn!("No commands in the configuration phase: {command}");
+                }
+            }
             ClickEvent::ShowDialog { dialog } => {
-                match Dialog::reference(&dialog).and_then(|r| connection::resolve(&r)) {
-                    Some(dialog) => self.show_dialog(dialog),
-                    None => melon_base::warn!("Dialog not found: {dialog}"),
+                if let Some(dialog) =
+                    Dialog::reference(&dialog).and_then(|r| connection::resolve(&r))
+                {
+                    self.show_dialog(dialog);
+                } else {
+                    melon_base::warn!("Dialog not found: {dialog}");
                 }
             }
             ClickEvent::OpenUrl { url } => {
@@ -132,7 +145,7 @@ impl RunningState {
                 }
             }
             ClickEvent::CopyToClipboard { value } => {
-                melon_base::platform::copy_to_clipboard(&value)
+                melon_base::platform::copy_to_clipboard(&value);
             }
             ClickEvent::Custom { id, payload } => {
                 let payload = payload.as_ref().map(melon_net::dialog::action::json_to_nbt);

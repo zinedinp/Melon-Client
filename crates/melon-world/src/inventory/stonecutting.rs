@@ -5,17 +5,19 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipes::RECIPES_STONECUTTING;
 
 /// What `input` cuts into.
+#[must_use]
 pub fn options_from(sets: &crate::recipes::RecipeSets, input: &ItemStack) -> Vec<ItemStack> {
     if !sets.received() {
         return options(input);
     }
     sets.stonecutter_options(input)
         .into_iter()
-        .filter_map(|display| display.first())
+        .filter_map(super::super::recipes::display::SlotDisplay::first)
         .collect()
 }
 
 /// What `input` cuts into, in the recipes' order; nothing for an empty stack.
+#[must_use]
 pub fn options(input: &ItemStack) -> Vec<ItemStack> {
     if input.is_empty() {
         return Vec::new();

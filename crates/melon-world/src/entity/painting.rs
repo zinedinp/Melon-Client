@@ -15,6 +15,7 @@ pub const BACK_TEXTURE: &str = "minecraft:painting/back";
 const HALF_DEPTH: f32 = 0.031_25;
 
 /// The variant by its synced registry id.
+#[must_use]
 pub fn variant(id: i32) -> Option<PaintingVariant> {
     PaintingVariant::all()
         .get(usize::try_from(id).ok()?)
@@ -22,6 +23,7 @@ pub fn variant(id: i32) -> Option<PaintingVariant> {
 }
 
 /// The front's texture: `painting/<name>` of the variant's asset id.
+#[must_use]
 pub fn front_texture(variant: PaintingVariant) -> String {
     let id = variant.asset_id();
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
@@ -42,12 +44,13 @@ fn horizontal(direction: i32) -> Option<i32> {
 
 /// `extractRenderState`: the block each segment takes its light from,
 /// by `segment_x + segment_y * width`.
+#[must_use]
 pub fn light_blocks(variant: PaintingVariant, direction: i32, center: DVec3) -> Vec<IVec3> {
     let (w, h) = (
         variant.width().wrapping_as::<i32>(),
         variant.height().wrapping_as::<i32>(),
     );
-    let (offset_x, offset_y) = (-w as f64 / 2.0, -h as f64 / 2.0);
+    let (offset_x, offset_y) = (f64::from(-w) / 2.0, f64::from(-h) / 2.0);
     let block = center.floor().as_ivec3();
     let mut out = Vec::with_capacity((w * h).wrapping_as::<usize>());
     for segment_y in 0..h {
@@ -74,6 +77,7 @@ pub fn light_blocks(variant: PaintingVariant, direction: i32, center: DVec3) -> 
 
 /// The canvas's front and its back with the edges, relative to `origin`,
 /// each segment with its light (block, sky levels).
+#[must_use]
 pub fn quads(
     variant: PaintingVariant,
     direction: i32,
@@ -216,7 +220,7 @@ mod tests {
         let lights = light_blocks(kebab, 3, center);
         assert_eq!(lights, vec![IVec3::new(0, 64, 0)]);
         let (front, back) = quads(kebab, 3, center, IVec3::new(0, 64, 0), &[[0, 15]]).unwrap();
-        assert!(!front.is_empty());
+        assert_ne!(front, [] as [crate::mesh::WorldVertex; 0]);
         assert_eq!(back.len(), 5 * front.len());
     }
 

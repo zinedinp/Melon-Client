@@ -11,10 +11,7 @@ fn state(block: &Block, props: &[(&str, &str)]) -> u16 {
         .states
         .iter()
         .find(|s| {
-            let all = block
-                .properties(s.id)
-                .map(|p| p.to_props())
-                .unwrap_or_default();
+            let all = block.properties(s.id).map_or_default(|p| p.to_props());
             props
                 .iter()
                 .all(|(k, v)| all.iter().any(|q| q.key_str() == *k && q.value_str() == *v))

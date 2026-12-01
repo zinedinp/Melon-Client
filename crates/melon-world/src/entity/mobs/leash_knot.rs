@@ -6,6 +6,7 @@ use crate::model_part::{Cube, Pose};
 
 pub const TEXTURE: &str = "minecraft:entity/lead_knot/lead_knot";
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(

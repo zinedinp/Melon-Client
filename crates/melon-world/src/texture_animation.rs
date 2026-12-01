@@ -19,11 +19,13 @@ pub struct Frames {
 
 impl Frames {
     /// The frame shown first, as packed into the atlas.
+    #[must_use]
     pub fn first(&self) -> &RgbaImage {
         &self.images[self.first_index()]
     }
 
     /// The index of the frame shown first.
+    #[must_use]
     pub fn first_index(&self) -> usize {
         self.schedule.first().map_or(0, |&(f, _)| f)
     }
@@ -31,6 +33,7 @@ impl Frames {
     /// Every frame's levels 0 to [`mipmap::LEVELS`], cut from the whole
     /// strip's (`SpriteContents.byMipLevel`): solidified, and with holes
     /// scaled to the strip's coverage.
+    #[must_use]
     pub fn mipmapped(&self) -> Vec<Vec<RgbaImage>> {
         let mut strip = self.strip.clone();
         let holes = strip.pixels().any(|p| p.0[3] == 0);
@@ -56,11 +59,13 @@ impl Frames {
     }
 
     /// Ticks until the schedule starts over.
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.schedule.iter().map(|&(_, t)| u64::from(t)).sum()
     }
 
     /// The frame showing `tick` ticks after the start (no blending).
+    #[must_use]
     pub fn at(&self, tick: u64) -> &RgbaImage {
         let period = self.period();
         let mut left = if period == 0 { 0 } else { tick % period };
@@ -173,12 +178,13 @@ pub(crate) fn frames_of(strip: &RgbaImage, animation: &Value) -> Option<Frames> 
 }
 
 /// `AnimationMetadataSection.calculateFrameSize`.
+#[must_use]
 pub fn frame_size(animation: &Value, image_width: u32, image_height: u32) -> (u32, u32) {
     let side = |key: &str| {
         animation[key]
             .as_u64()
             .filter(|&n| n > 0)
-            .map(|n| n.wrapping_as::<u32>())
+            .map(Cast::wrapping_as::<u32>)
     };
     let square = image_width.min(image_height);
     let (width, height) = match (side("width"), side("height")) {
@@ -191,6 +197,7 @@ pub fn frame_size(animation: &Value, image_width: u32, image_height: u32) -> (u3
 }
 
 /// `AnimationMetadataSection.frames`.
+#[must_use]
 pub fn schedule(animation: &Value, count: usize) -> Vec<(usize, u32)> {
     let default_time = animation["frametime"]
         .as_u64()
@@ -218,6 +225,7 @@ pub fn schedule(animation: &Value, count: usize) -> Vec<(usize, u32)> {
 
 impl SpriteAnimation {
     /// `frames` placed at `(x, y)`, with `levels` from [`Frames::mipmapped`].
+    #[must_use]
     pub fn new(x: u32, y: u32, frames: Frames, levels: Vec<Vec<RgbaImage>>) -> Self {
         Self {
             x,
@@ -257,8 +265,8 @@ impl SpriteAnimation {
             return current.clone();
         }
         let next = &self.levels[self.schedule[(self.step + 1) % self.schedule.len()].0];
-        let progress =
-            (self.sub_tick.nearest_as::<f32>() / time.nearest_as::<f32>() * 1000.0) as u16;
+        let progress = (self.sub_tick.nearest_as::<f32>() / time.nearest_as::<f32>() * 1000.0)
+            .saturating_as::<u16>();
         current
             .iter()
             .zip(next)
@@ -303,7 +311,7 @@ mod tests {
         let images: Vec<RgbaImage> = values.iter().map(|&v| frame(v)).collect();
         let levels = images.iter().map(|f| vec![f.clone()]).collect();
         let frames = Frames {
-            strip: RgbaImage::new(2, 2 * values.len() as u32),
+            strip: RgbaImage::new(2, 2 * values.len().wrapping_as::<u32>()),
             images,
             schedule,
             interpolate,
@@ -350,8 +358,9 @@ mod tests {
     /// Every frame is cut from the strip's levels, each level half the last.
     #[test]
     fn frames_are_cut_from_the_strips_levels() {
-        let strip =
-            RgbaImage::from_fn(16, 64, |_, y| image::Rgba([(y / 16 * 60) as u8, 0, 0, 255]));
+        let strip = RgbaImage::from_fn(16, 64, |_, y| {
+            image::Rgba([(y / 16 * 60).wrapping_as::<u8>(), 0, 0, 255])
+        });
         let frames = frames_of(&strip, &serde_json::json!({})).expect("four frames");
         let levels = frames.mipmapped();
         assert_eq!(levels.len(), 4);
@@ -361,7 +370,7 @@ mod tests {
                 assert_eq!(image.dimensions(), (16 >> level, 16 >> level));
                 assert_eq!(
                     image.get_pixel(0, 0).0,
-                    [(i * 60) as u8, 0, 0, 255],
+                    [(i * 60).wrapping_as::<u8>(), 0, 0, 255],
                     "frame {i} level {level}"
                 );
             }

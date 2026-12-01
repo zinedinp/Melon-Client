@@ -21,6 +21,7 @@ pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
 
 pub(crate) static WALK: &AnimationDefinition = &anim::CREAKING_WALK;
 
+#[must_use]
 pub fn texture() -> &'static str {
     "minecraft:entity/creaking/creaking"
 }
@@ -38,6 +39,7 @@ pub(crate) fn eyes_glowing(active: bool, tearing_down: bool, has_glowing_eyes: b
     }
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut mesh = PartDefinition::root();
     let root = mesh.add_or_replace_child("root", vec![], Pose::offset(0.0, 24.0, 0.0));
@@ -106,6 +108,7 @@ pub struct CreakingParts {
 }
 
 impl CreakingParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

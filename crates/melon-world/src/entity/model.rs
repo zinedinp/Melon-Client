@@ -17,6 +17,7 @@ pub struct PartDefinition {
 
 impl PartDefinition {
     /// `MeshDefinition.getRoot`: the unnamed root at the origin.
+    #[must_use]
     pub fn root() -> Self {
         Self {
             name: "root",
@@ -39,16 +40,13 @@ impl PartDefinition {
             cubes,
             children: Vec::new(),
         };
-        let index = match self.children.iter().position(|c| c.name == name) {
-            Some(index) => {
-                let old = std::mem::replace(&mut self.children[index], child);
-                self.children[index].children = old.children;
-                index
-            }
-            None => {
-                self.children.push(child);
-                self.children.len() - 1
-            }
+        let index = if let Some(index) = self.children.iter().position(|c| c.name == name) {
+            let old = std::mem::replace(&mut self.children[index], child);
+            self.children[index].children = old.children;
+            index
+        } else {
+            self.children.push(child);
+            self.children.len() - 1
         };
         &mut self.children[index]
     }
@@ -106,6 +104,7 @@ pub struct LayerDefinition {
 
 impl LayerDefinition {
     /// `LayerDefinition.create(mesh, width, height)`.
+    #[must_use]
     pub fn new(root: PartDefinition, texture_width: f32, texture_height: f32) -> Self {
         Self {
             root,
@@ -176,6 +175,7 @@ impl Clone for ModelPose {
 }
 
 impl ModelPose {
+    #[must_use]
     pub fn get(&self, part: PartId) -> &PartState {
         &self.parts[part.0]
     }
@@ -208,6 +208,7 @@ impl std::ops::IndexMut<PartId> for ModelPose {
 
 impl Model {
     /// `LayerDefinition.bakeRoot`.
+    #[must_use]
     pub fn bake(layer: &LayerDefinition) -> Self {
         let mut nodes = Vec::new();
         fn walk(def: &PartDefinition, parent: Option<usize>, nodes: &mut Vec<Node>) {
@@ -229,19 +230,23 @@ impl Model {
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
+    #[must_use]
     pub fn root(&self) -> PartId {
         PartId(0)
     }
 
     /// The part named `name` anywhere in the tree (`getChild` down the parts).
+    #[must_use]
     pub fn part(&self, name: &str) -> PartId {
         self.find(name)
             .unwrap_or_else(|| panic!("model part {name} is missing"))
@@ -252,11 +257,13 @@ impl Model {
         self.nodes.iter().position(|n| n.name == name).map(PartId)
     }
 
+    #[must_use]
     pub fn name(&self, part: PartId) -> &'static str {
         self.nodes[part.0].name
     }
 
     /// The definition's pose, every part visible (`resetPose`).
+    #[must_use]
     pub fn initial_pose(&self) -> ModelPose {
         ModelPose {
             parts: self
@@ -272,6 +279,7 @@ impl Model {
     }
 
     /// The definition's pose of `part`.
+    #[must_use]
     pub fn initial(&self, part: PartId) -> Pose {
         self.nodes[part.0].initial
     }
@@ -289,6 +297,7 @@ impl Model {
     }
 
     /// Each part's matrix from model pixels to the world, `None` for the hidden ones.
+    #[must_use]
     pub fn part_matrices(&self, pose: &ModelPose, root: Mat4) -> Vec<Option<Mat4>> {
         let mut out = Vec::with_capacity(self.nodes.len());
         self.part_matrices_into(pose, root, &mut out);
@@ -356,6 +365,7 @@ impl Model {
     }
 
     /// Whether `other`'s parts hang off each other the way this model's do.
+    #[must_use]
     pub fn shares_tree(&self, other: &Model) -> bool {
         self.nodes.len() == other.nodes.len()
             && self
@@ -366,6 +376,7 @@ impl Model {
     }
 
     /// The matrices of `part` and the parts below it only.
+    #[must_use]
     pub fn subtree_matrices(
         &self,
         pose: &ModelPose,
@@ -396,6 +407,7 @@ impl Model {
     }
 
     /// The matrix `translateAndRotate` leaves for `part` and its ancestors.
+    #[must_use]
     pub fn part_transform(&self, pose: &ModelPose, part: PartId, root: Mat4) -> Mat4 {
         pose[part]
             .pose
@@ -438,6 +450,7 @@ impl Model {
     /// [`Self::part_vertices`], each face also wound the other way when
     /// `two_sided`: what a render type without culling shows. The back is
     /// shaded for the opposite normal (`PER_FACE_LIGHTING`'s `-light`).
+    #[must_use]
     pub fn part_vertices_sided(&self, part: PartId, two_sided: bool) -> Vec<Vertex> {
         let mut out = Vec::new();
         self.part_faces(part, &mut |face| {
@@ -477,6 +490,7 @@ pub struct ModelFace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use miraculix::cast::Cast;
 
     /// The sines worked out all at once give every mob the matrices one
     /// part at a time gives, to the bit.
@@ -488,12 +502,12 @@ mod tests {
         let root = Mat4::from_translation(Vec3::new(0.3, 1.5, -0.2));
         for (k, id) in ModelId::ALL.into_iter().enumerate() {
             let living = LivingRenderState {
-                body_rot: k as f32 * 7.3,
-                y_rot: -24.0 + k as f32,
+                body_rot: k.nearest_as::<f32>() * 7.3,
+                y_rot: -24.0 + k.nearest_as::<f32>(),
                 x_rot: 12.5,
-                walk_position: 3.7 + k as f32,
+                walk_position: 3.7 + k.nearest_as::<f32>(),
                 walk_speed: 0.8,
-                age_in_ticks: 41.25 + k as f32,
+                age_in_ticks: 41.25 + k.nearest_as::<f32>(),
                 ..Default::default()
             };
             let input = PoseInput {
@@ -587,7 +601,10 @@ mod tests {
         def.root.retain_cubes(&["sleeve"], false);
         let model = Model::bake(&def);
         assert_eq!(model.len(), 3);
-        assert!(model.part_vertices(model.part("arm")).is_empty());
+        assert_eq!(
+            model.part_vertices(model.part("arm")),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
     }
 
     #[test]

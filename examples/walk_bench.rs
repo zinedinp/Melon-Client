@@ -11,6 +11,7 @@ use melon_net::{ClientInfo, Identity, WorldEvent};
 use melon_world::culling::occlusion::{self, Column, Eye, SectionGrid, WalkJob};
 use melon_world::culling::visgraph::VisibilitySet;
 use melon_world::terrain;
+use miraculix::cast::Cast;
 
 const VIEW_DISTANCE: i32 = 32;
 const HEIGHT: i32 = 24;
@@ -24,13 +25,12 @@ fn main() -> anyhow::Result<()> {
     let cache = std::env::args()
         .nth(2)
         .unwrap_or_else(|| format!("{dir}/walk_sets.bin"));
-    let sets = match read_cache(Path::new(&cache)) {
-        Some(sets) => sets,
-        None => {
-            let sets = gather(&dir)?;
-            write_cache(Path::new(&cache), &sets)?;
-            sets
-        }
+    let sets = if let Some(sets) = read_cache(Path::new(&cache)) {
+        sets
+    } else {
+        let sets = gather(&dir)?;
+        write_cache(Path::new(&cache), &sets)?;
+        sets
     };
     println!("{} chunks", sets.len());
 
@@ -44,9 +44,9 @@ fn main() -> anyhow::Result<()> {
     let runs = 15;
     for (name, eye) in cameras {
         let section = (
-            (eye.x as i32) >> 4,
-            ((eye.y as i32) - MIN_Y) >> 4,
-            (eye.z as i32) >> 4,
+            (eye.x.saturating_as::<i32>()) >> 4,
+            ((eye.y.saturating_as::<i32>()) - MIN_Y) >> 4,
+            (eye.z.saturating_as::<i32>()) >> 4,
         );
         for smart in [false, true] {
             let mut grid_times = Vec::new();
@@ -120,7 +120,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
             seed: "melon-bench".into(),
             ..Default::default()
         },
-        view_distance: VIEW_DISTANCE as u8,
+        view_distance: VIEW_DISTANCE.wrapping_as::<u8>(),
         simulation_distance: 8,
         host: melon_net::singleplayer::server::Host {
             uuid: Identity::Offline {
@@ -132,7 +132,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
         },
     })?;
     let client = ClientInfo {
-        view_distance: VIEW_DISTANCE as u8,
+        view_distance: VIEW_DISTANCE.wrapping_as::<u8>(),
         ..Default::default()
     };
     let mut session = melon_net::join_stream(
@@ -146,7 +146,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
     let t = Instant::now();
     let mut sets = Sets::new();
     let mut last_new = Instant::now();
-    while t.elapsed() < Duration::from_secs(900) && last_new.elapsed() < Duration::from_secs(20) {
+    while t.elapsed() < Duration::from_mins(15) && last_new.elapsed() < Duration::from_secs(20) {
         for event in session.poll() {
             if let WorldEvent::ChunkLoaded(c) = event {
                 sets.insert((c.x, c.z), terrain::section_visibility(&c));
@@ -172,7 +172,7 @@ fn write_cache(path: &Path, sets: &Sets) -> anyhow::Result<()> {
     for (&(x, z), column) in sets {
         out.extend(x.to_le_bytes());
         out.extend(z.to_le_bytes());
-        out.extend((column.len() as u32).to_le_bytes());
+        out.extend((column.len().wrapping_as::<u32>()).to_le_bytes());
         for set in column {
             out.extend(set.bits().to_le_bytes());
         }

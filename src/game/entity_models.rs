@@ -154,6 +154,7 @@ pub struct DrawStyle {
 }
 
 impl DrawStyle {
+    #[must_use]
     pub fn new(texture: TextureId, layer: RenderLayer) -> Self {
         Self {
             texture,
@@ -319,6 +320,7 @@ impl PlayerModels {
     }
 
     /// The skin a player head shows.
+    #[must_use]
     pub fn for_head(&self, profile: Option<&HeadProfile>) -> PlayerLook<'_> {
         let Some(profile) = profile else {
             return self.default_look(STEVE);
@@ -334,6 +336,7 @@ impl PlayerModels {
     }
 
     /// Whether `profile`'s own skin has arrived.
+    #[must_use]
     pub fn has_head_skin(&self, profile: &HeadProfile) -> bool {
         matches!(self.fetched.get(&profile.skin_key()), Some(Some(_)))
     }
@@ -348,6 +351,7 @@ impl PlayerModels {
     }
 
     /// The profile's own skin once fetched, else the default skin it gets by UUID.
+    #[must_use]
     pub fn for_profile(&self, uuid: uuid::Uuid) -> PlayerLook<'_> {
         if let Some(Some(skin)) = self.fetched.get(&uuid) {
             return PlayerLook {
@@ -363,6 +367,7 @@ impl PlayerModels {
 impl PlayerModels {
     /// `ClientMannequin.getSkin`: its profile's skin once fetched, else the
     /// default one by the profile's id, with the patch's body and arms.
+    #[must_use]
     pub fn for_avatar(&self, avatar: &melon_world::head_profile::AvatarProfile) -> PlayerLook<'_> {
         let mut look = match &avatar.profile {
             Some(profile) if self.has_head_skin(profile) => self.for_profile(profile.skin_key()),
@@ -418,6 +423,7 @@ impl HeadMeshes {
     }
 
     /// The model of head `kind`, for a picture drawn on the CPU.
+    #[must_use]
     pub fn model(&self, kind: SkullType) -> &SkullModel {
         &self.get(kind).0
     }
@@ -473,11 +479,12 @@ impl MobModels {
         Ok(Self {
             assets_root: assets.root().to_path_buf(),
             models,
-            textures: Default::default(),
-            hats: Default::default(),
+            textures: HashMap::default(),
+            hats: HashMap::default(),
         })
     }
 
+    #[must_use]
     pub fn get(&self, id: ModelId) -> (&MobModel, &ModelMeshes) {
         let (mob, meshes) = &self.models[id.index()];
         (mob, meshes)
@@ -510,16 +517,19 @@ impl MobModels {
     }
 
     /// The texture `id`, decoded, for a picture drawn on the CPU.
+    #[must_use]
     pub fn image(&self, id: &str) -> Option<RgbaImage> {
         melon_assets::assets::texture_image(&self.assets_root, id)
     }
 
     /// How much of the hat the clothes texture `id` covers.
+    #[must_use]
     pub fn hat(&self, id: &str) -> Hat {
         self.hats.get(id).copied().unwrap_or_default()
     }
 
     /// The texture `id`, once [`Self::prepare_texture`] loaded it.
+    #[must_use]
     pub fn texture(&self, id: &str) -> Option<TextureId> {
         self.textures.get(id).copied().flatten()
     }

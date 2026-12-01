@@ -13,7 +13,7 @@
 //! model` with Melon's projection undone ([`FrameBlock`]); the pack's own
 //! GL projection follows. Light coordinates are vanilla's `UV2` (block
 //! and sky light × 16), turned into texture coordinates by
-//! `gl_TextureMatrix[1]` as OptiFine's lightmap matrix does.
+//! `gl_TextureMatrix[1]` as `OptiFine`'s lightmap matrix does.
 
 use glam::Mat4;
 use melon_shaderpack::load::Geometry;
@@ -726,9 +726,13 @@ mod tests {
         }
         let pack = melon_shaderpack::pack::ShaderPack::open(&dir).unwrap();
         let progress = melon_shaderpack::load::Progress::default();
-        let compiled =
-            melon_shaderpack::load::compile(&pack, &Default::default(), &geometry(), &progress)
-                .unwrap();
+        let compiled = melon_shaderpack::load::compile(
+            &pack,
+            &std::collections::HashMap::default(),
+            &geometry(),
+            &progress,
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(compiled.opaque_targets, [0, 2]);
         assert_eq!(
@@ -741,7 +745,7 @@ mod tests {
             .iter()
             .find(|p| p.name == "gbuffers_terrain")
             .unwrap();
-        assert!(!terrain.fragment_translucent.is_empty());
+        assert_ne!(terrain.fragment_translucent, [] as [u32; 0]);
         for program in &compiled.programs {
             for kind in DrawKind::ALL {
                 assert!(

@@ -66,7 +66,7 @@ impl AoFlags {
                 p.to_props()
                     .into_iter()
                     .find(|prop| prop.key_str() == key)
-                    .map(|prop| prop.value_str())
+                    .map(pumpkin_data::Property::value_str)
             })
         };
         let collision_full = collision_full(state);
@@ -127,6 +127,7 @@ static TABLE: LazyLock<Box<[AoFlags]>> =
     LazyLock::new(|| (0..BlockStateId::COUNT).map(AoFlags::of).collect());
 
 /// Every state's flags, indexed by state ID.
+#[must_use]
 pub fn table() -> &'static [AoFlags] {
     &TABLE
 }

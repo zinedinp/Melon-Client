@@ -1,5 +1,6 @@
 //! `UniformValue`.
 
+use miraculix::cast::Cast;
 use serde_json::Value;
 
 /// One member of a uniform block.
@@ -28,14 +29,16 @@ impl UniformValue {
             list.iter()
                 .map(|n| {
                     n.as_f64()
-                        .map(|n| n as f32)
+                        .map(miraculix::cast::Cast::nearest_as::<f32>)
                         .ok_or_else(|| format!("{kind}: not a number"))
                 })
                 .collect()
         };
         Ok(match kind {
             "int" => Self::Int(int(value).ok_or("int needs a whole number")?),
-            "float" => Self::Float(value.as_f64().ok_or("float needs a number")? as f32),
+            "float" => {
+                Self::Float((value.as_f64().ok_or("float needs a number")?).nearest_as::<f32>())
+            }
             "ivec3" => {
                 let list = value
                     .as_array()
@@ -76,8 +79,8 @@ impl UniformValue {
 
     fn words(&self) -> Vec<u32> {
         match self {
-            Self::Int(v) => vec![*v as u32],
-            Self::IVec3(v) => v.iter().map(|&n| n as u32).collect(),
+            Self::Int(v) => vec![(*v).wrapping_as::<u32>()],
+            Self::IVec3(v) => v.iter().map(|&n| n.wrapping_as::<u32>()).collect(),
             Self::Float(v) => vec![v.to_bits()],
             Self::Vec2(v) => v.iter().map(|n| n.to_bits()).collect(),
             Self::Vec3(v) => v.iter().map(|n| n.to_bits()).collect(),
@@ -91,7 +94,7 @@ fn int(value: &Value) -> Option<i32> {
     value
         .as_i64()
         .and_then(|n| i32::try_from(n).ok())
-        .or_else(|| value.as_u64().map(|n| n as u32 as i32))
+        .or_else(|| value.as_u64().map(|n| n.wrapping_as::<i32>()))
 }
 
 /// A std140 block built member by member (`Std140Builder`).
@@ -160,7 +163,9 @@ mod tests {
 
     #[test]
     fn a_matrix_is_listed_by_rows_and_stored_by_columns() {
-        let rows: Vec<f32> = (0..16).map(|n| n as f32).collect();
+        let rows: Vec<f32> = (0..16)
+            .map(miraculix::cast::Cast::nearest_as::<f32>)
+            .collect();
         let UniformValue::Mat4(columns) = parse(json!({"type": "matrix4x4", "value": rows})) else {
             panic!("not a matrix");
         };

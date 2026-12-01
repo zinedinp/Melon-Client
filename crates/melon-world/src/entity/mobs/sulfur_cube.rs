@@ -34,11 +34,13 @@ fn cube(uv: (f32, f32), half: f32, texture: f32) -> LayerDefinition {
 }
 
 /// `SulfurCubeModel.createOuterBodyLayer`.
+#[must_use]
 pub fn outer() -> LayerDefinition {
     cube((0.0, 0.0), 9.0, 128.0)
 }
 
 /// `SulfurCubeModel.createInnerBodyLayer`.
+#[must_use]
 pub fn inner() -> LayerDefinition {
     cube((0.0, 36.0), 8.0, 128.0)
 }
@@ -70,6 +72,7 @@ pub fn swallowed_block(entity: &ClientEntity) -> Option<u16> {
 
 /// `SulfurCubeRenderState.fuseRemainingTicks`: `getFuse() - partial + 1`
 /// while primed, 0 otherwise.
+#[must_use]
 pub fn fuse_remaining(fuse: i32, partial: f32) -> f32 {
     if fuse >= 0 {
         fuse.nearest_as::<f32>() - partial + 1.0
@@ -85,6 +88,7 @@ pub fn fuse_remaining(fuse: i32, partial: f32) -> f32 {
 /// squish, the fuse's swell, a half for adults, then up by `vOffset`
 /// less a pixel when visible; the early translate is carried through the
 /// later scales so only one offset is left.
+#[must_use]
 pub fn placement(
     size: f32,
     squish: f32,
@@ -113,6 +117,7 @@ pub fn placement(
 }
 
 /// `SulfurCubeInnerLayer`: the core flashes white while the fuse is lit.
+#[must_use]
 pub fn core_flashes(fuse: f32) -> bool {
     fuse > 0.0 && tnt::is_lit(fuse)
 }

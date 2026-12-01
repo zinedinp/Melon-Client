@@ -8,6 +8,7 @@ use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, SPACING};
 use crate::widgets::{Rect, Ui, progress_bar};
 use melon_shaderpack::load::Progress;
+use miraculix::cast::Cast;
 
 const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
 const ERROR: [f32; 4] = [1.0, 0.33, 0.33, 1.0];
@@ -117,7 +118,7 @@ impl Screen for ShaderPackLoadingScreen {
                     ui.centered(
                         &line,
                         center,
-                        y + 14.0 + i as f32 * 10.0,
+                        y + 14.0 + i.nearest_as::<f32>() * 10.0,
                         [0.9, 0.9, 0.9, 1.0],
                     );
                 }

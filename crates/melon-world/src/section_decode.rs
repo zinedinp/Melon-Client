@@ -4,7 +4,7 @@
 //! read). Each step unpacks a register of indices, looks them up in the
 //! palette (or the palette's flags) with byte shuffles and stores words or
 //! bit masks, without leaving the vector registers; written once against
-//! [`Bytes`], the `target_feature` bodies for x86_64 in `x86/` beside this
+//! [`Bytes`], the `target_feature` bodies for `x86_64` in `x86/` beside this
 //! file. The scalar code is the reference every tier must match exactly.
 
 use crate::section::BLOCKS_PER_SECTION;
@@ -37,19 +37,19 @@ pub(crate) fn decode_on(
     match tier {
         #[cfg(target_arch = "x86_64")]
         ByteTier::Avx512Vbmi(b) => {
-            super::x86::section_decode::decode_vbmi(b, bits, as_bytes(words), palette, out)
+            super::x86::section_decode::decode_vbmi(b, bits, as_bytes(words), palette, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Avx2(b) => {
-            super::x86::section_decode::decode_avx2(b, bits, as_bytes(words), palette, out)
+            super::x86::section_decode::decode_avx2(b, bits, as_bytes(words), palette, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Ssse3(b) => {
-            super::x86::section_decode::decode_ssse3(b, bits, as_bytes(words), palette, out)
+            super::x86::section_decode::decode_ssse3(b, bits, as_bytes(words), palette, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Sse2(b) => {
-            super::x86::section_decode::decode_sse2(b, bits, as_bytes(words), palette, out)
+            super::x86::section_decode::decode_sse2(b, bits, as_bytes(words), palette, out);
         }
         // Neon is every AArch64's baseline: no `target_feature` body needed.
         #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
@@ -79,19 +79,19 @@ pub(crate) fn flag_rows_on(
     match tier {
         #[cfg(target_arch = "x86_64")]
         ByteTier::Avx512Vbmi(b) => {
-            super::x86::section_decode::flag_rows_vbmi(b, bits, as_bytes(words), flags, len, out)
+            super::x86::section_decode::flag_rows_vbmi(b, bits, as_bytes(words), flags, len, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Avx2(b) => {
-            super::x86::section_decode::flag_rows_avx2(b, bits, as_bytes(words), flags, len, out)
+            super::x86::section_decode::flag_rows_avx2(b, bits, as_bytes(words), flags, len, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Ssse3(b) => {
-            super::x86::section_decode::flag_rows_ssse3(b, bits, as_bytes(words), flags, len, out)
+            super::x86::section_decode::flag_rows_ssse3(b, bits, as_bytes(words), flags, len, out);
         }
         #[cfg(target_arch = "x86_64")]
         ByteTier::Sse2(b) => {
-            super::x86::section_decode::flag_rows_sse2(b, bits, as_bytes(words), flags, len, out)
+            super::x86::section_decode::flag_rows_sse2(b, bits, as_bytes(words), flags, len, out);
         }
         #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
         ByteTier::Neon(b) => flag_rows_with(b, bits, as_bytes(words), flags, len, out),
@@ -318,13 +318,15 @@ mod tests {
         let mut noise = XorShift(0x2545_F491_4F6C_DD1D);
         for (bits, len) in cases() {
             let words = packed(bits, len, &mut noise);
-            let palette: Vec<u16> = (0..len).map(|_| noise.next_u64() as u16).collect();
+            let palette: Vec<u16> = (0..len)
+                .map(|_| noise.next_u64().wrapping_as::<u16>())
+                .collect();
             let mut expected = [0u16; BLOCKS_PER_SECTION];
             decode_on(ByteTier::Scalar, bits, &words, &palette, &mut expected);
             for (i, block) in expected.iter().enumerate() {
                 let offset = i * usize::from(bits);
                 let index = words[offset >> 6] >> (offset & 63) & ((1 << bits) - 1);
-                assert_eq!(*block, palette[index as usize]);
+                assert_eq!(*block, palette[index.wrapping_as::<usize>()]);
             }
             for tier in ByteTier::available() {
                 let mut out = [0u16; BLOCKS_PER_SECTION];
@@ -345,7 +347,7 @@ mod tests {
             let words = packed(bits, len, &mut noise);
             let mut flags = [0u8; 256];
             for flag in &mut flags[..len] {
-                *flag = noise.next_u64() as u8;
+                *flag = noise.next_u64().wrapping_as::<u8>();
             }
             for count in [1, 3, 8] {
                 let mut expected = vec![[0u16; ROWS]; count];

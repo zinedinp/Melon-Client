@@ -48,6 +48,7 @@ pub struct Keyframe {
 
 impl Keyframe {
     /// One value, interpolated linearly.
+    #[must_use]
     pub const fn linear(time: f32, value: Vec3) -> Self {
         Self::new(time, value, Interpolation::Linear)
     }
@@ -57,6 +58,7 @@ impl Keyframe {
         Self::new(time, value, Interpolation::CatmullRom)
     }
 
+    #[must_use]
     pub const fn new(time: f32, value: Vec3, interpolation: Interpolation) -> Self {
         Self {
             time,
@@ -67,6 +69,7 @@ impl Keyframe {
     }
 
     /// The value jumps at `time`.
+    #[must_use]
     pub const fn jump(time: f32, pre: Vec3, post: Vec3, interpolation: Interpolation) -> Self {
         Self {
             time,
@@ -87,6 +90,7 @@ pub struct Channel {
 }
 
 impl Channel {
+    #[must_use]
     pub const fn new(target: Target, keyframes: &'static [Keyframe]) -> Self {
         Self {
             target,
@@ -113,6 +117,7 @@ pub struct Bone {
 }
 
 impl Bone {
+    #[must_use]
     pub const fn new(name: &'static str, channels: &'static [Channel]) -> Self {
         Self { name, channels }
     }
@@ -217,14 +222,14 @@ impl AnimationState {
     #[cfg(test)]
     pub(crate) fn fast_forward(&mut self, ticks: i32, time_scale: f32) {
         if let Some(start) = &mut self.start_tick {
-            *start -= (ticks as f32 * time_scale) as i32;
+            *start -= (ticks.nearest_as::<f32>() * time_scale).saturating_as::<i32>();
         }
     }
 
     /// `getTimeInMillis`, if it runs.
     pub(crate) fn time_in_millis(&self, age_in_ticks: f32) -> Option<i64> {
         self.start_tick
-            .map(|start| ((age_in_ticks - start.nearest_as::<f32>()) * 50.0) as i64)
+            .map(|start| ((age_in_ticks - start.nearest_as::<f32>()) * 50.0).saturating_as::<i64>())
     }
 }
 
@@ -358,6 +363,7 @@ impl KeyframeAnimation {
         })
     }
 
+    #[must_use]
     pub fn definition(&self) -> &'static AnimationDefinition {
         self.definition
     }
@@ -390,7 +396,11 @@ impl KeyframeAnimation {
         speed_factor: f32,
     ) {
         if let Some(millis) = state.time_in_millis(age_in_ticks) {
-            self.apply(pose, (millis as f32 * speed_factor) as i64, 1.0);
+            self.apply(
+                pose,
+                (millis.nearest_as::<f32>() * speed_factor).saturating_as::<i64>(),
+                1.0,
+            );
         }
     }
 
@@ -450,6 +460,7 @@ impl KeyframeSet {
         Ok(set)
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.runs.is_empty()
     }

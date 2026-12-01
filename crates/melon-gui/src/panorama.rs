@@ -58,6 +58,7 @@ impl Panorama {
             (self.spin_degrees + dt.as_secs_f32() * DEGREES_PER_SECOND).rem_euclid(360.0);
     }
 
+    #[must_use]
     pub fn scene(&self) -> SceneFrame {
         let view = Mat4::rot_x(PI)
             * Mat4::rot_x_deg(PITCH_DEGREES)

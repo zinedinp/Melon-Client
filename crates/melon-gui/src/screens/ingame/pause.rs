@@ -56,6 +56,7 @@ pub struct PauseScreen {
 }
 
 impl PauseScreen {
+    #[must_use]
     pub fn new(local_server: bool, custom: Option<Arc<Dialog>>, lang: &Lang) -> Self {
         let icons: [(&str, IconSprite); 4] = [
             ("menu.reportBugs", |a| a.bug_icon),

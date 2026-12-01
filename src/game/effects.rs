@@ -11,6 +11,7 @@ use melon_gui::effects::{AtlasSprite, ScreenEffects, Underwater, Vignette};
 use melon_world::fog::FogType;
 use melon_world::level::Level;
 use melon_world::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// What changes from tick to tick.
 #[derive(Clone, Copy, Debug, Default)]
@@ -84,8 +85,11 @@ pub(super) fn level_brightness(level: u8, ambient_light: f32) -> f32 {
 
 /// `getMaxLocalRawBrightness`.
 pub(super) fn raw_brightness(block: u8, sky: u8, sky_light_level: f32) -> u8 {
-    let darken = (15.0 - sky_light_level).round().clamp(0.0, 15.0) as i32;
-    block.max((i32::from(sky) - darken).clamp(0, 15) as u8)
+    let darken = (15.0 - sky_light_level)
+        .round()
+        .clamp(0.0, 15.0)
+        .saturating_as::<i32>();
+    block.max((i32::from(sky) - darken).clamp(0, 15).wrapping_as::<u8>())
 }
 
 impl InWorld {
@@ -152,7 +156,7 @@ impl InWorld {
         let state = &self.effects;
         let portal = state.old_portal + (state.portal - state.old_portal) * partial;
         let nausea = state.nausea(partial);
-        let scale = effect_scale as f32;
+        let scale = effect_scale.nearest_as::<f32>();
         let intensity = portal.max(nausea) * scale * scale;
         if intensity <= 0.0 {
             return Mat4::IDENTITY;
@@ -207,7 +211,7 @@ impl InWorld {
         };
         let nausea = state.nausea(partial);
         if effects.portal <= 0.0 && nausea > 0.0 && effect_scale < 1.0 {
-            effects.nausea = nausea * (1.0 - effect_scale as f32);
+            effects.nausea = nausea * (1.0 - effect_scale.nearest_as::<f32>());
         }
         if first_person && !spectator {
             effects.wall = self.view_blocking_sprite(assets);
@@ -238,7 +242,11 @@ impl InWorld {
             let x = feet.x + (f64::from(i % 2) - 0.5) * 0.6 * 0.8;
             let y = eye_y + (f64::from((i >> 1) % 2) - 0.5) * 0.1;
             let z = feet.z + (f64::from((i >> 2) % 2) - 0.5) * 0.6 * 0.8;
-            let (bx, by, bz) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
+            let (bx, by, bz) = (
+                x.floor().saturating_as::<i32>(),
+                y.floor().saturating_as::<i32>(),
+                z.floor().saturating_as::<i32>(),
+            );
             if let Some(state) = self.level.block_state(bx, by, bz)
                 && melon_world::block::state_flags::is_solid(state)
                 && let Some(uv) = assets.models.particle_sprite(state)

@@ -10,6 +10,7 @@ use melon_core::math::angle;
 /// `CubeDeformation(-0.5)`: every ball is a pixel smaller than its box.
 const SHRINK: f32 = -0.5;
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -50,6 +51,7 @@ pub struct SnowGolemParts {
 }
 
 impl SnowGolemParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -60,6 +62,7 @@ impl SnowGolemParts {
     }
 
     /// The head, which wears the pumpkin.
+    #[must_use]
     pub fn head(&self) -> PartId {
         self.head
     }

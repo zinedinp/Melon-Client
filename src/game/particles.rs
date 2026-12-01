@@ -17,6 +17,7 @@ use melon_world::particle::mesh::View;
 use melon_world::particle::server::{LevelParticles, entity_event, level_event};
 use melon_world::particle::{EntityBox, Kind, ParticleEngine, Spawn, World};
 use melon_world::player::PlayerState;
+use miraculix::cast::Cast;
 
 /// A level event 2001 for a block this client broke itself within this many ticks is its own.
 const OWN_BREAK_TICKS: u64 = 20;
@@ -86,7 +87,7 @@ fn entity_box(entities: &Entities, player: &PlayerState, own: i32, id: i32) -> O
             pos: player.feet(),
             prev: player.feet(),
             width: 0.6,
-            height: player.box_height() as f32,
+            height: player.box_height().nearest_as::<f32>(),
             vel: player.velocity(),
             name: "player",
             yaw: super::minecraft_yaw(player.yaw()),
@@ -307,9 +308,9 @@ impl InWorld {
         let spectator = self.game_mode.current.is_spectator();
         if self.player.sprinting() && !in_water && !spectator && !self.keys.sneak {
             let on = [
-                feet.x.floor() as i32,
-                (feet.y - 0.2).floor() as i32,
-                feet.z.floor() as i32,
+                feet.x.floor().saturating_as::<i32>(),
+                (feet.y - 0.2).floor().saturating_as::<i32>(),
+                feet.z.floor().saturating_as::<i32>(),
             ];
             let state = self.level.block_state(on[0], on[1], on[2]).unwrap_or(0);
             own::sprint_dust(feet, 0.6, vel, (on, state), rng, &mut out);

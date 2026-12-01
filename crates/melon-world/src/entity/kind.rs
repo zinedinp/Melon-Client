@@ -285,6 +285,7 @@ impl Look {
 
 impl EntityKind {
     /// Drawn as one block's model: a falling block, primed TNT.
+    #[must_use]
     pub fn is_block(self) -> bool {
         matches!(self, Self::FallingBlock | Self::PrimedTnt)
     }
@@ -295,6 +296,7 @@ impl EntityKind {
     }
 
     /// The renderer's fixed values for this kind.
+    #[must_use]
     pub const fn look(self) -> Look {
         match self {
             Self::Pig | Self::Cow | Self::Mooshroom | Self::Sheep => Look::new(0.7),
@@ -403,6 +405,7 @@ impl EntityKind {
         }
     }
 
+    #[must_use]
     pub fn of(ty: &EntityType) -> Self {
         if ty.boat.is_some() {
             return Self::Boat;
@@ -549,16 +552,19 @@ impl EntityKind {
     }
 
     /// An item frame, glowing or not.
+    #[must_use]
     pub fn is_item_frame(self) -> bool {
         matches!(self, Self::ItemFrame | Self::GlowItemFrame)
     }
 
     /// An `Avatar`: drawn by the `AvatarRenderer`, a player or a mannequin.
+    #[must_use]
     pub fn is_avatar(self) -> bool {
         matches!(self, Self::Player | Self::Mannequin)
     }
 
     /// A `Display` entity.
+    #[must_use]
     pub fn is_display(self) -> bool {
         matches!(
             self,
@@ -614,6 +620,7 @@ impl EntityKind {
     }
 
     /// Drawn as a camera-facing sprite or item, not a model.
+    #[must_use]
     pub fn is_sprite(self) -> bool {
         matches!(
             self,
@@ -631,6 +638,7 @@ impl EntityKind {
     /// `can_equip_saddle` and `can_wear_horse_armor` tags; a llama's carpet
     /// takes the armor slot. Tameness and age are not tracked, so the slots
     /// show whatever `canUseSlot` says.
+    #[must_use]
     pub fn mount_slots(self) -> Option<(bool, bool)> {
         match self {
             Self::Horse | Self::ZombieHorse | Self::Nautilus | Self::ZombieNautilus => {
@@ -753,6 +761,7 @@ impl EntityKind {
     }
 
     /// Drawn with `AbstractEquineModel`.
+    #[must_use]
     pub fn is_equine(self) -> bool {
         matches!(
             self,
@@ -770,6 +779,7 @@ impl EntityKind {
     }
 
     /// Drawn with `SkeletonModel`, which holds a bow.
+    #[must_use]
     pub fn is_skeleton(self) -> bool {
         matches!(
             self,

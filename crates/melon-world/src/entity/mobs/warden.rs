@@ -42,6 +42,7 @@ pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::WARDEN_SONIC_BOOM, SONIC),
 ];
 
+#[must_use]
 pub fn texture() -> &'static str {
     "minecraft:entity/warden/warden"
 }
@@ -62,6 +63,7 @@ pub(crate) fn pulsating_spots_2_texture() -> &'static str {
     "minecraft:entity/warden/warden_pulsating_spots_2"
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child("bone", vec![], Pose::offset(0.0, 24.0, 0.0));
@@ -151,6 +153,7 @@ pub struct WardenParts {
 }
 
 impl WardenParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),
@@ -268,6 +271,7 @@ impl WardenClock {
     }
 
     /// `getHeartAnimation`.
+    #[must_use]
     pub fn heart(&self, partial: f32) -> f32 {
         lerp(partial, self.heart) / 10.0
     }
@@ -279,7 +283,9 @@ fn lerp(partial: f32, (old, now): (i32, i32)) -> f32 {
 
 /// `getHeartBeatDelay`: 40 ticks, down to 10 at `AngerLevel.ANGRY` (80).
 fn heart_beat_delay(anger: i32) -> i32 {
-    40 - ((anger.nearest_as::<f32>() / 80.0).clamp(0.0, 1.0) * 30.0).floor() as i32
+    40 - ((anger.nearest_as::<f32>() / 80.0).clamp(0.0, 1.0) * 30.0)
+        .floor()
+        .saturating_as::<i32>()
 }
 
 /// `WardenModel.createTendrilsLayer`.
@@ -288,6 +294,7 @@ pub(crate) fn tendrils() -> LayerDefinition {
 }
 
 /// `WardenModel.createHeartLayer`.
+#[must_use]
 pub fn heart() -> LayerDefinition {
     only(&["body"])
 }
@@ -399,21 +406,32 @@ mod tests {
     #[test]
     fn the_layer_models_keep_only_their_boxes() {
         let tendrils = Model::bake(&tendrils());
-        assert!(tendrils.part_vertices(tendrils.part("body")).is_empty());
-        assert!(
-            !tendrils
-                .part_vertices(tendrils.part("left_tendril"))
-                .is_empty()
+        assert_eq!(
+            tendrils.part_vertices(tendrils.part("body")),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
+        assert_ne!(
+            tendrils.part_vertices(tendrils.part("left_tendril")),
+            [] as [crate::mesh::WorldVertex; 0]
         );
         let spots = Model::bake(&pulsating_spots());
-        assert!(!spots.part_vertices(spots.part("head")).is_empty());
-        assert!(!spots.part_vertices(spots.part("body")).is_empty());
-        assert!(spots.part_vertices(spots.part("left_tendril")).is_empty());
+        assert_ne!(
+            spots.part_vertices(spots.part("head")),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
+        assert_ne!(
+            spots.part_vertices(spots.part("body")),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
+        assert_eq!(
+            spots.part_vertices(spots.part("left_tendril")),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
     }
 
     #[test]
     fn the_spots_pulse_in_turn_and_never_together() {
-        for age in (0..400).map(|t| t as f32 * 0.5) {
+        for age in (0..400).map(|t| t.nearest_as::<f32>() * 0.5) {
             let (one, two) = (spots_alpha(age, 0.0), spots_alpha(age, PI));
             assert!(one <= 0.25 && two <= 0.25);
             assert!(one == 0.0 || two == 0.0, "{age}: {one} {two}");

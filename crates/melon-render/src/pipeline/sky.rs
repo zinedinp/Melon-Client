@@ -5,6 +5,7 @@ use ash::vk;
 use majestix_vk::Spirv;
 
 use super::{Pass, PipelineDesc, depth_disabled};
+use miraculix::cast::Cast;
 
 const VERT_SPV: Spirv = melon_base::built_shader!("sky.vert");
 const FRAG_SPV: Spirv = melon_base::built_shader!("sky.frag");
@@ -86,7 +87,7 @@ pub(crate) fn create(
         frag: &FRAG_SPV,
         push_constant_size: PUSH_CONSTANT_SIZE,
         push_stages: vk::ShaderStageFlags::VERTEX,
-        vertex_stride: std::mem::size_of::<Vertex>() as u32,
+        vertex_stride: (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
         attributes: &[(vk::Format::R32G32B32_SFLOAT, 0)],
         instance: None,
         used_locations: None,

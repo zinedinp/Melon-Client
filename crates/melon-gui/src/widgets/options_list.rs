@@ -7,6 +7,7 @@ use crate::widgets::slider::Slider;
 use crate::widgets::{Rect, Ui, Widget};
 use melon_assets::i18n::Lang;
 use melon_settings::options::Config;
+use miraculix::cast::Cast;
 
 /// `OptionsList`'s `itemHeight`.
 const ROW_H: f32 = 25.0;
@@ -152,15 +153,12 @@ impl<O: OptionEntry> OptionsList<O> {
             .flat_map(|section| section.options.iter().copied())
             .map(|option| {
                 let width = if option.wide() { WIDE_W } else { BUTTON_W };
-                let control = match option.slider(config) {
-                    Some((steps, step)) => {
-                        Control::Slider(Slider::new(steps, step, width, BUTTON_H))
-                    }
-                    None => {
-                        let mut button = Button::sized("", width, BUTTON_H);
-                        button.enabled = option.enabled();
-                        Control::Button(button)
-                    }
+                let control = if let Some((steps, step)) = option.slider(config) {
+                    Control::Slider(Slider::new(steps, step, width, BUTTON_H))
+                } else {
+                    let mut button = Button::sized("", width, BUTTON_H);
+                    button.enabled = option.enabled();
+                    Control::Button(button)
                 };
                 (option, control)
             })
@@ -185,7 +183,7 @@ impl<O: OptionEntry> OptionsList<O> {
             if section.header.is_some() {
                 height += header_gap(height) + HEADER_H;
             }
-            height += section_layout(section.options).1 as f32 * ROW_H;
+            height += section_layout(section.options).1.nearest_as::<f32>() * ROW_H;
         }
         height + ENTRY_PAD * 2.0
     }
@@ -220,10 +218,10 @@ impl<O: OptionEntry> OptionsList<O> {
             for (r, column) in cells {
                 let (_, control) = controls.next().expect("one control per option");
                 let x = if column == 0 { left } else { right };
-                let row_y = start + y + r as f32 * ROW_H + ENTRY_PAD;
+                let row_y = start + y + r.nearest_as::<f32>() * ROW_H + ENTRY_PAD;
                 control.widget_mut().set_position(x, row_y);
             }
-            y += rows as f32 * ROW_H;
+            y += rows.nearest_as::<f32>() * ROW_H;
         }
     }
 

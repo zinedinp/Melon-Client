@@ -188,9 +188,7 @@ fn load(
         Some(Format::Aperture) => anyhow::bail!("Aperture packs can't be loaded yet"),
         None => anyhow::bail!("no shader programs found"),
     }
-    let values = std::fs::read_to_string(values_file)
-        .map(|t| read_values(&t))
-        .unwrap_or_default();
+    let values = std::fs::read_to_string(values_file).map_or_default(|t| read_values(&t));
     let geometry = melon_render::pack_geometry();
     let (hash, key) = (
         cache::pack_hash(&pack.source),

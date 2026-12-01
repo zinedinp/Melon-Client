@@ -19,7 +19,7 @@ struct Kept {
 
 #[derive(Default)]
 pub struct PoseCache {
-    /// Entity ids are small server counters: no need for SipHash.
+    /// Entity ids are small server counters: no need for `SipHash`.
     by_entity: HashMap<i32, Kept, ChunkHash>,
     /// Lookups this frame that reused the matrices.
     reused: usize,
@@ -55,6 +55,7 @@ impl PoseCache {
     }
 
     /// How many of this frame's lookups reused last frame's matrices.
+    #[must_use]
     pub fn reused(&self) -> usize {
         self.reused
     }

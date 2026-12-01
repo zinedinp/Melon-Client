@@ -1,6 +1,9 @@
 //! How the renderer places a mob.
 
-use super::*;
+use super::{
+    ClientEntity, EntityKind, LivingRenderState, Placement, Vec3, creeper, fish, fox, golem,
+    phantom, projectile, sulfur_cube, wither,
+};
 use miraculix::cast::Cast;
 
 /// How the renderer places the model.
@@ -94,6 +97,7 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
 pub(crate) const HURT_OVERLAY: f32 = 1.0 - 178.0 / 255.0;
 
 /// `hasRedOverlay`: the overlay of a body that is hurt or dying.
+#[must_use]
 pub const fn hurt_overlay(hurt: bool) -> f32 {
     if hurt { HURT_OVERLAY } else { 0.0 }
 }

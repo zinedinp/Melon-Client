@@ -258,6 +258,7 @@ impl Level {
     }
 
     /// The biome colour `kind` faces get at a block, as the terrain's mesher picks it.
+    #[must_use]
     pub fn tint_at(&self, kind: crate::block_tint::TintKind, pos: [i32; 3]) -> [u8; 3] {
         self.tints
             .sampler(|qx, qy, qz| self.biome_at(qx * 4, qy * 4, qz * 4).unwrap_or(0))
@@ -328,16 +329,19 @@ impl Level {
     }
 
     /// For F3.
+    #[must_use]
     pub fn mesh_stats(&self) -> MeshStats {
         self.meshing.stats()
     }
 
     /// Changes whenever what the occlusion walk sees could have changed.
+    #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// Where the world starts and how many sections it has from there.
+    #[must_use]
     pub fn height(&self) -> (i32, i32) {
         (
             self.height.min_y,
@@ -346,16 +350,19 @@ impl Level {
     }
 
     /// The dimension's height.
+    #[must_use]
     pub fn world_height(&self) -> Height {
         self.height
     }
 
     /// Whether the dimension has sky light (`DimensionType.hasSkyLight`).
+    #[must_use]
     pub fn has_skylight(&self) -> bool {
         self.has_skylight
     }
 
     /// The occlusion walk ([`occlusion::walk`]) from section `camera` out to the view distance.
+    #[must_use]
     pub fn occlusion_job(
         &self,
         camera: SectionPos,
@@ -376,6 +383,7 @@ impl Level {
     }
 
     /// [`Self::occlusion_job`], run here and now.
+    #[must_use]
     pub fn occlusion_walk(
         &self,
         camera: SectionPos,
@@ -385,6 +393,7 @@ impl Level {
         self.occlusion_job(camera, view_distance, eye).run()
     }
 
+    #[must_use]
     pub fn section_state(&self, (x, y, z): SectionPos) -> SectionState {
         let Some(loaded) = self.chunks.get(&(x, z)) else {
             return SectionState::Missing;
@@ -424,6 +433,7 @@ impl Level {
     }
 
     /// The profile of the player head at `pos`, if it names one.
+    #[must_use]
     pub fn head_profile(&self, [x, y, z]: [i32; 3]) -> Option<&HeadProfile> {
         let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
         loaded
@@ -449,17 +459,20 @@ impl Level {
             .flat_map(|loaded| loaded.block_entities.iter().copied())
     }
 
+    #[must_use]
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
 
     /// Whether the chunk holding world column `(x, z)` has arrived.
+    #[must_use]
     pub fn is_loaded_at(&self, x: i32, z: i32) -> bool {
         self.chunks
             .contains_key(&(section_coord(x), section_coord(z)))
     }
 
     /// The block-state ID at a world position.
+    #[must_use]
     pub fn block_state(&self, x: i32, y: i32, z: i32) -> Option<u16> {
         let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
         let Some(section) = usize::try_from(section_coord(y - self.height.min_y))
@@ -472,6 +485,7 @@ impl Level {
     }
 
     /// `ClientLevel.getBiome`.
+    #[must_use]
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
         let own = self.biome_at(x, y, z)?;
         let Some(seed) = self.tints.zoom_seed() else {
@@ -483,12 +497,14 @@ impl Level {
     }
 
     /// The registry index of the biome stored for a world position's 4×4×4 cell.
+    #[must_use]
     pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
         let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
         Some(loaded.chunk.biomes.at(x, y - self.height.min_y, z))
     }
 
     /// Approximate `Heightmap.Types.MOTION_BLOCKING`.
+    #[must_use]
     pub fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
         let (min_y, sections) = self.height();
         let Some(loaded) = self.chunks.get(&(section_coord(x), section_coord(z))) else {
@@ -518,6 +534,7 @@ impl Level {
     /// light kept and blocks in it, `"1"` light kept only, `"2"` neither.
     /// Melon keeps no light for a section that is dark all through, so a
     /// dark section reads as empty where vanilla keeps its zeros.
+    #[must_use]
     pub fn light_section_type(&self, sky: bool, (x, y, z): (i32, i32, i32)) -> &'static str {
         let Some(loaded) = self.chunks.get(&(x, z)) else {
             return "2";
@@ -546,6 +563,7 @@ impl Level {
     }
 
     /// Block and sky light at a world position, `(0, 0)` if the column isn't loaded.
+    #[must_use]
     pub fn light_at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
         self.chunks
             .get(&(section_coord(x), section_coord(z)))
@@ -585,6 +603,7 @@ pub enum ChunkBuilder {
 
 impl ChunkBuilder {
     /// `LEGACY_CODEC`'s `ByIdMap.continuous(..., WRAP)`.
+    #[must_use]
     pub fn from_id(id: i64) -> Self {
         match id.rem_euclid(3) {
             1 => Self::PlayerAffected,
@@ -593,6 +612,7 @@ impl ChunkBuilder {
         }
     }
 
+    #[must_use]
     pub fn key(self) -> &'static str {
         match self {
             Self::None => "options.prioritizeChunkUpdates.none",
@@ -601,6 +621,7 @@ impl ChunkBuilder {
         }
     }
 
+    #[must_use]
     pub fn tooltip(self) -> &'static str {
         match self {
             Self::None => "options.prioritizeChunkUpdates.none.tooltip",
@@ -657,7 +678,7 @@ mod tests {
         assert_eq!(level.block_entities().collect::<Vec<_>>(), vec![[1, 64, 2]]);
         level.insert(column(0, 0));
         assert_eq!(level.block_entities().count(), 0);
-        assert!(level.furnished.is_empty());
+        assert_eq!(level.furnished, [] as [(i32, i32); 0]);
     }
 
     #[test]

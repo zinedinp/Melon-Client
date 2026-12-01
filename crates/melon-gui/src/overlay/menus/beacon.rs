@@ -10,6 +10,7 @@ use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{ChatExit, OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
 use melon_world::inventory::OpenContainer;
+use miraculix::cast::Cast;
 
 /// `BeaconMenu`'s `ContainerData` indices.
 const LEVELS: usize = 0;
@@ -129,22 +130,23 @@ impl BeaconScreen {
     fn buttons(&self) -> Vec<Button> {
         let mut buttons = Vec::new();
         for (tier, effects) in TIERS.iter().enumerate().take(3) {
-            let total = effects.len() as f32 * 22.0 + (effects.len() as f32 - 1.0) * 2.0;
+            let total = effects.len().nearest_as::<f32>() * 22.0
+                + (effects.len().nearest_as::<f32>() - 1.0) * 2.0;
             for (c, &effect) in effects.iter().enumerate() {
                 buttons.push(Button {
                     action: Action::Power {
                         effect,
                         primary: true,
                     },
-                    x: 76.0 + c as f32 * 24.0 - (total / 2.0).floor(),
-                    y: 22.0 + tier as f32 * 25.0,
+                    x: 76.0 + c.nearest_as::<f32>() * 24.0 - (total / 2.0).floor(),
+                    y: 22.0 + tier.nearest_as::<f32>() * 25.0,
                     tier,
                 });
             }
         }
         let count = TIERS[3].len() + 1;
-        let total = count as f32 * 22.0 + (count as f32 - 1.0) * 2.0;
-        let x = |c: usize| 167.0 + c as f32 * 24.0 - (total / 2.0).floor();
+        let total = count.nearest_as::<f32>() * 22.0 + (count.nearest_as::<f32>() - 1.0) * 2.0;
+        let x = |c: usize| 167.0 + c.nearest_as::<f32>() * 24.0 - (total / 2.0).floor();
         for (c, &effect) in TIERS[3].iter().enumerate() {
             buttons.push(Button {
                 action: Action::Power {
@@ -182,7 +184,7 @@ impl BeaconScreen {
     fn is_active(&self, button: &Button, menu: &OpenContainer) -> bool {
         match button.action {
             Action::Power { .. } | Action::Upgrade { .. } => {
-                button.tier < menu.data(LEVELS).max(0) as usize
+                button.tier < menu.data(LEVELS).max(0).wrapping_as::<usize>()
             }
             Action::Confirm => !menu.slots[0].is_empty() && self.primary.is_some(),
             Action::Cancel => true,

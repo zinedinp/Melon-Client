@@ -1,6 +1,6 @@
 //! Creatures and combat: hearts, villagers' moods, crits and sweeps.
 
-use super::*;
+use super::{Behavior, Cx, DVec3, Glow, JavaRandom, Kind, P, Particle, SizeCurve};
 use miraculix::cast::Cast;
 
 /// `Heart`.

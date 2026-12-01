@@ -33,19 +33,23 @@ pub struct Rect {
 }
 
 impl Rect {
+    #[must_use]
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
 
     /// `AbstractWidget.isMouseOver`: the right and bottom edges are outside.
+    #[must_use]
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 
+    #[must_use]
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
 
+    #[must_use]
     pub fn bottom(&self) -> f32 {
         self.y + self.h
     }
@@ -60,6 +64,7 @@ pub enum Label {
 
 impl Label {
     /// The text in the current language.
+    #[must_use]
     pub fn resolve<'a>(&'a self, lang: &'a Lang) -> &'a str {
         match self {
             Label::Key(key) => lang.get(key),
@@ -118,24 +123,29 @@ impl<'a> Ui<'a> {
     }
 
     /// With items drawn by `painter`.
+    #[must_use]
     pub fn with_items(mut self, painter: crate::hud::item_slot::ItemPainter<'a>) -> Self {
         self.items = Some(painter);
         self
     }
 
+    #[must_use]
     pub fn font(&self) -> &'a Font {
         &self.assets.font
     }
 
+    #[must_use]
     pub fn pages(&self) -> &'a [TextureId] {
         &self.assets.font_textures
     }
 
     /// The text for a translation key.
+    #[must_use]
     pub fn tr(&self, key: &'static str) -> &'a str {
         self.lang.get(key)
     }
 
+    #[must_use]
     pub fn text_width(&self, text: &str) -> f32 {
         self.assets.font.text_width(text)
     }

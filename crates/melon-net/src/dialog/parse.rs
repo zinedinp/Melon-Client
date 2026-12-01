@@ -183,7 +183,7 @@ fn input(value: &Value) -> Option<Input> {
                             i32::try_from(n.as_i64()?)
                                 .ok()
                                 .filter(|&n| n > 0)
-                                .map(miraculix::cast::Cast::wrapping_as::<u32>)
+                                .map(Cast::wrapping_as::<u32>)
                         })
                         .ok()?,
                         height: optional(m, "height", |n| {

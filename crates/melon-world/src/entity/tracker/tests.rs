@@ -1,5 +1,6 @@
 use super::*;
 use crate::entity::wire::DataValue;
+use miraculix::cast::Cast;
 
 fn add(id: i32, kind: &EntityType, pos: [f64; 3]) -> EntityPacket {
     EntityPacket::Add(AddEntity {
@@ -474,7 +475,7 @@ fn hurt_and_death_show_and_time_out() {
         entities.tick(true);
     }
     let state = entities.get(3).unwrap().living_state(0.0);
-    assert_eq!(state.death_time, DEATH_DURATION as f32);
+    assert_eq!(state.death_time, DEATH_DURATION.nearest_as::<f32>());
     assert!(state.hurt);
 }
 

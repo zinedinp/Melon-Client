@@ -21,6 +21,7 @@ pub enum PlayerModelType {
 
 impl PlayerModelType {
     /// The skin folder's name, `entity/player/<this>/`.
+    #[must_use]
     pub fn folder(self) -> &'static str {
         match self {
             Self::Wide => "wide",
@@ -55,14 +56,16 @@ pub const DEFAULT_SKINS: [(&str, PlayerModelType); 18] = {
 };
 
 /// `DefaultPlayerSkin.get(UUID)`.
+#[must_use]
 pub fn default_skin(uuid: uuid::Uuid) -> usize {
     let (high, low) = uuid.as_u64_pair();
     let both = high ^ low;
-    let hash = ((both >> 32) as u32 ^ both.wrapping_as::<u32>()) as i32;
+    let hash = ((both >> 32) as u32 ^ both.wrapping_as::<u32>()).wrapping_as::<i32>();
     hash.rem_euclid(DEFAULT_SKINS.len().wrapping_as::<i32>()) as usize
 }
 
 /// The texture of default skin `index`, as an asset id.
+#[must_use]
 pub fn default_skin_texture(index: usize) -> String {
     let (name, model) = DEFAULT_SKINS[index];
     format!("minecraft:entity/player/{}/{name}.png", model.folder())
@@ -163,6 +166,7 @@ impl PlayerModelPart {
     ];
 
     /// `getId`: `options.txt`'s `modelPart_<id>`.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Cape => "cape",
@@ -176,6 +180,7 @@ impl PlayerModelPart {
     }
 
     /// `getName`'s translation key.
+    #[must_use]
     pub fn caption_key(self) -> &'static str {
         match self {
             Self::Cape => "options.modelPart.cape",
@@ -188,6 +193,7 @@ impl PlayerModelPart {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|part| part.id() == id)
     }
@@ -212,10 +218,12 @@ impl ShownParts {
         Self(mask & 0x7f)
     }
 
+    #[must_use]
     pub fn mask(self) -> u8 {
         self.0
     }
 
+    #[must_use]
     pub fn shows(self, part: PlayerModelPart) -> bool {
         self.0 & part.mask() != 0
     }
@@ -252,6 +260,7 @@ pub struct AvatarRenderState {
 
 impl AvatarRenderState {
     /// `AvatarRenderer.isEntityUpsideDown`.
+    #[must_use]
     pub fn wants_upside_down(name: &str, shown: ShownParts) -> bool {
         shown.shows(PlayerModelPart::Cape) && Magic::of(name) == Magic::UpsideDown
     }
@@ -273,6 +282,7 @@ pub enum Arm {
 }
 
 impl Arm {
+    #[must_use]
     pub fn opposite(self) -> Self {
         match self {
             Self::Right => Self::Left,
@@ -281,6 +291,7 @@ impl Arm {
     }
 
     /// `getSerializedName`, as `options.txt` stores it.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Right => "right",
@@ -288,6 +299,7 @@ impl Arm {
         }
     }
 
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "right" => Some(Self::Right),
@@ -297,6 +309,7 @@ impl Arm {
     }
 
     /// `caption`'s translation key.
+    #[must_use]
     pub fn caption_key(self) -> &'static str {
         match self {
             Self::Right => "options.mainHand.right",
@@ -305,6 +318,7 @@ impl Arm {
     }
 
     /// The id `ClientInformation` sends: 0 left, 1 right.
+    #[must_use]
     pub fn network_id(self) -> i32 {
         match self {
             Self::Left => 0,
@@ -327,6 +341,7 @@ pub struct PlayerModel {
 }
 
 impl PlayerModel {
+    #[must_use]
     pub fn new(kind: PlayerModelType) -> Self {
         let model = Model::bake(&create_layer(kind));
         Self {
@@ -342,6 +357,7 @@ impl PlayerModel {
     }
 
     /// `PlayerModel.setupAnim`: a fresh pose for `state`.
+    #[must_use]
     pub fn pose(&self, state: &AvatarRenderState) -> ModelPose {
         let mut pose = self.model.initial_pose();
         let h = &self.humanoid;
@@ -365,6 +381,7 @@ impl PlayerModel {
     }
 
     /// From model pixels to the world.
+    #[must_use]
     pub fn root_transform(state: &AvatarRenderState) -> Mat4 {
         let crouch = if state.humanoid.crouching {
             -2.0 / 16.0
@@ -391,6 +408,7 @@ impl PlayerModel {
     }
 
     /// The skin's outer layer (`PlayerModelPart`s except the cape).
+    #[must_use]
     pub fn overlay_parts(&self) -> [PartId; 6] {
         [
             self.humanoid.hat,
@@ -402,11 +420,13 @@ impl PlayerModel {
         ]
     }
 
+    #[must_use]
     pub fn arm(&self, arm: Arm) -> PartId {
         self.humanoid.arm(arm)
     }
 
     /// `PlayerModel.translateToHand`.
+    #[must_use]
     pub fn hand_transform(&self, pose: &ModelPose, arm: Arm, root: Mat4) -> Mat4 {
         let outward = match self.kind {
             PlayerModelType::Slim => 0.5,
@@ -416,6 +436,7 @@ impl PlayerModel {
     }
 
     /// `AvatarRenderer.renderHand`.
+    #[must_use]
     pub fn first_person_arm_pose(&self, arm: Arm, sleeve: bool) -> ModelPose {
         let mut pose = self.model.initial_pose();
         pose[self.left_sleeve].visible = sleeve;
@@ -430,6 +451,7 @@ impl PlayerModel {
 }
 
 /// `ItemInHandLayer.submitArmWithItem` from the hand.
+#[must_use]
 pub fn item_in_hand(hand: Mat4, arm: Arm) -> Mat4 {
     let side = match arm {
         Arm::Right => 1.0,

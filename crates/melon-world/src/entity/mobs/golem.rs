@@ -34,6 +34,7 @@ pub(crate) fn crackiness(health: f32, max_health: f32) -> Option<&'static str> {
 /// The block it offers (`IronGolemFlowerLayer`).
 pub const FLOWER_MODEL: &str = "minecraft:block/poppy";
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -97,10 +98,12 @@ pub struct GolemParts {
 
 impl GolemParts {
     /// The arm that holds the flower (`getFlowerHoldingArm`).
+    #[must_use]
     pub fn flower_arm(&self) -> PartId {
         self.right_arm
     }
 
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -118,6 +121,7 @@ pub(crate) fn triangle_wave(index: f32, period: f32) -> f32 {
 }
 
 /// `IronGolemRenderer.setupRotations`.
+#[must_use]
 pub fn roll(walk_position: f32, walk_speed: f32) -> f32 {
     if walk_speed < 0.01 {
         0.0

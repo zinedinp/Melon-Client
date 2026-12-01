@@ -17,6 +17,7 @@ use melon_assets::assets::packs;
 /// Every sprite name (`namespace:path`) the item atlas packs. Each is read
 /// through [`melon_assets::assets::texture_image`], which finds the file behind a
 /// prefixed or paletted name.
+#[must_use]
 pub fn texture_ids(assets_root: &Path) -> Vec<String> {
     let stack = packs::active();
     let mut ids: BTreeSet<String> = atlas_sources::sprites(&stack, assets_root, "items", &[])
@@ -41,6 +42,7 @@ pub fn texture_ids(assets_root: &Path) -> Vec<String> {
 }
 
 /// `namespace:path`, `minecraft` when none is given.
+#[must_use]
 pub fn canonical(id: &str) -> String {
     atlas_sources::canonical(id)
 }

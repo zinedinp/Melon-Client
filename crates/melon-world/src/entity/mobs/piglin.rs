@@ -62,6 +62,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `BabyPiglinModel.createBodyLayer`.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -124,6 +125,7 @@ pub struct PiglinParts {
 }
 
 impl PiglinParts {
+    #[must_use]
     pub fn find(model: &Model, baby: bool) -> Self {
         Self {
             humanoid: HumanoidParts::find(model),
@@ -282,7 +284,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
             plain(M::Piglin, "minecraft:entity/piglin/piglin")
         }),
         EntityKind::PiglinBrute => {
-            out.push(plain(M::Piglin, "minecraft:entity/piglin/piglin_brute"))
+            out.push(plain(M::Piglin, "minecraft:entity/piglin/piglin_brute"));
         }
         EntityKind::ZombifiedPiglin => out.push(if baby {
             plain(

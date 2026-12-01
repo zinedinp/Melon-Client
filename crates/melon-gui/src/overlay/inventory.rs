@@ -23,6 +23,7 @@ use melon_core::math::argb;
 use melon_render::Renderer;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{self, Inventory};
+use miraculix::cast::Cast;
 
 const IMAGE_WIDTH: f32 = 176.0;
 const IMAGE_HEIGHT: f32 = 166.0;
@@ -158,6 +159,7 @@ pub struct InventoryOverlay {
 }
 
 impl InventoryOverlay {
+    #[must_use]
     pub fn new(lang: &Lang, width: f32, height: f32) -> Self {
         let mut screen = Self {
             layout: InventoryLayout {
@@ -309,7 +311,8 @@ impl Overlay for InventoryOverlay {
     }
 
     fn refresh_lang(&mut self, lang: &Lang) {
-        self.layout.title = lang.get("container.crafting").to_owned();
+        lang.get("container.crafting")
+            .clone_into(&mut self.layout.title);
     }
 
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
@@ -540,7 +543,7 @@ pub(crate) fn draw_carried(
         Some(drag) => {
             let remaining = container_input::drag_remainder(drag, carried, slot_item);
             if remaining > 0 {
-                let shown = carried.copy_with_count(remaining as u8);
+                let shown = carried.copy_with_count(remaining.wrapping_as::<u8>());
                 painter.stack(draw_list, &shown, mx - 8.0, my - 8.0);
             }
         }
@@ -556,7 +559,7 @@ mod tests {
     fn the_survival_inventory_has_every_menu_slot_inside_its_panel() {
         let layout = survival_layout();
         assert_eq!(layout.len(), inventory::SLOT_COUNT);
-        assert!(layout.slots_outside_panel().is_empty());
+        assert_eq!(layout.slots_outside_panel(), [] as [usize; 0]);
         assert_eq!(
             layout.slot_position(inventory::RESULT_SLOT),
             Some((154.0, 28.0))

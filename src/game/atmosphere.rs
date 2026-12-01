@@ -131,11 +131,10 @@ impl InWorld {
             {
                 let height = |x, z| level.motion_blocking_height(x, z);
                 let precipitation = |x, y, z| {
-                    level
-                        .biome(x, y, z)
-                        .and_then(|id| biomes.biome(id))
-                        .map(|biome| biome.precipitation())
-                        .unwrap_or(weather::Precipitation::None)
+                    level.biome(x, y, z).and_then(|id| biomes.biome(id)).map_or(
+                        weather::Precipitation::None,
+                        melon_world::biome::Biome::precipitation,
+                    )
                 };
                 let light = |x, y, z| level.light_at(x, y, z);
                 let prepared = weather::prepare(&WeatherQuery {

@@ -115,6 +115,7 @@ pub(crate) fn clip_entities(
 
 impl BlockHit {
     /// The neighbouring cell `face` points into.
+    #[must_use]
     pub fn neighbour(&self) -> [i32; 3] {
         let [x, y, z] = self.pos;
         match self.face {
@@ -129,6 +130,7 @@ impl BlockHit {
     }
 
     /// Hit point relative to the block, for `USE_ITEM_ON`'s cursor.
+    #[must_use]
     pub fn cursor(&self) -> [f32; 3] {
         [
             (self.location.x - f64::from(self.pos[0])).nearest_as::<f32>(),
@@ -139,12 +141,14 @@ impl BlockHit {
 }
 
 /// `BlockGetter.clip` with `ClipContext.Block.OUTLINE` and no fluid clip.
+#[must_use]
 pub fn clip_blocks(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
     clip_blocks_where(level, start, end, |_| true, false)
 }
 
 /// `BlockGetter.clip` with `ClipContext.Fluid.ANY`: a fluid's own shape
 /// (`FluidState.getShape`) stops the ray as well as the block's outline.
+#[must_use]
 pub fn clip_blocks_and_fluids(level: &Level, start: DVec3, end: DVec3) -> Option<BlockHit> {
     clip_blocks_where(level, start, end, |_| true, true)
 }

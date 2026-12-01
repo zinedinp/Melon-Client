@@ -1,7 +1,12 @@
 //! `CommandSuggestions`.
 
-use super::*;
+use super::{
+    ARGUMENT_COLORS, ChatInput, ChatSettings, CommandTree, Lang, OverlayAction, OverlayContext,
+    SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText, Suggestions, TextStyle, colors,
+    command_suggestions,
+};
 use melon_settings::options::ChatToggle;
+use miraculix::cast::Cast;
 
 /// What completing a command draws on.
 pub(super) struct Completer<'a> {
@@ -49,7 +54,7 @@ impl ChatInput {
         }
         let tree = completer.tree;
         let parse = tree.complete(&value[1..]);
-        let char_at = |byte: usize| value[..1 + byte].chars().count();
+        let char_at = |byte: usize| value[..=byte].chars().count();
         let mut colors = vec![colors::GRAY; value.chars().count()];
         let mut next = 0;
         for span in &parse.spans {
@@ -127,7 +132,7 @@ impl ChatInput {
         }
         let completion = completer.tree.complete(&text[1..]);
         let word = &text[1 + completion.start..];
-        let start = text[..1 + completion.start].chars().count();
+        let start = text[..=completion.start].chars().count();
         let mut matches: Vec<(String, Option<StyledText>)> =
             completion.literals.into_iter().map(|m| (m, None)).collect();
         let mut ask_server = false;
@@ -144,7 +149,7 @@ impl ChatInput {
         }
         matches.sort_by_cached_key(|(m, _)| m.to_lowercase());
         matches.dedup_by(|a, b| a.0 == b.0);
-        if !matches.is_empty() && !(matches.len() == 1 && matches[0].0 == word && !forced) {
+        if !(matches.is_empty() || matches.len() == 1 && matches[0].0 == word && !forced) {
             self.suggestions = Some(SuggestionList {
                 original: self.value(),
                 start,
@@ -239,8 +244,9 @@ impl ChatInput {
 
     pub(super) fn cycle(&mut self, step: isize) {
         if let Some(list) = &mut self.suggestions {
-            let count = list.matches.len() as isize;
-            list.selected = (list.selected as isize + step).rem_euclid(count) as usize;
+            let count = list.matches.len().wrapping_as::<isize>();
+            list.selected =
+                (list.selected.wrapping_as::<isize>() + step).rem_euclid(count) as usize;
             if list.selected < list.offset {
                 list.offset = list.selected;
             } else if list.selected >= list.offset + SUGGESTION_LINES {

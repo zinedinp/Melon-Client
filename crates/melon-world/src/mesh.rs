@@ -8,6 +8,7 @@ use numerobis::elem::Pod;
 pub const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 /// Whether a sorted mesh of `vertices` takes `u32` indices, not `u16`s.
+#[must_use]
 pub fn wide_indices(vertices: u32) -> bool {
     vertices > 1 << 16
 }
@@ -37,6 +38,7 @@ pub fn quad_index_list(
 
 /// The quads [`quad_index_list`] put in `list`, in its order.
 #[cfg(any(test, feature = "test-support"))]
+#[must_use]
 pub fn quads_of_index_list(list: &[u32], vertices: u32) -> Vec<u32> {
     let (step, mask) = if wide_indices(vertices) {
         (6, u32::MAX)
@@ -64,6 +66,7 @@ impl CornerLight {
     pub(crate) const AO_ONE: u8 = 60;
 
     /// Whole light levels `0..=15`, no occlusion: flat lighting.
+    #[must_use]
     pub fn flat(block: u8, sky: u8) -> Self {
         Self {
             block: block.min(15) * Self::STEPS_PER_LEVEL,
@@ -92,6 +95,7 @@ impl TerrainQuad {
 
     /// `index` into the quad table; `pos` chunk-local x, z (`0..16`) and y.
     #[inline]
+    #[must_use]
     pub fn new(index: u32, [x, y, z]: [u32; 3], corners: [CornerLight; 4], offset: u16) -> Self {
         debug_assert!(index < Self::MAX_QUADS && x < 16 && z < 16 && y < Self::MAX_HEIGHT);
         let light = |c: CornerLight| u32::from(c.block.min(60)) | u32::from(c.sky.min(60)) << 6;
@@ -117,11 +121,13 @@ impl TerrainQuad {
     }
 
     /// [`Self::with_block_id`]'s id, 0 without one.
+    #[must_use]
     pub fn block_id(self) -> u8 {
         (self.0[4] >> 24) as u8
     }
 
     /// [`Self::new`] with a biome colour the shader multiplies onto the shade.
+    #[must_use]
     pub fn tinted(
         index: u32,
         pos: [u32; 3],
@@ -135,16 +141,19 @@ impl TerrainQuad {
     }
 
     /// RGB the shader multiplies onto the baked shade.
+    #[must_use]
     pub fn tint(self) -> [u8; 3] {
         let [r, g, b, _] = self.0[4].to_le_bytes();
         [r, g, b]
     }
 
+    #[must_use]
     pub fn index(self) -> u32 {
         self.0[0] & (Self::MAX_QUADS - 1)
     }
 
     /// Light and occlusion at corner `i` (`0..4`).
+    #[must_use]
     pub fn corner(self, i: usize) -> CornerLight {
         let light = self.0[2 + i / 2] >> (12 * (i % 2)) & 0xFFF;
         let ao = (self.0[0] >> 24 | (self.0[2] >> 24) << 8 | (self.0[3] >> 24) << 16) >> (6 * i);
@@ -156,12 +165,14 @@ impl TerrainQuad {
     }
 
     /// Chunk-local x, y above the base, z.
+    #[must_use]
     pub fn block(self) -> [u32; 3] {
         let w = self.0[1];
         [w & 15, w >> 8 & 0xFFF, w >> 4 & 15]
     }
 
     /// What [`Self::new`] got as `offset`.
+    #[must_use]
     pub fn offset(self) -> u16 {
         ((self.0[0] >> 21 & 7) << 12 | self.0[1] >> 20).wrapping_as::<u16>()
     }
@@ -192,6 +203,7 @@ impl WorldVertex {
     /// Above any light coordinate (240): the shader takes `pc.ambient`.
     pub const SENTINEL_LIGHT: [u8; 2] = [255, 255];
 
+    #[must_use]
     pub fn new(pos: [f32; 3], uv: [f32; 2], color: [f32; 3]) -> Self {
         Self {
             pos,
@@ -204,6 +216,7 @@ impl WorldVertex {
     }
 
     /// [`Self::new`] with an alpha other than opaque.
+    #[must_use]
     pub fn rgba(pos: [f32; 3], uv: [f32; 2], color: [f32; 4]) -> Self {
         let mut v = Self::new(pos, uv, [color[0], color[1], color[2]]);
         v.color[3] = unorm8(color[3]);
@@ -211,6 +224,7 @@ impl WorldVertex {
     }
 
     /// [`Self::rgba`] with the colour already as bytes (a GUI [`Vertex`](melon_base::gfx::quad::Vertex)'s).
+    #[must_use]
     pub fn rgba8(pos: [f32; 3], uv: [f32; 2], color: [u8; 4]) -> Self {
         Self {
             color,
@@ -225,6 +239,7 @@ impl WorldVertex {
     }
 
     /// Block and sky light levels `0..=15`.
+    #[must_use]
     pub fn with_light(mut self, block: u8, sky: u8) -> Self {
         self.light = [block.min(15) << 4, sky.min(15) << 4];
         self
@@ -274,6 +289,7 @@ impl LineSegment {
     /// The line from `a` to `b` in `style` ([`Self::style`]); `None` for a
     /// line of no length.
     #[inline]
+    #[must_use]
     pub fn line(a: glam::Vec3, b: glam::Vec3, style: Self) -> Option<Self> {
         // Where `try_normalize` would give `None`, without its square root.
         let length2 = (b - a).length_squared();
@@ -286,6 +302,7 @@ impl LineSegment {
 
     /// A square `size` pixels wide on screen around `at`.
     #[inline]
+    #[must_use]
     pub fn point(at: glam::Vec3, color: [f32; 4], size: f32) -> Self {
         Self {
             a: at.to_array(),
@@ -298,6 +315,7 @@ impl LineSegment {
 
 /// `(v.clamp(0.0, 1.0) * 255.0).round() as u8`.
 #[inline]
+#[must_use]
 pub fn unorm8(v: f32) -> u8 {
     round_up_from_half(v.clamp(0.0, 1.0) * 255.0).wrapping_as::<u8>()
 }
@@ -326,7 +344,7 @@ mod tests {
     fn rounding_by_hand_matches_round() {
         let mut x = 0.0f32;
         while x <= 1.0 {
-            assert_eq!(unorm8(x), (x * 255.0).round() as u8, "{x}");
+            assert_eq!(unorm8(x), (x * 255.0).round().saturating_as::<u8>(), "{x}");
             x = f32::from_bits(x.to_bits() + 97);
         }
         for v in [
@@ -337,12 +355,21 @@ mod tests {
             127.5 / 255.0,
             f32::MIN_POSITIVE,
         ] {
-            assert_eq!(unorm8(v), (v.clamp(0.0, 1.0) * 255.0).round() as u8, "{v}");
+            assert_eq!(
+                unorm8(v),
+                (v.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>(),
+                "{v}"
+            );
         }
         for w in [0.0, 0.03125, 2.5, 2.53125, 4095.97, 1e9, f32::INFINITY] {
-            let sixteenths = (w * 16.0f32).round().min(f32::from(u16::MAX)) as u16;
+            let sixteenths = (w * 16.0f32)
+                .round()
+                .min(f32::from(u16::MAX))
+                .saturating_as::<u16>();
             assert_eq!(
-                round_up_from_half(w * 16.0).min(u32::from(u16::MAX)) as u16,
+                round_up_from_half(w * 16.0)
+                    .min(u32::from(u16::MAX))
+                    .wrapping_as::<u16>(),
                 sixteenths,
                 "{w}"
             );

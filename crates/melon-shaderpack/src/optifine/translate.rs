@@ -662,7 +662,7 @@ impl Interface {
         self.samplers
             .iter()
             .position(|(n, _)| n == name)
-            .map(miraculix::cast::Cast::wrapping_as::<u32>)
+            .map(Cast::wrapping_as::<u32>)
     }
 }
 
@@ -794,7 +794,7 @@ impl Emit<'_> {
             (Some(all), Some(b)) => all
                 .iter()
                 .position(|&a| a == b)
-                .map(miraculix::cast::Cast::wrapping_as::<u32>)
+                .map(Cast::wrapping_as::<u32>)
                 .ok_or_else(|| anyhow!("buffer {b} isn't among the pass's attachments")),
             _ => Ok(order),
         }

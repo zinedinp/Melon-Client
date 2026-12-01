@@ -43,6 +43,7 @@ impl FogData {
     };
 
     /// `fog.glsl`'s `total_fog_value`, `0..=1`.
+    #[must_use]
     pub fn amount(&self, spherical: f32, cylindrical: f32) -> f32 {
         linear(spherical, self.environmental_start, self.environmental_end).max(linear(
             cylindrical,
@@ -64,6 +65,7 @@ fn linear(distance: f32, start: f32, end: f32) -> f32 {
 }
 
 /// `fog_spherical_distance` and `fog_cylindrical_distance` of a position.
+#[must_use]
 pub fn distances(position: Vec3) -> (f32, f32) {
     (
         position.length(),
@@ -118,6 +120,7 @@ pub struct FogEffects {
 
 impl FogContext {
     /// The atmosphere of an overworld camera at the origin.
+    #[must_use]
     pub fn plain(fog_type: FogType, render_distance_chunks: u8) -> Self {
         Self {
             fog_type,
@@ -140,6 +143,7 @@ impl FogContext {
 }
 
 /// `FogRenderer.setupFog`.
+#[must_use]
 pub fn setup(atmosphere: &Atmosphere, context: &FogContext) -> FogData {
     let render_distance = f32::from(context.render_distance_chunks) * 16.0;
     let mut fog = FogData {
@@ -243,8 +247,8 @@ fn blindness(fog: &mut FogData, effects: &FogEffects, render_distance: f32) {
 /// `FogRenderer.computeFogColor`.
 fn color(atmosphere: &Atmosphere, context: &FogContext) -> Rgb {
     let base = match context.fog_type {
-        FogType::Lava => crate::dimension::rgb(0x991900),
-        FogType::PowderSnow => crate::dimension::rgb(0x9fbbcc),
+        FogType::Lava => crate::dimension::rgb(0x0099_1900),
+        FogType::PowderSnow => crate::dimension::rgb(0x009f_bbcc),
         FogType::Water => atmosphere.water_fog_color,
         FogType::Atmospheric => air_color(atmosphere, context),
     };
@@ -369,7 +373,7 @@ mod tests {
     fn nether() -> Atmosphere {
         let wastes = Biome {
             visuals: Visuals {
-                fog_color: Some(rgb(0x330808)),
+                fog_color: Some(rgb(0x0033_0808)),
                 ..Visuals::default()
             },
             ..Biome::default()
@@ -414,7 +418,7 @@ mod tests {
     #[test]
     fn the_nether_is_foggy_from_ten_blocks() {
         let far = setup(&nether(), &FogContext::plain(FogType::Atmospheric, 32));
-        assert_eq!([far.color[0], far.color[1], far.color[2]], rgb(0x330808));
+        assert_eq!([far.color[0], far.color[1], far.color[2]], rgb(0x0033_0808));
         let fog = setup(&nether(), &FogContext::plain(FogType::Atmospheric, 12));
         assert!(
             fog.color[0] < far.color[0],
@@ -434,7 +438,7 @@ mod tests {
         let air = overworld(6000.0);
         let near = setup(&air, &FogContext::plain(FogType::Atmospheric, 4)).color;
         let far = setup(&air, &FogContext::plain(FogType::Atmospheric, 32)).color;
-        assert_eq!([far[0], far[1], far[2]], rgb(0xc0d8ff));
+        assert_eq!([far[0], far[1], far[2]], rgb(0x00c0_d8ff));
         assert!(near[0] < far[0]);
     }
 
@@ -442,7 +446,7 @@ mod tests {
     fn water_fog_shows_the_biomes_colour_and_closes_in_without_vision() {
         let air = overworld(6000.0);
         let fog = setup(&air, &FogContext::plain(FogType::Water, 12));
-        assert_eq!([fog.color[0], fog.color[1], fog.color[2]], rgb(0x050533));
+        assert_eq!([fog.color[0], fog.color[1], fog.color[2]], rgb(0x0005_0533));
         assert_eq!(fog.environmental_start, -8.0);
         assert_eq!(fog.environmental_end, 24.0);
         let seasoned = setup(

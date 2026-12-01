@@ -7,6 +7,7 @@ use melon_assets::i18n::Lang;
 use melon_settings::input;
 use melon_settings::input::InputToggle;
 use melon_settings::options::Config;
+use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MouseOption {
@@ -24,7 +25,9 @@ impl MouseOption {
         match self {
             Self::Sensitivity => Some((
                 input::SENSITIVITY_STEPS,
-                (config.input.sensitivity * f64::from(input::SENSITIVITY_STEPS)).round() as u32,
+                (config.input.sensitivity * f64::from(input::SENSITIVITY_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             )),
             Self::InvertY => None,
         }
@@ -55,7 +58,7 @@ fn sensitivity_label(lang: &Lang, value: f64) -> String {
     } else if value >= 1.0 {
         lang.get("options.sensitivity.max").to_owned()
     } else {
-        let percent = ((value * 2.0 * 100.0).round() as i32).to_string();
+        let percent = ((value * 2.0 * 100.0).round().saturating_as::<i32>()).to_string();
         return lang.format(
             "options.percent_value",
             &[lang.get("options.sensitivity"), &percent],

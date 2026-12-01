@@ -19,6 +19,7 @@ use super::prelude::{FrameBlock, HAND_DEPTH};
 use super::shadow::ShadowCamera;
 use super::uniforms::Value;
 use crate::WorldDraw;
+use miraculix::cast::Cast;
 
 /// A tick, in seconds.
 const TICK: f32 = 0.05;
@@ -153,7 +154,13 @@ pub(crate) fn standard(
 
     let mut v: FxHashMap<&'static str, Value> = FxHashMap::default();
     let vec3 = |x: Vec3| Value::Vec3(x.to_array());
-    let dvec3 = |x: DVec3| Value::Vec3([x.x as f32, x.y as f32, x.z as f32]);
+    let dvec3 = |x: DVec3| {
+        Value::Vec3([
+            x.x.nearest_as::<f32>(),
+            x.y.nearest_as::<f32>(),
+            x.z.nearest_as::<f32>(),
+        ])
+    };
     v.insert("gbufferModelView", Value::Mat4(model_view));
     v.insert("gbufferModelViewInverse", Value::Mat4(model_view.inverse()));
     v.insert("gbufferProjection", Value::Mat4(projection));
@@ -175,7 +182,13 @@ pub(crate) fn standard(
     v.insert("gbufferPreviousProjection", Value::Mat4(history.projection));
     v.insert("cameraPosition", dvec3(camera));
     v.insert("previousCameraPosition", dvec3(history.camera));
-    let ivec3 = |x: DVec3| Value::IVec3([x.x as i32, x.y as i32, x.z as i32]);
+    let ivec3 = |x: DVec3| {
+        Value::IVec3([
+            x.x.saturating_as::<i32>(),
+            x.y.saturating_as::<i32>(),
+            x.z.saturating_as::<i32>(),
+        ])
+    };
     v.insert("cameraPositionInt", ivec3(int));
     v.insert("cameraPositionFract", dvec3(camera - int));
     let previous_int = history.camera.floor();
@@ -184,7 +197,7 @@ pub(crate) fn standard(
         "previousCameraPositionFract",
         dvec3(history.camera - previous_int),
     );
-    v.insert("eyeAltitude", Value::Float(camera.y as f32));
+    v.insert("eyeAltitude", Value::Float(camera.y.nearest_as::<f32>()));
     v.insert("near", Value::Float(WORLD_Z_NEAR));
     v.insert("far", Value::Float(world.far / 4.0));
     v.insert("sunPosition", vec3(sun));
@@ -202,13 +215,16 @@ pub(crate) fn standard(
     v.insert("isEyeInWater", Value::Int(pack.eye_in));
     v.insert(
         "eyeBrightness",
-        Value::IVec2([eye_light[0] as i32, eye_light[1] as i32]),
+        Value::IVec2([
+            eye_light[0].saturating_as::<i32>(),
+            eye_light[1].saturating_as::<i32>(),
+        ]),
     );
     v.insert(
         "eyeBrightnessSmooth",
         Value::IVec2([
-            history.eye_light[0].round() as i32,
-            history.eye_light[1].round() as i32,
+            history.eye_light[0].round().saturating_as::<i32>(),
+            history.eye_light[1].round().saturating_as::<i32>(),
         ]),
     );
     v.insert("skyColor", Value::Vec3(pack.sky_color));
@@ -306,18 +322,22 @@ impl Customs {
 /// An expression's result as uniform type `ty`.
 fn typed(ty: &str, value: &expr::Value) -> Value {
     let all: Vec<f32> = match value {
-        expr::Value::Scalar(v) => vec![*v as f32],
-        expr::Value::Vector(v) => v.iter().map(|&c| c as f32).collect(),
+        expr::Value::Scalar(v) => vec![(*v).nearest_as::<f32>()],
+        expr::Value::Vector(v) => v.iter().map(|&c| c.nearest_as::<f32>()).collect(),
     };
     let at = |i: usize| all.get(i).copied().unwrap_or(0.0);
     match ty {
-        "int" => Value::Int(at(0) as i32),
+        "int" => Value::Int(at(0).saturating_as::<i32>()),
         "bool" => Value::Int(i32::from(at(0) != 0.0)),
         "vec2" => Value::Vec2([at(0), at(1)]),
         "vec3" => Value::Vec3([at(0), at(1), at(2)]),
         "vec4" => Value::Vec4([at(0), at(1), at(2), at(3)]),
-        "ivec2" => Value::IVec2([at(0) as i32, at(1) as i32]),
-        "ivec3" => Value::IVec3([at(0) as i32, at(1) as i32, at(2) as i32]),
+        "ivec2" => Value::IVec2([at(0).saturating_as::<i32>(), at(1).saturating_as::<i32>()]),
+        "ivec3" => Value::IVec3([
+            at(0).saturating_as::<i32>(),
+            at(1).saturating_as::<i32>(),
+            at(2).saturating_as::<i32>(),
+        ]),
         _ => Value::Float(at(0)),
     }
 }
@@ -331,8 +351,8 @@ fn readable(value: Value) -> expr::Value {
         Value::Vec2(v) => f(&v),
         Value::Vec3(v) => f(&v),
         Value::Vec4(v) => f(&v),
-        Value::IVec2(v) => f(&v.map(|c| c as f32)),
-        Value::IVec3(v) => f(&v.map(|c| c as f32)),
+        Value::IVec2(v) => f(&v.map(miraculix::cast::Cast::nearest_as::<f32>)),
+        Value::IVec3(v) => f(&v.map(miraculix::cast::Cast::nearest_as::<f32>)),
         Value::Mat4(m) => f(&m.to_cols_array()),
     }
 }

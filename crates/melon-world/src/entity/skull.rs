@@ -20,6 +20,7 @@ pub struct Joint {
 }
 
 /// `SkullModelBase.setupAnim` at `animation`.
+#[must_use]
 pub fn joints(skull: SkullType, animation: f32) -> [Option<Joint>; 2] {
     let joint = |child, axis, angle| Some(Joint { child, axis, angle });
     match skull {
@@ -60,6 +61,7 @@ pub struct SkullModel {
 }
 
 impl SkullModel {
+    #[must_use]
     pub fn new(kind: SkullType) -> Self {
         let part = models::skull(kind);
         let mut root = PartDefinition::root();
@@ -91,20 +93,24 @@ impl SkullModel {
         }
     }
 
+    #[must_use]
     pub fn kind(&self) -> SkullType {
         self.kind
     }
 
+    #[must_use]
     pub fn model(&self) -> &Model {
         &self.model
     }
 
     /// The part drawn see-through over the rest, if there is one.
+    #[must_use]
     pub fn overlay(&self) -> Option<PartId> {
         self.overlay
     }
 
     /// The head at `animation` ([`joints`]).
+    #[must_use]
     pub fn pose(&self, animation: f32) -> ModelPose {
         let mut pose = self.model.initial_pose();
         for joint in joints(self.kind, animation).into_iter().flatten() {
@@ -116,6 +122,7 @@ impl SkullModel {
     }
 
     /// Every part's matrix at `animation`, the head placed by `at`.
+    #[must_use]
     pub fn matrices(&self, animation: f32, at: Mat4) -> Vec<Option<Mat4>> {
         self.model.part_matrices(&self.pose(animation), at)
     }

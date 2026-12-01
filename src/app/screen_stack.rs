@@ -12,6 +12,7 @@ pub struct ScreenStack {
 }
 
 impl ScreenStack {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.screens.is_empty()
     }
@@ -53,6 +54,7 @@ impl ScreenStack {
     }
 
     /// The screen under the top one, if any.
+    #[must_use]
     pub fn below_top(&self) -> Option<&dyn Screen> {
         let len = self.screens.len();
         (len >= 2).then(|| self.screens[len - 2].as_ref())

@@ -1,6 +1,11 @@
 //! Drawing the chat input.
 
-use super::*;
+use super::{
+    Chat, ChatInput, ChatSettings, DrawList, Font, Hover, ItemPainter, Lang, SUGGESTION_COLOR,
+    SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText, TEXT_COLOR, TextStyle, USAGE_OFFSET, argb,
+    colors, text,
+};
+use miraculix::cast::Cast;
 
 impl ChatInput {
     /// The input's text left of the box's edge and its x.
@@ -24,18 +29,18 @@ impl ChatInput {
         let x = (Self::text_x() + font.text_width(&prefix))
             .min(size.0 - width - 1.0)
             .max(0.0);
-        let top = size.1 - 12.0 - 1.0 - shown as f32 * 12.0;
+        let top = size.1 - 12.0 - 1.0 - shown.nearest_as::<f32>() * 12.0;
         Some((x, top, width, shown))
     }
 
     pub(super) fn suggestion_at(&self, font: &Font, size: (f32, f32)) -> Option<usize> {
         let (x, top, width, shown) = self.suggestion_box(font, size)?;
         let (mx, my) = self.mouse;
-        if mx < x || mx >= x + width || my < top || my >= top + shown as f32 * 12.0 {
+        if mx < x || mx >= x + width || my < top || my >= top + shown.nearest_as::<f32>() * 12.0 {
             return None;
         }
         let offset = self.suggestions.as_ref()?.offset;
-        Some(offset + ((my - top) / 12.0) as usize)
+        Some(offset + ((my - top) / 12.0).saturating_as::<usize>())
     }
 
     /// `extractRenderState`.
@@ -50,7 +55,7 @@ impl ChatInput {
     ) {
         let (width, height) = size;
         let font = painter.font;
-        let alpha = settings.background_opacity as f32;
+        let alpha = settings.background_opacity.nearest_as::<f32>();
         draw_list.push_fill(
             painter.white,
             2.0,
@@ -109,7 +114,7 @@ impl ChatInput {
                 .min(Self::text_x() + (width - 4.0) - usage_width)
                 .max(0.0);
             for (i, line) in self.usage.iter().enumerate() {
-                let y = height - USAGE_OFFSET - 12.0 * i as f32;
+                let y = height - USAGE_OFFSET - 12.0 * i.nearest_as::<f32>();
                 draw_list.push_fill(
                     painter.white,
                     x - 1.0,
@@ -139,7 +144,7 @@ impl ChatInput {
                 draw_list.push_fill(
                     painter.white,
                     x,
-                    top + shown as f32 * 12.0,
+                    top + shown.nearest_as::<f32>() * 12.0,
                     list_width,
                     1.0,
                     argb(0xD000_0000),
@@ -148,7 +153,7 @@ impl ChatInput {
             let mut hovered_tooltip = None;
             for row in 0..shown {
                 let index = list.offset + row;
-                let y = top + row as f32 * 12.0;
+                let y = top + row.nearest_as::<f32>() * 12.0;
                 draw_list.push_fill(painter.white, x, y, list_width, 12.0, argb(0xD000_0000));
                 let selected = index == list.selected;
                 let color = if selected {
@@ -167,7 +172,7 @@ impl ChatInput {
                 );
                 let (mx, my) = self.mouse;
                 if mx >= x && mx < x + list_width && my >= y && my < y + 12.0 {
-                    hovered_tooltip = tooltip.clone();
+                    hovered_tooltip.clone_from(tooltip);
                 }
             }
             if let Some(tooltip) = hovered_tooltip {

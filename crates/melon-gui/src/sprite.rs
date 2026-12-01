@@ -10,6 +10,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_render::Renderer;
 use melon_world::texture_animation;
+use miraculix::cast::Cast;
 
 /// `GuiSpriteScaling`: how a sprite covers a rectangle of another size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,22 +30,30 @@ pub enum Scaling {
 
 impl Scaling {
     /// The `gui.scaling` section of a sprite's `.mcmeta`; stretched when it has none.
+    #[must_use]
     pub fn parse(meta: &Value) -> Self {
         let scaling = &meta["gui"]["scaling"];
-        let positive = |v: &Value| v.as_u64().filter(|&n| n > 0).map(|n| n as u32);
+        let positive = |v: &Value| {
+            v.as_u64()
+                .filter(|&n| n > 0)
+                .map(miraculix::cast::Cast::wrapping_as::<u32>)
+        };
         let size = (positive(&scaling["width"]), positive(&scaling["height"]));
         match (scaling["type"].as_str(), size) {
             (Some("tile"), (Some(width), Some(height))) => Self::Tile { width, height },
             (Some("nine_slice"), (Some(width), Some(height))) => {
                 let border = &scaling["border"];
-                let border = match border.as_u64() {
-                    Some(all) => [all as u32; 4],
-                    None => {
-                        let side = |key: &str| border[key].as_u64().map(|n| n as u32);
-                        match (side("left"), side("top"), side("right"), side("bottom")) {
-                            (Some(l), Some(t), Some(r), Some(b)) => [l, t, r, b],
-                            _ => return Self::Stretch,
-                        }
+                let border = if let Some(all) = border.as_u64() {
+                    [all.wrapping_as::<u32>(); 4]
+                } else {
+                    let side = |key: &str| {
+                        border[key]
+                            .as_u64()
+                            .map(miraculix::cast::Cast::wrapping_as::<u32>)
+                    };
+                    match (side("left"), side("top"), side("right"), side("bottom")) {
+                        (Some(l), Some(t), Some(r), Some(b)) => [l, t, r, b],
+                        _ => return Self::Stretch,
                     }
                 };
                 let [left, top, right, bottom] = border;
@@ -125,14 +134,23 @@ impl GuiSprite {
         if schedule.is_empty() {
             return sprite;
         }
-        sprite.frame = [fw as f32 / width as f32, fh as f32 / height as f32];
+        sprite.frame = [
+            fw.nearest_as::<f32>() / width.nearest_as::<f32>(),
+            fh.nearest_as::<f32>() / height.nearest_as::<f32>(),
+        ];
         sprite.columns = columns;
-        sprite.schedule = intern(schedule.iter().map(|&(f, t)| (f as u32, t)).collect());
+        sprite.schedule = intern(
+            schedule
+                .iter()
+                .map(|&(f, t)| (f.wrapping_as::<u32>(), t))
+                .collect(),
+        );
         sprite
     }
 
     /// The sprite as `region` (`[u0, v0, u1, v1]`) of its texture: its
     /// frames and scaling then cover that part only.
+    #[must_use]
     pub fn within(mut self, [u0, v0, u1, v1]: [f32; 4]) -> Self {
         self.region = [u0, v0, u1 - u0, v1 - v0];
         self
@@ -174,7 +192,10 @@ impl GuiSprite {
             frame
         };
         let (column, row) = (frame % self.columns, frame / self.columns);
-        [column as f32 * self.frame[0], row as f32 * self.frame[1]]
+        [
+            column.nearest_as::<f32>() * self.frame[0],
+            row.nearest_as::<f32>() * self.frame[1],
+        ]
     }
 
     /// `GuiGraphics.blitSprite`: over `x, y, w, h` as its scaling says.
@@ -199,7 +220,7 @@ impl GuiSprite {
         match self.scaling {
             Scaling::Stretch => blit.part(list, [x, y, w, h], [0.0, 0.0, 1.0, 1.0]),
             Scaling::Tile { width, height } => {
-                let (tw, th) = (width as f32, height as f32);
+                let (tw, th) = (width.nearest_as::<f32>(), height.nearest_as::<f32>());
                 blit.tiled(list, [x, y, w, h], [0.0, 0.0, tw, th], [tw, th]);
             }
             Scaling::NineSlice {
@@ -249,13 +270,15 @@ fn intersect(scissor: Option<[f32; 4]>, rect: [f32; 4]) -> [f32; 4] {
 /// Client ticks since the first sprite was drawn: the GUI animations' clock.
 fn ticks() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
-    (START.get_or_init(Instant::now).elapsed().as_millis() / 50) as u64
+    (START.get_or_init(Instant::now).elapsed().as_millis() / 50).wrapping_as::<u64>()
 }
 
 /// Keeps one copy of each schedule for the life of the program.
 fn intern(schedule: Vec<(u32, u32)>) -> &'static [(u32, u32)] {
     static SEEN: Mutex<Vec<&'static [(u32, u32)]>> = Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(&known) = seen.iter().find(|&&known| known == schedule.as_slice()) {
         return known;
     }
@@ -323,8 +346,8 @@ impl Blit {
         stretch_inner: bool,
     ) {
         let [x, y, w, h] = rect;
-        let (sw, sh) = (size[0] as f32, size[1] as f32);
-        let [left, top, right, bottom] = border.map(|b| b as f32);
+        let (sw, sh) = (size[0].nearest_as::<f32>(), size[1].nearest_as::<f32>());
+        let [left, top, right, bottom] = border.map(miraculix::cast::Cast::nearest_as::<f32>);
         let (half_w, half_h) = ((w / 2.0).floor(), (h / 2.0).floor());
         let (left, right) = (left.min(half_w), right.min(half_w));
         let (top, bottom) = (top.min(half_h), bottom.min(half_h));

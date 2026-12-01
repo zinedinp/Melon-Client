@@ -36,6 +36,7 @@ use crate::widgets::slider::Slider;
 use crate::widgets::{Ui, Widget};
 use melon_assets::i18n::Lang;
 use melon_settings::options::{self, Config};
+use miraculix::cast::Cast;
 
 /// `OptionsScreen`'s `HeaderAndFooterLayout(this, 61, 33)`.
 const LAYOUT: HeaderFooter = HeaderFooter::new(61.0, 33.0);
@@ -106,7 +107,7 @@ fn chunks_label(lang: &Lang, key: &'static str, chunks: u8) -> String {
 
 /// `Options.percentValueLabel` for `entityDistanceScaling`.
 pub(crate) fn entity_distance_label(lang: &Lang, scale: f32) -> String {
-    let percent = ((scale * 100.0).round() as i32).to_string();
+    let percent = ((scale * 100.0).round().saturating_as::<i32>()).to_string();
     lang.format(
         "options.percent_value",
         &[lang.get("options.entityDistanceScaling"), &percent],
@@ -115,7 +116,7 @@ pub(crate) fn entity_distance_label(lang: &Lang, scale: f32) -> String {
 
 /// `Options.gamma`'s caption: Moody at 0, Default at 50, Bright at 100.
 pub(crate) fn gamma_label(lang: &Lang, gamma: f64) -> String {
-    let percent = (gamma * 100.0) as i32;
+    let percent = (gamma * 100.0).saturating_as::<i32>();
     let value = match percent {
         0 => lang.get("options.gamma.min").to_owned(),
         50 => lang.get("options.gamma.default").to_owned(),
@@ -134,7 +135,7 @@ pub(crate) fn biome_blend_label(lang: &Lang, radius: u8) -> String {
 
 /// `Options.percentValueLabel` of a `0..=1` option: "FOV Effects: 100%".
 pub(crate) fn percent_label(lang: &Lang, caption: &'static str, value: f64) -> String {
-    let percent = ((value * 100.0).round() as i32).to_string();
+    let percent = ((value * 100.0).round().saturating_as::<i32>()).to_string();
     lang.format("options.percent_value", &[lang.get(caption), &percent])
 }
 
@@ -157,7 +158,7 @@ fn fov_slider(config: &Config) -> Slider {
 
 /// The FOV slider moved to `step`.
 fn fov_change(step: u32) -> ConfigChange {
-    Box::new(move |config| config.fov = options::FOV_RANGE.0 + step as u8)
+    Box::new(move |config| config.fov = options::FOV_RANGE.0 + step.wrapping_as::<u8>())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -240,14 +241,14 @@ impl Screen for OptionsScreen {
 
         let cell_w = BUTTON_W + CELL_PADDING * 2.0;
         let cell_h = BUTTON_H + CELL_PADDING;
-        let rows = SUB_MENUS.len().div_ceil(2) as f32;
+        let rows = SUB_MENUS.len().div_ceil(2).nearest_as::<f32>();
         let grid_y = (LAYOUT.header + 30.0).min(LAYOUT.bottom(height) - rows * cell_h);
         let grid_x = (center - cell_w).floor();
         for i in 0..SUB_MENUS.len() {
             self.widgets.set_position(
                 Id::SubMenu(i),
-                grid_x + CELL_PADDING + (i % 2) as f32 * cell_w,
-                grid_y + (i / 2) as f32 * cell_h,
+                grid_x + CELL_PADDING + (i % 2).nearest_as::<f32>() * cell_w,
+                grid_y + (i / 2).nearest_as::<f32>() * cell_h,
             );
         }
 

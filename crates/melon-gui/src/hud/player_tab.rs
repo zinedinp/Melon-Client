@@ -14,6 +14,7 @@ use melon_base::gfx::quad::DrawList;
 use melon_protocol::component::Component;
 use melon_render::Renderer;
 use melon_world::scoreboard::{NumberFormat, Objective, RenderType, Score};
+use miraculix::cast::Cast;
 
 /// `PlayerTabOverlay.MAX_ROWS_PER_COL`.
 pub(crate) const MAX_ROWS_PER_COL: usize = 20;
@@ -124,6 +125,7 @@ impl PlayerTabOverlay {
         }
     }
 
+    #[must_use]
     pub fn visible(&self) -> bool {
         self.visible
     }
@@ -131,9 +133,9 @@ impl PlayerTabOverlay {
     /// `extractRenderState`.
     pub fn draw(&mut self, draw_list: &mut DrawList, frame: &TabDraw) {
         let font = frame.painter.font;
-        let width_of = |text: &StyledText| text::width(font, text).ceil() as i32;
-        let screen_width = frame.width as i32;
-        let spacer = font.text_width(" ").ceil() as i32;
+        let width_of = |text: &StyledText| text::width(font, text).ceil().saturating_as::<i32>();
+        let screen_width = frame.width.saturating_as::<i32>();
+        let spacer = font.text_width(" ").ceil().saturating_as::<i32>();
         let hearts = frame
             .objective
             .is_some_and(|o| o.render_type == RenderType::Hearts);
@@ -174,7 +176,7 @@ impl PlayerTabOverlay {
             cols += 1;
             rows = slots.div_ceil(cols);
         }
-        let (rows, cols) = (rows as i32, cols as i32);
+        let (rows, cols) = (rows.wrapping_as::<i32>(), cols.wrapping_as::<i32>());
         let head = if frame.show_heads { 9 } else { 0 };
         let width_for_score = match frame.objective {
             None => 0,
@@ -183,13 +185,13 @@ impl PlayerTabOverlay {
         };
         let slot_width =
             (cols * (head + max_name + width_for_score + 13)).min(screen_width - 50) / cols;
-        let left = screen_width / 2 - (slot_width * cols + (cols - 1) * 5) / 2;
+        let left = screen_width / 2 - i32::midpoint(slot_width * cols, (cols - 1) * 5);
         let mut y = 10;
         let mut max_line = slot_width * cols + (cols - 1) * 5;
         let lines = |text: &Option<Component>| {
             let text = StyledText::from_component(text.as_ref()?, frame.lang);
             let lines = (!text.to_plain().is_empty())
-                .then(|| text::wrap(font, &text, (screen_width - 50) as f32));
+                .then(|| text::wrap(font, &text, (screen_width - 50).nearest_as::<f32>()));
             melon_core::probe::note(
                 "tab.text",
                 format!("header/footer {:?}", text.to_plain()),
@@ -237,10 +239,10 @@ impl PlayerTabOverlay {
         let block = |draw_list: &mut DrawList, y: i32, height: i32| {
             draw_list.push_fill(
                 white,
-                (center - max_line / 2 - 1) as f32,
-                (y - 1) as f32,
-                (max_line / 2 * 2 + 2) as f32,
-                (height + 1) as f32,
+                (center - max_line / 2 - 1).nearest_as::<f32>(),
+                (y - 1).nearest_as::<f32>(),
+                (max_line / 2 * 2 + 2).nearest_as::<f32>(),
+                (height + 1).nearest_as::<f32>(),
                 BLOCK_BACKGROUND,
             );
         };
@@ -248,26 +250,32 @@ impl PlayerTabOverlay {
         let centered = |draw_list: &mut DrawList, lines: &[StyledText], y: &mut i32| {
             for line in lines {
                 let x = center - width_of(line) / 2;
-                text::draw(draw_list, &paint, line, x as f32, *y as f32);
+                text::draw(
+                    draw_list,
+                    &paint,
+                    line,
+                    x.nearest_as::<f32>(),
+                    (*y).nearest_as::<f32>(),
+                );
                 *y += 9;
             }
         };
 
         if let Some(header) = &header {
-            block(draw_list, y, header.len() as i32 * 9);
+            block(draw_list, y, header.len().wrapping_as::<i32>() * 9);
             centered(draw_list, header, &mut y);
             y += 1;
         }
         block(draw_list, y, rows * 9);
         for (i, entry) in frame.entries.iter().enumerate() {
-            let (col, row) = (i as i32 / rows, i as i32 % rows);
+            let (col, row) = (i.wrapping_as::<i32>() / rows, i.wrapping_as::<i32>() % rows);
             let mut x = left + col * slot_width + col * 5;
             let row_y = y + row * 9;
             draw_list.push_fill(
                 white,
-                x as f32,
-                row_y as f32,
-                slot_width as f32,
+                x.nearest_as::<f32>(),
+                row_y.nearest_as::<f32>(),
+                slot_width.nearest_as::<f32>(),
                 8.0,
                 ROW_BACKGROUND,
             );
@@ -276,7 +284,7 @@ impl PlayerTabOverlay {
                 draw_face(
                     draw_list,
                     entry.skin,
-                    [x as f32, row_y as f32],
+                    [x.nearest_as::<f32>(), row_y.nearest_as::<f32>()],
                     8.0,
                     entry.hat,
                     entry.flip,
@@ -288,7 +296,13 @@ impl PlayerTabOverlay {
             if entry.spectator {
                 name_paint.alpha = SPECTATOR_ALPHA;
             }
-            text::draw(draw_list, &name_paint, &entry.name, x as f32, row_y as f32);
+            text::draw(
+                draw_list,
+                &name_paint,
+                &entry.name,
+                x.nearest_as::<f32>(),
+                row_y.nearest_as::<f32>(),
+            );
             if let Some(objective) = frame.objective
                 && !entry.spectator
             {
@@ -306,23 +320,23 @@ impl PlayerTabOverlay {
                             (score_left, score_right),
                         );
                     } else if let Some((text, width)) = &scores[i] {
-                        let at = (score_right - width) as f32;
-                        text::draw(draw_list, &paint, text, at, row_y as f32);
+                        let at = (score_right - width).nearest_as::<f32>();
+                        text::draw(draw_list, &paint, text, at, row_y.nearest_as::<f32>());
                     }
                 }
             }
             let ping = frame.textures.ping(entry.latency);
             ping.draw(
                 draw_list,
-                (x - head + slot_width - 11) as f32,
-                row_y as f32,
+                (x - head + slot_width - 11).nearest_as::<f32>(),
+                row_y.nearest_as::<f32>(),
                 10.0,
                 8.0,
             );
         }
         if let Some(footer) = &footer {
             y += rows * 9 + 1;
-            block(draw_list, y, footer.len() as i32 * 9);
+            block(draw_list, y, footer.len().wrapping_as::<i32>() * 9);
             centered(draw_list, footer, &mut y);
         }
     }
@@ -343,19 +357,24 @@ impl PlayerTabOverlay {
             .or_insert_with(|| HealthState::new(score));
         health.update(score, frame.ticks);
         let shown = health.displayed;
-        let full_hearts = (score.max(shown).max(0) as u32).div_ceil(2) as i32;
+        let full_hearts = (score.max(shown).max(0).wrapping_as::<u32>())
+            .div_ceil(2)
+            .wrapping_as::<i32>();
         let hearts_to_render = score.max(shown.max(20)) / 2;
         let blink = health.blinking(frame.ticks);
         if full_hearts <= 0 {
             return;
         }
-        let per_heart = ((right - left - 4) as f32 / hearts_to_render as f32)
-            .min(9.0)
-            .floor() as i32;
+        let per_heart = ((right - left - 4).nearest_as::<f32>()
+            / hearts_to_render.nearest_as::<f32>())
+        .min(9.0)
+        .floor()
+        .saturating_as::<i32>();
         if per_heart <= 3 {
-            let pct = (score as f32 / 20.0).clamp(0.0, 1.0);
-            let color = [1.0 - pct, pct, 0.0].map(|c| (c * 255.0) as u8 as f32 / 255.0);
-            let hearts = score as f32 / 2.0;
+            let pct = (score.nearest_as::<f32>() / 20.0).clamp(0.0, 1.0);
+            let color =
+                [1.0 - pct, pct, 0.0].map(|c| f32::from((c * 255.0).saturating_as::<u8>()) / 255.0);
+            let hearts = score.nearest_as::<f32>() / 2.0;
             let number = format!("{hearts:?}");
             let hp = StyledText::plain(
                 &frame
@@ -364,40 +383,48 @@ impl PlayerTabOverlay {
                     .replacen("%s", &number, 1),
             );
             let font = frame.painter.font;
-            let text = if right - text::width(font, &hp).ceil() as i32 >= left {
+            let text = if right - text::width(font, &hp).ceil().saturating_as::<i32>() >= left {
                 hp
             } else {
                 StyledText::plain(&number)
             };
-            let x = (right + left - text::width(font, &text).ceil() as i32) / 2;
+            let x = (right + left - text::width(font, &text).ceil().saturating_as::<i32>()) / 2;
             text::draw(
                 draw_list,
                 &frame.painter.paint(color),
                 &text,
-                x as f32,
-                y as f32,
+                x.nearest_as::<f32>(),
+                y.nearest_as::<f32>(),
             );
             return;
         }
         let sprites = frame.hearts;
-        let at = |heart: i32| (left + heart * per_heart) as f32;
+        let at = |heart: i32| (left + heart * per_heart).nearest_as::<f32>();
         let container = sprites.container(false, blink);
         for heart in full_hearts..hearts_to_render {
-            container.draw(draw_list, at(heart), y as f32, 9.0, 9.0);
+            container.draw(draw_list, at(heart), y.nearest_as::<f32>(), 9.0, 9.0);
         }
         for heart in 0..full_hearts {
             let x = at(heart);
-            container.draw(draw_list, x, y as f32, 9.0, 9.0);
+            container.draw(draw_list, x, y.nearest_as::<f32>(), 9.0, 9.0);
             if blink {
                 if heart * 2 + 1 < shown {
-                    sprites
-                        .heart(HeartKind::Normal, false, false, true)
-                        .draw(draw_list, x, y as f32, 9.0, 9.0);
+                    sprites.heart(HeartKind::Normal, false, false, true).draw(
+                        draw_list,
+                        x,
+                        y.nearest_as::<f32>(),
+                        9.0,
+                        9.0,
+                    );
                 }
                 if heart * 2 + 1 == shown {
-                    sprites
-                        .heart(HeartKind::Normal, false, true, true)
-                        .draw(draw_list, x, y as f32, 9.0, 9.0);
+                    sprites.heart(HeartKind::Normal, false, true, true).draw(
+                        draw_list,
+                        x,
+                        y.nearest_as::<f32>(),
+                        9.0,
+                        9.0,
+                    );
                 }
             }
             let extra = heart >= 10;
@@ -407,14 +434,22 @@ impl PlayerTabOverlay {
                 HeartKind::Normal
             };
             if heart * 2 + 1 < score {
-                sprites
-                    .heart(kind, false, false, extra)
-                    .draw(draw_list, x, y as f32, 9.0, 9.0);
+                sprites.heart(kind, false, false, extra).draw(
+                    draw_list,
+                    x,
+                    y.nearest_as::<f32>(),
+                    9.0,
+                    9.0,
+                );
             }
             if heart * 2 + 1 == score {
-                sprites
-                    .heart(kind, false, true, extra)
-                    .draw(draw_list, x, y as f32, 9.0, 9.0);
+                sprites.heart(kind, false, true, extra).draw(
+                    draw_list,
+                    x,
+                    y.nearest_as::<f32>(),
+                    9.0,
+                    9.0,
+                );
             }
         }
     }

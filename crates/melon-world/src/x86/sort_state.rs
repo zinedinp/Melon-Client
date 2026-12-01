@@ -1,5 +1,5 @@
-//! [`crate::sort_state`]'s lanes on x86_64: SSE four floats a step (every
-//! x86_64 has it, no `target_feature` body needed), AVX eight, its loops
+//! [`crate::sort_state`]'s lanes on `x86_64`: SSE four floats a step (every
+//! `x86_64` has it, no `target_feature` body needed), AVX eight, its loops
 //! inside one `target_feature` body each.
 
 use glam::Vec3;
@@ -100,7 +100,7 @@ pub(crate) fn distances_avx(w: AvxWide, axes: [&[f32]; 3], eye: Vec3, out: &mut 
 
 miraculix::avx_fn! {
     fn distances_body(_proof: Avx, w: AvxWide, axes: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
-        distances_wide(w, axes, eye, out)
+        distances_wide(w, axes, eye, out);
     }
 }
 

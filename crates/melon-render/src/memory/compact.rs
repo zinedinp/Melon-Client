@@ -15,6 +15,7 @@ use melon_world::mesh::WorldVertex;
 use melon_world::translucent_quad::TranslucentQuad;
 
 use crate::Renderer;
+use miraculix::cast::Cast;
 
 /// Whether the compact quads are wanted: unless `MELON_NO_COMPACT_WATER=1`.
 pub(crate) fn wanted() -> bool {
@@ -65,7 +66,7 @@ impl Tables {
                 sprites.water_overlay,
             ],
             // As `R8G8B8A8_UNORM` converts: correctly rounded.
-            unorm: std::array::from_fn(|c| c as f32 / 255.0),
+            unorm: std::array::from_fn(|c| c.nearest_as::<f32>() / 255.0),
         }
     }
 }

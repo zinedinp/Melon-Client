@@ -12,6 +12,7 @@ use melon_render::Renderer;
 use melon_world::player::status_effects::{ActiveEffect, ActiveEffects, format_duration};
 
 use super::item_slot::ItemPainter;
+use miraculix::cast::Cast;
 
 /// `EffectsInInventory.SPRITE_SQUARE_SIZE`: the narrowest an entry is.
 const SQUARE: f32 = 32.0;
@@ -121,11 +122,11 @@ fn hud_tiles(effects: &ActiveEffects, width: f32) -> Vec<(ActiveEffect, f32, f32
 
 /// The icon's alpha in its last ten seconds.
 fn blink(duration: i32) -> f32 {
-    let remaining = duration as f32;
+    let remaining = duration.nearest_as::<f32>();
     let used_seconds = 10 - duration / 20;
     let alpha = (remaining / 10.0 / 5.0 * 0.5).clamp(0.0, 0.5)
         + melon_core::math::angle::cos(remaining * melon_core::math::angle::PI / 5.0)
-            * (used_seconds as f32 / 10.0 * 0.25).clamp(0.0, 0.25);
+            * (used_seconds.nearest_as::<f32>() / 10.0 * 0.25).clamp(0.0, 0.25);
     alpha.clamp(0.0, 1.0)
 }
 
@@ -141,6 +142,7 @@ pub struct EffectsPanel {
 
 impl EffectsPanel {
     /// `EffectsInInventory.canSeeEffects`.
+    #[must_use]
     pub fn fits(&self, screen_width: f32) -> bool {
         screen_width - (self.left + self.width + 2.0) >= SQUARE
     }
@@ -168,7 +170,7 @@ pub fn draw_inventory(
     };
     let mut step = 33.0;
     if effects.len() > 5 {
-        step = (132 / (effects.len() as i32 - 1)) as f32;
+        step = (132 / (effects.len().wrapping_as::<i32>() - 1)).nearest_as::<f32>();
     }
     let font = painter.font;
     let (mx, my) = panel.mouse;
@@ -246,7 +248,7 @@ pub(crate) fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
     ];
     if (1..=9).contains(&effect.amplifier) {
         name.push(' ');
-        name.push_str(lang.get(LEVELS[effect.amplifier as usize]));
+        name.push_str(lang.get(LEVELS[effect.amplifier.wrapping_as::<usize>()]));
     }
     name
 }

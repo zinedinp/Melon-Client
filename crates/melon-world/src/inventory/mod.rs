@@ -37,6 +37,7 @@ pub enum ClickType {
 }
 
 /// `AbstractContainerMenu.getQuickcraftMask`.
+#[must_use]
 pub fn quick_craft_mask(stage: i8, kind: i8) -> i8 {
     (stage & 3) | ((kind & 3) << 2)
 }

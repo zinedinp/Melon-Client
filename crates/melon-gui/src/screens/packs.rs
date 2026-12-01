@@ -23,6 +23,7 @@ use melon_assets::assets::packs::server::PromptRequest;
 use melon_assets::assets::packs::{Compatibility, repository};
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
+use miraculix::cast::Cast;
 
 /// `LIST_WIDTH`.
 const LIST_W: f32 = 200.0;
@@ -740,7 +741,7 @@ impl PackSelectionScreen {
             ui.styled(
                 line,
                 text_x,
-                icon.y + 12.0 + i as f32 * LINE_HEIGHT,
+                icon.y + 12.0 + i.nearest_as::<f32>() * LINE_HEIGHT,
                 DESCRIPTION_COLOR,
             );
         }
@@ -878,6 +879,7 @@ pub struct PackConfirmScreen {
 }
 
 impl PackConfirmScreen {
+    #[must_use]
     pub fn new(request: PromptRequest, lang: &Lang) -> Self {
         let (line1, line2, yes, no) = if request.required {
             (

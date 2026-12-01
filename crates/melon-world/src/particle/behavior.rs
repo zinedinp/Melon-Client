@@ -174,6 +174,7 @@ pub enum Behavior {
 
 impl Behavior {
     /// Whether it is drawn (`NoRenderParticle` isn't).
+    #[must_use]
     pub fn drawn(self) -> bool {
         match self {
             Self::Emitter(_) => false,

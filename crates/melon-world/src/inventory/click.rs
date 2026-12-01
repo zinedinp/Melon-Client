@@ -57,7 +57,7 @@ impl Inventory {
         }
         let changed = (0..SLOT_COUNT)
             .filter(|&i| !stacks_equal(&before[i], &self.slots[i]))
-            .map(|i| i.wrapping_as::<i16>())
+            .map(Cast::wrapping_as::<i16>)
             .collect();
         Click {
             slot,

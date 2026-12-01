@@ -252,9 +252,12 @@ fn pack(cells: &[(u32, u32)], max_side: u32) -> (u32, u32, Vec<(u32, u32)>) {
         .map(|&(w, h)| u64::from(w) * u64::from(h))
         .sum();
     let widest = cells.iter().map(|c| c.0).max().unwrap_or(mipmap::ALIGN);
-    let square = ((area.nearest_as::<f64>()).sqrt().ceil() as u32)
-        .max(widest)
-        .max(mipmap::ALIGN);
+    let square = ((area.nearest_as::<f64>())
+        .sqrt()
+        .ceil()
+        .saturating_as::<u32>())
+    .max(widest)
+    .max(mipmap::ALIGN);
     /// Area, width, height and corners of the best packing so far.
     type Packing = (u64, u32, u32, Vec<(u32, u32)>);
     let mut best: Option<Packing> = None;
@@ -340,7 +343,7 @@ fn skyline(
 /// `f` over `items` on every core, results in order.
 pub(super) fn parallel_map<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
+        .map_or(1, std::num::NonZero::get)
         .min(items.len().max(1));
     if threads <= 1 {
         return items.into_iter().map(f).collect();

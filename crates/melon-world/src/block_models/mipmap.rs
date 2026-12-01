@@ -15,6 +15,7 @@ const ALPHA_CUTOFF: f32 = 0.5;
 /// (`generateMipLevels`). With `holes` (`MipmapStrategy.CUTOUT`) each level's
 /// alpha is scaled to keep the sprite's coverage; `sprite` should be
 /// [`solidify`]d first.
+#[must_use]
 pub fn chain(sprite: &RgbaImage, holes: bool) -> Vec<RgbaImage> {
     let target = holes.then(|| coverage(sprite, 1.0));
     let mut levels: Vec<RgbaImage> = Vec::with_capacity(LEVELS as usize);
@@ -201,7 +202,7 @@ fn scale_to_coverage(image: &mut RgbaImage, desired: f32) {
         } else {
             break;
         }
-        scale = (min + max) * 0.5;
+        scale = f32::midpoint(min, max);
     }
     for p in image.pixels_mut() {
         let alpha = (f32::from(p.0[3]) / 255.0 * best_scale + 0.025).clamp(0.0, 1.0);
@@ -235,11 +236,11 @@ mod tests {
         );
         assert_eq!(
             (to_linear.iter().sum::<u32>(), weighted(&to_linear)),
-            (81452, 15822850)
+            (81452, 15_822_850)
         );
         assert_eq!(
             (to_srgb.iter().sum::<u32>(), weighted(&to_srgb)),
-            (180055, 109293966)
+            (180_055, 109_293_966)
         );
     }
 

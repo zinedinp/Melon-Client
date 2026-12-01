@@ -83,6 +83,7 @@ impl LevelSettings {
     }
 
     /// `TickRateManager.runsNormally`.
+    #[must_use]
     pub fn runs_normally(&self) -> bool {
         self.runs_normally
     }
@@ -90,6 +91,7 @@ impl LevelSettings {
     /// `Minecraft.getTickTargetMillis`, in seconds: a slower server slows
     /// the client's ticks down with it, a faster one does not speed them
     /// up, and a frozen level ticks at the client's own pace.
+    #[must_use]
     pub fn tick_seconds(&self) -> f32 {
         let own = 1.0 / CLIENT_TICKS_PER_SECOND;
         if self.runs_normally {

@@ -7,6 +7,7 @@ use numerobis::vulkan::color_space::ColorSpace;
 pub use numerobis::vulkan::swapchain::{Output, Precision};
 
 use crate::Renderer;
+use miraculix::cast::Cast;
 
 /// The Vulkan side of HDR.
 #[derive(Debug, Clone, Default)]
@@ -17,7 +18,7 @@ pub struct SurfaceInfo {
     pub hdr_metadata: bool,
     /// The surface's formats, each with its colour space.
     pub offered: Vec<(vk::Format, Option<ColorSpace>)>,
-    /// AMD FreeSync 2 is on, and whether the display dims locally.
+    /// AMD `FreeSync` 2 is on, and whether the display dims locally.
     pub local_dimming: Option<bool>,
     /// The scene is drawn in 16-bit float (full HDR, chosen at start).
     pub hdr_scene: bool,
@@ -138,7 +139,7 @@ pub struct OutputSettings {
     pub wishes: Vec<Output>,
     /// Where SDR white sits in HDR, cd/m².
     pub paper_white: f64,
-    /// The display's peak, cd/m² (HLG's OOTF, FreeSync 2's range, the metadata).
+    /// The display's peak, cd/m² (HLG's OOTF, `FreeSync` 2's range, the metadata).
     pub peak: f64,
     /// The UI's light against the paper white.
     pub ui_brightness: f64,
@@ -226,7 +227,7 @@ pub(crate) enum Encoding {
     Srgb,
     /// Linear BT.2020, 1.0 at 80 cd/m².
     Linear,
-    /// FreeSync 2: gamma 2.2, 1.0 the display's peak.
+    /// `FreeSync` 2: gamma 2.2, 1.0 the display's peak.
     Gamma22,
 }
 
@@ -290,9 +291,13 @@ pub(crate) fn params(
     };
     let [m1, m2, c1, c2, c3] = keinbonus::hdr::shader::PQ;
     let [a, b, c] = keinbonus::hdr::shader::HLG;
-    let gamma = keinbonus::hdr::hlg_system_gamma(settings.peak) as f32;
+    let gamma = keinbonus::hdr::hlg_system_gamma(settings.peak).nearest_as::<f32>();
     // On the encoded values the UI blends in.
-    let ui = settings.ui_brightness.max(0.0).powf(1.0 / 2.2) as f32;
+    let ui = settings
+        .ui_brightness
+        .max(0.0)
+        .powf(1.0 / 2.2)
+        .nearest_as::<f32>();
     let eetf = |source_peak: f64| {
         let eetf = keinbonus::hdr::Eetf::new(0.0, source_peak, 0.0, settings.peak);
         let [black, range, ks, max, min] = keinbonus::hdr::shader::eetf(&eetf);
@@ -308,9 +313,16 @@ pub(crate) fn params(
             [mode, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0]
         }
         // The display maps: the whole scene goes, up to the metadata's peak.
-        (Some(ToneCurve::Hdr10PlusDisplay { source_peak }), _) if dynamic.is_none() => {
-            [0.0, 0.0, 0.0, 0.0, 0.0, source_peak as f32, 0.0, 2.0]
-        }
+        (Some(ToneCurve::Hdr10PlusDisplay { source_peak }), _) if dynamic.is_none() => [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            source_peak.nearest_as::<f32>(),
+            0.0,
+            2.0,
+        ],
         (Some(ToneCurve::Hdr10Plus | ToneCurve::Hdr10PlusDisplay { .. }), _) => match dynamic {
             Some(curve) => {
                 let anchor = |k: usize| {
@@ -326,7 +338,7 @@ pub(crate) fn params(
                     anchor(3),
                     f32::from(curve.knee_point.0) / 4095.0,
                     f32::from(curve.knee_point.1) / 4095.0,
-                    curve.scene_peak().max(1.0) as f32,
+                    curve.scene_peak().max(1.0).nearest_as::<f32>(),
                     3.0,
                 ]
             }
@@ -337,7 +349,9 @@ pub(crate) fn params(
             let [black, range, ks, max, min] = keinbonus::hdr::shader::eetf(&eetf);
             [black, range, ks, max, min, 0.0, 0.0, 1.0]
         }
-        (Some(ToneCurve::Clip(nits)), _) => [0.0, 0.0, 0.0, 0.0, 0.0, nits as f32, 0.0, 2.0],
+        (Some(ToneCurve::Clip(nits)), _) => {
+            [0.0, 0.0, 0.0, 0.0, 0.0, nits.nearest_as::<f32>(), 0.0, 2.0]
+        }
         (None, Some(c)) => {
             let [k1, k2, k3, k4, sdr, hdr] = keinbonus::hdr::shader::method_c(c);
             [k1, k2, k3, k4, sdr, hdr, k1 / 100.0, 0.0]
@@ -359,8 +373,8 @@ pub(crate) fn params(
         a,
         b,
         c,
-        settings.paper_white as f32,
-        settings.peak as f32,
+        settings.paper_white.nearest_as::<f32>(),
+        settings.peak.nearest_as::<f32>(),
         gamma,
         ui,
     ]);
@@ -948,8 +962,8 @@ impl OutputPass {
                 &[vk::Viewport {
                     x: 0.0,
                     y: 0.0,
-                    width: extent.width as f32,
-                    height: extent.height as f32,
+                    width: extent.width.nearest_as::<f32>(),
+                    height: extent.height.nearest_as::<f32>(),
                     min_depth: 0.0,
                     max_depth: 1.0,
                 }],
@@ -1004,8 +1018,8 @@ impl OutputPass {
                 &[vk::Viewport {
                     x: 0.0,
                     y: 0.0,
-                    width: extent.width as f32,
-                    height: extent.height as f32,
+                    width: extent.width.nearest_as::<f32>(),
+                    height: extent.height.nearest_as::<f32>(),
                     min_depth: 0.0,
                     max_depth: 1.0,
                 }],

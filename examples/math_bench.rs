@@ -12,6 +12,7 @@ use melon_world::entity::mobs::{MobModel, ModelId, PoseInput};
 use melon_world::entity::player::{AvatarRenderState, PlayerModel, PlayerModelType};
 use melon_world::entity::pose_cache::PoseCache;
 use melon_world::player::forward_vector_for;
+use miraculix::cast::Cast;
 
 /// Unrelated memory walked between calls: bigger than L2's share per core.
 const TRAFFIC_BYTES: usize = 1 << 20;
@@ -58,7 +59,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             x_rot: a * 5.0,
             walk_position: a * 3.0 + 20.0,
             walk_speed: 0.8,
-            age_in_ticks: k as f32,
+            age_in_ticks: k.nearest_as::<f32>(),
             ..Default::default()
         };
         PoseInput {
@@ -130,7 +131,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             run: Box::new(|k| {
                 batch(angles, k, |a| {
                     let a = f64::from(a);
-                    (a.sin() + a.cos()) as f32
+                    (a.sin() + a.cos()).nearest_as::<f32>()
                 })
             }),
         },
@@ -207,8 +208,13 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
                     .enumerate()
                     .map(|(entity, (id, mob))| {
                         let pose = mob.pose(&input);
-                        let matrices =
-                            walking_cache.matrices(entity as i32, *id, &mob.model, &pose, root);
+                        let matrices = walking_cache.matrices(
+                            entity.wrapping_as::<i32>(),
+                            *id,
+                            &mob.model,
+                            &pose,
+                            root,
+                        );
                         matrices.iter().flatten().map(|m| m.w_axis.x).sum::<f32>()
                     })
                     .sum()
@@ -226,8 +232,13 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
                     .enumerate()
                     .map(|(entity, (id, mob))| {
                         let pose = mob.pose(&input);
-                        let matrices =
-                            still_cache.matrices(entity as i32, *id, &mob.model, &pose, root);
+                        let matrices = still_cache.matrices(
+                            entity.wrapping_as::<i32>(),
+                            *id,
+                            &mob.model,
+                            &pose,
+                            root,
+                        );
                         matrices.iter().flatten().map(|m| m.w_axis.x).sum::<f32>()
                     })
                     .sum()
@@ -277,13 +288,13 @@ fn time(pipeline: &mut Pipeline, traffic: Option<&[u64]>, angles: usize) -> f64 
         {
             for _ in 0..48 {
                 at = (at + 521) & (junk.len() - 1);
-                acc += junk[at] as f32;
+                acc += junk[at].nearest_as::<f32>();
             }
         }
         acc += (pipeline.run)(black_box(i % angles));
     }
     black_box(acc);
-    start.elapsed().as_secs_f64() * 1e9 / pipeline.calls as f64
+    start.elapsed().as_secs_f64() * 1e9 / pipeline.calls.nearest_as::<f64>()
 }
 
 /// The sine kernel on each tier the CPU has, in ns per angle, over
@@ -292,7 +303,9 @@ fn kernel_tiers() {
     use melon_core::math::simd::Tier;
     use melon_core::math::sin_cos::sin_cos_on;
     for angles in [4usize, 8, 16, 64, 1024] {
-        let x: Vec<f32> = (0..angles).map(|k| (k as f32 * 0.37).sin() * 3.0).collect();
+        let x: Vec<f32> = (0..angles)
+            .map(|k| (k.nearest_as::<f32>() * 0.37).sin() * 3.0)
+            .collect();
         let (mut s, mut c) = (vec![0.0f32; angles], vec![0.0f32; angles]);
         let rounds = 4_000_000 / angles;
         for tier in Tier::available() {
@@ -301,7 +314,8 @@ fn kernel_tiers() {
                 sin_cos_on(tier, black_box(&x), &mut s, &mut c);
                 black_box((&s, &c));
             }
-            let per_angle = t.elapsed().as_nanos() as f64 / (rounds * angles) as f64;
+            let per_angle =
+                t.elapsed().as_nanos().nearest_as::<f64>() / (rounds * angles).nearest_as::<f64>();
             println!(
                 "{:<9} {angles:>5} angles: {per_angle:5.2} ns/angle",
                 tier.name()
@@ -330,7 +344,7 @@ fn main() {
         (0..4096)
             .map(|_| {
                 seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                ((seed >> 40) as f32 / 16_777_216.0 - 0.5) * 50.0
+                ((seed >> 40).nearest_as::<f32>() / 16_777_216.0 - 0.5) * 50.0
             })
             .collect(),
     );
@@ -366,7 +380,7 @@ fn main() {
         if pipeline.name.starts_with("baseline") {
             continue;
         }
-        let ops = pipeline.ops as f64;
+        let ops = pipeline.ops.nearest_as::<f64>();
         let (a, lo, hi) = summary(&mut alone[i]);
         let (b, _, _) = summary(&mut busy[i]);
         let per = |call: f64| (call - harness) / ops;
@@ -383,9 +397,8 @@ fn main() {
         );
     }
     println!(
-        "\nThe harness's own {harness:.2} ns a call (and {:.2} ns with the traffic) are taken off.\n\
-         misses add: how much slower the operation got with the traffic evicting its lines.",
-        harness_busy
+        "\nThe harness's own {harness:.2} ns a call (and {harness_busy:.2} ns with the traffic) are taken off.\n\
+         misses add: how much slower the operation got with the traffic evicting its lines."
     );
 }
 

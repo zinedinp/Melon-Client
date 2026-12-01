@@ -78,6 +78,7 @@ pub struct HumanoidParts {
 }
 
 impl HumanoidParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -195,6 +196,7 @@ impl Default for HumanoidRenderState {
 
 impl HumanoidRenderState {
     /// The living state's look, walk and age; the arms at rest.
+    #[must_use]
     pub fn from_living(living: &super::living::LivingRenderState) -> Self {
         Self {
             x_rot: living.x_rot,
@@ -443,6 +445,7 @@ fn setup_attack_animation(parts: &HumanoidParts, pose: &mut ModelPose, swing: Sw
 }
 
 impl HumanoidParts {
+    #[must_use]
     pub fn arm(&self, arm: Arm) -> PartId {
         match arm {
             Arm::Right => self.right_arm,
@@ -452,6 +455,7 @@ impl HumanoidParts {
 }
 
 /// `HumanoidModel.translateToHand`.
+#[must_use]
 pub fn hand_transform(
     model: &Model,
     parts: &HumanoidParts,

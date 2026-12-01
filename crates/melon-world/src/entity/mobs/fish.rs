@@ -557,6 +557,7 @@ impl FishRig {
         Self::Salmon(model.part("body_back"))
     }
 
+    #[must_use]
     pub fn puffer(model: &Model) -> Self {
         match model.find("left_blue_fin") {
             Some(left) => Self::Fins(left, model.part("right_blue_fin")),
@@ -750,7 +751,10 @@ mod tests {
         let dry = Wobble::cod(3.0, false);
         assert_eq!(wet.flop, None);
         assert!(dry.flop.is_some());
-        assert!(Wobble::salmon(3.0, false).yaw.abs() != Wobble::salmon(3.0, true).yaw.abs());
+        assert_ne!(
+            Wobble::salmon(3.0, false).yaw.abs(),
+            Wobble::salmon(3.0, true).yaw.abs()
+        );
         assert!(Wobble::pufferfish(0.0).bob > 0.0);
     }
 

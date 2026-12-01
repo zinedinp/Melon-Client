@@ -45,6 +45,7 @@ pub enum FluidSide {
 impl FluidSide {
     /// Its `Direction` ordinal (down, up, north, south, west, east), as
     /// [`Vertex::face`] holds it.
+    #[must_use]
     pub fn direction(self) -> u8 {
         match self {
             Self::Up => 1,
@@ -149,11 +150,13 @@ impl TranslucentQuad {
         ])
     }
 
+    #[must_use]
     pub fn is_fluid(self) -> bool {
         self.0[4] >> 24 < BLOCK_BASE
     }
 
     /// Its block's id for a shader pack, 0 without one.
+    #[must_use]
     pub fn block_id(self) -> u8 {
         if self.is_fluid() {
             (self.0[5] >> 24) as u8

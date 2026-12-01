@@ -9,6 +9,7 @@ use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
 use melon_core::math::angle::{self, TAU};
 use melon_world::player::{MoveInput, PlayerState};
+use miraculix::cast::Cast;
 
 /// The world the benchmark plays in, under `saves/`.
 pub const WORLD_FOLDER: &str = "melon-bench";
@@ -72,6 +73,7 @@ pub enum Scene {
 }
 
 impl Scene {
+    #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "calm" => Some(Self::Calm),
@@ -80,6 +82,7 @@ impl Scene {
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Calm => "calm",
@@ -87,6 +90,7 @@ impl Scene {
         }
     }
 
+    #[must_use]
     pub fn world_folder(self) -> &'static str {
         match self {
             Self::Calm => WORLD_FOLDER,
@@ -160,6 +164,7 @@ impl Phase {
         Phase::Forest,
     ];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Phase::Load => "load",
@@ -178,6 +183,7 @@ impl Phase {
 
     /// `--hold`'s phases: the ones that can repeat. Loading and summoning
     /// happen once.
+    #[must_use]
     pub fn parse_holdable(name: &str) -> Option<Phase> {
         [
             Phase::Crowd,
@@ -264,6 +270,7 @@ pub struct BenchDriver {
 
 impl BenchDriver {
     /// A run at this render distance, which says how many chunks loading waits for.
+    #[must_use]
     pub fn new(render_distance: u8, scene: Scene, hold: Option<Phase>) -> Self {
         let side = f32::from(render_distance) * 2.0 + 1.0;
         Self {
@@ -274,11 +281,12 @@ impl BenchDriver {
             yaw: 0.0,
             settled: 0,
             last_load: LoadState::default(),
-            expected_chunks: (side * side * EXPECTED_SHARE) as usize,
+            expected_chunks: (side * side * EXPECTED_SHARE).saturating_as::<usize>(),
             hold,
         }
     }
 
+    #[must_use]
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -300,7 +308,8 @@ impl BenchDriver {
                 self.yaw = player.yaw();
             }
         }
-        let t = self.ticks as f32 / self.phase.ticks().unwrap_or(1) as f32;
+        let t =
+            self.ticks.nearest_as::<f32>() / self.phase.ticks().unwrap_or(1).nearest_as::<f32>();
         let mut step = BenchStep::default();
         let BenchStep {
             input,
@@ -404,7 +413,10 @@ pub fn forest_spot(
     let leafy = |x: i32, z: i32| {
         top(x, z).filter(|&y| melon_world::block::state_flags::is_leaves(block(x, y - 1, z)))
     };
-    let (cx, cz) = (around.x.floor() as i32, around.z.floor() as i32);
+    let (cx, cz) = (
+        around.x.floor().saturating_as::<i32>(),
+        around.z.floor().saturating_as::<i32>(),
+    );
     let mut best = (0, cx, cz);
     for x in (cx - FOREST_SEARCH..=cx + FOREST_SEARCH).step_by(8) {
         for z in (cz - FOREST_SEARCH..=cz + FOREST_SEARCH).step_by(8) {
@@ -453,7 +465,7 @@ pub fn forest_spot(
 /// ground: on a golden-angle spiral, 4 to 19 blocks from the player.
 fn summon_command(index: u32) -> String {
     let entity = SPAWNED[index as usize % SPAWNED.len()];
-    let (x, z) = around(index, 4.0 + (index % 16) as f32);
+    let (x, z) = around(index, 4.0 + (index % 16).nearest_as::<f32>());
     let nbt = if entity == "minecraft:item" {
         r#" {Item:{id:"minecraft:diamond",count:1}}"#
     } else {
@@ -465,7 +477,7 @@ fn summon_command(index: u32) -> String {
 /// The `index`th point of a golden-angle spiral, `radius` from the centre.
 fn around(index: u32, radius: f32) -> (f32, f32) {
     const GOLDEN_ANGLE: f32 = 2.399_963;
-    let angle = index as f32 * GOLDEN_ANGLE;
+    let angle = index.nearest_as::<f32>() * GOLDEN_ANGLE;
     (angle.cos() * radius, angle.sin() * radius)
 }
 
@@ -584,7 +596,7 @@ mod tests {
             commands.extend(driver.tick(&mut player, load).commands);
         }
         let summons = commands.iter().filter(|c| c.starts_with("summon ")).count();
-        assert_eq!(summons as u32, SPAWNS_PER_TICK * SPAWN_TICKS);
+        assert_eq!(summons.wrapping_as::<u32>(), SPAWNS_PER_TICK * SPAWN_TICKS);
         assert!(commands.iter().any(|c| c.starts_with("weather thunder")));
         assert_eq!(driver.phase(), Phase::Crowd);
         assert_eq!(run_until(&mut driver, &mut player, Phase::Rise), 300);

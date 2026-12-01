@@ -37,12 +37,13 @@ mod tests {
     use super::*;
     use crate::block::direction::Direction;
     use crate::block_tint::TintKind;
+    use miraculix::cast::Cast;
 
     fn quad(layer: ChunkLayer) -> BakedQuad {
         BakedQuad {
             cullface: Some(Direction::Up),
             facing: Some(Direction::Up),
-            group: Direction::Up.index() as u8,
+            group: Direction::Up.index().wrapping_as::<u8>(),
             layer,
             index: 7,
             emission: 0,

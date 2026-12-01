@@ -17,6 +17,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use melon_gui::hud::debug_entries::Entry;
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 
 /// `VersionCommand.dumpVersion` for what Melon knows of its version: the
 /// build time and the pack formats are not among it.
@@ -298,7 +299,9 @@ impl InWorld {
                 for (i, stack) in items.into_iter().enumerate() {
                     let slot = HOTBAR_SLOTS.start + i;
                     self.inventory.slots_mut()[slot] = stack.clone().into();
-                    self.joined.session.send_creative_slot(slot as i16, &stack);
+                    self.joined
+                        .session
+                        .send_creative_slot(slot.wrapping_as::<i16>(), &stack);
                 }
             } else {
                 let items = std::array::from_fn(|i| ItemStack::clone(self.inventory.hotbar(i)));

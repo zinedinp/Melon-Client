@@ -68,6 +68,7 @@ pub struct Legs {
 }
 
 impl Legs {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             right_hind: model.part("right_hind_leg"),
@@ -96,6 +97,7 @@ pub struct QuadrupedParts {
 }
 
 impl QuadrupedParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

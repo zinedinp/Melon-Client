@@ -1,6 +1,14 @@
 //! Which layers a mob shows; each family's `push_layers` sits beside its model.
 
-use super::*;
+use super::{
+    ClientEntity, EntityKind, ModelId, allay, armadillo, armor_stand, axolotl, bat, bee, blaze,
+    breeze, camel, chicken, copper_golem, cow, creaking, creeper, dolphin, dragon, enderman,
+    equipment_layers, feline, fish, fox, frog, ghast, goat, golem, guardian, hoglin, horse,
+    illager, leash_knot, llama, nautilus, panda, parrot, phantom, pig, piglin, polar_bear,
+    projectile, rabbit, ravager, segmented, sheep, shulker, skeleton, slime, sniffer, snow_golem,
+    spider, squid, strider, sulfur_cube, turtle, vehicle, vex, villager, warden, wither, wolf,
+    zombie,
+};
 use miraculix::cast::Cast;
 
 /// `DyeColor.getTextureDiffuseColor` as factors (collars).
@@ -233,7 +241,7 @@ pub fn layers(
     match entity.kind {
         K::Pig => pig::push_layers(entity, out),
         K::Horse | K::Donkey | K::Mule | K::SkeletonHorse | K::ZombieHorse => {
-            horse::push_layers(entity, out)
+            horse::push_layers(entity, out);
         }
         K::Wolf => wolf::push_layers(entity, out),
         K::Cat | K::Ocelot => feline::push_layers(entity, out),
@@ -249,7 +257,7 @@ pub fn layers(
         K::Ghast | K::HappyGhast => ghast::push_layers(entity, out),
         K::Squid | K::GlowSquid => squid::push_layers(entity, out),
         K::Cod | K::Salmon | K::Pufferfish | K::TropicalFish | K::Tadpole => {
-            fish::push_layers(entity, out)
+            fish::push_layers(entity, out);
         }
         K::Turtle => turtle::push_layers(entity, out),
         K::Guardian | K::ElderGuardian => guardian::push_layers(entity, out),
@@ -261,10 +269,10 @@ pub fn layers(
         K::Armadillo => armadillo::push_layers(entity, out),
         K::PolarBear => polar_bear::push_layers(entity, out),
         K::Bogged | K::Skeleton | K::WitherSkeleton | K::Stray | K::Parched => {
-            skeleton::push_layers(entity, out)
+            skeleton::push_layers(entity, out);
         }
         K::Illusioner | K::Pillager | K::Vindicator | K::Evoker => {
-            illager::push_layers(entity, out)
+            illager::push_layers(entity, out);
         }
         K::Bee => bee::push_layers(entity, out),
         K::Goat => goat::push_layers(entity, out),
@@ -291,7 +299,7 @@ pub fn layers(
         K::Zombie | K::Drowned | K::Husk | K::Giant => zombie::push_layers(entity, out),
         K::Piglin | K::PiglinBrute | K::ZombifiedPiglin => piglin::push_layers(entity, out),
         K::Villager | K::ZombieVillager | K::WanderingTrader | K::Witch => {
-            villager::push_layers(entity, hat, out)
+            villager::push_layers(entity, hat, out);
         }
         K::Spider | K::CaveSpider => spider::push_layers(entity, out),
         K::Slime | K::MagmaCube => slime::push_layers(entity, out),

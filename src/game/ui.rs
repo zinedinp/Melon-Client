@@ -11,6 +11,7 @@ use melon_gui::overlay::{OverlayDraw, OverlayKind, OverlayTextures};
 use melon_render::Renderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 use std::time::Instant;
 
 impl InWorld {
@@ -255,7 +256,7 @@ impl InWorld {
         let (gui_scale, debug_scale) = (frame.gui_scale, frame.debug_scale);
         let smaller = debug_scale > 0 && debug_scale < gui_scale;
         let width = if smaller {
-            (renderer.framebuffer_size().0 / debug_scale) as f32
+            (renderer.framebuffer_size().0 / debug_scale).nearest_as::<f32>()
         } else {
             width
         };
@@ -269,7 +270,10 @@ impl InWorld {
             width,
         );
         if smaller {
-            draw_list.scale_since(start, debug_scale as f32 / gui_scale as f32);
+            draw_list.scale_since(
+                start,
+                debug_scale.nearest_as::<f32>() / gui_scale.nearest_as::<f32>(),
+            );
         }
     }
 }

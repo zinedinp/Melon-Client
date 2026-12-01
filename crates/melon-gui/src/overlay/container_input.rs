@@ -8,6 +8,7 @@ use melon_settings::input::{Action, InputBind};
 use melon_settings::options::Config;
 use melon_world::inventory::{ClickType, quick_craft_mask};
 use melon_world::inventory::{OUTSIDE, can_item_quick_replace, empty};
+use miraculix::cast::Cast;
 
 /// `MouseHandler`'s double click window.
 const DOUBLE_CLICK: Duration = Duration::from_millis(250);
@@ -40,6 +41,7 @@ pub struct SlotClick {
 }
 
 /// `keyHotbarSlots`: the number keys 1-9 as hotbar indices 0-8.
+#[must_use]
 pub fn hotbar_key(key: &str) -> Option<u8> {
     let digit = key.parse::<u8>().ok()?;
     (1..=9).contains(&digit).then(|| digit - 1)
@@ -55,7 +57,7 @@ pub(crate) fn slot_bind(
 ) -> Option<SlotClick> {
     let click = |button: i8, kind: ClickType| SlotClick {
         slot: Some(slot),
-        slot_id: slot as i16,
+        slot_id: slot.wrapping_as::<i16>(),
         button,
         kind,
     };
@@ -70,7 +72,7 @@ pub(crate) fn slot_bind(
         .find_map(Action::hotbar_index)
         .filter(|_| carried_empty)
     {
-        Some(click(n as i8, ClickType::Swap))
+        Some(click(n.wrapping_as::<i8>(), ClickType::Swap))
     } else if binds.get(Action::Drop) == bind {
         Some(click(i8::from(control), ClickType::Throw))
     } else {
@@ -95,7 +97,7 @@ pub(crate) trait ContainerView {
     fn slots(&self) -> Vec<usize>;
     /// The menu id of a slot.
     fn slot_id(&self, slot: usize) -> i16 {
-        slot as i16
+        slot.wrapping_as::<i16>()
     }
     /// `canItemQuickReplace && mayPlace && menu.canDragTo`.
     fn can_drag_to(&self, slot: usize, carried: &ItemStack) -> bool;
@@ -363,9 +365,12 @@ pub(crate) fn drag_preview(
         melon_world::inventory::quick_craft_place_count(drag.slots.len(), drag.kind, carried)
             + carry;
     Some(if placed > max {
-        (carried.copy_with_count(max as u8), true)
+        (carried.copy_with_count(max.wrapping_as::<u8>()), true)
     } else {
-        (carried.copy_with_count(placed.max(0) as u8), false)
+        (
+            carried.copy_with_count(placed.max(0).wrapping_as::<u8>()),
+            false,
+        )
     })
 }
 
@@ -409,7 +414,7 @@ mod tests {
 
     impl ContainerView for Row {
         fn slot_at(&self, x: f32, _y: f32) -> Option<usize> {
-            (x < 60.0).then(|| (x / 20.0) as usize)
+            (x < 60.0).then(|| (x / 20.0).saturating_as::<usize>())
         }
         fn clicked_outside(&self, x: f32, _y: f32) -> bool {
             x >= 100.0
@@ -440,10 +445,9 @@ mod tests {
         let mut mouse = ContainerMouse::default();
         let clicks = mouse.press(&row, MouseButtonKind::Left, (5.0, 0.0), false, false);
         assert_eq!(clicks[0].kind, ClickType::Pickup);
-        assert!(
-            mouse
-                .release(&row, MouseButtonKind::Left, (5.0, 0.0), false)
-                .is_empty()
+        assert_eq!(
+            mouse.release(&row, MouseButtonKind::Left, (5.0, 0.0), false),
+            [] as [crate::overlay::container_input::SlotClick; 0]
         );
     }
 
@@ -454,10 +458,9 @@ mod tests {
             carried: ItemStack::new(9, &Item::DIRT),
         };
         let mut mouse = ContainerMouse::default();
-        assert!(
-            mouse
-                .press(&row, MouseButtonKind::Left, (5.0, 0.0), false, false)
-                .is_empty()
+        assert_eq!(
+            mouse.press(&row, MouseButtonKind::Left, (5.0, 0.0), false, false),
+            [] as [crate::overlay::container_input::SlotClick; 0]
         );
         let clicks = mouse.release(&row, MouseButtonKind::Left, (25.0, 0.0), false);
         assert_eq!(clicks.len(), 1);

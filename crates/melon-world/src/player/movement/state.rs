@@ -62,6 +62,7 @@ impl<'a> Travel<'a> {
     }
 
     /// The fluid the body is in (`travelInFluid`): water wins.
+    #[must_use]
     pub fn fluid(&self) -> Option<FluidKind> {
         self.heights.travel_fluid()
     }
@@ -75,6 +76,7 @@ impl<'a> Travel<'a> {
     }
 
     /// `forward`/`strafe` turned by the yaw into a world vector of `speed`.
+    #[must_use]
     pub fn relative(&self, forward: f32, strafe: f32, speed: f32) -> DVec3 {
         rotate_input(forward, strafe, speed, self.sin, self.cos)
     }
@@ -268,7 +270,7 @@ mod tests {
         settle(&mut player, &level);
         player.tick(DODGE, &level, 20, SPRINT_WINDOW_DEFAULT);
         assert_eq!(player.move_mode(), MoveMode::Walk);
-        assert!(player.take_started_moves().is_empty());
+        assert_eq!(player.take_started_moves(), [] as [&str; 0]);
     }
 
     #[test]

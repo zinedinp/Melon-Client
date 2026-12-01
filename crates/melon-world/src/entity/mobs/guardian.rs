@@ -46,6 +46,7 @@ fn spike_position(i: usize, age: f32, withdrawal: f32) -> (f32, f32, f32) {
     (SPIKE_X[i] * o, 16.0 + SPIKE_Y[i] * o, SPIKE_Z[i] * o)
 }
 
+#[must_use]
 pub fn layer(elder: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
@@ -110,6 +111,7 @@ pub struct GuardianParts {
 }
 
 impl GuardianParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

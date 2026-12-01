@@ -21,14 +21,17 @@ impl PropertySet {
         Self { items }
     }
 
+    #[must_use]
     pub fn test(&self, stack: &ItemStack) -> bool {
         !stack.is_empty() && self.items.binary_search(&stack.item.id).is_ok()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -55,6 +58,7 @@ pub struct RecipeSets {
 }
 
 impl RecipeSets {
+    #[must_use]
     pub fn new(sets: HashMap<String, PropertySet>, stonecutter: Vec<StonecutterOption>) -> Self {
         Self {
             sets,
@@ -63,11 +67,13 @@ impl RecipeSets {
         }
     }
 
+    #[must_use]
     pub fn received(&self) -> bool {
         self.received
     }
 
     /// `set`'s test of `stack`; with no update yet, every non-empty stack passes.
+    #[must_use]
     pub fn accepts(&self, set: &str, stack: &ItemStack) -> bool {
         if !self.received {
             return !stack.is_empty();
@@ -75,11 +81,13 @@ impl RecipeSets {
         self.sets.get(set).is_some_and(|s| s.test(stack))
     }
 
+    #[must_use]
     pub fn set(&self, name: &str) -> Option<&PropertySet> {
         self.sets.get(name)
     }
 
     /// `SingleInputSet.selectByInput`.
+    #[must_use]
     pub fn stonecutter_options(&self, input: &ItemStack) -> Vec<&SlotDisplay> {
         if input.is_empty() {
             return Vec::new();
@@ -91,6 +99,7 @@ impl RecipeSets {
             .collect()
     }
 
+    #[must_use]
     pub fn stonecutter(&self) -> &[StonecutterOption] {
         &self.stonecutter
     }
@@ -127,9 +136,9 @@ mod tests {
         let cut = sets.stonecutter_options(&ItemStack::new(1, &Item::STONE));
         assert_eq!(cut.len(), 2);
         assert!(cut[0].shows(&Item::STONE_SLAB));
-        assert!(
-            sets.stonecutter_options(&ItemStack::new(1, &Item::DIRT))
-                .is_empty()
+        assert_eq!(
+            sets.stonecutter_options(&ItemStack::new(1, &Item::DIRT)),
+            [] as [&crate::recipes::display::SlotDisplay; 0]
         );
     }
 }

@@ -19,6 +19,7 @@ use majestix_vk::{
 };
 
 use crate::vk_util::create_sampler;
+use miraculix::cast::Cast;
 
 const HIZ_SPV: Spirv = melon_base::built_shader!("hiz.comp");
 const SELECT_SPV: Spirv = melon_base::built_shader!("occlusion_select.comp");
@@ -90,7 +91,7 @@ fn base_size(screen: vk::Extent2D) -> vk::Extent2D {
 fn level_count(screen: vk::Extent2D) -> u32 {
     let base = base_size(screen);
     let side = base.width.max(base.height);
-    (u32::BITS - side.leading_zeros()).min(MAX_LEVELS)
+    side.bit_width().min(MAX_LEVELS)
 }
 
 /// What a frame slot's cull set names: the draw buffers with the
@@ -474,7 +475,7 @@ impl Occlusion {
         }
         // The last frame's results.
         compute_to_compute(rec);
-        let words = push(Default::default(), count, [0.0; 2], 0);
+        let words = push(glam::Mat4::default(), count, [0.0; 2], 0);
         let groups = count.div_ceil(DRAWS_PER_GROUP);
         self.dispatch(rec, self.select, frame, &words, groups);
         self.record_compact(rec, frame, (count, runs), 0);
@@ -497,7 +498,7 @@ impl Occlusion {
         phase: u32,
     ) {
         compute_to_compute(rec);
-        let words = push(Default::default(), count, [0.0; 2], phase);
+        let words = push(glam::Mat4::default(), count, [0.0; 2], phase);
         self.dispatch(rec, self.compact, frame, &words, runs);
     }
 
@@ -514,7 +515,7 @@ impl Occlusion {
         let Some(pyramid) = &self.pyramid else {
             return;
         };
-        let levels = pyramid.levels.len() as u32;
+        let levels = pyramid.levels.len().wrapping_as::<u32>();
         let read_only = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
         let before =
             vk::PipelineStageFlags2::ALL_GRAPHICS | vk::PipelineStageFlags2::COMPUTE_SHADER;
@@ -557,7 +558,8 @@ impl Occlusion {
                 &[pyramid.reduce_sets[level as usize]],
                 &[],
             );
-            let sizes = [dst.width, dst.height, src.width, src.height].map(|v| v as i32);
+            let sizes = [dst.width, dst.height, src.width, src.height]
+                .map(miraculix::cast::Cast::wrapping_as::<i32>);
             rec.push_constants(
                 self.reduce_pipeline_layout,
                 vk::ShaderStageFlags::COMPUTE,
@@ -571,7 +573,10 @@ impl Occlusion {
             );
             compute_to_compute(rec);
         }
-        let screen = [pyramid.screen.width as f32, pyramid.screen.height as f32];
+        let screen = [
+            pyramid.screen.width.nearest_as::<f32>(),
+            pyramid.screen.height.nearest_as::<f32>(),
+        ];
         let words = push(*view_proj, count, screen, levels);
         let groups = count.div_ceil(DRAWS_PER_GROUP);
         self.dispatch(rec, self.cull, frame, &words, groups);
@@ -651,7 +656,10 @@ mod tests {
 
     #[test]
     fn push_constants_match_the_shader() {
-        assert_eq!(std::mem::size_of::<[u32; 20]>() as u32, CULL_PUSH_SIZE);
+        assert_eq!(
+            (std::mem::size_of::<[u32; 20]>()).wrapping_as::<u32>(),
+            CULL_PUSH_SIZE
+        );
         let words = push(glam::Mat4::IDENTITY, 7, [3.0, 4.0], 9);
         assert_eq!(f32::from_bits(words[0]), 1.0);
         assert_eq!(f32::from_bits(words[17]), 4.0);

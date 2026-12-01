@@ -10,6 +10,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_render::Renderer;
+use miraculix::cast::Cast;
 
 const FADE_DELAY: Duration = Duration::from_millis(5000);
 const FADE_TIME: f32 = 2000.0;
@@ -147,6 +148,7 @@ pub struct SpectatorMenu {
 }
 
 impl SpectatorMenu {
+    #[must_use]
     pub fn is_open(&self) -> bool {
         self.menu.is_some()
     }
@@ -217,16 +219,19 @@ impl SpectatorMenu {
     /// `onMouseScrolled`: to the next enabled slot that way.
     pub fn scroll(&mut self, step: i32) {
         let Some(menu) = &mut self.menu else { return };
-        let mut slot = menu.selected.map_or(-1, |s| s as i32) + step;
+        let mut slot = menu
+            .selected
+            .map_or(-1, miraculix::cast::Cast::wrapping_as::<i32>)
+            + step;
         while (0..=8).contains(&slot) {
-            let item = menu.item(slot as usize);
+            let item = menu.item(slot.wrapping_as::<usize>());
             if item != Item::Empty && item.enabled() {
                 break;
             }
             slot += step;
         }
         if (0..=8).contains(&slot) {
-            menu.selected = Some(slot as usize);
+            menu.selected = Some(slot.wrapping_as::<usize>());
             self.last_selection = Some(Instant::now());
         }
     }
@@ -256,7 +261,7 @@ impl SpectatorMenu {
         if let Some(selected) = menu.selected {
             hotbar.1.draw_tinted(
                 draw_list,
-                center - 91.0 - 1.0 + selected as f32 * 20.0,
+                center - 91.0 - 1.0 + selected.nearest_as::<f32>() * 20.0,
                 y - 1.0,
                 24.0,
                 23.0,
@@ -268,7 +273,7 @@ impl SpectatorMenu {
             if item == Item::Empty {
                 continue;
             }
-            let x = center - 90.0 + slot as f32 * 20.0 + 2.0;
+            let x = center - 90.0 + slot.nearest_as::<f32>() * 20.0 + 2.0;
             let top = y + 3.0;
             let b = if item.enabled() { 1.0 } else { 0.25 };
             let tint = [b, b, b, alpha];

@@ -26,6 +26,7 @@ fn turn(delta: Vec3) -> Mat4 {
 /// The beam from where it is cast toward `delta` (in blocks) at
 /// `time_in_ticks`, relative to where it is cast from. Both sides of each
 /// quad are kept: the pipeline draws it without culling.
+#[must_use]
 pub fn vertices(delta: Vec3, time_in_ticks: f32) -> Vec<WorldVertex> {
     let length = delta.length();
     let pose = turn(delta);
@@ -72,7 +73,7 @@ mod tests {
             .filter(|v| v.color[0] != 0)
             .map(|v| Vec3::from_array(v.pos))
             .collect();
-        let centre = far.iter().copied().sum::<Vec3>() / far.len() as f32;
+        let centre = far.iter().copied().sum::<Vec3>() / far.len().nearest_as::<f32>();
         assert!(
             (centre - (delta + Vec3::Y * 2.0)).length() < 1e-3,
             "{centre}"

@@ -78,6 +78,7 @@ impl PlayerState {
     }
 
     /// `Entity.isFallFlying`.
+    #[must_use]
     pub fn gliding(&self) -> bool {
         self.gliding
     }

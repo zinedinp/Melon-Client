@@ -22,12 +22,14 @@ pub struct Offer {
 
 impl Offer {
     /// `getCostA`.
+    #[must_use]
     pub fn cost_a(&self) -> ItemStack {
         let base = i32::from(self.base_cost_a.item_count);
         let demand =
             (base.nearest_as::<f32>() * self.demand.nearest_as::<f32>() * self.price_multiplier)
                 .floor()
-                .max(0.0) as i32;
+                .max(0.0)
+                .saturating_as::<i32>();
         let max = i32::from(self.base_cost_a.get_max_stack_size());
         let count = (base + demand + self.special_price_diff).clamp(1, max);
         self.base_cost_a.copy_with_count(count.wrapping_as::<u8>())
@@ -50,6 +52,7 @@ pub struct Offers {
 const LEVEL_XP: [i32; 5] = [0, 10, 70, 150, 250];
 
 /// `VillagerData.getMinXpPerLevel`; nothing past the top level.
+#[must_use]
 pub fn min_xp(level: i32) -> i32 {
     if can_level_up(level) {
         LEVEL_XP[(level - 1).wrapping_as::<usize>()]
@@ -59,6 +62,7 @@ pub fn min_xp(level: i32) -> i32 {
 }
 
 /// `VillagerData.getMaxXpPerLevel`: where the next level starts.
+#[must_use]
 pub fn max_xp(level: i32) -> i32 {
     if can_level_up(level) {
         LEVEL_XP[level.wrapping_as::<usize>()]
@@ -68,6 +72,7 @@ pub fn max_xp(level: i32) -> i32 {
 }
 
 /// `VillagerData.canLevelUp`.
+#[must_use]
 pub fn can_level_up(level: i32) -> bool {
     (1..5).contains(&level)
 }

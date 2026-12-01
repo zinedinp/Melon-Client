@@ -127,11 +127,13 @@ entries! {
 
 impl Entry {
     /// `Identifier.toString`.
+    #[must_use]
     pub fn id(self) -> String {
         format!("{}:{}", self.namespace(), self.path())
     }
 
     /// `Identifier.parse`, the namespace defaulting to `minecraft`.
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         Entry::ALL
@@ -165,6 +167,7 @@ pub enum Status {
 }
 
 impl Status {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Status::AlwaysOn => "alwaysOn",
@@ -190,6 +193,7 @@ pub enum Profile {
 impl Profile {
     pub const ALL: [Profile; 2] = [Profile::Default, Profile::Performance];
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Profile::Default => "default",
@@ -211,7 +215,11 @@ impl Profile {
     /// `DebugScreenEntries.PROFILES`, with Melon's own entries in the
     /// overlay as well.
     fn statuses(self) -> Vec<(Entry, Status)> {
-        use Entry::*;
+        use Entry::{
+            Fps, FrameProfile, FrameProfileDetail, GameVersion, GpuPasses, GpuUtilization, Memory,
+            PlayerPosition, PlayerSectionPosition, SimplePerformanceImpactors, Subsystems,
+            SystemSpecs, ThreeDimensionalCrosshair, Tps,
+        };
         let overlay = |entries: &[Entry]| {
             entries
                 .iter()
@@ -287,16 +295,14 @@ impl DebugEntries {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return entries;
         };
-        match serde_json::from_str::<Value>(&text)
+        if let Some(()) = serde_json::from_str::<Value>(&text)
             .ok()
             .and_then(|json| entries.read(&json))
         {
-            Some(()) => {}
-            None => {
-                melon_base::warn!("{FILE} unreadable, F3 back on the default profile");
-                entries.reset_to_profile(Profile::Default);
-                entries.save();
-            }
+        } else {
+            melon_base::warn!("{FILE} unreadable, F3 back on the default profile");
+            entries.reset_to_profile(Profile::Default);
+            entries.save();
         }
         entries
     }
@@ -325,18 +331,15 @@ impl DebugEntries {
     pub fn save(&self) {
         let Some(path) = &self.path else { return };
         let mut json = Map::new();
-        match self.profile {
-            Some(profile) => {
-                json.insert("profile".into(), profile.name().into());
-            }
-            None => {
-                let custom: Map<String, Value> = Entry::ALL
-                    .iter()
-                    .filter(|&&e| self.status(e) != Status::Never)
-                    .map(|&e| (e.id(), self.status(e).name().into()))
-                    .collect();
-                json.insert("custom".into(), custom.into());
-            }
+        if let Some(profile) = self.profile {
+            json.insert("profile".into(), profile.name().into());
+        } else {
+            let custom: Map<String, Value> = Entry::ALL
+                .iter()
+                .filter(|&&e| self.status(e) != Status::Never)
+                .map(|&e| (e.id(), self.status(e).name().into()))
+                .collect();
+            json.insert("custom".into(), custom.into());
         }
         if let Err(e) = std::fs::write(path, Value::Object(json).to_string()) {
             melon_base::warn!("{FILE} not saved: {e}");
@@ -361,6 +364,7 @@ impl DebugEntries {
         self.profile == Some(profile)
     }
 
+    #[must_use]
     pub fn status(&self, entry: Entry) -> Status {
         self.statuses[entry.index()]
     }
@@ -400,6 +404,7 @@ impl DebugEntries {
     }
 
     /// `isCurrentlyEnabled`: on now, and something Melon has.
+    #[must_use]
     pub fn is_enabled(&self, entry: Entry) -> bool {
         entry.works()
             && match self.status(entry) {
@@ -410,6 +415,7 @@ impl DebugEntries {
     }
 
     /// `getCurrentlyEnabled`: in `Identifier` order, as the overlay asks them.
+    #[must_use]
     pub fn enabled(&self) -> Vec<Entry> {
         let mut enabled: Vec<Entry> = Entry::ALL
             .iter()
@@ -422,6 +428,7 @@ impl DebugEntries {
 
     /// `DebugScreenOverlay.showDebugScreen`, before the hidden HUD: F3 is
     /// open, or an entry is always on.
+    #[must_use]
     pub fn shows_anything(&self) -> bool {
         self.overlay || Entry::ALL.iter().any(|&e| self.is_enabled(e))
     }

@@ -88,7 +88,7 @@ impl ClientClocks {
             let new_partial =
                 f64::from(clock.partial_tick) + delta.nearest_as::<f64>() * f64::from(clock.rate);
             let full = new_partial.floor().saturating_as::<i64>();
-            clock.partial_tick = (new_partial - full.nearest_as::<f64>()) as f32;
+            clock.partial_tick = (new_partial - full.nearest_as::<f64>()).nearest_as::<f32>();
             clock.total_ticks += full;
         }
     }
@@ -107,15 +107,18 @@ impl ClientClocks {
     }
 
     /// Environment attributes of the overworld day timeline at `partial`.
+    #[must_use]
     pub fn environment(&self, partial: f32) -> Environment {
         Environment::at(self.overworld_time(partial))
     }
 
     /// `ClockInstance.totalTicks` of registry id `id`, 0 for one never sent.
+    #[must_use]
     pub fn total_ticks(&self, id: i32) -> i64 {
         self.clocks.get(&id).map_or(0, |clock| clock.total_ticks)
     }
 
+    #[must_use]
     pub fn game_time(&self) -> i64 {
         self.game_time
     }
@@ -156,6 +159,7 @@ pub struct Environment {
 
 impl Environment {
     /// Sample the hardcoded overworld day / moon timelines at `time` ticks.
+    #[must_use]
     pub fn at(time: f64) -> Self {
         let day_time = time.rem_euclid(f64::from(DAY_TICKS));
         let sun_deg = sample_sun_angle(day_time);
@@ -174,13 +178,15 @@ impl Environment {
             moon_phase: ((time
                 .div_euclid(f64::from(MOON_PHASE_TICKS))
                 .saturating_as::<i64>())
-            .rem_euclid(i64::from(MOON_PHASES))) as u8,
+            .rem_euclid(i64::from(MOON_PHASES)))
+            .wrapping_as::<u8>(),
             day: time.div_euclid(f64::from(DAY_TICKS)).saturating_as::<i64>(),
             day_time: day_time.saturating_as::<i64>(),
         }
     }
 
     /// The timeline with no effect: the sun at noon, full light.
+    #[must_use]
     pub fn still() -> Self {
         Self {
             sky_multiplier: [1.0; 3],
@@ -272,7 +278,7 @@ fn solve_t(x: f32, x_curve: CubicCurve) -> f32 {
         } else {
             t1 = t;
         }
-        t = (t1 + t0) / 2.0;
+        t = f32::midpoint(t1, t0);
     }
     t
 }

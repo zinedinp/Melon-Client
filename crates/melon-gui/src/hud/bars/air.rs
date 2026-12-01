@@ -4,6 +4,7 @@ use super::Layout;
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 /// `Entity.getMaxAirSupply` of a player.
 pub const MAX_AIR: i32 = 300;
@@ -25,8 +26,11 @@ impl Sprites {
 }
 
 /// `getCurrentAirSupplyBubble`.
+#[must_use]
 pub fn bubbles(air: i32, offset: i32) -> i32 {
-    (((air + offset) * 10) as f32 / MAX_AIR as f32).ceil() as i32
+    (((air + offset) * 10).nearest_as::<f32>() / MAX_AIR.nearest_as::<f32>())
+        .ceil()
+        .saturating_as::<i32>()
 }
 
 pub fn draw(
@@ -49,14 +53,14 @@ pub fn draw(
     let empty = 10 - bubbles(air, delay);
     let is_popping = full != popping;
     for bubble in 1..=10 {
-        let x = layout.right() - (bubble - 1) as f32 * 8.0 - 9.0;
+        let x = layout.right() - (bubble - 1).nearest_as::<f32>() * 8.0 - 9.0;
         if bubble <= full {
             sprites.full.draw(draw_list, x, line, ICON, ICON);
         } else if is_popping && bubble == popping && under {
             sprites.popping.draw(draw_list, x, line, ICON, ICON);
         } else if bubble > 10 - empty {
             let wobble = if empty == 10 && ticks.is_multiple_of(2) {
-                random.next_int(2) as f32
+                random.next_int(2).nearest_as::<f32>()
             } else {
                 0.0
             };

@@ -4,6 +4,7 @@ use super::Layout;
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 /// `Hud.HeartType`: how the hearts look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,6 +37,7 @@ impl HeartKind {
     }
 
     /// `HeartType.forPlayer`: wither beats poison beats frost.
+    #[must_use]
     pub fn of(wither: bool, poison: bool, frozen: bool) -> Self {
         if wither {
             Self::Withered
@@ -98,18 +100,21 @@ impl Sprites {
         })
     }
 
+    #[must_use]
     pub fn heart(&self, kind: HeartKind, hardcore: bool, half: bool, blink: bool) -> GuiSprite {
         let kind = HeartKind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
         self.hearts[kind][usize::from(hardcore)][usize::from(half)][usize::from(blink)]
     }
 
     /// The empty heart behind one.
+    #[must_use]
     pub fn container(&self, hardcore: bool, blink: bool) -> GuiSprite {
         self.containers[usize::from(hardcore)][usize::from(blink)]
     }
 }
 
 /// `max(MAX_HEALTH, displayed, current)`.
+#[must_use]
 pub fn max_health(status: &PlayerStatus) -> f32 {
     status.max_health.max(status.health.ceil())
 }
@@ -170,21 +175,23 @@ pub fn draw(
 ) {
     let kind = status.heart_kind;
     let hardcore = status.hardcore;
-    let current = status.health.ceil().max(0.0) as i32;
+    let current = status.health.ceil().max(0.0).saturating_as::<i32>();
     let old = blink.display;
-    let max = max_health(status).max(old as f32);
-    let absorption = status.absorption.ceil().max(0.0) as i32;
-    let containers = (max / 2.0).ceil() as i32;
-    let absorbing = (absorption as f32 / 2.0).ceil() as i32;
+    let max = max_health(status).max(old.nearest_as::<f32>());
+    let absorption = status.absorption.ceil().max(0.0).saturating_as::<i32>();
+    let containers = (max / 2.0).ceil().saturating_as::<i32>();
+    let absorbing = (absorption.nearest_as::<f32>() / 2.0)
+        .ceil()
+        .saturating_as::<i32>();
     let blinking = blink.blinking(ticks);
     let wave = status
         .regeneration
-        .then(|| (ticks % (max + 5.0).ceil() as u32) as i32);
+        .then(|| (ticks % (max + 5.0).ceil().saturating_as::<u32>()).wrapping_as::<i32>());
     for index in (0..containers + absorbing).rev() {
-        let x = layout.left() + (index % 10) as f32 * 8.0;
-        let mut y = layout.base - (index / 10 * layout.row_height) as f32;
+        let x = layout.left() + (index % 10).nearest_as::<f32>() * 8.0;
+        let mut y = layout.base - (index / 10 * layout.row_height).nearest_as::<f32>();
         if current + absorption <= 4 {
-            y += random.next_int(2) as f32;
+            y += random.next_int(2).nearest_as::<f32>();
         }
         if index < containers && Some(index) == wave {
             y -= 2.0;

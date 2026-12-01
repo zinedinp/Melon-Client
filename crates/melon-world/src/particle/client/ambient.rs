@@ -44,6 +44,9 @@ mod tests {
         });
         let particles = from_attributes(Some(&attributes));
         assert_eq!(particles, vec![(Kind::WhiteAsh, 0.118)]);
-        assert!(from_attributes(None).is_empty());
+        assert_eq!(
+            from_attributes(None),
+            [] as [(pumpkin_data::particle::Particle, f32); 0]
+        );
     }
 }

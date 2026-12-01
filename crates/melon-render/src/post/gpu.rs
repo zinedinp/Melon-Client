@@ -15,6 +15,7 @@ use super::config::{Config, ENTITY_OUTLINE, Input, MAIN, Pass};
 use super::shader::Compiled;
 use super::uniform::Std140;
 use crate::pipeline;
+use miraculix::cast::Cast;
 
 /// Most inputs a pass may have, and uniform blocks.
 const MAX_INPUTS: u32 = 16;
@@ -446,7 +447,7 @@ impl Post {
                 for block in pass_blocks(pass, &sizes) {
                     let start = bytes.len();
                     bytes.extend_from_slice(&block);
-                    bytes.resize(start + BLOCK_STRIDE as usize, 0);
+                    bytes.resize(start + BLOCK_STRIDE.wrapping_as::<usize>(), 0);
                 }
             }
         }
@@ -681,12 +682,11 @@ fn build_parts(
                 continue;
             };
             let missing;
-            let pixels = match textures.get(location) {
-                Some(pixels) => pixels,
-                None => {
-                    missing = melon_assets::assets::missing_texture();
-                    &missing
-                }
+            let pixels = if let Some(pixels) = textures.get(location) {
+                pixels
+            } else {
+                missing = melon_assets::assets::missing_texture();
+                &missing
             };
             let (image, view) = upload_texture(own, pixels)?;
             chain.textures.push(EffectTexture {
@@ -864,12 +864,12 @@ fn pass_sizes(chain: &Chain, pass: &GpuPass, screen: vk::Extent2D) -> Vec<(u32, 
 fn pass_blocks(pass: &GpuPass, sizes: &[(u32, u32)]) -> Vec<Vec<u8>> {
     let mut info = Std140::default();
     for &(w, h) in sizes {
-        info.vec2(w as f32, h as f32);
+        info.vec2(w.nearest_as::<f32>(), h.nearest_as::<f32>());
     }
     std::iter::once(info.finish())
         .chain(pass.blocks.iter().cloned())
         .map(|mut bytes| {
-            bytes.truncate(BLOCK_STRIDE as usize);
+            bytes.truncate(BLOCK_STRIDE.wrapping_as::<usize>());
             bytes
         })
         .collect()
@@ -912,7 +912,7 @@ fn make_sets(
                 Source::Texture(i) => (chain.textures[i].view, READABLE, bilinear),
             };
             Write::new(
-                binding as u32,
+                binding.wrapping_as::<u32>(),
                 Descriptor::Sampled {
                     view,
                     sampler: if linear { own.linear } else { own.nearest },
@@ -927,7 +927,7 @@ fn make_sets(
         .enumerate()
         .map(|(binding, bytes)| {
             Write::new(
-                binding as u32,
+                binding.wrapping_as::<u32>(),
                 Descriptor::Buffer {
                     buffer,
                     offset: pass.block_offset + binding as u64 * BLOCK_STRIDE,

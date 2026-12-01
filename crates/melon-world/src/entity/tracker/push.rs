@@ -1,6 +1,6 @@
 //! What pushes the local player.
 
-use super::*;
+use super::{Aabb, ClientEntity, DVec3, Entities, EntityKind, EntityType};
 
 /// `Entity.push(Entity)`'s strength per tick.
 const PUSH_STRENGTH: f64 = 0.05;

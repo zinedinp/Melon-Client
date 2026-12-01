@@ -16,6 +16,7 @@ use melon_assets::i18n::Lang;
 use melon_net::play::chat::{BoundChatType, ChatEvent, ChatTypes};
 use melon_settings::options::ChatToggle;
 use melon_settings::options::{ChatSettings, ChatVisibility};
+use miraculix::cast::Cast;
 
 /// `ChatComponent.MAX_CHAT_HISTORY`.
 const MAX_MESSAGES: usize = 100;
@@ -107,6 +108,7 @@ pub struct Chat {
 }
 
 impl Chat {
+    #[must_use]
     pub fn new(types: ChatTypes, local_player: uuid::Uuid, game_dir: Option<PathBuf>) -> Self {
         Self {
             messages: VecDeque::new(),
@@ -125,6 +127,7 @@ impl Chat {
         }
     }
 
+    #[must_use]
     pub fn ticks(&self) -> u32 {
         self.ticks
     }
@@ -144,7 +147,7 @@ impl Chat {
     /// `Hud.tick` and `ChatListener.tick`: once a game tick.
     pub fn tick(&mut self, font: &Font) {
         self.ticks = self.ticks.wrapping_add(1);
-        let delay_ms = (self.settings.delay * 1000.0) as u128;
+        let delay_ms = (self.settings.delay * 1000.0).saturating_as::<u128>();
         if delay_ms == 0 {
             self.flush_delayed(font);
         } else if now_ms() >= self.previous_message_ms + delay_ms
@@ -208,15 +211,14 @@ impl Chat {
                 let content = StyledText::from_component(&content, lang);
                 if overlay {
                     return Some(content);
-                } else {
-                    self.queue(
-                        content,
-                        None,
-                        Source::SystemServer,
-                        Some(Tag::system()),
-                        font,
-                    );
                 }
+                self.queue(
+                    content,
+                    None,
+                    Source::SystemServer,
+                    Some(Tag::system()),
+                    font,
+                );
             }
             ChatEvent::ActionBar(content) => {
                 return Some(StyledText::from_component(&content, lang));
@@ -431,21 +433,24 @@ impl Chat {
 
     /// `scrollChat`: positive scrolls back in time.
     pub(crate) fn scroll_by(&mut self, lines: i32) {
-        let max = self.lines.len() as i32 - self.lines_per_page(true) as i32;
-        let pos = (self.scroll as i32 + lines).min(max).max(0);
-        self.scroll = pos as usize;
+        let max =
+            self.lines.len().wrapping_as::<i32>() - self.lines_per_page(true).wrapping_as::<i32>();
+        let pos = (self.scroll.wrapping_as::<i32>() + lines).min(max).max(0);
+        self.scroll = pos.wrapping_as::<usize>();
         if pos == 0 {
             self.new_since_scroll = false;
         }
     }
 
     fn scale(&self) -> f32 {
-        self.settings.scale as f32
+        self.settings.scale.nearest_as::<f32>()
     }
 
     /// `getWidth`: 40 to 320 pixels.
     fn width(&self) -> f32 {
-        (self.settings.width * 280.0 + 40.0).floor() as f32
+        (self.settings.width * 280.0 + 40.0)
+            .floor()
+            .nearest_as::<f32>()
     }
 
     /// `getHeight`: 20 to 180 pixels.
@@ -455,7 +460,7 @@ impl Chat {
         } else {
             self.settings.height_unfocused
         };
-        (pct * 160.0 + 20.0).floor() as f32
+        (pct * 160.0 + 20.0).floor().nearest_as::<f32>()
     }
 
     fn max_line_width(&self) -> f32 {
@@ -467,11 +472,13 @@ impl Chat {
     }
 
     fn line_height(&self) -> f32 {
-        (9.0 * (self.settings.line_spacing + 1.0)) as i32 as f32
+        ((9.0 * (self.settings.line_spacing + 1.0)).saturating_as::<i32>()).nearest_as::<f32>()
     }
 
     pub(crate) fn lines_per_page(&self, focused: bool) -> usize {
-        (self.height(focused) / self.line_height()).max(1.0) as usize
+        (self.height(focused) / self.line_height())
+            .max(1.0)
+            .saturating_as::<usize>()
     }
 }
 

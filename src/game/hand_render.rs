@@ -93,8 +93,8 @@ impl InWorld {
                 continue;
             }
             let using = self.hands.using_in(hand);
-            let local = match using.filter(|using| using.remaining > 0) {
-                Some(using) => match using.item_use.animation {
+            let local = if let Some(using) = using.filter(|using| using.remaining > 0) {
+                match using.item_use.animation {
                     UseAnimation::Eat | UseAnimation::Drink => {
                         first_person::eat(arm, using.remaining, partial, using.item_use.duration)
                             * first_person::item_arm(arm, lowered)
@@ -120,15 +120,14 @@ impl InWorld {
                     UseAnimation::Block | UseAnimation::None => {
                         first_person::item_arm(arm, lowered)
                     }
-                },
-                None => {
-                    let base = first_person::item_arm(arm, lowered);
-                    match swinging {
-                        Some((_, swing)) if swing.whack => {
-                            base * first_person::swing_item(arm, hand_attack)
-                        }
-                        _ => base,
+                }
+            } else {
+                let base = first_person::item_arm(arm, lowered);
+                match swinging {
+                    Some((_, swing)) if swing.whack => {
+                        base * first_person::swing_item(arm, hand_attack)
                     }
+                    _ => base,
                 }
             };
             draws.push(HandDraw::Item {

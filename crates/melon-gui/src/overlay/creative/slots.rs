@@ -6,6 +6,7 @@ use super::{
 };
 use melon_world::creative_tabs::{CreativeTab, Row, TabType, tabs};
 use melon_world::inventory::{self, HOTBAR_SLOTS, SLOT_COUNT};
+use miraculix::cast::Cast;
 
 impl CreativeOverlay {
     /// Every slot on the current tab with its position, by menu index.
@@ -22,14 +23,14 @@ impl CreativeOverlay {
                     i,
                     Slot::Picker(i),
                     (
-                        9.0 + (i % COLUMNS) as f32 * 18.0,
-                        18.0 + (i / COLUMNS) as f32 * 18.0,
+                        9.0 + (i % COLUMNS).nearest_as::<f32>() * 18.0,
+                        18.0 + (i / COLUMNS).nearest_as::<f32>() * 18.0,
                     ),
                 ),
                 Some(h) => (
                     i,
                     Slot::Player(HOTBAR_SLOTS.start + h),
-                    (9.0 + h as f32 * 18.0, 112.0),
+                    (9.0 + h.nearest_as::<f32>() * 18.0, 112.0),
                 ),
             });
         player.chain(picker)
@@ -84,18 +85,18 @@ pub(super) fn inventory_tab_position(slot: usize) -> (f32, f32) {
         5..=8 => {
             let pos = slot - 5;
             (
-                54.0 + (pos / 2) as f32 * 54.0,
-                6.0 + (pos % 2) as f32 * 27.0,
+                54.0 + (pos / 2).nearest_as::<f32>() * 54.0,
+                6.0 + (pos % 2).nearest_as::<f32>() * 27.0,
             )
         }
         inventory::OFFHAND_SLOT => (35.0, 20.0),
         _ => {
             let pos = slot - 9;
-            let x = 9.0 + (pos % 9) as f32 * 18.0;
+            let x = 9.0 + (pos % 9).nearest_as::<f32>() * 18.0;
             let y = if slot >= HOTBAR_SLOTS.start {
                 112.0
             } else {
-                54.0 + (pos / 9) as f32 * 18.0
+                54.0 + (pos / 9).nearest_as::<f32>() * 18.0
             };
             (x, y)
         }

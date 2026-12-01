@@ -27,6 +27,7 @@ fn lanes(row: &[f32; LANES], at: usize) -> [f32; 8] {
 
 /// [`SectionCull::column`] from its column parts: `least` per plane,
 /// `fog_room` the squared distance left to the fog's end.
+#[must_use]
 pub fn column(t: CullAvx, cull: &SectionCull, least: &[f32; 6], fog_room: Option<f32>) -> u32 {
     column_avx(t.0, cull, least, fog_room)
 }

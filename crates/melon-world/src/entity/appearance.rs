@@ -349,7 +349,7 @@ impl Appearance {
         let int = || value.int();
         match i {
             _ if kind == EntityKind::PrimedTnt && i >= index(primed_tnt::DATA_FUSE_ID) => {
-                self.apply_kind(kind, i, value)
+                self.apply_kind(kind, i, value);
             }
             _ if i == index(entity::DATA_SHARED_FLAGS_ID) => {
                 if let Some(b) = byte() {
@@ -822,6 +822,7 @@ impl Appearance {
     }
 
     /// An enderman holds a block.
+    #[must_use]
     pub fn carrying(&self) -> bool {
         self.block_state != 0
     }
@@ -834,6 +835,7 @@ impl Appearance {
         self.stand_flags & STAND_MARKER != 0
     }
 
+    #[must_use]
     pub fn crouching(&self) -> bool {
         self.pose == POSE_CROUCHING || self.shared_flags & SHARED_CROUCHING != 0
     }
@@ -844,6 +846,7 @@ impl Appearance {
     }
 
     /// `LivingEntity.isUsingItem`, and the hand if so.
+    #[must_use]
     pub fn using_hand(&self) -> Option<Hand> {
         let off_hand = self.living_flags & LIVING_OFF_HAND != 0;
         (self.living_flags & LIVING_USING_ITEM != 0).then_some(if off_hand {
@@ -859,6 +862,7 @@ impl Appearance {
     }
 
     /// `LivingEntityRenderer.isShaking`.
+    #[must_use]
     pub fn shaking(&self) -> bool {
         self.converting || self.zombifying || self.frozen_ticks >= FROZEN_TICKS_TO_FREEZE
     }
@@ -876,6 +880,7 @@ impl Appearance {
         self.horse_flags & 64 != 0
     }
 
+    #[must_use]
     pub fn sprinting(&self) -> bool {
         self.shared_flags & SHARED_SPRINTING != 0
     }
@@ -894,6 +899,7 @@ impl Appearance {
         DyeColor::by_id(self.collar).unwrap_or(DyeColor::Red)
     }
 
+    #[must_use]
     pub fn invisible(&self) -> bool {
         self.shared_flags & SHARED_INVISIBLE != 0
     }
@@ -904,6 +910,7 @@ impl Appearance {
     }
 
     /// `Entity.isCurrentlyGlowing` on the client: the glowing flag.
+    #[must_use]
     pub fn glowing(&self) -> bool {
         self.shared_flags & SHARED_GLOWING != 0
     }
@@ -914,6 +921,7 @@ impl Appearance {
     }
 
     /// `getMainArm`: a mob's from its flags, a player's from its data.
+    #[must_use]
     pub fn main_arm(&self, kind: EntityKind) -> Arm {
         if kind.is_avatar() {
             self.player_main_arm
@@ -925,6 +933,7 @@ impl Appearance {
     }
 
     /// `LivingEntity.isDeadOrDying`.
+    #[must_use]
     pub fn dying(&self) -> bool {
         self.health <= 0.0
     }

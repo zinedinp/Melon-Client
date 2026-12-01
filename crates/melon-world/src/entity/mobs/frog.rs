@@ -29,6 +29,7 @@ pub(crate) static WALK: &AnimationDefinition = &anim::FROG_WALK;
 pub(crate) static SWIM: &AnimationDefinition = &anim::FROG_SWIM;
 
 /// `FrogVariant` textures: cold, temperate, warm.
+#[must_use]
 pub fn texture(variant: i32) -> &'static str {
     const TEXTURES: [&str; 3] = [
         "minecraft:entity/frog/frog_cold",
@@ -41,6 +42,7 @@ pub fn texture(variant: i32) -> &'static str {
         .unwrap_or(1)]
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut mesh = PartDefinition::root();
     let root = mesh.add_or_replace_child("root", vec![], Pose::offset(0.0, 24.0, 0.0));
@@ -130,6 +132,7 @@ pub struct FrogParts {
 }
 
 impl FrogParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             croaking_body: model.part("croaking_body"),

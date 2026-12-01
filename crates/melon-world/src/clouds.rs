@@ -34,6 +34,7 @@ pub enum CloudStatus {
 }
 
 impl CloudStatus {
+    #[must_use]
     pub fn from_options(value: &str) -> Option<Self> {
         match value.trim_matches('"') {
             "false" | "off" => Some(Self::Off),
@@ -43,6 +44,7 @@ impl CloudStatus {
         }
     }
 
+    #[must_use]
     pub fn options_id(self) -> &'static str {
         match self {
             Self::Off => "false",
@@ -52,6 +54,7 @@ impl CloudStatus {
     }
 
     /// The value half of `options.renderClouds`.
+    #[must_use]
     pub fn caption_key(self) -> &'static str {
         match self {
             Self::Off => "options.off",
@@ -75,6 +78,7 @@ pub struct CloudTexture {
 
 impl CloudTexture {
     /// Empty: no clouds.
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             cells: Box::new([]),
@@ -83,6 +87,7 @@ impl CloudTexture {
         }
     }
 
+    #[must_use]
     pub fn load(assets_root: &Path) -> Self {
         let Some(rgba) = melon_assets::assets::texture_image(assets_root, "environment/clouds")
         else {
@@ -143,6 +148,7 @@ pub struct CloudFrame {
 }
 
 /// Camera-relative quads of the cells around the camera.
+#[must_use]
 pub fn build(texture: &CloudTexture, frame: CloudFrame) -> Vec<WorldVertex> {
     let mut out = Vec::new();
     build_with(texture, frame, false, &mut out);
@@ -182,6 +188,7 @@ fn cell_of(texture: &CloudTexture, frame: &CloudFrame) -> (i32, i32, f32, f32) {
 }
 
 /// The key of this frame's clouds; `None` when there are none.
+#[must_use]
 pub fn key(texture: &CloudTexture, frame: &CloudFrame) -> Option<CloudKey> {
     if matches!(frame.status, CloudStatus::Off) || texture.width == 0 || frame.color[3] <= 0.0 {
         return None;
@@ -206,6 +213,7 @@ pub fn build_anchored_into(texture: &CloudTexture, frame: CloudFrame, out: &mut 
 }
 
 /// [`build_anchored_into`] a new list.
+#[must_use]
 pub fn build_anchored(texture: &CloudTexture, frame: CloudFrame) -> Vec<WorldVertex> {
     let mut out = Vec::new();
     build_anchored_into(texture, frame, &mut out);
@@ -213,6 +221,7 @@ pub fn build_anchored(texture: &CloudTexture, frame: CloudFrame) -> Vec<WorldVer
 }
 
 /// Where [`build_anchored`]'s mesh sits: the corner of the camera's cell.
+#[must_use]
 pub fn anchor(texture: &CloudTexture, frame: &CloudFrame) -> glam::DVec3 {
     if texture.width == 0 {
         return glam::DVec3::ZERO;
@@ -502,7 +511,7 @@ mod tests {
         };
         let a = build(&texture, frame);
         let b = build(&texture, frame);
-        assert!(!a.is_empty());
+        assert_ne!(a, [] as [crate::mesh::WorldVertex; 0]);
         assert_eq!(a, b);
     }
 
@@ -571,7 +580,10 @@ mod tests {
             partial_tick: 0.0,
         };
         assert!(key(&solid_cell(), &frame).is_none());
-        assert!(build(&solid_cell(), frame).is_empty());
+        assert_eq!(
+            build(&solid_cell(), frame),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
     }
 
     #[test]
@@ -585,7 +597,10 @@ mod tests {
             game_time: 0,
             partial_tick: 0.0,
         };
-        assert!(build(&solid_cell(), frame).is_empty());
+        assert_eq!(
+            build(&solid_cell(), frame),
+            [] as [crate::mesh::WorldVertex; 0]
+        );
     }
 
     fn shade_of(v: &WorldVertex) -> f32 {

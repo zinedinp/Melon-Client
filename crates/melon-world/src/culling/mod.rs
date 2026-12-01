@@ -62,6 +62,7 @@ pub struct Culler<'a> {
 
 impl<'a> Culler<'a> {
     /// `frustum` relative to `eye` (the camera's [`Frustum`]).
+    #[must_use]
     pub fn new(
         frustum: Frustum,
         occlusion: Option<&'a OcclusionMask>,
@@ -84,6 +85,7 @@ impl<'a> Culler<'a> {
     }
 
     /// The same culler, now also hiding what lies wholly beyond `end`
+    #[must_use]
     pub fn with_fog(self, end: f32) -> Self {
         Self {
             fog_end: Some(end.max(0.0)),
@@ -92,6 +94,7 @@ impl<'a> Culler<'a> {
     }
 
     /// The same culler, now also hiding what the occlusion walk didn't reach.
+    #[must_use]
     pub fn with_occlusion(self, mask: &'a OcclusionMask) -> Self {
         Self {
             occlusion: self.settings.occlusion.then_some(mask),
@@ -100,6 +103,7 @@ impl<'a> Culler<'a> {
     }
 
     /// Where the camera is.
+    #[must_use]
     pub fn eye(&self) -> DVec3 {
         self.eye
     }
@@ -112,6 +116,7 @@ impl<'a> Culler<'a> {
 
     /// Whether any of the box is in the view volume.
     #[inline]
+    #[must_use]
     pub fn sees_box(&self, min: DVec3, max: DVec3) -> bool {
         let (min, max) = self.relative(min, max);
         self.sees_relative_box(min, max)
@@ -133,6 +138,7 @@ impl<'a> Culler<'a> {
 
     /// Whether the occlusion walk reached the section.
     #[inline]
+    #[must_use]
     pub fn reaches(&self, pos: SectionPos) -> bool {
         !(0..self.height).contains(&pos.1) || self.occlusion.is_none_or(|mask| mask.contains(pos))
     }
@@ -154,7 +160,7 @@ impl<'a> Culler<'a> {
                 pos.2 * SECTION_SIZE,
             );
             let min = (corner - self.eye_block).as_vec3() - self.eye_fraction;
-            let max = min + Vec3::splat(SECTION_SIZE as f32);
+            let max = min + Vec3::splat(SECTION_SIZE.nearest_as::<f32>());
             if framed {
                 self.in_fog_range(min, max)
             } else {
@@ -164,6 +170,7 @@ impl<'a> Culler<'a> {
     }
 
     /// The frustum and fog test of whole chunk columns' sections at once.
+    #[must_use]
     pub fn section_cull(&self) -> section_cull::SectionCull {
         section_cull::SectionCull::new(
             self.settings.frustum.then(|| self.frustum.planes()),
@@ -177,6 +184,7 @@ impl<'a> Culler<'a> {
     /// [`Self::reaches`] for the sections `mask` (bit per section) of chunk
     /// `(x, z)`: the bits of those the occlusion walk reached.
     #[inline]
+    #[must_use]
     pub fn reached_of(&self, (x, z): (i32, i32), mask: u32) -> u32 {
         let Some(occlusion) = self.occlusion else {
             return mask;
@@ -195,6 +203,7 @@ impl<'a> Culler<'a> {
     }
 
     /// `EntityRenderer.shouldRender`.
+    #[must_use]
     pub fn sees_entity(&self, min: DVec3, max: DVec3) -> bool {
         let (min, max) = self.relative(min, max);
         let size = max - min;
@@ -222,6 +231,7 @@ impl<'a> Culler<'a> {
     }
 
     /// The section holding a world position.
+    #[must_use]
     pub fn section_of(&self, position: DVec3) -> SectionPos {
         let block = position.floor().as_ivec3();
         (

@@ -21,6 +21,7 @@ use melon_world::terrain::FACINGS;
 
 use crate::memory::mesh_arena::QUADS_PER_DRAW;
 use crate::{QuadMeshId, Renderer, SectionRecord};
+use miraculix::cast::Cast;
 
 const EXPAND_SPV: Spirv = melon_base::built_shader!("expand.comp");
 
@@ -62,6 +63,7 @@ pub fn layer_runs(ends: &[u32; FACINGS], shown: u32, mut run: impl FnMut(u32, u3
 
 /// How many draws a layer expands to (a run per `QUADS_PER_DRAW` quads),
 /// and the quads they draw.
+#[must_use]
 pub fn layer_draws(ends: &[u32; FACINGS], shown: u32) -> (u32, u32) {
     let (mut draws, mut quads) = (0, 0);
     layer_runs(ends, shown, |first, end| {
@@ -234,7 +236,7 @@ impl Expand {
         slot.from = None;
         if self.all_dirty {
             self.dirty.clear();
-            self.dirty.extend(0..self.mirror.len() as u32);
+            self.dirty.extend(0..self.mirror.len().wrapping_as::<u32>());
             self.all_dirty = false;
         } else {
             self.dirty.sort_unstable();
@@ -409,7 +411,7 @@ pub(crate) mod tests {
         let offset = (origin - eye).as_vec3();
         let bound = [
             offset.x,
-            offset.y + record[3].cast_signed() as f32,
+            offset.y + record[3].cast_signed().nearest_as::<f32>(),
             offset.z,
             f32::from_bits(entry.slot()),
         ];
@@ -421,7 +423,7 @@ pub(crate) mod tests {
         let mut out = Vec::new();
         layer_runs(&ends, entry.shown(), |first, end| {
             for (from, quads) in quad_draws(&(first..end), ends[FACINGS - 1]) {
-                let index = at + out.len() as u32;
+                let index = at + out.len().wrapping_as::<u32>();
                 out.push((
                     DrawCommand {
                         index_count: quads * 6,

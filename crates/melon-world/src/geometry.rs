@@ -35,7 +35,7 @@ pub(crate) fn closest_direction(normal: Vec3) -> Option<Direction> {
     let mut best = None;
     let mut closest = 0.0;
     for direction in Direction::ALL {
-        let [x, y, z] = direction.step().map(|v| v.nearest_as::<f32>());
+        let [x, y, z] = direction.step().map(Cast::nearest_as::<f32>);
         let product = normal.dot(Vec3::new(x, y, z));
         if product >= 0.0 && product > closest {
             closest = product;
@@ -46,6 +46,7 @@ pub(crate) fn closest_direction(normal: Vec3) -> Option<Direction> {
 }
 
 /// Vanilla's directional shade (`BlockAndTintGetter.getShade` with the default lighting).
+#[must_use]
 pub fn shade(normal: Vec3) -> f32 {
     let up = if normal.y > 0.0 { SHADE_UP } else { SHADE_DOWN };
     (normal.x * normal.x * SHADE_EAST_WEST
@@ -57,6 +58,7 @@ pub fn shade(normal: Vec3) -> f32 {
 /// The [`WorldVertex::face`](crate::mesh::WorldVertex::face) of a model's
 /// vertex with `shade` baked into its colour: 0x80 and the shade in
 /// 127ths, for a shader pack to take back out.
+#[must_use]
 pub fn shaded_face(shade: f32) -> u8 {
     0x80 | (shade.clamp(0.0, 1.0) * 127.0)
         .round()
@@ -75,6 +77,7 @@ pub(crate) fn mark_shade(vertices: &mut [Vertex], shade: f32) {
 pub const UV_INSET: f32 = 1.0 / 512.0;
 
 /// `TextureAtlasSprite.getU`/`getV`: `(u, v)` in `0..=1` across the sprite `rect`.
+#[must_use]
 pub fn atlas_uv(rect: [f32; 4], u: f32, v: f32) -> [f32; 2] {
     let u = u.clamp(UV_INSET, 1.0 - UV_INSET);
     let v = v.clamp(UV_INSET, 1.0 - UV_INSET);

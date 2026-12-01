@@ -27,6 +27,7 @@ use melon_core::math::argb;
 use melon_render::Renderer;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{ContainerKind, OpenContainer};
+use miraculix::cast::Cast;
 
 /// Where the panel is on screen and where the mouse is, for drawing and clicks.
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,6 +39,7 @@ pub struct Frame {
 
 impl Frame {
     /// The mouse in panel coordinates.
+    #[must_use]
     pub fn local(&self) -> (f32, f32) {
         (self.cursor.0 - self.left, self.cursor.1 - self.top)
     }
@@ -94,9 +96,9 @@ impl MenuDraw<'_, '_> {
     /// Styled label, default `color` (`0xAARRGGBB`) for runs without their own.
     pub(crate) fn styled(&mut self, text: &crate::text::StyledText, x: f32, y: f32, color: u32) {
         let rgb = [
-            ((color >> 16) & 0xFF) as f32 / 255.0,
-            ((color >> 8) & 0xFF) as f32 / 255.0,
-            (color & 0xFF) as f32 / 255.0,
+            ((color >> 16) & 0xFF).nearest_as::<f32>() / 255.0,
+            ((color >> 8) & 0xFF).nearest_as::<f32>() / 255.0,
+            (color & 0xFF).nearest_as::<f32>() / 255.0,
         ];
         let mut paint = self.ui.painter.paint(rgb);
         paint.shadow = false;

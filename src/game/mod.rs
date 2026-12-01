@@ -349,7 +349,7 @@ impl InWorld {
         ]);
         Self {
             uuid: info.uuid,
-            preview: Default::default(),
+            preview: entity_preview::PreviewTextures::default(),
             joined,
             level,
             meshes,
@@ -360,13 +360,13 @@ impl InWorld {
                 biomes,
                 hashed_seed,
             },
-            ambient: Default::default(),
-            fog: Default::default(),
-            sky: Default::default(),
-            body: Default::default(),
+            ambient: ambient_sounds::Ambient::default(),
+            fog: environment::FogState::default(),
+            sky: atmosphere::SkyMeshes::default(),
+            body: vitals::OwnBody::default(),
             fov: lasting.fov,
-            interaction: Default::default(),
-            audio: Default::default(),
+            interaction: interaction::Interaction::default(),
+            audio: sounds::SoundState::default(),
             loading: Some(loading::LevelLoad::new()),
             level_became_ready: false,
             effects: effects::EffectState::with_vignette(lasting.vignette),
@@ -375,28 +375,28 @@ impl InWorld {
                 light.enter_dimension(end_flashes);
                 light
             },
-            effects_frame: Default::default(),
+            effects_frame: melon_gui::effects::ScreenEffects::default(),
             player,
             inventory: Inventory::default(),
             status,
             game_mode,
             permission_level: 0,
             players: HashMap::new(),
-            scoreboard: Default::default(),
-            tab_list: Default::default(),
+            scoreboard: melon_world::scoreboard::Scoreboard::default(),
+            tab_list: melon_gui::hud::player_tab::PlayerTabOverlay::default(),
             online_mode,
             chat,
-            commands: Default::default(),
+            commands: melon_net::play::chat::commands::CommandTree::default(),
             registries,
             hotbars: Hotbars::load(game_dir),
-            menus: Default::default(),
+            menus: overlay::Menus::default(),
             hud: Hud::default(),
-            spectator_menu: Default::default(),
+            spectator_menu: melon_gui::overlay::spectator_menu::SpectatorMenu::default(),
             post_effects: Vec::new(),
             overlay: None,
             tick_time: 0.0,
             paused_at: None,
-            sent: Default::default(),
+            sent: position_report::LastSent::default(),
             ride: riding::RideState::default(),
             keys: Keys::default(),
             camera_mode: CameraMode::default(),
@@ -406,35 +406,35 @@ impl InWorld {
             profiler: profiler::FrameProfiler::default(),
             occlusion: OcclusionCache::default(),
             block_entities: BlockEntities::default(),
-            entities: Default::default(),
+            entities: melon_world::entity::tracker::Entities::default(),
             block_entity_meshes: BlockEntityMeshes::default(),
             spare_entities: Vec::new(),
             spare_particles: Vec::new(),
-            entity_meshes: Default::default(),
+            entity_meshes: entities::EntityMeshes::default(),
             clocks: ClientClocks::default(),
-            cracks: Default::default(),
-            particles: Default::default(),
-            outline: Default::default(),
+            cracks: block_cracks::BlockCracks::default(),
+            particles: particles::Particles::default(),
+            outline: outline::BlockOutline::default(),
             ticks: 0,
             weather: melon_world::weather::WeatherLevels::default(),
-            border: Default::default(),
-            border_mesh: Default::default(),
-            visualizers: Default::default(),
-            chunk_generation: Default::default(),
+            border: melon_world::border::WorldBorder::default(),
+            border_mesh: border_mesh::BorderMesh::default(),
+            visualizers: debug::visualizers::VisualizerCache::default(),
+            chunk_generation: std::cell::RefCell::default(),
             recipes: melon_world::recipes::RecipeBook::with_layer(
                 melon_world::recipes::layers::current(),
             ),
-            recipe_sets: Default::default(),
-            level_settings: Default::default(),
-            predictions: Default::default(),
+            recipe_sets: melon_world::recipes::RecipeSets::default(),
+            level_settings: melon_world::level_settings::LevelSettings::default(),
+            predictions: prediction::Predictions::default(),
             name_view: None,
             hud_hidden: false,
             server_channels: Vec::new(),
             hit_result: None,
-            mining_effects: Default::default(),
-            status_effects: Default::default(),
-            hands: Default::default(),
-            subsystems: Default::default(),
+            mining_effects: melon_world::player::mining::MiningEffects::default(),
+            status_effects: melon_world::player::status_effects::ActiveEffects::default(),
+            hands: melon_world::player::hands::Hands::default(),
+            subsystems: subsystems::SubsystemMeter::default(),
             bench: None,
         }
     }
@@ -513,7 +513,10 @@ impl InWorld {
 
     /// The integrated server's ms per tick, in a singleplayer world.
     pub fn server_mspt(&self) -> Option<f64> {
-        self.joined.server.as_ref().and_then(|server| server.mspt())
+        self.joined
+            .server
+            .as_ref()
+            .and_then(melon_net::singleplayer::server::IntegratedServer::mspt)
     }
 
     /// Renews F3's subsystem lines while F3 is open.
@@ -682,7 +685,7 @@ impl InWorld {
         self.meshes
             .set_height(self.level_info.dimension_type.height);
         self.block_entities = BlockEntities::default();
-        self.border = Default::default();
+        self.border = melon_world::border::WorldBorder::default();
         self.entities.clear();
         self.occlusion = OcclusionCache::default();
         // `Minecraft.setLevel`: the sounds of the old level stop.
@@ -690,7 +693,7 @@ impl InWorld {
         // The new `ClientLevel`'s own `TickRateManager`.
         self.level_settings.new_level();
         // A new `ClientLevel`, with its own prediction handler and rain timer.
-        self.predictions = Default::default();
+        self.predictions = prediction::Predictions::default();
         self.ambient.new_level();
         self.level_info.hashed_seed = hashed_seed;
         self.level.set_zoom_seed(hashed_seed);

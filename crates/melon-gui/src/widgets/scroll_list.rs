@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::screen::CursorKind;
 use crate::widgets::{Rect, Ui};
+use miraculix::cast::Cast;
 
 /// `AbstractScrollArea.SCROLLBAR_WIDTH`.
 const SCROLLBAR_W: f32 = 6.0;
@@ -127,12 +128,12 @@ impl ScrollList {
 
     /// Rows a Page Up/Down moves: a viewport's worth, at least one.
     pub(crate) fn page_rows(&self) -> isize {
-        ((self.viewport_height() / self.row_h) as isize - 1).max(1)
+        ((self.viewport_height() / self.row_h).saturating_as::<isize>() - 1).max(1)
     }
 
     /// `scrollToEntry`: the least scroll that shows the whole row.
     fn scroll_to_row(&mut self, index: usize) {
-        let top = 2.0 + index as f32 * self.row_h;
+        let top = 2.0 + index.nearest_as::<f32>() * self.row_h;
         if top - 2.0 < self.scroll {
             self.scroll = top - 2.0;
         } else if top + self.row_h + 2.0 > self.scroll + self.viewport_height() {
@@ -146,7 +147,7 @@ impl ScrollList {
     }
 
     fn content_height(&self) -> f32 {
-        self.len as f32 * self.row_h + 4.0
+        self.len.nearest_as::<f32>() * self.row_h + 4.0
     }
 
     pub(crate) fn max_scroll(&self) -> f32 {
@@ -159,7 +160,7 @@ impl ScrollList {
 
     /// `centerScrollOn`.
     pub(crate) fn center_on(&mut self, index: usize, viewport_h: f32) {
-        let y = index as f32 * self.row_h + self.row_h / 2.0;
+        let y = index.nearest_as::<f32>() * self.row_h + self.row_h / 2.0;
         self.scroll = y - viewport_h / 2.0;
         self.clamp_scroll();
     }
@@ -203,7 +204,7 @@ impl ScrollList {
     }
 
     pub(crate) fn row_rect(&self, index: usize) -> Rect {
-        let y = self.top + 2.0 - self.scroll.trunc() + index as f32 * self.row_h;
+        let y = self.top + 2.0 - self.scroll.trunc() + index.nearest_as::<f32>() * self.row_h;
         Rect::new(self.row_left(), y, self.row_w, self.row_h)
     }
 
@@ -220,7 +221,7 @@ impl ScrollList {
         if x < first.x || x >= first.right() || y < first.y {
             return None;
         }
-        let index = ((y - first.y) / self.row_h) as usize;
+        let index = ((y - first.y) / self.row_h).saturating_as::<usize>();
         (index < self.len).then_some(index)
     }
 

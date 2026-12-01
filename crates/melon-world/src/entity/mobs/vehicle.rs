@@ -63,6 +63,7 @@ fn add_chest(root: &mut PartDefinition, lift: f32) {
 }
 
 /// `BoatModel.createBoatModel` and `createChestBoatModel`.
+#[must_use]
 pub fn boat(chest: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -150,6 +151,7 @@ pub(crate) fn raft(chest: bool) -> LayerDefinition {
 }
 
 /// `MinecartModel.createBodyLayer`.
+#[must_use]
 pub fn minecart() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -204,6 +206,7 @@ pub struct BoatParts {
 }
 
 impl BoatParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             left: model.part("left_paddle"),
@@ -233,6 +236,7 @@ impl Paddles {
     }
 
     /// The clocks between ticks, 0 for a paddle that is out of the water.
+    #[must_use]
     pub fn rowing(&self, in_water: (bool, bool), partial: f32) -> Rowing {
         let time = |clock: f32, wet: bool| {
             if wet {
@@ -257,8 +261,12 @@ pub(crate) fn setup_anim(parts: &BoatParts, pose: &mut ModelPose, rowing: Rowing
         let blend = |t: f32| t.clamp(0.0, 1.0);
         let lerp = |t: f32, a: f32, b: f32| a + (b - a) * blend(t);
         let rotation = &mut pose[part].pose.rotation;
-        rotation.x = lerp((angle::sin(-time) + 1.0) / 2.0, -THIRD_PI, -PI / 12.0);
-        rotation.y = lerp((angle::sin(-time + 1.0) + 1.0) / 2.0, -FRAC_PI_4, FRAC_PI_4);
+        rotation.x = lerp(f32::midpoint(angle::sin(-time), 1.0), -THIRD_PI, -PI / 12.0);
+        rotation.y = lerp(
+            f32::midpoint(angle::sin(-time + 1.0), 1.0),
+            -FRAC_PI_4,
+            FRAC_PI_4,
+        );
         if right {
             rotation.y = PI - rotation.y;
         }
@@ -294,6 +302,7 @@ pub(crate) fn boat_root(position: Vec3, yaw: f32, shake: Shake) -> Mat4 {
 
 /// The block a minecart carries (`getDisplayBlockState`): the synced one,
 /// or its type's own; and how high (`getDisplayOffset`, in pixels).
+#[must_use]
 pub fn minecart_block(
     name: &str,
     custom: i32,
@@ -335,6 +344,7 @@ pub fn minecart_block(
 
 /// Where the carried block sits, from the cart's `minecart_root`: unflipped,
 /// three quarters big, `offset` pixels up, turned a quarter.
+#[must_use]
 pub fn minecart_block_matrix(root: Mat4, offset: i32, tnt_swell: Option<f32>) -> Mat4 {
     let mut m = root
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
@@ -474,6 +484,6 @@ mod tests {
                 setup_anim(&parts, &mut pose, Rowing::default());
             }
         }
-        Model::bake(&minecart());
+        let _ = Model::bake(&minecart());
     }
 }

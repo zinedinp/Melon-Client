@@ -11,6 +11,7 @@ use melon_render::{
 use melon_world::block::direction::Direction;
 use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// `GizmoStyle.stroke`'s width, in pixels.
 pub(super) const DEFAULT_WIDTH: f32 = 2.5;
@@ -112,7 +113,7 @@ impl Gizmos {
             return;
         };
         let rotation = glam::Quat::from_rotation_arc(Vec3::X, dir);
-        let len = (to.distance(from) as f32 * 0.1).clamp(0.1, 1.0);
+        let len = (to.distance(from).nearest_as::<f32>() * 0.1).clamp(0.1, 1.0);
         for tip in [
             Vec3::new(-len, len, 0.0),
             Vec3::new(-len, 0.0, len),
@@ -398,12 +399,11 @@ impl GizmoMesh {
             }
         });
         for (texture, vertices) in pages {
-            let at = match self.texts.iter().position(|(t, _)| *t == texture) {
-                Some(at) => at,
-                None => {
-                    self.texts.push((texture, Slot::default()));
-                    self.texts.len() - 1
-                }
+            let at = if let Some(at) = self.texts.iter().position(|(t, _)| *t == texture) {
+                at
+            } else {
+                self.texts.push((texture, Slot::default()));
+                self.texts.len() - 1
             };
             self.texts[at].1.update(renderer, vertices, origin);
         }
@@ -496,12 +496,11 @@ fn text_quads(
         for call in &list.calls {
             let from = (call.first / 6 * 4) as usize;
             let quads = &list.vertices[from..from + (call.count / 6 * 4) as usize];
-            let at = match pages.iter().position(|(t, _)| *t == call.texture) {
-                Some(at) => at,
-                None => {
-                    pages.push((call.texture, Vec::new()));
-                    pages.len() - 1
-                }
+            let at = if let Some(at) = pages.iter().position(|(t, _)| *t == call.texture) {
+                at
+            } else {
+                pages.push((call.texture, Vec::new()));
+                pages.len() - 1
             };
             for quad in quads.as_chunks::<4>().0 {
                 let q = [
@@ -653,7 +652,10 @@ mod tests {
         let camera = (DVec3::new(0.5, 0.5, -5.0), DVec3::Z);
         let segments = line_segments(&gizmos, true, IVec3::ZERO, camera);
         assert_eq!(segments.len(), 12);
-        assert!(line_segments(&gizmos, false, IVec3::ZERO, camera).is_empty());
+        assert_eq!(
+            line_segments(&gizmos, false, IVec3::ZERO, camera),
+            [] as [melon_world::mesh::LineSegment; 0]
+        );
         for s in &segments {
             assert_eq!(s.width, 40, "2.5 px in sixteenths");
         }
@@ -677,7 +679,7 @@ mod tests {
         let segments = line_segments(&gizmos, true, IVec3::ZERO, (DVec3::ZERO, DVec3::Z));
         assert_eq!(segments.len(), 1, "the line wholly behind is left out");
         let near = segments[0].a[2].min(segments[0].b[2]);
-        assert!((near - NEAR as f32).abs() < 1.0e-6, "{near}");
+        assert!((near - NEAR.nearest_as::<f32>()).abs() < 1.0e-6, "{near}");
     }
 
     #[test]

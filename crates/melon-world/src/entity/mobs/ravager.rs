@@ -10,10 +10,12 @@ use melon_core::math::angle::{self, HALF_PI, PI};
 /// `RavagerRenderer`'s texture.
 pub const TEXTURE: &str = "minecraft:entity/illager/ravager";
 
+#[must_use]
 pub fn texture() -> &'static str {
     TEXTURE
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let neck = root.add_or_replace_child(
@@ -101,6 +103,7 @@ pub struct RavagerParts {
 }
 
 impl RavagerParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -129,7 +132,7 @@ pub(crate) fn setup_anim(
     let neck_x_rot = pose[parts.neck].pose.rotation.x;
     if ravager.attacking > 0.0 {
         let head_anim = triangle_wave(ravager.attacking, 10.0);
-        let scaled = (1.0 + head_anim) * 0.5;
+        let scaled = f32::midpoint(1.0, head_anim);
         let head_pos = scaled * scaled * scaled * 12.0;
         let y_offset = head_pos * angle::sin(neck_x_rot);
         let neck = &mut pose[parts.neck].pose;

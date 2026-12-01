@@ -8,11 +8,12 @@ use melon_core::math::angle::{self, PI};
 use miraculix::cast::Cast;
 
 /// Rest pitch of an adult hoglin's head (`DEFAULT_HEAD_X_ROT`).
-const DEFAULT_HEAD_X_ROT: f32 = 0.87266463;
+const DEFAULT_HEAD_X_ROT: f32 = 0.872_664_63;
 /// `ATTACK_HEAD_X_ROT_END`.
 const ATTACK_HEAD_X_ROT_END: f32 = -PI / 9.0;
 
 /// `HoglinRenderer` / `ZoglinRenderer.getTextureLocation`.
+#[must_use]
 pub fn texture(zoglin: bool, baby: bool) -> &'static str {
     match (zoglin, baby) {
         (false, false) => "minecraft:entity/hoglin/hoglin",
@@ -98,6 +99,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 128.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
@@ -163,6 +165,7 @@ pub struct HoglinParts {
 }
 
 impl HoglinParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

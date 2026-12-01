@@ -50,6 +50,7 @@ pub(crate) fn adult(g: f32) -> LayerDefinition {
 }
 
 /// `BabyFelineModel.createBabyLayer`; the cat's collar is it scaled by 1.01.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     baby_grown(0.0)
 }
@@ -107,6 +108,7 @@ pub struct FelineParts {
 }
 
 impl FelineParts {
+    #[must_use]
     pub fn find(model: &Model, baby: bool) -> Self {
         Self {
             head: model.part("head"),

@@ -42,23 +42,27 @@ impl Direction {
     ];
 
     #[inline]
+    #[must_use]
     pub const fn index(self) -> usize {
         self as usize
     }
 
     /// `Direction.getUnitVec3i`.
     #[inline]
+    #[must_use]
     pub const fn step(self) -> [i32; 3] {
         STEPS[self.index()]
     }
 
     /// `Direction.getOpposite`.
     #[inline]
+    #[must_use]
     pub const fn opposite(self) -> Direction {
         Direction::ALL[self.index() ^ 1]
     }
 
     #[inline]
+    #[must_use]
     pub const fn axis(self) -> usize {
         AXES[self.index()]
     }
@@ -71,11 +75,13 @@ impl Direction {
 
     /// This direction's bit in a 6-bit set of directions.
     #[inline]
+    #[must_use]
     pub const fn bit(self) -> u8 {
         1 << self as u8
     }
 
     /// `Direction.byName`, for block-state `facing` values and model face names.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Direction> {
         Some(match name {
             "down" | "bottom" => Direction::Down,
@@ -89,6 +95,7 @@ impl Direction {
     }
 
     /// `Direction.toYRot`.
+    #[must_use]
     pub fn y_rot(self) -> f32 {
         match self {
             Direction::South => 0.0,
@@ -100,6 +107,7 @@ impl Direction {
     }
 
     /// `Direction.getClockWise` seen from above; up and down stay.
+    #[must_use]
     pub fn clockwise(self) -> Direction {
         match self {
             Direction::North => Direction::East,
@@ -119,11 +127,13 @@ impl Directions {
     pub const NONE: Directions = Directions(0);
 
     #[inline]
+    #[must_use]
     pub const fn contains(self, direction: Direction) -> bool {
         self.0 & direction.bit() != 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn with(self, direction: Direction) -> Directions {
         Directions(self.0 | direction.bit())
     }

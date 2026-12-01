@@ -24,6 +24,7 @@ impl Hand {
     pub const ALL: [Self; 2] = [Self::Main, Self::Off];
 
     /// `asArm`: which arm holds it.
+    #[must_use]
     pub fn arm(self, main_arm: Arm) -> Arm {
         match self {
             Self::Main => main_arm,
@@ -32,6 +33,7 @@ impl Hand {
     }
 
     /// The id the packets send.
+    #[must_use]
     pub fn id(self) -> i32 {
         match self {
             Self::Main => 0,
@@ -56,6 +58,7 @@ impl Swing {
     };
 
     /// `ItemStack.getAttackAnimation`/`getInteractAnimation`.
+    #[must_use]
     pub fn of(stack: &ItemStack) -> Self {
         stack
             .get_data_component::<SwingAnimationImpl>()
@@ -112,6 +115,7 @@ impl SwingState {
     }
 
     /// `getAnimation`.
+    #[must_use]
     pub fn animation(&self, partial: f32) -> f32 {
         let end = if self.animation >= self.old_animation {
             self.animation
@@ -122,6 +126,7 @@ impl SwingState {
     }
 
     /// The hand swinging and how, if one is.
+    #[must_use]
     pub fn current(&self) -> Option<(Hand, Swing)> {
         self.current
     }
@@ -140,6 +145,7 @@ pub enum UseAnimation {
 
 impl UseAnimation {
     /// `AvatarRenderer.getArmPose` for an arm using an item that way.
+    #[must_use]
     pub fn arm_pose(self) -> ArmPose {
         match self {
             Self::Block => ArmPose::Block,
@@ -166,11 +172,12 @@ impl ItemUse {
             return false;
         }
         let used = self.duration - remaining;
-        let wait = (self.duration.nearest_as::<f32>() * 0.21875) as i32;
+        let wait = (self.duration.nearest_as::<f32>() * 0.21875).saturating_as::<i32>();
         used > wait && remaining % 4 == 0
     }
 
     /// How `stack` is used when held down, if it is.
+    #[must_use]
     pub fn of(stack: &ItemStack) -> Option<Self> {
         let (animation, duration) =
             if let Some(consumable) = stack.get_data_component::<ConsumableImpl>() {
@@ -211,6 +218,7 @@ impl ItemUse {
     }
 
     /// `Consumable.canConsume`.
+    #[must_use]
     pub fn can_start(stack: &ItemStack, food: i32) -> bool {
         match stack.get_data_component::<FoodImpl>() {
             Some(edible) => edible.can_always_eat || food < 20,
@@ -250,6 +258,7 @@ pub fn consume_sound(stack: &ItemStack, mut r: impl FnMut() -> f32) -> Option<(S
 }
 
 /// `Player.getCurrentItemAttackStrengthDelay`.
+#[must_use]
 pub fn attack_delay(stack: &ItemStack) -> f32 {
     let mut speed = Attributes::ATTACK_SPEED.default_value;
     if let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() {
@@ -373,6 +382,7 @@ impl Hands {
     }
 
     /// `Player.getAttackStrengthScale(0)` with `main` held.
+    #[must_use]
     pub fn attack_strength(&self, main: &ItemStack) -> f32 {
         (self.swap_ticker.nearest_as::<f32>() / attack_delay(main)).clamp(0.0, 1.0)
     }
@@ -393,17 +403,20 @@ impl Hands {
     }
 
     /// The item `hand` shows in first person.
+    #[must_use]
     pub fn shown(&self, hand: Hand) -> &ItemStack {
         &self.shown[hand_index(hand)]
     }
 
     /// `1 - height`, between the last tick and this one.
+    #[must_use]
     pub fn lowered(&self, hand: Hand, partial: f32) -> f32 {
         let i = hand_index(hand);
         1.0 - (self.old_height[i] + (self.height[i] - self.old_height[i]) * partial)
     }
 
     /// Whether `hand` is using its item right now, and how.
+    #[must_use]
     pub fn using_in(&self, hand: Hand) -> Option<&UsingItem> {
         self.using.as_ref().filter(|using| using.hand == hand)
     }

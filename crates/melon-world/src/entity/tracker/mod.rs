@@ -98,6 +98,7 @@ impl Equipment {
     }
 
     /// The stack in `slot`, empty if none.
+    #[must_use]
     pub fn get(&self, slot: EquipmentSlot) -> &ItemStack {
         self.slots[Self::index(slot)]
             .as_ref()
@@ -105,6 +106,7 @@ impl Equipment {
     }
 
     /// The worn pieces by `ArmorSlot::ALL`: head, chest, legs, feet.
+    #[must_use]
     pub fn armor(&self) -> [&ItemStack; 4] {
         [
             EquipmentSlot::Head,
@@ -115,6 +117,7 @@ impl Equipment {
         .map(|slot| self.get(slot))
     }
 
+    #[must_use]
     pub fn hand(&self, hand: Hand) -> &ItemStack {
         self.get(match hand {
             Hand::Main => EquipmentSlot::MainHand,
@@ -294,7 +297,7 @@ pub struct Mannequin {
 impl Default for Mannequin {
     fn default() -> Self {
         Self {
-            profile: Default::default(),
+            profile: crate::head_profile::AvatarProfile::default(),
             description: Some(Component::translatable(
                 "entity.minecraft.mannequin.label",
                 Vec::new(),
@@ -360,7 +363,7 @@ impl ClientEntity {
             camel_seen_tick: 0,
             anim: Default::default(),
             golem: (0, 0),
-            warden: Default::default(),
+            warden: mobs::warden::WardenClock::default(),
             sounds: Vec::new(),
             swell: 0,
             prev_swell: 0,
@@ -378,13 +381,13 @@ impl ClientEntity {
             peek: 0.0,
             prev_peek: 0.0,
             was_on_ground: false,
-            paddles: Default::default(),
+            paddles: mobs::vehicle::Paddles::default(),
             squid: mobs::squid::Swim::new(add.id),
             guardian: mobs::guardian::Swim::new(add.id),
-            axolotl: Default::default(),
+            axolotl: mobs::axolotl::Animators::default(),
             flapping: 1.0,
             on_ground: false,
-            support: Default::default(),
+            support: crate::physics::Support::default(),
             custom_name: None,
             name_pending: false,
             appearance: Appearance {
@@ -524,7 +527,7 @@ impl ClientEntity {
                 }
             }
             EntityPacket::Hurt { .. } | EntityPacket::Damage { .. } => {
-                self.hurt_time = HURT_DURATION
+                self.hurt_time = HURT_DURATION;
             }
             EntityPacket::Swing { hand, swing, .. } => {
                 self.swing.start_if_able(hand, swing);
@@ -607,7 +610,7 @@ fn decode_delta(base: DVec3, [x, y, z]: [i16; 3]) -> DVec3 {
 fn type_attr(ty: &EntityType, id: i32, fallback: f32) -> f32 {
     ty.attributes
         .iter()
-        .find(|(a, _)| a.id as i32 == id)
+        .find(|(a, _)| i32::from(a.id) == id)
         .map_or(fallback, |(_, v)| (*v).nearest_as::<f32>())
 }
 

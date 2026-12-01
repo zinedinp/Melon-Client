@@ -61,6 +61,7 @@ impl EndFlash {
     }
 
     /// `getIntensity`.
+    #[must_use]
     pub fn intensity(&self, partial: f32) -> f32 {
         self.old_intensity + (self.intensity - self.old_intensity) * partial
     }
@@ -72,6 +73,7 @@ impl EndFlash {
     }
 
     /// `getXAngle` and `getYAngle`: where the flash is in the sky, degrees.
+    #[must_use]
     pub fn angles(&self) -> (f32, f32) {
         (self.x_angle, self.y_angle)
     }

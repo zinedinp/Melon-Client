@@ -64,6 +64,7 @@ pub fn trail(p: &mut Particle, target: DVec3) {
 }
 
 /// Where a vibration is going now.
+#[must_use]
 pub fn destination(to: PositionSource, ctx: &TickCtx) -> Option<DVec3> {
     match to {
         PositionSource::Block([x, y, z]) => Some(DVec3::new(
@@ -79,6 +80,7 @@ pub fn destination(to: PositionSource, ctx: &TickCtx) -> Option<DVec3> {
 }
 
 /// The yaw and pitch from `to` back to `from` (`VibrationSignalParticle`'s rotation).
+#[must_use]
 pub fn heading(from: DVec3, to: DVec3) -> (f32, f32) {
     let d = from - to;
     let rot = d.x.atan2(d.z).nearest_as::<f32>();

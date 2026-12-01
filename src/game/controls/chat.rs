@@ -8,12 +8,11 @@ impl InWorld {
         if message.is_empty() {
             return;
         }
-        match message.strip_prefix('/') {
-            Some(command) => self.joined.session.send_command(command),
-            None => {
-                let offset = self.chat.take_offset();
-                self.joined.session.send_chat(message, offset);
-            }
+        if let Some(command) = message.strip_prefix('/') {
+            self.joined.session.send_command(command);
+        } else {
+            let offset = self.chat.take_offset();
+            self.joined.session.send_chat(message, offset);
         }
     }
 }

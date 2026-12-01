@@ -18,6 +18,7 @@ pub(crate) const REST: usize = 1;
 pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 2] =
     [(&BAT_FLYING, FLY), (&BAT_RESTING, REST)];
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
@@ -74,6 +75,7 @@ pub struct BatParts {
 }
 
 impl BatParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

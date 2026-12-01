@@ -1,6 +1,7 @@
 //! The level after the server sent the player to another dimension.
 
 use super::{InWorld, LoadingReason, Received};
+use miraculix::cast::Cast;
 
 /// Ticks to wait for the player's chunk before giving up on the rest of the loading.
 const TIMEOUT_TICKS: u32 = 30 * 20;
@@ -51,9 +52,10 @@ impl InWorld {
         let feet = self.player.feet();
         if load.positioned
             && load.chunk_ticks.is_none()
-            && self
-                .level
-                .is_loaded_at(feet.x.floor() as i32, feet.z.floor() as i32)
+            && self.level.is_loaded_at(
+                feet.x.floor().saturating_as::<i32>(),
+                feet.z.floor().saturating_as::<i32>(),
+            )
         {
             load.chunk_ticks = Some(0);
         }

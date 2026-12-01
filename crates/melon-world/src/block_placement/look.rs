@@ -21,6 +21,7 @@ impl Dir {
     pub(crate) const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
     /// The face of a [`crate::pick::BlockHit`].
+    #[must_use]
     pub fn from_face(face: u8) -> Option<Dir> {
         Some(match face {
             0 => Dir::Down,
@@ -33,6 +34,7 @@ impl Dir {
         })
     }
 
+    #[must_use]
     pub fn opposite(self) -> Dir {
         match self {
             Dir::Down => Dir::Up,
@@ -45,6 +47,7 @@ impl Dir {
     }
 
     /// `getClockWise` from above; up/down unchanged.
+    #[must_use]
     pub fn clockwise(self) -> Dir {
         match self {
             Dir::North => Dir::East,
@@ -69,6 +72,7 @@ impl Dir {
         !matches!(self, Dir::Up | Dir::Down)
     }
 
+    #[must_use]
     pub fn axis(self) -> Axis {
         match self {
             Dir::West | Dir::East => Axis::X,
@@ -77,6 +81,7 @@ impl Dir {
         }
     }
 
+    #[must_use]
     pub fn step(self) -> [i32; 3] {
         match self {
             Dir::Down => [0, -1, 0],
@@ -88,11 +93,13 @@ impl Dir {
         }
     }
 
+    #[must_use]
     pub fn offset(self, [x, y, z]: [i32; 3]) -> [i32; 3] {
         let [dx, dy, dz] = self.step();
         [x + dx, y + dy, z + dz]
     }
 
+    #[must_use]
     pub fn facing(self) -> Facing {
         match self {
             Dir::Down => Facing::Down,
@@ -115,6 +122,7 @@ impl Dir {
         }
     }
 
+    #[must_use]
     pub fn block_direction(self) -> pumpkin_data::BlockDirection {
         use pumpkin_data::BlockDirection as B;
         match self {
@@ -153,7 +161,8 @@ pub(super) fn rotation_segment(degrees: f32) -> u8 {
     ((degrees * (16.0 / 360.0_f32) + 0.5)
         .floor()
         .saturating_as::<i32>()
-        & 15) as u8
+        & 15)
+        .wrapping_as::<u8>()
 }
 
 /// `RotationSegment.convertToSegment(Direction)`.

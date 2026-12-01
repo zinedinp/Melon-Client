@@ -21,6 +21,7 @@ pub struct SpriteSets {
 
 impl SpriteSets {
     /// The atlas ids every set needs (`minecraft:particle/generic_0`...).
+    #[must_use]
     pub fn texture_ids(assets_root: &Path) -> Vec<String> {
         let mut ids: Vec<String> = kind::all()
             .flat_map(|kind| textures_of(assets_root, kind))
@@ -54,6 +55,7 @@ impl SpriteSets {
     }
 
     /// `SpriteSet.first`.
+    #[must_use]
     pub fn first(&self, kind: Kind) -> Rect {
         self.set(kind).first().copied().unwrap_or(self.missing)
     }
@@ -68,16 +70,18 @@ impl SpriteSets {
     }
 
     /// `SpriteSet.get(random)`: one of the sprites, `roll` in `0..1`.
+    #[must_use]
     pub fn random(&self, kind: Kind, roll: f32) -> Rect {
         let set = self.set(kind);
         match set.len() {
             0 => self.missing,
-            n => set[((roll * n.nearest_as::<f32>()) as usize).min(n - 1)],
+            n => set[((roll * n.nearest_as::<f32>()).saturating_as::<usize>()).min(n - 1)],
         }
     }
 }
 
 /// `MutableSpriteSet.get(index, max)`: `index * (n - 1) / max`.
+#[must_use]
 pub fn sprite_index(age: i32, lifetime: i32, n: usize) -> usize {
     if n <= 1 || lifetime <= 0 {
         return 0;
@@ -150,7 +154,10 @@ mod tests {
         let smoke = textures_of(&root, Kind::Smoke);
         assert_eq!(smoke.len(), 8);
         assert_eq!(smoke[0], "minecraft:particle/generic_7");
-        assert!(textures_of(&root, Kind::Block).is_empty());
+        assert_eq!(
+            textures_of(&root, Kind::Block),
+            [] as [std::string::String; 0]
+        );
         let sets = SpriteSets::load(&root, |_| Some([0.0, 0.0, 1.0, 1.0]), [0.0; 4]);
         assert_eq!(sets.set(Kind::Smoke).len(), 8);
         assert_eq!(sets.first(Kind::Block), [0.0; 4]);

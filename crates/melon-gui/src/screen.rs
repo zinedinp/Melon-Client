@@ -9,6 +9,7 @@ use melon_assets::i18n::languages::Language;
 use melon_audio::AudioEngine;
 use melon_base::gfx::TextureId;
 use melon_settings::options::Config;
+use miraculix::cast::Cast;
 
 /// A change to the options, applied and saved at once, as vanilla's options screens do.
 pub(crate) type ConfigChange = Box<dyn FnOnce(&mut Config)>;
@@ -169,14 +170,17 @@ pub struct ScreenContext<'a> {
 
 impl ScreenContext<'_> {
     /// The GUI's size in GUI pixels.
+    #[must_use]
     pub fn size(&self) -> (f32, f32) {
         self.scale.virtual_size()
     }
 
+    #[must_use]
     pub fn width(&self) -> f32 {
         self.size().0
     }
 
+    #[must_use]
     pub fn height(&self) -> f32 {
         self.size().1
     }
@@ -287,6 +291,7 @@ pub struct GuiScale {
 }
 
 impl GuiScale {
+    #[must_use]
     pub fn new(setting: u8, window_width: u32, window_height: u32) -> Self {
         Self {
             setting,
@@ -296,6 +301,7 @@ impl GuiScale {
     }
 
     /// The scale the GUI is drawn at.
+    #[must_use]
     pub fn scale(&self) -> u32 {
         calculate_scale(
             u32::from(self.setting),
@@ -310,11 +316,15 @@ impl GuiScale {
     }
 
     /// `(virtual_width, virtual_height)`.
+    #[must_use]
     pub fn virtual_size(&self) -> (f32, f32) {
         let scale = self.scale();
         (
-            self.window_width.div_ceil(scale).max(1) as f32,
-            self.window_height.div_ceil(scale).max(1) as f32,
+            self.window_width.div_ceil(scale).max(1).nearest_as::<f32>(),
+            self.window_height
+                .div_ceil(scale)
+                .max(1)
+                .nearest_as::<f32>(),
         )
     }
 
@@ -322,15 +332,17 @@ impl GuiScale {
     /// `width / guiScale`): drawn over this, one GUI pixel is exactly
     /// `scale` window pixels. [`Self::virtual_size`] rounds up for layout,
     /// so its last partial pixel runs off the edge, as in vanilla.
+    #[must_use]
     pub fn projection_size(&self) -> (f32, f32) {
-        let scale = self.scale() as f32;
+        let scale = self.scale().nearest_as::<f32>();
         (
-            self.window_width as f32 / scale,
-            self.window_height as f32 / scale,
+            self.window_width.nearest_as::<f32>() / scale,
+            self.window_height.nearest_as::<f32>() / scale,
         )
     }
 
     /// GUI pixels to window pixels: the inverse of [`Self::to_virtual`].
+    #[must_use]
     pub fn to_physical(&self, position: (f32, f32)) -> (f64, f64) {
         let (virtual_w, virtual_h) = self.virtual_size();
         (
@@ -340,16 +352,18 @@ impl GuiScale {
     }
 
     /// `MouseHandler.getScaledXPos`/`getScaledYPos`: a physical cursor position in GUI pixels.
+    #[must_use]
     pub fn to_virtual(&self, position: (f64, f64)) -> (f32, f32) {
         let (virtual_w, virtual_h) = self.virtual_size();
         (
-            (position.0 * f64::from(virtual_w) / f64::from(self.window_width)) as f32,
-            (position.1 * f64::from(virtual_h) / f64::from(self.window_height)) as f32,
+            (position.0 * f64::from(virtual_w) / f64::from(self.window_width)).nearest_as::<f32>(),
+            (position.1 * f64::from(virtual_h) / f64::from(self.window_height)).nearest_as::<f32>(),
         )
     }
 }
 
 /// `Window.calculateScale(maxScale, false)`.
+#[must_use]
 pub fn calculate_scale(max_scale: u32, window_width: u32, window_height: u32) -> u32 {
     let mut scale = 1;
     while scale != max_scale

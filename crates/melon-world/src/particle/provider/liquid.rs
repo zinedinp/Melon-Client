@@ -1,7 +1,10 @@
 //! Water and lava: bubbles, drips, rain, ink, geysers, the bobber's wake.
 
 use super::smoke::{AshSmoke, ash_smoke};
-use super::*;
+use super::{
+    Behavior, Cx, DVec3, Drip, DripStage, Emitter, FluidKind, Glow, JavaRandom, Kind, P, Particle,
+    ParticleData, Plume, SizeCurve, lerp,
+};
 use miraculix::cast::Cast;
 
 /// `BubbleColumnUp`.

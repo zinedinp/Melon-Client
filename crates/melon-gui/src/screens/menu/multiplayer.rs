@@ -56,7 +56,10 @@ const PURE_RED: [f32; 3] = [1.0, 0.0, 0.0];
 mod draw;
 mod rows;
 
-use rows::*;
+use rows::{
+    Answer, MotdLine, Ping, PingResult, Row, load_sprite, ping_level, player_count, sprite_slots,
+    uploaded_sprites, version_label,
+};
 
 pub(crate) struct MultiplayerScreen {
     servers: Vec<ServerEntry>,

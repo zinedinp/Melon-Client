@@ -57,6 +57,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
@@ -110,6 +111,7 @@ pub struct DolphinParts {
 }
 
 impl DolphinParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),

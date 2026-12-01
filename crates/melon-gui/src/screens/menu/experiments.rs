@@ -12,6 +12,7 @@ use crate::widgets::scroll_list::{ListClick, ScrollList};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Rect, Ui};
 use melon_net::singleplayer::data_packs::EXPERIMENTS;
+use miraculix::cast::Cast;
 
 const LAYOUT: HeaderFooter = HeaderFooter::DEFAULT;
 
@@ -100,7 +101,7 @@ impl Screen for ExperimentsScreen {
             .assets
             .font
             .wrap(lang.get("selectWorld.experiments.info"), CONTENT_W);
-        let info_h = self.info.len() as f32 * LINE_HEIGHT;
+        let info_h = self.info.len().nearest_as::<f32>() * LINE_HEIGHT;
         let content_h = info_h + INFO_GAP + SCROLL_MIN_H;
         let area_h = LAYOUT.bottom(height) - LAYOUT.top();
         let top = LAYOUT.top() + ((area_h - content_h) / 2.0).trunc().max(0.0);
@@ -216,7 +217,7 @@ impl Screen for ExperimentsScreen {
                     ui.styled(
                         line,
                         rect.x,
-                        rect.y + BUTTON_H + i as f32 * LINE_HEIGHT,
+                        rect.y + BUTTON_H + i.nearest_as::<f32>() * LINE_HEIGHT,
                         colors::GRAY,
                     );
                 }

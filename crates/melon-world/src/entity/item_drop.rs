@@ -20,16 +20,19 @@ pub(crate) fn rendered_amount(count: u8) -> usize {
 }
 
 /// The height the item floats above its resting place.
+#[must_use]
 pub fn bob(age: f32, bob_offs: f32) -> f32 {
     (age / 10.0 + bob_offs).sin() * 0.1 + 0.1
 }
 
 /// `ItemEntity.getSpin`: the turn about the Y axis, in radians.
+#[must_use]
 pub fn spin(age: f32, bob_offs: f32) -> f32 {
     age / 20.0 + bob_offs
 }
 
 /// Where each copy of a stack sits, from the first.
+#[must_use]
 pub fn offsets(count: u8, depth: f32, seed: i64) -> Vec<Vec3> {
     let copies = rendered_amount(count);
     let mut random = JavaRandom::with_seed(seed);
@@ -94,7 +97,7 @@ mod tests {
     #[test]
     fn the_bob_stays_between_nothing_and_a_fifth() {
         for age in 0..200 {
-            let b = bob(age as f32, 1.3);
+            let b = bob(age.nearest_as::<f32>(), 1.3);
             assert!((0.0..=0.2).contains(&b));
         }
     }

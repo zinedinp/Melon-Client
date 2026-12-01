@@ -11,6 +11,7 @@ use pumpkin_data::{Block, BlockStateId};
 pub(crate) const BELOW: f64 = 0.500_001;
 
 /// The block at the cell holding `at`; air outside loaded chunks.
+#[must_use]
 pub fn block_at(level: &Level, at: DVec3) -> &'static Block {
     let cell = at.floor();
     let id = physics::block_at(
@@ -30,6 +31,7 @@ pub(crate) fn block_below(level: &Level, feet: DVec3) -> &'static Block {
 /// `Entity.getOnPos(offset)`: with a supporting block, its column at
 /// `feet.y - offset` (the block itself for an offset of `1e-5` or less, or
 /// when it is a fence, wall or gate); without one, the cell under the feet.
+#[must_use]
 pub fn on_pos(
     level: &Level,
     feet: DVec3,
@@ -59,6 +61,7 @@ pub fn on_pos(
 }
 
 /// The block at [`on_pos`].
+#[must_use]
 pub fn block_on(
     level: &Level,
     feet: DVec3,

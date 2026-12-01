@@ -9,6 +9,7 @@ use crate::memory::mesh_arena::{self, MeshArena};
 use crate::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
 use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
 use melon_world::translucent_quad::TranslucentQuad;
+use miraculix::cast::Cast;
 
 /// `VkDrawIndexedIndirectCommand` as a `Pod` (ash's own type can't be one here).
 #[repr(C)]
@@ -29,7 +30,7 @@ const _: () = assert!(
 unsafe impl Pod for DrawCommand {}
 
 /// Bytes of one `VkDrawIndexedIndirectCommand`.
-pub(crate) const COMMAND_SIZE: u32 = std::mem::size_of::<DrawCommand>() as u32;
+pub(crate) const COMMAND_SIZE: u32 = 20;
 /// Bytes of one section offset: a `vec4`.
 const OFFSET_SIZE: u32 = 16;
 /// Bytes of one draw's [`Gathered::bounds`]: a `vec4`.
@@ -235,14 +236,14 @@ impl Gathered {
 
     /// Queues a draw of the pass being gathered.
     fn queue(&mut self, block: u32, command: DrawCommand, offset: [f32; 3], bounds: [f32; 4]) {
-        let place = match self.blocks.iter().position(|&b| b == block) {
-            Some(place) => place,
-            None => {
-                self.blocks.push(block);
-                self.blocks.len() - 1
-            }
+        let place = if let Some(place) = self.blocks.iter().position(|&b| b == block) {
+            place
+        } else {
+            self.blocks.push(block);
+            self.blocks.len() - 1
         };
-        self.pending.push((place as u32, command, offset, bounds));
+        self.pending
+            .push((place.wrapping_as::<u32>(), command, offset, bounds));
     }
 
     /// Ends pass `pass`: its draws, grouped by block (in the order the
@@ -256,7 +257,7 @@ impl Gathered {
         for &(place, ..) in &self.pending {
             places[place as usize] += 1;
         }
-        let base = self.commands.len() as u32;
+        let base = self.commands.len().wrapping_as::<u32>();
         let mut first = base;
         for (place, &block) in places.iter_mut().zip(&self.blocks) {
             let count = std::mem::replace(place, first);
@@ -300,7 +301,7 @@ impl Gathered {
         offset: [f32; 3],
         bounds: [f32; 4],
     ) {
-        let index = self.commands.len() as u32;
+        let index = self.commands.len().wrapping_as::<u32>();
         // `terrain.vert` finds the draw's offset by it.
         self.commands.push(DrawCommand {
             first_instance: index,
@@ -334,7 +335,7 @@ pub(crate) fn quad_draws(
 
 /// The `vertexOffset` that makes `gl_VertexIndex` count corners from quad `quad`.
 pub(crate) fn corner_offset(quad: u32) -> i32 {
-    (quad * 4) as i32
+    (quad * 4).wrapping_as::<i32>()
 }
 
 /// The set layout of the offsets: one storage buffer for the vertex stage.
@@ -405,7 +406,7 @@ impl DrawBuffers {
 
     /// Room for the gathered translucent draws in `frame`'s slot.
     fn prepare_sorted(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
-        let draws = self.gathered.sorted.len() as u32;
+        let draws = self.gathered.sorted.len().wrapping_as::<u32>();
         let slot = frame.slot();
         let device = &self.device;
         let draws_slot = &mut self.frames[slot.index() as usize];
@@ -426,7 +427,7 @@ impl DrawBuffers {
             capacity_64 * u64::from(OFFSET_SIZE) * 2,
             vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
-        draws_slot.sorted_capacity = capacity_64 as u32;
+        draws_slot.sorted_capacity = capacity_64.wrapping_as::<u32>();
         draws_slot.sorted_set = draws_slot.sorted_offsets.set(device, self.layout)?;
         Ok(())
     }
@@ -484,15 +485,21 @@ impl DrawBuffers {
 
     /// The runs both passes draw.
     pub(crate) fn run_count(&self) -> u32 {
-        self.gathered.runs.iter().map(Vec::len).sum::<usize>() as u32
+        self.gathered
+            .runs
+            .iter()
+            .map(Vec::len)
+            .sum::<usize>()
+            .wrapping_as::<u32>()
     }
 
     /// Where pass `pass`'s runs start among [`Self::run_count`].
     pub(crate) fn run_start(&self, pass: Pass) -> u32 {
-        self.gathered.runs[..pass as usize]
+        (self.gathered.runs[..pass as usize]
             .iter()
             .map(Vec::len)
-            .sum::<usize>() as u32
+            .sum::<usize>())
+        .wrapping_as::<u32>()
     }
 
     /// The frame's draw counts, for `cmd_draw_indexed_indirect_count`.
@@ -520,7 +527,7 @@ impl DrawBuffers {
         for (pass, chunks) in [(Pass::Solid, &world.chunks), (Pass::Cutout, &world.cutout)] {
             gather_pass(gathered, pass, world, chunks, meshes);
         }
-        gathered.total = gathered.commands.len() as u32;
+        gathered.total = gathered.commands.len().wrapping_as::<u32>();
         gather_sections(gathered, &world.sections);
         gather_sorted(gathered, world, vertices, indices);
         gather_compact(gathered, world, compact, indices);
@@ -538,7 +545,10 @@ impl DrawBuffers {
 
     /// The layers `expand.comp` expands this frame, and the camera's block.
     pub(crate) fn expanding(&self) -> (u32, glam::IVec3) {
-        (self.gathered.entries.len() as u32, self.gathered.eye)
+        (
+            self.gathered.entries.len().wrapping_as::<u32>(),
+            self.gathered.eye,
+        )
     }
 
     /// Frame `frame`'s buffers `expand.comp` reads and writes.
@@ -618,7 +628,7 @@ fn gather_sections(gathered: &mut Gathered, sections: &[SectionDraw]) {
                 continue;
             }
             gathered.runs[pass as usize].push(Run {
-                block: block as u32,
+                block: block.wrapping_as::<u32>(),
                 first,
                 count,
             });
@@ -667,12 +677,12 @@ fn gather_sorted(
         } else {
             (vk::IndexType::UINT16, words * 2)
         };
-        let index = gathered.sorted.len() as u32;
+        let index = gathered.sorted.len().wrapping_as::<u32>();
         gathered.sorted.push(DrawCommand {
             index_count: mesh.count / 4 * 6,
             instance_count: 1,
             first_index,
-            vertex_offset: base as i32,
+            vertex_offset: base.wrapping_as::<i32>(),
             // `world.vert` finds the draw's offset by it.
             first_instance: index,
         });
@@ -725,7 +735,7 @@ fn gather_compact(
         let (order_block, words) = list.place();
         let origin = world.offset(chunk.origin).extend(0.0).to_array();
         for (first, count) in quad_draws(&(0..mesh.count), mesh.count) {
-            let index = gathered.sorted.len() as u32;
+            let index = gathered.sorted.len().wrapping_as::<u32>();
             gathered.sorted.push(DrawCommand {
                 index_count: count * 6,
                 instance_count: 1,
@@ -784,7 +794,7 @@ fn gather_pass(
         let (bottom, cull_slot) = chunk.cull.map_or((0, NO_SLOT), |c| (c.bottom, c.slot));
         let bounds = [
             offset[0],
-            offset[1] + bottom as f32,
+            offset[1] + bottom.nearest_as::<f32>(),
             offset[2],
             f32::from_bits(cull_slot),
         ];
@@ -882,10 +892,10 @@ mod tests {
                     index_count: 6 * (i + 1),
                     instance_count: 1,
                     first_index: 0,
-                    vertex_offset: random() as i32 & 0xFFFF,
+                    vertex_offset: random().wrapping_as::<i32>() & 0xFFFF,
                     first_instance: 0,
                 };
-                let x = i as f32;
+                let x = i.nearest_as::<f32>();
                 draws.push((block, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]));
                 gathered.queue(block, command, [x, 1.0, 2.0], [x, 3.0, 4.0, 5.0]);
             }
@@ -920,7 +930,7 @@ mod tests {
                 .commands
                 .iter()
                 .enumerate()
-                .all(|(i, c)| c.first_instance == i as u32)
+                .all(|(i, c)| c.first_instance == i.wrapping_as::<u32>())
         );
     }
 
@@ -931,7 +941,7 @@ mod tests {
         let mut gathered = Gathered::default();
         gathered.queue(9, command(), [0.0; 3], [0.0; 4]);
         gathered.finish(Pass::Solid);
-        gathered.total = gathered.commands.len() as u32;
+        gathered.total = gathered.commands.len().wrapping_as::<u32>();
         let draw = |slot, cutout, block, draws| SectionDraw::new(slot, cutout, 1, block, draws);
         let sections = [
             draw(0, false, 2, 3),

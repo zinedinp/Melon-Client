@@ -7,6 +7,7 @@ use crate::screen::{CursorKind, TextEvent};
 use crate::text::font::Font;
 use crate::widgets::text_input::cursor_visible;
 use crate::widgets::{Rect, Ui, Widget};
+use miraculix::cast::Cast;
 
 /// `AbstractTextAreaWidget.INNER_PADDING`.
 const PADDING: f32 = 4.0;
@@ -188,7 +189,7 @@ impl MultiLineEditBox {
     /// Scrolls so the cursor's line is inside the box.
     fn scroll_to_cursor(&mut self, font: &Font) {
         let lines = self.lines(font);
-        let top = self.cursor_line(&lines) as f32 * LINE_HEIGHT;
+        let top = self.cursor_line(&lines).nearest_as::<f32>() * LINE_HEIGHT;
         let view = self.h - PADDING * 2.0;
         if top < self.scroll {
             self.scroll = top;
@@ -200,7 +201,7 @@ impl MultiLineEditBox {
     }
 
     fn clamp_scroll(&mut self) {
-        let content = self.line_count as f32 * LINE_HEIGHT;
+        let content = self.line_count.nearest_as::<f32>() * LINE_HEIGHT;
         let max = (content - (self.h - PADDING * 2.0)).max(0.0);
         self.scroll = self.scroll.clamp(0.0, max);
     }
@@ -216,7 +217,8 @@ impl MultiLineEditBox {
         let lines = self.lines(font);
         let row = ((y - self.y - PADDING + self.scroll) / LINE_HEIGHT)
             .floor()
-            .max(0.0) as usize;
+            .max(0.0)
+            .saturating_as::<usize>();
         let line = lines[row.min(lines.len() - 1)];
         self.cursor = self.index_at(line, x - self.x - PADDING, font);
         self.blink_start = Instant::now();
@@ -236,7 +238,7 @@ impl MultiLineEditBox {
         ui.clip(inner);
         let cursor_line = self.cursor_line(&lines);
         for (i, &(start, end)) in lines.iter().enumerate() {
-            let y = self.y + PADDING + i as f32 * LINE_HEIGHT - self.scroll;
+            let y = self.y + PADDING + i.nearest_as::<f32>() * LINE_HEIGHT - self.scroll;
             if y + LINE_HEIGHT < self.y || y > self.y + self.h {
                 continue;
             }

@@ -12,6 +12,7 @@ const TAIL: usize = 12;
 pub const TEXTURE: &str = "minecraft:entity/enderdragon/dragon";
 pub(crate) const EYES_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_eyes";
 
+#[must_use]
 pub fn texture() -> &'static str {
     TEXTURE
 }
@@ -40,6 +41,7 @@ fn spine() -> Vec<Cube> {
 }
 
 /// `EnderDragonModel.createBodyLayer`.
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     {
@@ -271,6 +273,7 @@ pub struct DragonParts {
 }
 
 impl DragonParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             root: model.root(),

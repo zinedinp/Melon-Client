@@ -19,6 +19,7 @@ pub enum EquipmentSlot {
 }
 
 impl EquipmentSlot {
+    #[must_use]
     pub fn from_id(id: u8) -> Option<Self> {
         Some(match id {
             0 => Self::MainHand,

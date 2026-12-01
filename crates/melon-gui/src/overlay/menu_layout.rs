@@ -1,5 +1,7 @@
 //! Where a container screen's panel, slots and labels are.
 
+use miraculix::cast::Cast;
+
 /// A slot's pitch: 16 pixels of item and a 2-pixel frame.
 pub(crate) const SLOT_PITCH: f32 = 18.0;
 /// The item area of a slot.
@@ -104,8 +106,10 @@ impl MenuLayout {
     pub(crate) fn grid(mut self, x: f32, y: f32, columns: usize, rows: usize) -> Self {
         for row in 0..rows {
             for column in 0..columns {
-                self.slots
-                    .push((x + column as f32 * SLOT_PITCH, y + row as f32 * SLOT_PITCH));
+                self.slots.push((
+                    x + column.nearest_as::<f32>() * SLOT_PITCH,
+                    y + row.nearest_as::<f32>() * SLOT_PITCH,
+                ));
             }
         }
         self
@@ -231,7 +235,7 @@ mod tests {
         assert_eq!(layout.slot_position(0), Some((8.0, 84.0)));
         assert_eq!(layout.slot_position(26), Some((152.0, 120.0)));
         assert_eq!(layout.slot_position(27), Some((8.0, 142.0)));
-        assert!(layout.slots_outside_panel().is_empty());
+        assert_eq!(layout.slots_outside_panel(), [] as [usize; 0]);
     }
 
     #[test]

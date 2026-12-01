@@ -11,13 +11,13 @@ const FOG_END: f32 = 1024.0;
 const SKY_FOG_END: f32 = 512.0;
 const CLOUD_FOG_END: f32 = 2048.0;
 /// `WATER_FOG_COLOR`: `0xFF050533`.
-const WATER_FOG_COLOR: Rgb = rgb(0x050533);
+const WATER_FOG_COLOR: Rgb = rgb(0x0005_0533);
 const WATER_FOG_START: f32 = -8.0;
 const WATER_FOG_END: f32 = 96.0;
 /// `BLOCK_LIGHT_TINT`: `0xFFFFD88C`.
-const BLOCK_LIGHT_TINT: Rgb = rgb(0xffd88c);
+const BLOCK_LIGHT_TINT: Rgb = rgb(0x00ff_d88c);
 /// `NIGHT_VISION_COLOR`: `0xFF999999`.
-const NIGHT_VISION_COLOR: Rgb = rgb(0x999999);
+const NIGHT_VISION_COLOR: Rgb = rgb(0x0099_9999);
 const CLOUD_HEIGHT: f32 = 192.33;
 
 /// How the biome cells around a point count (`GaussianSampler`).
@@ -29,6 +29,7 @@ pub struct BiomeMix {
 
 impl BiomeMix {
     /// A place with one biome around.
+    #[must_use]
     pub fn single(id: u16) -> Self {
         Self {
             weights: vec![(id, 1.0)],
@@ -201,6 +202,7 @@ pub struct Atmosphere {
 
 impl Atmosphere {
     /// The attributes in `dimension`, with the `mix` of biomes around and the time of `day`.
+    #[must_use]
     pub fn resolve(dimension: &DimensionType, biomes: &Biomes, mix: &BiomeMix, day: &Day) -> Self {
         let a = &dimension.attributes;
         let has_day = dimension.skybox == Skybox::Overworld && !dimension.fixed_time;
@@ -245,6 +247,7 @@ impl Atmosphere {
     }
 
     /// `WeatherAttributes`.
+    #[must_use]
     pub fn with_weather(mut self, rain: f32, thunder: f32) -> Self {
         let thunder = thunder.clamp(0.0, 1.0);
         let rain = rain.clamp(0.0, 1.0) - thunder;
@@ -320,6 +323,7 @@ impl Atmosphere {
     }
 
     /// `SKY_LIGHT_COLOR` times `SKY_LIGHT_FACTOR`.
+    #[must_use]
     pub fn sky_light(&self) -> Rgb {
         self.sky_light_color.map(|c| c * self.sky_light_factor)
     }
@@ -334,21 +338,21 @@ mod tests {
         let plains = Biome::default();
         let wastes = Biome {
             visuals: Visuals {
-                fog_color: Some(rgb(0x330808)),
+                fog_color: Some(rgb(0x0033_0808)),
                 ..Visuals::default()
             },
             ..Biome::default()
         };
         let forest = Biome {
             visuals: Visuals {
-                fog_color: Some(rgb(0x1a051a)),
+                fog_color: Some(rgb(0x001a_051a)),
                 ..Visuals::default()
             },
             ..Biome::default()
         };
         let swamp = Biome {
             visuals: Visuals {
-                water_fog_color: Some(rgb(0x232317)),
+                water_fog_color: Some(rgb(0x0023_2317)),
                 water_fog_end_scale: Some(0.85),
                 ..Visuals::default()
             },
@@ -371,10 +375,10 @@ mod tests {
             &BiomeMix::single(0),
             &day,
         );
-        assert_eq!(a.fog_color, rgb(0xc0d8ff));
-        assert_eq!(a.sky_color, rgb(0x78a7ff));
+        assert_eq!(a.fog_color, rgb(0x00c0_d8ff));
+        assert_eq!(a.sky_color, rgb(0x0078_a7ff));
         assert_eq!(a.fog_end_distance, 1024.0);
-        assert_eq!(a.ambient_light_color, rgb(0x0a0a0a));
+        assert_eq!(a.ambient_light_color, rgb(0x000a_0a0a));
         assert!(a.has_day);
         assert!((a.sky_light()[0] - 1.0).abs() < 1e-5);
     }
@@ -389,7 +393,7 @@ mod tests {
             &night,
         );
         assert!(over.sky_color.iter().all(|&c| c < 0.01));
-        assert!((over.fog_color[0] - rgb(0xc0d8ff)[0] * 0.06).abs() < 1e-5);
+        assert!((over.fog_color[0] - rgb(0x00c0_d8ff)[0] * 0.06).abs() < 1e-5);
         assert!((over.sky_light_factor - 0.24).abs() < 1e-5);
         assert!((over.sky_light_level - 4.0).abs() < 1e-4);
         let nether = |day: &Day| {
@@ -401,7 +405,7 @@ mod tests {
             )
         };
         assert_eq!(nether(&night), nether(&Day::at(6000.0)));
-        assert_eq!(nether(&night).fog_color, rgb(0x330808));
+        assert_eq!(nether(&night).fog_color, rgb(0x0033_0808));
         assert!(!nether(&night).has_day);
     }
 
@@ -413,9 +417,9 @@ mod tests {
             &BiomeMix::single(1),
             &Day::at(0.0),
         );
-        assert_eq!(a.fog_color, rgb(0x330808));
+        assert_eq!(a.fog_color, rgb(0x0033_0808));
         assert_eq!((a.fog_start_distance, a.fog_end_distance), (10.0, 96.0));
-        assert_eq!(a.ambient_light_color, rgb(0x302821));
+        assert_eq!(a.ambient_light_color, rgb(0x0030_2821));
         assert_eq!(a.sky_light_factor, 0.0);
         assert_eq!(a.skybox, Skybox::None);
     }
@@ -428,9 +432,9 @@ mod tests {
             &BiomeMix::single(0),
             &Day::at(0.0),
         );
-        assert_eq!(a.fog_color, rgb(0x181318));
+        assert_eq!(a.fog_color, rgb(0x0018_1318));
         assert_eq!(a.sky_light_factor, 0.0);
-        assert_eq!(a.ambient_light_color, rgb(0x3f473f));
+        assert_eq!(a.ambient_light_color, rgb(0x003f_473f));
         assert_eq!(a.skybox, Skybox::End);
     }
 
@@ -441,9 +445,9 @@ mod tests {
             weights: vec![(1, 1.0), (2, 1.0)],
         };
         let a = Atmosphere::resolve(&DimensionType::nether(), &b, &mix, &Day::at(0.0));
-        let (x, y) = (rgb(0x330808), rgb(0x1a051a));
+        let (x, y) = (rgb(0x0033_0808), rgb(0x001a_051a));
         for i in 0..3 {
-            assert!((a.fog_color[i] - (x[i] + y[i]) / 2.0).abs() < 1e-5);
+            assert!((a.fog_color[i] - f32::midpoint(x[i], y[i])).abs() < 1e-5);
         }
     }
 
@@ -454,7 +458,7 @@ mod tests {
             weights: vec![(0, 1.0), (1, 3.0)],
         };
         let a = Atmosphere::resolve(&DimensionType::nether(), &b, &mix, &Day::at(0.0));
-        assert!((a.fog_color[0] - rgb(0x330808)[0] * 0.75).abs() < 1e-5);
+        assert!((a.fog_color[0] - rgb(0x0033_0808)[0] * 0.75).abs() < 1e-5);
     }
 
     #[test]
@@ -466,7 +470,7 @@ mod tests {
             &BiomeMix::single(3),
             &Day::at(6000.0),
         );
-        assert_eq!(swamp.water_fog_color, rgb(0x232317));
+        assert_eq!(swamp.water_fog_color, rgb(0x0023_2317));
         assert!((swamp.water_fog_end_distance - 96.0 * 0.85).abs() < 1e-4);
         let plains = Atmosphere::resolve(
             &DimensionType::overworld(),
@@ -474,7 +478,7 @@ mod tests {
             &BiomeMix::single(0),
             &Day::at(6000.0),
         );
-        assert_eq!(plains.water_fog_color, rgb(0x050533));
+        assert_eq!(plains.water_fog_color, rgb(0x0005_0533));
         assert_eq!(plains.water_fog_end_distance, 96.0);
     }
 

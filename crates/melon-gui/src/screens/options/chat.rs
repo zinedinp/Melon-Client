@@ -7,6 +7,7 @@ use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
 use melon_settings::options::ChatToggle;
 use melon_settings::options::{ChatSettings, Config};
+use miraculix::cast::Cast;
 
 /// Unit sliders move in hundredths (their labels show whole percent).
 const UNIT_STEPS: u32 = 100;
@@ -126,7 +127,7 @@ impl ChatOption {
                 "options.percent_value",
                 &[
                     lang.get(caption),
-                    &((value * 100.0).round() as i64).to_string(),
+                    &((value * 100.0).round().saturating_as::<i64>()).to_string(),
                 ],
             )
         };
@@ -136,7 +137,7 @@ impl ChatOption {
                 &[lang.get(caption), &pixels.to_string()],
             )
         };
-        let height = |pct: f64| (pct * 160.0 + 20.0).floor() as i64;
+        let height = |pct: f64| (pct * 160.0 + 20.0).floor().saturating_as::<i64>();
         match self {
             Self::Visibility => value_label(
                 lang,
@@ -189,7 +190,7 @@ impl ChatOption {
             }
             Self::Width => pixels(
                 "options.chat.width",
-                (chat.width * 280.0 + 40.0).floor() as i64,
+                (chat.width * 280.0 + 40.0).floor().saturating_as::<i64>(),
             ),
             Self::HeightFocused => {
                 pixels("options.chat.height.focused", height(chat.height_focused))
@@ -237,7 +238,9 @@ impl OptionEntry for ChatOption {
         let unit = self.unit(&config.chat)?;
         Some((
             self.steps(),
-            (unit * f64::from(self.steps())).round() as u32,
+            (unit * f64::from(self.steps()))
+                .round()
+                .saturating_as::<u32>(),
         ))
     }
 

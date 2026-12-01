@@ -1,6 +1,10 @@
 //! What a mob wears and holds.
 
-use super::*;
+use super::{
+    ArmorSlot, ArmorStyle, ClientEntity, EntityKind, Equipment, EquipmentSlot, EquippableImpl,
+    HumanoidParts, ItemStack, LayerSpec, MobModel, Model, ModelId, ModelPose, PartId, TrimImpl,
+    humanoid,
+};
 use crate::entity::equipment_asset;
 
 /// Whether the item in hand is drawn.
@@ -15,6 +19,7 @@ pub fn shows_held_item(entity: &ClientEntity) -> bool {
 }
 
 /// The armor slots an entity shows (`HumanoidArmorLayer`): humanoids only.
+#[must_use]
 pub fn wears_armor(kind: EntityKind) -> bool {
     kind.is_avatar()
         || kind == EntityKind::ArmorStand
@@ -122,6 +127,7 @@ pub(super) fn push_equipment_textures(
 }
 
 /// Armor posed like the wearer (`HumanoidArmorLayer.copyPropertiesTo`).
+#[must_use]
 pub fn pose_worn(wearer: (&Model, &HumanoidParts, &ModelPose), armor: &MobModel) -> ModelPose {
     let mut pose = armor.model.initial_pose();
     let Some(parts) = armor.humanoid() else {
@@ -194,6 +200,7 @@ pub(crate) fn armor_textures(
 
 /// Whether `stack` has anything to draw as armor in `slot`
 /// (`HumanoidArmorLayer.shouldRender`), without building a path.
+#[must_use]
 pub fn wears_as_armor(stack: &ItemStack, slot: ArmorSlot) -> bool {
     equipment_asset::has_textures(stack, armor_folder(slot, false))
 }
@@ -234,8 +241,7 @@ fn trim_palette(
     let asset = stack
         .get_data_component::<EquippableImpl>()
         .and_then(|e| e.asset_id.as_deref())
-        .map(|id| id.trim_start_matches("minecraft:"))
-        .unwrap_or("");
+        .map_or("", |id| id.trim_start_matches("minecraft:"));
     if asset == material.to_name() {
         match material {
             TrimMaterial::Copper => "minecraft:trim/copper_darker",

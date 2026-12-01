@@ -3,6 +3,7 @@
 use super::{Loader, MenuDraw, MenuScreen, MenuSprites};
 use crate::sprite::GuiSprite;
 use melon_world::inventory::OpenContainer;
+use miraculix::cast::Cast;
 
 /// `BrewingStandMenu`'s `ContainerData` indices.
 const BREW_TICKS: usize = 0;
@@ -49,7 +50,7 @@ fn fuel_length(fuel: i16, total: i16) -> i32 {
 
 /// The arrow's length, `(int)(28 * (1 - ticks / total))`.
 fn arrow_length(ticks: i16, total: i16) -> i32 {
-    (28.0 * (1.0 - f32::from(ticks) / f32::from(total))) as i32
+    (28.0 * (1.0 - f32::from(ticks) / f32::from(total))).saturating_as::<i32>()
 }
 
 pub(super) struct BrewingScreen;
@@ -69,7 +70,7 @@ impl MenuScreen for BrewingScreen {
                 [18.0, 4.0],
                 [0.0, 0.0],
                 (60.0, 44.0),
-                (length as f32, 4.0),
+                (length.nearest_as::<f32>(), 4.0),
             );
         }
         let ticks = menu.data(BREW_TICKS);
@@ -82,17 +83,17 @@ impl MenuScreen for BrewingScreen {
                     [9.0, 28.0],
                     [0.0, 0.0],
                     (97.0, 16.0),
-                    (9.0, length as f32),
+                    (9.0, length.nearest_as::<f32>()),
                 );
             }
-            let length = BUBBLES[(ticks / 2 % 7) as usize];
+            let length = BUBBLES[(ticks / 2 % 7).wrapping_as::<usize>()];
             if length > 0 {
                 draw.sprite_part(
                     &sprites.bubbles,
                     [12.0, 29.0],
-                    [0.0, (29 - length) as f32],
-                    (63.0, 14.0 + (29 - length) as f32),
-                    (12.0, length as f32),
+                    [0.0, (29 - length).nearest_as::<f32>()],
+                    (63.0, 14.0 + (29 - length).nearest_as::<f32>()),
+                    (12.0, length.nearest_as::<f32>()),
                 );
             }
         }

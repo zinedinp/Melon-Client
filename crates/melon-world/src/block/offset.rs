@@ -155,11 +155,13 @@ pub(crate) fn has_offset(state: u16) -> bool {
 }
 
 /// `BlockState.getOffset` for `state` in column `(x, z)`.
+#[must_use]
 pub fn offset(state: u16, x: i32, z: i32) -> [f32; 3] {
     kind_of(state).map_or([0.0; 3], |kind| column_offset(kind, x, z))
 }
 
 /// `state`'s offset in column `(x, z)`, packed.
+#[must_use]
 pub fn packed(state: u16, x: i32, z: i32) -> u16 {
     let kind = entry(state) & !MOVES_SHAPE;
     if kind == 0 {
@@ -169,6 +171,7 @@ pub fn packed(state: u16, x: i32, z: i32) -> u16 {
 }
 
 /// The offset [`packed`] stands for, as the vertex shader works it out.
+#[must_use]
 pub fn unpack(packed: u16) -> [f32; 3] {
     let kind = packed >> 12;
     if kind == 0 {
@@ -313,7 +316,8 @@ mod tests {
     #[test]
     fn both_halves_of_a_tall_plant_share_the_offset() {
         let sunflower = &Block::SUNFLOWER;
-        let [lower, upper] = [sunflower.states[0].id, sunflower.states[1].id].map(|id| id.as_u16());
+        let [lower, upper] = [sunflower.states[0].id, sunflower.states[1].id]
+            .map(pumpkin_data::BlockStateId::as_u16);
         assert_eq!(offset(lower, 13, -7), offset(upper, 13, -7));
     }
 }

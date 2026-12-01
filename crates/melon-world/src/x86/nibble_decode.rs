@@ -10,14 +10,14 @@ use crate::nibble_decode::unpack_with;
 use crate::section::BLOCKS_PER_SECTION;
 use melon_core::math::x86::bytes::{Avx2Bytes, Sse2Bytes, Ssse3Bytes, VbmiBytes};
 
-/// The x86_64 baseline needs no `target_feature`; out of line as the others.
+/// The `x86_64` baseline needs no `target_feature`; out of line as the others.
 #[inline(never)]
 pub(crate) fn unpack_sse2(
     b: Sse2Bytes,
     packed: &[u8; LIGHT_NIBBLES],
     out: &mut [u8; BLOCKS_PER_SECTION],
 ) {
-    unpack_with(b, packed, out)
+    unpack_with(b, packed, out);
 }
 
 pub(crate) fn unpack_ssse3(
@@ -35,7 +35,7 @@ miraculix::ssse3_fn! {
         packed: &[u8; LIGHT_NIBBLES],
         out: &mut [u8; BLOCKS_PER_SECTION],
     ) {
-        unpack_with(b, packed, out)
+        unpack_with(b, packed, out);
     }
 }
 
@@ -54,7 +54,7 @@ miraculix::avx2_fn! {
         packed: &[u8; LIGHT_NIBBLES],
         out: &mut [u8; BLOCKS_PER_SECTION],
     ) {
-        unpack_with(b, packed, out)
+        unpack_with(b, packed, out);
     }
 }
 
@@ -73,6 +73,6 @@ miraculix::avx512_v4_vbmi_fn! {
         packed: &[u8; LIGHT_NIBBLES],
         out: &mut [u8; BLOCKS_PER_SECTION],
     ) {
-        unpack_with(b, packed, out)
+        unpack_with(b, packed, out);
     }
 }

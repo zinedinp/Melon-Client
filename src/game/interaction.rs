@@ -19,6 +19,7 @@ use melon_world::pick::{self, BlockHit, EntityHit, Hit};
 use melon_world::player::hands::{Hand, ItemUse, Swing, UseAnimation, UsingItem};
 use melon_world::player::mining::{Miner, breaks_blocks_in_creative, enchantment_level};
 use melon_world::{block_placement, block_use};
+use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::PiercingWeaponImpl;
 
 /// `TridentItem.releaseUsing`: the least ticks held for a throw or a spin.
@@ -149,7 +150,7 @@ impl InWorld {
         match &self.interaction.destroying {
             Some(target) => {
                 let stage = if target.progress > 0.0 {
-                    (target.progress * 10.0) as i32
+                    (target.progress * 10.0).saturating_as::<i32>()
                 } else {
                     -1
                 };
@@ -180,7 +181,8 @@ impl InWorld {
         }
         let level = enchantment_level(self.hand_stack(using.hand), "minecraft:riptide");
         if level > 0 {
-            self.player.start_riptide(&self.level, level as u32);
+            self.player
+                .start_riptide(&self.level, level.wrapping_as::<u32>());
         }
     }
 
@@ -327,17 +329,14 @@ impl InWorld {
             self.joined.session.send_punch();
             return false;
         }
-        match self.hit_block().filter(|hit| !self.is_air(hit.pos)) {
-            Some(hit) => {
-                self.start_destroy(hit.pos, hit.face);
-                broke = self.is_air(hit.pos);
+        if let Some(hit) = self.hit_block().filter(|hit| !self.is_air(hit.pos)) {
+            self.start_destroy(hit.pos, hit.face);
+            broke = self.is_air(hit.pos);
+        } else {
+            if !self.game_mode.current.has_infinite_materials() {
+                self.interaction.miss_time = MISS_TIME;
             }
-            None => {
-                if !self.game_mode.current.has_infinite_materials() {
-                    self.interaction.miss_time = MISS_TIME;
-                }
-                self.hands.reset_attack_strength();
-            }
+            self.hands.reset_attack_strength();
         }
         self.swing(Hand::Main);
         self.joined.session.send_punch();

@@ -13,19 +13,9 @@ use melon_core::math::{section_coord, section_relative, wrap_degrees};
 /// `DebugScreenOverlay.extractLines`: `int height = 9`.
 const LINE_HEIGHT: f32 = 9.0;
 /// `graphics.fill(..., -1873784752)` = `0x90505050`.
-const BACKGROUND: [f32; 4] = [
-    0x50 as f32 / 255.0,
-    0x50 as f32 / 255.0,
-    0x50 as f32 / 255.0,
-    0x90 as f32 / 255.0,
-];
+const BACKGROUND: [f32; 4] = melon_core::math::argb(0x9050_5050);
 /// `graphics.text(..., -2039584, false)` = `0xFFE0E0E0`, no shadow.
-const TEXT: [f32; 4] = [
-    0xE0 as f32 / 255.0,
-    0xE0 as f32 / 255.0,
-    0xE0 as f32 / 255.0,
-    1.0,
-];
+const TEXT: [f32; 4] = melon_core::math::argb(0xFFE0_E0E0);
 
 /// Everything the entries read off the running game, gathered only for
 /// the entries that are on.
@@ -144,12 +134,11 @@ impl DebugLines {
 
     /// `addToGroup`: lines of an entry that share a block with others'.
     fn group(&mut self, group: &'static str, lines: impl IntoIterator<Item = String>) {
-        let at = match self.groups.iter().position(|(id, _)| *id == group) {
-            Some(at) => at,
-            None => {
-                self.groups.push((group, Vec::new()));
-                self.groups.len() - 1
-            }
+        let at = if let Some(at) = self.groups.iter().position(|(id, _)| *id == group) {
+            at
+        } else {
+            self.groups.push((group, Vec::new()));
+            self.groups.len() - 1
         };
         self.groups[at].1.extend(lines);
     }
@@ -291,6 +280,7 @@ fn fps_line(context: &DebugContext<'_>) -> String {
 }
 
 /// `VideoMode.refreshRateLabel`: whole hertz, else two decimals.
+#[must_use]
 pub fn refresh_rate_label(millihertz: u32) -> String {
     if millihertz.is_multiple_of(1000) {
         (millihertz / 1000).to_string()
@@ -303,9 +293,9 @@ pub fn refresh_rate_label(millihertz: u32) -> String {
 fn position(context: &DebugContext<'_>) -> Vec<String> {
     let pos = context.position;
     let (bx, by, bz) = (
-        pos.x.floor() as i32,
-        pos.y.floor() as i32,
-        pos.z.floor() as i32,
+        pos.x.floor().saturating_as::<i32>(),
+        pos.y.floor().saturating_as::<i32>(),
+        pos.z.floor().saturating_as::<i32>(),
     );
     let (cx, cz) = (section_coord(bx), section_coord(bz));
     let direction = facing(context.yaw_degrees);
@@ -405,21 +395,25 @@ pub struct DebugOverlay {
 pub(crate) type SharedEntries = std::rc::Rc<std::cell::RefCell<DebugEntries>>;
 
 impl DebugOverlay {
+    #[must_use]
     pub fn new(entries: DebugEntries) -> Self {
         Self {
             entries: std::rc::Rc::new(std::cell::RefCell::new(entries)),
         }
     }
 
+    #[must_use]
     pub fn entries(&self) -> std::cell::Ref<'_, DebugEntries> {
         self.entries.borrow()
     }
 
+    #[must_use]
     pub fn entries_mut(&self) -> std::cell::RefMut<'_, DebugEntries> {
         self.entries.borrow_mut()
     }
 
     /// For the F3 + F6 screen.
+    #[must_use]
     pub fn shared(&self) -> SharedEntries {
         std::rc::Rc::clone(&self.entries)
     }
@@ -433,12 +427,14 @@ impl DebugOverlay {
     }
 
     /// F3 is open.
+    #[must_use]
     pub fn visible(&self) -> bool {
         self.entries.borrow().overlay_visible()
     }
 
     /// `DebugScreenOverlay.showDebugScreen`: F3 is open or an entry is
     /// always on, and the HUD is not hidden (unless a screen is open).
+    #[must_use]
     pub fn shown(&self, hud_hidden: bool, screen_open: bool) -> bool {
         self.entries.borrow().shows_anything() && (!hud_hidden || screen_open)
     }
@@ -532,7 +528,7 @@ fn push_column(
         } else {
             screen_width - 2.0 - text_width
         };
-        (left, 2.0 + LINE_HEIGHT * i as f32, text_width)
+        (left, 2.0 + LINE_HEIGHT * i.nearest_as::<f32>(), text_width)
     };
 
     for (i, line) in lines.iter().enumerate() {
@@ -559,7 +555,7 @@ fn push_column(
 /// `Entity.getDirection()` (the horizontal facing yaw rounds to) plus
 /// `DebugEntryPosition`'s words for it.
 fn facing(yaw_degrees: f32) -> (&'static str, &'static str) {
-    match ((yaw_degrees / 90.0 + 0.5).floor() as i32) & 3 {
+    match ((yaw_degrees / 90.0 + 0.5).floor().saturating_as::<i32>()) & 3 {
         0 => ("south", "Towards positive Z"),
         1 => ("west", "Towards negative X"),
         2 => ("north", "Towards negative Z"),
@@ -568,6 +564,7 @@ fn facing(yaw_degrees: f32) -> (&'static str, &'static str) {
 }
 
 use melon_base::platform::resident_set_bytes;
+use miraculix::cast::Cast;
 
 /// `GLX._getCpuInfo()`'s equivalent. Read once, like vanilla: the overlay
 /// asks every frame.

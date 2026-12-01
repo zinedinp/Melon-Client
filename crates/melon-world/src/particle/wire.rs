@@ -126,7 +126,7 @@ mod tests {
             Vector3::new(0.5, 0.25, 0.0),
             0.1,
             12,
-            (Kind::Block.to_id() as i32).into(),
+            i32::from(Kind::Block.to_id()).into(),
             &data,
         );
         let mut body = Vec::new();
@@ -135,7 +135,7 @@ mod tests {
             .unwrap();
         let mut r = Reader::new(&body);
         let read = read_level_particles(&mut r).unwrap();
-        assert!(r.remaining().is_empty());
+        assert_eq!(*r.remaining(), [] as [u8; 0]);
         assert_eq!(read.spec.kind, Kind::Block);
         assert_eq!(read.spec.data, ParticleData::Block(1));
         assert_eq!(read.pos, [1.5, 64.0, -2.0]);
@@ -179,7 +179,7 @@ mod codec_tests {
         assert_eq!(
             read(&dust).data,
             ParticleData::Dust {
-                rgb: 0xFF0000,
+                rgb: 0x00FF_0000,
                 scale: 4.0
             }
         );
@@ -198,12 +198,12 @@ mod codec_tests {
         assert_eq!(read(&color).data, ParticleData::Color(u32::MAX));
 
         let mut spell = head(Kind::Effect);
-        spell.extend(0x123456i32.to_be_bytes());
+        spell.extend(0x0012_3456_i32.to_be_bytes());
         write_f32_be(&mut spell, 2.0).unwrap();
         assert_eq!(
             read(&spell).data,
             ParticleData::Spell {
-                rgb: 0x123456,
+                rgb: 0x0012_3456,
                 power: 2.0
             }
         );
@@ -245,13 +245,13 @@ mod codec_tests {
         for c in [1.0f64, 2.0, 3.0] {
             trail.extend(c.to_be_bytes());
         }
-        trail.extend(0xABCDEFi32.to_be_bytes());
+        trail.extend(0x00AB_CDEF_i32.to_be_bytes());
         write_var_int(&mut trail, 30).unwrap();
         assert_eq!(
             read(&trail).data,
             ParticleData::Trail {
                 target: [1.0, 2.0, 3.0],
-                rgb: 0xABCDEF,
+                rgb: 0x00AB_CDEF,
                 ticks: 30
             }
         );

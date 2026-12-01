@@ -5,6 +5,7 @@ use image::RgbaImage;
 
 use melon_core::math::angle::{PI, Rotation};
 use melon_world::entity::model::{Model, ModelPose, PartId};
+use miraculix::cast::Cast;
 
 /// Where an entity is shown and where the mouse is, in GUI pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,9 +25,10 @@ pub struct EntityPreview {
 
 impl EntityPreview {
     /// `xAngle`/`yAngle`: how far the mouse is beside and above the box's centre.
+    #[must_use]
     pub fn angles(&self) -> (f32, f32) {
-        let center_x = (self.x0 + self.x1) / 2.0;
-        let center_y = (self.y0 + self.y1) / 2.0;
+        let center_x = f32::midpoint(self.x0, self.x1);
+        let center_y = f32::midpoint(self.y0, self.y1);
         (
             ((center_x - self.mouse.0) / 40.0).atan(),
             ((center_y - self.mouse.1) / 40.0).atan(),
@@ -34,21 +36,29 @@ impl EntityPreview {
     }
 
     /// The texture's size at `gui_scale`.
+    #[must_use]
     pub fn pixels(&self, gui_scale: f32) -> (u32, u32) {
         (
-            ((self.x1 - self.x0) * gui_scale).round().max(1.0) as u32,
-            ((self.y1 - self.y0) * gui_scale).round().max(1.0) as u32,
+            ((self.x1 - self.x0) * gui_scale)
+                .round()
+                .max(1.0)
+                .saturating_as::<u32>(),
+            ((self.y1 - self.y0) * gui_scale)
+                .round()
+                .max(1.0)
+                .saturating_as::<u32>(),
         )
     }
 
     /// From the entity's world space (feet at the origin) to the texture's clip space.
+    #[must_use]
     pub fn view(&self, gui_scale: f32, height: f32) -> Mat4 {
         let (width_px, height_px) = self.pixels(gui_scale);
         let (_, y_angle) = self.angles();
         let scale = gui_scale * self.size;
         Mat4::from_translation(Vec3::new(
-            width_px as f32 / 2.0,
-            height_px as f32 / 2.0,
+            width_px.nearest_as::<f32>() / 2.0,
+            height_px.nearest_as::<f32>() / 2.0,
             0.0,
         )) * Mat4::from_scale(Vec3::new(scale, scale, -scale))
             * Mat4::from_translation(Vec3::new(0.0, height / 2.0 + self.offset_y, 0.0))
@@ -135,6 +145,7 @@ pub fn signature(layers: &[PreviewLayer], width: u32, height: u32) -> Option<u64
 }
 
 /// The layers over one another, first at the back.
+#[must_use]
 pub fn rasterize_layers(layers: &[PreviewLayer], width: u32, height: u32) -> RgbaImage {
     let mut out = RgbaImage::new(width, height);
     let mut depth = vec![f32::NEG_INFINITY; (width * height) as usize];
@@ -223,15 +234,18 @@ mod tests {
             .filter(|(_, _, p)| p[3] > 0)
             .map(|(x, y, _)| (x, y))
             .collect();
-        assert!(!drawn.is_empty());
+        assert_ne!(drawn, [] as [(u32, u32); 0]);
         let top = drawn.iter().map(|p| p.1).min().unwrap();
         let bottom = drawn.iter().map(|p| p.1).max().unwrap();
         let left = drawn.iter().map(|p| p.0).min().unwrap();
         let right = drawn.iter().map(|p| p.0).max().unwrap();
         assert!(top > 5 && bottom < 135, "{top} {bottom}");
-        assert!((left + right) as i32 / 2 - 49 <= 1, "{left} {right}");
-        let head = image.get_pixel((left + right) / 2, top + 3);
-        assert!(head[3] == 255);
+        assert!(
+            (left + right).wrapping_as::<i32>() / 2 - 49 <= 1,
+            "{left} {right}"
+        );
+        let head = image.get_pixel(u32::midpoint(left, right), top + 3);
+        assert_eq!(head[3], 255);
     }
 
     #[test]
@@ -321,7 +335,7 @@ mod tests {
         };
         let image = rasterize_layers(&[layer(&armor, false), layer(&trim, true)], w, h);
         let drawn: Vec<_> = image.pixels().filter(|p| p[3] > 0).collect();
-        assert!(!drawn.is_empty());
+        assert_ne!(drawn, [] as [&image::Rgba<u8>; 0]);
         assert!(
             drawn.iter().all(|p| p[0] > 100 && p[1] < 40),
             "the trim covers the armor"

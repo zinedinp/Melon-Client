@@ -15,6 +15,7 @@ use super::targets::Clear;
 use super::uniforms::{self, Value};
 use super::{DEPTH_READABLE, PackGpu, READABLE, gbuffers, prelude, standard};
 use crate::WorldDraw;
+use miraculix::cast::Cast;
 
 /// `frameCounter` starts over here, as the format has it.
 const FRAME_COUNTER_WRAP: u32 = 720_720;
@@ -178,7 +179,10 @@ impl PackGpu {
         let (Some(own), Some(sized)) = (self.own.as_mut(), self.sized.as_ref()) else {
             return;
         };
-        let (w, h) = (sized.extent.width as f32, sized.extent.height as f32);
+        let (w, h) = (
+            sized.extent.width.nearest_as::<f32>(),
+            sized.extent.height.nearest_as::<f32>(),
+        );
         let settings = &self.pack.settings;
         self.shadow = world.map(|w| ShadowCamera::new(settings, w.eye, w.pack.sun_angle));
         let (mut values, block) = match (world, &self.shadow) {
@@ -198,7 +202,7 @@ impl PackGpu {
                 );
                 (values, Some(block))
             }
-            _ => (Default::default(), None),
+            _ => (std::collections::HashMap::default(), None),
         };
         if let Some(world) = world {
             held(
@@ -210,10 +214,10 @@ impl PackGpu {
         values.insert("viewWidth", Value::Float(w));
         values.insert("viewHeight", Value::Float(h));
         values.insert("aspectRatio", Value::Float(w / h));
-        values.insert("frameCounter", Value::Int(counter as i32));
+        values.insert("frameCounter", Value::Int(counter.wrapping_as::<i32>()));
         values.insert("frameTime", Value::Float(frame_time));
         values.insert("frameTimeCounter", Value::Float(elapsed));
-        let mut customs = Default::default();
+        let mut customs = std::collections::HashMap::default();
         own.customs
             .evaluate(&values, &mut customs, (&mut own.history, frame_time));
         let (pack_block, frame_block) = own.uniforms.blocks(frame);
@@ -299,7 +303,7 @@ impl PackGpu {
                     Clear::Color(color) => color,
                     Clear::Fog => vk::ClearColorValue { float32: fog },
                 };
-                Some((b.halves[start.newer(i as u32)].image, color))
+                Some((b.halves[start.newer(i.wrapping_as::<u32>())].image, color))
             })
             .collect();
         clear_colors(rec, &clears, READABLE);
@@ -416,17 +420,14 @@ impl PackGpu {
     /// start: (the image drawn into, the copy read).
     #[cfg(test)]
     pub(crate) fn snapshot_copies(&self, phase: usize) -> Vec<(Image, Image)> {
-        self.sized
-            .as_ref()
-            .map(|s| {
-                s.gbuffers
-                    .snapshots
-                    .iter()
-                    .filter(|((_, _, p), _)| *p == phase)
-                    .flat_map(|(_, copies)| copies.iter().copied())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.sized.as_ref().map_or_default(|s| {
+            s.gbuffers
+                .snapshots
+                .iter()
+                .filter(|((_, _, p), _)| *p == phase)
+                .flat_map(|(_, copies)| copies.iter().copied())
+                .collect()
+        })
     }
 
     /// Before gbuffers pass `phase`: the buffers its programs read of
@@ -693,8 +694,8 @@ impl PackGpu {
                     &[vk::Viewport {
                         x: 0.0,
                         y: 0.0,
-                        width: extent.width as f32,
-                        height: extent.height as f32,
+                        width: extent.width.nearest_as::<f32>(),
+                        height: extent.height.nearest_as::<f32>(),
                         min_depth: 0.0,
                         max_depth: 1.0,
                     }],

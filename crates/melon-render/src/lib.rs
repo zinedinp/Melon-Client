@@ -58,6 +58,7 @@ pub use frame::{
 
 use ash::vk;
 use melon_base::gfx::ui_vertices::{UiVertices, VERTEX_CAPACITY};
+use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::PresentMode;
 
 const MAX_FRAMES_IN_FLIGHT: usize = 2;
@@ -338,8 +339,8 @@ impl Renderer {
         world: Option<&WorldDraw>,
     ) -> gui_uniforms::GuiFrame {
         let screen = (
-            self.swapchain.extent.width as f32,
-            self.swapchain.extent.height as f32,
+            self.swapchain.extent.width.nearest_as::<f32>(),
+            self.swapchain.extent.height.nearest_as::<f32>(),
         );
         match world {
             Some(world) => gui_uniforms::GuiFrame {
@@ -353,7 +354,8 @@ impl Renderer {
     }
 
     pub fn aspect_ratio(&self) -> f32 {
-        self.swapchain.extent.width as f32 / self.swapchain.extent.height.max(1) as f32
+        self.swapchain.extent.width.nearest_as::<f32>()
+            / self.swapchain.extent.height.max(1).nearest_as::<f32>()
     }
 
     /// Swapchain size in physical pixels - `Window.getWidth()`/`getHeight()`
@@ -373,6 +375,7 @@ impl Renderer {
 
 /// Whether a renderer error is `VK_ERROR_DEVICE_LOST`: the driver gave the
 /// device up (a GPU fault or reset), and nothing on it works again.
+#[must_use]
 pub fn is_device_lost(e: &anyhow::Error) -> bool {
     const LOST: vk::Result = vk::Result::ERROR_DEVICE_LOST;
     e.chain().any(|cause| {

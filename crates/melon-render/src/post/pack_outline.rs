@@ -14,6 +14,7 @@ use crate::gui_uniforms::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
 use crate::pipeline::{Pass, PipelineDesc, depth_disabled};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// The glowing entities a frame draws with the pack's shader; the rest go without (logged once).
 pub(crate) const MAX_ENTITIES: usize = 1024;
@@ -48,7 +49,8 @@ const _: () = assert!(BLOCKS.len() == BINDINGS.len());
 
 /// Where a slot's blocks sit in its range: the projection, the globals, then the entities.
 const PROJECTION_AT: usize = 0;
-const GLOBALS_AT: usize = STRIDE as usize;
+const GLOBALS_AT: usize = 256;
+const _: () = assert!(GLOBALS_AT as u64 == STRIDE);
 const ENTITIES_AT: u64 = 2 * STRIDE;
 
 /// Compiled pack shaders for the outline pass.
@@ -134,7 +136,7 @@ impl PackOutline {
         let made = Mapped::<u8>::new(
             layer,
             frames,
-            (ENTITIES_AT + STRIDE * MAX_ENTITIES as u64) as usize,
+            (ENTITIES_AT + STRIDE * MAX_ENTITIES as u64).wrapping_as::<usize>(),
             vk::BufferUsageFlags::UNIFORM_BUFFER,
             MemoryUse::Upload,
         )
@@ -195,7 +197,8 @@ impl PackOutline {
                 color_modulator: colour,
                 model_offset: [0.0; 4],
             };
-            let at = ENTITIES_AT as usize + self.drawn.len() * STRIDE as usize;
+            let at = ENTITIES_AT.wrapping_as::<usize>()
+                + self.drawn.len() * STRIDE.wrapping_as::<usize>();
             own.ring.write(frame, at, &transforms);
             self.drawn.push(index);
         }
@@ -206,7 +209,7 @@ impl PackOutline {
         self.drawn
             .iter()
             .enumerate()
-            .map(|(i, &index)| (index, (i as u64 * STRIDE) as u32))
+            .map(|(i, &index)| (index, (i as u64 * STRIDE).wrapping_as::<u32>()))
     }
 
     /// Frame slot `slot`'s set.
@@ -285,15 +288,15 @@ fn create_pass(
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
             vk::Format::R32G32_SFLOAT,
-            std::mem::offset_of!(WorldVertex, uv) as u32,
+            (std::mem::offset_of!(WorldVertex, uv)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(WorldVertex, color) as u32,
+            (std::mem::offset_of!(WorldVertex, color)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8_UINT,
-            std::mem::offset_of!(WorldVertex, light) as u32,
+            (std::mem::offset_of!(WorldVertex, light)).wrapping_as::<u32>(),
         ),
     ];
     PipelineDesc {
@@ -301,7 +304,7 @@ fn create_pass(
         frag: &shader.frag,
         push_constant_size: 0,
         push_stages: vk::ShaderStageFlags::VERTEX,
-        vertex_stride: std::mem::size_of::<WorldVertex>() as u32,
+        vertex_stride: (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>(),
         attributes: &attributes,
         instance: None,
         used_locations: Some(&shader.inputs),

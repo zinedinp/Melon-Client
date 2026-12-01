@@ -7,6 +7,7 @@ use melon_gui::overlay::inventory::InventoryOverlay;
 use melon_gui::overlay::{ChatExit, OverlayKind};
 use melon_net::play::game::PlayerCommand;
 use melon_world::player::{self};
+use miraculix::cast::Cast;
 
 impl InWorld {
     /// Runs the ticks that fit into `dt` seconds (`Minecraft.tick` via its
@@ -76,7 +77,7 @@ impl InWorld {
                             self.joined.session.send_command(&tp);
                         }
                         None => {
-                            melon_base::warn!("Bench: no trees nearby, the forest phase stays put")
+                            melon_base::warn!("Bench: no trees nearby, the forest phase stays put");
                         }
                     }
                 }
@@ -145,7 +146,7 @@ impl InWorld {
                 effects.get(SLOW_FALLING_ID).is_some(),
                 effects
                     .get(JUMP_BOOST_ID)
-                    .map_or(0, |e| e.amplifier as u32 + 1),
+                    .map_or(0, |e| e.amplifier.wrapping_as::<u32>() + 1),
                 effects.get(DOLPHINS_GRACE_ID).is_some(),
             );
         }
@@ -212,7 +213,7 @@ impl InWorld {
         self.tick_water_vision();
         self.tick_effects();
         self.tick_light_effects(runs);
-        self.tick_fov(ui.config.fov_effect_scale as f32);
+        self.tick_fov(ui.config.fov_effect_scale.nearest_as::<f32>());
         self.tick_loading();
         if self.player.take_abilities_changed() {
             self.joined
@@ -235,7 +236,7 @@ impl InWorld {
         self.body.hurt = (self.body.hurt - 1).max(0);
         if self.body.death > 0 && self.status.health > 0.0 {
             self.status_effects.clear();
-            self.mining_effects = Default::default();
+            self.mining_effects = melon_world::player::mining::MiningEffects::default();
             self.effects.set_nausea_ticks(0);
         }
         if self.body.death == 0 && self.status.health <= 0.0 {
@@ -378,9 +379,10 @@ impl InWorld {
             let now = self.clocks.game_time();
             let (feet, v) = (self.player.feet(), self.player.velocity());
             let (g, w) = (self.player.on_ground(), self.player.horizontal_collision());
-            let loaded = self
-                .level
-                .is_loaded_at(feet.x.floor() as i32, feet.z.floor() as i32);
+            let loaded = self.level.is_loaded_at(
+                feet.x.floor().saturating_as::<i32>(),
+                feet.z.floor().saturating_as::<i32>(),
+            );
             let (loading, vehicle, riding) = (
                 self.loading.is_some(),
                 self.entities.own_vehicle().is_some(),
@@ -431,7 +433,7 @@ impl InWorld {
                 session.send_position((feet.x, feet.y, feet.z), yaw, pitch, on_ground, wall);
             }
             Some(Report::Pos) => {
-                session.send_position_only((feet.x, feet.y, feet.z), on_ground, wall)
+                session.send_position_only((feet.x, feet.y, feet.z), on_ground, wall);
             }
             Some(Report::Rot) => session.send_rotation(yaw, pitch, on_ground, wall),
             Some(Report::StatusOnly) => session.send_status_only(on_ground, wall),

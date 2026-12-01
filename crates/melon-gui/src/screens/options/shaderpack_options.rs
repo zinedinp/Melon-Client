@@ -18,6 +18,7 @@ use melon_shaderpack::discover::Found;
 use melon_shaderpack::menu::{Entry, Lang, Menu};
 use melon_shaderpack::options::{Options, Values, read_values, write_values};
 use melon_shaderpack::pack::ShaderPack;
+use miraculix::cast::Cast;
 
 const LAYOUT: HeaderFooter = HeaderFooter::new(33.0, 33.0);
 /// The grid's width and a row's step.
@@ -72,9 +73,7 @@ impl ShaderPackOptionsScreen {
             .game_dir
             .join("shaderpacks")
             .join(format!("{}.txt", pack.name));
-        let saved = std::fs::read_to_string(&file)
-            .map(|t| read_values(&t))
-            .unwrap_or_default();
+        let saved = std::fs::read_to_string(&file).map_or_default(|t| read_values(&t));
         let defaults = opened.defines(&saved);
         let menu = opened
             .source
@@ -87,8 +86,7 @@ impl ShaderPackOptionsScreen {
                 )
                 .ok()
             })
-            .map(|p| Menu::read(&p))
-            .unwrap_or_default();
+            .map_or_default(|p| Menu::read(&p));
         let state = State {
             pack: pack.name.clone(),
             lang: pack_lang(&opened, ctx.lang.language.code()),
@@ -145,11 +143,11 @@ impl ShaderPackOptionsScreen {
                     }
                 }
                 Entry::Option(name) if state.options.get(&name).is_some() => {
-                    cells.push(option_cell(&state, &name))
+                    cells.push(option_cell(&state, &name));
                 }
                 Entry::Option(_) | Entry::Empty => cells.push(Cell::Gap),
                 Entry::Screen(name) => {
-                    cells.push(Cell::Page(name, Button::sized("", 0.0, BUTTON_H)))
+                    cells.push(Cell::Page(name, Button::sized("", 0.0, BUTTON_H)));
                 }
                 Entry::Profile => cells.push(Cell::Profile(Button::sized("", 0.0, BUTTON_H))),
             }
@@ -162,12 +160,14 @@ impl ShaderPackOptionsScreen {
     fn cell_rect(&self, i: usize, width: f32) -> Rect {
         let columns = self.columns as usize;
         let gap = 10.0;
-        let cell_w = ((GRID_W - gap * (columns as f32 - 1.0)) / columns as f32).floor();
+        let cell_w = ((GRID_W - gap * (columns.nearest_as::<f32>() - 1.0))
+            / columns.nearest_as::<f32>())
+        .floor();
         let left = ((width - GRID_W) / 2.0).floor();
         let (row, col) = (i / columns, i % columns);
         Rect::new(
-            left + col as f32 * (cell_w + gap),
-            LAYOUT.top() + 4.0 + row as f32 * ROW_STEP - self.scroll,
+            left + col.nearest_as::<f32>() * (cell_w + gap),
+            LAYOUT.top() + 4.0 + row.nearest_as::<f32>() * ROW_STEP - self.scroll,
             cell_w,
             BUTTON_H,
         )
@@ -175,7 +175,7 @@ impl ShaderPackOptionsScreen {
 
     fn content_height(&self) -> f32 {
         let rows = self.cells.len().div_ceil(self.columns as usize);
-        rows as f32 * ROW_STEP + 8.0
+        rows.nearest_as::<f32>() * ROW_STEP + 8.0
     }
 
     fn place(&mut self, width: f32) {
@@ -281,7 +281,12 @@ fn step_of(state: &State, name: &str) -> u32 {
         return 0;
     };
     let now = state.options.value(name, &state.values).unwrap_or_default();
-    option.values().iter().position(|v| v == now).unwrap_or(0) as u32
+    option
+        .values()
+        .iter()
+        .position(|v| v == now)
+        .unwrap_or(0)
+        .wrapping_as::<u32>()
 }
 
 fn option_cell(state: &State, name: &str) -> Cell {
@@ -289,7 +294,12 @@ fn option_cell(state: &State, name: &str) -> Cell {
     if state.menu.sliders.contains(name) && count > 1 {
         Cell::Slider(
             name.to_owned(),
-            Slider::new(count as u32 - 1, step_of(state, name), 0.0, BUTTON_H),
+            Slider::new(
+                count.wrapping_as::<u32>() - 1,
+                step_of(state, name),
+                0.0,
+                BUTTON_H,
+            ),
         )
     } else {
         Cell::Option(name.to_owned(), Button::sized("", 0.0, BUTTON_H))
@@ -367,7 +377,7 @@ impl Screen for ShaderPackOptionsScreen {
         for (i, cell) in self.cells.iter_mut().enumerate() {
             match cell {
                 Cell::Option(_, b) | Cell::Page(_, b) | Cell::Profile(b) if b.clicked(x, y) => {
-                    pressed = Some(i)
+                    pressed = Some(i);
                 }
                 Cell::Slider(name, s) => {
                     if let Some(changed) = s.press(x, y) {
@@ -465,7 +475,7 @@ impl Screen for ShaderPackOptionsScreen {
                     }
                 }
                 Cell::Page(name, b) => {
-                    b.draw_labeled(ui, &format!("{}...", state.lang.screen(name)))
+                    b.draw_labeled(ui, &format!("{}...", state.lang.screen(name)));
                 }
                 Cell::Profile(b) => {
                     let current = state

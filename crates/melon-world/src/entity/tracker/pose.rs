@@ -1,6 +1,9 @@
 //! What a tracked entity looks like this frame.
 
-use super::*;
+use super::{
+    Aabb, ClientEntity, DVec3, EntityKind, LivingRenderState, MAX_SWELL, Vec3, feline, horse, mobs,
+    ride, rot_lerp, wrap_degrees,
+};
 use miraculix::cast::Cast;
 
 impl ClientEntity {

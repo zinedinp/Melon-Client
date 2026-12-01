@@ -48,7 +48,7 @@ fn smooth_blend(mut n1: u32, mut n2: u32, mut n3: u32, center: u32) -> u32 {
 
 /// Java `(int)float` toward zero, then `& 0xFF` as `smoothPack` does.
 fn java_u8(v: f32) -> u32 {
-    (v.saturating_as::<i32>() as u32) & 0xFF
+    ((v.saturating_as::<i32>()).wrapping_as::<u32>()) & 0xFF
 }
 
 /// `LightCoordsUtil.smoothWeightedBlend` of four smooth coordinates.
@@ -347,7 +347,7 @@ impl LightCache {
 
 /// `AdjacencyInfo.corners`: the four sides a face's corners lie towards.
 const fn adjacent(direction: Direction) -> [Direction; 4] {
-    use Direction::*;
+    use Direction::{Down, East, North, South, Up, West};
     match direction {
         Down => [West, East, North, South],
         Up => [East, West, North, South],
@@ -591,12 +591,12 @@ mod tests {
         sections[2].set(Section::index(1, 0, 8), 1);
         let mut light = ChunkLight::new(crate::dimension::Height {
             min_y: crate::dimension::Height::OVERWORLD.min_y,
-            height: sections.len() as i32 * 16,
+            height: sections.len().wrapping_as::<i32>() * 16,
         });
         for y in -80i32..-80 + 3 * 16 + 32 {
             for z in 0..16i32 {
                 for x in 0..16i32 {
-                    let block = ((x + y.rem_euclid(16) + z) % 16) as u8;
+                    let block = ((x + y.rem_euclid(16) + z) % 16).wrapping_as::<u8>();
                     let sky = 15 - block;
                     light.set(x, y, z, block, sky);
                 }

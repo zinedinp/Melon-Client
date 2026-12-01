@@ -10,6 +10,7 @@ use melon_core::math::angle::{self, PI};
 const SPEED: f32 = 1.5;
 
 /// `StriderRenderer.getTextureLocation`: warm, or cold while suffocating.
+#[must_use]
 pub fn texture(suffocating: bool, baby: bool) -> &'static str {
     match (suffocating, baby) {
         (false, false) => "minecraft:entity/strider/strider",
@@ -43,36 +44,37 @@ pub(crate) fn adult() -> LayerDefinition {
     body.add_or_replace_child(
         "right_bottom_bristle",
         vec![Cube::new((16.0, 65.0), (-12.0, 0.0, 0.0), (12.0, 0.0, 16.0)).mirrored()],
-        Pose::offset_rotation((-8.0, 4.0, -8.0), (0.0, 0.0, -1.2217305)),
+        Pose::offset_rotation((-8.0, 4.0, -8.0), (0.0, 0.0, -1.221_730_5)),
     );
     body.add_or_replace_child(
         "right_middle_bristle",
         vec![Cube::new((16.0, 49.0), (-12.0, 0.0, 0.0), (12.0, 0.0, 16.0)).mirrored()],
-        Pose::offset_rotation((-8.0, -1.0, -8.0), (0.0, 0.0, -1.134464)),
+        Pose::offset_rotation((-8.0, -1.0, -8.0), (0.0, 0.0, -1.134_464)),
     );
     body.add_or_replace_child(
         "right_top_bristle",
         vec![Cube::new((16.0, 33.0), (-12.0, 0.0, 0.0), (12.0, 0.0, 16.0)).mirrored()],
-        Pose::offset_rotation((-8.0, -5.0, -8.0), (0.0, 0.0, -0.87266463)),
+        Pose::offset_rotation((-8.0, -5.0, -8.0), (0.0, 0.0, -0.872_664_63)),
     );
     body.add_or_replace_child(
         "left_top_bristle",
         vec![Cube::new((16.0, 33.0), (0.0, 0.0, 0.0), (12.0, 0.0, 16.0))],
-        Pose::offset_rotation((8.0, -6.0, -8.0), (0.0, 0.0, 0.87266463)),
+        Pose::offset_rotation((8.0, -6.0, -8.0), (0.0, 0.0, 0.872_664_63)),
     );
     body.add_or_replace_child(
         "left_middle_bristle",
         vec![Cube::new((16.0, 49.0), (0.0, 0.0, 0.0), (12.0, 0.0, 16.0))],
-        Pose::offset_rotation((8.0, -2.0, -8.0), (0.0, 0.0, 1.134464)),
+        Pose::offset_rotation((8.0, -2.0, -8.0), (0.0, 0.0, 1.134_464)),
     );
     body.add_or_replace_child(
         "left_bottom_bristle",
         vec![Cube::new((16.0, 65.0), (0.0, 0.0, 0.0), (12.0, 0.0, 16.0))],
-        Pose::offset_rotation((8.0, 3.0, -8.0), (0.0, 0.0, 1.2217305)),
+        Pose::offset_rotation((8.0, 3.0, -8.0), (0.0, 0.0, 1.221_730_5)),
     );
     LayerDefinition::new(root, 64.0, 128.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
@@ -120,6 +122,7 @@ pub struct StriderParts {
 }
 
 impl StriderParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         let baby = model.find("bristle0").is_some();
         let (bristles, left_bristles) = if baby {
@@ -173,12 +176,12 @@ pub(crate) fn setup_anim(
 ) {
     let pos = living.walk_position;
     let speed = living.walk_speed.min(0.25);
-    if !strider.ridden {
-        pose[parts.body].pose.rotation.x = living.x_rot.to_radians();
-        pose[parts.body].pose.rotation.y = living.y_rot.to_radians();
-    } else {
+    if strider.ridden {
         pose[parts.body].pose.rotation.x = 0.0;
         pose[parts.body].pose.rotation.y = 0.0;
+    } else {
+        pose[parts.body].pose.rotation.x = living.x_rot.to_radians();
+        pose[parts.body].pose.rotation.y = living.y_rot.to_radians();
     }
     pose[parts.body].pose.rotation.z = 0.1 * angle::sin(pos * SPEED) * 4.0 * speed;
     pose[parts.left_leg].pose.rotation.x = angle::sin(pos * SPEED * 0.5) * 2.0 * speed;
@@ -200,13 +203,13 @@ fn custom_animations(parts: &StriderParts, pose: &mut ModelPose, pos: f32, speed
         pose[parts.right_leg].pose.offset.y =
             20.0 + 2.0 * angle::sin(pos * SPEED * 0.5) * 2.0 * speed;
     } else {
-        pose[parts.bristles[0]].pose.rotation.z = -0.87266463;
-        pose[parts.bristles[1]].pose.rotation.z = -1.134464;
-        pose[parts.bristles[2]].pose.rotation.z = -1.2217305;
+        pose[parts.bristles[0]].pose.rotation.z = -0.872_664_63;
+        pose[parts.bristles[1]].pose.rotation.z = -1.134_464;
+        pose[parts.bristles[2]].pose.rotation.z = -1.221_730_5;
         if let Some(left) = parts.left_bristles {
-            pose[left[0]].pose.rotation.z = 0.87266463;
-            pose[left[1]].pose.rotation.z = 1.134464;
-            pose[left[2]].pose.rotation.z = 1.2217305;
+            pose[left[0]].pose.rotation.z = 0.872_664_63;
+            pose[left[1]].pose.rotation.z = 1.134_464;
+            pose[left[2]].pose.rotation.z = 1.221_730_5;
             animate_bristle(pose, left, flow, age, false);
         }
         animate_bristle(pose, parts.bristles, flow, age, false);

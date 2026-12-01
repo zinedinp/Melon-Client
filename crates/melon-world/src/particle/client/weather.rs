@@ -28,7 +28,9 @@ pub fn rain_splashes(
     } else {
         1
     };
-    let drops = (0.225 * (diameter * diameter).nearest_as::<f32>() * rain * rain) as i32 / thin;
+    let drops = (0.225 * (diameter * diameter).nearest_as::<f32>() * rain * rain)
+        .saturating_as::<i32>()
+        / thin;
     let min_y = world.level.height().0;
     for _ in 0..drops {
         let x = camera.x + rng.next_int(diameter) - radius;

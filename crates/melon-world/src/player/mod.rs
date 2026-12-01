@@ -204,10 +204,12 @@ impl PlayerState {
     }
 
     /// The player's box, for finding what is near it.
+    #[must_use]
     pub fn collision_box(&self) -> crate::physics::Aabb {
         self.bounding_box()
     }
 
+    #[must_use]
     pub fn new(feet: DVec3) -> Self {
         Self {
             feet,
@@ -232,8 +234,8 @@ impl PlayerState {
             landed_fall: None,
             camera_eye: EYE_HEIGHT,
             camera_eye_old: EYE_HEIGHT,
-            support: Default::default(),
-            walk: Default::default(),
+            support: crate::physics::Support::default(),
+            walk: crate::entity::walk::WalkAnimation::default(),
             yaw_bob: 0.0,
             pitch_bob: 0.0,
             age_ticks: 0.0,
@@ -303,16 +305,19 @@ impl PlayerState {
         *self = new;
     }
 
+    #[must_use]
     pub fn flying(&self) -> bool {
         self.abilities.flying
     }
 
     /// Feet position after the last tick.
+    #[must_use]
     pub fn feet(&self) -> DVec3 {
         self.feet
     }
 
     /// Eye position after the last tick (`Entity.getEyePosition`).
+    #[must_use]
     pub fn tick_eye(&self) -> DVec3 {
         self.feet + DVec3::new(0.0, f64::from(self.eye_height()), 0.0)
     }
@@ -333,6 +338,7 @@ impl PlayerState {
     }
 
     /// The pose's box height.
+    #[must_use]
     pub fn box_height(&self) -> f64 {
         self.base_box_height() * self.scale()
     }
@@ -353,6 +359,7 @@ impl PlayerState {
     }
 
     /// `Entity.isSwimming`: the swim stroke, sprinting through water.
+    #[must_use]
     pub fn swimming(&self) -> bool {
         self.swimming
     }
@@ -364,30 +371,36 @@ impl PlayerState {
     }
 
     /// Whether the eyes are in water (`isEyeInFluid(WATER)`).
+    #[must_use]
     pub fn eye_in_water(&self) -> bool {
         self.eye_in_water
     }
 
     /// `Entity.isInWater`.
+    #[must_use]
     pub fn in_water(&self) -> bool {
         self.in_water
     }
 
     /// Feet position as drawn this frame, between the last two ticks.
+    #[must_use]
     pub fn pos(&self) -> DVec3 {
         self.pos
     }
 
     /// Where it looks, in vanilla's convention.
+    #[must_use]
     pub fn look_angles(&self) -> melon_core::math::euler::Look {
         melon_core::math::euler::Look::from_melon(self.yaw_degrees, self.pitch_degrees)
     }
 
     /// Melon's yaw in degrees: 0 looks north (vanilla's 0 looks south).
+    #[must_use]
     pub fn yaw(&self) -> f32 {
         self.yaw_degrees
     }
 
+    #[must_use]
     pub fn pitch(&self) -> f32 {
         self.pitch_degrees
     }
@@ -398,6 +411,7 @@ impl PlayerState {
         self.pitch_degrees = pitch.clamp(-90.0, 90.0);
     }
 
+    #[must_use]
     pub fn abilities(&self) -> Abilities {
         self.abilities
     }
@@ -449,6 +463,7 @@ impl PlayerState {
     }
 
     /// `Entity.getScale` from the `scale` attribute.
+    #[must_use]
     pub fn scale(&self) -> f64 {
         self.attributes.scale()
     }
@@ -467,6 +482,7 @@ impl PlayerState {
     }
 
     /// `AbstractClientPlayer.getFieldOfViewModifier` without the item in use.
+    #[must_use]
     pub fn fov_modifier(&self) -> f32 {
         let mut modifier = 1.0;
         if self.abilities.flying {
@@ -474,7 +490,7 @@ impl PlayerState {
         }
         let walking = self.abilities.walking_speed;
         if walking != 0.0 {
-            modifier *= (self.movement_speed() / walking + 1.0) / 2.0;
+            modifier *= f32::midpoint(self.movement_speed() / walking, 1.0);
         }
         modifier
     }
@@ -535,6 +551,7 @@ impl PlayerState {
     }
 
     /// `Player.isColliding(pos, state)`.
+    #[must_use]
     pub fn is_colliding_with_block(&self, level: &crate::level::Level, pos: [i32; 3]) -> bool {
         let b = self.bounding_box();
         crate::physics::block_shapes(level, (pos[0], pos[1], pos[2]))
@@ -547,16 +564,19 @@ impl PlayerState {
     }
 
     /// `LivingEntity.isPushable`: not a spectator and not climbing.
+    #[must_use]
     pub fn is_pushable(&self) -> bool {
         !self.spectator && !self.on_climbable
     }
 
     /// Where it stood the tick before (`xo`, `yo`, `zo`).
+    #[must_use]
     pub fn prev_feet(&self) -> DVec3 {
         self.prev_feet
     }
 
     /// `Entity.isPassenger`.
+    #[must_use]
     pub fn riding(&self) -> bool {
         self.riding
     }
@@ -590,6 +610,7 @@ impl PlayerState {
     }
 
     /// Per tick, like vanilla's `getDeltaMovement`.
+    #[must_use]
     pub fn velocity(&self) -> DVec3 {
         self.velocity
     }
@@ -604,20 +625,24 @@ impl PlayerState {
         self.velocity += impulse;
     }
 
+    #[must_use]
     pub fn on_ground(&self) -> bool {
         self.on_ground
     }
 
     /// `Entity.mainSupportingBlockPos`.
+    #[must_use]
     pub fn supporting_block(&self) -> Option<(i32, i32, i32)> {
         self.support.block
     }
 
     /// `Entity.isCrouching`.
+    #[must_use]
     pub fn crouching(&self) -> bool {
         self.crouching
     }
 
+    #[must_use]
     pub fn attributes(&self) -> &PlayerAttributes {
         &self.attributes
     }
@@ -627,10 +652,12 @@ impl PlayerState {
         self.landed_fall.take()
     }
 
+    #[must_use]
     pub fn horizontal_collision(&self) -> bool {
         self.horizontal_collision
     }
 
+    #[must_use]
     pub fn sprinting(&self) -> bool {
         self.sprinting
     }
@@ -689,6 +716,7 @@ impl PlayerState {
     }
 
     /// The bounding box where the player is drawn this frame, for culling.
+    #[must_use]
     pub fn render_bounds(&self) -> (DVec3, DVec3) {
         let height = self.box_height();
         let half = self.box_width() / 2.0;
@@ -881,9 +909,10 @@ mod tests {
                 fell_at = Some(tick);
                 assert!(began_clear, "left the ground early: {trail:?}");
             }
-            if player.on_ground && began_clear && fell_at.is_none() {
-                panic!("still on the ground past the edge: {trail:?}");
-            }
+            assert!(
+                !(player.on_ground && began_clear && fell_at.is_none()),
+                "still on the ground past the edge: {trail:?}"
+            );
         }
         let first = fell_at.expect("fell");
         assert_eq!(trail[first - 1].1, 65.0);
@@ -1299,7 +1328,7 @@ mod tests {
                 if cx == 0 && cz == 0 {
                     for x in 0..8usize {
                         for y in 0..2usize {
-                            sections[8].set(y * 256 + 4 * 16 + x, source + x as u16);
+                            sections[8].set(y * 256 + 4 * 16 + x, source + x.wrapping_as::<u16>());
                         }
                     }
                 }

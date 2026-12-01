@@ -52,6 +52,7 @@ impl TextInput {
     /// No length limit.
     pub(crate) const UNLIMITED: usize = usize::MAX;
 
+    #[must_use]
     pub fn new(max_len: usize) -> Self {
         Self {
             chars: Vec::new(),

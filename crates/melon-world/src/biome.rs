@@ -70,6 +70,7 @@ fn sound_event(value: &Value) -> Option<String> {
 impl AmbientSounds {
     /// `AmbientMoodSettings.LEGACY_CAVE_SETTINGS`: the overworld's and the
     /// end's mood.
+    #[must_use]
     pub fn cave() -> Self {
         Self {
             mood: Some(AmbientMood {
@@ -144,13 +145,13 @@ impl Default for Biome {
             downfall: 0.4,
             temperature_modifier: TemperatureModifier::None,
             has_precipitation: true,
-            water_color: rgb(0x3f76e4),
+            water_color: rgb(0x003f_76e4),
             grass_color: None,
             foliage_color: None,
             dry_foliage_color: None,
             grass_modifier: GrassModifier::None,
             visuals: Visuals {
-                sky_color: Some(rgb(0x78a7ff)),
+                sky_color: Some(rgb(0x0078_a7ff)),
                 ..Visuals::default()
             },
             ambient_particles: Vec::new(),
@@ -165,7 +166,7 @@ impl Biome {
         let float = |key: &str, default: f32| {
             json.get(key)
                 .and_then(Value::as_f64)
-                .map_or(default, |v| v.nearest_as::<f32>())
+                .map_or(default, Cast::nearest_as::<f32>)
         };
         let effects = json.get("effects");
         let color = |value: Option<&Value>| value.and_then(parse_rgb);
@@ -183,7 +184,7 @@ impl Biome {
                 .get("has_precipitation")
                 .and_then(|v| v.as_bool().or_else(|| v.as_i64().map(|n| n != 0)))
                 .unwrap_or(true),
-            water_color: effect("water_color").unwrap_or(rgb(0x3f76e4)),
+            water_color: effect("water_color").unwrap_or(rgb(0x003f_76e4)),
             grass_color: effect("grass_color"),
             foliage_color: effect("foliage_color"),
             dry_foliage_color: effect("dry_foliage_color"),
@@ -203,7 +204,7 @@ impl Biome {
                     .and_then(|a| a.get("minecraft:visual/water_fog_end_distance"))
                     .and_then(|v| v.get("argument"))
                     .and_then(Value::as_f64)
-                    .map(|v| v.nearest_as::<f32>()),
+                    .map(Cast::nearest_as::<f32>),
             },
             ambient_particles: crate::particle::client::ambient::from_attributes(attributes),
             ambient_sounds: attributes
@@ -242,6 +243,7 @@ impl Biome {
     }
 
     /// `Biome.getPrecipitationAt` without the height curve.
+    #[must_use]
     pub fn precipitation(&self) -> crate::weather::Precipitation {
         use crate::weather::Precipitation;
         if !self.has_precipitation {
@@ -273,32 +275,37 @@ fn parse_rgb(value: &Value) -> Option<Rgb> {
 pub struct Biomes(Vec<(String, Biome)>);
 
 impl Biomes {
+    #[must_use]
     pub fn new(entries: Vec<(String, Biome)>) -> Self {
         Self(entries)
     }
 
     /// The biome with registry index `id`; an unknown one is plains.
+    #[must_use]
     pub fn get(&self, id: u16) -> Biome {
         self.0
             .get(usize::from(id))
-            .map(|(_, biome)| biome.clone())
-            .unwrap_or_default()
+            .map_or_default(|(_, biome)| biome.clone())
     }
 
     /// The registry id of biome `id`, e.g. `minecraft:plains`.
+    #[must_use]
     pub fn name(&self, id: u16) -> Option<&str> {
         self.0.get(usize::from(id)).map(|(name, _)| name.as_str())
     }
 
     /// Borrowed, for sampling many cells without cloning.
+    #[must_use]
     pub fn biome(&self, id: u16) -> Option<&Biome> {
         self.0.get(usize::from(id)).map(|(_, biome)| biome)
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -317,6 +324,7 @@ pub enum SectionBiomes {
 
 impl SectionBiomes {
     /// From a decoded container's cells.
+    #[must_use]
     pub fn from_cells(cells: [u16; CELLS_PER_SECTION]) -> Self {
         let first = cells[0];
         if cells.iter().all(|&c| c == first) {
@@ -327,6 +335,7 @@ impl SectionBiomes {
     }
 
     /// The biome in cell `(x, y, z)` of the section, each `0..4`.
+    #[must_use]
     pub fn cell(&self, x: usize, y: usize, z: usize) -> u16 {
         match self {
             Self::Single(id) => *id,
@@ -343,6 +352,7 @@ pub struct ChunkBiomes {
 
 impl ChunkBiomes {
     /// A column of one biome, `sections` tall (tests, empty chunks).
+    #[must_use]
     pub fn uniform(id: u16, sections: usize) -> Self {
         Self {
             sections: vec![SectionBiomes::Single(id); sections],
@@ -350,6 +360,7 @@ impl ChunkBiomes {
     }
 
     /// The biome at section-local block coordinates.
+    #[must_use]
     pub fn at(&self, x: i32, y: i32, z: i32) -> u16 {
         let Some(last) = self.sections.len().checked_sub(1) else {
             return 0;
@@ -381,10 +392,10 @@ mod tests {
             },
             "has_precipitation": true
         }));
-        assert_eq!(swamp.water_color, rgb(0x617b64));
-        assert_eq!(swamp.foliage_color, Some(rgb(0x6a7039)));
+        assert_eq!(swamp.water_color, rgb(0x0061_7b64));
+        assert_eq!(swamp.foliage_color, Some(rgb(0x006a_7039)));
         assert_eq!(swamp.grass_modifier, GrassModifier::Swamp);
-        assert_eq!(swamp.visuals.water_fog_color, Some(rgb(0x232317)));
+        assert_eq!(swamp.visuals.water_fog_color, Some(rgb(0x0023_2317)));
         assert_eq!(swamp.visuals.water_fog_end_scale, Some(0.85));
         assert_eq!(swamp.visuals.fog_color, None);
     }

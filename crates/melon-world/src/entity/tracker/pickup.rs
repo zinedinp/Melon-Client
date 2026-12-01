@@ -1,6 +1,6 @@
 //! `ClientboundTakeItemEntityPacket`.
 
-use super::*;
+use super::{DVec3, Entities, EntityKind, ItemStack};
 use miraculix::cast::Cast;
 
 /// `ItemPickupParticle`: it lives this many ticks.
@@ -90,6 +90,7 @@ impl Entities {
         self.pickups.retain(|p| p.life < PICKUP_TICKS);
     }
 
+    #[must_use]
     pub fn pickups(&self) -> &[Pickup] {
         &self.pickups
     }
@@ -100,6 +101,7 @@ impl Entities {
     }
 
     /// The middle of an entity's body, where an item flies to.
+    #[must_use]
     pub fn body_middle(&self, id: i32) -> Option<DVec3> {
         let e = self.by_id.get(&id)?;
         Some(e.pos + DVec3::new(0.0, f64::from(e.ty.eye_height * e.scale()) / 2.0, 0.0))

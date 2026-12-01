@@ -19,13 +19,13 @@ pub struct CommandHistory {
 
 impl CommandHistory {
     /// Reads `command_history.txt` from `game_dir`.
+    #[must_use]
     pub fn load(game_dir: Option<PathBuf>) -> Self {
         let file = game_dir.map(|dir| dir.join("command_history.txt"));
         let persisted: VecDeque<String> = file
             .as_ref()
             .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|text| text.lines().map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|text| text.lines().map(str::to_owned).collect());
         Self {
             recent: persisted.clone(),
             file,
@@ -33,10 +33,12 @@ impl CommandHistory {
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.recent.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.recent.is_empty()
     }

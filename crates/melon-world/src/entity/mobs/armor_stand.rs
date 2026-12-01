@@ -13,6 +13,7 @@ use crate::model_part::{Cube, Pose};
 pub const TEXTURE: &str = "minecraft:entity/armorstand/armorstand";
 
 /// `ArmorStandModel.createBodyLayer`.
+#[must_use]
 pub fn body() -> LayerDefinition {
     let mut root = humanoid::create_mesh(0.0, 0.0);
     root.add_or_replace_child(
@@ -131,6 +132,7 @@ pub struct ArmorStandParts {
 }
 
 impl ArmorStandParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             humanoid: HumanoidParts::find(model),
@@ -164,6 +166,7 @@ impl Default for StandPoseInput {
 }
 
 impl StandPoseInput {
+    #[must_use]
     pub fn of(a: &Appearance, y_rot: f32) -> Self {
         Self {
             angles: a.stand_pose,

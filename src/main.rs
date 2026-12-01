@@ -5,6 +5,7 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::languages::Language;
 use melon_assets::text::Format;
 use melon_settings::options::Config;
+use miraculix::cast::Cast;
 
 fn main() -> anyhow::Result<()> {
     melon_base::platform::drop_cargo_stack();
@@ -199,8 +200,7 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
                     score
                         .display
                         .as_ref()
-                        .map(|d| format!(" as {}", text(d)))
-                        .unwrap_or_default()
+                        .map_or_default(|d| format!(" as {}", text(d)))
                 ),
                 ScoreUpdate::Team {
                     name,
@@ -248,7 +248,7 @@ fn styled(text: &melon_gui::text::StyledText) -> String {
             let style = &span.style;
             let mut marks = Vec::new();
             if let Some([r, g, b]) = style.color {
-                let byte = |c: f32| (c * 255.0).round() as u8;
+                let byte = |c: f32| (c * 255.0).round().saturating_as::<u8>();
                 marks.push(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)));
             }
             for (format, mark) in [

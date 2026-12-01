@@ -29,6 +29,7 @@ pub struct DeathScreen {
 }
 
 impl DeathScreen {
+    #[must_use]
     pub fn new(hardcore: bool) -> Self {
         let respawn = if hardcore {
             "deathScreen.spectate"

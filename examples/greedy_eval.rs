@@ -10,6 +10,7 @@ use melon_world::chunk::Chunk;
 use melon_world::fluid::FluidSprites;
 use melon_world::mesh::WorldVertex;
 use melon_world::terrain::{self, MeshContext, Neighborhood};
+use miraculix::cast::Cast;
 
 /// What two faces must share to merge.
 #[derive(Clone, Copy)]
@@ -72,7 +73,7 @@ fn main() -> anyhow::Result<()> {
         let mut n = Neighborhood::alone(chunk);
         for dz in -1..=1 {
             for dx in -1..=1 {
-                n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                     by_key.get(&(chunk.x + dx, chunk.z + dz)).copied();
             }
         }
@@ -111,7 +112,7 @@ fn main() -> anyhow::Result<()> {
                 "  {rule:<42} {:>9} Quads  ({:.1} % übrig, Faktor {:.2})",
                 after,
                 pct(after, quads[l]),
-                quads[l] as f64 / after.max(1) as f64
+                quads[l].nearest_as::<f64>() / after.max(1).nearest_as::<f64>()
             );
         }
     }
@@ -119,7 +120,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn pct(a: u64, b: u64) -> f64 {
-    100.0 * a as f64 / b.max(1) as f64
+    100.0 * a.nearest_as::<f64>() / b.max(1).nearest_as::<f64>()
 }
 
 /// `quad` as a full face of direction `dir`, or `None` if it isn't one
@@ -171,8 +172,8 @@ fn face(dir: usize, quad: &[WorldVertex]) -> Option<Face> {
         h.finish()
     };
     Some(Face {
-        plane: (dir, plane as i32),
-        cell: (min_a as i32, min_b as i32),
+        plane: (dir, plane.saturating_as::<i32>()),
+        cell: (min_a.saturating_as::<i32>(), min_b.saturating_as::<i32>()),
         keys: [
             hash(&|h| (uvs, &colors, &lights).hash(h)),
             hash(&|h| (uvs, &colors).hash(h)),

@@ -13,6 +13,7 @@ use melon_core::math::argb;
 use melon_gui::hud::debug_entries::Category;
 use melon_render::{EntityDraw, Renderer};
 use melon_world::physics::Aabb;
+use miraculix::cast::Cast;
 
 /// `Window`'s default line width, pixels.
 const THIN: f32 = 1.0;
@@ -265,9 +266,9 @@ impl InWorld {
         let (y_min, y_max) = (f64::from(min_y), f64::from(min_y + sections * 16));
         let feet = self.player.pos();
         let (bx, by, bz) = (
-            feet.x.floor() as i32,
-            feet.y.floor() as i32,
-            feet.z.floor() as i32,
+            feet.x.floor().saturating_as::<i32>(),
+            feet.y.floor().saturating_as::<i32>(),
+            feet.z.floor().saturating_as::<i32>(),
         );
         let x0 = f64::from(bx.div_euclid(16) * 16);
         let z0 = f64::from(bz.div_euclid(16) * 16);

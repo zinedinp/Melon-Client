@@ -18,6 +18,7 @@ use melon_world::block::direction::Direction;
 use melon_world::culling::frustum::Frustum;
 use melon_world::fluid::{FluidKind, fluid_of};
 use melon_world::physics::{self, Aabb};
+use miraculix::cast::Cast;
 
 /// `CollisionBoxRenderer`'s and `SupportBlockRenderer`'s 100 ms.
 const REFRESH: Duration = Duration::from_millis(100);
@@ -45,7 +46,7 @@ fn lerp_color(t: f32, from: u32, to: u32) -> [f32; 4] {
 /// `Mth.hsvToRgb`, opaque.
 fn hsv(hue: f32, saturation: f32, value: f32) -> [f32; 4] {
     let h = hue.rem_euclid(1.0) * 6.0;
-    let sector = h.floor() as i32 % 6;
+    let sector = h.floor().saturating_as::<i32>() % 6;
     let f = h - h.floor();
     let p = value * (1.0 - saturation);
     let q = value * (1.0 - f * saturation);
@@ -211,8 +212,8 @@ impl InWorld {
     /// drawn: 19 200 boxes' sides would be millions of vertices.
     fn heightmap_gizmos(&mut self, gizmos: &mut Gizmos, camera: DVec3) {
         let (cx, cz) = (
-            (camera.x.floor() as i32) >> 4,
-            (camera.z.floor() as i32) >> 4,
+            (camera.x.floor().saturating_as::<i32>()) >> 4,
+            (camera.z.floor().saturating_as::<i32>()) >> 4,
         );
         let key = (cx, cz, self.level.revision());
         if self
@@ -363,9 +364,9 @@ impl InWorld {
                 for y in 0..size {
                     for x in 0..size {
                         let pos = (
-                            center.x + x as i32 - RADIUS,
-                            center.y + y as i32 - RADIUS,
-                            center.z + z as i32 - RADIUS,
+                            center.x + x.wrapping_as::<i32>() - RADIUS,
+                            center.y + y.wrapping_as::<i32>() - RADIUS,
+                            center.z + z.wrapping_as::<i32>() - RADIUS,
                         );
                         let i = (z * size + y) * size + x;
                         match self.level.light_section_type(true, pos) {
@@ -510,11 +511,11 @@ impl InWorld {
         let mut columns: Vec<_> = self.meshes.filled_columns().collect();
         columns.sort_unstable_by_key(|&(pos, _)| pos);
         for ((cx, cz), filled) in columns {
-            let bottom = |y: u32| (min_y + y as i32 * 16) as f32;
+            let bottom = |y: u32| (min_y + y.wrapping_as::<i32>() * 16).nearest_as::<f32>();
             let min = Vec3::new(
-                (cx * 16) as f32,
+                (cx * 16).nearest_as::<f32>(),
                 bottom(filled.trailing_zeros()),
-                (cz * 16) as f32,
+                (cz * 16).nearest_as::<f32>(),
             );
             let max = Vec3::new(
                 min.x + 16.0,
@@ -578,8 +579,8 @@ impl InWorld {
         if stale {
             let server = self.server_world();
             let (cx, cz) = (
-                (camera.x.floor() as i32) >> 4,
-                (camera.z.floor() as i32) >> 4,
+                (camera.x.floor().saturating_as::<i32>()) >> 4,
+                (camera.z.floor().saturating_as::<i32>()) >> 4,
             );
             let y = camera.y * 0.85;
             let mut texts = Vec::new();
@@ -601,7 +602,7 @@ impl InWorld {
                         texts.push(WorldText {
                             at: DVec3::new(
                                 f64::from(x * 16 + 8),
-                                y - 2.0 * i as f64,
+                                y - 2.0 * i.nearest_as::<f64>(),
                                 f64::from(z * 16 + 8),
                             ),
                             text: line,
@@ -718,16 +719,16 @@ struct VoxelShape<'a> {
 
 impl VoxelShape<'_> {
     fn filled(&self, x: i32, y: i32, z: i32) -> bool {
-        let s = self.size as i32;
+        let s = self.size.wrapping_as::<i32>();
         if !(0..s).contains(&x) || !(0..s).contains(&y) || !(0..s).contains(&z) {
             return false;
         }
-        self.cells[((z * s + y) * s + x) as usize]
+        self.cells[((z * s + y) * s + x).wrapping_as::<usize>()]
     }
 
     /// `forAllFaces`: the outside faces, a section (16 blocks) each.
     fn faces(&self, min: IVec3, color: [f32; 4], out: &mut Vec<Fill>) {
-        let s = self.size as i32;
+        let s = self.size.wrapping_as::<i32>();
         let mut gizmos = Gizmos::default();
         for z in 0..s {
             for y in 0..s {
@@ -753,7 +754,7 @@ impl VoxelShape<'_> {
     /// edge is one when of the four cells around it one or three are
     /// filled, or two across from each other.
     fn edges(&self, min: IVec3, color: [f32; 4], out: &mut Vec<Line>) {
-        let s = self.size as i32;
+        let s = self.size.wrapping_as::<i32>();
         let base = (min * 16).as_dvec3();
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);

@@ -33,6 +33,7 @@ pub struct LightmapParams {
 
 impl LightmapParams {
     /// The overworld's ambient colour and torch tint with `sky` light.
+    #[must_use]
     pub const fn overworld(sky: [f32; 3], gamma: f32) -> Self {
         Self {
             sky,
@@ -55,6 +56,7 @@ pub(crate) fn get_brightness(level: u8) -> f32 {
 }
 
 /// `lightmap.fsh`.
+#[must_use]
 pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
     let block_b = get_brightness(block) * params.block_factor;
     let sky_b = get_brightness(sky);
@@ -82,6 +84,7 @@ pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
 
 /// [`sample`] with full HDR's block light gain on it, as the terrain
 /// shaders take the lightmap: for what is lit by one entry (entities).
+#[must_use]
 pub fn sample_lit(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
     let gain = block_gain(block, sky, params);
     sample(block, sky, params).map(|c| c * gain)
@@ -91,6 +94,7 @@ pub fn sample_lit(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
 /// full HDR), on the encoded colour: `block_gain` lifts the block light's
 /// share of the entry's light, more toward level 15: nights and caves,
 /// not daylight.
+#[must_use]
 pub fn block_gain(block: u8, sky: u8, params: &LightmapParams) -> f32 {
     let gain = params.block_gain;
     if gain == 1.0 {
@@ -178,9 +182,9 @@ mod tests {
     fn the_nether_is_lit_by_its_ambient_colour_alone() {
         let nether = LightmapParams {
             ambient: [
-                0x30 as f32 / 255.0,
-                0x28 as f32 / 255.0,
-                0x21 as f32 / 255.0,
+                f32::from(0x30_u8) / 255.0,
+                f32::from(0x28_u8) / 255.0,
+                f32::from(0x21_u8) / 255.0,
             ],
             ..LightmapParams::overworld([0.0; 3], 0.0)
         };
@@ -195,9 +199,9 @@ mod tests {
     fn the_end_has_a_greenish_floor() {
         let end = LightmapParams {
             ambient: [
-                0x3f as f32 / 255.0,
-                0x47 as f32 / 255.0,
-                0x3f as f32 / 255.0,
+                f32::from(0x3f_u8) / 255.0,
+                f32::from(0x47_u8) / 255.0,
+                f32::from(0x3f_u8) / 255.0,
             ],
             ..LightmapParams::overworld([0.0; 3], 0.0)
         };

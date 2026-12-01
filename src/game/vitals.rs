@@ -5,6 +5,7 @@ use melon_gui::hud::bars::air::MAX_AIR;
 use melon_gui::hud::bars::hearts::HeartKind;
 use melon_net::play::game::DataValue;
 use melon_world::player::status_effects::{HUNGER_ID, POISON_ID, REGENERATION_ID, WITHER_ID};
+use miraculix::cast::Cast;
 use pumpkin_data::tracked_data::{avatar, entity, player};
 
 /// `Attributes.MAX_HEALTH`'s default: a new player's health.
@@ -57,7 +58,7 @@ impl InWorld {
     ) {
         for snapshot in snapshots {
             self.player.set_attribute(
-                snapshot.attribute as u8,
+                snapshot.attribute.wrapping_as::<u8>(),
                 snapshot.base,
                 snapshot.modifiers.clone(),
             );
@@ -93,7 +94,7 @@ impl InWorld {
         self.status.experience_progress = fresh.experience_progress;
         self.status.experience_level = fresh.experience_level;
         self.status_effects.clear();
-        self.mining_effects = Default::default();
+        self.mining_effects = melon_world::player::mining::MiningEffects::default();
         self.effects.set_nausea_ticks(0);
         self.refresh_attribute_bars();
         self.tick_vitals();

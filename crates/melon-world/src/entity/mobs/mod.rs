@@ -484,6 +484,7 @@ impl ModelId {
     /// Both sides of its faces drawn. Vanilla's `entityCutout` and the
     /// equipment layers' `armorCutoutNoCull` don't cull; Melon culls the
     /// rest, where it only shows through texture holes (skeleton ribs, armor).
+    #[must_use]
     pub const fn two_sided(self) -> bool {
         matches!(
             self,
@@ -512,6 +513,7 @@ impl ModelId {
     }
 
     /// Its position in [`Self::ALL`].
+    #[must_use]
     pub const fn index(self) -> usize {
         match self {
             Self::Pig => 0,
@@ -685,6 +687,7 @@ impl ModelId {
     }
 
     /// The keyframe animations of this model and the state slot driving each.
+    #[must_use]
     pub fn animations(self) -> &'static [(&'static AnimationDefinition, usize)] {
         match self {
             Self::Bat => &bat::ANIMATIONS,
@@ -710,6 +713,7 @@ impl ModelId {
     }
 
     /// The model's `LayerDefinition`.
+    #[must_use]
     pub fn layer(self) -> LayerDefinition {
         match self {
             Self::Pig => pig::adult(),
@@ -980,6 +984,7 @@ pub enum Rig {
 }
 
 impl Rig {
+    #[must_use]
     pub fn of(id: ModelId, model: &Model) -> Self {
         use ModelId as M;
         match id {
@@ -1223,6 +1228,7 @@ pub struct PoseInput {
 }
 
 impl MobModel {
+    #[must_use]
     pub fn new(id: ModelId) -> Self {
         let model = Model::bake(&id.layer());
         let animations = KeyframeSet::bake(&model, id.animations())
@@ -1288,6 +1294,7 @@ impl MobModel {
     }
 
     /// `setupAnim`: a fresh pose for this frame.
+    #[must_use]
     pub fn pose(&self, input: &PoseInput) -> ModelPose {
         let mut pose = self.model.initial_pose();
         match &self.rig {
@@ -1298,7 +1305,7 @@ impl MobModel {
             Rig::Spider(parts) => spider::setup_anim(parts, &mut pose, &input.living),
             Rig::Segmented(parts) => segmented::setup_anim(parts, &mut pose, &input.living),
             Rig::Rabbit(parts) => {
-                rabbit::setup_anim(parts, &mut pose, &input.living, &input.anim[rabbit::IDLE])
+                rabbit::setup_anim(parts, &mut pose, &input.living, &input.anim[rabbit::IDLE]);
             }
             Rig::Bat(parts) => bat::setup_anim(parts, &mut pose, &input.living, input.bat_resting),
             Rig::Enderman(parts) => {
@@ -1310,18 +1317,18 @@ impl MobModel {
             Rig::SnowGolem(parts) => snow_golem::setup_anim(parts, &mut pose, &input.living),
             Rig::Ghast(parts) => ghast::setup_anim(parts, &mut pose, &input.living),
             Rig::HappyGhast(parts) => {
-                ghast::happy_setup_anim(parts, &mut pose, &input.living, input.happy_ghast)
+                ghast::happy_setup_anim(parts, &mut pose, &input.living, input.happy_ghast);
             }
             Rig::Squid(parts) => squid::setup_anim(parts, &mut pose, input.squid_angle),
             Rig::Fish(rig) => {
-                fish::setup_anim(rig, &mut pose, input.living.age_in_ticks, input.in_water)
+                fish::setup_anim(rig, &mut pose, input.living.age_in_ticks, input.in_water);
             }
             Rig::Dolphin(parts) => {
-                dolphin::setup_anim(parts, &mut pose, &input.living, input.moving)
+                dolphin::setup_anim(parts, &mut pose, &input.living, input.moving);
             }
             Rig::Turtle(parts) => turtle::setup_anim(parts, &mut pose, &input.living, input.turtle),
             Rig::Guardian(parts) => {
-                guardian::setup_anim(parts, &mut pose, &input.living, input.guardian)
+                guardian::setup_anim(parts, &mut pose, &input.living, input.guardian);
             }
             Rig::Nautilus(parts) => {
                 if let Some((swim, _)) = &self.walk {
@@ -1329,7 +1336,7 @@ impl MobModel {
                 }
             }
             Rig::Axolotl(parts) => {
-                axolotl::setup_anim(parts, &mut pose, &input.living, input.axolotl)
+                axolotl::setup_anim(parts, &mut pose, &input.living, input.axolotl);
             }
             Rig::Fox(parts) => {
                 fox::setup_anim(
@@ -1375,7 +1382,7 @@ impl MobModel {
             Rig::Bee(parts) => bee::setup_anim(parts, &mut pose, &input.living, input.bee),
             Rig::Goat(parts) => goat::setup_anim(parts, &mut pose, &input.living, input.goat),
             Rig::Llama(parts) => {
-                llama::setup_anim(parts, &mut pose, &input.living, input.llama_chest)
+                llama::setup_anim(parts, &mut pose, &input.living, input.llama_chest);
             }
             Rig::Panda(parts) => panda::setup_anim(parts, &mut pose, &input.living, input.panda),
             Rig::Parrot(parts) => parrot::setup_anim(
@@ -1390,15 +1397,15 @@ impl MobModel {
             Rig::Vex(parts) => vex::setup_anim(parts, &mut pose, &input.living, input.vex),
             Rig::Allay(parts) => allay::setup_anim(parts, &mut pose, &input.living, input.allay),
             Rig::Strider(parts) => {
-                strider::setup_anim(parts, &mut pose, &input.living, input.strider)
+                strider::setup_anim(parts, &mut pose, &input.living, input.strider);
             }
             Rig::Ravager(parts) => {
-                ravager::setup_anim(parts, &mut pose, &input.living, input.ravager)
+                ravager::setup_anim(parts, &mut pose, &input.living, input.ravager);
             }
             Rig::Wither(parts) => wither::setup_anim(parts, &mut pose, &input.living, input.wither),
             Rig::Dragon(parts) => dragon::setup_anim(parts, &mut pose, input.dragon),
             Rig::Shulker(parts) => {
-                shulker::setup_anim(parts, &mut pose, &input.living, input.shulker)
+                shulker::setup_anim(parts, &mut pose, &input.living, input.shulker);
             }
             Rig::Sniffer(parts) => {
                 if let (Some((walk, _)), Some(search)) = (&self.walk, &self.extra_walk) {
@@ -1414,7 +1421,7 @@ impl MobModel {
                 }
             }
             Rig::Warden(parts) => {
-                warden::setup_anim(parts, &mut pose, &input.living, input.warden_tendril)
+                warden::setup_anim(parts, &mut pose, &input.living, input.warden_tendril);
             }
             Rig::Creaking(parts) => {
                 if let Some((walk, _)) = &self.walk {
@@ -1448,7 +1455,7 @@ impl MobModel {
                 parts.hide_mushrooms(&mut pose, input.sheared);
             }
             Rig::HappyGhastHarness(parts) => {
-                ghast::harness_setup_anim(parts, &mut pose, input.happy_ghast)
+                ghast::harness_setup_anim(parts, &mut pose, input.happy_ghast);
             }
             Rig::Static => {
                 if let Some((walk, axolotl::WALK)) = &self.walk
@@ -1465,10 +1472,10 @@ impl MobModel {
             }
             Rig::MagmaCube(parts) => slime::setup_anim(parts, &mut pose, input.squish),
             Rig::Villager(parts) => {
-                villager::setup_anim(parts, &mut pose, &input.living, input.villager)
+                villager::setup_anim(parts, &mut pose, &input.living, input.villager);
             }
             Rig::Illager(parts) => {
-                illager::setup_anim(parts, &mut pose, &input.living, input.illager)
+                illager::setup_anim(parts, &mut pose, &input.living, input.illager);
             }
             Rig::Wolf(parts) => wolf::setup_anim(parts, &mut pose, &input.living, input.wolf),
             Rig::Equine(parts) => horse::setup_anim(parts, &mut pose, &input.living, input.equine),
@@ -1479,7 +1486,7 @@ impl MobModel {
             }
             Rig::ArmorStand(parts) => armor_stand::setup_anim(parts, &mut pose, &input.armor_stand),
             Rig::Thing(parts) => {
-                projectile::setup_anim(&self.model, *parts, &mut pose, input.thing)
+                projectile::setup_anim(&self.model, *parts, &mut pose, input.thing);
             }
             Rig::Humanoid(parts) => {
                 humanoid::setup_anim(parts, &mut pose, &input.humanoid);
@@ -1495,6 +1502,7 @@ impl MobModel {
     }
 
     /// The humanoid parts, for armor and items in hand.
+    #[must_use]
     pub fn humanoid(&self) -> Option<&HumanoidParts> {
         match &self.rig {
             Rig::Humanoid(parts) => Some(parts),
@@ -1594,10 +1602,13 @@ mod tests {
         let cube = body(&spawned(&EntityType::SULFUR_CUBE));
         assert_eq!(cube.len(), 2, "core then shell");
         assert_eq!(cube[0].model, ModelId::SulfurCubeInner);
-        assert!(body(&spawned(&EntityType::EVOKER_FANGS)).is_empty());
+        assert_eq!(
+            body(&spawned(&EntityType::EVOKER_FANGS)),
+            [] as [crate::entity::mobs::layers::LayerSpec; 0]
+        );
         let mut arrow = spawned(&EntityType::ARROW);
         assert_eq!(body(&arrow)[0].texture, projectile::ARROW_TEXTURE);
-        arrow.appearance.thing.arrow_color = 0xFF0000;
+        arrow.appearance.thing.arrow_color = 0x00FF_0000;
         assert_eq!(body(&arrow)[0].texture, projectile::TIPPED_ARROW_TEXTURE);
         assert_eq!(
             body(&spawned(&EntityType::PARCHED))[0].texture,
@@ -1738,7 +1749,7 @@ mod tests {
         );
 
         let mut llama = spawned(&EntityType::LLAMA);
-        assert!(decor(&llama).is_empty());
+        assert_eq!(decor(&llama), [] as [std::string::String; 0]);
         llama
             .equipment
             .set(EquipmentSlot::Body, ItemStack::new(1, &Item::WHITE_CARPET));
@@ -1748,7 +1759,7 @@ mod tests {
         );
         // A young llama shows no carpet.
         llama.appearance.baby = true;
-        assert!(decor(&llama).is_empty());
+        assert_eq!(decor(&llama), [] as [std::string::String; 0]);
     }
 
     #[test]
@@ -2007,7 +2018,10 @@ mod tests {
         let mut leftover = ItemStack::new(1, &Item::DIAMOND_HELMET);
         leftover.item_count = 0;
         assert!(leftover.is_empty());
-        assert!(armor_textures(&leftover, ArmorSlot::Head, false).is_empty());
+        assert_eq!(
+            armor_textures(&leftover, ArmorSlot::Head, false),
+            [] as [(std::sync::Arc<str>, [f32; 3]); 0]
+        );
         let mut layers = Vec::new();
         push_humanoid_armor(
             EntityKind::Player,
@@ -2015,7 +2029,7 @@ mod tests {
             [&leftover, &empty, &empty, &empty],
             &mut layers,
         );
-        assert!(layers.is_empty());
+        assert_eq!(layers, [] as [crate::entity::mobs::layers::LayerSpec; 0]);
     }
 
     #[test]

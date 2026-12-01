@@ -29,6 +29,7 @@ pub struct Cube {
 
 impl Cube {
     /// `CubeListBuilder.texOffs(u, v).addBox(x, y, z, w, h, d)`.
+    #[must_use]
     pub fn new(uv: (f32, f32), min: (f32, f32, f32), size: (f32, f32, f32)) -> Self {
         Self {
             min: Vec3::new(min.0, min.1, min.2),
@@ -47,6 +48,7 @@ impl Cube {
         self
     }
 
+    #[must_use]
     pub fn grown(mut self, by: f32) -> Self {
         self.grow = Vec3::splat(by);
         self
@@ -58,12 +60,14 @@ impl Cube {
         self
     }
 
+    #[must_use]
     pub fn mirrored(mut self) -> Self {
         self.mirror = true;
         self
     }
 
     /// Only these faces (`addBox(..., visibleFaces)`).
+    #[must_use]
     pub fn only(mut self, faces: Directions) -> Self {
         self.faces = faces;
         self
@@ -134,6 +138,7 @@ impl Pose {
         scale: Vec3::ONE,
     };
 
+    #[must_use]
     pub fn offset(x: f32, y: f32, z: f32) -> Pose {
         Pose {
             offset: Vec3::new(x, y, z),
@@ -150,6 +155,7 @@ impl Pose {
     }
 
     /// `PartPose.scaled`: the offset scales along.
+    #[must_use]
     pub fn scaled(self, factor: f32) -> Pose {
         Pose {
             offset: self.offset * factor,
@@ -160,6 +166,7 @@ impl Pose {
 
     /// `ModelPart.translateAndRotate`.
     #[inline]
+    #[must_use]
     pub fn matrix(&self) -> Mat4 {
         let r = Mat3::euler_zyx(self.rotation);
         Mat4::from_cols(
@@ -205,6 +212,7 @@ pub struct Part {
 }
 
 impl Part {
+    #[must_use]
     pub fn new(pose: Pose, cubes: Vec<Cube>) -> Self {
         Self {
             pose,

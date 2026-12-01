@@ -9,6 +9,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::EIGHTH_PI;
 
 /// `GoatRenderer.getTextureLocation`.
+#[must_use]
 pub fn texture(baby: bool) -> &'static str {
     if baby {
         "minecraft:entity/goat/goat_baby"
@@ -86,6 +87,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -162,6 +164,7 @@ pub struct GoatParts {
 }
 
 impl GoatParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             quadruped: QuadrupedParts::find(model),

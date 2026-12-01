@@ -28,21 +28,25 @@ impl Height {
     };
 
     /// Block sections in a chunk column.
+    #[must_use]
     pub const fn sections(self) -> usize {
         (self.height / SECTION_HEIGHT).unsigned_abs() as usize
     }
 
     /// One past the highest block.
+    #[must_use]
     pub const fn max_y(self) -> i32 {
         self.min_y + self.height
     }
 
     /// World Y of light section 0.
+    #[must_use]
     pub const fn light_min_y(self) -> i32 {
         self.min_y - SECTION_HEIGHT
     }
 
     /// Light sections in a column.
+    #[must_use]
     pub const fn light_sections(self) -> usize {
         self.sections() + 2
     }
@@ -73,6 +77,7 @@ pub enum CardinalLight {
 
 impl CardinalLight {
     /// `CardinalLighting.byFace` as vanilla stores it.
+    #[must_use]
     pub const fn shades(self) -> [f32; 6] {
         match self {
             Self::Default => [0.5, 1.0, 0.8, 0.8, 0.6, 0.6],
@@ -81,6 +86,7 @@ impl CardinalLight {
     }
 
     /// The factor on a face baked with the default shade that gives this dimension's shade.
+    #[must_use]
     pub fn relative(self) -> [f32; 6] {
         let default = Self::Default.shades();
         let mine = self.shades();
@@ -136,16 +142,19 @@ pub struct DimensionType {
 
 impl DimensionType {
     /// `hasEndFlashes`.
+    #[must_use]
     pub fn has_end_flashes(&self) -> bool {
         self.skybox == Skybox::End
     }
 
     /// `EnvironmentAttributes.PIGLINS_ZOMBIFY`.
+    #[must_use]
     pub fn piglins_zombify(&self) -> bool {
         self.attributes.piglins_zombify.unwrap_or(true)
     }
 
     /// `dimension_type/overworld.json`.
+    #[must_use]
     pub fn overworld() -> Self {
         Self {
             height: Height::OVERWORLD,
@@ -158,10 +167,10 @@ impl DimensionType {
             skybox: Skybox::Overworld,
             cardinal_light: CardinalLight::Default,
             attributes: Attributes {
-                ambient_light_color: Some(rgb(0x0a0a0a)),
-                fog_color: Some(rgb(0xc0d8ff)),
-                sky_color: Some(rgb(0x78a7ff)),
-                cloud_color: Some(argb(0xccffffff)),
+                ambient_light_color: Some(rgb(0x000a_0a0a)),
+                fog_color: Some(rgb(0x00c0_d8ff)),
+                sky_color: Some(rgb(0x0078_a7ff)),
+                cloud_color: Some(argb(0xccff_ffff)),
                 cloud_height: Some(192.33),
                 ambient_sounds: Some(crate::biome::AmbientSounds::cave()),
                 ..Attributes::default()
@@ -170,6 +179,7 @@ impl DimensionType {
     }
 
     /// `dimension_type/the_nether.json`.
+    #[must_use]
     pub fn nether() -> Self {
         Self {
             height: Height::NETHER,
@@ -182,10 +192,10 @@ impl DimensionType {
             skybox: Skybox::None,
             cardinal_light: CardinalLight::Nether,
             attributes: Attributes {
-                ambient_light_color: Some(rgb(0x302821)),
+                ambient_light_color: Some(rgb(0x0030_2821)),
                 fog_start_distance: Some(10.0),
                 fog_end_distance: Some(96.0),
-                sky_light_color: Some(rgb(0x7a7aff)),
+                sky_light_color: Some(rgb(0x007a_7aff)),
                 sky_light_factor: Some(0.0),
                 sky_light_level: Some(4.0),
                 piglins_zombify: Some(false),
@@ -195,6 +205,7 @@ impl DimensionType {
     }
 
     /// `dimension_type/the_end.json`.
+    #[must_use]
     pub fn end() -> Self {
         Self {
             height: Height::NETHER,
@@ -207,10 +218,10 @@ impl DimensionType {
             skybox: Skybox::End,
             cardinal_light: CardinalLight::Default,
             attributes: Attributes {
-                ambient_light_color: Some(rgb(0x3f473f)),
-                fog_color: Some(rgb(0x181318)),
-                sky_color: Some(rgb(0x000000)),
-                sky_light_color: Some(rgb(0xac60cd)),
+                ambient_light_color: Some(rgb(0x003f_473f)),
+                fog_color: Some(rgb(0x0018_1318)),
+                sky_color: Some(rgb(0x0000_0000)),
+                sky_light_color: Some(rgb(0x00ac_60cd)),
                 sky_light_factor: Some(0.0),
                 ambient_sounds: Some(crate::biome::AmbientSounds::cave()),
                 ..Attributes::default()
@@ -219,6 +230,7 @@ impl DimensionType {
     }
 
     /// The built-in type of a registry id such as `minecraft:the_nether`.
+    #[must_use]
     pub fn built_in(name: &str) -> Option<Self> {
         match name.trim_start_matches("minecraft:") {
             "overworld" | "overworld_caves" => Some(Self::overworld()),
@@ -232,8 +244,8 @@ impl DimensionType {
     pub fn from_json(json: &Value, base: &Self) -> Result<Self> {
         let int = |key: &str| json.get(key).and_then(Value::as_i64);
         let flag = |key: &str, default: bool| json.get(key).and_then(as_bool).unwrap_or(default);
-        let min_y = int("min_y").map_or(base.height.min_y, |v| v.wrapping_as::<i32>());
-        let height = int("height").map_or(base.height.height, |v| v.wrapping_as::<i32>());
+        let min_y = int("min_y").map_or(base.height.min_y, Cast::wrapping_as::<i32>);
+        let height = int("height").map_or(base.height.height, Cast::wrapping_as::<i32>);
         anyhow::ensure!(
             height > 0 && height % SECTION_HEIGHT == 0 && min_y % SECTION_HEIGHT == 0,
             "dimension of {height} blocks from {min_y} doesn't fill whole sections"
@@ -249,7 +261,7 @@ impl DimensionType {
             ambient_light: json
                 .get("ambient_light")
                 .and_then(Value::as_f64)
-                .map_or(base.ambient_light, |v| v.nearest_as::<f32>()),
+                .map_or(base.ambient_light, Cast::nearest_as::<f32>),
             coordinate_scale: json
                 .get("coordinate_scale")
                 .and_then(Value::as_f64)
@@ -280,7 +292,7 @@ impl Attributes {
         let float = |key: &str| {
             json.get(key)
                 .and_then(Value::as_f64)
-                .map(|v| v.nearest_as::<f32>())
+                .map(Cast::nearest_as::<f32>)
         };
         let _ = base;
         Self {
@@ -333,6 +345,7 @@ impl Default for DimensionTypes {
 
 impl DimensionTypes {
     /// The registry's entries in index order.
+    #[must_use]
     pub fn new(entries: Vec<(String, DimensionType)>) -> Self {
         Self(entries)
     }
@@ -346,6 +359,7 @@ impl DimensionTypes {
     }
 
     /// The registry id of the type at `id`.
+    #[must_use]
     pub fn name(&self, id: i32) -> Option<&str> {
         usize::try_from(id)
             .ok()
@@ -376,12 +390,13 @@ fn parse_argb(value: &Value) -> Option<[f32; 4]> {
 fn parse_packed(value: &Value) -> Option<u32> {
     match value {
         Value::String(text) => u32::from_str_radix(text.trim_start_matches('#'), 16).ok(),
-        Value::Number(n) => n.as_i64().map(|v| v.wrapping_as::<u32>()),
+        Value::Number(n) => n.as_i64().map(Cast::wrapping_as::<u32>),
         _ => None,
     }
 }
 
 /// `0xRRGGBB` as `0..1` channels.
+#[must_use]
 pub const fn rgb(hex: u32) -> Rgb {
     {
         let [b, g, r, _] = hex.to_le_bytes();
@@ -437,7 +452,7 @@ mod tests {
             t,
             DimensionType {
                 attributes: Attributes {
-                    ambient_light_color: Some(rgb(0x302821)),
+                    ambient_light_color: Some(rgb(0x0030_2821)),
                     fog_start_distance: Some(10.0),
                     fog_end_distance: Some(96.0),
                     sky_light_level: Some(4.0),
@@ -460,7 +475,7 @@ mod tests {
     #[test]
     fn colours_come_as_text_or_ints() {
         assert_eq!(parse_color(&json!("#ff0000")), Some([1.0, 0.0, 0.0]));
-        assert_eq!(parse_color(&json!(-16777216)), Some([0.0; 3]));
+        assert_eq!(parse_color(&json!(-16_777_216)), Some([0.0; 3]));
         let cloud = parse_argb(&json!("#ccffffff")).unwrap();
         assert!((cloud[3] - 0.8).abs() < 0.01);
         assert_eq!(parse_argb(&json!("#ffffff")).unwrap()[3], 1.0);

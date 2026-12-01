@@ -25,6 +25,7 @@ use melon_world::fluid::FluidSprites;
 use melon_world::level::Level;
 use melon_world::lightmap::LightmapParams;
 use melon_world::projection::world_projection;
+use miraculix::cast::Cast;
 
 const RADIUS: i32 = 8;
 const CHUNKS: &str = "target/pipeline-bench/chunks.bin";
@@ -149,11 +150,15 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         .rev()
         .find(|&y| {
             level
-                .block_state(spawn.x.floor() as i32, y, spawn.z.floor() as i32)
+                .block_state(
+                    spawn.x.floor().saturating_as::<i32>(),
+                    y,
+                    spawn.z.floor().saturating_as::<i32>(),
+                )
                 .is_some_and(|s| s != 0)
         })
         .unwrap_or(64);
-    let eye_y = surface as f32 + 1.0 + melon_world::player::EYE_HEIGHT;
+    let eye_y = surface.nearest_as::<f32>() + 1.0 + melon_world::player::EYE_HEIGHT;
     let views = [
         ("north", Vec3::new(spawn.x, eye_y, spawn.z), 180.0, 0.0),
         ("east", Vec3::new(spawn.x, eye_y, spawn.z), 270.0, 0.0),
@@ -163,9 +168,9 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         ("underground", Vec3::new(spawn.x, -20.0, spawn.z), 0.0, 0.0),
     ];
     let (min_y, height) = level.height();
-    let far = camera::far_plane(RADIUS as u8);
+    let far = camera::far_plane(RADIUS.wrapping_as::<u8>());
     let (width, heights) = renderer.framebuffer_size();
-    let aspect = width as f32 / heights as f32;
+    let aspect = width.nearest_as::<f32>() / heights.nearest_as::<f32>();
     let projection = world_projection(70.0, aspect, far);
     let ui = DrawList::new();
 
@@ -240,8 +245,8 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
             let columns: Vec<_> = columns
                 .into_iter()
                 .filter(|c| {
-                    let dx = (f64::from(c.x) + 0.5 - eye.x) as f32;
-                    let dz = (f64::from(c.z) + 0.5 - eye.z) as f32;
+                    let dx = (f64::from(c.x) + 0.5 - eye.x).nearest_as::<f32>();
+                    let dz = (f64::from(c.z) + 0.5 - eye.z).nearest_as::<f32>();
                     dx * dx + dz * dz >= min * min
                 })
                 .collect();
@@ -269,7 +274,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 status: melon_world::clouds::CloudStatus::Fancy,
                 color: CLOUD_COLOR,
                 bottom_y: 192.0,
-                range_chunks: RADIUS as u8,
+                range_chunks: RADIUS.wrapping_as::<u8>(),
                 camera: eye,
                 game_time: 1000,
                 partial_tick: 0.5,
@@ -322,7 +327,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                         distortion: glam::Mat4::IDENTITY,
                         bob: glam::Mat4::IDENTITY,
                         section_slots: visible.slots,
-                        pack: Default::default(),
+                        pack: melon_render::PackWorld::default(),
                     }),
                     entities: Vec::new(),
                     particles: Vec::new(),
@@ -345,7 +350,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 renderer.render(&Frame {
                     scene: Some(&scene),
                     ui: &ui,
-                    ui_size: (width as f32, heights as f32),
+                    ui_size: (width.nearest_as::<f32>(), heights.nearest_as::<f32>()),
                     clear_color: [0.5, 0.7, 1.0, 1.0],
                     blur,
                     pictures: &[],

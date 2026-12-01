@@ -6,6 +6,7 @@ use crate::widgets::Rect;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
+use miraculix::cast::Cast;
 
 /// `Tooltip.MAX_WIDTH`: option tooltips wrap at this width.
 pub(crate) const MAX_WIDTH: f32 = 170.0;
@@ -17,7 +18,7 @@ pub fn size(paint: &TextPaint, lines: &[StyledText]) -> (f32, f32) {
         .map(|line| text::width(paint.font, line))
         .fold(0.0, f32::max);
     let gap = if lines.len() > 1 { 2.0 } else { 0.0 };
-    (width, lines.len() as f32 * 10.0 - 2.0 + gap)
+    (width, lines.len().nearest_as::<f32>() * 10.0 - 2.0 + gap)
 }
 
 /// `DefaultTooltipPositioner`.

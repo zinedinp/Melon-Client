@@ -14,6 +14,7 @@ use melon_world::fog::{self, FogContext, FogData, FogEffects, FogType};
 use melon_world::level::Level;
 use melon_world::physics::{eye_in_water, fluid_height};
 use melon_world::sky;
+use miraculix::cast::Cast;
 
 /// `LocalPlayer.waterVisionTime`'s end.
 const WATER_VISION_TICKS: i32 = 600;
@@ -46,7 +47,7 @@ pub(super) fn night_vision_scale(
 ) -> f32 {
     if effect.ends_within(200) {
         0.7 + melon_core::math::angle::sin(
-            (effect.duration as f32 - partial) * melon_core::math::angle::PI * 0.2,
+            (effect.duration.nearest_as::<f32>() - partial) * melon_core::math::angle::PI * 0.2,
         ) * 0.3
     } else {
         1.0
@@ -105,7 +106,7 @@ impl InWorld {
             fog_type,
             spectator,
             render_distance_chunks: render_distance,
-            camera_y: camera.position.y as f32,
+            camera_y: camera.position.y.nearest_as::<f32>(),
             min_y,
             void_darkness_range: 32.0,
             water_vision: self.water_vision(fog_type == FogType::Water),
@@ -170,7 +171,7 @@ impl InWorld {
         if !in_water {
             return 0.0;
         }
-        let time = self.body.water_vision_time as f32;
+        let time = self.body.water_vision_time.nearest_as::<f32>();
         if self.body.water_vision_time >= WATER_VISION_TICKS {
             return 1.0;
         }

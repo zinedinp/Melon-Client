@@ -29,7 +29,7 @@ impl ColorMap {
         let (width, height) = image.dimensions();
         if width != 256 || height != 256 {
             return Self::solid(default);
-        };
+        }
         let rgb = image::DynamicImage::ImageRgba8(image).to_rgb8();
         let mut pixels = vec![default; 65536];
         for y in 0..256 {
@@ -46,9 +46,10 @@ impl ColorMap {
     }
 
     /// `ColorMapColorUtil.get`.
+    #[must_use]
     pub fn get(&self, temp: f32, rain: f32) -> u32 {
         let temp = temp.clamp(0.0, 1.0);
-        let rain = (rain.clamp(0.0, 1.0) * temp) as f64;
+        let rain = f64::from(rain.clamp(0.0, 1.0) * temp);
         let x = ((1.0 - f64::from(temp)) * 255.0).saturating_as::<i32>();
         let y = ((1.0 - rain) * 255.0).saturating_as::<i32>();
         let index = (y << 8 | x).wrapping_as::<usize>();
@@ -73,6 +74,7 @@ const GRASS_MISSING: u32 = 0xFFFF_00FF;
 
 impl ColorMaps {
     /// Reads the PNGs under `assets_root`; a missing file is a solid default colour.
+    #[must_use]
     pub fn load(assets_root: &Path) -> Self {
         let load = |name: &str, default| {
             ColorMap::load(
@@ -88,6 +90,7 @@ impl ColorMaps {
     }
 
     /// Loaded once from this crate's `assets/`, for tests and tools.
+    #[must_use]
     pub fn cached() -> &'static Self {
         Self::shared().as_ref()
     }
@@ -99,6 +102,7 @@ impl ColorMaps {
 }
 
 /// `ARGB` channels of a packed colour.
+#[must_use]
 pub fn unpack(color: u32) -> [u8; 3] {
     [
         (color >> 16).wrapping_as::<u8>(),
@@ -107,6 +111,7 @@ pub fn unpack(color: u32) -> [u8; 3] {
     ]
 }
 
+#[must_use]
 pub fn pack(rgb: [u8; 3]) -> u32 {
     0xFF00_0000 | u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2])
 }
@@ -125,8 +130,9 @@ pub(crate) fn swamp_grass(x: f64, z: f64) -> u32 {
 }
 
 /// `GrassColorModifier.DARK_FOREST`.
+#[must_use]
 pub fn dark_forest(base: u32) -> u32 {
-    0xFF00_0000 | ((base & 0x00FE_FEFE) + 0x0028_340A) >> 1
+    0xFF00_0000 | u32::midpoint(base & 0x00FE_FEFE, 0x0028_340A)
 }
 
 /// `Biome.BIOME_INFO_NOISE`: 2D simplex, seed `2345`, no offset.
@@ -149,7 +155,7 @@ fn simplex2(xin: f64, yin: f64) -> f64 {
     let x2 = x0 - 1.0 + 2.0 * G2;
     let y2 = y0 - 1.0 + 2.0 * G2;
     let perms = simplex_perms();
-    let permute = |x: i32| perms[(x & 0xFF).wrapping_as::<usize>()] as i32;
+    let permute = |x: i32| i32::from(perms[(x & 0xFF).wrapping_as::<usize>()]);
     let ii = i & 0xFF;
     let jj = j & 0xFF;
     let gi0 = permute(ii + permute(jj)) % 12;
@@ -202,7 +208,9 @@ fn simplex_perms() -> &'static [u8; 256] {
             *p = i.wrapping_as::<u8>();
         }
         for i in 0..256 {
-            let offset = rng.next_int((256 - i).wrapping_as::<i32>()) as usize;
+            let offset = rng
+                .next_int((256 - i).wrapping_as::<i32>())
+                .wrapping_as::<usize>();
             perms.swap(i, offset + i);
         }
         perms

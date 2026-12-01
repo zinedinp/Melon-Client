@@ -6,6 +6,7 @@ use melon_gui::text::font::Font;
 use melon_gui::text::{StyledText, TextStyle, colors};
 use melon_net::play::game::PlayerAction;
 use melon_world::inventory::ClickType;
+use miraculix::cast::Cast;
 
 impl InWorld {
     /// Selects hotbar slot `slot` (`Inventory.setSelectedSlot`) and tells the server.
@@ -39,7 +40,7 @@ impl InWorld {
         let changed: Vec<_> = click
             .changed
             .iter()
-            .map(|&i| (i, &*self.inventory.slots()[i as usize]))
+            .map(|&i| (i, &*self.inventory.slots()[i.wrapping_as::<usize>()]))
             .collect();
         self.joined.session.send_container_click(
             0,

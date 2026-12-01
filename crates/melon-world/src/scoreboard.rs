@@ -12,6 +12,7 @@ pub enum RenderType {
 }
 
 impl RenderType {
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         if id == 1 { Self::Hearts } else { Self::Integer }
     }
@@ -30,11 +31,13 @@ pub enum NumberFormat {
 
 impl NumberFormat {
     /// `StyledFormat.PLAYER_LIST_DEFAULT`: yellow.
+    #[must_use]
     pub fn player_list_default() -> Self {
         Self::colored(TextColor::YELLOW)
     }
 
     /// `StyledFormat.SIDEBAR_DEFAULT`: red.
+    #[must_use]
     pub fn sidebar_default() -> Self {
         Self::colored(TextColor::RED)
     }
@@ -49,6 +52,7 @@ impl NumberFormat {
     }
 
     /// `NumberFormat.format`.
+    #[must_use]
     pub fn format(&self, value: i32) -> Component {
         match self {
             Self::Blank => Component::text(""),
@@ -80,6 +84,7 @@ pub struct Score {
 
 impl Score {
     /// `ReadOnlyScoreInfo.formatValue`.
+    #[must_use]
     pub fn format(&self, default: &NumberFormat) -> Component {
         self.number_format
             .as_ref()
@@ -99,6 +104,7 @@ impl DisplaySlot {
     const COUNT: usize = 3 + TeamColor::COUNT;
 
     /// `DisplaySlot.BY_ID`: out of range is `list`.
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         Self(
             u8::try_from(id)
@@ -121,6 +127,7 @@ pub struct TeamColor(u8);
 impl TeamColor {
     const COUNT: usize = 16;
     /// `TeamColor.BY_ID`: out of range is black.
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         Self(
             u8::try_from(id)
@@ -130,6 +137,7 @@ impl TeamColor {
         )
     }
 
+    #[must_use]
     pub fn named(self) -> TextColor {
         TextColor::NAMED[usize::from(self.0)].1
     }
@@ -146,6 +154,7 @@ pub enum Visibility {
 }
 
 impl Visibility {
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         match id {
             1 => Self::Never,
@@ -167,6 +176,7 @@ pub enum CollisionRule {
 }
 
 /// `EntitySelector.pushableBy`'s team part.
+#[must_use]
 pub fn team_allows_push(
     own: Option<(&str, CollisionRule)>,
     their: Option<(&str, CollisionRule)>,
@@ -187,6 +197,7 @@ pub fn team_allows_push(
 }
 
 impl CollisionRule {
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         match id {
             1 => Self::Never,
@@ -225,15 +236,18 @@ impl Default for TeamLook {
 }
 
 impl TeamLook {
+    #[must_use]
     pub fn friendly_fire(&self) -> bool {
         self.options & 1 != 0
     }
 
+    #[must_use]
     pub fn sees_friendly_invisibles(&self) -> bool {
         self.options & 2 != 0
     }
 
     /// `PlayerTeam.getFormattedName`.
+    #[must_use]
     pub fn format_name(&self, name: Component) -> Component {
         let mut out = Component::text("");
         if let Some(color) = self.color {
@@ -434,23 +448,27 @@ impl Scoreboard {
     }
 
     /// `getDisplayObjective`: the objective `slot` shows, by name.
+    #[must_use]
     pub fn display_objective(&self, slot: DisplaySlot) -> Option<(&str, &Objective)> {
         let name = self.display[usize::from(slot.0)].as_deref()?;
         Some((name, self.objectives.get(name)?))
     }
 
     /// `getPlayerScoreInfo`.
+    #[must_use]
     pub fn score(&self, holder: &str, objective: &str) -> Option<&Score> {
         self.scores.get(holder)?.get(objective)
     }
 
     /// `getPlayersTeam`: the team `holder` is in, by name.
+    #[must_use]
     pub fn team_of(&self, holder: &str) -> Option<(&str, &Team)> {
         let name = self.team_of.get(holder)?;
         Some((name, self.teams.get(name)?))
     }
 
     /// `PlayerTeam.formatNameForTeam`: `name` as `holder`'s team shows it.
+    #[must_use]
     pub fn format_name(&self, holder: &str, name: Component) -> Component {
         match self.team_of(holder) {
             Some((_, team)) => team.look.format_name(name),
@@ -459,6 +477,7 @@ impl Scoreboard {
     }
 
     /// `Entity.belowNameDisplay`.
+    #[must_use]
     pub fn below_name_display(&self, holder: &str) -> Option<Component> {
         let (name, objective) = self.display_objective(DisplaySlot::BELOW_NAME)?;
         let score = self.score(holder, name)?;
@@ -477,6 +496,7 @@ impl Scoreboard {
     }
 
     /// `Hud.extractScoreboardSidebar`'s choice.
+    #[must_use]
     pub fn sidebar_objective(&self, own_name: &str) -> Option<(&str, &Objective)> {
         self.team_of(own_name)
             .and_then(|(_, team)| team.look.color)
@@ -485,6 +505,7 @@ impl Scoreboard {
     }
 
     /// `Hud.displayScoreboardSidebar`'s rows.
+    #[must_use]
     pub fn sidebar_entries(&self, objective: &str) -> Vec<(&str, &Score)> {
         let mut out: Vec<(&str, &Score)> = self
             .scores
@@ -508,6 +529,7 @@ impl Scoreboard {
 }
 
 /// `String.compareToIgnoreCase`: by each char upper- then lower-cased.
+#[must_use]
 pub fn compare_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
     let fold = |c: char| {
         let upper = c.to_uppercase().next().unwrap_or(c);
@@ -623,7 +645,7 @@ mod tests {
         assert!(
             board
                 .teams()
-                .all(|(name, team)| (name == "blue") == !team.members.is_empty())
+                .all(|(name, team)| (name == "blue") != team.members.is_empty())
         );
         board.apply(ScoreUpdate::Team {
             name: "red".into(),

@@ -23,6 +23,7 @@ pub struct LaunchOptions {
 }
 
 /// `--instance <name>`: the instance to play in, if given.
+#[must_use]
 pub fn instance(args: &[String]) -> Option<String> {
     let pos = args.iter().position(|a| a == "--instance")?;
     args.get(pos + 1).cloned()

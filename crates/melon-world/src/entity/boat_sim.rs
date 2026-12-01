@@ -32,6 +32,7 @@ pub struct BoatInput {
 
 impl BoatInput {
     /// `controlBoat`'s paddle state.
+    #[must_use]
     pub fn paddles(self) -> (bool, bool) {
         (
             self.right && !self.left || self.up,

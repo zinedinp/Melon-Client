@@ -30,19 +30,23 @@ pub(crate) fn body_model(angle_radians: f32, height: f32, scale: f32) -> Mat4 {
         * Mat4::from_scale(Vec3::new(scale, 1.0, scale))
 }
 
+#[must_use]
 pub fn sun_model(env: &Environment) -> Mat4 {
     body_model(env.sun_angle, BODY_HEIGHT, SUN_SIZE)
 }
 
+#[must_use]
 pub fn moon_model(env: &Environment) -> Mat4 {
     body_model(env.moon_angle, BODY_HEIGHT, MOON_SIZE)
 }
 
+#[must_use]
 pub fn star_model(env: &Environment) -> Mat4 {
     body_model(env.star_angle, 0.0, 1.0)
 }
 
 /// Camera view with the translation stripped, so the sky sits at infinity.
+#[must_use]
 pub fn rotation_view(view: Mat4) -> Mat4 {
     let mut rotation = view;
     rotation.w_axis.x = 0.0;
@@ -52,6 +56,7 @@ pub fn rotation_view(view: Mat4) -> Mat4 {
 }
 
 /// `SkyRenderer.buildSkyDisc`: a fan of eight triangles around `(0, y, 0)`
+#[must_use]
 pub fn sky_disc(y: f32) -> Vec<WorldVertex> {
     let x = y.signum() * SKY_DISC_RADIUS;
     let ring = |degrees: i32| {
@@ -76,6 +81,7 @@ pub fn sky_disc(y: f32) -> Vec<WorldVertex> {
 /// below, `radius` out; each face both ways round. A pack's
 /// `gbuffers_skybasic` draws the whole sky on it where vanilla leaves
 /// the frame's clear colour.
+#[must_use]
 pub fn horizon(radius: f32) -> Vec<WorldVertex> {
     const SEGMENTS: i32 = 16;
     // The disc's rim: 16 up at its radius.
@@ -106,6 +112,7 @@ pub fn horizon(radius: f32) -> Vec<WorldVertex> {
 }
 
 /// `SkyRenderer.buildSunriseFan`.
+#[must_use]
 pub fn sunrise_fan() -> Vec<WorldVertex> {
     const STEPS: usize = 16;
     let at = |at: [f32; 3], alpha: u8| {
@@ -133,6 +140,7 @@ pub fn sunrise_fan() -> Vec<WorldVertex> {
 }
 
 /// The sunrise fan's place for a sun at `sun_angle` radians.
+#[must_use]
 pub fn sunrise_model(sun_angle: f32, strength: f32) -> Mat4 {
     let flip = if angle::sin(sun_angle) < 0.0 {
         180.0f32
@@ -145,6 +153,7 @@ pub fn sunrise_model(sun_angle: f32, strength: f32) -> Mat4 {
 }
 
 /// `SkyRenderer.buildEndSky`.
+#[must_use]
 pub fn end_sky_box() -> Vec<WorldVertex> {
     const TILES: usize = 16;
     const SHADE: f32 = 40.0 / 255.0;
@@ -179,11 +188,13 @@ pub fn end_sky_box() -> Vec<WorldVertex> {
 }
 
 /// Sun quad in the XZ plane (`SkyRenderer.buildCelestialQuad`).
+#[must_use]
 pub fn sun_quad() -> Vec<WorldVertex> {
     celestial_quad(false, [1.0, 1.0, 1.0])
 }
 
 /// Moon quad, UVs flipped (`SkyRenderer.buildMoonPhases`).
+#[must_use]
 pub fn moon_quad() -> Vec<WorldVertex> {
     celestial_quad(true, [1.0, 1.0, 1.0])
 }
@@ -210,6 +221,7 @@ fn celestial_quad(flip_uv: bool, color: [f32; 3]) -> Vec<WorldVertex> {
 }
 
 /// `SkyRenderer.buildStars`, same count and size range.
+#[must_use]
 pub fn star_quads() -> Vec<WorldVertex> {
     let mut rng = JavaRandom::new(10842);
     let mut out = Vec::with_capacity(STAR_COUNT * 4);
@@ -313,7 +325,7 @@ mod tests {
         let at_dusk = sunrise_model(1.5, 1.0);
         let flat = sunrise_model(1.5, 0.0);
         let tip = Vec3::new(0.0, 120.0, -40.0);
-        assert!(at_dusk.transform_vector3(tip) != flat.transform_vector3(tip));
+        assert_ne!(at_dusk.transform_vector3(tip), flat.transform_vector3(tip));
     }
 
     #[test]

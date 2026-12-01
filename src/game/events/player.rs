@@ -34,21 +34,18 @@ impl InWorld {
         if entity_id != self.joined.session.info.entity_id {
             return;
         }
-        match added {
-            Some((amplifier, duration, flags)) => {
-                if effect == NAUSEA_ID {
-                    self.effects.set_nausea_ticks(duration);
-                }
-                self.mining_effects.set(effect, Some(amplifier));
-                self.status_effects.set(effect, amplifier, duration, flags);
+        if let Some((amplifier, duration, flags)) = added {
+            if effect == NAUSEA_ID {
+                self.effects.set_nausea_ticks(duration);
             }
-            None => {
-                if effect == NAUSEA_ID {
-                    self.effects.set_nausea_ticks(0);
-                }
-                self.mining_effects.set(effect, None);
-                self.status_effects.remove(effect);
+            self.mining_effects.set(effect, Some(amplifier));
+            self.status_effects.set(effect, amplifier, duration, flags);
+        } else {
+            if effect == NAUSEA_ID {
+                self.effects.set_nausea_ticks(0);
             }
+            self.mining_effects.set(effect, None);
+            self.status_effects.remove(effect);
         }
     }
 

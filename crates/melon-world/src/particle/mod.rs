@@ -64,6 +64,7 @@ impl EntityBox {
     }
 
     /// `getEyeY`, as `Entity`'s default eye: 0.85 of the height.
+    #[must_use]
     pub fn eye(&self) -> DVec3 {
         self.pos + DVec3::Y * f64::from(self.height * 0.85)
     }
@@ -137,6 +138,7 @@ impl<'a> World<'a> {
     }
 
     /// `getMaxLocalRawBrightness`.
+    #[must_use]
     pub fn raw_brightness(&self, pos: glam::IVec3) -> u8 {
         let (block, sky) = self.level.light_at(pos.x, pos.y, pos.z);
         let darken = (15.0 - self.sky_light)
@@ -148,6 +150,7 @@ impl<'a> World<'a> {
             .max((i32::from(sky) - darken).clamp(0, 15).wrapping_as::<u8>())
     }
 
+    #[must_use]
     pub fn ctx<'b>(&'b self, looks: &'b Looks) -> TickCtx<'b> {
         TickCtx {
             level: self.level,
@@ -174,6 +177,7 @@ pub struct Spawn {
 }
 
 impl Spawn {
+    #[must_use]
     pub fn new(spec: ParticleSpec, pos: DVec3, aux: DVec3) -> Self {
         Self {
             spec,
@@ -184,11 +188,13 @@ impl Spawn {
         }
     }
 
+    #[must_use]
     pub fn simple(kind: Kind, pos: DVec3, aux: DVec3) -> Self {
         Self::new(ParticleSpec::simple(kind), pos, aux)
     }
 
     /// The packet's `overrideLimiter`.
+    #[must_use]
     pub fn forced(mut self, force: bool) -> Self {
         self.override_limiter |= force;
         self
@@ -241,7 +247,7 @@ impl Default for ParticleEngine {
             status: ParticleStatus::All,
             camera: DVec3::ZERO,
             looks: None,
-            explosions: Default::default(),
+            explosions: server::explosion::ExplosionTracker::default(),
         }
     }
 }
@@ -282,6 +288,7 @@ impl ParticleEngine {
     }
 
     /// How many are alive: drawn, and in all.
+    #[must_use]
     pub fn counts(&self) -> (usize, usize) {
         (self.quads.len(), self.quads.len() + self.hidden.len())
     }
@@ -293,7 +300,7 @@ impl ParticleEngine {
         self.pending.clear();
         self.requests.clear();
         self.spore_blossoms = 0;
-        self.explosions = Default::default();
+        self.explosions = server::explosion::ExplosionTracker::default();
     }
 
     /// `calculateParticleLevel`.
@@ -418,6 +425,7 @@ impl ParticleEngine {
     }
 
     /// The drawn particles.
+    #[must_use]
     pub fn quads(&self) -> &[Particle] {
         &self.quads
     }
@@ -447,14 +455,19 @@ pub enum ParticleStatus {
 
 impl ParticleStatus {
     /// `BY_ID` with `OutOfBoundsStrategy.WRAP`.
+    #[must_use]
     pub fn from_id(id: i64) -> Self {
-        Self::ALL[id.rem_euclid(Self::ALL.len().wrapping_as::<i64>()) as usize]
+        Self::ALL[id
+            .rem_euclid(Self::ALL.len().wrapping_as::<i64>())
+            .wrapping_as::<usize>()]
     }
 
+    #[must_use]
     pub fn id(self) -> u8 {
         self as u8
     }
 
+    #[must_use]
     pub fn caption_key(self) -> &'static str {
         match self {
             Self::All => "options.particles.all",

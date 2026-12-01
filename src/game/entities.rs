@@ -31,6 +31,7 @@ use melon_world::item_model::{HeldUse, StackKey};
 use melon_world::lightmap::{self, LightmapParams};
 use melon_world::player::ArmPoses;
 use melon_world::player::hands::{Hand, ItemUse};
+use miraculix::cast::Cast;
 
 /// A player to draw: the local one in third person, or another.
 pub(super) struct Avatar<'a> {
@@ -216,7 +217,7 @@ impl InWorld {
     /// `LivingEntityRenderState.deathTime` of the local player.
     pub(super) fn own_death_time(&self, partial: f32) -> f32 {
         if self.body.death > 0 {
-            self.body.death as f32 + partial
+            self.body.death.nearest_as::<f32>() + partial
         } else {
             0.0
         }
@@ -228,9 +229,10 @@ impl InWorld {
     /// or display. Cache per entity behind a generation counter, or run per
     /// tick.
     pub fn prepare_entities(&self, renderer: &mut Renderer, assets: &mut WorldResources) {
-        assets
-            .held
-            .animate(renderer, self.clocks.game_time().max(0) as u64);
+        assets.held.animate(
+            renderer,
+            self.clocks.game_time().max(0).wrapping_as::<u64>(),
+        );
         if self.faces_shown() {
             for (id, player) in self.listed_players() {
                 assets.players.request(id, player.textures.as_deref());
@@ -440,7 +442,7 @@ impl InWorld {
                 if let Some(state) = entity.display.as_deref()
                     && !entity.appearance.invisible()
                 {
-                    let tick = entity.age_in_ticks(0.0) as i32;
+                    let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
                     self.entity_meshes.shadows.draw(
                         renderer,
                         shadows,
@@ -674,12 +676,12 @@ impl InWorld {
             return;
         };
         let at = entity.pos(partial);
-        if at.distance_squared(camera) as f32 >= (state.view_range * 64.0).powi(2) {
+        if at.distance_squared(camera).nearest_as::<f32>() >= (state.view_range * 64.0).powi(2) {
             return;
         }
         let origin = at.floor().as_ivec3();
         let feet = at.as_vec3();
-        let tick = entity.age_in_ticks(0.0) as i32;
+        let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
         let facing = display::orientation(
             state.billboard,
             (entity.yaw_degrees(partial), entity.pitch_degrees(partial)),
@@ -797,7 +799,7 @@ impl InWorld {
         } else {
             0.4375
         };
-        let turn = (entity.frame_turn % 8) as f32 * 45.0;
+        let turn = (entity.frame_turn % 8).nearest_as::<f32>() * 45.0;
         let at = base
             * Mat4::from_translation(Vec3::new(0.0, 0.0, depth))
             * Mat4::rot_z_deg(turn)
@@ -840,7 +842,9 @@ impl InWorld {
             .team_of(holder)
             .and_then(|(_, team)| team.look.color)
             .map_or([255, 255, 255], |c| {
-                c.named().rgb().map(|v| (v * 255.0).round() as u8)
+                c.named()
+                    .rgb()
+                    .map(|v| (v * 255.0).round().saturating_as::<u8>())
             });
         Some(color)
     }
@@ -918,7 +922,10 @@ impl InWorld {
         if !spectator && self.effects.on_fire() {
             let (min, max) = self.player.render_bounds();
             let burning = super::flames::Burning {
-                size: ((max.x - min.x) as f32, (max.y - min.y) as f32),
+                size: (
+                    (max.x - min.x).nearest_as::<f32>(),
+                    (max.y - min.y).nearest_as::<f32>(),
+                ),
                 feet: from_block(at, origin),
                 origin,
                 camera_yaw: frame.angles.0,
@@ -950,7 +957,7 @@ impl InWorld {
                 OWN,
                 feet,
                 (
-                    melon_world::shadow::PLAYER_RADIUS * self.player.scale() as f32,
+                    melon_world::shadow::PLAYER_RADIUS * self.player.scale().nearest_as::<f32>(),
                     1.0,
                 ),
                 out,
@@ -1156,7 +1163,11 @@ fn shown_block(entity: &ClientEntity) -> Option<u16> {
 /// Where its biome tint is read, stable within a tick so the mesh isn't rebuilt.
 fn block_at(entity: &ClientEntity) -> [i32; 3] {
     let at = entity.tick_pos().floor();
-    [at.x as i32, at.y as i32, at.z as i32]
+    [
+        at.x.saturating_as::<i32>(),
+        at.y.saturating_as::<i32>(),
+        at.z.saturating_as::<i32>(),
+    ]
 }
 
 /// The draws an entity added: a shader pack knows them by its type
@@ -1253,7 +1264,7 @@ fn submit_minecart_block(
     let root = mobs::root(entity, &input, partial);
     let tnt = entity.ty.resource_name == "tnt_minecart";
     let fuse = if entity.fuse_ticks > -1 {
-        entity.fuse_ticks as f32 - partial + 1.0
+        entity.fuse_ticks.nearest_as::<f32>() - partial + 1.0
     } else {
         -1.0
     };

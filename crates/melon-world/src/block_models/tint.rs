@@ -39,12 +39,12 @@ pub(super) fn bake_tint(
         ) => ([1.0; 3], TintKind::Foliage),
         ("leaf_litter", _) => ([1.0; 3], TintKind::DryFoliage),
         ("water" | "bubble_column" | "water_cauldron", _) => ([1.0; 3], TintKind::Water),
-        ("spruce_leaves", _) => (rgb(0x619961), TintKind::None),
-        ("birch_leaves", _) => (rgb(0x80A755), TintKind::None),
-        ("lily_pad", _) => (rgb(0x208030), TintKind::None),
-        ("redstone_wire", _) => (rgb(0xFF0000), TintKind::None),
-        ("attached_melon_stem" | "attached_pumpkin_stem", _) => (rgb(0xE0C71C), TintKind::None),
-        ("melon_stem" | "pumpkin_stem", _) => (rgb(0xE0C71C), TintKind::None),
+        ("spruce_leaves", _) => (rgb(0x0061_9961), TintKind::None),
+        ("birch_leaves", _) => (rgb(0x0080_A755), TintKind::None),
+        ("lily_pad", _) => (rgb(0x0020_8030), TintKind::None),
+        ("redstone_wire", _) => (rgb(0x00FF_0000), TintKind::None),
+        ("attached_melon_stem" | "attached_pumpkin_stem", _) => (rgb(0x00E0_C71C), TintKind::None),
+        ("melon_stem" | "pumpkin_stem", _) => (rgb(0x00E0_C71C), TintKind::None),
         _ => ([1.0; 3], TintKind::None),
     }
 }

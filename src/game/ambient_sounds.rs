@@ -7,6 +7,7 @@ use super::controls::WorldContext;
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
 use melon_world::physics::eye_in_water;
+use miraculix::cast::Cast;
 
 /// `UnderwaterAmbientSoundHandler`'s chances per tick.
 const ULTRA_RARE: f32 = 1.0e-4;
@@ -53,7 +54,7 @@ fn mood_step(moodiness: &mut f32, tick_delay: i32, sky: u8, block: u8) -> bool {
     if sky > 0 {
         *moodiness -= f32::from(sky) / 15.0 * SKY_MOOD_RECOVERY_RATE;
     } else {
-        *moodiness -= (f32::from(block) - 1.0) / tick_delay as f32;
+        *moodiness -= (f32::from(block) - 1.0) / tick_delay.nearest_as::<f32>();
     }
     if *moodiness >= 1.0 {
         *moodiness = 0.0;
@@ -125,7 +126,7 @@ impl InWorld {
                 let eye_y = self.player.tick_eye().y;
                 let mut offset = || f64::from(random.random_range(0..span) - extent);
                 let sample = [feet.x + offset(), eye_y + offset(), feet.z + offset()]
-                    .map(|c| c.floor() as i32);
+                    .map(|c| c.floor().saturating_as::<i32>());
                 let (block, sky) = self.level.light_at(sample[0], sample[1], sample[2]);
                 if mood_step(&mut moodiness, mood.tick_delay, sky, block) {
                     // From past the sampled block, along the line to it.
@@ -213,7 +214,9 @@ impl InWorld {
         }
         let camera = self.player.tick_eye().floor().as_ivec3();
         let diameter = 2 * radius + 1;
-        let drops = ((0.225 * (diameter * diameter) as f32 * rain * rain) as i32).max(0);
+        let drops = ((0.225 * (diameter * diameter).nearest_as::<f32>() * rain * rain)
+            .saturating_as::<i32>())
+        .max(0);
         let mut random = rand::rng();
         let mut spot = None;
         for _ in 0..drops {

@@ -38,22 +38,21 @@ impl FlameMeshes {
         if layers == 0 {
             return;
         }
-        let mesh = match self.by_layers.get(&layers) {
-            Some(&mesh) => mesh,
-            None => {
-                let [Some(first), Some(second)] = flame::SPRITES.map(|id| assets.models.sprite(id))
-                else {
+        let mesh = if let Some(&mesh) = self.by_layers.get(&layers) {
+            mesh
+        } else {
+            let [Some(first), Some(second)] = flame::SPRITES.map(|id| assets.models.sprite(id))
+            else {
+                return;
+            };
+            match renderer.upload_mesh(&flame::vertices(layers, [first, second])) {
+                Ok(mesh) => {
+                    self.by_layers.insert(layers, mesh);
+                    mesh
+                }
+                Err(e) => {
+                    melon_base::warn!("Fire mesh failed: {e:#}");
                     return;
-                };
-                match renderer.upload_mesh(&flame::vertices(layers, [first, second])) {
-                    Ok(mesh) => {
-                        self.by_layers.insert(layers, mesh);
-                        mesh
-                    }
-                    Err(e) => {
-                        melon_base::warn!("Fire mesh failed: {e:#}");
-                        return;
-                    }
                 }
             }
         };

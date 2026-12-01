@@ -11,6 +11,7 @@ use melon_world::level::Level;
 use melon_world::pick;
 use melon_world::player::PlayerState;
 use melon_world::projection::world_projection;
+use miraculix::cast::Cast;
 
 /// `Camera.getMaxZoom`'s starting distance behind or in front of the head.
 const THIRD_PERSON_DISTANCE: f32 = 4.0;
@@ -55,6 +56,7 @@ pub struct Camera {
 
 impl Camera {
     /// A camera at `position` looking `look`'s way.
+    #[must_use]
     pub fn new(position: DVec3, look: Look, fov: f32, far: f32) -> Self {
         let orientation = Orientation::new(look);
         Self {
@@ -69,6 +71,7 @@ impl Camera {
 
     /// `Camera.alignWithEntity`: at the eye, or pulled back along (or
     /// against) the look by `getMaxZoom`, as far as the blocks allow.
+    #[must_use]
     pub fn follow(
         player: &PlayerState,
         level: &Level,
@@ -94,37 +97,44 @@ impl Camera {
 
     /// `Camera.move`'s offset: `forwards`, `up` and `right` along the
     /// camera's own axes.
+    #[must_use]
     pub fn offset(&self, forwards: f32, up: f32, right: f32) -> DVec3 {
         euler::transform(self.orientation.rotation, Vec3::new(right, up, -forwards)).as_dvec3()
     }
 
     /// `point` relative to the camera, in the floats the GPU takes.
     #[inline]
+    #[must_use]
     pub fn relative(&self, point: DVec3) -> Vec3 {
         (point - self.position).as_vec3()
     }
 
     /// Where the camera looks, in world space (`Camera.forwards`).
+    #[must_use]
     pub fn forward(&self) -> Vec3 {
         self.orientation.forwards
     }
 
     /// The camera's up, in world space.
+    #[must_use]
     pub fn up(&self) -> Vec3 {
         self.orientation.up
     }
 
     /// The camera's left, in world space.
+    #[must_use]
     pub fn left(&self) -> Vec3 {
         self.orientation.left
     }
 
     /// `Camera.yRot` and `xRot`, as vanilla's billboards turn to them.
+    #[must_use]
     pub fn look(&self) -> Look {
         self.orientation.look
     }
 
     /// `Camera.getNearPlane`.
+    #[must_use]
     pub fn near_plane(&self, aspect: f32) -> [Vec3; 5] {
         let near = melon_world::projection::WORLD_Z_NEAR;
         let half_height = (self.fov.to_radians() / 2.0).tan() * near;
@@ -142,11 +152,13 @@ impl Camera {
 
     /// The view volume for a framebuffer of this `aspect`, relative to [`Self::position`]
     /// (`Frustum.prepare`).
+    #[must_use]
     pub fn frustum(&self, aspect: f32) -> Frustum {
         self.frustum_with_fov(aspect, self.fov)
     }
 
     /// [`Self::frustum`] for another field of view.
+    #[must_use]
     pub fn frustum_with_fov(&self, aspect: f32, fov: f32) -> Frustum {
         Frustum::from_view_projection(
             world_projection(fov, aspect, self.far) * self.bob * self.view,
@@ -166,14 +178,14 @@ pub fn max_zoom(
     let mut distance = distance;
     for corner in 0..8 {
         let offset = Vec3::new(
-            ((corner & 1) * 2 - 1) as f32,
-            (((corner >> 1) & 1) * 2 - 1) as f32,
-            (((corner >> 2) & 1) * 2 - 1) as f32,
+            ((corner & 1) * 2 - 1).nearest_as::<f32>(),
+            (((corner >> 1) & 1) * 2 - 1).nearest_as::<f32>(),
+            (((corner >> 2) & 1) * 2 - 1).nearest_as::<f32>(),
         ) * 0.1;
         let from = eye + offset.as_dvec3();
         let to = from + forward.as_dvec3() * f64::from(-distance);
         if let Some(hit) = clip(from, to) {
-            let squared = hit.distance_squared(eye) as f32;
+            let squared = hit.distance_squared(eye).nearest_as::<f32>();
             if squared < distance * distance {
                 distance = squared.sqrt();
             }
@@ -215,7 +227,7 @@ impl InWorld {
         let mut modifier = self.player.fov_modifier();
         if let Some(using) = self.hands.using {
             if using.item_use.animation == melon_world::player::hands::UseAnimation::Bow {
-                let used = (using.item_use.duration - using.remaining) as f32;
+                let used = (using.item_use.duration - using.remaining).nearest_as::<f32>();
                 let scale = (used / 20.0).min(1.0);
                 modifier *= 1.0 - scale * scale * 0.15;
             } else if self.camera_mode == CameraMode::FirstPerson
@@ -240,12 +252,12 @@ impl InWorld {
     pub(super) fn hurt_bob(&self, strength: f32, partial: f32) -> Mat4 {
         let mut bob = Mat4::IDENTITY;
         if self.status.health <= 0.0 {
-            let duration = (self.body.death as f32 + partial).min(20.0);
+            let duration = (self.body.death.nearest_as::<f32>() + partial).min(20.0);
             bob *= Mat4::rot_z_deg(40.0 - 8000.0 / (duration + 200.0));
         }
-        let hurt = self.body.hurt as f32 - partial;
+        let hurt = self.body.hurt.nearest_as::<f32>() - partial;
         if hurt >= 0.0 {
-            let hurt = hurt / melon_world::entity::tracker::HURT_DURATION as f32;
+            let hurt = hurt / melon_world::entity::tracker::HURT_DURATION.nearest_as::<f32>();
             let hurt = angle::sin(hurt * hurt * hurt * hurt * melon_core::math::angle::PI);
             let direction = self.body.hurt_dir;
             bob *= Mat4::rot_y_deg(-direction)
@@ -257,12 +269,14 @@ impl InWorld {
 }
 
 /// `Camera.modifyFovBasedOnDeathOrFluid`.
+#[must_use]
 pub fn dying_fov(fov: f32, death_time: f32) -> f32 {
     let duration = death_time.min(20.0);
     fov / ((1.0 - 500.0 / (duration + 500.0)) * 2.0 + 1.0)
 }
 
 /// `GameRenderer.getDepthFar`.
+#[must_use]
 pub fn far_plane(render_distance: u8) -> f32 {
     (f32::from(render_distance) * 16.0 * 4.0).max(256.0)
 }
@@ -293,7 +307,7 @@ mod tests {
         let eye = player.camera_eye();
         assert_eq!(eye.x, 1_000_000.005);
         // f32 can't hold this: the old eye snapped to a 16th of a block.
-        assert_eq!(eye.x as f32 as f64, 1_000_000.0);
+        assert_eq!(f64::from(eye.x.nearest_as::<f32>()), 1_000_000.0);
 
         let camera = Camera::new(eye, Look::new(-90.0, 0.0), 70.0, 256.0);
         let ahead = eye + DVec3::new(2.0, 0.0, 0.0);

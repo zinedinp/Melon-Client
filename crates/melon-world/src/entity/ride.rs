@@ -55,6 +55,7 @@ impl Controls {
     };
 
     /// `input` with what has no effect taken out.
+    #[must_use]
     pub fn filter(self, input: MoveInput) -> MoveInput {
         let forward = match input.forward {
             f if f > 0.0 && !self.forward => 0.0,
@@ -76,6 +77,7 @@ impl Controls {
     }
 
     /// Whether any key moves the vehicle.
+    #[must_use]
     pub fn moves(self) -> bool {
         self.forward || self.back || self.left || self.right || self.jump
     }
@@ -83,6 +85,7 @@ impl Controls {
 
 impl Steering {
     /// The keys that count under this steering.
+    #[must_use]
     pub fn controls(self) -> Controls {
         match self {
             Self::Carried | Self::Stick => Controls::NONE,
@@ -99,6 +102,7 @@ impl Steering {
     }
 
     /// Jumping is a charge (`PlayerRideableJumping`).
+    #[must_use]
     pub fn charges_jump(self) -> bool {
         self == Self::Horse
     }
@@ -114,6 +118,7 @@ pub struct JumpCharge {
 
 impl JumpCharge {
     /// How full the jump bar is, 0 to 1 (`getJumpRidingScale`).
+    #[must_use]
     pub fn scale(&self) -> f32 {
         self.scale
     }
@@ -175,6 +180,7 @@ impl Gear<'_> {
 }
 
 /// How `kind` takes its first passenger, by `getControllingPassenger`.
+#[must_use]
 pub fn steering(kind: EntityKind, ty: &EntityType, gear: Gear) -> Steering {
     if ty.boat.is_some() {
         return if gear.rider_is_player {
@@ -216,6 +222,7 @@ pub struct Rider<'a> {
 }
 
 /// `Vec3.yRot` by `-yaw`.
+#[must_use]
 pub fn turned(point: DVec3, yaw: f32) -> DVec3 {
     let angle = -f64::from(yaw).to_radians();
     let (sin, cos) = angle.sin_cos();
@@ -227,6 +234,7 @@ pub fn turned(point: DVec3, yaw: f32) -> DVec3 {
 }
 
 /// `Entity.getPassengerAttachmentPoint`: where passenger `index` of `count`
+#[must_use]
 pub fn seat(vehicle: Vehicle, index: usize, count: usize, rider: Rider) -> DVec3 {
     let scale = f64::from(vehicle.scale);
     if let Some(boat) = &vehicle.ty.boat {
@@ -285,7 +293,7 @@ pub(crate) fn rider_feet(vehicle_pos: DVec3, seat: DVec3, rider: &EntityType) ->
 mod tests {
     use super::*;
 
-    fn gear<'a>(saddled: bool, hand: &'a ItemStack) -> Gear<'a> {
+    fn gear(saddled: bool, hand: &ItemStack) -> Gear<'_> {
         Gear {
             saddled,
             harnessed: false,

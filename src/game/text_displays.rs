@@ -19,6 +19,7 @@ use melon_world::entity::display::{
 use melon_world::entity::kind::EntityKind;
 use melon_world::lightmap::LightmapParams;
 use melon_world::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// Blocks a pixel of text covers (`scale(-0.025)`).
 const PIXEL: f32 = 0.025;
@@ -83,10 +84,14 @@ fn build(
     if full.is_empty() {
         return Built::default();
     }
-    let lines = text::wrap(painter.font, &full, state.line_width.max(1) as f32);
+    let lines = text::wrap(
+        painter.font,
+        &full,
+        state.line_width.max(1).nearest_as::<f32>(),
+    );
     let widths: Vec<f32> = lines.iter().map(|l| text::width(painter.font, l)).collect();
     let box_w = widths.iter().copied().fold(0.0_f32, f32::max);
-    let box_h = lines.len() as f32 * 10.0 - 1.0;
+    let box_h = lines.len().nearest_as::<f32>() * 10.0 - 1.0;
     let background = if state.flags & FLAG_DEFAULT_BACKGROUND != 0 {
         DEFAULT_BACKGROUND
     } else {
@@ -129,7 +134,7 @@ fn build(
                 &paint,
                 line,
                 1.0 - box_w / 2.0 + x,
-                -box_h + 10.0 * i as f32,
+                -box_h + 10.0 * i.nearest_as::<f32>(),
             );
         }
         list
@@ -152,15 +157,14 @@ fn build(
     for call in &list.calls {
         let from = (call.first / 6 * 4) as usize;
         let quads = &list.vertices[from..from + (call.count / 6 * 4) as usize];
-        let at = match parts[text_from..]
+        let at = if let Some(i) = parts[text_from..]
             .iter()
             .position(|(texture, _, _)| *texture == call.texture)
         {
-            Some(i) => text_from + i,
-            None => {
-                parts.push((call.texture, Vec::new(), opacity == u8::MAX));
-                parts.len() - 1
-            }
+            text_from + i
+        } else {
+            parts.push((call.texture, Vec::new(), opacity == u8::MAX));
+            parts.len() - 1
         };
         for quad in quads.as_chunks::<4>().0 {
             let is_shadow = match &mut next_plain {
@@ -230,7 +234,7 @@ impl InWorld {
             if state.flags & FLAG_SEE_THROUGH != 0 {
                 continue;
             }
-            let style = state.style(entity.age_in_ticks(0.0) as i32, partial);
+            let style = state.style(entity.age_in_ticks(0.0).saturating_as::<i32>(), partial);
             if let Some(kept) = self.entity_meshes.text_displays.kept.get_mut(&entity.id)
                 && kept.revision == state.revision
                 && kept.style == style
@@ -242,7 +246,7 @@ impl InWorld {
                 TextDisplayMeshes::free(renderer, old);
             }
             let mut parts = Vec::new();
-            let built = build(state, painter, lang, entity.id as u64, style);
+            let built = build(state, painter, lang, entity.id.wrapping_as::<u64>(), style);
             if melon_core::probe::enabled() {
                 melon_core::probe::note("text_display", format!("#{} built", entity.id), || {
                     let styled = StyledText::from_component(&state.text, lang);
@@ -344,10 +348,9 @@ impl InWorld {
                     format!("#{} {outcome}", entity.id),
                     || {
                         let feet = entity.pos(partial).as_vec3();
-                        let transform = entity
-                            .display
-                            .as_deref()
-                            .map(|s| s.transform(entity.age_in_ticks(0.0) as i32, partial));
+                        let transform = entity.display.as_deref().map(|s| {
+                            s.transform(entity.age_in_ticks(0.0).saturating_as::<i32>(), partial)
+                        });
                         format!(
                             "pos={feet:?} dist={:.1} translation={:?} scale={:?}",
                             (feet - camera).length(),
@@ -377,7 +380,7 @@ impl InWorld {
                 continue;
             }
             let origin: IVec3 = feet.floor().as_ivec3();
-            let tick = entity.age_in_ticks(0.0) as i32;
+            let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
             let facing = display::orientation(
                 state.billboard,
                 (entity.yaw_degrees(partial), entity.pitch_degrees(partial)),

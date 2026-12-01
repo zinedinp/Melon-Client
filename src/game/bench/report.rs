@@ -10,6 +10,7 @@ use super::Phase;
 use super::nvml::GpuSample;
 use crate::game::subsystems::{Rates, Snapshot};
 use melon_render::PassStats;
+use miraculix::cast::Cast;
 
 /// A change smaller than this share is noise, in the comparison.
 pub const TOLERANCE: f64 = 0.10;
@@ -69,6 +70,7 @@ pub struct Recorder {
 }
 
 /// The process's resident memory in bytes.
+#[must_use]
 pub fn resident_bytes() -> u64 {
     melon_base::platform::resident_set_bytes().unwrap_or(0)
 }
@@ -81,10 +83,12 @@ pub fn distribution(values: &[f32]) -> Value {
     let mut sorted: Vec<f64> = values.iter().map(|&v| f64::from(v)).collect();
     sorted.sort_by(f64::total_cmp);
     let at = |p: f64| {
-        let index = ((sorted.len() - 1) as f64 * p).round() as usize;
+        let index = ((sorted.len() - 1).nearest_as::<f64>() * p)
+            .round()
+            .saturating_as::<usize>();
         sorted[index]
     };
-    let mean = sorted.iter().sum::<f64>() / sorted.len() as f64;
+    let mean = sorted.iter().sum::<f64>() / sorted.len().nearest_as::<f64>();
     json!({
         "mean": round(mean),
         "p50": round(at(0.50)),
@@ -111,7 +115,10 @@ fn mean_by_name<'a>(rows: impl Iterator<Item = &'a [(&'static str, f32)]>) -> Va
     }
     let mut out = Map::new();
     for (name, (sum, _)) in sums {
-        out.insert(name.to_owned(), json!(round(sum / frames.max(1) as f64)));
+        out.insert(
+            name.to_owned(),
+            json!(round(sum / f64::from(frames.max(1)))),
+        );
     }
     Value::Object(out)
 }
@@ -138,17 +145,18 @@ fn shading(frames: &[FrameSample], resolution: (u32, u32)) -> Value {
             all
         });
     // Only some frames are counted.
-    let frames = frames
+    let frames = (frames
         .iter()
         .filter(|f| !f.shading.is_empty())
         .count()
-        .max(1) as f64;
+        .max(1))
+    .nearest_as::<f64>();
     let pixels = (f64::from(resolution.0) * f64::from(resolution.1)).max(1.0);
     let entry = |stats: PassStats| {
-        let fragments = stats.fragments as f64 / frames;
+        let fragments = stats.fragments.nearest_as::<f64>() / frames;
         json!({
-            "vertices": round(stats.vertices as f64 / frames),
-            "primitives": round(stats.primitives as f64 / frames),
+            "vertices": round(stats.vertices.nearest_as::<f64>() / frames),
+            "primitives": round(stats.primitives.nearest_as::<f64>() / frames),
             "fragments": round(fragments),
             "overdraw": round(fragments / pixels),
         })
@@ -168,7 +176,7 @@ fn nvml(samples: &[GpuSample]) -> Value {
         return Value::Null;
     }
     let mean = |value: fn(&GpuSample) -> f64| {
-        round(samples.iter().map(value).sum::<f64>() / samples.len() as f64)
+        round(samples.iter().map(value).sum::<f64>() / samples.len().nearest_as::<f64>())
     };
     json!({
         "samples": samples.len(),
@@ -178,12 +186,13 @@ fn nvml(samples: &[GpuSample]) -> Value {
         "memory_mhz": mean(|s| f64::from(s.memory_mhz)),
         "power_w": mean(|s| f64::from(s.power_mw) / 1000.0),
         "vram_used_mib": round(
-            samples.iter().map(|s| s.vram_used).max().unwrap_or(0) as f64 / (1024.0 * 1024.0)
+            samples.iter().map(|s| s.vram_used).max().unwrap_or(0).nearest_as::<f64>() / (1024.0 * 1024.0)
         ),
     })
 }
 
 impl Recorder {
+    #[must_use]
     pub fn new(setup: Setup) -> Self {
         Self {
             setup,
@@ -192,6 +201,7 @@ impl Recorder {
     }
 
     /// The framebuffer size the summary states.
+    #[must_use]
     pub fn resolution(&self) -> (u32, u32) {
         self.setup.resolution
     }
@@ -257,6 +267,7 @@ impl Recorder {
     }
 
     /// The summary of every phase, as written to the JSON file.
+    #[must_use]
     pub fn summary(&self) -> Value {
         let mut phases = Map::new();
         for record in &self.phases {
@@ -267,11 +278,21 @@ impl Recorder {
             let cpu_ms: Vec<f32> = frames.iter().map(|f| f.cpu_ms).collect();
             let gpu_ms: Vec<f32> = frames.iter().map(|f| f.gpu_ms).collect();
             let mean_of = |values: &[f32]| {
-                values.iter().map(|&v| f64::from(v)).sum::<f64>() / values.len().max(1) as f64
+                values.iter().map(|&v| f64::from(v)).sum::<f64>()
+                    / values.len().max(1).nearest_as::<f64>()
             };
-            let draws: Vec<f32> = frames.iter().map(|f| f.terrain_draws as f32).collect();
-            let sections: Vec<f32> = frames.iter().map(|f| f.sections_drawn as f32).collect();
-            let entities: Vec<f32> = frames.iter().map(|f| f.entities as f32).collect();
+            let draws: Vec<f32> = frames
+                .iter()
+                .map(|f| f.terrain_draws.nearest_as::<f32>())
+                .collect();
+            let sections: Vec<f32> = frames
+                .iter()
+                .map(|f| f.sections_drawn.nearest_as::<f32>())
+                .collect();
+            let entities: Vec<f32> = frames
+                .iter()
+                .map(|f| f.entities.nearest_as::<f32>())
+                .collect();
             let waited: Vec<f32> = frames
                 .iter()
                 .map(|f| {
@@ -299,7 +320,7 @@ impl Recorder {
                 Value::Null
             } else {
                 json!(round(
-                    record.mspt.iter().sum::<f64>() / record.mspt.len() as f64
+                    record.mspt.iter().sum::<f64>() / record.mspt.len().nearest_as::<f64>()
                 ))
             };
             phases.insert(
@@ -307,7 +328,7 @@ impl Recorder {
                 json!({
                     "seconds": round(rates.seconds),
                     "frames": frames.len(),
-                    "fps": round(frames.len() as f64 / rates.seconds),
+                    "fps": round(frames.len().nearest_as::<f64>() / rates.seconds),
                     "frame_ms": distribution(&frame_ms),
                     "cpu_ms": distribution(&cpu_ms),
                     "gpu_ms": distribution(&gpu_ms),
@@ -337,9 +358,9 @@ impl Recorder {
                     "server_mspt": mspt,
                     "threads": threads,
                     "main_on_core": main_on_core,
-                    "rss_mib": round(record.rss_max as f64 / (1024.0 * 1024.0)),
-                    "mesh_mib": round(record.mesh_memory_max as f64 / (1024.0 * 1024.0)),
-                    "mesh_allocated_mib": round(record.mesh_allocated_max as f64 / (1024.0 * 1024.0)),
+                    "rss_mib": round(record.rss_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
+                    "mesh_mib": round(record.mesh_memory_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
+                    "mesh_allocated_mib": round(record.mesh_allocated_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
                 }),
             );
         }
@@ -358,6 +379,7 @@ impl Recorder {
     }
 
     /// One row per frame.
+    #[must_use]
     pub fn csv(&self) -> String {
         let mut cpu_names: Vec<&str> = Vec::new();
         let mut gpu_names: Vec<&str> = Vec::new();
@@ -394,7 +416,7 @@ impl Recorder {
                     frame.sections_drawn,
                 );
                 for (names, values) in [(&cpu_names, &frame.cpu), (&gpu_names, &frame.gpu)] {
-                    for name in names.iter() {
+                    for name in names {
                         out.push(',');
                         let sum: f32 = values
                             .iter()
@@ -427,6 +449,7 @@ impl Recorder {
 }
 
 /// The summary as a short table, one row per phase.
+#[must_use]
 pub fn table(summary: &Value) -> String {
     let mut out = String::from(
         "phase   sec    fps     frame ms (mean/p99)   cpu ms  gpu ms  ch/s   KiB/s  mspt   main on core\n",
@@ -528,6 +551,7 @@ fn more_is_better(path: &str) -> Option<bool> {
 }
 
 /// The comparison of `new` with `old`.
+#[must_use]
 pub fn compare(old: &Value, new: &Value) -> String {
     let mut before = BTreeMap::new();
     let mut after = BTreeMap::new();
@@ -589,7 +613,9 @@ mod tests {
 
     #[test]
     fn percentiles_of_a_known_spread() {
-        let values: Vec<f32> = (1..=100).map(|v| v as f32).collect();
+        let values: Vec<f32> = (1..=100)
+            .map(miraculix::cast::Cast::nearest_as::<f32>)
+            .collect();
         let d = distribution(&values);
         assert_eq!(d["p50"], json!(51.0));
         assert_eq!(d["p99"], json!(99.0));

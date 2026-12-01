@@ -8,6 +8,7 @@ use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
 use melon_world::inventory::OpenContainer;
 use melon_world::inventory::merchant::{self, Offer};
+use miraculix::cast::Cast;
 
 const ROWS: usize = 7;
 /// A trade button: where the first is, its size and the pitch.
@@ -73,23 +74,23 @@ fn can_scroll(count: usize) -> bool {
 
 /// `scrollOff` that puts the thumb at `y` (the mouse), `mouseDragged`.
 fn scroll_for(y: f32, top: f32, count: usize) -> usize {
-    let max = count.saturating_sub(ROWS) as f32;
-    let scrolling = (y - top - 13.5) / (BAR_HEIGHT as f32 - THUMB) * max + 0.5;
-    scrolling.clamp(0.0, max) as usize
+    let max = count.saturating_sub(ROWS).nearest_as::<f32>();
+    let scrolling = (y - top - 13.5) / (BAR_HEIGHT.nearest_as::<f32>() - THUMB) * max + 0.5;
+    scrolling.clamp(0.0, max).saturating_as::<usize>()
 }
 
 /// The thumb's offset below the track's top for the scroll position.
 fn thumb_offset(count: usize, scroll_off: usize) -> Option<i32> {
-    let steps = (count + 1).saturating_sub(ROWS) as i32;
+    let steps = (count + 1).saturating_sub(ROWS).wrapping_as::<i32>();
     if steps <= 1 {
         return None;
     }
-    let left_over = BAR_HEIGHT - (THUMB as i32 + (steps - 1) * BAR_HEIGHT / steps);
+    let left_over = BAR_HEIGHT - (THUMB.saturating_as::<i32>() + (steps - 1) * BAR_HEIGHT / steps);
     let step_height = 1 + left_over / steps + BAR_HEIGHT / steps;
-    Some(if scroll_off as i32 == steps - 1 {
+    Some(if scroll_off.wrapping_as::<i32>() == steps - 1 {
         113
     } else {
-        113.min(scroll_off as i32 * step_height)
+        113.min(scroll_off.wrapping_as::<i32>() * step_height)
     })
 }
 
@@ -118,7 +119,7 @@ impl MerchantScreen {
 
     /// The row of trade `row` (0-6) on screen: where its button is.
     fn button_y(row: usize) -> f32 {
-        BUTTON_Y + row as f32 * BUTTON.1
+        BUTTON_Y + row.nearest_as::<f32>() * BUTTON.1
     }
 
     fn row_at(frame: Frame, count: usize) -> Option<usize> {
@@ -145,7 +146,13 @@ impl MenuScreen for MerchantScreen {
         let sprites = draw.sprites.merchant;
         match thumb_offset(list.len(), self.scroll_off) {
             Some(offset) => {
-                draw.sprite(&sprites.scroller, BAR_X, BAR_Y + offset as f32, 6.0, THUMB)
+                draw.sprite(
+                    &sprites.scroller,
+                    BAR_X,
+                    BAR_Y + offset.nearest_as::<f32>(),
+                    6.0,
+                    THUMB,
+                );
             }
             None => draw.sprite(&sprites.scroller_disabled, BAR_X, BAR_Y, 6.0, THUMB),
         }
@@ -270,14 +277,20 @@ impl MenuScreen for MerchantScreen {
         let count = offers(menu).len();
         if can_scroll(count) {
             let (mx, my) = frame.local();
-            if mx > BAR_X && mx < BAR_X + 6.0 && my > BAR_Y && my <= BAR_Y + BAR_HEIGHT as f32 + 1.0
+            if mx > BAR_X
+                && mx < BAR_X + 6.0
+                && my > BAR_Y
+                && my <= BAR_Y + BAR_HEIGHT.nearest_as::<f32>() + 1.0
             {
                 self.dragging = true;
             }
         }
         let row = Self::row_at(frame, count)?;
         self.selected = row + self.scroll_off;
-        Some(OverlayAction::SelectTrade(self.selected as i32).with_sound(crate::overlay::CLICK))
+        Some(
+            OverlayAction::SelectTrade(self.selected.wrapping_as::<i32>())
+                .with_sound(crate::overlay::CLICK),
+        )
     }
 
     fn drag(&mut self, frame: Frame, ctx: &mut OverlayContext) {
@@ -296,8 +309,10 @@ impl MenuScreen for MerchantScreen {
         if let Some(menu) = ctx.container.as_deref() {
             let count = offers(menu).len();
             if can_scroll(count) {
-                let max = (count - ROWS) as f32;
-                self.scroll_off = (self.scroll_off as f32 - lines).clamp(0.0, max) as usize;
+                let max = (count - ROWS).nearest_as::<f32>();
+                self.scroll_off = (self.scroll_off.nearest_as::<f32>() - lines)
+                    .clamp(0.0, max)
+                    .saturating_as::<usize>();
             }
         }
         true
@@ -320,24 +335,30 @@ impl MerchantScreen {
         if xp < min || !merchant::can_level_up(level) {
             return;
         }
-        let multiplier = 102.0 / (merchant::max_xp(level) - min) as f32;
-        let width = ((multiplier * (xp - min) as f32).floor() as i32).min(102);
+        let multiplier = 102.0 / (merchant::max_xp(level) - min).nearest_as::<f32>();
+        let width = ((multiplier * (xp - min).nearest_as::<f32>())
+            .floor()
+            .saturating_as::<i32>())
+        .min(102);
         draw.sprite_part(
             &sprites.xp_current,
             [102.0, 5.0],
             [0.0, 0.0],
             (136.0, 16.0),
-            (width as f32, 5.0),
+            (width.nearest_as::<f32>(), 5.0),
         );
         let future = self.future_xp(draw.menu);
         if future > 0 {
-            let future_width = ((future as f32 * multiplier).floor() as i32).min(102 - width);
+            let future_width = ((future.nearest_as::<f32>() * multiplier)
+                .floor()
+                .saturating_as::<i32>())
+            .min(102 - width);
             draw.sprite_part(
                 &sprites.xp_result,
                 [102.0, 5.0],
-                [width as f32, 0.0],
-                (136.0 + width as f32, 16.0),
-                (future_width as f32, 5.0),
+                [width.nearest_as::<f32>(), 0.0],
+                (136.0 + width.nearest_as::<f32>(), 16.0),
+                (future_width.nearest_as::<f32>(), 5.0),
             );
         }
     }
@@ -361,7 +382,7 @@ mod tests {
         let top = 50.0;
         assert_eq!(scroll_for(top, top, 12), 0);
         assert_eq!(scroll_for(top + 500.0, top, 12), 5);
-        let middle = top + 13.5 + (BAR_HEIGHT as f32 - THUMB) / 2.0;
+        let middle = top + 13.5 + (BAR_HEIGHT.nearest_as::<f32>() - THUMB) / 2.0;
         assert_eq!(scroll_for(middle, top, 12), 3);
     }
 }

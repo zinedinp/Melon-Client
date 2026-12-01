@@ -52,6 +52,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `ColdChickenModel`: a fluffy tail and a hood.
+#[must_use]
 pub fn cold() -> LayerDefinition {
     let mut root = base();
     root.add_or_replace_child(
@@ -73,6 +74,7 @@ pub fn cold() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 32.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -119,6 +121,7 @@ pub struct ChickenParts {
 }
 
 impl ChickenParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.find("head"),

@@ -8,6 +8,7 @@ pub mod vehicle;
 use super::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 /// Where the bars sit and how tall their rows are.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,10 +24,11 @@ pub struct Layout {
 }
 
 impl Layout {
+    #[must_use]
     pub fn new(status: &PlayerStatus, center: f32, height: f32) -> Self {
         let max = hearts::max_health(status);
-        let containers = (max + status.absorption.ceil().max(0.0)) / 2.0;
-        let rows = (containers / 10.0).ceil() as i32;
+        let containers = f32::midpoint(max, status.absorption.ceil().max(0.0));
+        let rows = (containers / 10.0).ceil().saturating_as::<i32>();
         Self {
             center,
             height,
@@ -36,10 +38,12 @@ impl Layout {
         }
     }
 
+    #[must_use]
     pub fn left(&self) -> f32 {
         self.center - 91.0
     }
 
+    #[must_use]
     pub fn right(&self) -> f32 {
         self.center + 91.0
     }
@@ -80,7 +84,7 @@ impl BarState {
     /// Once a tick.
     pub fn tick(&mut self, status: &PlayerStatus, ticks: u32) {
         self.hearts
-            .tick(status.health.ceil().max(0.0) as i32, ticks);
+            .tick(status.health.ceil().max(0.0).saturating_as::<i32>(), ticks);
     }
 }
 
@@ -94,7 +98,7 @@ pub fn draw(
     center: f32,
     height: f32,
 ) {
-    let mut random = JavaRandom::new(i64::from(ticks.wrapping_mul(312_871) as i32));
+    let mut random = JavaRandom::new(i64::from(ticks.wrapping_mul(312_871).wrapping_as::<i32>()));
     let layout = Layout::new(status, center, height);
     armor(draw_list, sprites, status, &layout);
     hearts::draw(
@@ -121,7 +125,7 @@ pub fn draw(
     } else {
         vehicle::draw(draw_list, &sprites.vehicle, status, &layout);
     }
-    air_line -= (vehicle::rows(mount) - 1) as f32 * 10.0;
+    air_line -= (vehicle::rows(mount) - 1).nearest_as::<f32>() * 10.0;
     air::draw(
         draw_list,
         &sprites.air,
@@ -138,7 +142,7 @@ fn armor(draw_list: &mut DrawList, sprites: &BarSprites, status: &PlayerStatus, 
     if status.armor <= 0 {
         return;
     }
-    let y = layout.base - ((layout.heart_rows - 1) * layout.row_height) as f32 - 10.0;
+    let y = layout.base - ((layout.heart_rows - 1) * layout.row_height).nearest_as::<f32>() - 10.0;
     for i in 0..10 {
         let halves = i * 2 + 1;
         let sprite = match halves.cmp(&status.armor) {
@@ -146,11 +150,18 @@ fn armor(draw_list: &mut DrawList, sprites: &BarSprites, status: &PlayerStatus, 
             std::cmp::Ordering::Equal => sprites.armor[1],
             std::cmp::Ordering::Greater => sprites.armor[0],
         };
-        sprite.draw(draw_list, layout.left() + i as f32 * 8.0, y, ICON, ICON);
+        sprite.draw(
+            draw_list,
+            layout.left() + i.nearest_as::<f32>() * 8.0,
+            y,
+            ICON,
+            ICON,
+        );
     }
 }
 
 /// Which of an icon's three states shows for icon `index` of a bar of `value` halves.
+#[must_use]
 pub fn fill(index: i32, value: i32) -> usize {
     let halves = index * 2 + 1;
     match halves.cmp(&value) {

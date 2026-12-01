@@ -28,6 +28,7 @@ anyhow.workspace = true
 flate2.workspace = true
 glam.workspace = true
 image.workspace = true
+miraculix.workspace = true
 open.workspace = true
 pumpkin-data.workspace = true
 pumpkin-nbt.workspace = true

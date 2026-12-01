@@ -6,6 +6,7 @@ use glam::Mat4;
 pub const WORLD_Z_NEAR: f32 = 0.05;
 
 /// The world camera's projection (Vulkan clip space).
+#[must_use]
 pub fn world_projection(fov_y_degrees: f32, aspect: f32, far: f32) -> Mat4 {
     glam::camera::rh::proj::vulkan::perspective(
         fov_y_degrees.to_radians(),

@@ -56,6 +56,7 @@ pub struct ParticleSpec {
 
 impl ParticleSpec {
     /// A type without data.
+    #[must_use]
     pub const fn simple(kind: Kind) -> Self {
         Self {
             kind,
@@ -63,6 +64,7 @@ impl ParticleSpec {
         }
     }
 
+    #[must_use]
     pub const fn block(kind: Kind, state: u16) -> Self {
         Self {
             kind,
@@ -70,6 +72,7 @@ impl ParticleSpec {
         }
     }
 
+    #[must_use]
     pub const fn item(item: u16) -> Self {
         Self {
             kind: Kind::Item,
@@ -81,13 +84,14 @@ impl ParticleSpec {
     pub const REDSTONE: Self = Self {
         kind: Kind::Dust,
         data: ParticleData::Dust {
-            rgb: 0xFF0000,
+            rgb: 0x00FF_0000,
             scale: 1.0,
         },
     };
 }
 
 /// Which codec a type reads after its id.
+#[must_use]
 pub fn codec(kind: Kind) -> Codec {
     use Kind as P;
     match kind {

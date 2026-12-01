@@ -105,7 +105,7 @@ impl<Q> Part<Q> {
             out(only);
             return;
         }
-        let mut selection = random.next_int(self.total.max(1).wrapping_as::<i32>()) as i64;
+        let mut selection = i64::from(random.next_int(self.total.max(1).wrapping_as::<i32>()));
         for (weight, quads) in &self.options {
             selection -= i64::from(*weight);
             if selection < 0 {
@@ -117,6 +117,7 @@ impl<Q> Part<Q> {
 }
 
 /// `Mth.getSeed`: a block position's seed.
+#[must_use]
 pub fn seed(x: i32, y: i32, z: i32) -> i64 {
     let mut seed = i64::from(x.wrapping_mul(3_129_871))
         ^ i64::from(z).wrapping_mul(116_129_781)

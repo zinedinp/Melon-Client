@@ -1,6 +1,10 @@
 //! Drawing one server row (`ServerSelectionList.OnlineServerEntry`).
 
-use super::*;
+use super::{
+    GREY, ICON, LINE_HEIGHT, MotdLine, MultiplayerScreen, PURE_RED, Ping, Rect, SPACING_X,
+    STATUS_H, STATUS_W, StyledText, Ui, colors, ping_level, row_icon, sprite_slots, version_label,
+};
+use miraculix::cast::Cast;
 
 /// `LoadingDotsWidget`'s frames.
 const DOTS: [&str; 4] = ["O o o", "o O o", "o o O", "o O o"];
@@ -88,7 +92,7 @@ impl MultiplayerScreen {
                         },
                     ) in lines.iter().enumerate()
                     {
-                        let y = content.y + 12.0 + line as f32 * LINE_HEIGHT;
+                        let y = content.y + 12.0 + line.nearest_as::<f32>() * LINE_HEIGHT;
                         ui.styled(text, text_x, y, GREY);
                         for &(dx, sprite) in slots {
                             let texture = row.sprites.as_ref().and_then(|s| s.get(sprite)).copied();
@@ -193,7 +197,7 @@ impl MultiplayerScreen {
                 .iter()
                 .map(|name| StyledText::plain(name))
                 .collect();
-            let listed = answer.status.sample.len() as i64;
+            let listed = answer.status.sample.len().wrapping_as::<i64>();
             if listed < answer.status.online {
                 let more = (answer.status.online - listed).to_string();
                 lines.push(StyledText::plain(

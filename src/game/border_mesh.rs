@@ -5,6 +5,7 @@ use glam::{DVec3, Mat4};
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, MeshId, RenderLayer, Renderer};
 use melon_world::border::WorldBorder;
+use miraculix::cast::Cast;
 
 /// How far above and below the camera the wall reaches.
 const HEIGHT: f64 = 256.0;
@@ -70,5 +71,5 @@ fn scroll_now() -> f32 {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    (millis % SCROLL_MILLIS) as f32 / SCROLL_MILLIS as f32
+    (millis % SCROLL_MILLIS).nearest_as::<f32>() / SCROLL_MILLIS.nearest_as::<f32>()
 }

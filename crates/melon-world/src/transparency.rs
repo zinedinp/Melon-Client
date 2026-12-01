@@ -38,6 +38,7 @@ impl Transparency {
         }
     }
 
+    #[must_use]
     pub fn or(self, other: Self) -> Self {
         Self {
             holes: self.holes || other.holes,
@@ -45,6 +46,7 @@ impl Transparency {
         }
     }
 
+    #[must_use]
     pub fn is_opaque(self) -> bool {
         !self.holes && !self.translucent
     }
@@ -76,6 +78,7 @@ pub struct AlphaMap {
 
 impl AlphaMap {
     /// A still texture's.
+    #[must_use]
     pub fn of(image: &RgbaImage) -> Self {
         Self::build(image.dimensions(), [image], [image])
     }
@@ -121,12 +124,14 @@ impl AlphaMap {
     }
 
     /// The whole texture's.
+    #[must_use]
     pub fn whole(&self) -> Transparency {
         self.whole
     }
 
     /// The texels from `min` to `max` (`0..1` in the texture) cover, the
     /// partly covered ones too.
+    #[must_use]
     pub fn region(&self, min: Vec2, max: Vec2) -> Transparency {
         let Some(texels) = &self.texels else {
             return self.whole;
@@ -176,6 +181,7 @@ impl AlphaRule {
         Self::Region { min, max }
     }
 
+    #[must_use]
     pub fn judge(self, alpha: &AlphaMap) -> Transparency {
         match self {
             Self::Whole => alpha.whole(),

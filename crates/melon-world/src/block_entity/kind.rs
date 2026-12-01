@@ -51,37 +51,34 @@ pub enum Placement {
 
 /// `DyeColor`, by id.
 pub(super) const DYES: [(&str, u32); 16] = [
-    ("white", 0xF9FFFE),
-    ("orange", 0xF9801D),
-    ("magenta", 0xC74EBD),
-    ("light_blue", 0x3AB3DA),
-    ("yellow", 0xFED83D),
-    ("lime", 0x80C71F),
-    ("pink", 0xF38BAA),
-    ("gray", 0x474F52),
-    ("light_gray", 0x9D9D97),
-    ("cyan", 0x169C9C),
-    ("purple", 0x8932B8),
-    ("blue", 0x3C44AA),
-    ("brown", 0x835432),
-    ("green", 0x5E7C16),
-    ("red", 0xB02E26),
-    ("black", 0x1D1D21),
+    ("white", 0x00F9_FFFE),
+    ("orange", 0x00F9_801D),
+    ("magenta", 0x00C7_4EBD),
+    ("light_blue", 0x003A_B3DA),
+    ("yellow", 0x00FE_D83D),
+    ("lime", 0x0080_C71F),
+    ("pink", 0x00F3_8BAA),
+    ("gray", 0x0047_4F52),
+    ("light_gray", 0x009D_9D97),
+    ("cyan", 0x0016_9C9C),
+    ("purple", 0x0089_32B8),
+    ("blue", 0x003C_44AA),
+    ("brown", 0x0083_5432),
+    ("green", 0x005E_7C16),
+    ("red", 0x00B0_2E26),
+    ("black", 0x001D_1D21),
 ];
 
 /// Reads the kind of one state from its block's name and properties.
 pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
     let block = Block::from_state_id(state);
     let name = block.name;
-    let props: Vec<(&str, &str)> = block
-        .properties(state)
-        .map(|p| {
-            p.to_props()
-                .into_iter()
-                .map(|prop| (prop.key_str(), prop.value_str()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let props: Vec<(&str, &str)> = block.properties(state).map_or_default(|p| {
+        p.to_props()
+            .into_iter()
+            .map(|prop| (prop.key_str(), prop.value_str()))
+            .collect()
+    });
     let prop = |key: &str| props.iter().find(|&&(k, _)| k == key).map(|&(_, v)| v);
     let facing = || prop("facing").and_then(Direction::from_name);
     let placement = || match prop("rotation") {

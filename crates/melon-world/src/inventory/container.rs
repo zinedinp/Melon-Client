@@ -57,6 +57,7 @@ pub enum ContainerKind {
 
 impl ContainerKind {
     /// `MenuType` network id (the order of `MenuType`'s registrations).
+    #[must_use]
     pub fn from_window_type(id: i32) -> Self {
         match id {
             0 => Self::Generic { rows: 1 },
@@ -86,6 +87,7 @@ impl ContainerKind {
     }
 
     /// The slots of the menu's own container, before the player's 36.
+    #[must_use]
     pub fn container_slots(self) -> usize {
         match self {
             Self::Generic { rows } => usize::from(rows) * 9,
@@ -107,6 +109,7 @@ impl ContainerKind {
         }
     }
 
+    #[must_use]
     pub fn slot_count(self) -> usize {
         match self {
             Self::Unsupported => 0,
@@ -115,6 +118,7 @@ impl ContainerKind {
     }
 
     /// The menu's output slot, which nothing may be placed in.
+    #[must_use]
     pub fn result_slot(self) -> Option<usize> {
         match self {
             Self::Crafting => Some(0),
@@ -131,6 +135,7 @@ impl ContainerKind {
         }
     }
 
+    #[must_use]
     pub fn is_result(self, slot: usize) -> bool {
         self.result_slot() == Some(slot)
     }
@@ -182,6 +187,7 @@ impl OpenContainer {
     }
 
     /// Data slot `id`, `0` until the server sets it.
+    #[must_use]
     pub fn data(&self, id: usize) -> i16 {
         self.data.get(id).copied().unwrap_or(0)
     }
@@ -285,7 +291,7 @@ impl OpenContainer {
         }
         let changed: Vec<i16> = (0..self.slots.len())
             .filter(|&i| !stacks_equal(&before[i], &self.slots[i]))
-            .map(|i| i.wrapping_as::<i16>())
+            .map(Cast::wrapping_as::<i16>)
             .collect();
         Click {
             slot,
@@ -603,7 +609,7 @@ mod tests {
         let mut furnace = OpenContainer::new(1, ContainerKind::Furnace, String::new());
         furnace.slots[3] = ItemStack::new(3, &Item::STONE).into();
         let click = furnace.click(3, 0, ClickType::QuickMove, false, &mut empty());
-        assert!(click.changed.is_empty());
+        assert_eq!(click.changed, [] as [i16; 0]);
         assert_eq!(furnace.slots[3].item_count, 3);
     }
 

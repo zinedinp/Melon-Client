@@ -6,6 +6,7 @@ use pumpkin_data::data_component_impl::{EquipmentSlot, EquippableImpl};
 use pumpkin_data::item_stack::ItemStack;
 
 /// The menu slot showing `Inventory` index `index` (0-8 hotbar, 9-35 the rest).
+#[must_use]
 pub fn menu_slot_of_inventory_index(index: i32) -> Option<usize> {
     Some(match index {
         0..=8 => HOTBAR_SLOTS.start + index.wrapping_as::<usize>(),
@@ -17,6 +18,7 @@ pub fn menu_slot_of_inventory_index(index: i32) -> Option<usize> {
 }
 
 /// A new empty stack.
+#[must_use]
 pub fn empty() -> ItemStack {
     ItemStack::EMPTY.clone()
 }
@@ -39,6 +41,7 @@ pub(super) fn split_slot(stack: &mut ItemStack, amount: u8) -> ItemStack {
 }
 
 /// `LivingEntity.getEquipmentSlotForItem`, as a menu slot.
+#[must_use]
 pub fn equipment_slot(stack: &ItemStack) -> Option<usize> {
     let equippable = stack.get_data_component::<EquippableImpl>()?;
     Some(match equippable.slot {
@@ -52,6 +55,7 @@ pub fn equipment_slot(stack: &ItemStack) -> Option<usize> {
 }
 
 /// `Slot.mayPlace`.
+#[must_use]
 pub fn may_place(index: usize, stack: &ItemStack) -> bool {
     if index == RESULT_SLOT {
         return false;
@@ -63,6 +67,7 @@ pub fn may_place(index: usize, stack: &ItemStack) -> bool {
 }
 
 /// `Slot.getMaxStackSize(stack)`.
+#[must_use]
 pub fn slot_max(index: usize, stack: &ItemStack) -> u8 {
     let max = stack.get_max_stack_size();
     if ARMOR_SLOTS.contains(&index) {
@@ -73,6 +78,7 @@ pub fn slot_max(index: usize, stack: &ItemStack) -> u8 {
 }
 
 /// `AbstractContainerMenu.canItemQuickReplace`.
+#[must_use]
 pub fn can_item_quick_replace(slot: &ItemStack, stack: &ItemStack, ignore_size: bool) -> bool {
     if slot.is_empty() {
         return true;
@@ -88,6 +94,7 @@ pub fn can_item_quick_replace(slot: &ItemStack, stack: &ItemStack, ignore_size: 
 }
 
 /// `AbstractContainerMenu.getQuickCraftPlaceCount`.
+#[must_use]
 pub fn quick_craft_place_count(slots: usize, kind: i8, stack: &ItemStack) -> i32 {
     match kind {
         0 => i32::from(stack.item_count) / slots.max(1).wrapping_as::<i32>(),
@@ -98,6 +105,7 @@ pub fn quick_craft_place_count(slots: usize, kind: i8, stack: &ItemStack) -> i32
 }
 
 /// Same item, count and components.
+#[must_use]
 pub fn stacks_equal(a: &ItemStack, b: &ItemStack) -> bool {
     (a.is_empty() && b.is_empty())
         || (a.item_count == b.item_count && a.are_items_and_components_equal(b))

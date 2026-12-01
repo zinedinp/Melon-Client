@@ -26,6 +26,7 @@ use melon_world::entity::player::Arm;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::{Inventory, OFFHAND_SLOT};
 pub use melon_world::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// `Hud.setOverlayMessage`: 3 seconds.
 const OVERLAY_TICKS: u32 = 60;
@@ -57,11 +58,13 @@ pub struct HudTextures {
 
 impl HudTextures {
     /// The hotbar and its selection frame, for the spectator menu.
+    #[must_use]
     pub fn hotbar_sprites(&self) -> (GuiSprite, GuiSprite) {
         (self.hotbar, self.hotbar_selection)
     }
 
     /// The heart sprites, for the tab list's health scores.
+    #[must_use]
     pub fn hearts(&self) -> &bars::hearts::Sprites {
         &self.bars.hearts
     }
@@ -150,6 +153,7 @@ impl Default for PlayerStatus {
 
 impl PlayerStatus {
     /// `MultiPlayerGameMode.canHurtPlayer`: survival and adventure.
+    #[must_use]
     pub fn can_hurt(&self) -> bool {
         self.game_mode.can_hurt()
     }
@@ -223,6 +227,7 @@ impl Hud {
     }
 
     /// `Hud.getGuiTicks`.
+    #[must_use]
     pub fn ticks(&self) -> u32 {
         self.ticks
     }
@@ -281,11 +286,12 @@ impl Hud {
             return;
         };
         let [fade_in, stay, fade_out] = self.times();
-        let t = self.title_ticks as f32 - partial;
+        let t = self.title_ticks.nearest_as::<f32>() - partial;
         let alpha = if self.title_ticks > fade_out + stay {
-            ((fade_in + stay + fade_out) as f32 - t) * 255.0 / fade_in.max(1) as f32
+            ((fade_in + stay + fade_out).nearest_as::<f32>() - t) * 255.0
+                / fade_in.max(1).nearest_as::<f32>()
         } else if self.title_ticks <= fade_out {
-            t * 255.0 / fade_out.max(1) as f32
+            t * 255.0 / fade_out.max(1).nearest_as::<f32>()
         } else {
             255.0
         }
@@ -322,7 +328,7 @@ impl Hud {
         let Some((content, ticks)) = &self.overlay_message else {
             return;
         };
-        let t = *ticks as f32 - partial;
+        let t = (*ticks).nearest_as::<f32>() - partial;
         let alpha = (t * 255.0 / 20.0).min(255.0);
         if alpha <= 8.0 {
             return;
@@ -397,7 +403,8 @@ impl Hud {
         let Some((_, name)) = &self.highlighted else {
             return;
         };
-        let alpha = (self.tool_highlight_ticks as f32 * 256.0 / 10.0).min(255.0) / 255.0;
+        let alpha =
+            (self.tool_highlight_ticks.nearest_as::<f32>() * 256.0 / 10.0).min(255.0) / 255.0;
         if alpha <= 0.0 {
             return;
         }
@@ -434,7 +441,7 @@ fn push_hotbar(
     );
     let item_y = height - 16.0 - 3.0;
     for i in 0..9 {
-        let x = center - 90.0 + i as f32 * 20.0 + 2.0;
+        let x = center - 90.0 + i.nearest_as::<f32>() * 20.0 + 2.0;
         painter.stack(draw_list, inventory.hotbar(i), x, item_y);
     }
     let offhand_left = attack.main_arm == Arm::Right;
@@ -505,8 +512,8 @@ fn push_crosshair_cooldown(
     height: f32,
 ) {
     let strength = attack.strength;
-    let y = ((height as i32) / 2 - 7 + 16) as f32;
-    let x = ((width as i32) / 2 - 8) as f32;
+    let y = ((height.saturating_as::<i32>()) / 2 - 7 + 16).nearest_as::<f32>();
+    let x = ((width.saturating_as::<i32>()) / 2 - 8).nearest_as::<f32>();
     if strength >= 1.0 && attack.target_ready {
         draw_list.set_blend(BlendMode::Invert);
         textures
@@ -601,8 +608,8 @@ pub(crate) fn push_crosshair(
     width: f32,
     height: f32,
 ) {
-    let x = ((width - CROSSHAIR_SIZE) as i32 / 2) as f32;
-    let y = ((height - CROSSHAIR_SIZE) as i32 / 2) as f32;
+    let x = ((width - CROSSHAIR_SIZE).saturating_as::<i32>() / 2).nearest_as::<f32>();
+    let y = ((height - CROSSHAIR_SIZE).saturating_as::<i32>() / 2).nearest_as::<f32>();
     draw_list.set_blend(BlendMode::Invert);
     crosshair.draw(draw_list, x, y, CROSSHAIR_SIZE, CROSSHAIR_SIZE);
     draw_list.set_blend(BlendMode::Alpha);

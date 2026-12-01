@@ -36,6 +36,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 128.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -75,6 +76,7 @@ pub struct PolarBearParts {
 }
 
 impl PolarBearParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             quadruped: QuadrupedParts::find(model),

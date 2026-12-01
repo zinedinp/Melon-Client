@@ -20,6 +20,7 @@ use melon_net::singleplayer::rules::{self, Changes};
 use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldEntry, WorldSettings, WorldType, data_packs,
 };
+use miraculix::cast::Cast;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -77,8 +78,12 @@ fn on_off_value(lang: &Lang, value: bool) -> &str {
 
 /// `CycleButton.cycleValue`: the value `delta` places on in `list`, wrapping.
 fn step<T: Copy + PartialEq>(list: &[T], current: T, delta: isize) -> T {
-    let at = list.iter().position(|&v| v == current).unwrap_or(0) as isize;
-    list[(at + delta).rem_euclid(list.len() as isize) as usize]
+    let at = list
+        .iter()
+        .position(|&v| v == current)
+        .unwrap_or(0)
+        .wrapping_as::<isize>();
+    list[(at + delta).rem_euclid(list.len().wrapping_as::<isize>()) as usize]
 }
 
 /// `GridLayoutTab.doLayout`.
@@ -174,7 +179,7 @@ impl CreateWorldScreen {
         let world = singleplayer::world_dir(ctx.game_dir, &entry.folder);
         let changes = rules::read_changes(&world);
         let mut state = CreationState::new(settings.name.clone());
-        state.seed = settings.seed.clone();
+        state.seed.clone_from(&settings.seed);
         state.world_type = settings.world_type;
         state.set_game_mode(settings.game_mode);
         state.set_difficulty(settings.difficulty);

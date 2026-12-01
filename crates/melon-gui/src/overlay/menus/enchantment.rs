@@ -8,6 +8,7 @@ use crate::sprite::GuiSprite;
 use crate::text::{StyledText, colors};
 use melon_world::inventory::OpenContainer;
 use melon_world::java_random::JavaRandom;
+use miraculix::cast::Cast;
 
 /// `EnchantmentMenu`'s `ContainerData`: costs, seed, clues.
 const COSTS: usize = 0;
@@ -121,7 +122,11 @@ pub(super) struct EnchantmentScreen;
 fn random_name(random: &mut JavaRandom, galactic: &Galactic, max_width: f32) -> String {
     let count = random.next_int(2) + 3;
     let name = (0..count)
-        .map(|_| WORDS[random.next_int(WORDS.len() as i32) as usize])
+        .map(|_| {
+            WORDS[random
+                .next_int(WORDS.len().wrapping_as::<i32>())
+                .wrapping_as::<usize>()]
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let mut head = String::new();
@@ -143,7 +148,7 @@ fn lapis(menu: &OpenContainer) -> i32 {
 /// Whether the player can take offer `i`.
 fn affordable(menu: &OpenContainer, i: usize, level: i32, free: bool) -> bool {
     let cost = i32::from(menu.data(COSTS + i));
-    let wanted = i as i32 + 1;
+    let wanted = i.wrapping_as::<i32>() + 1;
     free || (lapis(menu) >= wanted && level >= wanted && level >= cost)
 }
 
@@ -153,7 +158,7 @@ impl MenuScreen for EnchantmentScreen {
         let menu = draw.menu;
         let mut random = JavaRandom::with_seed(i64::from(menu.data(SEED)));
         for i in 0..3 {
-            let y = ROW_Y + PITCH * i as f32;
+            let y = ROW_Y + PITCH * i.nearest_as::<f32>();
             let cost = i32::from(menu.data(COSTS + i));
             if cost == 0 {
                 draw.sprite(&sprites.disabled, ROW_X, y, ROW.0, ROW.1);
@@ -169,11 +174,7 @@ impl MenuScreen for EnchantmentScreen {
                 draw.ui.experience_level,
                 draw.ui.infinite_materials,
             ) || draw.ui.infinite_materials;
-            let (name_color, cost_color) = if !usable {
-                draw.sprite(&sprites.disabled, ROW_X, y, ROW.0, ROW.1);
-                draw.sprite(&sprites.level_disabled[i], ROW_X + 1.0, y + 1.0, 16.0, 16.0);
-                (0xFF34_2F25, 0xFF40_7F10)
-            } else {
+            let (name_color, cost_color) = if usable {
                 let hovered = draw.frame.hovers(ROW_X, y, ROW.0, ROW.1);
                 let (sprite, color) = if hovered {
                     (&sprites.highlighted, 0xFFFF_FF80)
@@ -183,6 +184,10 @@ impl MenuScreen for EnchantmentScreen {
                 draw.sprite(sprite, ROW_X, y, ROW.0, ROW.1);
                 draw.sprite(&sprites.level[i], ROW_X + 1.0, y + 1.0, 16.0, 16.0);
                 (color, 0xFF80_FF20)
+            } else {
+                draw.sprite(&sprites.disabled, ROW_X, y, ROW.0, ROW.1);
+                draw.sprite(&sprites.level_disabled[i], ROW_X + 1.0, y + 1.0, 16.0, 16.0);
+                (0xFF34_2F25, 0xFF40_7F10)
             };
             let (left, top) = (draw.frame.left, draw.frame.top);
             let galactic = &draw.sprites.galactic;
@@ -207,7 +212,7 @@ impl MenuScreen for EnchantmentScreen {
         let menu = draw.menu;
         let (lang, free) = (draw.ui.lang, draw.ui.infinite_materials);
         for i in 0..3 {
-            let y = ROW_Y + PITCH * i as f32;
+            let y = ROW_Y + PITCH * i.nearest_as::<f32>();
             let min_level = i32::from(menu.data(COSTS + i));
             let level = i32::from(menu.data(LEVEL_CLUE + i));
             let enchantment = u8::try_from(menu.data(ENCHANT_CLUE + i))
@@ -226,7 +231,7 @@ impl MenuScreen for EnchantmentScreen {
             )];
             if !free {
                 lines.push(StyledText::plain(""));
-                let cost = i as i32 + 1;
+                let cost = i.wrapping_as::<i32>() + 1;
                 if draw.ui.experience_level < min_level {
                     lines.push(StyledText::colored(
                         &lang.format(
@@ -268,13 +273,14 @@ impl MenuScreen for EnchantmentScreen {
     ) -> Option<OverlayAction> {
         let menu = ctx.container.as_deref()?;
         let free = ctx.game_mode.has_infinite_materials();
-        let row = (0..3).find(|&i| frame.hovers(ROW_X, ROW_Y + PITCH * i as f32, ROW.0, ROW.1))?;
+        let row = (0..3)
+            .find(|&i| frame.hovers(ROW_X, ROW_Y + PITCH * i.nearest_as::<f32>(), ROW.0, ROW.1))?;
         let usable = !menu.slots[0].is_empty()
             && menu.data(COSTS + row) > 0
             && affordable(menu, row, ctx.experience_level, free);
         usable.then_some(OverlayAction::MenuButton {
             container: menu.id,
-            button: row as i32,
+            button: row.wrapping_as::<i32>(),
         })
     }
 

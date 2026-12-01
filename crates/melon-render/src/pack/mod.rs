@@ -42,6 +42,7 @@ use self::format::Numeric;
 use self::programs::ProgramGpu;
 use self::targets::{Buffer, BufferFormat, Clear, Depth, Placeholders, Plain};
 use self::uniforms::Uniforms;
+use miraculix::cast::Cast;
 
 /// The colour buffers a pack may have.
 const BUFFERS: usize = 16;
@@ -261,10 +262,10 @@ fn default_clear(index: usize) -> [f32; 4] {
 fn clear_value(color: [f32; 4], numeric: Numeric) -> vk::ClearColorValue {
     match numeric {
         Numeric::Uint => vk::ClearColorValue {
-            uint32: color.map(|c| c.max(0.0) as u32),
+            uint32: color.map(|c| c.max(0.0).saturating_as::<u32>()),
         },
         Numeric::Sint => vk::ClearColorValue {
-            int32: color.map(|c| c as i32),
+            int32: color.map(miraculix::cast::Cast::saturating_as::<i32>),
         },
         _ => vk::ClearColorValue { float32: color },
     }
@@ -493,7 +494,9 @@ impl PackGpu {
             .own
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("shader pack destroyed"))?;
-        let left = |own: &Own| own.pending.len() + own.gbuffers.as_ref().map_or(0, |g| g.pending());
+        let left = |own: &Own| {
+            own.pending.len() + own.gbuffers.as_ref().map_or(0, gbuffers::Gbuffers::pending)
+        };
         if left(own) == 0 {
             return Ok(true);
         }
@@ -532,7 +535,8 @@ impl PackGpu {
     /// Of the pipelines, how many are built and how many there are.
     pub(crate) fn built(&self) -> (usize, usize) {
         self.own.as_ref().map_or((0, 0), |own| {
-            let left = own.pending.len() + own.gbuffers.as_ref().map_or(0, |g| g.pending());
+            let left =
+                own.pending.len() + own.gbuffers.as_ref().map_or(0, gbuffers::Gbuffers::pending);
             (own.jobs - left, own.jobs)
         })
     }
@@ -1205,6 +1209,7 @@ pub struct PackBuild {
 }
 
 impl PackBuild {
+    #[must_use]
     pub fn done(self) -> bool {
         self.built == self.total
     }

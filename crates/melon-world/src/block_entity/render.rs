@@ -77,7 +77,7 @@ impl BlockEntities {
             built += 1;
             let start = out.len();
             build_lit(level, pos, out, |out| {
-                self.build_one(pos, kind, models, 0.0, out)
+                self.build_one(pos, kind, models, 0.0, out);
             });
             identify(&mut out[start..], pack, state);
         }
@@ -211,11 +211,12 @@ impl BlockEntities {
                     * Mat4::rot_y(-angle.to_radians())
                     * Mat4::from_scale(Vec3::new(2.0, -2.0, -2.0) / 3.0);
                 let mut model = models::banner(standing);
-                let clock = (pos[0] as i64 * 7
-                    + pos[1] as i64 * 9
-                    + pos[2] as i64 * 13
+                let clock = (i64::from(pos[0]) * 7
+                    + i64::from(pos[1]) * 9
+                    + i64::from(pos[2]) * 13
                     + self.ticks.wrapping_as::<i64>())
-                .rem_euclid(100) as f32;
+                .rem_euclid(100)
+                .nearest_as::<f32>();
                 let phase = (clock + partial) / 100.0;
                 model.flag.pose.rotation.x = (-0.0125 + 0.01 * angle::cos(TAU * phase)) * PI;
                 emit(
@@ -372,8 +373,8 @@ impl BlockEntities {
         } else {
             let t = progress * TAU;
             let tilt_x = -1.5 * (angle::cos(t) + 0.5) * angle::sin(t / 2.0);
-            around(pivot, Mat4::rot_x(tilt_x * 0.015625))
-                * around(pivot, Mat4::rot_z(angle::sin(t) * 0.015625))
+            around(pivot, Mat4::rot_x(tilt_x * 0.015_625))
+                * around(pivot, Mat4::rot_z(angle::sin(t) * 0.015_625))
         }
     }
 }
@@ -438,6 +439,7 @@ fn drawn_with_skin(level: &Level, pos: [i32; 3], kind: &Kind) -> bool {
 }
 
 /// `SkullBlockRenderer.createGroundTransformation` / `...Wall...`.
+#[must_use]
 pub fn skull_transform(placement: Placement) -> Mat4 {
     let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     match placement {

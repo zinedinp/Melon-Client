@@ -86,6 +86,7 @@ impl PartialEq for DataValue {
 }
 
 impl DataValue {
+    #[must_use]
     pub fn vec3(&self) -> Option<[f32; 3]> {
         match *self {
             Self::Vec3(v) => Some(v),
@@ -93,6 +94,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn quat(&self) -> Option<[f32; 4]> {
         match *self {
             Self::Quat(q) => Some(q),
@@ -100,6 +102,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn text(&self) -> Option<&Component> {
         match self {
             Self::Text(t) => Some(t),
@@ -108,6 +111,7 @@ impl DataValue {
     }
 
     /// An optional block position; `None` for another type.
+    #[must_use]
     pub fn block_pos(&self) -> Option<Option<[i32; 3]>> {
         match self {
             Self::BlockPos(p) => Some(*p),
@@ -115,6 +119,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn long(&self) -> Option<i64> {
         match *self {
             Self::Long(l) => Some(l),
@@ -122,6 +127,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn byte(&self) -> Option<u8> {
         match *self {
             Self::Byte(b) => Some(b),
@@ -129,6 +135,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn int(&self) -> Option<i32> {
         match *self {
             Self::Int(i) => Some(i),
@@ -136,6 +143,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn float(&self) -> Option<f32> {
         match *self {
             Self::Float(f) => Some(f),
@@ -144,6 +152,7 @@ impl DataValue {
     }
 
     /// The custom name, if this is one: `Some(None)` for no name.
+    #[must_use]
     pub fn rotations(&self) -> Option<[f32; 3]> {
         match *self {
             Self::Rotations(r) => Some(r),
@@ -151,6 +160,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn name(&self) -> Option<Option<&Component>> {
         match self {
             Self::Name(name) => Some(name.as_deref()),
@@ -158,6 +168,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn villager(&self) -> Option<(i32, i32, i32)> {
         match *self {
             Self::Villager(kind, job, level) => Some((kind, job, level)),
@@ -165,6 +176,7 @@ impl DataValue {
         }
     }
 
+    #[must_use]
     pub fn bool(&self) -> Option<bool> {
         match *self {
             Self::Bool(b) => Some(b),
@@ -353,12 +365,18 @@ fn unpack_block_pos(packed: i64) -> [i32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use miraculix::cast::Cast;
 
     #[test]
     fn a_particle_list_does_not_end_the_values() {
         use crate::particle::{Kind, ParticleSpec};
-        let mut body = vec![10, T::PARTICLES.id as u8, 2, Kind::Flame.to_id() as u8];
-        body.push(Kind::EntityEffect.to_id() as u8);
+        let mut body = vec![
+            10,
+            T::PARTICLES.id.wrapping_as::<u8>(),
+            2,
+            Kind::Flame.to_id().wrapping_as::<u8>(),
+        ];
+        body.push(Kind::EntityEffect.to_id().wrapping_as::<u8>());
         body.extend((-1i32).to_be_bytes());
         body.extend([0, 0, 0x01, 0xFF]);
         let values = read_entity_data(&mut Reader::new(&body));
@@ -372,7 +390,7 @@ mod tests {
 
     #[test]
     fn rotations_are_read_as_three_floats() {
-        let mut body = vec![16, T::ROTATIONS.id as u8];
+        let mut body = vec![16, T::ROTATIONS.id.wrapping_as::<u8>()];
         for v in [-10.0_f32, 0.0, 45.5] {
             body.extend(v.to_be_bytes());
         }
@@ -383,7 +401,15 @@ mod tests {
 
     #[test]
     fn reads_values_past_a_custom_name() {
-        let body = [2, T::OPTIONAL_COMPONENT.id as u8, 0, 17, 0, 0x14, 0xFF];
+        let body = [
+            2,
+            T::OPTIONAL_COMPONENT.id.wrapping_as::<u8>(),
+            0,
+            17,
+            0,
+            0x14,
+            0xFF,
+        ];
         let values = read_entity_data(&mut Reader::new(&body));
         assert_eq!(
             values,
@@ -393,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_custom_name_is_read_as_plain_text() {
-        let mut body = vec![2, T::OPTIONAL_COMPONENT.id as u8, 1, 8, 0, 10];
+        let mut body = vec![2, T::OPTIONAL_COMPONENT.id.wrapping_as::<u8>(), 1, 8, 0, 10];
         body.extend_from_slice(b"Dinnerbone");
         body.extend_from_slice(&[17, 0, 7, 0xFF]);
         let values = read_entity_data(&mut Reader::new(&body));
@@ -413,7 +439,7 @@ mod tests {
     fn a_mannequin_profile_is_read_with_the_values_after_it() {
         // A partial profile named "Notch" with no id or properties, a slim
         // patch, then a byte.
-        let mut body = vec![17, T::RESOLVABLE_PROFILE.id as u8, 0, 1, 5];
+        let mut body = vec![17, T::RESOLVABLE_PROFILE.id.wrapping_as::<u8>(), 0, 1, 5];
         body.extend_from_slice(b"Notch");
         body.extend_from_slice(&[0, 0, 0, 0, 0, 1, 1, 16, 0, 0x7F, 0xFF]);
         let values = read_entity_data(&mut Reader::new(&body));

@@ -5,6 +5,7 @@ use crate::text::font::{Font, Glyphs};
 use crate::text::{self, StyledText, TextPaint, TextStyle};
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 impl Chat {
     /// The lines on screen, newest first, with their alpha.
@@ -17,9 +18,9 @@ impl Chat {
                 let alpha = if focused {
                     1.0
                 } else {
-                    let age = self.ticks.wrapping_sub(line.added) as f64 / 200.0;
+                    let age = f64::from(self.ticks.wrapping_sub(line.added)) / 200.0;
                     let t = ((1.0 - age) * 10.0).clamp(0.0, 1.0);
-                    (t * t) as f32
+                    (t * t).nearest_as::<f32>()
                 };
                 (alpha > 1.0e-5).then_some((i, line, alpha))
             })
@@ -42,11 +43,13 @@ impl Chat {
         }
         let max_width = (self.width() / scale).ceil();
         let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();
-        let text_opacity = self.settings.opacity as f32 * 0.9 + 0.1;
-        let background_opacity = self.settings.background_opacity as f32;
+        let text_opacity = self.settings.opacity.nearest_as::<f32>() * 0.9 + 0.1;
+        let background_opacity = self.settings.background_opacity.nearest_as::<f32>();
         let spacing = self.settings.line_spacing;
         let entry_height = self.line_height();
-        let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing).round() as f32;
+        let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing)
+            .round()
+            .nearest_as::<f32>();
         let to_screen = |x: f32, y: f32| ((x + 4.0) * scale, y * scale);
         let fill =
             |draw_list: &mut DrawList, x0: f32, y0: f32, x1: f32, y1: f32, color: [f32; 4]| {
@@ -56,7 +59,7 @@ impl Chat {
             };
         let lines = self.visible_lines(focused);
         for &(i, _, alpha) in &lines {
-            let bottom = chat_bottom - i as f32 * entry_height;
+            let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
             fill(
                 draw_list,
                 -4.0,
@@ -78,7 +81,7 @@ impl Chat {
             );
         }
         for &(i, line, alpha) in &lines {
-            let bottom = chat_bottom - i as f32 * entry_height;
+            let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
             let top = bottom - entry_height;
             let text_top = bottom - entry_bottom_to_text;
             if let Some(tag) = &line.tag {
@@ -111,11 +114,11 @@ impl Chat {
             );
         }
         if focused && !self.lines.is_empty() {
-            let total = self.lines.len() as f32;
-            let chat_height = lines.len() as f32 * entry_height;
+            let total = self.lines.len().nearest_as::<f32>();
+            let chat_height = lines.len().nearest_as::<f32>() * entry_height;
             let virtual_height = total * entry_height;
             if virtual_height != chat_height {
-                let y = self.scroll as f32 * chat_height / total - chat_bottom;
+                let y = self.scroll.nearest_as::<f32>() * chat_height / total - chat_bottom;
                 let height = chat_height * chat_height / virtual_height;
                 let alpha = if y > 0.0 { 170.0 } else { 96.0 } / 255.0;
                 let color = if self.new_since_scroll {
@@ -124,7 +127,7 @@ impl Chat {
                     0x33_33AA
                 };
                 let rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
-                    .map(|c| c as f32 / 255.0);
+                    .map(|c| c.nearest_as::<f32>() / 255.0);
                 let x = max_width + 4.0;
                 fill(
                     draw_list,
@@ -181,9 +184,11 @@ impl Chat {
         let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();
         let spacing = self.settings.line_spacing;
         let entry_height = self.line_height();
-        let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing).round() as f32;
+        let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing)
+            .round()
+            .nearest_as::<f32>();
         for (i, line, _) in self.visible_lines(true) {
-            let bottom = chat_bottom - i as f32 * entry_height;
+            let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
             let text_top = bottom - entry_bottom_to_text;
             if local_y >= text_top && local_y < text_top + 9.0 {
                 return text::style_at(font, &line.content, local_x).cloned();
@@ -208,7 +213,7 @@ impl Chat {
         self.visible_lines(true)
             .into_iter()
             .find_map(|(i, line, _)| {
-                let bottom = chat_bottom - i as f32 * entry_height;
+                let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
                 (local_y >= bottom - entry_height && local_y < bottom)
                     .then_some(line.tag.as_ref())
                     .flatten()

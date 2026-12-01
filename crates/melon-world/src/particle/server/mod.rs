@@ -24,6 +24,7 @@ pub enum Randomization {
 }
 
 impl Randomization {
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         match id {
             1 => Self::Alternative,

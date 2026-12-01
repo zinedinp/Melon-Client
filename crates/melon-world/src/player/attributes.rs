@@ -82,11 +82,13 @@ impl PlayerAttributes {
     }
 
     /// Whether the server has set this attribute.
+    #[must_use]
     pub fn has(&self, attribute: u8) -> bool {
         self.instances.iter().any(|(id, _)| *id == attribute)
     }
 
     /// `AttributeInstance.getValue` clamped, or `default` when unset.
+    #[must_use]
     pub fn value(&self, attribute: u8, default: f64) -> f64 {
         self.value_with(attribute, default, None)
     }
@@ -121,7 +123,7 @@ impl PlayerAttributes {
                 .cloned()
                 .collect(),
         };
-        let sprint = (SPRINTING_MODIFIER.to_owned(), 0.3_f32 as f64, 2);
+        let sprint = (SPRINTING_MODIFIER.to_owned(), f64::from(0.3_f32), 2);
         let value = kept.value(sprinting.then_some(&sprint));
         let (min, max) = range(id);
         Some(value.clamp(min, max).nearest_as::<f32>())
@@ -129,6 +131,7 @@ impl PlayerAttributes {
 
     /// `MINING_EFFICIENCY` once the server sent it (Efficiency and tool
     /// modifiers); before that the miner reads the enchantment itself.
+    #[must_use]
     pub fn mining_efficiency(&self) -> Option<f32> {
         let id = A::MINING_EFFICIENCY.id;
         self.has(id)
@@ -136,21 +139,25 @@ impl PlayerAttributes {
     }
 
     /// `BLOCK_BREAK_SPEED`: a factor on the whole destroy speed.
+    #[must_use]
     pub fn block_break_speed(&self) -> f32 {
         self.value(A::BLOCK_BREAK_SPEED.id, A::BLOCK_BREAK_SPEED.default_value)
             .nearest_as::<f32>()
     }
 
+    #[must_use]
     pub fn step_height(&self) -> f64 {
         self.value(A::STEP_HEIGHT.id, 0.6)
     }
     pub(crate) fn jump_strength(&self) -> f32 {
-        self.value(A::JUMP_STRENGTH.id, 0.42_f32 as f64)
+        self.value(A::JUMP_STRENGTH.id, f64::from(0.42_f32))
             .nearest_as::<f32>()
     }
+    #[must_use]
     pub fn gravity(&self) -> f64 {
         self.value(A::GRAVITY.id, 0.08)
     }
+    #[must_use]
     pub fn scale(&self) -> f64 {
         self.value(A::SCALE.id, 1.0)
     }
@@ -173,12 +180,14 @@ impl PlayerAttributes {
         self.value(A::FRICTION_MODIFIER.id, 1.0).nearest_as::<f32>()
     }
     /// `LivingEntity.getMaxHealth`.
+    #[must_use]
     pub fn max_health(&self) -> f32 {
         self.value(A::MAX_HEALTH.id, A::MAX_HEALTH.default_value)
             .nearest_as::<f32>()
     }
 
     /// `LivingEntity.getArmorValue`: the attribute, floored.
+    #[must_use]
     pub fn armor(&self) -> i32 {
         self.value(A::ARMOR.id, A::ARMOR.default_value)
             .floor()
@@ -186,10 +195,12 @@ impl PlayerAttributes {
     }
 
     /// `Attributes.SAFE_FALL_DISTANCE`.
+    #[must_use]
     pub fn safe_fall_distance(&self) -> f64 {
         self.value(A::SAFE_FALL_DISTANCE.id, 3.0)
     }
     /// `Attributes.FALL_DAMAGE_MULTIPLIER`.
+    #[must_use]
     pub fn fall_damage_multiplier(&self) -> f64 {
         self.value(A::FALL_DAMAGE_MULTIPLIER.id, 1.0)
     }

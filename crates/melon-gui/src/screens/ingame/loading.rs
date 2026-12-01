@@ -21,6 +21,7 @@ pub struct LevelLoadingScreen {
 }
 
 impl LevelLoadingScreen {
+    #[must_use]
     pub fn new(reason: LoadingReason, portal: Option<AtlasSprite>) -> Self {
         Self { reason, portal }
     }
@@ -53,8 +54,12 @@ impl Screen for LevelLoadingScreen {
         let white = ui.assets.white;
         match (self.reason, self.portal) {
             (LoadingReason::NetherPortal, Some(sprite)) => {
-                ui.draw_list
-                    .push_rect(sprite.atlas, [0.0, 0.0, width, height], sprite.uv, [1.0; 4])
+                ui.draw_list.push_rect(
+                    sprite.atlas,
+                    [0.0, 0.0, width, height],
+                    sprite.uv,
+                    [1.0; 4],
+                );
             }
             (LoadingReason::EndPortal, _) => {
                 ui.draw_list

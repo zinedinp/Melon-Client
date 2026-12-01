@@ -5,6 +5,7 @@ use crate::text::font::{self, BASELINE_ASCENT, Font, GlyphKind, shadow_color};
 use melon_assets::text::Format;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
+use miraculix::cast::Cast;
 
 /// How styled text is drawn: where, how opaque, with or without shadow.
 #[derive(Clone, Copy)]
@@ -128,7 +129,7 @@ fn draw_glyphs(
             {
                 let texture = paint.pages[page];
                 let uv = [u0, v0, u1, v1];
-                let top = y + (BASELINE_ASCENT - ascent as f32);
+                let top = y + (BASELINE_ASCENT - ascent.nearest_as::<f32>());
                 let mut glyph_at = |dx: f32, dy: f32, color: [f32; 4]| {
                     if style.formats.on(Format::Italic) {
                         let up = top - y;
@@ -151,11 +152,15 @@ fn draw_glyphs(
                 let bold = if style.formats.on(Format::Bold) { 2 } else { 1 };
                 if paint.shadow && shadow[3] > 0.0 {
                     for i in 0..bold {
-                        glyph_at(glyph.shadow + i as f32 * glyph.bold, glyph.shadow, shadow);
+                        glyph_at(
+                            glyph.shadow + i.nearest_as::<f32>() * glyph.bold,
+                            glyph.shadow,
+                            shadow,
+                        );
                     }
                 }
                 for i in 0..bold {
-                    glyph_at(i as f32 * glyph.bold, 0.0, color);
+                    glyph_at(i.nearest_as::<f32>() * glyph.bold, 0.0, color);
                 }
             }
             pen += advance;
@@ -270,6 +275,7 @@ pub fn style_at<'a>(font: &Font, text: &'a StyledText, x: f32) -> Option<&'a Tex
 }
 
 /// Whether a run carries anything to click or hover.
+#[must_use]
 pub fn is_active(style: &TextStyle) -> bool {
     style.click.is_some() || style.hover.is_some() || style.insertion.is_some()
 }

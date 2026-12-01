@@ -50,6 +50,7 @@ pub struct Target<'a> {
 
 impl<'a> Target<'a> {
     /// An entity on no lead and holding none.
+    #[must_use]
     pub fn new(kind: EntityKind, appearance: &'a Appearance) -> Self {
         Self {
             kind,
@@ -65,6 +66,7 @@ impl<'a> Target<'a> {
 }
 
 /// `Player.interactOn` with `held` in the clicking hand.
+#[must_use]
 pub fn predict(target: Target, held: &ItemStack, sneaking: bool) -> EntityUse {
     if target.kind == EntityKind::LeashKnot {
         return EntityUse::Swing;

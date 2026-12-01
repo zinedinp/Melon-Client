@@ -46,6 +46,7 @@ pub enum Status {
 
 impl Status {
     /// `BorderStatus.getColor`.
+    #[must_use]
     pub fn color(self) -> [u8; 3] {
         match self {
             Self::Growing => [0x40, 0xFF, 0x80],
@@ -127,6 +128,7 @@ impl WorldBorder {
     }
 
     /// The width now (`getSize`).
+    #[must_use]
     pub fn size(&self) -> f64 {
         if !self.moving() {
             return self.to;
@@ -135,6 +137,7 @@ impl WorldBorder {
         self.from + (self.to - self.from) * done
     }
 
+    #[must_use]
     pub fn status(&self) -> Status {
         if !self.moving() || self.from == self.to {
             Status::Stationary
@@ -146,6 +149,7 @@ impl WorldBorder {
     }
 
     /// `(min_x, min_z, max_x, max_z)`, kept within the world's edge.
+    #[must_use]
     pub fn bounds(&self) -> (f64, f64, f64, f64) {
         let half = self.size() / 2.0;
         let edge = f64::from(self.absolute_max);
@@ -164,12 +168,14 @@ impl WorldBorder {
     }
 
     /// `isWithinBounds`.
+    #[must_use]
     pub fn contains(&self, x: f64, z: f64) -> bool {
         let (min_x, min_z, max_x, max_z) = self.bounds();
         x >= min_x && x < max_x && z >= min_z && z < max_z
     }
 
     /// How red the vignette is at `(x, z)`, `0..=1` (`Gui.updateVignette`).
+    #[must_use]
     pub fn warning(&self, x: f64, z: f64) -> f32 {
         let speed = if self.moving() {
             (self.to - self.from).abs() / (self.total.nearest_as::<f64>() * 50.0)
@@ -188,6 +194,7 @@ impl WorldBorder {
     }
 
     /// What stops a body inside the border from leaving it.
+    #[must_use]
     pub fn collision_boxes(&self, mover: &Aabb) -> Vec<Aabb> {
         let (min_x, min_z, max_x, max_z) = self.bounds();
         let inside = mover.min.x >= min_x - 1.0e-7
@@ -219,6 +226,7 @@ impl WorldBorder {
     }
 
     /// `WorldBorderRenderer`'s wall.
+    #[must_use]
     pub fn wall(
         &self,
         camera: DVec3,
@@ -242,8 +250,9 @@ impl WorldBorder {
             if distance >= range {
                 continue;
             }
-            let alpha =
-                ((1.0 - distance / range).powi(4).nearest_as::<f32>() * 255.0).round() as u8;
+            let alpha = ((1.0 - distance / range).powi(4).nearest_as::<f32>() * 255.0)
+                .round()
+                .saturating_as::<u8>();
             if alpha == 0 {
                 continue;
             }
@@ -353,7 +362,10 @@ mod tests {
         let boxes = border.collision_boxes(&inside);
         assert_eq!(boxes.len(), 4);
         let outside = Aabb::at_feet(DVec3::new(80.0, 64.0, 0.0), 0.6, 1.8);
-        assert!(border.collision_boxes(&outside).is_empty());
+        assert_eq!(
+            border.collision_boxes(&outside),
+            [] as [crate::physics::Aabb; 0]
+        );
     }
 
     #[test]
@@ -366,7 +378,7 @@ mod tests {
             64.0,
             0.0,
         );
-        assert!(far.is_empty());
+        assert_eq!(far, [] as [crate::mesh::WorldVertex; 0]);
         let near = border.wall(
             DVec3::new(48.0, 64.0, 0.0),
             glam::IVec3::ZERO,

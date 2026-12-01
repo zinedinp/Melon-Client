@@ -56,6 +56,7 @@ impl ShadowLight {
 
 /// Shadow quads under `feet` as seen from `camera`, vanilla's piece walk
 /// (`EntityRenderer.extractShadow`): `strength` is `getShadowStrength`.
+#[must_use]
 pub fn quads(
     level: &Level,
     feet: Vec3,
@@ -176,7 +177,7 @@ mod tests {
         let feet = Vec3::new(8.3, 64.0, 8.6);
         let camera = feet + Vec3::new(0.0, 1.62, 4.0);
         let verts = quads(&level, feet, camera, 1.5, 1.0, ShadowLight::DAY);
-        assert!(!verts.is_empty());
+        assert_ne!(verts, [] as [crate::mesh::WorldVertex; 0]);
         for quad in verts.chunks(4) {
             let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(quad[i].pos));
             // Wound as the other upward faces (a fluid's top), which the
@@ -220,6 +221,6 @@ mod tests {
             1.0,
             ShadowLight::DAY,
         );
-        assert!(verts.is_empty());
+        assert_eq!(verts, [] as [crate::mesh::WorldVertex; 0]);
     }
 }

@@ -52,7 +52,7 @@ impl Globals {
     pub fn of(frame: &GuiFrame) -> Self {
         let block = frame.camera.map(f64::floor);
         Self {
-            camera_block_pos: block.map(miraculix::cast::Cast::saturating_as::<i32>),
+            camera_block_pos: block.map(Cast::saturating_as::<i32>),
             glint_alpha: 1.0,
             camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]).nearest_as::<f32>()),
             game_time: frame.game_time,

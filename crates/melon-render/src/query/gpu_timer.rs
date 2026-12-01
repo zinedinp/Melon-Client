@@ -2,6 +2,7 @@
 
 use ash::vk;
 use majestix_vk::{Commands, InPass, QueryPool, Recording};
+use miraculix::cast::Cast;
 use std::cell::{Cell, RefCell};
 
 /// Timestamps one frame may write.
@@ -65,7 +66,7 @@ pub(crate) struct GpuTimer {
     labels: RefCell<Vec<&'static str>>,
     times: Times,
     /// Whether each pass is named in the command buffer for GPU profilers
-    /// (Nsight Graphics, RenderDoc), see [`Self::pass`]: `VK_EXT_debug_utils` is on.
+    /// (Nsight Graphics, `RenderDoc`), see [`Self::pass`]: `VK_EXT_debug_utils` is on.
     pass_labels: bool,
     /// Whether a pass label is open in the frame being recorded.
     label_open: Cell<bool>,
@@ -165,7 +166,9 @@ impl GpuTimer {
         };
         let written = std::mem::take(&mut self.written[slot]);
         if written.len() > 1
-            && let Ok(Some(ticks)) = self.layer.query_results(pool, 0, written.len() as u32)
+            && let Ok(Some(ticks)) =
+                self.layer
+                    .query_results(pool, 0, written.len().wrapping_as::<u32>())
         {
             self.times.take_in(&written, &ticks);
         }
@@ -183,7 +186,9 @@ impl GpuTimer {
         };
         let written = std::mem::take(&mut self.counted_written[slot]);
         if !written.is_empty()
-            && let Ok(Some(results)) = self.layer.query_results(pool, 0, written.len() as u32)
+            && let Ok(Some(results)) =
+                self.layer
+                    .query_results(pool, 0, written.len().wrapping_as::<u32>())
         {
             self.last_stats = sum_by_pass(&written, results.as_chunks::<3>().0);
             self.stats_read += 1;
@@ -233,7 +238,7 @@ impl GpuTimer {
         if counted.len() >= MAX_COUNTED as usize {
             return;
         }
-        ip.begin_query(pool, counted.len() as u32, false);
+        ip.begin_query(pool, counted.len().wrapping_as::<u32>(), false);
         counted.push(label);
         self.count_open.set(true);
     }
@@ -243,7 +248,7 @@ impl GpuTimer {
         if self.count_open.replace(false)
             && let Some(pool) = self.count_pool.get()
         {
-            let index = self.counted.borrow().len() as u32 - 1;
+            let index = self.counted.borrow().len().wrapping_as::<u32>() - 1;
             cmd.end_query(pool, index);
         }
         if self.label_open.replace(false) {
@@ -272,7 +277,7 @@ impl GpuTimer {
         if labels.len() >= MAX_MARKS as usize {
             return;
         }
-        cmd.write_timestamp(stage, pool, labels.len() as u32);
+        cmd.write_timestamp(stage, pool, labels.len().wrapping_as::<u32>());
         labels.push(label);
     }
 
@@ -311,7 +316,7 @@ impl Times {
     fn take_in(&mut self, labels: &[&'static str], ticks: &[u64]) {
         let ms = |from: u64, to: u64| {
             let delta = to.wrapping_sub(from) & self.valid_mask;
-            (delta as f64 * self.period_ns / 1_000_000.0) as f32
+            (delta.nearest_as::<f64>() * self.period_ns / 1_000_000.0).nearest_as::<f32>()
         };
         let mut frame: Vec<(&'static str, f32)> = Vec::new();
         for (pair, &label) in ticks.windows(2).zip(&labels[1..]) {

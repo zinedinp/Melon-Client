@@ -27,6 +27,7 @@ use melon_net::dialog::{
     ActionButton, AfterAction, Dialog, DialogClick, DialogKind, InputValue, connection,
 };
 use melon_protocol::component::ClickEvent;
+use miraculix::cast::Cast;
 
 /// What a dialog asks the app to do.
 #[derive(Clone, Debug)]
@@ -115,6 +116,7 @@ const WARNING: usize = 0;
 
 impl DialogScreen {
     /// `DialogScreens.createFromData`: the dialog's screen.
+    #[must_use]
     pub fn new(dialog: Arc<Dialog>, local_server: bool, ctx: &ScreenContext) -> Self {
         let mut elements: Vec<Box<dyn Element>> = vec![Box::new(WarningElement::new(ctx))];
         let mut blocks = Vec::new();
@@ -356,13 +358,13 @@ fn grid_layout(sizes: &[(f32, f32)], columns: usize) -> (Vec<f32>, Vec<f32>, f32
         }
     }
     let full_w = if full > 0 {
-        widths.iter().sum::<f32>() + GRID_SPACING * (columns - 1) as f32
+        widths.iter().sum::<f32>() + GRID_SPACING * (columns - 1).nearest_as::<f32>()
     } else {
         0.0
     };
     let rest = &sizes[full..];
-    let rest_w =
-        rest.iter().map(|s| s.0).sum::<f32>() + GRID_SPACING * rest.len().saturating_sub(1) as f32;
+    let rest_w = rest.iter().map(|s| s.0).sum::<f32>()
+        + GRID_SPACING * rest.len().saturating_sub(1).nearest_as::<f32>();
     (widths, heights, full_w.max(rest_w))
 }
 
@@ -387,7 +389,7 @@ impl Screen for DialogScreen {
 
         // Footer: a centred row.
         let footer_w = self.footer.iter().map(|&i| sizes[i].0).sum::<f32>()
-            + FOOTER_SPACING * self.footer.len().saturating_sub(1) as f32;
+            + FOOTER_SPACING * self.footer.len().saturating_sub(1).nearest_as::<f32>();
         let mut fx = ((width - footer_w) / 2.0).floor();
         let fy = height - self.footer_h + ((self.footer_h - 20.0) / 2.0).floor();
         for &index in &self.footer {
@@ -405,7 +407,7 @@ impl Screen for DialogScreen {
                     let item_sizes: Vec<_> = items.iter().map(|&i| sizes[i]).collect();
                     let (widths, heights, w) = grid_layout(&item_sizes, *columns);
                     let h = heights.iter().sum::<f32>()
-                        + GRID_SPACING * heights.len().saturating_sub(1) as f32;
+                        + GRID_SPACING * heights.len().saturating_sub(1).nearest_as::<f32>();
                     block_sizes.push((w, h));
                     grids.push((widths, heights, w));
                 }
@@ -413,7 +415,7 @@ impl Screen for DialogScreen {
         }
         let body_w = block_sizes.iter().map(|s| s.0).fold(0.0, f32::max);
         let body_h = block_sizes.iter().map(|s| s.1).sum::<f32>()
-            + BODY_SPACING * block_sizes.len().saturating_sub(1) as f32;
+            + BODY_SPACING * block_sizes.len().saturating_sub(1).nearest_as::<f32>();
         self.placed.clear();
         let mut y = 0.0;
         let mut grids = grids.into_iter();
@@ -446,7 +448,7 @@ impl Screen for DialogScreen {
                             }
                         } else {
                             let w = chunk.iter().map(|&i| sizes[i].0).sum::<f32>()
-                                + GRID_SPACING * (chunk.len() - 1) as f32;
+                                + GRID_SPACING * (chunk.len() - 1).nearest_as::<f32>();
                             let mut cx = bx + ((grid_w - w) / 2.0).floor();
                             for &index in chunk {
                                 self.placed.push(Placed {

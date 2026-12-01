@@ -20,6 +20,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{DrawList, Program};
 use melon_core::math::argb;
 use melon_world::item_model::StackKey;
+use miraculix::cast::Cast;
 
 /// Everything drawing an item needs, bundled so the HUD and the screens pass one value.
 #[derive(Clone, Copy)]
@@ -32,6 +33,7 @@ pub struct ItemPainter<'a> {
 }
 
 impl<'a> ItemPainter<'a> {
+    #[must_use]
     pub fn glyphs(&self) -> Glyphs<'a> {
         Glyphs {
             font: self.font,
@@ -98,8 +100,11 @@ impl<'a> ItemPainter<'a> {
         if let Some(max) = stack.get_max_damage().filter(|&max| max > 0) {
             let damage = stack.get_damage();
             if damage > 0 {
-                let fraction = ((max - damage) as f32 / max as f32).clamp(0.0, 1.0);
-                let width = (13.0 - damage as f32 * 13.0 / max as f32).round().max(0.0);
+                let fraction =
+                    ((max - damage).nearest_as::<f32>() / max.nearest_as::<f32>()).clamp(0.0, 1.0);
+                let width = (13.0 - damage.nearest_as::<f32>() * 13.0 / max.nearest_as::<f32>())
+                    .round()
+                    .max(0.0);
                 let [r, g, b] = hsv_to_rgb(fraction / 3.0);
                 draw_list.push_fill(self.white, x + 2.0, y + 13.0, 13.0, 2.0, argb(0xFF00_0000));
                 draw_list.push_fill(self.white, x + 2.0, y + 13.0, width, 1.0, [r, g, b, 1.0]);
@@ -121,6 +126,7 @@ impl<'a> ItemPainter<'a> {
         }
     }
 
+    #[must_use]
     pub fn paint(&self, color: [f32; 3]) -> TextPaint<'_> {
         TextPaint {
             color,
@@ -157,7 +163,7 @@ impl<'a> ItemPainter<'a> {
 fn hsv_to_rgb(hue: f32) -> [f32; 3] {
     let h = (hue * 6.0).rem_euclid(6.0);
     let f = h - h.floor();
-    match h as i32 {
+    match h.saturating_as::<i32>() {
         0 => [1.0, f, 0.0],
         1 => [1.0 - f, 1.0, 0.0],
         2 => [0.0, 1.0, f],
@@ -168,6 +174,7 @@ fn hsv_to_rgb(hue: f32) -> [f32; 3] {
 }
 
 /// `ItemStack.getItemName` (`Item.getName`).
+#[must_use]
 pub fn display_name(lang: &Lang, stack: &ItemStack) -> String {
     let key = stack.item.registry_key;
     if let Some(name) = potion_name(lang, stack) {
@@ -214,6 +221,7 @@ pub(crate) fn hover_name(lang: &Lang, stack: &ItemStack) -> String {
 }
 
 /// `ItemStack.getStyledHoverName`.
+#[must_use]
 pub fn styled_hover_name(lang: &Lang, stack: &ItemStack) -> StyledText {
     let mut style = TextStyle::colored(rarity_color(stack.get_rarity()));
     let mut out = StyledText::default();
@@ -331,7 +339,7 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
                 let potency = lang.get_dynamic(&potency_key);
                 text = lang.format("potion.withAmplifier", &[&text, potency]);
             }
-            let ticks = (effect.duration as f32 * scale) as i32;
+            let ticks = (effect.duration.nearest_as::<f32>() * scale).saturating_as::<i32>();
             if ticks > 20 {
                 let seconds = ticks / 20;
                 let duration = format!("{}:{:02}", seconds / 60, seconds % 60);
@@ -408,7 +416,7 @@ pub(crate) fn hover_stack(
 ) -> Option<ItemStack> {
     use pumpkin_data::data_component_impl::DataComponentImpl;
     let item = pumpkin_data::item::Item::from_registry_key(id)?;
-    let mut stack = ItemStack::new(count.clamp(1, 99) as u8, item);
+    let mut stack = ItemStack::new(count.clamp(1, 99).wrapping_as::<u8>(), item);
     if let Some(serde_json::Value::Object(patch)) = components {
         for (name, value) in patch {
             let Some(component) = DataComponent::try_from_name(name) else {

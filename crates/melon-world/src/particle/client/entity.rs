@@ -98,12 +98,14 @@ pub fn item_crumbs(
 }
 
 /// `Vec3.xRot`.
+#[must_use]
 pub fn x_rot(v: DVec3, angle: f32) -> DVec3 {
     let (s, c) = (f64::from(angle.sin()), f64::from(angle.cos()));
     DVec3::new(v.x, v.y * c + v.z * s, v.z * c - v.y * s)
 }
 
 /// `Vec3.yRot`.
+#[must_use]
 pub fn y_rot(v: DVec3, angle: f32) -> DVec3 {
     let (s, c) = (f64::from(angle.sin()), f64::from(angle.cos()));
     DVec3::new(v.x * c + v.z * s, v.y, v.z * c - v.x * s)

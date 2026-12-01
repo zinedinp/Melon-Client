@@ -1,13 +1,16 @@
 //! [`Entities`]: every tracked entity by id, and the packets that change them.
 
-use super::*;
+use super::{
+    Aabb, ClientEntity, Component, DVec3, EntityKind, EntityPacket, EntityType, EquipmentSlot,
+    HashMap, ItemStack, Level, appearance, ride,
+};
 use miraculix::cast::Cast;
 use std::collections::HashSet;
 
 /// Every entity the server tracks for this client but the player itself.
 #[derive(Default)]
 pub struct Entities {
-    /// Entity ids are small server counters: no need for SipHash.
+    /// Entity ids are small server counters: no need for `SipHash`.
     pub(super) by_id: HashMap<i32, ClientEntity, melon_core::math::ChunkHash>,
     /// Some entity was renamed since [`Self::resolve_names`].
     names_pending: bool,
@@ -148,6 +151,7 @@ impl Entities {
 
     /// Whether the level holds `id` still: it is drawn where it is, as
     /// vanilla draws it with a partial tick of 1.
+    #[must_use]
     pub fn is_frozen(&self, id: i32) -> bool {
         self.frozen.contains(&id)
     }
@@ -397,11 +401,13 @@ impl Entities {
     }
 
     /// The local player's entity id.
+    #[must_use]
     pub fn own_id(&self) -> i32 {
         self.own_id
     }
 
     /// Whether a living entity other than the player (or what they ride) is in `area`.
+    #[must_use]
     pub fn any_living_in(&self, area: &Aabb) -> bool {
         let own = self.own_vehicle;
         self.by_id.values().any(|e| {
@@ -421,6 +427,7 @@ impl Entities {
         self.own_vehicle = vehicle;
     }
 
+    #[must_use]
     pub fn own_vehicle(&self) -> Option<i32> {
         self.own_vehicle
     }
@@ -460,6 +467,7 @@ impl Entities {
 
     /// `Entity.getPassengerRidingPosition`: where the entity `rider` sits
     /// this tick (its vehicle's position plus the seat), and the vehicle.
+    #[must_use]
     pub fn riding_position(&self, rider: i32) -> Option<(DVec3, &ClientEntity)> {
         let entity = self.by_id.get(&rider)?;
         let vehicle = self.by_id.get(&entity.vehicle?)?;
@@ -468,6 +476,7 @@ impl Entities {
     }
 
     /// Where the local player's feet go while it rides.
+    #[must_use]
     pub fn own_seat(&self) -> Option<DVec3> {
         let vehicle = self.by_id.get(&self.own_vehicle?)?;
         Some(self.seat_of(
@@ -479,6 +488,7 @@ impl Entities {
     }
 
     /// The local player's vehicle and what it makes of the player's held items.
+    #[must_use]
     pub fn own_steering(&self, main: &ItemStack, off: &ItemStack) -> Option<ride::Steering> {
         let vehicle = self.by_id.get(&self.own_vehicle?)?;
         if vehicle.passengers.first() != Some(&self.own_id) {
@@ -495,6 +505,7 @@ impl Entities {
     }
 
     /// The mount's hearts.
+    #[must_use]
     pub fn own_mount_health(&self) -> Option<(f32, f32)> {
         let vehicle = self.by_id.get(&self.own_vehicle?)?;
         vehicle
@@ -503,11 +514,13 @@ impl Entities {
     }
 
     /// The body turn of the local player's vehicle, last tick's and this tick's.
+    #[must_use]
     pub fn own_vehicle_body(&self) -> Option<(f32, f32)> {
         self.by_id.get(&self.own_vehicle?)?.body_turn()
     }
 
     /// The kind of the local player's vehicle.
+    #[must_use]
     pub fn own_vehicle_kind(&self) -> Option<EntityKind> {
         Some(self.by_id.get(&self.own_vehicle?)?.kind)
     }
@@ -537,14 +550,17 @@ impl Entities {
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.by_id.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
     }
 
+    #[must_use]
     pub fn get(&self, id: i32) -> Option<&ClientEntity> {
         self.by_id.get(&id)
     }
@@ -557,6 +573,7 @@ impl Entities {
     }
 
     /// Whether a bobber of `owner`'s is out (`Player.fishing != null`).
+    #[must_use]
     pub fn is_fishing(&self, owner: i32) -> bool {
         self.by_id
             .values()
@@ -568,6 +585,7 @@ impl Entities {
     }
 
     /// Whether `holder` holds anyone's lead.
+    #[must_use]
     pub fn holds_leash(&self, holder: i32) -> bool {
         self.by_id.values().any(|e| e.leash_holder == Some(holder))
     }

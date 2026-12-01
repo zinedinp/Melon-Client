@@ -8,6 +8,7 @@ use melon_audio::level_sounds::LevelSound;
 use melon_audio::source::SoundSource;
 use melon_net::play::game::sound::{BREAK_BLOCK, Explosion, LevelEvent, ServerSound, SoundAt};
 use melon_world::{block_motion, physics};
+use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 use std::time::{Duration, Instant};
@@ -173,7 +174,7 @@ fn special_level_sound(event: LevelEvent, at: [f64; 3]) -> Option<SoundInstance<
             1.0,
         ),
         3006 => {
-            let count = (data >> 6) as f32;
+            let count = (data >> 6).nearest_as::<f32>();
             if count <= 0.0 {
                 sound("block.sculk.charge", SoundSource::Blocks, 1.0, 1.0)
             } else if r() < 0.3 + count * 0.1 {
@@ -461,8 +462,8 @@ impl InWorld {
             && ticks >= steps.last_crystal_tick + 20
         {
             // `Entity.playAmethystStepSound`.
-            let since = (ticks - steps.last_crystal_tick) as f64;
-            steps.crystal_intensity *= 0.997_f64.powf(since) as f32;
+            let since = (ticks - steps.last_crystal_tick).nearest_as::<f64>();
+            steps.crystal_intensity *= 0.997_f64.powf(since).nearest_as::<f32>();
             steps.crystal_intensity = (steps.crystal_intensity + 0.07).min(1.0);
             let intensity = steps.crystal_intensity;
             steps.last_crystal_tick = ticks;
@@ -474,7 +475,9 @@ impl InWorld {
     /// `Entity.waterSwimSound` for the player itself.
     fn swim_sound(&mut self) {
         let v = self.player.velocity();
-        let speed = (v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32;
+        let speed = (v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2)
+            .sqrt()
+            .nearest_as::<f32>();
         let volume = (speed * 0.35).min(1.0);
         let pitch = 1.0 + (rand::random::<f32>() - rand::random::<f32>()) * 0.4;
         self.queue_player_sound("entity.player.swim", volume, pitch);
@@ -521,7 +524,11 @@ impl InWorld {
         self.queue_player_sound(if damage > 4.0 { BIG_FALL } else { SMALL_FALL }, 1.0, 1.0);
         // `LivingEntity.playBlockFallSound`: the plain cell 0.2 under the feet.
         let below = (feet - DVec3::new(0.0, f64::from(0.2_f32), 0.0)).floor();
-        let state = self.state_at((below.x as i32, below.y as i32, below.z as i32));
+        let state = self.state_at((
+            below.x.saturating_as::<i32>(),
+            below.y.saturating_as::<i32>(),
+            below.z.saturating_as::<i32>(),
+        ));
         if !is_air(state) {
             self.queue_step(state, BlockSound::Fall);
         }

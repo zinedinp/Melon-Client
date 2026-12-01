@@ -10,6 +10,7 @@ use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 
 /// `Options.menuBackgroundBlurriness`'s default.
 const MENU_BACKGROUND_BLURRINESS: f32 = 5.0;
@@ -32,7 +33,10 @@ impl RunningState {
         self.env.hdr.output = self.renderer.current_output();
         #[cfg(feature = "hdr")]
         {
-            let pattern = self.screens.top().and_then(|s| s.hdr_pattern());
+            let pattern = self
+                .screens
+                .top()
+                .and_then(melon_gui::screen::Screen::hdr_pattern);
             self.renderer.set_hdr_pattern(pattern);
             let why = self.renderer.dynamic_hdr_error();
             if self.env.hdr.dynamic_hdr_error.as_deref() != why {
@@ -114,7 +118,10 @@ impl RunningState {
         if let Some(background) = &mut self.background {
             background.tick(dt);
         }
-        let scene = self.background.as_ref().map(|b| b.scene());
+        let scene = self
+            .background
+            .as_ref()
+            .map(melon_gui::panorama::Panorama::scene);
         if let Some(screen) = self.screens.top_mut() {
             screen.tick();
             let renderer = &mut self.renderer;
@@ -234,7 +241,7 @@ impl RunningState {
         for (stack, using) in world.held_stacks() {
             world_resources.prepare_held(&mut self.renderer, stack, using);
         }
-        world.debug_view.gui_scale = scale.scale() as f32;
+        world.debug_view.gui_scale = scale.scale().nearest_as::<f32>();
         world.prepare_entities(&mut self.renderer, world_resources);
         let own = world.profile_id();
         world_resources
@@ -315,8 +322,12 @@ impl RunningState {
             framerate_limit,
             frame_seconds: dt,
             window: (
-                (f64::from(physical.width) / density).round() as u32,
-                (f64::from(physical.height) / density).round() as u32,
+                (f64::from(physical.width) / density)
+                    .round()
+                    .saturating_as::<u32>(),
+                (f64::from(physical.height) / density)
+                    .round()
+                    .saturating_as::<u32>(),
                 density,
             ),
             refresh_rate,
@@ -327,7 +338,7 @@ impl RunningState {
                 match env.config.debug_gui_scale {
                     -1 => scale.scale(),
                     0 => melon_gui::screen::calculate_scale(0, w, h) / 2,
-                    n => melon_gui::screen::calculate_scale(n as u32, w, h),
+                    n => melon_gui::screen::calculate_scale(n.wrapping_as::<u32>(), w, h),
                 }
             },
         };

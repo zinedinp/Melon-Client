@@ -7,6 +7,7 @@ use melon_world::inventory::ClickType;
 use melon_world::inventory::{
     self, HOTBAR_SLOTS, Inventory, OUTSIDE, can_item_quick_replace, empty,
 };
+use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
 
 impl CreativeOverlay {
@@ -52,7 +53,9 @@ impl CreativeOverlay {
         }
         for (menu, (old, new)) in before.iter().zip(inventory.slots()).enumerate().skip(1) {
             if !inventory::stacks_equal(old, new) {
-                changes.sets.push((menu as i16, ItemStack::clone(new)));
+                changes
+                    .sets
+                    .push((menu.wrapping_as::<i16>(), ItemStack::clone(new)));
             }
         }
         changes
@@ -120,7 +123,7 @@ fn click_inventory_tab(
         }
         _ => {
             let target = match slot {
-                Some(Slot::Player(menu)) => menu as i16,
+                Some(Slot::Player(menu)) => menu.wrapping_as::<i16>(),
                 _ => click.slot_id,
             };
             inventory.click(target, button, kind, true);
@@ -142,7 +145,7 @@ fn click_picker(
         ClickType::Swap => {
             if !clicked.is_empty() {
                 let target = match button {
-                    0..=8 => Some(HOTBAR_SLOTS.start + button as usize),
+                    0..=8 => Some(HOTBAR_SLOTS.start + button.wrapping_as::<usize>()),
                     inventory::SWAP_OFFHAND_BUTTON => Some(inventory::OFFHAND_SLOT),
                     _ => None,
                 };
@@ -213,7 +216,7 @@ fn click_picker_menu(
 ) {
     let button = click.button;
     let target = match slot {
-        Some(Slot::Player(menu)) => menu as i16,
+        Some(Slot::Player(menu)) => menu.wrapping_as::<i16>(),
         _ => click.slot_id,
     };
     match kind {

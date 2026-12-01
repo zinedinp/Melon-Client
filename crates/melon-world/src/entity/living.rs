@@ -29,6 +29,7 @@ pub struct Swim {
 
 impl Swim {
     /// `LivingEntity.updateSwimAmount`'s step, once a tick.
+    #[must_use]
     pub fn step(amount: f32, swimming: bool) -> f32 {
         if swimming {
             (amount + 0.09).min(1.0)
@@ -126,6 +127,7 @@ impl Default for Placement {
 }
 
 /// `LivingEntityRenderer.submit`'s transform: `EntityRenderDispatcher`
+#[must_use]
 pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
     let bob = placement.fish.map_or(0.0, |fish| fish.bob);
     // `poseStack.scale(scale)` before `setupRotations`, which takes its

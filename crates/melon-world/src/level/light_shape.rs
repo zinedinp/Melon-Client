@@ -100,7 +100,7 @@ fn covers(rects: &[[f64; 4]]) -> bool {
     }
     us.windows(2).all(|u| {
         vs.windows(2).all(|v| {
-            let (cu, cv) = ((u[0] + u[1]) / 2.0, (v[0] + v[1]) / 2.0);
+            let (cu, cv) = (f64::midpoint(u[0], u[1]), f64::midpoint(v[0], v[1]));
             rects
                 .iter()
                 .any(|r| r[0] <= cu && cu <= r[2] && r[1] <= cv && cv <= r[3])

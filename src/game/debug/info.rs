@@ -7,6 +7,7 @@ use crate::game::InWorld;
 use melon_gui::hud::debug::DebugExtras;
 use melon_gui::hud::debug_entries::Entry;
 use melon_world::clouds::CloudStatus;
+use miraculix::cast::Cast;
 
 /// A block state as `BlockState.toString` says it.
 pub(crate) fn describe_state(state: u16) -> (String, Vec<String>) {
@@ -14,15 +15,12 @@ pub(crate) fn describe_state(state: u16) -> (String, Vec<String>) {
         return ("minecraft:air".to_owned(), Vec::new());
     };
     let block = Block::from_state_id(id);
-    let properties = block
-        .properties(id)
-        .map(|p| {
-            p.to_props()
-                .into_iter()
-                .map(|prop| format!("{}: {}", prop.key_str(), prop.value_str()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let properties = block.properties(id).map_or_default(|p| {
+        p.to_props()
+            .into_iter()
+            .map(|prop| format!("{}: {}", prop.key_str(), prop.value_str()))
+            .collect()
+    });
     (format!("minecraft:{}", block.name), properties)
 }
 
@@ -158,9 +156,9 @@ impl InWorld {
 
         let feet = self.player.pos();
         let (bx, by, bz) = (
-            feet.x.floor() as i32,
-            feet.y.floor() as i32,
-            feet.z.floor() as i32,
+            feet.x.floor().saturating_as::<i32>(),
+            feet.y.floor().saturating_as::<i32>(),
+            feet.z.floor().saturating_as::<i32>(),
         );
         if on(Entry::PlayerSpeed) {
             extras.speed = Some(format!(
@@ -270,7 +268,7 @@ impl InWorld {
                     *cache = Some((pos, super::server::chunk_generation(world, pos)));
                 }
                 if let Some((_, lines)) = cache.as_ref() {
-                    extras.chunk_generation = lines.clone();
+                    extras.chunk_generation.clone_from(lines);
                 }
             }
         }
@@ -280,7 +278,7 @@ impl InWorld {
                 "Sounds: {used}/{} + {streaming}/{} (Mood {}%)",
                 melon_audio::stats::STATIC_CHANNELS,
                 melon_audio::stats::STREAMING_CHANNELS,
-                (self.mood() * 100.0 + 0.5).floor() as i32,
+                (self.mood() * 100.0 + 0.5).floor().saturating_as::<i32>(),
             ));
         }
         if on(Entry::SoundCache) {
@@ -324,7 +322,10 @@ mod tests {
         assert_eq!(describe_fluid(stone).0, "minecraft:empty");
         let tags = tags_of(RegistryKey::Fluid, 2);
         assert!(tags.contains(&"#minecraft:water".to_owned()), "{tags:?}");
-        assert!(tags_of(RegistryKey::Fluid, 0).is_empty());
+        assert_eq!(
+            tags_of(RegistryKey::Fluid, 0),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]
@@ -344,7 +345,7 @@ mod tests {
     fn a_state_reads_as_its_id_and_properties() {
         let (name, properties) = describe_state(Block::STONE.default_state.id.as_u16());
         assert_eq!(name, "minecraft:stone");
-        assert!(properties.is_empty());
+        assert_eq!(properties, [] as [std::string::String; 0]);
         let furnace = Block::FURNACE.default_state.id.as_u16();
         let (name, properties) = describe_state(furnace);
         assert_eq!(name, "minecraft:furnace");

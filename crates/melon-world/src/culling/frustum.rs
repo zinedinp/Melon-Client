@@ -51,6 +51,7 @@ impl Frustum {
 
     /// Whether all of the box is inside every plane.
     #[inline]
+    #[must_use]
     pub fn contains_box(&self, min: Vec3, max: Vec3) -> bool {
         let (center, half) = ((min + max) * 0.5, (max - min) * 0.5);
         self.planes
@@ -60,12 +61,14 @@ impl Frustum {
 
     /// [`Self::sees_centered_box`] for a box given by its corners.
     #[inline]
+    #[must_use]
     pub fn sees_box(&self, min: Vec3, max: Vec3) -> bool {
         self.sees_centered_box((min + max) * 0.5, (max - min) * 0.5)
     }
 
     /// Each plane as `(normal, |normal|, distance)`, for kernels that test
     /// many boxes at once ([`super::section_cull`]).
+    #[must_use]
     pub fn planes(&self) -> [(Vec3, Vec3, f32); 6] {
         self.planes.map(|p| (p.normal, p.reach, p.distance))
     }
@@ -94,8 +97,8 @@ mod tests {
         let frustum = looking_down_minus_z();
         let (min, max) = (Vec3::new(-2.0, -2.0, -40.0), Vec3::new(2.0, 2.0, -20.0));
         assert!(frustum.contains_box(min, max));
-        for z in -40..-20 {
-            let at = Vec3::new(-2.0, -2.0, z as f32);
+        for z in -40_i16..-20 {
+            let at = Vec3::new(-2.0, -2.0, f32::from(z));
             assert!(frustum.sees_box(at, at + Vec3::ONE));
         }
         let wide = Vec3::new(200.0, 2.0, -20.0);
@@ -132,11 +135,11 @@ mod tests {
     #[test]
     fn the_box_test_agrees_with_the_corner_test() {
         let frustum = looking_down_minus_z();
-        for i in 0..400 {
+        for i in 0_i16..400 {
             let center = Vec3::new(
-                (i % 20) as f32 * 7.0 - 70.0,
-                (i / 20) as f32 * 3.0 - 30.0,
-                -((i * 13) % 50) as f32 * 4.0 + 20.0,
+                f32::from(i % 20) * 7.0 - 70.0,
+                f32::from(i / 20) * 3.0 - 30.0,
+                f32::from(-((i * 13) % 50)) * 4.0 + 20.0,
             );
             let half = Vec3::new(8.0, 2.0, 5.0);
             let nearest_plane = frustum

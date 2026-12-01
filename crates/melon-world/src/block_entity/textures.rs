@@ -52,6 +52,7 @@ pub(super) fn banner_flag(assets_root: &Path, color: usize) -> Option<RgbaImage>
 }
 
 /// Every texture the renderers here sample, for the block atlas.
+#[must_use]
 pub fn atlas_textures(assets_root: &Path) -> Vec<ExtraTexture> {
     let file = |id: &str| ExtraTexture {
         id: id.to_owned(),

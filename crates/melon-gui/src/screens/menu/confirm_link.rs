@@ -7,6 +7,7 @@ use melon_core::math::argb;
 /// `ConfirmLinkScreen`'s three buttons are narrower than the default.
 const BUTTON_W: f32 = 100.0;
 
+#[must_use]
 pub fn confirm_link_screen(url: String) -> DialogScreen {
     let open = url.clone();
     let copy = url.clone();

@@ -1,6 +1,10 @@
 //! A tracked entity's client tick.
 
-use super::*;
+use super::{
+    Aabb, ClientEntity, Component, DEATH_DURATION, DVec3, EntityKind, MAX_SWELL, Magic, Swim,
+    SwimTurn, armadillo, breeze, camel, copper_golem, creaking, fox, golem, mobs, rot_lerp,
+    sniffer, tick_head_turn, warden, wrap_degrees,
+};
 use miraculix::cast::Cast;
 
 impl ClientEntity {
@@ -54,11 +58,11 @@ impl ClientEntity {
             }
             EntityKind::Armadillo => {
                 let state = self.appearance.armadillo_state;
-                if state != self.armadillo_seen {
+                if state == self.armadillo_seen {
+                    self.armadillo_ticks = self.armadillo_ticks.saturating_add(1);
+                } else {
                     self.armadillo_seen = state;
                     self.armadillo_ticks = 0;
-                } else {
-                    self.armadillo_ticks = self.armadillo_ticks.saturating_add(1);
                 }
                 armadillo::tick_anim(
                     &mut self.anim,
@@ -69,11 +73,11 @@ impl ClientEntity {
             }
             EntityKind::Camel | EntityKind::CamelHusk => {
                 let sitting = self.appearance.camel_pose_tick < 0;
-                if self.appearance.camel_pose_tick != self.camel_seen_tick {
+                if self.appearance.camel_pose_tick == self.camel_seen_tick {
+                    self.camel_pose_age = self.camel_pose_age.saturating_add(1);
+                } else {
                     self.camel_seen_tick = self.appearance.camel_pose_tick;
                     self.camel_pose_age = 0;
-                } else {
-                    self.camel_pose_age = self.camel_pose_age.saturating_add(1);
                 }
                 let age = self.camel_pose_age;
                 let sitting_down = sitting && age < 40;

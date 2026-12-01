@@ -20,6 +20,7 @@ pub enum Hat {
 
 impl Hat {
     /// The section of a texture's `.mcmeta` (the whole file).
+    #[must_use]
     pub fn from_meta(meta: &serde_json::Value) -> Self {
         match meta["villager"]["hat"].as_str() {
             Some("partial") => Self::Partial,
@@ -170,6 +171,7 @@ fn baby_root() -> PartDefinition {
     root
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     LayerDefinition::new(baby_root(), 64.0, 64.0)
 }
@@ -276,6 +278,7 @@ fn zombie_root() -> PartDefinition {
     root
 }
 
+#[must_use]
 pub fn zombie_villager() -> LayerDefinition {
     LayerDefinition::new(zombie_root(), 64.0, 64.0)
 }
@@ -397,10 +400,12 @@ pub struct VillagerParts {
 
 impl VillagerParts {
     /// The head, which a worn head or item sits on.
+    #[must_use]
     pub fn head(&self) -> PartId {
         self.head
     }
 
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -413,6 +418,7 @@ impl VillagerParts {
 }
 
 /// `CrossedArmsItemLayer`: an item held in the folded arms.
+#[must_use]
 pub fn crossed_arms_transform(
     model: &Model,
     parts: &VillagerParts,
@@ -429,6 +435,7 @@ pub fn crossed_arms_transform(
 }
 
 /// `WitchItemLayer`: a potion held up to the nose.
+#[must_use]
 pub fn potion_transform(
     model: &Model,
     parts: &VillagerParts,

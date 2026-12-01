@@ -11,6 +11,7 @@ use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Label, Rect, Ui, Widget};
 use melon_net::singleplayer::server::{BEDROCK_PORT, Publish};
 use melon_world::game_mode::GameMode;
+use miraculix::cast::Cast;
 
 /// `Button.builder`'s and `CycleButton`'s default width, and the grids' gap.
 const W: f32 = 150.0;
@@ -459,8 +460,7 @@ impl WorldOptionsScreen {
         let value = self
             .initial_bedrock_port()
             .filter(|_| self.bedrock_wanted())
-            .map(|port| port.to_string())
-            .unwrap_or_default();
+            .map_or_default(|port| port.to_string());
         self.widgets.field_mut(Id::BedrockPort).set_value(&value);
         self.check_bedrock_port();
     }
@@ -763,7 +763,7 @@ impl Screen for WorldOptionsScreen {
                 .get(DIFFICULTIES[usize::from(self.difficulty.min(3))]);
             let question = ui.lang.format("difficulty.lock.question", &[difficulty]);
             for (i, line) in ui.font().wrap(&question, 300.0).iter().enumerate() {
-                ui.title_colored(line, middle - 14.0 + i as f32 * 10.0, [1.0; 4]);
+                ui.title_colored(line, middle - 14.0 + i.nearest_as::<f32>() * 10.0, [1.0; 4]);
             }
             self.widgets.button(Id::Yes).draw(ui);
             self.widgets.button(Id::No).draw(ui);
@@ -938,7 +938,7 @@ mod tests {
         }
         // Without Bedrock, the field is emptied again.
         screen.press(Id::Bedrock);
-        assert!(screen.widgets.field(Id::BedrockPort).value().is_empty());
+        assert_eq!(screen.widgets.field(Id::BedrockPort).value(), "");
         assert_eq!(screen.change().publish.flatten().unwrap().bedrock, None);
     }
 

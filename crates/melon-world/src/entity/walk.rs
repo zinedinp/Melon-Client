@@ -43,11 +43,13 @@ impl WalkAnimation {
     }
 
     /// `speed(partialTicks)`.
+    #[must_use]
     pub fn speed(&self, partial: f32) -> f32 {
         (self.speed_old + (self.speed - self.speed_old) * partial).min(1.0)
     }
 
     /// `position(partialTicks)`.
+    #[must_use]
     pub fn position(&self, partial: f32) -> f32 {
         (self.position - self.speed * (1.0 - partial)) * self.position_scale
     }

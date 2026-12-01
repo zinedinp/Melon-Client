@@ -13,6 +13,7 @@ use melon_world::culling::occlusion::{self, SectionState};
 use melon_world::culling::visgraph::VisibilitySet;
 use melon_world::fluid::FluidSprites;
 use melon_world::terrain::{self, MeshContext, Neighborhood};
+use miraculix::cast::Cast;
 
 fn main() -> anyhow::Result<()> {
     melon_base::platform::drop_cargo_stack();
@@ -56,7 +57,7 @@ fn main() -> anyhow::Result<()> {
     println!(
         "icon bake: n={} avg={:?} median={:?} max={:?} total={:?}",
         icon_times.len(),
-        sum / icon_times.len() as u32,
+        sum / icon_times.len().wrapping_as::<u32>(),
         icon_times[icon_times.len() / 2],
         icon_times[icon_times.len() - 1],
         sum
@@ -87,7 +88,7 @@ fn main() -> anyhow::Result<()> {
         &Identity::Offline {
             username: "Perf".into(),
         },
-        &Default::default(),
+        &melon_net::ClientInfo::default(),
         Box::new(|| {}),
     )?;
     println!("server start + join: {:?}", t.elapsed());
@@ -123,8 +124,8 @@ fn main() -> anyhow::Result<()> {
     }
     println!(
         "block states: {sections} sections, {uniform} uniform, {:.1} MiB (flat: {:.1} MiB)",
-        heap as f64 / 1048576.0,
-        (sections * 8192) as f64 / 1048576.0
+        heap.nearest_as::<f64>() / 1_048_576.0,
+        (sections * 8192).nearest_as::<f64>() / 1_048_576.0
     );
 
     let plains_tints = TintSettings::new(
@@ -158,7 +159,7 @@ fn main() -> anyhow::Result<()> {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -190,7 +191,10 @@ fn main() -> anyhow::Result<()> {
         cutout_v += cutout;
         trans_v += translucent;
         max_v = max_v.max(solid + cutout + translucent);
-        gpu_bytes += mesh.iter().map(|section| section.bytes()).sum::<usize>();
+        gpu_bytes += mesh
+            .iter()
+            .map(melon_world::terrain::SectionMesh::bytes)
+            .sum::<usize>();
     }
     let stats = |name: &str, v: &mut Vec<Duration>| {
         v.sort();
@@ -198,7 +202,7 @@ fn main() -> anyhow::Result<()> {
         println!(
             "{name}: n={} avg={:?} median={:?} max={:?} total={:?}",
             v.len(),
-            sum / v.len().max(1) as u32,
+            sum / v.len().max(1).wrapping_as::<u32>(),
             v[v.len() / 2],
             v[v.len() - 1],
             sum
@@ -228,7 +232,7 @@ fn main() -> anyhow::Result<()> {
         by_bits[8],
     );
     let reps = 50u32;
-    let per = |t: Instant| t.elapsed() / (reps * packed.len() as u32);
+    let per = |t: Instant| t.elapsed() / (reps * packed.len().wrapping_as::<u32>());
     let mut blocks = Box::new([0u16; melon_world::section::BLOCKS_PER_SECTION]);
     let t = Instant::now();
     for _ in 0..reps {
@@ -275,7 +279,7 @@ fn main() -> anyhow::Result<()> {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -293,7 +297,7 @@ fn main() -> anyhow::Result<()> {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -303,8 +307,16 @@ fn main() -> anyhow::Result<()> {
             let mut lookups = Vec::new();
             for i in 0..4096usize {
                 let id = section.get(i);
-                let (x, y, z) = ((i & 15) as i32, (i >> 8) as i32, ((i >> 4) & 15) as i32);
-                let pos = [chunk.x * 16 + x, -64 + s as i32 * 16 + y, chunk.z * 16 + z];
+                let (x, y, z) = (
+                    (i & 15).wrapping_as::<i32>(),
+                    (i >> 8).wrapping_as::<i32>(),
+                    ((i >> 4) & 15).wrapping_as::<i32>(),
+                );
+                let pos = [
+                    chunk.x * 16 + x,
+                    -64 + s.wrapping_as::<i32>() * 16 + y,
+                    chunk.z * 16 + z,
+                ];
                 models.quads_at(id, pos, |quads| {
                     for quad in quads {
                         if quad.tint != melon_world::block_tint::TintKind::None {
@@ -347,7 +359,7 @@ fn main() -> anyhow::Result<()> {
     }
     println!(
         "vertices: solid={solid_v} cutout={cutout_v} translucent={trans_v} max/chunk={max_v} gpu={:.1} MiB",
-        gpu_bytes as f64 / (1024.0 * 1024.0)
+        gpu_bytes.nearest_as::<f64>() / (1024.0 * 1024.0)
     );
 
     let mut by_block: HashMap<u16, usize> = HashMap::new();
@@ -357,7 +369,7 @@ fn main() -> anyhow::Result<()> {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -365,8 +377,16 @@ fn main() -> anyhow::Result<()> {
         for (s, section) in chunk.sections.iter().enumerate() {
             for i in 0..4096usize {
                 let id = section.get(i);
-                let (x, y, z) = ((i & 15) as i32, (i >> 8) as i32, ((i >> 4) & 15) as i32);
-                let pos = [chunk.x * 16 + x, s as i32 * 16 + y, chunk.z * 16 + z];
+                let (x, y, z) = (
+                    (i & 15).wrapping_as::<i32>(),
+                    (i >> 8).wrapping_as::<i32>(),
+                    ((i >> 4) & 15).wrapping_as::<i32>(),
+                );
+                let pos = [
+                    chunk.x * 16 + x,
+                    s.wrapping_as::<i32>() * 16 + y,
+                    chunk.z * 16 + z,
+                ];
                 models.quads_at(id, pos, |quads| {
                     for quad in quads {
                         let hidden = quad.cullface.is_some_and(|side| {
@@ -395,7 +415,7 @@ fn main() -> anyhow::Result<()> {
         println!(
             "  {:>8} {:5.1}%  state {id} {:?}",
             n,
-            *n as f64 * 100.0 / total as f64,
+            (*n).nearest_as::<f64>() * 100.0 / total.nearest_as::<f64>(),
             name
         );
     }
@@ -407,9 +427,11 @@ fn main() -> anyhow::Result<()> {
         let mask = occlusion::walk((0, 4, 0), height, 8, None, |(x, y, z)| {
             match visibility.get(&(x, z)) {
                 None => SectionState::Missing,
-                Some(v) => {
-                    SectionState::Loaded(v.get(y as usize).copied().unwrap_or(VisibilitySet::ALL))
-                }
+                Some(v) => SectionState::Loaded(
+                    v.get(y.wrapping_as::<usize>())
+                        .copied()
+                        .unwrap_or(VisibilitySet::ALL),
+                ),
             }
         });
         std::hint::black_box(&mask);

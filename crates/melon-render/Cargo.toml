@@ -24,6 +24,7 @@ ash.workspace = true
 glam.workspace = true
 image.workspace = true
 majestix-vk.workspace = true
+miraculix.workspace = true
 numerobis.workspace = true
 raw-window-handle.workspace = true
 rustc-hash.workspace = true

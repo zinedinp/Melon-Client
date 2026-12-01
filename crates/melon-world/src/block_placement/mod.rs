@@ -141,10 +141,7 @@ impl Edit {
     pub(crate) fn of_state(state: u16) -> Edit {
         let id = BlockStateId::new_or_air(state);
         let block = Block::from_state_id(id);
-        let props = block
-            .properties(id)
-            .map(|p| p.to_props())
-            .unwrap_or_default();
+        let props = block.properties(id).map_or_default(|p| p.to_props());
         Edit { block, props }
     }
 
@@ -168,6 +165,7 @@ impl Edit {
         self
     }
 
+    #[must_use]
     pub fn facing(&self) -> Option<Dir> {
         self.find(|p| match p {
             Property::Facing(f) => Some(Dir::from_facing(f)),
@@ -179,6 +177,7 @@ impl Edit {
         self.set(Property::Facing(dir.facing()))
     }
 
+    #[must_use]
     pub fn state(&self) -> u16 {
         if self.props.is_empty() {
             return self.block.default_state.id.as_u16();
@@ -192,6 +191,7 @@ impl Edit {
 
 /// `BlockItem.place` up to the state: position, state, survival. `None`
 /// where vanilla places nothing.
+#[must_use]
 pub fn place(block: &'static Block, input: &PlaceInput<'_>) -> Option<Placement> {
     let clicked = (input.blocks)(input.hit_pos);
     let replace_clicked = can_be_replaced(block, clicked, true, input);
@@ -209,12 +209,11 @@ pub fn place(block: &'static Block, input: &PlaceInput<'_>) -> Option<Placement>
     if !replace_clicked && !ctx.replaceable(ctx.get(pos)) {
         return None;
     }
-    let edit = match attached::wall_variant(block) {
-        Some((wall, attachment)) => attached::standing_or_wall(&ctx, wall, attachment)?,
-        None => {
-            let edit = state_for(&ctx, block)?;
-            attached::survives(&ctx, &edit).then_some(edit)?
-        }
+    let edit = if let Some((wall, attachment)) = attached::wall_variant(block) {
+        attached::standing_or_wall(&ctx, wall, attachment)?
+    } else {
+        let edit = state_for(&ctx, block)?;
+        attached::survives(&ctx, &edit).then_some(edit)?
     };
     let state = edit.state();
     let mut also = Vec::new();

@@ -29,6 +29,7 @@ fn tentacle_name(i: usize) -> &'static str {
     NAMES[i]
 }
 
+#[must_use]
 pub fn layer(baby: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -45,7 +46,8 @@ pub fn layer(baby: bool) -> LayerDefinition {
         );
         let turn = (i.nearest_as::<f64>() * melon_core::math::angle::double::PI * -2.0
             / TENTACLES.nearest_as::<f64>()
-            + melon_core::math::angle::double::HALF_PI) as f32;
+            + melon_core::math::angle::double::HALF_PI)
+            .nearest_as::<f32>();
         root.add_or_replace_child(
             tentacle_name(i),
             vec![Cube::new((48.0, 0.0), (-1.0, 0.0, -1.0), (2.0, 18.0, 2.0))],
@@ -64,6 +66,7 @@ pub struct SquidParts {
 }
 
 impl SquidParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             tentacles: std::array::from_fn(|i| model.part(tentacle_name(i))),
@@ -88,10 +91,12 @@ pub struct Tilt {
 
 impl Tilt {
     /// Up from the feet to where the body turns, and back down after.
+    #[must_use]
     pub fn lift(&self) -> f32 {
         if self.baby { 0.25 } else { 0.5 }
     }
 
+    #[must_use]
     pub fn drop(&self) -> f32 {
         if self.baby { -0.6 } else { -1.2 }
     }

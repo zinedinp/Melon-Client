@@ -33,6 +33,7 @@ const DARKNESS_STEPS: u32 = 100;
 
 use AccessibilityOption as A;
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 
 // TODO(accessibility): vanilla's options Melon doesn't have yet, in its order:
 // `highContrast` (the resource pack), `menuBackgroundBlurriness`,
@@ -70,7 +71,9 @@ impl OptionEntry for AccessibilityOption {
             A::Video(o) => o.slider(config),
             A::DarknessPulsing => Some((
                 DARKNESS_STEPS,
-                (config.darkness_effect_scale * f64::from(DARKNESS_STEPS)).round() as u32,
+                (config.darkness_effect_scale * f64::from(DARKNESS_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             )),
             _ => None,
         }

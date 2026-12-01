@@ -1,6 +1,9 @@
 //! Smoke, fire and wind: flames, smoke, ash, explosions, gusts, souls.
 
-use super::*;
+use super::{
+    Behavior, Cx, DVec3, Emitter, Glow, JavaRandom, Kind, P, Particle, ParticleData, SizeCurve,
+    lerp, rgb_of,
+};
 use miraculix::cast::Cast;
 
 /// `CampfireCosySmoke | CampfireSignalSmoke`.
@@ -39,7 +42,7 @@ pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.set_rgb([col; 3]);
     p.quad_size *= 1.875;
     let base = (8.0 / (rng.next_float() * 0.8 + 0.3)).saturating_as::<i32>();
-    p.lifetime = ((base.nearest_as::<f32>() * 2.5) as i32).max(1);
+    p.lifetime = ((base.nearest_as::<f32>() * 2.5).saturating_as::<i32>()).max(1);
     p.physics = false;
     p.look.animated = true;
     p.look.translucent = true;
@@ -241,7 +244,7 @@ pub(super) fn noxious_gas(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         rng,
     );
     p.set_rgb([1.0; 3]);
-    p.lifetime = (6.0 / (rng.next_float() * 0.5 + 0.5) as f64 * 3.0).saturating_as::<i32>();
+    p.lifetime = (6.0 / f64::from(rng.next_float() * 0.5 + 0.5) * 3.0).saturating_as::<i32>();
     p.look.translucent = true;
     p.behavior = Behavior::NoxiousGas;
     Some(p)

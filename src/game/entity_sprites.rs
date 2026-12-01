@@ -20,6 +20,7 @@ use melon_world::entity::mobs::projectile::thrown_look;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::item_model::HandPose;
 use melon_world::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// `ExperienceOrbRenderer.EXPERIENCE_ORB_LOCATION`.
 pub(super) const ORB_TEXTURE: &str = "minecraft:entity/experience/experience_orb";
@@ -51,7 +52,10 @@ fn quad(x0: f32, y0: f32, [u0, v0, u1, v1]: [f32; 4]) -> Vec<WorldVertex> {
 
 /// `ExperienceOrbRenderer.submit`'s texture rectangle for `icon`.
 fn orb_uv(icon: usize) -> [f32; 4] {
-    let (col, row) = ((icon % 4) as f32, (icon / 4) as f32);
+    let (col, row) = (
+        (icon % 4).nearest_as::<f32>(),
+        (icon / 4).nearest_as::<f32>(),
+    );
     [
         col * 16.0 / 64.0,
         row * 16.0 / 64.0,
@@ -69,9 +73,14 @@ pub(super) fn orb_icon(value: i32) -> usize {
 /// `ExperienceOrbRenderer`'s shimmer: red and blue swing, green stays.
 pub(super) fn orb_tint(age_in_ticks: f32) -> [f32; 3] {
     let rr = age_in_ticks / 2.0;
-    let r = ((angle::sin(rr) + 1.0) * 0.5 * 255.0) as i32;
-    let b = ((angle::sin(rr + std::f32::consts::PI * 4.0 / 3.0) + 1.0) * 0.1 * 255.0) as i32;
-    [r as f32 / 255.0, 1.0, b as f32 / 255.0]
+    let r = (f32::midpoint(angle::sin(rr), 1.0) * 255.0).saturating_as::<i32>();
+    let b = ((angle::sin(rr + std::f32::consts::PI * 4.0 / 3.0) + 1.0) * 0.1 * 255.0)
+        .saturating_as::<i32>();
+    [
+        r.nearest_as::<f32>() / 255.0,
+        1.0,
+        b.nearest_as::<f32>() / 255.0,
+    ]
 }
 
 impl SpriteMeshes {
@@ -107,7 +116,7 @@ impl SpriteMeshes {
     /// is the client's random too), here its UUID.
     fn bolt(&mut self, renderer: &mut Renderer, entity: &ClientEntity) -> Option<MeshId> {
         let (mesh, seen) = self.bolts.entry(entity.id).or_insert_with(|| {
-            let seed = entity.uuid.as_u64_pair().1 as i64;
+            let seed = entity.uuid.as_u64_pair().1.wrapping_as::<i64>();
             let quads = melon_world::entity::lightning::quads(seed);
             let mesh = renderer
                 .upload_mesh(&quads)

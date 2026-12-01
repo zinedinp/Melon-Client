@@ -19,6 +19,7 @@ pub struct VexPose {
 }
 
 /// `VexRenderer.getTextureLocation`.
+#[must_use]
 pub fn texture(charging: bool) -> &'static str {
     if charging {
         "minecraft:entity/illager/vex_charging"
@@ -27,6 +28,7 @@ pub fn texture(charging: bool) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut mesh = PartDefinition::root();
     let root = mesh.add_or_replace_child("root", vec![], Pose::offset(0.0, -2.5, 0.0));
@@ -78,6 +80,7 @@ pub struct VexParts {
 }
 
 impl VexParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),
@@ -93,26 +96,26 @@ impl VexParts {
 fn set_arms_charging(parts: &VexParts, pose: &mut ModelPose, vex: VexPose, bob: f32) {
     if !vex.right_item && !vex.left_item {
         let right = &mut pose[parts.right_arm].pose.rotation;
-        right.x = -1.2217305;
+        right.x = -1.221_730_5;
         right.y = PI / 12.0;
-        right.z = -0.47123888 - bob;
+        right.z = -0.471_238_88 - bob;
         let left = &mut pose[parts.left_arm].pose.rotation;
-        left.x = -1.2217305;
+        left.x = -1.221_730_5;
         left.y = -PI / 12.0;
-        left.z = 0.47123888 + bob;
+        left.z = 0.471_238_88 + bob;
         return;
     }
     if vex.right_item {
         let right = &mut pose[parts.right_arm].pose.rotation;
         right.x = PI * 7.0 / 6.0;
         right.y = PI / 12.0;
-        right.z = -0.47123888 - bob;
+        right.z = -0.471_238_88 - bob;
     }
     if vex.left_item {
         let left = &mut pose[parts.left_arm].pose.rotation;
         left.x = PI * 7.0 / 6.0;
         left.y = -PI / 12.0;
-        left.z = 0.47123888 + bob;
+        left.z = 0.471_238_88 + bob;
     }
 }
 
@@ -135,13 +138,13 @@ pub(crate) fn setup_anim(
         pose[parts.body].pose.rotation.x = PI / 20.0;
     }
     let left_y =
-        1.0995574 + angle::cos(state.age_in_ticks * 45.836624 * DEG_TO_RAD) * DEG_TO_RAD * 16.2;
+        1.099_557_4 + angle::cos(state.age_in_ticks * 45.836_624 * DEG_TO_RAD) * DEG_TO_RAD * 16.2;
     pose[parts.left_wing].pose.rotation.y = left_y;
     pose[parts.right_wing].pose.rotation.y = -left_y;
-    pose[parts.left_wing].pose.rotation.x = 0.47123888;
-    pose[parts.left_wing].pose.rotation.z = -0.47123888;
-    pose[parts.right_wing].pose.rotation.x = 0.47123888;
-    pose[parts.right_wing].pose.rotation.z = 0.47123888;
+    pose[parts.left_wing].pose.rotation.x = 0.471_238_88;
+    pose[parts.left_wing].pose.rotation.z = -0.471_238_88;
+    pose[parts.right_wing].pose.rotation.x = 0.471_238_88;
+    pose[parts.right_wing].pose.rotation.z = 0.471_238_88;
 }
 
 /// `VexRenderer`.
@@ -185,7 +188,7 @@ mod tests {
             },
         );
         assert_eq!(charge[parts.body].pose.rotation.x, 0.0);
-        assert!((charge[parts.right_arm].pose.rotation.x + 1.2217305).abs() < 1e-5);
+        assert!((charge[parts.right_arm].pose.rotation.x + 1.221_730_5).abs() < 1e-5);
 
         let mut sword = model.initial_pose();
         setup_anim(

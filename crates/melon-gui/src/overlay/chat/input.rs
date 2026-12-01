@@ -42,6 +42,7 @@ mod draw;
 mod suggest;
 
 use melon_settings::options::ChatToggle;
+use miraculix::cast::Cast;
 use suggest::{Completer, SuggestionList};
 
 pub struct ChatInput {
@@ -67,6 +68,7 @@ pub struct ChatInput {
 
 impl ChatInput {
     /// `ChatScreen(initial, isDraft)`.
+    #[must_use]
     pub fn new(initial: &str, is_draft: bool, history_len: usize) -> Self {
         let mut input = TextInput::new(MAX_LENGTH);
         input.set_value(initial);
@@ -141,10 +143,10 @@ impl ChatInput {
             TextEvent::Up => self.move_in_history(-1, chat),
             TextEvent::Down => self.move_in_history(1, chat),
             TextEvent::PageUp => {
-                chat.scroll_by(chat.lines_per_page(true) as i32 - 1);
+                chat.scroll_by(chat.lines_per_page(true).wrapping_as::<i32>() - 1);
             }
             TextEvent::PageDown => {
-                chat.scroll_by(-(chat.lines_per_page(true) as i32) + 1);
+                chat.scroll_by(-(chat.lines_per_page(true).wrapping_as::<i32>()) + 1);
             }
             TextEvent::Tab { .. } => {
                 self.allow_suggestions = true;
@@ -172,7 +174,9 @@ impl ChatInput {
     /// `moveInHistory`.
     fn move_in_history(&mut self, step: i32, chat: &Chat) {
         let max = chat.history.len();
-        let pos = (self.history_pos as i32 + step).clamp(0, max as i32) as usize;
+        let pos = (self.history_pos.wrapping_as::<i32>() + step)
+            .clamp(0, max.wrapping_as::<i32>())
+            .wrapping_as::<usize>();
         if pos == self.history_pos {
             return;
         }
@@ -200,7 +204,7 @@ impl ChatInput {
             return;
         }
         let amount = if shift { step } else { step * 7.0 };
-        chat.scroll_by(amount as i32);
+        chat.scroll_by(amount.saturating_as::<i32>());
     }
 
     /// `mouseClicked`: a completion, the queue line, or chat text.
@@ -242,23 +246,23 @@ impl ChatInput {
         match style.click.as_deref() {
             Some(ClickEvent::OpenUrl { url }) => {
                 if settings.toggles.on(ChatToggle::Links) {
-                    return OverlayAction::OpenUrl(url.to_string());
+                    return OverlayAction::OpenUrl(url.clone());
                 }
             }
             Some(ClickEvent::RunCommand { command }) => {
-                return OverlayAction::RunCommand(command.to_string());
+                return OverlayAction::RunCommand(command.clone());
             }
             Some(ClickEvent::SuggestCommand { command }) => {
-                let command = command.to_string();
+                let command = command.clone();
                 self.set_value(&command);
                 return self.edited(settings, completer);
             }
             Some(ClickEvent::CopyToClipboard { value }) => {
-                return OverlayAction::Copy(value.to_string());
+                return OverlayAction::Copy(value.clone());
             }
             // Only the client makes these (a saved screenshot), never a server.
             Some(ClickEvent::OpenFile { path }) => {
-                return OverlayAction::OpenFile(path.to_string());
+                return OverlayAction::OpenFile(path.clone());
             }
             // `ChatScreen.handleClickEvent` → `defaultHandleGameClickEvent`.
             Some(event @ (ClickEvent::ShowDialog { .. } | ClickEvent::Custom { .. })) => {
@@ -284,6 +288,7 @@ impl ChatInput {
 }
 
 /// `normalizeChatMessage`.
+#[must_use]
 pub fn normalize(message: &str) -> String {
     let joined = message.split_whitespace().collect::<Vec<_>>().join(" ");
     joined.chars().take(MAX_LENGTH).collect()

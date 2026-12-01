@@ -109,7 +109,7 @@ fn layer_of(shape: &Shape) -> LayerDefinition {
         );
         places.push(z);
         if let Some(&[_, _, next]) = shape.sizes.get(i + 1) {
-            z += (d + next.nearest_as::<f32>()) * 0.5;
+            z += f32::midpoint(d, next.nearest_as::<f32>());
         }
     }
     for (i, layer) in shape.layers.iter().enumerate() {
@@ -173,6 +173,7 @@ pub struct SegmentedParts {
 }
 
 impl SegmentedParts {
+    #[must_use]
     pub fn find(model: &Model, kind: Kind) -> Self {
         let shape = kind.shape();
         let first = model.part("segment0");
@@ -201,7 +202,7 @@ pub(crate) fn setup_anim(parts: &SegmentedParts, pose: &mut ModelPose, state: &L
     let mut xs = [0.0; MAX_SEGMENTS];
     for i in 0..count {
         let phase = state.age_in_ticks * 0.9 + i.nearest_as::<f32>() * 0.15 * PI;
-        let from_middle = (i.wrapping_as::<i32>() - 2).abs() as f32;
+        let from_middle = (i.wrapping_as::<i32>() - 2).abs().nearest_as::<f32>();
         yaws[i] = angle::cos(phase) * PI * turn * (1.0 + from_middle);
         xs[i] = angle::sin(phase) * PI * slide * from_middle;
         let part = &mut pose[parts.segments[i]].pose;
@@ -222,7 +223,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Endermite => {
-            out.push(plain(M::Endermite, "minecraft:entity/endermite/endermite"))
+            out.push(plain(M::Endermite, "minecraft:entity/endermite/endermite"));
         }
         EntityKind::Silverfish => out.push(plain(
             M::Silverfish,

@@ -6,6 +6,7 @@ use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
 use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::quad;
+use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
@@ -230,8 +231,8 @@ impl Renderer {
             globals.with_gains(&self.light_gains, &world.lightmap);
         }
         globals.screen = [
-            self.swapchain.extent.width.max(1) as f32,
-            self.swapchain.extent.height.max(1) as f32,
+            self.swapchain.extent.width.max(1).nearest_as::<f32>(),
+            self.swapchain.extent.height.max(1).nearest_as::<f32>(),
             0.0,
             0.0,
         ];
@@ -396,7 +397,7 @@ impl Renderer {
                     &gpu_frame,
                     targets.scene,
                     self.swapchain.extent,
-                    self.hdr.output.settings.paper_white as f32,
+                    self.hdr.output.settings.paper_white.nearest_as::<f32>(),
                 );
             }
         }

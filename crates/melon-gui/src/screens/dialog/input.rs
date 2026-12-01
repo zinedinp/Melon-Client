@@ -18,8 +18,10 @@ use melon_net::dialog::input::{
 };
 use melon_net::dialog::{Input, InputControl, InputValue};
 use melon_protocol::component::Component;
+use miraculix::cast::Cast;
 
 /// `InputControlHandlers.createHandler`: the element for `input`.
+#[must_use]
 pub fn element(input: &Input, ctx: &ScreenContext) -> Box<dyn Element> {
     match &input.control {
         InputControl::Text(text) => Box::new(TextField::new(text, ctx)),
@@ -65,25 +67,22 @@ pub(crate) struct TextField {
 
 impl TextField {
     fn new(input: &TextInput, ctx: &ScreenContext) -> Self {
-        let width = input.width as f32;
+        let width = input.width.nearest_as::<f32>();
         let max = input.max_length as usize;
-        let field = match input.multiline {
-            Some(multiline) => {
-                let mut field = MultiLineEditBox::new(
-                    width,
-                    multiline.box_height() as f32,
-                    max,
-                    multiline.max_lines.map(|n| n as usize),
-                );
-                field.set_value(&input.initial, &ctx.assets.font);
-                TextBox::Lines(field)
-            }
-            None => {
-                let mut field = EditBox::new(String::new(), width, 20.0);
-                field.set_max_length(max);
-                field.set_value(&input.initial);
-                TextBox::Line(field)
-            }
+        let field = if let Some(multiline) = input.multiline {
+            let mut field = MultiLineEditBox::new(
+                width,
+                multiline.box_height().nearest_as::<f32>(),
+                max,
+                multiline.max_lines.map(|n| n as usize),
+            );
+            field.set_value(&input.initial, &ctx.assets.font);
+            TextBox::Lines(field)
+        } else {
+            let mut field = EditBox::new(String::new(), width, 20.0);
+            field.set_max_length(max);
+            field.set_value(&input.initial);
+            TextBox::Line(field)
         };
         Self {
             label: input
@@ -333,7 +332,7 @@ impl OptionCycle {
             })
             .collect();
         Self {
-            button: Button::sized(String::new(), input.width as f32, 20.0),
+            button: Button::sized(String::new(), input.width.nearest_as::<f32>(), 20.0),
             ids: input.entries.iter().map(|e| e.id.clone()).collect(),
             messages,
             selected: input.initial(),
@@ -425,15 +424,17 @@ pub(crate) struct RangeSlider {
 impl RangeSlider {
     fn new(input: &NumberRangeInput, _ctx: &ScreenContext) -> Self {
         let initial = input.range.initial_slider().clamp(0.0, 1.0);
-        let step = (initial * SLIDER_STEPS as f32).round() as u32;
+        let step = (initial * SLIDER_STEPS.nearest_as::<f32>())
+            .round()
+            .saturating_as::<u32>();
         Self {
-            slider: Slider::new(SLIDER_STEPS, step, input.width as f32, 20.0),
+            slider: Slider::new(SLIDER_STEPS, step, input.width.nearest_as::<f32>(), 20.0),
             input: input.clone(),
         }
     }
 
     fn fraction(&self) -> f32 {
-        self.slider.step() as f32 / SLIDER_STEPS as f32
+        self.slider.step().nearest_as::<f32>() / SLIDER_STEPS.nearest_as::<f32>()
     }
 
     fn scaled(&self) -> f32 {
@@ -495,15 +496,18 @@ impl Element for RangeSlider {
 
     /// `AbstractSliderButton.keyPressed`: the arrows move it a pixel's worth.
     fn key(&mut self, event: &TextEvent, _ctx: &ScreenContext) -> Press {
-        let per_pixel = SLIDER_STEPS as f32 / (self.slider.w - 8.0).max(1.0);
-        let step = self.slider.step() as f32;
+        let per_pixel = SLIDER_STEPS.nearest_as::<f32>() / (self.slider.w - 8.0).max(1.0);
+        let step = self.slider.step().nearest_as::<f32>();
         let to = match event {
             TextEvent::Left { .. } => step - per_pixel,
             TextEvent::Right { .. } => step + per_pixel,
             _ => return Press::Missed,
         };
-        self.slider
-            .set_step(to.clamp(0.0, SLIDER_STEPS as f32).round() as u32);
+        self.slider.set_step(
+            to.clamp(0.0, SLIDER_STEPS.nearest_as::<f32>())
+                .round()
+                .saturating_as::<u32>(),
+        );
         Press::Taken
     }
 

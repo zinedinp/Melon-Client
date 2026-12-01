@@ -17,6 +17,7 @@ use melon_gui::screen::{CursorKind, TextEvent};
 use melon_settings::input::InputBind;
 use melon_settings::input::InputToggle;
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 
 /// What the window last said about input, and the cursor grab.
 pub(super) struct InputState {
@@ -163,8 +164,7 @@ pub fn text_events(event: &KeyEvent, shift: bool, control: bool) -> Vec<TextEven
     event
         .text
         .as_ref()
-        .map(|text| text.chars().map(TextEvent::Char).collect())
-        .unwrap_or_default()
+        .map_or_default(|text| text.chars().map(TextEvent::Char).collect())
 }
 
 impl RunningState {
@@ -221,8 +221,8 @@ impl RunningState {
         {
             let input = &self.env.config.input;
             world.look(
-                dx as f32,
-                dy as f32,
+                dx.nearest_as::<f32>(),
+                dy.nearest_as::<f32>(),
                 input.sensitivity,
                 input.toggles.on(InputToggle::InvertY),
             );
@@ -268,7 +268,7 @@ impl RunningState {
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(pos) => (pos.y / 20.0) as f32,
+                    MouseScrollDelta::PixelDelta(pos) => (pos.y / 20.0).nearest_as::<f32>(),
                 };
                 self.mouse_wheel(lines);
             }
@@ -341,8 +341,9 @@ impl RunningState {
                 let action = self
                     .screens
                     .top_mut()
-                    .map(|screen| screen.on_bind(bind, &self.env.ctx(scale)))
-                    .unwrap_or(melon_gui::screen::ScreenAction::None);
+                    .map_or(melon_gui::screen::ScreenAction::None, |screen| {
+                        screen.on_bind(bind, &self.env.ctx(scale))
+                    });
                 self.apply(action, event_loop);
             }
             return;
@@ -451,7 +452,7 @@ impl RunningState {
         let scale = self.scale();
         let (px, py) = scale.to_physical((x, y));
         let (_, below) = scale.to_physical((0.0, y + height));
-        let at = (px as i32, py as i32);
+        let at = (px.saturating_as::<i32>(), py.saturating_as::<i32>());
         if self.input.ime_area != Some(at) {
             self.input.ime_area = Some(at);
             self.window.set_ime_cursor_area(
@@ -523,10 +524,9 @@ impl RunningState {
                         let action = self
                             .screens
                             .top_mut()
-                            .map(|screen| {
+                            .map_or(melon_gui::screen::ScreenAction::None, |screen| {
                                 screen.on_bind(InputBind::unknown(), &self.env.ctx(scale))
-                            })
-                            .unwrap_or(melon_gui::screen::ScreenAction::None);
+                            });
                         self.apply(action, event_loop);
                     } else if self.screens.top_closes_on_escape() {
                         self.escape_top_screen(event_loop);
@@ -567,8 +567,9 @@ impl RunningState {
             let action = self
                 .screens
                 .top_mut()
-                .map(|screen| screen.on_bind(captured, &self.env.ctx(scale)))
-                .unwrap_or(melon_gui::screen::ScreenAction::None);
+                .map_or(melon_gui::screen::ScreenAction::None, |screen| {
+                    screen.on_bind(captured, &self.env.ctx(scale))
+                });
             self.apply(action, event_loop);
             return;
         }

@@ -27,13 +27,9 @@ impl FluidSprites {
     ];
 }
 
-/// `BiomeColors.getAverageWaterColor` in plains.
+/// `BiomeColors.getAverageWaterColor` in plains: `0x3F76E4`.
 #[cfg(test)]
-pub(crate) const WATER_TINT: [f32; 3] = [
-    0x3F as f32 / 255.0,
-    0x76 as f32 / 255.0,
-    0xE4 as f32 / 255.0,
-];
+pub(crate) const WATER_TINT: [f32; 3] = [63.0 / 255.0, 118.0 / 255.0, 228.0 / 255.0];
 /// `FluidRenderer.MAX_FLUID_HEIGHT`.
 pub(crate) const MAX_FLUID_HEIGHT: f32 = 0.888_888_9;
 /// Sides and the top are pulled this far in, against z-fighting.

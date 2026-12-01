@@ -15,6 +15,7 @@ use majestix_vk::{
 use numerobis::elem::Pod;
 
 use melon_world::mesh::QUAD_INDICES;
+use miraculix::cast::Cast;
 
 /// Bytes of the largest arena block (a mesh past it gets one its size).
 const BLOCK_BYTES: u64 = 64 << 20;
@@ -96,7 +97,7 @@ impl<T: Pod> MeshArena<T> {
     ) -> anyhow::Result<Self> {
         let index = if kind == Kind::Vertices {
             let indices: Vec<u16> = (0..QUADS_PER_DRAW)
-                .flat_map(|q| QUAD_INDICES.map(|i| (q * 4) as u16 + i))
+                .flat_map(|q| QUAD_INDICES.map(|i| (q * 4).wrapping_as::<u16>() + i))
                 .collect();
             let desc = BufferDesc {
                 // Every indexed draw reads it.
@@ -126,8 +127,10 @@ impl<T: Pod> MeshArena<T> {
                 }
             },
             memory,
-            block_elements: (BLOCK_BYTES / size_of::<T>() as u64) as u32,
-            min_elements: (MIN_BLOCK_BYTES / size_of::<T>() as u64).max(1) as u32,
+            block_elements: (BLOCK_BYTES / size_of::<T>() as u64).wrapping_as::<u32>(),
+            min_elements: (MIN_BLOCK_BYTES / size_of::<T>() as u64)
+                .max(1)
+                .wrapping_as::<u32>(),
             blocks: Vec::new(),
             slots: Vec::new(),
             free_ids: Vec::new(),
@@ -227,30 +230,26 @@ impl<T: Pod> MeshArena<T> {
                 .iter_mut()
                 .enumerate()
                 .find_map(|(i, block)| Some((i, block.as_mut()?.alloc(elements)?)));
-            let (block, range) = match found {
-                Some(found) => found,
-                None => {
-                    let capacity = count.max(self.next_capacity());
-                    let mut arena = Arena::new(
-                        &self.device,
-                        capacity,
-                        self.usage,
-                        self.memory,
-                        Priority::Normal,
-                    )?;
-                    let range = arena.alloc(elements).expect("a new block fits its mesh");
-                    let index = match self.blocks.iter().position(Option::is_none) {
-                        Some(index) => {
-                            self.blocks[index] = Some(arena);
-                            index
-                        }
-                        None => {
-                            self.blocks.push(Some(arena));
-                            self.blocks.len() - 1
-                        }
-                    };
-                    (index, range)
-                }
+            let (block, range) = if let Some(found) = found {
+                found
+            } else {
+                let capacity = count.max(self.next_capacity());
+                let mut arena = Arena::new(
+                    &self.device,
+                    capacity,
+                    self.usage,
+                    self.memory,
+                    Priority::Normal,
+                )?;
+                let range = arena.alloc(elements).expect("a new block fits its mesh");
+                let index = if let Some(index) = self.blocks.iter().position(Option::is_none) {
+                    self.blocks[index] = Some(arena);
+                    index
+                } else {
+                    self.blocks.push(Some(arena));
+                    self.blocks.len() - 1
+                };
+                (index, range)
             };
             Slot {
                 block: u32::try_from(block)?,
@@ -258,15 +257,12 @@ impl<T: Pod> MeshArena<T> {
                 count,
             }
         };
-        let id = match self.free_ids.pop() {
-            Some(id) => {
-                self.slots[id] = Some(slot);
-                id
-            }
-            None => {
-                self.slots.push(Some(slot));
-                self.slots.len() - 1
-            }
+        let id = if let Some(id) = self.free_ids.pop() {
+            self.slots[id] = Some(slot);
+            id
+        } else {
+            self.slots.push(Some(slot));
+            self.slots.len() - 1
         };
         Ok(id)
     }

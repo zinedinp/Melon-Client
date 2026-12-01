@@ -24,6 +24,7 @@ pub struct ChestModel {
 pub(crate) const CHEST_TEXTURE: Vec2 = Vec2::splat(64.0);
 
 /// `createSingleBodyLayer` / `createDoubleBodyLeftLayer` / `...Right...`.
+#[must_use]
 pub fn chest(half: ChestHalf) -> ChestModel {
     let all_but = |d: Direction| Directions(0b11_1111 & !d.bit());
     let (x, width, lock_x, lock_w, faces) = match half {
@@ -56,6 +57,7 @@ pub struct ShulkerModel {
 
 pub(crate) const SHULKER_TEXTURE: Vec2 = Vec2::splat(64.0);
 
+#[must_use]
 pub fn shulker_box() -> ShulkerModel {
     ShulkerModel {
         lid: Part::new(
@@ -86,6 +88,7 @@ pub struct BannerModel {
 
 pub(crate) const BANNER_TEXTURE: Vec2 = Vec2::splat(64.0);
 
+#[must_use]
 pub fn banner(standing: bool) -> BannerModel {
     let mut frame = Vec::new();
     if standing {
@@ -133,6 +136,7 @@ pub enum SkullType {
 
 impl SkullType {
     /// `SkullBlockRenderer.SKIN_BY_TYPE`.
+    #[must_use]
     pub fn texture(self) -> &'static str {
         match self {
             SkullType::Skeleton => "minecraft:entity/skeleton/skeleton",
@@ -146,6 +150,7 @@ impl SkullType {
     }
 
     /// The head an item is (`AbstractSkullBlock.getType` of its block).
+    #[must_use]
     pub fn of_item(key: &str) -> Option<Self> {
         Some(match key {
             "skeleton_skull" => SkullType::Skeleton,
@@ -183,6 +188,7 @@ impl SkullType {
 }
 
 /// A head's root part, with its animated children reachable by index.
+#[must_use]
 pub fn skull(skull: SkullType) -> Part {
     match skull {
         SkullType::Skeleton | SkullType::WitherSkeleton | SkullType::Creeper => {
@@ -251,6 +257,7 @@ fn piglin_head() -> Part {
 /// `BellModel`: 32x32, the swinging body with its rim as a child.
 pub(crate) const BELL_TEXTURE: Vec2 = Vec2::splat(32.0);
 
+#[must_use]
 pub fn bell() -> Part {
     Part::new(
         Pose::offset(8.0, 12.0, 8.0),
@@ -265,6 +272,7 @@ pub fn bell() -> Part {
 /// `BookModel`: 64x32.
 pub(crate) const BOOK_TEXTURE: Vec2 = Vec2::new(64.0, 32.0);
 
+#[must_use]
 pub fn book() -> Vec<Part> {
     let page = || vec![Cube::new((24.0, 10.0), (0.0, -4.0, 0.0), (5.0, 8.0, 0.005))];
     vec![
@@ -366,6 +374,7 @@ pub(crate) const SHIELD_TEXTURE: Vec2 = Vec2::splat(64.0);
 pub(crate) const TRIDENT_TEXTURE: Vec2 = Vec2::splat(32.0);
 
 /// `TridentModel.createLayer`.
+#[must_use]
 pub fn trident() -> [Part; 5] {
     let part = |cube: Cube| Part::new(Pose::ZERO, vec![cube]);
     [
@@ -378,6 +387,7 @@ pub fn trident() -> [Part; 5] {
 }
 
 /// `ShieldModel.createLayer`: the plate and the handle behind it.
+#[must_use]
 pub fn shield() -> [Part; 2] {
     [
         Part::new(

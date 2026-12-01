@@ -33,6 +33,7 @@ const LEGS: [(&str, &str, f32, f32, f32); 4] = [
     ),
 ];
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -85,6 +86,7 @@ pub struct SpiderParts {
 }
 
 impl SpiderParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

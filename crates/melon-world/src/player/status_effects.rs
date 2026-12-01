@@ -37,11 +37,13 @@ pub struct ActiveEffect {
 }
 
 impl ActiveEffect {
+    #[must_use]
     pub fn infinite(&self) -> bool {
         self.duration == -1
     }
 
     /// `MobEffectInstance.endsWithin`.
+    #[must_use]
     pub fn ends_within(&self, ticks: i32) -> bool {
         !self.infinite() && self.duration <= ticks
     }
@@ -51,6 +53,7 @@ impl ActiveEffect {
     }
 
     /// `MobEffect.isBeneficial`.
+    #[must_use]
     pub fn beneficial(&self) -> bool {
         self.data()
             .is_some_and(|e| matches!(e.category, MobEffectCategory::Beneficial))
@@ -62,12 +65,14 @@ impl ActiveEffect {
     }
 
     /// The sprite under `mob_effect/`: `minecraft:speed` -> `speed`.
+    #[must_use]
     pub fn sprite_name(&self) -> Option<&'static str> {
         self.data()
             .map(|e| e.minecraft_name.trim_start_matches("minecraft:"))
     }
 
     /// The translation key of its name (`effect.minecraft.speed`).
+    #[must_use]
     pub fn translation_key(&self) -> Option<&'static str> {
         self.data().map(|e| e.translation_key)
     }
@@ -121,14 +126,17 @@ impl ActiveEffects {
         self.list.clear();
     }
 
+    #[must_use]
     pub fn get(&self, id: i32) -> Option<&ActiveEffect> {
         self.list.iter().find(|e| e.id == id)
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.list.len()
     }
@@ -150,6 +158,7 @@ impl ActiveEffects {
     }
 
     /// The player's `MOVEMENT_SPEED` from the effects.
+    #[must_use]
     pub fn speed_factor(&self) -> f32 {
         let level = |id| self.get(id).map(|e| (e.amplifier + 1).nearest_as::<f32>());
         let mut factor = 1.0;
@@ -164,8 +173,9 @@ impl ActiveEffects {
 }
 
 /// `StringUtil.formatTickDuration` at 20 ticks a second.
+#[must_use]
 pub fn format_duration(ticks: i32) -> String {
-    let seconds = (ticks.max(0) / 20) as i64;
+    let seconds = i64::from(ticks.max(0) / 20);
     let (minutes, seconds) = (seconds / 60, seconds % 60);
     let (hours, minutes) = (minutes / 60, minutes % 60);
     if hours > 0 {

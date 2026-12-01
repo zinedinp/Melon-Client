@@ -66,6 +66,7 @@ static FLUIDS: LazyLock<Vec<u8>> = LazyLock::new(|| {
 /// The block state the fluid in `state` is drawn as: `state` itself for a
 /// water or lava block, else (seagrass, kelp, a waterlogged block) its
 /// fluid's source. A shader pack's `block.properties` names it so.
+#[must_use]
 pub fn fluid_block_state(state: u16) -> Option<u16> {
     let fluid = fluid_of(state)?;
     let block = Block::from_state_id(BlockStateId::new(state)?);

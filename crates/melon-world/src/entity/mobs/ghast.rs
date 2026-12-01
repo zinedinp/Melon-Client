@@ -12,6 +12,7 @@ use miraculix::cast::Cast;
 pub(crate) const SCALE: f32 = 4.5;
 
 /// `MeshTransformer.scaling(factor)` on a root pose.
+#[must_use]
 pub fn scaling(pose: Pose, factor: f32) -> Pose {
     let mut pose = pose.scaled(factor);
     pose.offset.y += 24.016 * (1.0 - factor);
@@ -34,6 +35,7 @@ fn tentacle_name(i: usize) -> &'static str {
     NAMES[i]
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -48,7 +50,8 @@ pub fn layer() -> LayerDefinition {
     let mut random = JavaRandom::with_seed(1660);
     for i in 0..TENTACLES {
         let (column, row) = ((i % 3).nearest_as::<f32>(), (i / 3).nearest_as::<f32>());
-        let x = ((column - (i / 3 % 2).nearest_as::<f32>() * 0.5 + 0.25) / 2.0 * 2.0 - 1.0) * 5.0;
+        let x =
+            (f32::midpoint(column - (i / 3 % 2).nearest_as::<f32>() * 0.5, 0.25) * 2.0 - 1.0) * 5.0;
         let z = (row / 2.0 * 2.0 - 1.0) * 5.0;
         let length = random.next_int(7) + 8;
         root.add_or_replace_child(
@@ -125,6 +128,7 @@ pub(crate) fn happy(baby: bool) -> LayerDefinition {
 }
 
 /// `HappyGhastHarnessModel.createHarnessLayer`.
+#[must_use]
 pub fn harness(baby: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -152,6 +156,7 @@ pub struct HappyGhastParts {
 }
 
 impl HappyGhastParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),
@@ -188,6 +193,7 @@ pub struct HarnessParts {
 }
 
 impl HarnessParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             goggles: model.part("goggles"),
@@ -225,6 +231,7 @@ pub struct GhastParts {
 }
 
 impl GhastParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             tentacles: std::array::from_fn(|i| model.part(tentacle_name(i))),

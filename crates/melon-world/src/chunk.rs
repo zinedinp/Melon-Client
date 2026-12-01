@@ -28,6 +28,7 @@ pub enum LightSection {
 
 impl LightSection {
     /// `DataLayer.get` at section-local `0..16`.
+    #[must_use]
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
         match self {
             Self::Empty => 0,
@@ -37,6 +38,7 @@ impl LightSection {
     }
 
     /// A `DataLayer` from the wire.
+    #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let Some(&first) = bytes.first() else {
             return Self::Empty;
@@ -110,6 +112,7 @@ impl Default for ChunkLight {
 
 impl ChunkLight {
     /// A column of `height` without any light.
+    #[must_use]
     pub fn new(height: Height) -> Self {
         let empty = vec![LightSection::Empty; height.light_sections()];
         Self {
@@ -121,6 +124,7 @@ impl ChunkLight {
     }
 
     /// Whether this column has a sky light engine (overworld / end).
+    #[must_use]
     pub fn has_skylight(&self) -> bool {
         self.has_skylight
     }
@@ -153,11 +157,13 @@ impl ChunkLight {
     }
 
     /// World Y above the column's top light section: open sky.
+    #[must_use]
     pub fn max_y(&self) -> i32 {
         self.height.light_max_y()
     }
 
     /// World Y of the column's lowest light section.
+    #[must_use]
     pub fn min_y(&self) -> i32 {
         self.height.light_min_y()
     }
@@ -177,6 +183,7 @@ impl ChunkLight {
     /// this dimension has a sky. Empty sections inside the world stay 0
     /// (`empty_sky_mask` is zeros, not a null walk-up). Below the column
     /// both channels are 0. No sky engine (nether) never yields 15.
+    #[must_use]
     pub fn at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
         match self.slot(y) {
             Some(i) => {
@@ -318,6 +325,7 @@ pub struct ChunkScan {
 }
 
 impl ChunkScan {
+    #[must_use]
     pub fn of(x: i32, z: i32, min_y: i32, sections: &[Section]) -> Self {
         let mut scan = Self::default();
         for (s, section) in sections.iter().enumerate() {
@@ -358,7 +366,7 @@ impl Chunk {
     pub fn new(x: i32, z: i32, sections: Vec<Section>) -> Self {
         let height = Height {
             min_y: Height::OVERWORLD.min_y,
-            height: sections.len() as i32 * 16,
+            height: sections.len().wrapping_as::<i32>() * 16,
         };
         Self {
             x,
@@ -372,6 +380,7 @@ impl Chunk {
     }
 
     /// A chunk from sections already shared.
+    #[must_use]
     pub fn from_shared(
         x: i32,
         z: i32,
@@ -391,6 +400,7 @@ impl Chunk {
         }
     }
 
+    #[must_use]
     pub fn with_light(mut self, light: ChunkLight) -> Self {
         self.light = Arc::new(light);
         self
@@ -403,11 +413,13 @@ impl Chunk {
     }
 
     /// World Y of the column's lowest block.
+    #[must_use]
     pub fn block_state(&self, [x, y, z]: [i32; 3]) -> Option<u16> {
         let s = usize::try_from((y - self.height.min_y) >> 4).ok()?;
         Some(self.sections.get(s)?.get(Section::index_of_block(x, y, z)))
     }
 
+    #[must_use]
     pub fn min_y(&self) -> i32 {
         self.height.min_y
     }
@@ -426,6 +438,7 @@ fn block_name(id: u16) -> String {
 
 impl Chunk {
     /// One line per non-empty section.
+    #[must_use]
     pub fn describe(&self) -> String {
         use std::collections::BTreeMap;
         use std::fmt::Write;

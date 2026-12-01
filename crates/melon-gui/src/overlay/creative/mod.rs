@@ -19,6 +19,7 @@ use melon_settings::input::InputBind;
 use melon_world::creative_tabs::{CreativeTab, TabType, tabs};
 use melon_world::hotbars::{HOTBARS, Hotbars};
 use melon_world::inventory::{Inventory, SLOT_COUNT, empty};
+use miraculix::cast::Cast;
 
 /// `searchBox`: `EditBox(font, leftPos + 82, topPos + 6, 80, 9)`, borderless.
 pub(super) const SEARCH_BOX: (f32, f32, f32, f32) = (82.0, 6.0, 80.0, 9.0);
@@ -129,6 +130,7 @@ pub struct CreativeOverlay {
 
 impl CreativeOverlay {
     /// Opens on `remembered_tab` (an index into [`tabs`]).
+    #[must_use]
     pub fn new(
         width: f32,
         height: f32,
@@ -283,13 +285,15 @@ impl CreativeOverlay {
 
     /// `getRowIndexForScroll`.
     fn first_row(&self) -> usize {
-        (self.scroll * self.extra_rows() as f32 + 0.5).max(0.0) as usize
+        (self.scroll * self.extra_rows().nearest_as::<f32>() + 0.5)
+            .max(0.0)
+            .saturating_as::<usize>()
     }
 
     /// The scroll wheel over the screen.
     fn scroll_picker(&mut self, lines: f32) {
         if self.can_scroll() {
-            let rows = self.extra_rows().max(1) as f32;
+            let rows = self.extra_rows().max(1).nearest_as::<f32>();
             self.scroll = (self.scroll - lines / rows).clamp(0.0, 1.0);
         }
     }

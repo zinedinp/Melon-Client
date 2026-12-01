@@ -17,6 +17,7 @@ use melon_core::math::angle::PI;
 use melon_core::math::argb;
 use melon_render::Renderer;
 use melon_world::recipes::{BookType, Category, RecipeBook, RecipeDisplay, RecipeId, Stock, Tab};
+use miraculix::cast::Cast;
 
 const WIDTH: f32 = 147.0;
 const HEIGHT: f32 = 166.0;
@@ -278,16 +279,16 @@ struct PopupLayout {
 impl PopupLayout {
     /// The background, 4 pixels of border round the buttons.
     fn rect(&self) -> (f32, f32, f32, f32) {
-        let columns = self.count.min(self.per_row) as f32;
-        let rows = self.count.div_ceil(self.per_row) as f32;
+        let columns = self.count.min(self.per_row).nearest_as::<f32>();
+        let rows = self.count.div_ceil(self.per_row).nearest_as::<f32>();
         (self.x, self.y, columns * BUTTON + 8.0, rows * BUTTON + 8.0)
     }
 
     /// Button `i`, 24 square.
     fn button(&self, i: usize) -> (f32, f32) {
         (
-            self.x + 4.0 + BUTTON * (i % self.per_row) as f32,
-            self.y + 5.0 + BUTTON * (i / self.per_row) as f32,
+            self.x + 4.0 + BUTTON * (i % self.per_row).nearest_as::<f32>(),
+            self.y + 5.0 + BUTTON * (i / self.per_row).nearest_as::<f32>(),
         )
     }
 }
@@ -662,7 +663,7 @@ impl RecipeBookPanel {
 
     /// The stack a cell shows now.
     fn current(&self, cell: &Cell) -> Option<(RecipeId, ItemStack)> {
-        let step = (self.time / SWAP_TICKS) as usize;
+        let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
         let n = cell.recipes.len();
         let (id, stacks) = cell.recipes.get(step % n.max(1))?;
         let stack = stacks.get((step / n.max(1)) % stacks.len().max(1))?;
@@ -672,14 +673,14 @@ impl RecipeBookPanel {
     fn cell_pos(&self, i: usize) -> (f32, f32) {
         let (xo, yo) = self.origin();
         (
-            xo + 11.0 + BUTTON * (i % 5) as f32,
-            yo + 31.0 + BUTTON * (i / 5) as f32,
+            xo + 11.0 + BUTTON * (i % 5).nearest_as::<f32>(),
+            yo + 31.0 + BUTTON * (i / 5).nearest_as::<f32>(),
         )
     }
 
     fn tab_pos(&self, slot: usize) -> (f32, f32) {
         let (xo, yo) = self.origin();
-        (xo - 30.0, yo + 3.0 + TAB_H * slot as f32)
+        (xo - 30.0, yo + 3.0 + TAB_H * slot.nearest_as::<f32>())
     }
 
     fn pages(&self) -> usize {
@@ -754,7 +755,7 @@ impl RecipeBookPanel {
             book.set_book(self.mode.book(), open, filtering);
             self.built = None;
             return Some(click(vec![OverlayAction::Recipe(RecipeAction::Settings {
-                book: self.mode.book().index() as i32,
+                book: self.mode.book().index().wrapping_as::<i32>(),
                 open,
                 filtering,
             })]));
@@ -804,7 +805,7 @@ impl RecipeBookPanel {
             self.focused = false;
         }
         OverlayAction::Recipe(RecipeAction::Settings {
-            book: self.mode.book().index() as i32,
+            book: self.mode.book().index().wrapping_as::<i32>(),
             open,
             filtering,
         })
@@ -833,12 +834,12 @@ impl RecipeBookPanel {
     fn popup_layout(&self, cell: usize) -> Option<PopupLayout> {
         let count = self.cells.get(cell)?.alternatives.len();
         let per_row = if count <= 16 { 4 } else { 5 };
-        let rows = count.div_ceil(per_row) as f32;
+        let rows = count.div_ceil(per_row).nearest_as::<f32>();
         let (mut x, mut y) = self.cell_pos(cell.checked_sub(self.page * PER_PAGE)?);
         let (xo, yo) = self.origin();
         // `xo + imageWidth / 2`, `yo + 13 + imageHeight / 2` in whole pixels.
         let (center_x, center_y) = (xo + (WIDTH / 2.0).floor(), yo + 13.0 + HEIGHT / 2.0);
-        let right = x + count.min(per_row) as f32 * BUTTON;
+        let right = x + count.min(per_row).nearest_as::<f32>() * BUTTON;
         if right > center_x + 50.0 {
             x -= BUTTON * ((right - (center_x + 50.0)) / BUTTON).trunc();
         }
@@ -1043,7 +1044,7 @@ impl RecipeBookPanel {
         sprites.overlay.draw(ui.draw_list, x, y, w, h);
         let hovered = self.popup_button_at(cell);
         let kind = usize::from(matches!(self.mode, Mode::Furnace(_)));
-        let step = (self.time / SWAP_TICKS) as usize;
+        let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
         for (i, alternative) in cell_data.alternatives.iter().enumerate() {
             let (bx, by) = layout.button(i);
             let frame = 2 * usize::from(!alternative.craftable) + usize::from(hovered == Some(i));
@@ -1060,7 +1061,10 @@ impl RecipeBookPanel {
                 let Some(stack) = stacks.get(step % stacks.len().max(1)) else {
                     continue;
                 };
-                let (ix, iy) = (bx + 2.0 + 7.0 * *gx as f32, by + 2.0 + 7.0 * *gy as f32);
+                let (ix, iy) = (
+                    bx + 2.0 + 7.0 * (*gx).nearest_as::<f32>(),
+                    by + 2.0 + 7.0 * (*gy).nearest_as::<f32>(),
+                );
                 ui.painter.icon_rect(ui.draw_list, stack, ix, iy, 6.0, 6.0);
             }
         }
@@ -1158,7 +1162,7 @@ impl RecipeBookPanel {
             Mode::Crafting { grid } => grid,
             Mode::Furnace(_) => 1,
         };
-        let step = (self.time / SWAP_TICKS) as usize;
+        let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
         let mut ghost = |slot: usize, stacks: Vec<ItemStack>, big: bool| {
             let Some((x, y)) = layout.slot_origin(slot) else {
                 return;
@@ -1368,7 +1372,7 @@ mod tests {
                 craftable: true,
                 alternatives: (0..n)
                     .map(|i| Alternative {
-                        id: RecipeId(i as i32),
+                        id: RecipeId(i.wrapping_as::<i32>()),
                         craftable: true,
                         grid: Vec::new(),
                     })

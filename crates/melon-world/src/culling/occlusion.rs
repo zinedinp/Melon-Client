@@ -79,7 +79,7 @@ impl SectionGrid {
                 Column::Missing => {}
                 Column::Open => fill(&|_| VisibilitySet::ALL.bits()),
                 Column::Sets(sets) => {
-                    fill(&|y| sets.get(y).copied().unwrap_or(VisibilitySet::ALL).bits())
+                    fill(&|y| sets.get(y).copied().unwrap_or(VisibilitySet::ALL).bits());
                 }
             }
         }
@@ -120,6 +120,7 @@ impl SectionGrid {
 
     /// The section's state; [`SectionState::Missing`] outside the window.
     #[inline]
+    #[must_use]
     pub fn state(&self, (x, y, z): SectionPos) -> SectionState {
         let side = 2 * self.radius + 1;
         let (dx, dz) = (
@@ -211,6 +212,7 @@ impl OcclusionMask {
     /// bits laid out column by column (y fastest) a column's sections would
     /// be one shift; the walk (`walk_grid`) and the trace index the same
     /// slots, so all three change together. Small win (~3% of culling).
+    #[must_use]
     pub fn contains(&self, (x, y, z): SectionPos) -> bool {
         if y < self.sky_from {
             return self.slot((x, y, z)).is_some_and(|slot| self.has(slot));
@@ -230,6 +232,7 @@ impl OcclusionMask {
 
     /// The walk's steps to a reached section and the directions it stepped
     /// in by (bit per [`Direction`]), if the walk was traced.
+    #[must_use]
     pub fn trace(&self, pos: SectionPos) -> Option<(u16, u8)> {
         let trace = self.trace.as_ref()?;
         let slot = self.slot(pos)?;
@@ -254,6 +257,7 @@ impl OcclusionMask {
     }
 
     /// How many sections the walk reached, the open sky above included.
+    #[must_use]
     pub fn count(&self) -> usize {
         let walked: usize = self
             .bits
@@ -606,10 +610,12 @@ pub struct WalkJob {
 
 impl WalkJob {
     /// Keeps what F3's `chunk_section_paths` draws ([`OcclusionMask::trace`]).
+    #[must_use]
     pub fn traced(self, traced: bool) -> Self {
         Self { traced, ..self }
     }
 
+    #[must_use]
     pub fn new(
         camera: SectionPos,
         height: i32,
@@ -627,6 +633,7 @@ impl WalkJob {
         }
     }
 
+    #[must_use]
     pub fn run(self) -> OcclusionMask {
         if self.grid.height != self.height {
             return OcclusionMask::new(
@@ -691,6 +698,7 @@ pub struct OcclusionCache {
 
 impl OcclusionCache {
     /// The mask the last [`Self::update`] gave.
+    #[must_use]
     pub fn mask(&self) -> Option<&OcclusionMask> {
         self.mask.as_ref()
     }

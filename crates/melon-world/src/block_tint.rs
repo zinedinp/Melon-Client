@@ -97,6 +97,7 @@ pub struct TintSettings {
 
 impl TintSettings {
     /// Works the registry's colours out of the colour maps.
+    #[must_use]
     pub fn new(biomes: &Biomes, maps: &ColorMaps, blend: u8, zoom_seed: Option<i64>) -> Self {
         let tints = (0..biomes.len())
             .map(|id| BiomeTint::of(&biomes.get(id.wrapping_as::<u16>()), maps))
@@ -110,6 +111,7 @@ impl TintSettings {
     }
 
     /// Plains, the default blend radius, the crate's colormap.
+    #[must_use]
     pub fn plains() -> Self {
         Self::new(
             &Biomes::default(),
@@ -284,9 +286,7 @@ fn column_biome(
                 } else if verdict == MIXED {
                     corner_ids(corners);
                 }
-                if verdict != MIXED {
-                    verdict
-                } else {
+                if verdict == MIXED {
                     let mut i = 0;
                     let best = biome_zoom::nearest_corner(x, y, z, |c| {
                         let (r, cell, _) = at(i);
@@ -298,6 +298,8 @@ fn column_biome(
                         corner.fiddle
                     });
                     ids[best]
+                } else {
+                    verdict
                 }
             } else {
                 biome_zoom::biome(seed, x, y, z, noise)
@@ -378,18 +380,17 @@ impl TintSampler<'_> {
         if self.layers.get(self.last).is_some_and(matches) {
             return self.last;
         }
-        self.last = match self.layers.iter().position(matches) {
-            Some(i) => i,
-            None => {
-                let side = 16 + 2 * usize::from(self.settings.blend);
-                self.layers.push(Layer {
-                    source,
-                    y,
-                    columns: vec![NO_COLUMN; side * side].into_boxed_slice(),
-                    blended: Box::new([UNSET; 256]),
-                });
-                self.layers.len() - 1
-            }
+        self.last = if let Some(i) = self.layers.iter().position(matches) {
+            i
+        } else {
+            let side = 16 + 2 * usize::from(self.settings.blend);
+            self.layers.push(Layer {
+                source,
+                y,
+                columns: vec![NO_COLUMN; side * side].into_boxed_slice(),
+                blended: Box::new([UNSET; 256]),
+            });
+            self.layers.len() - 1
         };
         self.last
     }
@@ -399,19 +400,18 @@ impl TintSampler<'_> {
         let radius = i32::from(self.settings.blend);
         let grid = Grid::new(origin, radius);
         let y = self.layers[layer].y;
-        let biomes = match self.ids.iter().position(|r| r.y == y) {
-            Some(i) => i,
-            None => {
-                let qy = biome_zoom::parent(0, y, 0)[1];
-                let corners = [qy, qy + 1].map(|qy| self.corner_row(grid, qy));
-                self.ids.push(BiomeRow {
-                    y,
-                    corners,
-                    ids: vec![NO_BIOME; (grid.side * grid.side).wrapping_as::<usize>()]
-                        .into_boxed_slice(),
-                });
-                self.ids.len() - 1
-            }
+        let biomes = if let Some(i) = self.ids.iter().position(|r| r.y == y) {
+            i
+        } else {
+            let qy = biome_zoom::parent(0, y, 0)[1];
+            let corners = [qy, qy + 1].map(|qy| self.corner_row(grid, qy));
+            self.ids.push(BiomeRow {
+                y,
+                corners,
+                ids: vec![NO_BIOME; (grid.side * grid.side).wrapping_as::<usize>()]
+                    .into_boxed_slice(),
+            });
+            self.ids.len() - 1
         };
         let Self {
             settings,

@@ -29,6 +29,7 @@ pub enum SizeCurve {
 
 impl SizeCurve {
     /// The factor on `quad_size` at `age + partial` of `lifetime`.
+    #[must_use]
     pub fn factor(self, age: i32, lifetime: i32, partial: f32) -> f32 {
         let life = lifetime.max(1).nearest_as::<f32>();
         let s = (age.nearest_as::<f32>() + partial) / life;
@@ -71,6 +72,7 @@ pub enum Glow {
 
 impl Glow {
     /// The `[block, sky]` light of a particle in `world` light.
+    #[must_use]
     pub fn light(self, world: [u8; 2], age: i32, lifetime: i32, partial: f32) -> [u8; 2] {
         let s = ((age.nearest_as::<f32>() + partial) / lifetime.max(1).nearest_as::<f32>())
             .clamp(0.0, 1.0);
@@ -126,11 +128,13 @@ impl LifetimeAlpha {
         to: 1.0,
     };
 
+    #[must_use]
     pub fn is_opaque(self) -> bool {
         self.start >= 1.0 && self.end >= 1.0
     }
 
     /// `currentAlphaForAge`.
+    #[must_use]
     pub fn at(self, age: i32, lifetime: i32, partial: f32) -> f32 {
         if (self.start - self.end).abs() < 1.0e-5 {
             return self.start;

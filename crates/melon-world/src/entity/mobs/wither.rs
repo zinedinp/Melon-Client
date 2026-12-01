@@ -17,6 +17,7 @@ pub(crate) const INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_in
 pub(crate) const ARMOR_TEXTURE: &str = "minecraft:entity/wither/wither_armor";
 
 /// `WitherBossRenderer.getTextureLocation`.
+#[must_use]
 pub fn texture(invulnerable_ticks: f32) -> &'static str {
     let ticks = invulnerable_ticks.floor().saturating_as::<i32>();
     if ticks > 0 && (ticks > 80 || ticks / 5 % 2 != 1) {
@@ -27,6 +28,7 @@ pub fn texture(invulnerable_ticks: f32) -> &'static str {
 }
 
 /// `WitherBossRenderer.scale`: twice the model, shrinking while it charges.
+#[must_use]
 pub fn scale(invulnerable_ticks: i32, partial: f32) -> f32 {
     let ticks = if invulnerable_ticks > 0 {
         invulnerable_ticks.nearest_as::<f32>() - partial
@@ -86,6 +88,7 @@ fn body_layer(g: f32) -> LayerDefinition {
 }
 
 /// `WitherBossModel.createBodyLayer(NONE)`.
+#[must_use]
 pub fn layer() -> LayerDefinition {
     body_layer(0.0)
 }
@@ -111,6 +114,7 @@ pub struct WitherParts {
 }
 
 impl WitherParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             center_head: model.part("center_head"),

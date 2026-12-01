@@ -67,6 +67,7 @@ pub enum ChunkLayer {
 
 impl ChunkLayer {
     /// `ChunkSectionLayer.byTransparency`.
+    #[must_use]
     pub fn of(transparency: Transparency) -> Self {
         if transparency.translucent {
             Self::Translucent
@@ -152,34 +153,38 @@ impl MeshFlags {
         if crate::block::offset::has_offset(id) {
             bits |= Self::OFFSET;
         }
-        let emission = if !has_quads {
-            0
-        } else {
+        let emission = if has_quads {
             BlockStateId::new(id).map_or(0, |state| state.to_state().luminance.min(15))
+        } else {
+            0
         };
         Self(bits | emission << 4)
     }
 
     /// [`state_flags::is_solid`](crate::block::state_flags::is_solid).
     #[inline]
+    #[must_use]
     pub fn solid(self) -> bool {
         self.0 & Self::SOLID != 0
     }
 
     /// Has quads or a fluid.
     #[inline]
+    #[must_use]
     pub fn draws(self) -> bool {
         self.0 & Self::DRAWS != 0
     }
 
     /// Every quad has a cullface and there is no fluid.
     #[inline]
+    #[must_use]
     pub fn buried_hidden(self) -> bool {
         self.0 & Self::BURIED_HIDDEN != 0
     }
 
     /// Drawn off the block's centre ([`offset`](crate::block::offset)).
     #[inline]
+    #[must_use]
     pub fn offset(self) -> bool {
         self.0 & Self::OFFSET != 0
     }
@@ -207,6 +212,7 @@ pub struct SpriteSheet {
 /// wider or taller than `max_side`. Unlike block textures, a still one is
 /// kept whole when it isn't square (vanilla's `SpriteLoader` keeps any
 /// size; custom item packs use tall ones).
+#[must_use]
 pub fn pack_sprites(assets_root: &Path, ids: Vec<String>, max_side: u32) -> SpriteSheet {
     let loaded = atlas::parallel_map(ids, |id| {
         let Some((png, meta)) = melon_assets::assets::texture_with_meta(assets_root, &id) else {
@@ -248,6 +254,7 @@ impl BlockModels {
 
     /// Whether a face of `state` is drawn with the translucent terrain
     /// (`BlockStateModel.hasMaterialFlag(1)`): its outline then goes after it.
+    #[must_use]
     pub fn has_translucent_quads(&self, state: u16) -> bool {
         let mut translucent = false;
         self.quads_at(state, [0, 0, 0], |quads| {
@@ -258,6 +265,7 @@ impl BlockModels {
 
     /// What the mesher asks of every block, in one lookup.
     #[inline]
+    #[must_use]
     pub fn mesh_flags(&self, state: u16) -> MeshFlags {
         self.flags
             .get(usize::from(state))
@@ -274,12 +282,14 @@ impl BlockModels {
     /// `quad`'s corners as ready vertices in block space (`0..1`),
     /// counter-clockwise from outside.
     #[inline]
+    #[must_use]
     pub fn corners_of(&self, quad: &BakedQuad) -> &[WorldVertex; 4] {
         &self.corners[quad.index as usize]
     }
 
     /// Whether a block of `state` may be smooth lit.
     #[inline]
+    #[must_use]
     pub fn smooth_lighting(&self, state: u16) -> bool {
         self.smooth
             .get(usize::from(state))
@@ -288,11 +298,13 @@ impl BlockModels {
     }
 
     /// Every distinct baked quad's four corners in index order, for the GPU's quad table.
+    #[must_use]
     pub fn quad_corners(&self) -> &[WorldVertex] {
         self.corners.as_flattened()
     }
 
     /// The vertices `terrain.vert` makes of `quad` in a mesh whose base is `base`.
+    #[must_use]
     pub fn quad_vertices(
         &self,
         quad: TerrainQuad,
@@ -302,9 +314,9 @@ impl BlockModels {
         let [x, y, z] = quad.block();
         let [ox, oy, oz] = crate::block::offset::unpack(quad.offset());
         let at = [
-            (base[0] + x.wrapping_as::<i32>()) as f32 + ox,
-            (base[1] + y.wrapping_as::<i32>()) as f32 + oy,
-            (base[2] + z.wrapping_as::<i32>()) as f32 + oz,
+            (base[0] + x.wrapping_as::<i32>()).nearest_as::<f32>() + ox,
+            (base[1] + y.wrapping_as::<i32>()).nearest_as::<f32>() + oy,
+            (base[2] + z.wrapping_as::<i32>()).nearest_as::<f32>() + oz,
         ];
         self.corner_vertices(quad, at, cardinal)
     }
@@ -327,7 +339,8 @@ impl BlockModels {
             let scale = cardinal[usize::from(v.face).min(5)];
             let shade = |c: u8, t: u8| {
                 ((u32::from(c) * gray / 255 * u32::from(t) / 255).nearest_as::<f32>() * scale)
-                    .min(255.0) as u8
+                    .min(255.0)
+                    .saturating_as::<u8>()
             };
             WorldVertex {
                 pos: [at[0] + px, at[1] + py, at[2] + pz],
@@ -339,6 +352,7 @@ impl BlockModels {
     }
 
     /// The atlas rectangle `[u0, v0, u1, v1]` of the texture a state shows in particles.
+    #[must_use]
     pub fn particle_sprite(&self, state: u16) -> Option<[f32; 4]> {
         self.particle_texture(state)
             .map(|(rect, _)| rect)
@@ -371,6 +385,7 @@ impl BlockModels {
     }
 
     /// The tint the faces of `state` have.
+    #[must_use]
     pub fn tint_kind(&self, state: u16) -> TintKind {
         let mut kind = TintKind::None;
         self.quads_at(state, [0, 0, 0], |quads| {
@@ -385,27 +400,23 @@ impl BlockModels {
 
     /// What a block's particles show (`TerrainParticle`).
     pub(crate) fn particle_look(&self, state: u16) -> Option<ParticleLook> {
-        let (uv, translucent) = match self.particle_texture(state) {
-            Some(found) => found,
-            None => {
-                let uv = self.first_quad_sprite(state)?;
-                let mut translucent = false;
-                self.quads_at(state, [0, 0, 0], |quads| {
-                    if let Some(quad) = quads.first() {
-                        translucent |= quad.layer == ChunkLayer::Translucent;
-                    }
-                });
-                (uv, translucent)
-            }
+        let (uv, translucent) = if let Some(found) = self.particle_texture(state) {
+            found
+        } else {
+            let uv = self.first_quad_sprite(state)?;
+            let mut translucent = false;
+            self.quads_at(state, [0, 0, 0], |quads| {
+                if let Some(quad) = quads.first() {
+                    translucent |= quad.layer == ChunkLayer::Translucent;
+                }
+            });
+            (uv, translucent)
         };
         let block = BlockStateId::new(state).map(Block::from_state_id);
         let tint_source = block.is_some_and(|b| tint::has_tint_source(b.name));
         let (rgb, tint) = BlockStateId::new(state).map_or(([1.0; 3], TintKind::None), |id| {
             let block = Block::from_state_id(id);
-            let props = block
-                .properties(id)
-                .map(|p| p.to_props())
-                .unwrap_or_default();
+            let props = block.properties(id).map_or_default(|p| p.to_props());
             let props: Vec<(&str, &str)> = props
                 .iter()
                 .map(|prop| (prop.key_str(), prop.value_str()))
@@ -422,16 +433,19 @@ impl BlockModels {
     }
 
     /// An atlas texture's `[u0, v0, u1, v1]`, e.g. `minecraft:block/water_still`.
+    #[must_use]
     pub fn sprite(&self, id: &str) -> Option<[f32; 4]> {
         self.sprite_info(id).map(|(rect, _)| rect)
     }
 
     /// [`Self::sprite`] and its texels' transparency.
+    #[must_use]
     pub fn sprite_info(&self, id: &str) -> Option<([f32; 4], AlphaMap)> {
         self.rects.get(*self.sprites.get(id)?).cloned()
     }
 
     /// Bakes every state from the models under `assets_root` and packs one atlas.
+    #[must_use]
     pub fn bake(
         assets_root: &Path,
         extras: Vec<ExtraTexture>,
@@ -757,15 +771,12 @@ impl<'a> Baker<'a> {
             return StateModel::Fixed(Arc::from([]));
         };
         let block = Block::from_state_id(state);
-        let props: Vec<(&str, &str)> = block
-            .properties(state)
-            .map(|p| {
-                p.to_props()
-                    .into_iter()
-                    .map(|prop| (prop.key_str(), prop.value_str()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let props: Vec<(&str, &str)> = block.properties(state).map_or_default(|p| {
+            p.to_props()
+                .into_iter()
+                .map(|prop| (prop.key_str(), prop.value_str()))
+                .collect()
+        });
         let (multipart, parts) = self.model_refs(block.name, &props);
         let structure = parts
             .iter()
@@ -813,10 +824,7 @@ impl<'a> Baker<'a> {
     fn particle(&mut self, id: u16) -> Option<usize> {
         let state = BlockStateId::new(id)?;
         let block = Block::from_state_id(state);
-        let props = block
-            .properties(state)
-            .map(|p| p.to_props())
-            .unwrap_or_default();
+        let props = block.properties(state).map_or_default(|p| p.to_props());
         let props: Vec<(&str, &str)> = props
             .iter()
             .map(|prop| (prop.key_str(), prop.value_str()))
@@ -872,8 +880,7 @@ impl<'a> Baker<'a> {
                 variants
                     .iter()
                     .find(|(conditions, _)| conditions.iter().all(|(k, v)| has(k, v)))
-                    .map(|(_, options)| vec![options.clone()])
-                    .unwrap_or_default(),
+                    .map_or_default(|(_, options)| vec![options.clone()]),
             ),
             Some(BlockState::Multipart(parts)) => (
                 true,

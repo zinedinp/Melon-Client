@@ -76,16 +76,13 @@ impl InWorld {
     /// The player stays on its seat (`Entity.positionRider`). `None` when
     /// it rides nothing.
     fn seat_on_vehicle(&mut self, steering: Option<Steering>) -> Option<Steering> {
-        let (steering, seat) = match (steering, self.entities.own_seat()) {
-            (Some(steering), Some(seat)) => (steering, seat),
-            _ => {
-                if self.player.riding() {
-                    self.player.dismount();
-                }
-                self.ride.jump.tick(false, false);
-                self.status.jump_bar = None;
-                return None;
+        let (Some(steering), Some(seat)) = (steering, self.entities.own_seat()) else {
+            if self.player.riding() {
+                self.player.dismount();
             }
+            self.ride.jump.tick(false, false);
+            self.status.jump_bar = None;
+            return None;
         };
         let body = self
             .entities

@@ -1,6 +1,9 @@
 //! Magic and signals: effects, enchanting, portals, dust, sculk, spawners.
 
-use super::*;
+use super::{
+    Behavior, Cx, DVec3, Glow, JavaRandom, LifetimeAlpha, P, Particle, ParticleData, SizeCurve,
+    motion, rgb_of,
+};
 use miraculix::cast::Cast;
 
 /// `Dust | DustColorTransition`.
@@ -15,7 +18,7 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let (rgb, scale) = match spec.data {
         ParticleData::Dust { rgb, scale } => (rgb, scale),
         ParticleData::DustTransition { from, scale, .. } => (from, scale),
-        _ => (0xFF0000, 1.0),
+        _ => (0x00FF_0000, 1.0),
     };
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.friction = 0.96;
@@ -23,7 +26,7 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel *= f64::from(0.1f32);
     p.quad_size *= 0.75 * scale;
     let base = (8.0 / (rng.next_double() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.lifetime = ((base.nearest_as::<f32>() * scale) as i32).max(1);
+    p.lifetime = ((base.nearest_as::<f32>() * scale).saturating_as::<i32>()).max(1);
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
     let base = rng.next_float() * 0.4 + 0.6;

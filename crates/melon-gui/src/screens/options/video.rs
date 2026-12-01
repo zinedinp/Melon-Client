@@ -10,6 +10,7 @@ use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
 use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config, GraphicsPreset, InactivityFpsLimit};
+use miraculix::cast::Cast;
 
 /// The accessibility sliders' steps: 1% each, as `UnitDouble` shows them.
 const EFFECT_STEPS: u32 = 100;
@@ -95,11 +96,12 @@ impl VideoOption {
     fn steps(self, config: &Config) -> Option<(u32, u32)> {
         Some(match self {
             Self::GraphicsPreset => (
-                GraphicsPreset::ALL.len() as u32 - 1,
-                GraphicsPreset::ALL
+                GraphicsPreset::ALL.len().wrapping_as::<u32>() - 1,
+                (GraphicsPreset::ALL
                     .iter()
                     .position(|&p| p == config.graphics_preset)
-                    .unwrap_or(0) as u32,
+                    .unwrap_or(0))
+                .wrapping_as::<u32>(),
             ),
             Self::BiomeBlend => {
                 let (min, max) = options::BIOME_BLEND_RANGE;
@@ -110,15 +112,21 @@ impl VideoOption {
             }
             Self::DistortionEffects => (
                 EFFECT_STEPS,
-                (config.screen_effect_scale * f64::from(EFFECT_STEPS)).round() as u32,
+                (config.screen_effect_scale * f64::from(EFFECT_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             ),
             Self::FovEffects => (
                 EFFECT_STEPS,
-                (config.fov_effect_scale * f64::from(EFFECT_STEPS)).round() as u32,
+                (config.fov_effect_scale * f64::from(EFFECT_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             ),
             Self::DamageTilt => (
                 EFFECT_STEPS,
-                (config.damage_tilt_strength * f64::from(EFFECT_STEPS)).round() as u32,
+                (config.damage_tilt_strength * f64::from(EFFECT_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             ),
             Self::RenderDistance => {
                 let (min, max) = options::RENDER_DISTANCE_RANGE;
@@ -136,8 +144,10 @@ impl VideoOption {
             }
             Self::EntityDistance => (
                 ENTITY_QUARTERS.1 - ENTITY_QUARTERS.0,
-                ((config.cull.entity_distance * 4.0).round() as u32)
-                    .saturating_sub(ENTITY_QUARTERS.0),
+                ((config.cull.entity_distance * 4.0)
+                    .round()
+                    .saturating_as::<u32>())
+                .saturating_sub(ENTITY_QUARTERS.0),
             ),
             Self::MaxFps => {
                 let (min, max) = options::MAX_FPS_RANGE;
@@ -148,7 +158,9 @@ impl VideoOption {
             }
             Self::Brightness => (
                 options::GAMMA_STEPS,
-                (config.gamma * f64::from(options::GAMMA_STEPS)).round() as u32,
+                (config.gamma * f64::from(options::GAMMA_STEPS))
+                    .round()
+                    .saturating_as::<u32>(),
             ),
             Self::CloudRange => {
                 let (min, max) = options::CLOUD_RANGE_RANGE;
@@ -180,7 +192,7 @@ impl VideoOption {
                 config.graphics_preset = preset;
             }
             Self::BiomeBlend => {
-                config.biome_blend = options::BIOME_BLEND_RANGE.0 + step as u8;
+                config.biome_blend = options::BIOME_BLEND_RANGE.0 + step.wrapping_as::<u8>();
             }
             Self::DistortionEffects => {
                 config.screen_effect_scale = f64::from(step) / f64::from(EFFECT_STEPS);
@@ -192,13 +204,15 @@ impl VideoOption {
                 config.damage_tilt_strength = f64::from(step) / f64::from(EFFECT_STEPS);
             }
             Self::RenderDistance => {
-                config.render_distance = options::RENDER_DISTANCE_RANGE.0 + step as u8;
+                config.render_distance =
+                    options::RENDER_DISTANCE_RANGE.0 + step.wrapping_as::<u8>();
             }
             Self::SimulationDistance => {
-                config.simulation_distance = options::SIMULATION_DISTANCE_RANGE.0 + step as u8;
+                config.simulation_distance =
+                    options::SIMULATION_DISTANCE_RANGE.0 + step.wrapping_as::<u8>();
             }
             Self::EntityDistance => {
-                config.cull.entity_distance = (step + ENTITY_QUARTERS.0) as f32 / 4.0;
+                config.cull.entity_distance = (step + ENTITY_QUARTERS.0).nearest_as::<f32>() / 4.0;
             }
             Self::MaxFps => {
                 config.max_fps = options::MAX_FPS_RANGE.0 + step * options::MAX_FPS_STEP;
@@ -207,10 +221,10 @@ impl VideoOption {
                 config.gamma = f64::from(step) / f64::from(options::GAMMA_STEPS);
             }
             Self::CloudRange => {
-                config.cloud_range = options::CLOUD_RANGE_RANGE.0 + step as u8;
+                config.cloud_range = options::CLOUD_RANGE_RANGE.0 + step.wrapping_as::<u8>();
             }
             Self::WeatherRadius => {
-                config.weather_radius = options::WEATHER_RADIUS_RANGE.0 + step as u8;
+                config.weather_radius = options::WEATHER_RADIUS_RANGE.0 + step.wrapping_as::<u8>();
             }
             _ => {}
         }

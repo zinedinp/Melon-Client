@@ -104,6 +104,7 @@ pub(crate) fn llama_spit() -> LayerDefinition {
 }
 
 /// `WindChargeModel.createBodyLayer`: a core in two whirls of wind.
+#[must_use]
 pub fn wind_charge() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child("bone", vec![], Pose::ZERO);
@@ -146,6 +147,7 @@ pub(crate) fn evoker_fangs() -> LayerDefinition {
 }
 
 /// `EndCrystalModel.createBodyLayer`: a cube in two glass cubes, on a base.
+#[must_use]
 pub fn end_crystal() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let glass = || vec![Cube::new((0.0, 0.0), (-4.0, -4.0, -4.0), (8.0, 8.0, 8.0))];
@@ -175,6 +177,7 @@ pub fn end_crystal() -> LayerDefinition {
 }
 
 /// `TridentModel.createLayer`.
+#[must_use]
 pub fn trident() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let pole = root.add_or_replace_child(
@@ -207,6 +210,7 @@ pub fn trident() -> LayerDefinition {
 
 /// `ArrowModel.createBodyLayer`: two crossed planes and the back, the
 /// whole grown by `mesh.transformed(pose.scaled(0.9))`.
+#[must_use]
 pub fn arrow() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -270,10 +274,12 @@ pub enum ThingParts {
 }
 
 impl ThingParts {
+    #[must_use]
     pub fn look(model: &Model, name: &str) -> Self {
         Self::Look(model.part(name))
     }
 
+    #[must_use]
     pub fn wind_charge(model: &Model) -> Self {
         Self::WindCharge {
             charge: model.part("wind_charge"),
@@ -289,6 +295,7 @@ impl ThingParts {
         }
     }
 
+    #[must_use]
     pub fn crystal(model: &Model) -> Self {
         Self::Crystal {
             base: model.part("base"),
@@ -379,6 +386,7 @@ fn rotate_by(pose: &mut Pose, rotation: Quat) {
 }
 
 /// `EndCrystalRenderer.getY`: how far the crystal bobs, in blocks.
+#[must_use]
 pub fn crystal_y(age_in_ticks: f32) -> f32 {
     let hh = angle::sin(age_in_ticks * 0.2) / 2.0 + 0.5;
     let hh = (hh * hh + hh) * 0.4;
@@ -411,6 +419,7 @@ pub(crate) const ARROW_SHAKE_TICKS: i32 = 7;
 /// look in degrees. Vanilla flips models with `scale(-1, -1, 1)` and
 /// lifts them by 1.501 where `LivingEntityRenderer` would; the things
 /// do it themselves, or not.
+#[must_use]
 pub fn root(kind: EntityKind, position: Vec3, y_rot: f32, x_rot: f32, age: f32) -> Mat4 {
     let at = Mat4::from_translation(position);
     let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
@@ -455,6 +464,7 @@ pub fn root(kind: EntityKind, position: Vec3, y_rot: f32, x_rot: f32, age: f32) 
 
 /// `ThrownItemRenderer`'s scale and full brightness by type: fireballs
 /// are big and lit, an eye of ender lit.
+#[must_use]
 pub fn thrown_look(ty: &pumpkin_data::entity::EntityType) -> (f32, bool) {
     use pumpkin_data::entity::EntityType;
     if ty.id == EntityType::FIREBALL.id {

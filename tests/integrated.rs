@@ -6,6 +6,7 @@ use melon_net::singleplayer::server::{self, IntegratedServer, Options};
 use melon_net::singleplayer::{self, WorldSettings};
 use melon_net::{Identity, Session, Teleport, WorldEvent};
 use melon_world::game_mode::GameMode;
+use miraculix::cast::Cast;
 
 /// A fresh world, its server, and a session joined to it. Dropping it
 struct TestWorld {
@@ -41,9 +42,13 @@ impl TestWorld {
         let identity = Identity::Offline {
             username: username.to_owned(),
         };
-        let mut session =
-            melon_net::join_stream(pipe, &identity, &Default::default(), Box::new(|| {}))
-                .expect("joining the integrated server should work");
+        let mut session = melon_net::join_stream(
+            pipe,
+            &identity,
+            &melon_net::ClientInfo::default(),
+            Box::new(|| {}),
+        )
+        .expect("joining the integrated server should work");
         let joined = session.poll();
         let spawn = joined
             .iter()
@@ -274,7 +279,13 @@ fn game_mode_switching_and_chat_round_trip() {
         unreachable!()
     };
     println!("suggestions: {suggestions:?}");
-    assert!(!suggestions.matches.is_empty());
+    assert_ne!(
+        suggestions.matches,
+        [] as [(
+            std::string::String,
+            std::option::Option<melon_protocol::component::Component>
+        ); 0]
+    );
 
     session.send_command("gamemode survival");
     wait_for(session, &mut events, "survival again", &|e| {
@@ -318,8 +329,8 @@ fn cave_culling_hides_terrain_from_underground() {
     }
     let (x, y, z) = world.spawn.pos;
     let (cx, cz) = (
-        melon_core::math::section_coord(x as i32),
-        melon_core::math::section_coord(z as i32),
+        melon_core::math::section_coord(x.saturating_as::<i32>()),
+        melon_core::math::section_coord(z.saturating_as::<i32>()),
     );
     let (min_y, height) = level.height();
     let section_y = |block_y: i32| melon_core::math::section_coord(block_y - min_y);
@@ -330,13 +341,13 @@ fn cave_culling_hides_terrain_from_underground() {
             4,
             None,
             |(x, y, z)| match visibility.get(&(x, z)) {
-                Some(sections) => SectionState::Loaded(sections[y as usize]),
+                Some(sections) => SectionState::Loaded(sections[y.wrapping_as::<usize>()]),
                 None => SectionState::Missing,
             },
         )
         .count()
     };
-    let surface = reached(y as i32 + 2);
+    let surface = reached(y.saturating_as::<i32>() + 2);
     let deep = reached(-40);
     println!("sections reached: surface {surface}, deep {deep}");
     assert!(
@@ -920,7 +931,7 @@ fn summoned_mobs_are_tracked() {
     for (i, (name, _)) in kinds.iter().enumerate() {
         session.send_command(&format!(
             "summon minecraft:{name} ~{} ~ ~3",
-            i as i32 * 2 - 8
+            i.wrapping_as::<i32>() * 2 - 8
         ));
     }
     wait(session, &mut entities, "all mobs tracked", &|e| {
@@ -975,7 +986,7 @@ impl MobWorld {
         let joined = std::mem::take(&mut world.joined);
         let mut this = Self {
             world,
-            entities: Default::default(),
+            entities: melon_world::entity::tracker::Entities::default(),
             vehicle_resets: Vec::new(),
         };
         this.feed(joined);
@@ -1287,7 +1298,7 @@ impl MenuWorld {
                     value,
                 } => {
                     if let Some(menu) = self.menu.as_mut().filter(|m| m.id == container) {
-                        menu.set_data(id as usize, value);
+                        menu.set_data(id.wrapping_as::<usize>(), value);
                     }
                 }
                 GameEvent::MerchantOffers { container, offers } => {
@@ -1346,17 +1357,17 @@ impl MenuWorld {
         std::thread::sleep(std::time::Duration::from_millis(500));
         let at = self.world.spawn.pos;
         let pos = [
-            at.0.floor() as i32 + 2,
-            at.1.floor() as i32,
-            at.2.floor() as i32,
+            at.0.floor().saturating_as::<i32>() + 2,
+            at.1.floor().saturating_as::<i32>(),
+            at.2.floor().saturating_as::<i32>(),
         ];
         self.world
             .session
             .send_use_item_on(Hand::Main, pos, 1, [0.5, 1.0, 0.5], false, 1);
         self.wait(&format!("the {block} opened"), |w| {
             w.menu.as_ref().is_some_and(|m| {
-                m.kind == kind && !m.slots.iter().all(|s| s.is_empty())
-                    || m.kind == kind && m.slots.len() == kind.slot_count()
+                !(m.kind != kind
+                    || m.slots.iter().all(|s| s.is_empty()) && m.slots.len() != kind.slot_count())
             })
         });
     }
@@ -1376,7 +1387,7 @@ impl MenuWorld {
         let changed: Vec<_> = click
             .changed
             .iter()
-            .map(|&i| (i, &*menu.slots[i as usize]))
+            .map(|&i| (i, &*menu.slots[i.wrapping_as::<usize>()]))
             .collect();
         self.world.session.send_container_click(
             menu.id,
@@ -1391,7 +1402,7 @@ impl MenuWorld {
     fn move_stack(&mut self, from: i16, to: i16) {
         use melon_world::inventory::ClickType;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while self.menu().slots[from as usize].is_empty() {
+        while self.menu().slots[from.wrapping_as::<usize>()].is_empty() {
             self.pump();
             if std::time::Instant::now() > until {
                 let all: Vec<_> = self
@@ -1435,7 +1446,7 @@ fn the_servers_menus_agree_with_the_clients() {
     for index in [0, options.len() - 1] {
         w.world
             .session
-            .send_container_button(w.menu().id, index as i32);
+            .send_container_button(w.menu().id, index.wrapping_as::<i32>());
         let wanted = options[index].clone();
         w.wait(&format!("recipe {index} in the result slot"), |w| {
             w.menu().slots[1].item.id == wanted.item.id
@@ -1483,7 +1494,7 @@ fn the_servers_menus_agree_with_the_clients() {
     w.world
         .session
         .send_command("summon minecraft:villager ~ ~ ~3 {NoAI:1b,VillagerData:{profession:\"minecraft:farmer\",level:1,type:\"minecraft:plains\"}}");
-    let villager = pumpkin_data::entity::EntityType::VILLAGER.id as i32;
+    let villager = i32::from(pumpkin_data::entity::EntityType::VILLAGER.id);
     w.wait("the villager added", |w| {
         w.added.iter().any(|&(_, kind)| kind == villager)
     });
@@ -1533,9 +1544,9 @@ fn a_zip_mod_block_can_be_placed() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     let at = w.world.spawn.pos;
     let target = [
-        at.0.floor() as i32 + 2,
-        at.1.floor() as i32,
-        at.2.floor() as i32,
+        at.0.floor().saturating_as::<i32>() + 2,
+        at.1.floor().saturating_as::<i32>(),
+        at.2.floor().saturating_as::<i32>(),
     ];
     w.world
         .session
@@ -1565,9 +1576,9 @@ fn a_swapped_block_keeps_what_hangs_on_it() {
         .send_command("setblock ~2 ~ ~ minecraft:stone");
     let at = w.world.spawn.pos;
     let stone = [
-        at.0.floor() as i32 + 2,
-        at.1.floor() as i32,
-        at.2.floor() as i32,
+        at.0.floor().saturating_as::<i32>() + 2,
+        at.1.floor().saturating_as::<i32>(),
+        at.2.floor().saturating_as::<i32>(),
     ];
     let torch = [stone[0] + 1, stone[1], stone[2]];
     w.wait("the stone stands", |w| {
@@ -1652,9 +1663,12 @@ fn a_published_world_takes_a_lan_guest_and_sends_it_off() {
     let guest = Identity::Offline {
         username: "Guest".to_owned(),
     };
-    let mut session =
-        melon_net::join_server(&format!("127.0.0.1:{port}"), &guest, &Default::default())
-            .expect("the guest should join over the LAN");
+    let mut session = melon_net::join_server(
+        &format!("127.0.0.1:{port}"),
+        &guest,
+        &melon_net::ClientInfo::default(),
+    )
+    .expect("the guest should join over the LAN");
     let joined = session.poll();
     assert!(
         joined.iter().any(|e| matches!(e, WorldEvent::Teleport(_))),

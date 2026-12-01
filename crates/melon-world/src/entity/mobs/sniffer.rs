@@ -37,6 +37,7 @@ pub static SEARCH: &AnimationDefinition = &anim::SNIFFER_SNIFF_SEARCH;
 #[cfg(test)]
 pub(crate) static BABY_TRANSFORM: &AnimationDefinition = &anim::BABY_TRANSFORM;
 
+#[must_use]
 pub fn texture(baby: bool) -> &'static str {
     if baby {
         "minecraft:entity/sniffer/snifflet"
@@ -148,6 +149,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 192.0, 192.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child("bone", vec![], Pose::offset(0.0, 24.0, 0.0));
@@ -237,6 +239,7 @@ pub struct SnifferParts {
 }
 
 impl SnifferParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

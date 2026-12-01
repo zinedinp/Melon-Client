@@ -20,11 +20,13 @@ pub mod weather;
 const ANIMATE_TRIES: u32 = 667;
 
 /// A block's registry name, `air` for none.
+#[must_use]
 pub fn block_name(state: u16) -> &'static str {
     BlockStateId::new(state).map_or("air", |id| Block::from_state_id(id).name)
 }
 
 /// A block state's property `key`, as its value's name.
+#[must_use]
 pub fn prop(state: u16, key: &str) -> Option<String> {
     let id = BlockStateId::new(state)?;
     let block = Block::from_state_id(id);
@@ -37,6 +39,7 @@ pub fn prop(state: u16, key: &str) -> Option<String> {
 }
 
 /// Whether the state is `lit=true`.
+#[must_use]
 pub fn lit(state: u16) -> bool {
     prop(state, "lit").as_deref() == Some("true")
 }

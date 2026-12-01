@@ -97,6 +97,7 @@ pub struct ContainerOverlay {
 }
 
 impl ContainerOverlay {
+    #[must_use]
     pub fn new(width: f32, height: f32, kind: ContainerKind) -> Self {
         let mut overlay = Self {
             kind,
@@ -311,7 +312,7 @@ fn sheet(textures: &ContainerTextures, kind: ContainerKind) -> Option<TextureId>
     }
 }
 
-/// ContainerView that reads the cursor stack from the player's inventory.
+/// `ContainerView` that reads the cursor stack from the player's inventory.
 struct LiveView<'a> {
     layout: &'a MenuLayout,
     menu: &'a OpenContainer,
@@ -632,7 +633,7 @@ pub(crate) fn draw_panel(draw_list: &mut DrawList, texture: TextureId, layout: &
 }
 
 /// Vanilla `AbstractContainerScreen` label colour (`4210752`).
-const LABEL_COLOR: [f32; 3] = [0x40 as f32 / 255.0; 3];
+const LABEL_COLOR: [f32; 3] = [64.0 / 255.0; 3];
 
 /// The container's title and "Inventory", flat like vanilla's labels.
 fn draw_titles(layout: &MenuLayout, ui: &mut OverlayDraw, menu: &OpenContainer) {

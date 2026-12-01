@@ -32,6 +32,7 @@ pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::SLIDE_BACK, SLIDE_BACK),
 ];
 
+#[must_use]
 pub fn texture() -> &'static str {
     "minecraft:entity/breeze/breeze"
 }
@@ -111,6 +112,7 @@ fn base() -> PartDefinition {
 }
 
 /// `BreezeModel.createBodyLayer`: head and rods, 32×32.
+#[must_use]
 pub fn body() -> LayerDefinition {
     let mut root = base();
     root.retain_cubes(&["head", "rods"], true);
@@ -118,6 +120,7 @@ pub fn body() -> LayerDefinition {
 }
 
 /// `BreezeModel.createWindLayer`: the wind body, 128×128.
+#[must_use]
 pub fn wind() -> LayerDefinition {
     let mut root = base();
     root.retain_cubes(&["wind_body"], true);

@@ -86,11 +86,12 @@ pub struct HeldItems {
 }
 
 impl HeldItems {
+    #[must_use]
     pub fn new(assets_root: &Path, sheets: Sheets) -> Self {
         Self {
             assets_root: assets_root.to_path_buf(),
             sheets,
-            items: Default::default(),
+            items: HashMap::default(),
             blocks: HashMap::new(),
             heads: HashMap::new(),
         }
@@ -221,6 +222,7 @@ impl HeldItems {
     /// one per part (opaque ones first), each blended or not.
     /// Texels per UV unit of `texture`, for [`melon_render::Glint`]: an
     /// atlas's side, or 16 for an item's own texture (UVs over the sprite).
+    #[must_use]
     pub fn glint_texels(&self, texture: TextureId) -> u32 {
         if texture == self.sheets.items {
             self.sheets.item_side
@@ -274,6 +276,7 @@ pub struct Held<'a>(&'a Uploaded);
 
 impl<'a> Held<'a> {
     /// The lowest point and the depth of its model on the ground.
+    #[must_use]
     pub fn ground(self) -> (f32, f32) {
         self.0.ground
     }
@@ -327,7 +330,9 @@ fn upload(renderer: &mut Renderer, sheets: &Sheets, held: HeldItem) -> anyhow::R
             match renderer.upload_mesh(vertices) {
                 Ok(mesh) => meshes.push(mesh),
                 Err(e) => {
-                    meshes.into_iter().for_each(|m| renderer.free_mesh(m));
+                    for m in meshes {
+                        renderer.free_mesh(m);
+                    }
                     free(renderer, uploaded);
                     return Err(e);
                 }

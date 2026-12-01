@@ -91,6 +91,7 @@ pub struct KeyedStack {
 }
 
 impl KeyedStack {
+    #[must_use]
     pub fn new(stack: ItemStack) -> Self {
         Self {
             stack,
@@ -197,6 +198,7 @@ impl ItemKey {
     }
 
     /// The count the model is resolved with.
+    #[must_use]
     pub fn count(&self) -> Count {
         Count {
             value: i32::from(self.count),
@@ -237,6 +239,7 @@ impl Hash for Variant {
 
 impl Variant {
     /// `None` for a stack with none of these components.
+    #[must_use]
     pub fn of(stack: &ItemStack) -> Option<Self> {
         use pumpkin_data::data_component_impl::{
             CustomModelDataImpl, DyedColorImpl, ItemModelImpl, TrimImpl,
@@ -258,7 +261,7 @@ impl Variant {
         let dye = stack.get_data_component::<DyedColorImpl>().map(|d| d.rgb);
         let trim_material = stack
             .get_data_component::<TrimImpl>()
-            .and_then(|trim| trim.material_enum())
+            .and_then(pumpkin_data::data_component_impl::TrimImpl::material_enum)
             .map(|material| material.asset_id().to_owned());
         let broken = next_damage_will_break(stack);
         let (present, patched) = component_bits(stack);
@@ -324,7 +327,9 @@ fn model_count(
     variant: Option<&Variant>,
 ) -> u8 {
     let definition_key = definition_id(stack.item.registry_key, variant);
-    let mut known = COUNT_CUTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut known = COUNT_CUTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let known = known.get_or_insert_with(Default::default);
     let count = i32::from(stack.item_count);
     let pick = |cuts: &[i32]| {

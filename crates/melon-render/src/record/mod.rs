@@ -12,6 +12,7 @@ use majestix_vk::Buffer;
 
 use crate::Renderer;
 use crate::pipeline::world::PushBlock;
+use miraculix::cast::Cast;
 
 /// What the command buffer being recorded has bound and pushed, so draws
 /// skip what is already there. Forgetting too much only costs a rebind.
@@ -98,8 +99,8 @@ impl Renderer {
             &[vk::Viewport {
                 x: 0.0,
                 y: 0.0,
-                width: extent.width as f32,
-                height: extent.height as f32,
+                width: extent.width.nearest_as::<f32>(),
+                height: extent.height.nearest_as::<f32>(),
                 min_depth: 0.0,
                 max_depth: 1.0,
             }],

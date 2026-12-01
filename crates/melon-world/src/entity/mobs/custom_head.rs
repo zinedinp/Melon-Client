@@ -41,6 +41,7 @@ impl HeadTransforms {
 }
 
 /// Where a model of `kind` wears its head slot.
+#[must_use]
 pub fn custom_head(kind: EntityKind, mob: &MobModel) -> Option<(PartId, HeadTransforms)> {
     match &mob.rig {
         Rig::Humanoid(parts) => Some((parts.head, HeadTransforms::DEFAULT)),

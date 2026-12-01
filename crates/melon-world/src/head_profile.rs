@@ -10,6 +10,7 @@ use uuid::Uuid;
 const KEY_NAMESPACE: Uuid = Uuid::from_u128(0x6d65_6c6f_6e2d_6865_6164_2d73_6b69_6e00);
 
 /// Whether `state` is a player head, standing or on a wall.
+#[must_use]
 pub fn is_player_head(state: u16) -> bool {
     use crate::block_entity::{Kind, kind_of, models::SkullType};
     matches!(
@@ -50,11 +51,13 @@ impl HeadProfile {
     }
 
     /// A skull block entity's `profile`.
+    #[must_use]
     pub fn from_nbt(tag: &NbtTag) -> Option<Self> {
         Self::from_component(&ProfileImpl::read_data(tag)?)
     }
 
     /// The `minecraft:profile` of a player head item.
+    #[must_use]
     pub fn of_stack(stack: &ItemStack) -> Option<Self> {
         if stack.item.registry_key != "player_head" {
             return None;
@@ -63,6 +66,7 @@ impl HeadProfile {
     }
 
     /// What the skin is kept under.
+    #[must_use]
     pub fn skin_key(&self) -> Uuid {
         match (&self.textures, self.id, &self.name) {
             (Some(textures), ..) => Uuid::new_v5(&KEY_NAMESPACE, textures.as_bytes()),
@@ -97,6 +101,7 @@ pub struct AvatarProfile {
 impl AvatarProfile {
     /// `DefaultPlayerSkin.get(partialProfile)`: the default skin is picked
     /// by the profile's id, the nil one when it has none.
+    #[must_use]
     pub fn default_skin_id(&self) -> Uuid {
         self.profile
             .as_ref()

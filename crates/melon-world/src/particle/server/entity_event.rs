@@ -69,7 +69,7 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
             }
         }
         id::TAMING_FAILED | id::TRUSTING_FAILED => {
-            around(&body, Kind::Smoke, 7, 0.5, rng, &mut out)
+            around(&body, Kind::Smoke, 7, 0.5, rng, &mut out);
         }
         id::TAMING_SUCCEEDED | id::TRUSTING_SUCCEEDED | id::IN_LOVE_HEARTS => {
             around(&body, Kind::Heart, 7, 0.5, rng, &mut out);

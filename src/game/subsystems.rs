@@ -5,6 +5,7 @@ use std::time::Instant;
 use super::thread_cpu::{ThreadSampler, ThreadTimes};
 use melon_audio::stats::{AudioStats, AudioTotals};
 use melon_net::play::stats::{NetStats, NetTotals};
+use miraculix::cast::Cast;
 
 /// F3's lines are renewed this often.
 const F3_PERIOD_SECONDS: f64 = 1.0;
@@ -65,6 +66,7 @@ pub struct Rates {
 }
 
 impl Rates {
+    #[must_use]
     pub fn between(from: &Snapshot, to: &Snapshot) -> Self {
         let seconds = to.at.duration_since(from.at).as_secs_f64().max(1e-9);
         let (net_kib, net_packets, net_chunks, net_decode_cores) =
@@ -75,30 +77,36 @@ impl Rates {
             seconds,
             net_kib,
             net_packets,
-            net_sent_packets: to.net.sent_packets.saturating_sub(from.net.sent_packets) as f64
+            net_sent_packets: to
+                .net
+                .sent_packets
+                .saturating_sub(from.net.sent_packets)
+                .nearest_as::<f64>()
                 / seconds,
             net_chunks,
             net_decode_cores,
             net_backlog: to.net.backlog,
             net_ms_per_chunk: to.net.nanos_per_chunk / 1e6,
-            sounds_started: started as f64 / seconds,
+            sounds_started: started.nearest_as::<f64>() / seconds,
             sounds_playing: to.audio.playing,
             sound_play_ms: if started == 0 {
                 0.0
             } else {
-                play_nanos as f64 / started as f64 / 1e6
+                play_nanos.nearest_as::<f64>() / started.nearest_as::<f64>() / 1e6
             },
             sound_decodes: to.audio.decodes.saturating_sub(from.audio.decodes),
-            sound_decode_ms: to
+            sound_decode_ms: (to
                 .audio
                 .decode_nanos
-                .saturating_sub(from.audio.decode_nanos) as f64
+                .saturating_sub(from.audio.decode_nanos))
+            .nearest_as::<f64>()
                 / 1e6,
             threads: to.threads.load_since(&from.threads, seconds),
         }
     }
 
     /// F3's lines.
+    #[must_use]
     pub fn lines(&self, mspt: Option<f64>) -> Vec<String> {
         let mut lines = vec![
             format!(
@@ -201,11 +209,13 @@ impl SubsystemMeter {
         self.load.clear();
     }
 
+    #[must_use]
     pub fn lines(&self) -> &[String] {
         &self.lines
     }
 
     /// Packets written and read per second (`getAverageSentPackets`).
+    #[must_use]
     pub fn packets(&self) -> (f64, f64) {
         self.packets
     }

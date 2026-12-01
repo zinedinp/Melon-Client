@@ -102,7 +102,7 @@ pub fn constant(name: &str) -> Option<f64> {
         let id = VANILLA
             .iter()
             .position(|v| v.eq_ignore_ascii_case(biome))
-            .map_or(-1, miraculix::cast::Cast::wrapping_as::<i32>);
+            .map_or(-1, Cast::wrapping_as::<i32>);
         return Some(f64::from(id));
     }
     let value = match name {

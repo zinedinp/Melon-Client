@@ -67,21 +67,25 @@ impl SortState {
         }
     }
 
+    #[must_use]
     pub fn quad_count(&self) -> usize {
         self.centroids.len() / 3
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.centroids.is_empty()
     }
 
     /// Quad `i`'s centroid.
+    #[must_use]
     pub fn centroid(&self, i: usize) -> Vec3 {
         let [x, y, z] = self.axes();
         Vec3::new(x[i], y[i], z[i])
     }
 
     /// Heap bytes it holds.
+    #[must_use]
     pub fn heap_bytes(&self) -> usize {
         std::mem::size_of_val(&*self.centroids)
     }
@@ -146,6 +150,7 @@ impl SortState {
 
     /// Whether `eye` and [`Self::sorted_from`] sit on opposite sides of any
     /// quad's centroid on some axis (`SortState.isSortedCorrectly`'s test).
+    #[must_use]
     pub fn camera_crossed_a_face(&self, eye: Vec3) -> bool {
         let from = self.sorted_from;
         if (from - eye).abs().max_element() < 1e-5 || self.is_empty() {
@@ -345,8 +350,10 @@ mod tests {
         let centroids: Vec<Vec3> = (0..n)
             .map(|_| {
                 let r = next();
-                let v =
-                    |shift: u32| ((r >> shift) % 33) as f32 / 2.0 + ((r >> 60) & 1) as f32 * 0.001;
+                let v = |shift: u32| {
+                    ((r >> shift) % 33).nearest_as::<f32>() / 2.0
+                        + ((r >> 60) & 1).nearest_as::<f32>() * 0.001
+                };
                 Vec3::new(v(0), v(8), v(16))
             })
             .collect();

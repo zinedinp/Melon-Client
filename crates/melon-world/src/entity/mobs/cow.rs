@@ -50,6 +50,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `ColdCowModel`.
+#[must_use]
 pub fn cold() -> LayerDefinition {
     let mut root = base();
     root.add_or_replace_child(
@@ -101,6 +102,7 @@ pub(crate) fn warm() -> LayerDefinition {
 }
 
 /// `BabyCowModel`, every variant's calf.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(

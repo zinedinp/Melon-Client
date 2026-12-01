@@ -55,6 +55,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(r, 128.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let one = |uv: (f32, f32), origin: (f32, f32, f32), size: (f32, f32, f32)| {
@@ -104,6 +105,7 @@ pub struct TurtleParts {
 }
 
 impl TurtleParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             quad: QuadrupedParts::find(model),

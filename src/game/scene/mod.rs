@@ -19,6 +19,7 @@ use melon_render::{Renderer, SceneFrame, Sky, WorldDraw};
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::lightmap;
+use miraculix::cast::Cast;
 use std::time::Instant;
 
 /// The font debug labels are written with, and its pages.
@@ -137,7 +138,12 @@ impl InWorld {
                 atlas: assets.atlas,
                 view: camera.view,
                 eye: camera.position,
-                game_time: (self.clocks.game_time().rem_euclid(24000) as f32 + view.level_partial)
+                game_time: (self
+                    .clocks
+                    .game_time()
+                    .rem_euclid(24000)
+                    .nearest_as::<f32>()
+                    + view.level_partial)
                     / 24000.0,
                 fov_y_degrees: camera.fov,
                 hand_fov_y_degrees: view.hand_fov,

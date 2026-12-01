@@ -12,6 +12,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `IllagerModel.createBodyLayer`; the renderer scales it by 0.9375.
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
@@ -85,6 +86,7 @@ pub struct IllagerParts {
 }
 
 impl IllagerParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             humanoid: HumanoidParts::find(model),

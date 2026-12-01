@@ -29,6 +29,7 @@ const COLORS: [&str; 16] = [
 pub const TEXTURE: &str = "minecraft:entity/shulker/shulker";
 
 /// `ShulkerRenderer.getTextureLocation`: 0..15 dyed, 16 the default.
+#[must_use]
 pub fn texture(color: i32) -> &'static str {
     usize::try_from(color)
         .ok()
@@ -63,6 +64,7 @@ fn shell(root: &mut PartDefinition) {
 }
 
 /// `ShulkerModel.createBodyLayer`.
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     shell(&mut root);
@@ -97,6 +99,7 @@ pub struct ShulkerParts {
 }
 
 impl ShulkerParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             lid: model.part("lid"),

@@ -22,6 +22,7 @@ pub struct ObjectQuads {
 
 impl ObjectQuads {
     /// `PlayerGlyphProvider.Instance`.
+    #[must_use]
     pub fn head(texture: TextureId, hat: bool) -> Self {
         let layer = |u: f32| ObjectQuad {
             texture,
@@ -34,6 +35,7 @@ impl ObjectQuads {
     }
 
     /// A whole texture.
+    #[must_use]
     pub fn whole(texture: TextureId) -> Self {
         Self {
             face: ObjectQuad {
@@ -130,7 +132,7 @@ mod tests {
     use melon_protocol::component::{PlayerSprite, Profile};
 
     fn font() -> Font {
-        Font::from_bitmaps(Default::default(), Vec::new())
+        Font::from_bitmaps(HashMap::default(), Vec::new())
     }
 
     #[test]
@@ -143,11 +145,17 @@ mod tests {
         assert_eq!(font.object_quads(&info), None);
         assert_eq!(font.object_quads(&info), None);
         assert_eq!(font.take_wanted_objects(), vec![info.clone()]);
-        assert!(font.take_wanted_objects().is_empty());
+        assert_eq!(
+            font.take_wanted_objects(),
+            [] as [melon_protocol::component::ObjectInfo; 0]
+        );
         let quads = ObjectQuads::whole(TextureId(3));
         font.set_object(info.clone(), Some(quads));
         assert_eq!(font.object_quads(&info), Some(quads));
-        assert!(font.take_wanted_objects().is_empty());
+        assert_eq!(
+            font.take_wanted_objects(),
+            [] as [melon_protocol::component::ObjectInfo; 0]
+        );
     }
 
     #[test]

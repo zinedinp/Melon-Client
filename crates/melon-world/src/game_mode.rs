@@ -19,6 +19,7 @@ impl GameMode {
     ];
 
     /// `GameType.byId`: unknown ids are survival.
+    #[must_use]
     pub fn from_id(id: i32) -> Self {
         match id {
             1 => Self::Creative,
@@ -29,15 +30,18 @@ impl GameMode {
     }
 
     /// `GameType.OPTIONAL_STREAM_CODEC`'s `-1` is "none".
+    #[must_use]
     pub fn from_optional_id(id: i32) -> Option<Self> {
         (0..=3).contains(&id).then(|| Self::from_id(id))
     }
 
+    #[must_use]
     pub fn id(self) -> u8 {
         self as u8
     }
 
     /// `gameMode.<name>`, the translated name.
+    #[must_use]
     pub fn translation_key(self) -> &'static str {
         match self {
             Self::Survival => "gameMode.survival",
@@ -48,20 +52,24 @@ impl GameMode {
     }
 
     /// `MultiPlayerGameMode.canHurtPlayer`.
+    #[must_use]
     pub fn can_hurt(self) -> bool {
         matches!(self, Self::Survival | Self::Adventure)
     }
 
     /// `Player.hasInfiniteMaterials`: creative's item picker and clone.
+    #[must_use]
     pub fn has_infinite_materials(self) -> bool {
         self == Self::Creative
     }
 
+    #[must_use]
     pub fn is_spectator(self) -> bool {
         self == Self::Spectator
     }
 
     /// `GameType.updatePlayerAbilities`.
+    #[must_use]
     pub fn abilities(self, previous: Abilities) -> Abilities {
         let (may_fly, instabuild, invulnerable) = match self {
             Self::Creative => (true, true, true),
@@ -133,6 +141,7 @@ impl Abilities {
     }
 
     /// `ServerboundPlayerAbilitiesPacket`: only the flying bit is read.
+    #[must_use]
     pub fn packet_flags(&self) -> u8 {
         if self.flying { Self::FLYING } else { 0 }
     }

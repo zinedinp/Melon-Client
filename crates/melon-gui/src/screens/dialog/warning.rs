@@ -14,6 +14,7 @@ pub struct WarningScreen {
 }
 
 impl WarningScreen {
+    #[must_use]
     pub fn new(local_server: bool, _ctx: &ScreenContext) -> Self {
         // `CommonComponents.disconnectButtonLabel`.
         let disconnect = if local_server {

@@ -10,6 +10,7 @@ use pumpkin_data::tag::{self, RegistryKey};
 pub const MAX_LAYERS: usize = 6;
 
 /// The patterns the loom offers with `pattern_item` in the pattern slot.
+#[must_use]
 pub fn selectable_patterns(pattern_item: &ItemStack) -> Vec<BannerPattern> {
     let names: &[&str] = if pattern_item.is_empty() {
         tag::BannerPattern::MINECRAFT_NO_ITEM_REQUIRED.0
@@ -27,6 +28,7 @@ pub fn selectable_patterns(pattern_item: &ItemStack) -> Vec<BannerPattern> {
 }
 
 /// The dye of a dye item; white for anything else (`getOrDefault(DYE, WHITE)`).
+#[must_use]
 pub fn dye_color(stack: &ItemStack) -> DyeColor {
     stack
         .get_data_component::<DyeImpl>()
@@ -72,7 +74,10 @@ mod tests {
 
     #[test]
     fn a_pattern_item_with_no_pattern_data_offers_nothing() {
-        assert!(selectable_patterns(&ItemStack::new(1, &Item::STONE)).is_empty());
+        assert_eq!(
+            selectable_patterns(&ItemStack::new(1, &Item::STONE)),
+            [] as [pumpkin_data::banner_pattern::BannerPattern; 0]
+        );
     }
 
     #[test]

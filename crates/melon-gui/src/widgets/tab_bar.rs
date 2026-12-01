@@ -2,6 +2,7 @@
 
 use crate::text::font::LINE_HEIGHT;
 use crate::widgets::{Rect, Ui};
+use miraculix::cast::Cast;
 
 /// `MenuTabBar.HEIGHT`.
 pub const HEIGHT: f32 = 24.0;
@@ -53,7 +54,7 @@ impl TabBar {
     pub(crate) fn resize_at(&mut self, x: f32, y: f32, width: f32) {
         self.y = y;
         let tabs_w = (width.min(MAX_W) - MARGIN).max(0.0).trunc();
-        let n = self.titles.len().max(1) as f32;
+        let n = self.titles.len().max(1).nearest_as::<f32>();
         self.tab_w = round_toward((tabs_w / n).trunc().max(2.0), 2.0);
         self.x = round_toward((x + (width - tabs_w) / 2.0).trunc(), 2.0);
     }
@@ -64,7 +65,8 @@ impl TabBar {
             return None;
         }
         let i = ((x - self.x) / self.tab_w).floor();
-        (i >= 0.0 && i < self.titles.len() as f32).then_some(i as usize)
+        (i >= 0.0 && i < self.titles.len().nearest_as::<f32>())
+            .then_some(i.saturating_as::<usize>())
     }
 
     pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
@@ -87,7 +89,7 @@ impl TabBar {
     /// `MenuTabBar.extractWidgetRenderState`.
     pub(crate) fn draw(&self, ui: &mut Ui) {
         let separator_y = self.y + HEIGHT - 2.0;
-        let right = self.x + self.tab_w * self.titles.len() as f32;
+        let right = self.x + self.tab_w * self.titles.len().nearest_as::<f32>();
         let separator = ui.assets.header_separator;
         ui.draw_list
             .push_rect_tiled_x(separator, [0.0, separator_y, self.x, 2.0], 32.0, [1.0; 4]);
@@ -105,7 +107,7 @@ impl TabBar {
 
     /// One `MenuTabBar.MenuTabButton`.
     fn draw_tab(&self, ui: &mut Ui, index: usize) {
-        let x = self.x + index as f32 * self.tab_w;
+        let x = self.x + index.nearest_as::<f32>() * self.tab_w;
         let w = self.tab_w;
         let selected = index == self.selected;
         let hovered = self.hovered == Some(index);

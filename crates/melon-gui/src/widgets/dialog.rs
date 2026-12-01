@@ -6,6 +6,7 @@ use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, SPACING, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Label, Ui};
+use miraculix::cast::Cast;
 
 /// The gap between the buttons of the row.
 const BUTTON_GAP: f32 = 4.0;
@@ -31,6 +32,7 @@ pub struct DialogScreen {
 }
 
 impl DialogScreen {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             paragraphs: Vec::new(),
@@ -116,7 +118,7 @@ impl Screen for DialogScreen {
         };
         let text_h: f32 = wrapped
             .iter()
-            .map(|lines| lines.len() as f32 * LINE_HEIGHT + SPACING)
+            .map(|lines| lines.len().nearest_as::<f32>() * LINE_HEIGHT + SPACING)
             .sum::<f32>()
             + copy_h;
         let mut y = ((height - text_h - BUTTON_H) / 2.0).floor();

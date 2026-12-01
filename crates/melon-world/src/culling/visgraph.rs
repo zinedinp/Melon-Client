@@ -16,18 +16,21 @@ impl VisibilitySet {
     pub const ALL: VisibilitySet = VisibilitySet((1 << 36) - 1);
 
     #[inline]
+    #[must_use]
     pub fn visible_between(self, from: Direction, to: Direction) -> bool {
         self.0 >> (from.index() * 6 + to.index()) & 1 != 0
     }
 
     /// The face pairs as bits, for a compact grid of sets.
     #[inline]
+    #[must_use]
     pub const fn bits(self) -> u64 {
         self.0
     }
 
     /// The set [`Self::bits`] returned.
     #[inline]
+    #[must_use]
     pub const fn from_bits(bits: u64) -> Self {
         Self(bits & Self::ALL.0)
     }
@@ -64,6 +67,7 @@ const ROWS: usize = SIZE * SIZE;
 /// within the 16-bit rows, `±z` a row, `±y` 16 rows) and masking with
 /// `open` until nothing changes. Steps grow with the longest path, so a
 /// winding cave can take hundreds; keep the row walk as the fallback.
+#[must_use]
 pub fn compute_rows(solid: &[u16; ROWS]) -> VisibilitySet {
     let solid_count: u32 = solid.iter().map(|row| row.count_ones()).sum();
     if (solid_count as usize) < SPARSE_LIMIT {

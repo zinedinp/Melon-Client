@@ -9,6 +9,7 @@ use melon_assets::i18n::Lang;
 use melon_settings::input;
 use melon_settings::input::InputToggle;
 use melon_settings::options::Config;
+use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ControlOption {
@@ -45,7 +46,7 @@ impl ControlOption {
 
     fn apply_step(self, config: &mut Config, step: u32) {
         if self == Self::SprintWindow {
-            config.input.sprint_window = step as u8;
+            config.input.sprint_window = step.wrapping_as::<u8>();
         }
     }
 

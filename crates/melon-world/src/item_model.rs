@@ -51,7 +51,9 @@ static COUNT_CUTS: Mutex<Option<rustc_hash::FxHashMap<String, Vec<i32>>>> = Mute
 
 /// Drops what is known of the items' count thresholds.
 pub fn forget_count_cuts() {
-    *COUNT_CUTS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *COUNT_CUTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     key::resources_changed();
 }
 
@@ -170,6 +172,7 @@ pub struct ItemModel {
 
 impl ItemModel {
     /// The item with registry key `key` (e.g. `oak_stairs`).
+    #[must_use]
     pub fn resolve(assets_root: &Path, key: &str, potion: Option<[u8; 3]>) -> Option<Self> {
         Self::resolve_in_use(assets_root, key, potion, (false, Count::ONE), None)
     }
@@ -242,6 +245,7 @@ impl ItemModel {
     }
 
     /// A block's JSON model drawn as it is (`BlockModelResolver` with a block's model).
+    #[must_use]
     pub fn block(assets_root: &Path, model: &str) -> Option<Self> {
         let mut resolved = Model::resolve(assets_root, model)?;
         resolved.displays.clear();
@@ -259,11 +263,13 @@ impl ItemModel {
     }
 
     /// Whether this is one flat sprite stack (`item/generated`), drawn as a single layer.
+    #[must_use]
     pub fn is_flat(&self) -> bool {
         self.model.generated && self.layers.len() == 1
     }
 
     /// For a flat item: each `layerN` texture with its tint, bottom first.
+    #[must_use]
     pub fn flat_layers(&self) -> Vec<(String, [u8; 3])> {
         let tints = match &self.layers[0].source {
             Source::Model { tints, .. } => tints.as_slice(),
@@ -326,17 +332,17 @@ impl ItemModel {
         let mut of_pose = [None; 10];
         for pose in HandPose::ALL {
             let layers = definition_layers(&definition, potion, (held, count), variant, pose);
-            let index = match distinct.iter().position(|(item, _)| item.layers == layers) {
-                Some(index) => index,
-                None => {
+            let index =
+                if let Some(index) = distinct.iter().position(|(item, _)| item.layers == layers) {
+                    index
+                } else {
                     let Some(item) = Self::with_layers(assets_root, id, layers, variant) else {
                         continue;
                     };
                     let quads = item.quads(assets_root, &mut textures);
                     distinct.push((item, quads));
                     distinct.len() - 1
-                }
-            };
+                };
             of_pose[pose as usize] = Some(index);
         }
         let poses = of_pose.map(|index| {
@@ -441,7 +447,7 @@ fn bake_held(
     let mut places: HashMap<String, Place> = HashMap::new();
     let mut own: Vec<ItemQuad> = Vec::new();
     for (_, quads) in poses.iter().flatten() {
-        for quad in quads.iter() {
+        for quad in *quads {
             let id = &quad.texture;
             if places.contains_key(id) || own.iter().any(|q| q.texture == *id) {
                 continue;
@@ -506,16 +512,14 @@ fn bake_held(
         .map(|(translucent, sheet)| {
             let meshes = HandPose::ALL.map(|pose| {
                 let index = pose as usize;
-                poses[index]
-                    .map(|(item, quads)| {
-                        item.mesh_in_pose(pose, quads, |i, quad| {
-                            (part_of[index][i] == Some((translucent, sheet)))
-                                .then(|| places.get(&quad.texture))
-                                .flatten()
-                                .map(|p| (p.origin, p.size))
-                        })
+                poses[index].map_or_default(|(item, quads)| {
+                    item.mesh_in_pose(pose, quads, |i, quad| {
+                        (part_of[index][i] == Some((translucent, sheet)))
+                            .then(|| places.get(&quad.texture))
+                            .flatten()
+                            .map(|p| (p.origin, p.size))
                     })
-                    .unwrap_or_default()
+                })
             });
             HeldPart {
                 sheet,
@@ -574,6 +578,7 @@ impl HandPose {
     ];
 
     /// Vanilla `ItemDisplayContext` by id (`ItemDisplay.DATA_ITEM_DISPLAY_ID`).
+    #[must_use]
     pub fn from_display_context(id: u8) -> Self {
         match id {
             1 => Self::ThirdPersonLeft,
@@ -589,6 +594,7 @@ impl HandPose {
         }
     }
 
+    #[must_use]
     pub fn first_person(arm: crate::entity::player::Arm) -> Self {
         match arm {
             crate::entity::player::Arm::Right => HandPose::FirstPersonRight,
@@ -596,6 +602,7 @@ impl HandPose {
         }
     }
 
+    #[must_use]
     pub fn third_person(arm: crate::entity::player::Arm) -> Self {
         match arm {
             crate::entity::player::Arm::Right => HandPose::ThirdPersonRight,
@@ -623,7 +630,7 @@ impl HandPose {
         }
     }
 
-    /// FaceBakery bakes shade in model space; world item displays keep it.
+    /// `FaceBakery` bakes shade in model space; world item displays keep it.
     fn bakes_shade_in_model_space(self) -> bool {
         matches!(
             self,
@@ -718,6 +725,7 @@ pub struct HeldAnimation {
 
 impl HeldAnimation {
     /// The frame showing `tick` ticks in.
+    #[must_use]
     pub fn frame_at(&self, tick: u64) -> usize {
         let period: u64 = self.schedule.iter().map(|&(_, t)| u64::from(t)).sum();
         let mut left = if period == 0 { 0 } else { tick % period };
@@ -1073,8 +1081,8 @@ fn transformation(value: &Value) -> Mat4 {
     if let Some(rows) = value.as_array() {
         let numbers: Vec<f32> = rows
             .iter()
-            .filter_map(|n| n.as_f64())
-            .map(|n| n.nearest_as::<f32>())
+            .filter_map(serde_json::Value::as_f64)
+            .map(Cast::nearest_as::<f32>)
             .collect();
         return match <[f32; 16]>::try_from(numbers) {
             Ok(rows) => Mat4::from_cols_array(&rows).transpose(),
@@ -1448,7 +1456,10 @@ mod tests {
         assert_eq!(shown(&definition, None), ["plain"]);
         let mut bare = definition;
         bare["fallback"] = Value::Null;
-        assert!(shown(&bare, Some(&data(&[], &["blue"], &[]))).is_empty());
+        assert_eq!(
+            shown(&bare, Some(&data(&[], &["blue"], &[]))),
+            [] as [std::string::String; 0]
+        );
     }
 
     #[test]
@@ -1554,11 +1565,11 @@ mod tests {
     #[test]
     fn custom_model_data_and_dye_tints_read_the_stack() {
         let colored =
-            json!({"type": "minecraft:custom_model_data", "index": 1, "default": 0xFFFFFF});
-        let dye = json!({"type": "minecraft:dye", "default": 0xA06540});
+            json!({"type": "minecraft:custom_model_data", "index": 1, "default": 0x00FF_FFFF});
+        let dye = json!({"type": "minecraft:dye", "default": 0x00A0_6540});
         let variant = Variant {
-            colors: vec![0x112233, 0x445566],
-            dye: Some(0x010203),
+            colors: vec![0x0011_2233, 0x0044_5566],
+            dye: Some(0x0001_0203),
             ..Variant::default()
         };
         assert_eq!(tint_color(&colored, Some(&variant)), [0x44, 0x55, 0x66]);

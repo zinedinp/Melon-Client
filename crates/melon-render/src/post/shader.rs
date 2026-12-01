@@ -5,6 +5,7 @@ use std::path::Path;
 use super::config::Pass;
 use majestix_vk::Spirv;
 use melon_assets::assets::shaders::{self, Interface, Stage};
+use miraculix::cast::Cast;
 
 /// Where the pipeline's three descriptor sets are.
 pub const SAMPLER_SET: u32 = 0;
@@ -39,17 +40,26 @@ pub(crate) fn compile_spirv(
 }
 
 /// The names and places a pass offers.
+#[must_use]
 pub fn resources(pass: &Pass) -> Vec<(String, u32, u32)> {
     let mut out = Vec::new();
     for (i, input) in pass.inputs.iter().enumerate() {
-        out.push((format!("{}Sampler", input.sampler()), SAMPLER_SET, i as u32));
+        out.push((
+            format!("{}Sampler", input.sampler()),
+            SAMPLER_SET,
+            i.wrapping_as::<u32>(),
+        ));
     }
     for (name, binding) in [("DynamicTransforms", 0), ("Projection", 1), ("Globals", 2)] {
         out.push((name.to_owned(), GUI_SET, binding));
     }
     out.push(("SamplerInfo".to_owned(), BLOCK_SET, SAMPLER_INFO_BINDING));
     for (i, (name, _)) in pass.uniforms.iter().enumerate() {
-        out.push((name.clone(), BLOCK_SET, SAMPLER_INFO_BINDING + 1 + i as u32));
+        out.push((
+            name.clone(),
+            BLOCK_SET,
+            SAMPLER_INFO_BINDING + 1 + i.wrapping_as::<u32>(),
+        ));
     }
     out
 }

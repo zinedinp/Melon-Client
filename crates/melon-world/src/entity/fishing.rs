@@ -12,11 +12,13 @@ pub const STEPS: usize = 16;
 pub(crate) const LINE_LIFT: f32 = 0.25;
 
 /// `FishingHookRenderer.getHoldingArm`.
+#[must_use]
 pub fn holds_right(main_arm_right: bool, main_hand_has_rod: bool) -> bool {
     main_arm_right == main_hand_has_rod
 }
 
 /// `FishingRodCast`.
+#[must_use]
 pub fn rod_looks_cast(fishing: bool, is_main_hand: bool, main_hand_has_rod: bool) -> bool {
     fishing
         && if is_main_hand {
@@ -27,6 +29,7 @@ pub fn rod_looks_cast(fishing: bool, is_main_hand: bool, main_hand_has_rod: bool
 }
 
 /// `getPlayerHandPos` for any view but the owner's own first person.
+#[must_use]
 pub fn hand_third_person(
     eye: Vec3,
     body_yaw: f32,
@@ -58,6 +61,7 @@ pub struct NearPlane {
 }
 
 /// `getPlayerHandPos` for the owner's own first person.
+#[must_use]
 pub fn hand_first_person(eye: Vec3, plane: &NearPlane, right: bool, swing: f32) -> Vec3 {
     let invert = if right { 1.0 } else { -1.0 };
     let height = (plane.fov.to_radians() / 2.0).tan() * plane.near;
@@ -81,6 +85,7 @@ pub fn hand_first_person(eye: Vec3, plane: &NearPlane, right: bool, swing: f32) 
 }
 
 /// `swing` of the line's hand: `sin(sqrt(attack) * pi)`.
+#[must_use]
 pub fn swing_of(attack: f32) -> f32 {
     (attack.max(0.0).sqrt() * std::f32::consts::PI).sin()
 }
@@ -96,6 +101,7 @@ pub(crate) fn line_point(offset: Vec3, i: usize) -> Vec3 {
 }
 
 /// The line as flat strips turned to the camera, relative to `origin`
+#[must_use]
 pub fn line_quads(
     bobber: Vec3,
     hand: Vec3,

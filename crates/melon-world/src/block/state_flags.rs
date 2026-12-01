@@ -73,6 +73,7 @@ pub fn is_solid(id: u16) -> bool {
 
 /// See [`rule_drawn`].
 #[inline]
+#[must_use]
 pub fn is_drawn(id: u16) -> bool {
     DRAWN.contains(id) || extra_state(id).is_some_and(|state| !state.is_air())
 }

@@ -49,11 +49,13 @@ pub(crate) fn player_arm(arm: Arm, lowered: f32, attack: f32) -> Mat4 {
 }
 
 /// `applyItemArmTransform`: where an item sits in hand.
+#[must_use]
 pub fn item_arm(arm: Arm, lowered: f32) -> Mat4 {
     Mat4::from_translation(Vec3::new(invert(arm) * 0.56, -0.52 + lowered * -0.6, -0.72))
 }
 
 /// `swingArm`: the held item swept forward and down.
+#[must_use]
 pub fn swing_item(arm: Arm, attack: f32) -> Mat4 {
     let invert = invert(arm);
     let sqrt_attack = attack.sqrt();
@@ -72,6 +74,7 @@ pub fn swing_item(arm: Arm, attack: f32) -> Mat4 {
 }
 
 /// `applyEatTransform`.
+#[must_use]
 pub fn eat(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
     let usage = remaining.nearest_as::<f32>() - partial + 1.0;
@@ -90,6 +93,7 @@ pub fn eat(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
 }
 
 /// `ItemUseAnimation.BOW` after `applyItemArmTransform`.
+#[must_use]
 pub fn draw_bow(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
     let held = duration.nearest_as::<f32>() - (remaining.nearest_as::<f32>() - partial + 1.0);
@@ -106,6 +110,7 @@ pub fn draw_bow(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
 }
 
 /// `ItemUseAnimation.TRIDENT` after `applyItemArmTransform`.
+#[must_use]
 pub fn draw_trident(arm: Arm, remaining: i32, partial: f32, duration: i32) -> Mat4 {
     let invert = invert(arm);
     let held = duration.nearest_as::<f32>() - (remaining.nearest_as::<f32>() - partial + 1.0);

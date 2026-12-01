@@ -19,6 +19,7 @@ pub struct Aabb {
 
 impl Aabb {
     /// `EntityDimensions.makeBoundingBox`.
+    #[must_use]
     pub fn at_feet(feet: DVec3, width: f64, height: f64) -> Self {
         let half = width / 2.0;
         Self {
@@ -27,6 +28,7 @@ impl Aabb {
         }
     }
 
+    #[must_use]
     pub fn offset(self, by: DVec3) -> Self {
         Self {
             min: self.min + by,
@@ -47,6 +49,7 @@ impl Aabb {
         out
     }
 
+    #[must_use]
     pub fn deflate(self, by: f64) -> Self {
         Self {
             min: self.min + DVec3::splat(by),
@@ -54,6 +57,7 @@ impl Aabb {
         }
     }
 
+    #[must_use]
     pub fn intersects(&self, other: &Aabb) -> bool {
         (0..3).all(|axis| self.min[axis] < other.max[axis] && self.max[axis] > other.min[axis])
     }
@@ -86,6 +90,7 @@ impl Aabb {
 }
 
 /// The block-state ID at a block position, or air outside loaded chunks.
+#[must_use]
 pub fn block_at(level: &Level, x: i32, y: i32, z: i32) -> u16 {
     level.block_state(x, y, z).unwrap_or(0)
 }
@@ -116,6 +121,7 @@ pub fn block_shapes(level: &Level, (x, y, z): (i32, i32, i32)) -> impl Iterator<
 }
 
 /// Every block collision box that intersects `region`.
+#[must_use]
 pub fn block_boxes(level: &Level, region: &Aabb) -> Vec<Aabb> {
     let mut out = Vec::new();
     block_boxes_into(level, region, &mut out);
@@ -390,6 +396,7 @@ pub(crate) fn touches_fluid(level: &Level, region: &Aabb) -> Option<FluidKind> {
 }
 
 /// Whether the eye at `eye` is in water (`isEyeInFluid(WATER)`).
+#[must_use]
 pub fn eye_in_water(level: &Level, eye: glam::DVec3) -> bool {
     let block = eye.floor().as_ivec3();
     fluid_height(level, block, FluidKind::Water)
@@ -397,6 +404,7 @@ pub fn eye_in_water(level: &Level, eye: glam::DVec3) -> bool {
 }
 
 /// `FluidState.getHeightForCamera` of `kind` at `block`, if it holds that.
+#[must_use]
 pub fn fluid_height(level: &Level, block: glam::IVec3, kind: FluidKind) -> Option<f32> {
     let state = level.block_state(block.x, block.y, block.z)?;
     let fluid = fluid::fluid_of(state).filter(|f| f.kind == kind)?;
@@ -671,7 +679,7 @@ mod tests {
                 .0
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
-            ((self.0 >> 11) as f64) / ((1_u64 << 53) as f64)
+            ((self.0 >> 11).nearest_as::<f64>()) / ((1_u64 << 53).nearest_as::<f64>())
         }
         fn range(&mut self, lo: f64, hi: f64) -> f64 {
             lo + (hi - lo) * self.next()
@@ -703,7 +711,8 @@ mod tests {
         for x in 0..8 {
             for z in 0..8 {
                 for y in 64..66 {
-                    let k = (rng.next() * kinds.len() as f64) as usize % kinds.len();
+                    let k = (rng.next() * kinds.len().nearest_as::<f64>()).saturating_as::<usize>()
+                        % kinds.len();
                     put(&mut level, [x, y, z], kinds[k]);
                 }
             }

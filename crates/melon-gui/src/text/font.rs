@@ -14,6 +14,7 @@ pub mod unihex;
 
 use load::load_provider_file;
 use melon_assets::text::Format;
+use miraculix::cast::Cast;
 use std::cell::RefCell;
 use std::rc::Rc;
 use unihex::Lazy;
@@ -28,6 +29,7 @@ pub(crate) const BASELINE_ASCENT: f32 = 7.0;
 pub(crate) const SHADOW_OFFSET: f32 = 1.0;
 
 /// `ARGB.scaleRGB(textColor, 0.25F)` (`Font.PreparedTextBuilder.getShadowColor`).
+#[must_use]
 pub fn shadow_color(color: [f32; 4]) -> [f32; 4] {
     [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]]
 }
@@ -58,6 +60,7 @@ pub struct Glyph {
 }
 
 impl Glyph {
+    #[must_use]
     pub const fn new(kind: GlyphKind, advance: f32) -> Self {
         Self {
             kind,
@@ -115,7 +118,7 @@ struct Face {
 }
 
 /// Glyphs by character, hashed with [`CharHasher`]: a lookup per drawn
-/// character, every frame, which SipHash made a visible cost.
+/// character, every frame, which `SipHash` made a visible cost.
 pub(crate) type GlyphMap = HashMap<char, Glyph, std::hash::BuildHasherDefault<CharHasher>>;
 
 /// A multiplicative hash of a `char` (its `u32`): one multiply. Not for
@@ -340,7 +343,7 @@ impl Font {
         let first_page = self.pages.len();
         let known_pages = dynamic.pages.len();
         let mut work = DynamicWork::default();
-        let size = DYNAMIC_PAGE as f32;
+        let size = DYNAMIC_PAGE.nearest_as::<f32>();
         for c in wanted {
             if dynamic.baked.contains_key(&c) {
                 continue;
@@ -365,15 +368,15 @@ impl Font {
             let glyph = Glyph {
                 kind: GlyphKind::Bitmap {
                     page: first_page + page,
-                    u0: (x as f32 + nudge) / size,
-                    v0: (y as f32 + nudge) / size,
-                    u1: ((x + width) as f32 - nudge) / size,
-                    v1: ((y + unihex::GLYPH_HEIGHT) as f32 - nudge) / size,
-                    width: width as f32 / 2.0,
-                    height: unihex::GLYPH_HEIGHT as f32 / 2.0,
+                    u0: (x.nearest_as::<f32>() + nudge) / size,
+                    v0: (y.nearest_as::<f32>() + nudge) / size,
+                    u1: ((x + width).nearest_as::<f32>() - nudge) / size,
+                    v1: ((y + unihex::GLYPH_HEIGHT).nearest_as::<f32>() - nudge) / size,
+                    width: width.nearest_as::<f32>() / 2.0,
+                    height: unihex::GLYPH_HEIGHT.nearest_as::<f32>() / 2.0,
                     ascent: 7,
                 },
-                advance: unihex::advance(width as i32),
+                advance: unihex::advance(width.wrapping_as::<i32>()),
                 shadow: 0.5,
                 bold: 0.5,
             };
@@ -401,7 +404,7 @@ impl Font {
         let mut pools = WidthPool::default();
         for (&c, glyph) in glyphs {
             pools
-                .entry(glyph.advance.ceil() as i32)
+                .entry(glyph.advance.ceil().saturating_as::<i32>())
                 .or_default()
                 .push(c);
         }
@@ -411,7 +414,7 @@ impl Font {
                 for (c, width) in unihex.widths() {
                     if !glyphs.contains_key(&c) && seen.insert(c) {
                         pools
-                            .entry(unihex::advance(width).ceil() as i32)
+                            .entry(unihex::advance(width).ceil().saturating_as::<i32>())
                             .or_default()
                             .push(c);
                     }
@@ -436,7 +439,7 @@ impl Font {
         }
         let pools = self.width_pools(font);
         let Some(pool) = pools
-            .get(&(self.advance_in(font, c).ceil() as i32))
+            .get(&(self.advance_in(font, c).ceil().saturating_as::<i32>()))
             .filter(|pool| !pool.is_empty())
         else {
             return c;
@@ -690,7 +693,7 @@ impl Font {
                     ascent,
                 } = glyph.kind
             {
-                let up = BASELINE_ASCENT - ascent as f32;
+                let up = BASELINE_ASCENT - ascent.nearest_as::<f32>();
                 let uv = [u0, v0, u1, v1];
                 if with_shadow {
                     let rect = [pen + glyph.shadow, y + up + glyph.shadow, width, height];
@@ -865,8 +868,8 @@ mod wrap_tests {
     fn odd_font() -> Font {
         let mut glyphs = GlyphMap::default();
         for (i, c) in ('a'..='z').chain('A'..='Z').chain('0'..='9').enumerate() {
-            let mut glyph = Glyph::new(GlyphKind::Space, 0.1 + i as f32 * 0.37);
-            glyph.bold = 0.3 + (i % 3) as f32 * 0.45;
+            let mut glyph = Glyph::new(GlyphKind::Space, 0.1 + i.nearest_as::<f32>() * 0.37);
+            glyph.bold = 0.3 + (i % 3).nearest_as::<f32>() * 0.45;
             glyphs.insert(c, glyph);
         }
         glyphs.insert(' ', Glyph::new(GlyphKind::Space, 2.3));
@@ -894,7 +897,7 @@ mod wrap_tests {
         let mut checked = 0;
         for text in texts {
             for step in 0..400 {
-                let max_width = step as f32 * 0.25;
+                let max_width = step.nearest_as::<f32>() * 0.25;
                 assert_eq!(
                     font.wrap_plain(text, max_width),
                     wrap_plain_reference(&font, text, max_width),

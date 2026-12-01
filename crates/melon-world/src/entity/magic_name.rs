@@ -15,6 +15,7 @@ pub enum Magic {
 
 impl Magic {
     /// The effect of `name` (`Component.getString`).
+    #[must_use]
     pub fn of(name: &str) -> Self {
         match name {
             "Dinnerbone" | "Grumm" => Self::UpsideDown,

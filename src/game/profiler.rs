@@ -1,5 +1,6 @@
 //! A frame's phases timed on the CPU, for F3.
 
+use miraculix::cast::Cast;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -73,7 +74,8 @@ impl FrameProfiler {
             let interval = ms(now.saturating_duration_since(self.started));
             self.events_ms += (ms(events) - self.events_ms) * SMOOTHING;
             self.event_loop_ms += (ms(between - events) - self.event_loop_ms) * SMOOTHING;
-            self.events_per_frame += (count as f32 - self.events_per_frame) * SMOOTHING;
+            self.events_per_frame +=
+                (count.nearest_as::<f32>() - self.events_per_frame) * SMOOTHING;
             self.interval_ms += (interval - self.interval_ms) * SMOOTHING;
         }
         self.kernel.sample(now, std::mem::take(&mut self.working));
@@ -135,6 +137,7 @@ impl FrameProfiler {
     }
 
     /// The last whole frame: its CPU time and each phase's, unsmoothed.
+    #[must_use]
     pub fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
         (self.frame_total_ms, &self.frame)
     }
@@ -158,6 +161,7 @@ impl FrameProfiler {
     /// F3's lines.
     /// F3's short form: the frame with CPU and GPU, the three largest CPU
     /// phases and GPU passes, and the waits.
+    #[must_use]
     pub fn summary(&self, gpu: Option<(f32, &[(&'static str, f32)])>) -> Vec<String> {
         let gpu_ms = gpu.map_or(String::new(), |(ms, _)| format!(", GPU {ms:.2}"));
         let mut lines = vec![format!(
@@ -193,6 +197,7 @@ impl FrameProfiler {
         lines
     }
 
+    #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!(
             "Frame: {:.2} ms ({:.2} ms CPU in the frame)",
@@ -264,14 +269,15 @@ impl KernelClock {
             let seconds = now.saturating_duration_since(at).as_secs_f32().max(1e-6);
             let user = counts.user.saturating_sub(before.user);
             let system = counts.system.saturating_sub(before.system);
-            self.kernel_share =
-                (user + system > 0).then(|| system as f32 / (user + system) as f32 * 100.0);
-            let working = self.working.as_nanos() as f32;
-            self.on_core = (working > 0.0).then(|| (user + system) as f32 / working * 100.0);
+            self.kernel_share = (user + system > 0)
+                .then(|| system.nearest_as::<f32>() / (user + system).nearest_as::<f32>() * 100.0);
+            let working = self.working.as_nanos().nearest_as::<f32>();
+            self.on_core =
+                (working > 0.0).then(|| (user + system).nearest_as::<f32>() / working * 100.0);
             self.queued_ms_per_s = counts
                 .queued
                 .zip(before.queued)
-                .map(|(now, then)| now.saturating_sub(then) as f32 / 1e6 / seconds);
+                .map(|(now, then)| now.saturating_sub(then).nearest_as::<f32>() / 1e6 / seconds);
         }
         self.working = Duration::ZERO;
         self.last = Some((now, counts));

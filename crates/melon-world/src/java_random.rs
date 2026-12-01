@@ -14,6 +14,7 @@ pub struct JavaRandom {
 }
 
 impl JavaRandom {
+    #[must_use]
     pub fn with_seed(seed: i64) -> Self {
         let mut rng = Self {
             seed: 0,
@@ -29,6 +30,7 @@ impl JavaRandom {
     }
 
     /// Vanilla `RandomSource.create(seed)` / `new Random(seed)`.
+    #[must_use]
     pub fn new(seed: i64) -> Self {
         Self::with_seed(seed)
     }
@@ -100,6 +102,7 @@ impl JavaRandom {
 }
 
 /// Java `String.hashCode()`: 31-polynomial over the UTF-16 code units.
+#[must_use]
 pub fn java_string_hash(s: &str) -> i32 {
     s.encode_utf16().fold(0i32, |h, unit| {
         h.wrapping_mul(31).wrapping_add(i32::from(unit))

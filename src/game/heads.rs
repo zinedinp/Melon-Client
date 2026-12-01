@@ -20,6 +20,7 @@ use melon_world::head_profile::HeadProfile;
 use melon_world::item_model::HandPose;
 use melon_world::level::Level;
 use melon_world::lightmap::LightmapParams;
+use miraculix::cast::Cast;
 
 /// `CustomHeadLayer`'s skull scale over the wearer's head.
 const WORN_SCALE: f32 = 1.1875;
@@ -33,7 +34,7 @@ pub(super) fn visible_heads(level: &Level, culler: &Culler) -> Vec<[i32; 3]> {
         .filter(|&pos| {
             let min = IVec3::from(pos).as_dvec3();
             let center = min + DVec3::splat(0.5);
-            center.distance_squared(eye) as f32 <= VIEW_DISTANCE * VIEW_DISTANCE
+            center.distance_squared(eye).nearest_as::<f32>() <= VIEW_DISTANCE * VIEW_DISTANCE
                 && culler.sees_box(min, min + DVec3::ONE)
                 && culler.reaches(culler.section_of(center))
         })

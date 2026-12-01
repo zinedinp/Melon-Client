@@ -10,6 +10,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::HALF_PI;
 
 /// `Llama.Variant` ids: creamy, white, brown, gray.
+#[must_use]
 pub fn texture(variant: i32, baby: bool) -> &'static str {
     const ADULT: [&str; 4] = [
         "minecraft:entity/llama/llama_creamy",
@@ -126,6 +127,7 @@ pub(crate) fn decor() -> LayerDefinition {
 }
 
 /// `BabyLlamaModel.createBodyLayer(NONE)`.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     LayerDefinition::new(baby_root(0.0), 64.0, 64.0)
 }
@@ -143,6 +145,7 @@ pub struct LlamaParts {
 }
 
 impl LlamaParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             quadruped: QuadrupedParts::find(model),

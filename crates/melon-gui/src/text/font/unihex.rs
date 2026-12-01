@@ -5,13 +5,15 @@ use std::io::{BufRead, BufReader};
 
 use anyhow::{Context, bail};
 use image::{Rgba, RgbaImage};
+use miraculix::cast::Cast;
 
 /// Every glyph is this many pixels tall.
 pub(crate) const GLYPH_HEIGHT: u32 = 16;
 
 /// `UnihexProvider.Glyph.getAdvance`: half the width, rounded down, and one.
+#[must_use]
 pub fn advance(width: i32) -> f32 {
-    (width / 2 + 1) as f32
+    (width / 2 + 1).nearest_as::<f32>()
 }
 
 /// A `size_overrides` entry.
@@ -109,7 +111,10 @@ impl Unihex {
         let mut unihex = Self::default();
         let mut parsed = Vec::new();
         zip_entries(zip, |name, text| {
-            if name.ends_with(".hex") {
+            if std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("hex"))
+            {
                 unihex.read_hex(text, &mut parsed)?;
             }
             Ok(())
@@ -192,8 +197,8 @@ impl Unihex {
                 .find(|o| (o.from..=o.to).contains(&c))
                 .map(|o| (o.left, o.right));
             let (left, right) = by_override.unwrap_or_else(|| bitmap_columns(entry, rows));
-            entry.left = left as i8;
-            entry.right = right as i8;
+            entry.left = left.wrapping_as::<i8>();
+            entry.right = right.wrapping_as::<i8>();
         }
     }
 
@@ -225,12 +230,14 @@ impl Unihex {
     /// `c`'s glyph as pixels, `width` wide and 16 tall, white where the bits are set.
     pub(crate) fn raster(&self, c: char) -> Option<RgbaImage> {
         let entry = self.glyphs.get(&c)?;
-        let width = (i32::from(entry.right) - i32::from(entry.left) + 1).max(1) as u32;
+        let width = (i32::from(entry.right) - i32::from(entry.left) + 1)
+            .max(1)
+            .wrapping_as::<u32>();
         let mut image = RgbaImage::new(width, GLYPH_HEIGHT);
         for y in 0..GLYPH_HEIGHT {
             let row = row_bits(entry, &self.rows, y);
             for x in 0..width {
-                let column = i32::from(entry.left) + x as i32;
+                let column = i32::from(entry.left) + x.wrapping_as::<i32>();
                 if (0..32).contains(&column) && row >> (31 - column) & 1 != 0 {
                     image.put_pixel(x, y, Rgba([255, 255, 255, 255]));
                 }
@@ -315,8 +322,8 @@ fn bitmap_columns(entry: &Entry, rows: &[u8]) -> (i32, i32) {
         (0, i32::from(entry.row_bytes) * 8)
     } else {
         (
-            mask.leading_zeros() as i32,
-            32 - mask.trailing_zeros() as i32 - 1,
+            mask.leading_zeros().wrapping_as::<i32>(),
+            32 - mask.trailing_zeros().wrapping_as::<i32>() - 1,
         )
     }
 }

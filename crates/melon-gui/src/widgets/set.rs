@@ -5,6 +5,7 @@ use crate::widgets::button::Button;
 use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout;
 use crate::widgets::{Rect, Ui, Widget};
+use miraculix::cast::Cast;
 
 /// One widget of a [`WidgetSet`].
 pub enum Control {
@@ -183,14 +184,14 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     /// Places widgets in a row centred on a screen `width` wide.
     pub(crate) fn centered_row(&mut self, ids: &[Id], width: f32, y: f32, gap: f32) {
         let widths: f32 = ids.iter().map(|&id| self.widget(id).rect().w).sum();
-        let row_w = widths + gap * ids.len().saturating_sub(1) as f32;
+        let row_w = widths + gap * ids.len().saturating_sub(1).nearest_as::<f32>();
         self.row(ids, layout::centered_left(width, row_w), y, gap);
     }
 
     /// Places widgets top to bottom from `y`, each `step` below the last.
     pub(crate) fn column(&mut self, ids: &[Id], x: f32, y: f32, step: f32) {
         for (i, &id) in ids.iter().enumerate() {
-            self.set_position(id, x, y + step * i as f32);
+            self.set_position(id, x, y + step * i.nearest_as::<f32>());
         }
     }
 

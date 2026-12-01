@@ -85,6 +85,7 @@ pub struct Baked {
 
 impl Baked {
     /// From the active packs over `assets_root`, atlases at most `max_side` wide.
+    #[must_use]
     pub fn new(assets_root: &std::path::Path, max_side: u32) -> Self {
         let mut extras: Vec<ExtraTexture> = FluidSprites::TEXTURES
             .iter()
@@ -152,6 +153,7 @@ impl PendingBake {
     }
 
     /// Waits for it; `None` if it panicked, to be baked again in place.
+    #[must_use]
     pub fn finish(self) -> Option<Baked> {
         self.0.join().ok()
     }
@@ -281,8 +283,12 @@ impl WorldResources {
                 Ok(loaded)
             }
             Err(e) => {
-                textures.into_iter().for_each(|t| renderer.free_texture(t));
-                meshes.into_iter().for_each(|m| renderer.free_mesh(m));
+                for t in textures {
+                    renderer.free_texture(t);
+                }
+                for m in meshes {
+                    renderer.free_mesh(m);
+                }
                 Err(e)
             }
         }
@@ -311,7 +317,9 @@ impl WorldResources {
             }
             Err(e) => {
                 renderer.end_texture_reuse(false);
-                meshes.into_iter().for_each(|m| renderer.free_mesh(m));
+                for m in meshes {
+                    renderer.free_mesh(m);
+                }
                 Err(Box::new((self, e)))
             }
         }
@@ -390,7 +398,7 @@ impl WorldResources {
             tab: melon_gui::hud::player_tab::TabTextures::load(renderer, assets)?,
             icons: ItemIcons::new(assets.root(), item_sheet, renderer.max_texture_side()),
             held: HeldItems::new(assets.root(), sheets),
-            blocks: Default::default(),
+            blocks: super::block_meshes::BlockMeshes::default(),
             sky: SkyResources::load(renderer, assets)?,
             weather: WeatherResources::load(renderer, assets)?,
             glint: GlintTextures::load(renderer, assets)?,

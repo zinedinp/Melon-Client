@@ -7,6 +7,7 @@ use keinbonus::hdr::itm::MethodC;
 use melon_gui::screens::options::hdr::HdrStatus;
 use melon_render::hdr::output::{OutputSettings, Precision, SCENE_HEADROOM, ToneCurve};
 use melon_settings::options::{Expansion, Gamut, HdrOutput, HdrSettings, OutputDepth, ToneMapping};
+use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::{Encoding, Output};
 
 const REFERENCE_WHITE: f64 = melon_settings::options::REFERENCE_WHITE as f64;
@@ -85,7 +86,10 @@ pub(super) fn output_settings(hdr: &HdrSettings, status: &HdrStatus) -> OutputSe
             .map_or((None, paper_white), |(c, top)| (Some(c), top));
         (None, expansion, peak, brightest.min(peak))
     };
-    let content = brightest.round().clamp(0.0, f64::from(u16::MAX)) as u16;
+    let content = brightest
+        .round()
+        .clamp(0.0, f64::from(u16::MAX))
+        .saturating_as::<u16>();
     // Static HDR10 metadata only for PQ and the linear outputs (which
     // Windows sends as PQ): an SDR or HLG signal with it can make a display
     // show it wrongly, and FreeSync 2 is the display's own range already.

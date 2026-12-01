@@ -24,6 +24,7 @@ use melon_world::fluid::FluidSprites;
 use melon_world::level::Level;
 use melon_world::projection::world_projection;
 use melon_world::terrain::{self, MeshContext, Neighborhood};
+use miraculix::cast::Cast;
 
 /// Chunks around the spawn chunk: 17 x 17.
 const RADIUS: i32 = 8;
@@ -66,7 +67,11 @@ impl Report {
         assert!(!samples.is_empty(), "{name}: no samples");
         samples.sort();
         let us = |d: Duration| d.as_secs_f64() * 1e6;
-        let at = |q: f64| samples[((samples.len() - 1) as f64 * q).round() as usize];
+        let at = |q: f64| {
+            samples[((samples.len() - 1).nearest_as::<f64>() * q)
+                .round()
+                .saturating_as::<usize>()]
+        };
         let stage = Stage {
             name: name.to_owned(),
             per: per.to_owned(),
@@ -260,7 +265,11 @@ fn main() -> anyhow::Result<()> {
             next_id
         });
     }
-    let surface = surface_y(&level, spawn.x.floor() as i32, spawn.z.floor() as i32);
+    let surface = surface_y(
+        &level,
+        spawn.x.floor().saturating_as::<i32>(),
+        spawn.z.floor().saturating_as::<i32>(),
+    );
     cull(&mut report, &level, &mut meshes, spawn, surface);
 
     println!("\nBlock changes (light, urgent remesh)");
@@ -273,7 +282,7 @@ fn machine() -> Machine {
     let cpu = melon_base::platform::cpu_name().unwrap_or_else(|| "unbekannt".to_owned());
     Machine {
         cpu,
-        threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        threads: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     }
 }
 
@@ -349,10 +358,10 @@ fn frozen_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec<
     for v in [spawn.x, spawn.y, spawn.z] {
         bytes.extend_from_slice(&v.to_le_bytes());
     }
-    bytes.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(chunks.len().wrapping_as::<u32>()).to_le_bytes());
     for chunk in &chunks {
         let packet = encode_chunk(chunk);
-        bytes.extend_from_slice(&(packet.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&(packet.len().wrapping_as::<u32>()).to_le_bytes());
         bytes.extend_from_slice(&packet);
     }
     std::fs::create_dir_all(OUT_DIR)?;
@@ -419,8 +428,8 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
             seed: "12345".into(),
             ..Default::default()
         },
-        view_distance: RADIUS as u8 + 2,
-        simulation_distance: RADIUS as u8 + 2,
+        view_distance: RADIUS.wrapping_as::<u8>() + 2,
+        simulation_distance: RADIUS.wrapping_as::<u8>() + 2,
         host: melon_net::singleplayer::server::Host {
             uuid: Identity::Offline {
                 username: "Bench".into(),
@@ -435,7 +444,7 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
         &Identity::Offline {
             username: "Bench".into(),
         },
-        &Default::default(),
+        &melon_net::ClientInfo::default(),
         Box::new(|| {}),
     )?;
     report.samples("world.server_start_and_join", "pass", vec![t.elapsed()]);
@@ -455,7 +464,11 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
                     }
                 }
                 WorldEvent::Teleport(tp) if spawn.is_none() => {
-                    spawn = Some(Vec3::new(tp.pos.0 as f32, tp.pos.1 as f32, tp.pos.2 as f32));
+                    spawn = Some(Vec3::new(
+                        tp.pos.0.nearest_as::<f32>(),
+                        tp.pos.1.nearest_as::<f32>(),
+                        tp.pos.2.nearest_as::<f32>(),
+                    ));
                 }
                 _ => {}
             }
@@ -464,7 +477,10 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
             bail!("connection closed: {e}");
         }
         if let Some(spawn) = spawn {
-            let (cx, cz) = (spawn.x.floor() as i32 >> 4, spawn.z.floor() as i32 >> 4);
+            let (cx, cz) = (
+                spawn.x.floor().saturating_as::<i32>() >> 4,
+                spawn.z.floor().saturating_as::<i32>() >> 4,
+            );
             let all = (-RADIUS..=RADIUS)
                 .all(|dx| (-RADIUS..=RADIUS).all(|dz| chunks.contains_key(&(cx + dx, cz + dz))));
             if all {
@@ -499,7 +515,7 @@ fn neighborhood<'a>(chunk: &'a Chunk, by_key: &HashMap<(i32, i32), &'a Chunk>) -
     for dz in -1..=1 {
         for dx in -1..=1 {
             if (dx, dz) != (0, 0) {
-                n.chunks[((dx + 1) + (dz + 1) * 3) as usize] =
+                n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                     by_key.get(&(chunk.x + dx, chunk.z + dz)).copied();
             }
         }
@@ -596,9 +612,9 @@ fn mesh_parallel(
             "  {:<34} {:>3} threads: {:>8.1} chunks/s  speedup {:>4.2}x  efficiency {:>3.0} %",
             "mesh.parallel",
             threads,
-            chunks.len() as f64 / best,
+            chunks.len().nearest_as::<f64>() / best,
             speedup,
-            speedup / threads as f64 * 100.0
+            speedup / threads.nearest_as::<f64>() * 100.0
         );
         report.samples(&format!("mesh.parallel_{threads}t"), "pass", samples);
     }
@@ -643,7 +659,7 @@ fn surface_y(level: &Level, x: i32, z: i32) -> i32 {
 
 /// Draw lists from a few cameras: above ground in four directions, looking
 fn cull(report: &mut Report, level: &Level, meshes: &mut LevelMeshes, spawn: Vec3, surface: i32) {
-    let eye_y = surface as f32 + 1.0 + melon_world::player::EYE_HEIGHT;
+    let eye_y = surface.nearest_as::<f32>() + 1.0 + melon_world::player::EYE_HEIGHT;
     let views = [
         ("north", Vec3::new(spawn.x, eye_y, spawn.z), 180.0, 0.0),
         ("east", Vec3::new(spawn.x, eye_y, spawn.z), 270.0, 0.0),
@@ -653,7 +669,7 @@ fn cull(report: &mut Report, level: &Level, meshes: &mut LevelMeshes, spawn: Vec
         ("underground", Vec3::new(spawn.x, -20.0, spawn.z), 0.0, 0.0),
     ];
     let (min_y, height) = level.height();
-    let far = camera::far_plane(RADIUS as u8);
+    let far = camera::far_plane(RADIUS.wrapping_as::<u8>());
     let projection = world_projection(70.0, 16.0 / 9.0, far);
     let mut walks = Vec::new();
     let mut lists = Vec::new();
@@ -710,7 +726,10 @@ fn edits(
     level.set_chunk_builder(melon_settings::options::ChunkBuilder::PlayerAffected);
     let stone = pumpkin_data::Block::STONE.default_state.id.as_u16();
     let torch = pumpkin_data::Block::TORCH.default_state.id.as_u16();
-    let (x, z) = (spawn.x.floor() as i32, spawn.z.floor() as i32);
+    let (x, z) = (
+        spawn.x.floor().saturating_as::<i32>(),
+        spawn.z.floor().saturating_as::<i32>(),
+    );
     let bottom = surface - 15;
 
     let mut light = Vec::new();
@@ -754,10 +773,10 @@ fn edits(
 }
 
 fn var_int(out: &mut Vec<u8>, value: i32) {
-    let mut v = value as u32;
+    let mut v = value.wrapping_as::<u32>();
     loop {
         if v & !0x7f == 0 {
-            out.push(v as u8);
+            out.push(v.wrapping_as::<u8>());
             return;
         }
         out.push((v & 0x7f) as u8 | 0x80);
@@ -773,14 +792,18 @@ fn encode_chunk(chunk: &Chunk) -> Vec<u8> {
     var_int(&mut out, 0);
     let mut data = Vec::new();
     for section in &chunk.sections {
-        let blocks = section.iter().filter(|&b| b != 0).count() as i16;
+        let blocks = section
+            .iter()
+            .filter(|&b| b != 0)
+            .count()
+            .wrapping_as::<i16>();
         data.extend_from_slice(&blocks.to_be_bytes());
         data.extend_from_slice(&0i16.to_be_bytes());
         encode_blocks(&mut data, &section.to_array()[..]);
         data.push(0);
         var_int(&mut data, 0);
     }
-    var_int(&mut out, data.len() as i32);
+    var_int(&mut out, data.len().wrapping_as::<i32>());
     out.extend_from_slice(&data);
     var_int(&mut out, 0);
     encode_light(&mut out, &chunk.light);
@@ -802,11 +825,11 @@ fn encode_blocks(out: &mut Vec<u8>, blocks: &[u16]) {
         var_int(out, i32::from(palette[0]));
         return;
     }
-    let needed = usize::BITS - (palette.len() - 1).leading_zeros();
+    let needed = (palette.len() - 1).bit_width();
     if needed <= 8 {
         let bits = needed.max(4);
-        out.push(bits as u8);
-        var_int(out, palette.len() as i32);
+        out.push(bits.wrapping_as::<u8>());
+        var_int(out, palette.len().wrapping_as::<i32>());
         for &p in &palette {
             var_int(out, i32::from(p));
         }
@@ -823,7 +846,7 @@ fn pack(out: &mut Vec<u8>, values: impl Iterator<Item = u64>, bits: u32) {
     for group in values.chunks(per_long) {
         let mut word = 0u64;
         for (slot, v) in group.iter().enumerate() {
-            word |= v << (slot as u32 * bits);
+            word |= v << (slot.wrapping_as::<u32>() * bits);
         }
         out.extend_from_slice(&word.to_be_bytes());
     }
@@ -844,7 +867,7 @@ fn encode_light(out: &mut Vec<u8>, light: &ChunkLight) {
     let bit_set = |out: &mut Vec<u8>, bits: u64| {
         let bytes = bits.to_le_bytes();
         let len = 8 - bits.leading_zeros() as usize / 8;
-        var_int(out, len as i32);
+        var_int(out, len.wrapping_as::<i32>());
         out.extend_from_slice(&bytes[..len]);
     };
     let arrays = |out: &mut Vec<u8>, layers: &[LightSection]| {
@@ -856,9 +879,9 @@ fn encode_light(out: &mut Vec<u8>, light: &ChunkLight) {
                 LightSection::Empty => None,
             })
             .collect();
-        var_int(out, data.len() as i32);
+        var_int(out, data.len().wrapping_as::<i32>());
         for d in data {
-            var_int(out, d.len() as i32);
+            var_int(out, d.len().wrapping_as::<i32>());
             out.extend_from_slice(&d[..]);
         }
     };
@@ -954,7 +977,7 @@ fn compare_and_save(report: &Report, args: &Args) -> anyhow::Result<()> {
         .filter(|s| s.name.starts_with("mesh.parallel_"))
         .collect();
     if let (Some(first), Some(last)) = (parallel.first(), parallel.last()) {
-        let threads = report.machine.threads as f64;
+        let threads = report.machine.threads.nearest_as::<f64>();
         let efficiency = first.median_us / last.median_us / threads;
         if efficiency < 0.33 {
             unusual += 1;

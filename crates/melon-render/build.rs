@@ -26,18 +26,14 @@ fn compile_variant(src: &str, out_dir: &str, stage: &str, out_name: &str, define
         .arg(&out_path)
         .status()
         .unwrap_or_else(|e| panic!("failed to run glslc (is it installed?): {e}"));
-    if !status.success() {
-        panic!("glslc failed to compile {src}");
-    }
+    assert!(status.success(), "glslc failed to compile {src}");
     let status = Command::new("spirv-val")
         .arg("--target-env")
         .arg("vulkan1.0")
         .arg(&out_path)
         .status()
         .unwrap_or_else(|e| panic!("failed to run spirv-val (is it installed?): {e}"));
-    if !status.success() {
-        panic!("spirv-val rejected {out_path}");
-    }
+    assert!(status.success(), "spirv-val rejected {out_path}");
     println!("cargo:rerun-if-changed={src}");
 }
 

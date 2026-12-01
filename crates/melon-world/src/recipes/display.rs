@@ -30,6 +30,7 @@ pub enum ItemSet {
 
 impl ItemSet {
     /// The items in the set, in the registry's order.
+    #[must_use]
     pub fn items(&self) -> Vec<&'static Item> {
         match self {
             Self::Items(items) => items.clone(),
@@ -48,6 +49,7 @@ impl ItemSet {
         }
     }
 
+    #[must_use]
     pub fn contains(&self, item: &Item) -> bool {
         match self {
             Self::Items(items) => items.iter().any(|i| i.id == item.id),
@@ -55,6 +57,7 @@ impl ItemSet {
         }
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         match self {
             Self::Items(items) => items.is_empty(),
@@ -97,6 +100,7 @@ pub enum SlotDisplay {
 
 impl SlotDisplay {
     /// The stacks the slot cycles through (`resolveForStacks`).
+    #[must_use]
     pub fn stacks(&self) -> Vec<ItemStack> {
         let mut out = Vec::new();
         self.collect(&mut out);
@@ -104,6 +108,7 @@ impl SlotDisplay {
     }
 
     /// The first of them, if any (`resolveForFirstStack`).
+    #[must_use]
     pub fn first(&self) -> Option<ItemStack> {
         self.stacks().into_iter().next()
     }
@@ -123,10 +128,12 @@ impl SlotDisplay {
     }
 
     /// Whether `item` is one of the stacks shown.
+    #[must_use]
     pub fn shows(&self, item: &Item) -> bool {
         self.stacks().iter().any(|s| s.item.id == item.id)
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         matches!(self, Self::Empty)
     }
@@ -171,6 +178,7 @@ pub enum RecipeDisplay {
 }
 
 impl RecipeDisplay {
+    #[must_use]
     pub fn result(&self) -> &SlotDisplay {
         match self {
             Self::Shapeless { result, .. }
@@ -182,6 +190,7 @@ impl RecipeDisplay {
     }
 
     /// The block the recipe is made at (`craftingStation`).
+    #[must_use]
     pub fn station(&self) -> &SlotDisplay {
         match self {
             Self::Shapeless { station, .. }
@@ -194,6 +203,7 @@ impl RecipeDisplay {
 
     /// The input slots as the crafting grid (`grid_width` square) or the
     /// machine lays them out (`fillGhostRecipe`).
+    #[must_use]
     pub fn ghost_slots(&self, grid_width: usize) -> Vec<(usize, &SlotDisplay)> {
         match self {
             Self::Shapeless { ingredients, .. } => ingredients
@@ -227,6 +237,7 @@ impl RecipeDisplay {
     /// Each input of a crafting recipe on the recipe book's 3x3 mini grid
     /// (`OverlayCraftingRecipeButton.calculateIngredientsPositions`): `(x, y)`
     /// and what goes there; a furnace's one input in the middle.
+    #[must_use]
     pub fn mini_grid(&self) -> Vec<((usize, usize), &SlotDisplay)> {
         let cells: Vec<((usize, usize), &SlotDisplay)> = match self {
             Self::Shaped {
@@ -251,6 +262,7 @@ impl RecipeDisplay {
     }
 
     /// Whether the recipe needs more than `size` x `size` slots.
+    #[must_use]
     pub fn fits(&self, size: usize) -> bool {
         match self {
             Self::Shaped { width, height, .. } => *width <= size && *height <= size,
@@ -277,7 +289,8 @@ pub(crate) fn place_recipe(
     while y < grid_h {
         let center_y = (recipe_h.nearest_as::<f32>()) < grid_h.nearest_as::<f32>() / 2.0;
         let start_y = (grid_h.nearest_as::<f32>() / 2.0 - recipe_h.nearest_as::<f32>() / 2.0)
-            .floor() as usize;
+            .floor()
+            .saturating_as::<usize>();
         if center_y && start_y > y {
             index += grid_w;
             y += 1;
@@ -288,7 +301,8 @@ pub(crate) fn place_recipe(
             }
             let center_x = (recipe_w.nearest_as::<f32>()) < grid_w.nearest_as::<f32>() / 2.0;
             let start_x = (grid_w.nearest_as::<f32>() / 2.0 - recipe_w.nearest_as::<f32>() / 2.0)
-                .floor() as usize;
+                .floor()
+                .saturating_as::<usize>();
             let (span, add) = if center_x {
                 (start_x + recipe_w, start_x <= x && x < start_x + recipe_w)
             } else {

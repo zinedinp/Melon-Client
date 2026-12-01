@@ -11,6 +11,7 @@ use majestix_vk::{
     Mapped, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Sampler, Scope, Slot,
     Spirv, Write,
 };
+use miraculix::cast::Cast;
 
 const SPV: Spirv = melon_base::built_shader!("hdr_stats.comp");
 /// PQ steps of the histogram, as `hdr_stats.comp` counts them.
@@ -182,7 +183,7 @@ impl HdrStats {
             self.layout,
             vk::ShaderStageFlags::COMPUTE,
             0,
-            &[paper_white, STRIDE as f32, 0.0, 0.0],
+            &[paper_white, STRIDE.nearest_as::<f32>(), 0.0, 0.0],
         );
         let groups = |n: u32| n.div_ceil(STRIDE).div_ceil(8);
         rec.dispatch(groups(extent.width), groups(extent.height), 1);
@@ -250,7 +251,7 @@ pub(crate) fn statistics(words: &[u32]) -> Option<Counted> {
         for (b, &n) in bins.iter().enumerate() {
             seen += f64::from(n);
             if seen >= share * total {
-                return bin_nits((b + 1) as f64 / BINS as f64);
+                return bin_nits((b + 1).nearest_as::<f64>() / BINS.nearest_as::<f64>());
             }
         }
         bin_nits(1.0)
@@ -258,12 +259,14 @@ pub(crate) fn statistics(words: &[u32]) -> Option<Counted> {
     let average = bins
         .iter()
         .enumerate()
-        .map(|(b, &n)| bin_nits((b as f64 + 0.5) / BINS as f64) * f64::from(n))
+        .map(|(b, &n)| {
+            bin_nits((b.nearest_as::<f64>() + 0.5) / BINS.nearest_as::<f64>()) * f64::from(n)
+        })
         .sum::<f64>()
         / total;
     let largest = bin_nits(f64::from(peak) / 65_535.0);
     Some(Counted {
-        peak: percentile(0.999).min(largest.max(bin_nits(1.0 / BINS as f64))),
+        peak: percentile(0.999).min(largest.max(bin_nits(1.0 / BINS.nearest_as::<f64>()))),
         average,
         percentiles: vec![
             (50, percentile(0.5)),
@@ -284,7 +287,7 @@ mod tests {
         words[2 + 50] = 999;
         words[2 + 120] = 1;
         words[1] = 1000;
-        words[0] = (120.5 / 128.0 * 65_535.0) as u32;
+        words[0] = (120.5 / 128.0 * 65_535.0).saturating_as::<u32>();
         let Counted {
             peak,
             average,

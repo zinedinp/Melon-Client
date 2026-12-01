@@ -22,6 +22,7 @@ pub struct WaitingScreen {
 }
 
 impl WaitingScreen {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             since: Instant::now(),

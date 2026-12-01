@@ -20,6 +20,7 @@ use melon_world::mesh::TerrainQuad;
 use melon_world::mesh::WorldVertex;
 use melon_world::terrain::{self, LayerMesh, PackBlocks, SectionMesh, SortState, TranslucentMesh};
 use melon_world::translucent_quad::TranslucentQuad;
+use miraculix::cast::Cast;
 
 /// How many mesh bytes go to the GPU per frame at most.
 const UPLOAD_BUDGET: usize = 16 << 20;
@@ -239,7 +240,7 @@ impl SectionMeshes {
         if !built.lava.items.is_empty() {
             self.lava = Some((
                 sink.vertices(&built.lava.items)?,
-                built.lava.items.len() as u32,
+                built.lava.items.len().wrapping_as::<u32>(),
             ));
         }
         let mut faces = built.translucent;
@@ -373,7 +374,7 @@ impl SectionDraws {
                 .translucent
                 .as_ref()
                 .map_or((NO_MESH, NO_MESH, 0), |t| {
-                    let vertices = t.order.quad_count() as u32 * 4;
+                    let vertices = t.order.quad_count().wrapping_as::<u32>() * 4;
                     let (mesh, count) = match t.mesh {
                         TranslucentGpu::Vertices(mesh) => (mesh.0, vertices),
                         TranslucentGpu::Compact(quads) => (quads.0, vertices | COMPACT),
@@ -417,7 +418,7 @@ impl Slots {
 /// A mesh id as [`SectionDraws`] keeps it.
 fn mesh_index(id: usize) -> u32 {
     debug_assert!(id < NO_MESH as usize);
-    id as u32
+    id.wrapping_as::<u32>()
 }
 
 /// The columns in one dense list, found by position through `index`: the
@@ -442,7 +443,7 @@ impl Columns {
         let i = *self.index.entry(key).or_insert_with(|| {
             self.keys.push(key);
             self.list.push(Column::default());
-            (self.list.len() - 1) as u32
+            (self.list.len() - 1).wrapping_as::<u32>()
         });
         &mut self.list[i as usize]
     }
@@ -452,7 +453,7 @@ impl Columns {
         let column = self.list.swap_remove(i);
         self.keys.swap_remove(i);
         if let Some(&moved) = self.keys.get(i) {
-            self.index.insert(moved, i as u32);
+            self.index.insert(moved, i.wrapping_as::<u32>());
         }
         Some(column)
     }
@@ -568,7 +569,7 @@ impl LevelMeshes {
     /// The level's bottom (where its first section starts) and height.
     pub fn set_height(&mut self, height: Height) {
         self.min_y = height.min_y;
-        let drawn = MASK_SECTIONS as i32 * SECTION_SIZE;
+        let drawn = MASK_SECTIONS.wrapping_as::<i32>() * SECTION_SIZE;
         if height.height > drawn {
             melon_base::warn!(
                 "The level is {} blocks tall; blocks above its lowest {drawn} are not drawn",
@@ -606,6 +607,7 @@ impl LevelMeshes {
     }
 
     /// Whether a mesh was ever built for the section, drawn or not.
+    #[must_use]
     pub fn section_compiled(&self, (x, y, z): SectionPos) -> bool {
         usize::try_from(y)
             .ok()
@@ -619,6 +621,7 @@ impl LevelMeshes {
 
     /// Whether the section has anything to draw
     /// (`SectionMesh.hasRenderableLayers`).
+    #[must_use]
     pub fn section_filled(&self, (x, y, z): SectionPos) -> bool {
         usize::try_from(y)
             .ok()
@@ -678,7 +681,7 @@ impl LevelMeshes {
                 draws.slot,
                 &SectionRecord {
                     origin: IVec3::new(pos.0 * SECTION_SIZE, self.min_y, pos.2 * SECTION_SIZE),
-                    bottom: y as i32 * SECTION_SIZE,
+                    bottom: y.wrapping_as::<i32>() * SECTION_SIZE,
                     layers: [layer(&meshes.solid), layer(&meshes.cutout)],
                 },
             );
@@ -801,14 +804,14 @@ impl LevelMeshes {
     fn translucent(&self, (x, y, z): SectionPos) -> Option<&Translucent> {
         self.columns
             .get(&(x, z))
-            .and_then(|column| column.sections.get(y as usize))
+            .and_then(|column| column.sections.get(y.wrapping_as::<usize>()))
             .and_then(|section| section.translucent.as_deref())
     }
 
     fn translucent_mut(&mut self, (x, y, z): SectionPos) -> Option<&mut Translucent> {
         self.columns
             .get_mut(&(x, z))
-            .and_then(|column| column.sections.get_mut(y as usize))
+            .and_then(|column| column.sections.get_mut(y.wrapping_as::<usize>()))
             .and_then(|section| section.translucent.as_deref_mut())
     }
 
@@ -848,7 +851,7 @@ impl LevelMeshes {
         if let Some(draws) = self
             .columns
             .get_mut(&(pos.0, pos.2))
-            .and_then(|column| column.draws.get_mut(pos.1 as usize))
+            .and_then(|column| column.draws.get_mut(pos.1.wrapping_as::<usize>()))
         {
             draws.translucent.1 = indices;
         }
@@ -1081,7 +1084,7 @@ fn cull_columns<'c>(
             continue;
         }
         let (x, z) = (f64::from(cx * SECTION_SIZE), f64::from(cz * SECTION_SIZE));
-        let bottom = |y: u32| f64::from(min_y + y as i32 * SECTION_SIZE);
+        let bottom = |y: u32| f64::from(min_y + y.wrapping_as::<i32>() * SECTION_SIZE);
         let origin = DVec3::new(x, 0.0, z);
         // Bit per facing group: whether some face of it can face the eye.
         let sides = if frame.all_faces {
@@ -1099,13 +1102,17 @@ fn cull_columns<'c>(
             let y = rest.trailing_zeros();
             rest &= rest - 1;
             // Lava and translucent vertices count from the section's corner.
-            let vertices_origin = IVec3::new(corner.0, min_y + y as i32 * SECTION_SIZE, corner.1);
+            let vertices_origin = IVec3::new(
+                corner.0,
+                min_y + y.wrapping_as::<i32>() * SECTION_SIZE,
+                corner.1,
+            );
             let Some(section) = column.draws.get(y as usize) else {
                 continue;
             };
             out.drawn += 1;
             let center = DVec3::new(x + 8.0, bottom(y) + 8.0, z + 8.0);
-            let distance = center.distance_squared(frame.eye) as f32;
+            let distance = center.distance_squared(frame.eye).nearest_as::<f32>();
             let shown = sides & !vertical
                 | (frame.up >> y & 1) << Direction::Up.index()
                 | (frame.down >> y & 1) << Direction::Down.index();
@@ -1125,7 +1132,7 @@ fn cull_columns<'c>(
                             cutout,
                             shown,
                             layer.block,
-                            draws as u16,
+                            draws.wrapping_as::<u16>(),
                         );
                         let counts = (quads as usize * 4, draws as usize);
                         out.sections.push(distance, draw, counts);
@@ -1135,7 +1142,7 @@ fn cull_columns<'c>(
                 let mesh = TerrainMesh::Quads(QuadMeshId(layer.mesh as usize));
                 let cull = Some(SectionCull {
                     slot: section.slot,
-                    bottom: y as i32 * SECTION_SIZE,
+                    bottom: y.wrapping_as::<i32>() * SECTION_SIZE,
                 });
                 melon_render::cull::expand::layer_runs(&layer.ends, shown, |first, end| {
                     let draw = ChunkDraw {
@@ -1159,7 +1166,7 @@ fn cull_columns<'c>(
             }
             let (mesh, indices, count) = section.translucent;
             if mesh != NO_MESH {
-                out.seen_translucent.push((cx, y as i32, cz));
+                out.seen_translucent.push((cx, y.wrapping_as::<i32>(), cz));
                 let (mesh, range) = if count & COMPACT == 0 {
                     let vertices = MeshId(mesh as usize);
                     let indices = IndexMeshId(indices as usize);
@@ -1274,8 +1281,8 @@ impl MergeDraws {
                 let end = sorted
                     .starts
                     .get(run + 1)
-                    .map_or(sorted.draws.len() as u32, |&end| end);
-                self.runs.push((index as u32, start, end));
+                    .map_or(sorted.draws.len().wrapping_as::<u32>(), |&end| end);
+                self.runs.push((index.wrapping_as::<u32>(), start, end));
             }
             self.keys.extend(
                 sorted
@@ -1345,7 +1352,7 @@ impl<T: Copy> SortedDraws<T> {
     fn push_keyed(&mut self, key: u64, draw: T, (vertices, calls): (usize, usize)) {
         if self.keys.last().is_none_or(|&last| last >> 32 != key >> 32) {
             self.keys.push(key);
-            self.starts.push(self.draws.len() as u32);
+            self.starts.push(self.draws.len().wrapping_as::<u32>());
         }
         self.vertices += vertices;
         self.calls += calls;
@@ -1415,7 +1422,7 @@ fn faces_camera(group: usize, origin: DVec3, y: usize, eye: DVec3, min_y: i32) -
     let size = f64::from(SECTION_SIZE);
     let min = DVec3::new(
         origin.x,
-        f64::from(min_y + y as i32 * SECTION_SIZE),
+        f64::from(min_y + y.wrapping_as::<i32>() * SECTION_SIZE),
         origin.z,
     ) - margin;
     let max = min + (size + 2.0 * margin);
@@ -1512,7 +1519,7 @@ impl BlockEntityMeshes {
         let revisions = (level.revision(), block_entities.still_revision());
         let stale = self.still_for.is_none_or(|(level_rev, anim_rev, center)| {
             (level_rev, anim_rev) != revisions
-                || center.distance_squared(eye) as f32 > STILL_STEP.powi(2)
+                || center.distance_squared(eye).nearest_as::<f32>() > STILL_STEP.powi(2)
         });
         let pack = self.pack_blocks.as_deref();
         if stale {
@@ -1566,7 +1573,7 @@ mod tests {
         let mut rng = XorShift(0x0bad_5eed_1234_5678);
         let mut random = move || rng.next_u64();
         let draws: Vec<(f32, usize)> = (0..400)
-            .map(|index| ((random() % 50) as f32 * 37.25, index))
+            .map(|index| ((random() % 50).nearest_as::<f32>() * 37.25, index))
             .collect();
         for a in &draws {
             for b in &draws {
@@ -1590,7 +1597,9 @@ mod tests {
         use melon_world::culling::{CullSettings, Culler};
         let layer = || LayerMesh {
             items: vec![TerrainQuad([0; 5]); 70],
-            groups: std::array::from_fn(|g| g as u32 * 10..g as u32 * 10 + 10),
+            groups: std::array::from_fn(|g| {
+                g.wrapping_as::<u32>() * 10..g.wrapping_as::<u32>() * 10 + 10
+            }),
         };
         let mut meshes = LevelMeshes::default();
         meshes.set_height(Height::OVERWORLD);
@@ -1662,8 +1671,8 @@ mod tests {
                     }
                     let groups = |shift: u64| -> [Range<u32>; terrain::FACINGS] {
                         std::array::from_fn(|g| {
-                            let n = (roll >> (shift + g as u64)) as u32 & 1;
-                            g as u32 * 2..g as u32 * 2 + n
+                            let n = (roll >> (shift + g as u64)).wrapping_as::<u32>() & 1;
+                            g.wrapping_as::<u32>() * 2..g.wrapping_as::<u32>() * 2 + n
                         })
                     };
                     let layer = |shift: u64| LayerMesh {
@@ -1716,7 +1725,7 @@ mod tests {
         random_columns(&mut many, 20, 0x5eed_0001);
         let eye = DVec3::new(0.5, 80.0, 0.5);
         for turn in 0..8 {
-            let view = glam::Mat4::from_rotation_y(turn as f32 * 1.3);
+            let view = glam::Mat4::from_rotation_y(turn.nearest_as::<f32>() * 1.3);
             let frustum = Frustum::from_view_projection(
                 melon_world::projection::world_projection(70.0, 16.0 / 9.0, 512.0) * view,
             );
@@ -1725,7 +1734,7 @@ mod tests {
             let a = one.visible_sections(&culler, expand);
             let b = many.visible_sections(&culler, expand);
             assert!(many.cull_pool.pool.is_some(), "culled on helpers");
-            assert!(!a.translucent.is_empty());
+            assert_ne!(a.translucent, [] as [melon_render::ChunkDraw; 0]);
             // No lava here: expanded, nothing is left in the chunk lists.
             assert_eq!(a.solid.is_empty(), expand);
             assert_eq!(a.cutout.is_empty(), expand);
@@ -1832,8 +1841,8 @@ mod tests {
     fn sorted_draws_come_out_like_a_stable_sort_by_distance() {
         let draw = |id: usize| ChunkDraw {
             mesh: TerrainMesh::Quads(QuadMeshId(id)),
-            origin: IVec3::new(id as i32, 0, 0),
-            range: (0..id as u32).into(),
+            origin: IVec3::new(id.wrapping_as::<i32>(), 0, 0),
+            range: (0..id.wrapping_as::<u32>()).into(),
             cull: None,
         };
         // Runs of one distance in a row too, as a section's draws come.
@@ -1879,7 +1888,7 @@ mod tests {
 
     /// The heights of a section's translucent quads, in drawing order.
     fn heights(meshes: &LevelMeshes, pos: SectionPos) -> Vec<f32> {
-        let translucent = meshes.columns[&(pos.0, pos.2)].sections[pos.1 as usize]
+        let translucent = meshes.columns[&(pos.0, pos.2)].sections[pos.1.wrapping_as::<usize>()]
             .translucent
             .as_ref()
             .unwrap();
@@ -1887,7 +1896,7 @@ mod tests {
         let mut order = translucent.order.clone();
         let mut list = Vec::new();
         order.sort(order.sorted_from, &mut list);
-        let quads = order.quad_count() as u32;
+        let quads = order.quad_count().wrapping_as::<u32>();
         melon_world::mesh::quads_of_index_list(&list, quads * 4)
             .into_iter()
             .map(|q| order.centroid(q as usize).y)
@@ -2016,12 +2025,12 @@ mod tests {
         let pos = (0, 4, 0);
         let above = DVec3::new(0.5, 8.95, 0.5);
         let mut meshes = LevelMeshes::default();
-        meshes.upload_to(&mut sink, vec![two_quads(pos, 8.888889, 9.0, above)]);
+        meshes.upload_to(&mut sink, vec![two_quads(pos, 8.888_889, 9.0, above)]);
         meshes.seen_translucent = vec![pos];
         meshes.resort_with(&mut sink, above);
-        assert_eq!(heights(&meshes, pos), [8.888889, 9.0]);
+        assert_eq!(heights(&meshes, pos), [8.888_889, 9.0]);
         meshes.resort_with(&mut sink, DVec3::new(0.5, 8.5, 0.5));
-        assert_eq!(heights(&meshes, pos), [9.0, 8.888889]);
+        assert_eq!(heights(&meshes, pos), [9.0, 8.888_889]);
     }
 
     #[test]
@@ -2034,10 +2043,10 @@ mod tests {
         let pos = (0, 4, 0);
         let above = DVec3::new(0.5, 8.95, 0.5);
         let mut meshes = LevelMeshes::default();
-        meshes.upload_to(&mut sink, vec![two_quads(pos, 8.888889, 9.0, above)]);
-        assert_eq!(heights(&meshes, pos), [8.888889, 9.0]);
+        meshes.upload_to(&mut sink, vec![two_quads(pos, 8.888_889, 9.0, above)]);
+        assert_eq!(heights(&meshes, pos), [8.888_889, 9.0]);
         meshes.resort_with(&mut sink, DVec3::new(0.5, 8.5, 0.5));
-        assert_eq!(heights(&meshes, pos), [9.0, 8.888889]);
+        assert_eq!(heights(&meshes, pos), [9.0, 8.888_889]);
     }
 
     #[test]

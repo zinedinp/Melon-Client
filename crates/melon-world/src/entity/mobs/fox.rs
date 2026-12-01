@@ -21,6 +21,7 @@ pub(crate) const FLAG_FACEPLANTED: u8 = 64;
 pub(crate) static WALK_ANIMATION: &AnimationDefinition = &FOX_BABY_WALK;
 
 /// `Fox.Variant`: red (0) and snow (1), idle and sleeping, adult and kit.
+#[must_use]
 pub fn texture(snow: bool, sleeping: bool, baby: bool) -> &'static str {
     match (snow, sleeping, baby) {
         (false, false, false) => "minecraft:entity/fox/fox",
@@ -80,6 +81,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 48.0, 32.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -135,6 +137,7 @@ pub struct FoxParts {
 }
 
 impl FoxParts {
+    #[must_use]
     pub fn find(model: &Model, baby: bool) -> Self {
         Self {
             head: model.part("head"),
@@ -161,6 +164,7 @@ pub struct FoxPose {
 }
 
 /// The head's posed offset in blocks, for the item in its mouth.
+#[must_use]
 pub fn head_blocks(parts: &FoxParts, pose: &ModelPose) -> glam::Vec3 {
     pose[parts.head].pose.offset / 16.0
 }

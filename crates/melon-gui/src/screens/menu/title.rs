@@ -47,6 +47,7 @@ fn version_text(suffix: &str) -> String {
 }
 
 impl TitleScreen {
+    #[must_use]
     pub fn new(splashes: &[String], ctx: &ScreenContext) -> Self {
         Self {
             widgets: WidgetSet::new()

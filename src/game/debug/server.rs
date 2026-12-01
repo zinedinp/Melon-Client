@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
+use miraculix::cast::Cast;
 use pumpkin::world::World;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
@@ -15,7 +16,7 @@ use pumpkin_world::chunk::ChunkHeightmapType;
 /// the build height only.
 pub(crate) fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) -> Option<String> {
     let dimension = &world.dimension;
-    let y = feet[1].floor() as i32;
+    let y = feet[1].floor().saturating_as::<i32>();
     if y < dimension.min_y || y >= dimension.min_y + dimension.height {
         return None;
     }
@@ -131,7 +132,7 @@ pub(crate) fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<String> {
     };
     let mut sampler = MultiNoiseSampler::generate(&generator.base_router.multi_noise);
     let point = sampler.sample(feet[0] >> 2, feet[1] >> 2, feet[2] >> 2);
-    let unquantize = |v: i64| v as f32 / 10000.0;
+    let unquantize = |v: i64| v.nearest_as::<f32>() / 10000.0;
     vec![biome_builder_line(
         unquantize(point.continentalness),
         unquantize(point.erosion),
@@ -148,7 +149,7 @@ fn peaks_and_valleys(weirdness: f32) -> f32 {
 
 /// `Climate.quantizeCoord`.
 fn quantize(v: f32) -> i64 {
-    (v * 10000.0) as i64
+    (v * 10000.0).saturating_as::<i64>()
 }
 
 /// `OverworldBiomeBuilder.getDebugStringFor*`.

@@ -4,7 +4,7 @@
 //! (`ClientboundMoveVehiclePacket`). The server's own moves of it are
 //! ignored meanwhile.
 
-use super::*;
+use super::{Aabb, ClientEntity, DVec3, Entities, EntityKind, Level, boat_sim, horse_sim};
 use miraculix::cast::Cast;
 
 /// The steered vehicle and the client's simulation of it.
@@ -127,6 +127,7 @@ impl Entities {
 
     /// The steered vehicle as `ServerboundMoveVehiclePacket.fromEntity`
     /// and the boat's paddles see it.
+    #[must_use]
     pub fn driven_vehicle(&self) -> Option<DrivenVehicle> {
         let driven = self.driven.as_ref()?;
         let entity = self.by_id.get(&driven.id)?;

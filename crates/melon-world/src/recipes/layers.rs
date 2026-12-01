@@ -45,11 +45,13 @@ pub(crate) fn load_extracted(extracted: impl IntoIterator<Item = impl AsRef<Path
 }
 
 impl Layer {
+    #[must_use]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
     /// Whether the layer hides a recipe.
+    #[must_use]
     pub fn removes(&self, display: &RecipeDisplay) -> bool {
         if self.removed.is_empty() {
             return false;

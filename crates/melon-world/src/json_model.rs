@@ -36,6 +36,7 @@ pub struct Model {
 }
 
 impl Model {
+    #[must_use]
     pub fn resolve(assets_root: &Path, id: &str) -> Option<Self> {
         Self::resolve_with(id, &|id| {
             melon_assets::assets::json_resource(assets_root, "models", id).map(Arc::new)
@@ -55,7 +56,7 @@ impl Model {
             front_light: false,
             generated: false,
             ambient_occlusion: true,
-            forced_translucent: Default::default(),
+            forced_translucent: std::collections::HashSet::default(),
         };
         let mut ao_set = false;
         let mut light_set = false;
@@ -72,10 +73,10 @@ impl Model {
                 break;
             }
             let json = load(&id).or_else(|| {
-                if !id.contains(':') {
-                    load(&format!("{namespace}:{path}"))
-                } else {
+                if id.contains(':') {
                     None
+                } else {
+                    load(&format!("{namespace}:{path}"))
                 }
             });
             let Some(json) = json else {
@@ -84,7 +85,7 @@ impl Model {
                 }
                 return None;
             };
-            namespace = id_ns.to_owned();
+            id_ns.clone_into(&mut namespace);
             if let Some(textures) = json["textures"].as_object() {
                 for (name, value) in textures {
                     if value["force_translucent"].as_bool() == Some(true)
@@ -103,7 +104,7 @@ impl Model {
             if model.elements.is_empty()
                 && let Some(elements) = json["elements"].as_array()
             {
-                model.elements = elements.clone();
+                model.elements.clone_from(elements);
             }
             if let Some(displays) = json["display"].as_object() {
                 for (context, display) in displays {
@@ -132,6 +133,7 @@ impl Model {
     }
 
     /// Follows `#name` references to a texture ID.
+    #[must_use]
     pub fn texture(&self, name: &str) -> Option<String> {
         let mut name = name.trim_start_matches('#');
         for _ in 0..8 {
@@ -145,6 +147,7 @@ impl Model {
     }
 }
 
+#[must_use]
 pub fn vec3(value: &Value) -> Option<Vec3> {
     let a = value.as_array()?;
     Some(Vec3::new(
@@ -154,6 +157,7 @@ pub fn vec3(value: &Value) -> Option<Vec3> {
     ))
 }
 
+#[must_use]
 pub fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
@@ -173,6 +177,7 @@ pub struct TextureCache<'a> {
 }
 
 impl<'a> TextureCache<'a> {
+    #[must_use]
     pub fn new(assets_root: &'a Path) -> Self {
         Self {
             assets_root,
@@ -318,7 +323,7 @@ pub(crate) fn element_quads(element: &Value) -> Vec<Quad> {
             uvs: uvs.map(|uv| uv / 16.0),
             normal: rotate(normal + Vec3::splat(8.0)) - rotate(Vec3::splat(8.0)),
             texture: face["texture"].as_str().unwrap_or("").to_owned(),
-            tint: face["tintindex"].as_u64().map(|i| i.wrapping_as::<usize>()),
+            tint: face["tintindex"].as_u64().map(Cast::wrapping_as::<usize>),
             cullface: face["cullface"].as_str().map(str::to_owned),
             shade_override: element["shade_direction_override"]
                 .as_str()

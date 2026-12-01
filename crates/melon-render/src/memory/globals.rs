@@ -317,6 +317,7 @@ impl GlobalBuffers {
 mod tests {
     use super::*;
     use melon_core::math::angle::Rotation;
+    use miraculix::cast::Cast;
 
     #[test]
     fn the_blocks_size_is_nine_vec4s_the_lightmap_and_the_block_gain() {
@@ -333,7 +334,7 @@ mod tests {
         let entry = |block: usize, sky: usize| {
             let at = sky * 16 + block;
             let word = table[at / 8][(at / 2) % 4] >> (16 * (at % 2));
-            keinbonus::half::to_f64(word as u16)
+            keinbonus::half::to_f64(word.wrapping_as::<u16>())
         };
         assert!(entry(15, 0) > 1.5, "a torch at night: {}", entry(15, 0));
         assert!(

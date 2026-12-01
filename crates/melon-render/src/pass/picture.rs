@@ -15,6 +15,7 @@ use crate::frame::DEPTH_CLEAR;
 use crate::pipeline::world::{DrawLight, Mode};
 use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
 use melon_base::gfx::{TextureId, pass};
+use miraculix::cast::Cast;
 
 /// One picture for this frame: `entities` drawn into `target`.
 pub struct PictureDraw {
@@ -209,8 +210,8 @@ impl Renderer {
             &[vk::Viewport {
                 x: 0.0,
                 y: 0.0,
-                width: canvas.extent.width as f32,
-                height: canvas.extent.height as f32,
+                width: canvas.extent.width.nearest_as::<f32>(),
+                height: canvas.extent.height.nearest_as::<f32>(),
                 min_depth: 0.0,
                 max_depth: 1.0,
             }],
@@ -270,8 +271,12 @@ impl Renderer {
 /// From a picture's pixels (x right, y down, z toward the viewer, as
 /// the GUI's `EntityPreview::view` places an entity)
 /// to clip space. `depth` is how far from z = 0 the picture reaches.
+#[must_use]
 pub fn pixel_projection(width: u32, height: u32, depth: f32) -> Mat4 {
-    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let (w, h) = (
+        width.max(1).nearest_as::<f32>(),
+        height.max(1).nearest_as::<f32>(),
+    );
     // Reverse Z: nearer is larger, the depth cleared to 0 is the farthest.
     Mat4::from_translation(Vec3::new(-1.0, -1.0, 0.5))
         * Mat4::from_scale(Vec3::new(2.0 / w, 2.0 / h, 0.5 / depth.max(1.0)))

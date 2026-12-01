@@ -5,6 +5,7 @@ use crate::screen::CursorKind;
 use crate::text::font::Font;
 use crate::text::{self, StyledText};
 use crate::widgets::{Rect, Ui, Widget};
+use miraculix::cast::Cast;
 
 /// `Checkbox.getBoxSize`: a line and 8.
 pub(crate) const BOX_SIZE: f32 = 17.0;
@@ -50,7 +51,7 @@ impl Checkbox {
     }
 
     fn text_height(&self) -> f32 {
-        self.lines.len() as f32 * 9.0
+        self.lines.len().nearest_as::<f32>() * 9.0
     }
 }
 
@@ -85,7 +86,12 @@ impl Widget for Checkbox {
         let text_x = self.x + BOX_SIZE + SPACING;
         let text_y = self.y + (BOX_SIZE / 2.0).floor() - (self.text_height() / 2.0).floor();
         for (i, line) in self.lines.iter().enumerate() {
-            ui.styled(line, text_x, text_y + i as f32 * 9.0, text::colors::WHITE);
+            ui.styled(
+                line,
+                text_x,
+                text_y + i.nearest_as::<f32>() * 9.0,
+                text::colors::WHITE,
+            );
         }
     }
 }

@@ -7,6 +7,7 @@ use image::RgbaImage;
 
 use melon_base::gfx::TextureId;
 use melon_render::Renderer;
+use miraculix::cast::Cast;
 
 /// Edge length of a page, at most the device's limit.
 const PAGE_SIDE: u32 = 1024;
@@ -70,8 +71,8 @@ impl IconAtlas {
 
     /// The slot's `[u0, v0, u1, v1]` in its page.
     fn uv(&self, slot: Slot) -> [f32; 4] {
-        let side = self.side as f32;
-        let [x, y, w, h] = slot.rect.map(|v| v as f32);
+        let side = self.side.nearest_as::<f32>();
+        let [x, y, w, h] = slot.rect.map(miraculix::cast::Cast::nearest_as::<f32>);
         [x / side, y / side, (x + w) / side, (y + h) / side]
     }
 

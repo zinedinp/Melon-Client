@@ -65,6 +65,7 @@ pub(super) fn unpack_with<B: Bytes>(
 mod tests {
     use super::*;
     use melon_core::util::xorshift::XorShift;
+    use miraculix::cast::Cast;
 
     #[test]
     fn every_tier_unpacks_as_the_scalar_code() {
@@ -72,7 +73,7 @@ mod tests {
         for _ in 0..8 {
             let mut packed = [0u8; LIGHT_NIBBLES];
             for byte in &mut packed {
-                *byte = noise.next_u64() as u8;
+                *byte = noise.next_u64().wrapping_as::<u8>();
             }
             let mut expected = [0u8; BLOCKS_PER_SECTION];
             unpack_on(ByteTier::Scalar, &packed, &mut expected);

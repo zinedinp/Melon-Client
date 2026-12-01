@@ -22,7 +22,7 @@ pub(crate) fn decode_sse2(
     palette: &[u16],
     out: &mut [u16; BLOCKS_PER_SECTION],
 ) {
-    decode_with(b, bits, bytes, palette, out)
+    decode_with(b, bits, bytes, palette, out);
 }
 
 #[inline(never)]
@@ -34,7 +34,7 @@ pub(crate) fn flag_rows_sse2(
     len: usize,
     out: &mut [[u16; ROWS]],
 ) {
-    flag_rows_with(b, bits, bytes, flags, len, out)
+    flag_rows_with(b, bits, bytes, flags, len, out);
 }
 
 pub(crate) fn decode_ssse3(
@@ -56,7 +56,7 @@ miraculix::ssse3_fn! {
         palette: &[u16],
         out: &mut [u16; BLOCKS_PER_SECTION],
     ) {
-        decode_with(b, bits, bytes, palette, out)
+        decode_with(b, bits, bytes, palette, out);
     }
 }
 
@@ -81,7 +81,7 @@ miraculix::ssse3_fn! {
         len: usize,
         out: &mut [[u16; ROWS]],
     ) {
-        flag_rows_with(b, bits, bytes, flags, len, out)
+        flag_rows_with(b, bits, bytes, flags, len, out);
     }
 }
 
@@ -104,7 +104,7 @@ miraculix::avx2_fn! {
         palette: &[u16],
         out: &mut [u16; BLOCKS_PER_SECTION],
     ) {
-        decode_with(b, bits, bytes, palette, out)
+        decode_with(b, bits, bytes, palette, out);
     }
 }
 
@@ -129,7 +129,7 @@ miraculix::avx2_fn! {
         len: usize,
         out: &mut [[u16; ROWS]],
     ) {
-        flag_rows_with(b, bits, bytes, flags, len, out)
+        flag_rows_with(b, bits, bytes, flags, len, out);
     }
 }
 
@@ -152,7 +152,7 @@ miraculix::avx512_v4_vbmi_fn! {
         palette: &[u16],
         out: &mut [u16; BLOCKS_PER_SECTION],
     ) {
-        decode_with(b, bits, bytes, palette, out)
+        decode_with(b, bits, bytes, palette, out);
     }
 }
 
@@ -177,6 +177,6 @@ miraculix::avx512_v4_vbmi_fn! {
         len: usize,
         out: &mut [[u16; ROWS]],
     ) {
-        flag_rows_with(b, bits, bytes, flags, len, out)
+        flag_rows_with(b, bits, bytes, flags, len, out);
     }
 }

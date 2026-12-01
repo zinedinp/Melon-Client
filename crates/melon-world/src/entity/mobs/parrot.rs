@@ -17,7 +17,8 @@ pub enum ParrotPose {
     OnShoulder,
 }
 
-/// `ParrotRenderer.getVariantTexture`: red_blue, blue, green, yellow_blue, grey.
+/// `ParrotRenderer.getVariantTexture`: `red_blue`, blue, green, `yellow_blue`, grey.
+#[must_use]
 pub fn texture(variant: i32) -> &'static str {
     const TEXTURES: [&str; 5] = [
         "minecraft:entity/parrot/parrot_red_blue",
@@ -33,6 +34,7 @@ pub fn texture(variant: i32) -> &'static str {
 }
 
 /// `ParrotModel.getPose`.
+#[must_use]
 pub fn pose(party: bool, sitting: bool, flying: bool) -> ParrotPose {
     if party {
         ParrotPose::Party
@@ -45,6 +47,7 @@ pub fn pose(party: bool, sitting: bool, flying: bool) -> ParrotPose {
     }
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -118,6 +121,7 @@ pub struct ParrotParts {
 }
 
 impl ParrotParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),

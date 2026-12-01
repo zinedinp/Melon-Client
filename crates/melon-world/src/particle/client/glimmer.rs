@@ -108,7 +108,7 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
         "redstone_wire" => redstone_wire(state, base, rng, out),
         "pointed_dripstone" => dripstone(world, state, pos, rng, out),
         "beehive" | "bee_nest" if prop(state, "honey_level").is_some_and(|l| l == "5") => {
-            for _ in 0..rng.next_int(1) + 1 {
+            for _ in 0..=rng.next_int(1) {
                 honey_drip(world, pos, rng, out);
             }
         }

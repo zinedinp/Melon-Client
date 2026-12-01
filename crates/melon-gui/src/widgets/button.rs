@@ -23,6 +23,7 @@ pub struct TabTextures {
 
 impl TabTextures {
     /// `WidgetSprites.get(enabled, focused)` as `MenuTabButton` calls it.
+    #[must_use]
     pub fn get(&self, selected: bool, hovered: bool) -> GuiSprite {
         match (selected, hovered) {
             (true, true) => self.selected_highlighted,
@@ -82,10 +83,12 @@ impl Button {
     }
 
     /// Whether a click at `(x, y)` presses this button.
+    #[must_use]
     pub fn clicked(&self, x: f32, y: f32) -> bool {
         self.enabled && self.contains(x, y)
     }
 
+    #[must_use]
     pub fn contains(&self, mx: f32, my: f32) -> bool {
         Widget::contains(self, mx, my)
     }

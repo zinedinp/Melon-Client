@@ -8,6 +8,7 @@ use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
 use melon_world::inventory::{OpenContainer, stonecutting};
+use miraculix::cast::Cast;
 
 const COLUMNS: usize = 4;
 const ROWS: usize = 3;
@@ -87,8 +88,8 @@ impl StonecutterScreen {
             let slot = index - start;
             (
                 index,
-                GRID.0 + (slot % COLUMNS) as f32 * BUTTON.0,
-                GRID.1 + (slot / COLUMNS) as f32 * BUTTON.1,
+                GRID.0 + (slot % COLUMNS).nearest_as::<f32>() * BUTTON.0,
+                GRID.1 + (slot / COLUMNS).nearest_as::<f32>() * BUTTON.1,
             )
         })
     }
@@ -151,11 +152,11 @@ impl MenuScreen for StonecutterScreen {
             .find(|&(_, x, y)| frame.hovers(x, y, BUTTON.0, BUTTON.1))
             .map(|(index, ..)| index);
         if let Some(index) = hit {
-            menu.set_data(0, index as i16);
+            menu.set_data(0, index.wrapping_as::<i16>());
             return Some(
                 OverlayAction::MenuButton {
                     container: menu.id,
-                    button: index as i32,
+                    button: index.wrapping_as::<i32>(),
                 }
                 .with_sound("ui.stonecutter.select_recipe"),
             );

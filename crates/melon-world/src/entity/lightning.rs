@@ -42,6 +42,7 @@ const COLOR: [f32; 3] = [0.45, 0.45, 0.5];
 const ALPHA: f32 = 0.3;
 
 /// The bolt's quads around its foot, in blocks.
+#[must_use]
 pub fn quads(seed: i64) -> Vec<WorldVertex> {
     let mut x_offsets = [0.0f32; 8];
     let mut z_offsets = [0.0f32; 8];

@@ -208,6 +208,7 @@ unsafe impl Pod for ParticleQuad {}
 
 impl ParticleQuad {
     /// A quad without its axes, which [`Self::encode_axes`] fills in.
+    #[must_use]
     pub fn new(
         center: [f32; 3],
         [u0, v0, u1, v1]: [f32; 4],
@@ -288,7 +289,7 @@ mod tests {
         let mut batch = Batch::default();
         let mut cases = Vec::new();
         for i in 0..200 {
-            let t = i as f32;
+            let t = i.nearest_as::<f32>();
             let center = Vec3::new(
                 (t * 7.3).sin() * 40.0,
                 (t * 1.9).cos() * 30.0,
@@ -299,8 +300,8 @@ mod tests {
             let size = 0.02 + (t * 0.61).fract() * 4.0;
             // A sprite's corner of a 16384 texel atlas, flipped every other time.
             let (a, b) = (
-                (i * 37 % 1000) as f32 / 16384.0,
-                (i * 37 % 1000 + 3) as f32 / 16384.0,
+                (i * 37 % 1000).nearest_as::<f32>() / 16384.0,
+                (i * 37 % 1000 + 3).nearest_as::<f32>() / 16384.0,
             );
             let uv = if i % 2 == 0 {
                 [a, a, b, b]

@@ -1,5 +1,7 @@
 //! The scroll bar of the stonecutter, the loom and the villager's trade list.
 
+use miraculix::cast::Cast;
+
 /// A scroll bar over a list that shows `visible_rows` of its rows at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Scroller {
@@ -36,7 +38,7 @@ impl Scroller {
 
     /// The first entry shown, `(int)(offs * offscreen + 0.5) * columns`.
     pub(crate) fn start_index(&self, offscreen_rows: usize, columns: usize) -> usize {
-        (self.offs * offscreen_rows as f32 + 0.5) as usize * columns
+        (self.offs * offscreen_rows.nearest_as::<f32>() + 0.5).saturating_as::<usize>() * columns
     }
 
     /// The thumb's offset from the top of its track of `travel` pixels.
@@ -47,7 +49,7 @@ impl Scroller {
     /// The wheel, `lines` up, over a list with `offscreen_rows` rows to scroll.
     pub(crate) fn wheel(&mut self, lines: f32, offscreen_rows: usize) {
         if offscreen_rows > 0 {
-            self.offs = (self.offs - lines / offscreen_rows as f32).clamp(0.0, 1.0);
+            self.offs = (self.offs - lines / offscreen_rows.nearest_as::<f32>()).clamp(0.0, 1.0);
         }
     }
 

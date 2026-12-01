@@ -136,11 +136,13 @@ impl BossBars {
     }
 
     /// `BossHealthOverlay.shouldDarkenScreen`.
+    #[must_use]
     pub fn darkens_screen(&self) -> bool {
         self.0.iter().any(|bar| bar.flags & FLAG_DARKEN_SCREEN != 0)
     }
 
     /// `BossHealthOverlay.shouldCreateWorldFog`.
+    #[must_use]
     pub fn creates_world_fog(&self) -> bool {
         self.0
             .iter()

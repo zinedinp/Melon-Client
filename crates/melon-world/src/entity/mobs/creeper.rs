@@ -10,11 +10,13 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 use miraculix::cast::Cast;
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     body(0.0)
 }
 
 /// `CREEPER_ARMOR`.
+#[must_use]
 pub fn armor() -> LayerDefinition {
     body(2.0)
 }
@@ -47,6 +49,7 @@ pub struct CreeperParts {
 }
 
 impl CreeperParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

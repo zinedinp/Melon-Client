@@ -45,20 +45,24 @@ fn embed_windows_resources(out_dir: &str) {
     const RT_GROUP_ICON: u16 = 14;
     let mut group = Vec::new();
     group.extend_from_slice(&[0, 0, 1, 0]);
-    group.extend_from_slice(&(images.len() as u16).to_le_bytes());
+    group.extend_from_slice(
+        &u16::try_from(images.len())
+            .expect("icon count")
+            .to_le_bytes(),
+    );
     for (i, png) in images.iter().enumerate() {
-        let id = i as u16 + 1;
+        let id = u16::try_from(i + 1).expect("icon id");
         push_resource(&mut res, RT_ICON, id, png);
         // `IHDR`'s width and height; 256 is written as 0.
         let side = |at: usize| {
             let v = u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
             assert!(v <= 256, "icon wider than 256");
-            (v % 256) as u8
+            v.to_le_bytes()[0]
         };
         group.extend_from_slice(&[side(16), side(20), 0, 0]);
         group.extend_from_slice(&1u16.to_le_bytes());
         group.extend_from_slice(&32u16.to_le_bytes());
-        group.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        group.extend_from_slice(&u32::try_from(png.len()).expect("icon size").to_le_bytes());
         group.extend_from_slice(&id.to_le_bytes());
     }
     push_resource(&mut res, RT_GROUP_ICON, 1, &group);
@@ -73,7 +77,11 @@ fn embed_windows_resources(out_dir: &str) {
 /// One `.res` entry with ordinal type and name: the 32-byte header, then
 /// the data padded to four bytes.
 fn push_resource(out: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(data.len())
+            .expect("resource size")
+            .to_le_bytes(),
+    );
     out.extend_from_slice(&32u32.to_le_bytes());
     for ordinal in [kind, name] {
         out.extend_from_slice(&0xFFFFu16.to_le_bytes());

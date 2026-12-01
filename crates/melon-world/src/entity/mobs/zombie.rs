@@ -9,6 +9,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(humanoid::create_mesh(0.0, 0.0), 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     baby_grown(0.0)
 }

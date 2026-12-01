@@ -3,6 +3,7 @@
 use crate::screen::CursorKind;
 use crate::sprite::GuiSprite;
 use crate::widgets::{Label, Rect, Ui, Widget};
+use miraculix::cast::Cast;
 
 /// `AbstractSliderButton.HANDLE_WIDTH`.
 const HANDLE_W: f32 = 8.0;
@@ -31,6 +32,7 @@ pub struct Slider {
 }
 
 impl Slider {
+    #[must_use]
     pub fn new(steps: u32, step: u32, w: f32, h: f32) -> Self {
         Self {
             x: 0.0,
@@ -45,6 +47,7 @@ impl Slider {
         }
     }
 
+    #[must_use]
     pub fn step(&self) -> u32 {
         self.step
     }
@@ -54,6 +57,7 @@ impl Slider {
         self.step = step.min(self.steps);
     }
 
+    #[must_use]
     pub fn contains(&self, mx: f32, my: f32) -> bool {
         Widget::contains(self, mx, my)
     }
@@ -85,7 +89,9 @@ impl Slider {
     /// `setValueFromMouse`, snapped to the nearest step.
     fn set_from_mouse(&mut self, mx: f32) -> bool {
         let fraction = ((mx - (self.x + HANDLE_W / 2.0)) / (self.w - HANDLE_W)).clamp(0.0, 1.0);
-        let step = (fraction * self.steps as f32).round() as u32;
+        let step = (fraction * self.steps.nearest_as::<f32>())
+            .round()
+            .saturating_as::<u32>();
         let changed = step != self.step;
         self.step = step;
         changed
@@ -106,7 +112,7 @@ impl Slider {
         } else {
             textures.handle
         };
-        let fraction = self.step as f32 / self.steps as f32;
+        let fraction = self.step.nearest_as::<f32>() / self.steps.nearest_as::<f32>();
         let handle_x = self.x + (fraction * (self.w - HANDLE_W)).floor();
         handle.draw(ui.draw_list, handle_x, self.y, HANDLE_W, self.h);
 

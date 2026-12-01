@@ -49,7 +49,7 @@ pub(super) fn textures(samplers: Samplers, update_staging: Staging) -> Textures 
         repeat_sampler: samplers.repeat,
         linear_repeat_sampler: samplers.linear_repeat,
         free: Vec::new(),
-        reuse: Default::default(),
+        reuse: std::collections::VecDeque::default(),
         tracked: None,
     }
 }

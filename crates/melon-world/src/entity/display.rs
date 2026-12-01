@@ -55,6 +55,7 @@ impl Transform {
     };
 
     /// `translate * left * scale * right`.
+    #[must_use]
     pub fn matrix(self) -> Mat4 {
         Mat4::from_translation(self.translation)
             * Mat4::from_quat(self.left)
@@ -356,7 +357,9 @@ impl DisplayState {
             return self.style_to;
         }
         let lerp = |a: i32, b: i32| {
-            (a.nearest_as::<f32>() + progress * (b - a).nearest_as::<f32>()).floor() as i32
+            (a.nearest_as::<f32>() + progress * (b - a).nearest_as::<f32>())
+                .floor()
+                .saturating_as::<i32>()
         };
         let (from, to) = (
             self.style_from.1.wrapping_as::<u32>(),
@@ -448,6 +451,7 @@ pub(crate) fn camera_angles(forward: Vec3) -> (f32, f32) {
 }
 
 /// `DisplayRenderer.calculateOrientation`.
+#[must_use]
 pub fn orientation(billboard: u8, entity: (f32, f32), camera: (f32, f32)) -> Quat {
     let (yaw, pitch) = match billboard {
         2 => (-entity.0, -camera.1),

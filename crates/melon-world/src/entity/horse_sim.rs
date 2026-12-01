@@ -33,6 +33,7 @@ pub struct HorseInput {
 
 impl HorseInput {
     /// `LocalPlayer.modifyInput` then `AbstractHorse.getRiddenInput`.
+    #[must_use]
     pub fn from_keys(forward: f32, strafe: f32, yaw: f32, pitch: f32) -> Self {
         let (forward, left) = damped_keys(forward, -strafe);
         Self {

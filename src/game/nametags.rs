@@ -14,6 +14,7 @@ use melon_world::entity::kind::EntityKind;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::pick;
 use melon_world::scoreboard::Visibility;
+use miraculix::cast::Cast;
 
 /// `EntityRenderer.submitNameTag`'s `scale(0.025)`: blocks a text pixel.
 const PIXEL: f32 = 0.025;
@@ -25,12 +26,12 @@ const EARS_OFFSET: f32 = -10.0;
 const SCORE_GAP: f32 = 9.0 * 1.15;
 /// `Options.getBackgroundColor`: black at the text background opacity.
 fn background(opacity: f32) -> u32 {
-    ((opacity.clamp(0.0, 1.0) * 255.0) as u32) << 24
+    ((opacity.clamp(0.0, 1.0) * 255.0).saturating_as::<u32>()) << 24
 }
 
 /// `submitNameTag`: the text alpha of a sneaking entity's tag and of a tag behind blocks.
 fn dim_alpha(background: f32) -> f32 {
-    ((background + 0.75) * 0.5).max(0.5)
+    f32::midpoint(background, 0.75).max(0.5)
 }
 /// The see-through pass: white at `0x20` alpha.
 const BEHIND_ALPHA: f32 = 32.0 / 255.0;
@@ -99,7 +100,7 @@ impl InWorld {
         let looked_at = self.hit_entity().map(|hit| hit.id);
         for entity in self.entities.iter() {
             let feet = entity.pos(partial);
-            let dist_sq = feet.distance_squared(view.position) as f32;
+            let dist_sq = feet.distance_squared(view.position).nearest_as::<f32>();
             let discrete = entity.appearance.crouching();
             let name = if dist_sq < entity.name_tag_distance * entity.name_tag_distance
                 && !(entity.is_living() && discrete && dist_sq >= DISCRETE_RANGE * DISCRETE_RANGE)
@@ -213,7 +214,7 @@ impl InWorld {
             if state.flags & FLAG_SEE_THROUGH == 0 {
                 continue;
             }
-            let tick = entity.age_in_ticks(0.0) as i32;
+            let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
             let transform = state.transform(tick, partial);
             let facing = melon_world::entity::display::orientation(
                 state.billboard,
@@ -221,7 +222,9 @@ impl InWorld {
                 (view.look.y_rot, view.look.x_rot),
             );
             let anchor = entity.pos(partial) + (facing * transform.translation).as_dvec3();
-            if anchor.distance_squared(view.position) as f32 >= (state.view_range * 64.0).powi(2) {
+            if anchor.distance_squared(view.position).nearest_as::<f32>()
+                >= (state.view_range * 64.0).powi(2)
+            {
                 continue;
             }
             let Some((at, depth)) = view.project(anchor, size) else {
@@ -231,10 +234,14 @@ impl InWorld {
             if full.is_empty() {
                 continue;
             }
-            let lines = text::wrap(painter.font, &full, state.line_width.max(1) as f32);
+            let lines = text::wrap(
+                painter.font,
+                &full,
+                state.line_width.max(1).nearest_as::<f32>(),
+            );
             let widths: Vec<f32> = lines.iter().map(|l| text::width(painter.font, l)).collect();
             let box_w = widths.iter().copied().fold(0.0_f32, f32::max);
-            let box_h = lines.len() as f32 * 10.0 - 1.0;
+            let box_h = lines.len().nearest_as::<f32>() * 10.0 - 1.0;
             let up = Vec3::new(view.view.x_axis.y, view.view.y_axis.y, view.view.z_axis.y);
             let middle = anchor
                 + (up * (box_h * 0.5 * 0.025 * transform.scale.y.abs().max(1e-3))).as_dvec3();
@@ -257,14 +264,14 @@ impl InWorld {
             if hidden && !see_through {
                 continue;
             }
-            let opacity = f32::from(state.opacity as u8) / 255.0;
+            let opacity = f32::from(state.opacity.wrapping_as::<u8>()) / 255.0;
             let alpha = if hidden { BEHIND_ALPHA } else { opacity };
             let scale =
                 view.text_scale(depth, size) * transform.scale.y.abs().max(1e-3) / PIXEL * PIXEL;
             let background = if state.flags & FLAG_DEFAULT_BACKGROUND != 0 {
                 background(background_opacity)
             } else {
-                state.background as u32
+                state.background.wrapping_as::<u32>()
             };
             if background >> 24 != 0 {
                 draw_list.push_fill(
@@ -280,7 +287,7 @@ impl InWorld {
             let paint = text::TextPaint {
                 alpha,
                 shadow: state.flags & FLAG_SHADOW != 0,
-                obfuscation_seed: (entity.id as u64)
+                obfuscation_seed: (entity.id.wrapping_as::<u64>())
                     ^ self.ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 ..painter.paint(text::colors::WHITE)
             };
@@ -297,7 +304,7 @@ impl InWorld {
                     &paint,
                     line,
                     1.0 - box_w / 2.0 + x,
-                    -box_h + 10.0 * i as f32,
+                    -box_h + 10.0 * i.nearest_as::<f32>(),
                 );
             }
             draw_list.scale_since(start, scale);
@@ -336,7 +343,7 @@ impl InWorld {
             }
         }
         let name = if player {
-            Component::text(self.players.get(&entity.uuid)?.name.to_string())
+            Component::text(self.players.get(&entity.uuid)?.name.clone())
         } else {
             match entity.custom_name.as_deref() {
                 Some(name) => without_click(name),
@@ -395,7 +402,7 @@ impl InWorld {
         if entity.kind == EntityKind::Player
             && let Some(player) = self.players.get(&entity.uuid)
         {
-            return player.name.to_string();
+            return player.name.clone();
         }
         entity.uuid.hyphenated().to_string()
     }

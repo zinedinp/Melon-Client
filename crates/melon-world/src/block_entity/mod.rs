@@ -39,6 +39,7 @@ pub struct BlockEntities {
 
 impl BlockEntities {
     /// Changes whenever [`Self::build_still`] could build something else.
+    #[must_use]
     pub fn still_revision(&self) -> u64 {
         self.still_revision
     }

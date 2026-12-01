@@ -27,6 +27,7 @@ impl PlayerState {
     }
 
     /// `Player.getRopeHoldPosition`.
+    #[must_use]
     pub fn rope_hold(&self, main_arm: Arm) -> Vec3 {
         let height = self.box_height().nearest_as::<f32>();
         crate::entity::leash::player_hold(
@@ -39,6 +40,7 @@ impl PlayerState {
     }
 
     /// Where the fishing line leaves the hand in a view that isn't first person.
+    #[must_use]
     pub fn rod_hand(&self, right: bool) -> Vec3 {
         crate::entity::fishing::hand_third_person(
             self.eye().as_vec3(),
@@ -50,17 +52,20 @@ impl PlayerState {
     }
 
     /// Camera position.
+    #[must_use]
     pub fn eye(&self) -> DVec3 {
         self.pos + DVec3::new(0.0, f64::from(self.eye_height()), 0.0)
     }
 
     /// `Camera.setup`'s position.
+    #[must_use]
     pub fn camera_eye(&self) -> DVec3 {
         let height = self.camera_eye_old + (self.camera_eye - self.camera_eye_old) * self.partial;
         self.pos + DVec3::new(0.0, f64::from(height), 0.0)
     }
 
     /// `Entity.getViewVector`: where it looks, as gameplay reads it.
+    #[must_use]
     pub fn forward_vector(&self) -> Vec3 {
         self.look_angles().view_vector()
     }
@@ -71,6 +76,7 @@ impl PlayerState {
     }
 
     /// `GameRenderer.bobView`.
+    #[must_use]
     pub fn view_bob(&self) -> Mat4 {
         let partial = self.partial;
         let step = self.walk_dist - self.walk_dist_old;
@@ -83,6 +89,7 @@ impl PlayerState {
     }
 
     /// What the body is drawn as this frame.
+    #[must_use]
     pub fn avatar_state(
         &self,
         arms: ArmPoses,
@@ -138,6 +145,7 @@ impl PlayerState {
     }
 
     /// World matrix for the bare first-person arm, lowered by `lowered`
+    #[must_use]
     pub fn first_person_arm_transform(
         &self,
         eye: Vec3,
@@ -149,6 +157,7 @@ impl PlayerState {
     }
 
     /// Where first-person hands are drawn from.
+    #[must_use]
     pub fn hand_space(&self, eye: Vec3) -> Mat4 {
         // The camera's own rotation, so the hand doesn't drift off it.
         let rotation = euler::rotation_matrix(self.look_angles().camera_rotation());
@@ -169,6 +178,7 @@ pub struct ArmPoses {
 
 impl ArmPoses {
     /// The main hand is `main_arm`, the offhand the other.
+    #[must_use]
     pub fn new(main_arm: Arm, main_hand: ArmPose, offhand: ArmPose) -> Self {
         let offhand = offhand.offhand_of(main_hand);
         match main_arm {
@@ -186,6 +196,7 @@ impl ArmPoses {
 
 /// `Entity.calculateViewVector` for Melon's `yaw` (0 looks north) and
 /// `pitch`.
+#[must_use]
 pub fn forward_vector_for(yaw_degrees: f32, pitch_degrees: f32) -> Vec3 {
     Look::from_melon(yaw_degrees, pitch_degrees).view_vector()
 }

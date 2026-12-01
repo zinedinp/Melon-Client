@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crossbeam_channel::{Receiver, Sender};
 use melon_settings::options::ScreenshotFiles;
+use miraculix::cast::Cast;
 
 /// `Screenshot.SCREENSHOT_DIR`.
 pub(super) const DIR: &str = "screenshots";
@@ -180,7 +181,7 @@ fn save(dir: &Path, shot: Shot) -> Saved {
         .map(|path| {
             let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            format!("{name} {:.1} MB", bytes as f64 / 1_000_000.0)
+            format!("{name} {:.1} MB", bytes.nearest_as::<f64>() / 1_000_000.0)
         })
         .collect();
     melon_base::info!("screenshot: {}", sizes.join(", "));
@@ -248,7 +249,7 @@ fn half_at(scrgb: &[u8], index: usize) -> f32 {
         .to_f32()
 }
 
-/// An HDR frame as OpenEXR: half-float RGB, linear BT.709 (its
+/// An HDR frame as `OpenEXR`: half-float RGB, linear BT.709 (its
 /// chromaticities in the header, negative outside them), 1.0 at the paper
 /// white, which the header's `whiteLuminance` gives in cd/m². PIZ, the
 /// lossless wavelet coding made for such images.
@@ -262,13 +263,13 @@ fn save_exr(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), String> {
         return Err("the frame is cut short".to_owned());
     }
     // scRGB's 80 cd/m² to the paper white's 1.0.
-    let scale = (80.0 / hdr.paper_white.max(1.0)) as f32;
+    let scale = (80.0 / hdr.paper_white.max(1.0)).nearest_as::<f32>();
     let scrgb = &hdr.scrgb;
     let channel = |pixel: usize, c: usize| f16::from_f32(half_at(scrgb, pixel * 4 + c) * scale);
     let layer = Layer::new(
         (width, height),
         LayerAttributes {
-            white_luminance: Some(hdr.paper_white as f32),
+            white_luminance: Some(hdr.paper_white.nearest_as::<f32>()),
             ..LayerAttributes::default()
         },
         Encoding::SMALL_FAST_LOSSLESS,
@@ -314,13 +315,19 @@ fn save_hdr_png(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), Strin
         brightest = brightest.max(largest);
         sum += largest;
         for v in nits {
-            let code = (Curve::Pq.encode((v / 10_000.0).min(1.0)) * 65_535.0).round() as u16;
+            let code = (Curve::Pq.encode((v / 10_000.0).min(1.0)) * 65_535.0)
+                .round()
+                .saturating_as::<u16>();
             data.extend_from_slice(&code.to_be_bytes());
         }
     }
-    let average = sum / (width * height).max(1) as f64;
+    let average = sum / (width * height).max(1).nearest_as::<f64>();
     let tenths_of_milli = |nits: f64| {
-        ((nits * 10_000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32).to_be_bytes()
+        ((nits * 10_000.0)
+            .round()
+            .clamp(0.0, f64::from(u32::MAX))
+            .saturating_as::<u32>())
+        .to_be_bytes()
     };
     let m = &hdr.mastering;
     let mut mdcv = Vec::with_capacity(24);
@@ -332,7 +339,11 @@ fn save_hdr_png(file: &Path, hdr: &melon_render::HdrCapture) -> Result<(), Strin
     ] {
         for v in [xy.x, xy.y] {
             mdcv.extend_from_slice(
-                &((v * 50_000.0).round().clamp(0.0, 65_535.0) as u16).to_be_bytes(),
+                &((v * 50_000.0)
+                    .round()
+                    .clamp(0.0, 65_535.0)
+                    .saturating_as::<u16>())
+                .to_be_bytes(),
             );
         }
     }
@@ -560,7 +571,10 @@ mod tests {
         assert!(shots.begin_frame(true));
         // Still on its way: the shot waits; then nothing came.
         shots.end_frame(Path::new("/nonexistent"), true, || None);
-        assert!(shots.finished().is_empty());
+        assert_eq!(
+            shots.finished(),
+            [] as [std::result::Result<std::path::PathBuf, std::string::String>; 0]
+        );
         assert!(!shots.begin_frame(true), "one shot at a time");
         shots.end_frame(Path::new("/nonexistent"), false, || None);
         assert!(matches!(shots.finished().as_slice(), [Err(_)]));

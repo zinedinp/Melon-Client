@@ -22,8 +22,9 @@ pub(crate) enum SoundOption {
     MusicToast,
 }
 
-use SoundOption::*;
+use SoundOption::{Device, DirectionalAudio, MusicFrequency, MusicToast, Subtitles, Volume};
 use melon_settings::options::Toggle;
+use miraculix::cast::Cast;
 
 static SECTIONS: [Section<SoundOption>; 1] = [Section {
     header: None,
@@ -49,7 +50,7 @@ static SECTIONS: [Section<SoundOption>; 1] = [Section {
 
 /// `Options.percentValueOrOffLabel`: "Music: 40%", or "Music: OFF" at 0.
 fn volume_label(lang: &Lang, source: SoundSource, volume: f64) -> String {
-    let percent = (volume * f64::from(STEPS)).round() as u32;
+    let percent = (volume * f64::from(STEPS)).round().saturating_as::<u32>();
     if percent == 0 {
         return value_label(lang, source.lang_key(), lang.get("options.off"));
     }
@@ -71,7 +72,9 @@ fn next_device(devices: &[String], current: &str) -> String {
 impl OptionEntry for SoundOption {
     fn slider(self, config: &Config) -> Option<(u32, u32)> {
         let Volume(source) = self else { return None };
-        let step = (config.sound_volumes.get(source) * f64::from(STEPS)).round() as u32;
+        let step = (config.sound_volumes.get(source) * f64::from(STEPS))
+            .round()
+            .saturating_as::<u32>();
         Some((STEPS, step))
     }
 

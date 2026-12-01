@@ -209,7 +209,9 @@ impl App {
                 reload::apply_gui_shaders(&mut renderer, &assets);
                 reload::apply_post_chains(&mut renderer, &assets);
                 let (failed, _) = renderer.take_tracked();
-                failed.into_iter().for_each(|t| renderer.free_texture(t));
+                for t in failed {
+                    renderer.free_texture(t);
+                }
                 renderer.track_textures();
                 GuiAssets::load(&mut renderer, &assets)?
             }
@@ -244,7 +246,7 @@ impl App {
                 lang,
                 audio,
                 config,
-                modifiers: Default::default(),
+                modifiers: melon_gui::screen::Modifiers::default(),
                 hdr,
             },
             screens: ScreenStack::default(),
@@ -252,7 +254,7 @@ impl App {
             world_resources: None,
             pending_bake,
             world: None,
-            lasting: Default::default(),
+            lasting: crate::game::Lasting::default(),
             game_paused: false,
             input: InputState::new(),
             last_frame: Instant::now(),
@@ -264,9 +266,9 @@ impl App {
             refresh_rate: None,
             screenshots: screenshot::Screenshots::default(),
             capture_for: None,
-            sound_preview: Default::default(),
-            shader_packs: Default::default(),
-            heartbeat: Default::default(),
+            sound_preview: melon_audio::preview::SoundPreview::default(),
+            shader_packs: shaderpack::ShaderPacks::default(),
+            heartbeat: heartbeat::Heartbeat::default(),
         };
         let scale = state.scale();
         let ctx = state.env.ctx(scale);
@@ -341,7 +343,10 @@ impl RunningState {
             world
                 .integrated_server()
                 .is_some_and(|server| server.published().is_none())
-                && self.screens.top().is_some_and(|s| s.is_pause_screen())
+                && self
+                    .screens
+                    .top()
+                    .is_some_and(melon_gui::screen::Screen::is_pause_screen)
         });
         if paused != self.game_paused {
             self.game_paused = paused;
@@ -439,14 +444,13 @@ impl RunningState {
                     shader_pack: settings,
                     ..self.env.config.clone()
                 });
-                match pack {
-                    Some(name) => self.load_shader_pack(&name),
-                    None => {
-                        self.shader_packs.clear();
-                        self.renderer.thaw();
-                        if let Err(e) = self.renderer.set_shader_pack(None) {
-                            melon_base::warn!("Shader pack not unloaded: {e:#}");
-                        }
+                if let Some(name) = pack {
+                    self.load_shader_pack(&name);
+                } else {
+                    self.shader_packs.clear();
+                    self.renderer.thaw();
+                    if let Err(e) = self.renderer.set_shader_pack(None) {
+                        melon_base::warn!("Shader pack not unloaded: {e:#}");
                     }
                 }
             }
@@ -541,12 +545,17 @@ impl RunningState {
             let portal = self
                 .world_resources
                 .as_ref()
-                .and_then(|resources| resources.nether_portal_sprite());
+                .and_then(super::game::world_resources::WorldResources::nether_portal_sprite);
             world.close_overlay(&ui);
             self.screens.clear();
             let screen = LevelLoadingScreen::new(reason, portal);
             self.screens.push(Box::new(screen), &self.env.ctx(scale));
-        } else if received.loaded && self.screens.top().is_some_and(|s| s.is_level_loading()) {
+        } else if received.loaded
+            && self
+                .screens
+                .top()
+                .is_some_and(melon_gui::screen::Screen::is_level_loading)
+        {
             self.screens.clear();
         }
     }

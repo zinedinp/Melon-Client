@@ -59,11 +59,10 @@ fn load_one(assets_root: &Path, id: &str) -> anyhow::Result<Option<ChainSource>>
                 && !textures.contains_key(location)
             {
                 let path = location.replacen(':', ":effect/", 1);
-                match melon_assets::assets::texture_image(assets_root, &path) {
-                    Some(image) => {
-                        textures.insert(location.clone(), image);
-                    }
-                    None => melon_base::warn!("Post effect {id}: texture {location} missing"),
+                if let Some(image) = melon_assets::assets::texture_image(assets_root, &path) {
+                    textures.insert(location.clone(), image);
+                } else {
+                    melon_base::warn!("Post effect {id}: texture {location} missing");
                 }
             }
         }

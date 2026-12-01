@@ -12,6 +12,7 @@ use melon_core::math::angle;
 use miraculix::cast::Cast;
 
 /// `Axolotl.Variant` names by id: lucy, wild, gold, cyan, blue.
+#[must_use]
 pub fn texture(variant: i32, baby: bool) -> &'static str {
     const ADULT: [&str; 5] = [
         "minecraft:entity/axolotl/axolotl_lucy",
@@ -102,6 +103,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(r, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let root = r.add_or_replace_child("root", vec![], Pose::offset(0.0, 24.0, 0.0));
@@ -252,6 +254,7 @@ pub struct AxolotlParts {
 }
 
 impl AxolotlParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             body: model.part("body"),

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::uniform::UniformValue;
+use miraculix::cast::Cast;
 
 /// `minecraft:main`: the screen's colour and depth.
 pub(crate) const MAIN: &str = "minecraft:main";
@@ -45,12 +46,14 @@ pub enum Input {
 }
 
 impl Input {
+    #[must_use]
     pub fn sampler(&self) -> &str {
         match self {
             Self::Target { sampler, .. } | Self::Texture { sampler, .. } => sampler,
         }
     }
 
+    #[must_use]
     pub fn bilinear(&self) -> bool {
         match self {
             Self::Target { bilinear, .. } | Self::Texture { bilinear, .. } => *bilinear,
@@ -76,6 +79,7 @@ pub struct Config {
 }
 
 /// `namespace:path`, with `minecraft` where the namespace is left out.
+#[must_use]
 pub fn identifier(id: &str) -> String {
     if id.contains(':') {
         id.to_owned()
@@ -151,8 +155,8 @@ fn internal_target(name: &str, json: &Value) -> Result<InternalTarget, String> {
             None => Ok(None),
             Some(v) => v
                 .as_u64()
-                .filter(|&n| n > 0 && n <= u64::from(u32::MAX))
-                .map(|n| Some(n as u32))
+                .filter(|&n| n > 0 && u32::try_from(n).is_ok())
+                .map(|n| Some(n.wrapping_as::<u32>()))
                 .ok_or_else(|| format!("{name}: {key} must be positive")),
         }
     };
@@ -176,17 +180,21 @@ fn argb(value: &Value) -> Result<[f32; 4], String> {
     if let Some(list) = value.as_array() {
         let floats: Vec<f32> = list
             .iter()
-            .filter_map(|n| n.as_f64())
-            .map(|n| n as f32)
+            .filter_map(serde_json::Value::as_f64)
+            .map(miraculix::cast::Cast::nearest_as::<f32>)
             .collect();
         return <[f32; 4]>::try_from(floats).map_err(|_| "needs 4 numbers".to_owned());
     }
     let packed = value
         .as_i64()
-        .map(|n| n as u32)
-        .or_else(|| value.as_u64().map(|n| n as u32))
+        .map(miraculix::cast::Cast::wrapping_as::<u32>)
+        .or_else(|| {
+            value
+                .as_u64()
+                .map(miraculix::cast::Cast::wrapping_as::<u32>)
+        })
         .ok_or("is not a colour")?;
-    let channel = |shift: u32| ((packed >> shift) & 255) as f32 / 255.0;
+    let channel = |shift: u32| ((packed >> shift) & 255).nearest_as::<f32>() / 255.0;
     Ok([channel(16), channel(8), channel(0), channel(24)])
 }
 
@@ -243,8 +251,8 @@ fn parse_input(json: &Value) -> Result<Input, String> {
     let size = |key: &str| {
         json.get(key)
             .and_then(Value::as_u64)
-            .filter(|&n| n > 0 && n <= u64::from(u32::MAX))
-            .map(|n| n as u32)
+            .filter(|&n| n > 0 && u32::try_from(n).is_ok())
+            .map(miraculix::cast::Cast::wrapping_as::<u32>)
     };
     let target = json.get("target").and_then(Value::as_str);
     let location = json.get("location").and_then(Value::as_str);
@@ -381,7 +389,7 @@ mod tests {
     fn target_sizes_colours_and_persistence() {
         let config = Config::parse(&json!({"targets": {
             "table": {"width": 128, "height": 14, "persistent": true},
-            "tint": {"clear_color": -16777216},
+            "tint": {"clear_color": -16_777_216},
             "float": {"clear_color": [1.0, 0.5, 0.0, 1.0]}
         }}))
         .unwrap();

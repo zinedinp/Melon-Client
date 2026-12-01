@@ -15,6 +15,7 @@ use crate::widgets::tooltip::MAX_WIDTH as TOOLTIP_WIDTH;
 use crate::widgets::{Rect, Ui, Widget};
 use melon_net::dialog::{Action, Dialog, InputValue};
 use melon_protocol::component::{ClickEvent, Component};
+use miraculix::cast::Cast;
 
 /// What a click or key on an element asks of the dialog.
 pub enum Press {
@@ -80,6 +81,7 @@ pub trait Element {
 }
 
 /// `Tooltip.create`: the text wrapped as option tooltips are.
+#[must_use]
 pub fn tooltip_lines(component: &Component, ctx: &ScreenContext) -> Vec<StyledText> {
     let text = StyledText::from_component(component, ctx.lang);
     text::wrap(&ctx.assets.font, &text, TOOLTIP_WIDTH)
@@ -118,7 +120,9 @@ impl TextElement {
             return None;
         }
         let row = ((y - self.rect.y - TEXT_PADDING) / 9.0).floor();
-        let line = self.lines.get(usize::try_from(row as i64).ok()?)?;
+        let line = self
+            .lines
+            .get(usize::try_from(row.saturating_as::<i64>()).ok()?)?;
         text::style_at(font, line, x - self.line_x(font, line))
     }
 }
@@ -128,7 +132,7 @@ impl Element for TextElement {
         let font = &ctx.assets.font;
         self.lines = text::wrap(font, &self.text, (self.width - TEXT_PADDING * 2.0).max(1.0));
         self.rect.w = self.width;
-        self.rect.h = self.lines.len() as f32 * 9.0 + TEXT_PADDING * 2.0;
+        self.rect.h = self.lines.len().nearest_as::<f32>() * 9.0 + TEXT_PADDING * 2.0;
         (self.rect.w, self.rect.h)
     }
 
@@ -145,7 +149,7 @@ impl Element for TextElement {
         let font = ui.font();
         for (i, line) in self.lines.iter().enumerate() {
             let x = self.line_x(font, line);
-            let y = self.rect.y + TEXT_PADDING + i as f32 * 9.0;
+            let y = self.rect.y + TEXT_PADDING + i.nearest_as::<f32>() * 9.0;
             ui.styled(line, x, y, text::colors::WHITE);
         }
     }
@@ -214,7 +218,7 @@ impl ButtonElement {
         ctx: &ScreenContext,
     ) -> Self {
         Self {
-            button: Button::sized(String::new(), width as f32, 20.0),
+            button: Button::sized(String::new(), width.nearest_as::<f32>(), 20.0),
             label: StyledText::from_component(label, ctx.lang),
             tooltip: tooltip.map(|tooltip| tooltip_lines(tooltip, ctx)),
             action,
@@ -306,13 +310,16 @@ impl ItemElement {
             crate::hud::item_slot::hover_stack(&body.id, body.count, body.components.as_ref());
         Self {
             stack,
-            size: (body.width as f32, body.height as f32),
+            size: (
+                body.width.nearest_as::<f32>(),
+                body.height.nearest_as::<f32>(),
+            ),
             decorations: body.show_decorations,
             show_tooltip: body.show_tooltip,
             description: body
                 .description
                 .as_ref()
-                .map(|d| TextElement::new(&d.contents, d.width as f32, ctx)),
+                .map(|d| TextElement::new(&d.contents, d.width.nearest_as::<f32>(), ctx)),
             item_rect: Rect::default(),
             rect: Rect::default(),
         }

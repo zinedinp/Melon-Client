@@ -158,7 +158,7 @@ fn read_attributes(r: &mut Reader<'_>) -> Result<EntityPacket> {
             let amount = r.f64_be()?;
             let operation = (r.u8()?).wrapping_as::<i8>();
             list.push((operation, amount));
-            named.push((modifier_id.to_string(), amount, operation));
+            named.push((modifier_id.clone(), amount, operation));
         }
         values.push((attribute, attribute_value(base, &list)));
         snapshots.push(AttributeSnapshot {
@@ -265,6 +265,7 @@ pub struct EntityFlags {
 
 impl EntityFlags {
     /// The flag bytes among `values`.
+    #[must_use]
     pub fn of(values: &[(u8, DataValue)]) -> Self {
         let find = |index| {
             values
@@ -410,7 +411,7 @@ mod tests {
         ) else {
             panic!()
         };
-        assert!(passengers.is_empty());
+        assert_eq!(passengers, [] as [i32; 0]);
     }
 
     #[test]

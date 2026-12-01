@@ -11,7 +11,7 @@ pub const TEXTURE: &str = "minecraft:entity/allay/allay";
 /// `AllayModel.FLYING_ANIMATION_X_ROT`.
 const FLYING_X: f32 = QUARTER_PI;
 /// `AllayModel.MAX_HAND_HOLDING_ITEM_X_ROT_RAD`.
-const HOLD_FLYING: f32 = -1.134464;
+const HOLD_FLYING: f32 = -1.134_464;
 /// `AllayModel.MIN_HAND_HOLDING_ITEM_X_ROT_RAD`.
 const HOLD_IDLE: f32 = -THIRD_PI;
 
@@ -25,6 +25,7 @@ pub struct AllayPose {
     pub holding: f32,
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut mesh = PartDefinition::root();
     let root = mesh.add_or_replace_child("root", vec![], Pose::offset(0.0, 23.5, 0.0));
@@ -84,6 +85,7 @@ pub struct AllayParts {
 }
 
 impl AllayParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             root: vanilla_root(model),
@@ -125,9 +127,9 @@ pub(crate) fn setup_anim(
         pose[parts.head].pose.rotation.x = state.x_rot.to_radians();
         pose[parts.head].pose.rotation.y = state.y_rot.to_radians();
     }
-    pose[parts.right_wing].pose.rotation.x = 0.43633232 * (1.0 - flying);
+    pose[parts.right_wing].pose.rotation.x = 0.436_332_32 * (1.0 - flying);
     pose[parts.right_wing].pose.rotation.y = -QUARTER_PI + flap;
-    pose[parts.left_wing].pose.rotation.x = 0.43633232 * (1.0 - flying);
+    pose[parts.left_wing].pose.rotation.x = 0.436_332_32 * (1.0 - flying);
     pose[parts.left_wing].pose.rotation.y = QUARTER_PI - flap;
     pose[parts.body].pose.rotation.x = flying * FLYING_X;
     let arm_x = holding * (HOLD_IDLE + flying * (HOLD_FLYING - HOLD_IDLE));
@@ -135,11 +137,11 @@ pub(crate) fn setup_anim(
     pose[parts.right_arm].pose.rotation.x = arm_x;
     pose[parts.left_arm].pose.rotation.x = arm_x;
     let arm_idle = idle * (1.0 - holding);
-    let arm_z = 0.43633232 - angle::cos(idle_bob_speed + PI * 3.0 / 2.0) * PI * 0.075 * arm_idle;
+    let arm_z = 0.436_332_32 - angle::cos(idle_bob_speed + PI * 3.0 / 2.0) * PI * 0.075 * arm_idle;
     pose[parts.left_arm].pose.rotation.z = -arm_z;
     pose[parts.right_arm].pose.rotation.z = arm_z;
-    pose[parts.right_arm].pose.rotation.y = 0.27925268 * holding;
-    pose[parts.left_arm].pose.rotation.y = -0.27925268 * holding;
+    pose[parts.right_arm].pose.rotation.y = 0.279_252_68 * holding;
+    pose[parts.left_arm].pose.rotation.y = -0.279_252_68 * holding;
 }
 
 /// `AllayRenderer`.
@@ -165,7 +167,7 @@ mod tests {
             AllayPose::default(),
         );
         assert!((idle[parts.body].pose.rotation.x).abs() < 1e-5);
-        assert!((idle[parts.right_wing].pose.rotation.x - 0.43633232).abs() < 1e-5);
+        assert!((idle[parts.right_wing].pose.rotation.x - 0.436_332_32).abs() < 1e-5);
 
         let mut flying = model.initial_pose();
         setup_anim(
@@ -198,7 +200,7 @@ mod tests {
             },
         );
         assert!((hold[parts.right_arm].pose.rotation.x - HOLD_IDLE).abs() < 1e-5);
-        assert!((hold[parts.right_arm].pose.rotation.y - 0.27925268).abs() < 1e-5);
+        assert!((hold[parts.right_arm].pose.rotation.y - 0.279_252_68).abs() < 1e-5);
         assert_eq!(
             hold[parts.left_arm].pose.rotation.x,
             hold[parts.right_arm].pose.rotation.x

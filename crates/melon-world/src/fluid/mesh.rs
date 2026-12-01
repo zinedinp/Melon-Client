@@ -289,7 +289,7 @@ pub fn mesh(
     };
 
     let light = around.fluid_light(0);
-    let pos = around.pos.map(|p| p.wrapping_as::<u32>());
+    let pos = around.pos.map(Cast::wrapping_as::<u32>);
     let face = |side, sprite, heights, flow, light| FluidFace {
         pos,
         side,
@@ -486,8 +486,12 @@ mod tests {
     fn chunk_with(blocks: &[(i32, i32, i32, u16)]) -> Chunk {
         let mut sections: Vec<Section> = (0..2).map(|_| Section::empty()).collect();
         for &(x, y, z, id) in blocks {
-            sections[(y / 16) as usize].set(
-                Section::index(x as usize, (y % 16) as usize, z as usize),
+            sections[(y / 16).wrapping_as::<usize>()].set(
+                Section::index(
+                    x.wrapping_as::<usize>(),
+                    (y % 16).wrapping_as::<usize>(),
+                    z.wrapping_as::<usize>(),
+                ),
                 id,
             );
         }

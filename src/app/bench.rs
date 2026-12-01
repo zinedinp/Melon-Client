@@ -193,15 +193,14 @@ impl BenchRun {
         }
         print!("{}", report::table(&summary));
         if let Some(path) = &self.options.compare {
-            match std::fs::read_to_string(path)
+            if let Some(old) = std::fs::read_to_string(path)
                 .ok()
                 .and_then(|text| serde_json::from_str(&text).ok())
             {
-                Some(old) => {
-                    println!("Compared with {}:", path.display());
-                    print!("{}", report::compare(&old, &summary));
-                }
-                None => melon_base::warn!("Bench: {} unreadable", path.display()),
+                println!("Compared with {}:", path.display());
+                print!("{}", report::compare(&old, &summary));
+            } else {
+                melon_base::warn!("Bench: {} unreadable", path.display());
             }
         }
     }

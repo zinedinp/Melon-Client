@@ -57,6 +57,7 @@ pub(crate) fn wide_column_left(width: f32) -> f32 {
 }
 
 /// The older menus' anchor a quarter down the screen.
+#[must_use]
 pub fn quarter(height: f32) -> f32 {
     (height / 4.0).floor()
 }
@@ -79,7 +80,7 @@ pub fn row(widgets: &mut [&mut dyn Widget], x: f32, y: f32, gap: f32) {
 #[cfg(test)]
 pub(crate) fn row_width(widgets: &[&mut dyn Widget], gap: f32) -> f32 {
     let widths: f32 = widgets.iter().map(|w| w.rect().w).sum();
-    widths + gap * widgets.len().saturating_sub(1) as f32
+    widths + gap * miraculix::cast::Cast::nearest_as::<f32>(widgets.len().saturating_sub(1))
 }
 
 /// Places widgets in a row centred on the screen.

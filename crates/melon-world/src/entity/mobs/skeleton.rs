@@ -7,6 +7,7 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = humanoid::create_mesh(0.0, 0.0);
     for (name, x, mirror) in [("right_arm", -5.0, false), ("left_arm", 5.0, true)] {
@@ -86,6 +87,7 @@ pub(crate) fn parched() -> LayerDefinition {
 }
 
 /// `STRAY_OUTER_LAYER`.
+#[must_use]
 pub fn clothes() -> LayerDefinition {
     LayerDefinition::new(humanoid::create_mesh(0.25, 0.0), 64.0, 32.0)
 }
@@ -144,6 +146,7 @@ pub struct BoggedParts {
 }
 
 impl BoggedParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             humanoid: HumanoidParts::find(model),

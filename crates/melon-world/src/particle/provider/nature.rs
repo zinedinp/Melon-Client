@@ -1,6 +1,6 @@
 //! Nature: spores and the underwater haze, snow, leaves, fireflies.
 
-use super::*;
+use super::{Behavior, Cx, DVec3, Glow, JavaRandom, Leaf, P, Particle, ParticleData, rgb_of};
 use miraculix::cast::Cast;
 
 /// `Underwater | CrimsonSpore | WarpedSpore | SporeBlossomAir`.

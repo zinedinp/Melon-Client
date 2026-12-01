@@ -18,6 +18,7 @@ use crate::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMesh
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_world::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// One frame: scene first, then UI on top.
 pub struct Frame<'a> {
@@ -209,6 +210,7 @@ pub enum Blending {
 }
 
 impl Blending {
+    #[must_use]
     pub fn of(translucent: bool) -> Self {
         if translucent {
             Self::Translucent
@@ -235,8 +237,9 @@ pub enum Glint {
 impl Glint {
     /// Vanilla's `TextureTransform` scales are for its atlas UVs; the same
     /// glint per 16-texel sprite over any atlas size, or a sprite's own UVs.
+    #[must_use]
     pub fn scale(self) -> f32 {
-        let per_sprite = |scale: f32, texels: u32| scale * texels.max(1) as f32 / 16.0;
+        let per_sprite = |scale: f32, texels: u32| scale * texels.max(1).nearest_as::<f32>() / 16.0;
         match self {
             Self::None => 0.0,
             Self::Item { texels } => per_sprite(melon_world::glint::ITEM_SPRITE_SCALE, texels),
@@ -245,6 +248,7 @@ impl Glint {
         }
     }
 
+    #[must_use]
     pub const fn on(self) -> bool {
         !matches!(self, Self::None)
     }
@@ -254,6 +258,7 @@ impl Glint {
     }
 
     /// [`Self::Item`] when `foil`, else none.
+    #[must_use]
     pub const fn item(foil: bool, texels: u32) -> Self {
         if foil {
             Self::Item { texels }
@@ -263,6 +268,7 @@ impl Glint {
     }
 
     /// [`Self::Entity`] when `foil`, else none.
+    #[must_use]
     pub const fn entity(foil: bool, texels: u32) -> Self {
         if foil {
             Self::Entity { texels }
@@ -272,6 +278,7 @@ impl Glint {
     }
 
     /// [`Self::Armor`] when `foil`, else none.
+    #[must_use]
     pub const fn armor(foil: bool) -> Self {
         if foil { Self::Armor } else { Self::None }
     }
@@ -430,6 +437,7 @@ impl WorldDraw {
     }
 
     /// A chunk's `origin` relative to the camera's block, worked out in `f64`.
+    #[must_use]
     pub fn offset(&self, origin: glam::IVec3) -> glam::Vec3 {
         (origin.as_dvec3() - self.eye.floor()).as_vec3()
     }
@@ -443,11 +451,13 @@ impl WorldDraw {
     }
 
     /// Where the camera is within its block.
+    #[must_use]
     pub fn eye_fraction(&self) -> glam::Vec3 {
         (self.eye - self.eye.floor()).as_vec3()
     }
 
     /// This frame's light for a world draw, with `ambient` for its sentinel-lit vertices.
+    #[must_use]
     pub fn light(&self, ambient: [f32; 4]) -> crate::pipeline::world::DrawLight {
         crate::pipeline::world::DrawLight {
             ambient,
@@ -637,6 +647,7 @@ pub struct SectionCull {
 
 impl ChunkDraw {
     /// Vertices this draw shades: four per quad.
+    #[must_use]
     pub fn vertex_count(&self) -> usize {
         let len = self.range.end.saturating_sub(self.range.start) as usize;
         match self.mesh {
@@ -664,6 +675,7 @@ impl SectionDraw {
     /// Most record slots there can be.
     pub const SLOTS: u32 = 1 << 20;
 
+    #[must_use]
     pub fn new(slot: u32, cutout: bool, shown: u32, block: u16, draws: u16) -> Self {
         debug_assert!(slot < Self::SLOTS && shown < 1 << melon_world::terrain::FACINGS);
         Self {
@@ -673,15 +685,18 @@ impl SectionDraw {
         }
     }
 
+    #[must_use]
     pub fn slot(self) -> u32 {
         self.word & (Self::SLOTS - 1)
     }
 
+    #[must_use]
     pub fn cutout(self) -> bool {
         self.word >> 20 & 1 != 0
     }
 
     /// Bit per facing group: whether it is drawn.
+    #[must_use]
     pub fn shown(self) -> u32 {
         self.word >> 21
     }
@@ -741,7 +756,7 @@ pub struct QuadCorner {
 
 impl From<WorldVertex> for QuadCorner {
     fn from(v: WorldVertex) -> Self {
-        let unorm16 = |t: f32| (t.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        let unorm16 = |t: f32| (t.clamp(0.0, 1.0) * 65535.0).round().saturating_as::<u16>();
         Self {
             pos: v.pos,
             uv: v.uv.map(unorm16),

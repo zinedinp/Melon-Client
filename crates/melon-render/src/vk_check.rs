@@ -5,6 +5,7 @@ use crate::{
 };
 use ash::vk;
 use melon_base::gfx::{api, device, features};
+use miraculix::cast::Cast;
 use numerobis::vulkan::ApiVersion;
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
@@ -161,10 +162,11 @@ impl Gpu {
             })
             .ok_or_else(|| anyhow::anyhow!("no graphics GPU found"))?;
         // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let family = unsafe { instance.get_physical_device_queue_family_properties(physical) }
+        let family = (unsafe { instance.get_physical_device_queue_family_properties(physical) }
             .iter()
             .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue") as u32;
+            .expect("graphics queue"))
+        .wrapping_as::<u32>();
 
         let priorities = [1.0f32];
         let queue_info = vk::DeviceQueueCreateInfo::default()
@@ -596,7 +598,14 @@ fn queued_texture_uploads_land_without_waiting() {
             sampler,
         };
 
-        let gradient = RgbaImage::from_fn(4, 4, |x, y| Rgba([x as u8 * 60, y as u8 * 60, 7, 255]));
+        let gradient = RgbaImage::from_fn(4, 4, |x, y| {
+            Rgba([
+                x.wrapping_as::<u8>() * 60,
+                y.wrapping_as::<u8>() * 60,
+                7,
+                255,
+            ])
+        });
         let (flat, flat_init) = uploader.image_2d(&gradient).expect("2d");
         let (mipped, mipped_init) = uploader
             .image_2d_mipmapped(
@@ -604,8 +613,9 @@ fn queued_texture_uploads_land_without_waiting() {
                 &[RgbaImage::from_pixel(1, 1, Rgba([9, 8, 7, 6]))],
             )
             .expect("mipmapped");
-        let faces: [RgbaImage; 6] =
-            std::array::from_fn(|i| RgbaImage::from_pixel(1, 1, Rgba([i as u8 * 40, 0, 0, 255])));
+        let faces: [RgbaImage; 6] = std::array::from_fn(|i| {
+            RgbaImage::from_pixel(1, 1, Rgba([i.wrapping_as::<u8>() * 40, 0, 0, 255]))
+        });
         let (cube, cube_init) = uploader.cubemap(&faces).expect("cubemap");
         let patch = RgbaImage::from_pixel(2, 1, Rgba([200, 100, 50, 255]));
         let updates = [PendingUpdate {
@@ -659,7 +669,7 @@ fn queued_texture_uploads_land_without_waiting() {
         );
         for (layer, face) in faces.iter().enumerate() {
             assert_eq!(
-                &read(cube.image, 0, layer as u32, (1, 1)),
+                &read(cube.image, 0, layer.wrapping_as::<u32>(), (1, 1)),
                 face,
                 "face {layer}"
             );
@@ -728,7 +738,7 @@ fn mesh_arenas_grow_from_a_small_block() {
         .expect("arena");
         let min = 1usize << 18;
         let words = vec![0u32; 4 * min];
-        let total = |arena: &MeshArena<u32>| arena.usage().0 as usize / 4;
+        let total = |arena: &MeshArena<u32>| arena.usage().0.wrapping_as::<usize>() / 4;
         arena.upload(&words[..1]).expect("upload");
         assert_eq!(total(&arena), min, "the first block is small");
         arena.upload(&words[..min - 1]).expect("upload");
@@ -786,7 +796,8 @@ fn empty_mesh_blocks_are_released() {
         let layout = create_layout(&layer).expect("quad set layout");
         let mut sets = QuadSets::new(&layer, layout);
         let block_bytes = arena.block_bytes();
-        let per_block = (block_bytes / std::mem::size_of::<TerrainQuad>() as u64) as usize;
+        let per_block =
+            (block_bytes / std::mem::size_of::<TerrainQuad>() as u64).wrapping_as::<usize>();
         let quads = vec![TerrainQuad([0; 5]); per_block + 4];
         let upload = |arena: &mut MeshArena<TerrainQuad>, n: usize| {
             arena.upload(&quads[..n]).expect("mesh upload")
@@ -1097,7 +1108,7 @@ fn occlusion_culls_what_the_depth_hides() {
             [-8.0, -8.0, -32.0, f32::from_bits(1)],
             [-8.0, -8.0, -100.0, f32::from_bits(indirect::NO_SLOT)],
         ];
-        let count = bounds.len() as u32;
+        let count = bounds.len().wrapping_as::<u32>();
         let mapped = |size: u32, usage| {
             Mapped::<u8>::for_slot(
                 &layer,
@@ -1290,7 +1301,7 @@ fn expanded_draws_match_the_gathered_ones() {
                 if draws == 0 {
                     continue;
                 }
-                let draw = SectionDraw::new(slot, cutout, shown, 0, draws as u16);
+                let draw = SectionDraw::new(slot, cutout, shown, 0, draws.wrapping_as::<u16>());
                 want.extend(expected(&records[slot as usize], draw, at, eye));
                 entries.push([draw.word, at]);
                 at += draws;
@@ -1329,7 +1340,7 @@ fn expanded_draws_match_the_gathered_ones() {
         };
         let mut expand = Expand::new(&layer, &frames).expect("expand");
         for (slot, words) in records.iter().enumerate() {
-            expand.set(slot as u32, *words);
+            expand.set(slot.wrapping_as::<u32>(), *words);
         }
         let frame = |expand: &mut Expand,
                      entries: &mut Mapped<u8>,
@@ -1339,7 +1350,11 @@ fn expanded_draws_match_the_gathered_ones() {
             entries.write_slice(&frame, 0, list);
             expand.prepare(&frame, buffers).expect("prepare");
             let mut rec = frame.record().expect("record");
-            expand.record(&frame, &mut rec, (list.len() as u32, eye, true));
+            expand.record(
+                &frame,
+                &mut rec,
+                (list.len().wrapping_as::<u32>(), eye, true),
+            );
             let recorded = rec.finish().expect("finish");
             frame.submit(&queue, [recorded], &[], &[]).expect("submit");
         };
@@ -1415,7 +1430,7 @@ fn expanded_draws_match_the_gathered_ones() {
 /// The HDR output pass against keinbonus: grey levels of the scene image,
 /// some under a half-covering white UI layer, expanded, or (full HDR, in
 /// 16-bit float and above 1) rolled off or clipped, coded into HDR10, HLG,
-/// scRGB, BT.2020 linear, FreeSync 2 and Display P3 on the GPU and read back,
+/// scRGB, BT.2020 linear, `FreeSync` 2 and Display P3 on the GPU and read back,
 /// with the SDR image a screenshot takes.
 #[test]
 fn the_output_pass_codes_as_keinbonus_does() {
@@ -1635,9 +1650,9 @@ fn the_output_pass_codes_as_keinbonus_does() {
                 } else {
                     f64::from(v) / 255.0
                 };
-                let grey = enc as f32;
+                let grey = enc.nearest_as::<f32>();
                 // White, premultiplied.
-                let cover = ui_cover as f32;
+                let cover = ui_cover.nearest_as::<f32>();
                 for (image, color) in [(scene, [grey, grey, grey, 1.0]), (ui, [cover; 4])] {
                     rec.clear_color_image(
                         image,
@@ -1735,15 +1750,12 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     copy
                 });
                 if let Some(merged) = &merged {
-                    let shot = match sdr_image {
-                        Some(image) => {
-                            assert!(pass.record_sdr(&mut rec, extent), "full HDR's SDR image");
-                            image
-                        }
-                        None => {
-                            pass.record_merge(&mut rec, extent);
-                            scene
-                        }
+                    let shot = if let Some(image) = sdr_image {
+                        assert!(pass.record_sdr(&mut rec, extent), "full HDR's SDR image");
+                        image
+                    } else {
+                        pass.record_merge(&mut rec, extent);
+                        scene
                     };
                     rec.barrier(&Barriers {
                         images: &[ImageBarrier::whole(
@@ -1916,7 +1928,13 @@ fn the_frame_statistics_count_the_scene_image() {
                 )],
                 ..Barriers::default()
             });
-            stats.record(&mut rec, &frame, scene, extent, paper_white as f32);
+            stats.record(
+                &mut rec,
+                &frame,
+                scene,
+                extent,
+                paper_white.nearest_as::<f32>(),
+            );
             let recorded = rec.finish().expect("finish");
             frame.submit(&queue, [recorded], &[], &[]).expect("submit");
         }
@@ -2036,8 +2054,8 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
     for y in 0..32 {
         for z in 0..16 {
             for x in 0..16 {
-                light.set_layer(false, x, base + y, z, ((x + y) % 16) as u8);
-                light.set_layer(true, x, base + y, z, ((z + 3 * y) % 16) as u8);
+                light.set_layer(false, x, base + y, z, ((x + y) % 16).wrapping_as::<u8>());
+                light.set_layer(true, x, base + y, z, ((z + 3 * y) % 16).wrapping_as::<u8>());
             }
         }
     }
@@ -2149,7 +2167,7 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
         {
             *word = value.to_bits();
         }
-        push[8] = quads.len() as u32;
+        push[8] = quads.len().wrapping_as::<u32>();
 
         let frame = frames.begin().expect("frame");
         let mut rec = frame.record().expect("record");
@@ -2162,7 +2180,7 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
             &[],
         );
         rec.push_constants(pipeline_layout, vk::ShaderStageFlags::COMPUTE, 0, &push);
-        rec.dispatch((expected.len() as u32).div_ceil(64), 1, 1);
+        rec.dispatch((expected.len().wrapping_as::<u32>()).div_ceil(64), 1, 1);
         rec.barrier(&Barriers {
             memory: &[MemoryBarrier {
                 src: Scope::new(
@@ -2369,7 +2387,7 @@ fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::Compil
     let progress = melon_shaderpack::load::Progress::default();
     let compiled = melon_shaderpack::load::compile(
         &pack,
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &crate::pack::prelude::geometry(),
         &progress,
     )
@@ -2501,8 +2519,8 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
                     &[vk::Viewport {
                         x: 0.0,
                         y: 0.0,
-                        width: width as f32,
-                        height: height as f32,
+                        width: width.nearest_as::<f32>(),
+                        height: height.nearest_as::<f32>(),
                         min_depth: 0.0,
                         max_depth: 1.0,
                     }],
@@ -2550,12 +2568,12 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
         for row in [0, 1, height / 2, height - 1] {
             let p = pixels.get_pixel(width / 2, row).0;
             // The composed image's top row is GL's last.
-            let gl_row = (height - 1 - row) as f32;
-            let v = (gl_row + 0.5) / height as f32;
+            let gl_row = (height - 1 - row).nearest_as::<f32>();
+            let v = (gl_row + 0.5) / height.nearest_as::<f32>();
             near(p[0], v, "the texture coordinate", row);
             near(
                 p[1],
-                (v + 0.5) * 0.5,
+                f32::midpoint(v, 0.5),
                 "gl_FragCoord with the mips' average",
                 row,
             );
@@ -2594,7 +2612,7 @@ fn the_local_test_pack_runs_its_passes() {
     let progress = melon_shaderpack::load::Progress::default();
     let compiled = melon_shaderpack::load::compile(
         &pack,
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &crate::pack::prelude::geometry(),
         &progress,
     )
@@ -2712,7 +2730,7 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         ],
     );
     let (width, height) = (64u32, 48u32);
-    let aspect = width as f32 / height as f32;
+    let aspect = width.nearest_as::<f32>() / height.nearest_as::<f32>();
     let _serial = serial();
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
@@ -2837,8 +2855,8 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
                 &[vk::Viewport {
                     x: 0.0,
                     y: 0.0,
-                    width: width as f32,
-                    height: height as f32,
+                    width: width.nearest_as::<f32>(),
+                    height: height.nearest_as::<f32>(),
                     min_depth: 0.0,
                     max_depth: 1.0,
                 }],
@@ -2940,17 +2958,22 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
             let clip = view_proj * glam::Vec4::new(x, y, -2.0, 1.0);
             let ndc = clip.truncate() / clip.w;
             (
-                (ndc.x + 1.0) * 0.5 * width as f32,
-                (ndc.y + 1.0) * 0.5 * height as f32,
+                f32::midpoint(ndc.x, 1.0) * width.nearest_as::<f32>(),
+                f32::midpoint(ndc.y, 1.0) * height.nearest_as::<f32>(),
             )
         };
         let (_, top) = on_screen(0.0, 1.0);
         let (_, bottom) = on_screen(0.0, 0.0);
         assert!(top < bottom, "Melon's projection: y up is a smaller row");
-        let inside = pixels.get_pixel(width / 2, ((top + bottom) / 2.0) as u32).0;
+        let inside = pixels
+            .get_pixel(width / 2, f32::midpoint(top, bottom).saturating_as::<u32>())
+            .0;
         assert_eq!(inside, [255, 0, 0, 255], "the quad, its front kept");
         let below = pixels
-            .get_pixel(width / 2, (bottom as u32 + 3).min(height - 1))
+            .get_pixel(
+                width / 2,
+                (bottom.saturating_as::<u32>() + 3).min(height - 1),
+            )
             .0;
         assert_eq!(below, [0, 0, 255, 255], "gcolor's clear, the fog's");
 
@@ -3106,7 +3129,7 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         ],
     );
     let (width, height) = (64u32, 48u32);
-    let aspect = width as f32 / height as f32;
+    let aspect = width.nearest_as::<f32>() / height.nearest_as::<f32>();
     let _serial = serial();
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
@@ -3222,8 +3245,8 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
                 &[vk::Viewport {
                     x: 0.0,
                     y: 0.0,
-                    width: width as f32,
-                    height: height as f32,
+                    width: width.nearest_as::<f32>(),
+                    height: height.nearest_as::<f32>(),
                     min_depth: 0.0,
                     max_depth: 1.0,
                 }],
@@ -3329,17 +3352,22 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
             let clip = view_proj * glam::Vec4::new(x, y, -2.0, 1.0);
             let ndc = clip.truncate() / clip.w;
             (
-                (ndc.x + 1.0) * 0.5 * width as f32,
-                (ndc.y + 1.0) * 0.5 * height as f32,
+                f32::midpoint(ndc.x, 1.0) * width.nearest_as::<f32>(),
+                f32::midpoint(ndc.y, 1.0) * height.nearest_as::<f32>(),
             )
         };
         let (_, top) = on_screen(0.0, 1.0);
         let (_, bottom) = on_screen(0.0, 0.0);
         assert!(top < bottom, "Melon's projection: y up is a smaller row");
-        let inside = pixels.get_pixel(width / 2, ((top + bottom) / 2.0) as u32).0;
+        let inside = pixels
+            .get_pixel(width / 2, f32::midpoint(top, bottom).saturating_as::<u32>())
+            .0;
         assert_eq!(inside, [255, 0, 0, 255], "the particle, its front kept");
         let below = pixels
-            .get_pixel(width / 2, (bottom as u32 + 3).min(height - 1))
+            .get_pixel(
+                width / 2,
+                (bottom.saturating_as::<u32>() + 3).min(height - 1),
+            )
             .0;
         assert_eq!(below, [0, 0, 255, 255], "gcolor's clear, the fog's");
 

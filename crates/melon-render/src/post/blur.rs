@@ -11,6 +11,7 @@ use majestix_vk::{
     Target, ViewDesc, Write,
 };
 use melon_base::gfx::quad::DrawCall;
+use miraculix::cast::Cast;
 
 /// What blurring needs besides the swapchain.
 pub(crate) struct Blur {
@@ -303,8 +304,8 @@ impl Renderer {
             layer_count: 1,
         };
         let corner = |e: vk::Extent2D| vk::Offset3D {
-            x: e.width as i32,
-            y: e.height as i32,
+            x: e.width.wrapping_as::<i32>(),
+            y: e.height.wrapping_as::<i32>(),
             z: 1,
         };
         if halved {
@@ -357,8 +358,8 @@ impl Renderer {
         let viewport = |extent: vk::Extent2D| vk::Viewport {
             x: 0.0,
             y: 0.0,
-            width: extent.width as f32,
-            height: extent.height as f32,
+            width: extent.width.nearest_as::<f32>(),
+            height: extent.height.nearest_as::<f32>(),
             min_depth: 0.0,
             max_depth: 1.0,
         };
@@ -375,7 +376,7 @@ impl Renderer {
                 &[targets.copy_set],
                 &[],
             );
-            let push = [1.0 / size.width as f32, 0.0, radius, 0.0];
+            let push = [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
             pass.push_constants(own.layout, vk::ShaderStageFlags::FRAGMENT, 0, &push);
             pass.draw(3, 1, 0, 0);
         }
@@ -392,7 +393,7 @@ impl Renderer {
 
         // The y axis, straight into the swapchain in the frame's own pass.
         let vertical = &self.blur.vertical;
-        let push = [0.0, 1.0 / size.height as f32, radius, 0.0];
+        let push = [0.0, 1.0 / size.height.nearest_as::<f32>(), radius, 0.0];
         // The label opened outside the pass closes outside it.
         self.gpu_timer.close_pass(scene_pass.recording());
         let start = melon_base::gfx::vk_util::PassStart::Overwrite;

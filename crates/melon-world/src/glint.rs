@@ -22,6 +22,7 @@ pub const ITEM_SPRITE_SCALE: f32 = ITEM_SCALE * SPRITE_ATLAS_SPAN;
 pub const ENTITY_SPRITE_SCALE: f32 = ENTITY_SCALE * SPRITE_ATLAS_SPAN;
 
 /// `ItemStack.hasFoil`.
+#[must_use]
 pub fn has_foil(stack: &ItemStack) -> bool {
     if stack.is_empty() {
         return false;
@@ -38,11 +39,13 @@ pub fn has_foil(stack: &ItemStack) -> bool {
 }
 
 /// `Util.getMillis() * glintSpeed * 8` from process start, speed 1.
+#[must_use]
 pub fn millis() -> f32 {
     melon_base::gfx::gui_uniforms::glint_millis()
 }
 
 /// `TextureTransform.setupGlintTexturing` on a model's UV.
+#[must_use]
 pub fn uv(uv: Vec2, scale: f32, millis: f32) -> Vec2 {
     GlintUv::new(scale, millis).at(uv)
 }
@@ -57,6 +60,7 @@ pub struct GlintUv {
 }
 
 impl GlintUv {
+    #[must_use]
     pub fn new(scale: f32, millis: f32) -> Self {
         let o0 = millis.rem_euclid(110_000.0) / 110_000.0;
         let o1 = millis.rem_euclid(30_000.0) / 30_000.0;
@@ -69,6 +73,7 @@ impl GlintUv {
         }
     }
 
+    #[must_use]
     pub fn at(&self, uv: Vec2) -> Vec2 {
         let p = uv * self.scale;
         Vec2::new(
@@ -79,6 +84,7 @@ impl GlintUv {
 }
 
 /// A wrapping sample of `texture` at `uv`.
+#[must_use]
 pub fn sample(texture: &image::RgbaImage, uv: Vec2) -> image::Rgba<u8> {
     let w = texture.width().wrapping_as::<i32>();
     let h = texture.height().wrapping_as::<i32>();

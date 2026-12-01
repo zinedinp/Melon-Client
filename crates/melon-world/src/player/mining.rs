@@ -38,6 +38,7 @@ impl MiningEffects {
     }
 
     /// `LivingEntity.getModifiedSwingDuration`.
+    #[must_use]
     pub fn swing_duration(self, duration: i32) -> i32 {
         if let Some(amplifier) = self.dig_speed() {
             duration - (1 + amplifier)
@@ -64,6 +65,7 @@ pub struct Miner<'a> {
     pub on_ground: bool,
 }
 
+#[must_use]
 pub fn enchantment_level(stack: &ItemStack, name: &str) -> i32 {
     stack
         .get_data_component::<EnchantmentsImpl>()
@@ -108,6 +110,7 @@ impl Miner<'_> {
     }
 
     /// `BlockBehaviour.getDestroyProgress`.
+    #[must_use]
     pub fn destroy_progress(&self, state: u16) -> f32 {
         let Some(id) = BlockStateId::new(state) else {
             return 0.0;
@@ -132,6 +135,7 @@ impl Miner<'_> {
 }
 
 /// `Item.canDestroyBlock` in creative.
+#[must_use]
 pub fn breaks_blocks_in_creative(held: &ItemStack) -> bool {
     held.get_data_component::<ToolImpl>()
         .is_none_or(|tool| tool.can_destroy_blocks_in_creative)

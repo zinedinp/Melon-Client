@@ -317,12 +317,7 @@ fn read_paletted(
     if bits_per_entry > GLOBAL_MAX_BITS {
         bail!("{bits_per_entry} bits per global palette entry");
     }
-    read_packed_indices(
-        r,
-        out,
-        bits_per_entry,
-        miraculix::cast::Cast::wrapping_as::<u16>,
-    )?;
+    read_packed_indices(r, out, bits_per_entry, Cast::wrapping_as::<u16>)?;
     Ok(true)
 }
 

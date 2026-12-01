@@ -215,7 +215,7 @@ impl CommandTree {
         for _ in 0..count {
             let flags = r.u8()?;
             let children = (0..r.var_int_array_count()?)
-                .map(|_| r.var_int().map(miraculix::cast::Cast::wrapping_as::<usize>))
+                .map(|_| r.var_int().map(Cast::wrapping_as::<usize>))
                 .collect::<Result<Vec<_>>>()?;
             let redirect = if flags & HAS_REDIRECT != 0 {
                 Some((r.var_int()?).wrapping_as::<usize>())

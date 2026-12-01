@@ -11,9 +11,10 @@ use melon_assets::i18n::languages::Language;
 use melon_net::ClientInfo;
 use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config, PresentMode};
+use miraculix::cast::Cast;
 
 impl RunningState {
-    /// Puts VSync and fullscreen as the options say.
+    /// Puts `VSync` and fullscreen as the options say.
     pub(super) fn apply_display_options(&mut self) {
         let requested = match self.env.config.present_mode {
             PresentMode::Auto => None,
@@ -98,7 +99,7 @@ impl RunningState {
                 .into_iter()
                 .find(|&s| config.sound_volumes.get(s) != old.sound_volumes.get(s))
         {
-            let volume = config.sound_volumes.get(source) as f32;
+            let volume = config.sound_volumes.get(source).nearest_as::<f32>();
             self.sound_preview.preview(&self.env.audio, source, volume);
         }
         if config.speaker_layout != old.speaker_layout {
@@ -179,7 +180,7 @@ impl RunningState {
 /// Full HDR's light groups, percent to factors.
 #[cfg(feature = "hdr")]
 fn light_gains(groups: &melon_settings::options::LightGroups) -> melon_render::LightGains {
-    let factor = |percent: u32| percent as f32 / 100.0;
+    let factor = |percent: u32| percent.nearest_as::<f32>() / 100.0;
     melon_render::LightGains {
         sky: factor(groups.sky),
         celestial: factor(groups.celestial),

@@ -103,6 +103,7 @@ impl Packed {
 impl Section {
     /// Index into the section for section-relative `0..16` coordinates.
     #[inline]
+    #[must_use]
     pub const fn index(x: usize, y: usize, z: usize) -> usize {
         y * 256 + z * 16 + x
     }
@@ -118,11 +119,13 @@ impl Section {
     }
 
     /// All air.
+    #[must_use]
     pub const fn empty() -> Self {
         Self::filled(0)
     }
 
     /// Every block `id`.
+    #[must_use]
     pub const fn filled(id: u16) -> Self {
         Self {
             store: Store::Uniform(id),
@@ -131,6 +134,7 @@ impl Section {
 
     /// Narrows `blocks` (index order, see [`Section::index`]) to the smallest store that holds
     /// them.
+    #[must_use]
     pub fn from_array(blocks: &[u16; BLOCKS_PER_SECTION]) -> Self {
         let first = blocks[0];
         if blocks.iter().all(|&id| id == first) {
@@ -189,6 +193,7 @@ impl Section {
 
     /// The block state at `index`.
     #[inline]
+    #[must_use]
     pub fn get(&self, index: usize) -> u16 {
         match &self.store {
             Store::Uniform(id) => *id,
@@ -227,6 +232,7 @@ impl Section {
 
     /// The 16 blocks along x of row `row` (`y*16 + z`).
     #[inline]
+    #[must_use]
     pub fn row(&self, row: usize) -> [u16; 16] {
         let start = row * 16;
         match &self.store {
@@ -249,6 +255,7 @@ impl Section {
     }
 
     /// The one state of a section that holds only one.
+    #[must_use]
     pub fn uniform(&self) -> Option<u16> {
         match self.store {
             Store::Uniform(id) => Some(id),
@@ -258,6 +265,7 @@ impl Section {
 
     /// Bits a block of a packed section (1, 2, 4 or 8); `None` for one
     /// state throughout or a flat section.
+    #[must_use]
     pub fn packed_bits(&self) -> Option<u8> {
         match &self.store {
             Store::Packed(packed) => Some(packed.bits),
@@ -266,6 +274,7 @@ impl Section {
     }
 
     /// Plain air throughout. May say no for a section edited back to air.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.uniform() == Some(0)
     }
@@ -325,6 +334,7 @@ impl Section {
     }
 
     /// The blocks as a flat array.
+    #[must_use]
     pub fn to_array(&self) -> Box<[u16; BLOCKS_PER_SECTION]> {
         match &self.store {
             Store::Uniform(id) => Box::new([*id; BLOCKS_PER_SECTION]),
@@ -334,6 +344,7 @@ impl Section {
     }
 
     /// Bytes this section holds on the heap.
+    #[must_use]
     pub fn heap_bytes(&self) -> usize {
         match &self.store {
             Store::Uniform(_) => 0,
@@ -382,7 +393,7 @@ mod tests {
     fn sample(states: u16) -> Box<[u16; BLOCKS_PER_SECTION]> {
         let mut blocks = Box::new([0u16; BLOCKS_PER_SECTION]);
         for (i, b) in blocks.iter_mut().enumerate() {
-            *b = (i as u16 * 7 + i as u16 / 13) % states * 3;
+            *b = (i.wrapping_as::<u16>() * 7 + i.wrapping_as::<u16>() / 13) % states * 3;
         }
         blocks
     }
@@ -431,7 +442,7 @@ mod tests {
         let mut model = [0u16; BLOCKS_PER_SECTION];
         for n in 0..300usize {
             let i = n * 13 % BLOCKS_PER_SECTION;
-            let id = 1000 + n as u16;
+            let id = 1000 + n.wrapping_as::<u16>();
             s.set(i, id);
             model[i] = id;
         }
@@ -441,9 +452,9 @@ mod tests {
         let mut model = [0u16; BLOCKS_PER_SECTION];
         for n in 1..=40usize {
             let i = n * 101 % BLOCKS_PER_SECTION;
-            s.set(i, n as u16);
-            model[i] = n as u16;
-            assert_eq!(s.get(i), n as u16);
+            s.set(i, n.wrapping_as::<u16>());
+            model[i] = n.wrapping_as::<u16>();
+            assert_eq!(s.get(i), n.wrapping_as::<u16>());
         }
         assert!(s.iter().eq(model.iter().copied()));
         assert_eq!(s.row(0), std::array::from_fn(|x| model[x]));

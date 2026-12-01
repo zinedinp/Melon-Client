@@ -73,6 +73,7 @@ fn weathering_index(weathering: i32) -> usize {
         .unwrap_or(0)
 }
 
+#[must_use]
 pub fn texture(weathering: i32) -> &'static str {
     BODY[weathering_index(weathering)]
 }
@@ -81,6 +82,7 @@ pub(crate) fn eyes_texture(weathering: i32) -> &'static str {
     EYES[weathering_index(weathering)]
 }
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.pose = Pose::offset(0.0, 24.0, 0.0);
@@ -136,6 +138,7 @@ pub struct CopperGolemParts {
 }
 
 impl CopperGolemParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

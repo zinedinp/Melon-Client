@@ -63,6 +63,7 @@ impl Moves {
     };
 
     /// Row `index` of `len`, in a list whose rows move.
+    #[must_use]
     pub fn of(index: usize, len: usize) -> Self {
         Self {
             up: index > 0,
@@ -72,6 +73,7 @@ impl Moves {
 }
 
 /// The zone under the mouse at `(x, y)` for an icon at `icon`'s corner.
+#[must_use]
 pub fn zone(icon: Rect, (x, y): (f32, f32), layout: Layout, moves: Moves) -> Option<Zone> {
     let (rel_x, rel_y) = ((x - icon.x).floor(), (y - icon.y).floor());
     let half = SIZE / 2.0;

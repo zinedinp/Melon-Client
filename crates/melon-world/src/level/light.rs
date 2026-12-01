@@ -161,6 +161,7 @@ mod tests {
     use super::*;
     use crate::chunk::{Chunk, ChunkLight, Section};
     use crate::dimension::Height;
+    use miraculix::cast::Cast;
 
     const STONE: u16 = 1;
 
@@ -176,7 +177,7 @@ mod tests {
                     for z in 0..16 {
                         for x in 0..16 {
                             if (min_y..64).contains(&y) {
-                                let s = ((y - min_y) / 16) as usize;
+                                let s = ((y - min_y) / 16).wrapping_as::<usize>();
                                 sections[s].set(Section::index_of_block(x, y, z), STONE);
                             } else {
                                 light.set_layer(true, x, y, z, 15);

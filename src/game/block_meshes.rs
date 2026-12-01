@@ -6,6 +6,7 @@ use melon_render::{MeshId, Renderer};
 use melon_world::block_models::BlockModels;
 use melon_world::block_tint::TintKind;
 use melon_world::mesh::WorldVertex;
+use miraculix::cast::Cast;
 
 /// What one block state draws as: its tint, and a mesh per colour of it.
 struct Entry {
@@ -52,7 +53,7 @@ pub(super) fn vertices(models: &BlockModels, state: u16, rgb: [u8; 3]) -> Vec<Wo
 }
 
 fn mul(a: u8, b: u8) -> u8 {
-    ((u16::from(a) * u16::from(b) + 127) / 255) as u8
+    ((u16::from(a) * u16::from(b) + 127) / 255).wrapping_as::<u8>()
 }
 
 impl BlockMeshes {
@@ -138,7 +139,10 @@ mod tests {
             );
             assert_eq!(v.light, WorldVertex::SENTINEL_LIGHT);
         }
-        assert!(super::vertices(&models, 0, [255; 3]).is_empty());
+        assert_eq!(
+            super::vertices(&models, 0, [255; 3]),
+            [] as [melon_world::mesh::WorldVertex; 0]
+        );
     }
 }
 

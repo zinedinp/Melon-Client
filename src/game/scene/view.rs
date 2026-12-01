@@ -14,6 +14,7 @@ use melon_shaderpack::ir::Switch;
 use melon_shaderpack::ir::Switches;
 use melon_world::fog::FogType;
 use melon_world::lightmap::LightmapParams;
+use miraculix::cast::Cast;
 
 /// `Camera.calculateHudFov`'s start: the hand's own field of view.
 const HAND_FOV: f32 = 70.0;
@@ -68,7 +69,7 @@ impl InWorld {
             self.fov_with_effects(f32::from(config.fov), partial),
             camera::far_plane(config.render_distance),
         );
-        camera.bob = self.hurt_bob(config.damage_tilt_strength as f32, partial);
+        camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
         if config.toggles.on(Toggle::BobView) {
             camera.bob *= self.player.view_bob();
         }
@@ -86,7 +87,7 @@ impl InWorld {
                 fov = camera::dying_fov(fov, death_time);
             }
             if in_fluid {
-                let scale = config.fov_effect_scale as f32;
+                let scale = config.fov_effect_scale.nearest_as::<f32>();
                 fov *= 1.0 + (0.857_142_87 - 1.0) * scale;
             }
             fov

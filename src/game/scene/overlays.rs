@@ -5,6 +5,7 @@ use crate::game::InWorld;
 use crate::game::camera::Camera;
 use crate::game::world_resources::WorldResources;
 use melon_render::{EntityDraw, LineDraw, Renderer};
+use miraculix::cast::Cast;
 
 /// What the overlay layer draws from.
 pub(in crate::game) struct OverlayInput<'a> {
@@ -41,7 +42,7 @@ impl InWorld {
                 input.high_contrast,
             ),
             // `Window.getAppropriateLineWidth`.
-            (width as f32 / 1920.0 * 2.5).max(2.5),
+            (width.nearest_as::<f32>() / 1920.0 * 2.5).max(2.5),
             &mut lines,
         );
         self.draw_debug_view(renderer, input, out, &mut lines);

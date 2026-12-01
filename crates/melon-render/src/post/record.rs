@@ -6,6 +6,7 @@ use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recordin
 use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
 use crate::post::blur::COLOR;
 use crate::{Renderer, SceneFrame};
+use miraculix::cast::Cast;
 
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
@@ -72,11 +73,11 @@ impl Renderer {
         }
         // Occlusion culling reads the depth buffer too.
         let wanted = self.post.is_active() || self.cull.occlusion.is_some();
-        let result = if wanted != self.swapchain.depth_sampled {
+        let result = if wanted == self.swapchain.depth_sampled {
+            self.resize_post()
+        } else {
             self.swapchain.depth_sampled = wanted;
             self.rebuild_targets_now()
-        } else {
-            self.resize_post()
         };
         if let Err(e) = result {
             melon_base::warn!("Post effects: {e:#}");
@@ -279,8 +280,8 @@ impl Renderer {
                     &[vk::Viewport {
                         x: 0.0,
                         y: 0.0,
-                        width: extent.width as f32,
-                        height: extent.height as f32,
+                        width: extent.width.nearest_as::<f32>(),
+                        height: extent.height.nearest_as::<f32>(),
                         min_depth: 0.0,
                         max_depth: 1.0,
                     }],
@@ -514,7 +515,7 @@ impl Renderer {
             let end = mesh.count / 4;
             while quad < end {
                 let n = (end - quad).min(mesh_arena::QUADS_PER_DRAW);
-                ip.draw_indexed(n * 6, 1, 0, (base + quad * 4) as i32, 0);
+                ip.draw_indexed(n * 6, 1, 0, (base + quad * 4).wrapping_as::<i32>(), 0);
                 quad += n;
             }
         }

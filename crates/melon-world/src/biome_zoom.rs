@@ -33,6 +33,7 @@ pub(crate) fn corner_fiddle(seed: i64, [x, y, z]: [i32; 3]) -> [f64; 3] {
 }
 
 /// The cell, in quart coordinates, block `(x, y, z)` takes its biome from.
+#[must_use]
 pub fn cell(seed: i64, x: i32, y: i32, z: i32) -> [i32; 3] {
     cell_with(x, y, z, |corner| corner_fiddle(seed, corner))
 }
@@ -50,12 +51,14 @@ pub(crate) fn cell_with(
 
 /// The cell `getBiome` looks from for block `(x, y, z)`.
 #[inline]
+#[must_use]
 pub fn parent(x: i32, y: i32, z: i32) -> [i32; 3] {
     [(x - 2) >> 2, (y - 2) >> 2, (z - 2) >> 2]
 }
 
 /// Corner `i` (`0..8`, bit 4 for x, 2 for y, 1 for z) of `parent`.
 #[inline]
+#[must_use]
 pub fn corner(parent: [i32; 3], i: usize) -> [i32; 3] {
     [
         parent[0] + i32::from(i & 4 != 0),

@@ -1,7 +1,8 @@
 //! Reading `font/*.json`.
 
 use super::unihex::{Lazy, SizeOverride};
-use super::*;
+use super::{Assets, Context, Glyph, GlyphKind, GlyphMap, HashMap, RgbaImage};
+use miraculix::cast::Cast;
 
 /// How deep `reference` providers may nest, so a pack whose fonts refer to each other can't
 /// loop.
@@ -136,19 +137,18 @@ fn load_unihex(assets: &Assets, provider: &serde_json::Value) -> anyhow::Result<
     let overrides: Vec<SizeOverride> = provider
         .get("size_overrides")
         .and_then(|v| v.as_array())
-        .map(|list| {
+        .map_or_default(|list| {
             list.iter()
                 .filter_map(|o| {
                     Some(SizeOverride {
                         from: char_of(o.get("from"))?,
                         to: char_of(o.get("to"))?,
-                        left: o.get("left")?.as_i64()? as i32,
-                        right: o.get("right")?.as_i64()? as i32,
+                        left: (o.get("left")?.as_i64()?).wrapping_as::<i32>(),
+                        right: (o.get("right")?.as_i64()?).wrapping_as::<i32>(),
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Ok(Lazy::new(
         assets.root().to_path_buf(),
         file.to_owned(),
@@ -167,8 +167,16 @@ pub(super) fn load_bitmap(
         .get("file")
         .and_then(|v| v.as_str())
         .context("bitmap-Provider ohne 'file'")?;
-    let height = provider.get("height").and_then(|v| v.as_i64()).unwrap_or(8) as i32;
-    let ascent = provider.get("ascent").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    let height = (provider
+        .get("height")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(8))
+    .wrapping_as::<i32>();
+    let ascent = (provider
+        .get("ascent")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0))
+    .wrapping_as::<i32>();
     let rows: Vec<String> = provider
         .get("chars")
         .cloned()
@@ -176,45 +184,54 @@ pub(super) fn load_bitmap(
         .transpose()?
         .unwrap_or_default();
 
-    let cols = rows.first().map(|r| r.chars().count()).unwrap_or(0);
+    let cols = rows.first().map_or(0, |r| r.chars().count());
     let rows_count = rows.len();
     if cols == 0 || rows_count == 0 {
         return Ok(());
     }
 
-    let page_index = match page_index_by_path.get(file) {
-        Some(&idx) => idx,
-        None => {
-            let img = assets
-                .image(file)
-                .with_context(|| format!("could not load font texture: {file}"))?;
-            let idx = pages.len();
-            pages.push(img);
-            page_index_by_path.insert(file.to_owned(), idx);
-            idx
-        }
+    let page_index = if let Some(&idx) = page_index_by_path.get(file) {
+        idx
+    } else {
+        let img = assets
+            .image(file)
+            .with_context(|| format!("could not load font texture: {file}"))?;
+        let idx = pages.len();
+        pages.push(img);
+        page_index_by_path.insert(file.to_owned(), idx);
+        idx
     };
 
     let img = &pages[page_index];
     let (img_w, img_h) = (img.width(), img.height());
-    let glyph_w = img_w / cols as u32;
-    let glyph_h = img_h / rows_count as u32;
+    let glyph_w = img_w / cols.wrapping_as::<u32>();
+    let glyph_h = img_h / rows_count.wrapping_as::<u32>();
     if glyph_w == 0 || glyph_h == 0 {
         return Ok(());
     }
-    let pixel_scale = height as f32 / glyph_h as f32;
+    let pixel_scale = height.nearest_as::<f32>() / glyph_h.nearest_as::<f32>();
 
     for (row_i, row) in rows.iter().enumerate() {
         for (col_i, ch) in row.chars().enumerate() {
             if ch == '\u{0}' || glyphs.contains_key(&ch) {
                 continue;
             }
-            let actual_w = actual_glyph_width(img, glyph_w, glyph_h, col_i as u32, row_i as u32);
-            let advance = ((0.5 + actual_w as f32 * pixel_scale) as i32 + 1) as f32;
-            let u0 = (col_i as u32 * glyph_w) as f32 / img_w as f32;
-            let v0 = (row_i as u32 * glyph_h) as f32 / img_h as f32;
-            let u1 = u0 + glyph_w as f32 / img_w as f32;
-            let v1 = v0 + glyph_h as f32 / img_h as f32;
+            let actual_w = actual_glyph_width(
+                img,
+                glyph_w,
+                glyph_h,
+                col_i.wrapping_as::<u32>(),
+                row_i.wrapping_as::<u32>(),
+            );
+            let advance = ((0.5 + actual_w.nearest_as::<f32>() * pixel_scale)
+                .saturating_as::<i32>()
+                + 1) as f32;
+            let u0 = (col_i.wrapping_as::<u32>() * glyph_w).nearest_as::<f32>()
+                / img_w.nearest_as::<f32>();
+            let v0 = (row_i.wrapping_as::<u32>() * glyph_h).nearest_as::<f32>()
+                / img_h.nearest_as::<f32>();
+            let u1 = u0 + glyph_w.nearest_as::<f32>() / img_w.nearest_as::<f32>();
+            let v1 = v0 + glyph_h.nearest_as::<f32>() / img_h.nearest_as::<f32>();
             glyphs.insert(
                 ch,
                 Glyph::new(
@@ -224,8 +241,8 @@ pub(super) fn load_bitmap(
                         v0,
                         u1,
                         v1,
-                        width: glyph_w as f32 * pixel_scale,
-                        height: height as f32,
+                        width: glyph_w.nearest_as::<f32>() * pixel_scale,
+                        height: height.nearest_as::<f32>(),
                         ascent,
                     },
                     advance,
@@ -267,7 +284,7 @@ pub(super) fn load_space(provider: &serde_json::Value, glyphs: &mut GlyphMap) {
         if glyphs.contains_key(&ch) {
             continue;
         }
-        let advance = value.as_f64().unwrap_or(0.0) as f32;
+        let advance = value.as_f64().unwrap_or(0.0).nearest_as::<f32>();
         glyphs.insert(ch, Glyph::new(GlyphKind::Space, advance));
     }
 }

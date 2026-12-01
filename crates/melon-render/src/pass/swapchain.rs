@@ -233,7 +233,7 @@ impl Renderer {
         }
     }
 
-    /// VSync and, when `requested` is set, the present mode by name; the
+    /// `VSync` and, when `requested` is set, the present mode by name; the
     /// next frame makes the swapchain with them.
     pub fn set_present(
         &mut self,

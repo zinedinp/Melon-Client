@@ -8,11 +8,12 @@ use melon_world::level::Level;
 use melon_world::mesh::LineSegment;
 use melon_world::physics::Aabb;
 use melon_world::pick::{self, BlockHit};
+use miraculix::cast::Cast;
 
 /// `ARGB.black(102)`.
 const COLOR: [f32; 4] = [0.0, 0.0, 0.0, 102.0 / 255.0];
 /// The high contrast outline's `0xFF57FFE1`, over a black one this wide.
-const HIGH_CONTRAST: [f32; 4] = [0x57 as f32 / 255.0, 1.0, 0xE1 as f32 / 255.0, 1.0];
+const HIGH_CONTRAST: [f32; 4] = melon_core::math::argb(0xFF57_FFE1);
 const HIGH_CONTRAST_UNDER_WIDTH: f32 = 7.0;
 /// How far from an edge its corners are looked at, to tell a real edge
 /// from a seam between two boxes.
@@ -65,7 +66,7 @@ impl BlockOutline {
         let key = Key {
             pos: hit.pos,
             state,
-            width: (line_width * 16.0).round() as u32,
+            width: (line_width * 16.0).round().saturating_as::<u32>(),
             high_contrast,
         };
         if self.key != Some(key) {

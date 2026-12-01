@@ -15,6 +15,7 @@ use melon_base::gfx::quad::DrawList;
 use melon_render::Renderer;
 use melon_world::game_mode::{GameMode, LocalGameMode};
 use melon_world::inventory::Inventory;
+use miraculix::cast::Cast;
 
 /// `GameModeIcon.values().length * 31 - 5`.
 const ALL_SLOTS_WIDTH: f32 = 119.0;
@@ -55,6 +56,7 @@ impl SwitcherTextures {
 }
 
 /// The icon item of a mode (`GameModeIcon.renderStack`).
+#[must_use]
 pub fn icon(mode: GameMode) -> ItemStack {
     let item = match mode {
         GameMode::Creative => &Item::GRASS_BLOCK,
@@ -74,6 +76,7 @@ pub struct GameModeSwitcher {
 
 impl GameModeSwitcher {
     /// `getDefaultSelected`.
+    #[must_use]
     pub fn new(mode: LocalGameMode) -> Self {
         let hovered = mode
             .previous
@@ -99,7 +102,8 @@ impl GameModeSwitcher {
     fn slot_origin(i: usize, size: (f32, f32)) -> (f32, f32) {
         let (w, h) = size;
         (
-            (w / 2.0).floor() - (ALL_SLOTS_WIDTH / 2.0).floor() + i as f32 * SLOT_STRIDE,
+            (w / 2.0).floor() - (ALL_SLOTS_WIDTH / 2.0).floor()
+                + i.nearest_as::<f32>() * SLOT_STRIDE,
             (h / 2.0).floor() - 31.0,
         )
     }

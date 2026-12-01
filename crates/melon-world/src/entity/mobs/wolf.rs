@@ -13,6 +13,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `WOLF_ARMOR`: the adult grown by 0.2.
+#[must_use]
 pub fn armor() -> LayerDefinition {
     adult_grown(0.2)
 }
@@ -62,6 +63,7 @@ fn adult_grown(g: f32) -> LayerDefinition {
 }
 
 /// `BabyWolfModel.createBodyLayer`, with vanilla's rounded angles.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
@@ -129,6 +131,7 @@ pub struct WolfParts {
 }
 
 impl WolfParts {
+    #[must_use]
     pub fn find(model: &Model, baby: bool) -> Self {
         let head = model.part("head");
         let tail = model.part("tail");

@@ -4,6 +4,7 @@ use glam::DVec3;
 
 use crate::game::{InWorld, melon_yaw, minecraft_yaw};
 use melon_net::Teleport;
+use miraculix::cast::Cast;
 
 impl InWorld {
     /// `handleMovePlayer`, with its relative flags for position, rotation
@@ -52,12 +53,16 @@ impl InWorld {
                 let now = self.clocks.game_time();
                 let last =
                     crate::game::tick::LAST_HOLD.swap(now, std::sync::atomic::Ordering::Relaxed);
-                if rel & 0x7 == 0 && (now - last).abs() > 100 {
+                if rel.trailing_zeros() >= 3 && (now - last).abs() > 100 {
                     crate::game::tick::HOLD_TRACE_UNTIL
                         .store(now + 30, std::sync::atomic::Ordering::Relaxed);
                     let level = &self.level;
                     melon_core::probe::note("hold", format!("{now}"), || {
-                        let (bx, by, bz) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
+                        let (bx, by, bz) = (
+                            x.floor().saturating_as::<i32>(),
+                            y.floor().saturating_as::<i32>(),
+                            z.floor().saturating_as::<i32>(),
+                        );
                         let mut cells = String::new();
                         for dy in (-1..=3).rev() {
                             for dz in -1..=1 {

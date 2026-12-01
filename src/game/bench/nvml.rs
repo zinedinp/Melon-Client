@@ -8,6 +8,7 @@
 //! says *that* the GPU was busy, not how fully: one warp running counts the
 //! same as all of them. NVML needs no profiling rights.
 
+use miraculix::cast::Cast;
 use std::ffi::{CStr, c_char, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -102,17 +103,21 @@ impl Nvml {
                     unsafe extern "C" fn(DeviceHandle, *mut c_char, c_uint) -> Status,
                 > = library.get(b"nvmlDeviceGetName").ok()?;
                 let mut devices = 0;
-                if count(&mut devices) != 0 || devices == 0 {
+                if count(&raw mut devices) != 0 || devices == 0 {
                     return None;
                 }
                 let mut chosen = None;
                 for index in 0..devices {
                     let mut device = std::ptr::null_mut();
-                    if by_index(index, &mut device) != 0 {
+                    if by_index(index, &raw mut device) != 0 {
                         continue;
                     }
                     let mut name = [0 as c_char; 96];
-                    let got = name_of(device, name.as_mut_ptr(), name.len() as c_uint) == 0;
+                    let got = name_of(
+                        device,
+                        name.as_mut_ptr(),
+                        name.len().wrapping_as::<c_uint>(),
+                    ) == 0;
                     // Ends in a NUL whatever the driver wrote.
                     name[name.len() - 1] = 0;
                     let named = got
@@ -152,11 +157,11 @@ impl Nvml {
         // SAFETY: the out-pointers live for the call; a failed call leaves
         // its default.
         unsafe {
-            (self.utilization)(self.device, &mut utilization);
-            (self.memory)(self.device, &mut memory);
-            (self.clock)(self.device, CLOCK_SM, &mut sm);
-            (self.clock)(self.device, CLOCK_MEM, &mut mem);
-            (self.power)(self.device, &mut power);
+            (self.utilization)(self.device, &raw mut utilization);
+            (self.memory)(self.device, &raw mut memory);
+            (self.clock)(self.device, CLOCK_SM, &raw mut sm);
+            (self.clock)(self.device, CLOCK_MEM, &raw mut mem);
+            (self.power)(self.device, &raw mut power);
         }
         GpuSample {
             gpu_util: utilization.gpu,
@@ -185,6 +190,7 @@ pub struct GpuMonitor {
 
 impl GpuMonitor {
     /// `None` without NVML (no NVIDIA driver).
+    #[must_use]
     pub fn start(device_name: &str) -> Option<Self> {
         let nvml = Nvml::open(device_name)?;
         let samples = Arc::new(Mutex::new(Vec::new()));

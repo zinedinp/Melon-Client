@@ -43,6 +43,7 @@ pub struct SectionCull {
 impl SectionCull {
     /// `planes` relative to the eye (none: no frustum culling), the fog's
     /// end, and the eye split as [`super::Culler`] keeps it.
+    #[must_use]
     pub fn new(
         planes: Option<[(Vec3, Vec3, f32); 6]>,
         fog_end: Option<f32>,
@@ -51,7 +52,8 @@ impl SectionCull {
         min_y: i32,
     ) -> Self {
         let center_y = |y: usize| {
-            (min_y + y.wrapping_as::<i32>() * SECTION_SIZE - eye_block.y) as f32 - eye_fraction.y
+            (min_y + y.wrapping_as::<i32>() * SECTION_SIZE - eye_block.y).nearest_as::<f32>()
+                - eye_fraction.y
                 + HALF
         };
         let across = planes.map_or([(0.0, 0.0); 6], |planes| planes.map(|(n, ..)| (n.x, n.z)));
@@ -80,6 +82,7 @@ impl SectionCull {
 
     /// The sections of chunk `(x, z)` in view (bit per section height).
     #[inline]
+    #[must_use]
     pub fn column(&self, (x, z): (i32, i32)) -> u32 {
         let center = |block: i32, eye: i32, fraction: f32| {
             (block * SECTION_SIZE - eye).nearest_as::<f32>() - fraction + HALF
@@ -99,7 +102,7 @@ impl SectionCull {
         self.column_scalar(&least, fog_room)
     }
 
-    /// [`Self::column`] without AVX: one all-ones or zero word per section, ANDed plane by
+    /// [`Self::column`] without AVX: one all-ones or zero word per section, `ANDed` plane by
     /// plane, so LLVM compiles each pass to SSE2 or NEON compares.
     pub(crate) fn column_scalar(&self, least: &[f32; 6], fog_room: Option<f32>) -> u32 {
         let mut keep = [u32::MAX; LANES];
@@ -150,8 +153,8 @@ mod tests {
                 state.next_f64() * 300.0 - 64.0,
                 state.next_f64() * 4000.0 - 2000.0,
             );
-            let yaw = state.next_f64() as f32 * std::f32::consts::TAU;
-            let pitch = (state.next_f64() as f32 - 0.5) * 3.0;
+            let yaw = state.next_f64().nearest_as::<f32>() * std::f32::consts::TAU;
+            let pitch = (state.next_f64().nearest_as::<f32>() - 0.5) * 3.0;
             let view = Mat4::from_rotation_x(pitch) * Mat4::from_rotation_y(yaw);
             let projection = crate::projection::world_projection(70.0, 16.0 / 9.0, 512.0);
             let settings = CullSettings {
@@ -166,10 +169,13 @@ mod tests {
                 settings,
             );
             if round % 3 != 0 {
-                culler = culler.with_fog(96.0 + state.next_f64() as f32 * 300.0);
+                culler = culler.with_fog(96.0 + state.next_f64().nearest_as::<f32>() * 300.0);
             }
             let cull = culler.section_cull();
-            let (ex, ez) = ((eye.x / 16.0).floor() as i32, (eye.z / 16.0).floor() as i32);
+            let (ex, ez) = (
+                (eye.x / 16.0).floor().saturating_as::<i32>(),
+                (eye.z / 16.0).floor().saturating_as::<i32>(),
+            );
             for x in ex - 20..=ex + 20 {
                 for z in ez - 20..=ez + 20 {
                     let mask = cull.column((x, z));
@@ -235,8 +241,8 @@ mod tests {
         let parts: Vec<_> = (-32..=32)
             .flat_map(|x| (-32..=32).map(move |z| (x, z)))
             .map(|(x, z)| {
-                let cx = (x * 16 - 10) as f32 - 0.3 + HALF;
-                let cz = (z * 16 + 6) as f32 - 0.1 + HALF;
+                let cx = (x * 16 - 10).nearest_as::<f32>() - 0.3 + HALF;
+                let cz = (z * 16 + 6).nearest_as::<f32>() - 0.1 + HALF;
                 let least = cull.across.map(|(nx, nz)| -(nx * cx + nz * cz));
                 let room = cull
                     .fog
@@ -283,8 +289,8 @@ mod tests {
         let cull = culler.section_cull();
         for x in -20..=20 {
             for z in -20..=20 {
-                let cx = (x * 16 - 10) as f32 - 0.3 + HALF;
-                let cz = (z * 16 + 6) as f32 - 0.1 + HALF;
+                let cx = (x * 16 - 10).nearest_as::<f32>() - 0.3 + HALF;
+                let cz = (z * 16 + 6).nearest_as::<f32>() - 0.1 + HALF;
                 let least = cull.across.map(|(nx, nz)| -(nx * cx + nz * cz));
                 let room = cull
                     .fog

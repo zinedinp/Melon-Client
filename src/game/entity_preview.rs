@@ -24,6 +24,7 @@ use melon_world::entity::model::PartId;
 use melon_world::entity::player::{AvatarRenderState, PlayerModel};
 use melon_world::head_profile::HeadProfile;
 use melon_world::player::hands::Hand;
+use miraculix::cast::Cast;
 
 /// `Avatar.STANDING_DIMENSIONS`' and `POSES[CROUCHING]`'s heights.
 const STANDING_HEIGHT: f32 = 1.8;
@@ -101,7 +102,7 @@ impl InWorld {
             self.preview.current = None;
             return;
         };
-        let scale = gui_scale.max(1) as f32;
+        let scale = gui_scale.max(1).nearest_as::<f32>();
         if !self.preview.cpu_only && self.prepare_picture(renderer, assets, config, &preview, scale)
         {
             return;
@@ -132,24 +133,23 @@ impl InWorld {
             .preview
             .picture
             .filter(|&t| renderer.picture_size(t) == Some((width, height)));
-        let target = match kept {
-            Some(target) => target,
-            None => {
-                if let Some(old) = self.preview.picture.take() {
-                    renderer.free_texture(old);
+        let target = if let Some(target) = kept {
+            target
+        } else {
+            if let Some(old) = self.preview.picture.take() {
+                renderer.free_texture(old);
+            }
+            match renderer.create_picture(width, height) {
+                Ok(target) => {
+                    self.preview.picture = Some(target);
+                    target
                 }
-                match renderer.create_picture(width, height) {
-                    Ok(target) => {
-                        self.preview.picture = Some(target);
-                        target
-                    }
-                    Err(e) => {
-                        melon_base::warn!(
-                            "Player preview not on the GPU, drawing it on the CPU: {e:#}"
-                        );
-                        self.preview.cpu_only = true;
-                        return false;
-                    }
+                Err(e) => {
+                    melon_base::warn!(
+                        "Player preview not on the GPU, drawing it on the CPU: {e:#}"
+                    );
+                    self.preview.cpu_only = true;
+                    return false;
                 }
             }
         };
@@ -441,7 +441,7 @@ impl InWorld {
                 texture,
                 tint: layer
                     .tint
-                    .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
+                    .map(|c| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>()),
                 skip: &[],
                 only: None,
                 share_depth: true,
@@ -518,7 +518,7 @@ impl InWorld {
                     texture,
                     tint: layer
                         .tint
-                        .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
+                        .map(|c| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>()),
                     skip: &[],
                     only: None,
                     share_depth: i > 0,

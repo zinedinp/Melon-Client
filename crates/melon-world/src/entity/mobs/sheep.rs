@@ -29,6 +29,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 32.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -80,11 +81,14 @@ pub(crate) fn fur() -> LayerDefinition {
 /// `ColorLerper.Type.SHEEP.getColor`.
 pub(crate) fn wool_tint(color: DyeColor) -> [f32; 3] {
     let rgb = if color == DyeColor::White {
-        0xE6E6E6
+        0x00E6_E6E6
     } else {
         let src = color.texture_diffuse_color();
-        let channel =
-            |shift: u32| (((src >> shift) & 0xFF).nearest_as::<f32>() * 0.75).floor() as u32;
+        let channel = |shift: u32| {
+            (((src >> shift) & 0xFF).nearest_as::<f32>() * 0.75)
+                .floor()
+                .saturating_as::<u32>()
+        };
         (channel(16) << 16) | (channel(8) << 8) | channel(0)
     };
     [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF).nearest_as::<f32>() / 255.0)
@@ -106,7 +110,11 @@ pub(crate) fn jeb_tint(age_in_ticks: f32) -> [f32; 3] {
             (from[i] * 255.0).round().saturating_as::<i32>(),
             (to[i] * 255.0).round().saturating_as::<i32>(),
         );
-        (a + (sub_step * (b - a).nearest_as::<f32>()).floor() as i32) as f32 / 255.0
+        (a + (sub_step * (b - a).nearest_as::<f32>())
+            .floor()
+            .saturating_as::<i32>())
+        .nearest_as::<f32>()
+            / 255.0
     })
 }
 

@@ -15,6 +15,7 @@ use crate::{
 };
 use ash::vk;
 use image::RgbaImage;
+use miraculix::cast::Cast;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 /// The scene's format in full HDR.
@@ -78,7 +79,8 @@ impl Renderer {
         }
         let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
         let queue = layer.queue(gpu.queue_family, 0)?;
-        let ring = majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT as u32)?;
+        let ring =
+            majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
         let mesh_memory = residency::Residency::new(&layer, gpu.info.gpu).mesh_memory();
 
         // The config waits for the formats; there is no swapchain before the
@@ -86,7 +88,13 @@ impl Renderer {
         // SAFETY: `surface` is the instance's, outlives the presenter (dropped
         // first in `Drop`), and `device_pick` chose a family that presents to it.
         let mut presenter = unsafe {
-            majestix_vk::Presenter::new(&layer, &entry, surface, &ring, Default::default())
+            majestix_vk::Presenter::new(
+                &layer,
+                &entry,
+                surface,
+                &ring,
+                majestix_vk::PresentConfig::default(),
+            )
         }?;
         let depth_format = find_depth_format(&layer)?;
         let surface_format = choose_surface_format(&presenter)?.format;
@@ -249,7 +257,7 @@ impl Renderer {
             ui_vertices,
             gui_uniforms,
             pack_outline: None,
-            capture: Default::default(),
+            capture: crate::frame::capture::Capture::default(),
             pictures,
             light_gains: crate::memory::globals::LightGains::default(),
             gpu_timer,

@@ -9,6 +9,7 @@ use miraculix::cast::Cast;
 /// Where `createMesh(NONE, -14)` stands the body.
 const Y_OFFSET: f32 = -14.0;
 
+#[must_use]
 pub fn layer() -> LayerDefinition {
     let mut root = humanoid::create_mesh(0.0, Y_OFFSET);
     let limb = |y: f32| Cube::new((56.0, 0.0), (-1.0, y, -1.0), (2.0, 30.0, 2.0));
@@ -44,6 +45,7 @@ pub fn layer() -> LayerDefinition {
 }
 
 /// `CarriedBlockLayer`'s transform, from the entity's root.
+#[must_use]
 pub fn carried_block_transform(root: glam::Mat4) -> glam::Mat4 {
     use glam::{Mat4, Vec3};
     use melon_core::math::angle::Rotation;
@@ -118,7 +120,7 @@ mod tests {
         let mut differs = false;
         let first = creepy_shake(10.0, 1.0);
         for tick in 0..200 {
-            let (x, z) = creepy_shake(tick as f32 * 0.37, 1.0);
+            let (x, z) = creepy_shake(tick.nearest_as::<f32>() * 0.37, 1.0);
             largest = largest.max(x.abs()).max(z.abs());
             differs |= (x, z) != first;
         }

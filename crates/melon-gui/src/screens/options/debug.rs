@@ -13,6 +13,7 @@ use crate::widgets::scroll_list::{ListClick, ScrollList};
 use crate::widgets::slider::Slider;
 use crate::widgets::{Rect, Ui, Widget};
 use melon_core::math::argb;
+use miraculix::cast::Cast;
 
 /// `new HeaderAndFooterLayout(this, 61, 33)`.
 const LAYOUT: HeaderFooter = HeaderFooter::new(61.0, 33.0);
@@ -198,8 +199,11 @@ impl Screen for DebugOptionsScreen {
             x += PROFILE_W + FOOTER_GAP;
         }
         let steps = Self::scale_steps(ctx);
-        let value = ctx.config.debug_gui_scale.clamp(-1, steps as i32 - 1);
-        self.scale = Slider::new(steps, (value + 1) as u32, SCALE_W, BUTTON_H);
+        let value = ctx
+            .config
+            .debug_gui_scale
+            .clamp(-1, steps.wrapping_as::<i32>() - 1);
+        self.scale = Slider::new(steps, (value + 1).wrapping_as::<u32>(), SCALE_W, BUTTON_H);
         self.scale.x = x;
         self.scale.y = y;
         x += SCALE_W + FOOTER_GAP;
@@ -217,7 +221,7 @@ impl Screen for DebugOptionsScreen {
         }
         self.scale.update_hover(x, y);
         if self.scale.drag(x) {
-            let value = self.scale.step() as i32 - 1;
+            let value = self.scale.step().wrapping_as::<i32>() - 1;
             self.pending
                 .push(Box::new(move |config| config.debug_gui_scale = value));
         }
@@ -273,7 +277,7 @@ impl Screen for DebugOptionsScreen {
         }
         if let Some(changed) = self.scale.press(x, y) {
             if changed {
-                let value = self.scale.step() as i32 - 1;
+                let value = self.scale.step().wrapping_as::<i32>() - 1;
                 self.pending
                     .push(Box::new(move |config| config.debug_gui_scale = value));
             }
@@ -326,7 +330,7 @@ impl Screen for DebugOptionsScreen {
             ui.centered(
                 line,
                 center,
-                8.0 + BUTTON_H + 8.0 + 9.0 * i as f32,
+                8.0 + BUTTON_H + 8.0 + 9.0 * i.nearest_as::<f32>(),
                 argb(WARNING),
             );
         }
@@ -366,7 +370,7 @@ impl Screen for DebugOptionsScreen {
         for (button, profile) in self.profiles.iter().zip(Profile::ALL) {
             button.draw_labeled(ui, ui.tr(profile.label_key()));
         }
-        let value = self.scale.step() as i32 - 1;
+        let value = self.scale.step().wrapping_as::<i32>() - 1;
         self.scale.draw_labeled(ui, &scale_label(ui, value));
         self.done.draw(ui);
         if let Some(rect) = tooltip {

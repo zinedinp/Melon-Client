@@ -18,6 +18,7 @@ use melon_shaderpack::ir::Switch;
 use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::projection::world_projection;
+use miraculix::cast::Cast;
 
 const GRAPHICS: vk::PipelineBindPoint = vk::PipelineBindPoint::GRAPHICS;
 
@@ -500,7 +501,12 @@ impl Renderer {
             ip.bind_vertex_buffers(0, &[(cube, 0)]);
             self.recording.vertex_buffer.set(Some(cube));
             ip.bind_descriptor_sets(GRAPHICS, sky_pass.layout, 0, &[texture.set], &[]);
-            ip.draw(pipeline::sky::CUBE_VERTICES.len() as u32, 1, 0, 0);
+            ip.draw(
+                pipeline::sky::CUBE_VERTICES.len().wrapping_as::<u32>(),
+                1,
+                0,
+                0,
+            );
         }
 
         if sky.celestials.is_empty() {
@@ -514,8 +520,8 @@ impl Renderer {
         let viewport = |depth: (f32, f32)| vk::Viewport {
             x: 0.0,
             y: 0.0,
-            width: extent.width as f32,
-            height: extent.height as f32,
+            width: extent.width.nearest_as::<f32>(),
+            height: extent.height.nearest_as::<f32>(),
             min_depth: depth.0,
             max_depth: depth.1,
         };
@@ -934,7 +940,7 @@ impl Renderer {
         let end = range.end / 4;
         while quad < end {
             let n = (end - quad).min(mesh_arena::QUADS_PER_DRAW);
-            ip.draw_indexed(n * 6, 1, 0, (base + quad * 4) as i32, 0);
+            ip.draw_indexed(n * 6, 1, 0, (base + quad * 4).wrapping_as::<i32>(), 0);
             quad += n;
         }
     }
@@ -966,7 +972,7 @@ impl Renderer {
         ip.bind_vertex_buffers(1, &[(piece_buffer, offset)]);
         self.push_world(ip, self.bound_layout(), mvp, Vec3::ZERO, light);
         let quads = quads.min(mesh_arena::QUADS_PER_DRAW);
-        ip.draw_indexed(quads * 6, instances, 0, base as i32, 0);
+        ip.draw_indexed(quads * 6, instances, 0, base.wrapping_as::<i32>(), 0);
     }
 
     /// Binds `buffer` as the vertex buffer unless it already is.
@@ -1004,10 +1010,10 @@ impl Renderer {
         if self.pack_drawing() {
             // A pack has its own fog and no glint: the fields carry the
             // mesh's base, the draw's ids and its `renderStage`.
-            view[0] = self.recording.base.get() as f32;
+            view[0] = self.recording.base.get().nearest_as::<f32>();
             view[1] = light.pack_ids[0];
             view[2] = light.pack_ids[1];
-            view[3] = self.recording.stage.get() as f32;
+            view[3] = self.recording.stage.get().nearest_as::<f32>();
         }
         let view = pipeline::world::PushBlock(view);
         if self.recording.view.get() != Some(view) {

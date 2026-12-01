@@ -27,6 +27,7 @@ use majestix_vk::{Buffer, InPass, PipelineLayout};
 use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
 use melon_world::mesh::wide_indices;
+use miraculix::cast::Cast;
 
 /// How the terrain's quad meshes are drawn, fixed when the renderer is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,7 +352,7 @@ impl Renderer {
             .get()
             .then(|| (indirect.run_start(pass), phase));
         for (i, &run) in indirect.runs(pass).iter().enumerate() {
-            let packed = packed.map(|(start, phase)| (start + i as u32, phase));
+            let packed = packed.map(|(start, phase)| (start + i.wrapping_as::<u32>(), phase));
             self.flush_run(ip, (layout, commands), (view_proj, light), run, packed);
         }
     }
@@ -461,7 +462,7 @@ impl Renderer {
             ip.bind_index_buffer(index_buffer, 0, kind);
         }
         self.push_world(ip, self.bound_layout(), mvp, offset, light);
-        ip.draw_indexed(mesh.count / 4 * 6, 1, first, base as i32, 0);
+        ip.draw_indexed(mesh.count / 4 * 6, 1, first, base.wrapping_as::<i32>(), 0);
         true
     }
 

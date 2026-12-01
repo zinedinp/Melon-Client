@@ -26,6 +26,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `PIG_SADDLE`: the pig grown by half a pixel.
+#[must_use]
 pub fn saddle() -> LayerDefinition {
     let mut root = quadruped::create_body_mesh(6.0, true, false, 0.5);
     root.add_or_replace_child(
@@ -40,6 +41,7 @@ pub fn saddle() -> LayerDefinition {
 }
 
 /// `ColdPigModel`: a woolly coat over the body.
+#[must_use]
 pub fn cold() -> LayerDefinition {
     let mut root = base();
     root.add_or_replace_child(
@@ -53,6 +55,7 @@ pub fn cold() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(

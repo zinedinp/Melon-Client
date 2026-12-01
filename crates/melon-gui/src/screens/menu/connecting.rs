@@ -17,6 +17,7 @@ use melon_net::{ClientInfo, Identity};
 const FAILURE_TITLE_COLOR: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
 
 /// `DisconnectedScreen`.
+#[must_use]
 pub fn disconnected_screen(
     title_key: &'static str,
     reason: String,
@@ -36,6 +37,7 @@ pub struct ConnectingScreen {
 }
 
 impl ConnectingScreen {
+    #[must_use]
     pub fn new(target: Target, ctx: &ScreenContext) -> Self {
         // Refreshed on the join's thread; the name and UUID stay the same.
         let identity = Identity::stored(ctx.account_dir);

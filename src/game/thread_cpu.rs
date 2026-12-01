@@ -1,5 +1,6 @@
 //! CPU time per subsystem, from the kernel's own count of each thread's time.
 
+use miraculix::cast::Cast;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
@@ -9,6 +10,7 @@ use std::time::Instant;
 pub struct ThreadTimes(pub BTreeMap<String, u64>);
 
 /// A thread's group: its name without a trailing number (`chunk-mesher-3` is `chunk-mesher`).
+#[must_use]
 pub fn group_of(name: &str) -> &str {
     let name = name.trim();
     let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -20,6 +22,7 @@ impl ThreadTimes {
     /// All threads of this process right now. Milliseconds on Windows, so
     /// the frame asks [`ThreadSampler`] instead.
     #[cfg(windows)]
+    #[must_use]
     pub fn sample() -> Self {
         let mut groups = BTreeMap::new();
         for (name, nanos) in melon_base::platform::thread_cpu_times() {
@@ -56,13 +59,14 @@ impl ThreadTimes {
     }
 
     /// Cores busy per group between `earlier` and `self`, `seconds` apart.
+    #[must_use]
     pub fn load_since(&self, earlier: &ThreadTimes, seconds: f64) -> Vec<(String, f64)> {
         let mut load: Vec<(String, f64)> = self
             .0
             .iter()
             .map(|(name, &now)| {
                 let then = earlier.0.get(name).copied().unwrap_or(0);
-                let busy = now.saturating_sub(then) as f64 / 1e9;
+                let busy = now.saturating_sub(then).nearest_as::<f64>() / 1e9;
                 (name.clone(), busy / seconds.max(1e-9))
             })
             .collect();

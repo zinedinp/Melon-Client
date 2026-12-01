@@ -14,6 +14,7 @@ pub const SPRITES: [&str; 2] = ["minecraft:block/fire_0", "minecraft:block/fire_
 
 /// How many quads the fire of an entity `width` × `height` has: one per
 /// 0.45 of its height in units of `width * 1.4`.
+#[must_use]
 pub fn layers((width, height): (f32, f32)) -> usize {
     let scale = width * 1.4;
     if scale <= 0.0 {
@@ -33,6 +34,7 @@ pub fn layers((width, height): (f32, f32)) -> usize {
 /// Each quad both ways round: vanilla culls the back, which never faces
 /// the camera, so drawing it too looks the same and leaves the winding
 /// to no pipeline.
+#[must_use]
 pub fn vertices(layers: usize, sprites: [[f32; 4]; 2]) -> Vec<WorldVertex> {
     // `setNormal(pose, 0, 1, 0)`: lit from above.
     let shade = geometry::shade(Vec3::Y);
@@ -61,6 +63,7 @@ pub fn vertices(layers: usize, sprites: [[f32; 4]; 2]) -> Vec<WorldVertex> {
 /// Where the fire's quads go, from the entity's feet: scaled to its width
 /// × 1.4, turned about y as the camera is (`camera_yaw`, `Camera.yRot`),
 /// moved forward by less the taller it is.
+#[must_use]
 pub fn model((width, height): (f32, f32), camera_yaw: f32) -> Mat4 {
     let scale = width * 1.4;
     let h = if scale > 0.0 { height / scale } else { 0.0 };

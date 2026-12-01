@@ -38,6 +38,7 @@ const VARIANTS: [(i32, &str); 7] = [
 pub(crate) const TOAST: i32 = -1;
 
 /// The texture of a rabbit of this variant (unknown ids are brown).
+#[must_use]
 pub fn texture(variant: i32, baby: bool) -> &'static str {
     if variant == TOAST {
         return if baby {
@@ -158,6 +159,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child("body", Vec::new(), Pose::offset(0.0, 23.0, 1.6));
@@ -256,6 +258,7 @@ pub struct RabbitParts {
 }
 
 impl RabbitParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

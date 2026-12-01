@@ -98,6 +98,7 @@ pub struct CreativeTab {
 
 impl CreativeTab {
     /// `CreativeModeTab.contains`: for the tooltip's list of tabs.
+    #[must_use]
     pub fn contains(&self, stack: &ItemStack) -> bool {
         self.items.iter().any(|s| s.item.id == stack.item.id)
     }

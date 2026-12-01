@@ -21,6 +21,7 @@ use melon_world::head_profile::HeadProfile;
 use melon_world::item_model::{self, Count, ItemKey, ItemModel, ItemQuad};
 use melon_world::json_model::{Display, TextureCache};
 use melon_world::texture_animation;
+use miraculix::cast::Cast;
 
 /// Edge length of a baked block icon.
 const BLOCK_ICON_SIZE: u32 = 64;
@@ -88,12 +89,13 @@ pub struct ItemIcons {
 }
 
 impl ItemIcons {
+    #[must_use]
     pub fn new(assets_root: &Path, sheet: ItemSheet, max_texture_side: u32) -> Self {
         Self {
             assets_root: assets_root.to_path_buf(),
             sheet,
             atlas: IconAtlas::new(max_texture_side),
-            icons: Default::default(),
+            icons: HashMap::default(),
             heads: HashMap::new(),
         }
     }
@@ -140,8 +142,7 @@ impl ItemIcons {
             }
         });
         let threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
+            .map_or(1, std::num::NonZero::get)
             .max(1);
         jobs.truncate(threads.saturating_mul(8).max(8));
         if jobs.is_empty() {
@@ -251,7 +252,7 @@ impl ItemIcons {
                 home: Home::Atlas(slot),
             });
         }
-        if icon.frames[0].height() * icon.frames.len() as u32 > MAX_STRIP_HEIGHT {
+        if icon.frames[0].height() * icon.frames.len().wrapping_as::<u32>() > MAX_STRIP_HEIGHT {
             icon.frames.truncate(1);
             icon.schedule = vec![(0, 1)];
         }
@@ -318,6 +319,7 @@ fn atlas_layers(item: &ItemModel, sheet: &ItemSheet) -> Option<Vec<([f32; 4], [f
 }
 
 /// Bakes the icon for the item with registry key `key` (e.g. `oak_stairs`).
+#[must_use]
 pub fn bake(assets_root: &Path, key: &str) -> Option<RgbaImage> {
     let item = resolve(assets_root, key, None)?;
     bake_item(assets_root, &item, None).map(|mut icon| icon.frames.swap_remove(0))
@@ -336,9 +338,9 @@ impl BakedIcon {
     /// The frames stacked top to bottom, as an animated sprite is.
     fn strip(&self) -> RgbaImage {
         let (w, h) = self.frames[0].dimensions();
-        let mut strip = RgbaImage::new(w, h * self.frames.len() as u32);
+        let mut strip = RgbaImage::new(w, h * self.frames.len().wrapping_as::<u32>());
         for (i, frame) in self.frames.iter().enumerate() {
-            image::imageops::replace(&mut strip, frame, 0, i64::from(h) * i as i64);
+            image::imageops::replace(&mut strip, frame, 0, i64::from(h) * i.wrapping_as::<i64>());
         }
         strip
     }
@@ -387,7 +389,7 @@ fn bake_item(assets_root: &Path, item: &ItemModel, skin: Option<&RgbaImage>) -> 
     };
     for (i, &start) in starts.iter().enumerate() {
         let end = starts.get(i + 1).copied().unwrap_or(period);
-        let time = (end - start) as u32;
+        let time = (end - start).wrapping_as::<u32>();
         if i > 0 {
             textures.set_tick(start);
             let Some(image) = bake_frame(item, &quads, &mut textures) else {
@@ -473,8 +475,13 @@ fn rasterize(
         }
         let shade = gui_light(normal, front_light);
         let view = quad.corners.map(to_view);
-        let screen =
-            view.map(|v| Vec3::new((v.x + 0.5) * size as f32, (0.5 - v.y) * size as f32, v.z));
+        let screen = view.map(|v| {
+            Vec3::new(
+                (v.x + 0.5) * size.nearest_as::<f32>(),
+                (0.5 - v.y) * size.nearest_as::<f32>(),
+                v.z,
+            )
+        });
         for [a, b, c] in [[0, 1, 2], [0, 2, 3]] {
             draw_triangle(
                 &mut out,
@@ -536,29 +543,36 @@ pub(crate) fn draw_triangle(
     if area.abs() < 1.0e-6 || texture.width() == 0 || texture.height() == 0 {
         return;
     }
-    let (w, h) = (out.width() as i32, out.height() as i32);
+    let (w, h) = (
+        out.width().wrapping_as::<i32>(),
+        out.height().wrapping_as::<i32>(),
+    );
     let xs = [p[0].x, p[1].x, p[2].x];
     let ys = [p[0].y, p[1].y, p[2].y];
-    let min_x = xs
+    let min_x = (xs
         .into_iter()
         .fold(f32::INFINITY, f32::min)
         .floor()
-        .max(0.0) as i32;
-    let max_x = xs
+        .max(0.0))
+    .saturating_as::<i32>();
+    let max_x = (xs
         .into_iter()
         .fold(f32::NEG_INFINITY, f32::max)
         .ceil()
-        .min(w as f32) as i32;
-    let min_y = ys
+        .min(w.nearest_as::<f32>()))
+    .saturating_as::<i32>();
+    let min_y = (ys
         .into_iter()
         .fold(f32::INFINITY, f32::min)
         .floor()
-        .max(0.0) as i32;
-    let max_y = ys
+        .max(0.0))
+    .saturating_as::<i32>();
+    let max_y = (ys
         .into_iter()
         .fold(f32::NEG_INFINITY, f32::max)
         .ceil()
-        .min(h as f32) as i32;
+        .min(h.nearest_as::<f32>()))
+    .saturating_as::<i32>();
     if min_x >= max_x || min_y >= max_y {
         return;
     }
@@ -581,10 +595,10 @@ pub(crate) fn draw_triangle(
         (g, GlintUv::new(melon_world::glint::ARMOR_SCALE, millis))
     });
     let lit = tint.map(|t| f32::from(t) / 255.0 * shade);
-    let width = w as usize;
+    let width = w.wrapping_as::<usize>();
     let pixels: &mut [u8] = out;
     for y in min_y..max_y {
-        let py = y as f32 + 0.5;
+        let py = y.nearest_as::<f32>() + 0.5;
         let (row0, row1) = (c0 + b0 * py, c1 + b1 * py);
         let Some((from, to)) = row_span(
             [(row0, a0), (row1, a1), (1.0 - row0 - row1, -a0 - a1)],
@@ -593,7 +607,7 @@ pub(crate) fn draw_triangle(
             continue;
         };
         for x in from..to {
-            let px = x as f32 + 0.5;
+            let px = x.nearest_as::<f32>() + 0.5;
             let w0 = row0 + a0 * px;
             let w1 = row1 + a1 * px;
             let w2 = 1.0 - w0 - w1;
@@ -601,15 +615,19 @@ pub(crate) fn draw_triangle(
                 continue;
             }
             let z = w0 * p[0].z + w1 * p[1].z + w2 * p[2].z;
-            let index = y as usize * width + x as usize;
+            let index = y.wrapping_as::<usize>() * width + x.wrapping_as::<usize>();
             // `GL_LEQUAL`: a layer at the same depth (an armor trim on its
             // armor, the leather overlay) draws over the one before.
             if z < depth[index] {
                 continue;
             }
             let t = uv[0] * w0 + uv[1] * w1 + uv[2] * w2;
-            let tx = ((t.x * tw as f32) as i32).clamp(0, tw as i32 - 1) as usize;
-            let ty = ((t.y * th as f32) as i32).clamp(0, th as i32 - 1) as usize;
+            let tx = ((t.x * tw.nearest_as::<f32>()) as i32)
+                .clamp(0, tw.wrapping_as::<i32>() - 1)
+                .wrapping_as::<usize>();
+            let ty = ((t.y * th.nearest_as::<f32>()) as i32)
+                .clamp(0, th.wrapping_as::<i32>() - 1)
+                .wrapping_as::<usize>();
             let at = (ty * tw + tx) * 4;
             let texel = &texels[at..at + 4];
             if texel[3] < 26 {
@@ -644,7 +662,7 @@ pub(crate) fn draw_triangle(
 /// `row + step * (x + 0.5)`, can still be at least the inside tolerance.
 /// A pixel wider each side, so the exact test per pixel decides.
 fn row_span(weights: [(f32, f32); 3], (min_x, max_x): (i32, i32)) -> Option<(i32, i32)> {
-    let (mut lo, mut hi) = (min_x as f32, max_x as f32);
+    let (mut lo, mut hi) = (min_x.nearest_as::<f32>(), max_x.nearest_as::<f32>());
     for (row, step) in weights {
         // `row + step * px >= -1e-4`.
         let edge = (-1.0e-4 - row) / step;
@@ -656,8 +674,8 @@ fn row_span(weights: [(f32, f32); 3], (min_x, max_x): (i32, i32)) -> Option<(i32
             return None;
         }
     }
-    let from = (lo.floor() as i32 - 1).max(min_x);
-    let to = (hi.ceil() as i32 + 2).min(max_x);
+    let from = (lo.floor().saturating_as::<i32>() - 1).max(min_x);
+    let to = (hi.ceil().saturating_as::<i32>() + 2).min(max_x);
     (from < to).then_some((from, to))
 }
 
@@ -665,7 +683,7 @@ fn row_span(weights: [(f32, f32); 3], (min_x, max_x): (i32, i32)) -> Option<(i32
 /// becomes on CPUs before SSE 4.1. Saturates at 255 as the cast does.
 #[inline]
 fn to_byte(v: f32) -> u8 {
-    (v + 0.5) as u8
+    (v + 0.5).saturating_as::<u8>()
 }
 
 /// `BlendFunction.GLINT`: `dst + src * src` of the scrolling armor glint.

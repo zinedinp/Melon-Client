@@ -6,6 +6,7 @@ use melon_world::fog::FogType;
 
 use super::view::FrameView;
 use crate::game::InWorld;
+use miraculix::cast::Cast;
 
 impl InWorld {
     /// The frame's [`PackWorld`].
@@ -43,8 +44,8 @@ impl InWorld {
                 pumpkin_data::Block::from_item_id(s.item.id)
                     .map_or(0, |b| b.default_state.luminance.min(15))
             }),
-            world_time: day.day_time as i32,
-            world_day: day.day as i32,
+            world_time: day.day_time.wrapping_as::<i32>(),
+            world_day: day.day.wrapping_as::<i32>(),
             moon_phase: i32::from(day.moon_phase),
             sun_angle: day.sun_angle,
             rain: self.weather.rain,
@@ -54,7 +55,7 @@ impl InWorld {
                 FogType::Water => 1,
                 FogType::Lava => 2,
                 FogType::PowderSnow => 3,
-                _ => 0,
+                FogType::Atmospheric => 0,
             },
             eye_light: [block, sky],
             night_vision: view
@@ -68,7 +69,7 @@ impl InWorld {
             darkness_light: view.lightmap.darkness,
             end_flash,
             end_flash_angles: [x_angle, y_angle],
-            screen_brightness: config.gamma as f32,
+            screen_brightness: config.gamma.nearest_as::<f32>(),
             hide_gui: self.hud_hidden,
             biome: self.pack_biome(eye),
         }
@@ -107,20 +108,23 @@ impl InWorld {
         // Health, hunger and air are -1 in creative and spectator mode.
         let survives = !matches!(mode, GameMode::Creative | GameMode::Spectator);
         let fraction = |value: f32, most: f32| {
-            if !survives {
-                [-1.0, -1.0]
-            } else {
+            if survives {
                 [(value / most.max(1.0)).clamp(0.0, 1.0), most]
+            } else {
+                [-1.0, -1.0]
             }
         };
         let spectator = mode == GameMode::Spectator;
-        let invisibility = pumpkin_data::effect::StatusEffect::INVISIBILITY.id as i32;
+        let invisibility = i32::from(pumpkin_data::effect::StatusEffect::INVISIBILITY.id);
         PackPlayer {
             health: fraction(status.health, status.max_health),
-            hunger: fraction(status.food as f32, 20.0),
-            air: fraction(status.air as f32, 300.0),
+            hunger: fraction(status.food.nearest_as::<f32>(), 20.0),
+            air: fraction(status.air.nearest_as::<f32>(), 300.0),
             // The maximum stays in every mode.
-            armor: [(status.armor as f32 / 50.0).clamp(0.0, 1.0), 50.0],
+            armor: [
+                (status.armor.nearest_as::<f32>() / 50.0).clamp(0.0, 1.0),
+                50.0,
+            ],
             sneaking: self.player.crouching(),
             sprinting: self.player.sprinting(),
             hurt: self.body.hurt > 0,

@@ -31,6 +31,7 @@ pub struct Neighborhood<'a> {
 
 impl<'a> Neighborhood<'a> {
     /// The centre chunk alone, nothing around it.
+    #[must_use]
     pub fn alone(center: &'a Chunk) -> Self {
         let mut chunks = [None; 9];
         chunks[4] = Some(center);
@@ -49,6 +50,7 @@ impl<'a> Neighborhood<'a> {
         }
     }
 
+    #[must_use]
     pub fn center(&self) -> &'a Chunk {
         self.chunks[4].expect("a neighbourhood has its centre")
     }
@@ -60,6 +62,7 @@ impl<'a> Neighborhood<'a> {
 
     /// The block at chunk-local `(x, z)` (`-16..32`) and `y` relative to section `s`.
     #[inline]
+    #[must_use]
     pub fn block(&self, s: usize, x: i32, y: i32, z: i32) -> Option<u16> {
         if let Some((flat_s, flat)) = self.flat
             && flat_s == s
@@ -94,6 +97,7 @@ impl<'a> Neighborhood<'a> {
     }
 
     /// Block and sky light at section-relative `(x, y, z)` of section `s`.
+    #[must_use]
     pub fn light(&self, s: usize, x: i32, y: i32, z: i32) -> (u8, u8) {
         let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
         if !(-1..=1).contains(&cx) || !(-1..=1).contains(&cz) {
@@ -107,6 +111,7 @@ impl<'a> Neighborhood<'a> {
     }
 
     /// Registry biome at a world position. A missing neighbour is plains (0).
+    #[must_use]
     pub fn biome_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let center = self.center();
         let (dx, dz) = (x.div_euclid(16) - center.x, z.div_euclid(16) - center.z);
@@ -192,6 +197,7 @@ pub struct TranslucentMesh {
 }
 
 impl TranslucentMesh {
+    #[must_use]
     pub fn new(vertices: Vec<Vertex>) -> Self {
         Self {
             order: SortState::of(&vertices),
@@ -201,6 +207,7 @@ impl TranslucentMesh {
     }
 
     /// Compact quads and each one's centroid.
+    #[must_use]
     pub fn compact(quads: Vec<TranslucentQuad>, centroids: &[Vec3]) -> Self {
         Self {
             order: SortState::of_centroids(centroids.iter().copied(), centroids.len()),
@@ -214,10 +221,12 @@ impl TranslucentMesh {
         !self.quads.is_empty()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
 
+    #[must_use]
     pub fn quad_count(&self) -> usize {
         self.order.quad_count()
     }
@@ -235,13 +244,14 @@ impl TranslucentMesh {
     #[cfg(test)]
     pub(crate) fn sorted_quads(&self) -> Vec<[Vertex; 4]> {
         let (quads, _) = self.vertices.as_chunks::<4>();
-        crate::mesh::quads_of_index_list(&self.indices, self.vertices.len() as u32)
+        crate::mesh::quads_of_index_list(&self.indices, self.vertices.len().wrapping_as::<u32>())
             .into_iter()
             .map(|quad| quads[quad as usize])
             .collect()
     }
 
     /// [`SortState::camera_crossed_a_face`].
+    #[must_use]
     pub fn camera_crossed_a_face(&self, eye: Vec3) -> bool {
         self.order.camera_crossed_a_face(eye)
     }
@@ -249,6 +259,7 @@ impl TranslucentMesh {
 
 /// Section `(x, s, z)`'s lowest corner (`SectionPos.origin`), `s` counted
 /// up from `min_y`: where its translucent and lava vertices count from.
+#[must_use]
 pub fn section_corner((x, s, z): SectionPos, min_y: i32) -> DVec3 {
     DVec3::new(
         f64::from(section_to_block(x)),
@@ -259,6 +270,7 @@ pub fn section_corner((x, s, z): SectionPos, min_y: i32) -> DVec3 {
 
 /// `RenderSection.createVertexSorting`'s eye: `camera` from the section's
 /// corner, subtracted in `f64` and only then rounded.
+#[must_use]
 pub fn sort_eye(camera: DVec3, pos: SectionPos, min_y: i32) -> Vec3 {
     (camera - section_corner(pos, min_y)).as_vec3()
 }
@@ -293,6 +305,7 @@ impl Default for SectionMesh {
 
 impl SectionMesh {
     /// Nothing to draw.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.solid.items.is_empty()
             && self.cutout.items.is_empty()
@@ -301,6 +314,7 @@ impl SectionMesh {
     }
 
     /// Vertices per layer (solid, cutout, translucent), four per quad.
+    #[must_use]
     pub fn vertex_counts(&self) -> [usize; 3] {
         [
             self.solid.items.len() * 4 + self.lava.items.len(),
@@ -310,6 +324,7 @@ impl SectionMesh {
     }
 
     /// Bytes the GPU holds for it.
+    #[must_use]
     pub fn bytes(&self) -> usize {
         let quads = self.solid.items.len() + self.cutout.items.len();
         let vertices = self.lava.items.len() + self.translucent.vertices.len();
@@ -363,11 +378,13 @@ pub struct PackBlocks {
 
 impl PackBlocks {
     /// Block state `state`'s id, 0 without one.
+    #[must_use]
     pub fn id(&self, state: u16) -> u8 {
         self.ids.get(usize::from(state)).copied().unwrap_or(0)
     }
 
     /// The layer the pack moves block state `state` to.
+    #[must_use]
     pub fn layer(&self, state: u16) -> Option<ChunkLayer> {
         match self.layers.get(usize::from(state)) {
             Some(1) => Some(ChunkLayer::Solid),
@@ -387,6 +404,7 @@ impl PackBlocks {
     }
 
     /// Whether it asks nothing of the meshes.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.ids.iter().all(|&i| i == 0) && self.layers.iter().all(|&l| l == 0)
     }
@@ -574,6 +592,7 @@ pub(crate) fn mesh_section(
 }
 
 /// Meshes every section of `neighborhood`'s centre chunk, bottom to top, unsorted.
+#[must_use]
 pub fn mesh_chunk(neighborhood: &Neighborhood, context: &MeshContext) -> Vec<SectionMesh> {
     (0..neighborhood.center().sections.len())
         .map(|s| mesh_section(neighborhood, s, context))
@@ -581,6 +600,7 @@ pub fn mesh_chunk(neighborhood: &Neighborhood, context: &MeshContext) -> Vec<Sec
 }
 
 /// What can be seen through each of a chunk's sections, bottom to top.
+#[must_use]
 pub fn section_visibility(chunk: &Chunk) -> Vec<VisibilitySet> {
     chunk
         .sections
@@ -601,6 +621,7 @@ fn solid_rows(section: &Section) -> [u16; 256] {
 }
 
 /// All air (state 0): nothing to draw, nothing to stop sight.
+#[must_use]
 pub fn is_empty(section: &Section) -> bool {
     section.is_empty()
 }
@@ -873,7 +894,9 @@ mod tests {
     fn the_first_groups_are_the_directions_and_the_rest_upright_diagonals() {
         for direction in Direction::ALL {
             assert_eq!(GROUP_NORMALS[direction.index()], direction.step());
-            let [x, y, z] = direction.step().map(|v| v as f32);
+            let [x, y, z] = direction
+                .step()
+                .map(miraculix::cast::Cast::nearest_as::<f32>);
             assert_eq!(facing_group(Vec3::new(x, y, z)), direction.index());
         }
         let diagonal = Vec3::new(-1.0, 0.0, 1.0).normalize();
@@ -1058,7 +1081,7 @@ mod tests {
             return;
         };
         let water = mesh.translucent();
-        assert!(!water.is_empty());
+        assert_ne!(water, [] as [crate::mesh::WorldVertex; 0]);
         let top = water.iter().map(|v| v.pos[1]).fold(f32::MIN, f32::max);
         let corner = (10.0 * 8.0 / 9.0 * 2.0) / 22.0;
         assert!((top - (4.0 + corner - 0.001)).abs() < 1e-3, "{top}");
@@ -1076,8 +1099,11 @@ mod tests {
             return;
         };
         let upper = &mesh.sections[1].translucent.vertices;
-        assert!(mesh.sections[0].translucent.vertices.is_empty());
-        assert!(!upper.is_empty());
+        assert_eq!(
+            mesh.sections[0].translucent.vertices,
+            [] as [crate::mesh::WorldVertex; 0]
+        );
+        assert_ne!(upper.as_slice(), []);
         assert!(upper.iter().all(|v| (0.0..=16.0).contains(&v.pos[1])));
         assert!(
             upper.iter().any(|v| v.pos[1] == 6.0),
@@ -1123,22 +1149,28 @@ mod tests {
     fn top_ao(mesh: &Built, block: [i32; 3]) -> Vec<((i32, i32), u8)> {
         let (models, _) = test_models().unwrap();
         let [bx, by, bz] = block;
-        let top = (by + 1) as f32;
+        let top = (by + 1).nearest_as::<f32>();
         let mut out = Vec::new();
         for quad in mesh.solid() {
             let vertices = models.quad_vertices(quad, [0, 0, 0], &[1.0; 6]);
             let on_top = vertices.iter().all(|v| {
                 v.pos[1] == top
-                    && (bx as f32..=(bx + 1) as f32).contains(&v.pos[0])
-                    && (bz as f32..=(bz + 1) as f32).contains(&v.pos[2])
+                    && (bx.nearest_as::<f32>()..=(bx + 1).nearest_as::<f32>()).contains(&v.pos[0])
+                    && (bz.nearest_as::<f32>()..=(bz + 1).nearest_as::<f32>()).contains(&v.pos[2])
             });
             if on_top {
                 for (i, v) in vertices.iter().enumerate() {
-                    out.push(((v.pos[0] as i32, v.pos[2] as i32), quad.corner(i).ao));
+                    out.push((
+                        (
+                            v.pos[0].saturating_as::<i32>(),
+                            v.pos[2].saturating_as::<i32>(),
+                        ),
+                        quad.corner(i).ao,
+                    ));
                 }
             }
         }
-        out.sort();
+        out.sort_unstable();
         out
     }
 
@@ -1185,7 +1217,7 @@ mod tests {
         let Some(mesh) = build(&Neighborhood::alone(&chunk)) else {
             return;
         };
-        assert!(!mesh.solid().is_empty());
+        assert_ne!(mesh.solid(), [] as [crate::mesh::TerrainQuad; 0]);
     }
 
     #[test]
@@ -1268,9 +1300,9 @@ mod tests {
                 for quad in quads {
                     expected.push(models.corners_of(quad).map(|v| {
                         [
-                            v.pos[0] + x as f32 + ox,
-                            v.pos[1] + y as f32 + oy,
-                            v.pos[2] + z as f32 + oz,
+                            v.pos[0] + x.nearest_as::<f32>() + ox,
+                            v.pos[1] + y.nearest_as::<f32>() + oy,
+                            v.pos[2] + z.nearest_as::<f32>() + oz,
                         ]
                     }));
                 }
@@ -1279,7 +1311,9 @@ mod tests {
                 .iter()
                 .map(|&q| models.quad_vertices(q, [0, 0, 0], &[1.0; 6]).map(|v| v.pos))
                 .collect();
-            let key = |c: &[[f32; 3]; 4]| c.map(|p| p.map(|v| (v * 1024.0).round() as i32));
+            let key = |c: &[[f32; 3]; 4]| {
+                c.map(|p| p.map(|v| (v * 1024.0).round().saturating_as::<i32>()))
+            };
             expected.sort_by_key(key);
             got.sort_by_key(key);
             assert_eq!(got.len(), expected.len(), "state {id}");
@@ -1508,7 +1542,7 @@ mod tests {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            (seed % 2000) as f32 / 100.0 - 2.0
+            (seed % 2000).nearest_as::<f32>() / 100.0 - 2.0
         };
         for _ in 0..500 {
             let vertices: Vec<Vertex> = (0..12)
@@ -1730,8 +1764,20 @@ mod tests {
             for y in 0..32 {
                 for z in 0..16 {
                     for x in 0..16 {
-                        light.set_layer(false, x, world_y(y), z, ((x + y) % 16) as u8);
-                        light.set_layer(true, x, world_y(y), z, ((z + 3 * y) % 16) as u8);
+                        light.set_layer(
+                            false,
+                            x,
+                            world_y(y),
+                            z,
+                            ((x + y) % 16).wrapping_as::<u8>(),
+                        );
+                        light.set_layer(
+                            true,
+                            x,
+                            world_y(y),
+                            z,
+                            ((z + 3 * y) % 16).wrapping_as::<u8>(),
+                        );
                     }
                 }
             }
@@ -1754,7 +1800,7 @@ mod tests {
                     .collect();
                 assert_eq!(vertex_bits(&a.vertices), vertex_bits(&decoded));
                 assert_eq!(a.order, b.order);
-                let n = a.quad_count() as u32;
+                let n = a.quad_count().wrapping_as::<u32>();
                 for eye in [
                     Vec3::new(4.5, 9.0, 4.5),
                     Vec3::new(-3.0, 4.6, 8.5),
@@ -1786,14 +1832,14 @@ mod tests {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            (state % 33) as f32 / 2.0
+            (state % 33).nearest_as::<f32>() / 2.0
         };
         (0..count)
             .flat_map(|i| {
                 let (x, y, z) = (next(), next(), next());
                 let corner = |dx: f32, dz: f32| {
                     let mut v = Vertex::new([x + dx, y, z + dz], [0.0; 2], [1.0; 3]);
-                    v.light = [(i % 251) as u8, (i / 251) as u8];
+                    v.light = [(i % 251).wrapping_as::<u8>(), (i / 251).wrapping_as::<u8>()];
                     v
                 };
                 [

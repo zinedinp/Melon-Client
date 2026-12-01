@@ -96,6 +96,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `CamelSaddleModel.createSaddleLayer`: saddle, bridle and reins on the adult.
+#[must_use]
 pub fn saddle() -> LayerDefinition {
     let mut layer = adult();
     let inflate = 0.05;
@@ -133,6 +134,7 @@ pub fn saddle() -> LayerDefinition {
     layer
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
@@ -206,6 +208,7 @@ pub struct CamelParts {
 }
 
 impl CamelParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             head: model.part("head"),

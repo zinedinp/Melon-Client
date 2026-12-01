@@ -14,6 +14,7 @@ use melon_settings::options::Config;
 use melon_world::entity::leash::Lead;
 use melon_world::item_model::HandPose;
 use melon_world::player::ArmPoses;
+use miraculix::cast::Cast;
 
 /// What the entity layer draws from: the view and what culling left.
 pub(super) struct EntityInput<'a> {
@@ -256,7 +257,7 @@ impl InWorld {
                 config.model_parts,
             )
         }) {
-            state.turn_upside_down(self.player.box_height() as f32);
+            state.turn_upside_down(self.player.box_height().nearest_as::<f32>());
         }
         if state.death_time > 0.0 {
             state.humanoid.walk_speed = 0.0;

@@ -44,6 +44,7 @@ pub struct KeyBindsScreen {
 }
 
 impl KeyBindsScreen {
+    #[must_use]
     pub fn new(ctx: &ScreenContext) -> Self {
         let mut rows = Vec::new();
         for &category in input::CATEGORY_ORDER {

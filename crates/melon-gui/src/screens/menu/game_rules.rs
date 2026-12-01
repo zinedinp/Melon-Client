@@ -15,6 +15,7 @@ use crate::widgets::scroll_list::ScrollList;
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Rect, Ui};
 use melon_net::singleplayer::rules::{self, Category, Changes, Rule, Value};
+use miraculix::cast::Cast;
 
 /// `RuleList.ITEM_HEIGHT`, and `getRowWidth()`.
 const ROW_H: f32 = 24.0;
@@ -236,19 +237,16 @@ impl GameRulesScreen {
     /// `IntegerRuleEntry`'s responder.
     fn number_edited(&mut self, index: usize) {
         let text = self.inputs[&index].value();
-        match self.rules[index].parse_int(&text) {
-            Some(n) => {
-                self.invalid.remove(&index);
-                if let Some(field) = self.inputs.get_mut(&index) {
-                    field.set_text_color(None);
-                }
-                self.set(index, Value::Int(n));
+        if let Some(n) = self.rules[index].parse_int(&text) {
+            self.invalid.remove(&index);
+            if let Some(field) = self.inputs.get_mut(&index) {
+                field.set_text_color(None);
             }
-            None => {
-                self.invalid.insert(index);
-                if let Some(field) = self.inputs.get_mut(&index) {
-                    field.set_text_color(Some(INVALID));
-                }
+            self.set(index, Value::Int(n));
+        } else {
+            self.invalid.insert(index);
+            if let Some(field) = self.inputs.get_mut(&index) {
+                field.set_text_color(Some(INVALID));
             }
         }
         let finish = self.can_finish();
@@ -427,23 +425,27 @@ impl Screen for GameRulesScreen {
                         ui.text(&lines[0], content_x, content_y + 5.0, [1.0; 4]);
                     } else {
                         for (i, line) in lines.iter().take(2).enumerate() {
-                            ui.text(line, content_x, content_y + i as f32 * 10.0, [1.0; 4]);
+                            ui.text(
+                                line,
+                                content_x,
+                                content_y + i.nearest_as::<f32>() * 10.0,
+                                [1.0; 4],
+                            );
                         }
                     }
                     let control = self.control_rect(row);
-                    match self.inputs.get(&index) {
-                        Some(field) => field.draw(ui),
-                        None => {
-                            let mut button = Button::sized("", VALUE_W, BUTTON_H);
-                            button.x = control.x;
-                            button.y = control.y;
-                            button.hovered = control.contains(self.mouse.0, self.mouse.1);
-                            let on = matches!(self.value(index), Value::Bool(true));
-                            button.draw_labeled(
-                                ui,
-                                lang.get(if on { "options.on" } else { "options.off" }),
-                            );
-                        }
+                    if let Some(field) = self.inputs.get(&index) {
+                        field.draw(ui);
+                    } else {
+                        let mut button = Button::sized("", VALUE_W, BUTTON_H);
+                        button.x = control.x;
+                        button.y = control.y;
+                        button.hovered = control.contains(self.mouse.0, self.mouse.1);
+                        let on = matches!(self.value(index), Value::Bool(true));
+                        button.draw_labeled(
+                            ui,
+                            lang.get(if on { "options.on" } else { "options.off" }),
+                        );
                     }
                 }
             }

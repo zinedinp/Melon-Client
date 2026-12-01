@@ -5,12 +5,7 @@ use crate::widgets::text_input::{Edit, TextInput};
 use crate::widgets::{Label, Rect, Ui, Widget};
 
 /// `EditBox.DEFAULT_TEXT_COLOR` (`-2039584` = `0xFFE0E0E0`).
-const TEXT_COLOR: [f32; 4] = [
-    0xE0 as f32 / 255.0,
-    0xE0 as f32 / 255.0,
-    0xE0 as f32 / 255.0,
-    1.0,
-];
+const TEXT_COLOR: [f32; 4] = melon_core::math::argb(0xFFE0_E0E0);
 /// `ChatFormatting.GRAY` + `ITALIC`, `EditBox.SEARCH_HINT_STYLE`.
 const SEARCH_HINT_COLOR: [f32; 4] = [170.0 / 255.0, 170.0 / 255.0, 170.0 / 255.0, 1.0];
 /// `ChatFormatting.DARK_GRAY`, `EditBox.DEFAULT_HINT_STYLE`.

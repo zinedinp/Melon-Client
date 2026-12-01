@@ -6,6 +6,7 @@ use crate::model_part::{Cube, Pose};
 use miraculix::cast::Cast;
 
 /// `SlimeModel.createInnerBodyLayer`: the core, eyes and mouth.
+#[must_use]
 pub fn inner() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let part = |root: &mut PartDefinition, name, uv, from, size| {
@@ -43,6 +44,7 @@ pub fn inner() -> LayerDefinition {
 }
 
 /// `SlimeModel.createOuterBodyLayer`: the jelly around it.
+#[must_use]
 pub fn outer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -95,6 +97,7 @@ pub struct MagmaParts {
 }
 
 impl MagmaParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             cubes: std::array::from_fn(|i| model.part(segment_name(i))),

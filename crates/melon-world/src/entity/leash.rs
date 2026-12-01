@@ -34,11 +34,13 @@ fn turned(offset: Vec3, yaw: f32) -> Vec3 {
 }
 
 /// `Leashable.getLeashOffset` turned with the body.
+#[must_use]
 pub fn tied_at(feet: Vec3, body_yaw: f32, eye_height: f32, width: f32) -> Vec3 {
     feet + turned(Vec3::new(0.0, eye_height, width * 0.4), body_yaw)
 }
 
 /// `Player.getRopeHoldPosition` standing or crouching: by the main hand.
+#[must_use]
 pub fn player_hold(
     feet: Vec3,
     body_yaw: f32,
@@ -52,17 +54,20 @@ pub fn player_hold(
 }
 
 /// `LeashFenceKnotEntity.getRopeHoldPosition`.
+#[must_use]
 pub fn knot_hold(pos: Vec3) -> Vec3 {
     pos + Vec3::Y * 0.2
 }
 
 /// `Entity.getRopeHoldPosition` for any other holder.
+#[must_use]
 pub fn entity_hold(feet: Vec3, eye_height: f32) -> Vec3 {
     feet + Vec3::Y * (eye_height * 0.7)
 }
 
 impl Lead {
     /// `LeashFeatureRenderer.prepare` as quads, relative to `origin`.
+    #[must_use]
     pub fn quads(&self, origin: Vec3) -> Vec<WorldVertex> {
         let d = self.end - self.start;
         let horizontal = (d.x * d.x + d.z * d.z).sqrt();
@@ -143,7 +148,7 @@ mod tests {
             .iter()
             .filter(|v| (v.pos[0] - 2.0).abs() < 0.01)
             .collect();
-        assert!(!middle.is_empty());
+        assert_ne!(middle, [] as [&crate::mesh::WorldVertex; 0]);
         assert!(middle.iter().all(|v| v.pos[1] < 1.4), "{:?}", middle[0].pos);
     }
 

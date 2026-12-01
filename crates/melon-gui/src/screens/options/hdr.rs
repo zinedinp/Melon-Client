@@ -17,6 +17,7 @@ use melon_settings::options::{
     PAPER_WHITE_RANGE, PAPER_WHITE_STEP, PEAK_STEPS, REFERENCE_WHITE, UI_BRIGHTNESS_RANGE,
     UI_BRIGHTNESS_STEP,
 };
+use miraculix::cast::Cast;
 
 pub use super::hdr_status::HdrStatus;
 
@@ -145,8 +146,12 @@ impl OptionEntry for HdrOption {
         }
         Some(match self {
             Self::Peak => (
-                PEAK_STEPS.len() as u32 - 1,
-                PEAK_STEPS.iter().position(|&p| p >= hdr.peak).unwrap_or(0) as u32,
+                PEAK_STEPS.len().wrapping_as::<u32>() - 1,
+                PEAK_STEPS
+                    .iter()
+                    .position(|&p| p >= hdr.peak)
+                    .unwrap_or(0)
+                    .wrapping_as::<u32>(),
             ),
             Self::PaperWhite => (
                 PAPER_WHITE_STEPS,
@@ -252,14 +257,14 @@ impl OptionEntry for HdrOption {
                 status
                     .display
                     .peak()
-                    .map_or(DEFAULT_PEAK, |p| p.round() as u32),
+                    .map_or(DEFAULT_PEAK, |p| p.round().saturating_as::<u32>()),
             ))),
             Self::PaperWhite if hdr.paper_white == 0 => Some(auto(cd_m2(
                 lang,
                 status
                     .display
                     .sdr_white()
-                    .map_or(REFERENCE_WHITE, |w| w.round() as u32),
+                    .map_or(REFERENCE_WHITE, |w| w.round().saturating_as::<u32>()),
             ))),
             _ => None,
         };
@@ -539,7 +544,8 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
             lang.format(
                 "melon.options.hdr.info.compositorColor",
                 &[
-                    &c.transfer.map_or_else(unknown, |t| t.label()),
+                    &c.transfer
+                        .map_or_else(unknown, melon_base::display::Transfer::label),
                     &c.reference_white.map_or_else(unknown, nits),
                     &c.target.map_or_else(unknown, |t| nits(t.max_luminance)),
                 ],

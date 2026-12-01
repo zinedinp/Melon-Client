@@ -165,6 +165,7 @@ impl Particle {
     }
 
     /// The box around it: centred on `pos` across, standing on it.
+    #[must_use]
     pub fn bounds(&self) -> Aabb {
         Aabb::at_feet(self.pos, f64::from(self.width), f64::from(self.height))
     }
@@ -245,11 +246,13 @@ impl Particle {
     }
 
     /// The quad's size at `partial` (`getQuadSize`).
+    #[must_use]
     pub fn size(&self, partial: f32) -> f32 {
         self.quad_size * self.look.size.factor(self.age, self.lifetime, partial)
     }
 
     /// The alpha drawn at `partial`.
+    #[must_use]
     pub fn alpha(&self, partial: f32) -> f32 {
         if self.alpha_curve.is_opaque() {
             self.color[3]
@@ -263,6 +266,7 @@ impl Particle {
         self.prev().lerp(self.pos, f64::from(partial))
     }
 
+    #[must_use]
     pub fn pos(&self) -> DVec3 {
         self.pos
     }
@@ -275,6 +279,7 @@ impl Particle {
     }
 
     /// Where it was when the tick began (`xo`, `yo`, `zo`).
+    #[must_use]
     pub fn prev(&self) -> DVec3 {
         self.pos + self.prev_offset.as_dvec3()
     }

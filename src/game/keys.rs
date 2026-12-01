@@ -37,6 +37,7 @@ pub struct Keys {
 
 impl Keys {
     /// `KeyboardInput.tick`: the held keys as this tick's movement input.
+    #[must_use]
     pub fn movement(&self) -> MoveInput {
         MoveInput {
             forward: impulse(self.forward, self.back),
@@ -108,10 +109,12 @@ impl Keys {
     }
 
     /// An attack click waits, without taking it.
+    #[must_use]
     pub fn attack_clicked(&self) -> bool {
         self.attack_clicks > 0
     }
 
+    #[must_use]
     pub fn use_clicked(&self) -> bool {
         self.use_clicks > 0
     }
@@ -146,6 +149,7 @@ fn impulse(positive: bool, negative: bool) -> f32 {
 }
 
 /// `ServerboundPlayerInputPacket`'s flags for a movement input.
+#[must_use]
 pub fn player_input(input: MoveInput) -> PlayerInput {
     PlayerInput::default()
         .with(InputKey::Forward, input.forward > 0.0)

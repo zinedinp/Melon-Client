@@ -18,6 +18,7 @@ pub(crate) const FLAG_UNHAPPY: u8 = 32;
 pub(crate) const FLAG_SCARED: u8 = 64;
 
 /// `Panda.Gene` ids: normal, lazy, worried, playful, brown, weak, aggressive.
+#[must_use]
 pub fn texture(gene: i32, baby: bool) -> &'static str {
     const ADULT: [&str; 7] = [
         "minecraft:entity/panda/panda",
@@ -70,6 +71,7 @@ pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -118,6 +120,7 @@ pub struct PandaParts {
 }
 
 impl PandaParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         let body = model.part("body");
         let baby = model.initial_pose()[body].pose.rotation.x.abs() < 0.1;
@@ -204,7 +207,7 @@ pub(crate) fn setup_anim(
                 -0.4 - 0.2 * angle::sin(living.age_in_ticks * 0.6);
         }
         if panda.scared {
-            pose[head].pose.rotation.x = 2.1707964;
+            pose[head].pose.rotation.x = 2.170_796_4;
             pose[legs.right_front].pose.rotation.x = -0.9;
             pose[legs.left_front].pose.rotation.x = -0.9;
         }
@@ -229,7 +232,7 @@ pub(crate) fn setup_anim(
 
     if panda.roll_amount > 0.0 {
         pose[head].pose.rotation.x =
-            rot_lerp_rad(panda.roll_amount, pose[head].pose.rotation.x, 2.0561945);
+            rot_lerp_rad(panda.roll_amount, pose[head].pose.rotation.x, 2.056_194_5);
         pose[legs.right_hind].pose.rotation.x = -0.5 * angle::sin(living.age_in_ticks * 0.5);
         pose[legs.left_hind].pose.rotation.x = 0.5 * angle::sin(living.age_in_ticks * 0.5);
         pose[legs.right_front].pose.rotation.x = 0.5 * angle::sin(living.age_in_ticks * 0.5);
@@ -254,13 +257,13 @@ fn animate_sitting(parts: &PandaParts, pose: &mut ModelPose, sit: f32) {
         pose[legs.left_hind].pose.offset.z = lerp(sit, pose[legs.left_hind].pose.offset.z, 3.0);
     } else {
         pose[parts.body].pose.rotation.x =
-            rot_lerp_rad(sit, pose[parts.body].pose.rotation.x, 1.7407963);
+            rot_lerp_rad(sit, pose[parts.body].pose.rotation.x, 1.740_796_3);
         pose[head].pose.rotation.x = rot_lerp_rad(sit, pose[head].pose.rotation.x, HALF_PI);
     }
-    pose[legs.right_front].pose.rotation.z = -0.27079642;
-    pose[legs.left_front].pose.rotation.z = 0.27079642;
-    pose[legs.right_hind].pose.rotation.z = 0.5707964;
-    pose[legs.left_hind].pose.rotation.z = -0.5707964;
+    pose[legs.right_front].pose.rotation.z = -0.270_796_42;
+    pose[legs.left_front].pose.rotation.z = 0.270_796_42;
+    pose[legs.right_hind].pose.rotation.z = 0.570_796_4;
+    pose[legs.left_hind].pose.rotation.z = -0.570_796_4;
 }
 
 /// `PandaRenderer`.
@@ -295,7 +298,8 @@ mod tests {
                 },
             );
             assert!(
-                (pose[parts.quadruped.legs.right_front].pose.rotation.z + 0.27079642).abs() < 1e-5
+                (pose[parts.quadruped.legs.right_front].pose.rotation.z + 0.270_796_42).abs()
+                    < 1e-5
             );
         }
         assert_eq!(texture(4, false), "minecraft:entity/panda/panda_brown");

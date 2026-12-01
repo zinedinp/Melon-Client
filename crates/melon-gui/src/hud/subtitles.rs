@@ -8,6 +8,7 @@ use melon_assets::i18n::Lang;
 use melon_audio::Heard;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
+use miraculix::cast::Cast;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -84,7 +85,7 @@ impl Subtitle {
     fn brightness(played: PlayedAt, now: Instant, display_time: Duration) -> u8 {
         let age = now.saturating_duration_since(played.time).as_secs_f32();
         let t = (age / display_time.as_secs_f32()).clamp(0.0, 1.0);
-        (255.0 + (75.0 - 255.0) * t).floor() as u8
+        (255.0 + (75.0 - 255.0) * t).floor().saturating_as::<u8>()
     }
 }
 
@@ -157,13 +158,13 @@ impl SubtitleOverlay {
                 f[0] * u[1] - f[1] * u[0],
             ]
         };
-        let fill = argb(((background.clamp(0.0, 1.0) * 255.0) as u32) << 24);
+        let fill = argb(((background.clamp(0.0, 1.0) * 255.0).saturating_as::<u32>()) << 24);
         for (row, subtitle) in audible.iter().enumerate() {
             let Some(played) = subtitle.best(camera) else {
                 continue;
             };
             let x = size.0 - half_width - 2.0;
-            let y = size.1 - 35.0 - row as f32 * (LINE_HEIGHT + 1.0);
+            let y = size.1 - 35.0 - row.nearest_as::<f32>() * (LINE_HEIGHT + 1.0);
             draw_list.push_fill(
                 painter.white,
                 x - half_width - 1.0,
@@ -176,7 +177,7 @@ impl SubtitleOverlay {
             let paint = painter.paint([grey; 3]);
             {
                 let at = played.at;
-                let delta = [0, 1, 2].map(|i| (at[i] - camera[i]) as f32);
+                let delta = [0, 1, 2].map(|i| (at[i] - camera[i]).nearest_as::<f32>());
                 let length = delta.iter().map(|d| d * d).sum::<f32>().sqrt();
                 // `Vec3.normalize`: a sound at the camera points nowhere.
                 if length >= 1.0e-4 {

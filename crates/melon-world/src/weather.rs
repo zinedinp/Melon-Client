@@ -89,6 +89,7 @@ enum Fall {
 
 impl Prepared {
     /// This column's offsets at `game_time` and `partial_tick`.
+    #[must_use]
     pub fn column(&self, game_time: i64, partial_tick: f32) -> Column {
         let ticks = game_time & 131_071;
         let (u_offset, v_offset, snow) = match self.fall {
@@ -130,6 +131,7 @@ pub struct PrepareKey {
 }
 
 /// The world's side of the columns around the camera.
+#[must_use]
 pub fn prepare(query: &WeatherQuery<'_>) -> Vec<Prepared> {
     if query.radius <= 0 {
         return Vec::new();
@@ -193,6 +195,7 @@ pub fn prepare(query: &WeatherQuery<'_>) -> Vec<Prepared> {
 }
 
 /// Seeded columns around the camera.
+#[must_use]
 pub fn columns(query: WeatherQuery<'_>) -> Vec<Column> {
     if query.intensity <= 0.0 {
         return Vec::new();
@@ -236,6 +239,7 @@ pub struct Streak {
 }
 
 /// The streaks of `image`: each texel column's runs of texels with alpha.
+#[must_use]
 pub fn streaks(image: &image::RgbaImage) -> Vec<Streak> {
     let (width, height) = image.dimensions();
     let mut out = Vec::new();
@@ -265,6 +269,7 @@ pub fn streaks(image: &image::RgbaImage) -> Vec<Streak> {
 /// fractional `u` (only snow's; [`Pieces::wraps`]). `pos` is the texel
 /// column and the rows as fractions of the height, `uv.x` one texel's
 /// width, `light` the corner (`0..4`) and the copy.
+#[must_use]
 pub fn template(streaks: &[Streak], width: u32, height: u32) -> Vec<WorldVertex> {
     let mut out = Vec::with_capacity(streaks.len() * 8);
     let (w, h) = (width.nearest_as::<f32>(), height.nearest_as::<f32>());
@@ -336,7 +341,8 @@ pub fn pieces(
         let t = (dist_sq / radius_sq).min(1.0);
         let alpha = (max_alpha + (0.5 - max_alpha) * t) * intensity;
         let idx = ((column.z - cam_z + HALF) * TABLE.wrapping_as::<i32>()
-            + (column.x - cam_x + HALF)) as usize;
+            + (column.x - cam_x + HALF))
+            .wrapping_as::<usize>();
         let (half_x, half_z) = sizes.get(idx).copied().unwrap_or((0.5, 0.0));
         // `v` grows downwards: `v0` at the top, `v1` at the bottom.
         let v0 = column.bottom_y.nearest_as::<f32>() * 0.25 + column.v_offset;
@@ -549,17 +555,17 @@ mod tests {
             let rain = pieces(&[column], camera, 10, 1.0, &params, |_, _| true).0;
             assert_eq!(rain.wraps, u_offset != 0.0);
             let pieces = rain.vertices;
-            let v0 = column.bottom_y as f32 * 0.25 + v_offset;
-            let v1 = column.top_y as f32 * 0.25 + v_offset;
+            let v0 = column.bottom_y.nearest_as::<f32>() * 0.25 + v_offset;
+            let v1 = column.top_y.nearest_as::<f32>() * 0.25 + v_offset;
             // Sample the old quad's (s, v) on a grid between texel edges.
             for i in 0..97 {
-                let s = (i as f32 + 0.5) / 97.0;
+                let s = (i.nearest_as::<f32>() + 0.5) / 97.0;
                 for j in 0..301 {
-                    let v = v0 + (v1 - v0) * (j as f32 + 0.5) / 301.0;
+                    let v = v0 + (v1 - v0) * (j.nearest_as::<f32>() + 0.5) / 301.0;
                     let u = u_offset + s;
                     let texel = (
-                        ((u.rem_euclid(1.0)) * 8.0) as u32,
-                        ((v.rem_euclid(1.0)) * 16.0) as u32,
+                        ((u.rem_euclid(1.0)) * 8.0).saturating_as::<u32>(),
+                        ((v.rem_euclid(1.0)) * 16.0).saturating_as::<u32>(),
                     );
                     let drawn = image.get_pixel(texel.0, texel.1)[3] > 0;
                     let mut covered = 0;

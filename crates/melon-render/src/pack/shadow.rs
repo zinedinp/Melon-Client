@@ -131,12 +131,11 @@ impl ShadowCamera {
             * rotation
             * Mat4::from_translation(snap);
         let (near, far) = (settings.shadow_near_plane, settings.shadow_far_plane);
-        let projection = match settings.shadow_map_fov {
-            Some(fov) => opengl::perspective(fov.to_radians(), 1.0, near, far),
-            None => {
-                let d = settings.shadow_distance;
-                opengl::orthographic(-d, d, -d, d, near, far)
-            }
+        let projection = if let Some(fov) = settings.shadow_map_fov {
+            opengl::perspective(fov.to_radians(), 1.0, near, far)
+        } else {
+            let d = settings.shadow_distance;
+            opengl::orthographic(-d, d, -d, d, near, far)
         };
         Self {
             model_view,
@@ -163,7 +162,10 @@ mod tests {
     use glam::Vec4;
 
     fn settings(sun_path_rotation: f32) -> Settings {
-        let mut s = Settings::read(&Default::default(), false);
+        let mut s = Settings::read(
+            &melon_shaderpack::optifine::directives::Consts::default(),
+            false,
+        );
         s.sun_path_rotation = sun_path_rotation;
         s
     }

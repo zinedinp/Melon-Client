@@ -3,6 +3,7 @@
 use miraculix::cast::Cast;
 
 /// `TntRenderer.getSwellAmount`.
+#[must_use]
 pub fn swell_amount(fuse: f32) -> f32 {
     let g = (1.0 - fuse / 10.0).clamp(0.0, 1.0);
     let g = g * g;
@@ -10,6 +11,7 @@ pub fn swell_amount(fuse: f32) -> f32 {
 }
 
 /// `TntRenderer.isLit`.
+#[must_use]
 pub fn is_lit(fuse: f32) -> bool {
     fuse >= 0.0 && (fuse / 5.0).saturating_as::<i32>() % 2 == 0
 }

@@ -14,6 +14,7 @@ use melon_protocol::component::Component;
 use melon_world::entity::kind::EntityKind;
 use melon_world::inventory::merchant::Offers;
 use melon_world::inventory::{ContainerKind, MountLook, OpenContainer, empty};
+use miraculix::cast::Cast;
 
 /// The open menu, if `id` is its id.
 fn menu_with(open: &mut Option<OpenContainer>, id: i32) -> Option<&mut OpenContainer> {
@@ -144,7 +145,7 @@ impl InWorld {
             ),
         };
         let kind = ContainerKind::Mount {
-            columns: columns.clamp(0, 9) as u8,
+            columns: columns.clamp(0, 9).wrapping_as::<u8>(),
             look: MountLook {
                 entity: entity_id,
                 saddle,

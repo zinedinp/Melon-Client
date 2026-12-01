@@ -7,6 +7,7 @@ use majestix_vk::{DescriptorSetLayout, Spirv};
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
+use miraculix::cast::Cast;
 
 const VERT_SPV: Spirv = melon_base::built_shader!("world.vert");
 const INDIRECT_VERT_SPV: Spirv = melon_base::built_shader!("world_indirect.vert");
@@ -101,8 +102,8 @@ impl DrawLight {
     }
 
     /// The same, with a shader pack's ids for the draw.
-    pub(crate) const fn identified(mut self, [entity, block_entity]: [i32; 2]) -> Self {
-        self.pack_ids = [entity as f32, block_entity as f32];
+    pub(crate) fn identified(mut self, [entity, block_entity]: [i32; 2]) -> Self {
+        self.pack_ids = [entity.nearest_as::<f32>(), block_entity.nearest_as::<f32>()];
         self
     }
 
@@ -482,19 +483,19 @@ pub(crate) fn create(
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
             vk::Format::R32G32_SFLOAT,
-            std::mem::offset_of!(Vertex, uv) as u32,
+            (std::mem::offset_of!(Vertex, uv)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(Vertex, color) as u32,
+            (std::mem::offset_of!(Vertex, color)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8_UINT,
-            std::mem::offset_of!(Vertex, light) as u32,
+            (std::mem::offset_of!(Vertex, light)).wrapping_as::<u32>(),
         ),
     ];
     // `world::weather::pieces`: two vertices of data per instance.
-    let second = std::mem::size_of::<Vertex>() as u32;
+    let second = (std::mem::size_of::<Vertex>()).wrapping_as::<u32>();
     let weather_pieces = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (vk::Format::R32G32_SFLOAT, vertex_attributes[1].1),
@@ -502,7 +503,7 @@ pub(crate) fn create(
         (vk::Format::R32G32B32_SFLOAT, second),
         (vk::Format::R32G32_SFLOAT, second + vertex_attributes[1].1),
     ];
-    let axes = std::mem::offset_of!(ParticleQuad, axes) as u32;
+    let axes = (std::mem::offset_of!(ParticleQuad, axes)).wrapping_as::<u32>();
     let particle_quads = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         // `right` and `up`'s x, then `up`'s y and z.
@@ -510,34 +511,34 @@ pub(crate) fn create(
         (vk::Format::R16G16_SFLOAT, axes + 8),
         (
             vk::Format::R16G16B16A16_UNORM,
-            std::mem::offset_of!(ParticleQuad, uv) as u32,
+            (std::mem::offset_of!(ParticleQuad, uv)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(ParticleQuad, color) as u32,
+            (std::mem::offset_of!(ParticleQuad, color)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8_UINT,
-            std::mem::offset_of!(ParticleQuad, light) as u32,
+            (std::mem::offset_of!(ParticleQuad, light)).wrapping_as::<u32>(),
         ),
     ];
     let line_segments = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
             vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(LineSegment, color) as u32,
+            (std::mem::offset_of!(LineSegment, color)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R32G32B32_SFLOAT,
-            std::mem::offset_of!(LineSegment, b) as u32,
+            (std::mem::offset_of!(LineSegment, b)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R16_UINT,
-            std::mem::offset_of!(LineSegment, width) as u32,
+            (std::mem::offset_of!(LineSegment, width)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8_UINT,
-            std::mem::offset_of!(LineSegment, point) as u32,
+            (std::mem::offset_of!(LineSegment, point)).wrapping_as::<u32>(),
         ),
     ];
     let (vert, vertex_stride, attributes): (_, _, &[_]) = match geometry {
@@ -576,15 +577,15 @@ pub(crate) fn create(
     };
     let instance = match geometry {
         Geometry::Vertices if mode == Mode::Weather => Some((
-            2 * std::mem::size_of::<Vertex>() as u32,
+            2 * (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
             &weather_pieces[..],
         )),
         Geometry::Particles => Some((
-            std::mem::size_of::<ParticleQuad>() as u32,
+            (std::mem::size_of::<ParticleQuad>()).wrapping_as::<u32>(),
             &particle_quads[..],
         )),
         Geometry::Lines => Some((
-            std::mem::size_of::<LineSegment>() as u32,
+            (std::mem::size_of::<LineSegment>()).wrapping_as::<u32>(),
             &line_segments[..],
         )),
         Geometry::Vertices
@@ -629,7 +630,7 @@ pub(crate) fn create(
         },
         push_constant_size: PUSH_CONSTANT_SIZE,
         push_stages: PUSH_STAGES,
-        vertex_stride: vertex_stride as u32,
+        vertex_stride: vertex_stride.wrapping_as::<u32>(),
         attributes,
         instance,
         // `weather.vert` leaves the template's colour unread.

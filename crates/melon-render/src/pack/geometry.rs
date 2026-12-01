@@ -21,6 +21,7 @@ use super::prelude::DrawKind;
 use crate::RenderLayer;
 use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, PUSH_STAGES, mode_bias, mode_parts};
 use melon_shaderpack::ir::Switch;
+use miraculix::cast::Cast;
 
 /// The first word of SPIR-V.
 const MAGIC: u32 = 0x0723_0203;
@@ -168,7 +169,7 @@ mod tests {
     #[test]
     fn render_stages_by_draw() {
         use melon_shaderpack::macros::RENDER_STAGES;
-        let named = |stage: i32| RENDER_STAGES[stage as usize];
+        let named = |stage: i32| RENDER_STAGES[stage.wrapping_as::<usize>()];
         assert_eq!(named(sky_stage(crate::SkyPart::Sun)), "SUN");
         assert_eq!(named(sky_stage(crate::SkyPart::Stars)), "STARS");
         assert_eq!(named(sky_stage(crate::SkyPart::Void)), "VOID");
@@ -373,22 +374,22 @@ fn particle_input(
     Vec<vk::VertexInputAttributeDescription>,
 ) {
     use melon_world::particle::mesh::ParticleQuad;
-    let axes = std::mem::offset_of!(ParticleQuad, axes) as u32;
+    let axes = (std::mem::offset_of!(ParticleQuad, axes)).wrapping_as::<u32>();
     let mut attributes: Vec<vk::VertexInputAttributeDescription> = [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (vk::Format::R16G16B16A16_SFLOAT, axes),
         (vk::Format::R16G16_SFLOAT, axes + 8),
         (
             vk::Format::R16G16B16A16_UNORM,
-            std::mem::offset_of!(ParticleQuad, uv) as u32,
+            (std::mem::offset_of!(ParticleQuad, uv)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(ParticleQuad, color) as u32,
+            (std::mem::offset_of!(ParticleQuad, color)).wrapping_as::<u32>(),
         ),
         (
             vk::Format::R8G8_UINT,
-            std::mem::offset_of!(ParticleQuad, light) as u32,
+            (std::mem::offset_of!(ParticleQuad, light)).wrapping_as::<u32>(),
         ),
     ]
     .into_iter()
@@ -408,7 +409,7 @@ fn particle_input(
     }
     let binding = vk::VertexInputBindingDescription {
         binding: 1,
-        stride: std::mem::size_of::<ParticleQuad>() as u32,
+        stride: (std::mem::size_of::<ParticleQuad>()).wrapping_as::<u32>(),
         input_rate: vk::VertexInputRate::INSTANCE,
     };
     (vec![binding], attributes)
@@ -426,10 +427,10 @@ fn weather_input(
     Vec<vk::VertexInputAttributeDescription>,
 ) {
     use melon_world::mesh::WorldVertex;
-    let size = std::mem::size_of::<WorldVertex>() as u32;
-    let uv = std::mem::offset_of!(WorldVertex, uv) as u32;
-    let color = std::mem::offset_of!(WorldVertex, color) as u32;
-    let light = std::mem::offset_of!(WorldVertex, light) as u32;
+    let size = (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>();
+    let uv = (std::mem::offset_of!(WorldVertex, uv)).wrapping_as::<u32>();
+    let color = (std::mem::offset_of!(WorldVertex, color)).wrapping_as::<u32>();
+    let light = (std::mem::offset_of!(WorldVertex, light)).wrapping_as::<u32>();
     let attribute = |location, binding, format, offset| vk::VertexInputAttributeDescription {
         location,
         binding,
@@ -520,14 +521,14 @@ fn vertex_input(
     }
     let binding = vk::VertexInputBindingDescription {
         binding: 0,
-        stride: std::mem::size_of::<WorldVertex>() as u32,
+        stride: (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>(),
         input_rate: vk::VertexInputRate::VERTEX,
     };
     let attribute = |location, format, offset: usize| vk::VertexInputAttributeDescription {
         location,
         binding: 0,
         format,
-        offset: offset as u32,
+        offset: offset.wrapping_as::<u32>(),
     };
     let mut attributes = vec![
         attribute(0, vk::Format::R32G32B32_SFLOAT, 0),

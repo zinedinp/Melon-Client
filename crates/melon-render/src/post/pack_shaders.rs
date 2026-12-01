@@ -63,6 +63,7 @@ const PIPELINES: [Pipeline; 3] = [
 ];
 
 /// The GUI shaders the active resource packs replace, compiled.
+#[must_use]
 pub fn compile(assets_root: &Path) -> Vec<GuiShader> {
     PIPELINES
         .iter()

@@ -105,6 +105,7 @@ crossbeam-channel.workspace = true
 glam.workspace = true
 # NVML (`libnvidia-ml`) for the benchmark, loaded only if it is there.
 libloading.workspace = true
+miraculix.workspace = true
 rustc-hash.workspace = true
 image.workspace = true
 # The integrated server: Pumpkin, from the `mod-zip` branch of our fork.

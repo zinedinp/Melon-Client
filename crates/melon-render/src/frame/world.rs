@@ -105,8 +105,7 @@ impl Renderer {
     pub(crate) fn world_chains(&mut self, frame: &Frame<'_>, features: WorldFeatures) -> Chains {
         let names: Vec<String> = frame
             .scene
-            .map(|scene| self.post_chains(scene))
-            .unwrap_or_default()
+            .map_or_default(|scene| self.post_chains(scene))
             .into_iter()
             .filter(|c| {
                 if c == OUTLINE_CHAIN {

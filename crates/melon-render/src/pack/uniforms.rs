@@ -9,6 +9,7 @@ use majestix_vk::{
     MemoryUse, Write,
 };
 use melon_shaderpack::optifine::translate::{Interface, Slot};
+use miraculix::cast::Cast;
 
 /// A uniform's value.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,12 +28,12 @@ impl Value {
     fn floats(self) -> Vec<f32> {
         match self {
             Self::Float(v) => vec![v],
-            Self::Int(v) => vec![v as f32],
+            Self::Int(v) => vec![v.nearest_as::<f32>()],
             Self::Vec2(v) => v.to_vec(),
             Self::Vec3(v) => v.to_vec(),
             Self::Vec4(v) => v.to_vec(),
-            Self::IVec2(v) => v.iter().map(|&c| c as f32).collect(),
-            Self::IVec3(v) => v.iter().map(|&c| c as f32).collect(),
+            Self::IVec2(v) => v.iter().map(|&c| c.nearest_as::<f32>()).collect(),
+            Self::IVec3(v) => v.iter().map(|&c| c.nearest_as::<f32>()).collect(),
             Self::Mat4(m) => m.to_cols_array().to_vec(),
         }
     }
@@ -42,7 +43,11 @@ impl Value {
             Self::Int(v) => vec![v],
             Self::IVec2(v) => v.to_vec(),
             Self::IVec3(v) => v.to_vec(),
-            other => other.floats().into_iter().map(|c| c as i32).collect(),
+            other => other
+                .floats()
+                .into_iter()
+                .map(miraculix::cast::Cast::saturating_as::<i32>)
+                .collect(),
         }
     }
 }

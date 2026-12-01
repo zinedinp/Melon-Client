@@ -38,6 +38,7 @@ impl Default for BeePose {
 }
 
 /// `BeeRenderer.getTextureLocation`.
+#[must_use]
 pub fn texture(bee: BeePose, baby: bool) -> &'static str {
     match (bee.angry, bee.nectar, baby) {
         (true, true, false) => "minecraft:entity/bee/bee_angry_nectar",
@@ -106,6 +107,7 @@ pub(crate) fn adult() -> LayerDefinition {
 }
 
 /// `BabyBeeModel.createBodyLayer`.
+#[must_use]
 pub fn baby() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child(
@@ -169,6 +171,7 @@ pub struct BeeParts {
 }
 
 impl BeeParts {
+    #[must_use]
     pub fn find(model: &Model) -> Self {
         Self {
             bone: model.part("bone"),
@@ -224,7 +227,7 @@ pub(crate) fn setup_anim(
     }
     if bee.roll_amount > 0.0 {
         let bone = &mut pose[parts.bone].pose.rotation;
-        bone.x = rot_lerp_rad(bee.roll_amount, bone.x, 3.0915928);
+        bone.x = rot_lerp_rad(bee.roll_amount, bone.x, 3.091_592_8);
     }
 }
 
@@ -324,7 +327,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!((rolling[parts.bone].pose.rotation.x - 3.0915928).abs() < 1e-5);
+        assert!((rolling[parts.bone].pose.rotation.x - 3.091_592_8).abs() < 1e-5);
     }
 
     #[test]
