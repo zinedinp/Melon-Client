@@ -11,7 +11,7 @@ pub const LIGHT_NIBBLES: usize = 2048;
 
 /// `DataLayer.get(index)`: even indices in the low nibble, odd in the high.
 #[inline(always)]
-pub fn nibble(data: &[u8; LIGHT_NIBBLES], index: usize) -> u8 {
+pub(crate) fn nibble(data: &[u8; LIGHT_NIBBLES], index: usize) -> u8 {
     data[index >> 1] >> ((index & 1) * 4) & 15
 }
 
@@ -125,20 +125,20 @@ impl ChunkLight {
     }
 
     /// Nether: stored sky is empty and reads as 0, including above the world.
-    pub fn disable_skylight(&mut self) {
+    pub(crate) fn disable_skylight(&mut self) {
         self.has_skylight = false;
         self.sky.fill(LightSection::Empty);
     }
 
     /// Sky light `level` in every world section of an overworld column.
     #[cfg(test)]
-    pub fn filled_sky(level: u8) -> Self {
+    pub(crate) fn filled_sky(level: u8) -> Self {
         Self::filled_sky_in(Height::OVERWORLD, level)
     }
 
     /// Sky light `level` in every world section of a `height` column.
     #[cfg(test)]
-    pub fn filled_sky_in(height: Height, level: u8) -> Self {
+    pub(crate) fn filled_sky_in(height: Height, level: u8) -> Self {
         let mut light = Self::new(height);
         let nibble = level & 15;
         let packed = nibble | (nibble << 4);
@@ -197,7 +197,7 @@ impl ChunkLight {
     }
 
     /// One layer at world `(x, y, z)`.
-    pub fn layer_at(&self, sky: bool, x: i32, y: i32, z: i32) -> Option<u8> {
+    pub(crate) fn layer_at(&self, sky: bool, x: i32, y: i32, z: i32) -> Option<u8> {
         let i = self.slot(y)?;
         let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
         Some(if sky {
@@ -338,6 +338,7 @@ impl ChunkScan {
 
 impl Chunk {
     /// An overworld-based column of `sections`, for tests.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(x: i32, z: i32, sections: Vec<Section>) -> Self {
         let height = Height {
             min_y: Height::OVERWORLD.min_y,
@@ -380,7 +381,7 @@ impl Chunk {
     }
 
     #[cfg(test)]
-    pub fn with_biomes(mut self, biomes: crate::biome::ChunkBiomes) -> Self {
+    pub(crate) fn with_biomes(mut self, biomes: crate::biome::ChunkBiomes) -> Self {
         self.biomes = Arc::new(biomes);
         self
     }

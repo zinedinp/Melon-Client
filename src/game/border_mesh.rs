@@ -12,13 +12,13 @@ const HEIGHT: f64 = 256.0;
 const SCROLL_MILLIS: u128 = 3000;
 
 #[derive(Default)]
-pub struct BorderMesh {
+pub(super) struct BorderMesh {
     mesh: Option<MeshId>,
 }
 
 impl BorderMesh {
     /// The wall as seen from `camera`, `range` blocks around it, into `out`.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         border: &WorldBorder,
@@ -58,7 +58,7 @@ impl BorderMesh {
         }
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         if let Some(mesh) = self.mesh.take() {
             renderer.free_mesh(mesh);
         }

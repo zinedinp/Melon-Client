@@ -257,7 +257,7 @@ pub(crate) struct Customs {
 }
 
 impl Customs {
-    pub fn new(list: &[CustomUniform]) -> Self {
+    pub(super) fn new(list: &[CustomUniform]) -> Self {
         let mut calls = 0;
         Self {
             list: list
@@ -278,7 +278,7 @@ impl Customs {
 
     /// Evaluates each in order into `values`, which they read (and the
     /// ones before them); `dt` drives `smooth`.
-    pub fn evaluate(
+    pub(super) fn evaluate(
         &self,
         values: &FxHashMap<&'static str, Value>,
         names: &mut FxHashMap<String, Value>,

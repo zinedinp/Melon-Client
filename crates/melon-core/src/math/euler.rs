@@ -84,7 +84,7 @@ impl Orientation {
 
 /// JOML `Quaternionf.rotationYXZ(y, x, z)`: about Y, then X, then Z.
 #[inline]
-pub fn rotation_yxz(angle_y: f32, angle_x: f32, angle_z: f32) -> Quat {
+pub(crate) fn rotation_yxz(angle_y: f32, angle_x: f32, angle_z: f32) -> Quat {
     let half = |a: f32| {
         let s = sin_exact(a * 0.5);
         (s, cos_from_sin(s, a * 0.5))

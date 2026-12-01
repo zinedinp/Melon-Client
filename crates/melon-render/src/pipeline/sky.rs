@@ -10,15 +10,15 @@ const VERT_SPV: Spirv = melon_base::built_shader!("sky.vert");
 const FRAG_SPV: Spirv = melon_base::built_shader!("sky.frag");
 
 /// `mat4 view_proj`.
-pub const PUSH_CONSTANT_SIZE: u32 = 64;
+pub(crate) const PUSH_CONSTANT_SIZE: u32 = 64;
 
 /// Vanilla `CubeMap.PROJECTION_FOV` / `PROJECTION_Z_NEAR` / `PROJECTION_Z_FAR`.
-pub const Z_NEAR: f32 = 0.05;
-pub const Z_FAR: f32 = 10.0;
+pub(crate) const Z_NEAR: f32 = 0.05;
+pub(crate) const Z_FAR: f32 = 10.0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Vertex {
+pub(crate) struct Vertex {
     pub pos: [f32; 3],
 }
 
@@ -27,7 +27,7 @@ const _: () = assert!(std::mem::size_of::<Vertex>() == 12);
 unsafe impl numerobis::elem::Pod for Vertex {}
 
 /// Vanilla `CubeMap.initializeVertices()`: six quads as a triangle list.
-pub const CUBE_VERTICES: [Vertex; 36] = {
+pub(crate) const CUBE_VERTICES: [Vertex; 36] = {
     const fn v(x: f32, y: f32, z: f32) -> Vertex {
         Vertex { pos: [x, y, z] }
     }
@@ -76,7 +76,7 @@ pub const CUBE_VERTICES: [Vertex; 36] = {
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub fn create(
+pub(crate) fn create(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     descriptor_set_layout: majestix_vk::DescriptorSetLayout,

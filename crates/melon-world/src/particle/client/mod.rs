@@ -42,7 +42,7 @@ pub fn lit(state: u16) -> bool {
 }
 
 /// The biome's ambient particles at a block, with each one's chance a tick.
-pub type AmbientAt<'a> = &'a dyn Fn(IVec3) -> &'a [(Kind, f32)];
+pub(crate) type AmbientAt<'a> = &'a dyn Fn(IVec3) -> &'a [(Kind, f32)];
 
 /// `ClientLevel.animateTick`: random blocks within 16 and 32 of `center`
 pub fn animate_tick(engine: &mut ParticleEngine, world: &World, center: IVec3, ambient: AmbientAt) {
@@ -105,7 +105,7 @@ fn animate_block(
 }
 
 /// `isCollisionShapeFullBlock`.
-pub fn full_block(world: &World, pos: IVec3) -> bool {
+pub(crate) fn full_block(world: &World, pos: IVec3) -> bool {
     let mut boxes = crate::physics::block_shapes(world.level, (pos.x, pos.y, pos.z));
     let full = |b: crate::physics::Aabb| {
         let min = b.min - pos.as_dvec3();

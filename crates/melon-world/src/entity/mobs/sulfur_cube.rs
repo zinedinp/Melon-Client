@@ -13,10 +13,10 @@ use crate::entity::tracker::ClientEntity;
 use crate::entity::wire::EquipmentSlot;
 use crate::model_part::{Cube, Pose};
 
-pub const OUTER: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer";
-pub const OUTER_SMALL: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer_small";
-pub const INNER: &str = "minecraft:entity/sulfur_cube/sulfur_cube_inner";
-pub const INNER_SMALL: &str = "minecraft:entity/sulfur_cube/sulfur_cube_inner_small";
+pub(crate) const OUTER: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer";
+pub(crate) const OUTER_SMALL: &str = "minecraft:entity/sulfur_cube/sulfur_cube_outer_small";
+pub(crate) const INNER: &str = "minecraft:entity/sulfur_cube/sulfur_cube_inner";
+pub(crate) const INNER_SMALL: &str = "minecraft:entity/sulfur_cube/sulfur_cube_inner_small";
 
 fn cube(uv: (f32, f32), half: f32, texture: f32) -> LayerDefinition {
     let mut root = PartDefinition::root();
@@ -43,12 +43,12 @@ pub fn inner() -> LayerDefinition {
 }
 
 /// `SmallSulfurCubeModel.createOuterBodyLayer`.
-pub fn outer_small() -> LayerDefinition {
+pub(crate) fn outer_small() -> LayerDefinition {
     cube((0.0, 0.0), 5.0, 64.0)
 }
 
 /// `SmallSulfurCubeModel.createInnerBodyLayer`.
-pub fn inner_small() -> LayerDefinition {
+pub(crate) fn inner_small() -> LayerDefinition {
     cube((0.0, 20.0), 4.0, 64.0)
 }
 

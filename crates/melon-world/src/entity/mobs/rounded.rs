@@ -1,10 +1,10 @@
 //! Vanilla's model angles written to four places (`1.5708F`), not the exact
 //! fractions of π: quotients of exact integers, so each has that literal's bits.
 
-pub const PI_2: f32 = 15708.0 / 10000.0;
-pub const PI_4: f32 = 7854.0 / 10000.0;
-pub const PI_6: f32 = 5236.0 / 10000.0;
-pub const PI_8: f32 = 3927.0 / 10000.0;
+pub(super) const PI_2: f32 = 15708.0 / 10000.0;
+pub(super) const PI_4: f32 = 7854.0 / 10000.0;
+pub(super) const PI_6: f32 = 5236.0 / 10000.0;
+pub(super) const PI_8: f32 = 3927.0 / 10000.0;
 
 #[cfg(test)]
 mod tests {

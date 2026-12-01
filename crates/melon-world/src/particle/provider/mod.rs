@@ -65,7 +65,7 @@ pub fn create(
     };
     let mut p = provider(kind)?(&cx, rng)?;
     if p.look.animated {
-        p.look.uv = ctx.sprites.from_age(kind, p.age, p.lifetime);
+        p.look.uv = ctx.sprites.at_age(kind, p.age, p.lifetime);
     }
     Some(p)
 }
@@ -168,7 +168,7 @@ fn provider(kind: Kind) -> Option<Provider> {
 }
 
 /// `0xRRGGBB` as floats.
-pub fn rgb_of(rgb: u32) -> [f32; 3] {
+pub(crate) fn rgb_of(rgb: u32) -> [f32; 3] {
     [
         ((rgb >> 16) & 0xFF) as f32 / 255.0,
         ((rgb >> 8) & 0xFF) as f32 / 255.0,

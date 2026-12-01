@@ -8,7 +8,7 @@ use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
 
 /// `Tooltip.MAX_WIDTH`: option tooltips wrap at this width.
-pub const MAX_WIDTH: f32 = 170.0;
+pub(crate) const MAX_WIDTH: f32 = 170.0;
 
 /// The text block's width and height.
 pub fn size(paint: &TextPaint, lines: &[StyledText]) -> (f32, f32) {
@@ -21,7 +21,7 @@ pub fn size(paint: &TextPaint, lines: &[StyledText]) -> (f32, f32) {
 }
 
 /// `DefaultTooltipPositioner`.
-pub fn beside_mouse(mouse: (f32, f32), text: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+pub(crate) fn beside_mouse(mouse: (f32, f32), text: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
     let (width, height) = screen;
     let mut x = mouse.0 + 12.0;
     if x + text.0 + 4.0 > width {
@@ -35,7 +35,7 @@ pub fn beside_mouse(mouse: (f32, f32), text: (f32, f32), screen: (f32, f32)) -> 
 }
 
 /// `MenuTooltipPositioner`: right of the mouse, below the hovered `widget`
-pub fn by_widget(
+pub(crate) fn by_widget(
     mouse: (f32, f32),
     widget: Rect,
     text: (f32, f32),

@@ -3,7 +3,7 @@
 use super::SoundType;
 
 #[rustfmt::skip]
-pub static SOUND_TYPES: &[SoundType] = &[
+pub(super) static SOUND_TYPES: &[SoundType] = &[
     SoundType { name: "amethyst", volume: 1.0, pitch: 1.0, break_sound: "block.amethyst_block.break", step_sound: "block.amethyst_block.step", place_sound: "block.amethyst_block.place", hit_sound: "block.amethyst_block.hit", fall_sound: "block.amethyst_block.fall" },
     SoundType { name: "amethyst_cluster", volume: 1.0, pitch: 1.0, break_sound: "block.amethyst_cluster.break", step_sound: "block.amethyst_cluster.step", place_sound: "block.amethyst_cluster.place", hit_sound: "block.amethyst_cluster.hit", fall_sound: "block.amethyst_cluster.fall" },
     SoundType { name: "ancient_debris", volume: 1.0, pitch: 1.0, break_sound: "block.ancient_debris.break", step_sound: "block.ancient_debris.step", place_sound: "block.ancient_debris.place", hit_sound: "block.ancient_debris.hit", fall_sound: "block.ancient_debris.fall" },
@@ -131,10 +131,10 @@ pub static SOUND_TYPES: &[SoundType] = &[
 ];
 
 /// Block name and index into `SOUND_TYPES`, by name; a block not here has [`DEFAULT`].
-pub const DEFAULT: usize = 106;
+pub(super) const DEFAULT: usize = 106;
 
 #[rustfmt::skip]
-pub static BLOCKS: &[(&str, u8)] = &[
+pub(super) static BLOCKS: &[(&str, u8)] = &[
     ("acacia_fence", 122),
     ("acacia_leaves", 43),
     ("acacia_log", 122),

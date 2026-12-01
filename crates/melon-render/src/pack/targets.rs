@@ -112,7 +112,7 @@ pub(crate) fn make_half(
 }
 
 impl Buffer {
-    pub fn new(
+    pub(crate) fn new(
         device: &Device,
         format: BufferFormat,
         extent: vk::Extent2D,
@@ -130,7 +130,7 @@ impl Buffer {
         }
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         for half in self.halves {
             retire_half(device, half);
         }
@@ -146,7 +146,11 @@ pub(crate) struct Depth {
 }
 
 impl Depth {
-    pub fn new(device: &Device, format: vk::Format, extent: vk::Extent2D) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        device: &Device,
+        format: vk::Format,
+        extent: vk::Extent2D,
+    ) -> anyhow::Result<Self> {
         let image = device.create_image(&ImageDesc::d2(
             format,
             extent.width,
@@ -187,7 +191,7 @@ impl Depth {
         }
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         device.retire(self.attach);
         device.retire(self.view);
         device.retire(self.image);
@@ -201,7 +205,7 @@ pub(crate) struct Plain {
 }
 
 impl Plain {
-    pub fn new(
+    pub(super) fn new(
         device: &Device,
         format: vk::Format,
         extent: vk::Extent2D,
@@ -225,7 +229,7 @@ impl Plain {
     /// `pixels` (RGBA8, `width` × `height`, the first row first) uploaded
     /// on `queue`, ready to sample. The first row is row 0, as GL's loaders
     /// upload a PNG.
-    pub fn upload(
+    pub(super) fn upload(
         device: &Device,
         queue: &Queue,
         (width, height): (u32, u32),
@@ -259,7 +263,7 @@ impl Plain {
         }
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(super) fn retire(self, device: &Device) {
         device.retire(self.view);
         device.retire(self.image);
     }
@@ -274,7 +278,7 @@ pub(crate) struct PackTextures {
 }
 
 impl PackTextures {
-    pub fn new(device: &Device, queue: &Queue, pack: &CompiledPack) -> anyhow::Result<Self> {
+    pub(super) fn new(device: &Device, queue: &Queue, pack: &CompiledPack) -> anyhow::Result<Self> {
         let mut noise = None;
         let mut custom: Vec<(usize, Plain)> = Vec::new();
         let made = (|| -> anyhow::Result<()> {
@@ -323,7 +327,7 @@ impl PackTextures {
     }
 
     /// The pack's texture for `sampler` where `reads` takes its stage.
-    pub fn custom(
+    pub(super) fn custom(
         &self,
         pack: &CompiledPack,
         sampler: &str,
@@ -335,7 +339,7 @@ impl PackTextures {
         })
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(super) fn retire(self, device: &Device) {
         self.noise.retire(device);
         for (_, plain) in self.custom {
             plain.retire(device);
@@ -371,7 +375,11 @@ pub(crate) struct Placeholders {
 }
 
 impl Placeholders {
-    pub fn new(device: &Device, queue: &Queue, depth_format: vk::Format) -> anyhow::Result<Self> {
+    pub(super) fn new(
+        device: &Device,
+        queue: &Queue,
+        depth_format: vk::Format,
+    ) -> anyhow::Result<Self> {
         let white = Plain::upload(device, queue, (1, 1), &[255; 4])?;
         let normal = match Plain::upload(device, queue, (1, 1), &[128, 128, 255, 255]) {
             Ok(n) => n,
@@ -412,7 +420,7 @@ impl Placeholders {
         })
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(super) fn retire(self, device: &Device) {
         self.white.retire(device);
         self.normal.retire(device);
         self.black.retire(device);

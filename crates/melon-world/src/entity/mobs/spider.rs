@@ -94,7 +94,7 @@ impl SpiderParts {
 }
 
 /// `SpiderModel.setupAnim`.
-pub fn setup_anim(parts: &SpiderParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &SpiderParts, pose: &mut ModelPose, state: &LivingRenderState) {
     look(&mut pose[parts.head].pose, state);
     let position = state.walk_position * 0.6662;
     let speed = state.walk_speed;

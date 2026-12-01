@@ -21,7 +21,7 @@ pub enum MouseButtonKind {
 
 impl MouseButtonKind {
     /// `AbstractContainerScreen.getContainerClickButton`.
-    pub fn click_button(self) -> i8 {
+    pub(crate) fn click_button(self) -> i8 {
         match self {
             Self::Left => 0,
             Self::Right => 1,
@@ -46,7 +46,7 @@ pub fn hotbar_key(key: &str) -> Option<u8> {
 }
 
 /// `AbstractContainerScreen.keyPressed` on the hovered `slot`.
-pub fn slot_bind(
+pub(crate) fn slot_bind(
     bind: &InputBind,
     config: &Config,
     slot: usize,
@@ -79,12 +79,12 @@ pub fn slot_bind(
 }
 
 /// The inventory key closes a container screen.
-pub fn is_close_bind(bind: &InputBind, config: &Config) -> bool {
+pub(crate) fn is_close_bind(bind: &InputBind, config: &Config) -> bool {
     config.input.binds.get(Action::Inventory) == bind
 }
 
 /// What the mouse logic needs to know about a screen's slots.
-pub trait ContainerView {
+pub(crate) trait ContainerView {
     /// `getHoveredSlot`.
     fn slot_at(&self, x: f32, y: f32) -> Option<usize>;
     /// `hasClickedOutside`.
@@ -116,7 +116,7 @@ pub struct QuickCraft {
     pub slots: Vec<usize>,
 }
 
-pub struct ContainerMouse {
+pub(crate) struct ContainerMouse {
     last_click: Option<(Instant, MouseButtonKind)>,
     last_click_slot: Option<usize>,
     double_click: bool,
@@ -140,17 +140,17 @@ impl Default for ContainerMouse {
 }
 
 impl ContainerMouse {
-    pub fn quick_craft(&self) -> Option<&QuickCraft> {
+    pub(crate) fn quick_craft(&self) -> Option<&QuickCraft> {
         self.quick_craft.as_ref()
     }
 
     /// `selectTab` and friends: a drag in progress ends.
-    pub fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         self.quick_craft = None;
     }
 
     /// `mouseClicked`. `creative`: the middle button clones.
-    pub fn press(
+    pub(crate) fn press(
         &mut self,
         view: &dyn ContainerView,
         button: MouseButtonKind,
@@ -220,7 +220,7 @@ impl ContainerMouse {
     }
 
     /// `mouseDragged`: a slot crossed while dragging joins the drag.
-    pub fn drag(&mut self, view: &dyn ContainerView, (x, y): (f32, f32)) {
+    pub(crate) fn drag(&mut self, view: &dyn ContainerView, (x, y): (f32, f32)) {
         let Some(slot) = view.slot_at(x, y) else {
             return;
         };
@@ -236,7 +236,7 @@ impl ContainerMouse {
     }
 
     /// `mouseReleased`.
-    pub fn release(
+    pub(crate) fn release(
         &mut self,
         view: &dyn ContainerView,
         button: MouseButtonKind,
@@ -343,7 +343,7 @@ impl ContainerMouse {
 }
 
 /// `extractSlot`'s preview of a drag.
-pub fn drag_preview(
+pub(crate) fn drag_preview(
     drag: &QuickCraft,
     slot: usize,
     current: &ItemStack,
@@ -370,7 +370,7 @@ pub fn drag_preview(
 }
 
 /// `recalculateQuickCraftRemaining`: what stays on the cursor.
-pub fn drag_remainder(
+pub(crate) fn drag_remainder(
     drag: &QuickCraft,
     carried: &ItemStack,
     slot_item: impl Fn(usize) -> (ItemStack, u8),

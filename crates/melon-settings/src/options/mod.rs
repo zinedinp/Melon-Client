@@ -33,27 +33,27 @@ pub const FOV_RANGE: (u8, u8) = (30, 110);
 pub const FOV_DEFAULT: u8 = 70;
 /// `Options.renderDistance` (the 64-bit Java range) and default, in chunks.
 pub const RENDER_DISTANCE_RANGE: (u8, u8) = (2, 32);
-pub const RENDER_DISTANCE_DEFAULT: u8 = 12;
+pub(crate) const RENDER_DISTANCE_DEFAULT: u8 = 12;
 /// `Options.simulationDistance` (the 64-bit Java range) and default.
 pub const SIMULATION_DISTANCE_RANGE: (u8, u8) = (5, 32);
-pub const SIMULATION_DISTANCE_DEFAULT: u8 = 12;
+pub(crate) const SIMULATION_DISTANCE_DEFAULT: u8 = 12;
 /// `Options.entityDistanceScaling`: `0.5..=5.0` in quarter steps.
-pub const ENTITY_DISTANCE_RANGE: (f32, f32) = (0.5, 5.0);
+pub(crate) const ENTITY_DISTANCE_RANGE: (f32, f32) = (0.5, 5.0);
 /// `Options.framerateLimit`.
 pub const MAX_FPS_RANGE: (u32, u32) = (10, 260);
 pub const MAX_FPS_STEP: u32 = 10;
-pub const MAX_FPS_DEFAULT: u32 = 120;
+pub(crate) const MAX_FPS_DEFAULT: u32 = 120;
 /// `Options.gamma`: Moody `0`, Default `0.5`, Bright `1`.
-pub const GAMMA_DEFAULT: f64 = 0.5;
+pub(crate) const GAMMA_DEFAULT: f64 = 0.5;
 /// `Options.biomeBlendRadius`: `0` is off, `7` blends 15x15 blocks.
 pub const BIOME_BLEND_RANGE: (u8, u8) = (0, 7);
 pub use melon_world::block_tint::BIOME_BLEND_DEFAULT;
 /// `Options.cloudRange` in chunks.
 pub const CLOUD_RANGE_RANGE: (u8, u8) = (2, 128);
-pub const CLOUD_RANGE_DEFAULT: u8 = 128;
+pub(crate) const CLOUD_RANGE_DEFAULT: u8 = 128;
 /// `Options.weatherRadius` in blocks.
 pub const WEATHER_RADIUS_RANGE: (u8, u8) = (3, 10);
-pub const WEATHER_RADIUS_DEFAULT: u8 = 10;
+pub(crate) const WEATHER_RADIUS_DEFAULT: u8 = 10;
 /// Slider steps for `Options.gamma` (`UnitDouble` shown as 0..=100).
 pub const GAMMA_STEPS: u32 = 100;
 

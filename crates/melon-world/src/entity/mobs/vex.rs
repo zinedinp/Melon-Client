@@ -7,7 +7,8 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD, PI};
 
 /// `Vex.FLAG_IS_CHARGING`.
-pub const FLAG_CHARGING: u8 = 1;
+#[cfg(test)]
+pub(crate) const FLAG_CHARGING: u8 = 1;
 
 /// What the pose and texture read besides the living state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,7 +117,12 @@ fn set_arms_charging(parts: &VexParts, pose: &mut ModelPose, vex: VexPose, bob: 
 }
 
 /// `VexModel.setupAnim`.
-pub fn setup_anim(parts: &VexParts, pose: &mut ModelPose, state: &LivingRenderState, vex: VexPose) {
+pub(crate) fn setup_anim(
+    parts: &VexParts,
+    pose: &mut ModelPose,
+    state: &LivingRenderState,
+    vex: VexPose,
+) {
     pose[parts.head].pose.rotation.y = state.y_rot.to_radians();
     pose[parts.head].pose.rotation.x = state.x_rot.to_radians();
     let bob = angle::cos(state.age_in_ticks * 5.5 * DEG_TO_RAD) * 0.1;

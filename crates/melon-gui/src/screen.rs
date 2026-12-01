@@ -11,7 +11,7 @@ use melon_base::gfx::TextureId;
 use melon_settings::options::Config;
 
 /// A change to the options, applied and saved at once, as vanilla's options screens do.
-pub type ConfigChange = Box<dyn FnOnce(&mut Config)>;
+pub(crate) type ConfigChange = Box<dyn FnOnce(&mut Config)>;
 
 /// Click result for the app's screen stack.
 pub enum ScreenAction {
@@ -70,7 +70,7 @@ impl ScreenAction {
     }
 
     /// Several config changes as one.
-    pub fn change_config(changes: Vec<ConfigChange>) -> Self {
+    pub(crate) fn change_config(changes: Vec<ConfigChange>) -> Self {
         if changes.is_empty() {
             return ScreenAction::None;
         }
@@ -305,7 +305,7 @@ impl GuiScale {
     }
 
     /// `ClampingLazyMaxIntRange`'s top.
-    pub fn max_scale(&self) -> u8 {
+    pub(crate) fn max_scale(&self) -> u8 {
         calculate_scale(0, self.window_width, self.window_height).min(255) as u8
     }
 

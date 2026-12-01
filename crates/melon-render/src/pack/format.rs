@@ -17,7 +17,7 @@ pub(crate) enum Numeric {
 
 impl Numeric {
     /// Read as integers (`usampler2D`, `isampler2D`).
-    pub fn integer(self) -> bool {
+    pub(crate) fn integer(self) -> bool {
         matches!(self, Self::Uint | Self::Sint)
     }
 }

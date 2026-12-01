@@ -2,37 +2,34 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::copper_golem as anim;
-use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnimation};
+use crate::entity::keyframe::{AnimationDefinition, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
 
 /// Animation slots (`PoseInput::anim`).
-pub const IDLE: usize = 0;
-pub const WALK_ITEM: usize = 1;
-pub const CHEST_ITEM_DROP: usize = 2;
-pub const CHEST_ITEM_NODROP: usize = 3;
-pub const CHEST_NOITEM_GET: usize = 4;
-pub const CHEST_NOITEM_NOGET: usize = 5;
+pub(crate) const IDLE: usize = 0;
+pub(crate) const WALK_ITEM: usize = 1;
+pub(crate) const CHEST_ITEM_DROP: usize = 2;
+pub(crate) const CHEST_ITEM_NODROP: usize = 3;
+pub(crate) const CHEST_NOITEM_GET: usize = 4;
+pub(crate) const CHEST_NOITEM_NOGET: usize = 5;
 
-/// `CopperGolemState` ids (`COPPER_GOLEM_STATE`).
-pub const STATE_IDLE: i32 = 0;
-pub const STATE_GETTING_ITEM: i32 = 1;
-pub const STATE_GETTING_NO_ITEM: i32 = 2;
-pub const STATE_DROPPING_ITEM: i32 = 3;
-pub const STATE_DROPPING_NO_ITEM: i32 = 4;
+pub(crate) const STATE_GETTING_ITEM: i32 = 1;
+pub(crate) const STATE_GETTING_NO_ITEM: i32 = 2;
+pub(crate) const STATE_DROPPING_ITEM: i32 = 3;
+pub(crate) const STATE_DROPPING_NO_ITEM: i32 = 4;
 
-/// `WeatheringCopper.WeatherState` ordinals.
-pub const WEATHER_UNAFFECTED: i32 = 0;
-pub const WEATHER_EXPOSED: i32 = 1;
-pub const WEATHER_WEATHERED: i32 = 2;
-pub const WEATHER_OXIDIZED: i32 = 3;
+#[cfg(test)]
+pub(crate) const WEATHER_EXPOSED: i32 = 1;
+#[cfg(test)]
+pub(crate) const WEATHER_OXIDIZED: i32 = 3;
 
 /// `Z_FIGHT_MITIGATION` on the head.
 const Z_FIGHT: f32 = 0.015;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::COPPER_GOLEM_IDLE, IDLE),
     (&anim::COPPER_GOLEM_WALK_ITEM, WALK_ITEM),
     (
@@ -53,8 +50,8 @@ pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     ),
 ];
 
-pub static WALK: &AnimationDefinition = &anim::COPPER_GOLEM_WALK;
-pub static WALK_WITH_ITEM: &AnimationDefinition = &anim::COPPER_GOLEM_WALK_ITEM;
+pub(crate) static WALK: &AnimationDefinition = &anim::COPPER_GOLEM_WALK;
+pub(crate) static WALK_WITH_ITEM: &AnimationDefinition = &anim::COPPER_GOLEM_WALK_ITEM;
 
 const BODY: [&str; 4] = [
     "minecraft:entity/copper_golem/copper_golem",
@@ -80,7 +77,7 @@ pub fn texture(weathering: i32) -> &'static str {
     BODY[weathering_index(weathering)]
 }
 
-pub fn eyes_texture(weathering: i32) -> &'static str {
+pub(crate) fn eyes_texture(weathering: i32) -> &'static str {
     EYES[weathering_index(weathering)]
 }
 
@@ -149,7 +146,7 @@ impl CopperGolemParts {
 }
 
 /// `CopperGolemModel.setupAnim`: look, then walk or the held-item walk.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &CopperGolemParts,
     walk: &KeyframeAnimation,
     walk_item: &KeyframeAnimation,
@@ -175,82 +172,6 @@ fn pose_held_item_arms(parts: &CopperGolemParts, pose: &mut ModelPose) {
     left.x = left.x.min(-0.872_664_63);
     left.y = left.y.max(0.113_446_4);
     left.z = left.z.max(0.064_577_185);
-}
-
-/// Idle timeout: `random.nextInt(200, 240)`.
-#[derive(Clone)]
-pub struct CopperGolemClock {
-    idle_start: i32,
-    rng: u32,
-}
-
-impl CopperGolemClock {
-    pub fn new(seed: i32) -> Self {
-        Self {
-            idle_start: 0,
-            rng: (seed as u32).wrapping_mul(2_654_435_761) | 1,
-        }
-    }
-
-    fn next_delay(&mut self) -> i32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 17;
-        self.rng ^= self.rng << 5;
-        200 + (self.rng % 40) as i32
-    }
-
-    /// `CopperGolem.setupAnimationStates`.
-    pub fn tick(&mut self, anim: &mut [AnimationState], tick: i32, state: i32) {
-        match state {
-            STATE_IDLE => {
-                anim[CHEST_NOITEM_GET].stop();
-                anim[CHEST_NOITEM_NOGET].stop();
-                anim[CHEST_ITEM_DROP].stop();
-                anim[CHEST_ITEM_NODROP].stop();
-                if self.idle_start == tick {
-                    anim[IDLE].start(tick);
-                } else if self.idle_start == 0 {
-                    self.idle_start = tick + self.next_delay();
-                }
-                if tick == self.idle_start + 10 {
-                    self.idle_start = 0;
-                }
-            }
-            STATE_GETTING_ITEM => {
-                anim[IDLE].stop();
-                self.idle_start = 0;
-                anim[CHEST_NOITEM_NOGET].stop();
-                anim[CHEST_ITEM_DROP].stop();
-                anim[CHEST_ITEM_NODROP].stop();
-                anim[CHEST_NOITEM_GET].start_if_stopped(tick);
-            }
-            STATE_GETTING_NO_ITEM => {
-                anim[IDLE].stop();
-                self.idle_start = 0;
-                anim[CHEST_NOITEM_GET].stop();
-                anim[CHEST_ITEM_NODROP].stop();
-                anim[CHEST_ITEM_DROP].stop();
-                anim[CHEST_NOITEM_NOGET].start_if_stopped(tick);
-            }
-            STATE_DROPPING_ITEM => {
-                anim[IDLE].stop();
-                self.idle_start = 0;
-                anim[CHEST_NOITEM_GET].stop();
-                anim[CHEST_NOITEM_NOGET].stop();
-                anim[CHEST_ITEM_NODROP].stop();
-                anim[CHEST_ITEM_DROP].start_if_stopped(tick);
-            }
-            STATE_DROPPING_NO_ITEM => {
-                anim[IDLE].stop();
-                self.idle_start = 0;
-                anim[CHEST_NOITEM_GET].stop();
-                anim[CHEST_NOITEM_NOGET].stop();
-                anim[CHEST_ITEM_DROP].stop();
-                anim[CHEST_ITEM_NODROP].start_if_stopped(tick);
-            }
-            _ => {}
-        }
-    }
 }
 
 /// `CopperGolemRenderer` and its eyes.

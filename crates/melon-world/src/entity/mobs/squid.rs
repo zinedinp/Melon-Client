@@ -8,7 +8,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `EntityEvent` 19: the tentacles start a new stroke.
-pub const EVENT_STROKE: u8 = 19;
+pub(crate) const EVENT_STROKE: u8 = 19;
 const TENTACLES: usize = 8;
 const TWO_PI: f32 = PI * 2.0;
 /// `MeshTransformer.scaling(0.5)` of the baby.
@@ -66,7 +66,7 @@ impl SquidParts {
 }
 
 /// `SquidModel.setupAnim`: every tentacle swings out by one angle.
-pub fn setup_anim(parts: &SquidParts, pose: &mut ModelPose, tentacle_angle: f32) {
+pub(crate) fn setup_anim(parts: &SquidParts, pose: &mut ModelPose, tentacle_angle: f32) {
     for tentacle in parts.tentacles {
         pose[tentacle].pose.rotation.x = tentacle_angle;
     }
@@ -93,7 +93,7 @@ impl Tilt {
 
 /// The squid's swimming, a tick at a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Swim {
+pub(crate) struct Swim {
     tentacle_movement: f32,
     old_tentacle_movement: f32,
     tentacle_angle: f32,
@@ -110,7 +110,7 @@ pub struct Swim {
 
 impl Swim {
     /// A squid of this `id`.
-    pub fn new(id: i32) -> Self {
+    pub(crate) fn new(id: i32) -> Self {
         let hash = (id as u32).wrapping_mul(2_654_435_761) >> 8;
         let random = (hash & 0xFFFF) as f32 / 65_536.0;
         Self {
@@ -129,12 +129,12 @@ impl Swim {
     }
 
     /// The tentacles start a new stroke (`handleEntityEvent(19)`).
-    pub fn stroke(&mut self) {
+    pub(crate) fn stroke(&mut self) {
         self.tentacle_movement = 0.0;
     }
 
     /// `Squid.aiStep` on the client.
-    pub fn tick(&mut self, in_water: bool, moved: DVec3) {
+    pub(crate) fn tick(&mut self, in_water: bool, moved: DVec3) {
         self.old_x_body = self.x_body;
         self.old_z_body = self.z_body;
         self.old_tentacle_movement = self.tentacle_movement;
@@ -171,11 +171,11 @@ impl Swim {
     }
 
     /// `SquidRenderState.tentacleAngle`.
-    pub fn tentacle_angle(&self, partial: f32) -> f32 {
+    pub(crate) fn tentacle_angle(&self, partial: f32) -> f32 {
         self.old_tentacle_angle + (self.tentacle_angle - self.old_tentacle_angle) * partial
     }
 
-    pub fn tilt(&self, partial: f32, baby: bool) -> Tilt {
+    pub(crate) fn tilt(&self, partial: f32, baby: bool) -> Tilt {
         Tilt {
             x_degrees: self.old_x_body + (self.x_body - self.old_x_body) * partial,
             z_degrees: self.old_z_body + (self.z_body - self.old_z_body) * partial,

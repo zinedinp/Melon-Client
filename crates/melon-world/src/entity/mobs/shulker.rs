@@ -37,7 +37,7 @@ pub fn texture(color: i32) -> &'static str {
 }
 
 /// `DATA_PEEK` (0..100) as the peek it eases toward (`getRawPeekAmount * 0.01`).
-pub fn peek_from_data(peek: u8) -> f32 {
+pub(crate) fn peek_from_data(peek: u8) -> f32 {
     (f32::from(peek) * 0.01).clamp(0.0, 1.0)
 }
 
@@ -75,7 +75,8 @@ pub fn layer() -> LayerDefinition {
 }
 
 /// `ShulkerModel.createBoxLayer`: the shell without a head.
-pub fn box_layer() -> LayerDefinition {
+#[cfg(test)]
+pub(crate) fn box_layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     shell(&mut root);
     LayerDefinition::new(root, 64.0, 64.0)
@@ -106,7 +107,7 @@ impl ShulkerParts {
 }
 
 /// `ShulkerModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &ShulkerParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

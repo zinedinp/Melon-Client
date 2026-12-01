@@ -38,7 +38,7 @@ impl EditBox {
     }
 
     /// A search box (`EditBox.SEARCH_HINT_STYLE`).
-    pub fn new_search(hint: impl Into<Label>, w: f32, h: f32) -> Self {
+    pub(crate) fn new_search(hint: impl Into<Label>, w: f32, h: f32) -> Self {
         Self::build(hint, w, h, true)
     }
 
@@ -62,7 +62,7 @@ impl EditBox {
         self.focused
     }
 
-    pub fn set_focused(&mut self, focused: bool) {
+    pub(crate) fn set_focused(&mut self, focused: bool) {
         if focused && !self.focused {
             self.input.restart_blink();
         }
@@ -74,12 +74,12 @@ impl EditBox {
     }
 
     /// `EditBox.setMaxLength`, in characters.
-    pub fn set_max_length(&mut self, max: usize) {
+    pub(crate) fn set_max_length(&mut self, max: usize) {
         self.input.set_max_len(max);
     }
 
     /// Preset an initial value (e.g. an existing world's name when editing).
-    pub fn set_value(&mut self, value: &str) {
+    pub(crate) fn set_value(&mut self, value: &str) {
         self.input.set_value(value);
     }
 
@@ -109,7 +109,7 @@ impl EditBox {
     }
 
     /// One `TextEvent`. `true` if the value changed (re-run the search filter).
-    pub fn set_text_color(&mut self, color: Option<[f32; 4]>) {
+    pub(crate) fn set_text_color(&mut self, color: Option<[f32; 4]>) {
         self.text_color = color;
     }
 

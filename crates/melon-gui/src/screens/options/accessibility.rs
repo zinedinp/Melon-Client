@@ -14,7 +14,7 @@ use melon_assets::i18n::Lang;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessibilityOption {
+pub(crate) enum AccessibilityOption {
     Chat(ChatOption),
     Sound(SoundOption),
     Video(VideoOption),
@@ -163,6 +163,8 @@ impl OptionEntry for AccessibilityOption {
 }
 
 /// `AccessibilityOptionsScreen`.
-pub fn accessibility_options_screen(ctx: &ScreenContext) -> OptionsSubScreen<AccessibilityOption> {
+pub(crate) fn accessibility_options_screen(
+    ctx: &ScreenContext,
+) -> OptionsSubScreen<AccessibilityOption> {
     OptionsSubScreen::new("options.accessibility.title", &SECTIONS, ctx)
 }

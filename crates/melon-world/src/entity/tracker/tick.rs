@@ -361,12 +361,12 @@ impl ClientEntity {
     }
 
     /// `GuardianRenderState`'s spikes and tail.
-    pub fn guardian_pose(&self, partial: f32) -> mobs::guardian::GuardianPose {
+    pub(crate) fn guardian_pose(&self, partial: f32) -> mobs::guardian::GuardianPose {
         self.guardian.pose(partial)
     }
 
     /// The factors an adult axolotl is posed by.
-    pub fn axolotl_factors(&self, partial: f32) -> mobs::axolotl::Factors {
+    pub(crate) fn axolotl_factors(&self, partial: f32) -> mobs::axolotl::Factors {
         self.axolotl.factors(partial)
     }
 
@@ -396,7 +396,7 @@ impl ClientEntity {
     }
 
     /// Works out what the custom name makes renderers do, with the text `text_of` gives.
-    pub fn resolve_name(&mut self, text_of: &impl Fn(&Component) -> String) {
+    pub(crate) fn resolve_name(&mut self, text_of: &impl Fn(&Component) -> String) {
         if !std::mem::take(&mut self.name_pending) {
             return;
         }
@@ -464,7 +464,7 @@ impl ClientEntity {
     }
 
     /// `SquidRenderState`: the tentacle angle, and how the body lies.
-    pub fn squid_pose(&self, partial: f32) -> (f32, mobs::squid::Tilt) {
+    pub(crate) fn squid_pose(&self, partial: f32) -> (f32, mobs::squid::Tilt) {
         (
             self.squid.tentacle_angle(partial),
             self.squid.tilt(partial, self.appearance.baby),
@@ -488,7 +488,7 @@ impl ClientEntity {
     }
 
     /// `SlimeRenderState.squish`.
-    pub fn squish(&self, partial: f32) -> f32 {
+    pub(crate) fn squish(&self, partial: f32) -> f32 {
         self.prev_squish + (self.squish - self.prev_squish) * partial
     }
 

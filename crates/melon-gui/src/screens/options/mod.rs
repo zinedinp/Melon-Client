@@ -75,12 +75,12 @@ enum SubMenu {
 }
 
 /// `Options.genericValueLabel`: `"<caption>: <value>"`.
-pub fn value_label(lang: &Lang, caption: &'static str, value: &str) -> String {
+pub(crate) fn value_label(lang: &Lang, caption: &'static str, value: &str) -> String {
     lang.format("options.generic_value", &[lang.get(caption), value])
 }
 
 /// `Options.fov`'s caption: "Normal" at 70, "Quake Pro" at 110.
-pub fn fov_label(lang: &Lang, fov: u8) -> String {
+pub(crate) fn fov_label(lang: &Lang, fov: u8) -> String {
     let value = match fov {
         options::FOV_DEFAULT => lang.get("options.fov.min").to_owned(),
         110 => lang.get("options.fov.max").to_owned(),
@@ -90,12 +90,12 @@ pub fn fov_label(lang: &Lang, fov: u8) -> String {
 }
 
 /// `Options.renderDistance`'s caption: "Render Distance: 12 Chunks".
-pub fn render_distance_label(lang: &Lang, chunks: u8) -> String {
+pub(crate) fn render_distance_label(lang: &Lang, chunks: u8) -> String {
     chunks_label(lang, "options.renderDistance", chunks)
 }
 
 /// `Options.simulationDistance`'s caption: "Simulation Distance: 12 Chunks".
-pub fn simulation_distance_label(lang: &Lang, chunks: u8) -> String {
+pub(crate) fn simulation_distance_label(lang: &Lang, chunks: u8) -> String {
     chunks_label(lang, "options.simulationDistance", chunks)
 }
 
@@ -105,7 +105,7 @@ fn chunks_label(lang: &Lang, key: &'static str, chunks: u8) -> String {
 }
 
 /// `Options.percentValueLabel` for `entityDistanceScaling`.
-pub fn entity_distance_label(lang: &Lang, scale: f32) -> String {
+pub(crate) fn entity_distance_label(lang: &Lang, scale: f32) -> String {
     let percent = ((scale * 100.0).round() as i32).to_string();
     lang.format(
         "options.percent_value",
@@ -114,7 +114,7 @@ pub fn entity_distance_label(lang: &Lang, scale: f32) -> String {
 }
 
 /// `Options.gamma`'s caption: Moody at 0, Default at 50, Bright at 100.
-pub fn gamma_label(lang: &Lang, gamma: f64) -> String {
+pub(crate) fn gamma_label(lang: &Lang, gamma: f64) -> String {
     let percent = (gamma * 100.0) as i32;
     let value = match percent {
         0 => lang.get("options.gamma.min").to_owned(),
@@ -126,20 +126,20 @@ pub fn gamma_label(lang: &Lang, gamma: f64) -> String {
 }
 
 /// `Options.biomeBlendRadius`'s caption: "Biome Blend: 5x5 (Normal)".
-pub fn biome_blend_label(lang: &Lang, radius: u8) -> String {
+pub(crate) fn biome_blend_label(lang: &Lang, radius: u8) -> String {
     let side = u32::from(radius) * 2 + 1;
     let key = format!("options.biomeBlendRadius.{side}");
     value_label(lang, "options.biomeBlendRadius", lang.get_dynamic(&key))
 }
 
 /// `Options.percentValueLabel` of a `0..=1` option: "FOV Effects: 100%".
-pub fn percent_label(lang: &Lang, caption: &'static str, value: f64) -> String {
+pub(crate) fn percent_label(lang: &Lang, caption: &'static str, value: f64) -> String {
     let percent = ((value * 100.0).round() as i32).to_string();
     lang.format("options.percent_value", &[lang.get(caption), &percent])
 }
 
 /// `CycleButton.onOffBuilder`'s caption: `<caption>: ON/OFF`.
-pub fn on_off_label(lang: &Lang, caption: &'static str, on: bool) -> String {
+pub(crate) fn on_off_label(lang: &Lang, caption: &'static str, on: bool) -> String {
     let state = lang.get(if on { "options.on" } else { "options.off" });
     value_label(lang, caption, state)
 }
@@ -168,7 +168,7 @@ enum Id {
     Done,
 }
 
-pub struct OptionsScreen {
+pub(crate) struct OptionsScreen {
     fov: Slider,
     /// Changes not yet handed out through [`Screen::poll`].
     pending: Vec<ConfigChange>,
@@ -176,7 +176,7 @@ pub struct OptionsScreen {
 }
 
 impl OptionsScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         Self {
             fov: fov_slider(ctx.config),
             pending: Vec::new(),

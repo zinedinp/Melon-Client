@@ -8,7 +8,7 @@ use miraculix::aarch64::ops::neon::neon::Neon;
 use crate::math::lanes::Lanes;
 
 #[derive(Clone, Copy)]
-pub struct NeonLanes {
+pub(crate) struct NeonLanes {
     neon: Neon,
 }
 
@@ -111,22 +111,5 @@ impl Lanes for NeonLanes {
         let n = self.neon;
         let (low, high) = (n.cvt_f64x2_to_f32x2(v[0]), n.cvt_f64x2_to_f32x2(v[1]));
         [low[0], low[1], high[0], high[1]]
-    }
-
-    #[inline(always)]
-    fn fadd(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.neon.add_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fsub(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.neon.sub_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fmul(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.neon.mul_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fneg(self, a: Self::F32) -> Self::F32 {
-        self.neon.neg_f32x4(a)
     }
 }

@@ -87,7 +87,7 @@ pub fn tooltip_lines(component: &Component, ctx: &ScreenContext) -> Vec<StyledTe
 
 /// `FocusableTextWidget` as dialogs use it (`PlainMessageHandler`): text
 /// wrapped to `width` less the padding, centred, its links clickable.
-pub struct TextElement {
+pub(crate) struct TextElement {
     text: StyledText,
     width: f32,
     lines: Vec<StyledText>,
@@ -98,7 +98,7 @@ pub struct TextElement {
 const TEXT_PADDING: f32 = 4.0;
 
 impl TextElement {
-    pub fn new(component: &Component, width: f32, ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(component: &Component, width: f32, ctx: &ScreenContext) -> Self {
         Self {
             text: StyledText::from_component(component, ctx.lang),
             width,
@@ -189,7 +189,7 @@ impl Element for TextElement {
 
 /// What a dialog button does when pressed.
 #[derive(Clone)]
-pub enum ButtonAction {
+pub(crate) enum ButtonAction {
     /// `ActionButton.action`.
     Action(Option<Action>),
     /// A `dialog_list`'s entry.
@@ -198,7 +198,7 @@ pub enum ButtonAction {
 
 /// `DialogControlSet.createActionButton`: a button with its styled label,
 /// its tooltip and its action.
-pub struct ButtonElement {
+pub(crate) struct ButtonElement {
     button: Button,
     label: StyledText,
     tooltip: Option<Vec<StyledText>>,
@@ -206,7 +206,7 @@ pub struct ButtonElement {
 }
 
 impl ButtonElement {
-    pub fn new(
+    pub(crate) fn new(
         label: &Component,
         tooltip: Option<&Component>,
         width: u32,
@@ -286,7 +286,7 @@ impl Element for ButtonElement {
 }
 
 /// `ItemDisplayWidget`, with the `ItemBody`'s description beside it.
-pub struct ItemElement {
+pub(crate) struct ItemElement {
     stack: Option<ItemStack>,
     size: (f32, f32),
     decorations: bool,
@@ -301,7 +301,7 @@ pub struct ItemElement {
 const ITEM_SPACING: f32 = 2.0;
 
 impl ItemElement {
-    pub fn new(body: &melon_net::dialog::ItemBody, ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(body: &melon_net::dialog::ItemBody, ctx: &ScreenContext) -> Self {
         let stack =
             crate::hud::item_slot::hover_stack(&body.id, body.count, body.components.as_ref());
         Self {
@@ -397,13 +397,13 @@ impl Element for ItemElement {
 
 /// `DialogScreen.createWarningButton`: the 20px button by the title that
 /// explains custom screens.
-pub struct WarningElement {
+pub(crate) struct WarningElement {
     button: Button,
     tooltip: Vec<StyledText>,
 }
 
 impl WarningElement {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let tooltip = Component::translatable("menu.custom_screen_info.tooltip", Vec::new());
         Self {
             button: Button::sized("menu.custom_screen_info.button_narration", 20.0, 20.0),

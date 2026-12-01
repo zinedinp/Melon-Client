@@ -249,7 +249,7 @@ impl Glint {
         !matches!(self, Self::None)
     }
 
-    pub const fn is_armor(self) -> bool {
+    pub(crate) const fn is_armor(self) -> bool {
         matches!(self, Self::Armor)
     }
 
@@ -305,7 +305,7 @@ pub enum RenderLayer {
 }
 
 impl RenderLayer {
-    pub const ORDER: [RenderLayer; 10] = [
+    pub(crate) const ORDER: [RenderLayer; 10] = [
         RenderLayer::Terrain,
         RenderLayer::Sky,
         RenderLayer::Entities,
@@ -319,12 +319,12 @@ impl RenderLayer {
     ];
 
     /// `renderItemInHand` clears the depth buffer first, so terrain never covers the hand.
-    pub const fn clears_depth(self) -> bool {
+    pub(crate) const fn clears_depth(self) -> bool {
         matches!(self, RenderLayer::Hand)
     }
 
     /// Whether the layer has a projection FOV of its own.
-    pub const fn has_own_fov(self) -> bool {
+    pub(crate) const fn has_own_fov(self) -> bool {
         matches!(self, RenderLayer::Hand)
     }
 }
@@ -421,7 +421,7 @@ pub struct WorldDraw {
 
 impl WorldDraw {
     /// The vertical field of view `layer` is projected with.
-    pub fn fov_for(&self, layer: RenderLayer) -> f32 {
+    pub(crate) fn fov_for(&self, layer: RenderLayer) -> f32 {
         if layer.has_own_fov() {
             self.hand_fov_y_degrees
         } else {
@@ -435,7 +435,7 @@ impl WorldDraw {
     }
 
     /// `model`, relative to the block `origin`, made relative to the camera's block.
-    pub fn relative_to(&self, model: Mat4, origin: glam::IVec3) -> Mat4 {
+    pub(crate) fn relative_to(&self, model: Mat4, origin: glam::IVec3) -> Mat4 {
         let blocks = (origin - self.eye.floor().as_ivec3()).as_vec3();
         let mut relative = model;
         relative.w_axis += blocks.extend(0.0) * model.w_axis.w;
@@ -825,7 +825,7 @@ unsafe impl Pod for QuadCorner {}
 //     }
 
 /// What the depth buffer is cleared to: the far plane, with reversed depth.
-pub const DEPTH_CLEAR: f32 = 0.0;
+pub(crate) const DEPTH_CLEAR: f32 = 0.0;
 
 #[cfg(test)]
 mod tests {

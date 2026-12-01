@@ -44,7 +44,7 @@ impl NumberFormat {
     }
 
     /// `StyledFormat.NO_STYLE`: the number with no colour of its own.
-    pub fn no_style() -> Self {
+    pub(crate) fn no_style() -> Self {
         Self::Styled(Box::default())
     }
 
@@ -95,7 +95,7 @@ pub struct DisplaySlot(u8);
 impl DisplaySlot {
     pub const LIST: Self = Self(0);
     pub const SIDEBAR: Self = Self(1);
-    pub const BELOW_NAME: Self = Self(2);
+    pub(crate) const BELOW_NAME: Self = Self(2);
     const COUNT: usize = 3 + TeamColor::COUNT;
 
     /// `DisplaySlot.BY_ID`: out of range is `list`.
@@ -109,7 +109,7 @@ impl DisplaySlot {
     }
 
     /// `TeamColor.displaySlot`: the sidebar a team of `color` sees.
-    pub fn team_sidebar(color: TeamColor) -> Self {
+    pub(crate) fn team_sidebar(color: TeamColor) -> Self {
         Self(3 + color.0)
     }
 }
@@ -296,7 +296,7 @@ pub enum TeamAction {
 }
 
 /// The sidebar's most rows (`Hud.displayScoreboardSidebar`'s `limit(15)`).
-pub const SIDEBAR_ROWS: usize = 15;
+pub(crate) const SIDEBAR_ROWS: usize = 15;
 
 #[derive(Debug, Default)]
 pub struct Scoreboard {

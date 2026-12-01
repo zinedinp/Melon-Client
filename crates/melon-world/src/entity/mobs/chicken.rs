@@ -47,7 +47,7 @@ fn base() -> PartDefinition {
     root
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(base(), 64.0, 32.0)
 }
 
@@ -131,7 +131,7 @@ impl ChickenParts {
 }
 
 /// `ChickenModel.setupAnim` (and the adult's head).
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &ChickenParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

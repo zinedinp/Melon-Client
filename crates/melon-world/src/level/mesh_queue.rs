@@ -110,7 +110,7 @@ pub(super) struct MeshQueue {
 
 impl MeshQueue {
     /// A chunk of `sections` sections arrived: each needs its first mesh.
-    pub fn added(&mut self, key: (i32, i32), sections: usize) {
+    pub(super) fn added(&mut self, key: (i32, i32), sections: usize) {
         self.arrivals += 1;
         for s in 0..sections as i32 {
             self.versions.insert((key.0, s, key.1), Versions::default());
@@ -119,7 +119,7 @@ impl MeshQueue {
     }
 
     /// A chunk was unloaded: nothing of it is meshed any more.
-    pub fn removed(&mut self, key: (i32, i32)) {
+    pub(super) fn removed(&mut self, key: (i32, i32)) {
         for s in 0..MAX_SECTIONS {
             self.versions.remove(&(key.0, s, key.1));
             self.dirty.remove(&(key.0, s, key.1));
@@ -128,7 +128,7 @@ impl MeshQueue {
     }
 
     /// The "Smooth Lighting" option.
-    pub fn set_smooth_lighting(&mut self, on: bool) {
+    pub(super) fn set_smooth_lighting(&mut self, on: bool) {
         if self.flat_lighting != on {
             return;
         }
@@ -137,7 +137,7 @@ impl MeshQueue {
     }
 
     /// The "See-Through Leaves" option.
-    pub fn set_cutout_leaves(&mut self, on: bool) {
+    pub(super) fn set_cutout_leaves(&mut self, on: bool) {
         if self.opaque_leaves != on {
             return;
         }
@@ -146,7 +146,7 @@ impl MeshQueue {
     }
 
     /// Whether the renderer takes translucent faces as compact quads.
-    pub fn set_compact_translucent(&mut self, on: bool) {
+    pub(super) fn set_compact_translucent(&mut self, on: bool) {
         if self.compact_translucent == on {
             return;
         }
@@ -156,7 +156,7 @@ impl MeshQueue {
 
     /// What a shader pack asks of the meshes (`None`: no pack); a new
     /// one meshes everything again.
-    pub fn set_pack_blocks(&mut self, ids: Option<Arc<PackBlocks>>) {
+    pub(super) fn set_pack_blocks(&mut self, ids: Option<Arc<PackBlocks>>) {
         let same = match (&self.pack_blocks, &ids) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -178,12 +178,12 @@ impl MeshQueue {
     }
 
     /// The "Chunk Builder" option.
-    pub fn set_chunk_builder(&mut self, builder: ChunkBuilder) {
+    pub(super) fn set_chunk_builder(&mut self, builder: ChunkBuilder) {
         self.chunk_builder = builder;
     }
 
     /// `Options.biomeBlendRadius`.
-    pub fn set_biome_blend(&mut self, radius: u8) {
+    pub(super) fn set_biome_blend(&mut self, radius: u8) {
         if self.biome_blend == radius {
             return;
         }
@@ -194,14 +194,14 @@ impl MeshQueue {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.versions.clear();
         self.dirty.clear();
         self.parked.clear();
     }
 
     /// Queues every loaded section: the block models changed.
-    pub fn remesh_all(&mut self) {
+    pub(super) fn remesh_all(&mut self) {
         let all: Vec<_> = self.versions.keys().copied().collect();
         for pos in all {
             self.queue(pos, false);
@@ -209,7 +209,7 @@ impl MeshQueue {
     }
 
     /// Marks a loaded section for a remesh; `player` if the player's own edit caused it.
-    pub fn queue(&mut self, pos: SectionPos, player: bool) {
+    pub(super) fn queue(&mut self, pos: SectionPos, player: bool) {
         let Some(versions) = self.versions.get_mut(&pos) else {
             return;
         };
@@ -221,21 +221,21 @@ impl MeshQueue {
     }
 
     /// Marks every section of a loaded chunk.
-    pub fn queue_column(&mut self, key: (i32, i32)) {
+    pub(super) fn queue_column(&mut self, key: (i32, i32)) {
         for s in 0..MAX_SECTIONS {
             self.queue((key.0, s, key.1), false);
         }
     }
 
     /// Queues every section of the loaded chunks at `offsets` from `key`.
-    pub fn queue_around(&mut self, key: (i32, i32), offsets: &[(i32, i32)]) {
+    pub(super) fn queue_around(&mut self, key: (i32, i32), offsets: &[(i32, i32)]) {
         for &(dx, dz) in offsets {
             self.queue_column((key.0 + dx, key.1 + dz));
         }
     }
 
     /// Builds the sections the Chunk Builder wants now and takes what the workers finished.
-    pub fn run(
+    pub(super) fn run(
         &mut self,
         chunks: &Chunks,
         (models, fluids): (&Arc<BlockModels>, FluidSprites),
@@ -425,7 +425,7 @@ impl MeshQueue {
         finished.push(Built { pos, mesh, sync });
     }
 
-    pub fn stats(&self) -> MeshStats {
+    pub(super) fn stats(&self) -> MeshStats {
         MeshStats {
             waiting: self.ready_count,
             in_flight: self.mesher.as_ref().map_or(0, |m| m.in_flight),

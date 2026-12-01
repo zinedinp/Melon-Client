@@ -22,13 +22,13 @@ use melon_world::item_model::HandPose;
 use melon_world::mesh::WorldVertex;
 
 /// `ExperienceOrbRenderer.EXPERIENCE_ORB_LOCATION`.
-pub const ORB_TEXTURE: &str = "minecraft:entity/experience/experience_orb";
+pub(super) const ORB_TEXTURE: &str = "minecraft:entity/experience/experience_orb";
 /// `DragonFireballRenderer.TEXTURE_LOCATION`.
-pub const DRAGON_FIREBALL_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_fireball";
+pub(super) const DRAGON_FIREBALL_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_fireball";
 
 /// The orbs' eleven sizes on their sheet, and the fireball's quad.
 #[derive(Default)]
-pub struct SpriteMeshes {
+pub(super) struct SpriteMeshes {
     orbs: [Option<MeshId>; 11],
     fireball: Option<MeshId>,
     /// Each lightning bolt's shape, by entity, and whether it was drawn
@@ -61,13 +61,13 @@ fn orb_uv(icon: usize) -> [f32; 4] {
 }
 
 /// `ExperienceOrb.getIcon`: its picture by how much it is worth.
-pub fn orb_icon(value: i32) -> usize {
+pub(super) fn orb_icon(value: i32) -> usize {
     const STEPS: [i32; 10] = [3, 7, 17, 37, 73, 149, 307, 617, 1237, 2477];
     STEPS.iter().filter(|&&step| value >= step).count()
 }
 
 /// `ExperienceOrbRenderer`'s shimmer: red and blue swing, green stays.
-pub fn orb_tint(age_in_ticks: f32) -> [f32; 3] {
+pub(super) fn orb_tint(age_in_ticks: f32) -> [f32; 3] {
     let rr = age_in_ticks / 2.0;
     let r = ((angle::sin(rr) + 1.0) * 0.5 * 255.0) as i32;
     let b = ((angle::sin(rr + std::f32::consts::PI * 4.0 / 3.0) + 1.0) * 0.1 * 255.0) as i32;
@@ -120,7 +120,7 @@ impl SpriteMeshes {
     }
 
     /// Frees the bolts not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.bolts.retain(|_, (mesh, seen)| {
             let keep = std::mem::take(seen);
             if !keep && let Some(mesh) = mesh.take() {
@@ -130,7 +130,7 @@ impl SpriteMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for mesh in self.orbs.iter_mut().chain([&mut self.fireball]) {
             if let Some(mesh) = mesh.take() {
                 renderer.free_mesh(mesh);
@@ -166,7 +166,7 @@ fn default_item(ty: &EntityType) -> Option<&'static Item> {
 }
 
 /// The stack a thrown item, rocket or spawner shows.
-pub fn shown_item(entity: &ClientEntity) -> Option<Cow<'_, ItemStack>> {
+pub(super) fn shown_item(entity: &ClientEntity) -> Option<Cow<'_, ItemStack>> {
     if !matches!(
         entity.kind,
         EntityKind::ThrownItem | EntityKind::FireworkRocket | EntityKind::OminousItemSpawner
@@ -186,7 +186,7 @@ fn facing(view: (f32, f32)) -> Mat4 {
 
 /// The draws of a sprite-like entity at `feet` (relative to the draw's
 /// block): `view` is the camera's yaw and pitch.
-pub fn submit(
+pub(super) fn submit(
     sprites: &mut SpriteMeshes,
     renderer: &mut Renderer,
     assets: &WorldResources,

@@ -31,5 +31,9 @@ ureq.workspace = true
 uuid.workspace = true
 zip.workspace = true
 
+[features]
+# Helpers other crates' tests build their cases with.
+test-support = []
+
 [lints]
 workspace = true

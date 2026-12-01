@@ -133,7 +133,7 @@ fn cell_index(x: i32, y: i32, z: i32) -> usize {
 
 /// The light and flags of a section's blocks and their neighbours, filled
 /// densely once a section (Sodium's `ArrayLightDataCache` layout).
-pub struct LightCache {
+pub(crate) struct LightCache {
     cells: Vec<Cell>,
     section: usize,
     scratch: Box<Scratch>,
@@ -230,7 +230,7 @@ impl Overlap {
 
 impl LightCache {
     /// Starts on section `s`: fills the 20³ from `neighborhood`.
-    pub fn start(&mut self, neighborhood: &Neighborhood, s: usize) {
+    pub(crate) fn start(&mut self, neighborhood: &Neighborhood, s: usize) {
         self.section = s;
         for ds in -1..=1 {
             for cz in -1..=1 {
@@ -337,7 +337,7 @@ impl LightCache {
     }
 
     /// The flags of the block at section-relative `pos`.
-    pub fn flags(&self, pos: [i32; 3]) -> AoFlags {
+    pub(crate) fn flags(&self, pos: [i32; 3]) -> AoFlags {
         self.at(pos).flags
     }
 }
@@ -416,7 +416,7 @@ fn corner(smooth: u32, ao: f32, emission: u8) -> CornerLight {
 }
 
 /// A face's four corners, smooth lit.
-pub fn smooth_corners(
+pub(crate) fn smooth_corners(
     cache: &LightCache,
     shape: &AoShape,
     pos: [i32; 3],
@@ -486,7 +486,7 @@ pub fn smooth_corners(
 }
 
 /// A face's corners, flat lit (`prepareQuadFlat`): one light for all four.
-pub fn flat_corners(
+pub(crate) fn flat_corners(
     cache: &LightCache,
     light_pos: [i32; 3],
     center: AoFlags,

@@ -147,7 +147,7 @@ pub(crate) struct Uniforms {
 }
 
 impl Uniforms {
-    pub fn new(device: &Device, frames: &Frames, size: u32) -> anyhow::Result<Self> {
+    pub(crate) fn new(device: &Device, frames: &Frames, size: u32) -> anyhow::Result<Self> {
         let binding = |binding| Binding {
             binding,
             ty: vk::DescriptorType::UNIFORM_BUFFER,
@@ -212,19 +212,19 @@ impl Uniforms {
     }
 
     /// The frame's blocks, to fill: the pack's, and Melon's frame block.
-    pub fn blocks<'f>(&'f mut self, frame: &'f Frame<'_>) -> (&'f mut [u8], &'f mut [u8]) {
+    pub(crate) fn blocks<'f>(&'f mut self, frame: &'f Frame<'_>) -> (&'f mut [u8], &'f mut [u8]) {
         let (size, frame_at) = (self.size, self.frame_at);
         let all = self.ring.get_mut(frame);
         let (pack, rest) = all.split_at_mut(frame_at);
         (&mut pack[..size], rest)
     }
 
-    pub fn set(&self, slot: usize) -> DescriptorSet {
+    pub(crate) fn set(&self, slot: usize) -> DescriptorSet {
         self.sets[slot]
     }
 
     /// Retires the sets and the layout; the ring retires its buffer as it drops.
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         for set in self.sets {
             device.retire(set);
         }

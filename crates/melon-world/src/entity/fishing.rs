@@ -8,7 +8,7 @@ use crate::mesh::WorldVertex;
 pub const STEPS: usize = 16;
 
 /// How far the line is lifted off the bobber's centre.
-pub const LINE_LIFT: f32 = 0.25;
+pub(crate) const LINE_LIFT: f32 = 0.25;
 
 /// `FishingHookRenderer.getHoldingArm`.
 pub fn holds_right(main_arm_right: bool, main_hand_has_rod: bool) -> bool {
@@ -85,7 +85,7 @@ pub fn swing_of(attack: f32) -> f32 {
 }
 
 /// Where along the line, `i` of [`STEPS`] steps from the bobber to the rod.
-pub fn line_point(offset: Vec3, i: usize) -> Vec3 {
+pub(crate) fn line_point(offset: Vec3, i: usize) -> Vec3 {
     let a = i as f32 / STEPS as f32;
     Vec3::new(
         offset.x * a,

@@ -161,19 +161,19 @@ pub fn wrap_degrees(degrees: f32) -> f32 {
 }
 
 /// `2 / π`, for the quarter turns in an angle.
-pub const FRAC_2_PI: f64 = std::f64::consts::FRAC_2_PI;
+pub(crate) const FRAC_2_PI: f64 = std::f64::consts::FRAC_2_PI;
 /// `π / 2` in two parts (fdlibm's `pio2_1`, `pio2_1t`): the first has
 /// 33 significant bits, so a quarter-turn count below `2^20` times it
 /// is exact.
-pub const PIO2_HI: f64 = 1.570_796_326_734_125_6;
-pub const PIO2_LO: f64 = 6.077_100_506_506_192e-11;
+pub(crate) const PIO2_HI: f64 = 1.570_796_326_734_125_6;
+pub(crate) const PIO2_LO: f64 = 6.077_100_506_506_192e-11;
 /// Past this the split above loses digits: [`sin_cos_exact`] asks libm.
-pub const REDUCE_LIMIT: f32 = 400_000.0;
+pub(crate) const REDUCE_LIMIT: f32 = 400_000.0;
 /// Adding and taking away `1.5 · 2^52` rounds a double to an integer.
-pub const ROUND_MAGIC: f64 = 6_755_399_441_055_744.0;
+pub(crate) const ROUND_MAGIC: f64 = 6_755_399_441_055_744.0;
 
 /// fdlibm's `__kernel_sin` coefficients, `S1` first.
-pub const SIN_COEFFS: [f64; 6] = [
+pub(crate) const SIN_COEFFS: [f64; 6] = [
     -1.666_666_666_666_663_2e-01,
     8.333_333_333_322_49e-03,
     -1.984_126_982_985_795e-04,
@@ -182,7 +182,7 @@ pub const SIN_COEFFS: [f64; 6] = [
     1.589_690_995_211_55e-10,
 ];
 /// fdlibm's `__kernel_cos` coefficients, `C1` first.
-pub const COS_COEFFS: [f64; 6] = [
+pub(crate) const COS_COEFFS: [f64; 6] = [
     4.166_666_666_666_66e-02,
     -1.388_888_888_887_411e-03,
     2.480_158_728_947_673e-05,
@@ -246,14 +246,8 @@ pub fn sin_cos_exact(x: f32) -> (f32, f32) {
 
 /// [`sin_cos_exact`]'s sine: JOML `Math.sin(float)`.
 #[inline]
-pub fn sin_exact(x: f32) -> f32 {
+pub(crate) fn sin_exact(x: f32) -> f32 {
     sin_cos_exact(x).0
-}
-
-/// [`sin_cos_exact`]'s cosine: JOML `Math.cos(float)`.
-#[inline]
-pub fn cos_exact(x: f32) -> f32 {
-    sin_cos_exact(x).1
 }
 
 /// [`sin_cos_exact`] of every angle in `angles`, bit for bit, as many
@@ -265,7 +259,7 @@ pub fn sin_cos_exact_slice(angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
 /// JOML `Math.cosFromSin(sin, angle)`: the cosine from the sine already
 /// known, `√(1 - sin²)` with the sign of the angle's half turn.
 #[inline]
-pub fn cos_from_sin(sin: f32, angle: f32) -> f32 {
+pub(crate) fn cos_from_sin(sin: f32, angle: f32) -> f32 {
     // JOML's `PI_f`, `PI2_f` and `PIHalf_f`: the same floats.
     let cos = (1.0 - sin * sin).sqrt();
     let a = angle + HALF_PI;

@@ -7,7 +7,7 @@ use crate::block::direction::Direction;
 use crate::java_random::JavaRandom;
 
 /// `spawnParticlesOnBlockFaces`.
-pub fn on_faces(
+pub(crate) fn on_faces(
     base: DVec3,
     kind: Kind,
     (min, max): (i32, i32),
@@ -29,7 +29,7 @@ pub fn on_faces(
 }
 
 /// `spawnParticleOnFace`.
-pub fn on_face(
+pub(crate) fn on_face(
     base: DVec3,
     face: Direction,
     kind: Kind,
@@ -50,7 +50,7 @@ pub fn on_face(
 }
 
 /// [`on_face`] for a particle with data.
-pub fn on_face_of(
+pub(crate) fn on_face_of(
     base: DVec3,
     face: Direction,
     spec: ParticleSpec,
@@ -75,7 +75,7 @@ pub fn on_face_of(
 }
 
 /// `spawnParticlesAlongAxis`.
-pub fn along_axis(
+pub(crate) fn along_axis(
     base: DVec3,
     axis: usize,
     radius: f64,

@@ -153,7 +153,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `text` cut with `...` so its width is at most `max_w`.
-    pub fn ellipsize(&self, text: &str, max_w: f32) -> String {
+    pub(crate) fn ellipsize(&self, text: &str, max_w: f32) -> String {
         if self.text_width(text) <= max_w {
             return text.to_owned();
         }
@@ -175,12 +175,12 @@ impl<'a> Ui<'a> {
     }
 
     /// The width of styled text: bold glyphs are a pixel wider.
-    pub fn styled_width(&self, text: &crate::text::StyledText) -> f32 {
+    pub(crate) fn styled_width(&self, text: &crate::text::StyledText) -> f32 {
         crate::text::width(&self.assets.font, text)
     }
 
     /// A list's section header, as vanilla's `OptionsList.HeaderEntry` draws it.
-    pub fn section_header(&mut self, text: &str, y: f32) {
+    pub(crate) fn section_header(&mut self, text: &str, y: f32) {
         let style = crate::text::TextStyle {
             bold: true,
             underlined: true,
@@ -194,7 +194,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `GuiGraphics.centeredText`: centred on `center_x`, on whole pixels.
-    pub fn centered(&mut self, text: &str, center_x: f32, y: f32, color: [f32; 4]) {
+    pub(crate) fn centered(&mut self, text: &str, center_x: f32, y: f32, color: [f32; 4]) {
         self.assets.font.push_centered(
             self.draw_list,
             &self.assets.font_textures,
@@ -211,13 +211,13 @@ impl<'a> Ui<'a> {
     }
 
     /// A line centred across the screen.
-    pub fn title_colored(&mut self, text: &str, y: f32, color: [f32; 4]) {
+    pub(crate) fn title_colored(&mut self, text: &str, y: f32, color: [f32; 4]) {
         let center = self.width / 2.0;
         self.centered(text, center, y, color);
     }
 
     /// A widget's `Tooltip`.
-    pub fn widget_tooltip(&mut self, text: &str, mouse: (f32, f32), widget: Rect) {
+    pub(crate) fn widget_tooltip(&mut self, text: &str, mouse: (f32, f32), widget: Rect) {
         let lines: Vec<_> = self
             .assets
             .font
@@ -265,7 +265,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `Font.split`: styled text broken into lines at most `max_width` wide.
-    pub fn wrap_styled(
+    pub(crate) fn wrap_styled(
         &self,
         text: &crate::text::StyledText,
         max_width: f32,
@@ -274,7 +274,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `GuiGraphics.setTooltipForNextFrame` with lines.
-    pub fn mouse_tooltip(&mut self, lines: &[crate::text::StyledText], mouse: (f32, f32)) {
+    pub(crate) fn mouse_tooltip(&mut self, lines: &[crate::text::StyledText], mouse: (f32, f32)) {
         let paint = self.paint(crate::text::colors::WHITE);
         let at = tooltip::beside_mouse(
             mouse,
@@ -298,7 +298,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `Screen.extractBackground`: the dimmed menu background.
-    pub fn menu_background(&mut self) {
+    pub(crate) fn menu_background(&mut self) {
         crate::background::push_menu_overlay(
             self.draw_list,
             self.assets.white,
@@ -308,7 +308,7 @@ impl<'a> Ui<'a> {
     }
 
     /// `AbstractScrollArea.extractListBackground`/`extractListSeparators`
-    pub fn list_background(&mut self, top: f32, bottom: f32) {
+    pub(crate) fn list_background(&mut self, top: f32, bottom: f32) {
         crate::background::push_list_background(
             self.draw_list,
             self.assets,
@@ -334,7 +334,7 @@ impl<'a> Ui<'a> {
             .set_scissor(Some([rect.x, rect.y, rect.w, rect.h]));
     }
 
-    pub fn unclip(&mut self) {
+    pub(crate) fn unclip(&mut self) {
         self.draw_list.set_scissor(None);
     }
 }

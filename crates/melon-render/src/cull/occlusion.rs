@@ -222,7 +222,7 @@ impl Occlusion {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn new(device: &majestix_vk::Device, frames: usize) -> anyhow::Result<Self> {
+    pub(crate) fn new(device: &majestix_vk::Device, frames: usize) -> anyhow::Result<Self> {
         use vk::DescriptorType as Ty;
         let reduce_layout = set_layout(device, &[Ty::COMBINED_IMAGE_SAMPLER, Ty::STORAGE_IMAGE])?;
         // `occlusion.glsl`'s bindings.
@@ -265,7 +265,7 @@ impl Occlusion {
     /// Whether frame slot `frame` can cull: its set names the pyramid. Not
     /// in a frame whose targets were rebuilt after [`Self::prepare`] (the
     /// set retired with the old pyramid); that frame draws everything.
-    pub fn ready(&self, frame: usize) -> bool {
+    pub(crate) fn ready(&self, frame: usize) -> bool {
         self.pyramid.is_some()
             && self.cull_sets[frame]
                 .as_ref()
@@ -278,7 +278,7 @@ impl Occlusion {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn resize(&mut self, depth: Image, screen: vk::Extent2D) -> anyhow::Result<()> {
+    pub(crate) fn resize(&mut self, depth: Image, screen: vk::Extent2D) -> anyhow::Result<()> {
         self.release_sized();
         if screen.width == 0 || screen.height == 0 {
             return Ok(());
@@ -369,7 +369,7 @@ impl Occlusion {
     }
 
     /// Retires the pyramid; frames in flight keep reading it.
-    pub fn release_sized(&mut self) {
+    pub(crate) fn release_sized(&mut self) {
         let Some(pyramid) = self.pyramid.take() else {
             return;
         };
@@ -393,7 +393,7 @@ impl Occlusion {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         frame: usize,
         slots: u32,
@@ -454,7 +454,7 @@ impl Occlusion {
 
     /// Picks phase 1's draws among `count` in `runs` runs: the ones visible
     /// last frame. Outside a render pass, before the frame's first draw.
-    pub fn record_select(
+    pub(crate) fn record_select(
         &mut self,
         rec: &mut Recording<'_>,
         frame: usize,
@@ -504,7 +504,7 @@ impl Occlusion {
     /// Builds the pyramid from the depth phase 1 left and picks phase 2's
     /// draws. Between the render passes of the two phases; the depth buffer
     /// in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`.
-    pub fn record_cull(
+    pub(crate) fn record_cull(
         &self,
         rec: &mut Recording<'_>,
         frame: usize,

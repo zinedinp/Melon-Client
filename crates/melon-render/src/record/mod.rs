@@ -44,7 +44,7 @@ pub(crate) struct Recording {
 }
 
 impl Recording {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             vertex_buffer: Cell::new(None),
             quads: Cell::new(None),
@@ -62,14 +62,14 @@ impl Recording {
     }
 
     /// A pipeline was bound: every push constant must be sent again.
-    pub fn forget_pushes(&self) {
+    pub(crate) fn forget_pushes(&self) {
         self.push.set(None);
         self.offset.set(None);
         self.view.set(None);
     }
 
     /// A pass began: nothing is bound or pushed.
-    pub fn forget_all(&self) {
+    pub(crate) fn forget_all(&self) {
         self.vertex_buffer.set(None);
         self.quads.set(None);
         self.forget_pushes();

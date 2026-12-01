@@ -6,7 +6,8 @@ mod fly;
 mod land;
 mod state;
 
-pub use state::{MoveState, MoveStates, Travel, priority};
+pub(crate) use state::MoveStates;
+pub use state::{MoveState, Travel, priority};
 
 use super::CROUCH_HEIGHT;
 use super::{
@@ -71,7 +72,7 @@ impl PlayerState {
         self.allowed_moves = ids;
     }
 
-    pub fn move_allowed(&self, id: &str) -> bool {
+    pub(crate) fn move_allowed(&self, id: &str) -> bool {
         self.allowed_moves.iter().any(|allowed| allowed == id)
     }
 
@@ -82,7 +83,8 @@ impl PlayerState {
 
     /// The mode the last tick moved in; a riptide spin over anything but
     /// flight.
-    pub fn move_mode(&self) -> super::MoveMode {
+    #[cfg(test)]
+    pub(crate) fn move_mode(&self) -> super::MoveMode {
         if self.spin_ticks > 0 && !self.abilities.flying {
             super::MoveMode::SpinAttack
         } else {
@@ -222,7 +224,7 @@ impl PlayerState {
     }
 
     /// `Entity.moveRelative`: this tick's input at `speed`, turned by the yaw.
-    pub fn move_relative(&mut self, env: &Travel, speed: f32) {
+    pub(crate) fn move_relative(&mut self, env: &Travel, speed: f32) {
         self.velocity += env.relative(env.forward, env.strafe, speed);
     }
 
@@ -272,7 +274,7 @@ impl PlayerState {
     }
 
     /// `Entity.move`.
-    pub fn move_colliding(&mut self, level: &Level, sneaking: bool) {
+    pub(crate) fn move_colliding(&mut self, level: &Level, sneaking: bool) {
         if self.spectator {
             self.feet += self.velocity;
             self.horizontal_collision = false;

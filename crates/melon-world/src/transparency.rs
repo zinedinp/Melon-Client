@@ -81,7 +81,7 @@ impl AlphaMap {
 
     /// An animated texture's: the whole of every frame cut from the
     /// file, a rectangle over the frames its schedule shows.
-    pub fn of_frames(frames: &Frames) -> Self {
+    pub(crate) fn of_frames(frames: &Frames) -> Self {
         let mut shown: Vec<usize> = frames.schedule.iter().map(|&(f, _)| f).collect();
         shown.sort_unstable();
         shown.dedup();

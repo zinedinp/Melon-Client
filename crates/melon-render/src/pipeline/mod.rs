@@ -1,10 +1,10 @@
 //! Renderer pipelines, kept separate: [`sky`] (3D cubemap), [`world`], [`blur`] and
 //! [`compose`].
 
-pub mod blur;
+pub(crate) mod blur;
 pub(crate) mod cache;
-pub mod compose;
-pub mod sky;
-pub mod world;
+pub(crate) mod compose;
+pub(crate) mod sky;
+pub(crate) mod world;
 
-pub use melon_base::gfx::pipeline::*;
+pub(crate) use melon_base::gfx::pipeline::*;

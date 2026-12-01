@@ -8,7 +8,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
 
 /// `MeshTransformer.scaling(4.5)`.
-pub const SCALE: f32 = 4.5;
+pub(crate) const SCALE: f32 = 4.5;
 
 /// `MeshTransformer.scaling(factor)` on a root pose.
 pub fn scaling(pose: Pose, factor: f32) -> Pose {
@@ -94,7 +94,7 @@ const HAPPY_TENTACLES: [(f32, f32, f32); TENTACLES] = [
 ];
 
 /// `HappyGhastModel.createBodyLayer`.
-pub fn happy(baby: bool) -> LayerDefinition {
+pub(crate) fn happy(baby: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -169,7 +169,7 @@ pub struct HappyGhastPose {
 }
 
 /// `HappyGhastModel.setupAnim`.
-pub fn happy_setup_anim(
+pub(crate) fn happy_setup_anim(
     parts: &HappyGhastParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,
@@ -195,7 +195,11 @@ impl HarnessParts {
 }
 
 /// `HappyGhastHarnessModel.setupAnim`.
-pub fn harness_setup_anim(parts: &HarnessParts, pose: &mut ModelPose, happy: HappyGhastPose) {
+pub(crate) fn harness_setup_anim(
+    parts: &HarnessParts,
+    pose: &mut ModelPose,
+    happy: HappyGhastPose,
+) {
     let goggles = &mut pose[parts.goggles].pose;
     if happy.ridden {
         goggles.rotation.x = 0.0;
@@ -228,7 +232,7 @@ impl GhastParts {
 }
 
 /// `GhastModel.animateTentacles`: each sways with its own phase.
-pub fn setup_anim(parts: &GhastParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &GhastParts, pose: &mut ModelPose, state: &LivingRenderState) {
     sway(&parts.tentacles, pose, state);
 }
 

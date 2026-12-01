@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::java_random::JavaRandom;
 
 /// A state's models.
-pub enum StateModel<Q> {
+pub(crate) enum StateModel<Q> {
     Fixed(Arc<[Q]>),
     Random(Arc<RandomModel<Q>>),
 }
@@ -20,7 +20,7 @@ impl<Q> Clone for StateModel<Q> {
 }
 
 /// The parts of a state with a random choice somewhere.
-pub struct RandomModel<Q> {
+pub(crate) struct RandomModel<Q> {
     /// From `multipart`: every part picks from the same seed. A `variants`
     pub multipart: bool,
     pub parts: Vec<Part<Q>>,
@@ -34,7 +34,7 @@ pub struct Part<Q> {
 
 impl<Q> StateModel<Q> {
     /// Every quad any position could show.
-    pub fn all_quads(&self) -> impl Iterator<Item = &Q> {
+    pub(crate) fn all_quads(&self) -> impl Iterator<Item = &Q> {
         let (fixed, random) = match self {
             Self::Fixed(quads) => (Some(quads.iter()), None),
             Self::Random(model) => (None, Some(model)),
@@ -49,7 +49,7 @@ impl<Q> StateModel<Q> {
     }
 
     /// The same model with each option's quads turned into `R`s by `map`.
-    pub fn map<R>(&self, map: &mut impl FnMut(&Arc<[Q]>) -> Arc<[R]>) -> StateModel<R> {
+    pub(crate) fn map<R>(&self, map: &mut impl FnMut(&Arc<[Q]>) -> Arc<[R]>) -> StateModel<R> {
         match self {
             Self::Fixed(quads) => StateModel::Fixed(map(quads)),
             Self::Random(model) => StateModel::Random(Arc::new(RandomModel {
@@ -72,7 +72,7 @@ impl<Q> StateModel<Q> {
 
     /// Hands `out` the quads the block at world position `pos` shows.
     #[inline]
-    pub fn quads_at(&self, pos: [i32; 3], mut out: impl FnMut(&[Q])) {
+    pub(crate) fn quads_at(&self, pos: [i32; 3], mut out: impl FnMut(&[Q])) {
         match self {
             Self::Fixed(quads) => out(quads),
             Self::Random(model) => model.pick(pos, &mut out),

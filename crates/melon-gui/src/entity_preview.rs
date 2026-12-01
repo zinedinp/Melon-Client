@@ -82,7 +82,8 @@ pub struct PreviewLayer<'a> {
 }
 
 /// Draws `model` posed by `pose` through `root` into a `width` x `height`
-pub fn rasterize(
+#[cfg(test)]
+pub(crate) fn rasterize(
     model: &Model,
     pose: &ModelPose,
     root: Mat4,

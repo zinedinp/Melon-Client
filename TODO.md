@@ -5,7 +5,7 @@ What is open, per crate. Smaller spots stay in the code as
 they are about; this file holds the plans that span modules or crates.
 How the shader packs work is in `notes/post-and-shaderpacks.md`.
 
-Melon is on majestix-vk 0.4.4 and numerobis 0.7.1, and on Pumpkin's
+Melon is on majestix-vk 0.4.5 and numerobis 0.8.0, and on Pumpkin's
 `mod-zip` branch (`cargo update -p pumpkin-config` follows it).
 
 **Next:** the shader packs' shadow pass gaps (below), then the draws a
@@ -144,12 +144,27 @@ The cutout terrain is the largest GPU pass (0.55-0.6 ms in `rise` and
   sampler, RGSS or anisotropic by the filtering option; Melon samples
   NEAREST), chunk fade-in (`ChunkVisibility`).
 
+### SoC and integrated GPUs
+
+- **Turnip renders untiled** (`gfx::loader::driver_defaults`,
+  `TU_DEBUG=sysmem`): tiled, it replayed every terrain draw per tile, 70
+  against 195 fps at render distance 12. The second run of the script
+  checks it beside occlusion and plain draws (`MELON_NO_MULTIDRAW` was
+  1.7 times faster tiled), and whether Mesa's `TU_AUTOTUNE_ALGO=prefer_sysmem`
+  does the same without the debug switch.
+- **Defaults for an SoC** (render distance, render scale) from that run.
+- **Qualcomm's Windows driver**: the same bench there; it has no switch
+  for its tiling, nor `VK_EXT_memory_budget`.
+- **LRZ** goes off in the scene pass at the hand's depth clear
+  (`clear_depth`) and at a pipeline that writes depth and blends
+  (`TU_DEBUG=perf`); without LRZ it was only ~2 % slower.
+
 ### Memory
 
 RSS is the whole process; the segment heap gives freed memory back.
 
-- **Mesh arena blocks** hold their peak (VRAM through resizable BAR, not
-  RAM) until a whole 64 MiB block empties. Smaller blocks, or moving
+- **Mesh arena blocks** hold their peak (VRAM through resizable BAR, or
+  system RAM on an integrated GPU) until a whole 64 MiB block empties. Smaller blocks, or moving
   meshes out of sparse blocks: a section remembers which block its quads
   are in, so its draw records would move with them (majestix's
   "Defragmentation").
@@ -160,16 +175,6 @@ RSS is the whole process; the segment heap gives freed memory back.
 
 What the cut into `crates/` left behind:
 
-- **Widened visibility.** What was `pub(crate)` in a moved module is `pub`
-  now, so the crates above still reach it. `unreachable_pub` catches only
-  `pub` in private modules (395: 124 in the bin, 108 in melon-render, 76 in
-  melon-world); what a public module exports but no other crate uses needs
-  a search across the crates.
-- **Test helpers outside tests.** Other crates' tests use
-  `util::xorshift`, `Lang::empty`/`from_pairs`, `assets::test_root` and
-  `test_post_chains`, `Chunk::new`, `TranslucentMesh::sorted_quads` and
-  `mesh::quads_of_index_list`, so they are compiled always; a
-  `test-support` feature in dev-dependencies would hide them again.
 - **`game` (22k lines) and `app`** stay one crate. `game`'s meshing and
   scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
   its loop and input would be the next cut.
@@ -202,8 +207,10 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
   paths x86_64 only.
 - **Ship**: icon only for MSVC, static runtimes only for GNU; shaderc
   linking on Linux; `-fuse-ld=lld`; no line tables in release.
-- **SIMD**: AVX-512F floats on Skylake-SP (clock drop); Neon, AVX-512 and
-  VBMI untested here (qemu-user, Intel SDE).
+- **SIMD**: AVX-512F floats on Skylake-SP (clock drop); AVX-512 and VBMI
+  untested here (Intel SDE). Neon ran on a Snapdragon X (melon-core's
+  tests pass); melon-world's and the later crates' tests there are still
+  to run.
 - **Mesher**: decode 16 neighbours at a time, skip shell slabs nothing
   reaches, fluids through `LightCache`, one `MeshFlags` table, cull against
   `getFaceOcclusionShape`.
@@ -235,8 +242,8 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
   allowed, crate by crate from the small ones up; a crate that is clean
   takes its own `[lints]` (the workspace's plus pedantic) until all are.
 - **CI.** There is none. The GPU checks (melon-render's `vk_check.rs`) are unit
-  tests that need a device; with lavapipe or SwiftShader they could run on
-  a runner, as majestix-vk's could.
+  tests that need a device and the Khronos validation layer; with lavapipe
+  or SwiftShader they could run on a runner, as majestix-vk's could.
 
 ## melon-base
 

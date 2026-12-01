@@ -13,7 +13,7 @@ use melon_world::particle::mesh::{Batch, ParticleQuad, View, build};
 
 /// The particles' GPU side.
 #[derive(Default)]
-pub struct ParticleMeshes {
+pub(super) struct ParticleMeshes {
     meshes: Vec<ParticleMeshId>,
     /// By item id; `None` for one without a texture.
     items: HashMap<u16, Option<TextureId>>,
@@ -27,7 +27,7 @@ pub struct ParticleMeshes {
 impl ParticleMeshes {
     /// Uploads this frame's quads and adds their draws to `out`. Item textures
     /// load from `assets_root`; block particles use the `blocks` atlas.
-    pub fn draws(
+    pub(super) fn draws(
         &mut self,
         renderer: &mut Renderer,
         (assets_root, blocks): (&Path, TextureId),
@@ -77,7 +77,7 @@ impl ParticleMeshes {
     }
 
     /// Frees everything, for new resources or a new level.
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for mesh in self.meshes.drain(..) {
             renderer.free_particles(mesh);
         }

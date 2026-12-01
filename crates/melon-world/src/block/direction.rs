@@ -34,7 +34,7 @@ impl Direction {
         Direction::East,
     ];
     /// `Direction.Plane.HORIZONTAL`.
-    pub const HORIZONTAL: [Direction; 4] = [
+    pub(crate) const HORIZONTAL: [Direction; 4] = [
         Direction::North,
         Direction::South,
         Direction::West,
@@ -65,7 +65,7 @@ impl Direction {
 
     /// Whether this direction points along its axis' positive side.
     #[inline]
-    pub const fn is_positive(self) -> bool {
+    pub(crate) const fn is_positive(self) -> bool {
         self.index() & 1 == 1
     }
 

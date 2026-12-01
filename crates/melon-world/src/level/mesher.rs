@@ -85,7 +85,7 @@ pub(super) struct Mesher {
 }
 
 impl Mesher {
-    pub fn new(models: Arc<BlockModels>, fluids: FluidSprites) -> Self {
+    pub(super) fn new(models: Arc<BlockModels>, fluids: FluidSprites) -> Self {
         let count = std::thread::available_parallelism()
             .map_or(2, |n| n.get() / 2)
             .clamp(1, 8);
@@ -139,12 +139,12 @@ impl Mesher {
     }
 
     /// Room for more jobs.
-    pub fn room(&self) -> usize {
+    pub(super) fn room(&self) -> usize {
         self.limit.saturating_sub(self.in_flight)
     }
 
     /// Hands out a job. `false` once the workers are gone.
-    pub fn send(&mut self, job: Job) -> bool {
+    pub(super) fn send(&mut self, job: Job) -> bool {
         let Some(jobs) = &self.jobs else {
             return false;
         };
@@ -157,7 +157,7 @@ impl Mesher {
 
     /// Meshes `jobs` before returning (`compileSync`), spread over the
     /// helpers and this thread.
-    pub fn mesh_now(&self, jobs: Vec<Job>) -> Vec<Done> {
+    pub(super) fn mesh_now(&self, jobs: Vec<Job>) -> Vec<Done> {
         let Some(urgent) = &self.urgent else {
             return Vec::new();
         };
@@ -173,7 +173,7 @@ impl Mesher {
     }
 
     /// The meshes finished since the last call.
-    pub fn finished(&mut self) -> Vec<Done> {
+    pub(super) fn finished(&mut self) -> Vec<Done> {
         let done: Vec<Done> = self.results.try_iter().collect();
         self.in_flight -= done.len();
         done

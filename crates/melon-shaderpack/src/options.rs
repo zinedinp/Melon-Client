@@ -103,11 +103,6 @@ impl Options {
         options
     }
 
-    /// Scans every shader file of `source` and the files they include.
-    pub fn scan_pack(source: &PackSource) -> Self {
-        Self::scan(&shader_files(source))
-    }
-
     /// `text` with `values` written into its option lines.
     pub fn apply(&self, text: &str, values: &Values) -> String {
         let mut out = String::with_capacity(text.len() + 64);
@@ -207,7 +202,7 @@ pub fn write_values(options: &Options, values: &Values) -> String {
 
 /// The shader files of a pack (any `.vsh .fsh .gsh .csh .tcs .tes .glsl`)
 /// and whatever they include, each read once.
-pub fn shader_files(source: &PackSource) -> Vec<(String, String)> {
+pub(crate) fn shader_files(source: &PackSource) -> Vec<(String, String)> {
     const EXTENSIONS: [&str; 8] = [
         ".vsh", ".fsh", ".gsh", ".csh", ".tcs", ".tes", ".glsl", ".inc",
     ];

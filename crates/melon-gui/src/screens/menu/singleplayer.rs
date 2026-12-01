@@ -50,7 +50,7 @@ enum Id {
 /// The buttons that act on the selected world.
 const NEEDS_SELECTION: [Id; 4] = [Id::Play, Id::Edit, Id::Delete, Id::Recreate];
 
-pub struct SingleplayerScreen {
+pub(crate) struct SingleplayerScreen {
     entries: Vec<WorldEntry>,
     /// Visible `entries` indices after the search filter; the list's rows.
     filtered: Vec<usize>,
@@ -64,7 +64,7 @@ pub struct SingleplayerScreen {
 }
 
 impl SingleplayerScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let button = |label, w| Button::sized(label, w, BUTTON_H);
         let mut widgets = WidgetSet::new()
             .with_field(

@@ -41,7 +41,7 @@ impl MoveState for Land {
 
 impl PlayerState {
     /// `LivingEntity.travelInAir`, for custom states that walk.
-    pub fn travel_on_land(&mut self, env: &Travel) {
+    pub(crate) fn travel_on_land(&mut self, env: &Travel) {
         let level = env.level;
         let sneak = env.input.sneak;
         let was_on_ground = self.on_ground;

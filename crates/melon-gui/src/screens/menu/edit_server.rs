@@ -26,7 +26,7 @@ enum Id {
     Cancel,
 }
 
-pub struct EditServerScreen {
+pub(crate) struct EditServerScreen {
     /// `Some(i)` edits saved server `i`; `None` adds a new one.
     index: Option<usize>,
     /// `manageServer.add.title` or `manageServer.edit.title`.
@@ -38,7 +38,7 @@ pub struct EditServerScreen {
 
 impl EditServerScreen {
     /// Add Server: `new ServerData("", "", ...)`, the default name only as the hint.
-    pub fn new_add() -> Self {
+    pub(crate) fn new_add() -> Self {
         let entry = ServerEntry {
             name: String::new(),
             ip: String::new(),
@@ -47,7 +47,7 @@ impl EditServerScreen {
         Self::build(None, "manageServer.add.title", &entry)
     }
 
-    pub fn new_edit(index: usize, entry: &ServerEntry) -> Self {
+    pub(crate) fn new_edit(index: usize, entry: &ServerEntry) -> Self {
         Self::build(Some(index), "manageServer.edit.title", entry)
     }
 

@@ -87,7 +87,7 @@ const WORDS: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     slot: GuiSprite,
     highlighted: GuiSprite,
     disabled: GuiSprite,
@@ -97,7 +97,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         let mut sprite = |name: &str| load.sprite(&format!("enchanting_table/{name}"));
         Ok(Self {
             slot: sprite("enchantment_slot")?,
@@ -115,7 +115,7 @@ impl Sprites {
 }
 
 #[derive(Default)]
-pub struct EnchantmentScreen;
+pub(super) struct EnchantmentScreen;
 
 /// `getRandomName`.
 fn random_name(random: &mut JavaRandom, galactic: &Galactic, max_width: f32) -> String {

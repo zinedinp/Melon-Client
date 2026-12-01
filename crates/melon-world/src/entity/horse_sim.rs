@@ -49,7 +49,7 @@ impl HorseInput {
 
 /// What the horse keeps from tick to tick.
 #[derive(Clone, Copy, Debug)]
-pub struct HorseSim {
+pub(crate) struct HorseSim {
     pub velocity: DVec3,
     pub on_ground: bool,
     /// `playerJumpPendingScale`, 0 when none is waiting.
@@ -57,7 +57,7 @@ pub struct HorseSim {
 }
 
 impl HorseSim {
-    pub fn new(velocity: DVec3) -> Self {
+    pub(crate) fn new(velocity: DVec3) -> Self {
         Self {
             velocity,
             on_ground: false,
@@ -66,7 +66,7 @@ impl HorseSim {
     }
 
     /// `PlayerRideableJumping.onPlayerJump`.
-    pub fn on_player_jump(&mut self, power: i32) {
+    pub(crate) fn on_player_jump(&mut self, power: i32) {
         let power = power.max(0);
         self.jump_pending = if power >= 90 {
             1.0
@@ -76,7 +76,7 @@ impl HorseSim {
     }
 
     /// `travelRidden` plus `tickRidden`.
-    pub fn tick(
+    pub(crate) fn tick(
         &mut self,
         level: &Level,
         colliders: &[Aabb],
@@ -218,7 +218,7 @@ impl HorseSim {
 
 /// Where the horse is and how it walks.
 #[derive(Clone, Copy, Debug)]
-pub struct HorseBody {
+pub(crate) struct HorseBody {
     pub pos: DVec3,
     pub yaw: f32,
     pub pitch: f32,

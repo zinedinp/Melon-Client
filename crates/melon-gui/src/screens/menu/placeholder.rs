@@ -4,7 +4,7 @@ use crate::screen::ScreenAction;
 use crate::widgets::dialog::DialogScreen;
 use crate::widgets::layout::WIDE_BUTTON_W;
 
-pub fn placeholder_screen(title_key: &'static str) -> DialogScreen {
+pub(crate) fn placeholder_screen(title_key: &'static str) -> DialogScreen {
     DialogScreen::new()
         .line(title_key, [1.0; 4])
         .line("melon.not_implemented", [0.7, 0.7, 0.7, 1.0])

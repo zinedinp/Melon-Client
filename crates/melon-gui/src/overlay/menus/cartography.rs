@@ -6,7 +6,7 @@ use super::{Loader, MenuDraw, MenuScreen};
 use crate::sprite::GuiSprite;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     map: GuiSprite,
     scaled: GuiSprite,
     duplicated: GuiSprite,
@@ -14,7 +14,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             map: load.sprite("cartography_table/map")?,
             scaled: load.sprite("cartography_table/scaled_map")?,
@@ -24,7 +24,7 @@ impl Sprites {
     }
 }
 
-pub struct CartographyScreen;
+pub(super) struct CartographyScreen;
 
 impl MenuScreen for CartographyScreen {
     fn background(&mut self, draw: &mut MenuDraw) {

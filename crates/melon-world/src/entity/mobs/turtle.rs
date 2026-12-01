@@ -9,7 +9,7 @@ use crate::entity::quadruped::{self, QuadrupedParts};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let one = |uv: (f32, f32), origin: (f32, f32, f32), size: (f32, f32, f32)| {
         vec![Cube::new(uv, origin, size)]
@@ -125,7 +125,7 @@ pub struct TurtlePose {
 }
 
 /// `TurtleModel.setupAnim` (over `QuadrupedModel`'s).
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &TurtleParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

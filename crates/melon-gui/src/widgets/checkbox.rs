@@ -7,11 +7,11 @@ use crate::text::{self, StyledText};
 use crate::widgets::{Rect, Ui, Widget};
 
 /// `Checkbox.getBoxSize`: a line and 8.
-pub const BOX_SIZE: f32 = 17.0;
+pub(crate) const BOX_SIZE: f32 = 17.0;
 /// `Checkbox.SPACING`: between the box and the label.
 const SPACING: f32 = 4.0;
 
-pub struct Checkbox {
+pub(crate) struct Checkbox {
     pub x: f32,
     pub y: f32,
     w: f32,
@@ -24,7 +24,12 @@ pub struct Checkbox {
 impl Checkbox {
     /// `Checkbox.builder(label).maxWidth(max_width)`: as wide as the box
     /// and the label, at most `max_width`.
-    pub fn new(label: &StyledText, selected: bool, max_width: Option<f32>, font: &Font) -> Self {
+    pub(crate) fn new(
+        label: &StyledText,
+        selected: bool,
+        max_width: Option<f32>,
+        font: &Font,
+    ) -> Self {
         let full = BOX_SIZE + SPACING + text::width(font, label);
         let w = max_width.map_or(full, |max| full.min(max));
         let lines = text::wrap(font, label, (w - BOX_SIZE - SPACING).max(1.0));
@@ -40,7 +45,7 @@ impl Checkbox {
     }
 
     /// `Checkbox.onPress`.
-    pub fn toggle(&mut self) {
+    pub(crate) fn toggle(&mut self) {
         self.selected = !self.selected;
     }
 

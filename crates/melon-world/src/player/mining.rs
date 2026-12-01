@@ -5,8 +5,8 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{Block, BlockStateId};
 
 /// `MobEffects` ids of the effects that change mining.
-pub const HASTE_ID: i32 = 2;
-pub const MINING_FATIGUE_ID: i32 = 3;
+pub(crate) const HASTE_ID: i32 = 2;
+pub(crate) const MINING_FATIGUE_ID: i32 = 3;
 pub const CONDUIT_POWER_ID: i32 = 28;
 
 /// The mining effects on the player, by amplifier.

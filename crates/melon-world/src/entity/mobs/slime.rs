@@ -61,7 +61,7 @@ fn segment_name(i: usize) -> &'static str {
 }
 
 /// `MagmaCubeModel.createBodyLayer`.
-pub fn magma_cube() -> LayerDefinition {
+pub(crate) fn magma_cube() -> LayerDefinition {
     let mut root = PartDefinition::root();
     for i in 0..SEGMENTS {
         let (u, v) = match i {
@@ -102,7 +102,7 @@ impl MagmaParts {
 }
 
 /// `MagmaCubeModel.setupAnim`: the slices move apart by the squish.
-pub fn setup_anim(parts: &MagmaParts, pose: &mut ModelPose, squish: f32) {
+pub(crate) fn setup_anim(parts: &MagmaParts, pose: &mut ModelPose, squish: f32) {
     let squish = squish.max(0.0);
     for (i, &cube) in parts.cubes.iter().enumerate() {
         pose[cube].pose.offset.y = -(4.0 - i as f32) * squish * 1.7;

@@ -34,7 +34,7 @@ impl TabTextures {
 }
 
 /// Picks an icon button's sprite out of the GUI assets.
-pub type IconSprite = fn(&GuiAssets) -> GuiSprite;
+pub(crate) type IconSprite = fn(&GuiAssets) -> GuiSprite;
 
 pub struct Button {
     pub x: f32,
@@ -90,7 +90,7 @@ impl Button {
         Widget::contains(self, mx, my)
     }
 
-    pub fn update_hover(&mut self, mx: f32, my: f32) {
+    pub(crate) fn update_hover(&mut self, mx: f32, my: f32) {
         Widget::update_hover(self, mx, my);
     }
 
@@ -99,7 +99,7 @@ impl Button {
     }
 
     /// Draws the button with `label` in place of its own.
-    pub fn draw_labeled(&self, ui: &mut Ui, label: &str) {
+    pub(crate) fn draw_labeled(&self, ui: &mut Ui, label: &str) {
         let color = if self.enabled {
             [1.0, 1.0, 1.0, 1.0]
         } else {
@@ -109,7 +109,7 @@ impl Button {
     }
 
     /// [`Self::draw_labeled`] with a chosen text colour.
-    pub fn draw_labeled_colored(&self, ui: &mut Ui, label: &str, color: [f32; 4]) {
+    pub(crate) fn draw_labeled_colored(&self, ui: &mut Ui, label: &str, color: [f32; 4]) {
         if self.draw_frame(ui) {
             return;
         }
@@ -120,7 +120,7 @@ impl Button {
     }
 
     /// [`Self::draw_labeled`] with a styled label, white where it has no colour.
-    pub fn draw_styled(&self, ui: &mut Ui, label: &StyledText) {
+    pub(crate) fn draw_styled(&self, ui: &mut Ui, label: &StyledText) {
         if self.draw_frame(ui) {
             return;
         }

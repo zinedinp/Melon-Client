@@ -80,7 +80,7 @@ pub(crate) struct Formats<'a> {
 impl Gbuffers {
     /// The layouts, passes and the pipelines to build for `pack`, whose
     /// buffers have `formats`; `uniforms` is the pack's block's layout.
-    pub fn new(
+    pub(crate) fn new(
         device: &Device,
         pack: &CompiledPack,
         formats: &Formats<'_>,
@@ -263,16 +263,16 @@ impl Gbuffers {
     }
 
     /// How many pipelines there are to build.
-    pub fn jobs(&self) -> usize {
+    pub(crate) fn jobs(&self) -> usize {
         self.pending.len() + self.pipelines.len()
     }
 
-    pub fn pending(&self) -> usize {
+    pub(crate) fn pending(&self) -> usize {
         self.pending.len()
     }
 
     /// Builds the next pipeline; whether one was left.
-    pub fn build_next(
+    pub(crate) fn build_next(
         &mut self,
         device: &Device,
         pack: &CompiledPack,
@@ -328,7 +328,7 @@ impl Gbuffers {
 
     /// The pipeline drawing `mode` in `layer` as `kind` (of block entities
     /// with `block`) in dimension `dimension`, if it draws in pass `phase`.
-    pub fn drawing(
+    pub(crate) fn drawing(
         &self,
         dimension: usize,
         slot: (RenderLayer, Mode, DrawKind, bool),
@@ -343,12 +343,12 @@ impl Gbuffers {
     }
 
     /// The program a bound pipeline layout is one of.
-    pub fn program_of(&self, layout: PipelineLayout) -> Option<usize> {
+    pub(crate) fn program_of(&self, layout: PipelineLayout) -> Option<usize> {
         self.by_layout.get(&layout).copied()
     }
 
     /// The programs dimension `dimension` draws in pass `phase`.
-    pub fn programs_in(&self, dimension: usize, phase: usize) -> Vec<usize> {
+    pub(crate) fn programs_in(&self, dimension: usize, phase: usize) -> Vec<usize> {
         let mut out: Vec<usize> = self
             .slots_of(phase)
             .get(dimension)
@@ -364,11 +364,11 @@ impl Gbuffers {
     }
 
     /// A program's sampler set layout.
-    pub fn sampler_layout(&self, program: usize) -> Option<DescriptorSetLayout> {
+    pub(crate) fn sampler_layout(&self, program: usize) -> Option<DescriptorSetLayout> {
         self.programs.get(&program).map(|p| p.samplers)
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         for pass in self.pipelines.into_values() {
             device.retire(pass.pipeline);
         }
@@ -417,7 +417,7 @@ pub(crate) struct GbuffersSized {
 impl GbuffersSized {
     /// The target of `phase`'s pass over `buffers`' images at `newer`
     /// (each buffer's image to draw into), with `depth`.
-    pub fn target(
+    pub(crate) fn target(
         phase: &PhasePass,
         buffers: &[Option<Buffer>],
         newer: impl Fn(u32) -> usize,
@@ -438,7 +438,7 @@ impl GbuffersSized {
     }
 
     /// The target of `phase`'s pass over `halves`, its attachments' images.
-    pub fn target_over(
+    pub(crate) fn target_over(
         phase: &PhasePass,
         halves: &[&Half],
         depth: ImageView,
@@ -450,7 +450,7 @@ impl GbuffersSized {
         })
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         drop(self.targets);
         drop(self.shadow);
         for set in self.sets.into_values() {

@@ -3,7 +3,7 @@
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
-pub struct XboxLiveToken {
+pub(crate) struct XboxLiveToken {
     pub token: String,
     pub user_hash: String,
 }
@@ -47,7 +47,7 @@ struct XblRequest<'a> {
 }
 
 /// `authenticateXboxLive`: Microsoft access token to Xbox Live user token.
-pub fn authenticate_xbox_live(oauth_access_token: &str) -> anyhow::Result<XboxResponseRaw> {
+pub(crate) fn authenticate_xbox_live(oauth_access_token: &str) -> anyhow::Result<XboxResponseRaw> {
     let body = XblRequest {
         properties: XblProperties {
             auth_method: "RPS",
@@ -69,7 +69,7 @@ pub fn authenticate_xbox_live(oauth_access_token: &str) -> anyhow::Result<XboxRe
     })
 }
 
-pub struct XboxResponseRaw {
+pub(crate) struct XboxResponseRaw {
     pub token: String,
 }
 
@@ -92,7 +92,7 @@ struct XstsRequest<'a> {
 }
 
 /// `authorizeXboxLive` for `rp://api.minecraftservices.com/`.
-pub fn authorize_xbox_live(xbl_token: &str) -> anyhow::Result<XboxLiveToken> {
+pub(crate) fn authorize_xbox_live(xbl_token: &str) -> anyhow::Result<XboxLiveToken> {
     let body = XstsRequest {
         properties: XstsProperties {
             sandbox_id: "RETAIL",

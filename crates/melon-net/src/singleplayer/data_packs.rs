@@ -59,7 +59,7 @@ pub fn discover(packs_dir: &Path) -> Vec<FoundPack> {
 }
 
 /// `DataPacks.Enabled` for the chosen ids: `vanilla`, then the others once.
-pub fn enabled_ids(chosen: &[String]) -> Vec<String> {
+pub(crate) fn enabled_ids(chosen: &[String]) -> Vec<String> {
     let mut ids = vec![VANILLA.to_owned()];
     for id in chosen {
         if id != VANILLA && !ids.contains(id) {

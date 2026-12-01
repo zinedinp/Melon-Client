@@ -31,7 +31,9 @@ serde_json.workspace = true
 winit.workspace = true
 
 [dev-dependencies]
-melon-core = { path = "../melon-core" }
+melon-assets = { path = "../melon-assets", features = ["test-support"] }
+melon-core = { path = "../melon-core", features = ["test-support"] }
+melon-world = { path = "../melon-world", features = ["test-support"] }
 pumpkin-data.workspace = true
 
 [lints]

@@ -55,7 +55,7 @@ pub fn carried_block_transform(root: glam::Mat4) -> glam::Mat4 {
 }
 
 /// `EndermanRenderer.getRenderOffset`.
-pub fn creepy_shake(age_in_ticks: f32, scale: f32) -> (f32, f32) {
+pub(crate) fn creepy_shake(age_in_ticks: f32, scale: f32) -> (f32, f32) {
     let mut state = age_in_ticks.to_bits().wrapping_mul(2_654_435_761) | 1;
     let mut uniform = || {
         state ^= state << 13;
@@ -78,7 +78,7 @@ pub struct EndermanPose {
 }
 
 /// `EndermanModel.setupAnim` after the humanoid's.
-pub fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, enderman: EndermanPose) {
+pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, enderman: EndermanPose) {
     for limb in [
         parts.right_arm,
         parts.left_arm,

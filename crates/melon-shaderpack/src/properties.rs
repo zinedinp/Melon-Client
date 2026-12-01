@@ -94,7 +94,7 @@ impl Properties {
     }
 
     /// The entries whose key starts with `prefix`, the prefix taken off.
-    pub fn with_prefix<'a>(
+    pub(crate) fn with_prefix<'a>(
         &'a self,
         prefix: &'a str,
     ) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {

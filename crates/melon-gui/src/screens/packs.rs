@@ -81,7 +81,7 @@ enum Side {
     Selected,
 }
 
-pub struct PackSelectionScreen {
+pub(crate) struct PackSelectionScreen {
     pack_dir: PathBuf,
     /// Set for a world's data packs (the Create World screen's Data Packs)
     data: Option<Rc<RefCell<Vec<String>>>>,
@@ -105,7 +105,7 @@ pub struct PackSelectionScreen {
 }
 
 impl PackSelectionScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let mut widgets = WidgetSet::new()
             .with_field(
                 Id::Search,
@@ -140,7 +140,11 @@ impl PackSelectionScreen {
     }
 
     /// The Data Packs screen of Create World.
-    pub fn new_data(ctx: &ScreenContext, dir: PathBuf, chosen: Rc<RefCell<Vec<String>>>) -> Self {
+    pub(crate) fn new_data(
+        ctx: &ScreenContext,
+        dir: PathBuf,
+        chosen: Rc<RefCell<Vec<String>>>,
+    ) -> Self {
         let mut screen = Self::new(ctx);
         screen.pack_dir = dir;
         let selected: Vec<String> = chosen.borrow().clone();

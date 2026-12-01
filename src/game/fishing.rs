@@ -19,7 +19,7 @@ use melon_world::player::hands::Hand;
 use pumpkin_data::item_stack::ItemStack;
 
 /// `FishingHookRenderer.TEXTURE_LOCATION`.
-pub const TEXTURE: &str = "minecraft:entity/fishing/fishing_hook";
+pub(super) const TEXTURE: &str = "minecraft:entity/fishing/fishing_hook";
 
 struct Kept {
     mesh: Option<MeshId>,
@@ -31,7 +31,7 @@ struct Kept {
 }
 
 #[derive(Default)]
-pub struct FishingMeshes {
+pub(super) struct FishingMeshes {
     sprite: Option<MeshId>,
     lines: HashMap<i32, Kept, ChunkHash>,
 }
@@ -107,7 +107,7 @@ impl FishingMeshes {
     }
 
     /// Frees the lines not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.lines.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep && let Some(mesh) = kept.mesh.take() {
@@ -117,7 +117,7 @@ impl FishingMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for kept in self.lines.drain().map(|(_, k)| k) {
             if let Some(mesh) = kept.mesh {
                 renderer.free_mesh(mesh);

@@ -15,7 +15,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(250);
 
 /// What a click on the list did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListClick {
+pub(crate) enum ListClick {
     /// Missed the list.
     None,
     /// Grabbed the scrollbar.
@@ -24,7 +24,7 @@ pub enum ListClick {
     Row { index: usize, double: bool },
 }
 
-pub struct ScrollList {
+pub(crate) struct ScrollList {
     /// `getRowWidth()` and `itemHeight`.
     row_w: f32,
     row_h: f32,
@@ -46,7 +46,7 @@ pub struct ScrollList {
 }
 
 impl ScrollList {
-    pub fn new(row_w: f32, row_h: f32) -> Self {
+    pub(crate) fn new(row_w: f32, row_h: f32) -> Self {
         Self {
             row_w,
             row_h,
@@ -65,12 +65,12 @@ impl ScrollList {
     }
 
     /// `updateSizeAndPosition`: the viewport for the screen's new size.
-    pub fn set_bounds(&mut self, top: f32, bottom: f32, width: f32) {
+    pub(crate) fn set_bounds(&mut self, top: f32, bottom: f32, width: f32) {
         self.set_area(0.0, top, bottom, width);
     }
 
     /// [`Self::set_bounds`] for a list that takes only part of the screen.
-    pub fn set_area(&mut self, left: f32, top: f32, bottom: f32, width: f32) {
+    pub(crate) fn set_area(&mut self, left: f32, top: f32, bottom: f32, width: f32) {
         self.top = top;
         self.bottom = bottom.max(top);
         self.left = left;
@@ -78,12 +78,8 @@ impl ScrollList {
         self.clamp_scroll();
     }
 
-    pub fn set_row_width(&mut self, w: f32) {
-        self.row_w = w.max(1.0);
-    }
-
     /// The number of rows changed. A selection past the end is dropped.
-    pub fn set_len(&mut self, len: usize) {
+    pub(crate) fn set_len(&mut self, len: usize) {
         self.len = len;
         if self.selected.is_some_and(|i| i >= len) {
             self.selected = None;
@@ -91,38 +87,29 @@ impl ScrollList {
         self.clamp_scroll();
     }
 
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-    pub fn selected(&self) -> Option<usize> {
+    pub(crate) fn selected(&self) -> Option<usize> {
         self.selected
     }
 
-    pub fn select(&mut self, index: Option<usize>) {
+    pub(crate) fn select(&mut self, index: Option<usize>) {
         self.selected = index.filter(|&i| i < self.len);
     }
 
     /// The screen's focus moved elsewhere (a text box, a button).
-    pub fn blur(&mut self) {
+    pub(crate) fn blur(&mut self) {
         self.focused = false;
     }
 
-    /// The screen's focus moves onto the list (an arrow key from a text box).
-    pub fn focus(&mut self) {
-        self.focused = true;
-    }
-
-    pub fn is_focused(&self) -> bool {
+    pub(crate) fn is_focused(&self) -> bool {
         self.focused
     }
 
     /// `AbstractSelectionList.keyPressed`'s Up/Down and Page Up/Down.
-    pub fn move_selection(&mut self, delta: isize) -> bool {
+    pub(crate) fn move_selection(&mut self, delta: isize) -> bool {
         if self.len == 0 {
             return false;
         }
@@ -139,7 +126,7 @@ impl ScrollList {
     }
 
     /// Rows a Page Up/Down moves: a viewport's worth, at least one.
-    pub fn page_rows(&self) -> isize {
+    pub(crate) fn page_rows(&self) -> isize {
         ((self.viewport_height() / self.row_h) as isize - 1).max(1)
     }
 
@@ -154,7 +141,7 @@ impl ScrollList {
         self.clamp_scroll();
     }
 
-    pub fn viewport_height(&self) -> f32 {
+    pub(crate) fn viewport_height(&self) -> f32 {
         self.bottom - self.top
     }
 
@@ -162,7 +149,7 @@ impl ScrollList {
         self.len as f32 * self.row_h + 4.0
     }
 
-    pub fn max_scroll(&self) -> f32 {
+    pub(crate) fn max_scroll(&self) -> f32 {
         (self.content_height() - self.viewport_height()).max(0.0)
     }
 
@@ -171,14 +158,14 @@ impl ScrollList {
     }
 
     /// `centerScrollOn`.
-    pub fn center_on(&mut self, index: usize, viewport_h: f32) {
+    pub(crate) fn center_on(&mut self, index: usize, viewport_h: f32) {
         let y = index as f32 * self.row_h + self.row_h / 2.0;
         self.scroll = y - viewport_h / 2.0;
         self.clamp_scroll();
     }
 
     /// `getRowLeft()`.
-    pub fn row_left(&self) -> f32 {
+    pub(crate) fn row_left(&self) -> f32 {
         self.left + (self.width / 2.0).floor() - (self.row_w / 2.0).floor()
     }
 
@@ -206,16 +193,16 @@ impl ScrollList {
 
     /// Row `index`'s area. `repositionEntries` lays entries out from
     /// The top of the list's band.
-    pub fn top(&self) -> f32 {
+    pub(crate) fn top(&self) -> f32 {
         self.top
     }
 
     /// The bottom of the list's band.
-    pub fn bottom(&self) -> f32 {
+    pub(crate) fn bottom(&self) -> f32 {
         self.bottom
     }
 
-    pub fn row_rect(&self, index: usize) -> Rect {
+    pub(crate) fn row_rect(&self, index: usize) -> Rect {
         let y = self.top + 2.0 - self.scroll.trunc() + index as f32 * self.row_h;
         Rect::new(self.row_left(), y, self.row_w, self.row_h)
     }
@@ -225,7 +212,7 @@ impl ScrollList {
     }
 
     /// The row under `(x, y)`, if any.
-    pub fn row_at(&self, x: f32, y: f32) -> Option<usize> {
+    pub(crate) fn row_at(&self, x: f32, y: f32) -> Option<usize> {
         if y < self.top || y >= self.bottom || self.len == 0 {
             return None;
         }
@@ -247,7 +234,7 @@ impl ScrollList {
     }
 
     /// The mouse moved: follows a scrollbar drag (`mouseDragged`).
-    pub fn on_mouse_move(&mut self, x: f32, y: f32) {
+    pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.mouse = (x, y);
         let Some(last_y) = self.scrollbar_drag else {
             return;
@@ -269,17 +256,17 @@ impl ScrollList {
     }
 
     /// `onRelease`: ends a scrollbar drag.
-    pub fn on_mouse_up(&mut self) {
+    pub(crate) fn on_mouse_up(&mut self) {
         self.scrollbar_drag = None;
     }
 
     /// `AbstractScrollArea.defaultSettings(defaultEntryHeight / 2)`.
-    pub fn on_scroll(&mut self, delta: f32) {
+    pub(crate) fn on_scroll(&mut self, delta: f32) {
         self.scroll = (self.scroll - delta * self.row_h / 2.0).clamp(0.0, self.max_scroll());
     }
 
     /// A click.
-    pub fn on_click(&mut self, x: f32, y: f32) -> ListClick {
+    pub(crate) fn on_click(&mut self, x: f32, y: f32) -> ListClick {
         if self.over_scrollbar(x, y) {
             self.scrollbar_drag = Some(y);
             return ListClick::Scrollbar;
@@ -299,7 +286,7 @@ impl ScrollList {
     }
 
     /// `extractScrollbar`.
-    pub fn cursor(&self) -> Option<CursorKind> {
+    pub(crate) fn cursor(&self) -> Option<CursorKind> {
         if self.scrollbar_drag.is_some() {
             Some(CursorKind::ResizeNs)
         } else if self.over_scrollbar(self.mouse.0, self.mouse.1) {
@@ -310,13 +297,13 @@ impl ScrollList {
     }
 
     /// The tiled background, the rows clipped to the viewport, and the scroll bar.
-    pub fn draw(&self, ui: &mut Ui, draw_row: impl FnMut(&mut Ui, usize, Rect)) {
+    pub(crate) fn draw(&self, ui: &mut Ui, draw_row: impl FnMut(&mut Ui, usize, Rect)) {
         ui.list_background(self.top, self.bottom);
         self.draw_rows(ui, draw_row);
     }
 
     /// [`Self::draw`] without the background, for lists sharing one.
-    pub fn draw_rows(&self, ui: &mut Ui, mut draw_row: impl FnMut(&mut Ui, usize, Rect)) {
+    pub(crate) fn draw_rows(&self, ui: &mut Ui, mut draw_row: impl FnMut(&mut Ui, usize, Rect)) {
         ui.clip(Rect::new(0.0, self.top, ui.width, self.viewport_height()));
         for index in 0..self.len {
             let rect = self.row_rect(index);

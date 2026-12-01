@@ -64,9 +64,9 @@ pub struct ColorMaps {
 }
 
 /// `FoliageColor.FOLIAGE_DEFAULT`.
-pub const FOLIAGE_DEFAULT: u32 = 0xFF48_B518;
+pub(crate) const FOLIAGE_DEFAULT: u32 = 0xFF48_B518;
 /// `DryFoliageColor.FOLIAGE_DRY_DEFAULT`.
-pub const DRY_FOLIAGE_DEFAULT: u32 = 0xFF5C_3C32;
+pub(crate) const DRY_FOLIAGE_DEFAULT: u32 = 0xFF5C_3C32;
 /// `GrassColor.get`'s out-of-range colour (magenta).
 const GRASS_MISSING: u32 = 0xFFFF_00FF;
 
@@ -91,10 +91,6 @@ impl ColorMaps {
         Self::shared().as_ref()
     }
 
-    pub fn cached_arc() -> Arc<Self> {
-        Self::shared().clone()
-    }
-
     fn shared() -> &'static Arc<Self> {
         static MAPS: OnceLock<Arc<ColorMaps>> = OnceLock::new();
         MAPS.get_or_init(|| Arc::new(Self::load(&melon_assets::assets::default_root())))
@@ -110,16 +106,12 @@ pub fn pack(rgb: [u8; 3]) -> u32 {
     0xFF00_0000 | u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2])
 }
 
-pub fn pack_f32(rgb: [f32; 3]) -> u32 {
+pub(crate) fn pack_f32(rgb: [f32; 3]) -> u32 {
     pack(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
 }
 
-pub fn unpack_f32(color: u32) -> [f32; 3] {
-    unpack(color).map(|c| f32::from(c) / 255.0)
-}
-
 /// Swamp grass: `0x4C763C` when the noise is below `-0.1`, else `0x6A7039`.
-pub fn swamp_grass(x: f64, z: f64) -> u32 {
+pub(crate) fn swamp_grass(x: f64, z: f64) -> u32 {
     if biome_info_noise(x * 0.0225, z * 0.0225) < -0.1 {
         0xFF4C_763C
     } else {
@@ -133,7 +125,7 @@ pub fn dark_forest(base: u32) -> u32 {
 }
 
 /// `Biome.BIOME_INFO_NOISE`: 2D simplex, seed `2345`, no offset.
-pub fn biome_info_noise(x: f64, z: f64) -> f64 {
+pub(crate) fn biome_info_noise(x: f64, z: f64) -> f64 {
     simplex2(x, z)
 }
 

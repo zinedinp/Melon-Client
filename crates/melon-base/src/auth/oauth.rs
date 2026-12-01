@@ -20,12 +20,12 @@ pub struct DeviceCodeResponse {
     pub user_code: String,
 }
 
-pub struct MicrosoftAccessToken {
+pub(crate) struct MicrosoftAccessToken {
     pub access_token: String,
     pub refresh_token: Option<String>,
 }
 
-pub fn request_device_code(client_id: &str) -> anyhow::Result<DeviceCodeResponse> {
+pub(crate) fn request_device_code(client_id: &str) -> anyhow::Result<DeviceCodeResponse> {
     let url = format!("https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/devicecode");
     super::http::json(
         "device code request failed",
@@ -45,7 +45,7 @@ struct TokenSuccessResponse {
 }
 
 /// Poll the token endpoint until the user enters the code or `expires_in` elapses.
-pub fn poll_for_token(
+pub(crate) fn poll_for_token(
     client_id: &str,
     device: &DeviceCodeResponse,
 ) -> anyhow::Result<MicrosoftAccessToken> {
@@ -94,7 +94,7 @@ pub fn poll_for_token(
 }
 
 /// `grant_type=refresh_token`.
-pub fn refresh_access_token(
+pub(crate) fn refresh_access_token(
     client_id: &str,
     refresh_token: &str,
 ) -> anyhow::Result<MicrosoftAccessToken> {

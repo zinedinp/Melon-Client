@@ -112,7 +112,7 @@ impl GuiSprite {
     }
 
     /// `texture`, `width`x`height` pixels, as its `.mcmeta` describes it.
-    pub fn with_meta(texture: TextureId, (width, height): (u32, u32), meta: &Value) -> Self {
+    pub(crate) fn with_meta(texture: TextureId, (width, height): (u32, u32), meta: &Value) -> Self {
         let mut sprite = Self::from(texture);
         sprite.scaling = Scaling::parse(meta);
         let Some(animation) = meta.get("animation") else {
@@ -151,7 +151,8 @@ impl GuiSprite {
     }
 
     /// Whether it has more than one frame.
-    pub fn is_animated(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_animated(&self) -> bool {
         self.schedule.len() > 1
     }
 
@@ -182,7 +183,7 @@ impl GuiSprite {
     }
 
     /// [`Self::draw`] multiplied by `color`.
-    pub fn draw_tinted(
+    pub(crate) fn draw_tinted(
         &self,
         list: &mut DrawList,
         x: f32,
@@ -211,7 +212,7 @@ impl GuiSprite {
     }
 
     /// `blitSprite` with a texture region: `rect` shows the `sprite_size` sprite from `tex` on.
-    pub fn draw_region(
+    pub(crate) fn draw_region(
         &self,
         list: &mut DrawList,
         sprite_size: [f32; 2],

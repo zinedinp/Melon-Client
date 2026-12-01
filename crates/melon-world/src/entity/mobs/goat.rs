@@ -17,7 +17,7 @@ pub fn texture(baby: bool) -> &'static str {
     }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
         "head",
@@ -192,7 +192,7 @@ impl Default for GoatPose {
 }
 
 /// `GoatModel.setupAnim` (and the kid's rest pitch).
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &GoatParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

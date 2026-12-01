@@ -3,7 +3,7 @@
 use super::*;
 
 /// `ItemPickupParticle`: it lives this many ticks.
-pub const PICKUP_TICKS: u8 = 3;
+pub(super) const PICKUP_TICKS: u8 = 3;
 
 /// An item on its way into someone's hands.
 pub struct Pickup {

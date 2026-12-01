@@ -22,7 +22,7 @@ const SKY_DISC_RADIUS: f32 = 512.0;
 const SUNRISE_RADIUS: f32 = 120.0;
 
 /// `SkyRenderer.applyCelestialBodyTransform` after the Y-90 / X-angle pose.
-pub fn body_model(angle_radians: f32, height: f32, scale: f32) -> Mat4 {
+pub(crate) fn body_model(angle_radians: f32, height: f32, scale: f32) -> Mat4 {
     Mat4::rot_y_deg(-90.0)
         * Mat4::rot_x(angle_radians)
         * Mat4::from_translation(Vec3::new(0.0, height, 0.0))

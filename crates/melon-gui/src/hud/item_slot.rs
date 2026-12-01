@@ -57,7 +57,7 @@ impl<'a> ItemPainter<'a> {
 
     /// [`Self::icon`] stretched to `w x h` (the recipe book's scaled and
     /// squeezed items).
-    pub fn icon_rect(
+    pub(crate) fn icon_rect(
         &self,
         draw_list: &mut DrawList,
         keyed: &(impl StackKey + ?Sized),
@@ -80,7 +80,7 @@ impl<'a> ItemPainter<'a> {
     }
 
     /// [`Self::stack`] with the count text replaced (`itemDecorations`' text).
-    pub fn stack_with_count(
+    pub(crate) fn stack_with_count(
         &self,
         draw_list: &mut DrawList,
         keyed: &(impl StackKey + ?Sized),
@@ -201,7 +201,7 @@ pub fn display_name(lang: &Lang, stack: &ItemStack) -> String {
 }
 
 /// `ItemStack.getHoverName`: the custom name, else the item's.
-pub fn hover_name(lang: &Lang, stack: &ItemStack) -> String {
+pub(crate) fn hover_name(lang: &Lang, stack: &ItemStack) -> String {
     match stack.get_custom_name() {
         Some(custom) => StyledText::from_component(
             &melon_protocol::component::pumpkin::from_pumpkin(custom),
@@ -265,7 +265,7 @@ fn level_name(lang: &Lang, level: i32) -> String {
 }
 
 /// `Enchantment.getFullname`.
-pub fn enchantment_name(
+pub(crate) fn enchantment_name(
     lang: &Lang,
     enchantment: &pumpkin_data::Enchantment,
     level: i32,
@@ -400,7 +400,7 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
 }
 
 /// `HoverEvent.ShowItem`'s stack.
-pub fn hover_stack(
+pub(crate) fn hover_stack(
     id: &str,
     count: i32,
     components: Option<&serde_json::Value>,

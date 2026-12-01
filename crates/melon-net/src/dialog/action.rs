@@ -171,7 +171,7 @@ impl Template {
 
     /// `ParsedTemplate.instantiate`: each hole filled with its variable's
     /// value (empty for an unknown one).
-    pub fn instantiate(&self, value: impl Fn(&str) -> String) -> String {
+    pub(crate) fn instantiate(&self, value: impl Fn(&str) -> String) -> String {
         let mut out = String::new();
         for (segment, variable) in self.segments.iter().zip(&self.variables) {
             out.push_str(segment);
@@ -187,7 +187,7 @@ impl Template {
 }
 
 /// `StringTemplate.isValidVariableName`: letters, digits and `_`.
-pub fn is_variable_name(name: &str) -> bool {
+pub(crate) fn is_variable_name(name: &str) -> bool {
     name.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
@@ -238,7 +238,7 @@ pub fn json_to_nbt(value: &Value) -> NbtTag {
 /// `ByteBufCodecs.optionalTagCodec` inside `lengthPrefixed(65536)`, as
 /// `ServerboundCustomClickActionPacket` writes its payload: the length, then
 /// the nameless tag (`End` for none). `None` past the limit.
-pub fn write_payload(out: &mut Vec<u8>, payload: Option<&NbtTag>) -> Option<()> {
+pub(crate) fn write_payload(out: &mut Vec<u8>, payload: Option<&NbtTag>) -> Option<()> {
     let mut tag = Vec::new();
     match payload {
         Some(payload) => {

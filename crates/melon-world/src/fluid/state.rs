@@ -20,7 +20,7 @@ pub struct FluidState {
 
 impl FluidState {
     /// `FluidState.getOwnHeight`.
-    pub fn own_height(self) -> f32 {
+    pub(crate) fn own_height(self) -> f32 {
         f32::from(self.amount) / 9.0
     }
 }

@@ -116,12 +116,12 @@ fn baby_root(g: f32) -> PartDefinition {
 }
 
 /// `LlamaModel.createBodyLayer(NONE)`.
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(adult_root(0.0), 128.0, 64.0)
 }
 
 /// `LlamaModel.createBodyLayer(0.5)` (`LLAMA_DECOR`).
-pub fn decor() -> LayerDefinition {
+pub(crate) fn decor() -> LayerDefinition {
     LayerDefinition::new(adult_root(0.5), 128.0, 64.0)
 }
 
@@ -131,7 +131,7 @@ pub fn baby() -> LayerDefinition {
 }
 
 /// `BabyLlamaModel.createBodyLayer(0.2)` (`LLAMA_BABY_DECOR`).
-pub fn baby_decor() -> LayerDefinition {
+pub(crate) fn baby_decor() -> LayerDefinition {
     LayerDefinition::new(baby_root(0.2), 64.0, 64.0)
 }
 
@@ -153,7 +153,7 @@ impl LlamaParts {
 }
 
 /// `LlamaModel.setupAnim`: look, the quadruped walk, chest visibility.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &LlamaParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

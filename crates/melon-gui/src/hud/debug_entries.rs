@@ -15,7 +15,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub fn label_key(self) -> &'static str {
+    pub(crate) fn label_key(self) -> &'static str {
         match self {
             Category::Text => "debug.options.category.text",
             Category::Renderer => "debug.options.category.renderer",
@@ -141,7 +141,7 @@ impl Entry {
     }
 
     /// `Identifier.compareTo`: by path, then by namespace.
-    pub fn cmp_id(self, other: Self) -> std::cmp::Ordering {
+    pub(crate) fn cmp_id(self, other: Self) -> std::cmp::Ordering {
         self.path()
             .cmp(other.path())
             .then(self.namespace().cmp(other.namespace()))
@@ -197,7 +197,7 @@ impl Profile {
         }
     }
 
-    pub fn label_key(self) -> &'static str {
+    pub(crate) fn label_key(self) -> &'static str {
         match self {
             Profile::Default => "debug.options.profile.default",
             Profile::Performance => "debug.options.profile.performance",
@@ -352,12 +352,12 @@ impl DebugEntries {
     }
 
     /// `loadProfile`, then saved.
-    pub fn load_profile(&mut self, profile: Profile) {
+    pub(crate) fn load_profile(&mut self, profile: Profile) {
         self.reset_to_profile(profile);
         self.save();
     }
 
-    pub fn is_using_profile(&self, profile: Profile) -> bool {
+    pub(crate) fn is_using_profile(&self, profile: Profile) -> bool {
         self.profile == Some(profile)
     }
 
@@ -366,7 +366,7 @@ impl DebugEntries {
     }
 
     /// `setStatus`: the profile is left, and the file written.
-    pub fn set_status(&mut self, entry: Entry, status: Status) {
+    pub(crate) fn set_status(&mut self, entry: Entry, status: Status) {
         self.profile = None;
         self.statuses[entry.index()] = status;
         self.save();
@@ -387,15 +387,15 @@ impl DebugEntries {
     }
 
     /// `isOverlayVisible`: F3 is open.
-    pub fn overlay_visible(&self) -> bool {
+    pub(crate) fn overlay_visible(&self) -> bool {
         self.overlay
     }
 
-    pub fn toggle_overlay(&mut self) {
+    pub(crate) fn toggle_overlay(&mut self) {
         self.overlay = !self.overlay;
     }
 
-    pub fn set_overlay_visible(&mut self, visible: bool) {
+    pub(crate) fn set_overlay_visible(&mut self, visible: bool) {
         self.overlay = visible;
     }
 

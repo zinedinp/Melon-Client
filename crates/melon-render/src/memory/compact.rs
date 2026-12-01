@@ -57,7 +57,7 @@ pub(crate) struct Tables {
 unsafe impl numerobis::elem::Pod for Tables {}
 
 impl Tables {
-    pub fn new(sprites: &FluidSprites) -> Self {
+    pub(crate) fn new(sprites: &FluidSprites) -> Self {
         Self {
             sprites: [
                 sprites.water_still,
@@ -87,7 +87,7 @@ pub(crate) struct Compact {
 }
 
 impl Compact {
-    pub fn new(
+    pub(crate) fn new(
         device: &majestix_vk::Device,
         (tables_layout, meshes_layout): (DescriptorSetLayout, DescriptorSetLayout),
     ) -> Self {
@@ -108,7 +108,7 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn set_table(
+    pub(crate) fn set_table(
         &mut self,
         queue: &majestix_vk::Queue,
         table: Buffer,
@@ -131,7 +131,7 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn set_sprites(
+    pub(crate) fn set_sprites(
         &mut self,
         queue: &majestix_vk::Queue,
         sprites: &FluidSprites,
@@ -180,7 +180,7 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn sync_pairs(
+    pub(crate) fn sync_pairs(
         &mut self,
         pairs: impl Iterator<Item = (Buffer, Buffer)>,
     ) -> anyhow::Result<()> {
@@ -202,7 +202,7 @@ impl Compact {
     }
 
     /// The set binding `quads` and `order`, made by [`Self::sync_pairs`].
-    pub fn pair(&self, quads: Buffer, order: Buffer) -> Option<DescriptorSet> {
+    pub(crate) fn pair(&self, quads: Buffer, order: Buffer) -> Option<DescriptorSet> {
         self.pairs
             .iter()
             .find(|&&(k, _)| k == (quads, order))

@@ -3,9 +3,9 @@
 use rustc_hash::FxHashMap;
 
 /// Length of one overworld day, in ticks (`Timelines.OVERWORLD_DAY`).
-pub const DAY_TICKS: i32 = 24_000;
+pub(crate) const DAY_TICKS: i32 = 24_000;
 /// `MoonPhase.PHASE_LENGTH`.
-pub const MOON_PHASE_TICKS: i32 = DAY_TICKS;
+pub(crate) const MOON_PHASE_TICKS: i32 = DAY_TICKS;
 /// `MoonPhase.COUNT`.
 pub const MOON_PHASES: i32 = 8;
 
@@ -97,7 +97,7 @@ impl ClientClocks {
     }
 
     /// Fractional overworld ticks for this frame.
-    pub fn overworld_time(&self, partial: f32) -> f64 {
+    pub(crate) fn overworld_time(&self, partial: f32) -> f64 {
         let clock = self.overworld();
         clock.total_ticks as f64
             + f64::from(clock.partial_tick)

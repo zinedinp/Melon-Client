@@ -19,7 +19,7 @@ pub struct Implicit {
 
 impl Implicit {
     /// Whether a `stage` program has it.
-    pub fn in_stage(&self, stage: Stage) -> bool {
+    pub(crate) fn in_stage(&self, stage: Stage) -> bool {
         !self.attribute || stage == Stage::Vertex
     }
 }
@@ -43,7 +43,7 @@ const fn uniform(name: &'static str, ty: &'static str, value: &'static str) -> I
 }
 
 /// The names, as `shaders.txt` lists them.
-pub const IMPLICIT: [Implicit; 16] = [
+pub(crate) const IMPLICIT: [Implicit; 16] = [
     // Melon's positions are the model's whole: the offset is none.
     attribute("vaPosition", "vec3", "_m_Vertex.xyz"),
     attribute("vaColor", "vec4", "_m_Color"),
@@ -80,7 +80,7 @@ pub fn implicit(name: &str) -> Option<&'static Implicit> {
 }
 
 /// The implicit names a `stage` program has.
-pub fn in_stage(stage: Stage) -> impl Iterator<Item = &'static Implicit> {
+pub(crate) fn in_stage(stage: Stage) -> impl Iterator<Item = &'static Implicit> {
     IMPLICIT.iter().filter(move |i| i.in_stage(stage))
 }
 

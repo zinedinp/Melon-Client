@@ -15,13 +15,13 @@ use crossbeam_channel::{Receiver, Sender};
 use melon_settings::options::ScreenshotFiles;
 
 /// `Screenshot.SCREENSHOT_DIR`.
-pub const DIR: &str = "screenshots";
+pub(super) const DIR: &str = "screenshots";
 
 /// What a save came to: the file, or why it could not be written.
-pub type Saved = Result<PathBuf, String>;
+pub(super) type Saved = Result<PathBuf, String>;
 
 /// One screenshot's pictures.
-pub struct Shot {
+pub(super) struct Shot {
     /// The SDR image, as vanilla's.
     pub image: melon_render::FrameCapture,
     /// The frame as an HDR output showed it.
@@ -34,7 +34,10 @@ pub struct Shot {
 
 impl Shot {
     /// The renderer's captured frame, if it has one, to be written as `files` say.
-    pub fn take(renderer: &mut melon_render::Renderer, files: ScreenshotFiles) -> Option<Self> {
+    pub(super) fn take(
+        renderer: &mut melon_render::Renderer,
+        files: ScreenshotFiles,
+    ) -> Option<Self> {
         #[cfg(not(feature = "hdr"))]
         let _ = files;
         Some(Self {
@@ -47,7 +50,7 @@ impl Shot {
     }
 }
 
-pub struct Screenshots {
+pub(super) struct Screenshots {
     requested: bool,
     /// A frame was asked of the renderer and is on its way back.
     waiting: bool,
@@ -68,14 +71,14 @@ impl Default for Screenshots {
 }
 
 impl Screenshots {
-    pub fn request(&mut self) {
+    pub(super) fn request(&mut self) {
         self.requested = true;
     }
 
     /// Whether to capture the frame about to be drawn; `free` is false while
     /// the renderer's capture is taken by something else (the world icon),
     /// and the screenshot waits for it.
-    pub fn begin_frame(&mut self, free: bool) -> bool {
+    pub(super) fn begin_frame(&mut self, free: bool) -> bool {
         if self.waiting || !self.requested || !free {
             return false;
         }
@@ -87,7 +90,7 @@ impl Screenshots {
     /// A frame was drawn: saves the shot once the renderer has it back
     /// (`take`), or gives up when nothing is on its way (`pending`, asked
     /// before taking).
-    pub fn end_frame(
+    pub(super) fn end_frame(
         &mut self,
         game_dir: &Path,
         pending: bool,
@@ -117,14 +120,17 @@ impl Screenshots {
     }
 
     /// The saves finished since the last call.
-    pub fn finished(&self) -> Vec<Saved> {
+    pub(super) fn finished(&self) -> Vec<Saved> {
         self.finished.try_iter().collect()
     }
 }
 
 /// `screenshot.success` with the file's name underlined, a click on it
 /// opening the file (`ClickEvent.OpenFile`).
-pub fn saved_message(lang: &melon_assets::i18n::Lang, file: &Path) -> melon_gui::text::StyledText {
+pub(super) fn saved_message(
+    lang: &melon_assets::i18n::Lang,
+    file: &Path,
+) -> melon_gui::text::StyledText {
     use melon_gui::text::{StyledText, TextStyle};
     use melon_protocol::component::ClickEvent;
     let name = file

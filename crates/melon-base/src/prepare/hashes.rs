@@ -84,7 +84,7 @@ fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
 }
 
 /// `client = '…'` (or `"…"`) inside the `['version'] = { … }` wiki table entry.
-pub fn lua_client_hash(lua: &str, version: &str) -> Option<String> {
+pub(crate) fn lua_client_hash(lua: &str, version: &str) -> Option<String> {
     let key = version.to_ascii_lowercase();
     let patterns = [format!("['{key}']"), format!("[\"{key}\"]")];
     let start = patterns.iter().find_map(|p| lua.find(p.as_str()))?;

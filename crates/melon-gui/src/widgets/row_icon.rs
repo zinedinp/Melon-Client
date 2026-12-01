@@ -97,7 +97,7 @@ pub fn zone(icon: Rect, (x, y): (f32, f32), layout: Layout, moves: Moves) -> Opt
 }
 
 /// The veil alone, for a hovered row that has no arrows (a required pack).
-pub fn veil(ui: &mut Ui, icon: Rect) {
+pub(crate) fn veil(ui: &mut Ui, icon: Rect) {
     ui.fill(icon, VEIL);
 }
 
@@ -128,7 +128,7 @@ fn uploaded() -> &'static Mutex<FxHashMap<u64, TextureId>> {
 
 /// `image` as a texture, uploaded through `upload` unless the same pixels are on the GPU
 /// already.
-pub fn upload_cached(
+pub(crate) fn upload_cached(
     image: &RgbaImage,
     upload: &mut dyn FnMut(&RgbaImage) -> Option<TextureId>,
 ) -> Option<TextureId> {
@@ -146,7 +146,7 @@ pub fn upload_cached(
 }
 
 /// `FaviconTexture.upload`.
-pub fn is_favicon(image: &RgbaImage) -> bool {
+pub(crate) fn is_favicon(image: &RgbaImage) -> bool {
     image.width() == FAVICON_SIZE && image.height() == FAVICON_SIZE
 }
 

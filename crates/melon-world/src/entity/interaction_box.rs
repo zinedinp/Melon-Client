@@ -4,9 +4,9 @@ use crate::entity::wire::DataValue;
 
 /// `Interaction.DATA_*`: the entity data indices after `Entity`'s 0-7.
 mod index {
-    pub const WIDTH: u8 = 8;
-    pub const HEIGHT: u8 = 9;
-    pub const RESPONSE: u8 = 10;
+    pub(super) const WIDTH: u8 = 8;
+    pub(super) const HEIGHT: u8 = 9;
+    pub(super) const RESPONSE: u8 = 10;
 }
 
 /// What an `Interaction` entity syncs.

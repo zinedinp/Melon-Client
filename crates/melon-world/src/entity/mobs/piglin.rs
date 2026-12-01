@@ -43,7 +43,7 @@ pub fn armor() -> [LayerDefinition; 4] {
 }
 
 /// `AbstractPiglinModel.createBabyArmorMeshSet`.
-pub fn baby_armor() -> [LayerDefinition; 4] {
+pub(crate) fn baby_armor() -> [LayerDefinition; 4] {
     crate::entity::humanoid::baby_armor_layers(
         glam::Vec3::splat(0.7),
         glam::Vec3::splat(0.7),
@@ -51,7 +51,7 @@ pub fn baby_armor() -> [LayerDefinition; 4] {
     )
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut layer = super::zombie::drowned(0.0);
     add_head(&mut layer.root);
     layer
@@ -168,7 +168,7 @@ pub struct PiglinPose {
 }
 
 /// `AbstractPiglinModel.setupAnim` and `PiglinModel.setupAnim`, on top of the humanoid's.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &PiglinParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

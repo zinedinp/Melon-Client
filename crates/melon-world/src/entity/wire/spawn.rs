@@ -22,11 +22,11 @@ pub struct AddEntity {
 }
 
 /// `Mth.unpackDegrees`: a byte angle in degrees.
-pub fn unpack_degrees(byte: u8) -> f32 {
+pub(super) fn unpack_degrees(byte: u8) -> f32 {
     f32::from(byte as i8) * 360.0 / 256.0
 }
 
-pub fn read_add_entity(r: &mut Reader<'_>) -> Result<AddEntity> {
+pub(super) fn read_add_entity(r: &mut Reader<'_>) -> Result<AddEntity> {
     Ok(AddEntity {
         id: r.var_int()?,
         uuid: r.uuid()?,
@@ -40,7 +40,7 @@ pub fn read_add_entity(r: &mut Reader<'_>) -> Result<AddEntity> {
     })
 }
 
-pub fn read_remove_entities(r: &mut Reader<'_>) -> Result<Vec<i32>> {
+pub(super) fn read_remove_entities(r: &mut Reader<'_>) -> Result<Vec<i32>> {
     let count = r.list_count()?;
     (0..count).map(|_| r.var_int()).collect()
 }

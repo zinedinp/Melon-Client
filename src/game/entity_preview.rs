@@ -32,7 +32,7 @@ const CROUCHING_HEIGHT: f32 = 1.5;
 const PICTURE_DEPTH: f32 = 4.0;
 
 #[derive(Default)]
-pub struct PreviewTextures {
+pub(super) struct PreviewTextures {
     /// The GPU picture the preview is drawn into.
     picture: Option<TextureId>,
     /// This frame's draws into it, for the renderer.
@@ -53,12 +53,12 @@ pub struct PreviewTextures {
 
 impl PreviewTextures {
     /// The pictures the renderer draws this frame.
-    pub fn pictures(&self) -> &[PictureDraw] {
+    pub(super) fn pictures(&self) -> &[PictureDraw] {
         self.picture_draw.as_slice()
     }
 
     /// Frees the textures, on leaving the world.
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release(&mut self, renderer: &mut Renderer) {
         for texture in self
             .picture
             .into_iter()

@@ -28,13 +28,13 @@ struct Page {
     free: Vec<[u32; 4]>,
 }
 
-pub struct IconAtlas {
+pub(crate) struct IconAtlas {
     side: u32,
     pages: Vec<Page>,
 }
 
 impl IconAtlas {
-    pub fn new(max_texture_side: u32) -> Self {
+    pub(crate) fn new(max_texture_side: u32) -> Self {
         Self {
             side: PAGE_SIDE.min(max_texture_side),
             pages: Vec::new(),
@@ -44,7 +44,7 @@ impl IconAtlas {
     /// Copies `image` into a free slot: its page's texture, the slot and
     /// its `[u0, v0, u1, v1]`. `None` when it is bigger than a page or the
     /// page could not be made.
-    pub fn place(
+    pub(crate) fn place(
         &mut self,
         renderer: &mut Renderer,
         image: &RgbaImage,
@@ -111,14 +111,14 @@ impl IconAtlas {
     }
 
     /// Gives `slot` back for a later icon of its size.
-    pub fn free(&mut self, slot: Slot) {
+    pub(crate) fn free(&mut self, slot: Slot) {
         if let Some(page) = self.pages.get_mut(slot.page) {
             page.free.push(slot.rect);
         }
     }
 
     /// Frees every page.
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub(crate) fn release(&mut self, renderer: &mut Renderer) {
         for page in self.pages.drain(..) {
             renderer.free_texture(page.texture);
         }

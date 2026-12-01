@@ -23,7 +23,7 @@ const TRACK: f32 = 54.0;
 const THUMB: (f32, f32) = (12.0, 15.0);
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     recipe: GuiSprite,
     highlighted: GuiSprite,
     selected: GuiSprite,
@@ -32,7 +32,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             recipe: load.sprite("stonecutter/recipe")?,
             highlighted: load.sprite("stonecutter/recipe_highlighted")?,
@@ -44,7 +44,7 @@ impl Sprites {
 }
 
 #[derive(Default)]
-pub struct StonecutterScreen {
+pub(super) struct StonecutterScreen {
     scroll: Scroller,
     /// What the input in the slot cuts into, for the item that made it.
     options: Vec<ItemStack>,

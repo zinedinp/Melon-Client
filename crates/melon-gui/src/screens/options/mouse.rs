@@ -8,7 +8,7 @@ use melon_settings::input;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseOption {
+pub(crate) enum MouseOption {
     Sensitivity,
     InvertY,
 }
@@ -78,6 +78,6 @@ impl OptionEntry for MouseOption {
 }
 
 /// `MouseSettingsScreen`.
-pub fn mouse_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<MouseOption> {
+pub(crate) fn mouse_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<MouseOption> {
     OptionsSubScreen::new("options.mouse_settings.title", &SECTIONS, ctx)
 }

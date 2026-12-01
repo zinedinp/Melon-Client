@@ -242,14 +242,14 @@ pub struct PlayerInfoUpdate {
 
 /// `ClientboundPlayerInfoUpdatePacket.Action`, in wire order.
 mod player_info {
-    pub const ADD_PLAYER: u8 = 1 << 0;
-    pub const INITIALIZE_CHAT: u8 = 1 << 1;
-    pub const UPDATE_GAME_MODE: u8 = 1 << 2;
-    pub const UPDATE_LISTED: u8 = 1 << 3;
-    pub const UPDATE_LATENCY: u8 = 1 << 4;
-    pub const UPDATE_DISPLAY_NAME: u8 = 1 << 5;
-    pub const UPDATE_LIST_ORDER: u8 = 1 << 6;
-    pub const UPDATE_HAT: u8 = 1 << 7;
+    pub(super) const ADD_PLAYER: u8 = 1 << 0;
+    pub(super) const INITIALIZE_CHAT: u8 = 1 << 1;
+    pub(super) const UPDATE_GAME_MODE: u8 = 1 << 2;
+    pub(super) const UPDATE_LISTED: u8 = 1 << 3;
+    pub(super) const UPDATE_LATENCY: u8 = 1 << 4;
+    pub(super) const UPDATE_DISPLAY_NAME: u8 = 1 << 5;
+    pub(super) const UPDATE_LIST_ORDER: u8 = 1 << 6;
+    pub(super) const UPDATE_HAT: u8 = 1 << 7;
 }
 
 fn read_player_info(r: &mut Reader) -> Result<Vec<PlayerInfoUpdate>> {

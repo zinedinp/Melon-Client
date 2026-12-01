@@ -190,11 +190,13 @@ impl Lang {
     }
 
     /// A language with no strings, for tests.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn empty() -> Self {
         Self::from_strings(Language::EnUs, HashMap::new())
     }
 
     /// A language with just these strings, for tests.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
         Self::from_strings(
             Language::EnUs,

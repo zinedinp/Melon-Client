@@ -165,7 +165,7 @@ pub(crate) mod tests {
     use std::io::Write as _;
 
     /// A zip at `path` holding `files`.
-    pub fn write_zip(path: &Path, files: &[(&str, &str)]) {
+    pub(crate) fn write_zip(path: &Path, files: &[(&str, &str)]) {
         let file = std::fs::File::create(path).unwrap();
         let mut zip = zip::ZipWriter::new(file);
         for (name, text) in files {
@@ -176,7 +176,7 @@ pub(crate) mod tests {
         zip.finish().unwrap();
     }
 
-    pub fn temp_dir(name: &str) -> PathBuf {
+    pub(crate) fn temp_dir(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("melon-shaderpack-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

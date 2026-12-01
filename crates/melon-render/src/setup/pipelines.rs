@@ -25,7 +25,7 @@ pub(crate) struct RenderPasses {
 
 impl RenderPasses {
     /// The pass for `start`.
-    pub fn get(&self, start: PassStart) -> &Pass {
+    pub(crate) fn get(&self, start: PassStart) -> &Pass {
         match start {
             PassStart::Clear | PassStart::Picture => &self.clear,
             PassStart::Overwrite => &self.overwrite,

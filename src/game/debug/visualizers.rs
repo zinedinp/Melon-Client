@@ -28,7 +28,7 @@ const CHUNK_REFRESH: Duration = Duration::from_secs(3);
 
 /// What the slower renderers keep between frames, as vanilla's do.
 #[derive(Default)]
-pub struct VisualizerCache {
+pub(crate) struct VisualizerCache {
     collisions: Option<(Instant, Vec<Aabb>)>,
     /// The heightmap boxes, for the camera's chunk and the level's revision.
     heightmap: Option<((i32, i32, u64), Vec<Fill>)>,

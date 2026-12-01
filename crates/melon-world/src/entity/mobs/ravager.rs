@@ -120,7 +120,7 @@ fn triangle_wave(index: f32, period: f32) -> f32 {
 }
 
 /// `RavagerModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &RavagerParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

@@ -103,7 +103,7 @@ const NO_TEXTURE: u16 = u16::MAX;
 
 /// What a block's particles look like ([`BlockModels::particle_look`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ParticleLook {
+pub(crate) struct ParticleLook {
     /// `[u0, v0, u1, v1]` in the atlas.
     pub uv: [f32; 4],
     pub translucent: bool,
@@ -181,12 +181,6 @@ impl MeshFlags {
     #[inline]
     pub fn offset(self) -> bool {
         self.0 & Self::OFFSET != 0
-    }
-
-    /// The light level its own quads get at least.
-    #[inline]
-    pub fn emission(self) -> u8 {
-        self.0 >> 4
     }
 }
 
@@ -272,7 +266,7 @@ impl BlockModels {
 
     /// What smooth lighting reads off `quad`'s geometry.
     #[inline]
-    pub fn ao_shape(&self, quad: &BakedQuad) -> &AoShape {
+    pub(crate) fn ao_shape(&self, quad: &BakedQuad) -> &AoShape {
         &self.shapes[quad.index as usize]
     }
 
@@ -315,7 +309,7 @@ impl BlockModels {
     }
 
     /// [`Self::quad_vertices`] from the block's corner `at`, offset included.
-    pub fn corner_vertices(
+    pub(crate) fn corner_vertices(
         &self,
         quad: TerrainQuad,
         at: [f32; 3],
@@ -388,7 +382,7 @@ impl BlockModels {
     }
 
     /// What a block's particles show (`TerrainParticle`).
-    pub fn particle_look(&self, state: u16) -> Option<ParticleLook> {
+    pub(crate) fn particle_look(&self, state: u16) -> Option<ParticleLook> {
         let (uv, translucent) = match self.particle_texture(state) {
             Some(found) => found,
             None => {

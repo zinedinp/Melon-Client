@@ -35,8 +35,8 @@ pub mod relative {
     pub const X: i32 = 1 << 0;
     pub const Y: i32 = 1 << 1;
     pub const Z: i32 = 1 << 2;
-    pub const Y_ROT: i32 = 1 << 3;
-    pub const X_ROT: i32 = 1 << 4;
+    pub(crate) const Y_ROT: i32 = 1 << 3;
+    pub(crate) const X_ROT: i32 = 1 << 4;
     pub const DELTA_X: i32 = 1 << 5;
     pub const DELTA_Y: i32 = 1 << 6;
     pub const DELTA_Z: i32 = 1 << 7;
@@ -66,7 +66,7 @@ fn vec_delta(r: &mut Reader<'_>, steps: usize) -> Result<Vec<[i16; 3]>> {
         .collect()
 }
 
-pub fn read_move_pos(r: &mut Reader<'_>, with_rotation: bool) -> Result<MoveEntity> {
+pub(super) fn read_move_pos(r: &mut Reader<'_>, with_rotation: bool) -> Result<MoveEntity> {
     let id = r.var_int()?;
     let (on_ground, steps) = properties(r)?;
     let steps = vec_delta(r, steps)?;
@@ -84,7 +84,7 @@ pub fn read_move_pos(r: &mut Reader<'_>, with_rotation: bool) -> Result<MoveEnti
     })
 }
 
-pub fn read_move_rot(r: &mut Reader<'_>) -> Result<MoveEntity> {
+pub(super) fn read_move_rot(r: &mut Reader<'_>) -> Result<MoveEntity> {
     let id = r.var_int()?;
     let on_ground = r.bool()?;
     let yaw = unpack_degrees(r.u8()?);
@@ -98,7 +98,7 @@ pub fn read_move_rot(r: &mut Reader<'_>) -> Result<MoveEntity> {
 }
 
 /// `ClientboundEntityPositionSyncPacket`: a `PositionPath` (a point, or a path whose end counts).
-pub fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
+pub(super) fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
     let id = r.var_int()?;
     let pos = match r.var_int()? {
         0 => r.vec3_f64()?,
@@ -125,7 +125,7 @@ pub fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
 }
 
 /// `ClientboundTeleportEntityPacket`.
-pub fn read_teleport(r: &mut Reader<'_>) -> Result<SetPosition> {
+pub(super) fn read_teleport(r: &mut Reader<'_>) -> Result<SetPosition> {
     let id = r.var_int()?;
     let pos = r.vec3_f64()?;
     let delta = r.vec3_f64()?;
@@ -144,6 +144,6 @@ pub fn read_teleport(r: &mut Reader<'_>) -> Result<SetPosition> {
 }
 
 /// `ClientboundRotateHeadPacket`: the head's yaw, degrees.
-pub fn read_rotate_head(r: &mut Reader<'_>) -> Result<(i32, f32)> {
+pub(super) fn read_rotate_head(r: &mut Reader<'_>) -> Result<(i32, f32)> {
     Ok((r.var_int()?, unpack_degrees(r.u8()?)))
 }

@@ -18,7 +18,7 @@ pub fn push_gradient(draw_list: &mut DrawList, white: TextureId, width: f32, hei
 }
 
 /// `Screen.extractTransparentBackground`.
-pub fn push_transparent_background(
+pub(crate) fn push_transparent_background(
     draw_list: &mut DrawList,
     white: TextureId,
     width: f32,
@@ -33,12 +33,17 @@ pub fn push_transparent_background(
 }
 
 /// `Screen.extractBackground` on every non-`TitleScreen` menu.
-pub fn push_menu_overlay(draw_list: &mut DrawList, white: TextureId, width: f32, height: f32) {
+pub(crate) fn push_menu_overlay(
+    draw_list: &mut DrawList,
+    white: TextureId,
+    width: f32,
+    height: f32,
+) {
     push_menu_overlay_rect(draw_list, white, 0.0, 0.0, width, height);
 }
 
 /// `Screen.extractMenuBackground(graphics, x, y, width, height)`.
-pub fn push_menu_overlay_rect(
+pub(crate) fn push_menu_overlay_rect(
     draw_list: &mut DrawList,
     white: TextureId,
     x: f32,
@@ -60,7 +65,7 @@ const LIST_TILE: f32 = 16.0;
 const SEPARATOR_TILE: f32 = 32.0;
 
 /// `AbstractScrollArea.extractListBackground` and `extractListSeparators`.
-pub fn push_list_background(
+pub(crate) fn push_list_background(
     draw_list: &mut DrawList,
     assets: &GuiAssets,
     top: f32,

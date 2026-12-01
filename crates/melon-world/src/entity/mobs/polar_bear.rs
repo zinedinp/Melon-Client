@@ -7,7 +7,7 @@ use crate::entity::quadruped::{self, QuadrupedParts};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::PI;
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "head",
@@ -84,7 +84,7 @@ impl PolarBearParts {
 }
 
 /// `PolarBearModel.setupAnim`: the quadruped walk, then a rear.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &PolarBearParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

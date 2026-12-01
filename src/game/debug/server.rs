@@ -13,7 +13,7 @@ use pumpkin_world::chunk::ChunkHeightmapType;
 
 /// `DebugEntryLocalDifficulty`: `Local Difficulty: %.2f // %.2f`, inside
 /// the build height only.
-pub fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) -> Option<String> {
+pub(crate) fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) -> Option<String> {
     let dimension = &world.dimension;
     let y = feet[1].floor() as i32;
     if y < dimension.min_y || y >= dimension.min_y + dimension.height {
@@ -34,7 +34,7 @@ const CATEGORIES: [&str; 8] = ["MO", "C", "AM", "AX", "UWC", "WC", "WA", "MI"];
 
 /// `DebugEntrySpawnCounts`: `SC: <chunks>, MO: n, C: n, ...` from the last
 /// tick's spawn state.
-pub fn spawn_counts(world: &World) -> Option<String> {
+pub(crate) fn spawn_counts(world: &World) -> Option<String> {
     let state = world.spawn_state.load();
     let (chunks, counts) = read_spawn_state(&**state)?;
     let mut line = format!("SC: {chunks}");
@@ -93,7 +93,7 @@ fn parse_spawn_state(text: &str) -> Option<(i32, [i32; 8])> {
 
 /// `DebugEntryHeightmap`'s server line: `SH S: .. O: .. M: .. ML: ..`.
 /// Pumpkin keeps no ocean floor heightmap after generation: `O: ??`.
-pub fn server_heightmaps(world: &World, x: i32, z: i32) -> String {
+pub(crate) fn server_heightmaps(world: &World, x: i32, z: i32) -> String {
     let min_y = world.dimension.min_y;
     let heights = world
         .level
@@ -119,7 +119,7 @@ pub fn server_heightmaps(world: &World, x: i32, z: i32) -> String {
 /// `MultiNoiseBiomeSource.addDebugInfo`: the climate at the feet, in the
 /// words of `OverworldBiomeBuilder`. Only a noise generator's multi noise
 /// source has it (not the End's, not a flat world).
-pub fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<String> {
+pub(crate) fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<String> {
     use pumpkin_world::generation::generator::WorldGenerator;
     use pumpkin_world::generation::noise::router::multi_noise_sampler::MultiNoiseSampler;
     if world.dimension.minecraft_name == "minecraft:the_end" {
@@ -200,7 +200,7 @@ fn biome_builder_line(
 
 /// `ServerChunkCache.getChunkDebugData`'s Pumpkin equivalent: whether the
 /// chunk is loaded, and watched by a player (`W`), with its inhabited time.
-pub fn chunk_state(world: &World, x: i32, z: i32) -> String {
+pub(crate) fn chunk_state(world: &World, x: i32, z: i32) -> String {
     let pos = Vector2::new(x, z);
     let inhabited = world
         .level

@@ -9,51 +9,51 @@ use crate::java_random::JavaRandom;
 
 /// `LevelEvent` ids that spawn particles.
 pub mod id {
-    pub const LAVA_FIZZ: i32 = 1501;
-    pub const REDSTONE_TORCH_BURNOUT: i32 = 1502;
-    pub const END_PORTAL_FRAME_FILL: i32 = 1503;
-    pub const DRIPSTONE_DRIP: i32 = 1504;
-    pub const BONE_MEAL_USE: i32 = 1505;
-    pub const DISPENSER_SMOKE: i32 = 2000;
+    pub(crate) const LAVA_FIZZ: i32 = 1501;
+    pub(crate) const REDSTONE_TORCH_BURNOUT: i32 = 1502;
+    pub(crate) const END_PORTAL_FRAME_FILL: i32 = 1503;
+    pub(crate) const DRIPSTONE_DRIP: i32 = 1504;
+    pub(crate) const BONE_MEAL_USE: i32 = 1505;
+    pub(crate) const DISPENSER_SMOKE: i32 = 2000;
     pub const DESTROY_BLOCK: i32 = 2001;
     pub const SPLASH_POTION: i32 = 2002;
-    pub const EYE_OF_ENDER_DEATH: i32 = 2003;
-    pub const MOB_SPAWNER: i32 = 2004;
-    pub const DRAGON_FIREBALL_SPLASH: i32 = 2006;
-    pub const INSTANT_POTION: i32 = 2007;
-    pub const EXPLOSION: i32 = 2008;
-    pub const EVAPORATE: i32 = 2009;
-    pub const WHITE_SMOKE: i32 = 2010;
-    pub const BEE_GROWTH: i32 = 2011;
-    pub const TURTLE_EGG_PLACEMENT: i32 = 2012;
-    pub const SMASH_ATTACK: i32 = 2013;
-    pub const DESTROY_BLOCK_SILENT: i32 = 2014;
-    pub const DRAGON_EGG_TELEPORT: i32 = 2015;
-    pub const SHULKER_TELEPORT: i32 = 2016;
-    pub const CONSUME_TELEPORT: i32 = 2017;
-    pub const ENDERMAN_TELEPORT: i32 = 2018;
-    pub const BREAKING_BLOCK: i32 = 2019;
-    pub const BREAKING_BLOCK_SOUND: i32 = 2020;
-    pub const END_GATEWAY_SPAWN: i32 = 3000;
-    pub const ELECTRIC_SPARK: i32 = 3002;
-    pub const WAX_ON: i32 = 3003;
-    pub const WAX_OFF: i32 = 3004;
-    pub const SCRAPE: i32 = 3005;
-    pub const SHRIEK: i32 = 3007;
-    pub const BRUSH_COMPLETE: i32 = 3008;
-    pub const SCULK_CHARGE: i32 = 3006;
-    pub const EGG_CRACK: i32 = 3009;
-    pub const TRIAL_SPAWNER_SPAWN: i32 = 3011;
-    pub const TRIAL_SPAWNER_SPAWN_MOB_AT: i32 = 3012;
-    pub const TRIAL_SPAWNER_DETECT_PLAYER: i32 = 3013;
-    pub const TRIAL_SPAWNER_EJECT_ITEM: i32 = 3014;
-    pub const VAULT_ACTIVATE: i32 = 3015;
-    pub const VAULT_DEACTIVATE: i32 = 3016;
-    pub const VAULT_EJECT_ITEM: i32 = 3017;
-    pub const COBWEB_WEAVE: i32 = 3018;
-    pub const TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS: i32 = 3019;
-    pub const TRIAL_SPAWNER_BECOME_OMINOUS: i32 = 3020;
-    pub const TRIAL_SPAWNER_SPAWN_ITEM: i32 = 3021;
+    pub(crate) const EYE_OF_ENDER_DEATH: i32 = 2003;
+    pub(crate) const MOB_SPAWNER: i32 = 2004;
+    pub(crate) const DRAGON_FIREBALL_SPLASH: i32 = 2006;
+    pub(crate) const INSTANT_POTION: i32 = 2007;
+    pub(crate) const EXPLOSION: i32 = 2008;
+    pub(crate) const EVAPORATE: i32 = 2009;
+    pub(crate) const WHITE_SMOKE: i32 = 2010;
+    pub(crate) const BEE_GROWTH: i32 = 2011;
+    pub(crate) const TURTLE_EGG_PLACEMENT: i32 = 2012;
+    pub(crate) const SMASH_ATTACK: i32 = 2013;
+    pub(crate) const DESTROY_BLOCK_SILENT: i32 = 2014;
+    pub(crate) const DRAGON_EGG_TELEPORT: i32 = 2015;
+    pub(crate) const SHULKER_TELEPORT: i32 = 2016;
+    pub(crate) const CONSUME_TELEPORT: i32 = 2017;
+    pub(crate) const ENDERMAN_TELEPORT: i32 = 2018;
+    pub(crate) const BREAKING_BLOCK: i32 = 2019;
+    pub(crate) const BREAKING_BLOCK_SOUND: i32 = 2020;
+    pub(crate) const END_GATEWAY_SPAWN: i32 = 3000;
+    pub(crate) const ELECTRIC_SPARK: i32 = 3002;
+    pub(crate) const WAX_ON: i32 = 3003;
+    pub(crate) const WAX_OFF: i32 = 3004;
+    pub(crate) const SCRAPE: i32 = 3005;
+    pub(crate) const SHRIEK: i32 = 3007;
+    pub(crate) const BRUSH_COMPLETE: i32 = 3008;
+    pub(crate) const SCULK_CHARGE: i32 = 3006;
+    pub(crate) const EGG_CRACK: i32 = 3009;
+    pub(crate) const TRIAL_SPAWNER_SPAWN: i32 = 3011;
+    pub(crate) const TRIAL_SPAWNER_SPAWN_MOB_AT: i32 = 3012;
+    pub(crate) const TRIAL_SPAWNER_DETECT_PLAYER: i32 = 3013;
+    pub(crate) const TRIAL_SPAWNER_EJECT_ITEM: i32 = 3014;
+    pub(crate) const VAULT_ACTIVATE: i32 = 3015;
+    pub(crate) const VAULT_DEACTIVATE: i32 = 3016;
+    pub(crate) const VAULT_EJECT_ITEM: i32 = 3017;
+    pub(crate) const COBWEB_WEAVE: i32 = 3018;
+    pub(crate) const TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS: i32 = 3019;
+    pub(crate) const TRIAL_SPAWNER_BECOME_OMINOUS: i32 = 3020;
+    pub(crate) const TRIAL_SPAWNER_SPAWN_ITEM: i32 = 3021;
 }
 
 /// The particles of level event `event` at `pos`.
@@ -506,7 +506,7 @@ fn sculk_charge(
 }
 
 /// `ParticleUtils.spawnParticleInBlock`: `count` in the block's height.
-pub fn in_block(
+pub(crate) fn in_block(
     world: &World,
     pos: [i32; 3],
     count: i32,
@@ -574,7 +574,7 @@ fn smash_attack(
 }
 
 /// `BlockUtil.unpackDifferenceInPosition`.
-pub fn unpack_difference(pos: [i32; 3], packed: i32, radius: [i32; 3]) -> [i32; 3] {
+pub(crate) fn unpack_difference(pos: [i32; 3], packed: i32, radius: [i32; 3]) -> [i32; 3] {
     [
         pos[0] + (packed >> 16 & 0xFF) - radius[0],
         pos[1] + (packed >> 8 & 0xFF) - radius[1],

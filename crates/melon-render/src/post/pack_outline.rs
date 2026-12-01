@@ -16,7 +16,7 @@ use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
 
 /// The glowing entities a frame draws with the pack's shader; the rest go without (logged once).
-pub const MAX_ENTITIES: usize = 1024;
+pub(crate) const MAX_ENTITIES: usize = 1024;
 
 /// The blocks' stages.
 const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
@@ -123,7 +123,7 @@ impl PackOutline {
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
-    pub fn create(
+    pub(crate) fn create(
         layer: &majestix_vk::Device,
         frames: &Frames,
         color_pass: &majestix_vk::Pass,
@@ -169,7 +169,7 @@ impl PackOutline {
 
     /// Writes the frame's projection and globals, and each glowing entity's transforms, the
     /// first [`MAX_ENTITIES`] of `entities` (scene index, model-view, colour) in order.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         frame: &majestix_vk::Frame<'_>,
         proj: Mat4,
@@ -202,7 +202,7 @@ impl PackOutline {
     }
 
     /// The scene's entities [`Self::prepare`] wrote, each with its dynamic offset.
-    pub fn drawn(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
         self.drawn
             .iter()
             .enumerate()
@@ -210,7 +210,7 @@ impl PackOutline {
     }
 
     /// Frame slot `slot`'s set.
-    pub fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
+    pub(crate) fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
         self.own
             .as_ref()
             .expect("pack outline used after destroy")
@@ -219,7 +219,7 @@ impl PackOutline {
 
     /// Retires the pipeline, the ring, the sets and the layout: frames in
     /// flight still draw with them.
-    pub fn destroy(mut self) {
+    pub(crate) fn destroy(mut self) {
         if let Some(own) = self.own.take() {
             self.pass.retire(&own.device);
             own.retire();

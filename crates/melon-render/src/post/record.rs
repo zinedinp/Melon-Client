@@ -8,7 +8,7 @@ use crate::post::blur::COLOR;
 use crate::{Renderer, SceneFrame};
 
 /// The chain glowing entities feed (`entity_outline.json`).
-pub const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
+pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 
 /// Stages and accesses of the barriers around the chains.
 const STAGES_AROUND: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(

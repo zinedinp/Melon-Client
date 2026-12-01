@@ -54,7 +54,7 @@ pub(super) fn night_vision_scale(
 }
 
 /// One frame's environment.
-pub struct FrameEnvironment {
+pub(super) struct FrameEnvironment {
     pub atmosphere: Atmosphere,
     pub fog: FogData,
     pub fog_type: FogType,
@@ -309,7 +309,7 @@ impl InWorld {
 const HORIZON_HEIGHT: f32 = 63.0;
 
 /// `Camera.getFluidInCamera`, `ATMOSPHERIC` for none.
-pub fn fog_type(level: &Level, camera: &Camera, aspect: f32) -> FogType {
+pub(super) fn fog_type(level: &Level, camera: &Camera, aspect: f32) -> FogType {
     if eye_in_water(level, camera.position) {
         return FogType::Water;
     }

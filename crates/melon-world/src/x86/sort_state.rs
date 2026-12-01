@@ -10,10 +10,10 @@ use crate::sort_state::{Wide, crossed_wide, distances_wide};
 
 /// Four floats a step on SSE.
 #[derive(Clone, Copy)]
-pub struct SseWide(Sse);
+pub(crate) struct SseWide(Sse);
 
 impl SseWide {
-    pub fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         Sse::from_features(miraculix::x86::detect_features()).map(Self)
     }
 }
@@ -53,10 +53,10 @@ impl Wide for SseWide {
 
 /// Eight floats a step on AVX.
 #[derive(Clone, Copy)]
-pub struct AvxWide(Avx);
+pub(crate) struct AvxWide(Avx);
 
 impl AvxWide {
-    pub fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         Avx::from_features(miraculix::x86::detect_features()).map(Self)
     }
 }
@@ -94,7 +94,7 @@ impl Wide for AvxWide {
     }
 }
 
-pub fn distances_avx(w: AvxWide, axes: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
+pub(crate) fn distances_avx(w: AvxWide, axes: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
     distances_body(w.0, w, axes, eye, out);
 }
 
@@ -104,7 +104,7 @@ miraculix::avx_fn! {
     }
 }
 
-pub fn crossed_avx(w: AvxWide, axes: [&[f32]; 3], from: Vec3, eye: Vec3) -> bool {
+pub(crate) fn crossed_avx(w: AvxWide, axes: [&[f32]; 3], from: Vec3, eye: Vec3) -> bool {
     crossed_body(w.0, w, axes, from, eye)
 }
 

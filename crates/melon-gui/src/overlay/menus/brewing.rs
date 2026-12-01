@@ -16,7 +16,7 @@ const DEFAULT_FUEL_TOTAL: i16 = 20;
 const BUBBLES: [i32; 7] = [29, 24, 20, 16, 11, 6, 0];
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     fuel_length: GuiSprite,
     progress: GuiSprite,
     bubbles: GuiSprite,
@@ -25,7 +25,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             fuel_length: load.sprite("brewing_stand/fuel_length")?,
             progress: load.sprite("brewing_stand/brew_progress")?,
@@ -52,7 +52,7 @@ fn arrow_length(ticks: i16, total: i16) -> i32 {
     (28.0 * (1.0 - f32::from(ticks) / f32::from(total))) as i32
 }
 
-pub struct BrewingScreen;
+pub(super) struct BrewingScreen;
 
 impl MenuScreen for BrewingScreen {
     fn background(&mut self, draw: &mut MenuDraw) {

@@ -89,7 +89,7 @@ impl Glow {
 }
 
 /// `FireflyParticle.getFadeAmount`.
-pub fn firefly_fade(progress: f32, fall: f32, rise: f32) -> f32 {
+pub(crate) fn firefly_fade(progress: f32, fall: f32, rise: f32) -> f32 {
     if progress >= 1.0 - fall {
         (1.0 - progress) / fall
     } else if progress <= rise {

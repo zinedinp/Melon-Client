@@ -30,7 +30,7 @@ impl Default for Heartbeat {
 impl Heartbeat {
     /// Counts a frame that took `dt`; when a line is due, `describe` adds
     /// the state to it and it goes to the log file.
-    pub fn frame(&mut self, now: Instant, dt: Duration, describe: impl FnOnce(&mut String)) {
+    pub(super) fn frame(&mut self, now: Instant, dt: Duration, describe: impl FnOnce(&mut String)) {
         self.frames += 1;
         self.slowest = self.slowest.max(dt);
         let span = now.duration_since(self.since);

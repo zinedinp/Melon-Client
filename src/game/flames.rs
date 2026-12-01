@@ -10,14 +10,14 @@ use melon_render::{Blending, EntityDraw, Glint, MeshId, PackId, RenderLayer, Ren
 use melon_world::entity::flame;
 
 #[derive(Default)]
-pub struct FlameMeshes {
+pub(super) struct FlameMeshes {
     by_layers: FxHashMap<usize, MeshId>,
 }
 
 /// One burning entity's fire: its size (width, height), where its feet
 /// are from the draw's block `origin`, the camera's yaw, and its light
 /// (block light 15 at it).
-pub struct Burning {
+pub(super) struct Burning {
     pub size: (f32, f32),
     pub feet: Vec3,
     pub origin: IVec3,
@@ -27,7 +27,7 @@ pub struct Burning {
 
 impl FlameMeshes {
     /// The fire of `burning`, cut out on the block atlas.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         assets: &WorldResources,
@@ -74,7 +74,7 @@ impl FlameMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for (_, mesh) in self.by_layers.drain() {
             renderer.free_mesh(mesh);
         }

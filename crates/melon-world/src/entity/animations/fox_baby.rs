@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static FOX_BABY_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static FOX_BABY_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: true,
     bones: &[

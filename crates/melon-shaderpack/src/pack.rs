@@ -53,7 +53,7 @@ impl ShaderPack {
     /// Preprocesses the shader file `name` under `values`. The options are
     /// written into the files that define them, not defined everywhere: a
     /// program may use an option of another as a variable's name.
-    pub fn preprocess(&self, name: &str, values: &Values) -> anyhow::Result<Output> {
+    pub(crate) fn preprocess(&self, name: &str, values: &Values) -> anyhow::Result<Output> {
         let text = self
             .file(name, values)
             .ok_or_else(|| anyhow::anyhow!("{name} is missing"))?;

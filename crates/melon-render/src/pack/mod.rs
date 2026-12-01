@@ -19,7 +19,7 @@ mod record;
 pub(crate) mod shadow;
 mod standard;
 mod targets;
-pub mod uniforms;
+pub(crate) mod uniforms;
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -273,7 +273,7 @@ fn clear_value(color: [f32; 4], numeric: Numeric) -> vk::ClearColorValue {
 impl PackGpu {
     /// What of `pack` doesn't change with the screen; its pipelines
     /// follow with [`Self::build`].
-    pub fn new(setup: &Setup<'_>, pack: Arc<CompiledPack>) -> anyhow::Result<Self> {
+    pub(crate) fn new(setup: &Setup<'_>, pack: Arc<CompiledPack>) -> anyhow::Result<Self> {
         let device = setup.device;
         let formats = pick_formats(device, &pack)?;
         let pending = program_jobs(&pack, &formats, setup.max_samplers)?;
@@ -487,7 +487,7 @@ impl PackGpu {
 
     /// Builds pipelines until `budget` is spent (one at least); whether
     /// all are built. The last one makes the passes' sets anew.
-    pub fn build(&mut self, budget: Duration) -> anyhow::Result<bool> {
+    pub(crate) fn build(&mut self, budget: Duration) -> anyhow::Result<bool> {
         let started = Instant::now();
         let own = self
             .own
@@ -530,7 +530,7 @@ impl PackGpu {
     }
 
     /// Of the pipelines, how many are built and how many there are.
-    pub fn built(&self) -> (usize, usize) {
+    pub(crate) fn built(&self) -> (usize, usize) {
         self.own.as_ref().map_or((0, 0), |own| {
             let left = own.pending.len() + own.gbuffers.as_ref().map_or(0, |g| g.pending());
             (own.jobs - left, own.jobs)
@@ -538,13 +538,13 @@ impl PackGpu {
     }
 
     /// Every pipeline built.
-    pub fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.built().0 == self.built().1 && self.own.is_some()
     }
 
     /// Draws dimension `id` from the next frame: the programs of its
     /// folder ([`melon_shaderpack::dimension`]), else the root's.
-    pub fn set_dimension(&mut self, id: &str) {
+    pub(crate) fn set_dimension(&mut self, id: &str) {
         if self.dimension.0 == id {
             return;
         }
@@ -555,7 +555,7 @@ impl PackGpu {
 
     /// Whether the pack draws the world: once its gbuffers programs do,
     /// the world stage runs it; until then the world draws as vanilla.
-    pub fn draws_world(&self) -> bool {
+    pub(crate) fn draws_world(&self) -> bool {
         self.ready()
             && self.sized.is_some()
             && self
@@ -571,7 +571,7 @@ impl PackGpu {
     }
 
     /// The images and sets for the screen's `extent`, made anew.
-    pub fn resize(&mut self, extent: vk::Extent2D) -> anyhow::Result<()> {
+    pub(crate) fn resize(&mut self, extent: vk::Extent2D) -> anyhow::Result<()> {
         self.release_sized();
         if extent.width == 0 || extent.height == 0 {
             return Ok(());
@@ -863,7 +863,7 @@ impl PackGpu {
     }
 
     /// Gives up what is sized with the swapchain.
-    pub fn release_sized(&mut self) {
+    pub(crate) fn release_sized(&mut self) {
         let (Some(own), Some(sized)) = (&self.own, self.sized.take()) else {
             return;
         };
@@ -886,7 +886,7 @@ impl PackGpu {
     }
 
     /// Gives up everything: retired, so frames in flight keep what they read.
-    pub fn destroy(&mut self) {
+    pub(crate) fn destroy(&mut self) {
         self.release_sized();
         if let Some(own) = self.own.take() {
             retire_own(own);

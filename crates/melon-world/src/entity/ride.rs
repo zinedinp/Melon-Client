@@ -97,24 +97,9 @@ impl Steering {
         }
     }
 
-    /// `Entity.canSprint` of the vehicle: only a few can be sprinted on.
-    pub fn can_sprint(self) -> bool {
-        false
-    }
-
-    /// Whether the rider steers: every steering but [`Self::Carried`].
-    pub fn is_driven(self) -> bool {
-        self != Self::Carried
-    }
-
     /// Jumping is a charge (`PlayerRideableJumping`).
     pub fn charges_jump(self) -> bool {
         self == Self::Horse
-    }
-
-    /// The stick's right click boosts (`ItemSteerable.boost`).
-    pub fn boosts_with_use(self) -> bool {
-        self == Self::Stick
     }
 }
 
@@ -290,7 +275,7 @@ fn is_animal(ty: &EntityType) -> bool {
 }
 
 /// Where a rider's feet go.
-pub fn rider_feet(vehicle_pos: DVec3, seat: DVec3, rider: &EntityType) -> DVec3 {
+pub(crate) fn rider_feet(vehicle_pos: DVec3, seat: DVec3, rider: &EntityType) -> DVec3 {
     let [x, y, z] = rider.attachments.vehicle;
     vehicle_pos + seat - DVec3::new(x, y, z)
 }

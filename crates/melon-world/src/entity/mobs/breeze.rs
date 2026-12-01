@@ -3,26 +3,27 @@
 use super::{LayerSpec, ModelId as M};
 use crate::entity::animations::breeze as anim;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState};
-use crate::entity::living::LivingRenderState;
-use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition};
+#[cfg(test)]
+use crate::entity::model::Model;
+use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{EIGHTH_PI, PI, THIRD_PI};
 
 /// Animation slots (`PoseInput::anim`).
-pub const IDLE: usize = 0;
-pub const SHOOT: usize = 1;
-pub const JUMP: usize = 2;
-pub const INHALE: usize = 3;
-pub const SLIDE: usize = 4;
-pub const SLIDE_BACK: usize = 5;
+pub(crate) const IDLE: usize = 0;
+pub(crate) const SHOOT: usize = 1;
+pub(crate) const JUMP: usize = 2;
+pub(crate) const INHALE: usize = 3;
+pub(crate) const SLIDE: usize = 4;
+pub(crate) const SLIDE_BACK: usize = 5;
 
 /// `Pose.LONG_JUMPING`, `SLIDING`, `SHOOTING`, `INHALING`.
-pub const POSE_LONG_JUMPING: i32 = 6;
-pub const POSE_SLIDING: i32 = 15;
-pub const POSE_SHOOTING: i32 = 16;
-pub const POSE_INHALING: i32 = 17;
+pub(crate) const POSE_LONG_JUMPING: i32 = 6;
+pub(crate) const POSE_SLIDING: i32 = 15;
+pub(crate) const POSE_SHOOTING: i32 = 16;
+pub(crate) const POSE_INHALING: i32 = 17;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::IDLE, IDLE),
     (&anim::SHOOT, SHOOT),
     (&anim::JUMP, JUMP),
@@ -35,11 +36,11 @@ pub fn texture() -> &'static str {
     "minecraft:entity/breeze/breeze"
 }
 
-pub fn wind_texture() -> &'static str {
+pub(crate) fn wind_texture() -> &'static str {
     "minecraft:entity/breeze/breeze_wind"
 }
 
-pub fn eyes_texture() -> &'static str {
+pub(crate) fn eyes_texture() -> &'static str {
     "minecraft:entity/breeze/breeze_eyes"
 }
 
@@ -124,21 +125,20 @@ pub fn wind() -> LayerDefinition {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct BreezeParts {}
+#[cfg(test)]
+pub(crate) struct BreezeParts {}
 
+#[cfg(test)]
 impl BreezeParts {
-    pub fn find(model: &Model) -> Self {
+    pub(crate) fn find(model: &Model) -> Self {
         let _ = model.part("head");
         let _ = model.part("wind_body");
         Self {}
     }
 }
 
-/// `BreezeModel.setupAnim` has no procedural pose; keyframes do the work.
-pub fn setup_anim(_parts: &BreezeParts, _pose: &mut ModelPose, _living: &LivingRenderState) {}
-
 /// Idle always runs; shoot, inhale, jump and slide follow `Pose`.
-pub fn tick_anim(anim: &mut [AnimationState], tick: i32, pose: i32) {
+pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, pose: i32) {
     match pose {
         POSE_SHOOTING => {
             anim[SHOOT].start_if_stopped(tick);

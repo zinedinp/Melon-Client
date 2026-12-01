@@ -8,7 +8,7 @@ use melon_settings::options::Config;
 use melon_world::entity::player::PlayerModelPart;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SkinOption {
+pub(crate) enum SkinOption {
     Part(PlayerModelPart),
     MainHand,
 }
@@ -53,7 +53,7 @@ impl OptionEntry for SkinOption {
 }
 
 /// `SkinCustomizationScreen`.
-pub fn skin_customization_screen(ctx: &ScreenContext) -> OptionsSubScreen<SkinOption> {
+pub(crate) fn skin_customization_screen(ctx: &ScreenContext) -> OptionsSubScreen<SkinOption> {
     OptionsSubScreen::new("options.skinCustomisation.title", &SECTIONS, ctx)
 }
 

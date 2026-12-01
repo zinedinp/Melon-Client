@@ -11,7 +11,7 @@ pub fn all() -> impl Iterator<Item = Kind> {
 }
 
 /// `ParticleType.getOverrideLimiter`.
-pub fn overrides_limiter(kind: Kind) -> bool {
+pub(crate) fn overrides_limiter(kind: Kind) -> bool {
     use Kind as P;
     matches!(
         kind,

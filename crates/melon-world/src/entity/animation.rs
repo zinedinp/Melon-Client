@@ -4,13 +4,13 @@ use crate::model_part::Pose;
 use melon_core::math::angle::{self, PI};
 
 /// `Ease.outQuart`.
-pub fn out_quart(x: f32) -> f32 {
+pub(crate) fn out_quart(x: f32) -> f32 {
     let inverse = 1.0 - x;
     1.0 - inverse * inverse * inverse * inverse
 }
 
 /// `Mth.rotLerpRad`: from `from` toward `to` by `t`, the short way round.
-pub fn rot_lerp_rad(t: f32, from: f32, to: f32) -> f32 {
+pub(crate) fn rot_lerp_rad(t: f32, from: f32, to: f32) -> f32 {
     let mut diff = to - from;
     while diff < -PI {
         diff += 2.0 * PI;
@@ -22,19 +22,19 @@ pub fn rot_lerp_rad(t: f32, from: f32, to: f32) -> f32 {
 }
 
 /// `AnimationUtils.bobModelPart`: the arms' slow idle sway.
-pub fn bob_model_part(part: &mut Pose, age_in_ticks: f32, scale: f32) {
+pub(crate) fn bob_model_part(part: &mut Pose, age_in_ticks: f32, scale: f32) {
     part.rotation.z += scale * (angle::cos(age_in_ticks * 0.09) * 0.05 + 0.05);
     part.rotation.x += scale * (angle::sin(age_in_ticks * 0.067) * 0.05);
 }
 
 /// `AnimationUtils.bobArms`.
-pub fn bob_arms(right_arm: &mut Pose, left_arm: &mut Pose, age_in_ticks: f32) {
+pub(crate) fn bob_arms(right_arm: &mut Pose, left_arm: &mut Pose, age_in_ticks: f32) {
     bob_model_part(right_arm, age_in_ticks, 1.0);
     bob_model_part(left_arm, age_in_ticks, -1.0);
 }
 
 /// `AnimationUtils.animateZombieArms`.
-pub fn animate_zombie_arms(
+pub(crate) fn animate_zombie_arms(
     left_arm: &mut Pose,
     right_arm: &mut Pose,
     aggressive: bool,
@@ -56,7 +56,7 @@ pub fn animate_zombie_arms(
 }
 
 /// `AnimationUtils.animateCrossbowHold`.
-pub fn animate_crossbow_hold(
+pub(crate) fn animate_crossbow_hold(
     right_arm: &mut Pose,
     left_arm: &mut Pose,
     head: (f32, f32),
@@ -75,7 +75,7 @@ pub fn animate_crossbow_hold(
 }
 
 /// `AnimationUtils.animateCrossbowCharge`.
-pub fn animate_crossbow_charge(
+pub(crate) fn animate_crossbow_charge(
     right_arm: &mut Pose,
     left_arm: &mut Pose,
     max_duration: f32,

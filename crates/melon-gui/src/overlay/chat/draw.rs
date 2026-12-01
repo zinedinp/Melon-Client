@@ -193,7 +193,7 @@ impl Chat {
     }
 
     /// The tag under the mouse, for its tooltip.
-    pub fn tag_at(&self, screen_height: f32, x: f32, y: f32) -> Option<&Tag> {
+    pub(crate) fn tag_at(&self, screen_height: f32, x: f32, y: f32) -> Option<&Tag> {
         let scale = self.scale();
         if scale <= 0.0 {
             return None;
@@ -216,7 +216,7 @@ impl Chat {
     }
 
     /// Whether the mouse is over the queue line, which shows the next delayed message.
-    pub fn is_over_queue(&self, screen_height: f32, x: f32, y: f32) -> bool {
+    pub(crate) fn is_over_queue(&self, screen_height: f32, x: f32, y: f32) -> bool {
         let scale = self.scale();
         if self.delayed.is_empty() || scale <= 0.0 {
             return false;

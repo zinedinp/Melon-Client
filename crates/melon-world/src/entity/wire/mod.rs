@@ -23,9 +23,9 @@ pub const FLAG_ON_FIRE: u8 = 0;
 pub const NAUSEA_ID: i32 = 8;
 
 /// `Entity.DATA_SHARED_FLAGS_ID`' index.
-pub const SHARED_FLAGS_INDEX: u8 = 0;
+pub(crate) const SHARED_FLAGS_INDEX: u8 = 0;
 /// `LivingEntity.DATA_LIVING_ENTITY_FLAGS`' index, and its bits.
-pub const LIVING_FLAGS_INDEX: u8 = 8;
+pub(crate) const LIVING_FLAGS_INDEX: u8 = 8;
 pub const LIVING_USING_ITEM: u8 = 1;
 pub const LIVING_OFF_HAND: u8 = 2;
 
@@ -131,7 +131,7 @@ pub const ATTRIBUTE_BELOW_NAME_DISTANCE: i32 =
 pub const ATTRIBUTE_SCALE: i32 = pumpkin_data::attributes::Attributes::SCALE.id as i32;
 
 /// `AttributeInstance.calculateValue`.
-pub fn attribute_value(base: f64, modifiers: &[(i8, f64)]) -> f64 {
+pub(crate) fn attribute_value(base: f64, modifiers: &[(i8, f64)]) -> f64 {
     let sum = |op: i8| -> f64 { modifiers.iter().filter(|m| m.0 == op).map(|m| m.1).sum() };
     let base = base + sum(0);
     let mut value = base + base * sum(1);

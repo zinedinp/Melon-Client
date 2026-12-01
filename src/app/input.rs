@@ -44,7 +44,7 @@ pub(super) struct InputState {
 }
 
 impl InputState {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             cursor: PhysicalPosition::new(0.0, 0.0),
             focused: true,
@@ -61,7 +61,7 @@ impl InputState {
     }
 
     /// Grabs or frees the cursor, asked once per change so a refused grab isn't retried.
-    pub fn want_grab(&mut self, window: &Window, want: bool) -> bool {
+    pub(super) fn want_grab(&mut self, window: &Window, want: bool) -> bool {
         if self.release_pending && !want {
             self.release_cursor(window);
             self.center_cursor(window);
@@ -94,7 +94,7 @@ impl InputState {
         self.cursor = center;
     }
 
-    pub fn release_cursor(&mut self, window: &Window) {
+    pub(super) fn release_cursor(&mut self, window: &Window) {
         self.grabbed = false;
         self.grab_wanted = false;
         self.release_pending = false;

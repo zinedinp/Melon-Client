@@ -8,33 +8,30 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 
 /// Animation slots (`PoseInput::anim`).
-pub const SIT: usize = 0;
-pub const SIT_POSE: usize = 1;
-pub const STANDUP: usize = 2;
-pub const IDLE: usize = 3;
-pub const DASH: usize = 4;
+pub(crate) const SIT: usize = 0;
+pub(crate) const SIT_POSE: usize = 1;
+pub(crate) const STANDUP: usize = 2;
+pub(crate) const IDLE: usize = 3;
+pub(crate) const DASH: usize = 4;
 
-/// `Pose.SITTING`.
-pub const POSE_SITTING: i32 = 10;
-
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 5] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 5] = [
     (&adult_anim::CAMEL_SIT, SIT),
     (&adult_anim::CAMEL_SIT_POSE, SIT_POSE),
     (&adult_anim::CAMEL_STANDUP, STANDUP),
     (&adult_anim::CAMEL_IDLE, IDLE),
     (&adult_anim::CAMEL_DASH, DASH),
 ];
-pub static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 5] = [
+pub(crate) static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 5] = [
     (&baby_anim::CAMEL_BABY_SIT, SIT),
     (&baby_anim::CAMEL_BABY_SIT_POSE, SIT_POSE),
     (&baby_anim::CAMEL_BABY_STANDUP, STANDUP),
     (&baby_anim::CAMEL_BABY_IDLE, IDLE),
     (&baby_anim::CAMEL_BABY_DASH, DASH),
 ];
-pub static WALK: &AnimationDefinition = &adult_anim::CAMEL_WALK;
-pub static BABY_WALK: &AnimationDefinition = &baby_anim::CAMEL_BABY_WALK;
+pub(crate) static WALK: &AnimationDefinition = &adult_anim::CAMEL_WALK;
+pub(crate) static BABY_WALK: &AnimationDefinition = &baby_anim::CAMEL_BABY_WALK;
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -217,7 +214,7 @@ impl CamelParts {
 }
 
 /// `CamelModel.setupAnim`: the head follows the look, then the walk.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &CamelParts,
     walk: &KeyframeAnimation,
     pose: &mut ModelPose,
@@ -239,13 +236,13 @@ pub fn setup_anim(
 
 /// Idle timeout like a rabbit's: `random.nextInt(40) + 80`.
 #[derive(Clone)]
-pub struct CamelClock {
+pub(crate) struct CamelClock {
     idle_timeout: i32,
     rng: u32,
 }
 
 impl CamelClock {
-    pub fn new(seed: i32) -> Self {
+    pub(crate) fn new(seed: i32) -> Self {
         Self {
             idle_timeout: 0,
             rng: (seed as u32).wrapping_mul(2_654_435_761) | 1,
@@ -260,7 +257,7 @@ impl CamelClock {
     }
 
     /// `Camel.setupAnimationStates`, given whether it sits.
-    pub fn tick(
+    pub(crate) fn tick(
         &mut self,
         anim: &mut [AnimationState],
         tick: i32,

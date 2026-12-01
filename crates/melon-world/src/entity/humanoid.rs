@@ -9,12 +9,12 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `HumanoidModel.OVERLAY_SCALE`: how far the outer layer stands off.
-pub const OVERLAY_SCALE: f32 = 0.25;
+pub(crate) const OVERLAY_SCALE: f32 = 0.25;
 /// `HumanoidModel.HAT_OVERLAY_SCALE`.
-pub const HAT_OVERLAY_SCALE: f32 = 0.5;
+pub(crate) const HAT_OVERLAY_SCALE: f32 = 0.5;
 
 /// `HumanoidModel.createMesh(g, yOffset)`.
-pub fn create_mesh(grow: f32, y_offset: f32) -> PartDefinition {
+pub(crate) fn create_mesh(grow: f32, y_offset: f32) -> PartDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
         "head",
@@ -108,12 +108,12 @@ pub enum ArmPose {
 
 impl ArmPose {
     /// `ArmPose.isTwoHanded`: the other hand holds on with it.
-    pub fn is_two_handed(self) -> bool {
+    pub(crate) fn is_two_handed(self) -> bool {
         self == Self::BowAndArrow
     }
 
     /// `AvatarRenderer.getArmPose`'s last step.
-    pub fn offhand_of(self, main_hand: Self) -> Self {
+    pub(crate) fn offhand_of(self, main_hand: Self) -> Self {
         match (main_hand.is_two_handed(), self) {
             (true, Self::Empty) | (false, _) => self,
             (true, _) => Self::Item,
@@ -224,7 +224,7 @@ impl HumanoidParts {
 }
 
 /// `HumanoidModel.copyPropertiesTo`.
-pub fn copy_pose(
+pub(crate) fn copy_pose(
     from: (&Model, &HumanoidParts, &ModelPose),
     to: (&Model, &HumanoidParts, &mut ModelPose),
 ) {
@@ -242,7 +242,7 @@ pub fn copy_pose(
 }
 
 /// `HumanoidModel.setupAnim`, on a pose fresh from the definition.
-pub fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &HumanoidRenderState) {
+pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &HumanoidRenderState) {
     let head = &mut pose[parts.head].pose;
     head.rotation.x = state.x_rot.to_radians();
     head.rotation.y = state.y_rot.to_radians();
@@ -483,12 +483,12 @@ impl ArmorSlot {
 }
 
 /// `HumanoidModel.createArmorMeshSet(inner 0.5, outer 1.0)` as 64x32 layers.
-pub fn create_armor_layers() -> [LayerDefinition; 4] {
+pub(crate) fn create_armor_layers() -> [LayerDefinition; 4] {
     armor_layers(base_armor_mesh, 0.5, 1.0)
 }
 
 /// `HumanoidModel.createBaseArmorMesh`.
-pub fn base_armor_mesh(grow: f32) -> PartDefinition {
+pub(crate) fn base_armor_mesh(grow: f32) -> PartDefinition {
     let mut root = create_mesh(grow, 0.0);
     for (name, x, mirror) in [("right_leg", -1.9, false), ("left_leg", 1.9, true)] {
         let mut cube =
@@ -502,7 +502,7 @@ pub fn base_armor_mesh(grow: f32) -> PartDefinition {
 }
 
 /// `HumanoidModel.createArmorMeshSet` over `base`.
-pub fn armor_layers(
+pub(crate) fn armor_layers(
     base: impl Fn(f32) -> PartDefinition,
     inner: f32,
     outer: f32,
@@ -525,7 +525,7 @@ pub fn armor_layers(
 }
 
 /// `createBabyArmorMeshSet` with `HumanoidMobRenderer`'s baby deformations.
-pub fn create_baby_armor_layers() -> [LayerDefinition; 4] {
+pub(crate) fn create_baby_armor_layers() -> [LayerDefinition; 4] {
     baby_armor_layers(
         Vec3::new(-0.1, 0.3, 0.3),
         Vec3::new(-0.1, 0.5, 0.3),
@@ -534,7 +534,11 @@ pub fn create_baby_armor_layers() -> [LayerDefinition; 4] {
 }
 
 /// `createBabyArmorMeshSet` with these deformations and `arm_offset`.
-pub fn baby_armor_layers(inner: Vec3, outer: Vec3, arm_offset: Vec3) -> [LayerDefinition; 4] {
+pub(crate) fn baby_armor_layers(
+    inner: Vec3,
+    outer: Vec3,
+    arm_offset: Vec3,
+) -> [LayerDefinition; 4] {
     let mesh = |g: Vec3| {
         let less = g - Vec3::splat(0.1);
         let mut root = PartDefinition::root();

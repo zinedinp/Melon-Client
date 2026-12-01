@@ -7,17 +7,17 @@ use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
 
 /// `EntityEvent.IRON_GOLEM_ATTACK`: the arms swing for ten ticks.
-pub const EVENT_ATTACK: u8 = 4;
+pub(crate) const EVENT_ATTACK: u8 = 4;
 /// `EntityEvent.OFFER_FLOWER` and `STOP_OFFER_FLOWER`.
-pub const EVENT_OFFER_FLOWER: u8 = 11;
-pub const EVENT_STOP_OFFER_FLOWER: u8 = 34;
-pub const ATTACK_TICKS: i32 = 10;
+pub(crate) const EVENT_OFFER_FLOWER: u8 = 11;
+pub(crate) const EVENT_STOP_OFFER_FLOWER: u8 = 34;
+pub(crate) const ATTACK_TICKS: i32 = 10;
 /// `IronGolem.OFFER_FLOWER_TICKS`.
-pub const OFFER_FLOWER_TICKS: i32 = 400;
+pub(crate) const OFFER_FLOWER_TICKS: i32 = 400;
 
 /// `Crackiness.GOLEM.byFraction(health / maxHealth)`: the cracks of a
 /// hurt golem, by its synced `MAX_HEALTH` (100 unless changed).
-pub fn crackiness(health: f32, max_health: f32) -> Option<&'static str> {
+pub(crate) fn crackiness(health: f32, max_health: f32) -> Option<&'static str> {
     let fraction = health / max_health;
     if fraction < 0.25 {
         Some("minecraft:entity/iron_golem/iron_golem_crackiness_high")
@@ -112,7 +112,7 @@ impl GolemParts {
 }
 
 /// `Mth.triangleWave`: -1 to 1 and back every `period`.
-pub fn triangle_wave(index: f32, period: f32) -> f32 {
+pub(crate) fn triangle_wave(index: f32, period: f32) -> f32 {
     ((index % period - period * 0.5).abs() - period * 0.25) / (period * 0.25)
 }
 
@@ -126,7 +126,7 @@ pub fn roll(walk_position: f32, walk_speed: f32) -> f32 {
 }
 
 /// `IronGolemModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &GolemParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

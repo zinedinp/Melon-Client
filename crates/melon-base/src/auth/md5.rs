@@ -6,7 +6,7 @@ const SHIFTS: [u32; 64] = [
     21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
 ];
 
-pub fn digest(data: &[u8]) -> [u8; 16] {
+pub(super) fn digest(data: &[u8]) -> [u8; 16] {
     let mut message = data.to_vec();
     message.push(0x80);
     while message.len() % 64 != 56 {

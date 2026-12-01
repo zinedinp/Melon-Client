@@ -25,7 +25,7 @@ void _m_draw_state() {
 ";
 
 /// Vertex attributes at fixed locations and the draw block.
-pub fn generic_vertex() -> String {
+pub(crate) fn generic_vertex() -> String {
     format!(
         "{DRAW_BLOCK}\
 layout(location = 0) in vec3 _m_in_position;
@@ -54,14 +54,14 @@ void _m_finish() {{}}
 }
 
 /// The draw block only: a fragment stage's matrices and fog.
-pub fn generic_fragment() -> String {
+pub(crate) fn generic_fragment() -> String {
     format!("{DRAW_BLOCK}void _m_init() {{\n    _m_draw_state();\n}}\n")
 }
 
 /// A full-screen pass's vertices (`composite`, `deferred`, `final`):
 /// a quad over `0..1` from `gl_VertexIndex` (two triangles, six indices),
 /// with GL's `glOrtho(0, 1, 0, 1, -1, 1)` as the projection.
-pub const FULLSCREEN_VERTEX: &str = "\
+pub(crate) const FULLSCREEN_VERTEX: &str = "\
 void _m_init() {
     const vec2 corners[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
     vec2 at = corners[gl_VertexIndex % 6];
@@ -74,4 +74,4 @@ void _m_finish() {}
 ";
 
 /// A full-screen pass's fragments: nothing to fill.
-pub const FULLSCREEN_FRAGMENT: &str = "void _m_init() {}\n";
+pub(crate) const FULLSCREEN_FRAGMENT: &str = "void _m_init() {}\n";

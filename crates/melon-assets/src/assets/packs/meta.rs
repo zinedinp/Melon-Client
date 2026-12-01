@@ -7,7 +7,7 @@ use serde_json::Value;
 pub type Format = (u32, u32);
 
 /// The resource pack format of the version Melon plays.
-pub const GAME_FORMAT: Format = (97, 1);
+pub(crate) const GAME_FORMAT: Format = (97, 1);
 
 /// `PackCompatibility`: how a pack's formats compare to [`GAME_FORMAT`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,7 +20,7 @@ pub enum Compatibility {
 
 impl Compatibility {
     /// `PackCompatibility.forVersion`.
-    pub fn for_range(range: Option<(Format, Format)>) -> Self {
+    pub(crate) fn for_range(range: Option<(Format, Format)>) -> Self {
         match range {
             None => Self::Unknown,
             Some((_, max)) if max < GAME_FORMAT => Self::TooOld,
@@ -59,7 +59,7 @@ pub struct PackMeta {
 impl PackMeta {
     /// Compatible meta for an extracted zip-mod (`assets/` at its root).
     #[must_use]
-    pub fn for_mod() -> Self {
+    pub(crate) fn for_mod() -> Self {
         Self {
             description: Value::String(String::new()),
             formats: Some((GAME_FORMAT, GAME_FORMAT)),
@@ -105,7 +105,7 @@ impl PackMeta {
     }
 
     /// The overlay folders for [`GAME_FORMAT`], in the order listed (later ones win).
-    pub fn active_overlays(&self) -> Vec<String> {
+    pub(crate) fn active_overlays(&self) -> Vec<String> {
         self.overlays
             .iter()
             .filter(|(_, (min, max))| (*min..=*max).contains(&GAME_FORMAT))
@@ -122,7 +122,7 @@ impl PackMeta {
                 .any(|rule| rule.path.as_ref().is_none_or(|p| p.is_match(path)))
     }
 
-    pub fn filters_namespace(&self, namespace: &str) -> bool {
+    pub(crate) fn filters_namespace(&self, namespace: &str) -> bool {
         self.filter.iter().any(|rule| {
             rule.namespace
                 .as_ref()

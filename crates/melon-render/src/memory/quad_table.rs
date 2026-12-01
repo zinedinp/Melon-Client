@@ -83,7 +83,7 @@ pub(crate) struct QuadSets {
 }
 
 impl QuadSets {
-    pub fn new(device: &majestix_vk::Device, layout: DescriptorSetLayout) -> Self {
+    pub(crate) fn new(device: &majestix_vk::Device, layout: DescriptorSetLayout) -> Self {
         Self {
             device: device.clone(),
             layout,
@@ -97,7 +97,7 @@ impl QuadSets {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn sync(&mut self, buffers: impl Iterator<Item = Buffer>) -> anyhow::Result<()> {
+    pub(crate) fn sync(&mut self, buffers: impl Iterator<Item = Buffer>) -> anyhow::Result<()> {
         let device = &self.device;
         self.sets.retain(|(_, set)| device.is_live(set));
         for buffer in buffers {
@@ -114,12 +114,12 @@ impl QuadSets {
 
     /// How many sets there are.
     #[cfg(test)]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.sets.len()
     }
 
     /// The set binding `buffer`.
-    pub fn get(&self, buffer: Buffer) -> Option<DescriptorSet> {
+    pub(crate) fn get(&self, buffer: Buffer) -> Option<DescriptorSet> {
         self.sets
             .iter()
             .find(|&&(b, _)| b == buffer)

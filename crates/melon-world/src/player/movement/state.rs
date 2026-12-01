@@ -17,11 +17,11 @@ use crate::level::Level;
 
 /// Where the built-ins sit; a custom state picks a number between them.
 pub mod priority {
-    pub const FLY: i32 = 400;
-    pub const FLUID: i32 = 300;
-    pub const GLIDE: i32 = 200;
+    pub(crate) const FLY: i32 = 400;
+    pub(crate) const FLUID: i32 = 300;
+    pub(crate) const GLIDE: i32 = 200;
     /// The fallback: always active.
-    pub const LAND: i32 = 0;
+    pub(crate) const LAND: i32 = 0;
 }
 
 /// What a state sees of this tick.
@@ -118,7 +118,7 @@ fn allowed(state: &dyn MoveState, player: &PlayerState) -> bool {
 
 /// The registered states, by priority.
 #[derive(Default)]
-pub struct MoveStates(Vec<Box<dyn MoveState>>);
+pub(crate) struct MoveStates(Vec<Box<dyn MoveState>>);
 
 impl MoveStates {
     pub(in super::super) fn vanilla() -> Self {

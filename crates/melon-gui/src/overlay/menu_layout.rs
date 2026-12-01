@@ -1,20 +1,20 @@
 //! Where a container screen's panel, slots and labels are.
 
 /// A slot's pitch: 16 pixels of item and a 2-pixel frame.
-pub const SLOT_PITCH: f32 = 18.0;
+pub(crate) const SLOT_PITCH: f32 = 18.0;
 /// The item area of a slot.
-pub const SLOT_SIZE: f32 = 16.0;
+pub(crate) const SLOT_SIZE: f32 = 16.0;
 
 /// A horizontal strip of the panel's sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Strip {
+pub(crate) struct Strip {
     pub y: f32,
     pub v: f32,
     pub height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct MenuLayout {
+pub(crate) struct MenuLayout {
     width: f32,
     height: f32,
     left: f32,
@@ -34,7 +34,7 @@ pub struct MenuLayout {
 
 impl MenuLayout {
     /// A `width` x `height` panel drawn from the sheet's top-left.
-    pub fn new(width: f32, height: f32) -> Self {
+    pub(crate) fn new(width: f32, height: f32) -> Self {
         Self {
             width,
             height,
@@ -55,53 +55,53 @@ impl MenuLayout {
     }
 
     /// Draws the panel from these strips of the sheet instead of one piece.
-    pub fn strips(mut self, strips: Vec<Strip>) -> Self {
+    pub(crate) fn strips(mut self, strips: Vec<Strip>) -> Self {
         self.strips = strips;
         self
     }
 
-    pub fn title_at(mut self, x: f32, y: f32) -> Self {
+    pub(crate) fn title_at(mut self, x: f32, y: f32) -> Self {
         self.title = (x, y);
         self
     }
 
     /// Centres the title on the panel (`(imageWidth - width) / 2`).
-    pub fn centered_title(mut self) -> Self {
+    pub(crate) fn centered_title(mut self) -> Self {
         self.title_centered = true;
         self
     }
 
     /// No title: the screen draws its own, or none.
-    pub fn without_title(mut self) -> Self {
+    pub(crate) fn without_title(mut self) -> Self {
         self.title_hidden = true;
         self
     }
 
     /// The panel is cut from a `width` x `height` sheet instead of 256x256.
-    pub fn on_sheet(mut self, width: f32, height: f32) -> Self {
+    pub(crate) fn on_sheet(mut self, width: f32, height: f32) -> Self {
         self.sheet = (width, height);
         self
     }
 
     /// The "Inventory" label at vanilla's `(8, imageHeight - 94)`.
-    pub fn inventory_label(self) -> Self {
+    pub(crate) fn inventory_label(self) -> Self {
         self.inventory_label_at(8.0)
     }
 
     /// The "Inventory" label at `(x, imageHeight - 94)`.
-    pub fn inventory_label_at(mut self, x: f32) -> Self {
+    pub(crate) fn inventory_label_at(mut self, x: f32) -> Self {
         self.inventory_label = Some((x, self.height - 94.0));
         self
     }
 
     /// The next slot.
-    pub fn slot(mut self, x: f32, y: f32) -> Self {
+    pub(crate) fn slot(mut self, x: f32, y: f32) -> Self {
         self.slots.push((x, y));
         self
     }
 
     /// The next `columns` x `rows` slots, row by row from `(x, y)`.
-    pub fn grid(mut self, x: f32, y: f32, columns: usize, rows: usize) -> Self {
+    pub(crate) fn grid(mut self, x: f32, y: f32, columns: usize, rows: usize) -> Self {
         for row in 0..rows {
             for column in 0..columns {
                 self.slots
@@ -112,58 +112,54 @@ impl MenuLayout {
     }
 
     /// `AbstractContainerMenu.addStandardInventorySlots`.
-    pub fn player_inventory(self, x: f32, y: f32) -> Self {
+    pub(crate) fn player_inventory(self, x: f32, y: f32) -> Self {
         self.grid(x, y, 9, 3).grid(x, y + 58.0, 9, 1)
     }
 
     /// Centres the panel on a `width` x `height` GUI (`leftPos`, `topPos`).
-    pub fn place(&mut self, width: f32, height: f32) {
+    pub(crate) fn place(&mut self, width: f32, height: f32) {
         self.left = ((width - self.width) / 2.0).floor();
         self.top = ((height - self.height) / 2.0).floor();
     }
 
     /// [`Self::place`], with the panel's left edge at `left` (a recipe book beside it).
-    pub fn place_at(&mut self, left: f32, height: f32) {
+    pub(crate) fn place_at(&mut self, left: f32, height: f32) {
         self.left = left;
         self.top = ((height - self.height) / 2.0).floor();
     }
 
-    pub fn left(&self) -> f32 {
+    pub(crate) fn left(&self) -> f32 {
         self.left
     }
 
-    pub fn top(&self) -> f32 {
+    pub(crate) fn top(&self) -> f32 {
         self.top
     }
 
-    pub fn size(&self) -> (f32, f32) {
+    pub(crate) fn size(&self) -> (f32, f32) {
         (self.width, self.height)
     }
 
-    pub fn strip_list(&self) -> &[Strip] {
+    pub(crate) fn strip_list(&self) -> &[Strip] {
         &self.strips
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.slots.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-    }
-
     /// The sheet the panel is cut from.
-    pub fn sheet_size(&self) -> (f32, f32) {
+    pub(crate) fn sheet_size(&self) -> (f32, f32) {
         self.sheet
     }
 
     /// Whether the layout shows the container's title itself.
-    pub fn shows_title(&self) -> bool {
+    pub(crate) fn shows_title(&self) -> bool {
         !self.title_hidden
     }
 
     /// Where a title `text_width` wide goes on screen.
-    pub fn title_origin(&self, text_width: f32) -> (f32, f32) {
+    pub(crate) fn title_origin(&self, text_width: f32) -> (f32, f32) {
         let x = if self.title_centered {
             ((self.width - text_width) / 2.0).floor()
         } else {
@@ -173,29 +169,29 @@ impl MenuLayout {
     }
 
     /// Where the "Inventory" label goes on screen, if it has one.
-    pub fn inventory_label_origin(&self) -> Option<(f32, f32)> {
+    pub(crate) fn inventory_label_origin(&self) -> Option<(f32, f32)> {
         self.inventory_label
             .map(|(x, y)| (self.left + x, self.top + y))
     }
 
     /// Slot `slot`'s position relative to the panel.
-    pub fn slot_position(&self, slot: usize) -> Option<(f32, f32)> {
+    pub(crate) fn slot_position(&self, slot: usize) -> Option<(f32, f32)> {
         self.slots.get(slot).copied()
     }
 
     /// Top-left of slot `slot`'s item area on screen.
-    pub fn slot_origin(&self, slot: usize) -> Option<(f32, f32)> {
+    pub(crate) fn slot_origin(&self, slot: usize) -> Option<(f32, f32)> {
         self.slot_position(slot)
             .map(|(x, y)| (self.left + x, self.top + y))
     }
 
     /// Every slot with its top-left on screen.
-    pub fn slot_origins(&self) -> impl Iterator<Item = (usize, (f32, f32))> + '_ {
+    pub(crate) fn slot_origins(&self) -> impl Iterator<Item = (usize, (f32, f32))> + '_ {
         (0..self.slots.len()).filter_map(|slot| Some((slot, self.slot_origin(slot)?)))
     }
 
     /// `AbstractContainerScreen.getHoveredSlot`.
-    pub fn slot_at(&self, (mx, my): (f32, f32)) -> Option<usize> {
+    pub(crate) fn slot_at(&self, (mx, my): (f32, f32)) -> Option<usize> {
         self.slot_origins().find_map(|(slot, (x, y))| {
             (mx >= x - 1.0 && mx < x + SLOT_SIZE + 1.0 && my >= y - 1.0 && my < y + SLOT_SIZE + 1.0)
                 .then_some(slot)
@@ -203,7 +199,7 @@ impl MenuLayout {
     }
 
     /// `hasClickedOutside`: off the panel.
-    pub fn outside(&self, (mx, my): (f32, f32)) -> bool {
+    pub(crate) fn outside(&self, (mx, my): (f32, f32)) -> bool {
         mx < self.left
             || my < self.top
             || mx >= self.left + self.width
@@ -211,7 +207,8 @@ impl MenuLayout {
     }
 
     /// The slots whose item area doesn't lie inside the panel.
-    pub fn slots_outside_panel(&self) -> Vec<usize> {
+    #[cfg(test)]
+    pub(crate) fn slots_outside_panel(&self) -> Vec<usize> {
         self.slots
             .iter()
             .enumerate()

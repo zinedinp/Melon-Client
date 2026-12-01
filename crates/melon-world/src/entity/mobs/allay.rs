@@ -98,7 +98,7 @@ impl AllayParts {
 }
 
 /// `AllayModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &AllayParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

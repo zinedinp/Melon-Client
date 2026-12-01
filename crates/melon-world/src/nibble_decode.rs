@@ -18,7 +18,11 @@ pub fn unpack(packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION]) 
 }
 
 /// [`unpack`] on `tier`, for the tests to try each.
-pub fn unpack_on(tier: ByteTier, packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION]) {
+pub(crate) fn unpack_on(
+    tier: ByteTier,
+    packed: &[u8; LIGHT_NIBBLES],
+    out: &mut [u8; BLOCKS_PER_SECTION],
+) {
     match tier {
         #[cfg(target_arch = "x86_64")]
         ByteTier::Avx512Vbmi(b) => super::x86::nibble_decode::unpack_vbmi(b, packed, out),

@@ -376,7 +376,7 @@ impl Entities {
     }
 
     /// The vehicle the local player rides.
-    pub fn colliders_near(&self, near: &Aabb, feet: f64) -> Vec<Aabb> {
+    pub(crate) fn colliders_near(&self, near: &Aabb, feet: f64) -> Vec<Aabb> {
         let mut out = Vec::new();
         self.colliders_near_into(near, feet, &mut out);
         out

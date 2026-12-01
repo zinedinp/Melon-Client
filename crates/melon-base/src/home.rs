@@ -43,7 +43,7 @@ fn is_melon_package(manifest: &str) -> bool {
 }
 
 /// OS personal data folder for Melon (`%APPDATA%/melon`, XDG, Application Support).
-pub fn platform_data() -> PathBuf {
+pub(crate) fn platform_data() -> PathBuf {
     dirs_data().join("melon")
 }
 
@@ -122,7 +122,7 @@ pub fn minecraft_cache(home: &Path) -> PathBuf {
 }
 
 /// Marker written after a successful prepare of this assets folder.
-pub fn prepared_marker(assets: &Path) -> PathBuf {
+pub(crate) fn prepared_marker(assets: &Path) -> PathBuf {
     assets.join(".melon-prepared")
 }
 

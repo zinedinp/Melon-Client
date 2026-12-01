@@ -130,6 +130,6 @@ pub enum Codec {
 }
 
 /// Whether `kind`'s codec carries data.
-pub fn has_data(kind: Kind) -> bool {
+pub(crate) fn has_data(kind: Kind) -> bool {
     codec(kind) != Codec::None
 }

@@ -402,7 +402,7 @@ pub struct DebugOverlay {
 }
 
 /// The entries the overlay and its options screen both see.
-pub type SharedEntries = std::rc::Rc<std::cell::RefCell<DebugEntries>>;
+pub(crate) type SharedEntries = std::rc::Rc<std::cell::RefCell<DebugEntries>>;
 
 impl DebugOverlay {
     pub fn new(entries: DebugEntries) -> Self {

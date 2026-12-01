@@ -263,7 +263,7 @@ impl RecipeDisplay {
 /// first `entries` cells of a `recipe_w x recipe_h` recipe, row by row, in a
 /// `grid_w x grid_h` grid. A recipe under half the grid wide or high is
 /// centred; the row skip and its index jumps are vanilla's, kept as they are.
-pub fn place_recipe(
+pub(crate) fn place_recipe(
     grid_w: usize,
     grid_h: usize,
     recipe_w: usize,

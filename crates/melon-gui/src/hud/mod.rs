@@ -595,7 +595,12 @@ fn push_experience(
 }
 
 /// `Hud.extractCrosshair`: `blitSprite(RenderPipelines.CROSSHAIR, ...)` in the middle.
-pub fn push_crosshair(draw_list: &mut DrawList, crosshair: GuiSprite, width: f32, height: f32) {
+pub(crate) fn push_crosshair(
+    draw_list: &mut DrawList,
+    crosshair: GuiSprite,
+    width: f32,
+    height: f32,
+) {
     let x = ((width - CROSSHAIR_SIZE) as i32 / 2) as f32;
     let y = ((height - CROSSHAIR_SIZE) as i32 / 2) as f32;
     draw_list.set_blend(BlendMode::Invert);

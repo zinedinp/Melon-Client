@@ -8,7 +8,7 @@ use super::{AudioEngine, SoundInstance};
 use std::sync::Arc;
 
 /// The sound each source's slider plays; none for master, music and voice.
-pub fn preview_event(source: SoundSource) -> Option<&'static str> {
+pub(crate) fn preview_event(source: SoundSource) -> Option<&'static str> {
     Some(match source {
         SoundSource::Records => "block.note_block.guitar",
         SoundSource::Weather => "entity.lightning_bolt.thunder",

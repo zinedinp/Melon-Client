@@ -35,7 +35,7 @@ pub fn joints(skull: SkullType, animation: f32) -> [Option<Joint>; 2] {
 }
 
 /// Moves a head's [`models::skull`] part to `animation`.
-pub fn animate_part(skull: SkullType, part: &mut Part, animation: f32) {
+pub(crate) fn animate_part(skull: SkullType, part: &mut Part, animation: f32) {
     for joint in joints(skull, animation).into_iter().flatten() {
         if let Some(child) = part.children.get_mut(joint.child) {
             child.pose.rotation[joint.axis] = joint.angle;
@@ -44,7 +44,7 @@ pub fn animate_part(skull: SkullType, part: &mut Part, animation: f32) {
 }
 
 /// `SkullModelBase.State.animationPos` of a placed head.
-pub fn placed_animation(ticks: u32, animating: bool, partial: f32) -> f32 {
+pub(crate) fn placed_animation(ticks: u32, animating: bool, partial: f32) -> f32 {
     ticks as f32 + if animating { partial } else { 0.0 }
 }
 

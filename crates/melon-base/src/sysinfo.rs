@@ -220,7 +220,7 @@ mod win {
     }
 
     /// A string value under HKEY_LOCAL_MACHINE.
-    pub fn string(key: &str, value: &str) -> Option<String> {
+    pub(super) fn string(key: &str, value: &str) -> Option<String> {
         let (key, value) = (wide(key), wide(value));
         let mut len = 0u32;
         // SAFETY: the first call only asks for the size; the second fills a buffer of that size.
@@ -257,7 +257,7 @@ mod win {
     }
 
     /// A DWORD value under HKEY_LOCAL_MACHINE.
-    pub fn dword(key: &str, value: &str) -> Option<u32> {
+    pub(super) fn dword(key: &str, value: &str) -> Option<u32> {
         let (key, value) = (wide(key), wide(value));
         let (mut data, mut len) = (0u32, 4u32);
         // SAFETY: `data` holds the 4 bytes a DWORD needs.
@@ -276,7 +276,7 @@ mod win {
     }
 
     /// Installed physical memory in bytes.
-    pub fn total_memory() -> Option<u64> {
+    pub(super) fn total_memory() -> Option<u64> {
         let mut status = MemoryStatusEx {
             length: size_of::<MemoryStatusEx>() as u32,
             memory_load: 0,

@@ -37,7 +37,8 @@ impl<'a> Neighborhood<'a> {
     }
 
     /// The nine chunks, centre at index 4, and an optional unpacked centre section.
-    pub fn with_chunks(
+    #[cfg(test)]
+    pub(crate) fn with_chunks(
         chunks: [Option<&'a Chunk>; 9],
         decoded: Option<(usize, &'a [u16; BLOCKS_PER_SECTION])>,
     ) -> Self {
@@ -52,7 +53,7 @@ impl<'a> Neighborhood<'a> {
     }
 
     /// The centre section unpacked, if [`mesh_section`] decoded it.
-    pub fn decoded_center(&self) -> Option<(usize, &'a [u16; BLOCKS_PER_SECTION])> {
+    pub(crate) fn decoded_center(&self) -> Option<(usize, &'a [u16; BLOCKS_PER_SECTION])> {
         self.flat
     }
 
@@ -128,7 +129,7 @@ pub const GROUP_NORMALS: [[i32; 3]; SLANTED] = [
 ];
 
 /// The group of a quad whose front faces along unit `normal`.
-pub fn facing_group(normal: Vec3) -> usize {
+pub(crate) fn facing_group(normal: Vec3) -> usize {
     GROUP_NORMALS
         .iter()
         .position(|&[x, y, z]| {
@@ -193,7 +194,7 @@ impl TranslucentMesh {
     }
 
     /// Whether it holds compact quads.
-    pub fn is_compact(&self) -> bool {
+    pub(crate) fn is_compact(&self) -> bool {
         !self.quads.is_empty()
     }
 
@@ -215,7 +216,8 @@ impl TranslucentMesh {
     }
 
     /// The quads in drawing order, as [`Self::indices`] puts them.
-    pub fn sorted_quads(&self) -> Vec<[Vertex; 4]> {
+    #[cfg(test)]
+    pub(crate) fn sorted_quads(&self) -> Vec<[Vertex; 4]> {
         let (quads, _) = self.vertices.as_chunks::<4>();
         crate::mesh::quads_of_index_list(&self.indices, self.vertices.len() as u32)
             .into_iter()
@@ -509,7 +511,11 @@ static PLAINS_TINTS: std::sync::OnceLock<TintSettings> = std::sync::OnceLock::ne
 /// (1-2 %, ~512 B a section), a box filter for the biome blend (the sums
 /// are <0.2 %; layers use ~10 of 256 cells). Meshes section `s` of `neighborhood`'s
 /// centre chunk. (AVX512 not tested)
-pub fn mesh_section(neighborhood: &Neighborhood, s: usize, context: &MeshContext) -> SectionMesh {
+pub(crate) fn mesh_section(
+    neighborhood: &Neighborhood,
+    s: usize,
+    context: &MeshContext,
+) -> SectionMesh {
     let empty = || SectionMesh {
         base_y: context.min_y,
         ..SectionMesh::default()
@@ -806,7 +812,7 @@ impl SolidCache {
 
 /// The baked models and fluid sprites from `assets/`, once for every test.
 #[cfg(test)]
-pub fn test_models() -> Option<(&'static std::sync::Arc<BlockModels>, FluidSprites)> {
+pub(crate) fn test_models() -> Option<(&'static std::sync::Arc<BlockModels>, FluidSprites)> {
     use std::sync::{Arc, OnceLock};
     static MODELS: OnceLock<Option<(Arc<BlockModels>, FluidSprites)>> = OnceLock::new();
     MODELS

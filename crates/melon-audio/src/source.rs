@@ -76,7 +76,7 @@ impl SoundSource {
 
     /// The source a sound event belongs to by its name, for sounds the server names without
     /// one.
-    pub fn for_event(event: &str) -> SoundSource {
+    pub(crate) fn for_event(event: &str) -> SoundSource {
         let event = event.strip_prefix("minecraft:").unwrap_or(event);
         let starts = |prefix: &str| event.starts_with(prefix);
         if starts("ui.") {
@@ -122,7 +122,7 @@ impl Volumes {
     }
 
     /// `Options.getFinalSoundSourceVolume`.
-    pub fn final_volume(&self, source: SoundSource) -> f32 {
+    pub(crate) fn final_volume(&self, source: SoundSource) -> f32 {
         let own = self.get(source);
         if source == SoundSource::Master {
             own as f32

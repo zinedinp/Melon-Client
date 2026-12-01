@@ -38,7 +38,7 @@ pub(super) struct BenchRun {
 }
 
 impl BenchRun {
-    pub fn new(options: BenchOptions) -> Self {
+    pub(super) fn new(options: BenchOptions) -> Self {
         Self {
             options,
             recorder: None,
@@ -50,7 +50,7 @@ impl BenchRun {
     }
 
     /// The world was entered: recording starts.
-    pub fn start(&mut self, renderer: &mut Renderer, config: &Config) {
+    pub(super) fn start(&mut self, renderer: &mut Renderer, config: &Config) {
         renderer.count_shading(SHADING_EVERY);
         let device = renderer.device_info();
         // NVML only knows NVIDIA's GPUs.
@@ -94,7 +94,7 @@ impl BenchRun {
     }
 
     /// One frame drawn, `dt_ms` after the last. Whether the run is done.
-    pub fn frame(
+    pub(super) fn frame(
         &mut self,
         world: &InWorld,
         renderer: &Renderer,
@@ -179,7 +179,7 @@ impl BenchRun {
 
     /// Writes the files and prints the summary, and the comparison when there is an earlier
     /// report.
-    pub fn finish(&self) {
+    pub(super) fn finish(&self) {
         let Some(recorder) = &self.recorder else {
             melon_base::warn!("Bench: the world was never entered, nothing measured");
             return;

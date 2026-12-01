@@ -142,7 +142,7 @@ impl ScreenEffects {
 }
 
 /// `Hud.extractVignette`'s colour.
-pub fn vignette_color(v: Vignette) -> [f32; 4] {
+pub(crate) fn vignette_color(v: Vignette) -> [f32; 4] {
     let brightness = v.brightness.clamp(0.0, 1.0);
     if v.border_warning > 0.0 {
         let warning = v.border_warning.clamp(0.0, 1.0);
@@ -162,7 +162,7 @@ fn darkens(color: [f32; 4]) -> bool {
 }
 
 /// `Hud.extractPortalOverlay`'s alpha: rising steeply at the end.
-pub fn portal_alpha(intensity: f32) -> f32 {
+pub(crate) fn portal_alpha(intensity: f32) -> f32 {
     if intensity < 1.0 {
         let squared = intensity * intensity;
         squared * squared * 0.8 + 0.2
@@ -251,7 +251,7 @@ fn nausea_overlay(list: &mut DrawList, texture: TextureId, size: (f32, f32), str
 }
 
 /// Screen-space box of the nausea overlay after vanilla's centre scale.
-pub fn nausea_rect(size: (f32, f32), strength: f32) -> [f32; 4] {
+pub(crate) fn nausea_rect(size: (f32, f32), strength: f32) -> [f32; 4] {
     let scale = 2.0 + (1.0 - 2.0) * strength.clamp(0.0, 1.0);
     let (width, height) = size;
     let cx = width * 0.5;
@@ -265,12 +265,12 @@ pub fn nausea_rect(size: (f32, f32), strength: f32) -> [f32; 4] {
 }
 
 /// `extractDeathBackground`.
-pub fn death_veil(list: &mut DrawList, white: TextureId, size: (f32, f32)) {
+pub(crate) fn death_veil(list: &mut DrawList, white: TextureId, size: (f32, f32)) {
     veil(list, white, size, argb(0x6050_0000), argb(0xA080_3030));
 }
 
 /// A vertical gradient across the whole screen, from `top` to `bottom`
-pub fn veil(
+pub(crate) fn veil(
     list: &mut DrawList,
     white: TextureId,
     size: (f32, f32),

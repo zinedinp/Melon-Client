@@ -173,12 +173,12 @@ impl Chat {
     }
 
     /// Delayed messages waiting, for the `chat.queue` line.
-    pub fn queue_size(&self) -> usize {
+    pub(crate) fn queue_size(&self) -> usize {
         self.delayed.len()
     }
 
     /// `ChatScreen`'s queue line: shows the next delayed message now.
-    pub fn accept_next_delayed(&mut self, font: &Font) {
+    pub(crate) fn accept_next_delayed(&mut self, font: &Font) {
         if let Some(message) = self.delayed.pop_front() {
             self.show(
                 message.content,
@@ -416,17 +416,17 @@ impl Chat {
     }
 
     /// `addRecentChat`.
-    pub fn add_recent(&mut self, message: &str) {
+    pub(crate) fn add_recent(&mut self, message: &str) {
         self.history.add(message);
     }
 
-    pub fn reset_scroll(&mut self) {
+    pub(crate) fn reset_scroll(&mut self) {
         self.scroll = 0;
         self.new_since_scroll = false;
     }
 
     /// `scrollChat`: positive scrolls back in time.
-    pub fn scroll_by(&mut self, lines: i32) {
+    pub(crate) fn scroll_by(&mut self, lines: i32) {
         let max = self.lines.len() as i32 - self.lines_per_page(true) as i32;
         let pos = (self.scroll as i32 + lines).min(max).max(0);
         self.scroll = pos as usize;
@@ -466,7 +466,7 @@ impl Chat {
         (9.0 * (self.settings.line_spacing + 1.0)) as i32 as f32
     }
 
-    pub fn lines_per_page(&self, focused: bool) -> usize {
+    pub(crate) fn lines_per_page(&self, focused: bool) -> usize {
         (self.height(focused) / self.line_height()).max(1.0) as usize
     }
 }

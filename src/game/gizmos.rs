@@ -13,12 +13,12 @@ use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::physics::Aabb;
 
 /// `GizmoStyle.stroke`'s width, in pixels.
-pub const DEFAULT_WIDTH: f32 = 2.5;
+pub(super) const DEFAULT_WIDTH: f32 = 2.5;
 /// How far ahead of the eye a line is cut off (`GizmoFeatureRenderer.buildLines`).
 const NEAR: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Line {
+pub(super) struct Line {
     pub a: DVec3,
     pub b: DVec3,
     /// `ARGB.colorFromFloat`: red, green, blue, alpha.
@@ -29,7 +29,7 @@ pub struct Line {
 
 /// `PointGizmo`: a square `size` pixels wide on screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Point {
+pub(super) struct Point {
     pub at: DVec3,
     pub color: [f32; 4],
     pub size: f32,
@@ -37,14 +37,14 @@ pub struct Point {
 
 /// A filled quad (`GizmoStyle.fill`), its corners in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fill {
+pub(super) struct Fill {
     pub corners: [DVec3; 4],
     pub color: [f32; 4],
 }
 
 /// `TextGizmo`: text turned to the camera, centred on `at`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct WorldText {
+pub(super) struct WorldText {
     pub at: DVec3,
     pub text: String,
     pub color: [f32; 4],
@@ -53,11 +53,11 @@ pub struct WorldText {
 }
 
 /// `TextGizmo.Style.DEFAULT_SCALE`.
-pub const TEXT_SCALE: f32 = 0.32;
+pub(super) const TEXT_SCALE: f32 = 0.32;
 
 /// The lines, faces and text of one frame.
 #[derive(Default)]
-pub struct Gizmos {
+pub(super) struct Gizmos {
     lines: Vec<Line>,
     points: Vec<Point>,
     fills: Vec<Fill>,
@@ -66,19 +66,19 @@ pub struct Gizmos {
 
 impl Gizmos {
     /// Empties it, keeping the room for the next frame's.
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.lines.clear();
         self.points.clear();
         self.fills.clear();
         self.texts.clear();
     }
 
-    pub fn line(&mut self, a: DVec3, b: DVec3, color: [f32; 4], width: f32) {
+    pub(super) fn line(&mut self, a: DVec3, b: DVec3, color: [f32; 4], width: f32) {
         self.lines.push(Line { a, b, color, width });
     }
 
     /// `Gizmos.cuboid`: the twelve edges.
-    pub fn cuboid(&mut self, bounds: &Aabb, color: [f32; 4], width: f32) {
+    pub(super) fn cuboid(&mut self, bounds: &Aabb, color: [f32; 4], width: f32) {
         let (lo, hi) = (bounds.min, bounds.max);
         let corner = |x: bool, y: bool, z: bool| {
             DVec3::new(
@@ -99,14 +99,14 @@ impl Gizmos {
     }
 
     /// `Gizmos.point`: a square `size` pixels wide on screen.
-    pub fn point(&mut self, at: DVec3, color: [f32; 4], size: f32) {
+    pub(super) fn point(&mut self, at: DVec3, color: [f32; 4], size: f32) {
         self.points.push(Point { at, color, size });
     }
 
     /// `ArrowGizmo`: the line and four barbs at 45 degrees back from its
     /// tip, a tenth of its length long (0.1 to 1 block) along it and as far
     /// out.
-    pub fn arrow(&mut self, from: DVec3, to: DVec3, color: [f32; 4], width: f32) {
+    pub(super) fn arrow(&mut self, from: DVec3, to: DVec3, color: [f32; 4], width: f32) {
         self.line(from, to, color, width);
         let Some(dir) = (to - from).as_vec3().try_normalize() else {
             return;
@@ -125,7 +125,7 @@ impl Gizmos {
 
     /// `Gizmos.rect` with a fill: the face of the box `min`..`max` toward
     /// `face`.
-    pub fn face(&mut self, min: DVec3, max: DVec3, face: Direction, color: [f32; 4]) {
+    pub(super) fn face(&mut self, min: DVec3, max: DVec3, face: Direction, color: [f32; 4]) {
         let (lo, hi) = (min, max);
         let corners = match face {
             Direction::Down => [
@@ -169,14 +169,14 @@ impl Gizmos {
     }
 
     /// `Gizmos.cuboid` with a fill: all six faces.
-    pub fn filled_cuboid(&mut self, bounds: &Aabb, color: [f32; 4]) {
+    pub(super) fn filled_cuboid(&mut self, bounds: &Aabb, color: [f32; 4]) {
         for face in Direction::ALL {
             self.face(bounds.min, bounds.max, face, color);
         }
     }
 
     /// `Gizmos.billboardText`.
-    pub fn text(&mut self, at: DVec3, text: impl Into<String>, color: [f32; 4], scale: f32) {
+    pub(super) fn text(&mut self, at: DVec3, text: impl Into<String>, color: [f32; 4], scale: f32) {
         self.texts.push(WorldText {
             at,
             text: text.into(),
@@ -185,24 +185,24 @@ impl Gizmos {
         });
     }
 
-    pub fn extend_fills(&mut self, fills: &[Fill]) {
+    pub(super) fn extend_fills(&mut self, fills: &[Fill]) {
         self.fills.extend_from_slice(fills);
     }
 
-    pub fn extend_lines(&mut self, lines: &[Line]) {
+    pub(super) fn extend_lines(&mut self, lines: &[Line]) {
         self.lines.extend_from_slice(lines);
     }
 
-    pub fn extend_texts(&mut self, texts: &[WorldText]) {
+    pub(super) fn extend_texts(&mut self, texts: &[WorldText]) {
         self.texts.extend_from_slice(texts);
     }
 
-    pub fn take_fills(&mut self) -> Vec<Fill> {
+    pub(super) fn take_fills(&mut self) -> Vec<Fill> {
         std::mem::take(&mut self.fills)
     }
 
     #[cfg(test)]
-    pub fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.lines.len()
     }
 }
@@ -210,7 +210,7 @@ impl Gizmos {
 /// The meshes of the last frame's gizmos: the lines, the filled faces
 /// (blended), and the text, one mesh per font page.
 #[derive(Default)]
-pub struct GizmoMesh {
+pub(super) struct GizmoMesh {
     /// The opaque lines and points, then the see-through ones
     /// (`DrawableGizmoPrimitives`' two groups).
     lines: [Slot<LineSegment>; 2],
@@ -220,7 +220,7 @@ pub struct GizmoMesh {
 
 /// The font and the camera's axes, for [`Gizmos::text`].
 #[derive(Clone, Copy)]
-pub struct TextView<'a> {
+pub(super) struct TextView<'a> {
     pub font: &'a Font,
     pub pages: &'a [TextureId],
     /// The camera's right and up, in the world.
@@ -361,7 +361,7 @@ impl GizmoMesh {
     /// `gizmos` seen from `camera`, looking along `forward`: the lines and
     /// points into `lines`, the rest into `out`. Text needs `text`; without
     /// it, none is drawn.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         gizmos: &Gizmos,
@@ -420,7 +420,7 @@ impl GizmoMesh {
 
     /// Only `gizmos`' opaque lines and points, drawn over everything after
     /// the hand ([`LineStyle::Hud`]).
-    pub fn draw_hud(
+    pub(super) fn draw_hud(
         &mut self,
         renderer: &mut Renderer,
         gizmos: &Gizmos,
@@ -440,7 +440,7 @@ impl GizmoMesh {
         lines.extend(opaque.lines(LineStyle::Hud));
     }
 
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release(&mut self, renderer: &mut Renderer) {
         for slot in &mut self.lines {
             slot.release(renderer);
         }

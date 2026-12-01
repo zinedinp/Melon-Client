@@ -12,28 +12,28 @@ use melon_protocol::component::Component;
 
 /// `Display.DATA_*`: the entity data indices after `Entity`'s 0-7.
 mod index {
-    pub const START_DELTA: u8 = 8;
-    pub const DURATION: u8 = 9;
-    pub const TELEPORT_DURATION: u8 = 10;
-    pub const TRANSLATION: u8 = 11;
-    pub const SCALE: u8 = 12;
-    pub const LEFT_ROTATION: u8 = 13;
-    pub const RIGHT_ROTATION: u8 = 14;
-    pub const BILLBOARD: u8 = 15;
-    pub const BRIGHTNESS: u8 = 16;
-    pub const VIEW_RANGE: u8 = 17;
-    pub const SHADOW_RADIUS: u8 = 18;
-    pub const SHADOW_STRENGTH: u8 = 19;
-    pub const WIDTH: u8 = 20;
-    pub const HEIGHT: u8 = 21;
-    pub const GLOW_COLOR: u8 = 22;
+    pub(super) const START_DELTA: u8 = 8;
+    pub(super) const DURATION: u8 = 9;
+    pub(super) const TELEPORT_DURATION: u8 = 10;
+    pub(super) const TRANSLATION: u8 = 11;
+    pub(super) const SCALE: u8 = 12;
+    pub(super) const LEFT_ROTATION: u8 = 13;
+    pub(super) const RIGHT_ROTATION: u8 = 14;
+    pub(super) const BILLBOARD: u8 = 15;
+    pub(super) const BRIGHTNESS: u8 = 16;
+    pub(super) const VIEW_RANGE: u8 = 17;
+    pub(super) const SHADOW_RADIUS: u8 = 18;
+    pub(super) const SHADOW_STRENGTH: u8 = 19;
+    pub(super) const WIDTH: u8 = 20;
+    pub(super) const HEIGHT: u8 = 21;
+    pub(super) const GLOW_COLOR: u8 = 22;
     /// Block state, item stack or text, by kind.
-    pub const CONTENT: u8 = 23;
+    pub(super) const CONTENT: u8 = 23;
     /// The item's display context, or a text's line width.
-    pub const CONTEXT_OR_LINE_WIDTH: u8 = 24;
-    pub const BACKGROUND: u8 = 25;
-    pub const OPACITY: u8 = 26;
-    pub const FLAGS: u8 = 27;
+    pub(super) const CONTEXT_OR_LINE_WIDTH: u8 = 24;
+    pub(super) const BACKGROUND: u8 = 25;
+    pub(super) const OPACITY: u8 = 26;
+    pub(super) const FLAGS: u8 = 27;
 }
 
 /// `Transformation`: translation, left rotation, scale, right rotation.
@@ -62,7 +62,7 @@ impl Transform {
     }
 
     /// `Transformation.slerp`.
-    pub fn slerp(self, to: Transform, progress: f32) -> Transform {
+    pub(crate) fn slerp(self, to: Transform, progress: f32) -> Transform {
         Transform {
             translation: self.translation.lerp(to.translation, progress),
             left: self.left.slerp(to.left, progress),
@@ -350,7 +350,7 @@ impl DisplayState {
     }
 
     /// The text opacity and background colour at `progress`
-    pub fn style_value(&self, progress: f32) -> (i32, i32) {
+    pub(crate) fn style_value(&self, progress: f32) -> (i32, i32) {
         if progress >= 1.0 {
             return self.style_to;
         }
@@ -431,7 +431,8 @@ fn quat(x: f32, y: f32, z: f32, w: f32) -> Quat {
 }
 
 /// The camera's yaw and pitch in degrees, from where it looks.
-pub fn camera_angles(forward: Vec3) -> (f32, f32) {
+#[cfg(test)]
+pub(crate) fn camera_angles(forward: Vec3) -> (f32, f32) {
     let yaw = (-forward.x).atan2(forward.z).to_degrees();
     let pitch = (-forward.y).clamp(-1.0, 1.0).asin().to_degrees();
     (yaw, pitch)

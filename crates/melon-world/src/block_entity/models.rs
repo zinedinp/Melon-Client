@@ -21,7 +21,7 @@ pub struct ChestModel {
     pub lock: Part,
 }
 
-pub const CHEST_TEXTURE: Vec2 = Vec2::splat(64.0);
+pub(crate) const CHEST_TEXTURE: Vec2 = Vec2::splat(64.0);
 
 /// `createSingleBodyLayer` / `createDoubleBodyLeftLayer` / `...Right...`.
 pub fn chest(half: ChestHalf) -> ChestModel {
@@ -54,7 +54,7 @@ pub struct ShulkerModel {
     pub base: Part,
 }
 
-pub const SHULKER_TEXTURE: Vec2 = Vec2::splat(64.0);
+pub(crate) const SHULKER_TEXTURE: Vec2 = Vec2::splat(64.0);
 
 pub fn shulker_box() -> ShulkerModel {
     ShulkerModel {
@@ -84,7 +84,7 @@ pub struct BannerModel {
     pub flag: Part,
 }
 
-pub const BANNER_TEXTURE: Vec2 = Vec2::splat(64.0);
+pub(crate) const BANNER_TEXTURE: Vec2 = Vec2::splat(64.0);
 
 pub fn banner(standing: bool) -> BannerModel {
     let mut frame = Vec::new();
@@ -171,7 +171,7 @@ impl SkullType {
     ];
 
     /// The model's texture size (`LayerDefinitions`).
-    pub fn texture_size(self) -> Vec2 {
+    pub(crate) fn texture_size(self) -> Vec2 {
         match self {
             SkullType::Skeleton | SkullType::WitherSkeleton | SkullType::Creeper => {
                 Vec2::new(64.0, 32.0)
@@ -249,7 +249,7 @@ fn piglin_head() -> Part {
 }
 
 /// `BellModel`: 32x32, the swinging body with its rim as a child.
-pub const BELL_TEXTURE: Vec2 = Vec2::splat(32.0);
+pub(crate) const BELL_TEXTURE: Vec2 = Vec2::splat(32.0);
 
 pub fn bell() -> Part {
     Part::new(
@@ -263,7 +263,7 @@ pub fn bell() -> Part {
 }
 
 /// `BookModel`: 64x32.
-pub const BOOK_TEXTURE: Vec2 = Vec2::new(64.0, 32.0);
+pub(crate) const BOOK_TEXTURE: Vec2 = Vec2::new(64.0, 32.0);
 
 pub fn book() -> Vec<Part> {
     let page = || vec![Cube::new((24.0, 10.0), (0.0, -4.0, 0.0), (5.0, 8.0, 0.005))];
@@ -306,10 +306,10 @@ pub fn book() -> Vec<Part> {
 }
 
 /// `DecoratedPotRenderer.createBaseLayer` (32x32).
-pub const POT_BASE_TEXTURE: Vec2 = Vec2::splat(32.0);
-pub const POT_SIDE_TEXTURE: Vec2 = Vec2::splat(16.0);
+pub(crate) const POT_BASE_TEXTURE: Vec2 = Vec2::splat(32.0);
+pub(crate) const POT_SIDE_TEXTURE: Vec2 = Vec2::splat(16.0);
 
-pub fn pot_base() -> Vec<Part> {
+pub(crate) fn pot_base() -> Vec<Part> {
     let plane = || vec![Cube::new((-14.0, 13.0), (0.0, 0.0, 0.0), (14.0, 0.0, 14.0))];
     vec![
         Part::new(
@@ -324,7 +324,7 @@ pub fn pot_base() -> Vec<Part> {
     ]
 }
 
-pub fn pot_sides() -> Vec<Part> {
+pub(crate) fn pot_sides() -> Vec<Part> {
     let side = || {
         vec![
             Cube::new((1.0, 0.0), (0.0, 0.0, 0.0), (14.0, 16.0, 0.0))
@@ -352,18 +352,18 @@ pub fn pot_sides() -> Vec<Part> {
 }
 
 /// `ConduitRenderer.createShellLayer`: 32x16.
-pub const CONDUIT_TEXTURE: Vec2 = Vec2::new(32.0, 16.0);
+pub(crate) const CONDUIT_TEXTURE: Vec2 = Vec2::new(32.0, 16.0);
 
-pub fn conduit_shell() -> Part {
+pub(crate) fn conduit_shell() -> Part {
     Part::new(
         Pose::ZERO,
         vec![Cube::new((0.0, 0.0), (-3.0, -3.0, -3.0), (6.0, 6.0, 6.0))],
     )
 }
 
-pub const SHIELD_TEXTURE: Vec2 = Vec2::splat(64.0);
+pub(crate) const SHIELD_TEXTURE: Vec2 = Vec2::splat(64.0);
 
-pub const TRIDENT_TEXTURE: Vec2 = Vec2::splat(32.0);
+pub(crate) const TRIDENT_TEXTURE: Vec2 = Vec2::splat(32.0);
 
 /// `TridentModel.createLayer`.
 pub fn trident() -> [Part; 5] {

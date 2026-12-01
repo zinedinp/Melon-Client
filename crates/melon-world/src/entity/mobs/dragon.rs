@@ -9,14 +9,14 @@ const NECK: usize = 5;
 const TAIL: usize = 12;
 
 pub const TEXTURE: &str = "minecraft:entity/enderdragon/dragon";
-pub const EYES_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_eyes";
-pub const EXPLODING_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_exploding";
+pub(crate) const EYES_TEXTURE: &str = "minecraft:entity/enderdragon/dragon_eyes";
 
 pub fn texture() -> &'static str {
     TEXTURE
 }
 
-pub fn eyes_texture() -> &'static str {
+#[cfg(test)]
+pub(crate) fn eyes_texture() -> &'static str {
     EYES_TEXTURE
 }
 
@@ -320,7 +320,7 @@ fn pose_limbs(
 }
 
 /// `EnderDragonModel.setupAnim` for idle flight.
-pub fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: DragonPose) {
+pub(crate) fn setup_anim(parts: &DragonParts, pose: &mut ModelPose, dragon: DragonPose) {
     let flap = dragon.flap_time * (PI * 2.0);
     pose[parts.jaw].pose.rotation.x = (angle::sin(flap) + 1.0) * 0.2;
     let mut bounce = angle::sin(flap - 1.0) + 1.0;

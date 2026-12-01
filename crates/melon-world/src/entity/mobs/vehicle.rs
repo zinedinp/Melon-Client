@@ -11,10 +11,10 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, Rotation};
 
-pub const MINECART_TEXTURE: &str = "minecraft:entity/minecart/minecart";
+pub(crate) const MINECART_TEXTURE: &str = "minecraft:entity/minecart/minecart";
 
 /// How far a paddle clock moves in a tick while it is in the water.
-pub const PADDLE_STEP: f32 = EIGHTH_PI;
+pub(crate) const PADDLE_STEP: f32 = EIGHTH_PI;
 
 /// `PartPose.offsetAndRotation`.
 fn at(offset: (f32, f32, f32), rotation: (f32, f32, f32)) -> Pose {
@@ -113,7 +113,7 @@ pub fn boat(chest: bool) -> LayerDefinition {
 }
 
 /// `BoatModel.createWaterPatch`.
-pub fn water_patch() -> LayerDefinition {
+pub(crate) fn water_patch() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "water_patch",
@@ -128,7 +128,7 @@ pub fn water_patch() -> LayerDefinition {
 }
 
 /// `RaftModel.createRaftModel` and `createChestRaftModel`.
-pub fn raft(chest: bool) -> LayerDefinition {
+pub(crate) fn raft(chest: bool) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "bottom",
@@ -170,7 +170,7 @@ pub fn minecart() -> LayerDefinition {
 
 /// The texture of a boat type, `entity/boat/<wood>` or `entity/chest_boat/<wood>`, and whether
 /// it has a chest and is a raft.
-pub fn boat_look(resource_name: &str) -> Option<(&'static str, bool, bool)> {
+pub(crate) fn boat_look(resource_name: &str) -> Option<(&'static str, bool, bool)> {
     let chest = resource_name.contains("chest");
     let raft = resource_name.ends_with("raft");
     let wood = resource_name
@@ -248,7 +248,7 @@ impl Paddles {
 }
 
 /// `AbstractBoatModel.setupAnim`.
-pub fn setup_anim(parts: &BoatParts, pose: &mut ModelPose, rowing: Rowing) {
+pub(crate) fn setup_anim(parts: &BoatParts, pose: &mut ModelPose, rowing: Rowing) {
     for (part, time, right) in [
         (parts.left, rowing.left, false),
         (parts.right, rowing.right, true),
@@ -266,7 +266,7 @@ pub fn setup_anim(parts: &BoatParts, pose: &mut ModelPose, rowing: Rowing) {
 
 /// How a hit vehicle shakes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Shake {
+pub(crate) struct Shake {
     pub hurt: f32,
     pub damage: f32,
     pub dir: i32,
@@ -274,7 +274,7 @@ pub struct Shake {
 
 impl Shake {
     /// `Mth.sin(hurt) * hurt * damage / 10 * dir`, degrees about the X axis.
-    pub fn degrees(self) -> f32 {
+    pub(crate) fn degrees(self) -> f32 {
         if self.hurt <= 0.0 {
             return 0.0;
         }
@@ -283,7 +283,7 @@ impl Shake {
 }
 
 /// `AbstractBoatRenderer.submit`.
-pub fn boat_root(position: Vec3, yaw: f32, shake: Shake) -> Mat4 {
+pub(crate) fn boat_root(position: Vec3, yaw: f32, shake: Shake) -> Mat4 {
     Mat4::from_translation(position + Vec3::new(0.0, 0.375, 0.0))
         * Mat4::rot_y_deg(180.0 - yaw)
         * Mat4::rot_x_deg(shake.degrees())
@@ -349,10 +349,10 @@ pub fn minecart_block_matrix(root: Mat4, offset: i32, tnt_swell: Option<f32>) ->
 }
 
 /// `MinecartTNT.handleEntityEvent`: the fuse is lit.
-pub const EVENT_PRIME_TNT: u8 = 10;
+pub(crate) const EVENT_PRIME_TNT: u8 = 10;
 
 /// `AbstractMinecartRenderer.oldRender` and its shake.
-pub fn minecart_root(position: Vec3, yaw: f32, pitch: f32, shake: Shake) -> Mat4 {
+pub(crate) fn minecart_root(position: Vec3, yaw: f32, pitch: f32, shake: Shake) -> Mat4 {
     Mat4::from_translation(position + Vec3::new(0.0, 0.375, 0.0))
         * Mat4::rot_y_deg(180.0 - yaw)
         * Mat4::rot_z_deg(-pitch)

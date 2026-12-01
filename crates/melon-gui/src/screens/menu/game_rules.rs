@@ -47,7 +47,7 @@ enum Row {
     Rule(usize),
 }
 
-pub struct GameRulesScreen {
+pub(crate) struct GameRulesScreen {
     rules: Vec<Rule>,
     /// What the screen edits: the Create World screen's changes, copied.
     work: Changes,
@@ -69,7 +69,7 @@ pub struct GameRulesScreen {
 
 impl GameRulesScreen {
     /// `enabled` are the data packs and experiments on; a rule that needs another is left out.
-    pub fn new(output: Rc<RefCell<Changes>>, enabled: &[String]) -> Self {
+    pub(crate) fn new(output: Rc<RefCell<Changes>>, enabled: &[String]) -> Self {
         let rules: Vec<Rule> = rules::all()
             .into_iter()
             .filter(|rule| {

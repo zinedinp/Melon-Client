@@ -17,7 +17,7 @@ fn round_toward(value: f32, multiple: f32) -> f32 {
     (value / multiple).ceil() * multiple
 }
 
-pub struct TabBar {
+pub(crate) struct TabBar {
     /// Each tab's title key.
     titles: &'static [&'static str],
     selected: usize,
@@ -29,7 +29,7 @@ pub struct TabBar {
 }
 
 impl TabBar {
-    pub fn new(titles: &'static [&'static str]) -> Self {
+    pub(crate) fn new(titles: &'static [&'static str]) -> Self {
         Self {
             titles,
             selected: 0,
@@ -40,17 +40,17 @@ impl TabBar {
         }
     }
 
-    pub fn selected(&self) -> usize {
+    pub(crate) fn selected(&self) -> usize {
         self.selected
     }
 
     /// `MenuTabBar.arrangeElements`.
-    pub fn resize(&mut self, width: f32) {
+    pub(crate) fn resize(&mut self, width: f32) {
         self.resize_at(0.0, 0.0, width);
     }
 
     /// A row of tabs in a column: `y` is the top, `x` the column's left edge.
-    pub fn resize_at(&mut self, x: f32, y: f32, width: f32) {
+    pub(crate) fn resize_at(&mut self, x: f32, y: f32, width: f32) {
         self.y = y;
         let tabs_w = (width.min(MAX_W) - MARGIN).max(0.0).trunc();
         let n = self.titles.len().max(1) as f32;
@@ -67,25 +67,25 @@ impl TabBar {
         (i >= 0.0 && i < self.titles.len() as f32).then_some(i as usize)
     }
 
-    pub fn on_mouse_move(&mut self, x: f32, y: f32) {
+    pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.hovered = self.tab_at(x, y);
     }
 
-    pub fn hovered(&self) -> bool {
+    pub(crate) fn hovered(&self) -> bool {
         self.hovered.is_some()
     }
 
     /// A click: `Some(tab)` when it hit one, whether or not it changed.
-    pub fn on_click(&mut self, x: f32, y: f32) -> Option<usize> {
+    pub(crate) fn on_click(&mut self, x: f32, y: f32) -> Option<usize> {
         self.tab_at(x, y)
     }
 
-    pub fn select(&mut self, tab: usize) {
+    pub(crate) fn select(&mut self, tab: usize) {
         self.selected = tab.min(self.titles.len().saturating_sub(1));
     }
 
     /// `MenuTabBar.extractWidgetRenderState`.
-    pub fn draw(&self, ui: &mut Ui) {
+    pub(crate) fn draw(&self, ui: &mut Ui) {
         let separator_y = self.y + HEIGHT - 2.0;
         let right = self.x + self.tab_w * self.titles.len() as f32;
         let separator = ui.assets.header_separator;

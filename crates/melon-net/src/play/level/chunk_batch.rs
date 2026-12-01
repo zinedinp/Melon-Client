@@ -29,12 +29,12 @@ impl Default for ChunkBatchSizeCalculator {
 
 impl ChunkBatchSizeCalculator {
     /// `ClientboundChunkBatchStartPacket` arrived.
-    pub fn on_batch_start(&mut self) {
+    pub(crate) fn on_batch_start(&mut self) {
         self.batch_start = Instant::now();
     }
 
     /// `ClientboundChunkBatchFinishedPacket` arrived, closing a batch of `batch_size` chunks.
-    pub fn on_batch_finished(&mut self, batch_size: i32) {
+    pub(crate) fn on_batch_finished(&mut self, batch_size: i32) {
         let nanos = self.batch_start.elapsed().as_nanos() as f64;
         self.add_sample(nanos, batch_size);
     }
@@ -57,7 +57,7 @@ impl ChunkBatchSizeCalculator {
     }
 
     /// What `ServerboundChunkBatchReceivedPacket` reports.
-    pub fn desired_chunks_per_tick(&self) -> f32 {
+    pub(crate) fn desired_chunks_per_tick(&self) -> f32 {
         (BUDGET_NANOS_PER_TICK / self.aggregated_nanos_per_chunk) as f32
     }
 }

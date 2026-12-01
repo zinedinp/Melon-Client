@@ -18,7 +18,7 @@ const DUMP: usize = 2048;
 const PACKETS: &str = include_str!("packets.json");
 
 /// The clientbound play packet `id` is called.
-pub fn packet_name(id: i32) -> Option<&'static str> {
+pub(crate) fn packet_name(id: i32) -> Option<&'static str> {
     names_for("clientbound").get(&id).map(String::as_str)
 }
 
@@ -65,7 +65,7 @@ struct Capture {
 
 /// What a connection reports, and what it has seen so far.
 #[derive(Default)]
-pub struct PacketDebug {
+pub(crate) struct PacketDebug {
     capture: Option<Capture>,
     on: bool,
     unresolved: bool,
@@ -84,7 +84,7 @@ struct Seen {
 
 impl PacketDebug {
     /// From `MELON_PACKET_DEBUG`.
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let mut debug = match std::env::var("MELON_PACKET_DEBUG") {
             Ok(value) => Self::parse(&value),
             Err(_) => Self::default(),
@@ -117,7 +117,7 @@ impl PacketDebug {
     }
 
     /// A packet came in, before anything decodes it.
-    pub fn received(&mut self, pid: i32, body: &[u8]) {
+    pub(crate) fn received(&mut self, pid: i32, body: &[u8]) {
         if melon_core::probe::enabled() {
             melon_core::probe::count("packet.seen", label(pid));
             melon_core::probe::trace_packet(packet_name(pid).unwrap_or("(unknown)"));
@@ -139,7 +139,7 @@ impl PacketDebug {
     }
 
     /// No decoder resolved the packet (`error`: or the decoder failed).
-    pub fn unresolved(&mut self, pid: i32, body: &[u8], error: Option<String>) {
+    pub(crate) fn unresolved(&mut self, pid: i32, body: &[u8], error: Option<String>) {
         if melon_core::probe::enabled() {
             let category = if error.is_some() {
                 "decode.error"
@@ -183,7 +183,7 @@ impl PacketDebug {
     }
 
     /// The counts of what went unresolved.
-    pub fn summary(&self) {
+    pub(crate) fn summary(&self) {
         if self.seen.is_empty() {
             return;
         }

@@ -139,7 +139,7 @@ pub struct SpriteAnimation {
 }
 
 /// The frames of a texture, if it is animated.
-pub fn load_frames(assets_root: &Path, texture_id: &str) -> Option<Frames> {
+pub(crate) fn load_frames(assets_root: &Path, texture_id: &str) -> Option<Frames> {
     let (png, meta) = melon_assets::assets::texture_with_meta(assets_root, texture_id)?;
     frames_of(
         &melon_assets::assets::decode_png(&png)?,
@@ -148,7 +148,7 @@ pub fn load_frames(assets_root: &Path, texture_id: &str) -> Option<Frames> {
 }
 
 /// `strip` cut into the frames its `animation` section describes, if there are any.
-pub fn frames_of(strip: &RgbaImage, animation: &Value) -> Option<Frames> {
+pub(crate) fn frames_of(strip: &RgbaImage, animation: &Value) -> Option<Frames> {
     let (width, height) = frame_size(animation, strip.width(), strip.height());
     let per_row = (strip.width() / width).max(1);
     let count = per_row * (strip.height() / height);

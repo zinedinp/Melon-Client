@@ -128,7 +128,7 @@ impl Control {
 }
 
 /// The scrolled list of options, without the title and Done.
-pub struct OptionsList<O: OptionEntry> {
+pub(crate) struct OptionsList<O: OptionEntry> {
     sections: &'static [Section<O>],
     /// Each section header's text top, `None` for sections without one.
     header_y: Vec<Option<f32>>,
@@ -146,7 +146,7 @@ pub struct OptionsList<O: OptionEntry> {
 }
 
 impl<O: OptionEntry> OptionsList<O> {
-    pub fn new(sections: &'static [Section<O>], config: &Config) -> Self {
+    pub(crate) fn new(sections: &'static [Section<O>], config: &Config) -> Self {
         let options = sections
             .iter()
             .flat_map(|section| section.options.iter().copied())
@@ -195,7 +195,7 @@ impl<O: OptionEntry> OptionsList<O> {
     }
 
     /// The list fills the band from `top` to `bottom`.
-    pub fn set_bounds(&mut self, top: f32, bottom: f32, width: f32) {
+    pub(crate) fn set_bounds(&mut self, top: f32, bottom: f32, width: f32) {
         self.top = top;
         self.bottom = bottom;
         self.width = width;
@@ -232,7 +232,7 @@ impl<O: OptionEntry> OptionsList<O> {
         y >= self.top && y < self.bottom
     }
 
-    pub fn on_mouse_move(&mut self, x: f32, y: f32) {
+    pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.mouse = (x, y);
         let in_list = self.in_list(y);
         for (option, control) in &mut self.options {
@@ -250,7 +250,7 @@ impl<O: OptionEntry> OptionsList<O> {
     }
 
     /// Whether a slider was let go, which clicks.
-    pub fn on_mouse_up(&mut self) -> bool {
+    pub(crate) fn on_mouse_up(&mut self) -> bool {
         let mut released = false;
         for (_, control) in &mut self.options {
             if let Control::Slider(s) = control {
@@ -260,13 +260,13 @@ impl<O: OptionEntry> OptionsList<O> {
         released
     }
 
-    pub fn on_scroll(&mut self, delta: f32) {
+    pub(crate) fn on_scroll(&mut self, delta: f32) {
         self.scroll = (self.scroll - delta * SCROLL_RATE).clamp(0.0, self.max_scroll());
         self.layout();
     }
 
     /// A click on an option.
-    pub fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
+    pub(crate) fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
         if !self.in_list(y) {
             return ScreenAction::None;
         }
@@ -296,12 +296,12 @@ impl<O: OptionEntry> OptionsList<O> {
     }
 
     /// The changes made since the last call, as one action.
-    pub fn take_changes(&mut self) -> ScreenAction {
+    pub(crate) fn take_changes(&mut self) -> ScreenAction {
         ScreenAction::change_config(std::mem::take(&mut self.pending))
     }
 
     /// The options changed: sliders follow.
-    pub fn refresh_config(&mut self, config: &Config) {
+    pub(crate) fn refresh_config(&mut self, config: &Config) {
         for (option, control) in &mut self.options {
             if let (Control::Slider(s), Some((_, step))) = (control, option.slider(config)) {
                 s.set_step(step);
@@ -309,11 +309,11 @@ impl<O: OptionEntry> OptionsList<O> {
         }
     }
 
-    pub fn cursor(&self) -> Option<CursorKind> {
+    pub(crate) fn cursor(&self) -> Option<CursorKind> {
         self.options.iter().find_map(|(_, c)| c.widget().cursor())
     }
 
-    pub fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
+    pub(crate) fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         let config = ctx.config;
         ui.list_background(self.top, self.bottom);
         ui.clip(Rect::new(0.0, self.top, ui.width, self.bottom - self.top));
@@ -349,7 +349,7 @@ impl<O: OptionEntry> OptionsList<O> {
 }
 
 /// `OptionsSubScreen`: a title over an [`OptionsList`], and Done.
-pub struct OptionsSubScreen<O: OptionEntry> {
+pub(crate) struct OptionsSubScreen<O: OptionEntry> {
     title: &'static str,
     list: OptionsList<O>,
     done: Button,
@@ -359,7 +359,11 @@ impl<O: OptionEntry> OptionsSubScreen<O> {
     /// `OptionsSubScreen`'s header is just the title; its footer just Done.
     const LAYOUT: HeaderFooter = HeaderFooter::DEFAULT;
 
-    pub fn new(title: &'static str, sections: &'static [Section<O>], ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(
+        title: &'static str,
+        sections: &'static [Section<O>],
+        ctx: &ScreenContext,
+    ) -> Self {
         Self {
             title,
             list: OptionsList::new(sections, ctx.config),

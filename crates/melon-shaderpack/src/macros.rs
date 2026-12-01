@@ -35,11 +35,11 @@ pub const RENDER_STAGES: [&str; 24] = [
 /// `IRIS_VERSION`: the first version the documented macros and buffers
 /// are all from (1.8.0). Features newer than it are behind their own
 /// `IRIS_FEATURE_*` flags.
-pub const IRIS_VERSION: i64 = 1_08_00;
+pub(crate) const IRIS_VERSION: i64 = 1_08_00;
 
 /// The GL and GLSL version packs are told (`MC_GL_VERSION`,
 /// `MC_GLSL_VERSION`): what the translation accepts.
-pub const GL_VERSION: i64 = 460;
+pub(crate) const GL_VERSION: i64 = 460;
 
 /// The macros of fixed value (`""`: defined, no value), from OptiFine's
 /// `shaders.txt` "Standard Macros" and the Iris documentation's macro

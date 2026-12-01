@@ -527,7 +527,7 @@ fn dripstone(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &
 }
 
 /// `PointedDripstoneBlock.spawnDripParticle` (level event 1504).
-pub fn dripstone_drip(world: &World, state: u16, pos: IVec3) -> Option<Spawn> {
+pub(crate) fn dripstone_drip(world: &World, state: u16, pos: IVec3) -> Option<Spawn> {
     if block_name(state) != "pointed_dripstone" || !hangs(state) {
         return None;
     }

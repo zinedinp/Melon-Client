@@ -12,8 +12,8 @@ const RIBCAGE_X_ROT_OFFSET: f32 = 0.065;
 const TAIL_X_ROT_OFFSET: f32 = 0.265;
 
 pub const TEXTURE: &str = "minecraft:entity/wither/wither";
-pub const INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_invulnerable";
-pub const ARMOR_TEXTURE: &str = "minecraft:entity/wither/wither_armor";
+pub(crate) const INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_invulnerable";
+pub(crate) const ARMOR_TEXTURE: &str = "minecraft:entity/wither/wither_armor";
 
 /// `WitherBossRenderer.getTextureLocation`.
 pub fn texture(invulnerable_ticks: f32) -> &'static str {
@@ -36,11 +36,11 @@ pub fn scale(invulnerable_ticks: i32, partial: f32) -> f32 {
 }
 
 /// `WitherBoss.isPowered`: at half health or less it wears its armor.
-pub fn powered(health: f32, max_health: f32) -> bool {
+pub(crate) fn powered(health: f32, max_health: f32) -> bool {
     health <= max_health / 2.0
 }
 
-pub fn armor_texture() -> &'static str {
+pub(crate) fn armor_texture() -> &'static str {
     ARMOR_TEXTURE
 }
 
@@ -90,7 +90,7 @@ pub fn layer() -> LayerDefinition {
 }
 
 /// `WITHER_ARMOR`: `createBodyLayer(INNER_ARMOR_DEFORMATION)` of 0.5.
-pub fn armor_layer() -> LayerDefinition {
+pub(crate) fn armor_layer() -> LayerDefinition {
     body_layer(0.5)
 }
 
@@ -122,7 +122,7 @@ impl WitherParts {
 }
 
 /// `WitherBossModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &WitherParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

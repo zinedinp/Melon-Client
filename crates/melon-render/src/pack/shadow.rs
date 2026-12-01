@@ -36,7 +36,7 @@ pub(crate) struct ShadowMaps {
 }
 
 impl ShadowMaps {
-    pub fn new(
+    pub(crate) fn new(
         device: &Device,
         side: u32,
         depth_format: vk::Format,
@@ -77,11 +77,11 @@ impl ShadowMaps {
     }
 
     /// Buffer `n`'s image, if made.
-    pub fn color(&self, n: u32) -> Option<&(BufferFormat, Half)> {
+    pub(crate) fn color(&self, n: u32) -> Option<&(BufferFormat, Half)> {
         self.colors.get(n as usize)?.as_ref()
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         for depth in self.depths {
             depth.retire(device);
         }
@@ -109,7 +109,7 @@ pub(crate) struct ShadowCamera {
 
 impl ShadowCamera {
     /// For an eye at `eye` and the sun at `sun_angle` (radians, 0 at noon).
-    pub fn new(settings: &Settings, eye: DVec3, sun_angle: f32) -> Self {
+    pub(crate) fn new(settings: &Settings, eye: DVec3, sun_angle: f32) -> Self {
         // The format's `sunAngle`: 0 at sunrise, below 0.5 by day.
         let day = (sun_angle / TAU + 0.25).rem_euclid(1.0) < 0.5;
         let light = if day { sun_angle } else { sun_angle + PI };
@@ -146,7 +146,7 @@ impl ShadowCamera {
 
     /// Its view volume for culling: player space to Vulkan's clip space
     /// (depth `0..1`), as [`melon_world::culling::frustum::Frustum`] takes it.
-    pub fn culling(&self) -> Mat4 {
+    pub(crate) fn culling(&self) -> Mat4 {
         let depth = Mat4::from_cols_array(&[
             1.0, 0.0, 0.0, 0.0, //
             0.0, 1.0, 0.0, 0.0, //

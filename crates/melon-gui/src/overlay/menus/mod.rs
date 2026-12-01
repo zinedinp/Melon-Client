@@ -43,14 +43,14 @@ impl Frame {
     }
 
     /// Whether the mouse is in the `w` x `h` rectangle at `(x, y)` of the panel.
-    pub fn hovers(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+    pub(crate) fn hovers(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
         let (mx, my) = self.local();
         mx >= x && my >= y && mx < x + w && my < y + h
     }
 }
 
 /// What a screen draws with.
-pub struct MenuDraw<'m, 'a> {
+pub(crate) struct MenuDraw<'m, 'a> {
     pub ui: &'m mut OverlayDraw<'a>,
     pub sprites: &'a MenuSprites,
     pub menu: &'a OpenContainer,
@@ -59,7 +59,7 @@ pub struct MenuDraw<'m, 'a> {
 
 impl MenuDraw<'_, '_> {
     /// `sprite` at `(x, y)` of the panel, `w` x `h`.
-    pub fn sprite(&mut self, sprite: &GuiSprite, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn sprite(&mut self, sprite: &GuiSprite, x: f32, y: f32, w: f32, h: f32) {
         sprite.draw(
             self.ui.draw_list,
             self.frame.left + x,
@@ -70,7 +70,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// The part of `sprite` (`sprite_size` big) from `tex` on, `w` x `h`
-    pub fn sprite_part(
+    pub(crate) fn sprite_part(
         &mut self,
         sprite: &GuiSprite,
         sprite_size: [f32; 2],
@@ -92,7 +92,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// Styled label, default `color` (`0xAARRGGBB`) for runs without their own.
-    pub fn styled(&mut self, text: &crate::text::StyledText, x: f32, y: f32, color: u32) {
+    pub(crate) fn styled(&mut self, text: &crate::text::StyledText, x: f32, y: f32, color: u32) {
         let rgb = [
             ((color >> 16) & 0xFF) as f32 / 255.0,
             ((color >> 8) & 0xFF) as f32 / 255.0,
@@ -110,12 +110,12 @@ impl MenuDraw<'_, '_> {
     }
 
     /// [`crate::text::width`] of styled text.
-    pub fn styled_width(&self, text: &crate::text::StyledText) -> f32 {
+    pub(crate) fn styled_width(&self, text: &crate::text::StyledText) -> f32 {
         crate::text::width(self.ui.painter.font, text)
     }
 
     /// A flat grey label like the container screens' (`text(..., false)`).
-    pub fn text(&mut self, text: &str, x: f32, y: f32, color: u32) {
+    pub(crate) fn text(&mut self, text: &str, x: f32, y: f32, color: u32) {
         self.ui.painter.font.push_text_flat(
             self.ui.draw_list,
             self.ui.painter.font_textures,
@@ -127,7 +127,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// [`Self::text`] with the drop shadow (`text(..., true)`).
-    pub fn text_shadowed(&mut self, text: &str, x: f32, y: f32, color: u32) {
+    pub(crate) fn text_shadowed(&mut self, text: &str, x: f32, y: f32, color: u32) {
         self.ui.painter.font.push_text(
             self.ui.draw_list,
             self.ui.painter.font_textures,
@@ -139,12 +139,12 @@ impl MenuDraw<'_, '_> {
     }
 
     /// The width `text` takes.
-    pub fn text_width(&self, text: &str) -> f32 {
+    pub(crate) fn text_width(&self, text: &str) -> f32 {
         self.ui.painter.font.text_width(text)
     }
 
     /// A rectangle of the panel filled with `color` (`0xAARRGGBB`).
-    pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
+    pub(crate) fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
         self.ui.draw_list.push_fill(
             self.ui.painter.white,
             self.frame.left + x,
@@ -156,14 +156,14 @@ impl MenuDraw<'_, '_> {
     }
 
     /// A tooltip of styled `lines` at the mouse.
-    pub fn tooltip_styled(&mut self, lines: &[crate::text::StyledText]) {
+    pub(crate) fn tooltip_styled(&mut self, lines: &[crate::text::StyledText]) {
         self.ui
             .painter
             .tooltip_lines(self.ui.draw_list, lines, self.frame.cursor, self.ui.size);
     }
 
     /// A tooltip of plain `lines` at the mouse.
-    pub fn tooltip(&mut self, lines: &[String]) {
+    pub(crate) fn tooltip(&mut self, lines: &[String]) {
         let lines: Vec<_> = lines
             .iter()
             .map(|line| crate::text::StyledText::plain(line))
@@ -174,7 +174,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// `stack`'s icon alone at `(x, y)` of the panel (`fakeItem`).
-    pub fn icon(&mut self, stack: &ItemStack, x: f32, y: f32) {
+    pub(crate) fn icon(&mut self, stack: &ItemStack, x: f32, y: f32) {
         self.ui.painter.stack_with_count(
             self.ui.draw_list,
             stack,
@@ -185,7 +185,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// An item count over the slot at `(x, y)` of the panel.
-    pub fn count(&mut self, count: u8, x: f32, y: f32, always: bool) {
+    pub(crate) fn count(&mut self, count: u8, x: f32, y: f32, always: bool) {
         if count == 1 && !always {
             return;
         }
@@ -202,7 +202,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// `stack` at `(x, y)` of the panel.
-    pub fn item(&mut self, stack: &ItemStack, x: f32, y: f32) {
+    pub(crate) fn item(&mut self, stack: &ItemStack, x: f32, y: f32) {
         self.ui.painter.stack(
             self.ui.draw_list,
             stack,
@@ -212,7 +212,7 @@ impl MenuDraw<'_, '_> {
     }
 
     /// A tooltip of `stack` at the mouse.
-    pub fn item_tooltip(&mut self, stack: &ItemStack) {
+    pub(crate) fn item_tooltip(&mut self, stack: &ItemStack) {
         let lines = crate::hud::item_slot::tooltip_lines(self.ui.lang, stack);
         self.ui
             .painter
@@ -221,7 +221,7 @@ impl MenuDraw<'_, '_> {
 }
 
 /// The rest of one menu's screen.
-pub trait MenuScreen {
+pub(crate) trait MenuScreen {
     /// After the panel, under the slots: bars, buttons, lists.
     fn background(&mut self, _draw: &mut MenuDraw) {}
 
@@ -281,7 +281,7 @@ pub trait MenuScreen {
 }
 
 /// The screen of a menu, if it has more than slots.
-pub fn screen_for(kind: ContainerKind) -> Option<Box<dyn MenuScreen>> {
+pub(crate) fn screen_for(kind: ContainerKind) -> Option<Box<dyn MenuScreen>> {
     match kind {
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
             Some(Box::new(furnace::FurnaceScreen::new(kind)))
@@ -304,7 +304,7 @@ pub fn screen_for(kind: ContainerKind) -> Option<Box<dyn MenuScreen>> {
 }
 
 /// The Standard Galactic Alphabet.
-pub struct Galactic {
+pub(crate) struct Galactic {
     pub font: Font,
     pub pages: Vec<TextureId>,
 }

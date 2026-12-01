@@ -85,7 +85,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
 }
 
 /// `ClientboundChunksBiomesPacket` (`/fillbiome`).
-pub fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32, ChunkBiomes)>> {
+pub(crate) fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32, ChunkBiomes)>> {
     let mut r = Reader::new(body);
     let count = r.var_int()?;
     if !(0..=65_536).contains(&count) {
@@ -111,7 +111,7 @@ pub fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32, Chunk
 }
 
 /// `ClientboundLightUpdatePacketData`.
-pub fn decode_light(r: &mut Reader) -> Result<LightUpdate> {
+pub(crate) fn decode_light(r: &mut Reader) -> Result<LightUpdate> {
     Ok(LightUpdate {
         sky_mask: read_bit_set(r)?,
         block_mask: read_bit_set(r)?,
@@ -187,7 +187,7 @@ fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], H
 }
 
 /// The profile in a skull block entity's tag.
-pub fn head_of_tag(tag: &pumpkin_nbt::tag::NbtTag) -> Option<HeadProfile> {
+pub(crate) fn head_of_tag(tag: &pumpkin_nbt::tag::NbtTag) -> Option<HeadProfile> {
     let pumpkin_nbt::tag::NbtTag::Compound(compound) = tag else {
         return None;
     };

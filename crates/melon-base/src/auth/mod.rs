@@ -165,7 +165,7 @@ fn finish_alt_login(
 
 /// The account with a working token: kept when the service accepts it, else refreshed and
 /// saved.
-pub fn refresh_alt(account: &AltAccount, game_dir: &Path) -> anyhow::Result<AltAccount> {
+pub(crate) fn refresh_alt(account: &AltAccount, game_dir: &Path) -> anyhow::Result<AltAccount> {
     let (provider, access, client) = (
         &account.provider,
         &account.access_token,
@@ -255,7 +255,7 @@ fn restore_session(client_id: Option<&str>, game_dir: &Path) -> anyhow::Result<S
 }
 
 /// Melon's Azure Application (client) ID.
-pub const PUBLIC_CLIENT_ID: &str = "061962da-2e9c-4d36-af8d-0b00b8828580";
+pub(crate) const PUBLIC_CLIENT_ID: &str = "061962da-2e9c-4d36-af8d-0b00b8828580";
 
 /// Azure public-client ID for Melon's own app registration.
 pub fn microsoft_client_id(home: &Path) -> Option<String> {

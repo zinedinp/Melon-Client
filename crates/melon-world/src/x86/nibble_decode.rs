@@ -12,11 +12,15 @@ use melon_core::math::x86::bytes::{Avx2Bytes, Sse2Bytes, Ssse3Bytes, VbmiBytes};
 
 /// The x86_64 baseline needs no `target_feature`; out of line as the others.
 #[inline(never)]
-pub fn unpack_sse2(b: Sse2Bytes, packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION]) {
+pub(crate) fn unpack_sse2(
+    b: Sse2Bytes,
+    packed: &[u8; LIGHT_NIBBLES],
+    out: &mut [u8; BLOCKS_PER_SECTION],
+) {
     unpack_with(b, packed, out)
 }
 
-pub fn unpack_ssse3(
+pub(crate) fn unpack_ssse3(
     b: Ssse3Bytes,
     packed: &[u8; LIGHT_NIBBLES],
     out: &mut [u8; BLOCKS_PER_SECTION],
@@ -35,7 +39,11 @@ miraculix::ssse3_fn! {
     }
 }
 
-pub fn unpack_avx2(b: Avx2Bytes, packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION]) {
+pub(crate) fn unpack_avx2(
+    b: Avx2Bytes,
+    packed: &[u8; LIGHT_NIBBLES],
+    out: &mut [u8; BLOCKS_PER_SECTION],
+) {
     unpack_avx2_body(b.proof(), b, packed, out);
 }
 
@@ -50,7 +58,11 @@ miraculix::avx2_fn! {
     }
 }
 
-pub fn unpack_vbmi(b: VbmiBytes, packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION]) {
+pub(crate) fn unpack_vbmi(
+    b: VbmiBytes,
+    packed: &[u8; LIGHT_NIBBLES],
+    out: &mut [u8; BLOCKS_PER_SECTION],
+) {
     unpack_vbmi_body(b.proof(), b, packed, out);
 }
 

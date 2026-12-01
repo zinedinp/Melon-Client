@@ -21,7 +21,7 @@ use melon_settings::options::{
 pub use super::hdr_status::HdrStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HdrOption {
+pub(crate) enum HdrOption {
     Output,
     Mode,
     Depth,
@@ -392,7 +392,7 @@ fn output_key(output: Output) -> &'static str {
 }
 
 /// The HDR screen.
-pub fn hdr_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<HdrOption> {
+pub(crate) fn hdr_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<HdrOption> {
     OptionsSubScreen::new("melon.options.hdr.title", &SECTIONS, ctx)
 }
 
@@ -403,7 +403,7 @@ enum InfoButton {
 }
 
 /// What the display, OS, compositor and Vulkan say, with a re-query.
-pub struct HdrInfoScreen {
+pub(crate) struct HdrInfoScreen {
     widgets: WidgetSet<InfoButton>,
     layout: HeaderFooter,
     width: f32,

@@ -157,7 +157,7 @@ impl WorldBorder {
     }
 
     /// `getDistanceToBorder`: to the nearest side, negative outside.
-    pub fn distance_to(&self, x: f64, z: f64) -> f64 {
+    pub(crate) fn distance_to(&self, x: f64, z: f64) -> f64 {
         let (min_x, min_z, max_x, max_z) = self.bounds();
         (x - min_x).min(max_x - x).min((z - min_z).min(max_z - z))
     }

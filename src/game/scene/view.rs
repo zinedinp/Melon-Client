@@ -34,7 +34,7 @@ pub(in crate::game) struct FrameView {
 
 impl FrameView {
     /// What the entity layer's draws read of the frame.
-    pub fn entity_frame(&self) -> EntityFrame<'_> {
+    pub(crate) fn entity_frame(&self) -> EntityFrame<'_> {
         let look = self.camera.look();
         EntityFrame {
             camera: self.camera.position,

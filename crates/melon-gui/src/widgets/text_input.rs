@@ -8,7 +8,7 @@ use crate::text::font::{Font, Glyphs};
 use melon_base::gfx::quad::{BlendMode, DrawList};
 
 /// `TextCursorUtils.isCursorVisible`.
-pub fn cursor_visible(since: Instant) -> bool {
+pub(crate) fn cursor_visible(since: Instant) -> bool {
     (since.elapsed().as_millis() / 300).is_multiple_of(2)
 }
 
@@ -50,7 +50,7 @@ pub struct TextInput {
 
 impl TextInput {
     /// No length limit.
-    pub const UNLIMITED: usize = usize::MAX;
+    pub(crate) const UNLIMITED: usize = usize::MAX;
 
     pub fn new(max_len: usize) -> Self {
         Self {
@@ -112,7 +112,7 @@ impl TextInput {
     }
 
     /// `EditBox.setMaxLength`: the text is cut to fit.
-    pub fn set_max_len(&mut self, max_len: usize) {
+    pub(crate) fn set_max_len(&mut self, max_len: usize) {
         self.max_len = max_len;
         if self.chars.len() > max_len {
             self.chars.truncate(max_len);
@@ -122,7 +122,7 @@ impl TextInput {
     }
 
     /// Replaces the text, cursor at the end. Cut to the maximum length.
-    pub fn set_value(&mut self, value: &str) {
+    pub(crate) fn set_value(&mut self, value: &str) {
         self.chars = value.chars().take(self.max_len).collect();
         self.cursor = self.chars.len();
         self.highlight = self.cursor;
@@ -137,7 +137,7 @@ impl TextInput {
     }
 
     /// The first character shown (see [`Self::window`]).
-    pub fn display_start(&self) -> usize {
+    pub(crate) fn display_start(&self) -> usize {
         self.display_start.get()
     }
 
@@ -171,7 +171,7 @@ impl TextInput {
     }
 
     /// `TextCursorUtils`.
-    pub fn draw_cursor(
+    pub(crate) fn draw_cursor(
         &self,
         draw_list: &mut DrawList,
         glyphs: Glyphs<'_>,
@@ -219,7 +219,8 @@ impl TextInput {
     }
 
     /// The text being composed (empty when none).
-    pub fn preedit(&self) -> &str {
+    #[cfg(test)]
+    pub(crate) fn preedit(&self) -> &str {
         &self.preedit
     }
 
@@ -243,7 +244,7 @@ impl TextInput {
     }
 
     /// `GuiGraphicsExtractor.textHighlight` over the selected part of the text.
-    pub fn draw_selection(
+    pub(crate) fn draw_selection(
         &self,
         draw_list: &mut DrawList,
         glyphs: Glyphs<'_>,
@@ -274,7 +275,7 @@ impl TextInput {
     }
 
     /// `EditBox.findClickedPositionInText`: the character a click `x`
-    pub fn position_at(&self, x: f32) -> usize {
+    pub(crate) fn position_at(&self, x: f32) -> usize {
         let mut at = self.display_start.get();
         let mut used = 0.0;
         for &w in self.advances.borrow().iter() {
@@ -315,20 +316,16 @@ impl TextInput {
     }
 
     /// The text left of the cursor.
-    pub fn before_cursor(&self) -> String {
+    pub(crate) fn before_cursor(&self) -> String {
         self.slice(0, self.cursor)
     }
 
-    pub fn blink_start(&self) -> Instant {
-        self.blink_start
-    }
-
-    pub fn cursor_visible(&self) -> bool {
+    pub(crate) fn cursor_visible(&self) -> bool {
         cursor_visible(self.blink_start)
     }
 
     /// Restarts the blink, so the cursor shows right after a key or focus.
-    pub fn restart_blink(&mut self) {
+    pub(crate) fn restart_blink(&mut self) {
         self.blink_start = Instant::now();
     }
 

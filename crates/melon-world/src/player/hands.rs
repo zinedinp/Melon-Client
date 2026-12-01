@@ -159,7 +159,7 @@ pub struct ItemUse {
 
 impl ItemUse {
     /// `Consumable.shouldEmitParticlesAndSounds`.
-    pub fn consume_effect_due(&self, remaining: i32) -> bool {
+    pub(crate) fn consume_effect_due(&self, remaining: i32) -> bool {
         if !matches!(self.animation, UseAnimation::Eat | UseAnimation::Drink) {
             return false;
         }

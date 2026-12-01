@@ -12,7 +12,7 @@ const UNIT_STEPS: u32 = 100;
 
 /// One option of the list, in vanilla's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChatOption {
+pub(crate) enum ChatOption {
     Visibility,
     Colors,
     Links,
@@ -246,6 +246,6 @@ impl OptionEntry for ChatOption {
 }
 
 /// `ChatOptionsScreen`.
-pub fn chat_options_screen(ctx: &ScreenContext) -> OptionsSubScreen<ChatOption> {
+pub(crate) fn chat_options_screen(ctx: &ScreenContext) -> OptionsSubScreen<ChatOption> {
     OptionsSubScreen::new("options.chat.title", &SECTIONS, ctx)
 }

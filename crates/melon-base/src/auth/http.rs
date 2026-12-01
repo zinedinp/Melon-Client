@@ -9,7 +9,7 @@ use ureq::{Body, RequestBuilder};
 /// No request waits longer: a dead network must not hold the launcher.
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
-pub fn post(url: &str) -> RequestBuilder<WithBody> {
+pub(super) fn post(url: &str) -> RequestBuilder<WithBody> {
     ureq::post(url)
         .config()
         .http_status_as_error(false)
@@ -17,7 +17,7 @@ pub fn post(url: &str) -> RequestBuilder<WithBody> {
         .build()
 }
 
-pub fn get(url: &str) -> RequestBuilder<WithoutBody> {
+pub(super) fn get(url: &str) -> RequestBuilder<WithoutBody> {
     ureq::get(url)
         .config()
         .http_status_as_error(false)
@@ -26,7 +26,7 @@ pub fn get(url: &str) -> RequestBuilder<WithoutBody> {
 }
 
 /// A sent request's response, if it arrived with a success status; else an error naming `what`.
-pub fn check(
+pub(super) fn check(
     what: &str,
     sent: Result<Response<Body>, ureq::Error>,
 ) -> anyhow::Result<Response<Body>> {
@@ -38,7 +38,7 @@ pub fn check(
 }
 
 /// [`check`], then the response's JSON.
-pub fn json<T: DeserializeOwned>(
+pub(super) fn json<T: DeserializeOwned>(
     what: &str,
     sent: Result<Response<Body>, ureq::Error>,
 ) -> anyhow::Result<T> {
@@ -49,7 +49,7 @@ pub fn json<T: DeserializeOwned>(
 }
 
 /// An error status with its body.
-pub fn error(what: &str, response: &mut Response<Body>) -> anyhow::Error {
+pub(super) fn error(what: &str, response: &mut Response<Body>) -> anyhow::Error {
     let status = response.status();
     let text = response
         .body_mut()

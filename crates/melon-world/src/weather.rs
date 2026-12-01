@@ -197,7 +197,7 @@ pub fn columns(query: WeatherQuery<'_>) -> Vec<Column> {
 }
 
 /// `x * x * 3121 + x * 45238971 ^ z * z * 418711 + z * 13761` as Java ints.
-pub fn column_seed(x: i32, z: i32) -> i64 {
+pub(crate) fn column_seed(x: i32, z: i32) -> i64 {
     let left = x
         .wrapping_mul(x)
         .wrapping_mul(3121)

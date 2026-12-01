@@ -108,8 +108,6 @@ impl std::hash::Hasher for ChunkHasher {
 pub type ChunkHash = std::hash::BuildHasherDefault<ChunkHasher>;
 /// A map keyed by chunk `(x, z)`.
 pub type ChunkMap<V> = std::collections::HashMap<(i32, i32), V, ChunkHash>;
-/// A set of chunk `(x, z)`.
-pub type ChunkSet = std::collections::HashSet<(i32, i32), ChunkHash>;
 /// A map keyed by section `(x, y, z)`, `y` counted from the world's bottom.
 pub type SectionMap<V> = std::collections::HashMap<(i32, i32, i32), V, ChunkHash>;
 /// A set of sections `(x, y, z)`.

@@ -42,7 +42,10 @@ impl Model {
     }
 
     /// [`Self::resolve`], each `models/<id>.json` read through `load`.
-    pub fn resolve_with(id: &str, load: &dyn Fn(&str) -> Option<Arc<Value>>) -> Option<Self> {
+    pub(crate) fn resolve_with(
+        id: &str,
+        load: &dyn Fn(&str) -> Option<Arc<Value>>,
+    ) -> Option<Self> {
         let mut model = Self {
             textures: HashMap::new(),
             elements: Vec::new(),
@@ -189,7 +192,7 @@ impl<'a> TextureCache<'a> {
     }
 
     /// Whether `id` holds an image given by [`Self::insert`].
-    pub fn is_inserted(&self, id: &str) -> bool {
+    pub(crate) fn is_inserted(&self, id: &str) -> bool {
         self.inserted.contains(id)
     }
 
@@ -275,7 +278,7 @@ pub struct Quad {
 }
 
 /// The faces of one model element (`BlockElement`), in model space (0-16).
-pub fn element_quads(element: &Value) -> Vec<Quad> {
+pub(crate) fn element_quads(element: &Value) -> Vec<Quad> {
     let (Some(from), Some(to)) = (vec3(&element["from"]), vec3(&element["to"])) else {
         return Vec::new();
     };
@@ -324,7 +327,7 @@ pub fn element_quads(element: &Value) -> Vec<Quad> {
 }
 
 /// `BlockElementRotation`.
-pub fn element_rotation(rotation: &Value) -> impl Fn(Vec3) -> Vec3 {
+pub(crate) fn element_rotation(rotation: &Value) -> impl Fn(Vec3) -> Vec3 {
     let origin = vec3(&rotation["origin"]).unwrap_or(Vec3::splat(8.0));
     let angle = rotation["angle"].as_f64().unwrap_or(0.0) as f32;
     let axis = rotation["axis"].as_str().unwrap_or("y").to_owned();
@@ -350,7 +353,7 @@ pub fn element_rotation(rotation: &Value) -> impl Fn(Vec3) -> Vec3 {
 
 /// A face's corners (texture top-left, bottom-left, bottom-right, top-right as seen from
 /// outside), its normal and its default UV.
-pub fn face_geometry(name: &str, f: Vec3, t: Vec3) -> Option<([Vec3; 4], Vec3, [f32; 4])> {
+pub(crate) fn face_geometry(name: &str, f: Vec3, t: Vec3) -> Option<([Vec3; 4], Vec3, [f32; 4])> {
     let v = Vec3::new;
     Some(match name {
         "down" => (

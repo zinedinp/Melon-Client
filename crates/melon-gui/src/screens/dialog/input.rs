@@ -56,7 +56,7 @@ impl TextBox {
 
 /// `TextInputHandler`: an `EditBox` or a `MultiLineEditBox`, under its label
 /// when that is visible (`CommonLayouts.labeledElement`).
-pub struct TextField {
+pub(crate) struct TextField {
     label: Option<StyledText>,
     field: TextBox,
     rect: Rect,
@@ -221,7 +221,7 @@ impl Element for TextField {
 }
 
 /// `BooleanHandler`: a checkbox.
-pub struct BooleanBox {
+pub(crate) struct BooleanBox {
     checkbox: Checkbox,
     on_true: String,
     on_false: String,
@@ -306,7 +306,7 @@ impl Element for BooleanBox {
 
 /// `SingleOptionHandler`: a `CycleButton` through the options, showing
 /// "Label: Value" or just the value.
-pub struct OptionCycle {
+pub(crate) struct OptionCycle {
     button: Button,
     ids: Vec<String>,
     /// The options' names, then the button's text for each.
@@ -417,7 +417,7 @@ impl Element for OptionCycle {
 const SLIDER_STEPS: u32 = 10_000;
 
 /// `NumberRangeHandler.SliderImpl`: a slider labelled with its value.
-pub struct RangeSlider {
+pub(crate) struct RangeSlider {
     slider: Slider,
     input: NumberRangeInput,
 }

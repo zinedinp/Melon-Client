@@ -27,4 +27,4 @@ pub mod source;
 /// `MC_VERSION` for 26.3. The documented encoding (`1.21.0` → `12100`)
 /// has no rule for year versions; Melon takes major·10000 + minor·100 +
 /// patch, above every 1.x value as packs compare it.
-pub const MC_VERSION: i64 = 26_03_00;
+pub(crate) const MC_VERSION: i64 = 26_03_00;

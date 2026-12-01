@@ -28,7 +28,7 @@ struct Kept {
 
 /// The leads drawn last frame, by the leashed entity's id.
 #[derive(Default)]
-pub struct LeadMeshes {
+pub(super) struct LeadMeshes {
     by_entity: HashMap<i32, Kept, ChunkHash>,
 }
 
@@ -78,7 +78,7 @@ impl LeadMeshes {
     }
 
     /// Frees the leads not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.by_entity.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep && let Some(mesh) = kept.mesh.take() {
@@ -88,7 +88,7 @@ impl LeadMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for kept in self.by_entity.drain().map(|(_, k)| k) {
             if let Some(mesh) = kept.mesh {
                 renderer.free_mesh(mesh);

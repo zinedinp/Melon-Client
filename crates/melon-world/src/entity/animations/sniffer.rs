@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static BABY_TRANSFORM: AnimationDefinition = AnimationDefinition {
+pub(crate) static BABY_TRANSFORM: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.0,
     looping: false,
     bones: &[
@@ -21,7 +21,7 @@ pub static BABY_TRANSFORM: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_SNIFFSNIFF: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_SNIFFSNIFF: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 8.0,
     looping: true,
     bones: &[
@@ -42,7 +42,7 @@ pub static SNIFFER_SNIFFSNIFF: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_LONGSNIFF: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_LONGSNIFF: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.0,
     looping: false,
     bones: &[
@@ -69,7 +69,7 @@ pub static SNIFFER_LONGSNIFF: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: true,
     bones: &[
@@ -233,7 +233,7 @@ pub static SNIFFER_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_SNIFF_SEARCH: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_SNIFF_SEARCH: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: true,
     bones: &[
@@ -419,7 +419,7 @@ pub static SNIFFER_SNIFF_SEARCH: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_DIG: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_DIG: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 8.0,
     looping: false,
     bones: &[
@@ -601,7 +601,7 @@ pub static SNIFFER_DIG: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_STAND_UP: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_STAND_UP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: false,
     bones: &[
@@ -716,7 +716,7 @@ pub static SNIFFER_STAND_UP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_BABY_FALL: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_BABY_FALL: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.0,
     looping: false,
     bones: &[
@@ -882,7 +882,7 @@ pub static SNIFFER_BABY_FALL: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SNIFFER_HAPPY: AnimationDefinition = AnimationDefinition {
+pub(crate) static SNIFFER_HAPPY: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: true,
     bones: &[

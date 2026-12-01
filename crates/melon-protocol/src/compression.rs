@@ -7,7 +7,7 @@ use flate2::write::ZlibEncoder;
 use std::io::{Read, Write};
 
 /// `CompressionDecoder.MAXIMUM_UNCOMPRESSED_LENGTH`.
-pub const MAXIMUM_UNCOMPRESSED_LENGTH: i32 = 8_388_608;
+pub(crate) const MAXIMUM_UNCOMPRESSED_LENGTH: i32 = 8_388_608;
 
 /// Inflates zlib `src` into exactly `uncompressed_len` bytes.
 pub fn inflate(src: &[u8], uncompressed_len: i32) -> Result<Vec<u8>> {

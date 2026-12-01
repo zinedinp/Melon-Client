@@ -8,7 +8,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `AdultWolfModel.createBodyLayer(NONE)` at 64x32.
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     adult_grown(0.0)
 }
 
@@ -170,7 +170,7 @@ impl Default for WolfPose {
 }
 
 /// `Wolf.getTailAngle`.
-pub fn tail_angle(angry: bool, tame: bool, health: f32) -> f32 {
+pub(crate) fn tail_angle(angry: bool, tame: bool, health: f32) -> f32 {
     if angry {
         1.539_380_4
     } else if tame {
@@ -184,7 +184,7 @@ pub fn tail_angle(angry: bool, tame: bool, health: f32) -> f32 {
 const TAME_MAX_HEALTH: f32 = 40.0;
 
 /// `WolfModel.setupAnim` (the water shake aside).
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &WolfParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

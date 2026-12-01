@@ -12,7 +12,7 @@ fn mix(t: f32, from: f32, to: f32) -> f32 {
 }
 
 /// `AdultFelineModel.createBodyMesh(g)` at 64x32.
-pub fn adult(g: f32) -> LayerDefinition {
+pub(crate) fn adult(g: f32) -> LayerDefinition {
     let tail_g = -0.02;
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
@@ -55,7 +55,7 @@ pub fn baby() -> LayerDefinition {
 }
 
 /// [`baby`] with every box `g` pixels fuller (the cat's collar).
-pub fn baby_grown(g: f32) -> LayerDefinition {
+pub(crate) fn baby_grown(g: f32) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "head",
@@ -134,7 +134,7 @@ pub struct FelinePose {
 }
 
 /// `AdultFelineModel.setupAnim` and `BabyFelineModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &FelineParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
@@ -310,14 +310,14 @@ fn lie_baby(parts: &FelineParts, pose: &mut ModelPose, cat: &FelinePose) {
 
 /// `Cat.getLieDownAmount` and friends.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Amounts {
+pub(crate) struct Amounts {
     pub lie_down: f32,
     pub lie_down_tail: f32,
     pub relax_one: f32,
 }
 
 impl Amounts {
-    pub fn step(&mut self, lying: bool, relaxing: bool) {
+    pub(crate) fn step(&mut self, lying: bool, relaxing: bool) {
         if lying {
             self.lie_down = (self.lie_down + 0.15).min(1.0);
             self.lie_down_tail = (self.lie_down_tail + 0.08).min(1.0);
@@ -333,7 +333,7 @@ impl Amounts {
     }
 
     /// Between `before` and `self` at `partial`.
-    pub fn lerp(before: Self, now: Self, partial: f32) -> Self {
+    pub(crate) fn lerp(before: Self, now: Self, partial: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * partial;
         Self {
             lie_down: mix(before.lie_down, now.lie_down),

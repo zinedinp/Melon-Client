@@ -27,7 +27,7 @@ struct Overlay {
 }
 
 #[derive(Default)]
-pub struct BlockCracks {
+pub(super) struct BlockCracks {
     /// By breaker's entity id.
     cracks: FxHashMap<i32, Crack>,
     overlays: Vec<Overlay>,
@@ -35,7 +35,7 @@ pub struct BlockCracks {
 
 impl BlockCracks {
     /// `destroyBlockProgress`.
-    pub fn set(&mut self, breaker: i32, pos: [i32; 3], stage: i32, tick: u64) {
+    pub(super) fn set(&mut self, breaker: i32, pos: [i32; 3], stage: i32, tick: u64) {
         match u8::try_from(stage).ok().filter(|stage| *stage < 10) {
             Some(stage) => {
                 self.cracks.insert(
@@ -54,13 +54,13 @@ impl BlockCracks {
     }
 
     /// Drops cracks nobody has updated in a long while.
-    pub fn tick(&mut self, tick: u64) {
+    pub(super) fn tick(&mut self, tick: u64) {
         self.cracks
             .retain(|_, crack| tick.saturating_sub(crack.updated) <= EXPIRY_TICKS);
     }
 
     /// Forgets everything, for a new level.
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         self.cracks.clear();
         for overlay in self.overlays.drain(..) {
             renderer.free_mesh(overlay.mesh);
@@ -68,7 +68,7 @@ impl BlockCracks {
     }
 
     /// The overlays to draw.
-    pub fn draws(
+    pub(super) fn draws(
         &mut self,
         renderer: &mut Renderer,
         level: &Level,

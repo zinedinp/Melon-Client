@@ -113,7 +113,7 @@ mod imp {
     }
 
     /// Keeps `secret` under `account`. `false` if the Credential Manager refused it.
-    pub fn store(account: &str, secret: &str) -> bool {
+    pub(crate) fn store(account: &str, secret: &str) -> bool {
         let parts: Vec<&[u8]> = secret
             .as_bytes()
             .chunks(CRED_MAX_CREDENTIAL_BLOB_SIZE as usize)
@@ -136,7 +136,7 @@ mod imp {
         true
     }
 
-    pub fn load(account: &str) -> Option<String> {
+    pub(crate) fn load(account: &str) -> Option<String> {
         let mut bytes = read(account, 0)?;
         for part in 1..MAX_PARTS {
             match read(account, part) {
@@ -147,7 +147,7 @@ mod imp {
         String::from_utf8(bytes).ok().filter(|s| !s.is_empty())
     }
 
-    pub fn delete(account: &str) {
+    pub(crate) fn delete(account: &str) {
         for part in 0..MAX_PARTS {
             if !remove(account, part) {
                 break;
@@ -192,7 +192,7 @@ mod imp {
     pub fn delete(_account: &str) {}
 }
 
-pub use imp::{delete, load, store};
+pub(super) use imp::{delete, load, store};
 
 #[cfg(all(test, windows))]
 mod tests {

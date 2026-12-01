@@ -6,7 +6,7 @@ use pumpkin_data::block_properties::COLLISION_SHAPES;
 use pumpkin_data::{Block, BlockStateId};
 
 /// `BlockBehaviour.useShapeForLightOcclusion` and its overrides.
-pub fn uses_shape(state: u16) -> bool {
+pub(super) fn uses_shape(state: u16) -> bool {
     let Some(id) = BlockStateId::new(state) else {
         return false;
     };
@@ -110,7 +110,7 @@ fn covers(rects: &[[f64; 4]]) -> bool {
 
 /// `LightEngine.shapeOccludes`: whether light going from `from` to `to` by
 /// `step` (one of the six unit steps) is stopped by their faces between.
-pub fn occludes(from: u16, to: u16, step: [i32; 3]) -> bool {
+pub(super) fn occludes(from: u16, to: u16, step: [i32; 3]) -> bool {
     if !uses_shape(from) && !uses_shape(to) {
         return false;
     }

@@ -56,7 +56,7 @@ pub(crate) enum DrawKind {
 }
 
 impl DrawKind {
-    pub const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Terrain,
         Self::TerrainMulti,
         Self::Blocks,
@@ -68,7 +68,7 @@ impl DrawKind {
         Self::Weather,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Terrain => "terrain",
             Self::TerrainMulti => "terrain_multi",
@@ -83,7 +83,7 @@ impl DrawKind {
     }
 
     /// Whether its vertices come as `WorldVertex` attributes.
-    pub fn vertex_input(self) -> bool {
+    pub(crate) fn vertex_input(self) -> bool {
         !matches!(
             self,
             Self::Terrain | Self::TerrainMulti | Self::Compact | Self::Particles | Self::Weather
@@ -119,7 +119,7 @@ pub(crate) const FRAME_BLOCK_SIZE: usize = std::mem::size_of::<FrameBlock>();
 const _: () = assert!(FRAME_BLOCK_SIZE == 5 * 64 + 32 + 4 * 256 + 16);
 
 impl FrameBlock {
-    pub fn new(
+    pub(crate) fn new(
         (world, pack): (Mat4, Mat4),
         (hand_world, hand_pack): (Mat4, Mat4),
         fog_color: [f32; 4],
@@ -139,7 +139,7 @@ impl FrameBlock {
         }
     }
 
-    pub fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let floats = self
             .inverse_projection
             .iter()

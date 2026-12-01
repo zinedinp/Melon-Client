@@ -108,7 +108,7 @@ impl Section {
 
     /// [`Section::index`] for any block coordinates, taking their low four bits.
     #[inline]
-    pub const fn index_of_block(x: i32, y: i32, z: i32) -> usize {
+    pub(crate) const fn index_of_block(x: i32, y: i32, z: i32) -> usize {
         Self::index((x & 15) as usize, (y & 15) as usize, (z & 15) as usize)
     }
 
@@ -266,7 +266,7 @@ impl Section {
     }
 
     /// Whether some state `wanted` accepts may be in the section.
-    pub fn may_hold(&self, wanted: impl Fn(u16) -> bool) -> bool {
+    pub(crate) fn may_hold(&self, wanted: impl Fn(u16) -> bool) -> bool {
         match &self.store {
             Store::Uniform(id) => wanted(*id),
             Store::Packed(packed) => packed.palette.iter().any(|&id| wanted(id)),

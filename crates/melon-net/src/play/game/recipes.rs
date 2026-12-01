@@ -31,7 +31,6 @@ pub enum RecipeEvent {
     },
 }
 
-pub const FLAG_NOTIFICATION: u8 = 1;
 pub const FLAG_HIGHLIGHT: u8 = 2;
 
 /// Deepest nesting of slot displays read (a malformed packet's recursion).
@@ -80,7 +79,7 @@ pub fn decode(pid: i32, r: &mut Reader) -> Result<Option<RecipeEvent>> {
 }
 
 /// `ByteBufCodecs.holderSet(ITEM)`.
-pub fn item_set(r: &mut Reader<'_>) -> Result<ItemSet> {
+pub(crate) fn item_set(r: &mut Reader<'_>) -> Result<ItemSet> {
     let n = r.var_int()?;
     if n == 0 {
         return Ok(ItemSet::Tag(r.string()?));
@@ -95,7 +94,7 @@ pub fn item_set(r: &mut Reader<'_>) -> Result<ItemSet> {
     Ok(ItemSet::Items(items))
 }
 
-pub fn slot_display(r: &mut Reader<'_>) -> Result<SlotDisplay> {
+pub(crate) fn slot_display(r: &mut Reader<'_>) -> Result<SlotDisplay> {
     slot_display_at(r, 0)
 }
 
@@ -154,7 +153,7 @@ fn slot_display_at(r: &mut Reader<'_>, depth: u32) -> Result<SlotDisplay> {
     })
 }
 
-pub fn recipe_display(r: &mut Reader<'_>) -> Result<RecipeDisplay> {
+pub(crate) fn recipe_display(r: &mut Reader<'_>) -> Result<RecipeDisplay> {
     Ok(match r.var_int()? {
         0 => {
             let ingredients = slot_displays(r)?;
@@ -216,7 +215,7 @@ fn slot_displays(r: &mut Reader<'_>) -> Result<Vec<SlotDisplay>> {
 }
 
 /// `RecipeDisplayEntry.STREAM_CODEC`.
-pub fn recipe_entry(r: &mut Reader<'_>) -> Result<Entry> {
+pub(crate) fn recipe_entry(r: &mut Reader<'_>) -> Result<Entry> {
     let id = RecipeId(r.var_int()?);
     let display = recipe_display(r)?;
     let group = match r.var_int()? {

@@ -7,9 +7,9 @@ use crate::mesh::WorldVertex;
 use melon_core::cycle::Cycle;
 
 /// `CloudRenderer.CELL_SIZE_IN_BLOCKS`.
-pub const CELL_SIZE: f32 = 12.0;
+pub(crate) const CELL_SIZE: f32 = 12.0;
 /// `CloudRenderer` extruded height.
-pub const CELL_HEIGHT: f32 = 4.0;
+pub(crate) const CELL_HEIGHT: f32 = 4.0;
 /// `CloudRenderer.TICKS_PER_CELL`.
 const TICKS_PER_CELL: i64 = 400;
 /// `CloudRenderer.BLOCKS_PER_SECOND` as the 0.03 blocks/tick factor.

@@ -8,10 +8,10 @@ use melon_assets::assets::shaders::{self, Interface, Stage};
 
 /// Where the pipeline's three descriptor sets are.
 pub const SAMPLER_SET: u32 = 0;
-pub const GUI_SET: u32 = 1;
-pub const BLOCK_SET: u32 = 2;
+pub(crate) const GUI_SET: u32 = 1;
+pub(crate) const BLOCK_SET: u32 = 2;
 /// `SamplerInfo` is the first block of its set.
-pub const SAMPLER_INFO_BINDING: u32 = 0;
+pub(crate) const SAMPLER_INFO_BINDING: u32 = 0;
 
 /// The SPIR-V of a pass's two shaders.
 pub struct Compiled {
@@ -24,7 +24,7 @@ pub struct Compiled {
 /// # Errors
 ///
 /// The shader doesn't compile or doesn't fit `interface`.
-pub fn compile_spirv(
+pub(crate) fn compile_spirv(
     assets_root: &Path,
     name: &str,
     stage: Stage,

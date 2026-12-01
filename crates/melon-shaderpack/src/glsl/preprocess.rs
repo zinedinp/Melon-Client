@@ -49,7 +49,7 @@ impl Defines {
         self.0.remove(name);
     }
 
-    pub fn is_defined(&self, name: &str) -> bool {
+    pub(crate) fn is_defined(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
 
@@ -79,7 +79,7 @@ pub struct Output {
 pub type Read<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// Preprocesses `file` (a name below the pack root) with `defines` set.
-pub fn preprocess(
+pub(crate) fn preprocess(
     file: &str,
     source: &str,
     defines: &Defines,
@@ -90,7 +90,7 @@ pub fn preprocess(
 
 /// Only the conditionals and definitions, the text left unexpanded: for
 /// properties files, whose values name options the macros would replace.
-pub fn preprocess_conditions(
+pub(crate) fn preprocess_conditions(
     file: &str,
     source: &str,
     defines: &Defines,
@@ -128,7 +128,7 @@ fn run(
 }
 
 /// `#include "name"` from `file`: `/x` is below `shaders/`, others beside `file`.
-pub fn resolve_include(file: &str, name: &str) -> String {
+pub(crate) fn resolve_include(file: &str, name: &str) -> String {
     if let Some(rooted) = name.strip_prefix('/') {
         return format!("shaders/{rooted}");
     }

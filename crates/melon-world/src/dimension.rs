@@ -5,7 +5,7 @@ use melon_core::math::argb;
 use serde_json::Value;
 
 /// Blocks along Y in a chunk section.
-pub const SECTION_HEIGHT: i32 = 16;
+pub(crate) const SECTION_HEIGHT: i32 = 16;
 
 /// Where a level's blocks are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +47,7 @@ impl Height {
     }
 
     /// World Y above the column's top light section.
-    pub const fn light_max_y(self) -> i32 {
+    pub(crate) const fn light_max_y(self) -> i32 {
         self.max_y() + SECTION_HEIGHT
     }
 }

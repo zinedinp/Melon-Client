@@ -34,16 +34,9 @@ impl PropertySet {
     }
 }
 
-/// Names of the sets vanilla defines (`RecipePropertySet`).
-pub const SMITHING_BASE: &str = "minecraft:smithing_base";
-pub const SMITHING_TEMPLATE: &str = "minecraft:smithing_template";
-pub const SMITHING_ADDITION: &str = "minecraft:smithing_addition";
 pub const FURNACE_INPUT: &str = "minecraft:furnace_input";
-pub const BLAST_FURNACE_INPUT: &str = "minecraft:blast_furnace_input";
-pub const SMOKER_INPUT: &str = "minecraft:smoker_input";
-pub const CAMPFIRE_INPUT: &str = "minecraft:campfire_input";
-pub const BREWING_INPUT: &str = "minecraft:brewing_input";
-pub const BREWING_REAGENT: &str = "minecraft:brewing_reagent";
+#[cfg(test)]
+pub(crate) const SMOKER_INPUT: &str = "minecraft:smoker_input";
 
 /// One stonecutter option: for inputs in `input`, show `display`.
 #[derive(Clone, Debug, PartialEq)]

@@ -27,11 +27,11 @@ const STAGING_KEPT: usize = 4 << 20;
 /// The smallest staging buffer.
 const STAGING_MIN: usize = 1 << 20;
 /// Quads one indexed draw can reach with `u16` indices.
-pub const QUADS_PER_DRAW: u32 = 1 << 14;
+pub(crate) const QUADS_PER_DRAW: u32 = 1 << 14;
 
 /// What an arena's elements are.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     /// Vertices, read as vertex input.
     Vertices,
     /// Terrain quads, read by the shader as a storage buffer.
@@ -45,7 +45,7 @@ pub enum Kind {
 /// Where one mesh sits. Small, since gathering the terrain's draws reads
 /// one per draw from all over the slot table.
 #[derive(Clone, Copy)]
-pub struct Slot {
+pub(crate) struct Slot {
     block: u32,
     /// First element in the block.
     offset: u32,
@@ -55,12 +55,12 @@ pub struct Slot {
 
 impl Slot {
     /// The block the mesh is in and its first element there.
-    pub fn place(self) -> (u32, u32) {
+    pub(crate) fn place(self) -> (u32, u32) {
         (self.block, self.offset)
     }
 }
 
-pub struct MeshArena<T: Pod> {
+pub(crate) struct MeshArena<T: Pod> {
     device: majestix_vk::Device,
     /// How blocks are bound.
     usage: vk::BufferUsageFlags,
@@ -87,7 +87,7 @@ impl<T: Pod> MeshArena<T> {
     /// # Errors
     ///
     /// Out of memory (the quad index buffer).
-    pub fn new(
+    pub(crate) fn new(
         device: &majestix_vk::Device,
         queue: &majestix_vk::Queue,
         frames: &majestix_vk::Frames,
@@ -141,13 +141,13 @@ impl<T: Pod> MeshArena<T> {
     /// # Panics
     ///
     /// For an arena made without one.
-    pub fn index_buffer(&self) -> Buffer {
+    pub(crate) fn index_buffer(&self) -> Buffer {
         self.index.expect("an arena with quad indices")
     }
 
     /// The mesh's slot; `None` for a free id or an empty mesh, which has
     /// nothing to draw and no block.
-    pub fn slot(&self, id: usize) -> Option<Slot> {
+    pub(crate) fn slot(&self, id: usize) -> Option<Slot> {
         self.slots
             .get(id)
             .copied()
@@ -156,12 +156,12 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Every block's buffer.
-    pub fn handles(&self) -> impl Iterator<Item = majestix_vk::Buffer> + '_ {
+    pub(crate) fn handles(&self) -> impl Iterator<Item = majestix_vk::Buffer> + '_ {
         self.blocks.iter().flatten().map(Arena::buffer)
     }
 
     /// The buffer a slot is in and its first element there.
-    pub fn location(&self, slot: Slot) -> (Buffer, u32) {
+    pub(crate) fn location(&self, slot: Slot) -> (Buffer, u32) {
         let block = self.blocks[slot.block as usize]
             .as_ref()
             .expect("a live mesh's block is kept");
@@ -169,7 +169,7 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Block `block`'s buffer, while it lives.
-    pub fn block_buffer(&self, block: u32) -> Option<Buffer> {
+    pub(crate) fn block_buffer(&self, block: u32) -> Option<Buffer> {
         self.blocks
             .get(block as usize)
             .and_then(Option::as_ref)
@@ -192,7 +192,7 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Total and used bytes of the blocks, for F3.
-    pub fn usage(&self) -> (u64, u64) {
+    pub(crate) fn usage(&self) -> (u64, u64) {
         let (total, free) = self
             .blocks
             .iter()
@@ -213,7 +213,7 @@ impl<T: Pod> MeshArena<T> {
     /// # Errors
     ///
     /// Out of memory for a new block, or more elements than a `u32` counts.
-    pub fn upload(&mut self, elements: &[T]) -> anyhow::Result<usize> {
+    pub(crate) fn upload(&mut self, elements: &[T]) -> anyhow::Result<usize> {
         let count = u32::try_from(elements.len())?;
         let slot = if count == 0 {
             Slot {
@@ -272,7 +272,7 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Frees a mesh; its space is reused once no frame in flight can draw it.
-    pub fn free(&mut self, id: usize) {
+    pub(crate) fn free(&mut self, id: usize) {
         if let Some(slot) = self.slots.get_mut(id).and_then(Option::take) {
             self.free_ids.push(id);
             if slot.count > 0

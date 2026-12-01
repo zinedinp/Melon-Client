@@ -15,7 +15,7 @@
 use rustc_hash::FxHashSet;
 
 /// The version Melon compiles at.
-pub const TARGET: u32 = 450;
+pub(crate) const TARGET: u32 = 450;
 
 /// What one version changed.
 pub struct Tier {
@@ -225,14 +225,14 @@ pub const TIERS: [Tier; 12] = [
 ];
 
 /// An extension older code enables to use words of a later version.
-pub struct Extension {
+pub(crate) struct Extension {
     pub name: &'static str,
     pub keywords: &'static [&'static str],
 }
 
 /// From the extensions' "Add to section 3.6 Keywords".
 #[rustfmt::skip]
-pub const EXTENSIONS: [Extension; 1] = [Extension {
+pub(crate) const EXTENSIONS: [Extension; 1] = [Extension {
     // `EXT_gpu_shader4.txt`: the keywords, `unsigned` out of the reserved
     // ones, the vector and sampler types.
     name: "GL_EXT_gpu_shader4",
@@ -250,7 +250,7 @@ pub const EXTENSIONS: [Extension; 1] = [Extension {
 /// (`GL_KHR_vulkan_glsl.txt`, "Add the following keywords to section 3.6"):
 /// the separate texture and sampler types, the subpass inputs.
 #[rustfmt::skip]
-pub const VULKAN: Extension = Extension {
+pub(crate) const VULKAN: Extension = Extension {
     name: "GL_KHR_vulkan_glsl",
     keywords: &[
         "texture1D", "texture2D", "texture3D", "textureCube", "texture1DArray",
@@ -275,7 +275,7 @@ fn tiers(version: u32) -> impl Iterator<Item = &'static Tier> {
 }
 
 /// The keywords of `version`.
-pub fn keywords(version: u32) -> FxHashSet<&'static str> {
+pub(crate) fn keywords(version: u32) -> FxHashSet<&'static str> {
     tiers(version)
         .flat_map(|t| t.keywords.iter().copied())
         .collect()
@@ -304,7 +304,7 @@ pub fn functions(version: u32) -> FxHashSet<&'static str> {
 /// let it: its keywords and reserved words that aren't keywords of
 /// `version` or of an extension in `enabled`. A reserved word of
 /// `version` is among them: GL drivers let code use some as names.
-pub fn taken_words(version: u32, enabled: &[&str]) -> FxHashSet<&'static str> {
+pub(crate) fn taken_words(version: u32, enabled: &[&str]) -> FxHashSet<&'static str> {
     let own: FxHashSet<&str> = keywords(version)
         .into_iter()
         .chain(
@@ -324,7 +324,7 @@ pub fn taken_words(version: u32, enabled: &[&str]) -> FxHashSet<&'static str> {
 
 /// The built-in functions [`TARGET`] has that `version` hasn't: a
 /// function of code of `version` by such a name is its own.
-pub fn taken_functions(version: u32) -> FxHashSet<&'static str> {
+pub(crate) fn taken_functions(version: u32) -> FxHashSet<&'static str> {
     let own = functions(version);
     functions(TARGET)
         .into_iter()
@@ -334,7 +334,7 @@ pub fn taken_functions(version: u32) -> FxHashSet<&'static str> {
 
 /// The extensions `code` enables (`#extension <name> : enable`, `require`
 /// or `warn`).
-pub fn enabled_extensions(code: &str) -> Vec<&str> {
+pub(crate) fn enabled_extensions(code: &str) -> Vec<&str> {
     code.lines()
         .filter_map(|line| line.trim_start().strip_prefix('#'))
         .filter_map(|rest| rest.trim_start().strip_prefix("extension"))

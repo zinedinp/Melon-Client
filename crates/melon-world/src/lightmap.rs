@@ -1,9 +1,9 @@
 //! Vanilla `Lightmap` / `core/lightmap.fsh`.
 
 /// `BLOCK_LIGHT_TINT`'s default (`DimensionDefaults` -10100 → RGB 0xFFD88C).
-pub const DEFAULT_BLOCK_LIGHT_TINT: [f32; 3] = [1.0, 216.0 / 255.0, 140.0 / 255.0];
+pub(crate) const DEFAULT_BLOCK_LIGHT_TINT: [f32; 3] = [1.0, 216.0 / 255.0, 140.0 / 255.0];
 /// The overworld's `AMBIENT_LIGHT_COLOR` (RGB 0x0A0A0A).
-pub const OVERWORLD_AMBIENT: [f32; 3] = [10.0 / 255.0; 3];
+pub(crate) const OVERWORLD_AMBIENT: [f32; 3] = [10.0 / 255.0; 3];
 /// `LightmapRenderState.blockFactor` without the flicker.
 pub const BLOCK_FACTOR: f32 = 1.4;
 
@@ -49,7 +49,7 @@ impl LightmapParams {
 }
 
 /// `Lightmap.getBrightness` for overworld ambient light 0, `level` 0..=15.
-pub fn get_brightness(level: u8) -> f32 {
+pub(crate) fn get_brightness(level: u8) -> f32 {
     let v = f32::from(level.min(15)) / 15.0;
     v / (4.0 - 3.0 * v)
 }
@@ -109,7 +109,7 @@ pub fn block_gain(block: u8, sky: u8, params: &LightmapParams) -> f32 {
 }
 
 /// `lightmap.fsh` `notGamma`, mixed with `BrightnessFactor` (`Options.gamma`).
-pub fn apply_brightness(color: [f32; 3], gamma: f32) -> [f32; 3] {
+pub(crate) fn apply_brightness(color: [f32; 3], gamma: f32) -> [f32; 3] {
     let c = [
         color[0].clamp(0.0, 1.0),
         color[1].clamp(0.0, 1.0),

@@ -12,7 +12,7 @@ use melon_settings::options::Config;
 const STEPS: u32 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SoundOption {
+pub(crate) enum SoundOption {
     /// A volume slider.
     Volume(SoundSource),
     Device,
@@ -145,7 +145,7 @@ impl OptionEntry for SoundOption {
 }
 
 /// `SoundOptionsScreen`.
-pub fn sound_options_screen(ctx: &ScreenContext) -> OptionsSubScreen<SoundOption> {
+pub(crate) fn sound_options_screen(ctx: &ScreenContext) -> OptionsSubScreen<SoundOption> {
     OptionsSubScreen::new("options.sounds.title", &SECTIONS, ctx)
 }
 

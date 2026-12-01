@@ -148,7 +148,7 @@ fn kind_of(state: u16) -> Option<Offset> {
 }
 
 /// Whether blocks of `state` are moved off centre.
-pub fn has_offset(state: u16) -> bool {
+pub(crate) fn has_offset(state: u16) -> bool {
     kind_of(state).is_some()
 }
 
@@ -193,7 +193,7 @@ fn nibble_offset(kind: Offset, seed: i64) -> [f32; 3] {
 
 /// How far the shape at column `(x, z)` lies from the extracted one, which moving
 /// shapes have at column `(0, 0)`; zero for shapes that stay centred.
-pub fn shape_delta(state: u16, x: i32, z: i32) -> glam::DVec3 {
+pub(crate) fn shape_delta(state: u16, x: i32, z: i32) -> glam::DVec3 {
     let Some(kind) = kind_of(state).filter(|_| entry(state) & MOVES_SHAPE != 0) else {
         return glam::DVec3::ZERO;
     };

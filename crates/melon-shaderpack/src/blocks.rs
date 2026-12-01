@@ -32,7 +32,7 @@ pub struct Ids {
 }
 
 /// `entityId` and `blockEntityId` of what the pack's file doesn't name.
-pub const UNNAMED: i32 = 65535;
+pub(crate) const UNNAMED: i32 = 65535;
 
 impl Ids {
     /// Reads the three files' entries; a block keeps the first id it gets.
@@ -175,7 +175,7 @@ impl Ids {
 }
 
 /// The block states an entry names.
-pub fn states_of(entry: &str) -> Vec<u16> {
+pub(crate) fn states_of(entry: &str) -> Vec<u16> {
     if let Some(tag) = entry.strip_prefix('%') {
         let tag = if tag.contains(':') {
             tag.to_owned()

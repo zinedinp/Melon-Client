@@ -8,7 +8,7 @@
 
 /// `N` lanes. Implemented only by tiers built from `miraculix` tokens, so
 /// holding one proves the CPU has the instructions.
-pub trait Lanes: Copy {
+pub(crate) trait Lanes: Copy {
     /// Lanes per step.
     const N: usize;
     /// The tier half as wide (or this one, at four lanes), for a short
@@ -44,10 +44,4 @@ pub trait Lanes: Copy {
     fn widen(self, v: Self::F32) -> Self::F64;
     /// Rounded to nearest, as `as f32`.
     fn narrow(self, v: Self::F64) -> Self::F32;
-
-    fn fadd(self, a: Self::F32, b: Self::F32) -> Self::F32;
-    fn fsub(self, a: Self::F32, b: Self::F32) -> Self::F32;
-    fn fmul(self, a: Self::F32, b: Self::F32) -> Self::F32;
-    /// The sign bit flipped, as `-x`.
-    fn fneg(self, a: Self::F32) -> Self::F32;
 }

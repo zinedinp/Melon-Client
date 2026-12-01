@@ -10,7 +10,7 @@ use melon_settings::input;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ControlOption {
+pub(crate) enum ControlOption {
     MouseSettings,
     KeyBinds,
     ToggleCrouch,
@@ -117,6 +117,6 @@ impl OptionEntry for ControlOption {
 }
 
 /// `ControlsScreen`.
-pub fn controls_screen(ctx: &ScreenContext) -> OptionsSubScreen<ControlOption> {
+pub(crate) fn controls_screen(ctx: &ScreenContext) -> OptionsSubScreen<ControlOption> {
     OptionsSubScreen::new("controls.title", &SECTIONS, ctx)
 }

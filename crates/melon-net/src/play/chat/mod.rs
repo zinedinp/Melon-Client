@@ -16,21 +16,21 @@ use melon_protocol::varint::write_var_int;
 pub mod id {
     use pumpkin_data::packet::{clientbound::play as cb, serverbound::play as sb};
 
-    pub const CB_COMMAND_SUGGESTIONS: i32 = cb::COMMAND_SUGGESTIONS.0;
-    pub const CB_DELETE_CHAT: i32 = cb::DELETE_CHAT.0;
-    pub const CB_DISGUISED_CHAT: i32 = cb::DISGUISED_CHAT.0;
-    pub const CB_PLAYER_CHAT: i32 = cb::PLAYER_CHAT.0;
-    pub const CB_SET_ACTION_BAR_TEXT: i32 = cb::SET_ACTION_BAR_TEXT.0;
-    pub const CB_SYSTEM_CHAT: i32 = cb::SYSTEM_CHAT.0;
-    pub const CB_CLEAR_TITLES: i32 = cb::CLEAR_TITLES.0;
-    pub const CB_SET_SUBTITLE_TEXT: i32 = cb::SET_SUBTITLE_TEXT.0;
-    pub const CB_SET_TITLE_TEXT: i32 = cb::SET_TITLE_TEXT.0;
-    pub const CB_SET_TITLES_ANIMATION: i32 = cb::SET_TITLES_ANIMATION.0;
+    pub(crate) const CB_COMMAND_SUGGESTIONS: i32 = cb::COMMAND_SUGGESTIONS.0;
+    pub(crate) const CB_DELETE_CHAT: i32 = cb::DELETE_CHAT.0;
+    pub(crate) const CB_DISGUISED_CHAT: i32 = cb::DISGUISED_CHAT.0;
+    pub(crate) const CB_PLAYER_CHAT: i32 = cb::PLAYER_CHAT.0;
+    pub(crate) const CB_SET_ACTION_BAR_TEXT: i32 = cb::SET_ACTION_BAR_TEXT.0;
+    pub(crate) const CB_SYSTEM_CHAT: i32 = cb::SYSTEM_CHAT.0;
+    pub(crate) const CB_CLEAR_TITLES: i32 = cb::CLEAR_TITLES.0;
+    pub(crate) const CB_SET_SUBTITLE_TEXT: i32 = cb::SET_SUBTITLE_TEXT.0;
+    pub(crate) const CB_SET_TITLE_TEXT: i32 = cb::SET_TITLE_TEXT.0;
+    pub(crate) const CB_SET_TITLES_ANIMATION: i32 = cb::SET_TITLES_ANIMATION.0;
 
-    pub const SB_CHAT: i32 = sb::CHAT.0;
-    pub const SB_CHAT_ACK: i32 = sb::CHAT_ACK.0;
-    pub const SB_CHAT_COMMAND: i32 = sb::CHAT_COMMAND.0;
-    pub const SB_COMMAND_SUGGESTION: i32 = sb::COMMAND_SUGGESTION.0;
+    pub(crate) const SB_CHAT: i32 = sb::CHAT.0;
+    pub(crate) const SB_CHAT_ACK: i32 = sb::CHAT_ACK.0;
+    pub(crate) const SB_CHAT_COMMAND: i32 = sb::CHAT_COMMAND.0;
+    pub(crate) const SB_COMMAND_SUGGESTION: i32 = sb::COMMAND_SUGGESTION.0;
 }
 
 /// The protocol version the components are read in.
@@ -80,7 +80,7 @@ impl ChatTypes {
     }
 
     /// `ClientboundRegistryDataPacket`, if it is the chat type registry.
-    pub fn from_registry_packet(body: &[u8]) -> Result<Option<Self>> {
+    pub(crate) fn from_registry_packet(body: &[u8]) -> Result<Option<Self>> {
         let mut r = Reader::new(body);
         if r.string()? != "minecraft:chat_type" {
             return Ok(None);
@@ -290,7 +290,7 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
 }
 
 /// `ServerboundChatPacket`, unsigned.
-pub fn write_chat(buf: &mut Vec<u8>, message: &str, offset: i32) -> Result<()> {
+pub(crate) fn write_chat(buf: &mut Vec<u8>, message: &str, offset: i32) -> Result<()> {
     if message.encode_utf16().count() > 256 {
         bail!("chat message longer than 256");
     }
@@ -309,17 +309,21 @@ pub fn write_chat(buf: &mut Vec<u8>, message: &str, offset: i32) -> Result<()> {
 }
 
 /// `ServerboundChatCommandPacket`: a command without the slash.
-pub fn write_command(buf: &mut Vec<u8>, command: &str) -> Result<()> {
+pub(crate) fn write_command(buf: &mut Vec<u8>, command: &str) -> Result<()> {
     packet::write_string(buf, command)
 }
 
 /// `ServerboundChatAckPacket`.
-pub fn write_ack(buf: &mut Vec<u8>, offset: i32) -> Result<()> {
+pub(crate) fn write_ack(buf: &mut Vec<u8>, offset: i32) -> Result<()> {
     Ok(write_var_int(buf, offset)?)
 }
 
 /// `ServerboundCommandSuggestionPacket`.
-pub fn write_suggestion_request(buf: &mut Vec<u8>, transaction: i32, text: &str) -> Result<()> {
+pub(crate) fn write_suggestion_request(
+    buf: &mut Vec<u8>,
+    transaction: i32,
+    text: &str,
+) -> Result<()> {
     write_var_int(buf, transaction)?;
     packet::write_string(buf, text)
 }

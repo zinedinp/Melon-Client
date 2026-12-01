@@ -25,7 +25,7 @@ pub use input::{Input, InputControl};
 use melon_protocol::component::Component;
 
 /// `CommonButtonData.DEFAULT_WIDTH`.
-pub const DEFAULT_BUTTON_WIDTH: u32 = 150;
+pub(crate) const DEFAULT_BUTTON_WIDTH: u32 = 150;
 /// `Dialogs.BIG_BUTTON_WIDTH`: the built-in lists' buttons.
 pub const BIG_BUTTON_WIDTH: u32 = 310;
 
@@ -43,7 +43,7 @@ pub enum AfterAction {
 
 impl AfterAction {
     /// `DialogAction.willUnpause`.
-    pub fn will_unpause(self) -> bool {
+    pub(crate) fn will_unpause(self) -> bool {
         matches!(self, Self::Close | Self::WaitForResponse)
     }
 }
@@ -188,7 +188,7 @@ impl Dialog {
     }
 
     /// `Dialogs.SERVER_LINKS`, for a registry that lacks it.
-    pub fn builtin_server_links() -> Self {
+    pub(crate) fn builtin_server_links() -> Self {
         Self {
             common: CommonData::titled("menu.server_links.title", "menu.server_links"),
             kind: DialogKind::ServerLinks {
@@ -201,7 +201,7 @@ impl Dialog {
 
     /// `Dialogs.CUSTOM_OPTIONS` and `QUICK_ACTIONS`: the dialogs of a tag in
     /// a list, for a registry that lacks them.
-    pub fn builtin_list(title: &str, external_title: &str, tag: &str) -> Self {
+    pub(crate) fn builtin_list(title: &str, external_title: &str, tag: &str) -> Self {
         Self {
             common: CommonData::titled(title, external_title),
             kind: DialogKind::DialogList {

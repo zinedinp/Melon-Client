@@ -8,7 +8,7 @@ use melon_core::cycle::Cycle;
 use melon_settings::options::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MelonOption {
+pub(crate) enum MelonOption {
     PresentMode,
     ShaderPacks,
     #[cfg(feature = "hdr")]
@@ -88,6 +88,6 @@ impl OptionEntry for MelonOption {
 }
 
 /// Melon's settings screen.
-pub fn melon_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<MelonOption> {
+pub(crate) fn melon_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<MelonOption> {
     OptionsSubScreen::new("melon.options.title", &SECTIONS, ctx)
 }

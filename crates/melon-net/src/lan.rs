@@ -28,7 +28,7 @@ pub struct LanServer {
 }
 
 /// `LanServerPinger.parseMotd`.
-pub fn parse_motd(ping: &str) -> String {
+pub(crate) fn parse_motd(ping: &str) -> String {
     const START: &str = "[MOTD]";
     let Some(start) = ping.find(START) else {
         return "missing no".to_owned();

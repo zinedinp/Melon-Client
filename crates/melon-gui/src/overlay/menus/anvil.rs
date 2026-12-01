@@ -21,14 +21,14 @@ const FIELD: (f32, f32, f32) = (62.0, 24.0, 103.0);
 const TOO_EXPENSIVE: i16 = 40;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     field: GuiSprite,
     field_disabled: GuiSprite,
     error: GuiSprite,
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             field: load.sprite("anvil/text_field")?,
             field_disabled: load.sprite("anvil/text_field_disabled")?,
@@ -37,7 +37,7 @@ impl Sprites {
     }
 }
 
-pub struct AnvilScreen {
+pub(super) struct AnvilScreen {
     name: TextInput,
     /// The first slot as the field last saw it (`slotChanged(0)`).
     item: ItemStack,

@@ -26,7 +26,7 @@ fn label(language: Language) -> String {
     format!("{} ({})", language.name(), language.region())
 }
 
-pub struct LanguageScreen {
+pub(crate) struct LanguageScreen {
     entries: Vec<Language>,
     /// Each entry's row text, `Name (Region)`.
     labels: Vec<String>,
@@ -46,7 +46,7 @@ enum Id {
 }
 
 impl LanguageScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let assets = Assets::from_root(ctx.assets_root.to_path_buf());
         let entries = available_languages(&assets);
         let filtered: Vec<usize> = (0..entries.len()).collect();

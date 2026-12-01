@@ -227,7 +227,7 @@ pub fn draw_inventory(
 }
 
 /// `EffectsInInventory.getEffectName`.
-pub fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
+pub(crate) fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
     let mut name = effect.translation_key().map_or_else(
         || format!("effect.{}", effect.id),
         |key| lang.get(key).to_owned(),
@@ -252,7 +252,7 @@ pub fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
 }
 
 /// `MobEffectUtil.formatDuration`.
-pub fn effect_duration(lang: &Lang, effect: &ActiveEffect) -> String {
+pub(crate) fn effect_duration(lang: &Lang, effect: &ActiveEffect) -> String {
     if effect.infinite() {
         lang.get("effect.duration.infinite").to_owned()
     } else {

@@ -163,7 +163,7 @@ pub(crate) struct Post {
 impl Post {
     /// The chains' pass, samplers and set layouts on `layer`, effect textures and blocks
     /// uploaded on `queue`.
-    pub fn new(
+    pub(crate) fn new(
         layer: &majestix_vk::Device,
         queue: &Queue,
         format: vk::Format,
@@ -236,7 +236,7 @@ impl Post {
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
-    pub fn set_blit(
+    pub(crate) fn set_blit(
         &mut self,
         render_pass: &majestix_vk::Pass,
         compiled: Option<&Compiled>,
@@ -307,18 +307,18 @@ impl Post {
     }
 
     /// The blit's pipeline and its set (raw: it is drawn in the scene's render pass).
-    pub fn blit(&self) -> Option<(&pipeline::Pass, majestix_vk::DescriptorSet)> {
+    pub(crate) fn blit(&self) -> Option<(&pipeline::Pass, majestix_vk::DescriptorSet)> {
         let set = self.screen.as_ref()?.blit_set?;
         Some((self.blit.as_ref()?, set))
     }
 
     /// Whether any chain is loaded, which the depth buffer must allow for.
-    pub fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         !self.chains.is_empty()
     }
 
     /// Builds the chains of `sources`, uploading their textures; `gui_layout` is set 1.
-    pub fn set_chains(
+    pub(crate) fn set_chains(
         &mut self,
         gui_layout: DescriptorSetLayout,
         sources: Vec<ChainSource>,
@@ -348,7 +348,7 @@ impl Post {
     }
 
     /// The swapchain's size and views changed (or this is the first time).
-    pub fn resize(
+    pub(crate) fn resize(
         &mut self,
         extent: vk::Extent2D,
         views: &[ImageView],
@@ -474,7 +474,7 @@ impl Post {
 
     /// What a pass with output `dest` draws into: its target, its image and the layout the
     /// image sits in between passes. `main` is the swapchain's image `image_index`.
-    pub fn target<'a>(
+    pub(crate) fn target<'a>(
         &'a self,
         chain: &'a Chain,
         dest: Dest,
@@ -495,19 +495,19 @@ impl Post {
     }
 
     /// The outline image and its target, which the entity draw draws into.
-    pub fn outline(&self) -> Option<(Image, &Target)> {
+    pub(crate) fn outline(&self) -> Option<(Image, &Target)> {
         let outline = self.screen.as_ref()?.outline.as_ref()?;
         Some((outline.image, &outline.target))
     }
 
     /// The copy of the swapchain image the passes read `main` from.
-    pub fn snapshot(&self) -> Option<Image> {
+    pub(crate) fn snapshot(&self) -> Option<Image> {
         Some(self.screen.as_ref()?.snapshot?.0)
     }
 
     /// Every own target of every chain with its clear colour, for the clear after they are
     /// made.
-    pub fn internal_images(&self) -> Vec<(Image, [f32; 4])> {
+    pub(crate) fn internal_images(&self) -> Vec<(Image, [f32; 4])> {
         self.chains
             .values()
             .flat_map(|c| c.internal.iter())
@@ -517,7 +517,7 @@ impl Post {
 
     /// The targets of `chain` to clear before it runs: each one that isn't persistent (taken
     /// fresh for every run in vanilla), and the persistent ones its stopping left stale.
-    pub fn run_clears(&self, chain: &Chain) -> Vec<(Image, [f32; 4])> {
+    pub(crate) fn run_clears(&self, chain: &Chain) -> Vec<(Image, [f32; 4])> {
         chain
             .internal
             .iter()
@@ -528,7 +528,7 @@ impl Post {
 
     /// Notes the chains this frame runs; the persistent targets of the ones that stopped go
     /// stale (`GameRenderer.preparePostEffects`).
-    pub fn running(&self, ids: &[String]) {
+    pub(crate) fn running(&self, ids: &[String]) {
         let mut last = self.last_running.borrow_mut();
         for id in last.iter().filter(|id| !ids.contains(id)) {
             if let Some(chain) = self.chains.get(id) {
@@ -541,7 +541,7 @@ impl Post {
     }
 
     /// Gives up what is sized with the swapchain, before its views and depth go.
-    pub fn release_sized(&mut self) {
+    pub(crate) fn release_sized(&mut self) {
         let Some(own) = &self.own else {
             return;
         };
@@ -595,7 +595,7 @@ impl Post {
     }
 
     /// Gives up everything: retired, so frames in flight keep what they read.
-    pub fn destroy(&mut self) {
+    pub(crate) fn destroy(&mut self) {
         self.clear_chains();
         self.release_sized();
         let Some(own) = self.own.take() else {

@@ -24,7 +24,7 @@ enum Id {
     Cancel,
 }
 
-pub struct DirectConnectScreen {
+pub(crate) struct DirectConnectScreen {
     widgets: WidgetSet<Id>,
 }
 
@@ -34,7 +34,7 @@ fn last_server_path(game_dir: &Path) -> PathBuf {
 }
 
 impl DirectConnectScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let mut address = EditBox::new("", WIDE_BUTTON_W, BUTTON_H);
         if let Ok(last) = std::fs::read_to_string(last_server_path(ctx.game_dir)) {
             address.set_value(last.trim());

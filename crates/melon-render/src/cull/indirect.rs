@@ -13,7 +13,7 @@ use melon_world::translucent_quad::TranslucentQuad;
 /// `VkDrawIndexedIndirectCommand` as a `Pod` (ash's own type can't be one here).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DrawCommand {
+pub(crate) struct DrawCommand {
     pub index_count: u32,
     pub instance_count: u32,
     pub first_index: u32,
@@ -29,7 +29,7 @@ const _: () = assert!(
 unsafe impl Pod for DrawCommand {}
 
 /// Bytes of one `VkDrawIndexedIndirectCommand`.
-pub const COMMAND_SIZE: u32 = std::mem::size_of::<DrawCommand>() as u32;
+pub(crate) const COMMAND_SIZE: u32 = std::mem::size_of::<DrawCommand>() as u32;
 /// Bytes of one section offset: a `vec4`.
 const OFFSET_SIZE: u32 = 16;
 /// Bytes of one draw's [`Gathered::bounds`]: a `vec4`.
@@ -353,7 +353,11 @@ pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<Desc
 
 impl DrawBuffers {
     /// No buffers yet: [`Self::prepare`] makes them per slot as draws come.
-    pub fn new(device: &majestix_vk::Device, frames: usize, layout: DescriptorSetLayout) -> Self {
+    pub(crate) fn new(
+        device: &majestix_vk::Device,
+        frames: usize,
+        layout: DescriptorSetLayout,
+    ) -> Self {
         Self {
             device: device.clone(),
             layout,
@@ -367,7 +371,7 @@ impl DrawBuffers {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn prepare(&mut self, frame: &Frame<'_>, draws: u32) -> anyhow::Result<()> {
+    pub(crate) fn prepare(&mut self, frame: &Frame<'_>, draws: u32) -> anyhow::Result<()> {
         self.prepare_sorted(frame)?;
         let slot = frame.slot();
         let device = &self.device;
@@ -429,40 +433,40 @@ impl DrawBuffers {
 
     /// Whether the translucent list was gathered whole into
     /// [`Self::sorted_runs`], so they draw it in its order.
-    pub fn sorted_ready(&self) -> bool {
+    pub(crate) fn sorted_ready(&self) -> bool {
         self.gathered.sorted_ready
     }
 
     /// Whether those runs are compact quads (a run's `vertices` and
     /// `indices` the blocks of its quads and orders).
-    pub fn sorted_compact(&self) -> bool {
+    pub(crate) fn sorted_compact(&self) -> bool {
         self.gathered.sorted_compact
     }
 
     /// The translucent multi-draws, far to near.
-    pub fn sorted_runs(&self) -> &[SortedRun] {
+    pub(crate) fn sorted_runs(&self) -> &[SortedRun] {
         &self.gathered.sorted_runs
     }
 
     /// Frame `frame`'s translucent commands, and the set binding their
     /// offsets; `None` before [`Self::prepare`] made them.
-    pub fn sorted(&self, frame: usize) -> Option<(majestix_vk::Buffer, DescriptorSet)> {
+    pub(crate) fn sorted(&self, frame: usize) -> Option<(majestix_vk::Buffer, DescriptorSet)> {
         let slot = &self.frames[frame];
         slot.sorted.handle().zip(slot.sorted_set)
     }
 
     /// The set binding frame `frame`'s offsets.
-    pub fn set(&self, frame: usize) -> Option<DescriptorSet> {
+    pub(crate) fn set(&self, frame: usize) -> Option<DescriptorSet> {
         self.frames[frame].set
     }
 
     /// The commands buffer of frame `frame`, for `cmd_draw_indexed_indirect`.
-    pub fn commands(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+    pub(crate) fn commands(&self, frame: usize) -> Option<majestix_vk::Buffer> {
         self.frames[frame].commands.handle()
     }
 
     /// Frame `frame`'s buffers the occlusion culling reads and writes.
-    pub fn culling_buffers(&self, frame: usize) -> Option<CullingBuffers> {
+    pub(crate) fn culling_buffers(&self, frame: usize) -> Option<CullingBuffers> {
         let slot = &self.frames[frame];
         Some(CullingBuffers {
             commands: slot.commands.handle()?,
@@ -474,17 +478,17 @@ impl DrawBuffers {
     }
 
     /// Where `phase`'s packed commands start, in commands.
-    pub fn phase_start(&self, phase: Phase) -> u32 {
+    pub(crate) fn phase_start(&self, phase: Phase) -> u32 {
         self.gathered() * (phase as u32 + 1)
     }
 
     /// The runs both passes draw.
-    pub fn run_count(&self) -> u32 {
+    pub(crate) fn run_count(&self) -> u32 {
         self.gathered.runs.iter().map(Vec::len).sum::<usize>() as u32
     }
 
     /// Where pass `pass`'s runs start among [`Self::run_count`].
-    pub fn run_start(&self, pass: Pass) -> u32 {
+    pub(crate) fn run_start(&self, pass: Pass) -> u32 {
         self.gathered.runs[..pass as usize]
             .iter()
             .map(Vec::len)
@@ -492,19 +496,23 @@ impl DrawBuffers {
     }
 
     /// The frame's draw counts, for `cmd_draw_indexed_indirect_count`.
-    pub fn counts(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+    pub(crate) fn counts(&self, frame: usize) -> Option<majestix_vk::Buffer> {
         self.frames[frame].counts.handle()
     }
 
     /// One past the highest occlusion slot the gathered draws use.
-    pub fn slots(&self) -> u32 {
+    pub(crate) fn slots(&self) -> u32 {
         self.gathered.slots
     }
 
     /// Gathers the quad meshes of `world`'s solid and cutout passes and its
     /// translucent sections, before the frame's slot is free: it reads only
     /// the CPU's own state.
-    pub fn gather(&mut self, world: &WorldDraw, (meshes, vertices, indices, compact): Arenas<'_>) {
+    pub(crate) fn gather(
+        &mut self,
+        world: &WorldDraw,
+        (meshes, vertices, indices, compact): Arenas<'_>,
+    ) {
         let gathered = &mut self.gathered;
         gathered.clear();
         gathered.slots = world.section_slots;
@@ -519,22 +527,22 @@ impl DrawBuffers {
     }
 
     /// Forgets what was gathered, for a frame without a world.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.gathered.clear();
     }
 
     /// How many draws were gathered and are expanded, the room [`Self::prepare`] needs.
-    pub fn gathered(&self) -> u32 {
+    pub(crate) fn gathered(&self) -> u32 {
         self.gathered.total
     }
 
     /// The layers `expand.comp` expands this frame, and the camera's block.
-    pub fn expanding(&self) -> (u32, glam::IVec3) {
+    pub(crate) fn expanding(&self) -> (u32, glam::IVec3) {
         (self.gathered.entries.len() as u32, self.gathered.eye)
     }
 
     /// Frame `frame`'s buffers `expand.comp` reads and writes.
-    pub fn expand_buffers(&self, frame: usize) -> crate::cull::expand::ExpandBuffers {
+    pub(crate) fn expand_buffers(&self, frame: usize) -> crate::cull::expand::ExpandBuffers {
         let slot = &self.frames[frame];
         crate::cull::expand::ExpandBuffers {
             entries: slot.entries.handle(),
@@ -545,14 +553,14 @@ impl DrawBuffers {
     }
 
     /// The runs pass `pass` draws.
-    pub fn runs(&self, pass: Pass) -> &[Run] {
+    pub(crate) fn runs(&self, pass: Pass) -> &[Run] {
         &self.gathered.runs[pass as usize]
     }
 
     /// Copies what was gathered into `frame`'s buffers, made big enough
     /// by [`Self::prepare`]. With `culling`, also what the occlusion
     /// culling reads of them.
-    pub fn upload(&mut self, frame: &Frame<'_>, culling: bool) {
+    pub(crate) fn upload(&mut self, frame: &Frame<'_>, culling: bool) {
         let slot = &mut self.frames[frame.slot().index() as usize];
         let gathered = &self.gathered;
         let capacity = slot.capacity as usize;

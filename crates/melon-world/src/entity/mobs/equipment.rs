@@ -69,7 +69,7 @@ pub fn equipment_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
 }
 
 /// The worn extra layers of `kind`, from what it carries.
-pub fn push_equipment(
+pub(crate) fn push_equipment(
     kind: EntityKind,
     baby: bool,
     equipment: &Equipment,
@@ -159,7 +159,7 @@ pub(super) fn saddle_look(kind: EntityKind, baby: bool) -> Option<(ModelId, &'st
 }
 
 /// The armor model for `slot` on an entity of this age.
-pub fn armor_model(kind: EntityKind, slot: ArmorSlot, baby: bool) -> ModelId {
+pub(crate) fn armor_model(kind: EntityKind, slot: ArmorSlot, baby: bool) -> ModelId {
     let style = match kind {
         EntityKind::ArmorStand => ArmorStyle::ArmorStand,
         EntityKind::ZombieVillager if !baby => ArmorStyle::ZombieVillager,
@@ -183,7 +183,8 @@ fn armor_folder(slot: ArmorSlot, baby: bool) -> &'static str {
 }
 
 /// `EquipmentLayerRenderer`'s textures for `stack` worn in `slot`.
-pub fn armor_textures(
+#[cfg(test)]
+pub(crate) fn armor_textures(
     stack: &ItemStack,
     slot: ArmorSlot,
     baby: bool,

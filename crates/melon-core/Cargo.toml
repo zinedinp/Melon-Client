@@ -16,5 +16,9 @@ rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[features]
+# Helpers other crates' tests build their cases with.
+test-support = []
+
 [lints]
 workspace = true

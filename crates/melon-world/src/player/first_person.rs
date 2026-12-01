@@ -25,7 +25,7 @@ fn rotate_z(degrees: f32) -> Mat4 {
 }
 
 /// `renderPlayerArm`: the bare arm, punching forward as it swings.
-pub fn player_arm(arm: Arm, lowered: f32, attack: f32) -> Mat4 {
+pub(crate) fn player_arm(arm: Arm, lowered: f32, attack: f32) -> Mat4 {
     let invert = invert(arm);
     let sqrt_attack = attack.sqrt();
     let x_swing = -0.3 * angle::sin(sqrt_attack * PI);

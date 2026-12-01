@@ -25,7 +25,7 @@ pub(crate) struct ProgramGpu {
 impl ProgramGpu {
     /// `program` drawing into attachments of `formats`; `uniforms` is the
     /// block's set layout.
-    pub fn new(
+    pub(super) fn new(
         device: &Device,
         program: &Program,
         formats: &[vk::Format],
@@ -79,7 +79,7 @@ impl ProgramGpu {
         }
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(super) fn retire(self, device: &Device) {
         device.retire(self.pipeline);
         device.retire(self.layout);
         device.retire(self.set_layout);

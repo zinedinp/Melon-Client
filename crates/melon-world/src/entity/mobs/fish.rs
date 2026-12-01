@@ -29,7 +29,7 @@ fn turned(offset: (f32, f32, f32), rotation: (f32, f32, f32)) -> Pose {
     Pose::offset_rotation(offset, rotation)
 }
 
-pub fn cod() -> LayerDefinition {
+pub(crate) fn cod() -> LayerDefinition {
     let mut r = PartDefinition::root();
     part(
         &mut r,
@@ -91,7 +91,7 @@ pub fn cod() -> LayerDefinition {
 }
 
 /// `SalmonModel.createBodyLayer`, scaled for the `size` (0.5, 1, 1.5).
-pub fn salmon(size: f32) -> LayerDefinition {
+pub(crate) fn salmon(size: f32) -> LayerDefinition {
     let mut r = PartDefinition::root();
     let front = r.add_or_replace_child(
         "body_front",
@@ -148,7 +148,7 @@ pub fn salmon(size: f32) -> LayerDefinition {
     LayerDefinition::new(r, 32.0, 32.0)
 }
 
-pub fn pufferfish_big() -> LayerDefinition {
+pub(crate) fn pufferfish_big() -> LayerDefinition {
     let mut r = PartDefinition::root();
     part(
         &mut r,
@@ -257,7 +257,7 @@ pub fn pufferfish_big() -> LayerDefinition {
     LayerDefinition::new(r, 32.0, 32.0)
 }
 
-pub fn pufferfish_mid() -> LayerDefinition {
+pub(crate) fn pufferfish_mid() -> LayerDefinition {
     let mut r = PartDefinition::root();
     part(
         &mut r,
@@ -350,7 +350,7 @@ pub fn pufferfish_mid() -> LayerDefinition {
     LayerDefinition::new(r, 32.0, 32.0)
 }
 
-pub fn pufferfish_small() -> LayerDefinition {
+pub(crate) fn pufferfish_small() -> LayerDefinition {
     let mut r = PartDefinition::root();
     part(
         &mut r,
@@ -404,7 +404,7 @@ pub fn pufferfish_small() -> LayerDefinition {
 }
 
 /// `TadpoleModel`: a small body and a flat tail.
-pub fn tadpole() -> LayerDefinition {
+pub(crate) fn tadpole() -> LayerDefinition {
     let mut r = PartDefinition::root();
     part(
         &mut r,
@@ -426,7 +426,7 @@ pub fn tadpole() -> LayerDefinition {
 }
 
 /// `TropicalFishSmallModel.createBodyLayer(g)`.
-pub fn tropical_small(grow: f32) -> LayerDefinition {
+pub(crate) fn tropical_small(grow: f32) -> LayerDefinition {
     let mut r = PartDefinition::root();
     let g = |c: Cube| c.grown(grow);
     r.add_or_replace_child(
@@ -473,7 +473,7 @@ pub fn tropical_small(grow: f32) -> LayerDefinition {
     LayerDefinition::new(r, 32.0, 32.0)
 }
 
-pub fn tropical_large(grow: f32) -> LayerDefinition {
+pub(crate) fn tropical_large(grow: f32) -> LayerDefinition {
     let mut r = PartDefinition::root();
     let g = |c: Cube| c.grown(grow);
     r.add_or_replace_child(
@@ -522,7 +522,7 @@ pub fn tropical_large(grow: f32) -> LayerDefinition {
 }
 
 /// `TropicalFishPatternLayer`'s `CubeDeformation`.
-pub const PATTERN_GROW: f32 = 0.008;
+pub(crate) const PATTERN_GROW: f32 = 0.008;
 
 /// How a fish moves its tail or fins.
 #[derive(Clone, Copy, Debug)]
@@ -539,7 +539,7 @@ pub enum FishRig {
 
 impl FishRig {
     /// The tail of a model that has one of either name.
-    pub fn find_tail(model: &Model) -> Self {
+    pub(crate) fn find_tail(model: &Model) -> Self {
         Self::Tail(
             model
                 .find("tail_fin")
@@ -548,11 +548,11 @@ impl FishRig {
         )
     }
 
-    pub fn tadpole(model: &Model) -> Self {
+    pub(crate) fn tadpole(model: &Model) -> Self {
         Self::Tadpole(model.part("tail"))
     }
 
-    pub fn salmon(model: &Model) -> Self {
+    pub(crate) fn salmon(model: &Model) -> Self {
         Self::Salmon(model.part("body_back"))
     }
 
@@ -565,7 +565,7 @@ impl FishRig {
 }
 
 /// `setupAnim` of the fish models.
-pub fn setup_anim(rig: &FishRig, pose: &mut ModelPose, age: f32, in_water: bool) {
+pub(crate) fn setup_anim(rig: &FishRig, pose: &mut ModelPose, age: f32, in_water: bool) {
     match *rig {
         FishRig::Tail(tail) => {
             let amplitude = if in_water { 1.0 } else { 1.5 };
@@ -599,7 +599,7 @@ pub struct Wobble {
 }
 
 impl Wobble {
-    pub fn cod(age: f32, in_water: bool) -> Self {
+    pub(crate) fn cod(age: f32, in_water: bool) -> Self {
         Self {
             yaw: 4.3 * angle::sin(0.6 * age),
             flop: (!in_water).then_some(Vec3::new(0.1, 0.1, -0.1)),
@@ -607,7 +607,7 @@ impl Wobble {
         }
     }
 
-    pub fn salmon(age: f32, in_water: bool) -> Self {
+    pub(crate) fn salmon(age: f32, in_water: bool) -> Self {
         let (amplitude, speed) = if in_water { (1.0, 1.0) } else { (1.3, 1.7) };
         Self {
             yaw: amplitude * 4.3 * angle::sin(speed * 0.6 * age),
@@ -616,7 +616,7 @@ impl Wobble {
         }
     }
 
-    pub fn tropical(age: f32, in_water: bool) -> Self {
+    pub(crate) fn tropical(age: f32, in_water: bool) -> Self {
         Self {
             yaw: 4.3 * angle::sin(0.6 * age),
             flop: (!in_water).then_some(Vec3::new(0.2, 0.1, 0.0)),
@@ -624,7 +624,7 @@ impl Wobble {
         }
     }
 
-    pub fn pufferfish(age: f32) -> Self {
+    pub(crate) fn pufferfish(age: f32) -> Self {
         Self {
             bob: angle::cos(age * 0.05) * 0.08,
             ..Default::default()
@@ -633,13 +633,13 @@ impl Wobble {
 }
 
 /// `TropicalFish.Pattern`'s packed id (`base | index << 8`) to the shape and pattern.
-pub fn tropical_pattern(packed: i32) -> (bool, usize) {
+pub(crate) fn tropical_pattern(packed: i32) -> (bool, usize) {
     let large = packed & 0xFF == 1;
     (large, ((packed >> 8) & 0xFF).clamp(0, 5) as usize)
 }
 
 /// The pattern texture of a shape and number.
-pub fn pattern_texture(large: bool, number: usize) -> &'static str {
+pub(crate) fn pattern_texture(large: bool, number: usize) -> &'static str {
     const SMALL: [&str; 6] = [
         "minecraft:entity/fish/tropical_a_pattern_1",
         "minecraft:entity/fish/tropical_a_pattern_2",
@@ -660,7 +660,7 @@ pub fn pattern_texture(large: bool, number: usize) -> &'static str {
 }
 
 /// The default `DATA_ID_TYPE_VARIANT`: kob, orange on orange.
-pub const DEFAULT_TROPICAL: i32 = (1 << 16) | (1 << 24);
+pub(crate) const DEFAULT_TROPICAL: i32 = (1 << 16) | (1 << 24);
 
 /// The fish renderers and `TadpoleRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {

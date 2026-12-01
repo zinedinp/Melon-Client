@@ -8,11 +8,11 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD, EIGHTH_PI, PI, QUARTER_PI};
 
 /// `Bee.FLAG_ROLL`.
-pub const FLAG_ROLL: u8 = 2;
+pub(crate) const FLAG_ROLL: u8 = 2;
 /// `Bee.FLAG_HAS_STUNG`.
-pub const FLAG_HAS_STUNG: u8 = 4;
+pub(crate) const FLAG_HAS_STUNG: u8 = 4;
 /// `Bee.FLAG_HAS_NECTAR`.
-pub const FLAG_HAS_NECTAR: u8 = 8;
+pub(crate) const FLAG_HAS_NECTAR: u8 = 8;
 
 /// `BeeRenderState` as far as the pose and texture read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,7 +52,7 @@ pub fn texture(bee: BeePose, baby: bool) -> &'static str {
 }
 
 /// `AdultBeeModel.createBodyLayer`.
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child("bone", vec![], Pose::offset(0.0, 19.0, 0.0));
     let body = bone.add_or_replace_child(
@@ -185,7 +185,12 @@ impl BeeParts {
 }
 
 /// `BeeModel.setupAnim` (and the adult's antennae).
-pub fn setup_anim(parts: &BeeParts, pose: &mut ModelPose, state: &LivingRenderState, bee: BeePose) {
+pub(crate) fn setup_anim(
+    parts: &BeeParts,
+    pose: &mut ModelPose,
+    state: &LivingRenderState,
+    bee: BeePose,
+) {
     pose[parts.stinger].visible = bee.has_stinger;
     if !bee.on_ground {
         let speed = state.age_in_ticks * 120.32113 * DEG_TO_RAD;

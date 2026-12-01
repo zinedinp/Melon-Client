@@ -53,7 +53,7 @@ fn range(id: u8) -> (f64, f64) {
 
 impl PlayerAttributes {
     /// `AttributeMap.assignBaseValues`: the same base values, no modifiers.
-    pub fn base_only(&self) -> Self {
+    pub(crate) fn base_only(&self) -> Self {
         Self {
             instances: self
                 .instances
@@ -108,7 +108,7 @@ impl PlayerAttributes {
     }
 
     /// `Attributes.MOVEMENT_SPEED` with the sprint modifier added when sprinting.
-    pub fn movement_speed(&self, sprinting: bool) -> Option<f32> {
+    pub(crate) fn movement_speed(&self, sprinting: bool) -> Option<f32> {
         let id = A::MOVEMENT_SPEED.id;
         let (_, instance) = self.instances.iter().find(|(i, _)| *i == id)?;
         let kept = Instance {
@@ -141,7 +141,7 @@ impl PlayerAttributes {
     pub fn step_height(&self) -> f64 {
         self.value(A::STEP_HEIGHT.id, 0.6)
     }
-    pub fn jump_strength(&self) -> f32 {
+    pub(crate) fn jump_strength(&self) -> f32 {
         self.value(A::JUMP_STRENGTH.id, 0.42_f32 as f64) as f32
     }
     pub fn gravity(&self) -> f64 {
@@ -151,19 +151,19 @@ impl PlayerAttributes {
         self.value(A::SCALE.id, 1.0)
     }
     /// `Attributes.SNEAKING_SPEED`.
-    pub fn sneaking_speed(&self) -> f32 {
+    pub(crate) fn sneaking_speed(&self) -> f32 {
         self.value(A::SNEAKING_SPEED.id, 0.3) as f32
     }
-    pub fn water_movement_efficiency(&self) -> f32 {
+    pub(crate) fn water_movement_efficiency(&self) -> f32 {
         self.value(A::WATER_MOVEMENT_EFFICIENCY.id, 0.0) as f32
     }
-    pub fn movement_efficiency(&self) -> f32 {
+    pub(crate) fn movement_efficiency(&self) -> f32 {
         self.value(A::MOVEMENT_EFFICIENCY.id, 0.0) as f32
     }
-    pub fn air_drag_modifier(&self) -> f32 {
+    pub(crate) fn air_drag_modifier(&self) -> f32 {
         self.value(A::AIR_DRAG_MODIFIER.id, 1.0) as f32
     }
-    pub fn friction_modifier(&self) -> f32 {
+    pub(crate) fn friction_modifier(&self) -> f32 {
         self.value(A::FRICTION_MODIFIER.id, 1.0) as f32
     }
     /// `LivingEntity.getMaxHealth`.
@@ -187,7 +187,7 @@ impl PlayerAttributes {
 }
 
 /// `LivingEntity.computeModifiedFriction`.
-pub fn modified_friction(friction: f32, modifier: f32) -> f32 {
+pub(super) fn modified_friction(friction: f32, modifier: f32) -> f32 {
     (1.0 - (1.0 - friction) * modifier).clamp(0.0, 1.0)
 }
 

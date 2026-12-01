@@ -35,7 +35,7 @@ pub fn install(layer: Layer) {
 }
 
 /// Reads the enabled mods' recipes, as [`install`] wants them.
-pub fn load_extracted(extracted: impl IntoIterator<Item = impl AsRef<Path>>) -> Layer {
+pub(crate) fn load_extracted(extracted: impl IntoIterator<Item = impl AsRef<Path>>) -> Layer {
     let mut layer = Layer::default();
     for dir in extracted {
         layer.read_dir(dir.as_ref());
@@ -57,7 +57,7 @@ impl Layer {
         !results.is_empty() && results.iter().all(|s| self.removed.contains(&s.item.id))
     }
 
-    pub fn remove_result(&mut self, item: &'static Item) {
+    pub(crate) fn remove_result(&mut self, item: &'static Item) {
         self.removed.insert(item.id);
     }
 

@@ -174,7 +174,7 @@ impl DataValue {
 }
 
 /// The values of one packet's list, by index, as far as they can be read.
-pub fn read_entity_data(r: &mut Reader<'_>) -> Vec<(u8, DataValue)> {
+pub(super) fn read_entity_data(r: &mut Reader<'_>) -> Vec<(u8, DataValue)> {
     let mut values = Vec::new();
     while let Ok(index) = r.u8() {
         if index == 0xFF {

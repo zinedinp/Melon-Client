@@ -42,7 +42,8 @@ impl Provider {
     }
 
     /// The Ely.by root: it wants a 2FA code after the password.
-    pub fn is_ely(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_ely(&self) -> bool {
         let host = self.host();
         host == "ely.by" || host.ends_with(".ely.by")
     }
@@ -242,7 +243,7 @@ impl std::error::Error for NeedsCode {}
 
 /// The service could not be asked: no network, or it is down. Not a verdict on the session.
 #[derive(Debug)]
-pub struct Unreachable(String);
+pub(crate) struct Unreachable(String);
 
 impl std::fmt::Display for Unreachable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

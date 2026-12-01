@@ -14,7 +14,7 @@ use melon_world::physics::Aabb;
 
 /// What changes from tick to tick.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct EffectState {
+pub(super) struct EffectState {
     /// `Hud.vignetteBrightness`.
     vignette: f32,
     /// `LocalPlayer.portalEffectIntensity` now and a tick ago.
@@ -48,20 +48,20 @@ impl EffectState {
     }
 
     /// How bright the sky counts, as of the last frame.
-    pub fn sky_light_level(&self) -> f32 {
+    pub(super) fn sky_light_level(&self) -> f32 {
         self.sky_light_level
     }
 
     /// Whether the player burns (shared flag 0).
-    pub fn on_fire(&self) -> bool {
+    pub(super) fn on_fire(&self) -> bool {
         self.on_fire
     }
 
-    pub fn set_on_fire(&mut self, on: bool) {
+    pub(super) fn set_on_fire(&mut self, on: bool) {
         self.on_fire = on;
     }
 
-    pub fn set_nausea_ticks(&mut self, ticks: i32) {
+    pub(super) fn set_nausea_ticks(&mut self, ticks: i32) {
         self.nausea_ticks = ticks;
     }
 
@@ -76,14 +76,14 @@ const NAUSEA_BLEND_OUT: f32 = 1.0 / 20.0;
 const NAUSEA_BLEND_OUT_ADVANCE: i32 = 60;
 
 /// `Lightmap.getBrightness`.
-pub fn level_brightness(level: u8, ambient_light: f32) -> f32 {
+pub(super) fn level_brightness(level: u8, ambient_light: f32) -> f32 {
     let v = f32::from(level.min(15)) / 15.0;
     let curved = v / (4.0 - 3.0 * v);
     curved + (1.0 - curved) * ambient_light
 }
 
 /// `getMaxLocalRawBrightness`.
-pub fn raw_brightness(block: u8, sky: u8, sky_light_level: f32) -> u8 {
+pub(super) fn raw_brightness(block: u8, sky: u8, sky_light_level: f32) -> u8 {
     let darken = (15.0 - sky_light_level).round().clamp(0.0, 15.0) as i32;
     block.max((i32::from(sky) - darken).clamp(0, 15) as u8)
 }

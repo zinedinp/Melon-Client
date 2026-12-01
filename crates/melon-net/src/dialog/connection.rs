@@ -23,8 +23,8 @@ use melon_protocol::reader::{Reader, initial_capacity};
 const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
 const REGISTRY: &str = "minecraft:dialog";
 /// `DialogTags.PAUSE_SCREEN_ADDITIONS` / `QUICK_ACTIONS`.
-pub const PAUSE_SCREEN_ADDITIONS: &str = "minecraft:pause_screen_additions";
-pub const QUICK_ACTIONS: &str = "minecraft:quick_actions";
+pub(crate) const PAUSE_SCREEN_ADDITIONS: &str = "minecraft:pause_screen_additions";
+pub(crate) const QUICK_ACTIONS: &str = "minecraft:quick_actions";
 
 /// Sends `ServerboundCustomClickActionPacket` (an id and its payload) in
 /// whichever phase the connection is.
@@ -81,7 +81,7 @@ pub fn poll() -> Option<Request> {
 }
 
 /// `ClientboundRegistryDataPacket`: the dialogs, if it is their registry.
-pub fn read_registry(body: &[u8]) -> Result<()> {
+pub(crate) fn read_registry(body: &[u8]) -> Result<()> {
     let mut r = Reader::new(body);
     if r.string()? != REGISTRY {
         return Ok(());
@@ -107,7 +107,7 @@ pub fn read_registry(body: &[u8]) -> Result<()> {
 }
 
 /// `ClientboundUpdateTagsPacket`: the dialog registry's tags.
-pub fn read_tags(body: &[u8]) -> Result<()> {
+pub(crate) fn read_tags(body: &[u8]) -> Result<()> {
     let mut r = Reader::new(body);
     let registries = r.list_count()?;
     for _ in 0..registries {
@@ -134,7 +134,7 @@ pub fn read_tags(body: &[u8]) -> Result<()> {
 /// `ClientboundShowDialogPacket`: in the configuration phase the dialog
 /// itself (`CONTEXT_FREE_STREAM_CODEC`), in play a registry id + 1 or 0 and
 /// the dialog.
-pub fn read_show(body: &[u8], play: bool) -> Result<()> {
+pub(crate) fn read_show(body: &[u8], play: bool) -> Result<()> {
     let mut r = Reader::new(body);
     let dialog = if play {
         match r.var_int()? {
@@ -157,7 +157,7 @@ pub fn clear() {
 }
 
 /// `ClientboundServerLinksPacket`.
-pub fn read_links(body: &[u8]) -> Result<()> {
+pub(crate) fn read_links(body: &[u8]) -> Result<()> {
     let links = super::links::read(body)?;
     with(|state| state.links = links);
     Ok(())

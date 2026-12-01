@@ -46,5 +46,8 @@ zip.workspace = true
 # SRV records through the system resolver.
 windows-sys = { workspace = true, features = ["Win32_NetworkManagement_Dns"] }
 
+[dev-dependencies]
+melon-assets = { path = "../melon-assets", features = ["test-support"] }
+
 [lints]
 workspace = true

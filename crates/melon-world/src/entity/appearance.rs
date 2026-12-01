@@ -24,7 +24,7 @@ use crate::entity::wire::{LIVING_OFF_HAND, LIVING_USING_ITEM};
 use crate::player::hands::Hand;
 
 /// `PrimedTnt.DEFAULT_FUSE_TIME`.
-pub const DEFAULT_FUSE: i32 = 80;
+pub(crate) const DEFAULT_FUSE: i32 = 80;
 
 const fn index(data: TrackedData) -> u8 {
     data.id.0
@@ -47,7 +47,7 @@ const TAMABLE_SITTING: u8 = 1;
 const TAMABLE_TAME: u8 = 4;
 
 /// `Entity.DATA_CUSTOM_NAME`'s index.
-pub const CUSTOM_NAME_INDEX: u8 = index(entity::DATA_CUSTOM_NAME);
+pub(crate) const CUSTOM_NAME_INDEX: u8 = index(entity::DATA_CUSTOM_NAME);
 
 const WOOL_COLOR: u8 = 0x0F;
 const WOOL_SHEARED: u8 = 0x10;
@@ -219,7 +219,7 @@ pub struct Appearance {
 
 /// Where each limb sits in [`Appearance::stand_pose`].
 #[derive(Clone, Copy, Debug)]
-pub enum StandPose {
+pub(crate) enum StandPose {
     Head,
     Body,
     LeftArm,
@@ -229,7 +229,7 @@ pub enum StandPose {
 }
 
 /// `ArmorStand.DEFAULT_*_POSE`, in [`StandPose`]'s order.
-pub const DEFAULT_STAND_POSE: [[f32; 3]; 6] = [
+pub(crate) const DEFAULT_STAND_POSE: [[f32; 3]; 6] = [
     [0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0],
     [-10.0, 0.0, -10.0],
@@ -238,10 +238,10 @@ pub const DEFAULT_STAND_POSE: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const STAND_SMALL: u8 = 1;
-pub const STAND_ARMS: u8 = 4;
-pub const STAND_NO_BASE_PLATE: u8 = 8;
-pub const STAND_MARKER: u8 = 16;
+pub(crate) const STAND_SMALL: u8 = 1;
+pub(crate) const STAND_ARMS: u8 = 4;
+pub(crate) const STAND_NO_BASE_PLATE: u8 = 8;
+pub(crate) const STAND_MARKER: u8 = 16;
 
 impl Default for Appearance {
     fn default() -> Self {
@@ -821,11 +821,11 @@ impl Appearance {
         self.block_state != 0
     }
 
-    pub fn stand_small(&self) -> bool {
+    pub(crate) fn stand_small(&self) -> bool {
         self.stand_flags & STAND_SMALL != 0
     }
 
-    pub fn stand_marker(&self) -> bool {
+    pub(crate) fn stand_marker(&self) -> bool {
         self.stand_flags & STAND_MARKER != 0
     }
 
@@ -834,7 +834,7 @@ impl Appearance {
     }
 
     /// `Entity.isVisuallySwimming`.
-    pub fn visually_swimming(&self) -> bool {
+    pub(crate) fn visually_swimming(&self) -> bool {
         self.pose == POSE_SWIMMING || self.shared_flags & SHARED_SWIMMING != 0
     }
 
@@ -849,7 +849,7 @@ impl Appearance {
     }
 
     /// `AbstractPiglin.isConverting`, given whether the dimension zombifies.
-    pub fn piglin_converting(&self, dimension_zombifies: bool) -> bool {
+    pub(crate) fn piglin_converting(&self, dimension_zombifies: bool) -> bool {
         dimension_zombifies && !self.immune_to_zombification && self.mob_flags & MOB_NO_AI == 0
     }
 
@@ -859,15 +859,15 @@ impl Appearance {
     }
 
     /// `AbstractHorse.isEating`, `isStanding` and the open mouth.
-    pub fn horse_eating(&self) -> bool {
+    pub(crate) fn horse_eating(&self) -> bool {
         self.horse_flags & 16 != 0
     }
 
-    pub fn horse_rearing(&self) -> bool {
+    pub(crate) fn horse_rearing(&self) -> bool {
         self.horse_flags & 32 != 0
     }
 
-    pub fn horse_mouth_open(&self) -> bool {
+    pub(crate) fn horse_mouth_open(&self) -> bool {
         self.horse_flags & 64 != 0
     }
 
@@ -876,16 +876,16 @@ impl Appearance {
     }
 
     /// `TamableAnimal.isInSittingPose`.
-    pub fn sitting(&self) -> bool {
+    pub(crate) fn sitting(&self) -> bool {
         self.tamable_flags & TAMABLE_SITTING != 0
     }
 
     /// `TamableAnimal.isTame`.
-    pub fn tame(&self) -> bool {
+    pub(crate) fn tame(&self) -> bool {
         self.tamable_flags & TAMABLE_TAME != 0
     }
 
-    pub fn collar_color(&self) -> DyeColor {
+    pub(crate) fn collar_color(&self) -> DyeColor {
         DyeColor::by_id(self.collar).unwrap_or(DyeColor::Red)
     }
 
@@ -894,7 +894,7 @@ impl Appearance {
     }
 
     /// The server's on-fire flag (`Entity.FLAG_ONFIRE`).
-    pub fn on_fire_flag(&self) -> bool {
+    pub(crate) fn on_fire_flag(&self) -> bool {
         self.shared_flags & SHARED_ON_FIRE != 0
     }
 
@@ -904,7 +904,7 @@ impl Appearance {
     }
 
     /// `Mob.isAggressive`: zombies raise their arms higher, skeletons draw.
-    pub fn aggressive(&self) -> bool {
+    pub(crate) fn aggressive(&self) -> bool {
         self.mob_flags & MOB_AGGRESSIVE != 0
     }
 
@@ -924,11 +924,11 @@ impl Appearance {
         self.health <= 0.0
     }
 
-    pub fn wool_color(&self) -> DyeColor {
+    pub(crate) fn wool_color(&self) -> DyeColor {
         DyeColor::by_id(self.wool & WOOL_COLOR).unwrap_or(DyeColor::White)
     }
 
-    pub fn sheared(&self) -> bool {
+    pub(crate) fn sheared(&self) -> bool {
         self.wool & WOOL_SHEARED != 0
     }
 }

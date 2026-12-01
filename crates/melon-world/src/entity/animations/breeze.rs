@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static IDLE: AnimationDefinition = AnimationDefinition {
+pub(crate) static IDLE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: true,
     bones: &[
@@ -50,7 +50,7 @@ pub static IDLE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SHOOT: AnimationDefinition = AnimationDefinition {
+pub(crate) static SHOOT: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.125,
     looping: false,
     bones: &[
@@ -133,7 +133,7 @@ pub static SHOOT: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static JUMP: AnimationDefinition = AnimationDefinition {
+pub(crate) static JUMP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: false,
     bones: &[
@@ -201,7 +201,7 @@ pub static JUMP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static INHALE: AnimationDefinition = AnimationDefinition {
+pub(crate) static INHALE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: false,
     bones: &[
@@ -269,7 +269,7 @@ pub static INHALE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SLIDE: AnimationDefinition = AnimationDefinition {
+pub(crate) static SLIDE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.2,
     looping: false,
     bones: &[
@@ -295,7 +295,7 @@ pub static SLIDE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static SLIDE_BACK: AnimationDefinition = AnimationDefinition {
+pub(crate) static SLIDE_BACK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.1,
     looping: false,
     bones: &[

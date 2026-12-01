@@ -89,7 +89,8 @@ impl BiomeMix {
     }
 
     /// The biome with the most weight, if any.
-    pub fn dominant(&self) -> Option<u16> {
+    #[cfg(test)]
+    pub(crate) fn dominant(&self) -> Option<u16> {
         self.weights
             .iter()
             .max_by(|a, b| a.1.total_cmp(&b.1))

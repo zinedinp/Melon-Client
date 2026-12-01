@@ -8,25 +8,25 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 
 /// Animation slots (`PoseInput::anim`).
-pub const JUMP: usize = 0;
-pub const CROAK: usize = 1;
-pub const TONGUE: usize = 2;
-pub const IDLE_WATER: usize = 3;
+pub(crate) const JUMP: usize = 0;
+pub(crate) const CROAK: usize = 1;
+pub(crate) const TONGUE: usize = 2;
+pub(crate) const IDLE_WATER: usize = 3;
 
 /// `Pose.LONG_JUMPING`, `CROAKING`, `USING_TONGUE`.
-pub const POSE_LONG_JUMPING: i32 = 6;
-pub const POSE_CROAKING: i32 = 8;
-pub const POSE_USING_TONGUE: i32 = 9;
+pub(crate) const POSE_LONG_JUMPING: i32 = 6;
+pub(crate) const POSE_CROAKING: i32 = 8;
+pub(crate) const POSE_USING_TONGUE: i32 = 9;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 4] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 4] = [
     (&anim::FROG_JUMP, JUMP),
     (&anim::FROG_CROAK, CROAK),
     (&anim::FROG_TONGUE, TONGUE),
     (&anim::FROG_IDLE_WATER, IDLE_WATER),
 ];
 
-pub static WALK: &AnimationDefinition = &anim::FROG_WALK;
-pub static SWIM: &AnimationDefinition = &anim::FROG_SWIM;
+pub(crate) static WALK: &AnimationDefinition = &anim::FROG_WALK;
+pub(crate) static SWIM: &AnimationDefinition = &anim::FROG_SWIM;
 
 /// `FrogVariant` textures: cold, temperate, warm.
 pub fn texture(variant: i32) -> &'static str {
@@ -138,7 +138,7 @@ impl FrogParts {
 }
 
 /// Walk or swim by whether it is in the water, then hide the throat.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &FrogParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

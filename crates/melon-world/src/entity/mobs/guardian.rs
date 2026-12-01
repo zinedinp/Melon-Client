@@ -7,7 +7,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `MeshTransformer.scaling(2.35)` of the elder.
-pub const ELDER_SCALE: f32 = 2.35;
+pub(crate) const ELDER_SCALE: f32 = 2.35;
 
 const SPIKE_X_ROT: [f32; 12] = [
     1.75, 0.25, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 1.25, 0.75, 0.0, 0.0,
@@ -131,7 +131,7 @@ pub struct GuardianPose {
 }
 
 /// `GuardianModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &GuardianParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,
@@ -155,7 +155,7 @@ pub fn setup_anim(
 
 /// `Guardian.aiStep`'s client half: the tail beats and the spikes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Swim {
+pub(crate) struct Swim {
     tail_speed: f32,
     tail: f32,
     old_tail: f32,
@@ -165,7 +165,7 @@ pub struct Swim {
 }
 
 impl Swim {
-    pub fn new(id: i32) -> Self {
+    pub(crate) fn new(id: i32) -> Self {
         Self {
             tail_speed: 0.0,
             tail: 0.0,
@@ -185,7 +185,7 @@ impl Swim {
         (x >> 8) as f32 / (1u32 << 24) as f32
     }
 
-    pub fn tick(&mut self, in_water: bool, moving: bool) {
+    pub(crate) fn tick(&mut self, in_water: bool, moving: bool) {
         self.old_tail = self.tail;
         if !in_water {
             self.tail_speed = 2.0;
@@ -209,7 +209,7 @@ impl Swim {
         }
     }
 
-    pub fn pose(&self, partial: f32) -> GuardianPose {
+    pub(crate) fn pose(&self, partial: f32) -> GuardianPose {
         GuardianPose {
             spikes: self.old_spikes + (self.spikes - self.old_spikes) * partial,
             tail: self.old_tail + (self.tail - self.old_tail) * partial,

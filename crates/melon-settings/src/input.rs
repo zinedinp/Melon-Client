@@ -11,7 +11,7 @@ use melon_assets::i18n::Lang;
 pub const UNKNOWN: &str = "key.keyboard.unknown";
 
 /// `Options.mouseSensitivity`'s default (`UnitDouble` 0.5 → 100%).
-pub const SENSITIVITY_DEFAULT: f64 = 0.5;
+pub(crate) const SENSITIVITY_DEFAULT: f64 = 0.5;
 /// Slider steps for sensitivity (`UnitDouble` shown as 0..=200%).
 pub const SENSITIVITY_STEPS: u32 = 200;
 /// `Options.sprintWindow`'s `IntRange(0, 10)` default.
@@ -44,7 +44,7 @@ impl InputBind {
         &self.name
     }
 
-    pub fn is_unbound(&self) -> bool {
+    pub(crate) fn is_unbound(&self) -> bool {
         self.name == UNKNOWN
     }
 
@@ -224,7 +224,7 @@ impl Action {
     }
 
     /// Vanilla `KeyMapping` defaults (`InputConstants` names).
-    pub fn default_bind(self) -> InputBind {
+    pub(crate) fn default_bind(self) -> InputBind {
         InputBind::new(self.default_name())
     }
 
@@ -264,7 +264,7 @@ impl Action {
         }
     }
 
-    pub fn from_vanilla_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_vanilla_name(name: &str) -> Option<Self> {
         Self::ALL
             .iter()
             .copied()

@@ -15,7 +15,7 @@ use numerobis::elem::Pod;
 /// HDR's block light gain.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Globals {
+pub(crate) struct Globals {
     /// The fog's colour; alpha 0 without fog.
     pub fog_color: [f32; 4],
     /// Environmental start and end, render distance start and end.
@@ -78,7 +78,7 @@ unsafe impl Pod for Globals {}
 
 impl Globals {
     /// No fog and the overworld's light: the title screen, menus.
-    pub fn plain() -> Self {
+    pub(crate) fn plain() -> Self {
         Self::of(
             &FogData::NONE,
             &LightmapParams::overworld([1.0; 3], 0.0),
@@ -89,7 +89,7 @@ impl Globals {
     }
 
     /// The globals of a world frame.
-    pub fn for_world(world: &WorldDraw, aspect: f32) -> Self {
+    pub(crate) fn for_world(world: &WorldDraw, aspect: f32) -> Self {
         Self::of(
             &world.fog,
             &world.lightmap,
@@ -131,7 +131,7 @@ impl Globals {
 
     /// Full HDR's light groups on top of `light` (whose `block_gain` is
     /// the block group's).
-    pub fn with_gains(&mut self, gains: &LightGains, light: &LightmapParams) {
+    pub(crate) fn with_gains(&mut self, gains: &LightGains, light: &LightmapParams) {
         self.light_gain = [
             encoded(gains.sky),
             encoded(gains.celestial),
@@ -144,7 +144,7 @@ impl Globals {
 
 /// Full HDR's block light: a factor per lightmap entry (as
 /// [`lightmap_table`] lays them out), half floats, eight to an element.
-pub fn block_gain_table(light: &LightmapParams) -> [[u32; 4]; 32] {
+pub(crate) fn block_gain_table(light: &LightmapParams) -> [[u32; 4]; 32] {
     if light.block_gain == 1.0 {
         return NO_BLOCK_GAIN;
     }
@@ -163,7 +163,7 @@ pub fn block_gain_table(light: &LightmapParams) -> [[u32; 4]; 32] {
 /// Vanilla's lightmap texture (`lightmap.fsh` into an RGBA8 target): the
 /// colour of each block and sky level, at `block + 16 * sky`, four to an
 /// element.
-pub fn lightmap_table(light: &LightmapParams) -> [[u32; 4]; 64] {
+pub(crate) fn lightmap_table(light: &LightmapParams) -> [[u32; 4]; 64] {
     let mut table = [[0; 4]; 64];
     for sky in 0..16u8 {
         for block in 0..16u8 {
@@ -176,13 +176,13 @@ pub fn lightmap_table(light: &LightmapParams) -> [[u32; 4]; 64] {
 }
 
 /// The projection's `1 / m00` and `1 / m11`, which `world.vert` uses for its view rays.
-pub fn inverse_scale(projection: &Mat4) -> [f32; 2] {
+pub(crate) fn inverse_scale(projection: &Mat4) -> [f32; 2] {
     [1.0 / projection.x_axis.x, 1.0 / projection.y_axis.y]
 }
 
 /// World up in view space, for tests.
 #[cfg(test)]
-pub fn up_in_view(view: &Mat4) -> glam::Vec3 {
+pub(crate) fn up_in_view(view: &Mat4) -> glam::Vec3 {
     view.y_axis.truncate()
 }
 
@@ -228,7 +228,7 @@ pub(crate) const BINDINGS: [majestix_vk::Binding; 1] = [majestix_vk::Binding {
 }];
 
 impl GlobalBuffers {
-    pub fn new(layer: &majestix_vk::Device, frames: &Frames) -> anyhow::Result<Self> {
+    pub(crate) fn new(layer: &majestix_vk::Device, frames: &Frames) -> anyhow::Result<Self> {
         let layout = layer.create_descriptor_set_layout(&[Binding {
             binding: 0,
             ty: TYPE,
@@ -283,23 +283,23 @@ impl GlobalBuffers {
     }
 
     /// Set 3 of the world pipelines.
-    pub fn set_layout(&self) -> majestix_vk::DescriptorSetLayout {
+    pub(crate) fn set_layout(&self) -> majestix_vk::DescriptorSetLayout {
         self.own().layout
     }
 
     /// Writes the frame's globals.
-    pub fn write(&mut self, frame: &majestix_vk::Frame<'_>, globals: &Globals) {
+    pub(crate) fn write(&mut self, frame: &majestix_vk::Frame<'_>, globals: &Globals) {
         let own = self.own.as_mut().expect("globals written after destroy");
         own.ring.get_mut(frame)[0] = *globals;
     }
 
     /// Frame slot `slot`'s set.
-    pub fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
+    pub(crate) fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
         self.own().sets[slot]
     }
 
     /// Retires the buffer, the sets and the layout.
-    pub fn destroy(&mut self) {
+    pub(crate) fn destroy(&mut self) {
         if let Some(own) = self.own.take() {
             for set in own.sets {
                 own.device.retire(set);

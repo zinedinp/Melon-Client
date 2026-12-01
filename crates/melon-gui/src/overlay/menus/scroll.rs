@@ -2,57 +2,57 @@
 
 /// A scroll bar over a list that shows `visible_rows` of its rows at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Scroller {
+pub(crate) struct Scroller {
     offs: f32,
     dragging: bool,
 }
 
 impl Scroller {
     /// Rows past the ones shown: how far the list can scroll.
-    pub fn offscreen_rows(entries: usize, columns: usize, visible_rows: usize) -> usize {
+    pub(crate) fn offscreen_rows(entries: usize, columns: usize, visible_rows: usize) -> usize {
         entries.div_ceil(columns).saturating_sub(visible_rows)
     }
 
-    pub fn offs(&self) -> f32 {
+    pub(crate) fn offs(&self) -> f32 {
         self.offs
     }
 
-    pub fn is_dragging(&self) -> bool {
+    pub(crate) fn is_dragging(&self) -> bool {
         self.dragging
     }
 
     /// Back to the top, nothing grabbed.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 
-    pub fn grab(&mut self) {
+    pub(crate) fn grab(&mut self) {
         self.dragging = true;
     }
 
-    pub fn release(&mut self) {
+    pub(crate) fn release(&mut self) {
         self.dragging = false;
     }
 
     /// The first entry shown, `(int)(offs * offscreen + 0.5) * columns`.
-    pub fn start_index(&self, offscreen_rows: usize, columns: usize) -> usize {
+    pub(crate) fn start_index(&self, offscreen_rows: usize, columns: usize) -> usize {
         (self.offs * offscreen_rows as f32 + 0.5) as usize * columns
     }
 
     /// The thumb's offset from the top of its track of `travel` pixels.
-    pub fn thumb(&self, travel: f32) -> f32 {
+    pub(crate) fn thumb(&self, travel: f32) -> f32 {
         (travel * self.offs).floor()
     }
 
     /// The wheel, `lines` up, over a list with `offscreen_rows` rows to scroll.
-    pub fn wheel(&mut self, lines: f32, offscreen_rows: usize) {
+    pub(crate) fn wheel(&mut self, lines: f32, offscreen_rows: usize) {
         if offscreen_rows > 0 {
             self.offs = (self.offs - lines / offscreen_rows as f32).clamp(0.0, 1.0);
         }
     }
 
     /// The thumb dragged to the mouse at `y`, on a track from `top` that is `track` tall.
-    pub fn drag_to(&mut self, y: f32, top: f32, track: f32, thumb: f32) {
+    pub(crate) fn drag_to(&mut self, y: f32, top: f32, track: f32, thumb: f32) {
         self.offs = ((y - top - thumb / 2.0) / (track - thumb)).clamp(0.0, 1.0);
     }
 }

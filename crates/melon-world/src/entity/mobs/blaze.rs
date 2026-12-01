@@ -74,7 +74,7 @@ impl BlazeParts {
 }
 
 /// `BlazeModel.setupAnim`.
-pub fn setup_anim(parts: &BlazeParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &BlazeParts, pose: &mut ModelPose, state: &LivingRenderState) {
     let age = state.age_in_ticks;
     let pi = melon_core::math::angle::PI;
     for ring in 0..3 {

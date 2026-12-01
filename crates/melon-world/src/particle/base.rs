@@ -143,7 +143,7 @@ impl Particle {
     }
 
     /// `setPower`: faster or slower, the upward kick kept.
-    pub fn set_power(&mut self, power: f32) {
+    pub(crate) fn set_power(&mut self, power: f32) {
         let power = f64::from(power);
         self.vel.x *= power;
         self.vel.y = (self.vel.y - f64::from(0.1f32)) * power + f64::from(0.1f32);
@@ -157,7 +157,7 @@ impl Particle {
         self.height = 0.2 * scale;
     }
 
-    pub fn set_rgb(&mut self, [r, g, b]: [f32; 3]) {
+    pub(crate) fn set_rgb(&mut self, [r, g, b]: [f32; 3]) {
         self.color[0] = r;
         self.color[1] = g;
         self.color[2] = b;
@@ -169,7 +169,7 @@ impl Particle {
     }
 
     /// `Particle.move`.
-    pub fn move_by(&mut self, ctx: &TickCtx, delta: DVec3) {
+    pub(crate) fn move_by(&mut self, ctx: &TickCtx, delta: DVec3) {
         if self.free_move {
             self.set_pos(self.pos + delta);
             return;
@@ -195,7 +195,7 @@ impl Particle {
     }
 
     /// `Particle.tick`: ages, falls by its gravity, moves and slows down.
-    pub fn base_tick(&mut self, ctx: &TickCtx) {
+    pub(crate) fn base_tick(&mut self, ctx: &TickCtx) {
         self.reset_prev();
         if self.age >= self.lifetime {
             self.age += 1;
@@ -218,13 +218,13 @@ impl Particle {
     }
 
     /// The start of a tick for classes with their own: the place before.
-    pub fn begin_tick(&mut self) {
+    pub(crate) fn begin_tick(&mut self) {
         self.reset_prev();
         self.prev_roll = self.roll;
     }
 
     /// `age++ >= lifetime`: whether it is gone now.
-    pub fn age_out(&mut self) -> bool {
+    pub(crate) fn age_out(&mut self) -> bool {
         let old = self.age;
         self.age += 1;
         if old >= self.lifetime {
@@ -234,7 +234,7 @@ impl Particle {
     }
 
     /// The `lifetime-- <= 0` countdown some classes use instead of age.
-    pub fn count_down(&mut self) -> bool {
+    pub(crate) fn count_down(&mut self) -> bool {
         let old = self.lifetime;
         self.lifetime -= 1;
         if old <= 0 {
@@ -258,7 +258,7 @@ impl Particle {
     }
 
     /// Where it is drawn at `partial`.
-    pub fn lerp_pos(&self, partial: f32) -> DVec3 {
+    pub(crate) fn lerp_pos(&self, partial: f32) -> DVec3 {
         self.prev().lerp(self.pos, f64::from(partial))
     }
 
@@ -267,7 +267,7 @@ impl Particle {
     }
 
     /// Moves it to `pos`; where it was the tick before stays.
-    pub fn set_pos(&mut self, pos: DVec3) {
+    pub(crate) fn set_pos(&mut self, pos: DVec3) {
         let prev = self.prev();
         self.pos = pos;
         self.set_prev(prev);
@@ -278,12 +278,12 @@ impl Particle {
         self.pos + self.prev_offset.as_dvec3()
     }
 
-    pub fn set_prev(&mut self, prev: DVec3) {
+    pub(crate) fn set_prev(&mut self, prev: DVec3) {
         self.prev_offset = (prev - self.pos).as_vec3();
     }
 
     /// `xo = x` and so on: the tick before is where it is now.
-    pub fn reset_prev(&mut self) {
+    pub(crate) fn reset_prev(&mut self) {
         self.prev_offset = Vec3::ZERO;
     }
 }

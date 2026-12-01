@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Set (to anything but `0`) to keep OBS's hook in, for OBS Game Capture.
-pub const OBS_CAPTURE_ENV: &str = "MELON_OBS_CAPTURE";
+pub(crate) const OBS_CAPTURE_ENV: &str = "MELON_OBS_CAPTURE";
 
 /// Whether [`driver_defaults`] set turnip to render untiled.
 static TURNIP_UNTILED: AtomicBool = AtomicBool::new(false);
@@ -32,7 +32,7 @@ pub fn driver_defaults() {
 
 /// Whether [`driver_defaults`] set turnip to render untiled.
 #[must_use]
-pub fn turnip_untiled() -> bool {
+pub(crate) fn turnip_untiled() -> bool {
     TURNIP_UNTILED.load(Ordering::Relaxed)
 }
 

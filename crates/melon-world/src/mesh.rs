@@ -35,6 +35,7 @@ pub fn quad_index_list(
 }
 
 /// The quads [`quad_index_list`] put in `list`, in its order.
+#[cfg(any(test, feature = "test-support"))]
 pub fn quads_of_index_list(list: &[u32], vertices: u32) -> Vec<u32> {
     let (step, mask) = if wide_indices(vertices) {
         (6, u32::MAX)
@@ -57,9 +58,9 @@ pub struct CornerLight {
 
 impl CornerLight {
     /// Quarter levels in a whole level.
-    pub const STEPS_PER_LEVEL: u8 = 4;
+    pub(crate) const STEPS_PER_LEVEL: u8 = 4;
     /// AO's unit: `ao / 60`.
-    pub const AO_ONE: u8 = 60;
+    pub(crate) const AO_ONE: u8 = 60;
 
     /// Whole light levels `0..=15`, no occlusion: flat lighting.
     pub fn flat(block: u8, sky: u8) -> Self {
@@ -84,9 +85,9 @@ pub struct TerrainQuad(pub [u32; 5]);
 
 impl TerrainQuad {
     /// Quads the 21-bit index reaches.
-    pub const MAX_QUADS: u32 = 1 << 21;
+    pub(crate) const MAX_QUADS: u32 = 1 << 21;
     /// Block heights the 12-bit y reaches.
-    pub const MAX_HEIGHT: u32 = 1 << 12;
+    pub(crate) const MAX_HEIGHT: u32 = 1 << 12;
 
     /// `index` into the quad table; `pos` chunk-local x, z (`0..16`) and y.
     #[inline]
@@ -109,7 +110,7 @@ impl TerrainQuad {
 
     /// With its block's id for a shader pack (see [`MAX_BLOCK_ID`]) in the
     /// tint's spare byte.
-    pub fn with_block_id(mut self, id: u8) -> Self {
+    pub(crate) fn with_block_id(mut self, id: u8) -> Self {
         self.0[4] = self.0[4] & 0x00FF_FFFF | u32::from(id) << 24;
         self
     }
@@ -217,7 +218,7 @@ impl WorldVertex {
     }
 
     /// The direction its shade was taken for.
-    pub fn with_face(mut self, face: u8) -> Self {
+    pub(crate) fn with_face(mut self, face: u8) -> Self {
         self.face = face;
         self
     }

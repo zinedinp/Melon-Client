@@ -56,7 +56,7 @@ impl InventoryTextures {
     }
 
     /// `Slot.getNoItemIcon` for the player's own menu slots.
-    pub fn empty_icon(&self, menu_slot: usize) -> Option<GuiSprite> {
+    pub(crate) fn empty_icon(&self, menu_slot: usize) -> Option<GuiSprite> {
         match menu_slot {
             5..=8 => Some(self.empty_armor[menu_slot - 5]),
             inventory::OFFHAND_SLOT => Some(self.empty_offhand),
@@ -66,7 +66,7 @@ impl InventoryTextures {
 }
 
 /// `InventoryMenu`'s slots in menu order.
-pub fn survival_layout() -> MenuLayout {
+pub(crate) fn survival_layout() -> MenuLayout {
     MenuLayout::new(IMAGE_WIDTH, IMAGE_HEIGHT)
         .title_at(97.0, 6.0)
         .slot(154.0, 28.0)
@@ -77,7 +77,7 @@ pub fn survival_layout() -> MenuLayout {
 }
 
 /// Where the panel is.
-pub struct InventoryLayout {
+pub(crate) struct InventoryLayout {
     menu: MenuLayout,
     title: String,
 }
@@ -98,7 +98,7 @@ impl InventoryLayout {
 }
 
 /// The survival inventory as the mouse logic sees it.
-pub struct SurvivalView<'a> {
+pub(crate) struct SurvivalView<'a> {
     layout: &'a InventoryLayout,
     inventory: &'a Inventory,
 }
@@ -174,7 +174,7 @@ impl InventoryOverlay {
     }
 
     /// None under a book that covers the menu (`AbstractRecipeBookScreen.isHovering`).
-    pub fn hovered_slot(&self) -> Option<usize> {
+    pub(crate) fn hovered_slot(&self) -> Option<usize> {
         if self.book.covers_menu(self.size.0) {
             return None;
         }
@@ -451,7 +451,11 @@ impl Overlay for InventoryOverlay {
 }
 
 /// The texture an [`EntityPreview`] was drawn into, over its box.
-pub fn push_entity_preview(draw_list: &mut DrawList, texture: TextureId, preview: &EntityPreview) {
+pub(crate) fn push_entity_preview(
+    draw_list: &mut DrawList,
+    texture: TextureId,
+    preview: &EntityPreview,
+) {
     draw_list.push_rect(
         texture,
         [
@@ -466,7 +470,7 @@ pub fn push_entity_preview(draw_list: &mut DrawList, texture: TextureId, preview
 }
 
 /// A drag over slots in progress, for previewing what it leaves in each.
-pub struct SlotDrag<'a> {
+pub(crate) struct SlotDrag<'a> {
     pub quick_craft: &'a QuickCraft,
     pub carried: &'a ItemStack,
     /// How many of `carried` a slot (by this screen's index) takes.
@@ -474,7 +478,7 @@ pub struct SlotDrag<'a> {
 }
 
 /// `AbstractContainerScreen.extractSlots`.
-pub fn draw_slots<'a>(
+pub(crate) fn draw_slots<'a>(
     draw_list: &mut DrawList,
     textures: &InventoryTextures,
     painter: ItemPainter,
@@ -520,7 +524,7 @@ pub fn draw_slots<'a>(
 }
 
 /// `extractCarriedItem`.
-pub fn draw_carried(
+pub(crate) fn draw_carried(
     draw_list: &mut DrawList,
     painter: ItemPainter,
     inventory: &Inventory,

@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::path::Path;
 
 /// One part of a special item model and the texture it samples.
-pub struct ItemPart {
+pub(crate) struct ItemPart {
     pub part: Part,
     /// A texture ID, or a composed one [`texture_image`] makes.
     pub texture: String,
@@ -22,7 +22,7 @@ pub struct ItemPart {
 }
 
 /// The parts the special model `spec` (its `type` and options) draws, or `None`.
-pub fn special_parts(spec: &Value) -> Option<Vec<ItemPart>> {
+pub(crate) fn special_parts(spec: &Value) -> Option<Vec<ItemPart>> {
     let kind = spec["type"].as_str()?.trim_start_matches("minecraft:");
     let option = |key: &str| {
         spec[key]

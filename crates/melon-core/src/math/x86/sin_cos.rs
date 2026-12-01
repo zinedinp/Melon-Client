@@ -19,7 +19,7 @@ miraculix::avx_fn! {
     }
 }
 
-pub fn avx512(lanes: Avx512Lanes, angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
+pub(crate) fn avx512(lanes: Avx512Lanes, angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
     avx512_body(lanes.proof(), lanes, angles, sin, cos);
 }
 

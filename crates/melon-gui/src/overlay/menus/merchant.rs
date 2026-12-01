@@ -21,7 +21,7 @@ const BAR_HEIGHT: i32 = 139;
 const THUMB: f32 = 27.0;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     button: GuiSprite,
     button_highlighted: GuiSprite,
     scroller: GuiSprite,
@@ -36,7 +36,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             button: load.widget("button")?,
             button_highlighted: load.widget("button_highlighted")?,
@@ -54,7 +54,7 @@ impl Sprites {
 }
 
 #[derive(Default)]
-pub struct MerchantScreen {
+pub(super) struct MerchantScreen {
     /// `shopItem`: the picked trade.
     selected: usize,
     /// `scrollOff`: the first trade shown.

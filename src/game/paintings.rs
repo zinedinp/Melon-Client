@@ -30,7 +30,7 @@ struct Kept {
 }
 
 #[derive(Default)]
-pub struct PaintingMeshes {
+pub(super) struct PaintingMeshes {
     by_entity: HashMap<i32, Kept, ChunkHash>,
 }
 
@@ -52,7 +52,7 @@ fn free(renderer: &mut Renderer, kept: &mut Kept) {
 
 impl PaintingMeshes {
     /// The draws of `entity`, a painting.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         assets: &WorldResources,
@@ -126,7 +126,7 @@ impl PaintingMeshes {
     }
 
     /// Frees the meshes of paintings not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.by_entity.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep {
@@ -136,7 +136,7 @@ impl PaintingMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for (_, mut kept) in self.by_entity.drain() {
             free(renderer, &mut kept);
         }

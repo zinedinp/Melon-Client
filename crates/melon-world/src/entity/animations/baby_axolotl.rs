@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static BABY_AXOLOTL_IDLE_FLOOR: AnimationDefinition = AnimationDefinition {
+pub(crate) static BABY_AXOLOTL_IDLE_FLOOR: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.88,
     looping: true,
     bones: &[
@@ -87,7 +87,7 @@ pub static BABY_AXOLOTL_IDLE_FLOOR: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static IDLE_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
+pub(crate) static IDLE_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 5.12,
     looping: true,
     bones: &[
@@ -169,7 +169,7 @@ pub static IDLE_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static IDLE_UNDERWATER: AnimationDefinition = AnimationDefinition {
+pub(crate) static IDLE_UNDERWATER: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 5.2,
     looping: true,
     bones: &[
@@ -264,7 +264,7 @@ pub static IDLE_UNDERWATER: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static BABY_AXOLOTL_SWIM: AnimationDefinition = AnimationDefinition {
+pub(crate) static BABY_AXOLOTL_SWIM: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.0,
     looping: true,
     bones: &[
@@ -359,7 +359,7 @@ pub static BABY_AXOLOTL_SWIM: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static BABY_AXOLOTL_DASH: AnimationDefinition = AnimationDefinition {
+pub(crate) static BABY_AXOLOTL_DASH: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.04,
     looping: true,
     bones: &[
@@ -459,7 +459,7 @@ pub static BABY_AXOLOTL_DASH: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static AXOLOTL_WALK_FLOOR: AnimationDefinition = AnimationDefinition {
+pub(crate) static AXOLOTL_WALK_FLOOR: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.72,
     looping: true,
     bones: &[
@@ -553,7 +553,7 @@ pub static AXOLOTL_WALK_FLOOR: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WALK_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
+pub(crate) static WALK_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.04,
     looping: true,
     bones: &[
@@ -662,7 +662,7 @@ pub static WALK_FLOOR_UNDERWATER: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static BABY_AXOLOTL_PLAY_DEAD: AnimationDefinition = AnimationDefinition {
+pub(crate) static BABY_AXOLOTL_PLAY_DEAD: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.04,
     looping: false,
     bones: &[

@@ -156,7 +156,7 @@ impl ContainerOverlay {
 }
 
 /// Each menu's panel and slots, in menu slot order.
-pub fn menu_layout(kind: ContainerKind) -> MenuLayout {
+pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
     match kind {
         ContainerKind::Generic { rows } => {
             let rows_height = f32::from(rows) * SLOT_PITCH + 17.0;
@@ -612,7 +612,7 @@ fn draw_container<'a>(
 }
 
 /// The panel's strips of its sheet (256x256 but for the villager's).
-pub fn draw_panel(draw_list: &mut DrawList, texture: TextureId, layout: &MenuLayout) {
+pub(crate) fn draw_panel(draw_list: &mut DrawList, texture: TextureId, layout: &MenuLayout) {
     let (width, _) = layout.size();
     let (sheet_w, sheet_h) = layout.sheet_size();
     for strip in layout.strip_list() {

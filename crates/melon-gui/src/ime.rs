@@ -7,7 +7,7 @@ thread_local! {
 }
 
 /// A text field's cursor at `(x, y)` in GUI pixels, `height` tall.
-pub fn note_cursor(x: f32, y: f32, height: f32) {
+pub(crate) fn note_cursor(x: f32, y: f32, height: f32) {
     CURSOR.with(|cursor| cursor.set(Some((x, y, height))));
 }
 

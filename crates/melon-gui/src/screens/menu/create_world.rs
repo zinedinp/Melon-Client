@@ -144,7 +144,7 @@ fn is_cycle(id: Id) -> bool {
     )
 }
 
-pub struct CreateWorldScreen {
+pub(crate) struct CreateWorldScreen {
     state: CreationState,
     /// The game rules that differ from the defaults, shared with the Game Rules screen.
     rules: Rc<RefCell<Changes>>,
@@ -160,13 +160,13 @@ pub struct CreateWorldScreen {
 }
 
 impl CreateWorldScreen {
-    pub fn new_create(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new_create(ctx: &ScreenContext) -> Self {
         let state = CreationState::new(ctx.lang.get("selectWorld.newWorld").to_owned());
         Self::build(state, Changes::new(), Vec::new(), None)
     }
 
     /// `CreateWorldScreen.openCreateWorldScreen` from `recreateWorld`.
-    pub fn new_recreate(entry: &WorldEntry, ctx: &ScreenContext) -> Self {
+    pub(crate) fn new_recreate(entry: &WorldEntry, ctx: &ScreenContext) -> Self {
         let mut settings = entry.settings();
         if let Some(seed) = singleplayer::read_seed(ctx.game_dir, &entry.folder) {
             settings.seed = seed.to_string();

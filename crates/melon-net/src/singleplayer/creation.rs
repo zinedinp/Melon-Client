@@ -37,7 +37,7 @@ impl CreationState {
     }
 
     /// `isDebug`.
-    pub fn is_debug(&self) -> bool {
+    pub(crate) fn is_debug(&self) -> bool {
         self.world_type == WorldType::Debug
     }
 
@@ -60,7 +60,7 @@ impl CreationState {
     }
 
     /// `isHardcore`.
-    pub fn is_hardcore(&self) -> bool {
+    pub(crate) fn is_hardcore(&self) -> bool {
         self.game_mode() == Some(WorldCreationMode::Hardcore)
     }
 

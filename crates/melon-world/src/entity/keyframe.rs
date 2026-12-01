@@ -52,7 +52,7 @@ impl Keyframe {
     }
 
     /// One value, on a Catmull-Rom curve.
-    pub const fn catmull_rom(time: f32, value: Vec3) -> Self {
+    pub(crate) const fn catmull_rom(time: f32, value: Vec3) -> Self {
         Self::new(time, value, Interpolation::CatmullRom)
     }
 
@@ -95,7 +95,8 @@ impl Channel {
     }
 
     /// The same, on a curve of your own.
-    pub const fn with_curve(self, curve: Curve) -> Self {
+    #[cfg(test)]
+    pub(crate) const fn with_curve(self, curve: Curve) -> Self {
         Self {
             curve: Some(curve),
             ..self
@@ -125,18 +126,18 @@ pub struct AnimationDefinition {
 }
 
 /// `KeyframeAnimations.posVec`: Y is down in model space.
-pub const fn pos_vec(x: f32, y: f32, z: f32) -> Vec3 {
+pub(crate) const fn pos_vec(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, -y, z)
 }
 
 /// `KeyframeAnimations.degreeVec`.
-pub const fn degree_vec(x: f32, y: f32, z: f32) -> Vec3 {
+pub(crate) const fn degree_vec(x: f32, y: f32, z: f32) -> Vec3 {
     const RADIANS: f32 = (melon_core::math::angle::double::PI / 180.0) as f32;
     Vec3::new(x * RADIANS, y * RADIANS, z * RADIANS)
 }
 
 /// `KeyframeAnimations.scaleVec`: the offset from a scale of 1.
-pub const fn scale_vec(x: f64, y: f64, z: f64) -> Vec3 {
+pub(crate) const fn scale_vec(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new((x - 1.0) as f32, (y - 1.0) as f32, (z - 1.0) as f32)
 }
 
@@ -186,14 +187,14 @@ impl AnimationState {
         self.start_tick = Some(tick);
     }
 
-    pub fn start_if_stopped(&mut self, tick: i32) {
+    pub(crate) fn start_if_stopped(&mut self, tick: i32) {
         if self.start_tick.is_none() {
             self.start(tick);
         }
     }
 
     /// Runs while `condition` holds and stops when it ends.
-    pub fn animate_when(&mut self, condition: bool, tick: i32) {
+    pub(crate) fn animate_when(&mut self, condition: bool, tick: i32) {
         if condition {
             self.start_if_stopped(tick);
         } else {
@@ -205,19 +206,20 @@ impl AnimationState {
         self.start_tick = None;
     }
 
-    pub fn is_started(&self) -> bool {
+    pub(crate) fn is_started(&self) -> bool {
         self.start_tick.is_some()
     }
 
     /// Moves the start back, as if `ticks` (at `time_scale`) had passed.
-    pub fn fast_forward(&mut self, ticks: i32, time_scale: f32) {
+    #[cfg(test)]
+    pub(crate) fn fast_forward(&mut self, ticks: i32, time_scale: f32) {
         if let Some(start) = &mut self.start_tick {
             *start -= (ticks as f32 * time_scale) as i32;
         }
     }
 
     /// `getTimeInMillis`, if it runs.
-    pub fn time_in_millis(&self, age_in_ticks: f32) -> Option<i64> {
+    pub(crate) fn time_in_millis(&self, age_in_ticks: f32) -> Option<i64> {
         self.start_tick
             .map(|start| ((age_in_ticks - start as f32) * 50.0) as i64)
     }
@@ -358,12 +360,12 @@ impl KeyframeAnimation {
     }
 
     /// `applyStatic`.
-    pub fn apply_static(&self, pose: &mut ModelPose) {
+    pub(crate) fn apply_static(&self, pose: &mut ModelPose) {
         self.apply(pose, 0, 1.0);
     }
 
     /// `applyWalk`: driven by the walk animation.
-    pub fn apply_walk(
+    pub(crate) fn apply_walk(
         &self,
         pose: &mut ModelPose,
         walk_position: f32,
@@ -376,7 +378,8 @@ impl KeyframeAnimation {
     }
 
     /// `apply(state, time, speed)`.
-    pub fn apply_state(
+    #[cfg(test)]
+    pub(crate) fn apply_state(
         &self,
         pose: &mut ModelPose,
         state: &AnimationState,

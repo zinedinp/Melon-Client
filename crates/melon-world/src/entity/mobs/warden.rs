@@ -9,30 +9,30 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, HALF_PI, PI};
 
 /// Animation slots (`PoseInput::anim`).
-pub const EMERGE: usize = 0;
-pub const DIG: usize = 1;
-pub const ROAR: usize = 2;
-pub const SNIFF: usize = 3;
+pub(crate) const EMERGE: usize = 0;
+pub(crate) const DIG: usize = 1;
+pub(crate) const ROAR: usize = 2;
+pub(crate) const SNIFF: usize = 3;
 pub const ATTACK: usize = 4;
-pub const SONIC: usize = 5;
+pub(crate) const SONIC: usize = 5;
 
 /// `EntityEvent` ids that start attack, tendrils and the sonic boom.
-pub const EVENT_ATTACK: u8 = 4;
-pub const EVENT_TENDRIL: u8 = 61;
-pub const EVENT_SONIC: u8 = 62;
+pub(crate) const EVENT_ATTACK: u8 = 4;
+pub(crate) const EVENT_TENDRIL: u8 = 61;
+pub(crate) const EVENT_SONIC: u8 = 62;
 
 /// `Pose.ROARING`, `SNIFFING`, `EMERGING`, `DIGGING`.
-pub const POSE_ROARING: i32 = 11;
-pub const POSE_SNIFFING: i32 = 12;
-pub const POSE_EMERGING: i32 = 13;
-pub const POSE_DIGGING: i32 = 14;
+pub(crate) const POSE_ROARING: i32 = 11;
+pub(crate) const POSE_SNIFFING: i32 = 12;
+pub(crate) const POSE_EMERGING: i32 = 13;
+pub(crate) const POSE_DIGGING: i32 = 14;
 
 /// Default arm pose (`DEFAULT_ARM_X_Y`, `DEFAULT_ARM_Z`).
 const ARM_X: f32 = 13.0;
 const ARM_Y: f32 = -13.0;
 const ARM_Z: f32 = 1.0;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::WARDEN_EMERGE, EMERGE),
     (&anim::WARDEN_DIG, DIG),
     (&anim::WARDEN_ROAR, ROAR),
@@ -45,19 +45,19 @@ pub fn texture() -> &'static str {
     "minecraft:entity/warden/warden"
 }
 
-pub fn bioluminescent_texture() -> &'static str {
+pub(crate) fn bioluminescent_texture() -> &'static str {
     "minecraft:entity/warden/warden_bioluminescent_layer"
 }
 
-pub fn heart_texture() -> &'static str {
+pub(crate) fn heart_texture() -> &'static str {
     "minecraft:entity/warden/warden_heart"
 }
 
-pub fn pulsating_spots_1_texture() -> &'static str {
+pub(crate) fn pulsating_spots_1_texture() -> &'static str {
     "minecraft:entity/warden/warden_pulsating_spots_1"
 }
 
-pub fn pulsating_spots_2_texture() -> &'static str {
+pub(crate) fn pulsating_spots_2_texture() -> &'static str {
     "minecraft:entity/warden/warden_pulsating_spots_2"
 }
 
@@ -165,7 +165,7 @@ impl WardenParts {
 }
 
 /// `WardenModel.setupAnim`: look, walk, idle wobble, then the tendrils.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &WardenParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
@@ -220,7 +220,7 @@ fn animate_idle(parts: &WardenParts, pose: &mut ModelPose, age_in_ticks: f32) {
 }
 
 /// Emerge, dig, roar and sniff follow `Pose`.
-pub fn tick_anim(anim: &mut [AnimationState], tick: i32, pose: i32) {
+pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, pose: i32) {
     anim[EMERGE].animate_when(pose == POSE_EMERGING, tick);
     anim[DIG].animate_when(pose == POSE_DIGGING, tick);
     anim[ROAR].animate_when(pose == POSE_ROARING, tick);
@@ -262,7 +262,7 @@ impl WardenClock {
     }
 
     /// `getTendrilAnimation`.
-    pub fn tendril(&self, partial: f32) -> f32 {
+    pub(crate) fn tendril(&self, partial: f32) -> f32 {
         lerp(partial, self.tendril) / 10.0
     }
 
@@ -282,7 +282,7 @@ fn heart_beat_delay(anger: i32) -> i32 {
 }
 
 /// `WardenModel.createTendrilsLayer`.
-pub fn tendrils() -> LayerDefinition {
+pub(crate) fn tendrils() -> LayerDefinition {
     only(&["left_tendril", "right_tendril"])
 }
 
@@ -292,12 +292,12 @@ pub fn heart() -> LayerDefinition {
 }
 
 /// `WardenModel.createBioluminescentLayer`.
-pub fn bioluminescent() -> LayerDefinition {
+pub(crate) fn bioluminescent() -> LayerDefinition {
     only(&["head", "left_arm", "right_arm", "left_leg", "right_leg"])
 }
 
 /// `WardenModel.createPulsatingSpotsLayer`.
-pub fn pulsating_spots() -> LayerDefinition {
+pub(crate) fn pulsating_spots() -> LayerDefinition {
     only(&[
         "body",
         "head",

@@ -212,7 +212,7 @@ impl Biome {
     }
 
     /// `Biome.getGrassColor`: colormap or override, then the modifier.
-    pub fn grass_color_at(&self, maps: &ColorMaps, x: f64, z: f64) -> u32 {
+    pub(crate) fn grass_color_at(&self, maps: &ColorMaps, x: f64, z: f64) -> u32 {
         let base = self.grass_color.map_or_else(
             || maps.grass.get(self.temperature, self.downfall),
             colormap::pack_f32,
@@ -225,7 +225,7 @@ impl Biome {
     }
 
     /// `Biome.getFoliageColor`.
-    pub fn foliage_color_at(&self, maps: &ColorMaps) -> u32 {
+    pub(crate) fn foliage_color_at(&self, maps: &ColorMaps) -> u32 {
         self.foliage_color.map_or_else(
             || maps.foliage.get(self.temperature, self.downfall),
             colormap::pack_f32,
@@ -233,7 +233,7 @@ impl Biome {
     }
 
     /// `Biome.getDryFoliageColor`.
-    pub fn dry_foliage_color_at(&self, maps: &ColorMaps) -> u32 {
+    pub(crate) fn dry_foliage_color_at(&self, maps: &ColorMaps) -> u32 {
         self.dry_foliage_color.map_or_else(
             || maps.dry_foliage.get(self.temperature, self.downfall),
             colormap::pack_f32,
@@ -253,7 +253,7 @@ impl Biome {
     }
 
     /// `Biome.getWaterColor`.
-    pub fn water_color_packed(&self) -> u32 {
+    pub(crate) fn water_color_packed(&self) -> u32 {
         colormap::pack_f32(self.water_color)
     }
 }
@@ -304,7 +304,7 @@ impl Biomes {
 }
 
 /// Biome cells in a section, 4 per axis.
-pub const CELLS_PER_SECTION: usize = 4 * 4 * 4;
+pub(crate) const CELLS_PER_SECTION: usize = 4 * 4 * 4;
 
 /// A section's biomes: one for all of it, as most are, or per cell.
 #[derive(Clone, Debug, PartialEq)]

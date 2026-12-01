@@ -4,7 +4,7 @@ use crate::entity::keyframe::{
     AnimationDefinition, Bone, Channel, Keyframe, Target, degree_vec as deg, pos_vec as pos,
 };
 #[rustfmt::skip]
-pub static ARMADILLO_BABY_ROLL_UP: AnimationDefinition = AnimationDefinition {
+pub(crate) static ARMADILLO_BABY_ROLL_UP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: false,
     bones: &[
@@ -128,7 +128,7 @@ pub static ARMADILLO_BABY_ROLL_UP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static ARMADILLO_BABY_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static ARMADILLO_BABY_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.4583,
     looping: true,
     bones: &[
@@ -256,7 +256,7 @@ pub static ARMADILLO_BABY_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static ARMADILLO_BABY_ROLL_OUT: AnimationDefinition = AnimationDefinition {
+pub(crate) static ARMADILLO_BABY_ROLL_OUT: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.5,
     looping: false,
     bones: &[
@@ -453,7 +453,7 @@ pub static ARMADILLO_BABY_ROLL_OUT: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static ARMADILLO_BABY_PEEK: AnimationDefinition = AnimationDefinition {
+pub(crate) static ARMADILLO_BABY_PEEK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.5,
     looping: false,
     bones: &[

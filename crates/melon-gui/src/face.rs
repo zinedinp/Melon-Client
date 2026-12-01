@@ -4,7 +4,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 
 /// Draws `skin`'s face `size` pixels square at `[x, y]`, with the hat on top.
-pub fn draw_face(
+pub(crate) fn draw_face(
     draw_list: &mut DrawList,
     skin: TextureId,
     [x, y]: [f32; 2],

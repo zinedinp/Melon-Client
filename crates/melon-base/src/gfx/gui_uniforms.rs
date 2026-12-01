@@ -125,7 +125,7 @@ fn projection(w: f32, h: f32) -> [f32; 16] {
 }
 
 /// Binding of the item-glint sampler in set 1.
-pub const GLINT_BINDING: u32 = BLOCKS.len() as u32;
+pub(crate) const GLINT_BINDING: u32 = BLOCKS.len() as u32;
 
 /// The blocks' stages.
 const BLOCK_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(

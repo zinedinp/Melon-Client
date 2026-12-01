@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static COPPER_GOLEM_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.8333,
     looping: true,
     bones: &[
@@ -59,7 +59,7 @@ pub static COPPER_GOLEM_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_IDLE: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_IDLE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.5,
     looping: false,
     bones: &[
@@ -94,7 +94,7 @@ pub static COPPER_GOLEM_IDLE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_WALK_ITEM: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_WALK_ITEM: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.8333,
     looping: true,
     bones: &[
@@ -147,7 +147,7 @@ pub static COPPER_GOLEM_WALK_ITEM: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: true,
     bones: &[
@@ -419,7 +419,7 @@ pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_DROP: AnimationDefinition = Anima
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: true,
     bones: &[
@@ -679,7 +679,7 @@ pub static COPPER_GOLEM_CHEST_INTERACTION_ITEM_NODROP: AnimationDefinition = Ani
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: true,
     bones: &[
@@ -974,7 +974,7 @@ pub static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_GET: AnimationDefinition = Anim
 };
 
 #[rustfmt::skip]
-pub static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET: AnimationDefinition = AnimationDefinition {
+pub(crate) static COPPER_GOLEM_CHEST_INTERACTION_NOITEM_NOGET: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: true,
     bones: &[

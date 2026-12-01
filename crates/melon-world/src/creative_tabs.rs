@@ -119,7 +119,7 @@ pub fn tabs() -> &'static [CreativeTab] {
 }
 
 /// Reads `data/<ns>/creative_tab.json` from extracted zip-mods and appends their tabs.
-pub fn apply_extracted_mods(extracted: impl IntoIterator<Item = impl AsRef<Path>>) {
+pub(crate) fn apply_extracted_mods(extracted: impl IntoIterator<Item = impl AsRef<Path>>) {
     let extra: Vec<CreativeTab> = extracted
         .into_iter()
         .flat_map(|dir| collect_mod_tabs(dir.as_ref()))
@@ -287,7 +287,7 @@ fn stack(name: &str) -> Option<ItemStack> {
 }
 
 /// Vanilla [`Item::from_registry_key`], else a leaked runtime item for a mod's name.
-pub fn intern_item(name: &str) -> Option<&'static Item> {
+pub(crate) fn intern_item(name: &str) -> Option<&'static Item> {
     if name.is_empty() {
         return None;
     }

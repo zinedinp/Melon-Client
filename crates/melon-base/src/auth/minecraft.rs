@@ -3,7 +3,7 @@
 use crate::auth::xbox::XboxLiveToken;
 use serde::{Deserialize, Serialize};
 
-pub struct MinecraftSession {
+pub(crate) struct MinecraftSession {
     pub access_token: String,
     /// Seconds the token is good for, as the login told.
     pub expires_in: Option<u64>,
@@ -23,7 +23,7 @@ struct LoginResponse {
 }
 
 /// `loginMinecraftWithXBox`.
-pub fn login_with_xbox(xbox: &XboxLiveToken) -> anyhow::Result<MinecraftSession> {
+pub(crate) fn login_with_xbox(xbox: &XboxLiveToken) -> anyhow::Result<MinecraftSession> {
     let body = LoginRequest {
         identity_token: format!("XBL3.0 x={};{}", xbox.user_hash, xbox.token),
     };
@@ -39,7 +39,7 @@ pub fn login_with_xbox(xbox: &XboxLiveToken) -> anyhow::Result<MinecraftSession>
 }
 
 #[derive(Deserialize)]
-pub struct MinecraftProfile {
+pub(crate) struct MinecraftProfile {
     pub id: String,
     pub name: String,
 }
@@ -78,7 +78,7 @@ pub fn join_server(
 }
 
 /// `GET /minecraft/profile`: ownership check, username, uuid.
-pub fn fetch_profile(session: &MinecraftSession) -> anyhow::Result<MinecraftProfile> {
+pub(crate) fn fetch_profile(session: &MinecraftSession) -> anyhow::Result<MinecraftProfile> {
     super::http::json(
         "The Minecraft profile could not be loaded (the account may not own Minecraft)",
         super::http::get("https://api.minecraftservices.com/minecraft/profile")

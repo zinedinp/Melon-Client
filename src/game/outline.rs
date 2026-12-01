@@ -29,7 +29,7 @@ struct Key {
 }
 
 #[derive(Default)]
-pub struct BlockOutline {
+pub(super) struct BlockOutline {
     /// The outline's line meshes and how each is drawn, for `key`.
     meshes: Vec<(LineMeshId, LineStyle)>,
     key: Option<Key>,
@@ -41,7 +41,7 @@ impl BlockOutline {
     /// `translucent` tells whether a block is drawn with the translucent
     /// terrain, which its outline then follows; `high_contrast` is
     /// `Options.highContrastBlockOutline`.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         level: &Level,
@@ -118,7 +118,7 @@ impl BlockOutline {
         self.key = None;
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         self.release(renderer);
     }
 }

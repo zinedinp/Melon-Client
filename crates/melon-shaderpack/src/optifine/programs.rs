@@ -14,7 +14,7 @@ use crate::properties::Properties;
 /// Each gbuffers program and the one it falls back to.
 /// (`gbuffers_entities_glowing` isn't one: glowing entities draw as
 /// entities.)
-pub const GBUFFERS: [(&str, Option<&str>); 25] = [
+pub(crate) const GBUFFERS: [(&str, Option<&str>); 25] = [
     ("gbuffers_basic", None),
     ("gbuffers_line", Some("gbuffers_basic")),
     ("gbuffers_textured", Some("gbuffers_basic")),
@@ -116,7 +116,7 @@ pub struct Program {
 
 /// What a dimension runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProgramSet {
+pub(crate) struct ProgramSet {
     /// The dimension's folder, if the pack has one for it.
     pub folder: Option<String>,
     /// Each gbuffers and shadow name to the program drawing it (after
@@ -128,7 +128,7 @@ pub struct ProgramSet {
 
 impl ProgramSet {
     /// The program that draws `name`, if any.
-    pub fn drawing(&self, name: &str) -> Option<&Program> {
+    pub(crate) fn drawing(&self, name: &str) -> Option<&Program> {
         self.geometry.get(name).and_then(Option::as_ref)
     }
 }
@@ -157,7 +157,7 @@ impl Env for OptionEnv<'_> {
 
 impl ProgramSet {
     /// The programs of `folder` (`None`: the root's) under `values`.
-    pub fn resolve(
+    pub(crate) fn resolve(
         pack: &ShaderPack,
         folder: Option<&str>,
         props: Option<&Properties>,

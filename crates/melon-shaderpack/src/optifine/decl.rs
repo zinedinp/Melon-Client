@@ -125,7 +125,7 @@ const QUALIFIERS: [&str; 17] = [
 
 /// One declared name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Var {
+pub(crate) struct Var {
     pub name: String,
     /// What is between its `[]`, if it is an array.
     pub array: Option<String>,
@@ -135,7 +135,7 @@ pub struct Var {
 
 /// A declaration read.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Decl {
+pub(crate) struct Decl {
     pub qualifiers: Vec<String>,
     /// `layout(...)`'s inside.
     pub layout: Option<String>,
@@ -145,13 +145,13 @@ pub struct Decl {
 }
 
 impl Decl {
-    pub fn has(&self, qualifier: &str) -> bool {
+    pub(crate) fn has(&self, qualifier: &str) -> bool {
         self.qualifiers.iter().any(|q| q == qualifier)
     }
 
     /// Reads a declaration item; `None` for a struct or block declaration
     /// or anything else this doesn't take apart.
-    pub fn parse(tokens: &[Token]) -> Option<Self> {
+    pub(crate) fn parse(tokens: &[Token]) -> Option<Self> {
         let words: Vec<&Token> = tokens
             .iter()
             .filter(|t| !t.is_blank() && t.kind != Kind::Newline)
@@ -265,7 +265,7 @@ fn matching(words: &[&Token], open: usize) -> Option<usize> {
 }
 
 /// A function item's name.
-pub fn function_name(tokens: &[Token]) -> Option<&str> {
+pub(crate) fn function_name(tokens: &[Token]) -> Option<&str> {
     let open = tokens.iter().position(|t| t.is("("))?;
     tokens[..open]
         .iter()

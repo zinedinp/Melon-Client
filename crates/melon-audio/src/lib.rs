@@ -285,11 +285,6 @@ impl AudioEngine {
         }
     }
 
-    /// `Library.getChannelDebugString`, for F3.
-    pub fn channel_debug_string(&self) -> String {
-        self.pools.debug_string()
-    }
-
     /// `SoundBufferLibrary.enumerate`: the decoded files held, and their bytes.
     pub fn cache_stats(&self) -> (usize, usize) {
         self.cache.decoded.lock().map_or((0, 0), |decoded| {
@@ -385,11 +380,6 @@ impl AudioEngine {
         self.layout = layout_of(self._stream.as_ref());
     }
 
-    /// How many channels the output really has.
-    pub fn output_channels(&self) -> usize {
-        self.layout.channels()
-    }
-
     /// The camera, for sounds that have a place (`SoundEngine.updateSource`):
     /// call it every frame.
     pub fn set_listener(&self, position: [f64; 3], forward: [f32; 3], up: [f32; 3]) {
@@ -429,7 +419,7 @@ impl AudioEngine {
 
     /// [`Self::play`], and what the game can ask of it afterwards; `None`
     /// when it does not start (`SoundManager.isActive` is false then).
-    pub fn play_watched(&self, instance: &SoundInstance) -> Option<Arc<Playing>> {
+    pub(crate) fn play_watched(&self, instance: &SoundInstance) -> Option<Arc<Playing>> {
         let playing = Arc::new(Playing::default());
         let started = std::time::Instant::now();
         if !self.start(instance, Some(Watch(Arc::clone(&playing)))) {

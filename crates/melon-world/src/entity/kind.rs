@@ -290,7 +290,7 @@ impl EntityKind {
     }
 
     /// `MoveSimulationType.SERVER_AND_CLIENT`.
-    pub fn simulates_movement(self) -> bool {
+    pub(crate) fn simulates_movement(self) -> bool {
         self.is_block() || self == Self::Item
     }
 
@@ -567,7 +567,7 @@ impl EntityKind {
     }
 
     /// Whether it is a `Mob`, whose body turns by `BodyRotationControl`
-    pub fn is_mob(self) -> bool {
+    pub(crate) fn is_mob(self) -> bool {
         !matches!(
             self,
             Self::Player
@@ -594,7 +594,7 @@ impl EntityKind {
 
     /// A `Projectile` (or an orb, a spawner): not alive, drawn by its own
     /// renderer rather than `LivingEntityRenderer`.
-    pub fn is_projectile(self) -> bool {
+    pub(crate) fn is_projectile(self) -> bool {
         matches!(
             self,
             Self::WitherSkull
@@ -626,11 +626,6 @@ impl EntityKind {
         )
     }
 
-    /// A `VehicleEntity` (a boat or a minecart).
-    pub fn is_vehicle(self) -> bool {
-        matches!(self, Self::Boat | Self::Minecart)
-    }
-
     /// The saddle and armor slots of the mount menu `handleMountScreenOpen`
     /// opens (`AbstractHorse`s and `AbstractNautilus`es only), by the
     /// `can_equip_saddle` and `can_wear_horse_armor` tags; a llama's carpet
@@ -650,7 +645,7 @@ impl EntityKind {
     }
 
     /// `LivingEntity.getAgeScale` applies: `AgeableMob`s and zombies.
-    pub fn can_be_baby(self) -> bool {
+    pub(crate) fn can_be_baby(self) -> bool {
         matches!(
             self,
             Self::Pig
@@ -701,7 +696,7 @@ impl EntityKind {
     }
 
     /// Lives in the water: whether it is in it changes how it moves.
-    pub fn is_aquatic(self) -> bool {
+    pub(crate) fn is_aquatic(self) -> bool {
         matches!(
             self,
             Self::Squid
@@ -721,17 +716,17 @@ impl EntityKind {
         )
     }
 
-    pub fn is_squid(self) -> bool {
+    pub(crate) fn is_squid(self) -> bool {
         matches!(self, Self::Squid | Self::GlowSquid)
     }
 
     /// `AbstractCubeMob`: sized by metadata, squashes when it lands.
-    pub fn is_cube(self) -> bool {
+    pub(crate) fn is_cube(self) -> bool {
         matches!(self, Self::Slime | Self::MagmaCube | Self::SulfurCube)
     }
 
     /// Drawn with the zombie's model and arms.
-    pub fn is_zombie(self) -> bool {
+    pub(crate) fn is_zombie(self) -> bool {
         matches!(
             self,
             Self::Zombie
@@ -744,7 +739,7 @@ impl EntityKind {
     }
 
     /// Drawn with a piglin's model.
-    pub fn is_piglin(self) -> bool {
+    pub(crate) fn is_piglin(self) -> bool {
         matches!(
             self,
             Self::Piglin | Self::PiglinBrute | Self::ZombifiedPiglin
@@ -752,7 +747,8 @@ impl EntityKind {
     }
 
     /// A `TamableAnimal` with the tamed and sitting flags.
-    pub fn is_tamable(self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_tamable(self) -> bool {
         matches!(self, Self::Wolf | Self::Cat | Self::Parrot)
     }
 
@@ -765,7 +761,8 @@ impl EntityKind {
     }
 
     /// Drawn with `IllagerModel`.
-    pub fn is_illager(self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_illager(self) -> bool {
         matches!(
             self,
             Self::Pillager | Self::Vindicator | Self::Evoker | Self::Illusioner

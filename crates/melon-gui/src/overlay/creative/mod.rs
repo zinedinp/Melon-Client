@@ -97,7 +97,7 @@ enum Slot {
 
 /// What a click asks the server for: slots to set and stacks to drop.
 #[derive(Default)]
-pub struct CreativeChanges {
+pub(crate) struct CreativeChanges {
     /// `(menu slot, stack)`; slot `-1` drops the stack.
     pub sets: Vec<(i16, ItemStack)>,
 }
@@ -191,7 +191,7 @@ impl CreativeOverlay {
     }
 
     /// The selected tab, as an index into [`tabs`]: what to reopen on.
-    pub fn tab_index(&self) -> usize {
+    pub(crate) fn tab_index(&self) -> usize {
         self.tabs[self.selected]
     }
 

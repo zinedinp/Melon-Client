@@ -15,7 +15,7 @@ use melon_core::math::x86::bytes::{Avx2Bytes, Sse2Bytes, Ssse3Bytes, VbmiBytes};
 // it 5 µs slower a chunk on every tier (`section_visibility`).
 
 #[inline(never)]
-pub fn decode_sse2(
+pub(crate) fn decode_sse2(
     b: Sse2Bytes,
     bits: u8,
     bytes: &[u8],
@@ -26,7 +26,7 @@ pub fn decode_sse2(
 }
 
 #[inline(never)]
-pub fn flag_rows_sse2(
+pub(crate) fn flag_rows_sse2(
     b: Sse2Bytes,
     bits: u8,
     bytes: &[u8],
@@ -37,7 +37,7 @@ pub fn flag_rows_sse2(
     flag_rows_with(b, bits, bytes, flags, len, out)
 }
 
-pub fn decode_ssse3(
+pub(crate) fn decode_ssse3(
     b: Ssse3Bytes,
     bits: u8,
     bytes: &[u8],
@@ -60,7 +60,7 @@ miraculix::ssse3_fn! {
     }
 }
 
-pub fn flag_rows_ssse3(
+pub(crate) fn flag_rows_ssse3(
     b: Ssse3Bytes,
     bits: u8,
     bytes: &[u8],
@@ -85,7 +85,7 @@ miraculix::ssse3_fn! {
     }
 }
 
-pub fn decode_avx2(
+pub(crate) fn decode_avx2(
     b: Avx2Bytes,
     bits: u8,
     bytes: &[u8],
@@ -108,7 +108,7 @@ miraculix::avx2_fn! {
     }
 }
 
-pub fn flag_rows_avx2(
+pub(crate) fn flag_rows_avx2(
     b: Avx2Bytes,
     bits: u8,
     bytes: &[u8],
@@ -133,7 +133,7 @@ miraculix::avx2_fn! {
     }
 }
 
-pub fn decode_vbmi(
+pub(crate) fn decode_vbmi(
     b: VbmiBytes,
     bits: u8,
     bytes: &[u8],
@@ -156,7 +156,7 @@ miraculix::avx512_v4_vbmi_fn! {
     }
 }
 
-pub fn flag_rows_vbmi(
+pub(crate) fn flag_rows_vbmi(
     b: VbmiBytes,
     bits: u8,
     bytes: &[u8],

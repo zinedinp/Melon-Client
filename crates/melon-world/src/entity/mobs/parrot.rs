@@ -177,7 +177,7 @@ fn bob(parts: &ParrotParts, pose: &mut ModelPose, state: &LivingRenderState, fla
 }
 
 /// `ParrotModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &ParrotParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

@@ -19,7 +19,7 @@ pub fn texture(suffocating: bool, baby: bool) -> &'static str {
     }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "right_leg",
@@ -165,7 +165,7 @@ pub struct StriderPose {
 }
 
 /// `StriderModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &StriderParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

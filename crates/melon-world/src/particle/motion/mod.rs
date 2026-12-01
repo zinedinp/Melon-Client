@@ -25,7 +25,7 @@ pub fn portal(p: &mut Particle, start: DVec3) {
 }
 
 /// `ReversePortalParticle.tick`: speeds off along its velocity.
-pub fn reverse_portal(p: &mut Particle) {
+pub(crate) fn reverse_portal(p: &mut Particle) {
     p.begin_tick();
     if p.age_out() {
         return;
@@ -35,7 +35,7 @@ pub fn reverse_portal(p: &mut Particle) {
 }
 
 /// `FlyTowardsPositionParticle.tick`.
-pub fn fly_towards(p: &mut Particle, start: DVec3) {
+pub(crate) fn fly_towards(p: &mut Particle, start: DVec3) {
     p.begin_tick();
     if p.age_out() {
         return;
@@ -86,7 +86,7 @@ pub fn heading(from: DVec3, to: DVec3) -> (f32, f32) {
 }
 
 /// `VibrationSignalParticle.tick`.
-pub fn vibration(p: &mut Particle, ctx: &TickCtx) {
+pub(crate) fn vibration(p: &mut Particle, ctx: &TickCtx) {
     use super::behavior::Behavior;
     p.begin_tick();
     if p.age_out() {

@@ -4,7 +4,7 @@ use crate::entity::keyframe::{
     AnimationDefinition, Bone, Channel, Keyframe, Target, degree_vec as deg, pos_vec as pos,
 };
 #[rustfmt::skip]
-pub static WARDEN_EMERGE: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_EMERGE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 6.68,
     looping: false,
     bones: &[
@@ -248,7 +248,7 @@ pub static WARDEN_EMERGE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WARDEN_DIG: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_DIG: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 5.0,
     looping: false,
     bones: &[
@@ -400,7 +400,7 @@ pub static WARDEN_DIG: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WARDEN_ROAR: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_ROAR: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.2,
     looping: false,
     bones: &[
@@ -483,7 +483,7 @@ pub static WARDEN_ROAR: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WARDEN_SNIFF: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_SNIFF: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.16,
     looping: false,
     bones: &[
@@ -532,7 +532,7 @@ pub static WARDEN_SNIFF: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WARDEN_ATTACK: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_ATTACK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.33333,
     looping: false,
     bones: &[
@@ -596,7 +596,7 @@ pub static WARDEN_ATTACK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static WARDEN_SONIC_BOOM: AnimationDefinition = AnimationDefinition {
+pub(crate) static WARDEN_SONIC_BOOM: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: false,
     bones: &[

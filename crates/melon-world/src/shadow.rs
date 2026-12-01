@@ -30,7 +30,8 @@ pub struct ShadowLight {
 
 impl ShadowLight {
     /// Full daylight in the overworld.
-    pub const DAY: Self = Self {
+    #[cfg(test)]
+    pub(crate) const DAY: Self = Self {
         sky_light_level: 15.0,
         ambient: 0.0,
     };

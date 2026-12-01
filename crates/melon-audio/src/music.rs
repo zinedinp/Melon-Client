@@ -32,15 +32,6 @@ impl MusicFrequency {
             Self::Constant => "options.music_frequency.constant",
         }
     }
-
-    /// `maxFrequency` in minutes: the longest wait between songs.
-    pub fn max_minutes(self) -> u32 {
-        match self {
-            Self::Default => 20,
-            Self::Frequent => 10,
-            Self::Constant => 0,
-        }
-    }
 }
 
 impl Cycle for MusicFrequency {

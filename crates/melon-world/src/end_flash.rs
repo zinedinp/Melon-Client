@@ -62,7 +62,8 @@ impl EndFlash {
     }
 
     /// `flashStartedThisTick`.
-    pub fn started_this_tick(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn started_this_tick(&self) -> bool {
         self.intensity > 0.0 && self.old_intensity <= 0.0
     }
 

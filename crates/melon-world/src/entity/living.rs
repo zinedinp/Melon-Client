@@ -203,7 +203,7 @@ fn swim_rotation(state: &LivingRenderState) -> Mat4 {
 }
 
 /// `LivingEntity.tickHeadTurn`.
-pub fn tick_head_turn(body: f32, target: f32, head: f32, max_head: f32) -> f32 {
+pub(crate) fn tick_head_turn(body: f32, target: f32, head: f32, max_head: f32) -> f32 {
     let mut body = body + wrap_degrees(target - body) * 0.3;
     let diff = wrap_degrees(head - body);
     if diff.abs() > max_head {
@@ -213,24 +213,24 @@ pub fn tick_head_turn(body: f32, target: f32, head: f32, max_head: f32) -> f32 {
 }
 
 /// `Mth.rotateIfNecessary`.
-pub fn rotate_if_necessary(current: f32, target: f32, max: f32) -> f32 {
+pub(crate) fn rotate_if_necessary(current: f32, target: f32, max: f32) -> f32 {
     let diff = wrap_degrees(target - current);
     target - diff.clamp(-max, max)
 }
 
 /// `BodyRotationControl.clientTick`.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct BodyRotation {
+pub(crate) struct BodyRotation {
     head_stable_time: i32,
     last_stable_head: f32,
 }
 
 impl BodyRotation {
     /// `Mob.getMaxHeadYRot`.
-    pub const MAX_HEAD: f32 = 75.0;
+    pub(crate) const MAX_HEAD: f32 = 75.0;
 
     /// One tick; `body` and `head` are updated in place.
-    pub fn tick(&mut self, moved: bool, yaw: f32, body: &mut f32, head: &mut f32) {
+    pub(crate) fn tick(&mut self, moved: bool, yaw: f32, body: &mut f32, head: &mut f32) {
         if moved {
             *body = yaw;
             *head = rotate_if_necessary(*head, *body, Self::MAX_HEAD);
@@ -251,7 +251,7 @@ impl BodyRotation {
 }
 
 /// `Mth.rotLerp`: from `a` toward `b` the short way round.
-pub fn rot_lerp(t: f32, a: f32, b: f32) -> f32 {
+pub(crate) fn rot_lerp(t: f32, a: f32, b: f32) -> f32 {
     a + t * wrap_degrees(b - a)
 }
 

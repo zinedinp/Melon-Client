@@ -20,12 +20,6 @@ impl VisibilitySet {
         self.0 >> (from.index() * 6 + to.index()) & 1 != 0
     }
 
-    /// Whether a line of sight entering through any of `entered` can leave through `exit`.
-    #[inline]
-    pub fn any_visible(self, entered: Directions, exit: Direction) -> bool {
-        entered.iter().any(|from| self.visible_between(from, exit))
-    }
-
     /// The face pairs as bits, for a compact grid of sets.
     #[inline]
     pub const fn bits(self) -> u64 {

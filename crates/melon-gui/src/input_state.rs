@@ -12,7 +12,7 @@ pub fn set_shift(down: bool) {
 }
 
 /// `Minecraft.hasShiftDown`.
-pub fn shift_down() -> bool {
+pub(crate) fn shift_down() -> bool {
     SHIFT.with(Cell::get)
 }
 
@@ -21,6 +21,6 @@ pub fn set_left_held(held: bool) {
 }
 
 /// The left button is down: a mouse move is a drag.
-pub fn left_held() -> bool {
+pub(crate) fn left_held() -> bool {
     LEFT_HELD.with(Cell::get)
 }

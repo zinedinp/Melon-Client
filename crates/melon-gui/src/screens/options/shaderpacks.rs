@@ -31,7 +31,7 @@ enum Id {
 }
 
 /// The shader pack screen.
-pub struct ShaderPacksScreen {
+pub(crate) struct ShaderPacksScreen {
     folder: PathBuf,
     /// Row 0 is "off", the packs follow.
     packs: Vec<Found>,
@@ -44,7 +44,7 @@ pub struct ShaderPacksScreen {
 }
 
 impl ShaderPacksScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let folder = ctx.game_dir.join("shaderpacks");
         let packs = discover(&folder);
         let current = ctx.config.shader_pack.clone();

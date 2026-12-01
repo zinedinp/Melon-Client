@@ -12,7 +12,7 @@ fn turned(offset: (f32, f32, f32), rotation: (f32, f32, f32)) -> Pose {
     Pose::offset_rotation(offset, rotation)
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -120,7 +120,7 @@ impl DolphinParts {
 }
 
 /// `DolphinModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &DolphinParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

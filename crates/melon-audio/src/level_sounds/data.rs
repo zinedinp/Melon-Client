@@ -4,7 +4,7 @@ use super::{LevelSound, Pitch};
 use crate::source::SoundSource;
 
 #[rustfmt::skip]
-pub static LEVEL_SOUNDS: &[LevelSound] = &[
+pub(super) static LEVEL_SOUNDS: &[LevelSound] = &[
     LevelSound { event: 1000, sound: "block.dispenser.dispense", source: SoundSource::Blocks, volume: 1.0, pitch: Pitch::Fixed(1.0), local: false },
     LevelSound { event: 1001, sound: "block.dispenser.fail", source: SoundSource::Blocks, volume: 1.0, pitch: Pitch::Fixed(1.2), local: false },
     LevelSound { event: 1002, sound: "block.dispenser.launch", source: SoundSource::Blocks, volume: 1.0, pitch: Pitch::Fixed(1.2), local: false },

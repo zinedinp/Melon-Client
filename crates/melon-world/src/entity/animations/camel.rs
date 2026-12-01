@@ -4,7 +4,7 @@ use crate::entity::keyframe::{
     AnimationDefinition, Bone, Channel, Keyframe, Target, degree_vec as deg, pos_vec as pos,
 };
 #[rustfmt::skip]
-pub static CAMEL_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.5,
     looping: true,
     bones: &[
@@ -107,7 +107,7 @@ pub static CAMEL_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_SIT: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_SIT: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: false,
     bones: &[
@@ -211,7 +211,7 @@ pub static CAMEL_SIT: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_SIT_POSE: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_SIT_POSE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.0,
     looping: false,
     bones: &[
@@ -281,7 +281,7 @@ pub static CAMEL_SIT_POSE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_STANDUP: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_STANDUP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.6,
     looping: false,
     bones: &[
@@ -402,7 +402,7 @@ pub static CAMEL_STANDUP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_DASH: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_DASH: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: true,
     bones: &[
@@ -482,7 +482,7 @@ pub static CAMEL_DASH: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_IDLE: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_IDLE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.0,
     looping: false,
     bones: &[

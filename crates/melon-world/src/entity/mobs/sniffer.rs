@@ -9,23 +9,21 @@ use crate::entity::quadruped::look;
 use crate::model_part::{Cube, Pose};
 
 /// Animation slots (`PoseInput::anim`).
-pub const HAPPY: usize = 0;
-pub const SCENTING: usize = 1;
-pub const SNIFFING: usize = 2;
-pub const SEARCHING: usize = 3;
-pub const DIG: usize = 4;
-pub const STAND_UP: usize = 5;
+pub(crate) const HAPPY: usize = 0;
+pub(crate) const SCENTING: usize = 1;
+pub(crate) const SNIFFING: usize = 2;
+pub(crate) const SEARCHING: usize = 3;
+pub(crate) const DIG: usize = 4;
+pub(crate) const STAND_UP: usize = 5;
 
-/// `Sniffer.State` ids (`DATA_STATE`).
-pub const STATE_IDLING: i32 = 0;
-pub const STATE_FEELING_HAPPY: i32 = 1;
-pub const STATE_SCENTING: i32 = 2;
-pub const STATE_SNIFFING: i32 = 3;
-pub const STATE_SEARCHING: i32 = 4;
-pub const STATE_DIGGING: i32 = 5;
-pub const STATE_RISING: i32 = 6;
+pub(crate) const STATE_FEELING_HAPPY: i32 = 1;
+pub(crate) const STATE_SCENTING: i32 = 2;
+pub(crate) const STATE_SNIFFING: i32 = 3;
+pub(crate) const STATE_SEARCHING: i32 = 4;
+pub(crate) const STATE_DIGGING: i32 = 5;
+pub(crate) const STATE_RISING: i32 = 6;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::SNIFFER_HAPPY, HAPPY),
     (&anim::SNIFFER_SNIFFSNIFF, SCENTING),
     (&anim::SNIFFER_LONGSNIFF, SNIFFING),
@@ -34,9 +32,10 @@ pub static ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&anim::SNIFFER_STAND_UP, STAND_UP),
 ];
 
-pub static WALK: &AnimationDefinition = &anim::SNIFFER_WALK;
+pub(crate) static WALK: &AnimationDefinition = &anim::SNIFFER_WALK;
 pub static SEARCH: &AnimationDefinition = &anim::SNIFFER_SNIFF_SEARCH;
-pub static BABY_TRANSFORM: &AnimationDefinition = &anim::BABY_TRANSFORM;
+#[cfg(test)]
+pub(crate) static BABY_TRANSFORM: &AnimationDefinition = &anim::BABY_TRANSFORM;
 
 pub fn texture(baby: bool) -> &'static str {
     if baby {
@@ -46,7 +45,7 @@ pub fn texture(baby: bool) -> &'static str {
     }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let bone = root.add_or_replace_child("bone", vec![], Pose::offset(0.0, 5.0, 0.0));
     {
@@ -246,7 +245,7 @@ impl SnifferParts {
 }
 
 /// `SnifferModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &SnifferParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
@@ -267,7 +266,7 @@ pub fn setup_anim(
 }
 
 /// Start happy/scent/sniff/dig/rise from `DATA_STATE`.
-pub fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32) {
+pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32) {
     for slot in [HAPPY, SCENTING, SNIFFING, SEARCHING, DIG, STAND_UP] {
         anim[slot].stop();
     }

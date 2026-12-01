@@ -5,8 +5,8 @@
 
 use majestix_vk::MemoryUse;
 use numerobis::pci::bar::{self, ResizableBar, UploadPath};
-use numerobis::vulkan::{DeviceInfo, DriverId};
 use numerobis::vulkan::memory::bytes;
+use numerobis::vulkan::{DeviceInfo, DriverId};
 
 /// Starts numerobis's PCI scan on its own thread, so it runs beside the
 /// instance creation; numerobis keeps the result for the process.
@@ -37,7 +37,9 @@ impl Residency {
         }
         if info.and_then(|i| i.driver_id) == Some(DriverId::MESA_TURNIP) {
             if super::loader::turnip_untiled() {
-                crate::info!("gpu: turnip renders untiled (TU_DEBUG=sysmem; TU_DEBUG= leaves it to turnip)");
+                crate::info!(
+                    "gpu: turnip renders untiled (TU_DEBUG=sysmem; TU_DEBUG= leaves it to turnip)"
+                );
             } else {
                 crate::info!("gpu: turnip's tiling as TU_DEBUG and TU_AUTOTUNE_ALGO set it");
             }

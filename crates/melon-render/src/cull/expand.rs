@@ -115,7 +115,10 @@ impl Expand {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn new(device: &majestix_vk::Device, frames: &majestix_vk::Frames) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        device: &majestix_vk::Device,
+        frames: &majestix_vk::Frames,
+    ) -> anyhow::Result<Self> {
         let bindings: Vec<Binding> = (0..5)
             .map(|binding| Binding {
                 binding,
@@ -154,7 +157,7 @@ impl Expand {
     }
 
     /// Keeps `words` as slot `slot`'s record, sent up with the next frame.
-    pub fn set(&mut self, slot: u32, words: [u32; RECORD_WORDS]) {
+    pub(crate) fn set(&mut self, slot: u32, words: [u32; RECORD_WORDS]) {
         let at = slot as usize;
         if self.mirror.len() <= at {
             self.mirror.resize(at + 1, [0; RECORD_WORDS]);
@@ -170,7 +173,11 @@ impl Expand {
     /// # Errors
     ///
     /// Out of memory.
-    pub fn prepare(&mut self, frame: &Frame<'_>, buffers: ExpandBuffers) -> anyhow::Result<()> {
+    pub(crate) fn prepare(
+        &mut self,
+        frame: &Frame<'_>,
+        buffers: ExpandBuffers,
+    ) -> anyhow::Result<()> {
         let needed = self.mirror.len().max(1);
         if self.records.is_none_or(|(_, slots)| slots < needed) {
             // Only while a world loads, a few times at most; the old one
@@ -265,7 +272,7 @@ impl Expand {
     /// Copies the staged records up, then expands `entries` entries with
     /// the camera in block `eye`; with `bounds`, also writes the occlusion
     /// culling's boxes. Outside a render pass, before the draws.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         frame: &Frame<'_>,
         rec: &mut Recording<'_>,
@@ -392,7 +399,7 @@ pub(crate) mod tests {
 
     /// What `expand.comp` writes for `entry` at its place `at`: commands,
     /// offsets and bounds, as the CPU path gathers them.
-    pub fn expected(
+    pub(crate) fn expected(
         record: &[u32; RECORD_WORDS],
         entry: SectionDraw,
         at: u32,

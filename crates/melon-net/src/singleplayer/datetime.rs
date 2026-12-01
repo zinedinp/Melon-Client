@@ -29,7 +29,7 @@ pub fn local(millis: i64) -> Local {
 }
 
 /// `LevelStorageAccess.makeWorldBackup`'s `yyyy-MM-dd_HH-mm-ss`.
-pub fn backup_stamp(millis: i64) -> String {
+pub(crate) fn backup_stamp(millis: i64) -> String {
     let t = local(millis);
     format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",

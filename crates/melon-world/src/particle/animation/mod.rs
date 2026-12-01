@@ -58,7 +58,7 @@ impl SpriteSets {
     }
 
     /// `SpriteSet.get(age, lifetime)`.
-    pub fn from_age(&self, kind: Kind, age: i32, lifetime: i32) -> Rect {
+    pub(crate) fn at_age(&self, kind: Kind, age: i32, lifetime: i32) -> Rect {
         let set = self.set(kind);
         match set.len() {
             0 => self.missing,

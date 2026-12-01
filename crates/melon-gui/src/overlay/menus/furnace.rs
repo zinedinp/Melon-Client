@@ -12,13 +12,13 @@ const COOKING_TOTAL: usize = 3;
 
 /// The flame and arrow of one of the three.
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     lit: [GuiSprite; 3],
     burn: [GuiSprite; 3],
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         let mut pair = |dir: &str| -> anyhow::Result<_> {
             Ok((
                 load.sprite(&format!("{dir}/lit_progress"))?,
@@ -33,13 +33,13 @@ impl Sprites {
     }
 }
 
-pub struct FurnaceScreen {
+pub(super) struct FurnaceScreen {
     /// Which of the three sprite sets.
     variant: usize,
 }
 
 impl FurnaceScreen {
-    pub fn new(kind: ContainerKind) -> Self {
+    pub(super) fn new(kind: ContainerKind) -> Self {
         Self {
             variant: match kind {
                 ContainerKind::BlastFurnace => 1,

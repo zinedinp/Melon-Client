@@ -26,7 +26,7 @@ enum CalibrationButton {
 const GREY: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
 
 /// Test patterns for the peak and the paper white, the slider of the one shown.
-pub struct HdrCalibrationScreen {
+pub(crate) struct HdrCalibrationScreen {
     pattern: HdrPattern,
     slider: Slider,
     widgets: WidgetSet<CalibrationButton>,
@@ -37,7 +37,7 @@ pub struct HdrCalibrationScreen {
 
 impl HdrCalibrationScreen {
     #[must_use]
-    pub fn new(config: &Config) -> Self {
+    pub(crate) fn new(config: &Config) -> Self {
         let mut screen = Self {
             pattern: HdrPattern::Peak,
             slider: Slider::new(1, 0, BUTTON_W * 2.0 + 8.0, BUTTON_H),

@@ -4,7 +4,7 @@ use glam::DVec3;
 
 /// The packet a tick sends.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Report {
+pub(super) enum Report {
     PosRot,
     Pos,
     Rot,
@@ -14,7 +14,7 @@ pub enum Report {
 /// What the server last heard of the local player: `LocalPlayer`'s
 /// `lastSentInput`, `wasSprinting` and position fields.
 #[derive(Default)]
-pub struct LastSent {
+pub(super) struct LastSent {
     pub position: PositionReport,
     pub input: melon_net::play::game::PlayerInput,
     pub sprinting: bool,
@@ -27,7 +27,7 @@ impl LastSent {
     /// `positionReminder`... start over; the input and sprinting carry over
     /// only under `KEEP_ENTITY_DATA` (`createPlayer(..., lastSentInput,
     /// wasSprinting, ...)`).
-    pub fn respawned(&mut self, keep_entity_data: bool) {
+    pub(super) fn respawned(&mut self, keep_entity_data: bool) {
         let kept = std::mem::take(self);
         if keep_entity_data {
             self.input = kept.input;
@@ -39,7 +39,7 @@ impl LastSent {
 
 /// What the server last heard (`xLast`, `yRotLast`, `lastOnGround`, ...).
 #[derive(Default)]
-pub struct PositionReport {
+pub(super) struct PositionReport {
     pos: DVec3,
     yaw: f32,
     pitch: f32,
@@ -54,7 +54,7 @@ impl PositionReport {
     const REMINDER_TICKS: u32 = 20;
 
     /// The packet for this tick, if one is due.
-    pub fn tick(
+    pub(super) fn tick(
         &mut self,
         pos: DVec3,
         yaw: f32,

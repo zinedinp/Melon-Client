@@ -10,7 +10,9 @@ pub mod x86;
 use glam::{DVec3, IVec3, Vec3};
 
 use frustum::Frustum;
-use melon_core::math::{SECTION_SIZE, section_coord};
+#[cfg(test)]
+use melon_core::math::SECTION_SIZE;
+use melon_core::math::section_coord;
 use occlusion::{OcclusionMask, SectionPos};
 
 /// Which culling runs. All on is vanilla.
@@ -116,7 +118,7 @@ impl<'a> Culler<'a> {
 
     /// [`Self::sees_box`] for a box already relative to the eye.
     #[inline]
-    pub fn sees_relative_box(&self, min: Vec3, max: Vec3) -> bool {
+    pub(crate) fn sees_relative_box(&self, min: Vec3, max: Vec3) -> bool {
         self.in_fog_range(min, max) && (!self.settings.frustum || self.frustum.sees_box(min, max))
     }
 
@@ -135,13 +137,15 @@ impl<'a> Culler<'a> {
     }
 
     /// A section of chunk `(x, z)`, by index from the world's bottom.
-    pub fn sees_section(&self, pos: SectionPos) -> bool {
+    #[cfg(test)]
+    pub(crate) fn sees_section(&self, pos: SectionPos) -> bool {
         self.sees_section_within(pos, false)
     }
 
     /// [`Self::sees_section`]; `framed`: [`Self::frames_box`] already passed the section's box.
     #[inline]
-    pub fn sees_section_within(&self, pos: SectionPos, framed: bool) -> bool {
+    #[cfg(test)]
+    pub(crate) fn sees_section_within(&self, pos: SectionPos, framed: bool) -> bool {
         self.reaches(pos) && {
             let corner = IVec3::new(
                 pos.0 * SECTION_SIZE,
@@ -187,13 +191,6 @@ impl<'a> Culler<'a> {
             }
         }
         reached
-    }
-
-    /// Whether all of the box is in the view volume, fog aside.
-    #[inline]
-    pub fn frames_box(&self, min: DVec3, max: DVec3) -> bool {
-        let (min, max) = self.relative(min, max);
-        !self.settings.frustum || self.frustum.contains_box(min, max)
     }
 
     /// `EntityRenderer.shouldRender`.

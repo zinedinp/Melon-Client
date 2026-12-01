@@ -20,7 +20,7 @@ pub enum SectionState {
 
 /// `ChunkTrackingView.isWithinDistance` (the one-chunk buffer variant).
 #[inline]
-pub fn within_view_distance(dx: i32, dz: i32, view_distance: i32) -> bool {
+pub(crate) fn within_view_distance(dx: i32, dz: i32, view_distance: i32) -> bool {
     let dx = i64::from((dx.abs() - 1).max(0));
     let dz = i64::from((dz.abs() - 1).max(0));
     dx * dx + dz * dz < i64::from(view_distance) * i64::from(view_distance)

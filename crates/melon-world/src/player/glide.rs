@@ -151,7 +151,8 @@ impl PlayerState {
     }
 
     /// `LivingEntity.isAutoSpinAttack`.
-    pub fn spin_attacking(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn spin_attacking(&self) -> bool {
         self.spin_ticks > 0
     }
 

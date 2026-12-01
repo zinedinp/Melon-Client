@@ -112,7 +112,7 @@ pub const CLICK: &str = "ui.button.click";
 
 impl OverlayAction {
     /// This action after the sound `event`.
-    pub fn with_sound(self, event: &'static str) -> Self {
+    pub(crate) fn with_sound(self, event: &'static str) -> Self {
         Self::Sequence(vec![Self::Sound(event), self])
     }
 }

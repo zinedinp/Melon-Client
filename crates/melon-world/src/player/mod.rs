@@ -25,9 +25,9 @@ pub use render_state::{ArmPoses, forward_vector_for};
 /// `Avatar.STANDING_DIMENSIONS.withEyeHeight(1.62F)`.
 pub const EYE_HEIGHT: f32 = 1.62;
 /// `Avatar.POSES[Pose.CROUCHING]`: a `0.6 x 1.5` box with eye height `1.27`
-pub const CROUCH_EYE_HEIGHT: f32 = 1.27;
+pub(crate) const CROUCH_EYE_HEIGHT: f32 = 1.27;
 /// `Avatar.POSES[Pose.SWIMMING]`: a `0.6 x 0.6` box with eye height `0.4`.
-pub const SWIM_EYE_HEIGHT: f32 = 0.4;
+pub(crate) const SWIM_EYE_HEIGHT: f32 = 0.4;
 const WIDTH: f64 = 0.6_f32 as f64;
 const HEIGHT: f64 = 1.8_f32 as f64;
 const CROUCH_HEIGHT: f64 = 1.5;
@@ -197,11 +197,6 @@ pub struct PlayerState {
 }
 
 impl PlayerState {
-    /// The boxes of the entities near the player that stop it, for this tick.
-    pub fn set_colliders(&mut self, colliders: Vec<crate::physics::Aabb>) {
-        self.colliders = colliders;
-    }
-
     /// The collider list, to refill each tick without a new allocation.
     pub fn colliders_buffer(&mut self) -> &mut Vec<crate::physics::Aabb> {
         &mut self.colliders
@@ -342,7 +337,7 @@ impl PlayerState {
     }
 
     /// The box width (`0.6` scaled).
-    pub fn box_width(&self) -> f64 {
+    pub(crate) fn box_width(&self) -> f64 {
         WIDTH * self.scale()
     }
 
@@ -362,7 +357,8 @@ impl PlayerState {
     }
 
     /// `Entity.isVisuallySwimming`: lying flat, swimming or crawling.
-    pub fn visually_swimming(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn visually_swimming(&self) -> bool {
         self.swim_pose
     }
 
@@ -457,7 +453,7 @@ impl PlayerState {
     }
 
     /// `Attributes.MOVEMENT_SPEED` as the player's own movement reads it.
-    pub fn movement_speed(&self) -> f32 {
+    pub(crate) fn movement_speed(&self) -> f32 {
         if let Some(speed) = self.attributes.movement_speed(self.sprinting) {
             return speed;
         }
@@ -486,7 +482,7 @@ impl PlayerState {
     pub fn set_abilities(&mut self, flags: u8, flying_speed: f32, walking_speed: f32) {
         self.abilities = self
             .abilities
-            .from_packet(flags, flying_speed, walking_speed);
+            .with_packet(flags, flying_speed, walking_speed);
     }
 
     /// `Minecraft.handleScroll` for a spectator.

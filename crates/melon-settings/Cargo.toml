@@ -18,5 +18,8 @@ serde.workspace = true
 serde_json.workspace = true
 winit.workspace = true
 
+[dev-dependencies]
+melon-assets = { path = "../melon-assets", features = ["test-support"] }
+
 [lints]
 workspace = true

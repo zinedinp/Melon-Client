@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
 
-pub const CB_COMMANDS: i32 = pumpkin_data::packet::clientbound::play::COMMANDS.0;
+pub(crate) const CB_COMMANDS: i32 = pumpkin_data::packet::clientbound::play::COMMANDS.0;
 
 const KIND_MASK: u8 = 3;
 const EXECUTABLE: u8 = 4;
@@ -138,7 +138,7 @@ fn read_parser(r: &mut Reader, parser: i32) -> Result<(Parser, bool)> {
 }
 
 /// The command's words with their byte offsets.
-pub fn split_words(command: &str) -> Vec<(usize, &str)> {
+pub(crate) fn split_words(command: &str) -> Vec<(usize, &str)> {
     let mut words = Vec::new();
     let mut start = 0;
     let mut depth = 0usize;

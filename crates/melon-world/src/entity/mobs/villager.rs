@@ -28,7 +28,7 @@ impl Hat {
     }
 
     /// `VillagerProfessionLayer`.
-    pub fn type_hat_visible(self, type_hat: Self) -> bool {
+    pub(crate) fn type_hat_visible(self, type_hat: Self) -> bool {
         self == Self::None || self == Self::Partial && type_hat != Self::Full
     }
 }
@@ -90,12 +90,12 @@ fn adult_root() -> PartDefinition {
     root
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(adult_root(), 64.0, 64.0)
 }
 
 /// `VillagerModel.createNoHatModel`: the profession layers' body.
-pub fn adult_no_hat() -> LayerDefinition {
+pub(crate) fn adult_no_hat() -> LayerDefinition {
     let mut root = adult_root();
     root.child_mut("head").clear_cubes();
     LayerDefinition::new(root, 64.0, 64.0)
@@ -173,14 +173,14 @@ pub fn baby() -> LayerDefinition {
     LayerDefinition::new(baby_root(), 64.0, 64.0)
 }
 
-pub fn baby_no_hat() -> LayerDefinition {
+pub(crate) fn baby_no_hat() -> LayerDefinition {
     let mut root = baby_root();
     root.child_mut("head").clear_cubes();
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
 /// `WitchModel.createBodyLayer`.
-pub fn witch() -> LayerDefinition {
+pub(crate) fn witch() -> LayerDefinition {
     let mut root = adult_root();
     let head = root.add_or_replace_child(
         "head",
@@ -279,7 +279,7 @@ pub fn zombie_villager() -> LayerDefinition {
     LayerDefinition::new(zombie_root(), 64.0, 64.0)
 }
 
-pub fn zombie_villager_no_hat() -> LayerDefinition {
+pub(crate) fn zombie_villager_no_hat() -> LayerDefinition {
     let mut root = zombie_root();
     root.child_mut("head").clear_cubes();
     LayerDefinition::new(root, 64.0, 64.0)
@@ -343,18 +343,18 @@ fn baby_zombie_root() -> PartDefinition {
     root
 }
 
-pub fn baby_zombie_villager() -> LayerDefinition {
+pub(crate) fn baby_zombie_villager() -> LayerDefinition {
     LayerDefinition::new(baby_zombie_root(), 64.0, 64.0)
 }
 
-pub fn baby_zombie_villager_no_hat() -> LayerDefinition {
+pub(crate) fn baby_zombie_villager_no_hat() -> LayerDefinition {
     let mut root = baby_zombie_root();
     root.child_mut("head").clear_cubes();
     LayerDefinition::new(root, 64.0, 64.0)
 }
 
 /// `ZombieVillagerModel.createArmorLayerSet`.
-pub fn zombie_villager_armor() -> [LayerDefinition; 4] {
+pub(crate) fn zombie_villager_armor() -> [LayerDefinition; 4] {
     humanoid::armor_layers(
         |g| {
             let mut root = humanoid::create_mesh(g, 0.0);
@@ -460,7 +460,7 @@ pub struct WitchPose {
 }
 
 /// `VillagerModel.setupAnim` and `WitchModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &VillagerParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

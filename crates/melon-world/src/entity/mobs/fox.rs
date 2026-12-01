@@ -10,15 +10,15 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `Fox.DATA_FLAGS_ID` bits.
-pub const FLAG_SITTING: u8 = 1;
-pub const FLAG_CROUCHING: u8 = 4;
-pub const FLAG_INTERESTED: u8 = 8;
-pub const FLAG_POUNCING: u8 = 16;
-pub const FLAG_SLEEPING: u8 = 32;
-pub const FLAG_FACEPLANTED: u8 = 64;
+pub(crate) const FLAG_SITTING: u8 = 1;
+pub(crate) const FLAG_CROUCHING: u8 = 4;
+pub(crate) const FLAG_INTERESTED: u8 = 8;
+pub(crate) const FLAG_POUNCING: u8 = 16;
+pub(crate) const FLAG_SLEEPING: u8 = 32;
+pub(crate) const FLAG_FACEPLANTED: u8 = 64;
 
 /// The kit's walk, driven by the walk cycle.
-pub static WALK_ANIMATION: &AnimationDefinition = &FOX_BABY_WALK;
+pub(crate) static WALK_ANIMATION: &AnimationDefinition = &FOX_BABY_WALK;
 
 /// `Fox.Variant`: red (0) and snow (1), idle and sleeping, adult and kit.
 pub fn texture(snow: bool, sleeping: bool, baby: bool) -> &'static str {
@@ -34,7 +34,7 @@ pub fn texture(snow: bool, sleeping: bool, baby: bool) -> &'static str {
     }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let head = root.add_or_replace_child(
         "head",
@@ -166,7 +166,7 @@ pub fn head_blocks(parts: &FoxParts, pose: &ModelPose) -> glam::Vec3 {
 }
 
 /// `FoxModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &FoxParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

@@ -18,10 +18,10 @@ use crate::options::Values;
 use crate::source::PackSource;
 
 /// Bumped whenever the translation's output changes.
-pub const TRANSLATOR_VERSION: u32 = 1;
+pub(crate) const TRANSLATOR_VERSION: u32 = 1;
 
 /// The cached variants kept per pack.
-pub const KEEP: usize = 8;
+pub(crate) const KEEP: usize = 8;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().take(8).map(|b| format!("{b:02x}")).collect()

@@ -13,20 +13,20 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, DEG_TO_RAD, PI, Rotation};
 
-pub const WITHER_TEXTURE: &str = "minecraft:entity/wither/wither";
-pub const WITHER_INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_invulnerable";
-pub const SHULKER_BULLET_TEXTURE: &str = "minecraft:entity/shulker/spark";
-pub const LLAMA_SPIT_TEXTURE: &str = "minecraft:entity/llama/llama_spit";
-pub const WIND_CHARGE_TEXTURE: &str = "minecraft:entity/projectiles/wind_charge";
-pub const EVOKER_FANGS_TEXTURE: &str = "minecraft:entity/illager/evoker_fangs";
-pub const END_CRYSTAL_TEXTURE: &str = "minecraft:entity/end_crystal/end_crystal";
-pub const TRIDENT_TEXTURE: &str = "minecraft:entity/trident/trident";
-pub const ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow";
-pub const TIPPED_ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow_tipped";
-pub const SPECTRAL_ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow_spectral";
+pub(crate) const WITHER_TEXTURE: &str = "minecraft:entity/wither/wither";
+pub(crate) const WITHER_INVULNERABLE_TEXTURE: &str = "minecraft:entity/wither/wither_invulnerable";
+pub(crate) const SHULKER_BULLET_TEXTURE: &str = "minecraft:entity/shulker/spark";
+pub(crate) const LLAMA_SPIT_TEXTURE: &str = "minecraft:entity/llama/llama_spit";
+pub(crate) const WIND_CHARGE_TEXTURE: &str = "minecraft:entity/projectiles/wind_charge";
+pub(crate) const EVOKER_FANGS_TEXTURE: &str = "minecraft:entity/illager/evoker_fangs";
+pub(crate) const END_CRYSTAL_TEXTURE: &str = "minecraft:entity/end_crystal/end_crystal";
+pub(crate) const TRIDENT_TEXTURE: &str = "minecraft:entity/trident/trident";
+pub(crate) const ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow";
+pub(crate) const TIPPED_ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow_tipped";
+pub(crate) const SPECTRAL_ARROW_TEXTURE: &str = "minecraft:entity/projectiles/arrow_spectral";
 
 /// `CushionRenderer.TEXTURES_BY_COLOR`, by dye id.
-pub fn cushion_texture(color: u8) -> &'static str {
+pub(crate) fn cushion_texture(color: u8) -> &'static str {
     const BY_COLOR: [&str; 16] = [
         "minecraft:entity/cushion/white_cushion",
         "minecraft:entity/cushion/orange_cushion",
@@ -49,7 +49,7 @@ pub fn cushion_texture(color: u8) -> &'static str {
 }
 
 /// `WitherSkullRenderer.createSkullLayer`.
-pub fn wither_skull() -> LayerDefinition {
+pub(crate) fn wither_skull() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "head",
@@ -60,7 +60,7 @@ pub fn wither_skull() -> LayerDefinition {
 }
 
 /// `ShulkerBulletModel.createBodyLayer`: three crossed slabs.
-pub fn shulker_bullet() -> LayerDefinition {
+pub(crate) fn shulker_bullet() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "main",
@@ -76,14 +76,14 @@ pub fn shulker_bullet() -> LayerDefinition {
 
 /// The bullet under `ShulkerBulletRenderer`'s `scale(1.5)`: uniform, so
 /// the same as growing the one part that turns.
-pub fn shulker_bullet_glow() -> LayerDefinition {
+pub(crate) fn shulker_bullet_glow() -> LayerDefinition {
     let mut layer = shulker_bullet();
     layer.root.child_mut("main").pose.scale = Vec3::splat(SHULKER_GLOW_SCALE);
     layer
 }
 
 /// `LlamaSpitModel.createBodyLayer`: seven little cubes.
-pub fn llama_spit() -> LayerDefinition {
+pub(crate) fn llama_spit() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let at = |x, y, z| Cube::new((0.0, 0.0), (x, y, z), (2.0, 2.0, 2.0));
     root.add_or_replace_child(
@@ -123,7 +123,7 @@ pub fn wind_charge() -> LayerDefinition {
 }
 
 /// `EvokerFangsModel.createBodyLayer`.
-pub fn evoker_fangs() -> LayerDefinition {
+pub(crate) fn evoker_fangs() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let base = root.add_or_replace_child(
         "base",
@@ -234,7 +234,7 @@ pub fn arrow() -> LayerDefinition {
 }
 
 /// `CushionModel.createBodyLayer`.
-pub fn cushion() -> LayerDefinition {
+pub(crate) fn cushion() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "cushion",
@@ -280,7 +280,7 @@ impl ThingParts {
         }
     }
 
-    pub fn fangs(model: &Model) -> Self {
+    pub(crate) fn fangs(model: &Model) -> Self {
         Self::Fangs {
             base: model.part("base"),
             upper: model.part("upper_jaw"),
@@ -313,7 +313,7 @@ pub struct ThingPose {
     pub shows_bottom: bool,
 }
 
-pub fn setup_anim(model: &Model, parts: ThingParts, pose: &mut ModelPose, input: ThingPose) {
+pub(crate) fn setup_anim(model: &Model, parts: ThingParts, pose: &mut ModelPose, input: ThingPose) {
     match parts {
         ThingParts::Look(part) => {
             let p = &mut pose.get_mut(part).pose;
@@ -386,7 +386,7 @@ pub fn crystal_y(age_in_ticks: f32) -> f32 {
 
 /// `EvokerFangs.getAnimationProgress`: 0 until the bite (event 4)
 /// starts it, then up to 1 over 20 ticks.
-pub fn bite_progress(life_ticks: Option<i32>, partial: f32) -> f32 {
+pub(crate) fn bite_progress(life_ticks: Option<i32>, partial: f32) -> f32 {
     let Some(life) = life_ticks else {
         return 0.0;
     };
@@ -399,11 +399,11 @@ pub fn bite_progress(life_ticks: Option<i32>, partial: f32) -> f32 {
 }
 
 /// `EvokerFangs.handleEntityEvent`'s attack: the bite starts.
-pub const EVENT_FANGS_ATTACK: u8 = 4;
+pub(crate) const EVENT_FANGS_ATTACK: u8 = 4;
 /// `EvokerFangs.lifeTicks` at the start.
-pub const FANGS_LIFE_TICKS: i32 = 22;
+pub(crate) const FANGS_LIFE_TICKS: i32 = 22;
 /// `AbstractArrow.shakeTime` when it sticks.
-pub const ARROW_SHAKE_TICKS: i32 = 7;
+pub(crate) const ARROW_SHAKE_TICKS: i32 = 7;
 
 /// Each renderer's `submit` placement before the model: from the
 /// entity's feet (`position`, relative to the draw's block) with its
@@ -468,7 +468,7 @@ pub fn thrown_look(ty: &pumpkin_data::entity::EntityType) -> (f32, bool) {
 }
 
 /// `Direction.fromYRot(yRot).toYRot()`: the look snapped to a side.
-pub fn snapped_yaw(y_rot: f32) -> f32 {
+pub(crate) fn snapped_yaw(y_rot: f32) -> f32 {
     let quarter = ((y_rot / 90.0 + 0.5).floor() as i32).rem_euclid(4);
     // `Direction.from2DDataValue`: south, west, north, east.
     quarter as f32 * 90.0
@@ -476,8 +476,8 @@ pub fn snapped_yaw(y_rot: f32) -> f32 {
 
 /// `ShulkerBulletRenderer`'s glow: the model again, half as big again,
 /// at `0x26` alpha (`654311423` is `0x26FFFFFF`).
-pub const SHULKER_GLOW_SCALE: f32 = 1.5;
-pub const SHULKER_GLOW_ALPHA: f32 = 0x26 as f32 / 255.0;
+pub(crate) const SHULKER_GLOW_SCALE: f32 = 1.5;
+pub(crate) const SHULKER_GLOW_ALPHA: f32 = 0x26 as f32 / 255.0;
 
 /// The projectile and end crystal renderers.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {

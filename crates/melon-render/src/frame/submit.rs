@@ -10,11 +10,6 @@ use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
 impl Renderer {
-    /// Whether the device does the terrain's multi-draws.
-    pub fn multi_draws(&self) -> bool {
-        self.cull.indirect.is_some()
-    }
-
     /// Where the last frame waited.
     pub fn last_waits(&self) -> FrameWaits {
         self.frames.last_waits

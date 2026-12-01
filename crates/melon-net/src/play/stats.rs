@@ -98,7 +98,8 @@ impl NetStats {
     }
 
     /// The `n` packet ids that brought the most bytes: (id, bytes, count).
-    pub fn top_packets(&self, n: usize) -> Vec<(i32, u64, u64)> {
+    #[cfg(test)]
+    pub(crate) fn top_packets(&self, n: usize) -> Vec<(i32, u64, u64)> {
         let mut all: Vec<(i32, u64, u64)> = (0..IDS)
             .map(|i| {
                 (

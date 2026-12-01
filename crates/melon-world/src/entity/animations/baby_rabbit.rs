@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static HOP: AnimationDefinition = AnimationDefinition {
+pub(crate) static HOP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.75,
     looping: true,
     bones: &[
@@ -189,7 +189,7 @@ pub static HOP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static IDLE_HEAD_TILT: AnimationDefinition = AnimationDefinition {
+pub(crate) static IDLE_HEAD_TILT: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.0,
     looping: false,
     bones: &[

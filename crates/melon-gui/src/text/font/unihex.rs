@@ -7,7 +7,7 @@ use anyhow::{Context, bail};
 use image::{Rgba, RgbaImage};
 
 /// Every glyph is this many pixels tall.
-pub const GLYPH_HEIGHT: u32 = 16;
+pub(crate) const GLYPH_HEIGHT: u32 = 16;
 
 /// `UnihexProvider.Glyph.getAdvance`: half the width, rounded down, and one.
 pub fn advance(width: i32) -> f32 {
@@ -16,7 +16,7 @@ pub fn advance(width: i32) -> f32 {
 
 /// A `size_overrides` entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SizeOverride {
+pub(crate) struct SizeOverride {
     pub from: char,
     pub to: char,
     pub left: i32,
@@ -35,7 +35,7 @@ struct Entry {
 }
 
 /// A `unihex` provider that reads its zip the first time a character needs it.
-pub struct Lazy {
+pub(crate) struct Lazy {
     root: std::path::PathBuf,
     file: String,
     overrides: Vec<SizeOverride>,
@@ -43,7 +43,11 @@ pub struct Lazy {
 }
 
 impl Lazy {
-    pub fn new(root: std::path::PathBuf, file: String, overrides: Vec<SizeOverride>) -> Self {
+    pub(crate) fn new(
+        root: std::path::PathBuf,
+        file: String,
+        overrides: Vec<SizeOverride>,
+    ) -> Self {
         Self {
             root,
             file,
@@ -54,14 +58,14 @@ impl Lazy {
 
     /// Already loaded (tests).
     #[cfg(test)]
-    pub fn ready(unihex: Unihex) -> Self {
+    pub(crate) fn ready(unihex: Unihex) -> Self {
         let lazy = Self::new(std::path::PathBuf::new(), String::new(), Vec::new());
         lazy.loaded.set(Some(unihex)).ok();
         lazy
     }
 
     /// The glyphs, read on the first call.
-    pub fn get(&self) -> Option<&Unihex> {
+    pub(crate) fn get(&self) -> Option<&Unihex> {
         self.loaded
             .get_or_init(|| {
                 let (namespace, path) = melon_assets::assets::split_id(&self.file);
@@ -84,7 +88,7 @@ impl Lazy {
 
 /// One `unihex` provider: the glyphs of its hex files.
 #[derive(Default)]
-pub struct Unihex {
+pub(crate) struct Unihex {
     glyphs: HashMap<char, Entry>,
     /// The bitmaps, 16 rows each, `row_bytes` a row, left bit first.
     rows: Vec<u8>,
@@ -101,7 +105,7 @@ fn hex_digit(byte: u8) -> anyhow::Result<u8> {
 
 impl Unihex {
     /// Loads a zip's `.hex` files, then applies `overrides` (the widths a provider sets).
-    pub fn from_zip(zip: &[u8], overrides: &[SizeOverride]) -> anyhow::Result<Self> {
+    pub(crate) fn from_zip(zip: &[u8], overrides: &[SizeOverride]) -> anyhow::Result<Self> {
         let mut unihex = Self::default();
         let mut parsed = Vec::new();
         zip_entries(zip, |name, text| {
@@ -118,7 +122,7 @@ impl Unihex {
 
     /// A hex file's text, for tests.
     #[cfg(test)]
-    pub fn load_text(&mut self, text: &str) -> anyhow::Result<()> {
+    pub(crate) fn load_text(&mut self, text: &str) -> anyhow::Result<()> {
         self.read_hex(&mut text.as_bytes(), &mut Vec::new())?;
         self.set_widths(&[]);
         Ok(())
@@ -193,35 +197,33 @@ impl Unihex {
         }
     }
 
-    pub fn contains(&self, c: char) -> bool {
+    #[cfg(test)]
+    pub(crate) fn contains(&self, c: char) -> bool {
         self.glyphs.contains_key(&c)
     }
 
     /// How many glyphs there are.
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.glyphs.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.glyphs.is_empty()
-    }
-
     /// Every glyph with its pixel width.
-    pub fn widths(&self) -> impl Iterator<Item = (char, i32)> + '_ {
+    pub(crate) fn widths(&self) -> impl Iterator<Item = (char, i32)> + '_ {
         self.glyphs
             .iter()
             .map(|(&c, e)| (c, i32::from(e.right) - i32::from(e.left) + 1))
     }
 
     /// The pixel width of `c`'s glyph (`right - left + 1`).
-    pub fn width(&self, c: char) -> Option<i32> {
+    pub(crate) fn width(&self, c: char) -> Option<i32> {
         self.glyphs
             .get(&c)
             .map(|e| i32::from(e.right) - i32::from(e.left) + 1)
     }
 
     /// `c`'s glyph as pixels, `width` wide and 16 tall, white where the bits are set.
-    pub fn raster(&self, c: char) -> Option<RgbaImage> {
+    pub(crate) fn raster(&self, c: char) -> Option<RgbaImage> {
         let entry = self.glyphs.get(&c)?;
         let width = (i32::from(entry.right) - i32::from(entry.left) + 1).max(1) as u32;
         let mut image = RgbaImage::new(width, GLYPH_HEIGHT);

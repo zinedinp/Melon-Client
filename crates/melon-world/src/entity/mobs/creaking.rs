@@ -10,27 +10,27 @@ use crate::model_part::{Cube, Pose};
 
 /// Animation slots (`PoseInput::anim`).
 pub const ATTACK: usize = 0;
-pub const INVULNERABLE: usize = 1;
-pub const DEATH: usize = 2;
+pub(crate) const INVULNERABLE: usize = 1;
+pub(crate) const DEATH: usize = 2;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
     (&anim::CREAKING_ATTACK, ATTACK),
     (&anim::CREAKING_INVULNERABLE, INVULNERABLE),
     (&anim::CREAKING_DEATH, DEATH),
 ];
 
-pub static WALK: &AnimationDefinition = &anim::CREAKING_WALK;
+pub(crate) static WALK: &AnimationDefinition = &anim::CREAKING_WALK;
 
 pub fn texture() -> &'static str {
     "minecraft:entity/creaking/creaking"
 }
 
-pub fn eyes_texture() -> &'static str {
+pub(crate) fn eyes_texture() -> &'static str {
     "minecraft:entity/creaking/creaking_eyes"
 }
 
 /// Eyes overlay: tearing-down uses `has_glowing_eyes`; otherwise `IS_ACTIVE`.
-pub fn eyes_glowing(active: bool, tearing_down: bool, has_glowing_eyes: bool) -> bool {
+pub(crate) fn eyes_glowing(active: bool, tearing_down: bool, has_glowing_eyes: bool) -> bool {
     if tearing_down {
         has_glowing_eyes
     } else {
@@ -114,7 +114,7 @@ impl CreakingParts {
 }
 
 /// `CreakingModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &CreakingParts,
     walk: &KeyframeAnimation,
     pose: &mut ModelPose,
@@ -128,7 +128,7 @@ pub fn setup_anim(
 }
 
 /// Attack, invulnerable and death clocks (`Creaking.setupAnimationStates`).
-pub fn tick_anim(
+pub(crate) fn tick_anim(
     anim: &mut [AnimationState],
     tick: i32,
     attacking: bool,

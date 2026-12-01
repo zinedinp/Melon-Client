@@ -8,10 +8,10 @@ use majestix_vk::Spirv;
 
 use super::{Pass, PipelineDesc, depth_disabled};
 
-pub const FRAG_SPV: Spirv = melon_base::built_shader!("pack_compose.frag");
+pub(crate) const FRAG_SPV: Spirv = melon_base::built_shader!("pack_compose.frag");
 
 /// `float flip`.
-pub const PUSH_CONSTANT_SIZE: u32 = 4;
+pub(crate) const PUSH_CONSTANT_SIZE: u32 = 4;
 
 /// The compose pipeline, for `pass` and the passes compatible with it;
 /// it samples through the texture set (`texture_layout`).
@@ -19,7 +19,7 @@ pub const PUSH_CONSTANT_SIZE: u32 = 4;
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub fn create(
+pub(crate) fn create(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     texture_layout: majestix_vk::DescriptorSetLayout,

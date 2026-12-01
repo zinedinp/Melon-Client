@@ -37,7 +37,7 @@ const BEHIND_ALPHA: f32 = 32.0 / 255.0;
 
 /// The camera of the frame, enough to project a world point to the screen.
 #[derive(Clone, Copy, Debug)]
-pub struct NameView {
+pub(super) struct NameView {
     position: DVec3,
     /// `Camera.yRot` / `xRot`, for billboards.
     look: melon_core::math::euler::Look,
@@ -48,7 +48,7 @@ pub struct NameView {
 }
 
 impl NameView {
-    pub fn of(camera: &Camera, aspect: f32) -> Self {
+    pub(super) fn of(camera: &Camera, aspect: f32) -> Self {
         Self {
             position: camera.position,
             look: camera.look(),
@@ -59,7 +59,7 @@ impl NameView {
     }
 
     /// Where `point` falls on a GUI screen of `size`, and how far in front of the camera it is.
-    pub fn project(&self, point: DVec3, size: (f32, f32)) -> Option<([f32; 2], f32)> {
+    pub(super) fn project(&self, point: DVec3, size: (f32, f32)) -> Option<([f32; 2], f32)> {
         let v = self
             .view
             .transform_point3((point - self.position).as_vec3());
@@ -76,7 +76,7 @@ impl NameView {
     }
 
     /// GUI pixels one pixel of tag text covers at `depth`.
-    pub fn text_scale(&self, depth: f32, size: (f32, f32)) -> f32 {
+    pub(super) fn text_scale(&self, depth: f32, size: (f32, f32)) -> f32 {
         PIXEL * size.1 / 2.0 / (self.tan_half_fov * depth)
     }
 }

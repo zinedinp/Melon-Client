@@ -35,7 +35,7 @@ impl Token {
     }
 
     /// Spaces and comments: nothing to the preprocessor.
-    pub fn is_blank(&self) -> bool {
+    pub(crate) fn is_blank(&self) -> bool {
         matches!(self.kind, Kind::Space | Kind::Comment)
     }
 
@@ -52,7 +52,7 @@ const PUNCTS: [&str; 22] = [
 
 /// Splits `source` into tokens. A backslash before a newline joins the
 /// lines (the newline goes, its line still counts).
-pub fn tokenize(source: &str) -> Vec<Token> {
+pub(crate) fn tokenize(source: &str) -> Vec<Token> {
     let chars: Vec<char> = source.chars().collect();
     let mut out = Vec::new();
     let mut at = 0;

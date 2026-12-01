@@ -21,7 +21,7 @@ fn base() -> PartDefinition {
     root
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(base(), 64.0, 64.0)
 }
 

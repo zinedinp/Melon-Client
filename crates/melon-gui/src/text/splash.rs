@@ -24,7 +24,7 @@ pub fn load_splashes(assets: &Assets) -> Vec<String> {
 }
 
 /// Random splash. Vanilla 1-in-N `"<PLAYERNAME> IS YOU"` when `username` is set.
-pub fn pick_splash(splashes: &[String], username: Option<&str>) -> String {
+pub(crate) fn pick_splash(splashes: &[String], username: Option<&str>) -> String {
     if splashes.is_empty() {
         return String::new();
     }

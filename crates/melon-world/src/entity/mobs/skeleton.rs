@@ -30,7 +30,7 @@ pub fn layer() -> LayerDefinition {
 
 /// `SkeletonModel.createSingleModelDualBodyLayer` (the parched): every
 /// bone wrapped once more, on a 64x64 sheet.
-pub fn parched() -> LayerDefinition {
+pub(crate) fn parched() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "body",
@@ -91,7 +91,7 @@ pub fn clothes() -> LayerDefinition {
 }
 
 /// `BoggedModel.createBodyLayer`: the skeleton with mushrooms on the head.
-pub fn bogged() -> LayerDefinition {
+pub(crate) fn bogged() -> LayerDefinition {
     let mut root = layer().root;
     let mushrooms =
         root.child_mut("head")
@@ -132,7 +132,7 @@ pub fn bogged() -> LayerDefinition {
 }
 
 /// The bogged's clothes, same grow as the stray's.
-pub fn bogged_clothes() -> LayerDefinition {
+pub(crate) fn bogged_clothes() -> LayerDefinition {
     clothes()
 }
 
@@ -151,13 +151,13 @@ impl BoggedParts {
         }
     }
 
-    pub fn hide_mushrooms(&self, pose: &mut ModelPose, sheared: bool) {
+    pub(crate) fn hide_mushrooms(&self, pose: &mut ModelPose, sheared: bool) {
         pose[self.mushrooms].visible = !sheared;
     }
 }
 
 /// `SkeletonModel.setupAnim`'s melee.
-pub fn melee(parts: &HumanoidParts, pose: &mut ModelPose, swing: f32, age_in_ticks: f32) {
+pub(crate) fn melee(parts: &HumanoidParts, pose: &mut ModelPose, swing: f32, age_in_ticks: f32) {
     let swing2 = angle::sin(swing * PI);
     let swing1 = angle::sin((1.0 - (1.0 - swing) * (1.0 - swing)) * PI);
     let x = -PI / 2.0 - (swing2 * 1.2 - swing1 * 0.4);

@@ -13,7 +13,7 @@ use melon_world::player::MoveInput;
 
 /// What riding keeps between ticks.
 #[derive(Default)]
-pub struct RideState {
+pub(super) struct RideState {
     pub jump: JumpCharge,
 }
 

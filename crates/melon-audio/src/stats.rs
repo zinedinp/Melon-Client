@@ -57,13 +57,13 @@ pub const STREAMING_CHANNELS: u32 = 8;
 
 /// `Library.Pool`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pool {
+pub(crate) enum Pool {
     Static = 0,
     Streaming = 1,
 }
 
 impl Pool {
-    pub fn limit(self) -> u32 {
+    pub(crate) fn limit(self) -> u32 {
         match self {
             Pool::Static => STATIC_CHANNELS,
             Pool::Streaming => STREAMING_CHANNELS,
@@ -73,14 +73,14 @@ impl Pool {
 
 /// `Library.CountingChannelPool`: how many channels of each pool are taken.
 #[derive(Default)]
-pub struct Pools {
+pub(crate) struct Pools {
     used: [AtomicU32; 2],
 }
 
 impl Pools {
     /// `CountingChannelPool.acquire`: a channel, or `None` when the pool is
     /// full; the sound then does not play, nothing is cut off for it.
-    pub fn acquire(self: &Arc<Self>, pool: Pool) -> Option<Slot> {
+    pub(crate) fn acquire(self: &Arc<Self>, pool: Pool) -> Option<Slot> {
         let limit = pool.limit();
         self.used[pool as usize]
             .try_update(Relaxed, Relaxed, |used| (used < limit).then_some(used + 1))
@@ -91,12 +91,13 @@ impl Pools {
         })
     }
 
-    pub fn used(&self, pool: Pool) -> u32 {
+    pub(crate) fn used(&self, pool: Pool) -> u32 {
         self.used[pool as usize].load(Relaxed)
     }
 
     /// `Library.getChannelDebugString`: "Sounds: 3/247 + 0/8".
-    pub fn debug_string(&self) -> String {
+    #[cfg(test)]
+    pub(crate) fn debug_string(&self) -> String {
         format!(
             "Sounds: {}/{} + {}/{}",
             self.used(Pool::Static),
@@ -123,18 +124,18 @@ impl Drop for Slot {
 /// A started sound as the game can still see it (`SoundManager.isActive`,
 /// `stop`): it is active until it ends, is stopped, or fails to start.
 #[derive(Debug, Default)]
-pub struct Playing {
+pub(crate) struct Playing {
     ended: AtomicBool,
     stop: AtomicBool,
 }
 
 impl Playing {
-    pub fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         !self.ended.load(Relaxed)
     }
 
     /// `SoundManager.stop(instance)`: it goes quiet at the mixer's next look.
-    pub fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.stop.store(true, Relaxed);
     }
 }

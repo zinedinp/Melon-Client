@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static CAMEL_BABY_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.5,
     looping: true,
     bones: &[
@@ -121,7 +121,7 @@ pub static CAMEL_BABY_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_BABY_STANDUP: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_STANDUP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.6,
     looping: true,
     bones: &[
@@ -370,7 +370,7 @@ pub static CAMEL_BABY_STANDUP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_BABY_DASH: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_DASH: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: true,
     bones: &[
@@ -469,7 +469,7 @@ pub static CAMEL_BABY_DASH: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_BABY_IDLE: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_IDLE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 4.0,
     looping: true,
     bones: &[
@@ -519,7 +519,7 @@ pub static CAMEL_BABY_IDLE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_BABY_SIT: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_SIT: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.0,
     looping: true,
     bones: &[
@@ -716,7 +716,7 @@ pub static CAMEL_BABY_SIT: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CAMEL_BABY_SIT_POSE: AnimationDefinition = AnimationDefinition {
+pub(crate) static CAMEL_BABY_SIT_POSE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.0,
     looping: true,
     bones: &[

@@ -7,9 +7,9 @@ use serde_json::Value;
 use super::uniform::UniformValue;
 
 /// `minecraft:main`: the screen's colour and depth.
-pub const MAIN: &str = "minecraft:main";
+pub(crate) const MAIN: &str = "minecraft:main";
 /// `minecraft:entity_outline`: what glowing entities draw into.
-pub const ENTITY_OUTLINE: &str = "minecraft:entity_outline";
+pub(crate) const ENTITY_OUTLINE: &str = "minecraft:entity_outline";
 
 /// `InternalTarget`.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +125,8 @@ impl Config {
     }
 
     /// The targets outside the chain the passes use.
-    pub fn external_targets(&self) -> HashSet<&str> {
+    #[cfg(test)]
+    pub(crate) fn external_targets(&self) -> HashSet<&str> {
         let own: HashSet<&str> = self.targets.iter().map(|t| t.name.as_str()).collect();
         let mut out = HashSet::new();
         for pass in &self.passes {

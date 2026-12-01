@@ -183,7 +183,7 @@ pub fn namespaces(assets_root: &Path) -> std::collections::BTreeSet<String> {
 }
 
 /// The prepared vanilla tree the launcher keeps.
-pub fn launcher_root() -> Option<PathBuf> {
+pub(crate) fn launcher_root() -> Option<PathBuf> {
     let home = melon_base::home::dir();
     let settings = melon_core::instances::LauncherSettings::load(&home);
     let root = settings.melon_play_assets(&home);
@@ -200,6 +200,7 @@ pub fn default_root() -> PathBuf {
 
 /// Tests' assets: `MELON_ASSETS`, else the prepared ones [`Assets::discover`]
 /// finds; `None` without either.
+#[cfg(any(test, feature = "test-support"))]
 pub fn test_root() -> Option<PathBuf> {
     std::env::var_os("MELON_ASSETS")
         .map(PathBuf::from)
@@ -209,6 +210,7 @@ pub fn test_root() -> Option<PathBuf> {
 
 /// The post chains tests check: the one in `MELON_PACK_JSON`, else every
 /// vanilla `post_effect/*.json` under `root`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn test_post_chains(root: Option<&Path>) -> Vec<(String, serde_json::Value)> {
     let read = |path: &Path| {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

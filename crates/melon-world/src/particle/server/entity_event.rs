@@ -10,41 +10,41 @@ use crate::particle::client::entity as own;
 
 /// `EntityEvent` ids that spawn particles.
 pub mod id {
-    pub const PROJECTILE_HIT: u8 = 3;
-    pub const TAMING_FAILED: u8 = 6;
-    pub const TAMING_SUCCEEDED: u8 = 7;
-    pub const LOVE_HEARTS: u8 = 12;
-    pub const VILLAGER_ANGRY: u8 = 13;
-    pub const VILLAGER_HAPPY: u8 = 14;
-    pub const WITCH_HAT_MAGIC: u8 = 15;
-    pub const IN_LOVE_HEARTS: u8 = 18;
-    pub const SILVERFISH_MERGE_ANIM: u8 = 20;
-    pub const TALISMAN_ACTIVATE: u8 = 35;
-    pub const DOLPHIN_LOOKING_FOR_TREASURE: u8 = 38;
-    pub const TRUSTING_FAILED: u8 = 40;
-    pub const TRUSTING_SUCCEEDED: u8 = 41;
-    pub const VILLAGER_SWEAT: u8 = 42;
-    pub const TELEPORT: u8 = 46;
-    pub const JUMP: u8 = 1;
-    pub const FOX_EAT: u8 = 45;
-    pub const MAINHAND_BREAK: u8 = 47;
-    pub const OFFHAND_BREAK: u8 = 48;
-    pub const HEAD_BREAK: u8 = 49;
-    pub const CHEST_BREAK: u8 = 50;
-    pub const LEGS_BREAK: u8 = 51;
-    pub const FEET_BREAK: u8 = 52;
-    pub const HONEY_SLIDE: u8 = 53;
-    pub const HONEY_JUMP: u8 = 54;
-    pub const POOF: u8 = 60;
-    pub const BODY_BREAK: u8 = 65;
-    pub const DROWN_PARTICLES: u8 = 67;
-    pub const SADDLE_BREAK: u8 = 68;
+    pub(crate) const PROJECTILE_HIT: u8 = 3;
+    pub(crate) const TAMING_FAILED: u8 = 6;
+    pub(crate) const TAMING_SUCCEEDED: u8 = 7;
+    pub(crate) const LOVE_HEARTS: u8 = 12;
+    pub(crate) const VILLAGER_ANGRY: u8 = 13;
+    pub(crate) const VILLAGER_HAPPY: u8 = 14;
+    pub(crate) const WITCH_HAT_MAGIC: u8 = 15;
+    pub(crate) const IN_LOVE_HEARTS: u8 = 18;
+    pub(crate) const SILVERFISH_MERGE_ANIM: u8 = 20;
+    pub(crate) const TALISMAN_ACTIVATE: u8 = 35;
+    pub(crate) const DOLPHIN_LOOKING_FOR_TREASURE: u8 = 38;
+    pub(crate) const TRUSTING_FAILED: u8 = 40;
+    pub(crate) const TRUSTING_SUCCEEDED: u8 = 41;
+    pub(crate) const VILLAGER_SWEAT: u8 = 42;
+    pub(crate) const TELEPORT: u8 = 46;
+    pub(crate) const JUMP: u8 = 1;
+    pub(crate) const FOX_EAT: u8 = 45;
+    pub(crate) const MAINHAND_BREAK: u8 = 47;
+    pub(crate) const OFFHAND_BREAK: u8 = 48;
+    pub(crate) const HEAD_BREAK: u8 = 49;
+    pub(crate) const CHEST_BREAK: u8 = 50;
+    pub(crate) const LEGS_BREAK: u8 = 51;
+    pub(crate) const FEET_BREAK: u8 = 52;
+    pub(crate) const HONEY_SLIDE: u8 = 53;
+    pub(crate) const HONEY_JUMP: u8 = 54;
+    pub(crate) const POOF: u8 = 60;
+    pub(crate) const BODY_BREAK: u8 = 65;
+    pub(crate) const DROWN_PARTICLES: u8 = 67;
+    pub(crate) const SADDLE_BREAK: u8 = 68;
 }
 
 /// `ClientboundAnimatePacket` actions with particles.
 pub mod animate {
-    pub const CRITICAL_HIT: u8 = 1;
-    pub const MAGIC_CRITICAL_HIT: u8 = 2;
+    pub(crate) const CRITICAL_HIT: u8 = 1;
+    pub(crate) const MAGIC_CRITICAL_HIT: u8 = 2;
 }
 
 /// The particles of entity event `event` on the entity `body` is of.
@@ -221,7 +221,12 @@ pub fn animate(engine: &mut ParticleEngine, entity: i32, action: u8) {
 }
 
 /// `ParticleEngine.createTrackingEmitter`.
-pub fn tracking(engine: &mut ParticleEngine, entity: i32, spec: ParticleSpec, lifetime: i32) {
+pub(crate) fn tracking(
+    engine: &mut ParticleEngine,
+    entity: i32,
+    spec: ParticleSpec,
+    lifetime: i32,
+) {
     let rng = engine.rng();
     let mut p = Particle::at(Kind::Poof, DVec3::ZERO, rng);
     p.lifetime = lifetime;

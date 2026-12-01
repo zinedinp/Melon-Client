@@ -5,13 +5,13 @@ use crate::sprite::GuiSprite;
 use melon_world::inventory::MountLook;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     slot: GuiSprite,
     chest_slots: GuiSprite,
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             slot: load.sprite("slot")?,
             chest_slots: load.sprite("horse/chest_slots")?,
@@ -19,7 +19,7 @@ impl Sprites {
     }
 }
 
-pub struct MountScreen {
+pub(super) struct MountScreen {
     pub columns: u8,
     pub look: MountLook,
 }

@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static FROG_CROAK: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_CROAK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: false,
     bones: &[
@@ -41,7 +41,7 @@ pub static FROG_CROAK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static FROG_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.25,
     looping: true,
     bones: &[
@@ -126,7 +126,7 @@ pub static FROG_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static FROG_JUMP: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_JUMP: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: false,
     bones: &[
@@ -184,7 +184,7 @@ pub static FROG_JUMP: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static FROG_TONGUE: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_TONGUE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: false,
     bones: &[
@@ -219,7 +219,7 @@ pub static FROG_TONGUE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static FROG_SWIM: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_SWIM: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.04167,
     looping: true,
     bones: &[
@@ -307,7 +307,7 @@ pub static FROG_SWIM: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static FROG_IDLE_WATER: AnimationDefinition = AnimationDefinition {
+pub(crate) static FROG_IDLE_WATER: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 3.0,
     looping: true,
     bones: &[

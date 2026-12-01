@@ -46,17 +46,17 @@ pub(super) struct FluidHeights {
 
 impl FluidHeights {
     /// `Entity.isInWater`.
-    pub fn in_water(self) -> bool {
+    pub(super) fn in_water(self) -> bool {
         self.water > 0.0
     }
 
     /// `Entity.isInLava`.
-    pub fn in_lava(self) -> bool {
+    pub(super) fn in_lava(self) -> bool {
         self.lava > 0.0
     }
 
     /// The fluid `LivingEntity.travelInFluid` moves through: water wins.
-    pub fn travel_fluid(self) -> Option<FluidKind> {
+    pub(super) fn travel_fluid(self) -> Option<FluidKind> {
         if self.in_water() {
             Some(FluidKind::Water)
         } else if self.in_lava() {

@@ -49,7 +49,7 @@ pub struct Placement {
 }
 
 /// `BlockPlaceContext` with the position settled.
-pub struct Ctx<'a> {
+pub(crate) struct Ctx<'a> {
     input: &'a PlaceInput<'a>,
     pub pos: [i32; 3],
     /// `replacingClickedOnBlock`.
@@ -59,35 +59,35 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    pub fn get(&self, pos: [i32; 3]) -> u16 {
+    pub(crate) fn get(&self, pos: [i32; 3]) -> u16 {
         (self.input.blocks)(pos)
     }
 
-    pub fn face(&self) -> Dir {
+    pub(crate) fn face(&self) -> Dir {
         self.input.face
     }
 
-    pub fn sneaking(&self) -> bool {
+    pub(crate) fn sneaking(&self) -> bool {
         self.input.sneaking
     }
 
-    pub fn yaw(&self) -> f32 {
+    pub(crate) fn yaw(&self) -> f32 {
         self.input.yaw
     }
 
     /// `getHorizontalDirection`.
-    pub fn horizontal(&self) -> Dir {
+    pub(crate) fn horizontal(&self) -> Dir {
         Dir::from_y_rot(f64::from(self.input.yaw))
     }
 
     /// `getNearestLookingDirection`.
-    pub fn nearest_looking(&self) -> Dir {
+    pub(crate) fn nearest_looking(&self) -> Dir {
         look::ordered_by_nearest(self.input.yaw, self.input.pitch)[0]
     }
 
     /// `getNearestLookingDirections`: the way into the clicked block first,
     /// unless it is replaced.
-    pub fn nearest_looking_all(&self) -> [Dir; 6] {
+    pub(crate) fn nearest_looking_all(&self) -> [Dir; 6] {
         let mut dirs = look::ordered_by_nearest(self.input.yaw, self.input.pitch);
         if self.replace_clicked {
             return dirs;
@@ -103,11 +103,11 @@ impl Ctx<'_> {
     }
 
     /// Click height within the placed position.
-    pub fn click_y(&self) -> f64 {
+    pub(crate) fn click_y(&self) -> f64 {
         self.input.location.y - f64::from(self.pos[1])
     }
 
-    pub fn click_xz(&self) -> (f64, f64) {
+    pub(crate) fn click_xz(&self) -> (f64, f64) {
         (
             self.input.location.x - f64::from(self.pos[0]),
             self.input.location.z - f64::from(self.pos[2]),
@@ -115,13 +115,13 @@ impl Ctx<'_> {
     }
 
     /// `getFluidState(pos).is(Fluids.WATER)`: a water source.
-    pub fn water_source(&self) -> bool {
+    pub(crate) fn water_source(&self) -> bool {
         fluid_of(self.get(self.pos))
             .is_some_and(|f| f.kind == FluidKind::Water && f.amount == 8 && !f.falling)
     }
 
     /// `canBeReplaced(context)` away from the clicked block.
-    pub fn replaceable(&self, state: u16) -> bool {
+    pub(crate) fn replaceable(&self, state: u16) -> bool {
         can_be_replaced(self.block, state, false, self.input)
     }
 }
@@ -134,11 +134,11 @@ pub struct Edit {
 }
 
 impl Edit {
-    pub fn default_of(block: &'static Block) -> Edit {
+    pub(crate) fn default_of(block: &'static Block) -> Edit {
         Edit::of_state(block.default_state.id.as_u16())
     }
 
-    pub fn of_state(state: u16) -> Edit {
+    pub(crate) fn of_state(state: u16) -> Edit {
         let id = BlockStateId::new_or_air(state);
         let block = Block::from_state_id(id);
         let props = block
@@ -175,7 +175,7 @@ impl Edit {
         })
     }
 
-    pub fn set_facing(&mut self, dir: Dir) -> &mut Edit {
+    pub(crate) fn set_facing(&mut self, dir: Dir) -> &mut Edit {
         self.set(Property::Facing(dir.facing()))
     }
 
@@ -310,7 +310,7 @@ fn is_double_plant(edit: &Edit) -> bool {
 }
 
 /// `getStateForPlacement` of `block`'s class at `ctx.pos`.
-pub fn state_for(ctx: &Ctx, block: &'static Block) -> Option<Edit> {
+pub(crate) fn state_for(ctx: &Ctx, block: &'static Block) -> Option<Edit> {
     let here = ctx.get(ctx.pos);
     if Block::from_state_id(BlockStateId::new_or_air(here)) == block
         && let Some(edit) = merge_into(here)
@@ -579,7 +579,7 @@ fn door_hinge(ctx: &Ctx) -> DoorHinge {
 }
 
 /// The direction an `AttachFace` points (`getConnectedDirection`).
-pub fn attach_face_dir(face: AttachFace, facing: Dir) -> Dir {
+pub(crate) fn attach_face_dir(face: AttachFace, facing: Dir) -> Dir {
     match face {
         AttachFace::Ceiling => Dir::Down,
         AttachFace::Floor => Dir::Up,

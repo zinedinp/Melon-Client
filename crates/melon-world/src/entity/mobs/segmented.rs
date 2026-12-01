@@ -122,11 +122,11 @@ fn layer_of(shape: &Shape) -> LayerDefinition {
     LayerDefinition::new(root, 64.0, 32.0)
 }
 
-pub fn endermite() -> LayerDefinition {
+pub(crate) fn endermite() -> LayerDefinition {
     layer_of(&ENDERMITE)
 }
 
-pub fn silverfish() -> LayerDefinition {
+pub(crate) fn silverfish() -> LayerDefinition {
     layer_of(&SILVERFISH)
 }
 
@@ -177,7 +177,7 @@ impl SegmentedParts {
 }
 
 /// `setupAnim`.
-pub fn setup_anim(parts: &SegmentedParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &SegmentedParts, pose: &mut ModelPose, state: &LivingRenderState) {
     let shape = parts.kind.shape();
     let count = shape.sizes.len();
     let (turn, slide) = shape.sway;

@@ -38,7 +38,7 @@ thread_local! {
 }
 
 /// `MeshData.decodeQuadCentroids`: halfway between the first and third corner.
-pub fn quad_centroid(quad: &[Vertex; 4]) -> Vec3 {
+pub(crate) fn quad_centroid(quad: &[Vertex; 4]) -> Vec3 {
     (Vec3::from_array(quad[0].pos) + Vec3::from_array(quad[2].pos)) * 0.5
 }
 
@@ -50,7 +50,7 @@ impl SortState {
     }
 
     /// From `count` centroids.
-    pub fn of_centroids(centroids: impl Iterator<Item = Vec3>, count: usize) -> Self {
+    pub(crate) fn of_centroids(centroids: impl Iterator<Item = Vec3>, count: usize) -> Self {
         let mut soa = vec![0.0f32; count * 3].into_boxed_slice();
         let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
         for (i, c) in centroids.take(count).enumerate() {

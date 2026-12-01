@@ -81,7 +81,7 @@ pub fn compile(assets_root: &Path) -> Vec<GuiShader> {
 
 /// Every GUI pipeline's shaders, replaced or not.
 #[cfg(test)]
-pub fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> {
+pub(crate) fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> {
     PIPELINES
         .iter()
         .map(|pipeline| {

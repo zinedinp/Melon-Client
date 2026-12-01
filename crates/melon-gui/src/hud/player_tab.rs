@@ -16,7 +16,7 @@ use melon_render::Renderer;
 use melon_world::scoreboard::{NumberFormat, Objective, RenderType, Score};
 
 /// `PlayerTabOverlay.MAX_ROWS_PER_COL`.
-pub const MAX_ROWS_PER_COL: usize = 20;
+pub(crate) const MAX_ROWS_PER_COL: usize = 20;
 /// `getPlayerInfos`' `limit(80)`.
 pub const MAX_PLAYERS: usize = 80;
 /// `Integer.MIN_VALUE`: half-transparent black behind each block.

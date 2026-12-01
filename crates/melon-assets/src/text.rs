@@ -31,7 +31,7 @@ pub fn sprite_char(index: usize) -> Option<char> {
 }
 
 /// `ChatFormatting`'s sixteen colours, by `§` code.
-pub const FORMATTING_COLORS: [[u8; 3]; 16] = [
+pub(crate) const FORMATTING_COLORS: [[u8; 3]; 16] = [
     [0, 0, 0],
     [0, 0, 170],
     [0, 170, 0],
@@ -81,7 +81,6 @@ pub fn rgb(color: [u8; 3]) -> [f32; 3] {
 
 /// `ChatFormatting.GRAY` and friends, as RGB.
 pub mod colors {
-    pub const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
     pub const DARK_PURPLE: [f32; 3] = [170.0 / 255.0, 0.0, 170.0 / 255.0];
     pub const GOLD: [f32; 3] = [1.0, 170.0 / 255.0, 0.0];
     pub const GRAY: [f32; 3] = [170.0 / 255.0; 3];

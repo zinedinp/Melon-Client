@@ -13,7 +13,7 @@ const INPUTS: [(usize, f32, f32); 3] = [(0, 8.0, 48.0), (1, 26.0, 48.0), (2, 44.
 const ERROR: (f32, f32, f32, f32) = (65.0, 46.0, 28.0, 21.0);
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     error: GuiSprite,
     /// The outlines the slots cycle through, by name.
     armor_trim: GuiSprite,
@@ -37,7 +37,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         let mut slot = |name: &str| load.sprite(&format!("slot/{name}"));
         Ok(Self {
             armor_trim: slot("smithing_template_armor_trim")?,
@@ -117,7 +117,7 @@ impl Template {
     }
 }
 
-pub struct SmithingScreen;
+pub(super) struct SmithingScreen;
 
 /// The template in the first slot, if it is one of the known.
 fn template(menu: &OpenContainer) -> Option<Template> {

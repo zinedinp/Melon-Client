@@ -10,14 +10,14 @@ use crate::entity::wire::EquipmentSlot;
 use crate::model_part::{Cube, Pose};
 
 /// The swimming animation, driven by the walk.
-pub static WALK_ANIMATION: &AnimationDefinition = &SWIMMING;
+pub(crate) static WALK_ANIMATION: &AnimationDefinition = &SWIMMING;
 
 /// `0.0` for the shell's box and the mouth's, which are grown a hair.
 fn mouth(uv: (f32, f32), origin: (f32, f32, f32), size: (f32, f32, f32), grow: f32) -> Vec<Cube> {
     vec![Cube::new(uv, origin, size).grown(grow)]
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let root = r.add_or_replace_child("root", vec![], Pose::offset(0.0, 29.0, -6.0));
     root.add_or_replace_child(
@@ -57,7 +57,7 @@ pub fn adult() -> LayerDefinition {
 
 /// `ZombieNautilusCoralModel.createBodyLayer`: the adult's body with
 /// corals growing on the shell. Vanilla's angles are its own literals.
-pub fn zombie_coral() -> LayerDefinition {
+pub(crate) fn zombie_coral() -> LayerDefinition {
     let mut layer = adult();
     let shell = layer.root.child_mut("root").child_mut("shell");
     let corals = shell.add_or_replace_child("corals", vec![], Pose::offset(8.0, 4.5, -8.0));
@@ -211,7 +211,7 @@ impl NautilusParts {
 }
 
 /// `NautilusModel.setupAnim`'s turn of the body toward the look.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &NautilusParts,
     swim: &KeyframeAnimation,
     pose: &mut ModelPose,

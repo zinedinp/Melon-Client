@@ -233,11 +233,6 @@ impl Renderer {
         }
     }
 
-    /// Turns VSync on or off, recreating the swapchain if that changes it.
-    pub fn set_vsync(&mut self, vsync: bool) -> anyhow::Result<()> {
-        self.set_present(vsync, self.swapchain.requested)
-    }
-
     /// VSync and, when `requested` is set, the present mode by name; the
     /// next frame makes the swapchain with them.
     pub fn set_present(

@@ -9,12 +9,12 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, HALF_PI, PI, QUARTER_PI};
 
 /// `Panda.FLAG_*` on `DATA_ID_FLAGS`.
-pub const FLAG_SNEEZE: u8 = 2;
-pub const FLAG_ROLL: u8 = 4;
-pub const FLAG_SIT: u8 = 8;
-pub const FLAG_ON_BACK: u8 = 16;
-pub const FLAG_UNHAPPY: u8 = 32;
-pub const FLAG_SCARED: u8 = 64;
+pub(crate) const FLAG_SNEEZE: u8 = 2;
+pub(crate) const FLAG_ROLL: u8 = 4;
+pub(crate) const FLAG_SIT: u8 = 8;
+pub(crate) const FLAG_ON_BACK: u8 = 16;
+pub(crate) const FLAG_UNHAPPY: u8 = 32;
+pub(crate) const FLAG_SCARED: u8 = 64;
 
 /// `Panda.Gene` ids: normal, lazy, worried, playful, brown, weak, aggressive.
 pub fn texture(gene: i32, baby: bool) -> &'static str {
@@ -40,7 +40,7 @@ pub fn texture(gene: i32, baby: bool) -> &'static str {
     if baby { BABY[i] } else { ADULT[i] }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "head",
@@ -146,7 +146,7 @@ pub struct PandaPose {
 }
 
 /// Sit, lie and roll as 0 or 1 from the flags.
-pub fn pose_from_flags(flags: u8) -> PandaPose {
+pub(crate) fn pose_from_flags(flags: u8) -> PandaPose {
     PandaPose {
         unhappy: flags & FLAG_UNHAPPY != 0,
         sneezing: flags & FLAG_SNEEZE != 0,
@@ -164,7 +164,7 @@ fn lerp(t: f32, from: f32, to: f32) -> f32 {
 }
 
 /// `PandaModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &PandaParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

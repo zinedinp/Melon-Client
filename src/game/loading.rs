@@ -9,7 +9,7 @@ const MESH_TICKS: u32 = 40;
 
 /// A level being loaded.
 #[derive(Clone, Copy, Debug)]
-pub struct LevelLoad {
+pub(super) struct LevelLoad {
     /// Ticks since the respawn.
     ticks: u32,
     /// Whether the server has said where the player is in the new level.
@@ -25,7 +25,7 @@ impl Default for LevelLoad {
 }
 
 impl LevelLoad {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             ticks: 0,
             positioned: false,

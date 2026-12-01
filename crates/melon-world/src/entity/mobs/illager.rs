@@ -124,7 +124,7 @@ pub struct IllagerPose {
 }
 
 /// `IllagerModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &IllagerParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

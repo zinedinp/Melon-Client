@@ -6,7 +6,7 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
 
 /// `QuadrupedModel.createBodyMesh(legSize, mirrorLeftLeg, mirrorRightLeg, g)`.
-pub fn create_body_mesh(
+pub(crate) fn create_body_mesh(
     leg_size: f32,
     mirror_left: bool,
     mirror_right: bool,
@@ -28,7 +28,7 @@ pub fn create_body_mesh(
 }
 
 /// `QuadrupedModel.createLegs`.
-pub fn create_legs(
+pub(crate) fn create_legs(
     root: &mut PartDefinition,
     mirror_left: bool,
     mirror_right: bool,
@@ -105,7 +105,7 @@ impl QuadrupedParts {
 }
 
 /// `QuadrupedModel.setupAnim`.
-pub fn setup_anim(parts: &QuadrupedParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &QuadrupedParts, pose: &mut ModelPose, state: &LivingRenderState) {
     look(&mut pose[parts.head].pose, state);
     parts
         .legs

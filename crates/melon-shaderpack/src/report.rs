@@ -36,7 +36,7 @@ impl Failure {
 
     /// Its compiler errors without their place (`'x' : undeclared
     /// identifier`), else its message's last part.
-    pub fn causes(&self) -> Vec<String> {
+    pub(crate) fn causes(&self) -> Vec<String> {
         let errors: Vec<String> = self
             .message
             .lines()
@@ -76,7 +76,7 @@ impl Report {
     }
 
     /// `Ok(value)` without failures, else the report as the error.
-    pub fn into_result<T>(self, value: impl FnOnce() -> T) -> anyhow::Result<T> {
+    pub(crate) fn into_result<T>(self, value: impl FnOnce() -> T) -> anyhow::Result<T> {
         if self.is_empty() {
             Ok(value())
         } else {
@@ -86,7 +86,7 @@ impl Report {
 
     /// The distinct causes, most programs first, each with the programs
     /// it fails.
-    pub fn causes(&self) -> Vec<(String, Vec<&str>)> {
+    pub(crate) fn causes(&self) -> Vec<(String, Vec<&str>)> {
         let mut causes: Vec<(String, Vec<&str>)> = Vec::new();
         for failure in &self.failures {
             for cause in failure.causes() {

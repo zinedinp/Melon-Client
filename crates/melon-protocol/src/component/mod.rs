@@ -66,12 +66,6 @@ impl Component {
         self
     }
 
-    /// `MutableComponent.withColor`.
-    pub fn with_color(mut self, color: TextColor) -> Self {
-        self.style.color = Some(color);
-        self
-    }
-
     /// `MutableComponent.append`.
     pub fn append(mut self, sibling: Component) -> Self {
         self.extra.push(sibling);

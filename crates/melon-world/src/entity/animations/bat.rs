@@ -4,7 +4,7 @@ use crate::entity::keyframe::{
     AnimationDefinition, Bone, Channel, Keyframe, Target, degree_vec as deg, pos_vec as pos,
 };
 #[rustfmt::skip]
-pub static BAT_RESTING: AnimationDefinition = AnimationDefinition {
+pub(crate) static BAT_RESTING: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: true,
     bones: &[
@@ -59,7 +59,7 @@ pub static BAT_RESTING: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static BAT_FLYING: AnimationDefinition = AnimationDefinition {
+pub(crate) static BAT_FLYING: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.5,
     looping: true,
     bones: &[

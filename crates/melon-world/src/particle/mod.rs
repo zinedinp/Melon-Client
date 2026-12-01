@@ -28,7 +28,7 @@ pub use options::{ParticleData, ParticleSpec, PositionSource};
 use animation::SpriteSets;
 
 /// `ParticleGroup.MAX_PARTICLES`: at most this many of a group at once.
-pub const MAX_PER_GROUP: usize = 16_384;
+pub(crate) const MAX_PER_GROUP: usize = 16_384;
 /// `ParticleGroup.RESERVOIR_START`: past this many, new ones get rarer.
 const RESERVOIR_START: usize = 12_288;
 /// `ParticleLimit.SPORE_BLOSSOM`.
@@ -54,7 +54,7 @@ pub struct EntityBox {
 
 impl EntityBox {
     /// `Entity.getRandomX(1)`, `getRandomY()`, `getRandomZ(1)`.
-    pub fn random_point(&self, rng: &mut JavaRandom) -> DVec3 {
+    pub(crate) fn random_point(&self, rng: &mut JavaRandom) -> DVec3 {
         let w = f64::from(self.width);
         let x = self.pos.x + w * (2.0 * rng.next_double() - 1.0);
         let y = self.pos.y + f64::from(self.height) * rng.next_double();
@@ -69,7 +69,8 @@ impl EntityBox {
 }
 
 /// The item an entity has in a slot, by registry id.
-pub type EquipmentAt<'a> = &'a dyn Fn(i32, crate::entity::wire::EquipmentSlot) -> Option<u16>;
+pub(crate) type EquipmentAt<'a> =
+    &'a dyn Fn(i32, crate::entity::wire::EquipmentSlot) -> Option<u16>;
 
 /// What a tick or a spawn reads of the world.
 pub struct TickCtx<'a> {
@@ -87,14 +88,14 @@ pub struct TickCtx<'a> {
 
 impl TickCtx<'_> {
     /// `SpellParticle.isCloseToScopingPlayer`: within 3 of a spyglass.
-    pub fn close_to_scope(&self, pos: DVec3) -> bool {
+    pub(crate) fn close_to_scope(&self, pos: DVec3) -> bool {
         self.scoping_eye
             .is_some_and(|eye| eye.distance_squared(pos) <= 9.0)
     }
 }
 
 /// The nearest player within a distance of a point, spectators too.
-pub type NearestPlayer<'a> = &'a dyn Fn(DVec3, f64) -> Option<EntityBox>;
+pub(crate) type NearestPlayer<'a> = &'a dyn Fn(DVec3, f64) -> Option<EntityBox>;
 
 /// The world as the engine is given it.
 pub struct World<'a> {
@@ -189,7 +190,7 @@ impl Spawn {
         self
     }
 
-    pub fn always_show(mut self, always: bool) -> Self {
+    pub(crate) fn always_show(mut self, always: bool) -> Self {
         self.always_show |= always;
         self
     }
@@ -349,7 +350,7 @@ impl ParticleEngine {
     }
 
     /// Makes particles directly, through the world's looks.
-    pub fn with_ctx<R>(
+    pub(crate) fn with_ctx<R>(
         &mut self,
         world: &World,
         f: impl FnOnce(&TickCtx, &mut Self) -> R,
@@ -375,7 +376,7 @@ impl ParticleEngine {
             for p in group.iter_mut() {
                 behavior::tick(p, &ctx, &mut self.rng, &mut spawned);
                 if p.look.animated && !p.removed {
-                    p.look.uv = ctx.sprites.from_age(p.kind, p.age, p.lifetime);
+                    p.look.uv = ctx.sprites.at_age(p.kind, p.age, p.lifetime);
                 }
             }
         }

@@ -17,41 +17,41 @@ impl AoFlags {
     const EMISSIVE_RENDERING: u16 = 1 << 8;
 
     /// Air, and states a newer server knows but Melon doesn't.
-    pub const AIR: Self = Self(Self::LIGHT_PERMEABLE);
+    pub(crate) const AIR: Self = Self(Self::LIGHT_PERMEABLE);
 
     /// `BlockState.getLightEmission`, `0..=15`.
     #[inline]
-    pub fn emission(self) -> u8 {
+    pub(crate) fn emission(self) -> u8 {
         (self.0 & Self::EMISSION) as u8
     }
 
     /// `getShadeBrightness`: 0.2 when true, else 1.0.
     #[inline]
-    pub fn shade_dark(self) -> bool {
+    pub(crate) fn shade_dark(self) -> bool {
         self.0 & Self::SHADE_DARK != 0
     }
 
     /// `BlockState.isLightPermeable`: `!isSolidRender || lightDampening == 0`.
     #[inline]
-    pub fn light_permeable(self) -> bool {
+    pub(crate) fn light_permeable(self) -> bool {
         self.0 & Self::LIGHT_PERMEABLE != 0
     }
 
     /// `BlockState.isCollisionShapeFullBlock`.
     #[inline]
-    pub fn collision_full(self) -> bool {
+    pub(crate) fn collision_full(self) -> bool {
         self.0 & Self::COLLISION_FULL != 0
     }
 
     /// `BlockState.isSolidRender`.
     #[inline]
-    pub fn solid_render(self) -> bool {
+    pub(crate) fn solid_render(self) -> bool {
         self.0 & Self::SOLID_RENDER != 0
     }
 
     /// `BlockState.emissiveRendering`: drawn fully lit.
     #[inline]
-    pub fn emissive_rendering(self) -> bool {
+    pub(crate) fn emissive_rendering(self) -> bool {
         self.0 & Self::EMISSIVE_RENDERING != 0
     }
 

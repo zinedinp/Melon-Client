@@ -182,7 +182,7 @@ impl ItemModel {
     }
 
     /// [`Self::resolve_in_use`] with the item's `ItemDisplayContext`.
-    pub fn resolve_for_display(
+    pub(crate) fn resolve_for_display(
         assets_root: &Path,
         key: &str,
         potion: Option<[u8; 3]>,
@@ -407,7 +407,7 @@ pub enum Sheet {
 
 /// Finds a texture in the atlases built at load: its sheet (never
 /// [`Sheet::Own`]), its `[u0, v0, u1, v1]` and its texels' transparency.
-pub type SpriteLookup<'a> = &'a dyn Fn(&str) -> Option<(Sheet, [f32; 4], AlphaMap)>;
+pub(crate) type SpriteLookup<'a> = &'a dyn Fn(&str) -> Option<(Sheet, [f32; 4], AlphaMap)>;
 
 /// Where one texture of a held item is.
 struct Place {

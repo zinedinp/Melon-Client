@@ -90,7 +90,7 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
 }
 
 /// How far a hurt body is mixed toward red.
-pub const HURT_OVERLAY: f32 = 1.0 - 178.0 / 255.0;
+pub(crate) const HURT_OVERLAY: f32 = 1.0 - 178.0 / 255.0;
 
 /// `hasRedOverlay`: the overlay of a body that is hurt or dying.
 pub const fn hurt_overlay(hurt: bool) -> f32 {
@@ -138,7 +138,7 @@ pub fn block_glow(entity: &ClientEntity) -> u8 {
 }
 
 /// `LivingEntity.getAgeScale`: how much smaller a baby is, by kind.
-pub fn age_scale(entity: &ClientEntity) -> f32 {
+pub(crate) fn age_scale(entity: &ClientEntity) -> f32 {
     if !entity.appearance.baby {
         return 1.0;
     }

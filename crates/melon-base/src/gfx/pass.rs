@@ -33,7 +33,7 @@ pub const DEPTH: Scope = Scope::new(
 /// What may have touched an image a pass takes up: another pass, a copy
 /// or blit, a shader that sampled it (what a render pass's dependency
 /// from outside covered).
-pub const BEFORE: Scope = Scope::new(
+pub(crate) const BEFORE: Scope = Scope::new(
     vk::PipelineStageFlags2::from_raw(
         vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.as_raw()
             | vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw()

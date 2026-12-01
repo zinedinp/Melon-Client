@@ -14,7 +14,7 @@ use glam::{IVec3, Vec3};
 use melon_core::math::SECTION_SIZE;
 
 /// Sections a column can have: one bit each in a `u32`.
-pub const LANES: usize = 32;
+pub(crate) const LANES: usize = 32;
 /// Half a section's side.
 const HALF: f32 = SECTION_SIZE as f32 / 2.0;
 
@@ -98,7 +98,7 @@ impl SectionCull {
 
     /// [`Self::column`] without AVX: one all-ones or zero word per section, ANDed plane by
     /// plane, so LLVM compiles each pass to SSE2 or NEON compares.
-    pub fn column_scalar(&self, least: &[f32; 6], fog_room: Option<f32>) -> u32 {
+    pub(crate) fn column_scalar(&self, least: &[f32; 6], fog_room: Option<f32>) -> u32 {
         let mut keep = [u32::MAX; LANES];
         if let Some(planes) = &self.planes {
             for (row, &least) in planes.iter().zip(least) {

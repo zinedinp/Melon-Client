@@ -14,7 +14,7 @@ pub fn quantize(sample: f32) -> i16 {
 
 /// A decoded sound, cheap to clone: the samples are shared.
 #[derive(Clone, Debug)]
-pub struct PcmBuffer {
+pub(crate) struct PcmBuffer {
     data: Arc<[i16]>,
     pos: usize,
     channels: ChannelCount,
@@ -23,7 +23,7 @@ pub struct PcmBuffer {
 
 impl PcmBuffer {
     /// Interleaved float samples, quantized as vanilla does.
-    pub fn from_samples(
+    pub(crate) fn from_samples(
         channels: ChannelCount,
         rate: SampleRate,
         samples: impl Iterator<Item = f32>,
@@ -37,7 +37,7 @@ impl PcmBuffer {
     }
 
     /// Bytes the samples take.
-    pub fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         self.data.len() * std::mem::size_of::<i16>()
     }
 }

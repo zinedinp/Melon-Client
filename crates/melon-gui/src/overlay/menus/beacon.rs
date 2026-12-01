@@ -26,7 +26,7 @@ const TIERS: [&[&StatusEffect]; 4] = [
 const BUTTON: f32 = 22.0;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     normal: GuiSprite,
     disabled: GuiSprite,
     highlighted: GuiSprite,
@@ -38,7 +38,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         let mut effect = |name: &str| load.effect(name);
         let effects = [
             effect("speed")?,
@@ -95,7 +95,7 @@ struct Button {
 }
 
 #[derive(Default)]
-pub struct BeaconScreen {
+pub(super) struct BeaconScreen {
     primary: Option<i32>,
     secondary: Option<i32>,
     /// The server's powers as last seen, to notice a change.

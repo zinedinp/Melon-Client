@@ -23,7 +23,7 @@ pub fn instance_version(entry: &ash::Entry) -> ApiVersion {
 }
 
 /// A device's `apiVersion`; another variant (Vulkan SC) counts as the 1.0 floor.
-pub fn device_version(raw: u32) -> ApiVersion {
+pub(crate) fn device_version(raw: u32) -> ApiVersion {
     ApiVersion::from_raw(raw).unwrap_or(ApiVersion::V1_0)
 }
 

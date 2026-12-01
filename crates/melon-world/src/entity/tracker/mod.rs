@@ -303,16 +303,9 @@ impl Default for Mannequin {
 }
 
 /// How long a started mod movement state stays on an entity.
-pub const CUSTOM_MOVE_TICKS: u32 = 40;
+pub(crate) const CUSTOM_MOVE_TICKS: u32 = 40;
 
 impl ClientEntity {
-    /// The mod movement state it began and the ticks since.
-    pub fn custom_move(&self) -> Option<(&str, u32)> {
-        self.custom_move
-            .as_ref()
-            .map(|(id, age)| (id.as_str(), *age))
-    }
-
     /// `recreateFromPacket`; `None` for a type the registry doesn't know.
     pub fn spawn(add: &AddEntity) -> Option<Self> {
         let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;

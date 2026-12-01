@@ -13,7 +13,7 @@ const BUTTON_GAP: f32 = 4.0;
 const WRAP_MARGIN: f32 = 50.0;
 
 /// What a button does when clicked.
-pub type Choice = Box<dyn FnMut(&ScreenContext) -> ScreenAction>;
+pub(crate) type Choice = Box<dyn FnMut(&ScreenContext) -> ScreenAction>;
 
 /// The copy button's id, apart from the row's indices.
 const COPY: usize = usize::MAX;

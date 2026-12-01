@@ -43,7 +43,7 @@ impl Frustum {
 
     /// `Frustum.isVisible(AABB)` for a box given by centre and half-size.
     #[inline]
-    pub fn sees_centered_box(&self, center: Vec3, half: Vec3) -> bool {
+    pub(crate) fn sees_centered_box(&self, center: Vec3, half: Vec3) -> bool {
         self.planes
             .iter()
             .all(|plane| plane.signed_distance(center) + plane.reach.dot(half) >= 0.0)
@@ -72,7 +72,8 @@ impl Frustum {
 
     /// Whether any of a sphere can be inside.
     #[inline]
-    pub fn sees_sphere(&self, center: Vec3, radius: f32) -> bool {
+    #[cfg(test)]
+    pub(crate) fn sees_sphere(&self, center: Vec3, radius: f32) -> bool {
         self.planes
             .iter()
             .all(|plane| plane.signed_distance(center) >= -radius)

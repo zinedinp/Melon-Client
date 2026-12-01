@@ -12,7 +12,7 @@ use melon_world::entity::crystal_beam;
 /// A crystal beam: where it starts, toward where (in blocks) and the time it
 /// scrolls by.
 #[derive(Clone, Copy)]
-pub struct Beam {
+pub(super) struct Beam {
     pub from: DVec3,
     pub delta: glam::Vec3,
     pub time_in_ticks: f32,
@@ -21,13 +21,13 @@ pub struct Beam {
 /// Last frame's beam of each entity casting one, and whether it was drawn
 /// this frame.
 #[derive(Default)]
-pub struct BeamMeshes {
+pub(super) struct BeamMeshes {
     by_entity: FxHashMap<i32, (Option<MeshId>, bool)>,
 }
 
 impl BeamMeshes {
     /// The beam `entity` casts, lit with the caster's light.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         assets: &WorldResources,
@@ -74,7 +74,7 @@ impl BeamMeshes {
     }
 
     /// Frees the beams not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.by_entity.retain(|_, (mesh, seen)| {
             let keep = std::mem::take(seen);
             if !keep && let Some(mesh) = mesh.take() {
@@ -84,7 +84,7 @@ impl BeamMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for (mesh, _) in self.by_entity.drain().map(|(_, v)| v) {
             if let Some(mesh) = mesh {
                 renderer.free_mesh(mesh);

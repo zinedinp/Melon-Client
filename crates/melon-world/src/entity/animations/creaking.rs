@@ -5,7 +5,7 @@ use crate::entity::keyframe::{
     scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static CREAKING_WALK: AnimationDefinition = AnimationDefinition {
+pub(crate) static CREAKING_WALK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.125,
     looping: true,
     bones: &[
@@ -94,7 +94,7 @@ pub static CREAKING_WALK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CREAKING_ATTACK: AnimationDefinition = AnimationDefinition {
+pub(crate) static CREAKING_ATTACK: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.7083,
     looping: true,
     bones: &[
@@ -210,7 +210,7 @@ pub static CREAKING_ATTACK: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CREAKING_INVULNERABLE: AnimationDefinition = AnimationDefinition {
+pub(crate) static CREAKING_INVULNERABLE: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 0.2917,
     looping: false,
     bones: &[
@@ -255,7 +255,7 @@ pub static CREAKING_INVULNERABLE: AnimationDefinition = AnimationDefinition {
 };
 
 #[rustfmt::skip]
-pub static CREAKING_DEATH: AnimationDefinition = AnimationDefinition {
+pub(crate) static CREAKING_DEATH: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 2.25,
     looping: false,
     bones: &[

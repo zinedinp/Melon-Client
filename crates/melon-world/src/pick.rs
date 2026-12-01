@@ -16,11 +16,11 @@ pub const CREATIVE_ENTITY_RANGE: f64 = 5.0;
 
 /// `Direction` on the wire: down, up, north, south, west, east.
 pub const FACE_DOWN: u8 = 0;
-pub const FACE_UP: u8 = 1;
-pub const FACE_NORTH: u8 = 2;
-pub const FACE_SOUTH: u8 = 3;
-pub const FACE_WEST: u8 = 4;
-pub const FACE_EAST: u8 = 5;
+pub(crate) const FACE_UP: u8 = 1;
+pub(crate) const FACE_NORTH: u8 = 2;
+pub(crate) const FACE_SOUTH: u8 = 3;
+pub(crate) const FACE_WEST: u8 = 4;
+pub(crate) const FACE_EAST: u8 = 5;
 
 /// `BlockHitResult` for a block.
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +72,7 @@ pub fn pick(
 }
 
 /// `ProjectileUtil.getEntityHitResult`.
-pub fn clip_entities(
+pub(crate) fn clip_entities(
     start: DVec3,
     end: DVec3,
     boxes: impl IntoIterator<Item = (i32, Aabb)>,
@@ -168,7 +168,7 @@ fn fluid_shape(level: &Level, (x, y, z): (i32, i32, i32), id: u16) -> Option<Aab
 
 /// `Level.clip` with `ClipContext.Block.COLLIDER` and no fluid: where a
 /// projectile's move from `start` to `end` first meets a collision box.
-pub fn clip_colliders(level: &Level, start: DVec3, end: DVec3) -> Option<DVec3> {
+pub(crate) fn clip_colliders(level: &Level, start: DVec3, end: DVec3) -> Option<DVec3> {
     let delta = end - start;
     let length = delta.length();
     if length < 1.0e-7 {

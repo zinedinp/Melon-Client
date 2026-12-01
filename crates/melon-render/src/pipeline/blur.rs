@@ -6,18 +6,18 @@ use majestix_vk::Spirv;
 
 use super::{Pass, PipelineDesc, depth_disabled};
 
-pub const VERT_SPV: Spirv = melon_base::built_shader!("blur.vert");
-pub const FRAG_SPV: Spirv = melon_base::built_shader!("blur.frag");
+pub(crate) const VERT_SPV: Spirv = melon_base::built_shader!("blur.vert");
+pub(crate) const FRAG_SPV: Spirv = melon_base::built_shader!("blur.frag");
 
 /// `vec2 texel_step`, `float radius`, padded to a `vec4`.
-pub const PUSH_CONSTANT_SIZE: u32 = 16;
+pub(crate) const PUSH_CONSTANT_SIZE: u32 = 16;
 
 /// The blur pipeline, for `pass` and the passes compatible with it.
 ///
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub fn create(
+pub(crate) fn create(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     descriptor_set_layout: majestix_vk::DescriptorSetLayout,

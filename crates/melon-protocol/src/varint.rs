@@ -14,7 +14,7 @@ pub fn write_var_int(w: &mut impl Write, value: i32) -> io::Result<()> {
     }
 }
 
-pub fn read_var_int(r: &mut impl Read) -> io::Result<i32> {
+pub(crate) fn read_var_int(r: &mut impl Read) -> io::Result<i32> {
     let mut value: i32 = 0;
     let mut shift = 0u32;
     loop {

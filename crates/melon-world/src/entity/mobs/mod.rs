@@ -1157,7 +1157,7 @@ pub struct MobModel {
 }
 
 /// How many animation clocks an entity has: the most any mob runs at once.
-pub const ANIMATION_SLOTS: usize = 6;
+pub(crate) const ANIMATION_SLOTS: usize = 6;
 
 /// What a pose reads.
 #[derive(Clone, Copy, Debug, Default)]

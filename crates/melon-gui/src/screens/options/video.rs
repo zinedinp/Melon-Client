@@ -17,7 +17,7 @@ const EFFECT_STEPS: u32 = 100;
 const ENTITY_QUARTERS: (u32, u32) = (2, 20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VideoOption {
+pub(crate) enum VideoOption {
     Fullscreen,
     Vsync,
     MaxFps,
@@ -392,6 +392,6 @@ impl OptionEntry for VideoOption {
 }
 
 /// `VideoSettingsScreen`.
-pub fn video_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<VideoOption> {
+pub(crate) fn video_settings_screen(ctx: &ScreenContext) -> OptionsSubScreen<VideoOption> {
     OptionsSubScreen::new("options.videoTitle", &SECTIONS, ctx)
 }

@@ -100,7 +100,7 @@ const RENAMES: [(&str, &str); 48] = [
 ];
 
 /// Attributes a prelude can give (`_m_a_<name>`, a `vec4`).
-pub const ATTRIBUTES: [&str; 5] = [
+pub(crate) const ATTRIBUTES: [&str; 5] = [
     "mc_Entity",
     "mc_midTexCoord",
     "at_tangent",
@@ -111,7 +111,7 @@ pub const ATTRIBUTES: [&str; 5] = [
 /// Uniforms a draw sets, not the frame: an entity's id and overlay
 /// colour, a block entity's id, the bound atlas' size. Each is a global
 /// the prologue fills from `_m_d_<name>`, which the draw's prelude sets.
-pub const DRAW_UNIFORMS: [&str; 5] = [
+pub(crate) const DRAW_UNIFORMS: [&str; 5] = [
     "entityId",
     "blockEntityId",
     "entityColor",
@@ -192,7 +192,7 @@ fn array_len(text: &Option<String>) -> anyhow::Result<Option<u32>> {
 
 impl Shader {
     /// Analyses preprocessed `code` of GLSL `version` (`#version`'s text).
-    pub fn analyze(stage: Stage, code: &str, version: Option<&str>) -> anyhow::Result<Self> {
+    pub(crate) fn analyze(stage: Stage, code: &str, version: Option<&str>) -> anyhow::Result<Self> {
         let number: u32 = version
             .and_then(|v| v.split_whitespace().next())
             .and_then(|v| v.parse().ok())
@@ -896,7 +896,7 @@ fn convert(ty: &str, value: &str) -> String {
 
 impl Shader {
     /// Whether it declares draw uniform `name` ([`DRAW_UNIFORMS`]).
-    pub fn draw_uniform(&self, name: &str) -> bool {
+    pub(crate) fn draw_uniform(&self, name: &str) -> bool {
         self.draw_uniforms.iter().any(|(_, n)| n == name)
     }
 

@@ -114,13 +114,13 @@ impl Default for Abilities {
 
 impl Abilities {
     /// `ClientboundPlayerAbilitiesPacket`'s flag bits.
-    pub const INVULNERABLE: u8 = 0x01;
-    pub const FLYING: u8 = 0x02;
-    pub const MAY_FLY: u8 = 0x04;
-    pub const INSTABUILD: u8 = 0x08;
+    pub(crate) const INVULNERABLE: u8 = 0x01;
+    pub(crate) const FLYING: u8 = 0x02;
+    pub(crate) const MAY_FLY: u8 = 0x04;
+    pub(crate) const INSTABUILD: u8 = 0x08;
 
     /// The abilities a packet sets; `may_build` is not sent and stays.
-    pub fn from_packet(&self, flags: u8, flying_speed: f32, walking_speed: f32) -> Self {
+    pub(crate) fn with_packet(&self, flags: u8, flying_speed: f32, walking_speed: f32) -> Self {
         Self {
             invulnerable: flags & Self::INVULNERABLE != 0,
             flying: flags & Self::FLYING != 0,
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn ability_flags_round_trip() {
-        let abilities = Abilities::default().from_packet(0x0F, 0.05, 0.1);
+        let abilities = Abilities::default().with_packet(0x0F, 0.05, 0.1);
         assert!(abilities.flying && abilities.may_fly && abilities.instabuild);
         assert_eq!(abilities.packet_flags(), Abilities::FLYING);
     }

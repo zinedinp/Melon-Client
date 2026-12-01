@@ -38,7 +38,7 @@ impl Control {
 
 /// What a key did to a [`WidgetSet`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyResult<Id> {
+pub(crate) enum KeyResult<Id> {
     /// The set took the key.
     Taken,
     /// Enter on the focused button: press it.
@@ -49,7 +49,7 @@ pub enum KeyResult<Id> {
     Ignored,
 }
 
-pub struct WidgetSet<Id> {
+pub(crate) struct WidgetSet<Id> {
     items: Vec<(Id, Control)>,
     /// Per item: hidden widgets (another tab's) take no input and aren't drawn.
     hidden: Vec<bool>,
@@ -71,19 +71,19 @@ impl<Id> Default for WidgetSet<Id> {
 }
 
 impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Adds a button; Tab visits widgets in the order they were added.
-    pub fn with_button(mut self, id: Id, button: Button) -> Self {
+    pub(crate) fn with_button(mut self, id: Id, button: Button) -> Self {
         self.items.push((id, Control::Button(button)));
         self.hidden.push(false);
         self
     }
 
     /// Adds a text field.
-    pub fn with_field(mut self, id: Id, field: EditBox) -> Self {
+    pub(crate) fn with_field(mut self, id: Id, field: EditBox) -> Self {
         self.items.push((id, Control::Field(field)));
         self.hidden.push(false);
         self
@@ -96,23 +96,23 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
             .unwrap_or_else(|| panic!("no widget {id:?} in the set"))
     }
 
-    pub fn widget(&self, id: Id) -> &dyn Widget {
+    pub(crate) fn widget(&self, id: Id) -> &dyn Widget {
         self.items[self.index(id)].1.widget()
     }
 
-    pub fn widget_mut(&mut self, id: Id) -> &mut dyn Widget {
+    pub(crate) fn widget_mut(&mut self, id: Id) -> &mut dyn Widget {
         let index = self.index(id);
         self.items[index].1.widget_mut()
     }
 
-    pub fn button(&self, id: Id) -> &Button {
+    pub(crate) fn button(&self, id: Id) -> &Button {
         match &self.items[self.index(id)].1 {
             Control::Button(button) => button,
             Control::Field(_) => panic!("{id:?} is a field, not a button"),
         }
     }
 
-    pub fn button_mut(&mut self, id: Id) -> &mut Button {
+    pub(crate) fn button_mut(&mut self, id: Id) -> &mut Button {
         let index = self.index(id);
         match &mut self.items[index].1 {
             Control::Button(button) => button,
@@ -120,14 +120,14 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
         }
     }
 
-    pub fn field(&self, id: Id) -> &EditBox {
+    pub(crate) fn field(&self, id: Id) -> &EditBox {
         match &self.items[self.index(id)].1 {
             Control::Field(field) => field,
             Control::Button(_) => panic!("{id:?} is a button, not a field"),
         }
     }
 
-    pub fn field_mut(&mut self, id: Id) -> &mut EditBox {
+    pub(crate) fn field_mut(&mut self, id: Id) -> &mut EditBox {
         let index = self.index(id);
         match &mut self.items[index].1 {
             Control::Field(field) => field,
@@ -136,7 +136,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// Enables or disables a button.
-    pub fn set_enabled(&mut self, id: Id, enabled: bool) {
+    pub(crate) fn set_enabled(&mut self, id: Id, enabled: bool) {
         self.button_mut(id).enabled = enabled;
         if !enabled && self.focused() == Some(id) {
             self.blur();
@@ -144,7 +144,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// Shows or hides a widget.
-    pub fn set_visible(&mut self, id: Id, visible: bool) {
+    pub(crate) fn set_visible(&mut self, id: Id, visible: bool) {
         let index = self.index(id);
         self.hidden[index] = !visible;
         if !visible {
@@ -166,12 +166,12 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
             .filter(|&(i, _)| !self.hidden[i])
     }
 
-    pub fn set_position(&mut self, id: Id, x: f32, y: f32) {
+    pub(crate) fn set_position(&mut self, id: Id, x: f32, y: f32) {
         self.widget_mut(id).set_position(x, y);
     }
 
     /// Places widgets left to right from `x`, each `gap` after the last.
-    pub fn row(&mut self, ids: &[Id], x: f32, y: f32, gap: f32) {
+    pub(crate) fn row(&mut self, ids: &[Id], x: f32, y: f32, gap: f32) {
         let mut x = x;
         for &id in ids {
             let widget = self.widget_mut(id);
@@ -181,14 +181,14 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// Places widgets in a row centred on a screen `width` wide.
-    pub fn centered_row(&mut self, ids: &[Id], width: f32, y: f32, gap: f32) {
+    pub(crate) fn centered_row(&mut self, ids: &[Id], width: f32, y: f32, gap: f32) {
         let widths: f32 = ids.iter().map(|&id| self.widget(id).rect().w).sum();
         let row_w = widths + gap * ids.len().saturating_sub(1) as f32;
         self.row(ids, layout::centered_left(width, row_w), y, gap);
     }
 
     /// Places widgets top to bottom from `y`, each `step` below the last.
-    pub fn column(&mut self, ids: &[Id], x: f32, y: f32, step: f32) {
+    pub(crate) fn column(&mut self, ids: &[Id], x: f32, y: f32, step: f32) {
         for (i, &id) in ids.iter().enumerate() {
             self.set_position(id, x, y + step * i as f32);
         }
@@ -196,7 +196,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
 
     /// The mouse is at `(x, y)`; with the button still held since a click, the pressed widget
     /// stays pressed.
-    pub fn hover(&mut self, x: f32, y: f32) {
+    pub(crate) fn hover(&mut self, x: f32, y: f32) {
         if !crate::input_state::left_held() {
             self.pressed = None;
         }
@@ -213,7 +213,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// The visible widget under `(x, y)`, enabled or not.
-    pub fn at(&self, x: f32, y: f32) -> Option<(Id, Rect)> {
+    pub(crate) fn at(&self, x: f32, y: f32) -> Option<(Id, Rect)> {
         self.shown().find_map(|(_, (id, control))| {
             let rect = control.widget().rect();
             rect.contains(x, y).then_some((*id, rect))
@@ -221,13 +221,13 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// The cursor the hovered widget asks for, if any.
-    pub fn cursor(&self) -> Option<CursorKind> {
+    pub(crate) fn cursor(&self) -> Option<CursorKind> {
         self.shown()
             .find_map(|(_, (_, control))| control.widget().cursor())
     }
 
     /// `ContainerEventHandler.mouseClicked`: the widget a click at `(x, y)`
-    pub fn click(&mut self, x: f32, y: f32) -> Option<Id> {
+    pub(crate) fn click(&mut self, x: f32, y: f32) -> Option<Id> {
         let hit = self
             .shown()
             .find(|(_, (_, control))| match control {
@@ -250,17 +250,17 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// The focused widget, if any.
-    pub fn focused(&self) -> Option<Id> {
+    pub(crate) fn focused(&self) -> Option<Id> {
         self.focus.map(|i| self.items[i].0)
     }
 
     /// `setInitialFocus` / `setFocused`.
-    pub fn focus(&mut self, id: Id) {
+    pub(crate) fn focus(&mut self, id: Id) {
         let index = self.index(id);
         self.focus_index(Some(index));
     }
 
-    pub fn blur(&mut self) {
+    pub(crate) fn blur(&mut self) {
         self.focus_index(None);
     }
 
@@ -275,7 +275,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// Tab: the focus moves to the next widget that takes it (Shift: the one before).
-    pub fn tab(&mut self, backwards: bool) {
+    pub(crate) fn tab(&mut self, backwards: bool) {
         let count = self.items.len();
         if count == 0 {
             return;
@@ -301,7 +301,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// A key or typed text.
-    pub fn key(&mut self, event: &TextEvent) -> KeyResult<Id> {
+    pub(crate) fn key(&mut self, event: &TextEvent) -> KeyResult<Id> {
         if let TextEvent::Tab { shift } = event {
             self.tab(*shift);
             return KeyResult::Taken;
@@ -327,12 +327,12 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
     }
 
     /// Draws every widget.
-    pub fn draw(&self, ui: &mut Ui) {
+    pub(crate) fn draw(&self, ui: &mut Ui) {
         self.draw_with(ui, |_| None);
     }
 
     /// Draws every widget, a button with the label `label` gives it, if any.
-    pub fn draw_with(&self, ui: &mut Ui, label: impl Fn(Id) -> Option<String>) {
+    pub(crate) fn draw_with(&self, ui: &mut Ui, label: impl Fn(Id) -> Option<String>) {
         for (_, (id, control)) in self.shown() {
             match (control, label(*id)) {
                 (Control::Button(button), Some(text)) => button.draw_labeled(ui, &text),

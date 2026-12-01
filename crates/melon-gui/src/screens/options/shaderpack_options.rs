@@ -51,7 +51,7 @@ enum Footer {
     Done,
 }
 
-pub struct ShaderPackOptionsScreen {
+pub(crate) struct ShaderPackOptionsScreen {
     state: Rc<RefCell<State>>,
     /// The page shown, `None` for the main one.
     page: Option<String>,
@@ -66,7 +66,7 @@ pub struct ShaderPackOptionsScreen {
 
 impl ShaderPackOptionsScreen {
     /// The main page of `pack`.
-    pub fn new(pack: &Found, ctx: &ScreenContext) -> anyhow::Result<Self> {
+    pub(crate) fn new(pack: &Found, ctx: &ScreenContext) -> anyhow::Result<Self> {
         let opened = ShaderPack::open(&pack.path)?;
         let file = ctx
             .game_dir

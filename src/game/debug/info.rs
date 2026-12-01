@@ -9,7 +9,7 @@ use melon_gui::hud::debug_entries::Entry;
 use melon_world::clouds::CloudStatus;
 
 /// A block state as `BlockState.toString` says it.
-pub fn describe_state(state: u16) -> (String, Vec<String>) {
+pub(crate) fn describe_state(state: u16) -> (String, Vec<String>) {
     let Some(id) = BlockStateId::new(state) else {
         return ("minecraft:air".to_owned(), Vec::new());
     };
@@ -27,7 +27,7 @@ pub fn describe_state(state: u16) -> (String, Vec<String>) {
 }
 
 /// `ClipboardCommand` of F3+I for a block: the `/setblock` that makes it.
-pub fn setblock_command(pos: [i32; 3], state: u16) -> String {
+pub(crate) fn setblock_command(pos: [i32; 3], state: u16) -> String {
     let (name, properties) = describe_state(state);
     let properties = if properties.is_empty() {
         String::new()

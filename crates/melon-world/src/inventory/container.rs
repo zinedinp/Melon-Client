@@ -135,16 +135,11 @@ impl ContainerKind {
     }
 
     /// Whether `quickMoveStack` is predicted here.
-    pub fn predicts_quick_move(self) -> bool {
+    pub(crate) fn predicts_quick_move(self) -> bool {
         matches!(
             self,
             Self::Generic { .. } | Self::Hopper | Self::Dispenser | Self::Crafting
         )
-    }
-
-    /// Smelting menus: furnace, blast furnace, smoker.
-    pub fn is_furnace(self) -> bool {
-        matches!(self, Self::Furnace | Self::BlastFurnace | Self::Smoker)
     }
 }
 
@@ -208,7 +203,7 @@ impl OpenContainer {
     }
 
     /// Player-inventory slice (last 36), for copying into the HUD inventory.
-    pub fn player_slots(&self) -> Option<&[KeyedStack]> {
+    pub(crate) fn player_slots(&self) -> Option<&[KeyedStack]> {
         let n = self.slots.len();
         (n >= PLAYER_SLOTS).then(|| &self.slots[n - PLAYER_SLOTS..])
     }

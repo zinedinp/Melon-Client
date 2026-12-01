@@ -58,7 +58,7 @@ mod rows;
 
 use rows::*;
 
-pub struct MultiplayerScreen {
+pub(crate) struct MultiplayerScreen {
     servers: Vec<ServerEntry>,
     rows: Vec<Row>,
     next_id: u64,
@@ -98,7 +98,7 @@ enum Id {
 }
 
 impl MultiplayerScreen {
-    pub fn new(ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(ctx: &ScreenContext) -> Self {
         let (ping_tx, ping_rx) = channel();
         let button = |label, w| Button::sized(label, w, BUTTON_H);
         let mut screen = Self {

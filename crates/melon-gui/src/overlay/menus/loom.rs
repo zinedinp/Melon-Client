@@ -30,7 +30,7 @@ const PREVIEW: (f32, f32, f32, f32) = (141.0, 8.0, 20.0, 40.0);
 const SHEET: f32 = 64.0;
 
 #[derive(Clone)]
-pub struct Sprites {
+pub(super) struct Sprites {
     pattern: GuiSprite,
     highlighted: GuiSprite,
     selected: GuiSprite,
@@ -45,7 +45,7 @@ pub struct Sprites {
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         let textures = BannerPattern::all()
             .iter()
             .map(|pattern| {
@@ -74,7 +74,7 @@ impl Sprites {
 }
 
 #[derive(Default)]
-pub struct LoomScreen {
+pub(super) struct LoomScreen {
     scroll: Scroller,
     /// The first row shown.
     start_row: usize,

@@ -4,7 +4,7 @@ use crate::entity::keyframe::{
     AnimationDefinition, Bone, Channel, Keyframe, Target, degree_vec as deg, scale_vec as scl,
 };
 #[rustfmt::skip]
-pub static SWIMMING: AnimationDefinition = AnimationDefinition {
+pub(crate) static SWIMMING: AnimationDefinition = AnimationDefinition {
     length_in_seconds: 1.0,
     looping: true,
     bones: &[

@@ -3,7 +3,7 @@
 use melon_protocol::component::Component;
 
 /// `PlainMessage.DEFAULT_WIDTH`.
-pub const PLAIN_MESSAGE_WIDTH: u32 = 200;
+pub(crate) const PLAIN_MESSAGE_WIDTH: u32 = 200;
 
 /// `DialogBody`'s kinds (`DialogBodyTypes`).
 #[derive(Clone, Debug)]

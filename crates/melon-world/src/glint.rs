@@ -7,9 +7,9 @@ use pumpkin_data::data_component_impl::{
 use pumpkin_data::item_stack::ItemStack;
 
 /// `TextureTransform.GLINT_TEXTURING`: items in the GUI and in first person.
-pub const ITEM_SCALE: f32 = 8.0;
+pub(crate) const ITEM_SCALE: f32 = 8.0;
 /// `TextureTransform.ENTITY_GLINT_TEXTURING`: items held in the world.
-pub const ENTITY_SCALE: f32 = 0.5;
+pub(crate) const ENTITY_SCALE: f32 = 0.5;
 /// `TextureTransform.ARMOR_ENTITY_GLINT_TEXTURING`: worn armor.
 pub const ARMOR_SCALE: f32 = 0.16;
 

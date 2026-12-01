@@ -7,7 +7,7 @@ use crate::geometry::closest_direction;
 
 /// The facts above for one quad.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AoShape {
+pub(crate) struct AoShape {
     /// `BakedQuad.direction`.
     pub direction: Direction,
     /// `facePartial`: it doesn't cover its side of the block.
@@ -225,7 +225,7 @@ fn corner_groups(d: usize, corners: [Vec3; 4], min: Vec3, max: Vec3) -> [u8; 4] 
 
 impl AoShape {
     /// The shape of a quad with block-space `corners` (`0..1`).
-    pub fn of(corners: [Vec3; 4]) -> Self {
+    pub(crate) fn of(corners: [Vec3; 4]) -> Self {
         let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
         let direction = closest_direction(normal).unwrap_or(Direction::Up);
         let min = corners.iter().fold(Vec3::splat(32.0), |m, &c| m.min(c));
@@ -273,7 +273,7 @@ impl AoShape {
     }
 
     /// `faceCubic`: the light and shade come from the block in front.
-    pub fn cubic(&self, collision_full: bool) -> bool {
+    pub(crate) fn cubic(&self, collision_full: bool) -> bool {
         self.flat && (self.boundary || collision_full)
     }
 }

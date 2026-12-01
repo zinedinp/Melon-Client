@@ -95,7 +95,7 @@ pub mod tests {
     use melon_world::dimension::{Height, rgb};
 
     /// The synced registry as the server's data holds it, as a packet.
-    pub fn registry_packet(registry: &str) -> Vec<u8> {
+    pub(crate) fn registry_packet(registry: &str) -> Vec<u8> {
         let all = pumpkin_data::registry::Registry::get_synced(VERSION);
         let reg = all
             .iter()

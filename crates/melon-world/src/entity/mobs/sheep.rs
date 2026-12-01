@@ -9,7 +9,7 @@ use crate::entity::quadruped;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::PI;
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = quadruped::create_body_mesh(12.0, false, true, 0.0);
     root.add_or_replace_child(
         "head",
@@ -56,7 +56,7 @@ pub fn baby() -> LayerDefinition {
 }
 
 /// `SheepFurModel.createFurLayer`: the wool, grown out around the body.
-pub fn fur() -> LayerDefinition {
+pub(crate) fn fur() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "head",
@@ -77,7 +77,7 @@ pub fn fur() -> LayerDefinition {
 }
 
 /// `ColorLerper.Type.SHEEP.getColor`.
-pub fn wool_tint(color: DyeColor) -> [f32; 3] {
+pub(crate) fn wool_tint(color: DyeColor) -> [f32; 3] {
     let rgb = if color == DyeColor::White {
         0xE6E6E6
     } else {
@@ -89,7 +89,7 @@ pub fn wool_tint(color: DyeColor) -> [f32; 3] {
 }
 
 /// `ColorLerper.getLerpedColor(SHEEP, ageInTicks)` for a sheep named jeb_.
-pub fn jeb_tint(age_in_ticks: f32) -> [f32; 3] {
+pub(crate) fn jeb_tint(age_in_ticks: f32) -> [f32; 3] {
     const DURATION: i32 = 25;
     const DYES: i32 = 16;
     let whole = age_in_ticks.floor() as i32;

@@ -27,7 +27,7 @@ pub struct Registries {
 
 impl Registries {
     /// A `ClientboundCustomPayloadPacket`; only the brand is kept.
-    pub fn read_payload(&mut self, body: &[u8]) -> Result<()> {
+    pub(crate) fn read_payload(&mut self, body: &[u8]) -> Result<()> {
         let mut r = Reader::new(body);
         if r.string()? == "minecraft:brand" {
             self.brand = Some(r.string()?);
@@ -55,7 +55,7 @@ impl Registries {
 
     /// The synced registries for Pumpkin's codecs, so item components
     /// name the server's own entries (datapacks included) by their ids.
-    pub fn codec_registries(&self) -> std::sync::Arc<registry_ids::SyncedRegistries> {
+    pub(crate) fn codec_registries(&self) -> std::sync::Arc<registry_ids::SyncedRegistries> {
         let mut synced = registry_ids::SyncedRegistries::new();
         for (registry, ids) in &self.synced {
             synced.insert(registry.clone(), ids.clone());
@@ -159,7 +159,7 @@ impl Suggestion {
 }
 
 /// `SharedSuggestionProvider.matchesSubStr`.
-pub fn matches_sub_str(pattern: &str, input: &str) -> bool {
+pub(crate) fn matches_sub_str(pattern: &str, input: &str) -> bool {
     let mut index = 0;
     loop {
         if input[index..].starts_with(pattern) {

@@ -4,19 +4,19 @@ use super::{Loader, MenuDraw, MenuScreen};
 use crate::sprite::GuiSprite;
 
 #[derive(Clone, Copy)]
-pub struct Sprites {
+pub(super) struct Sprites {
     error: GuiSprite,
 }
 
 impl Sprites {
-    pub fn load(load: &mut Loader) -> anyhow::Result<Self> {
+    pub(super) fn load(load: &mut Loader) -> anyhow::Result<Self> {
         Ok(Self {
             error: load.sprite("grindstone/error")?,
         })
     }
 }
 
-pub struct GrindstoneScreen;
+pub(super) struct GrindstoneScreen;
 
 impl MenuScreen for GrindstoneScreen {
     fn background(&mut self, draw: &mut MenuDraw) {

@@ -7,7 +7,7 @@ use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 
 /// How far under the feet the block that affects movement is.
-pub const BELOW: f64 = 0.500_001;
+pub(crate) const BELOW: f64 = 0.500_001;
 
 /// The block at the cell holding `at`; air outside loaded chunks.
 pub fn block_at(level: &Level, at: DVec3) -> &'static Block {
@@ -17,7 +17,7 @@ pub fn block_at(level: &Level, at: DVec3) -> &'static Block {
 }
 
 /// The block under `feet` that decides friction and the factors.
-pub fn block_below(level: &Level, feet: DVec3) -> &'static Block {
+pub(crate) fn block_below(level: &Level, feet: DVec3) -> &'static Block {
     block_at(level, feet - DVec3::new(0.0, BELOW, 0.0))
 }
 
@@ -60,7 +60,7 @@ pub fn block_on(
 }
 
 /// `Entity.getBlockPosBelowThatAffectsMyMovement` (`getOnPos(0.500001F)`).
-pub fn block_below_supported(
+pub(crate) fn block_below_supported(
     level: &Level,
     feet: DVec3,
     supporting: Option<(i32, i32, i32)>,
@@ -69,7 +69,7 @@ pub fn block_below_supported(
 }
 
 /// `Entity.getOnPosLegacy` (`getOnPos(0.2F)`).
-pub fn block_underfoot(
+pub(crate) fn block_underfoot(
     level: &Level,
     feet: DVec3,
     supporting: Option<(i32, i32, i32)>,
@@ -78,7 +78,7 @@ pub fn block_underfoot(
 }
 
 /// `Properties.bounceRestitution` of the blocks that have one.
-pub fn bounciness(block: &Block) -> f32 {
+pub(crate) fn bounciness(block: &Block) -> f32 {
     let name = block.name;
     if name == "slime_block" {
         1.0
@@ -91,7 +91,7 @@ pub fn bounciness(block: &Block) -> f32 {
 
 /// What a move that hit something leaves of the velocity, for a mover with
 /// that `gravity` and `air_drag`.
-pub fn restituted(
+pub(crate) fn restituted(
     current: DVec3,
     moved_y: f64,
     [x_hit, z_hit, vertical_hit]: [bool; 3],
@@ -151,11 +151,11 @@ pub fn factor(
     }
 }
 
-pub fn speed_multiplier(block: &Block) -> f32 {
+pub(crate) fn speed_multiplier(block: &Block) -> f32 {
     block.velocity_multiplier
 }
 
-pub fn jump_multiplier(block: &Block) -> f32 {
+pub(crate) fn jump_multiplier(block: &Block) -> f32 {
     block.jump_velocity_multiplier
 }
 

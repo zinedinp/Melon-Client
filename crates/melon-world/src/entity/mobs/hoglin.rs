@@ -21,7 +21,7 @@ pub fn texture(zoglin: bool, baby: bool) -> &'static str {
     }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -183,7 +183,7 @@ pub struct HoglinPose {
 }
 
 /// `HoglinModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &HoglinParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,

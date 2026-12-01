@@ -34,7 +34,8 @@ use tokio_util::task::TaskTracker;
 use crate::singleplayer;
 
 /// The protocol the integrated server speaks.
-pub const PROTOCOL: i32 = pumpkin_data::packet::CURRENT_MC_VERSION.protocol_version();
+#[cfg(test)]
+pub(crate) const PROTOCOL: i32 = pumpkin_data::packet::CURRENT_MC_VERSION.protocol_version();
 
 /// What the server reports as the player's address. Nothing dials it.
 const CLIENT_ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));

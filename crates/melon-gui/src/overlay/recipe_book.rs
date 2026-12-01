@@ -94,7 +94,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn for_kind(kind: melon_world::inventory::ContainerKind) -> Option<Self> {
+    pub(crate) fn for_kind(kind: melon_world::inventory::ContainerKind) -> Option<Self> {
         use melon_world::inventory::ContainerKind as K;
         Some(match kind {
             K::Crafting => Self::Crafting { grid: 3 },
@@ -130,7 +130,7 @@ impl Mode {
 
     /// The button that opens the book, `x` relative to the menu panel
     /// (`getRecipeBookButtonPosition`: `this.height / 2` in whole pixels).
-    pub fn toggle_at(self, inventory: bool, height: f32) -> (f32, f32) {
+    pub(crate) fn toggle_at(self, inventory: bool, height: f32) -> (f32, f32) {
         let middle = (height / 2.0).floor();
         match (self, inventory) {
             (_, true) => (104.0, middle - 22.0),
@@ -312,7 +312,7 @@ struct TabView {
     squeeze_from: Option<std::time::Instant>,
 }
 
-pub struct RecipeBookPanel {
+pub(crate) struct RecipeBookPanel {
     mode: Mode,
     /// The inventory's book sits at its own button.
     inventory: bool,
@@ -342,7 +342,7 @@ pub struct RecipeBookPanel {
 }
 
 impl RecipeBookPanel {
-    pub fn new(mode: Mode, inventory: bool) -> Self {
+    pub(crate) fn new(mode: Mode, inventory: bool) -> Self {
         let tabs = Self::tabs_of(mode)
             .into_iter()
             .map(|(tab, icons)| TabView {
@@ -374,7 +374,7 @@ impl RecipeBookPanel {
         }
     }
 
-    pub fn mode(&self) -> Mode {
+    pub(crate) fn mode(&self) -> Mode {
         self.mode
     }
 
@@ -413,12 +413,13 @@ impl RecipeBookPanel {
         tabs
     }
 
-    pub fn visible(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn visible(&self) -> bool {
         self.visible
     }
 
     /// Where the menu's left edge is (`updateScreenPosition`).
-    pub fn menu_left(&self, width: f32, image_width: f32) -> f32 {
+    pub(crate) fn menu_left(&self, width: f32, image_width: f32) -> f32 {
         if self.visible && !self.too_narrow(width) {
             (177.0 + ((width - image_width - 200.0) / 2.0).floor()).floor()
         } else {
@@ -433,7 +434,7 @@ impl RecipeBookPanel {
     /// The open book over a screen too narrow for both
     /// (`AbstractRecipeBookScreen`'s `widthTooNarrow`): the menu shows only
     /// its background, and its slots, labels and the toggle take no mouse.
-    pub fn covers_menu(&self, width: f32) -> bool {
+    pub(crate) fn covers_menu(&self, width: f32) -> bool {
         self.visible && self.too_narrow(width)
     }
 
@@ -463,7 +464,7 @@ impl RecipeBookPanel {
     }
 
     /// Follows the server's settings and rebuilds the buttons when what they show changed.
-    pub fn tick(
+    pub(crate) fn tick(
         &mut self,
         book: &mut RecipeBook,
         stock: Stock,
@@ -655,7 +656,7 @@ impl RecipeBookPanel {
         }
     }
 
-    pub fn shown_stacks(&self) -> &[melon_world::item_model::KeyedStack] {
+    pub(crate) fn shown_stacks(&self) -> &[melon_world::item_model::KeyedStack] {
         &self.shown
     }
 
@@ -685,12 +686,12 @@ impl RecipeBookPanel {
         self.cells.len().div_ceil(PER_PAGE).max(1)
     }
 
-    pub fn mouse_moved(&mut self, x: f32, y: f32) {
+    pub(crate) fn mouse_moved(&mut self, x: f32, y: f32) {
         self.cursor = (x, y);
     }
 
     /// A press: the toggle button, then (while visible) the book. `Some`
-    pub fn press(
+    pub(crate) fn press(
         &mut self,
         button: MouseButtonKind,
         book: &mut RecipeBook,
@@ -872,7 +873,7 @@ impl RecipeBookPanel {
     }
 
     /// Typing into the search field; `true` when it took the keys.
-    pub fn text(&mut self, events: &[TextEvent]) -> bool {
+    pub(crate) fn text(&mut self, events: &[TextEvent]) -> bool {
         if !self.visible || !self.focused {
             return false;
         }
@@ -882,12 +883,8 @@ impl RecipeBookPanel {
         true
     }
 
-    pub fn wants_text(&self) -> bool {
-        self.visible && self.focused
-    }
-
     /// Escape: closes the popup, then leaves the field; `true` if it did.
-    pub fn escape(&mut self) -> bool {
+    pub(crate) fn escape(&mut self) -> bool {
         if self.popup.take().is_some() {
             return true;
         }
@@ -895,7 +892,7 @@ impl RecipeBookPanel {
     }
 
     /// The panel, tabs, buttons and the toggle, under the slots.
-    pub fn draw(
+    pub(crate) fn draw(
         &mut self,
         ui: &mut OverlayDraw,
         sprites: &RecipeBookSprites,
@@ -1098,7 +1095,7 @@ impl RecipeBookPanel {
     }
 
     /// The tooltip of the button under the mouse and the popup, over everything else.
-    pub fn draw_overlay(&self, ui: &mut OverlayDraw) {
+    pub(crate) fn draw_overlay(&self, ui: &mut OverlayDraw) {
         if !self.visible {
             return;
         }
@@ -1151,7 +1148,12 @@ impl RecipeBookPanel {
     }
 
     /// The ghost recipe in the menu's slots.
-    pub fn draw_ghost(&self, ui: &mut OverlayDraw, layout: &MenuLayout, display: &RecipeDisplay) {
+    pub(crate) fn draw_ghost(
+        &self,
+        ui: &mut OverlayDraw,
+        layout: &MenuLayout,
+        display: &RecipeDisplay,
+    ) {
         let grid = match self.mode {
             Mode::Crafting { grid } => grid,
             Mode::Furnace(_) => 1,
@@ -1178,7 +1180,7 @@ impl RecipeBookPanel {
 }
 
 /// What the inventory holds that can go into a recipe.
-pub fn stock_of(
+pub(crate) fn stock_of(
     inventory: &melon_world::inventory::Inventory,
     menu: Option<&melon_world::inventory::OpenContainer>,
     mode: Mode,

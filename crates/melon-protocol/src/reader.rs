@@ -249,7 +249,7 @@ impl<'a> Reader<'a> {
 }
 
 /// `ByteBufCodecs.MAX_INITIAL_COLLECTION_SIZE`: what a decoder reserves at most up front.
-pub const MAX_INITIAL_COLLECTION_SIZE: usize = 65_536;
+pub(crate) const MAX_INITIAL_COLLECTION_SIZE: usize = 65_536;
 
 /// Room to reserve for `count` elements, as vanilla's `Math.min(count, 65536)`.
 pub fn initial_capacity(count: usize) -> usize {

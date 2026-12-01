@@ -34,7 +34,7 @@ enum Id {
     Cancel,
 }
 
-pub struct ExperimentsScreen {
+pub(crate) struct ExperimentsScreen {
     /// The pack ids the list shows, and whether each is switched on.
     rows: Vec<(&'static str, bool)>,
     /// The Create World screen's data pack list this edits on Done.
@@ -48,7 +48,7 @@ pub struct ExperimentsScreen {
 }
 
 impl ExperimentsScreen {
-    pub fn new(output: Rc<RefCell<Vec<String>>>) -> Self {
+    pub(crate) fn new(output: Rc<RefCell<Vec<String>>>) -> Self {
         let chosen = output.borrow().clone();
         let rows = EXPERIMENTS
             .iter()

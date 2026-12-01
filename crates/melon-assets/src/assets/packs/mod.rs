@@ -127,7 +127,7 @@ impl Pack {
 
     /// Extracted zip-mod folder: `assets/` at the root, no `pack.mcmeta`.
     #[must_use]
-    pub fn open_mod(id: String, title: String, extracted: &Path) -> Self {
+    pub(crate) fn open_mod(id: String, title: String, extracted: &Path) -> Self {
         Self {
             id,
             title,
@@ -302,7 +302,7 @@ impl ResourceStack {
     }
 
     /// Every copy of `namespace:path`, vanilla's first, for files the packs merge.
-    pub fn find_all(&self, root: &Path, namespace: &str, path: &str) -> Vec<Vec<u8>> {
+    pub(crate) fn find_all(&self, root: &Path, namespace: &str, path: &str) -> Vec<Vec<u8>> {
         if !valid_namespace(namespace) || !valid_path(path) {
             return Vec::new();
         }
@@ -381,7 +381,7 @@ pub fn activate(stack: ResourceStack) {
 }
 
 /// `Identifier.isValidNamespace`.
-pub fn valid_namespace(namespace: &str) -> bool {
+pub(crate) fn valid_namespace(namespace: &str) -> bool {
     !namespace.is_empty()
         && namespace
             .bytes()
@@ -389,7 +389,7 @@ pub fn valid_namespace(namespace: &str) -> bool {
 }
 
 /// `Identifier.isValidPath`, plus no `.`/`..` parts so nothing leaves the pack.
-pub fn valid_path(path: &str) -> bool {
+pub(crate) fn valid_path(path: &str) -> bool {
     !path.is_empty()
         && path
             .bytes()

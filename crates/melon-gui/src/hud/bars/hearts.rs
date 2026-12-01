@@ -154,7 +154,7 @@ impl Blink {
     }
 
     /// `(blinkTime - tickCount) / 3 % 2 == 1`.
-    pub fn blinking(&self, ticks: u32) -> bool {
+    pub(crate) fn blinking(&self, ticks: u32) -> bool {
         self.until > ticks && (self.until - ticks) / 3 % 2 == 1
     }
 }

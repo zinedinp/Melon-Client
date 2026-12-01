@@ -18,13 +18,13 @@ use std::rc::Rc;
 use unihex::Lazy;
 
 /// Standard Minecraft text line height in (unscaled) GUI pixels.
-pub const LINE_HEIGHT: f32 = 9.0;
+pub(crate) const LINE_HEIGHT: f32 = 9.0;
 
 /// Baseline ascent of the `ascii`/`accented` pages.
-pub const BASELINE_ASCENT: f32 = 7.0;
+pub(crate) const BASELINE_ASCENT: f32 = 7.0;
 
 /// Vanilla `GlyphInfo.getShadowOffset()` default.
-pub const SHADOW_OFFSET: f32 = 1.0;
+pub(crate) const SHADOW_OFFSET: f32 = 1.0;
 
 /// `ARGB.scaleRGB(textColor, 0.25F)` (`Font.PreparedTextBuilder.getShadowColor`).
 pub fn shadow_color(color: [f32; 4]) -> [f32; 4] {
@@ -70,7 +70,7 @@ impl Glyph {
 const SPRITE_ADVANCE: f32 = 8.0;
 
 /// How big a texture of Unifont glyphs is (`FontTexture`'s 256).
-pub const DYNAMIC_PAGE: u32 = 256;
+pub(crate) const DYNAMIC_PAGE: u32 = 256;
 
 /// The characters of one font by `ceil(advance)`: `FontSet.glyphsByWidth`.
 type WidthPool = rustc_hash::FxHashMap<i32, Vec<char>>;
@@ -88,12 +88,12 @@ struct Dynamic {
 
 /// What [`Font::bake_pending`] made.
 #[derive(Default)]
-pub struct DynamicWork {
+pub(crate) struct DynamicWork {
     pub new_pages: usize,
     pub writes: Vec<GlyphWrite>,
 }
 
-pub struct GlyphWrite {
+pub(crate) struct GlyphWrite {
     /// Counting from the font's first page, like [`GlyphKind::Bitmap::page`].
     pub page: usize,
     pub x: u32,
@@ -102,7 +102,7 @@ pub struct GlyphWrite {
 }
 
 impl DynamicWork {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.new_pages == 0 && self.writes.is_empty()
     }
 }
@@ -115,12 +115,12 @@ struct Face {
 
 /// Glyphs by character, hashed with [`CharHasher`]: a lookup per drawn
 /// character, every frame, which SipHash made a visible cost.
-pub type GlyphMap = HashMap<char, Glyph, std::hash::BuildHasherDefault<CharHasher>>;
+pub(crate) type GlyphMap = HashMap<char, Glyph, std::hash::BuildHasherDefault<CharHasher>>;
 
 /// A multiplicative hash of a `char` (its `u32`): one multiply. Not for
 /// keys from the network; the fonts' are from the resource packs.
 #[derive(Default)]
-pub struct CharHasher(u64);
+pub(crate) struct CharHasher(u64);
 
 impl std::hash::Hasher for CharHasher {
     #[inline]
@@ -234,7 +234,8 @@ impl Font {
     }
 
     /// A launcher font: one bitmap page, no Unifont, no Mojang files.
-    pub fn from_bitmaps(glyphs: GlyphMap, pages: Vec<RgbaImage>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn from_bitmaps(glyphs: GlyphMap, pages: Vec<RgbaImage>) -> Self {
         Self {
             ascii: ascii_table(&glyphs),
             glyphs,
@@ -260,7 +261,7 @@ impl Font {
     }
 
     /// [`Self::glyph`] in the font `font` names (`Style.font`).
-    pub fn glyph_in(&self, font: Option<&str>, c: char) -> Option<Glyph> {
+    pub(crate) fn glyph_in(&self, font: Option<&str>, c: char) -> Option<Glyph> {
         // The default font isn't among `faces`: no lookup for its name.
         let font = font.filter(|&id| id != DEFAULT_FONT && id != "default");
         let Some(face) = font.and_then(|id| self.face(id)) else {
@@ -303,7 +304,8 @@ impl Font {
     }
 
     /// Whether `id` names a font that is loaded, the default one included.
-    pub fn has_font(&self, id: &str) -> bool {
+    #[cfg(test)]
+    pub(crate) fn has_font(&self, id: &str) -> bool {
         id == DEFAULT_FONT || id == "default" || self.face(id).is_some()
     }
 
@@ -326,7 +328,7 @@ impl Font {
     }
 
     /// Makes the Unifont glyphs asked for since the last call.
-    pub fn bake_pending(&self) -> DynamicWork {
+    pub(crate) fn bake_pending(&self) -> DynamicWork {
         let mut dynamic = self.dynamic.borrow_mut();
         if dynamic.wanted.is_empty() {
             return DynamicWork::default();
@@ -427,7 +429,7 @@ impl Font {
 
     /// `FontSet.getRandomGlyph` for `§k`: a character of `font` as wide as `c`,
     /// picked by `seed`. A Unifont glyph not made yet is asked for and passed over.
-    pub fn random_glyph_in(&self, font: Option<&str>, c: char, seed: &mut u64) -> char {
+    pub(crate) fn random_glyph_in(&self, font: Option<&str>, c: char, seed: &mut u64) -> char {
         if c == ' ' {
             return c;
         }
@@ -461,7 +463,7 @@ impl Font {
 
     /// `GlyphInfo.getAdvance(bold)`: [`Self::advance_in`], plus the glyph's
     /// bold offset when `bold` (1, half that for Unifont's).
-    pub fn styled_advance_in(&self, font: Option<&str>, c: char, bold: bool) -> f32 {
+    pub(crate) fn styled_advance_in(&self, font: Option<&str>, c: char, bold: bool) -> f32 {
         let advance = self.advance_in(font, c);
         if bold {
             advance + self.glyph_in(font, c).map_or(1.0, |g| g.bold)
@@ -471,7 +473,7 @@ impl Font {
     }
 
     /// [`Self::advance`] in font `font`.
-    pub fn advance_in(&self, font: Option<&str>, c: char) -> f32 {
+    pub(crate) fn advance_in(&self, font: Option<&str>, c: char) -> f32 {
         if c == super::OBJECT_CHAR {
             return SPRITE_ADVANCE;
         }
@@ -538,7 +540,7 @@ impl Font {
     }
 
     /// Draws `text` top-left at `(x, y)`, with vanilla's default drop shadow.
-    pub fn push_text(
+    pub(crate) fn push_text(
         &self,
         draw_list: &mut DrawList,
         page_textures: &[TextureId],
@@ -551,7 +553,7 @@ impl Font {
     }
 
     /// `GuiGraphics.centeredText`.
-    pub fn push_centered(
+    pub(crate) fn push_centered(
         &self,
         draw_list: &mut DrawList,
         page_textures: &[TextureId],
@@ -603,7 +605,7 @@ impl Font {
     }
 
     /// `push_text` with italic shear (`EditBox.SEARCH_HINT_STYLE`).
-    pub fn push_text_italic(
+    pub(crate) fn push_text_italic(
         &self,
         draw_list: &mut DrawList,
         page_textures: &[TextureId],
@@ -636,7 +638,7 @@ impl Font {
     }
 
     /// `push_text` through `transform` (vanilla `SplashRenderer.extractRenderState`).
-    pub fn push_text_transformed(
+    pub(crate) fn push_text_transformed(
         &self,
         draw_list: &mut DrawList,
         page_textures: &[TextureId],
@@ -788,7 +790,7 @@ fn has_codes(text: &str) -> bool {
 }
 
 /// `ChatFormatting.stripFormatting`: `text` without its `§` codes.
-pub fn strip_codes(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn strip_codes(text: &str) -> std::borrow::Cow<'_, str> {
     if !has_codes(text) {
         return std::borrow::Cow::Borrowed(text);
     }

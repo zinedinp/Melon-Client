@@ -281,7 +281,7 @@ pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)) as i32;
     p.gravity = 0.0;
     p.vel = aux;
-    p.look.uv = ctx.sprites.from_age(kind, p.age, p.lifetime);
+    p.look.uv = ctx.sprites.at_age(kind, p.age, p.lifetime);
     p.behavior = Behavior::Wake;
     Some(p)
 }

@@ -4,7 +4,7 @@ use image::{Rgba, RgbaImage};
 use std::path::Path;
 
 /// A palette mapping: each base colour (RGB) and what it becomes.
-pub type ColorMapping = rustc_hash::FxHashMap<[u8; 3], [u8; 4]>;
+pub(crate) type ColorMapping = rustc_hash::FxHashMap<[u8; 3], [u8; 4]>;
 
 /// `PaletteMapping.create`: `None` when the palettes differ in size (vanilla
 /// throws, and the sprite is not made); a colour listed twice takes its last entry.
@@ -48,7 +48,7 @@ fn palette_image(assets_root: &Path, id: &str) -> Option<RgbaImage> {
 }
 
 /// Recolor `base` (`textures/<id>.png`) with `palette` (`minecraft:trim/gold`).
-pub fn recolor(assets_root: &Path, base_id: &str, palette_id: &str) -> Option<RgbaImage> {
+pub(crate) fn recolor(assets_root: &Path, base_id: &str, palette_id: &str) -> Option<RgbaImage> {
     permute(assets_root, base_id, "trim_base", palette_id)
 }
 

@@ -40,7 +40,7 @@ pub(crate) struct WorldFeatures {
 
 impl WorldFeatures {
     /// Everything: no shader pack.
-    pub const VANILLA: Self = Self {
+    pub(crate) const VANILLA: Self = Self {
         outline_chain: true,
         effect_chains: true,
         occlusion: true,
@@ -51,7 +51,7 @@ impl WorldFeatures {
     /// A shader pack's world: its own light and shadows, no vanilla
     /// chains (the glow outline comes with the entities' programs), and
     /// no occlusion yet (its pyramid reads reversed depth).
-    pub const PACK: Self = Self {
+    pub(crate) const PACK: Self = Self {
         outline_chain: false,
         effect_chains: false,
         occlusion: false,

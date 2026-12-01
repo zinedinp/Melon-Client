@@ -68,7 +68,7 @@ fn entry(id: u16) -> Entry {
 }
 
 /// `HalfTransparentBlock` and its subclasses.
-pub fn half_transparent(name: &str) -> bool {
+pub(crate) fn half_transparent(name: &str) -> bool {
     matches!(
         name,
         "glass"
@@ -84,7 +84,7 @@ pub fn half_transparent(name: &str) -> bool {
 
 /// Whether [`hides`] can be true for `state` at all; `Block`'s never hides.
 #[inline]
-pub fn has_rule(state: u16) -> bool {
+pub(crate) fn has_rule(state: u16) -> bool {
     TABLE
         .get(usize::from(state))
         .is_some_and(|entry| entry.rule != Rule::None)

@@ -788,7 +788,7 @@ impl PlayListener {
     }
 
     /// Replaces the packet debugger (a replay sets its own).
-    pub fn set_debug(&mut self, debug: super::debug::PacketDebug) {
+    pub(crate) fn set_debug(&mut self, debug: super::debug::PacketDebug) {
         self.debug = debug;
     }
 
@@ -1007,7 +1007,7 @@ fn handle_play_packet(
 }
 
 /// The session's packet loop.
-pub fn read_loop(
+pub(super) fn read_loop(
     reader: &mut ReadHalf,
     listener: &mut PlayListener,
     writer: &login::SharedWriter,
@@ -1102,7 +1102,7 @@ fn timed_out(e: anyhow::Error) -> anyhow::Error {
 pub const TIMEOUT_REASON: &str = "disconnect.timeout";
 
 /// `ClientboundPlayerPositionPacket`.
-pub fn read_player_position(r: &mut Reader) -> Result<Teleport> {
+pub(super) fn read_player_position(r: &mut Reader) -> Result<Teleport> {
     let id = r.var_int()?;
     let [x, y, z] = r.vec3_f64()?;
     let delta = r.vec3_f64()?;
@@ -1121,7 +1121,7 @@ pub fn read_player_position(r: &mut Reader) -> Result<Teleport> {
 }
 
 /// 26.3 `ServerboundAcceptTeleportationPacket`.
-pub fn confirm_teleport(
+pub(super) fn confirm_teleport(
     teleport_id: i32,
     pos: (f64, f64, f64),
     yaw: f32,

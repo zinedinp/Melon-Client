@@ -47,14 +47,14 @@ impl ObjectQuads {
 
 /// What the font knows of its objects. `None` is one that couldn't be made.
 #[derive(Default)]
-pub struct ObjectSprites {
+pub(crate) struct ObjectSprites {
     pub(super) ready: HashMap<ObjectInfo, Option<ObjectQuads>>,
     pub(super) wanted: Vec<ObjectInfo>,
 }
 
 impl Font {
     /// The picture of `info` if it is made; else it is asked for.
-    pub fn object_quads(&self, info: &ObjectInfo) -> Option<ObjectQuads> {
+    pub(crate) fn object_quads(&self, info: &ObjectInfo) -> Option<ObjectQuads> {
         let mut objects = self.objects.borrow_mut();
         if let Some(made) = objects.ready.get(info) {
             return *made;
@@ -66,7 +66,7 @@ impl Font {
     }
 
     /// The atlas sprites asked for that aren't made, once.
-    pub fn take_wanted_objects(&self) -> Vec<ObjectInfo> {
+    pub(crate) fn take_wanted_objects(&self) -> Vec<ObjectInfo> {
         let mut objects = self.objects.borrow_mut();
         let (atlas, heads) = std::mem::take(&mut objects.wanted)
             .into_iter()
@@ -107,7 +107,10 @@ fn folders(atlas: &str) -> &'static [&'static str] {
 }
 
 /// The image of an atlas sprite.
-pub fn sprite_image(root: &std::path::Path, sprite: &AtlasSprite) -> Option<image::RgbaImage> {
+pub(crate) fn sprite_image(
+    root: &std::path::Path,
+    sprite: &AtlasSprite,
+) -> Option<image::RgbaImage> {
     let (namespace, path) = sprite.sprite.split_once(':')?;
     folders(&sprite.atlas).iter().find_map(|folder| {
         let image =

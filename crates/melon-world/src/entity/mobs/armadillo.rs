@@ -9,30 +9,30 @@ use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{EIGHTH_PI, THIRD_PI};
 
 /// Animation slots (`PoseInput::anim`).
-pub const ROLL_OUT: usize = 0;
-pub const ROLL_UP: usize = 1;
-pub const PEEK: usize = 2;
+pub(crate) const ROLL_OUT: usize = 0;
+pub(crate) const ROLL_UP: usize = 1;
+pub(crate) const PEEK: usize = 2;
 
 /// `Armadillo.ArmadilloState` ids.
-pub const STATE_IDLE: i32 = 0;
-pub const STATE_ROLLING: i32 = 1;
-pub const STATE_SCARED: i32 = 2;
-pub const STATE_UNROLLING: i32 = 3;
+pub(crate) const STATE_IDLE: i32 = 0;
+pub(crate) const STATE_ROLLING: i32 = 1;
+pub(crate) const STATE_SCARED: i32 = 2;
+pub(crate) const STATE_UNROLLING: i32 = 3;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
     (&adult_anim::ARMADILLO_ROLL_OUT, ROLL_OUT),
     (&adult_anim::ARMADILLO_ROLL_UP, ROLL_UP),
     (&adult_anim::ARMADILLO_PEEK, PEEK),
 ];
-pub static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
+pub(crate) static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 3] = [
     (&baby_anim::ARMADILLO_BABY_ROLL_OUT, ROLL_OUT),
     (&baby_anim::ARMADILLO_BABY_ROLL_UP, ROLL_UP),
     (&baby_anim::ARMADILLO_BABY_PEEK, PEEK),
 ];
-pub static WALK: &AnimationDefinition = &adult_anim::ARMADILLO_WALK;
-pub static BABY_WALK: &AnimationDefinition = &baby_anim::ARMADILLO_BABY_WALK;
+pub(crate) static WALK: &AnimationDefinition = &adult_anim::ARMADILLO_WALK;
+pub(crate) static BABY_WALK: &AnimationDefinition = &baby_anim::ARMADILLO_BABY_WALK;
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -185,7 +185,7 @@ impl ArmadilloParts {
 }
 
 /// `Armadillo.shouldHideInShell` from the state and how long it has been in it.
-pub fn hide_in_shell(state: i32, ticks: u32) -> bool {
+pub(crate) fn hide_in_shell(state: i32, ticks: u32) -> bool {
     match state {
         STATE_ROLLING => ticks > 5,
         STATE_SCARED => true,
@@ -195,7 +195,7 @@ pub fn hide_in_shell(state: i32, ticks: u32) -> bool {
 }
 
 /// `ArmadilloModel.setupAnim`.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &ArmadilloParts,
     walk: &KeyframeAnimation,
     pose: &mut ModelPose,
@@ -221,7 +221,7 @@ pub fn setup_anim(
 }
 
 /// Start the roll/peek clocks from the synced state.
-pub fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32, ticks_in_state: u32) {
+pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32, ticks_in_state: u32) {
     match state {
         STATE_IDLE => {
             anim[ROLL_OUT].stop();

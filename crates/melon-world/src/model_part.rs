@@ -8,7 +8,7 @@ use crate::mesh::WorldVertex as Vertex;
 use melon_core::math::angle::Rotation;
 
 /// All six faces.
-pub const ALL_FACES: Directions = Directions(0b11_1111);
+pub(crate) const ALL_FACES: Directions = Directions(0b11_1111);
 
 /// One `ModelPart.Cube`.
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +41,7 @@ impl Cube {
     }
 
     /// `CubeListBuilder.addBox(..., CubeDeformation.NONE, u, v)`.
-    pub fn tex_scaled(mut self, u: f32, v: f32) -> Self {
+    pub(crate) fn tex_scaled(mut self, u: f32, v: f32) -> Self {
         self.tex_scale = Vec2::new(u, v);
         self
     }
@@ -52,7 +52,7 @@ impl Cube {
     }
 
     /// `CubeDeformation(x, y, z)`: grown differently along each axis.
-    pub fn grown_by(mut self, by: Vec3) -> Self {
+    pub(crate) fn grown_by(mut self, by: Vec3) -> Self {
         self.grow = by;
         self
     }
@@ -140,7 +140,7 @@ impl Pose {
         }
     }
 
-    pub fn offset_rotation(offset: (f32, f32, f32), rotation: (f32, f32, f32)) -> Pose {
+    pub(crate) fn offset_rotation(offset: (f32, f32, f32), rotation: (f32, f32, f32)) -> Pose {
         Pose {
             offset: Vec3::new(offset.0, offset.1, offset.2),
             rotation: Vec3::new(rotation.0, rotation.1, rotation.2),
@@ -171,7 +171,7 @@ impl Pose {
 
     /// `parent * self.matrix()`, the step down a model's part tree.
     #[inline]
-    pub fn placed_in(&self, parent: Mat4) -> Mat4 {
+    pub(crate) fn placed_in(&self, parent: Mat4) -> Mat4 {
         let turn = (self.rotation != Vec3::ZERO).then(|| Mat3::euler_zyx(self.rotation));
         self.placed_in_turned(parent, turn)
     }
@@ -179,7 +179,7 @@ impl Pose {
     /// [`Self::placed_in`] with the rotation worked out already: `None`
     /// when the part doesn't turn.
     #[inline]
-    pub fn placed_in_turned(&self, parent: Mat4, turn: Option<Mat3>) -> Mat4 {
+    pub(crate) fn placed_in_turned(&self, parent: Mat4, turn: Option<Mat3>) -> Mat4 {
         let column = |c: Vec3| parent.x_axis * c.x + parent.y_axis * c.y + parent.z_axis * c.z;
         let origin = column(self.offset / 16.0) + parent.w_axis;
         if turn.is_none() && self.scale == Vec3::ONE {
@@ -212,7 +212,7 @@ impl Part {
         }
     }
 
-    pub fn with_children(mut self, children: Vec<Part>) -> Self {
+    pub(crate) fn with_children(mut self, children: Vec<Part>) -> Self {
         self.children = children;
         self
     }

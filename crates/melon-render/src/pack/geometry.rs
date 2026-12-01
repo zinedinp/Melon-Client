@@ -685,7 +685,7 @@ pub(crate) struct WorldLayouts {
 
 impl WorldLayouts {
     /// Layouts defined as Melon's are, so Melon's sets bind with them.
-    pub fn new(device: &Device) -> anyhow::Result<Self> {
+    pub(crate) fn new(device: &Device) -> anyhow::Result<Self> {
         let mut made: Vec<DescriptorSetLayout> = Vec::new();
         let result = (|| -> anyhow::Result<Self> {
             let mut keep = |l: DescriptorSetLayout| {
@@ -717,7 +717,7 @@ impl WorldLayouts {
 
     /// A pipeline layout for `kind` with the program's `samplers` and the
     /// pack's `uniforms`.
-    pub fn pipeline_layout(
+    pub(crate) fn pipeline_layout(
         &self,
         device: &Device,
         kind: DrawKind,
@@ -747,7 +747,7 @@ impl WorldLayouts {
         )?)
     }
 
-    pub fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &Device) {
         for layout in [
             self.texture,
             self.table,

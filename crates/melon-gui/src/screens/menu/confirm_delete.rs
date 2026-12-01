@@ -11,7 +11,11 @@ const QUESTION_COLOR: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
 const WARNING_COLOR: [f32; 4] = [0.85, 0.85, 0.85, 1.0];
 
 /// Deletes a world's whole folder.
-pub fn confirm_delete_world(folder: String, world_name: &str, ctx: &ScreenContext) -> DialogScreen {
+pub(crate) fn confirm_delete_world(
+    folder: String,
+    world_name: &str,
+    ctx: &ScreenContext,
+) -> DialogScreen {
     let warning = ctx.lang.format("selectWorld.deleteWarning", &[world_name]);
     DialogScreen::new()
         .line("selectWorld.deleteQuestion", QUESTION_COLOR)
@@ -26,7 +30,11 @@ pub fn confirm_delete_world(folder: String, world_name: &str, ctx: &ScreenContex
 }
 
 /// Removes saved server `index` from the multiplayer list.
-pub fn confirm_delete_server(index: usize, server_name: &str, ctx: &ScreenContext) -> DialogScreen {
+pub(crate) fn confirm_delete_server(
+    index: usize,
+    server_name: &str,
+    ctx: &ScreenContext,
+) -> DialogScreen {
     let warning = ctx
         .lang
         .format("selectServer.deleteWarning", &[server_name]);

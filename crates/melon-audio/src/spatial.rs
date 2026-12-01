@@ -18,7 +18,7 @@ use std::time::Duration;
 /// Frames between two looks at where the listener is: about 5 ms.
 const REFRESH_FRAMES: u32 = 256;
 /// The most output channels a layout has (7.1).
-pub const MAX_CHANNELS: usize = 8;
+pub(crate) const MAX_CHANNELS: usize = 8;
 /// What a channel gets at most from a pan, so the middle of two speakers
 /// is as loud as either one alone, as the stereo pan always was.
 const PAN_BOOST: f32 = std::f32::consts::SQRT_2;
@@ -94,7 +94,7 @@ impl Listener {
 
 /// `AL_LINEAR_DISTANCE_CLAMPED`: full volume at the listener, none from
 /// `max_distance` on.
-pub fn linear_gain(distance: f32, max_distance: f32) -> f32 {
+pub(crate) fn linear_gain(distance: f32, max_distance: f32) -> f32 {
     if max_distance <= 0.0 {
         return 0.0;
     }
@@ -120,7 +120,7 @@ impl Layout {
     /// The speakers of an output with `channels` channels, in the order the
     /// platform's audio API puts them: ALSA's on Linux (FL FR RL RR FC LFE
     /// SL SR), WAVE's elsewhere (FL FR FC LFE BL BR SL SR).
-    pub fn for_channels(channels: u16) -> Self {
+    pub(crate) fn for_channels(channels: u16) -> Self {
         let channels = usize::from(channels).clamp(1, MAX_CHANNELS);
         let mut azimuth = [None; MAX_CHANNELS];
         let alsa = cfg!(target_os = "linux");

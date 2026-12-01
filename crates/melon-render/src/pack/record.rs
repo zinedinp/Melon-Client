@@ -163,7 +163,7 @@ impl PackGpu {
     /// frame's counters, the world's uniforms when there is one, and the
     /// pack's own on top; `lightmap` is the frame's (`globals.rs`'s
     /// table: sky down, block across).
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         frame: &Frame<'_>,
         world: Option<&WorldDraw>,
@@ -252,7 +252,7 @@ impl PackGpu {
     /// the lightmap copied in, the buffers and the depth cleared (`fog` is
     /// `gcolor`'s clear), then the passes before the gbuffers. `None`
     /// before the first resize or every pipeline.
-    pub fn begin_frame(
+    pub(crate) fn begin_frame(
         &self,
         rec: &mut Recording<'_>,
         slot: usize,
@@ -309,13 +309,13 @@ impl PackGpu {
     }
 
     /// After the shadow pass: shadowcomp and prepare.
-    pub fn after_shadow(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
+    pub(crate) fn after_shadow(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
         self.run(rec, frame, frame.at[0]..frame.at[1]);
     }
 
     /// After the gbuffers drawn before them: the depth without the
     /// translucent ones copied (`depthtex1`), then the deferred passes.
-    pub fn after_opaque(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
+    pub(crate) fn after_opaque(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
         self.copy_depth(rec, 0, 1);
         self.run(rec, frame, frame.at[1]..frame.at[2]);
     }
@@ -323,7 +323,7 @@ impl PackGpu {
     /// The shadow pass's target, the images it draws into, its depth
     /// (`shadowtex0`) and size; `None` without shadow programs in the
     /// frame's dimension or a world's camera.
-    pub fn shadow_target(
+    pub(crate) fn shadow_target(
         &self,
         frame: &PackFrame,
     ) -> Option<(&majestix_vk::Target, &[Image], Image, vk::Extent2D)> {
@@ -346,14 +346,14 @@ impl PackGpu {
     /// eye's block (`eye_fraction` is where the eye is in it); in the
     /// shadow pipelines the projection is left to the prelude, as the
     /// pushed matrix is the model-view.
-    pub fn shadow_view(&self, eye_fraction: glam::Vec3) -> Option<glam::Mat4> {
+    pub(crate) fn shadow_view(&self, eye_fraction: glam::Vec3) -> Option<glam::Mat4> {
         let camera = self.shadow.as_ref()?;
         Some(camera.model_view * glam::Mat4::from_translation(-eye_fraction))
     }
 
     /// Clears the shadow maps for the frame: the depth to 1, the
     /// shadowcolor buffers to their clears.
-    pub fn clear_shadow(&self, rec: &mut Recording<'_>) {
+    pub(crate) fn clear_shadow(&self, rec: &mut Recording<'_>) {
         let Some(maps) = self.own.as_ref().and_then(|o| o.shadow_maps.as_ref()) else {
             return;
         };
@@ -372,7 +372,7 @@ impl PackGpu {
 
     /// `shadowtex0` into `shadowtex1`: the map without the translucent
     /// draws.
-    pub fn copy_shadow_depth(&self, rec: &mut Recording<'_>) {
+    pub(crate) fn copy_shadow_depth(&self, rec: &mut Recording<'_>) {
         if let Some(maps) = self.own.as_ref().and_then(|o| o.shadow_maps.as_ref()) {
             copy_depth_image(rec, maps.depths[0].image, maps.depths[1].image);
         }
@@ -380,7 +380,11 @@ impl PackGpu {
 
     /// The passes after the gbuffers (composite, final); the next frame's
     /// start; the compose's set.
-    pub fn end_frame(&self, rec: &mut Recording<'_>, frame: &PackFrame) -> Option<DescriptorSet> {
+    pub(crate) fn end_frame(
+        &self,
+        rec: &mut Recording<'_>,
+        frame: &PackFrame,
+    ) -> Option<DescriptorSet> {
         let (own, sized) = (self.own.as_ref()?, self.sized.as_ref()?);
         self.run(
             rec,
@@ -394,7 +398,7 @@ impl PackGpu {
 
     /// The whole frame with nothing drawn by gbuffers.
     #[cfg(test)]
-    pub fn record(
+    pub(crate) fn record(
         &self,
         rec: &mut Recording<'_>,
         slot: usize,
@@ -411,7 +415,7 @@ impl PackGpu {
     /// The copies before gbuffers pass `phase`, of every dimension and
     /// start: (the image drawn into, the copy read).
     #[cfg(test)]
-    pub fn snapshot_copies(&self, phase: usize) -> Vec<(Image, Image)> {
+    pub(crate) fn snapshot_copies(&self, phase: usize) -> Vec<(Image, Image)> {
         self.sized
             .as_ref()
             .map(|s| {
@@ -428,7 +432,7 @@ impl PackGpu {
     /// Before gbuffers pass `phase`: the buffers its programs read of
     /// those it draws into, copied to the other image of each pair, which
     /// they read.
-    pub fn snapshot(&self, rec: &mut Recording<'_>, frame: &PackFrame, phase: usize) {
+    pub(crate) fn snapshot(&self, rec: &mut Recording<'_>, frame: &PackFrame, phase: usize) {
         let Some(sized) = self.sized.as_ref() else {
             return;
         };
@@ -483,7 +487,7 @@ impl PackGpu {
 
     /// The gbuffers pass `phase`'s target for `frame`, the images it draws
     /// into and its depth.
-    pub fn gbuffers_target(
+    pub(crate) fn gbuffers_target(
         &self,
         frame: &PackFrame,
         phase: usize,
@@ -495,7 +499,7 @@ impl PackGpu {
 
     /// From now on the draws go to `frame`'s pass `phase` (`None`: no
     /// gbuffers pass is open).
-    pub fn set_drawing(&self, drawing: Option<(&PackFrame, usize)>) {
+    pub(crate) fn set_drawing(&self, drawing: Option<(&PackFrame, usize)>) {
         self.drawing
             .set(drawing.map(|(f, phase)| (f.d, f.v, phase, f.slot)));
     }
@@ -503,7 +507,7 @@ impl PackGpu {
     /// `entityId` and `blockEntityId` of a draw `id` names: the pack's,
     /// else what the format gives the unnamed (block entities' vertices
     /// carry their own).
-    pub fn ids_of(&self, id: crate::PackId) -> [i32; 2] {
+    pub(crate) fn ids_of(&self, id: crate::PackId) -> [i32; 2] {
         let ids = &self.pack.ids;
         let entity = match id {
             crate::PackId::Entity { kind, .. } => ids.entity(kind),
@@ -515,18 +519,18 @@ impl PackGpu {
     }
 
     /// What the pack asks of block states, for the meshes.
-    pub fn pack_blocks(&self) -> Option<std::sync::Arc<melon_world::terrain::PackBlocks>> {
+    pub(crate) fn pack_blocks(&self) -> Option<std::sync::Arc<melon_world::terrain::PackBlocks>> {
         self.own.as_ref()?.pack_blocks.clone()
     }
 
     /// Whether a gbuffers pass is open.
-    pub fn drawing(&self) -> bool {
+    pub(crate) fn drawing(&self) -> bool {
         self.drawing.get().is_some()
     }
 
     /// The pipeline drawing `mode` in `layer` as `kind` (of block entities
     /// with the flag) in the open pass.
-    pub fn pipeline_for(
+    pub(crate) fn pipeline_for(
         &self,
         slot: (
             crate::RenderLayer,
@@ -540,12 +544,12 @@ impl PackGpu {
     }
 
     /// shaders.properties' switches; `None` before the pack is set up.
-    pub fn switches(&self) -> Option<melon_shaderpack::ir::Switches> {
+    pub(crate) fn switches(&self) -> Option<melon_shaderpack::ir::Switches> {
         Some(self.own.as_ref()?.switches)
     }
 
     /// Whether the shadow pass is open.
-    pub fn drawing_shadow(&self) -> bool {
+    pub(crate) fn drawing_shadow(&self) -> bool {
         self.drawing
             .get()
             .is_some_and(|(_, _, phase, _)| phase == gbuffers::SHADOW)
@@ -553,7 +557,10 @@ impl PackGpu {
 
     /// Sets 5 and 6 of the bound pipeline of `layout`: its program's
     /// samplers and the pack's uniforms.
-    pub fn sets_for(&self, layout: majestix_vk::PipelineLayout) -> Option<[DescriptorSet; 2]> {
+    pub(crate) fn sets_for(
+        &self,
+        layout: majestix_vk::PipelineLayout,
+    ) -> Option<[DescriptorSet; 2]> {
         let (d, v, phase, slot) = self.drawing.get()?;
         let own = self.own.as_ref()?;
         let program = own.gbuffers.as_ref()?.program_of(layout)?;
@@ -567,7 +574,7 @@ impl PackGpu {
     }
 
     /// Copies depth image `from` into `to` (`depthtex0` to `1` or `2`).
-    pub fn copy_depth(&self, rec: &mut Recording<'_>, from: usize, to: usize) {
+    pub(crate) fn copy_depth(&self, rec: &mut Recording<'_>, from: usize, to: usize) {
         let Some(sized) = self.sized.as_ref() else {
             return;
         };

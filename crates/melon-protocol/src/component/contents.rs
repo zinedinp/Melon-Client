@@ -48,7 +48,7 @@ pub enum ObjectInfo {
 
 impl ObjectInfo {
     /// `AtlasSprite.DEFAULT_ATLAS`.
-    pub const DEFAULT_ATLAS: &'static str = "minecraft:blocks";
+    pub(crate) const DEFAULT_ATLAS: &'static str = "minecraft:blocks";
 
     /// `ObjectInfo.defaultFallback`.
     pub fn default_fallback(&self) -> String {

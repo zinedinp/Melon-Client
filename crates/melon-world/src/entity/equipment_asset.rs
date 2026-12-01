@@ -135,7 +135,7 @@ fn built_in(asset: &str) -> Info {
 }
 
 /// The equipment asset `stack` wears as (`Equippable.assetId`).
-pub fn asset_of(stack: &ItemStack) -> Option<&str> {
+pub(crate) fn asset_of(stack: &ItemStack) -> Option<&str> {
     if stack.is_empty() {
         return None;
     }
@@ -147,7 +147,11 @@ pub fn asset_of(stack: &ItemStack) -> Option<&str> {
 
 /// `EquipmentLayerRenderer.renderLayers`'s textures and colours, handed
 /// to `each` (pooled paths: nothing is allocated after the first frame).
-pub fn each_texture(stack: &ItemStack, layer_type: &str, each: impl FnMut(Arc<str>, [f32; 3])) {
+pub(crate) fn each_texture(
+    stack: &ItemStack,
+    layer_type: &str,
+    each: impl FnMut(Arc<str>, [f32; 3]),
+) {
     let Some(asset) = asset_of(stack) else {
         return;
     };
@@ -158,7 +162,7 @@ pub fn each_texture(stack: &ItemStack, layer_type: &str, each: impl FnMut(Arc<st
 }
 
 /// [`each_texture`] of an asset worn without an item (a trader llama's blanket).
-pub fn each_asset_texture(
+pub(crate) fn each_asset_texture(
     asset: &str,
     layer_type: &str,
     dye: Option<u32>,
@@ -193,7 +197,8 @@ pub fn textures(stack: &ItemStack, layer_type: &str) -> Vec<(Arc<str>, [f32; 3])
 }
 
 /// [`each_asset_texture`] collected.
-pub fn asset_textures(
+#[cfg(test)]
+pub(crate) fn asset_textures(
     asset: &str,
     layer_type: &str,
     dye: Option<u32>,
@@ -206,7 +211,7 @@ pub fn asset_textures(
 }
 
 /// Whether [`each_texture`] would hand anything over, without building a path.
-pub fn has_textures(stack: &ItemStack, layer_type: &str) -> bool {
+pub(crate) fn has_textures(stack: &ItemStack, layer_type: &str) -> bool {
     let Some(asset) = asset_of(stack) else {
         return false;
     };

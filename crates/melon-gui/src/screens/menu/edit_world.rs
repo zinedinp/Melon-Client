@@ -32,13 +32,13 @@ enum Id {
     Cancel,
 }
 
-pub struct EditWorldScreen {
+pub(crate) struct EditWorldScreen {
     folder: String,
     widgets: WidgetSet<Id>,
 }
 
 impl EditWorldScreen {
-    pub fn new(entry: &WorldEntry, ctx: &ScreenContext) -> Self {
+    pub(crate) fn new(entry: &WorldEntry, ctx: &ScreenContext) -> Self {
         let wide = |key| Button::sized(key, WIDE, BUTTON_H);
         let mut name = EditBox::new("selectWorld.enterName", WIDE, BUTTON_H);
         name.set_value(&entry.name);

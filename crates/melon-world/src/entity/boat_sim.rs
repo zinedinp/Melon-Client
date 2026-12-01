@@ -41,7 +41,7 @@ impl BoatInput {
 
 /// Where the boat is and how big: the part of the entity the sim moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BoatBody {
+pub(crate) struct BoatBody {
     pub pos: DVec3,
     /// Vanilla's yaw, in degrees (0 faces south).
     pub yaw: f32,
@@ -57,7 +57,7 @@ impl BoatBody {
 
 /// What the boat keeps from tick to tick.
 #[derive(Clone, Debug)]
-pub struct BoatSim {
+pub(crate) struct BoatSim {
     pub status: Status,
     old_status: Status,
     water_level: f64,
@@ -98,7 +98,7 @@ fn water_at(level: &Level, x: i32, y: i32, z: i32) -> Option<(f32, bool)> {
 
 impl BoatSim {
     /// A boat taking over from where the server left it: at rest.
-    pub fn new(velocity: DVec3) -> Self {
+    pub(crate) fn new(velocity: DVec3) -> Self {
         Self {
             velocity,
             ..Self::default()
@@ -106,7 +106,7 @@ impl BoatSim {
     }
 
     /// `AbstractBoat.tick`'s authoritative half: float, steer, move.
-    pub fn tick(
+    pub(crate) fn tick(
         &mut self,
         level: &Level,
         colliders: &[Aabb],

@@ -32,7 +32,7 @@ impl HeadTransforms {
         vertical_scale: 1.0,
     };
     /// `PiglinRenderer.PIGLIN_CUSTOM_HEAD_TRANSFORMS`.
-    pub const PIGLIN: Self = Self {
+    pub(crate) const PIGLIN: Self = Self {
         y_offset: 0.0,
         skull_y_offset: 0.0,
         horizontal_scale: 1.001_953_1,

@@ -112,7 +112,7 @@ pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Resu
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `host:port` ([`parse_address`](super::resolver::parse_address)), resolved and connected.
-pub fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
+pub(super) fn connect_tcp(addr: &str) -> Result<(TcpStream, String, u16)> {
     let (host, port) = super::resolver::parse_address(addr).ok_or(crate::status::CannotResolve)?;
     let resolved = super::resolver::resolve(host, port)?;
     let stream = resolved
@@ -143,7 +143,7 @@ pub fn join_stream(
     Session::start(reader, writer, listener, info, events, close)
 }
 
-pub fn join_over(
+pub(super) fn join_over(
     mut conn: Connection,
     host: &str,
     port: u16,
@@ -238,7 +238,7 @@ pub fn read_pack_pop(body: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<()> {
+pub(super) fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<()> {
     conn.write_packet(id::HANDSHAKE_INTENTION, |buf| {
         varint::write_var_int(buf, PROTOCOL_VERSION)?;
         packet::write_string(buf, host)?;
@@ -247,7 +247,7 @@ pub fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<()> {
     })
 }
 
-pub fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
+pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
     let uuid = identity.uuid();
     conn.write_packet(id::SB_LOGIN_HELLO, |buf| {
         packet::write_string(buf, identity.username())?;
@@ -295,7 +295,7 @@ pub fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
 }
 
 /// `ClientHandshakePacketListenerImpl.handleHello`.
-pub fn handle_encryption_request(
+pub(super) fn handle_encryption_request(
     conn: &mut Connection,
     r: &mut Reader<'_>,
     identity: &Identity,
@@ -346,7 +346,7 @@ pub fn handle_encryption_request(
 }
 
 /// The configuration phase; returns the chat types the server registered.
-pub fn configure(
+pub(super) fn configure(
     reader: &mut ReadHalf,
     writer: &SharedWriter,
     client: &ClientInfo,

@@ -35,13 +35,13 @@ const GLINT_FRAG_SPV: Spirv = melon_base::built_shader!("world_glint.frag");
 
 /// `mat4 view_proj`, `vec4 ambient`, `vec4 params` (sky light RGB, gamma), and the rest of the
 /// push block.
-pub const PUSH_CONSTANT_SIZE: u32 = VIEW_AT + 16;
+pub(crate) const PUSH_CONSTANT_SIZE: u32 = VIEW_AT + 16;
 /// Where the per-draw mesh offset starts.
-pub const OFFSET_AT: u32 = 96;
+pub(crate) const OFFSET_AT: u32 = 96;
 /// Where how the fog finds a model's distance is.
-pub const VIEW_AT: u32 = 112;
+pub(crate) const VIEW_AT: u32 = 112;
 /// The size of the offset and of the view constants: a `vec4` each.
-pub const OFFSET_SIZE: u32 = 16;
+pub(crate) const OFFSET_SIZE: u32 = 16;
 
 /// How `world.vert` finds a vertex's distance from the camera, for the fog.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,7 +65,7 @@ impl FogInput {
     }
 }
 /// The fragment shaders read the ambient light, the overlay and the scroll.
-pub const PUSH_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
+pub(crate) const PUSH_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
 );
 
@@ -101,7 +101,7 @@ impl DrawLight {
     }
 
     /// The same, with a shader pack's ids for the draw.
-    pub const fn identified(mut self, [entity, block_entity]: [i32; 2]) -> Self {
+    pub(crate) const fn identified(mut self, [entity, block_entity]: [i32; 2]) -> Self {
         self.pack_ids = [entity as f32, block_entity as f32];
         self
     }
@@ -109,7 +109,7 @@ impl DrawLight {
     /// The same with a shader pack's `UV2` for the sentinel-lit vertices
     /// in the ambient colour's place: block and sky levels over 15, which
     /// the pack's prelude reads as 240ths.
-    pub fn leveled(mut self, [block, sky]: [u8; 2]) -> Self {
+    pub(crate) fn leveled(mut self, [block, sky]: [u8; 2]) -> Self {
         self.ambient[0] = f32::from(block.min(15)) / 15.0;
         self.ambient[1] = f32::from(sky.min(15)) / 15.0;
         self.ambient[2] = 0.0;
@@ -135,7 +135,7 @@ impl DrawLight {
     }
 
     /// The same, with a glint overlay of this scale (see [`Self::glint_scale`]).
-    pub const fn glinted(mut self, scale: f32) -> Self {
+    pub(crate) const fn glinted(mut self, scale: f32) -> Self {
         self.glint_scale = scale;
         self
     }
@@ -146,10 +146,10 @@ impl DrawLight {
 /// what the last draw's store had not finished writing, and stalled on it.
 #[repr(C, align(16))]
 #[derive(Clone, Copy, PartialEq)]
-pub struct PushBlock<const N: usize = 24>(pub [f32; N]);
+pub(crate) struct PushBlock<const N: usize = 24>(pub [f32; N]);
 
 /// Bytes for one world/celestial draw.
-pub fn push_bytes(view_proj: &glam::Mat4, light: &DrawLight) -> [f32; 24] {
+pub(crate) fn push_bytes(view_proj: &glam::Mat4, light: &DrawLight) -> [f32; 24] {
     let mut data = [0.0; 24];
     data[..16].copy_from_slice(&view_proj.to_cols_array());
     data[16..20].copy_from_slice(&light.ambient);
@@ -162,7 +162,7 @@ pub fn push_bytes(view_proj: &glam::Mat4, light: &DrawLight) -> [f32; 24] {
 
 /// Which world-shaped pipeline to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// Fully opaque terrain (vanilla's `SOLID` chunk layer).
     Solid,
     /// Terrain with holes (leaves, plants; vanilla `CUTOUT`) and entities.
@@ -216,7 +216,7 @@ pub enum Mode {
 
 /// What a pipeline draws.
 #[derive(Clone, Copy)]
-pub enum Geometry {
+pub(crate) enum Geometry {
     /// [`Vertex`] quads through the shared index buffer.
     Vertices,
     /// The same as multi-draws, each draw's offset read per instance (set 2).
@@ -233,7 +233,7 @@ pub enum Geometry {
 
 /// The descriptor sets after the texture's that every world pipeline binds.
 #[derive(Clone, Copy)]
-pub struct Layouts {
+pub(crate) struct Layouts {
     /// Set 1: the quad table.
     pub table: DescriptorSetLayout,
     /// Set 2: the multi-draws' offsets.
@@ -469,7 +469,7 @@ pub(crate) fn mode_bias(mode: Mode) -> Option<(f32, f32)> {
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub fn create(
+pub(crate) fn create(
     device: &majestix_vk::Device,
     pass: &majestix_vk::Pass,
     descriptor_set_layout: DescriptorSetLayout,

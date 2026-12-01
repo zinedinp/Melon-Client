@@ -5,10 +5,10 @@ use glam::Vec3;
 use crate::java_random::JavaRandom;
 
 /// A model flatter than this is stacked along Z (`submitMultipleFromCount`).
-pub const FLAT_DEPTH: f32 = 0.0625;
+pub(crate) const FLAT_DEPTH: f32 = 0.0625;
 
 /// `ItemClusterRenderState.getRenderedAmount`.
-pub fn rendered_amount(count: u8) -> usize {
+pub(crate) fn rendered_amount(count: u8) -> usize {
     match count {
         0..=1 => 1,
         2..=16 => 2,

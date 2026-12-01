@@ -15,7 +15,7 @@ use std::time::Duration;
 static DEFAULT_MHR: &[u8] = include_bytes!("default.mhr");
 
 /// Taps of a response; the data set has exactly this many.
-pub const TAPS: usize = 64;
+pub(crate) const TAPS: usize = 64;
 /// `HRIR_DELAY_FRACBITS`: delays are stored in quarter samples.
 const DELAY_FRACTION: f32 = 4.0;
 /// Samples kept from the block before: room for the taps and the longest
@@ -25,7 +25,8 @@ const HISTORY: usize = 128;
 /// listener is then: about 5 ms.
 const BLOCK: usize = 256;
 /// The rate the responses are for; sounds are brought to it first.
-pub const RATE: u32 = 48_000;
+#[cfg(test)]
+pub(crate) const RATE: u32 = 48_000;
 /// Where OpenAL Soft puts the two channels of a stereo file (`AL_STEREO_ANGLES`).
 const STEREO_ANGLE: f32 = std::f32::consts::FRAC_PI_6;
 
@@ -39,7 +40,7 @@ struct Elevation {
 /// A parsed data set: the left ear's responses (the right ear hears the
 /// mirrored direction), from straight down to straight up.
 #[derive(Debug)]
-pub struct HrtfStore {
+pub(crate) struct HrtfStore {
     rate: u32,
     elevations: Vec<Elevation>,
     /// `[response][tap]`.
@@ -50,7 +51,7 @@ pub struct HrtfStore {
 
 /// The two ears' filters for one direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EarFilters {
+pub(crate) struct EarFilters {
     /// `[ear][tap]`, left then right, taps reversed for the convolution.
     taps: [[f32; TAPS]; 2],
     /// Whole samples each ear hears it late.
@@ -69,7 +70,7 @@ impl EarFilters {
 
 impl HrtfStore {
     /// `LoadHrtf03`: a `MinPHR03` file with one field, mono (left ear) data.
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
         let mut at = 0usize;
         let mut take = |n: usize| -> Option<&[u8]> {
             let slice = bytes.get(at..at + n)?;
@@ -119,23 +120,20 @@ impl HrtfStore {
     }
 
     /// The data set vanilla hears, parsed once.
-    pub fn default_set() -> Option<&'static Self> {
+    pub(crate) fn default_set() -> Option<&'static Self> {
         static STORE: OnceLock<Option<HrtfStore>> = OnceLock::new();
         STORE.get_or_init(|| Self::parse(DEFAULT_MHR)).as_ref()
     }
 
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.coeffs.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.coeffs.is_empty()
     }
 
     /// `GetHrtfCoeffs`: the filters for a sound at `elevation` (up is
     /// positive) and `azimuth` (right is positive), radians, blended from
     /// the four nearest measured directions.
-    pub fn filters(&self, elevation: f32, azimuth: f32) -> EarFilters {
+    pub(crate) fn filters(&self, elevation: f32, azimuth: f32) -> EarFilters {
         use std::f32::consts::{FRAC_PI_2, PI, TAU};
         let last = self.elevations.len() - 1;
         let ev = ((FRAC_PI_2 + elevation) / PI * last as f32).clamp(0.0, last as f32);
@@ -259,7 +257,7 @@ impl Ears {
 
 /// A sound with a place, heard through the HRTF: two channels at
 /// [`RATE`], for headphones. Rendered a block at a time.
-pub struct Binaural<I: Source> {
+pub(crate) struct Binaural<I: Source> {
     input: UniformSourceIterator<I>,
     /// 1 for a mono file, 2 for a stereo one (each side its own source).
     inputs: usize,
@@ -277,7 +275,7 @@ pub struct Binaural<I: Source> {
 }
 
 impl<I: Source> Binaural<I> {
-    pub fn new(
+    pub(crate) fn new(
         input: I,
         store: &'static HrtfStore,
         listener: Arc<Listener>,

@@ -53,7 +53,7 @@ struct Kept {
 }
 
 #[derive(Default)]
-pub struct TextDisplayMeshes {
+pub(super) struct TextDisplayMeshes {
     kept: HashMap<i32, Kept, ChunkHash>,
 }
 
@@ -64,7 +64,7 @@ impl TextDisplayMeshes {
         }
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for (_, kept) in self.kept.drain() {
             Self::free(renderer, kept);
         }

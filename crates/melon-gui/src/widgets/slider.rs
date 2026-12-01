@@ -50,7 +50,7 @@ impl Slider {
     }
 
     /// Moves the handle without a drag, for a value changed elsewhere.
-    pub fn set_step(&mut self, step: u32) {
+    pub(crate) fn set_step(&mut self, step: u32) {
         self.step = step.min(self.steps);
     }
 
@@ -58,12 +58,12 @@ impl Slider {
         Widget::contains(self, mx, my)
     }
 
-    pub fn update_hover(&mut self, mx: f32, my: f32) {
+    pub(crate) fn update_hover(&mut self, mx: f32, my: f32) {
         Widget::update_hover(self, mx, my);
     }
 
     /// `onClick`: starts a drag if `(mx, my)` is on the slider.
-    pub fn press(&mut self, mx: f32, my: f32) -> Option<bool> {
+    pub(crate) fn press(&mut self, mx: f32, my: f32) -> Option<bool> {
         if !self.contains(mx, my) {
             return None;
         }
@@ -96,7 +96,7 @@ impl Slider {
     }
 
     /// Draws the slider with `label` in place of its own.
-    pub fn draw_labeled(&self, ui: &mut Ui, label: &str) {
+    pub(crate) fn draw_labeled(&self, ui: &mut Ui, label: &str) {
         let textures = &ui.assets.slider_textures;
         textures
             .track

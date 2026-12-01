@@ -158,7 +158,7 @@ pub fn donkey() -> LayerDefinition {
 }
 
 /// `BabyHorseModel.createBabyMesh`.
-pub fn baby_horse() -> LayerDefinition {
+pub(crate) fn baby_horse() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -210,7 +210,7 @@ pub fn baby_horse() -> LayerDefinition {
 }
 
 /// `BabyDonkeyModel.createBabyLayer`: everything hangs off the body.
-pub fn baby_donkey() -> LayerDefinition {
+pub(crate) fn baby_donkey() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -320,7 +320,7 @@ pub struct EquinePose {
 }
 
 /// `AbstractEquineModel.setupAnim`, with `BabyHorseModel`'s changes.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &EquineParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
@@ -428,7 +428,7 @@ pub fn setup_anim(
 
 /// `AbstractHorse.tick`'s three animation amounts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Amounts {
+pub(crate) struct Amounts {
     pub eat: f32,
     pub stand: f32,
     pub mouth: f32,
@@ -436,7 +436,7 @@ pub struct Amounts {
 
 impl Amounts {
     /// One tick of the eating, rearing and mouth flags.
-    pub fn step(&mut self, eating: bool, standing: bool, mouth_open: bool) {
+    pub(crate) fn step(&mut self, eating: bool, standing: bool, mouth_open: bool) {
         if eating {
             self.eat = (self.eat + ((1.0 - self.eat) * 0.4 + 0.05)).min(1.0);
         } else {
@@ -456,7 +456,7 @@ impl Amounts {
         }
     }
 
-    pub fn lerp(before: Self, now: Self, partial: f32) -> Self {
+    pub(crate) fn lerp(before: Self, now: Self, partial: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * partial;
         Self {
             eat: mix(before.eat, now.eat),

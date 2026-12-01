@@ -46,7 +46,7 @@ impl Num {
 }
 
 /// Parses a GLSL number literal: decimal, hex, octal, floats with suffixes.
-pub fn parse_number(text: &str) -> Option<(f64, bool)> {
+pub(crate) fn parse_number(text: &str) -> Option<(f64, bool)> {
     let lower = text.to_ascii_lowercase();
     if let Some(hex) = lower.strip_prefix("0x") {
         let digits = hex.trim_end_matches('u');
@@ -68,17 +68,17 @@ pub fn parse_number(text: &str) -> Option<(f64, bool)> {
 }
 
 /// `#if`'s expression over preprocessed tokens: names left are 0.
-pub struct IfParser<'a> {
+pub(crate) struct IfParser<'a> {
     tokens: &'a [Token],
     at: usize,
 }
 
 impl<'a> IfParser<'a> {
-    pub fn new(tokens: &'a [Token]) -> Self {
+    pub(crate) fn new(tokens: &'a [Token]) -> Self {
         Self { tokens, at: 0 }
     }
 
-    pub fn parse(&mut self) -> anyhow::Result<f64> {
+    pub(crate) fn parse(&mut self) -> anyhow::Result<f64> {
         let value = self.ternary()?;
         if let Some(t) = self.tokens.get(self.at) {
             bail!("unexpected {:?} in #if", t.text);
@@ -233,7 +233,7 @@ impl Value {
         }
     }
 
-    pub fn truthy(&self) -> bool {
+    pub(crate) fn truthy(&self) -> bool {
         self.scalar() != 0.0
     }
 }

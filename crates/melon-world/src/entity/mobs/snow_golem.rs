@@ -66,7 +66,7 @@ impl SnowGolemParts {
 }
 
 /// `SnowGolemModel.setupAnim`.
-pub fn setup_anim(parts: &SnowGolemParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &SnowGolemParts, pose: &mut ModelPose, state: &LivingRenderState) {
     look(&mut pose[parts.head].pose, state);
     let turn = state.y_rot.to_radians() * 0.25;
     pose[parts.upper_body].pose.rotation.y = turn;

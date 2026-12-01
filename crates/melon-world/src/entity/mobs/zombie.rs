@@ -5,7 +5,7 @@ use crate::entity::humanoid;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::model_part::{Cube, Pose};
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(humanoid::create_mesh(0.0, 0.0), 64.0, 64.0)
 }
 
@@ -14,7 +14,7 @@ pub fn baby() -> LayerDefinition {
 }
 
 /// `DrownedModel.createBodyLayer(g)`.
-pub fn drowned(g: f32) -> LayerDefinition {
+pub(crate) fn drowned(g: f32) -> LayerDefinition {
     let mut root = humanoid::create_mesh(g, 0.0);
     root.add_or_replace_child(
         "left_arm",
@@ -30,7 +30,7 @@ pub fn drowned(g: f32) -> LayerDefinition {
 }
 
 /// `BabyZombieModel.createBodyLayer(g)`.
-pub fn baby_grown(g: f32) -> LayerDefinition {
+pub(crate) fn baby_grown(g: f32) -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.add_or_replace_child(
         "body",

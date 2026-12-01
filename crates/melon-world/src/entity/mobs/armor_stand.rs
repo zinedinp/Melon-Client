@@ -111,12 +111,12 @@ fn small(mut layer: LayerDefinition) -> LayerDefinition {
 }
 
 /// `ARMOR_STAND_SMALL`.
-pub fn small_body() -> LayerDefinition {
+pub(crate) fn small_body() -> LayerDefinition {
     small(body())
 }
 
 /// `ARMOR_STAND_SMALL_ARMOR`, by [`ArmorSlot::ALL`](crate::entity::humanoid::ArmorSlot::ALL).
-pub fn small_armor() -> [LayerDefinition; 4] {
+pub(crate) fn small_armor() -> [LayerDefinition; 4] {
     armor().map(small)
 }
 
@@ -179,7 +179,7 @@ fn radians(angles: [f32; 3]) -> Vec3 {
 }
 
 /// `ArmorStandModel.setupAnim`.
-pub fn setup_anim(parts: &ArmorStandParts, pose: &mut ModelPose, input: &StandPoseInput) {
+pub(crate) fn setup_anim(parts: &ArmorStandParts, pose: &mut ModelPose, input: &StandPoseInput) {
     let h = &parts.humanoid;
     let angle = |limb: StandPose| radians(input.angles[limb as usize]);
     pose[h.head].pose.rotation = angle(StandPose::Head);

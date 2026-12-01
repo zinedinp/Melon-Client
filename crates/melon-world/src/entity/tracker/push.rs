@@ -9,7 +9,7 @@ const BOAT_REACH: f64 = 0.2;
 const BOAT_SQUEEZE: f64 = 0.01;
 
 /// `Entity.push(Entity)`, as the impulse the one at `from` gives something at `at`.
-pub fn push_impulse(from: DVec3, at: DVec3) -> DVec3 {
+pub(super) fn push_impulse(from: DVec3, at: DVec3) -> DVec3 {
     let xa = at.x - from.x;
     let za = at.z - from.z;
     let dd = xa.abs().max(za.abs());

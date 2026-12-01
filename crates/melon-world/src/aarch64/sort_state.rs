@@ -6,7 +6,7 @@ use miraculix::aarch64::ops::neon::neon::Neon;
 use crate::sort_state::Wide;
 
 #[derive(Clone, Copy)]
-pub struct NeonWide(Neon);
+pub(crate) struct NeonWide(Neon);
 
 impl NeonWide {
     pub fn new() -> Option<Self> {

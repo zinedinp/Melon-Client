@@ -7,15 +7,15 @@ use melon_core::math::angle::{self, DEG_TO_RAD};
 
 pub const TEXTURE: &str = "minecraft:entity/phantom/phantom";
 /// `PhantomEyesLayer`, drawn glowing (`RenderTypes.eyes`).
-pub const EYES: &str = "minecraft:entity/phantom/phantom_eyes";
+pub(crate) const EYES: &str = "minecraft:entity/phantom/phantom_eyes";
 
 /// `Phantom.getUniqueFlapTickOffset`: `id * 3`.
-pub fn flap_time(id: i32, age_in_ticks: f32) -> f32 {
+pub(crate) fn flap_time(id: i32, age_in_ticks: f32) -> f32 {
     id.wrapping_mul(3) as f32 + age_in_ticks
 }
 
 /// `PhantomRenderer.scale`: `1 + 0.15 * size`.
-pub fn size_scale(size: i32) -> f32 {
+pub(crate) fn size_scale(size: i32) -> f32 {
     1.0 + 0.15 * size as f32
 }
 
@@ -88,7 +88,7 @@ impl PhantomParts {
 }
 
 /// `PhantomModel.setupAnim`.
-pub fn setup_anim(parts: &PhantomParts, pose: &mut ModelPose, flap_time: f32) {
+pub(crate) fn setup_anim(parts: &PhantomParts, pose: &mut ModelPose, flap_time: f32) {
     let anim = flap_time * 7.448451 * DEG_TO_RAD;
     let flap = angle::cos(anim) * 16.0 * DEG_TO_RAD;
     pose[parts.left_wing_base].pose.rotation.z = flap;

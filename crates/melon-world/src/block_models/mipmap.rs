@@ -31,7 +31,7 @@ pub fn chain(sprite: &RgbaImage, holes: bool) -> Vec<RgbaImage> {
 /// visible one, its alpha left at 0, so the smaller levels and the blend
 /// between them don't bring the clear pixels' colour (often black) into
 /// the edges.
-pub fn solidify(image: &mut RgbaImage) {
+pub(crate) fn solidify(image: &mut RgbaImage) {
     let (w, h) = image.dimensions();
     let index = |x: u32, y: u32| (y * w + x) as usize;
     let mut nearest = vec![[0u8; 3]; (w * h) as usize];

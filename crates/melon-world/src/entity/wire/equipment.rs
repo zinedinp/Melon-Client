@@ -35,7 +35,9 @@ impl EquipmentSlot {
 }
 
 /// The slots in the packet.
-pub fn read_set_equipment(r: &mut Reader<'_>) -> Result<(i32, Vec<(EquipmentSlot, ItemStack)>)> {
+pub(super) fn read_set_equipment(
+    r: &mut Reader<'_>,
+) -> Result<(i32, Vec<(EquipmentSlot, ItemStack)>)> {
     let id = r.var_int()?;
     let mut slots = Vec::new();
     loop {

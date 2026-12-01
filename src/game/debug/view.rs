@@ -26,7 +26,7 @@ const YELLOW: u32 = 0xFFFF_FF00;
 /// show is `debug-profile.json`'s ([`melon_gui::hud::debug_entries`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct DebugSettings {
+pub(crate) struct DebugSettings {
     pub overlay: bool,
     pub advanced_tooltips: bool,
 }
@@ -35,7 +35,7 @@ const FILE: &str = "debug_settings.json";
 
 /// The debug renderers' mesh.
 #[derive(Default)]
-pub struct DebugView {
+pub(crate) struct DebugView {
     /// The GUI scale, which sizes the 3D crosshair (`guiScale`).
     pub gui_scale: f32,
     mesh: GizmoMesh,
@@ -48,7 +48,7 @@ pub struct DebugView {
 
 impl DebugView {
     /// The settings in `game_dir`, or the defaults; also whether they were saved before.
-    pub fn load(game_dir: &Path) -> (Self, bool) {
+    pub(crate) fn load(game_dir: &Path) -> (Self, bool) {
         let path = game_dir.join(FILE);
         let saved: DebugSettings = melon_base::json_file::load(&path).unwrap_or_default();
         melon_gui::hud::item_slot::set_advanced_tooltips(saved.advanced_tooltips);
@@ -62,7 +62,7 @@ impl DebugView {
     }
 
     /// Writes the settings; `overlay` is whether F3 is shown.
-    pub fn save(&self, overlay: bool) {
+    pub(crate) fn save(&self, overlay: bool) {
         let Some(path) = &self.path else { return };
         let settings = DebugSettings {
             overlay,
@@ -73,7 +73,7 @@ impl DebugView {
         }
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(crate) fn clear(&mut self, renderer: &mut Renderer) {
         self.mesh.release(renderer);
         self.crosshair.release(renderer);
     }

@@ -27,7 +27,7 @@ impl ClientEntity {
     /// `LivingEntity.getScale`: the `scale` attribute, as `sanitizeScale`
     /// keeps it (a dragon's always 1, a shulker's at most 3); 1 for what
     /// isn't living.
-    pub fn entity_scale(&self) -> f32 {
+    pub(crate) fn entity_scale(&self) -> f32 {
         if !self.is_living() {
             return 1.0;
         }
@@ -97,7 +97,7 @@ impl ClientEntity {
     }
 
     /// The box that stops what walks into it (`canBeCollidedWith`).
-    pub fn collider(&self, other_feet: f64) -> Option<Aabb> {
+    pub(crate) fn collider(&self, other_feet: f64) -> Option<Aabb> {
         if self.appearance.health <= 0.0 && self.is_living() {
             return None;
         }
@@ -122,7 +122,7 @@ impl ClientEntity {
     }
 
     /// This entity as something to ride: what its seats depend on.
-    pub fn as_vehicle(&self) -> ride::Vehicle<'_> {
+    pub(crate) fn as_vehicle(&self) -> ride::Vehicle<'_> {
         ride::Vehicle {
             ty: self.ty,
             baby: self.appearance.baby,
@@ -137,12 +137,12 @@ impl ClientEntity {
     }
 
     /// The body turn of a living entity, last tick's and this tick's.
-    pub fn body_turn(&self) -> Option<(f32, f32)> {
+    pub(crate) fn body_turn(&self) -> Option<(f32, f32)> {
         self.is_living().then_some((self.prev_body, self.body))
     }
 
     /// What a projectile's, crystal's or fangs' `setupAnim` reads (vanilla's degrees).
-    pub fn thing_pose(&self, partial: f32) -> mobs::projectile::ThingPose {
+    pub(crate) fn thing_pose(&self, partial: f32) -> mobs::projectile::ThingPose {
         mobs::projectile::ThingPose {
             y_rot: self.yaw_degrees(partial),
             x_rot: self.pitch_degrees(partial),
@@ -166,7 +166,7 @@ impl ClientEntity {
     }
 
     /// A hit vehicle's shake (`state.hurtTime`, `damageTime`, `hurtDir`).
-    pub fn vehicle_shake(&self, partial: f32) -> mobs::vehicle::Shake {
+    pub(crate) fn vehicle_shake(&self, partial: f32) -> mobs::vehicle::Shake {
         let a = &self.appearance;
         mobs::vehicle::Shake {
             hurt: a.vehicle_hurt as f32 - partial,
@@ -186,12 +186,12 @@ impl ClientEntity {
     }
 
     /// `Cat.getLieDownAmount` and the other two, between ticks.
-    pub fn feline_amounts(&self, partial: f32) -> feline::Amounts {
+    pub(crate) fn feline_amounts(&self, partial: f32) -> feline::Amounts {
         feline::Amounts::lerp(self.feline.0, self.feline.1, partial)
     }
 
     /// `AbstractHorse.getEatAnim` and the other two, between ticks.
-    pub fn equine_amounts(&self, partial: f32) -> horse::Amounts {
+    pub(crate) fn equine_amounts(&self, partial: f32) -> horse::Amounts {
         horse::Amounts::lerp(self.equine.0, self.equine.1, partial)
     }
 
@@ -207,22 +207,22 @@ impl ClientEntity {
     }
 
     /// `Fox.getCrouchAmount`.
-    pub fn fox_crouch(&self, partial: f32) -> f32 {
+    pub(crate) fn fox_crouch(&self, partial: f32) -> f32 {
         self.fox_crouch.0 + (self.fox_crouch.1 - self.fox_crouch.0) * partial
     }
 
     /// `PolarBear.getStandingAnimationScale`.
-    pub fn polar_stand(&self, partial: f32) -> f32 {
+    pub(crate) fn polar_stand(&self, partial: f32) -> f32 {
         (self.polar_stand.0 + (self.polar_stand.1 - self.polar_stand.0) * partial) / 6.0
     }
 
     /// How long the armadillo has been in its synced state.
-    pub fn armadillo_ticks(&self) -> u32 {
+    pub(crate) fn armadillo_ticks(&self) -> u32 {
         self.armadillo_ticks
     }
 
     /// `LivingEntity.getTicksUsingItem(partial)`.
-    pub fn ticks_using_item(&self, partial: f32) -> f32 {
+    pub(crate) fn ticks_using_item(&self, partial: f32) -> f32 {
         if self.using_ticks == 0 {
             0.0
         } else {

@@ -16,7 +16,7 @@ const LINE_HEIGHT: f32 = 9.0;
 const TEXT_COLOR: [f32; 4] = [224.0 / 255.0, 224.0 / 255.0, 224.0 / 255.0, 1.0];
 const CURSOR_COLOR: [f32; 4] = [208.0 / 255.0, 208.0 / 255.0, 208.0 / 255.0, 1.0];
 
-pub struct MultiLineEditBox {
+pub(crate) struct MultiLineEditBox {
     chars: Vec<char>,
     /// Character index, `0..=chars.len()`.
     cursor: usize,
@@ -36,7 +36,7 @@ pub struct MultiLineEditBox {
 }
 
 impl MultiLineEditBox {
-    pub fn new(w: f32, h: f32, max_chars: usize, max_lines: Option<usize>) -> Self {
+    pub(crate) fn new(w: f32, h: f32, max_chars: usize, max_lines: Option<usize>) -> Self {
         Self {
             chars: Vec::new(),
             cursor: 0,
@@ -54,19 +54,19 @@ impl MultiLineEditBox {
         }
     }
 
-    pub fn value(&self) -> String {
+    pub(crate) fn value(&self) -> String {
         self.chars.iter().collect()
     }
 
     /// `setValue`: cut to the limits.
-    pub fn set_value(&mut self, value: &str, font: &Font) {
+    pub(crate) fn set_value(&mut self, value: &str, font: &Font) {
         self.chars.clear();
         self.cursor = 0;
         self.insert(value, font);
         self.scroll_to_cursor(font);
     }
 
-    pub fn focused(&self) -> bool {
+    pub(crate) fn focused(&self) -> bool {
         self.focused
     }
 
@@ -111,7 +111,7 @@ impl MultiLineEditBox {
     }
 
     /// One key or typed text; whether the value changed.
-    pub fn handle(&mut self, event: &TextEvent, font: &Font) -> bool {
+    pub(crate) fn handle(&mut self, event: &TextEvent, font: &Font) -> bool {
         self.blink_start = Instant::now();
         let changed = match event {
             TextEvent::Char(c) => self.insert(&c.to_string(), font),
@@ -206,13 +206,13 @@ impl MultiLineEditBox {
     }
 
     /// The wheel over the box.
-    pub fn scroll_by(&mut self, delta: f32) {
+    pub(crate) fn scroll_by(&mut self, delta: f32) {
         self.scroll -= delta * LINE_HEIGHT * 2.0;
         self.clamp_scroll();
     }
 
     /// A click inside the box: the cursor to the character under it.
-    pub fn click(&mut self, x: f32, y: f32, font: &Font) {
+    pub(crate) fn click(&mut self, x: f32, y: f32, font: &Font) {
         let lines = self.lines(font);
         let row = ((y - self.y - PADDING + self.scroll) / LINE_HEIGHT)
             .floor()
@@ -222,7 +222,7 @@ impl MultiLineEditBox {
         self.blink_start = Instant::now();
     }
 
-    pub fn draw_with(&self, ui: &mut Ui) {
+    pub(crate) fn draw_with(&self, ui: &mut Ui) {
         let assets = ui.assets;
         let frame = if self.focused {
             assets.text_field_highlighted

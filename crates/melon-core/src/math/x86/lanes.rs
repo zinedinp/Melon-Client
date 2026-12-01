@@ -5,7 +5,6 @@
 use miraculix::x86::FeatureSet;
 use miraculix::x86::ops::avx::avx::Avx;
 use miraculix::x86::ops::avx512::avx512f::Avx512f;
-use miraculix::x86::ops::sse::sse::Sse;
 use miraculix::x86::ops::sse::sse2::Sse2;
 
 use crate::math::lanes::Lanes;
@@ -16,14 +15,12 @@ const SIGN: f64 = -0.0;
 /// Four lanes on SSE2: doubles in two registers of two.
 #[derive(Clone, Copy)]
 pub struct Sse2Lanes {
-    sse: Sse,
     sse2: Sse2,
 }
 
 impl Sse2Lanes {
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
-            sse: Sse::from_features(features)?,
             sse2: Sse2::from_features(features)?,
         })
     }
@@ -121,36 +118,17 @@ impl Lanes for Sse2Lanes {
         let (low, high) = (s.cvt_f64x2_to_f32x4(v[0]), s.cvt_f64x2_to_f32x4(v[1]));
         [low[0], low[1], high[0], high[1]]
     }
-
-    #[inline(always)]
-    fn fadd(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.add_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fsub(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.sub_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fmul(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.mul_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fneg(self, a: Self::F32) -> Self::F32 {
-        self.sse.xor_f32x4(a, [-0.0; 4])
-    }
 }
 
 /// Four lanes on AVX: the doubles in one 256-bit register.
 #[derive(Clone, Copy)]
 pub struct AvxLanes {
-    sse: Sse,
     avx: Avx,
 }
 
 impl AvxLanes {
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
-            sse: Sse::from_features(features)?,
             avx: Avx::from_features(features)?,
         })
     }
@@ -237,30 +215,12 @@ impl Lanes for AvxLanes {
     fn narrow(self, v: Self::F64) -> Self::F32 {
         self.avx.cvt_f64x4_to_f32x4(v)
     }
-
-    #[inline(always)]
-    fn fadd(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.add_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fsub(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.sub_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fmul(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.sse.mul_f32x4(a, b)
-    }
-    #[inline(always)]
-    fn fneg(self, a: Self::F32) -> Self::F32 {
-        self.sse.xor_f32x4(a, [-0.0; 4])
-    }
 }
 
 /// Eight lanes on AVX-512F: the doubles in one 512-bit register, the
 /// floats in a 256-bit one.
 #[derive(Clone, Copy)]
 pub struct Avx512Lanes {
-    sse: Sse,
     avx: Avx,
     avx512: Avx512f,
 }
@@ -268,7 +228,6 @@ pub struct Avx512Lanes {
 impl Avx512Lanes {
     pub fn new(features: FeatureSet) -> Option<Self> {
         Some(Self {
-            sse: Sse::from_features(features)?,
             avx: Avx::from_features(features)?,
             avx512: Avx512f::from_features(features)?,
         })
@@ -286,10 +245,7 @@ impl Lanes for Avx512Lanes {
     type Half = AvxLanes;
     #[inline(always)]
     fn half(self) -> AvxLanes {
-        AvxLanes {
-            sse: self.sse,
-            avx: self.avx,
-        }
+        AvxLanes { avx: self.avx }
     }
     type F64 = [f64; 8];
     type M64 = [f64; 8];
@@ -363,22 +319,5 @@ impl Lanes for Avx512Lanes {
     #[inline(always)]
     fn narrow(self, v: Self::F64) -> Self::F32 {
         self.avx512.cvt_f64x8_to_f32x8(v)
-    }
-
-    #[inline(always)]
-    fn fadd(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.avx.add_f32x8(a, b)
-    }
-    #[inline(always)]
-    fn fsub(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.avx.sub_f32x8(a, b)
-    }
-    #[inline(always)]
-    fn fmul(self, a: Self::F32, b: Self::F32) -> Self::F32 {
-        self.avx.mul_f32x8(a, b)
-    }
-    #[inline(always)]
-    fn fneg(self, a: Self::F32) -> Self::F32 {
-        self.avx.xor_f32x8(a, [-0.0; 8])
     }
 }

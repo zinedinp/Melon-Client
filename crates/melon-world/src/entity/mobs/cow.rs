@@ -45,7 +45,7 @@ fn base() -> PartDefinition {
     root
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     LayerDefinition::new(base(), 64.0, 64.0)
 }
 
@@ -83,7 +83,7 @@ pub fn cold() -> LayerDefinition {
 }
 
 /// `WarmCowModel`: wide horns.
-pub fn warm() -> LayerDefinition {
+pub(crate) fn warm() -> LayerDefinition {
     let mut root = base();
     root.add_or_replace_child(
         "head",

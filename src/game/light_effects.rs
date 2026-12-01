@@ -20,7 +20,7 @@ const DARKNESS_BLEND: i32 = 22;
 
 /// The state of the light effects between ticks.
 #[derive(Debug)]
-pub struct LightEffects {
+pub(super) struct LightEffects {
     /// `blockLightFlicker` and the random it walks by (vanilla's is unseeded).
     flicker: f32,
     random: JavaRandom,

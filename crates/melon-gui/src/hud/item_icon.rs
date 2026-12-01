@@ -507,7 +507,7 @@ fn gui_light(normal: Vec3, front: bool) -> f32 {
 
 /// What a triangle is painted with: a texture, tinted, maybe with a glint.
 #[derive(Clone, Copy)]
-pub struct Surface<'a> {
+pub(crate) struct Surface<'a> {
     pub texture: &'a RgbaImage,
     pub tint: [u8; 3],
     pub glint: Option<&'a RgbaImage>,
@@ -519,7 +519,7 @@ pub struct Surface<'a> {
 ///
 /// Each barycentric weight is a linear function of the pixel, worked out
 /// once per triangle; pixels are read and written in the buffers directly.
-pub fn draw_triangle(
+pub(crate) fn draw_triangle(
     out: &mut RgbaImage,
     depth: &mut [f32],
     p: [Vec3; 3],

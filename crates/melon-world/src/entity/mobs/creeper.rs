@@ -55,7 +55,7 @@ impl CreeperParts {
 }
 
 /// `CreeperModel.setupAnim`.
-pub fn setup_anim(parts: &CreeperParts, pose: &mut ModelPose, state: &LivingRenderState) {
+pub(crate) fn setup_anim(parts: &CreeperParts, pose: &mut ModelPose, state: &LivingRenderState) {
     look(&mut pose[parts.head].pose, state);
     parts
         .legs
@@ -63,7 +63,7 @@ pub fn setup_anim(parts: &CreeperParts, pose: &mut ModelPose, state: &LivingRend
 }
 
 /// `CreeperRenderer.scale`.
-pub fn swell_scale(swelling: f32) -> Vec3 {
+pub(crate) fn swell_scale(swelling: f32) -> Vec3 {
     let wobble = 1.0 + angle::sin(swelling * 100.0) * swelling * 0.01;
     let g = swelling.clamp(0.0, 1.0).powi(4);
     let s = (1.0 + g * 0.4) * wobble;
@@ -72,7 +72,7 @@ pub fn swell_scale(swelling: f32) -> Vec3 {
 }
 
 /// `CreeperRenderer.getWhiteOverlayProgress`, as how far toward white the creeper flashes.
-pub fn white_flash(swelling: f32) -> f32 {
+pub(crate) fn white_flash(swelling: f32) -> f32 {
     if ((swelling * 10.0) as i32) % 2 == 0 {
         return 0.0;
     }

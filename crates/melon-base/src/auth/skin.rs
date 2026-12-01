@@ -94,11 +94,6 @@ pub struct DownloadedSkin {
     pub slim: bool,
 }
 
-/// The head of the account `uuid` (32 hex digits), as it is on its skin.
-pub fn fetch_head(uuid: &str) -> anyhow::Result<RgbaImage> {
-    fetch_head_from(&source(), uuid)
-}
-
 /// [`fetch_head`] from a given service.
 pub fn fetch_head_from(source: &SkinSource, uuid: &str) -> anyhow::Result<RgbaImage> {
     let skin = fetch_skin_from(source, uuid)?;
@@ -136,7 +131,7 @@ pub fn fetch_skin(uuid: &str) -> anyhow::Result<DownloadedSkin> {
 }
 
 /// [`fetch_skin`] from a given service.
-pub fn fetch_skin_from(source: &SkinSource, uuid: &str) -> anyhow::Result<DownloadedSkin> {
+pub(crate) fn fetch_skin_from(source: &SkinSource, uuid: &str) -> anyhow::Result<DownloadedSkin> {
     let uuid = uuid.replace('-', "");
     let url = format!("{}/session/minecraft/profile/{uuid}", source.session);
     let profile: Profile = http::json("Profile", http::get(&url).call())?;
@@ -279,7 +274,7 @@ fn wildcard(pattern: &str, text: &str) -> bool {
 }
 
 /// `SkinTextureDownloader.processLegacySkin`.
-pub fn process_legacy_skin(image: RgbaImage) -> Option<RgbaImage> {
+pub(crate) fn process_legacy_skin(image: RgbaImage) -> Option<RgbaImage> {
     if image.width() != 64 || !(image.height() == 32 || image.height() == 64) {
         return None;
     }
@@ -348,7 +343,7 @@ fn notch_transparency_hack(image: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1:
 }
 
 /// The face (8,8) of a 64-wide skin with the hat layer (40,8) over it.
-pub fn head_from_skin(skin: &RgbaImage) -> Option<RgbaImage> {
+pub(crate) fn head_from_skin(skin: &RgbaImage) -> Option<RgbaImage> {
     if skin.width() < 64 || skin.height() < 16 {
         return None;
     }

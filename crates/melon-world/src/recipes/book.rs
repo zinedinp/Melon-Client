@@ -411,11 +411,6 @@ impl RecipeBook {
         self.collections.is_empty()
     }
 
-    /// Whether any recipe of the collection is highlighted (new).
-    pub fn highlights(&self, collection: &Collection) -> bool {
-        collection.entries.iter().any(|id| self.will_highlight(*id))
-    }
-
     /// The recipes of `collection` the stock can craft (one without requirements never is).
     pub fn craftable<'a>(&'a self, collection: &'a Collection, stock: &Stock) -> Vec<&'a Entry> {
         collection

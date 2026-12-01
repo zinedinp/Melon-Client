@@ -35,7 +35,7 @@ fn usable_devices() -> Vec<Device> {
 }
 
 /// Prefer `pipewire`/`pulse` (auto-routed desktop stream).
-pub fn pick_output_device() -> Option<Device> {
+pub(crate) fn pick_output_device() -> Option<Device> {
     let devices = usable_devices();
     if let Some(device) = devices
         .iter()
@@ -59,7 +59,7 @@ fn name_of(device: &Device) -> Option<String> {
 }
 
 /// The devices the options offer, by name.
-pub fn output_device_names() -> Vec<String> {
+pub(crate) fn output_device_names() -> Vec<String> {
     let mut names: Vec<String> = usable_devices().iter().filter_map(name_of).collect();
     let mut seen = std::collections::HashSet::new();
     names.retain(|name| seen.insert(name.clone()));
@@ -67,7 +67,7 @@ pub fn output_device_names() -> Vec<String> {
 }
 
 /// The device with this name, if it is still there.
-pub fn find_output_device(name: &str) -> Option<Device> {
+pub(crate) fn find_output_device(name: &str) -> Option<Device> {
     usable_devices()
         .into_iter()
         .find(|d| name_of(d).as_deref() == Some(name))

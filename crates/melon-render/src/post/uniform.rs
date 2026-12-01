@@ -96,12 +96,12 @@ fn int(value: &Value) -> Option<i32> {
 
 /// A std140 block built member by member (`Std140Builder`).
 #[derive(Default)]
-pub struct Std140 {
+pub(crate) struct Std140 {
     bytes: Vec<u8>,
 }
 
 impl Std140 {
-    pub fn push(&mut self, value: &UniformValue) -> &mut Self {
+    pub(crate) fn push(&mut self, value: &UniformValue) -> &mut Self {
         let (align, _) = value.layout();
         self.align(align);
         for word in value.words() {
@@ -110,7 +110,7 @@ impl Std140 {
         self
     }
 
-    pub fn vec2(&mut self, x: f32, y: f32) -> &mut Self {
+    pub(crate) fn vec2(&mut self, x: f32, y: f32) -> &mut Self {
         self.push(&UniformValue::Vec2([x, y]))
     }
 
@@ -121,7 +121,7 @@ impl Std140 {
     }
 
     /// The block's bytes, a multiple of 16 long (never empty).
-    pub fn finish(mut self) -> Vec<u8> {
+    pub(crate) fn finish(mut self) -> Vec<u8> {
         self.align(16);
         if self.bytes.is_empty() {
             self.bytes.resize(16, 0);

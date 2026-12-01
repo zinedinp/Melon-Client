@@ -6,18 +6,18 @@ use crate::block::direction::Direction;
 use crate::mesh::WorldVertex as Vertex;
 
 /// Corners of a quad in the order they are stored, front facing.
-pub const QUAD_CORNERS: [usize; 4] = [0, 1, 2, 3];
+pub(crate) const QUAD_CORNERS: [usize; 4] = [0, 1, 2, 3];
 /// The same corners wound the other way, for a quad seen from behind.
-pub const QUAD_CORNERS_FLIPPED: [usize; 4] = [0, 3, 2, 1];
+pub(crate) const QUAD_CORNERS_FLIPPED: [usize; 4] = [0, 3, 2, 1];
 
 /// `CardinalLighting.DEFAULT`: how bright a face is by where it points.
-pub const SHADE_UP: f32 = 1.0;
-pub const SHADE_DOWN: f32 = 0.5;
-pub const SHADE_NORTH_SOUTH: f32 = 0.8;
-pub const SHADE_EAST_WEST: f32 = 0.6;
+pub(crate) const SHADE_UP: f32 = 1.0;
+pub(crate) const SHADE_DOWN: f32 = 0.5;
+pub(crate) const SHADE_NORTH_SOUTH: f32 = 0.8;
+pub(crate) const SHADE_EAST_WEST: f32 = 0.6;
 
 /// `CardinalLighting.DEFAULT.byFace`.
-pub fn cardinal_shade(direction: Direction) -> f32 {
+pub(crate) fn cardinal_shade(direction: Direction) -> f32 {
     match direction {
         Direction::Down => SHADE_DOWN,
         Direction::Up => SHADE_UP,
@@ -27,7 +27,7 @@ pub fn cardinal_shade(direction: Direction) -> f32 {
 }
 
 /// `FaceBakery.findClosestDirection`.
-pub fn closest_direction(normal: Vec3) -> Option<Direction> {
+pub(crate) fn closest_direction(normal: Vec3) -> Option<Direction> {
     if !normal.is_finite() {
         return None;
     }
@@ -61,7 +61,7 @@ pub fn shaded_face(shade: f32) -> u8 {
 }
 
 /// Marks `vertices` as shaded by `shade` ([`shaded_face`]).
-pub fn mark_shade(vertices: &mut [Vertex], shade: f32) {
+pub(crate) fn mark_shade(vertices: &mut [Vertex], shade: f32) {
     let face = shaded_face(shade);
     for v in vertices {
         v.face = face;
@@ -101,7 +101,7 @@ pub fn push_quad(
 }
 
 /// [`push_quad`] with packed block/sky light on each corner.
-pub fn push_quad_lit(
+pub(crate) fn push_quad_lit(
     out: &mut Vec<Vertex>,
     corners: [([f32; 3], [f32; 2]); 4],
     color: [f32; 3],

@@ -17,7 +17,7 @@ use melon_shaderpack::options::read_values;
 use melon_shaderpack::pack::ShaderPack;
 
 /// The packs' cache: `<home>/cache/cache-GL-VK`.
-pub fn cache_root() -> PathBuf {
+pub(super) fn cache_root() -> PathBuf {
     melon_base::home::dir().join("cache").join("cache-GL-VK")
 }
 
@@ -30,7 +30,7 @@ struct Loading {
 
 /// The pack running, and the one loading.
 #[derive(Default)]
-pub struct ShaderPacks {
+pub(super) struct ShaderPacks {
     /// Its name and compiled form.
     active: Option<(String, Arc<CompiledPack>)>,
     loading: Option<Loading>,
@@ -48,23 +48,23 @@ struct Building {
 
 impl ShaderPacks {
     /// The running pack's name.
-    pub fn active_name(&self) -> Option<&str> {
+    pub(super) fn active_name(&self) -> Option<&str> {
         self.active.as_ref().map(|(name, _)| name.as_str())
     }
 
     /// Whether a pack is compiling or its pipelines are being built.
-    pub fn is_loading(&self) -> bool {
+    pub(super) fn is_loading(&self) -> bool {
         self.loading.is_some() || self.building.is_some()
     }
 
     /// Whether the renderer is building a pack's pipelines.
-    pub fn is_building(&self) -> bool {
+    pub(super) fn is_building(&self) -> bool {
         self.building.is_some()
     }
 
     /// Starts loading `name` from `folder` (`shaderpacks/`); its progress,
     /// for the loading screen. A load already running is dropped.
-    pub fn start(
+    pub(super) fn start(
         &mut self,
         name: &str,
         folder: &Path,
@@ -96,7 +96,7 @@ impl ShaderPacks {
     /// Takes a load the worker finished: the pack it brought, for the
     /// renderer to build ([`Self::built`]); `None` while it runs or when
     /// it failed (the loading screen reads why from the progress).
-    pub fn poll(&mut self) -> Option<Arc<CompiledPack>> {
+    pub(super) fn poll(&mut self) -> Option<Arc<CompiledPack>> {
         let loading = self.loading.as_ref()?;
         let result = match loading.done.try_recv() {
             Ok(result) => result,
@@ -126,7 +126,7 @@ impl ShaderPacks {
 
     /// How far the renderer built the pack's pipelines: on the bar, and
     /// with all of them the pack runs; an error ends the load.
-    pub fn built(&mut self, result: anyhow::Result<PackBuild>) {
+    pub(super) fn built(&mut self, result: anyhow::Result<PackBuild>) {
         let Some(building) = self.building.as_ref() else {
             return;
         };
@@ -163,7 +163,7 @@ impl ShaderPacks {
     }
 
     /// No pack any more.
-    pub fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         self.active = None;
         self.loading = None;
         self.building = None;

@@ -55,7 +55,8 @@ impl Account {
         }
     }
 
-    pub fn is_microsoft(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_microsoft(&self) -> bool {
         matches!(self, Account::Microsoft(_))
     }
 
@@ -129,7 +130,7 @@ pub fn now_secs() -> u64 {
 }
 
 /// A name an offline profile may have: 1 to 16 letters, digits or `_`.
-pub fn valid_offline_name(name: &str) -> bool {
+pub(crate) fn valid_offline_name(name: &str) -> bool {
     (1..=MAX_NAME_LEN).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -289,7 +290,8 @@ impl Accounts {
         &self.accounts
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.accounts.is_empty()
     }
 
@@ -322,7 +324,7 @@ impl Accounts {
     }
 
     /// Saves a Microsoft account's fresh tokens.
-    pub fn store(&mut self, account: Account, add: bool) {
+    pub(crate) fn store(&mut self, account: Account, add: bool) {
         let key = account.key();
         match self.accounts.iter().position(|a| a.key() == key) {
             Some(index) => self.accounts[index] = account,
@@ -335,7 +337,8 @@ impl Accounts {
     }
 
     /// Swaps the account at `index` with its neighbour `by` places away.
-    pub fn move_account(&mut self, index: usize, by: isize) -> bool {
+    #[cfg(test)]
+    pub(crate) fn move_account(&mut self, index: usize, by: isize) -> bool {
         let Some(target) = index.checked_add_signed(by) else {
             return false;
         };

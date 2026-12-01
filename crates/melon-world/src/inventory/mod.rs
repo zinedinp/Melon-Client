@@ -43,9 +43,9 @@ pub fn quick_craft_mask(stage: i8, kind: i8) -> i8 {
 
 pub const SLOT_COUNT: usize = 46;
 pub const RESULT_SLOT: usize = 0;
-pub const CRAFT_SLOTS: std::ops::Range<usize> = 1..5;
+pub(crate) const CRAFT_SLOTS: std::ops::Range<usize> = 1..5;
 pub const ARMOR_SLOTS: std::ops::Range<usize> = 5..9;
-pub const MAIN_SLOTS: std::ops::Range<usize> = 9..36;
+pub(crate) const MAIN_SLOTS: std::ops::Range<usize> = 9..36;
 pub const HOTBAR_SLOTS: std::ops::Range<usize> = 36..45;
 pub const OFFHAND_SLOT: usize = 45;
 /// `AbstractContainerMenu.SLOT_CLICKED_OUTSIDE`.

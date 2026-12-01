@@ -24,27 +24,27 @@ pub enum MoveMode {
 }
 
 /// Elytra constants of `LivingEntity.updateFallFlyingMovement`.
-pub mod glide {
+pub(super) mod glide {
     /// Vertical lift fraction: `g * (-1 + cos(pitch)^2 * 0.75)`.
-    pub const LIFT_FACTOR: f64 = 0.75;
+    pub(crate) const LIFT_FACTOR: f64 = 0.75;
     /// Pitch conversion of vertical speed into forward speed.
-    pub const DIVE_CONVERSION: f64 = 0.1;
+    pub(crate) const DIVE_CONVERSION: f64 = 0.1;
     /// Climb conversion when looking up.
-    pub const CLIMB_CONVERSION: f64 = 0.04;
-    pub const CLIMB_LIFT: f64 = 3.2;
+    pub(crate) const CLIMB_CONVERSION: f64 = 0.04;
+    pub(crate) const CLIMB_LIFT: f64 = 3.2;
     /// How fast velocity turns toward the look direction.
-    pub const STEER: f64 = 0.1;
+    pub(crate) const STEER: f64 = 0.1;
     /// Drag per axis (x, y, z).
-    pub const DRAG: (f64, f64, f64) = (0.99_f32 as f64, 0.98_f32 as f64, 0.99_f32 as f64);
+    pub(crate) const DRAG: (f64, f64, f64) = (0.99_f32 as f64, 0.98_f32 as f64, 0.99_f32 as f64);
 }
 
 /// Riptide, the one impulse source so far.
-pub mod impulse {
+pub(super) mod impulse {
     /// Riptide: `1.5 + 0.75 * (level - 1)` blocks of push; 20 spin ticks.
-    pub fn riptide_strength(level: u32) -> f32 {
+    pub(crate) fn riptide_strength(level: u32) -> f32 {
         1.5 + 0.75 * level.saturating_sub(1) as f32
     }
-    pub const RIPTIDE_SPIN_TICKS: u32 = 20;
+    pub(crate) const RIPTIDE_SPIN_TICKS: u32 = 20;
 }
 
 #[cfg(test)]

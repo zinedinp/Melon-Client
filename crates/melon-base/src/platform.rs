@@ -295,7 +295,7 @@ fn cpuid_name() -> Option<String> {
 mod win_memory {
     #[repr(C)]
     #[derive(Default)]
-    pub struct ProcessMemoryCounters {
+    pub(super) struct ProcessMemoryCounters {
         pub cb: u32,
         pub page_fault_count: u32,
         pub peak_working_set_size: usize,
@@ -316,7 +316,7 @@ mod win_memory {
     }
 
     /// This process's counters.
-    pub fn counters() -> Option<ProcessMemoryCounters> {
+    pub(super) fn counters() -> Option<ProcessMemoryCounters> {
         let mut c = ProcessMemoryCounters {
             cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
             ..Default::default()
@@ -599,7 +599,7 @@ mod win_threads {
     }
 
     /// Names the calling thread, where Windows can.
-    pub fn name_current(name: &str) {
+    pub(super) fn name_current(name: &str) {
         let Some(address) = kernel32_proc(c"SetThreadDescription") else {
             return;
         };
@@ -634,17 +634,17 @@ mod win_threads {
         }
     }
 
-    pub fn current() -> Option<(u64, u64)> {
+    pub(super) fn current() -> Option<(u64, u64)> {
         // SAFETY: `GetCurrentThread` returns a pseudo handle valid in the calling thread.
         times(unsafe { GetCurrentThread() })
     }
 
     /// `THREAD_PRIORITY_BELOW_NORMAL` / `THREAD_PRIORITY_ABOVE_NORMAL`.
-    pub const BELOW_NORMAL: i32 = -1;
-    pub const ABOVE_NORMAL: i32 = 1;
+    pub(super) const BELOW_NORMAL: i32 = -1;
+    pub(super) const ABOVE_NORMAL: i32 = 1;
 
     /// Sets the calling thread's priority; `what` names it in the warning.
-    pub fn set_priority(priority: i32, what: &str) {
+    pub(super) fn set_priority(priority: i32, what: &str) {
         // SAFETY: the current thread's pseudo handle, with a priority from the THREAD_PRIORITY range.
         if unsafe { SetThreadPriority(GetCurrentThread(), priority) } == 0 {
             crate::warn!(
@@ -654,7 +654,7 @@ mod win_threads {
         }
     }
 
-    pub fn all() -> Vec<(String, u64)> {
+    pub(super) fn all() -> Vec<(String, u64)> {
         let mut out = Vec::new();
         // SAFETY: the snapshot handle is closed before returning, and each entry has its `dwSize` set.
         unsafe {

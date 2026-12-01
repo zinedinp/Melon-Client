@@ -27,7 +27,7 @@ impl PartDefinition {
     }
 
     /// `addOrReplaceChild`.
-    pub fn add_or_replace_child(
+    pub(crate) fn add_or_replace_child(
         &mut self,
         name: &'static str,
         cubes: Vec<Cube>,
@@ -54,7 +54,7 @@ impl PartDefinition {
     }
 
     /// Keeps the boxes of the parts named in `keep` (and, if `children`, of their children).
-    pub fn retain_cubes(&mut self, keep: &[&str], children: bool) {
+    pub(crate) fn retain_cubes(&mut self, keep: &[&str], children: bool) {
         if keep.contains(&self.name) {
             if !children {
                 for child in &mut self.children {
@@ -70,7 +70,7 @@ impl PartDefinition {
     }
 
     /// `retainExactParts`: only the parts named in `keep` keep their boxes.
-    pub fn retain_exact_cubes(&mut self, keep: &[&str]) {
+    pub(crate) fn retain_exact_cubes(&mut self, keep: &[&str]) {
         if !keep.contains(&self.name) {
             self.cubes.clear();
         }
@@ -80,7 +80,7 @@ impl PartDefinition {
     }
 
     /// `clearRecursively`: no boxes here or below.
-    pub fn clear_cubes(&mut self) {
+    pub(crate) fn clear_cubes(&mut self) {
         self.cubes.clear();
         for child in &mut self.children {
             child.clear_cubes();
@@ -88,7 +88,7 @@ impl PartDefinition {
     }
 
     /// `getChild`.
-    pub fn child_mut(&mut self, name: &str) -> &mut PartDefinition {
+    pub(crate) fn child_mut(&mut self, name: &str) -> &mut PartDefinition {
         self.children
             .iter_mut()
             .find(|c| c.name == name)
@@ -185,7 +185,7 @@ impl ModelPose {
     }
 
     /// Two different parts at once, for animations that move a pair.
-    pub fn get_two_mut(&mut self, a: PartId, b: PartId) -> [&mut PartState; 2] {
+    pub(crate) fn get_two_mut(&mut self, a: PartId, b: PartId) -> [&mut PartState; 2] {
         self.parts
             .get_disjoint_mut([a.0, b.0])
             .expect("two different parts")
@@ -276,13 +276,8 @@ impl Model {
         self.nodes[part.0].initial
     }
 
-    /// `ModelPart.resetPose` for one part.
-    pub fn reset_part(&self, pose: &mut ModelPose, part: PartId) {
-        pose.parts[part.0].pose = self.nodes[part.0].initial;
-    }
-
     /// Whether `part` is `ancestor` or below it.
-    pub fn is_within(&self, part: PartId, ancestor: PartId) -> bool {
+    pub(crate) fn is_within(&self, part: PartId, ancestor: PartId) -> bool {
         let mut at = Some(part.0);
         while let Some(index) = at {
             if index == ancestor.0 {
@@ -408,7 +403,7 @@ impl Model {
     }
 
     /// The matrix `part`'s own pose is applied in.
-    pub fn parent_transform(&self, pose: &ModelPose, part: PartId, root: Mat4) -> Mat4 {
+    pub(crate) fn parent_transform(&self, pose: &ModelPose, part: PartId, root: Mat4) -> Mat4 {
         match self.nodes[part.0].parent {
             Some(parent) => self.part_transform(pose, PartId(parent), root),
             None => root,
@@ -436,7 +431,7 @@ impl Model {
     }
 
     /// `part`'s own boxes as vertices in its space (blocks, Y down).
-    pub fn part_vertices(&self, part: PartId) -> Vec<Vertex> {
+    pub(crate) fn part_vertices(&self, part: PartId) -> Vec<Vertex> {
         self.part_vertices_sided(part, false)
     }
 

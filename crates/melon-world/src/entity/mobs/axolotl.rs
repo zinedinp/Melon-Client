@@ -34,16 +34,16 @@ pub fn texture(variant: i32, baby: bool) -> &'static str {
 }
 
 /// The baby's animation slots (`PoseInput::anim`).
-pub const SWIM: usize = 0;
-pub const WALK: usize = 1;
-pub const IDLE_FLOOR: usize = 2;
-pub const IDLE_UNDERWATER_FLOOR: usize = 3;
-pub const IDLE_UNDERWATER: usize = 4;
-pub const PLAY_DEAD: usize = 5;
-pub const BABY_SLOTS: usize = 6;
+pub(crate) const SWIM: usize = 0;
+pub(crate) const WALK: usize = 1;
+pub(crate) const IDLE_FLOOR: usize = 2;
+pub(crate) const IDLE_UNDERWATER_FLOOR: usize = 3;
+pub(crate) const IDLE_UNDERWATER: usize = 4;
+pub(crate) const PLAY_DEAD: usize = 5;
+pub(crate) const BABY_SLOTS: usize = 6;
 
 /// The baby's animations and the clock slot of each.
-pub static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
+pub(crate) static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&baby_anim::BABY_AXOLOTL_SWIM, SWIM),
     (&baby_anim::WALK_FLOOR_UNDERWATER, WALK),
     (&baby_anim::BABY_AXOLOTL_IDLE_FLOOR, IDLE_FLOOR),
@@ -51,13 +51,13 @@ pub static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 6] = [
     (&baby_anim::IDLE_UNDERWATER, IDLE_UNDERWATER),
     (&baby_anim::BABY_AXOLOTL_PLAY_DEAD, PLAY_DEAD),
 ];
-pub static WALK_FLOOR: &AnimationDefinition = &baby_anim::AXOLOTL_WALK_FLOOR;
+pub(crate) static WALK_FLOOR: &AnimationDefinition = &baby_anim::AXOLOTL_WALK_FLOOR;
 
 fn cube(uv: (f32, f32), origin: (f32, f32, f32), size: (f32, f32, f32)) -> Vec<Cube> {
     vec![Cube::new(uv, origin, size).grown(0.001)]
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut r = PartDefinition::root();
     let body = r.add_or_replace_child(
         "body",
@@ -181,7 +181,7 @@ pub fn baby() -> LayerDefinition {
 
 /// `BinaryAnimator(10, IN_OUT_SINE)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Eased {
+pub(crate) struct Eased {
     ticks: i32,
     old: i32,
 }
@@ -189,7 +189,7 @@ pub struct Eased {
 impl Eased {
     const LENGTH: i32 = 10;
 
-    pub fn tick(&mut self, active: bool) {
+    pub(crate) fn tick(&mut self, active: bool) {
         self.old = self.ticks;
         if active {
             if self.ticks < Self::LENGTH {
@@ -200,7 +200,7 @@ impl Eased {
         }
     }
 
-    pub fn factor(&self, partial: f32) -> f32 {
+    pub(crate) fn factor(&self, partial: f32) -> f32 {
         let linear =
             (self.old as f32 + (self.ticks - self.old) as f32 * partial) / Self::LENGTH as f32;
         -(angle::cos(PI * linear) - 1.0) / 2.0
@@ -217,7 +217,7 @@ pub struct Factors {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Animators {
+pub(crate) struct Animators {
     pub playing_dead: Eased,
     pub in_water: Eased,
     pub on_ground: Eased,
@@ -225,7 +225,7 @@ pub struct Animators {
 }
 
 impl Animators {
-    pub fn factors(&self, partial: f32) -> Factors {
+    pub(crate) fn factors(&self, partial: f32) -> Factors {
         Factors {
             playing_dead: self.playing_dead.factor(partial),
             in_water: self.in_water.factor(partial),
@@ -267,7 +267,12 @@ impl AxolotlParts {
 }
 
 /// `AdultAxolotlModel.setupAnim`.
-pub fn setup_anim(p: &AxolotlParts, pose: &mut ModelPose, state: &LivingRenderState, f: Factors) {
+pub(crate) fn setup_anim(
+    p: &AxolotlParts,
+    pose: &mut ModelPose,
+    state: &LivingRenderState,
+    f: Factors,
+) {
     let age = state.age_in_ticks;
     let not_moving = 1.0 - f.moving;
     let mirrored = 1.0 - f.on_ground.min(f.moving);

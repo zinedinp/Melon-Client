@@ -9,15 +9,15 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 
 /// `EntityEvent.RABBIT_JUMP_ANIMATION`.
-pub const EVENT_JUMP: u8 = 1;
+pub(crate) const EVENT_JUMP: u8 = 1;
 
 /// The animation state slots (`PoseInput::anim`).
-pub const HOP: usize = 0;
-pub const IDLE: usize = 1;
+pub(crate) const HOP: usize = 0;
+pub(crate) const IDLE: usize = 1;
 
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 2] =
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 2] =
     [(&rabbit::HOP, HOP), (&rabbit::IDLE_HEAD_TILT, IDLE)];
-pub static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 2] = [
+pub(crate) static BABY_ANIMATIONS: [(&AnimationDefinition, usize); 2] = [
     (&baby_rabbit::HOP, HOP),
     (&baby_rabbit::IDLE_HEAD_TILT, IDLE),
 ];
@@ -34,7 +34,7 @@ const VARIANTS: [(i32, &str); 7] = [
 ];
 
 /// A stand-in for the coat of a rabbit named `Toast`, which no variant id has.
-pub const TOAST: i32 = -1;
+pub(crate) const TOAST: i32 = -1;
 
 /// The texture of a rabbit of this variant (unknown ids are brown).
 pub fn texture(variant: i32, baby: bool) -> &'static str {
@@ -70,7 +70,7 @@ pub fn texture(variant: i32, baby: bool) -> &'static str {
     if baby { BABY[index] } else { ADULT[index] }
 }
 
-pub fn adult() -> LayerDefinition {
+pub(crate) fn adult() -> LayerDefinition {
     let mut root = PartDefinition::root();
     let body = root.add_or_replace_child(
         "body",
@@ -263,7 +263,7 @@ impl RabbitParts {
 }
 
 /// `RabbitModel.setupAnim` before the animations.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &RabbitParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,
@@ -278,7 +278,7 @@ pub fn setup_anim(
 
 /// `Rabbit`'s client-side timers.
 #[derive(Clone, Copy, Debug)]
-pub struct RabbitClock {
+pub(crate) struct RabbitClock {
     jump_ticks: i32,
     jump_duration: i32,
     idle_timeout: i32,
@@ -288,7 +288,7 @@ pub struct RabbitClock {
 
 impl RabbitClock {
     /// `Rabbit.idleAnimationTimeout`'s start, from the entity's id.
-    pub fn new(seed: i32) -> Self {
+    pub(crate) fn new(seed: i32) -> Self {
         let mut clock = Self {
             jump_ticks: 0,
             jump_duration: 0,
@@ -308,13 +308,13 @@ impl RabbitClock {
     }
 
     /// `handleEntityEvent(1)`.
-    pub fn jump(&mut self) {
+    pub(crate) fn jump(&mut self) {
         self.jump_duration = 15;
         self.jump_ticks = 0;
     }
 
     /// One tick.
-    pub fn tick(&mut self, anim: &mut [AnimationState], tick_count: i32, leashed: bool) {
+    pub(crate) fn tick(&mut self, anim: &mut [AnimationState], tick_count: i32, leashed: bool) {
         if self.idle_timeout <= 0 && !leashed {
             self.idle_timeout = self.next_timeout();
             anim[IDLE].start(tick_count);

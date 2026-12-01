@@ -77,10 +77,6 @@ impl Features {
         self.plan.has(Cap::PipelineStatistics)
     }
 
-    pub fn latest_ready(&self) -> bool {
-        self.plan.has(Cap::FifoLatestReady)
-    }
-
     /// The heaps and types, with the budget when the device offers
     /// `VK_EXT_memory_budget`.
     pub fn memory(&self) -> Option<&Memory> {

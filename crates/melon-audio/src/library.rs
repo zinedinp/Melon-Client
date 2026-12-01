@@ -28,7 +28,7 @@ pub struct Sound {
 }
 
 /// `Sound.DEFAULT_ATTENUATION_DISTANCE`.
-pub const DEFAULT_ATTENUATION: f32 = 16.0;
+pub(crate) const DEFAULT_ATTENUATION: f32 = 16.0;
 
 #[derive(Debug)]
 enum Kind {
@@ -46,7 +46,7 @@ struct Entry {
 }
 
 #[derive(Debug, Default)]
-pub struct SoundEvents {
+pub(crate) struct SoundEvents {
     events: HashMap<Box<str>, Vec<Entry>>,
     /// `WeighedSoundEvents.getSubtitle`: the translation key of each event
     /// that has one.
@@ -64,14 +64,15 @@ fn number(value: &Value, key: &str, default: f64) -> f32 {
 
 impl SoundEvents {
     /// Reads `sounds.json`.
-    pub fn parse(json: &str) -> Option<Self> {
+    #[cfg(test)]
+    pub(crate) fn parse(json: &str) -> Option<Self> {
         let mut events = Self::default();
         events.merge("minecraft", json.as_bytes())?;
         Some(events)
     }
 
     /// Adds one `sounds.json` of `namespace` on top, as vanilla's `SoundManager` merges them.
-    pub fn merge(&mut self, namespace: &str, json: &[u8]) -> Option<()> {
+    pub(crate) fn merge(&mut self, namespace: &str, json: &[u8]) -> Option<()> {
         let root: Value =
             serde_json::from_slice(melon_assets::assets::packs::meta::strip_bom(json)).ok()?;
         for (name, event) in root.as_object()? {
@@ -98,7 +99,7 @@ impl SoundEvents {
     }
 
     /// Just the button click.
-    pub fn builtin() -> Self {
+    pub(crate) fn builtin() -> Self {
         let click = Entry {
             kind: Kind::Sound(Sound {
                 name: CLICK_FILE.into(),
@@ -119,7 +120,7 @@ impl SoundEvents {
     }
 
     /// Every namespace's `sounds.json`, vanilla's and each resource pack's, merged.
-    pub fn load(assets_root: &Path) -> Self {
+    pub(crate) fn load(assets_root: &Path) -> Self {
         let mut events = Self::default();
         for namespace in melon_assets::assets::namespaces(assets_root) {
             for json in melon_assets::assets::resource_stack(assets_root, &namespace, "sounds.json")
@@ -139,16 +140,13 @@ impl SoundEvents {
         }
     }
 
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.events.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.events.is_empty()
-    }
-
     /// The files to decode as the sounds load (`SoundEngine.requestPreload`).
-    pub fn preloads(&self) -> impl Iterator<Item = &Sound> {
+    pub(crate) fn preloads(&self) -> impl Iterator<Item = &Sound> {
         self.events
             .values()
             .flatten()
@@ -159,12 +157,12 @@ impl SoundEvents {
     }
 
     /// The subtitle's translation key of `event`, if it has one.
-    pub fn subtitle(&self, event: &str) -> Option<&Arc<str>> {
+    pub(crate) fn subtitle(&self, event: &str) -> Option<&Arc<str>> {
         self.subtitles.get(plain(event))
     }
 
     /// The sound `event` plays this time.
-    pub fn pick(&self, event: &str, roll: f32) -> Option<Sound> {
+    pub(crate) fn pick(&self, event: &str, roll: f32) -> Option<Sound> {
         if melon_core::probe::enabled() && !self.events.contains_key(plain(event)) {
             melon_core::probe::count("sound.unknown", event);
         }

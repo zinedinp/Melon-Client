@@ -18,7 +18,7 @@ fn fiddle(rval: i64) -> f64 {
 }
 
 /// The jitter of quart corner `(x, y, z)`.
-pub fn corner_fiddle(seed: i64, [x, y, z]: [i32; 3]) -> [f64; 3] {
+pub(crate) fn corner_fiddle(seed: i64, [x, y, z]: [i32; 3]) -> [f64; 3] {
     let mut rval = seed;
     for v in [x, y, z, x, y, z] {
         rval = lcg(rval, i64::from(v));
@@ -37,7 +37,12 @@ pub fn cell(seed: i64, x: i32, y: i32, z: i32) -> [i32; 3] {
 
 /// [`cell`] with the corners' fiddles from `fiddles`.
 #[inline]
-pub fn cell_with(x: i32, y: i32, z: i32, fiddles: impl FnMut([i32; 3]) -> [f64; 3]) -> [i32; 3] {
+pub(crate) fn cell_with(
+    x: i32,
+    y: i32,
+    z: i32,
+    fiddles: impl FnMut([i32; 3]) -> [f64; 3],
+) -> [i32; 3] {
     corner(parent(x, y, z), nearest_corner(x, y, z, fiddles))
 }
 
@@ -59,7 +64,7 @@ pub fn corner(parent: [i32; 3], i: usize) -> [i32; 3] {
 
 /// Which of the eight corners of [`parent`] block `(x, y, z)` takes its biome from.
 #[inline]
-pub fn nearest_corner(
+pub(crate) fn nearest_corner(
     x: i32,
     y: i32,
     z: i32,

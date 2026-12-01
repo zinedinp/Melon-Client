@@ -401,7 +401,7 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             let size = life as f32 * 0.001;
             p.width = size;
             p.height = size;
-            p.look.uv = ctx.sprites.from_age(p.kind, life % 4, 4);
+            p.look.uv = ctx.sprites.at_age(p.kind, life % 4, 4);
         }
         Behavior::Leaf(leaf) => falling_leaf(p, ctx, leaf),
         Behavior::Shriek { delay } => {
@@ -469,7 +469,7 @@ fn srgb_lerp(t: f32, from: u32, to: u32) -> [f32; 4] {
 }
 
 /// Whether `cell` holds a water source (`isSourceOfType(WATER)`).
-pub fn water_source(ctx: &TickCtx, cell: glam::IVec3) -> bool {
+pub(crate) fn water_source(ctx: &TickCtx, cell: glam::IVec3) -> bool {
     let state = physics::block_at(ctx.level, cell.x, cell.y, cell.z);
     crate::fluid::fluid_of(state)
         .is_some_and(|f| f.kind == FluidKind::Water && f.amount == 8 && !f.falling)
@@ -586,7 +586,7 @@ fn water_drop(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
 }
 
 /// The top of the block's collision shape or fluid in `cell` under `pos`.
-pub fn surface_at(ctx: &TickCtx, cell: glam::IVec3, pos: DVec3) -> f64 {
+pub(crate) fn surface_at(ctx: &TickCtx, cell: glam::IVec3, pos: DVec3) -> f64 {
     let shape = physics::block_shapes(ctx.level, (cell.x, cell.y, cell.z))
         .filter(|b| b.min.x <= pos.x && pos.x <= b.max.x && b.min.z <= pos.z && pos.z <= b.max.z)
         .map(|b| b.max.y - f64::from(cell.y))

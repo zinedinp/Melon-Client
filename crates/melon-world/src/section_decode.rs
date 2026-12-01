@@ -25,7 +25,7 @@ pub fn decode(bits: u8, words: &[u64], palette: &[u16], out: &mut [u16; BLOCKS_P
 }
 
 /// [`decode`] on `tier`, for the tests and benchmarks to try each.
-pub fn decode_on(
+pub(crate) fn decode_on(
     tier: ByteTier,
     bits: u8,
     words: &[u64],
@@ -65,7 +65,7 @@ pub fn flag_rows(bits: u8, words: &[u64], flags: &[u8; 256], len: usize, out: &m
 }
 
 /// [`flag_rows`] on `tier`.
-pub fn flag_rows_on(
+pub(crate) fn flag_rows_on(
     tier: ByteTier,
     bits: u8,
     words: &[u64],
@@ -121,7 +121,7 @@ fn as_bytes(words: &[u64]) -> &[u8] {
 /// The palette indices of `row`'s 16 blocks along x. A row is `16 * bits`
 /// bits, never across two words.
 #[inline]
-pub fn row_indices(bits: u8, words: &[u64], row: usize) -> [u8; 16] {
+pub(crate) fn row_indices(bits: u8, words: &[u64], row: usize) -> [u8; 16] {
     match bits {
         1 => row_in_word::<1>(words, row),
         2 => row_in_word::<2>(words, row),

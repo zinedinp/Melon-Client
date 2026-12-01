@@ -8,14 +8,14 @@ use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, Pa
 use crate::model_part::{Cube, Pose};
 
 /// `Bat.FLAG_RESTING`.
-pub const FLAG_RESTING: u8 = 1;
+pub(crate) const FLAG_RESTING: u8 = 1;
 
 /// The animation states a bat uses, by slot (`PoseInput::anim`).
-pub const FLY: usize = 0;
-pub const REST: usize = 1;
+pub(crate) const FLY: usize = 0;
+pub(crate) const REST: usize = 1;
 
 /// Its animations and which state clock drives each.
-pub static ANIMATIONS: [(&AnimationDefinition, usize); 2] =
+pub(crate) static ANIMATIONS: [(&AnimationDefinition, usize); 2] =
     [(&BAT_FLYING, FLY), (&BAT_RESTING, REST)];
 
 pub fn layer() -> LayerDefinition {
@@ -82,7 +82,7 @@ impl BatParts {
 }
 
 /// `BatModel.setupAnim` before the animations.
-pub fn setup_anim(
+pub(crate) fn setup_anim(
     parts: &BatParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,

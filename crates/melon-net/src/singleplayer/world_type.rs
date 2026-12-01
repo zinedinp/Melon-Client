@@ -16,7 +16,7 @@ pub enum WorldType {
 
 impl WorldType {
     /// `WorldPresetTags.NORMAL`.
-    pub const NORMAL: [WorldType; 5] = [
+    pub(crate) const NORMAL: [WorldType; 5] = [
         WorldType::Default,
         WorldType::Superflat,
         WorldType::LargeBiomes,
@@ -24,7 +24,7 @@ impl WorldType {
         WorldType::SingleBiome,
     ];
     /// `WorldPresetTags.EXTENDED`: the normal ones and Debug Mode.
-    pub const EXTENDED: [WorldType; 6] = [
+    pub(crate) const EXTENDED: [WorldType; 6] = [
         WorldType::Default,
         WorldType::Superflat,
         WorldType::LargeBiomes,
@@ -65,7 +65,7 @@ impl WorldType {
     }
 
     /// `PresetEditor.EDITORS`: the types Customize opens something for.
-    pub fn has_editor(self) -> bool {
+    pub(crate) fn has_editor(self) -> bool {
         matches!(self, WorldType::Superflat | WorldType::SingleBiome)
     }
 

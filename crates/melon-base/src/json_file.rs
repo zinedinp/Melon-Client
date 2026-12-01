@@ -17,7 +17,7 @@ pub fn save<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()
 }
 
 /// Like [`save`], for a file only its owner may read.
-pub fn save_private<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+pub(crate) fn save_private<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
     replace(path, &serde_json::to_string_pretty(value)?, true)
 }
 

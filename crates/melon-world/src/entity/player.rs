@@ -68,7 +68,7 @@ pub fn default_skin_texture(index: usize) -> String {
 }
 
 /// `PlayerModel.createMesh(CubeDeformation.NONE, slim)` as a 64x64 layer.
-pub fn create_layer(model: PlayerModelType) -> LayerDefinition {
+pub(crate) fn create_layer(model: PlayerModelType) -> LayerDefinition {
     let mut root = humanoid::create_mesh(0.0, 0.0);
     let overlay = OVERLAY_SCALE;
     let arm_width = match model {
@@ -207,7 +207,7 @@ impl Default for ShownParts {
 }
 
 impl ShownParts {
-    pub fn from_mask(mask: u8) -> Self {
+    pub(crate) fn from_mask(mask: u8) -> Self {
         Self(mask & 0x7f)
     }
 

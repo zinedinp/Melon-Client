@@ -34,7 +34,7 @@ impl Aabb {
     }
 
     /// `AABB.expandTowards`: grown in the direction of `delta` only.
-    pub fn expand_towards(self, delta: DVec3) -> Self {
+    pub(crate) fn expand_towards(self, delta: DVec3) -> Self {
         let mut out = self;
         for axis in 0..3 {
             if delta[axis] < 0.0 {
@@ -122,7 +122,7 @@ pub fn block_boxes(level: &Level, region: &Aabb) -> Vec<Aabb> {
 }
 
 /// [`block_boxes`] into a buffer that is emptied first, so a caller can reuse it.
-pub fn block_boxes_into(level: &Level, region: &Aabb, out: &mut Vec<Aabb>) {
+pub(crate) fn block_boxes_into(level: &Level, region: &Aabb, out: &mut Vec<Aabb>) {
     out.clear();
     out.extend(
         cells(region, EPSILON, 1)
@@ -146,7 +146,7 @@ pub struct Support {
 }
 
 /// `Entity.checkSupportingBlock`.
-pub fn update_support(
+pub(crate) fn update_support(
     level: &Level,
     aabb: &Aabb,
     position: DVec3,
@@ -176,7 +176,7 @@ pub fn update_support(
 }
 
 /// `CollisionGetter.findSupportingBlock`.
-pub fn find_supporting_block(
+pub(crate) fn find_supporting_block(
     level: &Level,
     region: &Aabb,
     position: DVec3,
@@ -205,7 +205,7 @@ pub fn find_supporting_block(
 }
 
 /// `Level.collidesWithSuffocatingBlock`: a suffocating block (`isSuffocating`)
-pub fn collides_with_suffocating(level: &Level, region: &Aabb) -> bool {
+pub(crate) fn collides_with_suffocating(level: &Level, region: &Aabb) -> bool {
     cells(region, EPSILON, 0).any(|cell| {
         let id = block_at(level, cell.0, cell.1, cell.2);
         BlockStateId::new(id).is_some_and(|state| {
@@ -217,7 +217,7 @@ pub fn collides_with_suffocating(level: &Level, region: &Aabb) -> bool {
 }
 
 /// No block box overlaps `region` (`Level.noCollision`).
-pub fn no_collision(level: &Level, region: &Aabb) -> bool {
+pub(crate) fn no_collision(level: &Level, region: &Aabb) -> bool {
     !cells(region, EPSILON, 1)
         .flat_map(|cell| block_shapes(level, cell))
         .any(|aabb| aabb.intersects(region))
@@ -247,7 +247,7 @@ fn collide_with_boxes(boxes: &[Aabb], mover: Aabb, mut delta: DVec3) -> DVec3 {
 }
 
 /// `Entity.collide`.
-pub fn collide(
+pub(crate) fn collide(
     level: &Level,
     colliders: &[Aabb],
     mover: Aabb,
@@ -311,7 +311,7 @@ pub fn collide(
 }
 
 /// `Player.canFallAtLeast`.
-pub fn can_fall_at_least(
+pub(crate) fn can_fall_at_least(
     level: &Level,
     colliders: &[Aabb],
     mover: Aabb,
@@ -334,7 +334,7 @@ pub fn can_fall_at_least(
 }
 
 /// `Player.maybeBackOffFromEdge`.
-pub fn back_off_from_edge(
+pub(crate) fn back_off_from_edge(
     level: &Level,
     colliders: &[Aabb],
     mover: Aabb,
@@ -376,7 +376,7 @@ pub fn back_off_from_edge(
 }
 
 /// Whether any block overlapping `region` holds a fluid, and which.
-pub fn touches_fluid(level: &Level, region: &Aabb) -> Option<FluidKind> {
+pub(crate) fn touches_fluid(level: &Level, region: &Aabb) -> Option<FluidKind> {
     let mut found = None;
     for (x, y, z) in cells(region, -EPSILON, 0) {
         match fluid_at(level, x, y, z) {
@@ -435,7 +435,11 @@ fn solid_face(level: &Level, (x, y, z): (i32, i32, i32), kind: FluidKind, up: bo
 }
 
 /// `FlowingFluid.getFlow`.
-pub fn fluid_flow(level: &Level, (x, y, z): (i32, i32, i32), fluid: fluid::FluidState) -> DVec3 {
+pub(crate) fn fluid_flow(
+    level: &Level,
+    (x, y, z): (i32, i32, i32),
+    fluid: fluid::FluidState,
+) -> DVec3 {
     const SIDES: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     let own = f64::from(fluid.own_height());
     let affects = |f: Option<fluid::FluidState>| f.is_none_or(|f| f.kind == fluid.kind);
@@ -484,7 +488,7 @@ pub fn fluid_flow(level: &Level, (x, y, z): (i32, i32, i32), fluid: fluid::Fluid
 
 /// What `EntityFluidInteraction` gathers of one fluid around an entity.
 #[derive(Clone, Copy, Default, Debug)]
-pub struct FluidCurrent {
+pub(crate) struct FluidCurrent {
     /// How far the fluid reaches above the entity's feet.
     pub height: f64,
     /// The flows of its cells, summed (scaled while the fluid is shallow).
@@ -493,7 +497,12 @@ pub struct FluidCurrent {
 }
 
 /// `EntityFluidInteraction.update` for one fluid.
-pub fn fluid_current(level: &Level, region: &Aabb, feet_y: f64, kind: FluidKind) -> FluidCurrent {
+pub(crate) fn fluid_current(
+    level: &Level,
+    region: &Aabb,
+    feet_y: f64,
+    kind: FluidKind,
+) -> FluidCurrent {
     let mut current = FluidCurrent::default();
     for cell in cells(region, -EPSILON, 0) {
         let Some(fluid) =
@@ -516,7 +525,7 @@ pub fn fluid_current(level: &Level, region: &Aabb, feet_y: f64, kind: FluidKind)
     current
 }
 
-pub fn fluid_at(level: &Level, x: i32, y: i32, z: i32) -> Option<FluidKind> {
+pub(crate) fn fluid_at(level: &Level, x: i32, y: i32, z: i32) -> Option<FluidKind> {
     fluid::fluid_of(block_at(level, x, y, z)).map(|fluid| fluid.kind)
 }
 

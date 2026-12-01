@@ -11,7 +11,7 @@ use melon_world::mesh::WorldVertex;
 use melon_world::shadow;
 
 /// The local player's key among the casters (entity ids are the others).
-pub const OWN: i32 = i32::MIN;
+pub(super) const OWN: i32 = i32::MIN;
 
 struct Shadow {
     mesh: Option<MeshId>,
@@ -24,7 +24,7 @@ struct Shadow {
 }
 
 #[derive(Default)]
-pub struct ShadowMeshes {
+pub(super) struct ShadowMeshes {
     by_caster: FxHashMap<i32, Shadow>,
     /// The "Entity Shadows" option is off.
     off: bool,
@@ -33,7 +33,7 @@ pub struct ShadowMeshes {
 /// What the frame's shadows share: the ground they fall on, its light, the
 /// texture and the camera.
 #[derive(Clone, Copy)]
-pub struct ShadowScene<'a> {
+pub(super) struct ShadowScene<'a> {
     pub level: &'a Level,
     pub light: shadow::ShadowLight,
     pub texture: TextureId,
@@ -43,7 +43,7 @@ pub struct ShadowScene<'a> {
 impl ShadowMeshes {
     /// The shadow of `caster` standing at `feet`, `radius` blocks wide,
     /// `strength` as dark as a full one (`getShadowStrength`).
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         renderer: &mut Renderer,
         scene: ShadowScene<'_>,
@@ -113,12 +113,12 @@ impl ShadowMeshes {
 
     /// The "Entity Shadows" option; with it off the next
     /// [`Self::end_frame`] frees every shadow.
-    pub fn set_shown(&mut self, on: bool) {
+    pub(super) fn set_shown(&mut self, on: bool) {
         self.off = !on;
     }
 
     /// Frees the shadows of casters not drawn since the last call.
-    pub fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
         self.by_caster.retain(|_, shadow| {
             let keep = std::mem::take(&mut shadow.seen);
             if !keep && let Some(mesh) = shadow.mesh.take() {
@@ -128,7 +128,7 @@ impl ShadowMeshes {
         });
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
         for shadow in self.by_caster.drain().map(|(_, s)| s) {
             if let Some(mesh) = shadow.mesh {
                 renderer.free_mesh(mesh);

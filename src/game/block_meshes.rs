@@ -24,7 +24,7 @@ fn tint_kind(models: &BlockModels, state: u16) -> TintKind {
 }
 
 /// The vertices of block `state` as an entity mesh.
-pub fn vertices(models: &BlockModels, state: u16, rgb: [u8; 3]) -> Vec<WorldVertex> {
+pub(super) fn vertices(models: &BlockModels, state: u16, rgb: [u8; 3]) -> Vec<WorldVertex> {
     let mut out = Vec::new();
     models.quads_at(state, [0, 0, 0], |quads| {
         for quad in quads {

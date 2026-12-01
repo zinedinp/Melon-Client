@@ -79,6 +79,10 @@ windows-sys = "0.61.2"
 winit = "0.30.13"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
+[workspace.lints.rust]
+# `pub` only where another crate can reach it; `pub(crate)` inside.
+unreachable_pub = "warn"
+
 [workspace.lints.clippy]
 # Every `unsafe {}` says why it holds.
 undocumented_unsafe_blocks = "warn"
@@ -119,6 +123,10 @@ numerobis.workspace = true
 keinbonus.workspace = true
 exr = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
+
+[dev-dependencies]
+melon-core = { path = "crates/melon-core", features = ["test-support"] }
+melon-world = { path = "crates/melon-world", features = ["test-support"] }
 
 [features]
 default = ["hdr"]

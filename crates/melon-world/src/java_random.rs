@@ -21,7 +21,7 @@ impl JavaRandom {
         rng
     }
 
-    pub fn set_seed(&mut self, seed: i64) {
+    pub(crate) fn set_seed(&mut self, seed: i64) {
         self.seed = (seed as u64 ^ MULTIPLIER) & MASK;
         self.next_gaussian = None;
     }
@@ -53,7 +53,8 @@ impl JavaRandom {
     }
 
     /// `Random.nextInt()`: all 32 bits.
-    pub fn next_i32(&mut self) -> i32 {
+    #[cfg(test)]
+    pub(crate) fn next_i32(&mut self) -> i32 {
         self.next(32)
     }
 
@@ -64,7 +65,7 @@ impl JavaRandom {
         (upper << 32).wrapping_add(lower)
     }
 
-    pub fn next_boolean(&mut self) -> bool {
+    pub(crate) fn next_boolean(&mut self) -> bool {
         self.next(1) != 0
     }
 
@@ -72,14 +73,14 @@ impl JavaRandom {
         self.next(24) as f32 / ((1 << 24) as f32)
     }
 
-    pub fn next_double(&mut self) -> f64 {
+    pub(crate) fn next_double(&mut self) -> f64 {
         let high = i64::from(self.next(26)) << 27;
         let low = i64::from(self.next(27));
         (high + low) as f64 * (1.0 / ((1i64 << 53) as f64))
     }
 
     /// `Random.nextGaussian`: polar rejection, one spare sample kept.
-    pub fn next_gaussian(&mut self) -> f64 {
+    pub(crate) fn next_gaussian(&mut self) -> f64 {
         if let Some(spare) = self.next_gaussian.take() {
             return spare;
         }

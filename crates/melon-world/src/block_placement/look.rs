@@ -17,7 +17,7 @@ pub enum Dir {
 }
 
 impl Dir {
-    pub const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
+    pub(crate) const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
     /// The face of a [`crate::pick::BlockHit`].
     pub fn from_face(face: u8) -> Option<Dir> {
@@ -54,7 +54,7 @@ impl Dir {
         }
     }
 
-    pub fn counter_clockwise(self) -> Dir {
+    pub(crate) fn counter_clockwise(self) -> Dir {
         match self {
             Dir::North => Dir::West,
             Dir::West => Dir::South,
@@ -64,7 +64,7 @@ impl Dir {
         }
     }
 
-    pub fn is_horizontal(self) -> bool {
+    pub(crate) fn is_horizontal(self) -> bool {
         !matches!(self, Dir::Up | Dir::Down)
     }
 
@@ -103,7 +103,7 @@ impl Dir {
         }
     }
 
-    pub fn from_facing(facing: Facing) -> Dir {
+    pub(crate) fn from_facing(facing: Facing) -> Dir {
         match facing {
             Facing::Down => Dir::Down,
             Facing::Up => Dir::Up,
@@ -127,7 +127,7 @@ impl Dir {
     }
 
     /// `get2DDataValue`: south, west, north, east.
-    pub fn data_2d(self) -> i32 {
+    pub(crate) fn data_2d(self) -> i32 {
         match self {
             Dir::South => 0,
             Dir::West => 1,
@@ -142,18 +142,18 @@ impl Dir {
     }
 
     /// `Direction.fromYRot`.
-    pub fn from_y_rot(yaw: f64) -> Dir {
+    pub(crate) fn from_y_rot(yaw: f64) -> Dir {
         Dir::from_2d((yaw / 90.0 + 0.5).floor() as i32)
     }
 }
 
 /// `RotationSegment.convertToSegment(float)`, halves rounded up.
-pub fn rotation_segment(degrees: f32) -> u8 {
+pub(super) fn rotation_segment(degrees: f32) -> u8 {
     ((degrees * (16.0 / 360.0_f32) + 0.5).floor() as i32 & 15) as u8
 }
 
 /// `RotationSegment.convertToSegment(Direction)`.
-pub fn direction_segment(dir: Dir) -> u8 {
+pub(super) fn direction_segment(dir: Dir) -> u8 {
     if dir.is_horizontal() {
         (dir.data_2d() << 2) as u8
     } else {
@@ -162,7 +162,7 @@ pub fn direction_segment(dir: Dir) -> u8 {
 }
 
 /// `RotationSegment.convertToDirection`.
-pub fn segment_direction(segment: u8) -> Option<Dir> {
+pub(super) fn segment_direction(segment: u8) -> Option<Dir> {
     match segment {
         0 => Some(Dir::North),
         4 => Some(Dir::East),
@@ -173,7 +173,7 @@ pub fn segment_direction(segment: u8) -> Option<Dir> {
 }
 
 /// `Direction.orderedByNearest` (vanilla degrees).
-pub fn ordered_by_nearest(yaw: f32, pitch: f32) -> [Dir; 6] {
+pub(super) fn ordered_by_nearest(yaw: f32, pitch: f32) -> [Dir; 6] {
     let to_radians = (std::f64::consts::PI / 180.0) as f32;
     let pitch = pitch * to_radians;
     let yaw = -yaw * to_radians;
