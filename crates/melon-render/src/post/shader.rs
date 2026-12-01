@@ -65,6 +65,10 @@ pub fn resources(pass: &Pass) -> Vec<(String, u32, u32)> {
 }
 
 /// Both of `pass`'s shaders.
+///
+/// # Errors
+///
+/// When a shader is missing or doesn't compile.
 pub fn compile(assets_root: &Path, pass: &Pass) -> anyhow::Result<Compiled> {
     let resources = resources(pass);
     let resources: Vec<(&str, u32, u32)> = resources

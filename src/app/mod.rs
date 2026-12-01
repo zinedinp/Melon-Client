@@ -688,9 +688,7 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => state.redraw(event_loop),
             WindowEvent::Resized(size) => {
                 let started = Instant::now();
-                if let Err(e) = state.renderer.resize(size.width, size.height) {
-                    melon_base::warn!("Resize failed: {e:#}");
-                }
+                state.renderer.resize(size.width, size.height);
                 state.resize_gui();
                 state.count_event(started);
             }

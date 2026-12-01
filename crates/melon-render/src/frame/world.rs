@@ -15,55 +15,38 @@ use std::time::{Duration, Instant};
 use ash::vk;
 use majestix_vk::{Image, Recording};
 use melon_base::gfx::vk_util::PassStart;
+use melon_core::bits::{Bit, Bits};
 
+use crate::SwapchainFlag;
 use crate::pass::scene::ScenePass;
 use crate::post::record::OUTLINE_CHAIN;
 use crate::record::scene::ScenePart;
 use crate::{Frame, Renderer};
 
-/// The parts of vanilla's world drawing a frame runs; a shader pack does
-/// the others itself, or goes without.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WorldFeatures {
-    /// The glowing entities' outline chain (`entity_outline.json`).
-    pub outline_chain: bool,
-    /// The chains the server or the spectated entity ask for.
-    pub effect_chains: bool,
-    /// The terrain's GPU occlusion culling (its depth pyramid reads Melon's
-    /// reversed depth).
-    pub occlusion: bool,
-    /// Full HDR's light groups on the world's colours.
-    pub light_gains: bool,
-    /// The round shadows under entities.
-    pub blob_shadows: bool,
-}
-
-impl WorldFeatures {
-    /// Everything: no shader pack.
-    pub(crate) const VANILLA: Self = Self {
-        outline_chain: true,
-        effect_chains: true,
-        occlusion: true,
-        light_gains: true,
-        blob_shadows: true,
-    };
-
-    /// A shader pack's world: its own light and shadows, no vanilla
-    /// chains (the glow outline comes with the entities' programs), and
-    /// no occlusion yet (its pyramid reads reversed depth).
-    pub(crate) const PACK: Self = Self {
-        outline_chain: false,
-        effect_chains: false,
-        occlusion: false,
-        light_gains: false,
-        blob_shadows: false,
-    };
-}
-
-impl Default for WorldFeatures {
-    fn default() -> Self {
-        Self::VANILLA
+melon_core::bits! {
+    /// A part of vanilla's world drawing a frame may run; a shader pack does
+    /// the others itself, or goes without.
+    pub(crate) enum WorldFeature {
+        /// The glowing entities' outline chain (`entity_outline.json`).
+        OutlineChain,
+        /// The chains the server or the spectated entity ask for.
+        EffectChains,
+        /// The terrain's GPU occlusion culling (its depth pyramid reads Melon's
+        /// reversed depth).
+        Occlusion,
+        /// Full HDR's light groups on the world's colours.
+        LightGains,
+        /// The round shadows under entities.
+        BlobShadows,
     }
+}
+
+/// The parts of vanilla's world a frame runs.
+pub(crate) type WorldFeatures = Bits<WorldFeature>;
+
+/// Everything: no shader pack.
+pub(crate) fn vanilla_features() -> WorldFeatures {
+    Bits::of(WorldFeature::ALL)
 }
 
 /// The post chains a frame runs on the level, in order.
@@ -86,12 +69,15 @@ pub(crate) struct WorldTarget {
 }
 
 impl Renderer {
-    /// What of vanilla's world this frame draws.
+    /// What of vanilla's world this frame draws. A shader pack's world has
+    /// none: its own light and shadows, no vanilla chains (the glow outline
+    /// comes with the entities' programs), and no occlusion yet (its pyramid
+    /// reads reversed depth).
     pub(crate) fn world_features(&self) -> WorldFeatures {
         if self.pack_world().is_some() {
-            WorldFeatures::PACK
+            Bits::NONE
         } else {
-            WorldFeatures::VANILLA
+            vanilla_features()
         }
     }
 
@@ -109,9 +95,9 @@ impl Renderer {
             .into_iter()
             .filter(|c| {
                 if c == OUTLINE_CHAIN {
-                    features.outline_chain
+                    features.on(WorldFeature::OutlineChain)
                 } else {
-                    features.effect_chains
+                    features.on(WorldFeature::EffectChains)
                 }
             })
             .collect();
@@ -212,7 +198,7 @@ impl Renderer {
                     pack.copy_shadow_depth(pass.recording());
                 }
                 pass.begin(PassStart::ResumeKeep, target, &[]);
-                self.set_view(pass.in_pass(), extent);
+                Self::set_view(pass.in_pass(), extent);
                 self.record_shadow(pass.in_pass(), scene, (world, shadow), (view, translucent));
                 pass.end();
             }
@@ -271,7 +257,8 @@ impl Renderer {
             self.draw_image(scene_pass.in_pass(), set, flip);
             return scene_pass;
         }
-        let split = !chains.names.is_empty() && self.swapchain.depth_sampled;
+        let split =
+            !chains.names.is_empty() && self.swapchain.flags.on(SwapchainFlag::DepthSampled);
         // Culling reads the depth phase 1 leaves, as a post chain does.
         let start = if split || occluding {
             PassStart::SceneSplit

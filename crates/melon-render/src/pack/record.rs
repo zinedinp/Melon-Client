@@ -15,6 +15,7 @@ use super::targets::Clear;
 use super::uniforms::{self, Value};
 use super::{DEPTH_READABLE, PackGpu, READABLE, gbuffers, prelude, standard};
 use crate::WorldDraw;
+use crate::pack::PackOption;
 use miraculix::cast::Cast;
 
 /// `frameCounter` starts over here, as the format has it.
@@ -208,7 +209,7 @@ impl PackGpu {
             held(
                 &mut values,
                 &world.pack,
-                (&self.pack.ids, own.old_hand_light),
+                (&self.pack.ids, own.options.on(PackOption::OldHandLight)),
             );
         }
         values.insert("viewWidth", Value::Float(w));
@@ -226,8 +227,8 @@ impl PackGpu {
         });
         // Once in a world: what the pack reads that Melon doesn't give
         // (or a custom uniform that didn't evaluate) reads zero.
-        if world.is_some() && !own.unfilled_logged {
-            own.unfilled_logged = true;
+        if world.is_some() && !own.options.on(PackOption::UnfilledLogged) {
+            own.options.set(PackOption::UnfilledLogged, true);
             let unfilled = uniforms::unfilled(&self.pack.interface, |name| {
                 customs.contains_key(name) || values.contains_key(name)
             });
@@ -241,8 +242,8 @@ impl PackGpu {
         }
         if let Some(mut block) = block {
             block.block_ids = own.block_table;
-            block.options[0] = i32::from(own.unshaded);
-            block.options[1] = i32::from(own.separate_ao);
+            block.options[0] = i32::from(own.options.on(PackOption::Unshaded));
+            block.options[1] = i32::from(own.options.on(PackOption::SeparateAo));
             let bytes = block.bytes();
             frame_block[..bytes.len()].copy_from_slice(&bytes);
         }
@@ -307,7 +308,7 @@ impl PackGpu {
             })
             .collect();
         clear_colors(rec, &clears, READABLE);
-        self.clear_depth(rec, sized.depths[0].image);
+        Self::clear_depth(rec, sized.depths[0].image);
         self.run(rec, &frame, 0..frame.at[0]);
         Some(frame)
     }
@@ -371,7 +372,7 @@ impl PackGpu {
             })
             .collect();
         clear_colors(rec, &colors, READABLE);
-        self.clear_depth(rec, maps.depths[0].image);
+        Self::clear_depth(rec, maps.depths[0].image);
     }
 
     /// `shadowtex0` into `shadowtex1`: the map without the translucent
@@ -583,7 +584,7 @@ impl PackGpu {
     }
 
     /// `image`, a depth resting readable, cleared to 1.
-    fn clear_depth(&self, rec: &mut Recording<'_>, image: Image) {
+    fn clear_depth(rec: &mut Recording<'_>, image: Image) {
         let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
         barrier(
             rec,

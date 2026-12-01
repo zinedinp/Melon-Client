@@ -6,6 +6,8 @@ use melon_world::fog::FogType;
 
 use super::view::FrameView;
 use crate::game::InWorld;
+use melon_core::bits::Bits;
+use melon_render::PlayerState;
 use miraculix::cast::Cast;
 
 impl InWorld {
@@ -125,14 +127,21 @@ impl InWorld {
                 (status.armor.nearest_as::<f32>() / 50.0).clamp(0.0, 1.0),
                 50.0,
             ],
-            sneaking: self.player.crouching(),
-            sprinting: self.player.sprinting(),
-            hurt: self.body.hurt > 0,
-            invisible: spectator || self.status_effects.get(invisibility).is_some(),
-            burning: self.effects.on_fire(),
-            on_ground: self.player.on_ground(),
-            spectator,
-            right_handed: config.main_hand == melon_world::entity::player::Arm::Right,
+            state: Bits::NONE
+                .with(PlayerState::Sneaking, self.player.crouching())
+                .with(PlayerState::Sprinting, self.player.sprinting())
+                .with(PlayerState::Hurt, self.body.hurt > 0)
+                .with(
+                    PlayerState::Invisible,
+                    spectator || self.status_effects.get(invisibility).is_some(),
+                )
+                .with(PlayerState::Burning, self.effects.on_fire())
+                .with(PlayerState::OnGround, self.player.on_ground())
+                .with(PlayerState::Spectator, spectator)
+                .with(
+                    PlayerState::RightHanded,
+                    config.main_hand == melon_world::entity::player::Arm::Right,
+                ),
             mood: self.mood(),
         }
     }

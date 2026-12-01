@@ -18,22 +18,13 @@ pub enum UniformValue {
 
 impl UniformValue {
     /// `UniformValue.CODEC`: `{"type": ..., "value": ...}`.
+    ///
+    /// # Errors
+    ///
+    /// When the type is unknown or the value doesn't fit it.
     pub fn parse(json: &Value) -> Result<Self, String> {
         let kind = json["type"].as_str().ok_or("uniform without a type")?;
         let value = &json["value"];
-        let floats = |count: usize| -> Result<Vec<f32>, String> {
-            let list = value
-                .as_array()
-                .filter(|l| l.len() == count)
-                .ok_or_else(|| format!("{kind} needs {count} numbers"))?;
-            list.iter()
-                .map(|n| {
-                    n.as_f64()
-                        .map(miraculix::cast::Cast::nearest_as::<f32>)
-                        .ok_or_else(|| format!("{kind}: not a number"))
-                })
-                .collect()
-        };
         Ok(match kind {
             "int" => Self::Int(int(value).ok_or("int needs a whole number")?),
             "float" => {
@@ -50,11 +41,11 @@ impl UniformValue {
                 }
                 Self::IVec3(out)
             }
-            "vec2" => Self::Vec2(floats(2)?.try_into().expect("two")),
-            "vec3" => Self::Vec3(floats(3)?.try_into().expect("three")),
-            "vec4" => Self::Vec4(floats(4)?.try_into().expect("four")),
+            "vec2" => Self::Vec2(floats(kind, value)?),
+            "vec3" => Self::Vec3(floats(kind, value)?),
+            "vec4" => Self::Vec4(floats(kind, value)?),
             "matrix4x4" => {
-                let rows: [f32; 16] = floats(16)?.try_into().expect("sixteen");
+                let rows: [f32; 16] = floats(kind, value)?;
                 let mut columns = [0.0; 16];
                 for (i, v) in rows.iter().enumerate() {
                     columns[(i & 3) * 4 + (i >> 2)] = *v;
@@ -70,8 +61,7 @@ impl UniformValue {
         match self {
             Self::Int(_) | Self::Float(_) => (4, 4),
             Self::Vec2(_) => (8, 8),
-            Self::Vec3(_) => (16, 12),
-            Self::IVec3(_) => (16, 12),
+            Self::Vec3(_) | Self::IVec3(_) => (16, 12),
             Self::Vec4(_) => (16, 16),
             Self::Mat4(_) => (16, 64),
         }
@@ -88,6 +78,22 @@ impl UniformValue {
             Self::Mat4(v) => v.iter().map(|n| n.to_bits()).collect(),
         }
     }
+}
+
+/// `value`'s `N` numbers, for a uniform of type `kind`.
+fn floats<const N: usize>(kind: &str, value: &Value) -> Result<[f32; N], String> {
+    let list = value
+        .as_array()
+        .filter(|l| l.len() == N)
+        .ok_or_else(|| format!("{kind} needs {N} numbers"))?;
+    let mut out = [0.0; N];
+    for (slot, n) in out.iter_mut().zip(list) {
+        *slot = n
+            .as_f64()
+            .ok_or_else(|| format!("{kind}: not a number"))?
+            .nearest_as::<f32>();
+    }
+    Ok(out)
 }
 
 fn int(value: &Value) -> Option<i32> {
@@ -138,22 +144,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn parse(json: Value) -> UniformValue {
-        UniformValue::parse(&json).unwrap()
+    fn parse(json: &Value) -> UniformValue {
+        UniformValue::parse(json).unwrap()
     }
 
     #[test]
     fn every_type_parses() {
         assert_eq!(
-            parse(json!({"type": "int", "value": 3})),
+            parse(&json!({"type": "int", "value": 3})),
             UniformValue::Int(3)
         );
         assert_eq!(
-            parse(json!({"type": "vec2", "name": "BlurDir", "value": [1.0, 0]})),
+            parse(&json!({"type": "vec2", "name": "BlurDir", "value": [1.0, 0]})),
             UniformValue::Vec2([1.0, 0.0])
         );
         assert_eq!(
-            parse(json!({"type": "ivec3", "value": [1, -2, 3]})),
+            parse(&json!({"type": "ivec3", "value": [1, -2, 3]})),
             UniformValue::IVec3([1, -2, 3])
         );
         assert!(UniformValue::parse(&json!({"type": "vec3", "value": [1, 2]})).is_err());
@@ -166,7 +172,8 @@ mod tests {
         let rows: Vec<f32> = (0..16)
             .map(miraculix::cast::Cast::nearest_as::<f32>)
             .collect();
-        let UniformValue::Mat4(columns) = parse(json!({"type": "matrix4x4", "value": rows})) else {
+        let UniformValue::Mat4(columns) = parse(&json!({"type": "matrix4x4", "value": rows}))
+        else {
             panic!("not a matrix");
         };
         assert_eq!(columns[4], 1.0);

@@ -104,6 +104,15 @@ impl Renderer {
         ]
     }
 
+    /// Records, submits and presents `frame`.
+    ///
+    /// # Errors
+    ///
+    /// When Vulkan fails or the device is lost.
+    ///
+    /// # Panics
+    ///
+    /// When called while a frame is recording (the ring and presenter are out).
     pub fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         let mut ring = self
             .ring
@@ -224,7 +233,7 @@ impl Renderer {
             .map_or_else(Globals::plain, |world| {
                 Globals::for_world(world, self.aspect_ratio())
             });
-        if features.light_gains
+        if features.on(crate::frame::world::WorldFeature::LightGains)
             && self.hdr.surface_info.hdr_scene
             && let Some(world) = frame.scene.and_then(|scene| scene.world.as_ref())
         {
@@ -296,7 +305,7 @@ impl Renderer {
             .indirect
             .as_ref()
             .map_or((0, 0), |i| (i.gathered(), i.run_count()));
-        let occluding = features.occlusion
+        let occluding = features.on(crate::frame::world::WorldFeature::Occlusion)
             && draws > 0
             && frame.scene.is_some_and(|scene| scene.world.is_some())
             && self

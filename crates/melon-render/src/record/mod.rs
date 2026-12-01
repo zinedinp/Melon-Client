@@ -53,7 +53,7 @@ impl Recording {
             offset: Cell::new(None),
             view: Cell::new(None),
             occluding: Cell::new(false),
-            features: Cell::new(crate::frame::world::WorldFeatures::VANILLA),
+            features: Cell::new(crate::frame::world::vanilla_features()),
             layout: Cell::new(None),
             layer: Cell::new(crate::RenderLayer::Terrain),
             base: Cell::new(0),
@@ -89,11 +89,11 @@ impl Renderer {
     /// The viewport and scissor over the whole swapchain image, which every
     /// pass over the scene draws with.
     pub(crate) fn set_full_view(&self, ip: &mut majestix_vk::InPass<'_, '_>) {
-        self.set_view(ip, self.swapchain.extent);
+        Self::set_view(ip, self.swapchain.extent);
     }
 
     /// The viewport and scissor over all of an `extent` target.
-    pub(crate) fn set_view(&self, ip: &mut majestix_vk::InPass<'_, '_>, extent: vk::Extent2D) {
+    pub(crate) fn set_view(ip: &mut majestix_vk::InPass<'_, '_>, extent: vk::Extent2D) {
         ip.set_viewport(
             0,
             &[vk::Viewport {

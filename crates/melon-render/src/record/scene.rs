@@ -104,7 +104,10 @@ impl Renderer {
         self.recording.forget_all();
         let features = self.recording.features.get();
         for layer in RenderLayer::ORDER {
-            if !part.has(layer) || (layer == RenderLayer::Shadows && !features.blob_shadows) {
+            if !part.has(layer)
+                || (layer == RenderLayer::Shadows
+                    && !features.on(crate::frame::world::WorldFeature::BlobShadows))
+            {
                 continue;
             }
             if let Some(label) = layer_label(layer) {
@@ -621,10 +624,12 @@ impl Renderer {
             } else {
                 Mode::Opaque
             };
-            let pass = match self.pack_pipeline(mode, crate::pack::prelude::DrawKind::Particles) {
-                Some(Some(pass)) => pass,
-                Some(None) => continue,
-                None => vanilla,
+            let Some(pass) = self.pack_pipeline(
+                mode,
+                crate::pack::prelude::DrawKind::Particles,
+                Some(vanilla),
+            ) else {
+                continue;
             };
             for draw in scene
                 .particles
@@ -695,16 +700,21 @@ impl Renderer {
             .is_some_and(crate::pack::PackGpu::drawing)
     }
 
-    /// The pack's pipeline for a draw of `mode` as `kind` in the layer
-    /// being drawn; `Some(None)`: the pack draws but not this.
-    pub(crate) fn pack_pipeline(
-        &self,
+    /// The pipeline for a draw of `mode` as `kind` in the layer being drawn:
+    /// the pack's while one draws (`None`: it doesn't draw this), else `vanilla`.
+    pub(crate) fn pack_pipeline<'a>(
+        &'a self,
         mode: Mode,
         kind: crate::pack::prelude::DrawKind,
-    ) -> Option<Option<&pipeline::Pass>> {
-        let pack = self.pack.as_ref().filter(|p| p.drawing())?;
-        let block_entities = self.recording.block_entities.get();
-        Some(pack.pipeline_for((self.recording.layer.get(), mode, kind, block_entities)))
+        vanilla: Option<&'a pipeline::Pass>,
+    ) -> Option<&'a pipeline::Pass> {
+        match self.pack.as_ref().filter(|p| p.drawing()) {
+            Some(pack) => {
+                let block_entities = self.recording.block_entities.get();
+                pack.pipeline_for((self.recording.layer.get(), mode, kind, block_entities))
+            }
+            None => vanilla,
+        }
     }
 
     /// `entityId` and `blockEntityId` for a draw `id` names, while a pack
@@ -726,9 +736,11 @@ impl Renderer {
             RenderLayer::Terrain | RenderLayer::Translucent => DrawKind::Blocks,
             _ => DrawKind::Models,
         };
-        if let Some(pack) = self.pack_pipeline(mode, kind) {
-            return pack;
-        }
+        self.pack_pipeline(mode, kind, self.vanilla_world_pipeline(mode))
+    }
+
+    /// Vanilla's pipeline drawing vertex meshes of category `mode`.
+    fn vanilla_world_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
         Some(match mode {
             Mode::Solid => &self.pipelines.solid,
             Mode::Opaque => &self.pipelines.world,
@@ -860,9 +872,11 @@ impl Renderer {
         } else {
             DrawKind::Terrain
         };
-        if let Some(pack) = self.pack_pipeline(mode, kind) {
-            return pack;
-        }
+        self.pack_pipeline(mode, kind, self.vanilla_terrain_pipeline(mode))
+    }
+
+    /// Vanilla's pipeline drawing terrain quads of category `mode`.
+    fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
         Some(match mode {
             Mode::Solid => &self.pipelines.terrain[0],
             Mode::Opaque => &self.pipelines.terrain[1],

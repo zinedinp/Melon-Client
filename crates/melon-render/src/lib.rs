@@ -34,7 +34,7 @@ mod vk_check;
 pub use frame::capture::FrameCapture;
 #[cfg(feature = "hdr")]
 pub use frame::capture::HdrCapture;
-pub use frame::{PackBiome, PackId, PackPlayer, PackWorld};
+pub use frame::{PackBiome, PackId, PackPlayer, PackWorld, PlayerState};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
@@ -165,13 +165,27 @@ struct Layer {
     device: majestix_vk::Device,
 }
 
+melon_core::bits! {
+    /// [`Swapchain`]'s on/off fields.
+    enum SwapchainFlag {
+        /// `Options.enableVsync`.
+        Vsync,
+        /// Whether the images can be copied from, which the blur needs.
+        CanCopy,
+        /// Whether the depth buffer can be read by shaders (a post chain is on).
+        DepthSampled,
+        /// HDR10 through DXGI, for HDR10+'s metadata (Windows).
+        DynamicHdr,
+    }
+}
+
 /// What is sized with the presenter's swapchain, rebuilt with it.
 struct Swapchain {
     /// The window's size, which the next swapchain is made for.
     window: vk::Extent2D,
     extent: vk::Extent2D,
-    /// `Options.enableVsync`.
-    vsync: bool,
+    /// The [`SwapchainFlag`]s that are on.
+    flags: melon_core::bits::Bits<SwapchainFlag>,
     /// A present mode asked for by name, overriding `vsync` when offered.
     requested: Option<PresentMode>,
     /// What the current swapchain presents with.
@@ -180,11 +194,7 @@ struct Swapchain {
     /// The presenter's images as colour attachments, majestix-vk's.
     views: Vec<majestix_vk::ImageView>,
     format: vk::Format,
-    /// Whether the images can be copied from, which the blur needs.
-    can_copy: bool,
     depth_format: vk::Format,
-    /// Whether the depth buffer can be read by shaders (a post chain is on).
-    depth_sampled: bool,
     /// One depth buffer shared by every target.
     depth: DepthImage,
     /// Per image, a target for each way the scene's pass starts.
@@ -196,8 +206,6 @@ struct Swapchain {
     rest: vk::ImageLayout,
     /// The outputs asked of the presenter, best first.
     outputs: Vec<numerobis::vulkan::swapchain::Output>,
-    /// HDR10 through DXGI, for HDR10+'s metadata (Windows).
-    dynamic_hdr: bool,
 }
 
 /// The pipelines, all sharing one descriptor set layout.

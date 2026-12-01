@@ -145,7 +145,7 @@ impl Globals {
 /// Full HDR's block light: a factor per lightmap entry (as
 /// [`lightmap_table`] lays them out), half floats, eight to an element.
 pub(crate) fn block_gain_table(light: &LightmapParams) -> [[u32; 4]; 32] {
-    if light.block_gain == 1.0 {
+    if light.block_gain.partial_cmp(&1.0) == Some(std::cmp::Ordering::Equal) {
         return NO_BLOCK_GAIN;
     }
     let mut table = [[0; 4]; 32];

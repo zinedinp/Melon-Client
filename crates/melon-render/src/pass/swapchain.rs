@@ -2,6 +2,7 @@
 //! framebuffers), and the settings the presenter makes it with.
 
 use crate::Renderer;
+use crate::SwapchainFlag;
 use ash::vk;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
 use melon_base::gfx::vk_util::PassStart;
@@ -13,7 +14,7 @@ impl crate::Swapchain {
     /// time), copyable for the blur and screenshots where the surface allows.
     pub(crate) fn present_config(&self) -> PresentConfig {
         PresentConfig {
-            pacing: if self.vsync {
+            pacing: if self.flags.on(SwapchainFlag::Vsync) {
                 Pacing::Vsync
             } else {
                 Pacing::Uncapped
@@ -22,7 +23,7 @@ impl crate::Swapchain {
             outputs: self.outputs.clone(),
             usage: vk::ImageUsageFlags::TRANSFER_SRC,
             local_dimming: true,
-            dynamic_hdr: self.dynamic_hdr,
+            dynamic_hdr: self.flags.on(SwapchainFlag::DynamicHdr),
         }
     }
 }
@@ -118,7 +119,7 @@ impl Renderer {
                 stats.bind(targets.scene_view)?;
             }
             // The scene image is the renderer's own: always copyable.
-            self.swapchain.can_copy = true;
+            self.swapchain.flags.set(SwapchainFlag::CanCopy, true);
             self.swapchain.images = images;
             melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
             if self.hdr.output.settings.metadata.is_some()
@@ -132,9 +133,12 @@ impl Renderer {
                 );
             }
         } else {
-            self.swapchain.can_copy = presenter
-                .usage()
-                .contains(vk::ImageUsageFlags::TRANSFER_SRC);
+            self.swapchain.flags.set(
+                SwapchainFlag::CanCopy,
+                presenter
+                    .usage()
+                    .contains(vk::ImageUsageFlags::TRANSFER_SRC),
+            );
             let layer = &self.layer.device;
             let mut views = Vec::with_capacity(images.len());
             for &image in presenter.images() {
@@ -147,7 +151,7 @@ impl Renderer {
         let layer = &self.layer.device;
 
         // Transient unless a post chain or culling reads it.
-        let sampled = self.swapchain.depth_sampled;
+        let sampled = self.swapchain.flags.on(SwapchainFlag::DepthSampled);
         let mut desc = ImageDesc::d2(
             self.swapchain.depth_format,
             extent.width,
@@ -235,21 +239,21 @@ impl Renderer {
 
     /// `VSync` and, when `requested` is set, the present mode by name; the
     /// next frame makes the swapchain with them.
-    pub fn set_present(
-        &mut self,
-        vsync: bool,
-        requested: Option<PresentMode>,
-    ) -> anyhow::Result<()> {
-        if (vsync, requested) == (self.swapchain.vsync, self.swapchain.requested) {
-            return Ok(());
+    pub fn set_present(&mut self, vsync: bool, requested: Option<PresentMode>) {
+        if (vsync, requested)
+            == (
+                self.swapchain.flags.on(SwapchainFlag::Vsync),
+                self.swapchain.requested,
+            )
+        {
+            return;
         }
-        self.swapchain.vsync = vsync;
+        self.swapchain.flags.set(SwapchainFlag::Vsync, vsync);
         self.swapchain.requested = requested;
         let config = self.swapchain.present_config();
         if let Some(presenter) = &mut self.presenter {
             presenter.set_config(config);
         }
-        Ok(())
     }
 
     /// Full HDR's light groups (SDR and light HDR leave them at 1).
@@ -276,10 +280,12 @@ impl Renderer {
             settings.tone,
             Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. })
         );
-        let outputs_changed =
-            settings.wishes != self.swapchain.outputs || dynamic_hdr != self.swapchain.dynamic_hdr;
+        let outputs_changed = settings.wishes != self.swapchain.outputs
+            || dynamic_hdr != self.swapchain.flags.on(SwapchainFlag::DynamicHdr);
         self.swapchain.outputs.clone_from(&settings.wishes);
-        self.swapchain.dynamic_hdr = dynamic_hdr;
+        self.swapchain
+            .flags
+            .set(SwapchainFlag::DynamicHdr, dynamic_hdr);
         if let Some(presenter) = &mut self.presenter {
             if outputs_changed {
                 presenter.set_config(self.swapchain.present_config());
@@ -313,14 +319,13 @@ impl Renderer {
     }
 
     /// The window's new size; the next frame makes the swapchain for it.
-    pub fn resize(&mut self, width: u32, height: u32) -> anyhow::Result<()> {
+    pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
-            return Ok(());
+            return;
         }
         self.swapchain.window = vk::Extent2D { width, height };
         if let Some(presenter) = &mut self.presenter {
             presenter.invalidate();
         }
-        Ok(())
     }
 }

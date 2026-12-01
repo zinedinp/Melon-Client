@@ -22,6 +22,10 @@ impl Renderer {
     }
 
     /// The texture `identifier` (`namespace:path` under `textures/`) from the active packs, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When no pack has the texture, it doesn't decode, or the upload fails.
     pub fn asset_texture(
         &mut self,
         assets: &melon_assets::assets::Assets,
@@ -30,6 +34,11 @@ impl Renderer {
         self.load_texture(&assets.image(identifier)?)
     }
 
+    /// Uploads `rgba` as a texture, sampled nearest and clamped.
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated or uploaded.
     pub fn load_texture(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let made = self
             .uploader(self.memory.textures.nearest_sampler)
@@ -38,6 +47,10 @@ impl Renderer {
     }
 
     /// A texture sampled linearly (`blur: true` in its `.mcmeta`).
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated or uploaded.
     pub fn load_texture_linear(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let made = self
             .uploader(self.memory.textures.linear_sampler)
@@ -46,6 +59,10 @@ impl Renderer {
     }
 
     /// A texture that repeats outside `0..1` (vanilla's `GL_REPEAT`).
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated or uploaded.
     pub fn load_texture_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let made = self
             .uploader(self.memory.textures.repeat_sampler)
@@ -54,6 +71,10 @@ impl Renderer {
     }
 
     /// Linear and wrapping, for the enchanted glint (blurred and repeating).
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated or uploaded.
     pub fn load_texture_linear_tiled(&mut self, rgba: &RgbaImage) -> anyhow::Result<TextureId> {
         let made = self
             .uploader(self.memory.textures.linear_repeat_sampler)
@@ -69,6 +90,10 @@ impl Renderer {
     }
 
     /// A texture with its smaller levels (`mips`, each half the size of the last).
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated or uploaded.
     pub fn load_texture_mipmapped(
         &mut self,
         rgba: &RgbaImage,
@@ -214,6 +239,10 @@ impl Renderer {
     }
 
     /// Six equal-size faces in Vulkan order (+X, -X, +Y, -Y, +Z, -Z).
+    ///
+    /// # Errors
+    ///
+    /// When the faces differ in size, or the image can't be allocated or uploaded.
     pub fn load_cubemap(&mut self, faces: &[RgbaImage; 6]) -> anyhow::Result<CubeMapId> {
         let (tex, init) = self
             .uploader(self.memory.textures.linear_sampler)
@@ -224,6 +253,10 @@ impl Renderer {
     }
 
     /// Uploads a mesh (a list of quads, see [`WorldVertex`]).
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn upload_mesh(&mut self, vertices: &[WorldVertex]) -> anyhow::Result<MeshId> {
         let id = self.memory.meshes.upload(vertices)?;
         if let Some(tracked) = &mut self.memory.tracked_meshes {
@@ -238,6 +271,10 @@ impl Renderer {
     }
 
     /// Uploads a chunk's block faces; drawn like [`upload_mesh`](Self::upload_mesh)'s.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn upload_quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId> {
         let id = self.memory.quad_meshes.upload(quads)?;
         if let Err(e) = self
@@ -257,6 +294,10 @@ impl Renderer {
     }
 
     /// Uploads this frame's particle quads.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn upload_particles(&mut self, quads: &[ParticleQuad]) -> anyhow::Result<ParticleMeshId> {
         Ok(ParticleMeshId(self.memory.particle_meshes.upload(quads)?))
     }
@@ -267,6 +308,10 @@ impl Renderer {
     }
 
     /// Uploads lines and points for [`LineDraw`](crate::LineDraw)s.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn upload_lines(&mut self, lines: &[LineSegment]) -> anyhow::Result<LineMeshId> {
         Ok(LineMeshId(self.memory.line_meshes.upload(lines)?))
     }
@@ -277,6 +322,10 @@ impl Renderer {
     }
 
     /// Uploads an index list ([`melon_world::mesh::quad_index_list`]) for a vertex mesh.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn upload_indices(&mut self, list: &[u32]) -> anyhow::Result<IndexMeshId> {
         Ok(IndexMeshId(self.memory.index_lists.upload(list)?))
     }
@@ -299,13 +348,19 @@ impl Renderer {
 
     /// Bytes of mesh memory allocated and in use.
     pub fn mesh_memory(&self) -> (u64, u64) {
-        let (a, b) = self.memory.meshes.usage();
-        let (c, d) = self.memory.quad_meshes.usage();
-        let (e, f) = self.memory.index_lists.usage();
-        let (g, h) = self.memory.particle_meshes.usage();
-        let (i, j) = self.memory.line_meshes.usage();
-        let (k, l) = self.memory.translucent_quads.usage();
-        (a + c + e + g + i + k, b + d + f + h + j + l)
+        let m = &self.memory;
+        [
+            m.meshes.usage(),
+            m.quad_meshes.usage(),
+            m.index_lists.usage(),
+            m.particle_meshes.usage(),
+            m.line_meshes.usage(),
+            m.translucent_quads.usage(),
+        ]
+        .into_iter()
+        .fold((0, 0), |(allocated, used), (a, u)| {
+            (allocated + a, used + u)
+        })
     }
 
     pub(crate) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {

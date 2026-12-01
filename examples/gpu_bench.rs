@@ -105,7 +105,7 @@ fn run(event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
                 "latest" => Some(PresentMode::FifoLatestReady),
                 _ => None,
             });
-    renderer.set_present(false, requested)?;
+    renderer.set_present(false, requested);
     println!("Present mode: {}", renderer.present_mode_name());
 
     let assets = melon_assets::assets::Assets::discover()?;

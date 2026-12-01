@@ -132,7 +132,7 @@ pub(super) fn apply_post_chains(renderer: &mut Renderer, assets: &Assets) {
     for chain in &chains {
         melon_base::info!("Post effect: {}", chain.id);
     }
-    for (id, e) in renderer.set_post_chains(chains, blit) {
+    for (id, e) in renderer.set_post_chains(chains, blit.as_ref()) {
         melon_base::warn!("Post effect {id} unusable: {e:#}");
     }
 }

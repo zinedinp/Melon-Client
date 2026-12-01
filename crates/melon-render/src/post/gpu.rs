@@ -161,6 +161,18 @@ pub(crate) struct Post {
     last_running: RefCell<Vec<String>>,
 }
 
+impl Chain {
+    /// The targets to clear before it runs: each one that isn't persistent (taken
+    /// fresh for every run in vanilla), and the persistent ones its stopping left stale.
+    pub(crate) fn run_clears(&self) -> Vec<(Image, [f32; 4])> {
+        self.internal
+            .iter()
+            .filter(|t| !t.persistent || t.stale.replace(false))
+            .filter_map(|t| t.image.as_ref().map(|i| (i.image, t.clear)))
+            .collect()
+    }
+}
+
 impl Post {
     /// The chains' pass, samplers and set layouts on `layer`, effect textures and blocks
     /// uploaded on `queue`.
@@ -512,17 +524,6 @@ impl Post {
         self.chains
             .values()
             .flat_map(|c| c.internal.iter())
-            .filter_map(|t| t.image.as_ref().map(|i| (i.image, t.clear)))
-            .collect()
-    }
-
-    /// The targets of `chain` to clear before it runs: each one that isn't persistent (taken
-    /// fresh for every run in vanilla), and the persistent ones its stopping left stale.
-    pub(crate) fn run_clears(&self, chain: &Chain) -> Vec<(Image, [f32; 4])> {
-        chain
-            .internal
-            .iter()
-            .filter(|t| !t.persistent || t.stale.replace(false))
             .filter_map(|t| t.image.as_ref().map(|i| (i.image, t.clear)))
             .collect()
     }

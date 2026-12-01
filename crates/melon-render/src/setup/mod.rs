@@ -9,6 +9,7 @@ pub(super) use pipelines::create_render_passes;
 pub(super) use pipelines::{RenderPasses, attachments};
 mod resources;
 
+use crate::SwapchainFlag;
 use crate::{
     MAX_FRAMES_IN_FLIGHT, Renderer, choose_surface_format, find_depth_format, memory::mesh_arena,
     post::blur,
@@ -24,6 +25,10 @@ const HDR_SCENE_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 impl Renderer {
     /// A renderer for `window`; `hdr_scene` draws the scene in 16-bit
     /// float for full HDR, every pipeline built for it (so only at start).
+    ///
+    /// # Errors
+    ///
+    /// When Vulkan can't be loaded, no device fits, or a resource can't be made.
     pub fn new(
         window: &winit::window::Window,
         enable_validation: bool,
@@ -38,6 +43,7 @@ impl Renderer {
         enable_validation: bool,
         hdr_scene: bool,
     ) -> anyhow::Result<Self> {
+        use mesh_arena::{Kind, MeshArena};
         residency::warm_up();
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let entry = unsafe { melon_base::gfx::loader::load() }?;
@@ -182,7 +188,6 @@ impl Renderer {
         let update_staging = majestix_vk::Staging::new(&layer, &ring, 1 << 20, 64 * 1024);
         let ui_vertices = crate::UiVertices::new(&layer, &queue, &ring)?;
         let sky_cube = resources::create_sky_cube(&layer, &queue)?;
-        use mesh_arena::{Kind, MeshArena};
         let meshes = MeshArena::new(&layer, &queue, &ring, Kind::Vertices, mesh_memory)?;
         let quad_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Quads, mesh_memory)?;
         let particle_meshes = MeshArena::new(&layer, &queue, &ring, Kind::Instances, mesh_memory)?;
@@ -281,7 +286,7 @@ impl Renderer {
                 translucent_quads,
                 compact,
                 quad_table: None,
-                textures: resources::textures(samplers, update_staging),
+                textures: resources::textures(&samplers, update_staging),
                 tracked_meshes: None,
                 quad_sets,
                 globals,
@@ -303,7 +308,10 @@ impl Renderer {
             },
         };
 
-        renderer.swapchain.depth_sampled = renderer.cull.occlusion.is_some();
+        renderer.swapchain.flags.set(
+            SwapchainFlag::DepthSampled,
+            renderer.cull.occlusion.is_some(),
+        );
         renderer.hdr.surface_info.hdr_metadata = renderer
             .presenter
             .as_ref()

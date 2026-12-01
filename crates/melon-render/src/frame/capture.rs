@@ -1,6 +1,7 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
 use crate::Renderer;
+use crate::SwapchainFlag;
 use ash::vk;
 use majestix_vk::{
     Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot,
@@ -111,7 +112,7 @@ impl Renderer {
         if self.capture.pending.is_some() || !std::mem::take(&mut self.capture.requested) {
             return false;
         }
-        self.swapchain.can_copy
+        self.swapchain.flags.on(SwapchainFlag::CanCopy)
             && matches!(
                 self.capture_format(),
                 vk::Format::B8G8R8A8_UNORM
@@ -181,12 +182,12 @@ impl Renderer {
         rec: &mut Recording<'_>,
         slot: Slot,
         mut readback: Readback,
-        shot: crate::hdr::output::HdrShot,
+        hdr_shot: crate::hdr::output::HdrShot,
     ) -> Readback {
         // The shot rests as an attachment, the frame's resting layout.
-        match self.record_copy(rec, slot, shot.image, 8) {
-            Some(buffer) => readback.hdr = Some((buffer, shot)),
-            None => self.hdr.output.retire_shot(shot),
+        match self.record_copy(rec, slot, hdr_shot.image, 8) {
+            Some(buffer) => readback.hdr = Some((buffer, hdr_shot)),
+            None => self.hdr.output.retire_shot(hdr_shot),
         }
         readback
     }

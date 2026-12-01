@@ -90,6 +90,10 @@ pub fn identifier(id: &str) -> String {
 
 impl Config {
     /// `PostChainConfig.CODEC`.
+    ///
+    /// # Errors
+    ///
+    /// When a field is missing or of the wrong type.
     pub fn parse(json: &Value) -> Result<Self, String> {
         let mut config = Self::default();
         if let Some(targets) = json.get("targets") {
@@ -110,6 +114,10 @@ impl Config {
     }
 
     /// `PostChain.load`'s check.
+    ///
+    /// # Errors
+    ///
+    /// When a pass reads or writes a target that isn't declared or allowed.
     pub fn validate(&self, allowed: &[&str]) -> Result<(), String> {
         let own: HashSet<&str> = self.targets.iter().map(|t| t.name.as_str()).collect();
         let known = |target: &str| own.contains(target) || allowed.contains(&target);

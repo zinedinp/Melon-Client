@@ -48,7 +48,7 @@ pub(crate) fn mip_count(width: u32, height: u32) -> u32 {
     32 - width.max(height).max(1).leading_zeros()
 }
 
-pub(crate) fn retire_half(device: &Device, half: Half) {
+pub(crate) fn retire_half(device: &Device, half: &Half) {
     device.retire(half.drawn);
     if half.sampled != half.drawn {
         device.retire(half.sampled);
@@ -124,7 +124,7 @@ impl Buffer {
                 halves: [first, second],
             }),
             Err(e) => {
-                retire_half(device, first);
+                retire_half(device, &first);
                 Err(e)
             }
         }
@@ -132,7 +132,7 @@ impl Buffer {
 
     pub(crate) fn retire(self, device: &Device) {
         for half in self.halves {
-            retire_half(device, half);
+            retire_half(device, &half);
         }
     }
 }

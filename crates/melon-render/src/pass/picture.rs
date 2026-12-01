@@ -72,6 +72,10 @@ impl Pictures {
 impl Renderer {
     /// A `width`x`height` texture that [`PictureDraw`]s draw into. It shows
     /// nothing until drawn into: the UI only draws it in a frame that does.
+    ///
+    /// # Errors
+    ///
+    /// When the image can't be allocated.
     pub fn create_picture(&mut self, width: u32, height: u32) -> anyhow::Result<TextureId> {
         let extent = vk::Extent2D {
             width: width.max(1),

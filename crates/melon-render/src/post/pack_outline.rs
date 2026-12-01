@@ -81,6 +81,10 @@ struct Own {
 }
 
 /// `core/rendertype_outline` from the active packs, when a pack ships it.
+///
+/// # Errors
+///
+/// When the pack's shader doesn't compile.
 pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
     let vert = shaders::core_source(assets_root, "rendertype_outline", Stage::Vertex);
     let frag = shaders::core_source(assets_root, "rendertype_outline", Stage::Fragment);
@@ -321,6 +325,10 @@ fn create_pass(
 
 impl Renderer {
     /// The pack's outline shaders from now on, or Melon's flat colour when `None`.
+    ///
+    /// # Panics
+    ///
+    /// When called while a frame is recording (the ring is out).
     pub fn set_outline_pack_shader(&mut self, shader: Option<&Shader>) -> Option<anyhow::Error> {
         // What is replaced retires: frames in flight still draw with it.
         if let Some(pack) = self.pack_outline.take() {

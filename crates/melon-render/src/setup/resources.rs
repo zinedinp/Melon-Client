@@ -3,11 +3,13 @@
 
 use ash::vk;
 
+use crate::SwapchainFlag;
 use crate::{
     DepthImage, FrameWaits, Frames, SkyCube, Swapchain, Textures, create_sampler, pipeline,
 };
 use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;
+use melon_core::bits::Bits;
 
 /// The samplers every texture picks from.
 pub(super) struct Samplers {
@@ -34,7 +36,7 @@ pub(super) fn create_samplers(device: &majestix_vk::Device) -> anyhow::Result<Sa
 
 /// No textures yet; [`Textures::white`] is set once the renderer exists.
 /// Rewrites stage through `update_staging`.
-pub(super) fn textures(samplers: Samplers, update_staging: Staging) -> Textures {
+pub(super) fn textures(samplers: &Samplers, update_staging: Staging) -> Textures {
     Textures {
         list: Vec::new(),
         cubemaps: Vec::new(),
@@ -87,15 +89,17 @@ pub(super) fn swapchain(
     Swapchain {
         window,
         extent: window,
-        vsync: true,
+        flags: Bits::NONE
+            .with(SwapchainFlag::Vsync, true)
+            .with(SwapchainFlag::CanCopy, can_copy)
+            .with(SwapchainFlag::DepthSampled, false)
+            .with(SwapchainFlag::DynamicHdr, false),
         requested: None,
         present_mode: numerobis::vulkan::swapchain::PresentMode::Fifo,
         images: Vec::new(),
         views: Vec::new(),
         format,
-        can_copy,
         depth_format,
-        depth_sampled: false,
         depth: DepthImage::default(),
         targets: Vec::new(),
         rest: vk::ImageLayout::PRESENT_SRC_KHR,
@@ -103,6 +107,5 @@ pub(super) fn swapchain(
         outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
             numerobis::vulkan::swapchain::Encoding::Unorm,
         )],
-        dynamic_hdr: false,
     }
 }

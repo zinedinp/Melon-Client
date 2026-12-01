@@ -11,6 +11,7 @@ use majestix_vk::{
 };
 
 use crate::Renderer;
+use crate::SwapchainFlag;
 use crate::post::gpu::COLOR_LAYER;
 
 /// The kept frame.
@@ -34,7 +35,10 @@ impl Renderer {
             return Ok(true);
         }
         let extent = self.swapchain.extent;
-        if !self.swapchain.can_copy || extent.width == 0 || extent.height == 0 {
+        if !self.swapchain.flags.on(SwapchainFlag::CanCopy)
+            || extent.width == 0
+            || extent.height == 0
+        {
             return Ok(false);
         }
         let device = &self.layer.device;

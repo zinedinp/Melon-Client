@@ -23,12 +23,8 @@ impl RunningState {
             PresentMode::Immediate => Some(Mode::Immediate),
             PresentMode::FifoLatestReady => Some(Mode::FifoLatestReady),
         };
-        if let Err(e) = self
-            .renderer
-            .set_present(self.env.config.toggles.on(Toggle::Vsync), requested)
-        {
-            melon_base::warn!("Present mode not changed: {e:#}");
-        }
+        self.renderer
+            .set_present(self.env.config.toggles.on(Toggle::Vsync), requested);
         #[cfg(feature = "hdr")]
         {
             self.renderer

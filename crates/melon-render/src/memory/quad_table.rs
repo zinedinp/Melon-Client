@@ -34,6 +34,10 @@ pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<Desc
 impl Renderer {
     /// Uploads the baked quads' corners, four per quad in index order. A
     /// table it replaces retires: frames in flight still read it.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer can't be allocated.
     pub fn set_quad_table(&mut self, corners: &[WorldVertex]) -> anyhow::Result<()> {
         let layer = &self.layer.device;
         let vertices = corners;

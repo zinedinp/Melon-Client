@@ -629,11 +629,14 @@ const FRAGMENT: &str = "void _m_init() {\n    _m_fog();\n    _m_draw();\n}\n";
 /// Each kind's vertex prelude, for [`Geometry`].
 fn vertex_prelude(kind: DrawKind) -> String {
     let defines = match kind {
-        DrawKind::Terrain | DrawKind::Blocks => "",
+        DrawKind::Terrain
+        | DrawKind::Blocks
+        | DrawKind::Compact
+        | DrawKind::Particles
+        | DrawKind::Weather => "",
         DrawKind::TerrainMulti | DrawKind::BlocksMulti => "#define _M_MULTI\n",
         DrawKind::Models => "#define _M_MODELS\n",
         DrawKind::Hand => "#define _M_MODELS\n#define _M_HAND\n",
-        DrawKind::Compact | DrawKind::Particles | DrawKind::Weather => "",
     };
     let defines = format!("{defines}#define _M_HAND_DEPTH {HAND_DEPTH:?}\n");
     let body = match kind {

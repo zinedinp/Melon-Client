@@ -86,7 +86,7 @@ impl ShadowMaps {
             depth.retire(device);
         }
         for (_, half) in self.colors.into_iter().flatten() {
-            retire_half(device, half);
+            retire_half(device, &half);
         }
     }
 }

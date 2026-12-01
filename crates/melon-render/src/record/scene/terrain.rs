@@ -187,10 +187,11 @@ impl Renderer {
         light: &DrawLight,
     ) -> bool {
         use crate::pack::prelude::DrawKind;
-        let pass = match self.pack_pipeline(Mode::TranslucentTerrain, DrawKind::Compact) {
-            Some(pack) => pack,
-            None => self.pipelines.translucent_compact.as_ref(),
-        };
+        let pass = self.pack_pipeline(
+            Mode::TranslucentTerrain,
+            DrawKind::Compact,
+            self.pipelines.translucent_compact.as_ref(),
+        );
         let (Some(indirect), Some(pass), Some(compact)) =
             (&self.cull.indirect, pass, &self.memory.compact)
         else {
@@ -249,10 +250,11 @@ impl Renderer {
         light: &DrawLight,
     ) -> bool {
         use crate::pack::prelude::DrawKind;
-        let pass = match self.pack_pipeline(Mode::TranslucentTerrain, DrawKind::BlocksMulti) {
-            Some(pack) => pack,
-            None => self.pipelines.translucent_terrain_indirect.as_ref(),
-        };
+        let pass = self.pack_pipeline(
+            Mode::TranslucentTerrain,
+            DrawKind::BlocksMulti,
+            self.pipelines.translucent_terrain_indirect.as_ref(),
+        );
         let (Some(indirect), Some(pass)) = (&self.cull.indirect, pass) else {
             return false;
         };

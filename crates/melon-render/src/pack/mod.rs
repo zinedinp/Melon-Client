@@ -42,6 +42,7 @@ use self::format::Numeric;
 use self::programs::ProgramGpu;
 use self::targets::{Buffer, BufferFormat, Clear, Depth, Placeholders, Plain};
 use self::uniforms::Uniforms;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 /// The colour buffers a pack may have.
@@ -153,6 +154,24 @@ impl Samplers {
     }
 }
 
+melon_core::bits! {
+    /// [`Own`]'s on/off fields.
+    enum PackOption {
+        /// Whether depth images filter linearly (`sampler2DShadow`).
+        DepthLinear,
+        /// Without `oldLighting=true`: vanilla's directional shade out of the
+        /// blocks' and the entities' colours.
+        Unshaded,
+        /// `oldHandLight` (on by default): `heldBlockLightValue` is the
+        /// brighter hand's.
+        OldHandLight,
+        /// `separateAo=true`: the terrain's ambient occlusion in `gl_Color.a`.
+        SeparateAo,
+        /// Whether the uniforms nothing gives were logged.
+        UnfilledLogged,
+    }
+}
+
 /// What lives as long as the pack.
 struct Own {
     device: Device,
@@ -169,8 +188,8 @@ struct Own {
     compose_layout: DescriptorSetLayout,
     /// By dimension: its flips, and the starts its frames take in turn.
     plans: Vec<(Plan, Vec<Parity>)>,
-    /// Whether depth images filter linearly (`sampler2DShadow`).
-    depth_linear: bool,
+    /// The [`PackOption`]s that are on.
+    options: Bits<PackOption>,
     /// `shadowHardwareFiltering0` and `1`: the shadow maps' comparing
     /// samplers filter.
     hardware_filtering: [bool; 2],
@@ -191,16 +210,6 @@ struct Own {
     /// each block state (its dense id, its `layer.*` move).
     block_table: [i32; 256],
     pack_blocks: Option<Arc<melon_world::terrain::PackBlocks>>,
-    /// Without `oldLighting=true`: vanilla's directional shade out of the
-    /// blocks' and the entities' colours.
-    unshaded: bool,
-    /// `oldHandLight` (on by default): `heldBlockLightValue` is the
-    /// brighter hand's.
-    old_hand_light: bool,
-    /// `separateAo=true`: the terrain's ambient occlusion in `gl_Color.a`.
-    separate_ao: bool,
-    /// Whether the uniforms nothing gives were logged.
-    unfilled_logged: bool,
     /// shaders.properties' `sun`, `vignette`, `shadowEntities`, ...
     switches: melon_shaderpack::ir::Switches,
     /// The full-screen programs still to build, a few each frame ([`PackGpu::build`]).
@@ -447,10 +456,27 @@ impl PackGpu {
                     (plan, starts)
                 })
                 .collect(),
-            depth_linear: device
-                .format_properties(setup.depth_format)
-                .optimal_tiling_features
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
+            options: Bits::NONE
+                .with(
+                    PackOption::DepthLinear,
+                    device
+                        .format_properties(setup.depth_format)
+                        .optimal_tiling_features
+                        .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
+                )
+                .with(
+                    PackOption::Unshaded,
+                    pack.property("oldLighting") != Some("true"),
+                )
+                .with(
+                    PackOption::OldHandLight,
+                    pack.property("oldHandLight") != Some("false"),
+                )
+                .with(
+                    PackOption::SeparateAo,
+                    pack.property("separateAo") == Some("true"),
+                )
+                .with(PackOption::UnfilledLogged, false),
             hardware_filtering: pack.settings.shadow_hardware_filtering,
             gbuffers: geometry,
             shadow_maps,
@@ -461,10 +487,6 @@ impl PackGpu {
             block_table,
             pack_blocks,
             // Both off unless the pack says otherwise, as the format has it.
-            unshaded: pack.property("oldLighting") != Some("true"),
-            old_hand_light: pack.property("oldHandLight") != Some("false"),
-            separate_ao: pack.property("separateAo") == Some("true"),
-            unfilled_logged: false,
             switches: pack.switches(),
             jobs,
             pending,
@@ -801,26 +823,26 @@ impl PackGpu {
                 let programs = g.programs_in(d, phase);
                 // What the pass draws into and its programs read: read from
                 // the other image of the pair, a copy taken before it.
-                let mut copied = 0u32;
+                let mut sampled = 0u32;
                 for &program in &programs {
                     for (_, name, _) in &self.pack.programs[program].samplers {
                         if let Source::ColorTex(n) = samplers::source(name, watershadow)
                             && attached.contains(&n)
                         {
-                            copied |= 1 << n;
+                            sampled |= 1 << n;
                         }
                     }
                 }
                 let copies: Vec<(majestix_vk::Image, majestix_vk::Image)> = attached
                     .iter()
-                    .filter(|&&n| copied >> n & 1 == 1)
+                    .filter(|&&n| sampled >> n & 1 == 1)
                     .filter_map(|&n| {
                         let halves = &sized.buffers[n as usize].as_ref()?.halves;
                         Some((halves[parity.newer(n)].image, halves[parity.older(n)].image))
                     })
                     .collect();
                 sized.gbuffers.snapshots.insert((d, v, phase), copies);
-                let read = Parity(parity.0 ^ copied);
+                let read = Parity(parity.0 ^ sampled);
                 for program in programs {
                     let set = self.program_set(own, sized, g, program, (read, false))?;
                     sized.gbuffers.sets.insert((program, d, v, phase), set);
@@ -920,7 +942,10 @@ fn resolve(
         "{ty} samplers aren't supported yet"
     );
     let depth = |view, filtered: bool| {
-        let sampler = match (compares, own.depth_linear && filtered) {
+        let sampler = match (
+            compares,
+            own.options.on(PackOption::DepthLinear) && filtered,
+        ) {
             (true, true) => s.shadow,
             (true, false) => s.shadow_nearest,
             (false, _) => s.nearest,

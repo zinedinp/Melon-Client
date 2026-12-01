@@ -4,6 +4,7 @@ use ash::vk;
 use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recording, Scope};
 
 use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
+use crate::SwapchainFlag;
 use crate::post::blur::COLOR;
 use crate::{Renderer, SceneFrame};
 use miraculix::cast::Cast;
@@ -49,10 +50,10 @@ impl Renderer {
     pub fn set_post_chains(
         &mut self,
         sources: Vec<ChainSource>,
-        blit: Option<super::shader::Compiled>,
+        blit: Option<&super::shader::Compiled>,
     ) -> Vec<(String, anyhow::Error)> {
         let mut failed = Vec::new();
-        let sources = if self.swapchain.can_copy {
+        let sources = if self.swapchain.flags.on(SwapchainFlag::CanCopy) {
             sources
         } else {
             for source in sources {
@@ -68,15 +69,17 @@ impl Renderer {
                 .set_chains(self.gui_uniforms.set_layout(), sources),
         );
         // SAFETY: the pack's blit, compiled to SPIR-V for its set.
-        if let Err(e) = self.post.set_blit(&self.passes.clear, blit.as_ref()) {
+        if let Err(e) = self.post.set_blit(&self.passes.clear, blit) {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
         let wanted = self.post.is_active() || self.cull.occlusion.is_some();
-        let result = if wanted == self.swapchain.depth_sampled {
+        let result = if wanted == self.swapchain.flags.on(SwapchainFlag::DepthSampled) {
             self.resize_post()
         } else {
-            self.swapchain.depth_sampled = wanted;
+            self.swapchain
+                .flags
+                .set(SwapchainFlag::DepthSampled, wanted);
             self.rebuild_targets_now()
         };
         if let Err(e) = result {
@@ -92,7 +95,7 @@ impl Renderer {
             .depth
             .0
             .as_ref()
-            .filter(|_| self.swapchain.depth_sampled)
+            .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
             .map(|&(image, _)| image);
         self.post.main_layout = self.swapchain.rest;
         let views = self.main_views();
@@ -181,60 +184,8 @@ impl Renderer {
         if self.post.needs_init.replace(false) {
             let mut images = self.post.internal_images();
             images.extend(self.post.outline().map(|(o, _)| (o, [0.0; 4])));
-            self.clear_targets(rec, &images, vk::ImageLayout::UNDEFINED);
+            clear_targets(rec, &images, vk::ImageLayout::UNDEFINED);
         }
-    }
-
-    /// Clears `images` to their colours; they come from `from` and are left readable.
-    pub(crate) fn clear_targets(
-        &self,
-        rec: &mut Recording<'_>,
-        images: &[(Image, [f32; 4])],
-        from: vk::ImageLayout,
-    ) {
-        if images.is_empty() {
-            return;
-        }
-        let src = if from == vk::ImageLayout::UNDEFINED {
-            Scope::NONE
-        } else {
-            Scope::new(
-                vk::PipelineStageFlags2::FRAGMENT_SHADER
-                    | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-            )
-        };
-        let cleared = Scope::new(
-            vk::PipelineStageFlags2::ALL_TRANSFER,
-            vk::AccessFlags2::TRANSFER_WRITE,
-        );
-        let readable = Scope::new(
-            vk::PipelineStageFlags2::FRAGMENT_SHADER
-                | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::SHADER_SAMPLED_READ
-                | vk::AccessFlags2::COLOR_ATTACHMENT_READ
-                | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        let to_clear: Vec<_> = images
-            .iter()
-            .map(|&(image, _)| ImageBarrier::whole(image, src, cleared, from, dst))
-            .collect();
-        rec.barrier(&Barriers {
-            images: &to_clear,
-            ..Barriers::default()
-        });
-        for &(image, color) in images {
-            rec.clear_color_image(image, dst, vk::ClearColorValue { float32: color }, &[COLOR]);
-        }
-        let to_read: Vec<_> = images
-            .iter()
-            .map(|&(image, _)| ImageBarrier::whole(image, cleared, readable, dst, READABLE))
-            .collect();
-        rec.barrier(&Barriers {
-            images: &to_read,
-            ..Barriers::default()
-        });
     }
 
     /// Runs the chain `id`; `main` is the swapchain's image `image_index`.
@@ -248,8 +199,7 @@ impl Renderer {
             return;
         };
         self.gpu_timer.pass(rec, "post");
-        let clears = self.post.run_clears(chain);
-        self.clear_targets(rec, &clears, READABLE);
+        clear_targets(rec, &chain.run_clears(), READABLE);
         let gui = self.gui_uniforms.set(self.frames.current);
         for pass in &chain.passes {
             if pass.inputs.contains(&Source::MainColor) && self.post.main_dirty.get() {
@@ -391,6 +341,7 @@ impl Renderer {
     pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
         use crate::RenderLayer;
         use crate::pipeline::world::{DrawLight, Mode};
+        use melon_base::gfx::pass;
         let Some(world) = &scene.world else {
             return;
         };
@@ -399,8 +350,7 @@ impl Renderer {
         };
         self.gpu_timer.pass(rec, "outline");
         // `LevelRenderer`'s outline pass starts from `ZERO_CLEAR_COLOR`.
-        self.clear_targets(rec, &[(outline, [0.0; 4])], READABLE);
-        use melon_base::gfx::pass;
+        clear_targets(rec, &[(outline, [0.0; 4])], READABLE);
         rec.barrier(&majestix_vk::Barriers {
             images: &[pass::color_in(outline, READABLE)],
             ..majestix_vk::Barriers::default()
@@ -520,4 +470,50 @@ impl Renderer {
             }
         }
     }
+}
+
+/// Clears `images` to their colours; they come from `from` and are left readable.
+fn clear_targets(rec: &mut Recording<'_>, images: &[(Image, [f32; 4])], from: vk::ImageLayout) {
+    if images.is_empty() {
+        return;
+    }
+    let src = if from == vk::ImageLayout::UNDEFINED {
+        Scope::NONE
+    } else {
+        Scope::new(
+            vk::PipelineStageFlags2::FRAGMENT_SHADER
+                | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        )
+    };
+    let cleared = Scope::new(
+        vk::PipelineStageFlags2::ALL_TRANSFER,
+        vk::AccessFlags2::TRANSFER_WRITE,
+    );
+    let readable = Scope::new(
+        vk::PipelineStageFlags2::FRAGMENT_SHADER | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+        vk::AccessFlags2::SHADER_SAMPLED_READ
+            | vk::AccessFlags2::COLOR_ATTACHMENT_READ
+            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+    );
+    let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+    let to_clear: Vec<_> = images
+        .iter()
+        .map(|&(image, _)| ImageBarrier::whole(image, src, cleared, from, dst))
+        .collect();
+    rec.barrier(&Barriers {
+        images: &to_clear,
+        ..Barriers::default()
+    });
+    for &(image, color) in images {
+        rec.clear_color_image(image, dst, vk::ClearColorValue { float32: color }, &[COLOR]);
+    }
+    let to_read: Vec<_> = images
+        .iter()
+        .map(|&(image, _)| ImageBarrier::whole(image, cleared, readable, dst, READABLE))
+        .collect();
+    rec.barrier(&Barriers {
+        images: &to_read,
+        ..Barriers::default()
+    });
 }

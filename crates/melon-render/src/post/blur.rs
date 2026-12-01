@@ -3,6 +3,7 @@
 //! x into a second through majestix-vk; the y axis is drawn into the
 //! swapchain in the frame's own render pass.
 
+use crate::SwapchainFlag;
 use crate::{Frame, Renderer, pipeline};
 use ash::vk;
 use majestix_vk::{
@@ -232,7 +233,7 @@ pub(crate) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
 impl Renderer {
     /// Whether this frame can be blurred.
     pub(crate) fn prepare_blur(&mut self) -> bool {
-        if !self.swapchain.can_copy {
+        if !self.swapchain.flags.on(SwapchainFlag::CanCopy) {
             return false;
         }
         let made = self
@@ -240,7 +241,7 @@ impl Renderer {
             .ensure_targets(self.swapchain.format, self.swapchain.extent);
         if let Err(e) = &made {
             melon_base::warn!("Blur unavailable: {e:#}");
-            self.swapchain.can_copy = false;
+            self.swapchain.flags.set(SwapchainFlag::CanCopy, false);
         }
         made.is_ok()
     }

@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 use super::prelude::{FrameBlock, HAND_DEPTH};
 use super::shadow::ShadowCamera;
 use super::uniforms::Value;
+use crate::PlayerState;
 use crate::WorldDraw;
 use miraculix::cast::Cast;
 
@@ -429,14 +430,14 @@ fn player(v: &mut FxHashMap<&'static str, Value>, p: &crate::PackPlayer) {
         v.insert(max, Value::Float(most));
     }
     for (name, on) in [
-        ("is_sneaking", p.sneaking),
-        ("is_sprinting", p.sprinting),
-        ("is_hurt", p.hurt),
-        ("is_invisible", p.invisible),
-        ("is_burning", p.burning),
-        ("is_on_ground", p.on_ground),
-        ("isSpectator", p.spectator),
-        ("isRightHanded", p.right_handed),
+        ("is_sneaking", p.state.on(PlayerState::Sneaking)),
+        ("is_sprinting", p.state.on(PlayerState::Sprinting)),
+        ("is_hurt", p.state.on(PlayerState::Hurt)),
+        ("is_invisible", p.state.on(PlayerState::Invisible)),
+        ("is_burning", p.state.on(PlayerState::Burning)),
+        ("is_on_ground", p.state.on(PlayerState::OnGround)),
+        ("isSpectator", p.state.on(PlayerState::Spectator)),
+        ("isRightHanded", p.state.on(PlayerState::RightHanded)),
     ] {
         v.insert(name, Value::Int(i32::from(on)));
     }

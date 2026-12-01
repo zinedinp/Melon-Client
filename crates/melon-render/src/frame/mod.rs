@@ -17,6 +17,7 @@ use numerobis::elem::Pod;
 use crate::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId};
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
+use melon_core::bits::Bits;
 use melon_world::mesh::WorldVertex;
 use miraculix::cast::Cast;
 
@@ -576,6 +577,21 @@ impl Default for PackWorld {
     }
 }
 
+melon_core::bits! {
+    /// [`PackPlayer`]'s on/off fields.
+    pub enum PlayerState {
+        Sneaking,
+        Sprinting,
+        /// Hurt, and for a moment after.
+        Hurt,
+        Invisible,
+        Burning,
+        OnGround,
+        Spectator,
+        RightHanded,
+    }
+}
+
 /// The player as a shader pack's status uniforms read it
 /// (`currentPlayerHealth`, `is_sneaking`, ...).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -587,15 +603,8 @@ pub struct PackPlayer {
     pub hunger: [f32; 2],
     pub air: [f32; 2],
     pub armor: [f32; 2],
-    pub sneaking: bool,
-    pub sprinting: bool,
-    /// Hurt, and for a moment after.
-    pub hurt: bool,
-    pub invisible: bool,
-    pub burning: bool,
-    pub on_ground: bool,
-    pub spectator: bool,
-    pub right_handed: bool,
+    /// The [`PlayerState`]s that are on.
+    pub state: Bits<PlayerState>,
     /// `LocalPlayer.getCurrentMood`, `0..1`.
     pub mood: f32,
 }
@@ -608,14 +617,7 @@ impl Default for PackPlayer {
             hunger: [1.0, 20.0],
             air: [1.0, 300.0],
             armor: [0.0, 50.0],
-            sneaking: false,
-            sprinting: false,
-            hurt: false,
-            invisible: false,
-            burning: false,
-            on_ground: true,
-            spectator: false,
-            right_handed: true,
+            state: Bits::of(&[PlayerState::OnGround, PlayerState::RightHanded]),
             mood: 0.0,
         }
     }
@@ -651,9 +653,8 @@ impl ChunkDraw {
     pub fn vertex_count(&self) -> usize {
         let len = self.range.end.saturating_sub(self.range.start) as usize;
         match self.mesh {
-            TerrainMesh::Quads(_) => len * 4,
+            TerrainMesh::Quads(_) | TerrainMesh::Compact { .. } => len * 4,
             TerrainMesh::Vertices(_) | TerrainMesh::Sorted { .. } => len,
-            TerrainMesh::Compact { .. } => len * 4,
         }
     }
 }

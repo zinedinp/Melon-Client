@@ -493,13 +493,13 @@ impl OutputPass {
     }
 
     pub(crate) fn new(device: &majestix_vk::Device) -> anyhow::Result<Self> {
-        let sampled = |binding| majestix_vk::Binding {
+        let texture = |binding| majestix_vk::Binding {
             binding,
             ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
             count: 1,
             stages: vk::ShaderStageFlags::FRAGMENT,
         };
-        let set_layout = device.create_descriptor_set_layout(&[sampled(0), sampled(1)])?;
+        let set_layout = device.create_descriptor_set_layout(&[texture(0), texture(1)])?;
         let layout = device.create_pipeline_layout(
             &[set_layout],
             &[vk::PushConstantRange {

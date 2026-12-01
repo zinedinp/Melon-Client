@@ -129,16 +129,18 @@ mod tests {
     /// `blend.*` values: four factors or `off`.
     #[test]
     fn blend_lines() {
-        let set = parse_blend("SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE_MINUS_DST_ALPHA ONE")
-            .flatten()
-            .unwrap();
+        let Some(PackBlend::Factors(set)) =
+            parse_blend("SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE_MINUS_DST_ALPHA ONE")
+        else {
+            panic!("four factors");
+        };
         assert_eq!(set.src_color_blend_factor, vk::BlendFactor::SRC_ALPHA);
         assert_eq!(
             set.src_alpha_blend_factor,
             vk::BlendFactor::ONE_MINUS_DST_ALPHA
         );
         assert_eq!(set.dst_alpha_blend_factor, vk::BlendFactor::ONE);
-        assert!(matches!(parse_blend("off"), Some(None)));
+        assert!(matches!(parse_blend("off"), Some(PackBlend::Off)));
         assert!(parse_blend("ONE ONE").is_none());
         assert!(parse_blend("ONE ONE ONE MAYBE").is_none());
     }
@@ -329,34 +331,44 @@ fn blend_factor(name: &str) -> Option<vk::BlendFactor> {
     })
 }
 
-/// A `blend.*` value: `off`, or the four factors (colour source and
-/// destination, alpha source and destination), added. `None`: not one.
-pub(crate) fn parse_blend(text: &str) -> Option<Option<vk::PipelineColorBlendAttachmentState>> {
+/// A `blend.*` value.
+#[derive(Clone, Copy)]
+pub(crate) enum PackBlend {
+    Off,
+    /// The four factors (colour source and destination, alpha source and
+    /// destination), added.
+    Factors(vk::PipelineColorBlendAttachmentState),
+}
+
+/// A `blend.*` value; `None`: not one.
+pub(crate) fn parse_blend(text: &str) -> Option<PackBlend> {
     let words: Vec<&str> = text.split_whitespace().collect();
     match words.as_slice() {
-        ["off"] => Some(None),
-        [src, dst, src_alpha, dst_alpha] => Some(Some(vk::PipelineColorBlendAttachmentState {
-            blend_enable: vk::TRUE,
-            src_color_blend_factor: blend_factor(src)?,
-            dst_color_blend_factor: blend_factor(dst)?,
-            color_blend_op: vk::BlendOp::ADD,
-            src_alpha_blend_factor: blend_factor(src_alpha)?,
-            dst_alpha_blend_factor: blend_factor(dst_alpha)?,
-            alpha_blend_op: vk::BlendOp::ADD,
-            color_write_mask: vk::ColorComponentFlags::RGBA,
-        })),
+        ["off"] => Some(PackBlend::Off),
+        [src, dst, src_alpha, dst_alpha] => {
+            Some(PackBlend::Factors(vk::PipelineColorBlendAttachmentState {
+                blend_enable: vk::TRUE,
+                src_color_blend_factor: blend_factor(src)?,
+                dst_color_blend_factor: blend_factor(dst)?,
+                color_blend_op: vk::BlendOp::ADD,
+                src_alpha_blend_factor: blend_factor(src_alpha)?,
+                dst_alpha_blend_factor: blend_factor(dst_alpha)?,
+                alpha_blend_op: vk::BlendOp::ADD,
+                color_write_mask: vk::ColorComponentFlags::RGBA,
+            }))
+        }
         _ => None,
     }
 }
 
 /// The blend the pack sets for `program` writing `buffer` (named
 /// `prefix<buffer>`): `blend.<program>.<buffer>=`, else `blend.<program>=`;
-/// `None` where it sets none, `Some(None)` for `off`.
+/// `None` where it sets none.
 fn pack_blend(
     pack: &melon_shaderpack::ir::CompiledPack,
     program: &str,
     (prefix, buffer): (&str, u32),
-) -> Option<Option<vk::PipelineColorBlendAttachmentState>> {
+) -> Option<PackBlend> {
     [
         format!("blend.{program}.{prefix}{buffer}"),
         format!("blend.{program}"),
@@ -610,8 +622,8 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
             }
             let prefix = if shadow { "shadowcolor" } else { "colortex" };
             match pack_blend(build.pack, &program.name, (prefix, a.buffer)) {
-                Some(Some(set)) => set,
-                Some(None) => off,
+                Some(PackBlend::Factors(set)) => set,
+                Some(PackBlend::Off) => off,
                 // The shadow pass writes, as the format's default has it.
                 None if shadow => off,
                 None => blend,

@@ -240,6 +240,7 @@ fn validation_layers_accept_every_pipeline_on_vulkan_1_0() {
 }
 
 fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
+    use pipeline::world::{Geometry, Mode};
     let _serial = serial();
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
@@ -302,7 +303,6 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
         keep(pipeline::blur::create(&layer, &blur_pass, tex_layout).expect("blur x"));
         keep(pipeline::blur::create(&layer, render_pass, tex_layout).expect("blur y"));
 
-        use pipeline::world::{Geometry, Mode};
         let world = |mode, geometry| {
             pipeline::world::create(&layer, render_pass, tex_layout, &layouts, mode, geometry)
         };
@@ -1434,6 +1434,8 @@ fn expanded_draws_match_the_gathered_ones() {
 /// with the SDR image a screenshot takes.
 #[test]
 fn the_output_pass_codes_as_keinbonus_does() {
+    // Half covered, as 8 bits store it.
+    const HALF: f64 = 128.0 / 255.0;
     use crate::hdr::output::{OutputPass, OutputSettings, SCENE_HEADROOM, ToneCurve};
     use keinbonus::hdr::itm::MethodC;
     use keinbonus::transfer::Curve;
@@ -1559,8 +1561,6 @@ fn the_output_pass_codes_as_keinbonus_does() {
         );
         let (sdr, hdr) = (vk::Format::B8G8R8A8_UNORM, float);
         let hdr10 = Output::Hdr10(Precision::Bits10);
-        // Half covered, as 8 bits store it.
-        const HALF: f64 = 128.0 / 255.0;
         let cases = [
             (hdr10, ten, &plain, 0.0, sdr),
             (hdr10, ten, &plain, HALF, sdr),
@@ -1750,7 +1750,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     copy
                 });
                 if let Some(merged) = &merged {
-                    let shot = if let Some(image) = sdr_image {
+                    let merged_image = if let Some(image) = sdr_image {
                         assert!(pass.record_sdr(&mut rec, extent), "full HDR's SDR image");
                         image
                     } else {
@@ -1759,7 +1759,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                     };
                     rec.barrier(&Barriers {
                         images: &[ImageBarrier::whole(
-                            shot,
+                            merged_image,
                             Scope::new(
                                 vk::PipelineStageFlags2::ALL_COMMANDS,
                                 vk::AccessFlags2::MEMORY_WRITE,
@@ -1774,7 +1774,7 @@ fn the_output_pass_codes_as_keinbonus_does() {
                         ..Barriers::default()
                     });
                     rec.copy_image_to_buffer(
-                        shot,
+                        merged_image,
                         vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
                         merged.buffer(),
                         &[region(merged)],
