@@ -51,32 +51,7 @@ pub fn tick(
                 p.removed = true;
             }
         }
-        Emitter::Tracking { entity, spec } => {
-            let Some(body) = (ctx.entity)(entity) else {
-                p.removed = true;
-                return;
-            };
-            for _ in 0..16 {
-                let xa = f64::from(rng.next_float() * 2.0 - 1.0);
-                let ya = f64::from(rng.next_float() * 2.0 - 1.0);
-                let za = f64::from(rng.next_float() * 2.0 - 1.0);
-                if xa * xa + ya * ya + za * za > 1.0 {
-                    continue;
-                }
-                let width = f64::from(body.width);
-                let height = f64::from(body.height);
-                let at = DVec3::new(
-                    body.pos.x + width * (xa / 4.0),
-                    body.pos.y + height * (0.5 + ya / 4.0),
-                    body.pos.z + width * (za / 4.0),
-                );
-                out.push(Spawn::new(spec, at, DVec3::new(xa, ya + 0.2, za)));
-            }
-            p.age += 1;
-            if p.age >= p.lifetime {
-                p.removed = true;
-            }
-        }
+        Emitter::Tracking { entity, spec } => tracking(p, (entity, spec), ctx, rng, out),
         Emitter::GustSeed { scale, delay } => {
             if p.age % (delay + 1) == 0 {
                 let scale = f64::from(scale);
@@ -115,33 +90,75 @@ pub fn tick(
                 }
             }
         }
-        Emitter::Geyser { aux, water_blocks } => {
-            p.base_tick(ctx);
-            let aux = DVec3::from_array(aux.map(f64::from));
-            let base = |kind: Kind, impulse: f32| ParticleSpec {
-                kind,
-                data: ParticleData::GeyserBase {
-                    water_blocks,
-                    impulse,
-                },
-            };
-            if p.age % 2 == 0 {
-                for _ in 0..2 {
-                    out.push(Spawn::new(base(Kind::GeyserBase, 1.5), p.pos(), aux));
-                }
-            }
-            let plume = ParticleSpec {
-                kind: Kind::GeyserPlume,
-                data: ParticleData::Geyser { water_blocks },
-            };
-            for _ in 0..water_blocks.max(0) + 2 {
-                out.push(Spawn::new(plume, p.pos(), aux));
-            }
-            if p.age % 10 == 0 {
-                for _ in 0..20 {
-                    out.push(Spawn::new(base(Kind::GeyserPoof, 2.0), p.pos(), aux));
-                }
-            }
+        Emitter::Geyser { aux, water_blocks } => geyser(p, (aux, water_blocks), ctx, out),
+    }
+}
+
+/// `TrackingEmitter.tick`: `spec` around the entity, gone with it.
+fn tracking(
+    p: &mut Particle,
+    (entity, spec): (i32, ParticleSpec),
+    ctx: &TickCtx,
+    rng: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+) {
+    let Some(body) = (ctx.entity)(entity) else {
+        p.removed = true;
+        return;
+    };
+    for _ in 0..16 {
+        let xa = f64::from(rng.next_float() * 2.0 - 1.0);
+        let ya = f64::from(rng.next_float() * 2.0 - 1.0);
+        let za = f64::from(rng.next_float() * 2.0 - 1.0);
+        if xa * xa + ya * ya + za * za > 1.0 {
+            continue;
+        }
+        let width = f64::from(body.width);
+        let height = f64::from(body.height);
+        let at = DVec3::new(
+            body.pos.x + width * (xa / 4.0),
+            body.pos.y + height * (0.5 + ya / 4.0),
+            body.pos.z + width * (za / 4.0),
+        );
+        out.push(Spawn::new(spec, at, DVec3::new(xa, ya + 0.2, za)));
+    }
+    p.age += 1;
+    if p.age >= p.lifetime {
+        p.removed = true;
+    }
+}
+
+/// `GeyserEruptionParticle.tick`: the plume, its base and its puffs.
+fn geyser(
+    p: &mut Particle,
+    (aux, water_blocks): ([f32; 3], i32),
+    ctx: &TickCtx,
+    out: &mut Vec<Spawn>,
+) {
+    p.base_tick(ctx);
+    let aux = DVec3::from_array(aux.map(f64::from));
+    let base = |kind: Kind, impulse: f32| ParticleSpec {
+        kind,
+        data: ParticleData::GeyserBase {
+            water_blocks,
+            impulse,
+        },
+    };
+    if p.age % 2 == 0 {
+        for _ in 0..2 {
+            out.push(Spawn::new(base(Kind::GeyserBase, 1.5), p.pos(), aux));
+        }
+    }
+    let plume = ParticleSpec {
+        kind: Kind::GeyserPlume,
+        data: ParticleData::Geyser { water_blocks },
+    };
+    for _ in 0..water_blocks.max(0) + 2 {
+        out.push(Spawn::new(plume, p.pos(), aux));
+    }
+    if p.age % 10 == 0 {
+        for _ in 0..20 {
+            out.push(Spawn::new(base(Kind::GeyserPoof, 2.0), p.pos(), aux));
         }
     }
 }
