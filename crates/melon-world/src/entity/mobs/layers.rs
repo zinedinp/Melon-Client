@@ -274,6 +274,21 @@ pub fn layers(
         K::Illusioner | K::Pillager | K::Vindicator | K::Evoker => {
             illager::push_layers(entity, out);
         }
+        _ => more_layers(entity, partial, hat, out),
+    }
+    equipment_layers(entity, out);
+}
+
+/// [`layers`]' main body from the bee on.
+fn more_layers(
+    entity: &ClientEntity,
+    partial: f32,
+    hat: &dyn Fn(&str) -> villager::Hat,
+    out: &mut Vec<LayerSpec>,
+) {
+    use EntityKind as K;
+    let age_in_ticks = entity.age_in_ticks(partial);
+    match entity.kind {
         K::Bee => bee::push_layers(entity, out),
         K::Goat => goat::push_layers(entity, out),
         K::Llama | K::TraderLlama => llama::push_layers(entity, out),
@@ -337,6 +352,6 @@ pub fn layers(
         | K::Interaction
         | K::FishingBobber
         | K::Other => {}
+        _ => unreachable!("layers took it"),
     }
-    equipment_layers(entity, out);
 }
