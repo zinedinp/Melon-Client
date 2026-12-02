@@ -314,24 +314,18 @@ fn push_cell(out: &mut Vec<WorldVertex>, cells: &Cells, rel_x: i32, rel_z: i32) 
     let y0 = bottom + shift;
     let y1 = y0 + CELL_HEIGHT;
     if !fancy {
-        push_face(
-            out,
-            [x0, y0, z0],
-            [x1, y0, z1],
-            Direction::Down,
-            color,
-            SHADE_TOP,
-            false,
-        );
-        push_face(
-            out,
-            [x0, y0, z0],
-            [x1, y0, z1],
-            Direction::Up,
-            color,
-            SHADE_TOP,
-            false,
-        );
+        // Fast clouds: one flat sheet, seen from below and above.
+        for dir in [Direction::Down, Direction::Up] {
+            push_face(
+                out,
+                [x0, y0, z0],
+                [x1, y0, z1],
+                dir,
+                color,
+                SHADE_TOP,
+                false,
+            );
+        }
         return;
     }
     if bottom <= 0.0 {
@@ -356,10 +350,33 @@ fn push_cell(out: &mut Vec<WorldVertex>, cells: &Cells, rel_x: i32, rel_z: i32) 
             false,
         );
     }
-    let north = texture.empty_at(cell_x + rel_x, cell_z + rel_z - 1);
-    let south = texture.empty_at(cell_x + rel_x, cell_z + rel_z + 1);
-    let west = texture.empty_at(cell_x + rel_x - 1, cell_z + rel_z);
-    let east = texture.empty_at(cell_x + rel_x + 1, cell_z + rel_z);
+    push_sides(
+        out,
+        texture,
+        (cell_x + rel_x, cell_z + rel_z),
+        (rel_x, rel_z),
+        ([x0, y0, z0], [x1, y1, z1]),
+        color,
+    );
+    if rel_x.abs() <= 1 && rel_z.abs() <= 1 {
+        push_inside(out, [x0, y0, z0], [x1, y1, z1], color);
+    }
+}
+
+/// The sides of cell `(x, z)` that face an empty cell and the camera
+/// (`rel_x`, `rel_z` cells from it).
+fn push_sides(
+    out: &mut Vec<WorldVertex>,
+    texture: &CloudTexture,
+    (x, z): (i32, i32),
+    (rel_x, rel_z): (i32, i32),
+    ([x0, y0, z0], [x1, y1, z1]): ([f32; 3], [f32; 3]),
+    color: u32,
+) {
+    let north = texture.empty_at(x, z - 1);
+    let south = texture.empty_at(x, z + 1);
+    let west = texture.empty_at(x - 1, z);
+    let east = texture.empty_at(x + 1, z);
     if north && rel_z > 0 {
         push_face(
             out,
@@ -404,24 +421,31 @@ fn push_cell(out: &mut Vec<WorldVertex>, cells: &Cells, rel_x: i32, rel_z: i32) 
             false,
         );
     }
-    if rel_x.abs() <= 1 && rel_z.abs() <= 1 {
-        for dir in Direction::ALL {
-            let shade = match dir {
-                Direction::Up => SHADE_TOP,
-                Direction::Down => SHADE_BOTTOM,
-                Direction::North | Direction::South => SHADE_NORTH_SOUTH,
-                Direction::West | Direction::East => SHADE_EAST_WEST,
-            };
-            let (min, max) = match dir {
-                Direction::Up => ([x0, y1, z0], [x1, y1, z1]),
-                Direction::Down => ([x0, y0, z0], [x1, y0, z1]),
-                Direction::North => ([x0, y0, z0], [x1, y1, z0]),
-                Direction::South => ([x0, y0, z1], [x1, y1, z1]),
-                Direction::West => ([x0, y0, z0], [x0, y1, z1]),
-                Direction::East => ([x1, y0, z0], [x1, y1, z1]),
-            };
-            push_face(out, min, max, dir, color, shade, true);
-        }
+}
+
+/// The faces of a cell around the camera seen from inside it.
+fn push_inside(
+    out: &mut Vec<WorldVertex>,
+    [x0, y0, z0]: [f32; 3],
+    [x1, y1, z1]: [f32; 3],
+    color: u32,
+) {
+    for dir in Direction::ALL {
+        let shade = match dir {
+            Direction::Up => SHADE_TOP,
+            Direction::Down => SHADE_BOTTOM,
+            Direction::North | Direction::South => SHADE_NORTH_SOUTH,
+            Direction::West | Direction::East => SHADE_EAST_WEST,
+        };
+        let (min, max) = match dir {
+            Direction::Up => ([x0, y1, z0], [x1, y1, z1]),
+            Direction::Down => ([x0, y0, z0], [x1, y0, z1]),
+            Direction::North => ([x0, y0, z0], [x1, y1, z0]),
+            Direction::South => ([x0, y0, z1], [x1, y1, z1]),
+            Direction::West => ([x0, y0, z0], [x0, y1, z1]),
+            Direction::East => ([x1, y0, z0], [x1, y1, z1]),
+        };
+        push_face(out, min, max, dir, color, shade, true);
     }
 }
 

@@ -15,6 +15,90 @@ use miraculix::cast::Cast;
 use std::time::Instant;
 
 impl InWorld {
+    /// The HUD proper: the effects (unless a screen's panel shows them),
+    /// the hotbar and bars, the sidebar, the messages, boss bars and titles.
+    fn draw_hud(
+        &mut self,
+        draw_list: &mut DrawList,
+        (assets, painter, lang, config): (&WorldResources, ItemPainter, &Lang, &Config),
+        size: (f32, f32),
+        effects: bool,
+    ) {
+        let partial = self.partial_tick();
+        if effects {
+            melon_gui::hud::effects::draw_hud(
+                draw_list,
+                &assets.hud.effects,
+                &self.status_effects,
+                size.0,
+            );
+        }
+        let player = melon_gui::hud::HudPlayer {
+            inventory: &self.inventory,
+            status: &self.status,
+            attack: melon_gui::hud::AttackCooldown {
+                strength: self.hands.attack_strength(self.inventory.selected_stack()),
+                indicator: config.attack_indicator,
+                main_arm: config.main_hand,
+                target_ready: self.attack_target_ready(),
+            },
+            // `Hud.extractCrosshair`: the 3D one stands in for it.
+            first_person: self.camera_mode == CameraMode::FirstPerson
+                && !self
+                    .debug
+                    .entries()
+                    .is_enabled(melon_gui::hud::debug_entries::Entry::ThreeDimensionalCrosshair),
+        };
+        self.hud.draw(draw_list, &assets.hud, painter, player, size);
+        if self.game_mode.current.is_spectator() {
+            self.spectator_menu.draw(
+                draw_list,
+                (&assets.spectator, assets.hud.hotbar_sprites()),
+                &|id| assets.players.for_profile(id).texture,
+                painter,
+                lang,
+                size,
+            );
+        }
+        self.draw_sidebar(draw_list, painter, lang, size);
+        self.hud
+            .draw_overlay_message(draw_list, painter, size, partial);
+        self.hud
+            .bosses
+            .draw(draw_list, &assets.hud.boss, painter, size, self.hud.ticks());
+        self.hud.draw_title(draw_list, painter, size, partial);
+    }
+
+    /// The subtitles; hidden, they still show over an open in-game screen.
+    fn draw_subtitles(
+        &mut self,
+        draw_list: &mut DrawList,
+        painter: ItemPainter,
+        config: &Config,
+        size: (f32, f32),
+        shown: bool,
+    ) {
+        if config.toggles.on(Toggle::ShowSubtitles) && (shown || self.overlay.is_some()) {
+            let ears = self.listener();
+            let listener = melon_gui::hud::subtitles::Listener {
+                position: ears.position,
+                forward: ears.forward,
+                up: ears.up,
+            };
+            let background = config.chat.world_background_opacity(0.8);
+            self.hud.subtitles.draw(
+                draw_list,
+                painter,
+                listener,
+                size,
+                background,
+                Instant::now(),
+            );
+        } else if !config.toggles.on(Toggle::ShowSubtitles) {
+            self.hud.subtitles.clear();
+        }
+    }
+
     /// The HUD, the chat and the action bar, and the overlay over them.
     pub fn draw_ui(
         &mut self,
@@ -37,70 +121,15 @@ impl InWorld {
             .as_ref()
             .and_then(|overlay| overlay.effects_panel())
             .filter(|panel| panel.fits(size.0));
-        let partial = self.partial_tick();
         if shown {
-            if panel.is_none() {
-                melon_gui::hud::effects::draw_hud(
-                    draw_list,
-                    &assets.hud.effects,
-                    &self.status_effects,
-                    size.0,
-                );
-            }
-            let player = melon_gui::hud::HudPlayer {
-                inventory: &self.inventory,
-                status: &self.status,
-                attack: melon_gui::hud::AttackCooldown {
-                    strength: self.hands.attack_strength(self.inventory.selected_stack()),
-                    indicator: config.attack_indicator,
-                    main_arm: config.main_hand,
-                    target_ready: self.attack_target_ready(),
-                },
-                // `Hud.extractCrosshair`: the 3D one stands in for it.
-                first_person: self.camera_mode == CameraMode::FirstPerson
-                    && !self.debug.entries().is_enabled(
-                        melon_gui::hud::debug_entries::Entry::ThreeDimensionalCrosshair,
-                    ),
-            };
-            self.hud.draw(draw_list, &assets.hud, painter, player, size);
-            if self.game_mode.current.is_spectator() {
-                self.spectator_menu.draw(
-                    draw_list,
-                    (&assets.spectator, assets.hud.hotbar_sprites()),
-                    &|id| assets.players.for_profile(id).texture,
-                    painter,
-                    lang,
-                    size,
-                );
-            }
-            self.draw_sidebar(draw_list, painter, lang, size);
-            self.hud
-                .draw_overlay_message(draw_list, painter, size, partial);
-            self.hud
-                .bosses
-                .draw(draw_list, &assets.hud.boss, painter, size, self.hud.ticks());
-            self.hud.draw_title(draw_list, painter, size, partial);
-        }
-        // Hidden, the subtitles still show over an open in-game screen.
-        if config.toggles.on(Toggle::ShowSubtitles) && (shown || self.overlay.is_some()) {
-            let ears = self.listener();
-            let listener = melon_gui::hud::subtitles::Listener {
-                position: ears.position,
-                forward: ears.forward,
-                up: ears.up,
-            };
-            let background = config.chat.world_background_opacity(0.8);
-            self.hud.subtitles.draw(
+            self.draw_hud(
                 draw_list,
-                painter,
-                listener,
+                (assets, painter, lang, config),
                 size,
-                background,
-                Instant::now(),
+                panel.is_none(),
             );
-        } else if !config.toggles.on(Toggle::ShowSubtitles) {
-            self.hud.subtitles.clear();
         }
+        self.draw_subtitles(draw_list, painter, config, size, shown);
         let chat_open = self.overlay_kind() == Some(OverlayKind::Chat);
         if shown || chat_open {
             self.chat

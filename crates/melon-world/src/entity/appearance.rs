@@ -341,6 +341,16 @@ impl Default for Appearance {
 /// `Entity.getTicksRequiredToFreeze`.
 const FROZEN_TICKS_TO_FREEZE: i32 = 140;
 
+impl Appearance {
+    /// The defaults, showing `block_state` (a falling block's, TNT's).
+    pub(crate) fn holding_block(block_state: u16) -> Self {
+        Self {
+            block_state,
+            ..Self::default()
+        }
+    }
+}
+
 /// One group of [`Appearance::apply_kind`]'s entity data.
 type ApplyData = fn(&mut Appearance, EntityKind, u8, &DataValue) -> bool;
 

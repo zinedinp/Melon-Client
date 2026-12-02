@@ -191,44 +191,10 @@ impl DisplayState {
         if i >= index::CONTENT {
             self.revision = self.revision.wrapping_add(1);
         }
+        if self.apply_interpolated(i, value) {
+            return;
+        }
         match i {
-            index::START_DELTA => {
-                if let Some(v) = int() {
-                    self.start_delta = v;
-                    self.dirty_start = true;
-                }
-            }
-            index::DURATION => {
-                if let Some(v) = int() {
-                    self.duration = v;
-                    self.dirty_duration = true;
-                }
-            }
-            index::TELEPORT_DURATION => {}
-            index::TRANSLATION => {
-                if let Some([x, y, z]) = value.vec3() {
-                    self.pending.translation = Vec3::new(x, y, z);
-                    self.dirty_transform = true;
-                }
-            }
-            index::SCALE => {
-                if let Some([x, y, z]) = value.vec3() {
-                    self.pending.scale = Vec3::new(x, y, z);
-                    self.dirty_transform = true;
-                }
-            }
-            index::LEFT_ROTATION => {
-                if let Some([x, y, z, w]) = value.quat() {
-                    self.pending.left = quat(x, y, z, w);
-                    self.dirty_transform = true;
-                }
-            }
-            index::RIGHT_ROTATION => {
-                if let Some([x, y, z, w]) = value.quat() {
-                    self.pending.right = quat(x, y, z, w);
-                    self.dirty_transform = true;
-                }
-            }
             index::BILLBOARD => {
                 if let Some(b) = value.byte() {
                     self.billboard = if b <= 3 { b } else { 0 };
@@ -313,6 +279,52 @@ impl DisplayState {
             }
             _ => {}
         }
+    }
+
+    /// The interpolation and the transformation; whether `i` was one of theirs.
+    fn apply_interpolated(&mut self, i: u8, value: &DataValue) -> bool {
+        let int = || value.int();
+        match i {
+            index::START_DELTA => {
+                if let Some(v) = int() {
+                    self.start_delta = v;
+                    self.dirty_start = true;
+                }
+            }
+            index::DURATION => {
+                if let Some(v) = int() {
+                    self.duration = v;
+                    self.dirty_duration = true;
+                }
+            }
+            index::TELEPORT_DURATION => {}
+            index::TRANSLATION => {
+                if let Some([x, y, z]) = value.vec3() {
+                    self.pending.translation = Vec3::new(x, y, z);
+                    self.dirty_transform = true;
+                }
+            }
+            index::SCALE => {
+                if let Some([x, y, z]) = value.vec3() {
+                    self.pending.scale = Vec3::new(x, y, z);
+                    self.dirty_transform = true;
+                }
+            }
+            index::LEFT_ROTATION => {
+                if let Some([x, y, z, w]) = value.quat() {
+                    self.pending.left = quat(x, y, z, w);
+                    self.dirty_transform = true;
+                }
+            }
+            index::RIGHT_ROTATION => {
+                if let Some([x, y, z, w]) = value.quat() {
+                    self.pending.right = quat(x, y, z, w);
+                    self.dirty_transform = true;
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// `Display.tick`, on the client: takes in what changed.

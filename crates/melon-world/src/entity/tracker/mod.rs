@@ -314,24 +314,9 @@ impl ClientEntity {
     pub fn spawn(add: &AddEntity) -> Option<Self> {
         let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;
         let kind = EntityKind::of(ty);
-        if melon_core::probe::enabled() {
-            melon_core::probe::count("entity.spawned", ty.resource_name);
-            if kind == EntityKind::Other {
-                melon_core::probe::note("entity.not_drawn", ty.resource_name, || {
-                    format!("first at {:?}, data {}", add.pos, add.data)
-                });
-            }
-        }
+        note_spawn(add, ty, kind);
         let pos = DVec3::from_array(add.pos);
-        let [
-            max_health,
-            movement_speed,
-            jump_strength,
-            step_height,
-            scale_attribute,
-            name_tag_distance,
-            below_name_distance,
-        ] = type_attrs(ty);
+        let attrs = type_attrs(ty);
         Some(Self {
             id: add.id,
             uuid: add.uuid,
@@ -399,10 +384,7 @@ impl ClientEntity {
             support: crate::physics::Support::default(),
             custom_name: None,
             name_pending: false,
-            appearance: Appearance {
-                block_state: spawn_block_state(kind, add.data),
-                ..Appearance::default()
-            },
+            appearance: Appearance::holding_block(spawn_block_state(kind, add.data)),
             equipment: Equipment::default(),
             item: KeyedStack::new(ItemStack::EMPTY.clone()),
             display: None,
@@ -415,13 +397,13 @@ impl ClientEntity {
             pickable: pickable(ty),
             vehicle: None,
             passengers: Vec::new(),
-            max_health,
-            movement_speed,
-            jump_strength,
-            step_height,
-            scale_attribute,
-            name_tag_distance,
-            below_name_distance,
+            max_health: attrs[0],
+            movement_speed: attrs[1],
+            jump_strength: attrs[2],
+            step_height: attrs[3],
+            scale_attribute: attrs[4],
+            name_tag_distance: attrs[5],
+            below_name_distance: attrs[6],
             vehicle_body: None,
             fangs_life: None,
             arrow_shake: 0,
@@ -593,6 +575,18 @@ impl ClientEntity {
             } else if attribute == crate::entity::wire::ATTRIBUTE_BELOW_NAME_DISTANCE {
                 self.below_name_distance = value;
             }
+        }
+    }
+}
+
+/// The probe's count of spawns, and a note of the first of a kind not drawn.
+fn note_spawn(add: &AddEntity, ty: &EntityType, kind: EntityKind) {
+    if melon_core::probe::enabled() {
+        melon_core::probe::count("entity.spawned", ty.resource_name);
+        if kind == EntityKind::Other {
+            melon_core::probe::note("entity.not_drawn", ty.resource_name, || {
+                format!("first at {:?}, data {}", add.pos, add.data)
+            });
         }
     }
 }

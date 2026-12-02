@@ -72,6 +72,42 @@ impl TextDisplayMeshes {
     }
 }
 
+/// A text display's lines in its box, aligned as its `flags` say.
+fn draw_lines(
+    paint: &text::TextPaint,
+    flags: u8,
+    (lines, widths): (&[StyledText], &[f32]),
+    (box_w, box_h): (f32, f32),
+) -> DrawList {
+    let mut list = DrawList::new();
+    for (i, (line, width)) in lines.iter().zip(widths).enumerate() {
+        let x = if flags & FLAG_ALIGN_LEFT != 0 {
+            0.0
+        } else if flags & FLAG_ALIGN_RIGHT != 0 {
+            box_w - width
+        } else {
+            box_w / 2.0 - width / 2.0
+        };
+        text::draw(
+            &mut list,
+            paint,
+            line,
+            1.0 - box_w / 2.0 + x,
+            -box_h + 10.0 * i.nearest_as::<f32>(),
+        );
+    }
+    list
+}
+
+/// Whether two quads are the same, bit for bit: the same text drawn twice.
+fn same_quad(a: &[Vertex], b: &[Vertex]) -> bool {
+    a.iter().zip(b).all(|(a, b)| {
+        a.pos.map(f32::to_bits) == b.pos.map(f32::to_bits)
+            && a.uv.map(f32::to_bits) == b.uv.map(f32::to_bits)
+            && a.color == b.color
+    })
+}
+
 /// The meshes of one text display, one per texture it draws from, in draw order.
 fn build(
     state: &display::DisplayState,
@@ -114,30 +150,13 @@ fn build(
     }
     let shadowed = state.flags & FLAG_SHADOW != 0;
     let draw = |shadow: bool| {
-        let mut list = DrawList::new();
         let paint = text::TextPaint {
             alpha: f32::from(opacity) / 255.0,
             shadow,
             obfuscation_seed: seed,
             ..painter.paint(text::colors::WHITE)
         };
-        for (i, (line, width)) in lines.iter().zip(&widths).enumerate() {
-            let x = if state.flags & FLAG_ALIGN_LEFT != 0 {
-                0.0
-            } else if state.flags & FLAG_ALIGN_RIGHT != 0 {
-                box_w - width
-            } else {
-                box_w / 2.0 - width / 2.0
-            };
-            text::draw(
-                &mut list,
-                &paint,
-                line,
-                1.0 - box_w / 2.0 + x,
-                -box_h + 10.0 * i.nearest_as::<f32>(),
-            );
-        }
-        list
+        draw_lines(&paint, state.flags, (&lines, &widths), (box_w, box_h))
     };
     let list = draw(shadowed);
     // The same text without its shadows: its quads are those of `list` less
@@ -146,16 +165,6 @@ fn build(
     let mut next_plain = plain
         .as_ref()
         .map(|p| p.vertices.as_chunks::<4>().0.iter().peekable());
-    let same = |a: &[Vertex], b: &[Vertex]| {
-        a.iter()
-            .zip(b)
-            // Bit for bit: the same text drawn twice.
-            .all(|(a, b)| {
-                a.pos.map(f32::to_bits) == b.pos.map(f32::to_bits)
-                    && a.uv.map(f32::to_bits) == b.uv.map(f32::to_bits)
-                    && a.color == b.color
-            })
-    };
     // One mesh per texture, in the order the textures first appear: the
     // depth tells the quads apart, not the order they are drawn in.
     let text_from = parts.len();
@@ -174,7 +183,7 @@ fn build(
         for quad in quads.as_chunks::<4>().0 {
             let is_shadow = match &mut next_plain {
                 Some(rest) => match rest.peek() {
-                    Some(plain) if same(quad, *plain) => {
+                    Some(plain) if same_quad(quad, *plain) => {
                         rest.next();
                         false
                     }

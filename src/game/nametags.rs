@@ -196,120 +196,117 @@ impl InWorld {
         size: (f32, f32),
         background_opacity: f32,
     ) {
-        use melon_world::entity::display::{
-            FLAG_ALIGN_LEFT, FLAG_ALIGN_RIGHT, FLAG_DEFAULT_BACKGROUND, FLAG_SEE_THROUGH,
-            FLAG_SHADOW,
-        };
         let Some(view) = self.name_view else {
             return;
         };
         let partial = self.partial_tick();
         for entity in self.entities.iter() {
-            if entity.kind != EntityKind::TextDisplay {
-                continue;
-            }
-            let Some(state) = entity.display.as_deref() else {
-                continue;
-            };
-            if state.flags & FLAG_SEE_THROUGH == 0 {
-                continue;
-            }
-            let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
-            let transform = state.transform(tick, partial);
-            let facing = melon_world::entity::display::orientation(
-                state.billboard,
-                (entity.yaw_degrees(partial), entity.pitch_degrees(partial)),
-                (view.look.y_rot, view.look.x_rot),
-            );
-            let anchor = entity.pos(partial) + (facing * transform.translation).as_dvec3();
-            if anchor.distance_squared(view.position).nearest_as::<f32>()
-                >= (state.view_range * 64.0).powi(2)
-            {
-                continue;
-            }
-            let Some((at, depth)) = view.project(anchor, size) else {
-                continue;
-            };
-            let full = StyledText::from_component(&state.text, lang);
-            if full.is_empty() {
-                continue;
-            }
-            let lines = text::wrap(
-                painter.font,
-                &full,
-                state.line_width.max(1).nearest_as::<f32>(),
-            );
-            let widths: Vec<f32> = lines.iter().map(|l| text::width(painter.font, l)).collect();
-            let box_w = widths.iter().copied().fold(0.0_f32, f32::max);
-            let box_h = lines.len().nearest_as::<f32>() * 10.0 - 1.0;
-            let up = Vec3::new(view.view.x_axis.y, view.view.y_axis.y, view.view.z_axis.y);
-            let middle = anchor
-                + (up * (box_h * 0.5 * 0.025 * transform.scale.y.abs().max(1e-3))).as_dvec3();
-            let hidden =
-                pick::clip_blocks_for_nametag(&self.level, view.position, middle).is_some();
-            if melon_core::probe::enabled() {
-                melon_core::probe::note("text_display", format!("#{}", entity.id), || {
-                    format!(
-                        "pos={:?} billboard={} translation={:?} scale={:?} left={:?} right={:?} anchor={anchor:?} hidden={hidden}",
-                        entity.pos(partial),
-                        state.billboard,
-                        transform.translation,
-                        transform.scale,
-                        transform.left,
-                        transform.right,
-                    )
-                });
-            }
-            let see_through = state.flags & FLAG_SEE_THROUGH != 0;
-            if hidden && !see_through {
-                continue;
-            }
-            let opacity = f32::from(state.opacity.wrapping_as::<u8>()) / 255.0;
-            let alpha = if hidden { BEHIND_ALPHA } else { opacity };
-            let scale =
-                view.text_scale(depth, size) * transform.scale.y.abs().max(1e-3) / PIXEL * PIXEL;
-            let background = if state.flags & FLAG_DEFAULT_BACKGROUND != 0 {
-                background(background_opacity)
-            } else {
-                state.background.wrapping_as::<u32>()
-            };
-            if background >> 24 != 0 {
-                draw_list.push_fill(
-                    painter.white,
-                    at[0] + (1.0 - box_w / 2.0 - 1.0) * scale,
-                    at[1] - (box_h + 1.0) * scale,
-                    box_w * scale,
-                    box_h * scale,
-                    argb(background),
-                );
-            }
-            let start = draw_list.vertices_len();
-            let paint = text::TextPaint {
-                alpha,
-                shadow: state.flags & FLAG_SHADOW != 0,
-                obfuscation_seed: (entity.id.wrapping_as::<u64>())
-                    ^ self.ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15),
-                ..painter.paint(text::colors::WHITE)
-            };
-            for (i, (line, width)) in lines.iter().zip(&widths).enumerate() {
-                let x = if state.flags & FLAG_ALIGN_LEFT != 0 {
-                    0.0
-                } else if state.flags & FLAG_ALIGN_RIGHT != 0 {
-                    box_w - width
-                } else {
-                    box_w / 2.0 - width / 2.0
-                };
-                text::draw(
+            if entity.kind == EntityKind::TextDisplay {
+                self.draw_text_display(
                     draw_list,
-                    &paint,
-                    line,
-                    1.0 - box_w / 2.0 + x,
-                    -box_h + 10.0 * i.nearest_as::<f32>(),
+                    (painter, lang),
+                    (view, partial),
+                    entity,
+                    (size, background_opacity),
                 );
             }
-            draw_list.scale_since(start, scale);
-            draw_list.offset_since(start, at);
         }
+    }
+
+    /// Text display `entity`, when in range and not behind blocks (or seen through them).
+    fn draw_text_display(
+        &self,
+        draw_list: &mut DrawList,
+        (painter, lang): (ItemPainter, &Lang),
+        (view, partial): (NameView, f32),
+        entity: &ClientEntity,
+        (size, background_opacity): ((f32, f32), f32),
+    ) {
+        use melon_world::entity::display::{FLAG_DEFAULT_BACKGROUND, FLAG_SEE_THROUGH};
+        let Some(state) = entity.display.as_deref() else {
+            return;
+        };
+        if state.flags & FLAG_SEE_THROUGH == 0 {
+            return;
+        }
+        let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
+        let transform = state.transform(tick, partial);
+        let facing = melon_world::entity::display::orientation(
+            state.billboard,
+            (entity.yaw_degrees(partial), entity.pitch_degrees(partial)),
+            (view.look.y_rot, view.look.x_rot),
+        );
+        let anchor = entity.pos(partial) + (facing * transform.translation).as_dvec3();
+        if anchor.distance_squared(view.position).nearest_as::<f32>()
+            >= (state.view_range * 64.0).powi(2)
+        {
+            return;
+        }
+        let Some((at, depth)) = view.project(anchor, size) else {
+            return;
+        };
+        let full = StyledText::from_component(&state.text, lang);
+        if full.is_empty() {
+            return;
+        }
+        let lines = text::wrap(
+            painter.font,
+            &full,
+            state.line_width.max(1).nearest_as::<f32>(),
+        );
+        let widths: Vec<f32> = lines.iter().map(|l| text::width(painter.font, l)).collect();
+        let box_w = widths.iter().copied().fold(0.0_f32, f32::max);
+        let box_h = lines.len().nearest_as::<f32>() * 10.0 - 1.0;
+        let up = Vec3::new(view.view.x_axis.y, view.view.y_axis.y, view.view.z_axis.y);
+        let middle =
+            anchor + (up * (box_h * 0.5 * 0.025 * transform.scale.y.abs().max(1e-3))).as_dvec3();
+        let hidden = pick::clip_blocks_for_nametag(&self.level, view.position, middle).is_some();
+        if melon_core::probe::enabled() {
+            melon_core::probe::note("text_display", format!("#{}", entity.id), || {
+                format!(
+                    "pos={:?} billboard={} translation={:?} scale={:?} left={:?} right={:?} anchor={anchor:?} hidden={hidden}",
+                    entity.pos(partial),
+                    state.billboard,
+                    transform.translation,
+                    transform.scale,
+                    transform.left,
+                    transform.right,
+                )
+            });
+        }
+        let see_through = state.flags & FLAG_SEE_THROUGH != 0;
+        if hidden && !see_through {
+            return;
+        }
+        let opacity = f32::from(state.opacity.wrapping_as::<u8>()) / 255.0;
+        let alpha = if hidden { BEHIND_ALPHA } else { opacity };
+        let scale =
+            view.text_scale(depth, size) * transform.scale.y.abs().max(1e-3) / PIXEL * PIXEL;
+        let background = if state.flags & FLAG_DEFAULT_BACKGROUND != 0 {
+            background(background_opacity)
+        } else {
+            state.background.wrapping_as::<u32>()
+        };
+        if background >> 24 != 0 {
+            draw_list.push_fill(
+                painter.white,
+                at[0] + (1.0 - box_w / 2.0 - 1.0) * scale,
+                at[1] - (box_h + 1.0) * scale,
+                box_w * scale,
+                box_h * scale,
+                argb(background),
+            );
+        }
+        let seed =
+            (entity.id.wrapping_as::<u64>()) ^ self.ticks.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        draw_display_lines(
+            draw_list,
+            (painter, state.flags),
+            (&lines, &widths),
+            (box_w, box_h),
+            (at, scale),
+            (alpha, seed),
+        );
     }
 
     /// `EntityRenderer.getNameTag`, if the renderer's `shouldShowName` lets it show.
@@ -501,6 +498,45 @@ fn without_click(name: &Component) -> Component {
     out.style.click_event = None;
     out.extra = name.extra.iter().map(without_click).collect();
     out
+}
+
+/// A text display's lines in their box, aligned as its `flags` say, at
+/// `at` and `scale` on screen.
+fn draw_display_lines(
+    draw_list: &mut DrawList,
+    (painter, flags): (ItemPainter, u8),
+    (lines, widths): (&[StyledText], &[f32]),
+    (box_w, box_h): (f32, f32),
+    (at, scale): ([f32; 2], f32),
+    (alpha, seed): (f32, u64),
+) {
+    use melon_world::entity::display::{FLAG_ALIGN_LEFT, FLAG_ALIGN_RIGHT, FLAG_SHADOW};
+    let state_flags = flags;
+    let start = draw_list.vertices_len();
+    let paint = text::TextPaint {
+        alpha,
+        shadow: state_flags & FLAG_SHADOW != 0,
+        obfuscation_seed: seed,
+        ..painter.paint(text::colors::WHITE)
+    };
+    for (i, (line, width)) in lines.iter().zip(widths).enumerate() {
+        let x = if state_flags & FLAG_ALIGN_LEFT != 0 {
+            0.0
+        } else if state_flags & FLAG_ALIGN_RIGHT != 0 {
+            box_w - width
+        } else {
+            box_w / 2.0 - width / 2.0
+        };
+        text::draw(
+            draw_list,
+            &paint,
+            line,
+            1.0 - box_w / 2.0 + x,
+            -box_h + 10.0 * i.nearest_as::<f32>(),
+        );
+    }
+    draw_list.scale_since(start, scale);
+    draw_list.offset_since(start, at);
 }
 
 #[cfg(test)]

@@ -245,18 +245,16 @@ impl MeshQueue {
         cardinal: [f32; 6],
         tints: &TintSettings,
     ) -> Vec<Built> {
-        if self
-            .mesher_models
-            .as_ref()
-            .is_some_and(|old| !Arc::ptr_eq(old, models))
-        {
-            self.mesher = None;
-            for versions in self.versions.values_mut() {
-                versions.job = None;
-            }
-            self.remesh_all();
-        }
-        self.mesher_models = Some(Arc::clone(models));
+        self.adopt_models(models);
+        let settings = JobSettings {
+            smooth_lighting: !self.flat_lighting,
+            cutout_leaves: !self.opaque_leaves,
+            compact_translucent: self.compact_translucent,
+            pack_blocks: self.pack_blocks.clone(),
+            cardinal,
+            camera,
+            tints: tints.clone(),
+        };
         let mut finished = Vec::new();
         let eye = camera.floor().as_ivec3();
         let center = (section_coord(eye.x), section_coord(eye.z));
@@ -298,33 +296,14 @@ impl MeshQueue {
             }
             let distance = distance_sq(pos, eye, height.min_y);
             if builds_now(self.chunk_builder, dirty.player, distance) {
-                sync.push(Job {
-                    pos,
-                    version: versions.current,
-                    chunks: neighborhood_of(chunks, column),
-                    smooth_lighting: !self.flat_lighting,
-                    cutout_leaves: !self.opaque_leaves,
-                    compact_translucent: self.compact_translucent,
-                    pack_blocks: self.pack_blocks.clone(),
-                    cardinal,
-                    camera,
-                    tints: tints.clone(),
-                });
+                sync.push(settings.job(pos, versions.current, chunks));
             } else if versions.meshed == 0 {
                 initial.push((distance, pos));
             } else {
                 rebuild.push((distance, pos));
             }
         }
-        for pos in park {
-            if let Some(dirty) = self.dirty.remove(&pos) {
-                let sections = self.parked.entry((pos.0, pos.2)).or_default();
-                match sections.iter_mut().find(|(s, _)| *s == pos.1) {
-                    Some((_, parked)) => *parked = parked.merged(dirty),
-                    None => sections.push((pos.1, dirty)),
-                }
-            }
-        }
+        self.park(park);
         for (pos, version) in empty {
             self.dirty.remove(&pos);
             let mesh = SectionMesh {
@@ -343,15 +322,7 @@ impl MeshQueue {
         for done in mesher.mesh_now(sync) {
             self.accept(done.pos, done.version, done.mesh, true, &mut finished);
         }
-        let mesher = self.mesher.as_mut().expect("started above");
-        for done in mesher.finished() {
-            if let Some(versions) = self.versions.get_mut(&done.pos)
-                && versions.job == Some(done.version)
-            {
-                versions.job = None;
-                self.accept(done.pos, done.version, done.mesh, false, &mut finished);
-            }
-        }
+        self.take_finished(&mut finished);
 
         initial.sort_unstable();
         rebuild.sort_unstable();
@@ -365,18 +336,7 @@ impl MeshQueue {
             let versions = self.versions.get_mut(&pos).expect("listed above");
             let version = versions.current;
             let mesher = self.mesher.as_mut().expect("started above");
-            if !mesher.send(Job {
-                pos,
-                version,
-                chunks: neighborhood_of(chunks, (pos.0, pos.2)),
-                smooth_lighting: !self.flat_lighting,
-                cutout_leaves: !self.opaque_leaves,
-                compact_translucent: self.compact_translucent,
-                pack_blocks: self.pack_blocks.clone(),
-                cardinal,
-                camera,
-                tints: tints.clone(),
-            }) {
+            if !mesher.send(settings.job(pos, version, chunks)) {
                 break;
             }
             versions.job = Some(version);
@@ -385,6 +345,48 @@ impl MeshQueue {
         }
         self.ready_count = initial.len() + rebuild.len();
         finished
+    }
+
+    /// What the workers finished, of the jobs still current.
+    fn take_finished(&mut self, finished: &mut Vec<Built>) {
+        let mesher = self.mesher.as_mut().expect("started above");
+        for done in mesher.finished() {
+            if let Some(versions) = self.versions.get_mut(&done.pos)
+                && versions.job == Some(done.version)
+            {
+                versions.job = None;
+                self.accept(done.pos, done.version, done.mesh, false, finished);
+            }
+        }
+    }
+
+    /// New block models: the mesher and every job in flight go, every section is meshed again.
+    fn adopt_models(&mut self, models: &Arc<BlockModels>) {
+        if self
+            .mesher_models
+            .as_ref()
+            .is_some_and(|old| !Arc::ptr_eq(old, models))
+        {
+            self.mesher = None;
+            for versions in self.versions.values_mut() {
+                versions.job = None;
+            }
+            self.remesh_all();
+        }
+        self.mesher_models = Some(Arc::clone(models));
+    }
+
+    /// Moves the dirty sections `park` lists into `parked`, merged with what is there.
+    fn park(&mut self, park: Vec<SectionPos>) {
+        for pos in park {
+            if let Some(dirty) = self.dirty.remove(&pos) {
+                let sections = self.parked.entry((pos.0, pos.2)).or_default();
+                match sections.iter_mut().find(|(s, _)| *s == pos.1) {
+                    Some((_, parked)) => *parked = parked.merged(dirty),
+                    None => sections.push((pos.1, dirty)),
+                }
+            }
+        }
     }
 
     /// Puts the parked sections of columns now [`ready`] back in `dirty`,
@@ -476,6 +478,35 @@ fn distance_sq((x, s, z): SectionPos, eye: IVec3, min_y: i32) -> i64 {
 }
 
 /// The chunk at `key` and the eight around it.
+/// What every [`Job`] of a run shares.
+struct JobSettings {
+    smooth_lighting: bool,
+    cutout_leaves: bool,
+    compact_translucent: bool,
+    pack_blocks: Option<Arc<crate::terrain::PackBlocks>>,
+    cardinal: [f32; 6],
+    camera: DVec3,
+    tints: TintSettings,
+}
+
+impl JobSettings {
+    /// The job meshing `pos` at `version`, with its chunk and the eight around.
+    fn job(&self, pos: SectionPos, version: u64, chunks: &Chunks) -> Job {
+        Job {
+            pos,
+            version,
+            chunks: neighborhood_of(chunks, (pos.0, pos.2)),
+            smooth_lighting: self.smooth_lighting,
+            cutout_leaves: self.cutout_leaves,
+            compact_translucent: self.compact_translucent,
+            pack_blocks: self.pack_blocks.clone(),
+            cardinal: self.cardinal,
+            camera: self.camera,
+            tints: self.tints.clone(),
+        }
+    }
+}
+
 fn neighborhood_of(chunks: &Chunks, key: (i32, i32)) -> [Option<Arc<Chunk>>; 9] {
     std::array::from_fn(|i| {
         let (dx, dz) = (

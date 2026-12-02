@@ -119,6 +119,65 @@ impl InWorld {
         }
     }
 
+    /// The effects on how the player moves: speed, slow falling, jump boost,
+    /// dolphin's grace.
+    fn apply_movement_effects(&mut self) {
+        use melon_world::player::status_effects::{
+            DOLPHINS_GRACE_ID, JUMP_BOOST_ID, SLOW_FALLING_ID,
+        };
+        self.player
+            .set_speed_effects(self.status_effects.speed_factor());
+        let effects = &self.status_effects;
+        self.player.set_physics_effects(
+            effects.get(SLOW_FALLING_ID).is_some(),
+            effects
+                .get(JUMP_BOOST_ID)
+                .map_or(0, |e| e.amplifier.wrapping_as::<u32>() + 1),
+            effects.get(DOLPHINS_GRACE_ID).is_some(),
+        );
+    }
+
+    /// The own player's move this tick, against the blocks, the entities
+    /// it collides with and the border.
+    fn tick_own_movement(&mut self, input: player::MoveInput, ui: &controls::WorldContext) {
+        let own = self.player.collision_box();
+        let near = own.deflate(-3.0);
+        let colliders = self.player.colliders_buffer();
+        self.entities
+            .colliders_near_into(&near, own.min.y, colliders);
+        if !self.game_mode.current.is_spectator() {
+            colliders.extend(self.border.collision_boxes(&own));
+        }
+        self.player.set_glider_worn(self.glider_worn());
+        self.player.tick(
+            input,
+            &self.level,
+            self.status.food,
+            u32::from(ui.config.input.sprint_window),
+        );
+        self.report_started_moves();
+        self.after_airborne_tick();
+        self.tick_footsteps();
+    }
+
+    /// The hurt time down; the death time up while dead, and what a respawn clears.
+    fn tick_hurt_and_death(&mut self) {
+        self.body.hurt = (self.body.hurt - 1).max(0);
+        if self.body.death > 0 && self.status.health > 0.0 {
+            self.status_effects.clear();
+            self.mining_effects = melon_world::player::mining::MiningEffects::default();
+            self.effects.set_nausea_ticks(0);
+        }
+        if self.body.death == 0 && self.status.health <= 0.0 {
+            self.play_own_voice("entity.player.death");
+        }
+        self.body.death = if self.status.health <= 0.0 {
+            (self.body.death + 1).min(melon_world::entity::tracker::DEATH_DURATION)
+        } else {
+            0
+        };
+    }
+
     pub(super) fn tick(
         &mut self,
         input: player::MoveInput,
@@ -136,42 +195,9 @@ impl InWorld {
         if runs {
             self.border.tick();
         }
-        self.player
-            .set_speed_effects(self.status_effects.speed_factor());
-        {
-            use melon_world::player::status_effects::{
-                DOLPHINS_GRACE_ID, JUMP_BOOST_ID, SLOW_FALLING_ID,
-            };
-            let effects = &self.status_effects;
-            self.player.set_physics_effects(
-                effects.get(SLOW_FALLING_ID).is_some(),
-                effects
-                    .get(JUMP_BOOST_ID)
-                    .map_or(0, |e| e.amplifier.wrapping_as::<u32>() + 1),
-                effects.get(DOLPHINS_GRACE_ID).is_some(),
-            );
-        }
-        let client_loaded = self.loading.is_none();
-        let steering = self.steering();
-        if client_loaded && steering.is_none() {
-            let own = self.player.collision_box();
-            let near = own.deflate(-3.0);
-            let colliders = self.player.colliders_buffer();
-            self.entities
-                .colliders_near_into(&near, own.min.y, colliders);
-            if !self.game_mode.current.is_spectator() {
-                colliders.extend(self.border.collision_boxes(&own));
-            }
-            self.player.set_glider_worn(self.glider_worn());
-            self.player.tick(
-                input,
-                &self.level,
-                self.status.food,
-                u32::from(ui.config.input.sprint_window),
-            );
-            self.report_started_moves();
-            self.after_airborne_tick();
-            self.tick_footsteps();
+        self.apply_movement_effects();
+        if self.loading.is_none() && self.steering().is_none() {
+            self.tick_own_movement(input, ui);
         }
 
         self.apply_pending_container_overlay(ui);
@@ -234,20 +260,7 @@ impl InWorld {
         self.entities.simulate(&self.level);
         self.tick_ride(input);
         self.tick_vitals();
-        self.body.hurt = (self.body.hurt - 1).max(0);
-        if self.body.death > 0 && self.status.health > 0.0 {
-            self.status_effects.clear();
-            self.mining_effects = melon_world::player::mining::MiningEffects::default();
-            self.effects.set_nausea_ticks(0);
-        }
-        if self.body.death == 0 && self.status.health <= 0.0 {
-            self.play_own_voice("entity.player.death");
-        }
-        self.body.death = if self.status.health <= 0.0 {
-            (self.body.death + 1).min(melon_world::entity::tracker::DEATH_DURATION)
-        } else {
-            0
-        };
+        self.tick_hurt_and_death();
         self.entities.update_water(&self.level);
         self.entities.update_anger(self.clocks.game_time());
         if self.loading.is_none() {
