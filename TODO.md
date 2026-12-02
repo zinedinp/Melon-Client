@@ -236,11 +236,15 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
 - **`clippy::pedantic`**, crate by crate, fixed in code, not allowed; a
   clean crate takes its own `[lints]` (the workspace's plus pedantic).
   Clean: melon-settings, melon-audio, melon-protocol, melon-assets,
-  melon-base, melon-shaderpack. Left: melon-net, melon-gui, melon-render,
-  melon-world, the bin. Casts go through `miraculix::cast` (`nearest_as`,
-  `saturating_as`, `wrapping_as`: the value `as` gives); in `const` code a
-  counter of a narrower type widens without a cast. Bool-heavy structs
-  became flag sets (`melon_settings::flags`, `text::Formats`).
+  melon-base, melon-shaderpack, melon-net, melon-render, melon-gui, the bin
+  (examples and tests too). Left: melon-world. Casts go through
+  `miraculix::cast` (`nearest_as`, `saturating_as`, `wrapping_as`: the value
+  `as` gives); in `const` code a counter of a narrower type widens without a
+  cast, constant colours take `melon_core::math::argb`. Bool-heavy structs
+  became bit sets (`melon_core::bits`: `bits!` enum + `Bits<T>`; options
+  keep `melon_settings::flags`, text `Formats`). tests/integrated.rs was
+  split up but its tests are all `#[ignore]` (integrated server): run them
+  with `--ignored` to check.
   melon-core stays without pedantic: its lane and byte ops need
   `#[inline(always)]` (`inline_always`), `#[inline]` made the AVX sine 15
   times slower, posing 2-3 times, meshing 7 %; the fdlibm kernel keeps its

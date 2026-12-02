@@ -83,23 +83,23 @@ impl Keys {
             }
             return;
         }
-        let slot = match action {
-            Action::Forward => &mut self.flags.on(KeyFlag::Forward),
-            Action::Back => &mut self.flags.on(KeyFlag::Back),
-            Action::Left => &mut self.flags.on(KeyFlag::Left),
-            Action::Right => &mut self.flags.on(KeyFlag::Right),
-            Action::Jump => &mut self.flags.on(KeyFlag::Jump),
-            Action::Sprint => &mut self.flags.on(KeyFlag::Sprint),
-            Action::Sneak => &mut self.flags.on(KeyFlag::Sneak),
-            Action::SaveHotbar => &mut self.flags.on(KeyFlag::SaveHotbar),
-            Action::LoadHotbar => &mut self.flags.on(KeyFlag::LoadHotbar),
-            Action::PlayerList => &mut self.flags.on(KeyFlag::PlayerList),
-            Action::Attack => &mut self.flags.on(KeyFlag::Attack),
-            Action::Use => &mut self.flags.on(KeyFlag::UseItem),
-            Action::PickItem => &mut self.flags.on(KeyFlag::PickItem),
+        let flag = match action {
+            Action::Forward => KeyFlag::Forward,
+            Action::Back => KeyFlag::Back,
+            Action::Left => KeyFlag::Left,
+            Action::Right => KeyFlag::Right,
+            Action::Jump => KeyFlag::Jump,
+            Action::Sprint => KeyFlag::Sprint,
+            Action::Sneak => KeyFlag::Sneak,
+            Action::SaveHotbar => KeyFlag::SaveHotbar,
+            Action::LoadHotbar => KeyFlag::LoadHotbar,
+            Action::PlayerList => KeyFlag::PlayerList,
+            Action::Attack => KeyFlag::Attack,
+            Action::Use => KeyFlag::UseItem,
+            Action::PickItem => KeyFlag::PickItem,
             _ => return,
         };
-        *slot = pressed;
+        self.flags.set(flag, pressed);
         if pressed {
             match action {
                 Action::Attack => self.attack_clicks += 1,

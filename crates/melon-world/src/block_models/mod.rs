@@ -444,6 +444,26 @@ impl BlockModels {
         self.rects.get(*self.sprites.get(id)?).cloned()
     }
 
+    /// The sprites the models name, then the `extras` they don't, each indexed
+    /// in `baker`; the models' to be read from the packs.
+    fn atlas_images(
+        baker: &mut Baker,
+        extras: Vec<ExtraTexture>,
+    ) -> Vec<(String, Option<RgbaImage>)> {
+        let mut images: Vec<(String, Option<RgbaImage>)> = baker
+            .texture_ids
+            .iter()
+            .map(|id| (id.clone(), None))
+            .collect();
+        for extra in extras {
+            if !baker.texture_index.contains_key(&extra.id) {
+                baker.texture_index.insert(extra.id.clone(), images.len());
+                images.push((extra.id, extra.image));
+            }
+        }
+        images
+    }
+
     /// Bakes every state from the models under `assets_root` and packs one atlas.
     #[must_use]
     pub fn bake(
@@ -468,17 +488,7 @@ impl BlockModels {
                     .unwrap_or(NO_TEXTURE)
             })
             .collect();
-        let mut images: Vec<(String, Option<RgbaImage>)> = baker
-            .texture_ids
-            .iter()
-            .map(|id| (id.clone(), None))
-            .collect();
-        for extra in extras {
-            if !baker.texture_index.contains_key(&extra.id) {
-                baker.texture_index.insert(extra.id.clone(), images.len());
-                images.push((extra.id, extra.image));
-            }
-        }
+        let images = Self::atlas_images(&mut baker, extras);
         let packed = pack_atlas(assets_root, images, max_atlas_side);
         let mut finished: HashMap<*const [PendingQuad], Arc<[BakedQuad]>> = HashMap::new();
         let mut corners: Vec<[WorldVertex; 4]> = Vec::new();

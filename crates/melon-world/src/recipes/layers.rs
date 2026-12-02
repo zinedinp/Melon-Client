@@ -148,30 +148,7 @@ impl Layer {
                 else {
                     return false;
                 };
-                let (station, default_time, category) = match kind {
-                    "smelting" => (
-                        &Item::FURNACE,
-                        200,
-                        if category == "food" {
-                            Category::FurnaceFood
-                        } else if category == "blocks" {
-                            Category::FurnaceBlocks
-                        } else {
-                            Category::FurnaceMisc
-                        },
-                    ),
-                    "blasting" => (
-                        &Item::BLAST_FURNACE,
-                        100,
-                        if category == "blocks" {
-                            Category::BlastFurnaceBlocks
-                        } else {
-                            Category::BlastFurnaceMisc
-                        },
-                    ),
-                    "smoking" => (&Item::SMOKER, 100, Category::SmokerFood),
-                    _ => (&Item::CAMPFIRE, 600, Category::Campfire),
-                };
+                let (station, default_time, category) = cooking(kind, category);
                 let display = RecipeDisplay::Furnace {
                     ingredient: SlotDisplay::Set(set.clone()),
                     fuel: SlotDisplay::AnyFuel,
@@ -289,6 +266,35 @@ fn group_number(name: &str) -> i32 {
         hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
     }
     (hash >> 1).wrapping_as::<i32>()
+}
+
+/// A cooking recipe's station, default time in ticks and book tab, by its
+/// `kind` and `category`.
+fn cooking(kind: &str, category: &str) -> (&'static Item, i64, Category) {
+    match kind {
+        "smelting" => (
+            &Item::FURNACE,
+            200,
+            if category == "food" {
+                Category::FurnaceFood
+            } else if category == "blocks" {
+                Category::FurnaceBlocks
+            } else {
+                Category::FurnaceMisc
+            },
+        ),
+        "blasting" => (
+            &Item::BLAST_FURNACE,
+            100,
+            if category == "blocks" {
+                Category::BlastFurnaceBlocks
+            } else {
+                Category::BlastFurnaceMisc
+            },
+        ),
+        "smoking" => (&Item::SMOKER, 100, Category::SmokerFood),
+        _ => (&Item::CAMPFIRE, 600, Category::Campfire),
+    }
 }
 
 fn crafting_category(name: &str) -> Category {

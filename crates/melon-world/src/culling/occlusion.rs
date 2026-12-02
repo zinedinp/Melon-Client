@@ -330,6 +330,20 @@ struct Queued {
     step: u16,
 }
 
+/// The highest layer the walk enters with the sky band on: one above the
+/// highest with a closed or partly closed section, at least the start's.
+fn band_top(grid: &SectionGrid, area: i32, start_y: i32) -> i32 {
+    let height = grid.height;
+    let open = VisibilitySet::ALL.bits();
+    let highest = (0..height).rev().find(|&y| {
+        let layer = (y * area).wrapping_as::<usize>()..((y + 1) * area).wrapping_as::<usize>();
+        grid.cells[layer]
+            .iter()
+            .any(|&cell| cell != open && cell != SectionGrid::MISSING)
+    });
+    highest.map_or(0, |y| y + 1).max(start_y).min(height - 1)
+}
+
 /// [`walk`] over a grid centred on the camera's chunk.
 fn walk_grid(
     camera: SectionPos,
@@ -366,17 +380,7 @@ fn walk_grid(
         Vec::new()
     };
     let top = if sky_band {
-        let open = VisibilitySet::ALL.bits();
-        let highest = (0..height).rev().find(|&y| {
-            let layer = (y * area).wrapping_as::<usize>()..((y + 1) * area).wrapping_as::<usize>();
-            grid.cells[layer]
-                .iter()
-                .any(|&cell| cell != open && cell != SectionGrid::MISSING)
-        });
-        highest
-            .map_or(0, |y| y + 1)
-            .max(i32::from(start.y))
-            .min(height - 1)
+        band_top(grid, area, i32::from(start.y))
     } else {
         height - 1
     };
