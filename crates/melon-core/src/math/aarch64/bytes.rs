@@ -12,7 +12,7 @@ use crate::math::bytes::{BIT_1, Bytes, HIGH_2, LOW_2, SPREAD_1, SPREAD_2, chunks
 
 /// 16 lanes on Neon.
 #[derive(Clone, Copy)]
-pub(crate) struct NeonBytes {
+pub struct NeonBytes {
     neon: Neon,
 }
 

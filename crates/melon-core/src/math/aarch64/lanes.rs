@@ -8,7 +8,7 @@ use miraculix::aarch64::ops::neon::neon::Neon;
 use crate::math::lanes::Lanes;
 
 #[derive(Clone, Copy)]
-pub(crate) struct NeonLanes {
+pub struct NeonLanes {
     neon: Neon,
 }
 

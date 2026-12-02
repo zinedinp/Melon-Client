@@ -17,6 +17,10 @@ CC_x86_64_unknown_linux_gnu = "clang"
 CXX_x86_64_unknown_linux_gnu = "clang++"
 CC_aarch64_unknown_linux_gnu = "clang"
 CXX_aarch64_unknown_linux_gnu = "clang++"
+# shaderc's CMake probe links a test program with these flags; without lld and the arm64
+# sysroot (the same as the linker's below) it falls back to the host's GNU ld and fails.
+CFLAGS_aarch64_unknown_linux_gnu = "-fuse-ld=lld --sysroot=/usr/aarch64-linux-gnu"
+CXXFLAGS_aarch64_unknown_linux_gnu = "-fuse-ld=lld --sysroot=/usr/aarch64-linux-gnu"
 
 # Linux links through clang with lld, natively and cross-built: lld links much faster than
 # GNU ld, and `--target` lets the one clang link either architecture.
