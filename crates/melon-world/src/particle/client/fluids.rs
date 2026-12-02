@@ -91,7 +91,11 @@ fn shape_span(world: &World, pos: IVec3) -> (f64, f64) {
         .fold((f64::MAX, 0.0f64), |(lo, hi), b| {
             (lo.min(b.min.y - y), hi.max(b.max.y - y))
         });
-    if lo == f64::MAX { (0.0, 0.0) } else { (lo, hi) }
+    if crate::same(lo, f64::MAX) {
+        (0.0, 0.0)
+    } else {
+        (lo, hi)
+    }
 }
 
 /// `BlockTags.IMPERMEABLE`: glass doesn't let a drop through.

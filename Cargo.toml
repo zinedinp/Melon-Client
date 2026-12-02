@@ -43,11 +43,11 @@ exr = "1.74.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.4.5"
+majestix-vk = "^0.5.0"
 miraculix = "^0.7.2"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
-numerobis = { version = "^0.8.0", default-features = false, features = ["vulkan"] }
+numerobis = { version = "^0.9.0", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
 png = "0.18.1"
 pumpkin = { package = "pumpkin-core", git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
@@ -181,3 +181,9 @@ unreachable_pub = "warn"
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
 pedantic = { level = "warn", priority = -1 }
+
+# Work against the sibling checkouts in `Documents/minecraft`; drop an entry
+# once its version is published.
+[patch.crates-io]
+majestix-vk = { path = "../../majestix/crates/majestix-vk" }
+numerobis = { path = "../../numerobis" }

@@ -4,6 +4,8 @@ use super::{
     Aabb, ClientEntity, Component, DVec3, EntityKind, EntityPacket, EntityType, EquipmentSlot,
     HashMap, ItemStack, Level, appearance, ride,
 };
+use crate::entity::appearance::AppearanceFlag;
+use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
 use std::collections::HashSet;
 
@@ -98,7 +100,9 @@ impl Entities {
     /// Every named entity's name is looked at again by the next [`Self::resolve_names`].
     pub fn rename_all(&mut self) {
         for entity in self.by_id.values_mut() {
-            entity.name_pending = entity.custom_name.is_some();
+            entity
+                .marks
+                .set(EntityMark::NamePending, entity.custom_name.is_some());
         }
         self.names_pending = true;
     }
@@ -128,7 +132,10 @@ impl Entities {
                 continue;
             }
             if matches!(entity.kind, EntityKind::Piglin | EntityKind::PiglinBrute) {
-                entity.appearance.zombifying = entity.appearance.piglin_converting(zombify);
+                entity.appearance.flags.set(
+                    AppearanceFlag::Zombifying,
+                    entity.appearance.piglin_converting(zombify),
+                );
             }
             entity.tick();
             for event in entity.sounds.drain(..) {
@@ -295,7 +302,10 @@ impl Entities {
     pub fn update_anger(&mut self, game_time: i64) {
         for entity in self.by_id.values_mut() {
             if entity.kind == EntityKind::Wolf {
-                entity.appearance.angry = entity.appearance.anger_end > game_time;
+                entity.appearance.flags.set(
+                    AppearanceFlag::Angry,
+                    entity.appearance.anger_end > game_time,
+                );
             }
         }
     }
@@ -434,7 +444,6 @@ impl Entities {
 
     /// Where `rider` sits on `vehicle`, as a [`ride::Vehicle`] and its seat.
     fn seat_of(
-        &self,
         vehicle: &ClientEntity,
         rider: i32,
         rider_ty: &EntityType,
@@ -479,7 +488,7 @@ impl Entities {
     #[must_use]
     pub fn own_seat(&self) -> Option<DVec3> {
         let vehicle = self.by_id.get(&self.own_vehicle?)?;
-        Some(self.seat_of(
+        Some(Self::seat_of(
             vehicle,
             self.own_id,
             &EntityType::PLAYER,
@@ -533,7 +542,7 @@ impl Entities {
                 .values()
                 .filter_map(|rider| {
                     let vehicle = self.by_id.get(&rider.vehicle?)?;
-                    let seat = self.seat_of(vehicle, rider.id, rider.ty, rider.kind);
+                    let seat = Self::seat_of(vehicle, rider.id, rider.ty, rider.kind);
                     let body = vehicle.body_turn();
                     Some((rider.id, seat, body))
                 })
@@ -595,8 +604,8 @@ fn packet_id(packet: &EntityPacket) -> Option<i32> {
     Some(match packet {
         EntityPacket::Move(m) => m.id,
         EntityPacket::SetPosition(p) => p.id,
-        EntityPacket::Motion { id, .. } => *id,
-        EntityPacket::HeadRotation { id, .. }
+        EntityPacket::Motion { id, .. }
+        | EntityPacket::HeadRotation { id, .. }
         | EntityPacket::Data { id, .. }
         | EntityPacket::Equipment { id, .. }
         | EntityPacket::Hurt { id, .. }

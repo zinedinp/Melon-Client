@@ -4,6 +4,8 @@ use super::super::{
     FLY_TOGGLE_WINDOW_TICKS, FLYING_VERTICAL_DRAG, HORIZONTAL_DRAG, MoveMode, PlayerState,
 };
 use super::state::{MoveState, Travel, priority};
+use crate::game_mode::Ability;
+use crate::player::PlayerFlag;
 
 pub(super) struct Fly;
 
@@ -21,7 +23,7 @@ impl MoveState for Fly {
     }
 
     fn active(&self, player: &PlayerState, _: &Travel) -> bool {
-        player.abilities.flying
+        player.abilities.flags.on(Ability::Flying)
     }
 
     fn own_vertical_input(&self) -> bool {
@@ -30,9 +32,9 @@ impl MoveState for Fly {
 
     fn travel(&mut self, player: &mut PlayerState, env: &Travel) {
         player.travel_flying(env);
-        if player.on_ground && !player.spectator {
-            player.abilities.flying = false;
-            player.abilities_changed = true;
+        if player.flags.on(PlayerFlag::OnGround) && !player.flags.on(PlayerFlag::Spectator) {
+            player.abilities.flags.set(Ability::Flying, false);
+            player.flags.set(PlayerFlag::AbilitiesChanged, true);
         }
     }
 }
@@ -42,28 +44,30 @@ impl PlayerState {
     /// players toggle it with a double jump.
     fn update_flight(&mut self, env: &Travel) {
         let input = env.input;
-        if self.abilities.may_fly {
-            if self.spectator {
-                if !self.abilities.flying {
-                    self.abilities.flying = true;
-                    self.abilities_changed = true;
+        if self.abilities.flags.on(Ability::MayFly) {
+            if self.flags.on(PlayerFlag::Spectator) {
+                if !self.abilities.flags.on(Ability::Flying) {
+                    self.abilities.flags.set(Ability::Flying, true);
+                    self.flags.set(PlayerFlag::AbilitiesChanged, true);
                 }
             } else if !env.was_jumping && input.jump {
                 if self.jump_trigger_ticks == 0 {
                     self.jump_trigger_ticks = FLY_TOGGLE_WINDOW_TICKS;
                 } else {
-                    self.abilities.flying = !self.abilities.flying;
-                    self.abilities_changed = true;
+                    self.abilities.flags.flip(Ability::Flying);
+                    self.flags.set(PlayerFlag::AbilitiesChanged, true);
                     self.jump_trigger_ticks = 0;
-                    if self.abilities.flying && self.on_ground {
+                    if self.abilities.flags.on(Ability::Flying)
+                        && self.flags.on(PlayerFlag::OnGround)
+                    {
                         self.jump_from_ground(env);
                     }
                 }
             }
-        } else if self.abilities.flying {
-            self.abilities.flying = false;
+        } else if self.abilities.flags.on(Ability::Flying) {
+            self.abilities.flags.set(Ability::Flying, false);
         }
-        if self.abilities.flying {
+        if self.abilities.flags.on(Ability::Flying) {
             let up = i8::from(input.jump) - i8::from(input.sneak);
             self.velocity.y += f64::from(up) * f64::from(self.abilities.flying_speed) * 3.0;
         }
@@ -73,7 +77,7 @@ impl PlayerState {
     /// the vertical speed damped instead of pulled down.
     fn travel_flying(&mut self, env: &Travel) {
         let original_y = self.velocity.y;
-        let was_on_ground = self.on_ground;
+        let was_on_ground = self.flags.on(PlayerFlag::OnGround);
         let friction = self.surface_friction(env.level);
         let acceleration = self.friction_speed(friction, true);
         self.move_relative(env, acceleration);

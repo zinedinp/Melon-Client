@@ -81,7 +81,7 @@ pub fn quads(seed: i64) -> Vec<WorldVertex> {
                 let at = Segment {
                     start: (start_x, start_z),
                     end: (end_x, end_z),
-                    segment,
+                    index: segment,
                     top,
                     bottom,
                 };
@@ -98,7 +98,8 @@ pub fn quads(seed: i64) -> Vec<WorldVertex> {
 struct Segment {
     start: (f32, f32),
     end: (f32, f32),
-    segment: i32,
+    /// From the bottom.
+    index: i32,
     top: f32,
     bottom: f32,
 }
@@ -110,8 +111,8 @@ impl Segment {
     /// high, the whole bolt 128.
     fn quad(&self, out: &mut Vec<WorldVertex>, [rx, rz, lx, lz]: [bool; 4]) {
         let sign = |positive: bool, r: f32| if positive { r } else { -r };
-        let y0 = self.segment.nearest_as::<f32>() * 16.0;
-        let y1 = (self.segment + 1).nearest_as::<f32>() * 16.0;
+        let y0 = self.index.nearest_as::<f32>() * 16.0;
+        let y1 = (self.index + 1).nearest_as::<f32>() * 16.0;
         let corner = |x: f32, y: f32, z: f32| ([x, y, z], [0.5, 0.5]);
         let corners = [
             corner(

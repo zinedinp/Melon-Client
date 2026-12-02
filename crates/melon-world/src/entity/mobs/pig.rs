@@ -1,6 +1,7 @@
 //! `PigModel`, `ColdPigModel` and `BabyPigModel`: quadrupeds with a snout.
 
 use super::{ClientEntity, LayerSpec, ModelId as M, variant_body};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::entity::quadruped;
 use crate::model_part::{Cube, Pose};
@@ -89,7 +90,7 @@ pub fn baby() -> LayerDefinition {
 /// `PigRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     debug_assert_eq!(PigVariant::Cold as i32, 0);
     out.push(variant_body(
         baby,

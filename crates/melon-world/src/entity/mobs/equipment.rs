@@ -5,6 +5,7 @@ use super::{
     HumanoidParts, ItemStack, LayerSpec, MobModel, Model, ModelId, ModelPose, PartId, TrimImpl,
     humanoid,
 };
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::equipment_asset;
 
 /// Whether the item in hand is drawn.
@@ -12,8 +13,8 @@ pub fn shows_held_item(entity: &ClientEntity) -> bool {
     let a = &entity.appearance;
     match entity.kind {
         EntityKind::Vindicator => a.aggressive(),
-        EntityKind::Evoker => a.casting_spell,
-        EntityKind::Illusioner => a.aggressive() || a.casting_spell,
+        EntityKind::Evoker => a.flags.on(AppearanceFlag::CastingSpell),
+        EntityKind::Illusioner => a.aggressive() || a.flags.on(AppearanceFlag::CastingSpell),
         _ => true,
     }
 }
@@ -68,7 +69,7 @@ pub fn equipment_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let baby = if entity.kind == EntityKind::ArmorStand {
         entity.appearance.stand_small()
     } else {
-        entity.appearance.baby
+        entity.appearance.flags.on(AppearanceFlag::Baby)
     };
     push_equipment(entity.kind, baby, &entity.equipment, out);
 }

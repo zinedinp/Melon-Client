@@ -3,6 +3,7 @@
 use glam::DVec3;
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::{self, PI};
@@ -198,7 +199,7 @@ impl Swim {
 /// `SquidRenderer` and `GlowSquidRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     match entity.kind {
         EntityKind::Squid => out.push(LayerSpec::aged(
             baby,

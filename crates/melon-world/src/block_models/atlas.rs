@@ -54,7 +54,7 @@ pub(super) fn pack_atlas(
 ) -> PackedAtlas {
     let max_side = max_side.clamp(256, MAX_SIDE) / mipmap::ALIGN * mipmap::ALIGN;
     let mut sprites: Vec<Sprite> =
-        parallel_map(textures, |(id, image)| load(assets_root, id, image));
+        parallel_map(textures, |(id, image)| load(assets_root, &id, image));
     let alpha: Vec<AlphaMap> = sprites
         .iter()
         .map(|s| match &s.frames {
@@ -164,7 +164,7 @@ fn cell(n: u32) -> u32 {
 }
 
 /// A texture handed in, else its animation's frames, else its PNG.
-fn load(assets_root: &Path, id: String, image: Option<RgbaImage>) -> Sprite {
+fn load(assets_root: &Path, id: &str, image: Option<RgbaImage>) -> Sprite {
     if let Some(image) = image {
         return Sprite {
             image,
@@ -172,14 +172,14 @@ fn load(assets_root: &Path, id: String, image: Option<RgbaImage>) -> Sprite {
             levels: Vec::new(),
         };
     }
-    if let Some(frames) = texture_animation::load_frames(assets_root, &id) {
+    if let Some(frames) = texture_animation::load_frames(assets_root, id) {
         return Sprite {
             image: frames.first().clone(),
             frames: Some(frames),
             levels: Vec::new(),
         };
     }
-    let image = melon_assets::assets::texture_image(assets_root, &id).map(|image| {
+    let image = melon_assets::assets::texture_image(assets_root, id).map(|image| {
         let side = image.width();
         if image.height() > side {
             image::imageops::crop_imm(&image, 0, 0, side, side).to_image()

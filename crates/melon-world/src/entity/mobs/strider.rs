@@ -1,6 +1,7 @@
 //! `AdultStriderModel` and `BabyStriderModel`.
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -241,11 +242,17 @@ fn animate_bristle(pose: &mut ModelPose, bristles: [PartId; 3], flow: f32, age: 
 /// `StriderRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     out.push(LayerSpec::aged(
         baby,
-        (M::Strider, texture(a.strider_cold, false)),
-        (M::StriderBaby, texture(a.strider_cold, true)),
+        (
+            M::Strider,
+            texture(a.flags.on(AppearanceFlag::StriderCold), false),
+        ),
+        (
+            M::StriderBaby,
+            texture(a.flags.on(AppearanceFlag::StriderCold), true),
+        ),
     ));
 }
 

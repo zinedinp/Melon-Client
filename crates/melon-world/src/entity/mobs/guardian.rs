@@ -62,7 +62,7 @@ pub fn layer(elder: bool) -> LayerDefinition {
     );
     for i in 0..12 {
         let (x, y, z) = spike_position(i, 0.0, 0.0);
-        let rot = (
+        let rotation = (
             PI * SPIKE_X_ROT[i],
             PI * SPIKE_Y_ROT[i],
             PI * SPIKE_Z_ROT[i],
@@ -70,7 +70,7 @@ pub fn layer(elder: bool) -> LayerDefinition {
         head.add_or_replace_child(
             spike_name(i),
             vec![Cube::new((0.0, 0.0), (-1.0, -4.5, -1.0), (2.0, 9.0, 2.0))],
-            Pose::offset_rotation((x, y, z), rot),
+            Pose::offset_rotation((x, y, z), rotation),
         );
     }
     head.add_or_replace_child(

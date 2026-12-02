@@ -65,3 +65,8 @@ pub mod transparency;
 pub mod weather;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
+
+/// Exact float equality, as Java's `==`: `-0.0` equals `0.0`, NaN nothing.
+pub(crate) fn same<T: PartialOrd + Copy>(a: T, b: T) -> bool {
+    a.partial_cmp(&b) == Some(std::cmp::Ordering::Equal)
+}

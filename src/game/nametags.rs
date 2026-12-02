@@ -10,6 +10,7 @@ use melon_core::math::argb;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::text::{self, StyledText};
 use melon_protocol::component::Component;
+use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::pick;
@@ -328,12 +329,12 @@ impl InWorld {
         }
         let player = entity.kind == EntityKind::Player;
         if entity.kind == EntityKind::ArmorStand {
-            if !entity.appearance.name_visible {
+            if !entity.appearance.flags.on(AppearanceFlag::NameVisible) {
                 return None;
             }
         } else {
             let shown = player
-                || entity.appearance.name_visible
+                || entity.appearance.flags.on(AppearanceFlag::NameVisible)
                 || entity.custom_name.is_some() && looked_at;
             if !shown || entity.is_living() && !self.living_shows_name(entity, viewer_spectator) {
                 return None;
@@ -387,7 +388,7 @@ impl InWorld {
             self.players.contains_key(&entity.uuid),
             entity.appearance.invisible(),
             entity.appearance.crouching(),
-            entity.appearance.name_visible,
+            entity.appearance.flags.on(AppearanceFlag::NameVisible),
             entity.custom_name,
             entity.passengers.len(),
             entity.vehicle,

@@ -11,6 +11,7 @@ use super::world_resources::WorldResources;
 use melon_core::math::ChunkHash;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer, Renderer};
 use melon_world::culling::Culler;
+use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::leash::{self, Lead};
 use melon_world::entity::mobs::{ModelId, leash_knot};
@@ -153,7 +154,11 @@ pub(super) fn visible_leads(
         };
         let feet = entity.pos(partial).as_vec3();
         let (width, _) = entity.size();
-        let scale = if entity.appearance.baby { 0.5 } else { 1.0 };
+        let scale = if entity.appearance.flags.on(AppearanceFlag::Baby) {
+            0.5
+        } else {
+            1.0
+        };
         let start = leash::tied_at(
             feet,
             entity.body_yaw(partial),

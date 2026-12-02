@@ -678,7 +678,6 @@ impl HandPose {
     /// them.
     fn shade_frame(self) -> Mat3 {
         match self {
-            HandPose::FirstPersonRight | HandPose::FirstPersonLeft => Mat3::IDENTITY,
             HandPose::ThirdPersonRight | HandPose::ThirdPersonLeft => {
                 Mat3::from_diagonal(Vec3::new(-1.0, -1.0, 1.0))
                     * Mat3::rot_x(-HALF_PI)
@@ -687,7 +686,9 @@ impl HandPose {
             HandPose::Ground => {
                 Mat3::from_diagonal(Vec3::new(-1.0, -1.0, 1.0)) * Mat3::rot_x(0.75 + PI)
             }
-            HandPose::Head
+            HandPose::FirstPersonRight
+            | HandPose::FirstPersonLeft
+            | HandPose::Head
             | HandPose::Fixed
             | HandPose::Raw
             | HandPose::Gui

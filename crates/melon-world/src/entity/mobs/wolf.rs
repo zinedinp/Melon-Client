@@ -2,6 +2,7 @@
 
 use super::rounded;
 use super::{ClientEntity, LayerSpec, ModelId as M, dye_tint};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -281,7 +282,7 @@ const TEXTURES: [[[&str; 3]; 2]; 9] = [
 /// `WolfRenderer` and `WolfCollarLayer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     let variant = usize::try_from(a.wolf_variant)
         .ok()
@@ -289,7 +290,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
         .unwrap_or(3);
     let state = if a.tame() {
         1
-    } else if a.angry {
+    } else if a.flags.on(AppearanceFlag::Angry) {
         2
     } else {
         0

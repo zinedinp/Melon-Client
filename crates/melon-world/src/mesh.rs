@@ -30,8 +30,12 @@ pub fn quad_index_list(
     } else {
         out.reserve(quads.len() * 3);
         out.extend(quads.flat_map(|quad| {
-            let [a, b, c, d, e, f] = corners(quad);
-            [a | b << 16, c | d << 16, e | f << 16]
+            let ids = corners(quad);
+            [
+                ids[0] | ids[1] << 16,
+                ids[2] | ids[3] << 16,
+                ids[4] | ids[5] << 16,
+            ]
         }));
     }
 }
@@ -262,7 +266,7 @@ pub struct LineSegment {
     pub width: u16,
     /// 1 for a point.
     pub point: u8,
-    pub _pad: u8,
+    _pad: u8,
 }
 
 const _: () = assert!(std::mem::size_of::<LineSegment>() == 32);
@@ -456,9 +460,9 @@ mod tests {
             .collect();
         assert_eq!(narrow, [8, 9, 10, 8, 10, 11, 0, 1, 2, 0, 2, 3]);
         assert_eq!(quads_of_index_list(&list, 12), [2, 0]);
-        let last = (1 << 16) / 4;
-        quad_index_list([last].into_iter(), (1 << 16) + 4, &mut list);
-        let corner = last * 4;
+        let far = (1 << 16) / 4;
+        quad_index_list([far].into_iter(), (1 << 16) + 4, &mut list);
+        let corner = far * 4;
         assert_eq!(
             list,
             [
@@ -470,6 +474,6 @@ mod tests {
                 corner + 3
             ]
         );
-        assert_eq!(quads_of_index_list(&list, (1 << 16) + 4), [last]);
+        assert_eq!(quads_of_index_list(&list, (1 << 16) + 4), [far]);
     }
 }

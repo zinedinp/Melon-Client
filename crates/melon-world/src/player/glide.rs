@@ -3,8 +3,10 @@
 use super::mode::glide;
 use super::movement::{MoveState, Travel, priority};
 use super::{MoveMode, PlayerState};
+use crate::game_mode::Ability;
 use crate::level::Level;
 use crate::physics::Aabb;
+use crate::player::PlayerFlag;
 use glam::DVec3;
 use melon_core::math::angle;
 
@@ -56,14 +58,16 @@ impl MoveState for Glide {
 
     fn update(&mut self, player: &mut PlayerState, env: &Travel) {
         player.end_glide_if_grounded();
-        if env.input.jump && !env.was_jumping && !player.on_climbable {
+        if env.input.jump && !env.was_jumping && !player.flags.on(PlayerFlag::OnClimbable) {
             player.try_start_fall_flying(env.fluid().is_some());
         }
     }
 
     /// On a ladder the land state takes over and ends the glide.
     fn active(&self, player: &PlayerState, env: &Travel) -> bool {
-        player.gliding && !player.on_climbable && env.fluid().is_none()
+        player.flags.on(PlayerFlag::Gliding)
+            && !player.flags.on(PlayerFlag::OnClimbable)
+            && env.fluid().is_none()
     }
 
     fn travel(&mut self, player: &mut PlayerState, env: &Travel) {
@@ -74,37 +78,39 @@ impl MoveState for Glide {
 impl PlayerState {
     /// Whether a glider is worn in its own slot (`LivingEntity.canGlideUsing`).
     pub fn set_glider_worn(&mut self, worn: bool) {
-        self.glider_worn = worn;
+        self.flags.set(PlayerFlag::GliderWorn, worn);
     }
 
     /// `Entity.isFallFlying`.
     #[must_use]
     pub fn gliding(&self) -> bool {
-        self.gliding
+        self.flags.on(PlayerFlag::Gliding)
     }
 
     /// The server's word on the shared flag.
     pub fn set_gliding(&mut self, gliding: bool) {
-        self.gliding = gliding;
+        self.flags.set(PlayerFlag::Gliding, gliding);
     }
 
     /// Whether the start of a glide is still to be sent to the server.
     pub fn take_glide_start(&mut self) -> bool {
-        std::mem::take(&mut self.glide_start_pending)
+        self.flags.take(PlayerFlag::GlideStartPending)
     }
 
     /// `LivingEntity.canGlide`: in the air, not flying, with a glider on.
     fn can_glide(&self) -> bool {
-        !self.on_ground && !self.abilities.flying && self.glider_worn
+        !self.flags.on(PlayerFlag::OnGround)
+            && !self.abilities.flags.on(Ability::Flying)
+            && self.flags.on(PlayerFlag::GliderWorn)
     }
 
     /// `Player.tryToStartFallFlying`, on the jump key's rising edge.
     fn try_start_fall_flying(&mut self, in_liquid: bool) -> bool {
-        if self.gliding || !self.can_glide() || in_liquid {
+        if self.flags.on(PlayerFlag::Gliding) || !self.can_glide() || in_liquid {
             return false;
         }
-        self.gliding = true;
-        self.glide_start_pending = true;
+        self.flags.set(PlayerFlag::Gliding, true);
+        self.flags.set(PlayerFlag::GlideStartPending, true);
         true
     }
 
@@ -123,8 +129,8 @@ impl PlayerState {
 
     /// The air of a gliding player ends when they land or lose the glider.
     fn end_glide_if_grounded(&mut self) {
-        if self.gliding && !self.can_glide() {
-            self.gliding = false;
+        if self.flags.on(PlayerFlag::Gliding) && !self.can_glide() {
+            self.flags.set(PlayerFlag::Gliding, false);
         }
     }
 
@@ -136,7 +142,7 @@ impl PlayerState {
         let push = look * (strength / len);
         self.velocity += DVec3::new(push.x.into(), push.y.into(), push.z.into());
         self.spin_ticks = super::mode::impulse::RIPTIDE_SPIN_TICKS;
-        if self.on_ground {
+        if self.flags.on(PlayerFlag::OnGround) {
             let up = DVec3::new(0.0, f64::from(1.199_999_9_f32), 0.0);
             let moved = crate::physics::collide(
                 level,
@@ -147,7 +153,7 @@ impl PlayerState {
                 true,
             );
             self.feet += moved;
-            self.on_ground = false;
+            self.flags.set(PlayerFlag::OnGround, false);
         }
     }
 
@@ -172,7 +178,7 @@ impl PlayerState {
         if hit_living {
             self.spin_ticks = 0;
             self.velocity *= -0.2;
-        } else if self.horizontal_collision {
+        } else if self.flags.on(PlayerFlag::HorizontalCollision) {
             self.spin_ticks = 0;
         }
     }
@@ -231,7 +237,7 @@ mod tests {
         assert!(!p.try_start_fall_flying(true), "in a liquid");
         assert!(p.try_start_fall_flying(false));
         assert!(p.gliding() && p.take_glide_start() && !p.take_glide_start());
-        p.on_ground = true;
+        p.flags.set(PlayerFlag::OnGround, true);
         p.end_glide_if_grounded();
         assert!(!p.gliding());
     }
@@ -245,7 +251,7 @@ mod tests {
         assert!(!p.spin_attacking());
         assert!((p.velocity.x + 0.2).abs() < 1e-9);
         p.spin_ticks = 10;
-        p.horizontal_collision = true;
+        p.flags.set(PlayerFlag::HorizontalCollision, true);
         p.resolve_spin_attack(false);
         assert!(!p.spin_attacking());
     }

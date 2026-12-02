@@ -98,11 +98,10 @@ impl Direction {
     #[must_use]
     pub fn y_rot(self) -> f32 {
         match self {
-            Direction::South => 0.0,
+            Direction::South | Direction::Up | Direction::Down => 0.0,
             Direction::West => 90.0,
             Direction::North => 180.0,
             Direction::East => 270.0,
-            Direction::Up | Direction::Down => 0.0,
         }
     }
 

@@ -15,8 +15,10 @@ use super::{
     SPRINT_JUMP_BOOST, VERTICAL_DRAG,
 };
 use crate::fluid::FluidKind;
+use crate::game_mode::Ability;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
+use crate::player::PlayerFlag;
 use glam::DVec3;
 use miraculix::cast::Cast;
 
@@ -56,7 +58,8 @@ impl PlayerState {
     /// `AbstractClientPlayer.updateBob`: the view bobs with the speed on
     /// the ground.
     fn update_bob(&mut self) {
-        let target = if self.on_ground && !self.swimming {
+        let target = if self.flags.on(PlayerFlag::OnGround) && !self.flags.on(PlayerFlag::Swimming)
+        {
             let v = self.velocity;
             ((v.x * v.x + v.z * v.z).sqrt().nearest_as::<f32>()).min(0.1)
         } else {
@@ -91,7 +94,7 @@ impl PlayerState {
     /// flight.
     #[cfg(test)]
     pub(crate) fn move_mode(&self) -> super::MoveMode {
-        if self.spin_ticks > 0 && !self.abilities.flying {
+        if self.spin_ticks > 0 && !self.abilities.flags.on(Ability::Flying) {
             super::MoveMode::SpinAttack
         } else {
             self.move_mode
@@ -101,8 +104,8 @@ impl PlayerState {
     /// The pose and flags, the states' bookkeeping, then the first active
     /// state moves the player.
     fn travel(&mut self, input: MoveInput, level: &Level, food: i32, sprint_window: u32) {
-        let was_jumping = self.had_jump;
-        self.had_jump = input.jump;
+        let was_jumping = self.flags.on(PlayerFlag::HadJump);
+        self.flags.set(PlayerFlag::HadJump, input.jump);
         let heights = self.update_fluid_interaction(level);
         let can_stand = self.can_stand_up(level);
         let fits_crouched = physics::no_collision(
@@ -111,14 +114,18 @@ impl PlayerState {
                 .deflate(1.0e-7),
         );
         self.update_water_state(level, heights.in_water(), can_stand, fits_crouched);
-        self.on_climbable = self.compute_on_climbable(level);
-        self.crouching = !self.abilities.flying
-            && !self.spectator
-            && !self.swimming
-            && !self.gliding
-            && self.spin_ticks == 0
-            && fits_crouched
-            && (input.sneak || !can_stand);
+        self.flags
+            .set(PlayerFlag::OnClimbable, self.compute_on_climbable(level));
+        self.flags.set(
+            PlayerFlag::Crouching,
+            !self.abilities.flags.on(Ability::Flying)
+                && !self.flags.on(PlayerFlag::Spectator)
+                && !self.flags.on(PlayerFlag::Swimming)
+                && !self.flags.on(PlayerFlag::Gliding)
+                && self.spin_ticks == 0
+                && fits_crouched
+                && (input.sneak || !can_stand),
+        );
         self.update_sprint(input, food > SPRINT_FOOD_LEVEL, sprint_window);
 
         let env = Travel::new(self, level, input, was_jumping, heights);
@@ -156,7 +163,7 @@ impl PlayerState {
     /// `aiStep`'s keys for up and down: sink, jump or swim up, and the
     /// swim stroke.
     fn vertical_input(&mut self, env: &Travel) {
-        if env.input.sneak && self.in_water {
+        if env.input.sneak && self.flags.on(PlayerFlag::InWater) {
             self.velocity.y -= FLUID_JUMP;
         }
         if env.input.jump {
@@ -176,31 +183,44 @@ impl PlayerState {
         can_stand: bool,
         fits_crouched: bool,
     ) {
-        self.in_water = in_water;
-        self.eye_in_water = physics::eye_in_water(level, self.tick_eye());
-        let under_water = self.eye_in_water && self.in_water;
+        self.flags.set(PlayerFlag::InWater, in_water);
+        self.flags.set(
+            PlayerFlag::EyeInWater,
+            physics::eye_in_water(level, self.tick_eye()),
+        );
+        let under_water =
+            self.flags.on(PlayerFlag::EyeInWater) && self.flags.on(PlayerFlag::InWater);
         let feet_in_water = physics::fluid_at(
             level,
             self.feet.x.floor().saturating_as::<i32>(),
             self.feet.y.floor().saturating_as::<i32>(),
             self.feet.z.floor().saturating_as::<i32>(),
         ) == Some(FluidKind::Water);
-        self.swimming = !self.abilities.flying
-            && !self.spectator
-            && self.sprinting
-            && if self.swimming {
-                self.in_water
-            } else {
-                under_water && feet_in_water
-            };
-        let crawling = !self.swimming
-            && !self.abilities.flying
-            && !self.spectator
+        self.flags.set(
+            PlayerFlag::Swimming,
+            !self.abilities.flags.on(Ability::Flying)
+                && !self.flags.on(PlayerFlag::Spectator)
+                && self.flags.on(PlayerFlag::Sprinting)
+                && if self.flags.on(PlayerFlag::Swimming) {
+                    self.flags.on(PlayerFlag::InWater)
+                } else {
+                    under_water && feet_in_water
+                },
+        );
+        let crawling = !self.flags.on(PlayerFlag::Swimming)
+            && !self.abilities.flags.on(Ability::Flying)
+            && !self.flags.on(PlayerFlag::Spectator)
             && !can_stand
             && !fits_crouched;
-        self.swim_pose = self.swimming || crawling;
+        self.flags.set(
+            PlayerFlag::SwimPose,
+            self.flags.on(PlayerFlag::Swimming) || crawling,
+        );
         self.swim_amount_old = self.swim_amount;
-        self.swim_amount = crate::entity::living::Swim::step(self.swim_amount, self.swim_pose);
+        self.swim_amount = crate::entity::living::Swim::step(
+            self.swim_amount,
+            self.flags.on(PlayerFlag::SwimPose),
+        );
     }
 
     /// `LocalPlayer.modifyInput`: the key vector, normalised, damped, slowed
@@ -213,7 +233,7 @@ impl PlayerState {
         }
         x /= len;
         z /= len;
-        let slow = if self.crouching {
+        let slow = if self.flags.on(PlayerFlag::Crouching) {
             self.attributes.sneaking_speed()
         } else {
             1.0
@@ -245,7 +265,7 @@ impl PlayerState {
             return;
         }
         self.velocity.y = power.max(self.velocity.y);
-        if self.sprinting {
+        if self.flags.on(PlayerFlag::Sprinting) {
             let (sin, cos) = env.sin_cos();
             self.velocity.x -= f64::from(sin) * SPRINT_JUMP_BOOST;
             self.velocity.z += f64::from(cos) * SPRINT_JUMP_BOOST;
@@ -263,11 +283,14 @@ impl PlayerState {
         let threshold = self.fluid_jump_threshold();
         let shallow = height <= threshold;
         // `jumpInLiquid(WATER)` or `jumpInLiquid(LAVA)`: the same push.
-        let swims_in_water = in_water && !(self.on_ground && shallow);
-        let swims_in_lava = in_lava && !(self.on_ground && heights.lava <= threshold);
+        let swims_in_water = in_water && !(self.flags.on(PlayerFlag::OnGround) && shallow);
+        let swims_in_lava =
+            in_lava && !(self.flags.on(PlayerFlag::OnGround) && heights.lava <= threshold);
         if swims_in_water || swims_in_lava {
             self.velocity.y += FLUID_JUMP;
-        } else if (self.on_ground || (in_water && shallow)) && self.no_jump_delay == 0 {
+        } else if (self.flags.on(PlayerFlag::OnGround) || (in_water && shallow))
+            && self.no_jump_delay == 0
+        {
             self.jump_from_ground(env);
             self.no_jump_delay = JUMP_DELAY_TICKS;
         }
@@ -281,11 +304,11 @@ impl PlayerState {
 
     /// `Entity.move`.
     pub(crate) fn move_colliding(&mut self, level: &Level, sneaking: bool) {
-        if self.spectator {
+        if self.flags.on(PlayerFlag::Spectator) {
             self.feet += self.velocity;
-            self.horizontal_collision = false;
-            self.minor_horizontal_collision = false;
-            self.on_ground = false;
+            self.flags.set(PlayerFlag::HorizontalCollision, false);
+            self.flags.set(PlayerFlag::MinorHorizontalCollision, false);
+            self.flags.set(PlayerFlag::OnGround, false);
             return;
         }
         let aabb = self.bounding_box();
@@ -296,7 +319,10 @@ impl PlayerState {
             self.stuck = DVec3::ZERO;
             self.velocity = DVec3::ZERO;
         }
-        if sneaking && !self.abilities.flying && delta.y <= 0.0 && self.is_above_ground(level, aabb)
+        if sneaking
+            && !self.abilities.flags.on(Ability::Flying)
+            && delta.y <= 0.0
+            && self.is_above_ground(level, aabb)
         {
             delta = physics::back_off_from_edge(level, &self.colliders, aabb, delta, step_height);
         }
@@ -306,7 +332,7 @@ impl PlayerState {
             aabb,
             delta,
             step_height,
-            self.on_ground,
+            self.flags.on(PlayerFlag::OnGround),
         );
         let moved_sq = moved.length_squared();
         if moved_sq > 1.0e-7 || delta.length_squared() - moved_sq < 1.0e-7 {
@@ -315,13 +341,20 @@ impl PlayerState {
 
         let collided_x = (delta.x - moved.x).abs() >= 1.0e-5;
         let collided_z = (delta.z - moved.z).abs() >= 1.0e-5;
-        self.horizontal_collision = collided_x || collided_z;
-        self.minor_horizontal_collision =
-            self.horizontal_collision && is_minor_deflection(self.intent, moved);
-        self.on_ground = delta.y < 0.0 && moved.y != delta.y;
+        self.flags
+            .set(PlayerFlag::HorizontalCollision, collided_x || collided_z);
+        self.flags.set(
+            PlayerFlag::MinorHorizontalCollision,
+            self.flags.on(PlayerFlag::HorizontalCollision)
+                && is_minor_deflection(self.intent, moved),
+        );
+        self.flags.set(
+            PlayerFlag::OnGround,
+            delta.y < 0.0 && !crate::same(moved.y, delta.y),
+        );
         self.update_supporting_block(level, moved);
-        if self.on_ground {
-            let last = if !self.in_water && moved.y < 0.0 {
+        if self.flags.on(PlayerFlag::OnGround) {
+            let last = if !self.flags.on(PlayerFlag::InWater) && moved.y < 0.0 {
                 -moved.y
             } else {
                 0.0
@@ -331,14 +364,14 @@ impl PlayerState {
                 self.landed_fall = Some(fallen);
             }
         }
-        if self.on_ground || self.in_water {
+        if self.flags.on(PlayerFlag::OnGround) || self.flags.on(PlayerFlag::InWater) {
             self.fall_distance = 0.0;
         } else if moved.y < 0.0 {
             self.fall_distance -= moved.y;
         }
-        let vertical_hit = moved.y != delta.y;
+        let vertical_hit = !crate::same(moved.y, delta.y);
         if vertical_hit || collided_x || collided_z {
-            let landed_on = (vertical_hit && self.on_ground).then(|| {
+            let landed_on = (vertical_hit && self.flags.on(PlayerFlag::OnGround)).then(|| {
                 crate::block_motion::block_underfoot(level, self.feet, self.support.block)
             });
             let air_drag = super::attributes::modified_friction(
@@ -356,7 +389,7 @@ impl PlayerState {
             );
         }
 
-        let speed_factor = if self.abilities.flying {
+        let speed_factor = if self.abilities.flags.on(Ability::Flying) {
             1.0
         } else {
             let factor = self.block_factor(level, true, crate::block_motion::speed_multiplier);
@@ -373,7 +406,7 @@ impl PlayerState {
             level,
             &self.bounding_box(),
             self.feet,
-            self.on_ground,
+            self.flags.on(PlayerFlag::OnGround),
             moved,
             self.support,
         );
@@ -382,7 +415,7 @@ impl PlayerState {
     /// `Player.isAboveGround`.
     fn is_above_ground(&self, level: &Level, aabb: Aabb) -> bool {
         let step = f64::from(self.attributes.step_height().nearest_as::<f32>());
-        self.on_ground
+        self.flags.on(PlayerFlag::OnGround)
             || (self.fall_distance < step
                 && !physics::can_fall_at_least(
                     level,

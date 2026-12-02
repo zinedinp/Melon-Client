@@ -18,9 +18,13 @@ use melon_render::{EntityDraw, Glint, MeshId, RenderLayer, Renderer};
 use melon_world::block_tint::TintKind;
 use melon_world::culling::Culler;
 use melon_world::culling::occlusion::SectionPos;
+use melon_world::entity::appearance::AppearanceFlag;
+use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::humanoid::{self, ArmPose, HumanoidParts};
 use melon_world::entity::item_drop;
 use melon_world::entity::kind::EntityKind;
+use melon_world::entity::mobs::LayerFlag;
+use melon_world::entity::mobs::fox::FoxFlag;
 use melon_world::entity::mobs::{self, LayerSpec, MobModel, ModelId, Rig, tnt, villager};
 use melon_world::entity::model::{Model, ModelPose};
 use melon_world::entity::player::{self as player_model, Arm, AvatarRenderState, PlayerModel};
@@ -372,7 +376,9 @@ impl InWorld {
         if let Some(state) = shown_block(entity) {
             self.prepare_block(renderer, assets, entity, state);
         }
-        if entity.kind == EntityKind::SnowGolem && entity.appearance.pumpkin {
+        if entity.kind == EntityKind::SnowGolem
+            && entity.appearance.flags.on(AppearanceFlag::Pumpkin)
+        {
             assets.held.prepare_block(renderer, mobs::snow_golem::HEAD);
         }
         if entity.kind == EntityKind::IronGolem && entity.golem_pose(0.0).offer_flower > 0 {
@@ -1322,7 +1328,7 @@ fn minecart_block(entity: &ClientEntity) -> Option<(u16, i32)> {
         entity.ty.resource_name,
         thing.display_block,
         thing.display_offset,
-        thing.fuel,
+        thing.flags.on(ThingFlag::Fuel),
     )
 }
 
@@ -1393,7 +1399,7 @@ fn submit_swallowed_block(
     let mut input = mobs::pose_input(entity, partial);
     input.living.position = from_block(entity.pos(partial), placed.origin);
     let mut model = mobs::root(entity, &input, partial) * Mat4::rot_x_deg(180.0);
-    if entity.appearance.baby {
+    if entity.appearance.flags.on(AppearanceFlag::Baby) {
         model *= Mat4::from_scale(Vec3::splat(0.5));
     }
     model *= Mat4::from_translation(Vec3::new(-0.5, -0.518, -0.5));
@@ -1525,7 +1531,7 @@ fn submit_mob(
             continue;
         };
         if last.as_ref().is_none_or(|(id, ..)| *id != layer.model) {
-            let pose = if layer.copy_humanoid {
+            let pose = if layer.flags.on(LayerFlag::CopyHumanoid) {
                 let source = body
                     .as_ref()
                     .map(|(m, p)| (*m, p))
@@ -1540,13 +1546,13 @@ fn submit_mob(
             } else {
                 mob.pose(&input)
             };
-            let shared = !layer.copy_humanoid
+            let shared = !layer.flags.on(LayerFlag::CopyHumanoid)
                 && last.as_ref().is_some_and(|(_, before, before_pose)| {
                     *before_pose == pose && mob.model.shares_tree(&before.model)
                 });
             if !shared {
                 matrices = match poses.take() {
-                    Some(cache) if !layer.copy_humanoid => {
+                    Some(cache) if !layer.flags.on(LayerFlag::CopyHumanoid) => {
                         cache.matrices(entity.id, layer.model, &mob.model, &pose, root)
                     }
                     _ => {
@@ -1561,12 +1567,12 @@ fn submit_mob(
                 body = Some((before, before_pose));
             }
         }
-        let light = if layer.full_bright {
+        let light = if layer.flags.on(LayerFlag::FullBright) {
             layer.tint
         } else {
             tinted(placed.light, layer.tint)
         };
-        if hide_body && !layer.copy_humanoid {
+        if hide_body && !layer.flags.on(LayerFlag::CopyHumanoid) {
             continue;
         }
         submit_layer(
@@ -1611,29 +1617,29 @@ fn submit_layer(
         placed.origin,
         DrawStyle {
             texture,
-            layer: if layer.water_mask {
+            layer: if layer.flags.on(LayerFlag::WaterMask) {
                 RenderLayer::WaterMask
             } else {
                 placed.layer
             },
             light: Some(light),
             overlay: match layer.overlay {
-                _ if layer.copy_humanoid => 0.0,
+                _ if layer.flags.on(LayerFlag::CopyHumanoid) => 0.0,
                 Some(own) => own,
                 None => overlay,
             },
             // `entitySolidGlint`: a thrown trident's glint is an
             // entity's, over its own texture; worn things the armor's.
             glint: if kind == EntityKind::Trident {
-                Glint::entity(layer.foil, 16)
+                Glint::entity(layer.flags.on(LayerFlag::Foil), 16)
             } else {
-                Glint::armor(layer.foil)
+                Glint::armor(layer.flags.on(LayerFlag::Foil))
             },
         },
         out,
     );
     // `entityTranslucent`: lit and sorted with the other entities.
-    if layer.translucent {
+    if layer.flags.on(LayerFlag::Translucent) {
         for draw in &mut out[first..] {
             draw.blend = melon_render::Blending::Translucent;
         }
@@ -1646,7 +1652,7 @@ fn submit_layer(
     if let Some(scroll) = layer.scroll {
         for draw in &mut out[first..] {
             draw.scroll = Some(scroll);
-            draw.blend = if layer.additive {
+            draw.blend = if layer.flags.on(LayerFlag::Additive) {
                 melon_render::Blending::Additive
             } else {
                 melon_render::Blending::Translucent
@@ -1707,7 +1713,7 @@ fn submit_carried(
         submit_flower(assets, *arm, placed, out);
     }
     if let Rig::SnowGolem(parts) = &mob.rig
-        && entity.appearance.pumpkin
+        && entity.appearance.flags.on(AppearanceFlag::Pumpkin)
         && let Some(Some(head)) = matrices.get(parts.head().0)
     {
         submit_pumpkin(assets, *head, placed, overlay, out);
@@ -1771,8 +1777,8 @@ fn submit_mouth_item(
                 root,
                 mobs::mouth_item::FoxMouth {
                     head: mobs::fox::head_blocks(parts, pose),
-                    baby: entity.appearance.baby,
-                    sleeping: input.fox.sleeping,
+                    baby: entity.appearance.flags.on(AppearanceFlag::Baby),
+                    sleeping: input.fox.flags.on(FoxFlag::Sleeping),
                     head_roll: input.fox.head_roll,
                     y_rot: input.living.y_rot,
                     x_rot: input.living.x_rot,
@@ -1905,7 +1911,7 @@ fn submit_worn(
     out: &mut Vec<EntityDraw>,
 ) {
     for layer in layers {
-        if !layer.copy_humanoid {
+        if !layer.flags.on(LayerFlag::CopyHumanoid) {
             continue;
         }
         let (mob, meshes) = assets.mobs.get(layer.model);
@@ -1922,7 +1928,7 @@ fn submit_worn(
                 layer: placed.layer,
                 light: Some(tinted(placed.light, layer.tint)),
                 overlay: 0.0,
-                glint: Glint::armor(layer.foil),
+                glint: Glint::armor(layer.flags.on(LayerFlag::Foil)),
             },
             out,
         );

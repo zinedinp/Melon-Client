@@ -4,12 +4,13 @@ use super::{
     ClientEntity, EntityKind, LivingRenderState, Placement, Vec3, creeper, fish, fox, golem,
     phantom, projectile, sulfur_cube, wither,
 };
+use crate::entity::appearance::AppearanceFlag;
 use miraculix::cast::Cast;
 
 /// How the renderer places the model.
 pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
     let look = entity.kind.look();
-    let adult = !entity.appearance.baby;
+    let adult = !entity.appearance.flags.on(AppearanceFlag::Baby);
     let mut placement = Placement {
         scale: Vec3::splat(if adult || !look.adult_scale {
             look.scale
@@ -29,7 +30,7 @@ pub fn placement(entity: &ClientEntity, partial: f32) -> Placement {
                 entity.squish(partial),
                 sulfur_cube::swallowed_block(entity).is_some(),
                 sulfur_cube::fuse_remaining(entity.fuse_ticks, partial),
-                a.baby,
+                a.flags.on(AppearanceFlag::Baby),
                 a.invisible(),
             );
             placement.scale = scale;
@@ -131,8 +132,8 @@ pub fn block_glow(entity: &ClientEntity) -> u8 {
         EntityKind::MagmaCube
         | EntityKind::Blaze
         | EntityKind::WitherSkull
-        | EntityKind::ShulkerBullet => 15,
-        EntityKind::DragonFireball => 15,
+        | EntityKind::ShulkerBullet
+        | EntityKind::DragonFireball => 15,
         EntityKind::ThrownItem if projectile::thrown_look(entity.ty).1 => 15,
         EntityKind::GlowSquid => {
             let lit = 1.0 - entity.appearance.dark_ticks.nearest_as::<f32>() / 10.0;
@@ -144,7 +145,7 @@ pub fn block_glow(entity: &ClientEntity) -> u8 {
 
 /// `LivingEntity.getAgeScale`: how much smaller a baby is, by kind.
 pub(crate) fn age_scale(entity: &ClientEntity) -> f32 {
-    if !entity.appearance.baby {
+    if !entity.appearance.flags.on(AppearanceFlag::Baby) {
         return 1.0;
     }
     match entity.kind {
@@ -178,8 +179,10 @@ pub fn shadow_radius(entity: &ClientEntity) -> f32 {
             }
             let radius = radius * age_scale(entity);
             match kind {
-                EntityKind::Villager | EntityKind::Strider if a.baby => radius * 0.5,
-                EntityKind::Turtle if a.baby => radius * 0.83,
+                EntityKind::Villager | EntityKind::Strider if a.flags.on(AppearanceFlag::Baby) => {
+                    radius * 0.5
+                }
+                EntityKind::Turtle if a.flags.on(AppearanceFlag::Baby) => radius * 0.83,
                 _ => radius,
             }
         }

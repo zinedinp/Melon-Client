@@ -71,7 +71,7 @@ impl Lead {
     pub fn quads(&self, origin: Vec3) -> Vec<WorldVertex> {
         let d = self.end - self.start;
         let horizontal = (d.x * d.x + d.z * d.z).sqrt();
-        let (dx_off, dz_off) = if horizontal > 1.0e-6 {
+        let (off_x, off_z) = if horizontal > 1.0e-6 {
             let f = WIDTH / 2.0 / horizontal;
             (d.z * f, d.x * f)
         } else {
@@ -105,8 +105,8 @@ impl Lead {
                 v
             };
             [
-                vertex(along + Vec3::new(-dx_off, fudge, dz_off)),
-                vertex(along + Vec3::new(dx_off, WIDTH - fudge, -dz_off)),
+                vertex(along + Vec3::new(-off_x, fudge, off_z)),
+                vertex(along + Vec3::new(off_x, WIDTH - fudge, -off_z)),
             ]
         };
         let mut out = Vec::with_capacity(STEPS * 2 * 2 * 4);

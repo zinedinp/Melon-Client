@@ -142,7 +142,7 @@ impl FrogParts {
 
 /// Walk or swim by whether it is in the water, then hide the throat.
 pub(crate) fn setup_anim(
-    parts: &FrogParts,
+    parts: FrogParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
     in_water: bool,
@@ -180,7 +180,7 @@ mod tests {
         let parts = FrogParts::find(&model);
         let mut pose = model.initial_pose();
         setup_anim(
-            &parts,
+            parts,
             &mut pose,
             &LivingRenderState::default(),
             false,
@@ -190,7 +190,7 @@ mod tests {
         );
         assert!(!pose[parts.croaking_body].visible);
         setup_anim(
-            &parts,
+            parts,
             &mut pose,
             &LivingRenderState::default(),
             false,

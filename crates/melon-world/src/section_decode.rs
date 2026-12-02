@@ -134,7 +134,7 @@ pub(crate) fn row_indices(bits: u8, words: &[u64], row: usize) -> [u8; 16] {
     }
 }
 
-#[inline(always)]
+#[inline]
 fn row_in_word<const BITS: usize>(words: &[u64], row: usize) -> [u8; 16] {
     let offset = row * 16 * BITS;
     let word = words[offset >> 6] >> (offset & 63);
@@ -191,7 +191,7 @@ fn flag_rows_many(bits: u8, words: &[u64], flags: &[u8; 256], out: &mut [[u16; R
 /// `movemask` in a multiply. Each byte's bit lands on its own bit of the
 /// top byte (`8i + 8(7 - i) + i`), and no two products overlap, so
 /// nothing carries.
-#[inline(always)]
+#[inline]
 fn gather_bits(bytes: u64) -> u8 {
     ((bytes & 0x0101_0101_0101_0101).wrapping_mul(0x0102_0408_1020_4080) >> 56) as u8
 }
@@ -202,7 +202,7 @@ fn gather_bits(bytes: u64) -> u8 {
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little")
 ))]
-#[inline(always)]
+#[inline]
 pub(super) fn decode_with<B: Bytes>(
     b: B,
     bits: u8,
@@ -227,7 +227,7 @@ pub(super) fn decode_with<B: Bytes>(
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little")
 ))]
-#[inline(always)]
+#[inline]
 fn decode_steps<B: Bytes, const BITS: usize>(
     b: B,
     bytes: &[u8],
@@ -247,7 +247,7 @@ fn decode_steps<B: Bytes, const BITS: usize>(
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little")
 ))]
-#[inline(always)]
+#[inline]
 pub(super) fn flag_rows_with<B: Bytes>(
     b: B,
     bits: u8,
@@ -269,7 +269,7 @@ pub(super) fn flag_rows_with<B: Bytes>(
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little")
 ))]
-#[inline(always)]
+#[inline]
 fn flag_steps<B: Bytes, const BITS: usize>(
     b: B,
     bytes: &[u8],

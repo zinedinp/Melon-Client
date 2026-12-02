@@ -8,6 +8,7 @@ use super::options::{ParticleSpec, PositionSource};
 use super::{Kind, Spawn, TickCtx};
 use crate::fluid::FluidKind;
 use crate::java_random::JavaRandom;
+use crate::particle::base::ParticleFlag;
 use crate::physics;
 use miraculix::cast::Cast;
 
@@ -276,7 +277,7 @@ fn bubble_pop(p: &mut Particle, ctx: &TickCtx) {
 
 /// `LavaParticle.tick`'s smoke, ever rarer as it ages.
 fn lava_smoke(p: &Particle, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
-    if !p.removed {
+    if !p.flags.on(ParticleFlag::Removed) {
         let odds = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
         if rng.next_float() > odds {
             out.push(Spawn::new(
@@ -302,9 +303,10 @@ fn spell(p: &mut Particle, ctx: &TickCtx, alpha: f32) {
 fn in_water(p: &mut Particle, ctx: &TickCtx) {
     p.base_tick(ctx);
     let cell = p.pos().floor().as_ivec3();
-    if !p.removed && physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
+    if !p.flags.on(ParticleFlag::Removed)
+        && physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
     {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
     }
 }
 
@@ -329,7 +331,7 @@ fn bubble(p: &mut Particle, ctx: &TickCtx) {
     p.vel *= f64::from(0.85f32);
     let cell = p.pos().floor().as_ivec3();
     if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water) {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
     }
 }
 
@@ -339,7 +341,7 @@ fn campfire(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
     let old = p.age;
     p.age += 1;
     if old >= p.lifetime || p.color[3] <= 0.0 {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
         return;
     }
     let mut sway = || {
@@ -371,7 +373,7 @@ fn animated_fade(p: &mut Particle, fade: Option<[f32; 3]>) {
 /// `SquidInkParticle.tick`: fades its second half, sinks in air.
 fn squid_ink(p: &mut Particle, ctx: &TickCtx) {
     p.base_tick(ctx);
-    if p.removed {
+    if p.flags.on(ParticleFlag::Removed) {
         return;
     }
     if p.age > p.lifetime / 2 {
@@ -391,7 +393,7 @@ fn falling_dust(p: &mut Particle, ctx: &TickCtx, spin: f32) {
         return;
     }
     p.roll += melon_core::math::angle::PI * spin * 2.0;
-    if p.on_ground {
+    if p.flags.on(ParticleFlag::OnGround) {
         p.prev_roll = 0.0;
         p.roll = 0.0;
     }
@@ -407,7 +409,7 @@ fn dragon_breath(p: &mut Particle, ctx: &TickCtx, landed: bool) {
         return;
     }
     let mut landed = landed;
-    if p.on_ground {
+    if p.flags.on(ParticleFlag::OnGround) {
         p.vel.y = 0.0;
         landed = true;
     }
@@ -416,7 +418,7 @@ fn dragon_breath(p: &mut Particle, ctx: &TickCtx, landed: bool) {
     }
     let y = p.pos().y;
     p.move_by(ctx, p.vel);
-    if p.pos().y == y {
+    if crate::same(p.pos().y, y) {
         p.vel.x *= 1.1;
         p.vel.z *= 1.1;
     }
@@ -440,9 +442,10 @@ fn current_down(p: &mut Particle, ctx: &TickCtx, angle: f32) {
     p.vel.z = (p.vel.z + f64::from(0.6 * sin)) * 0.07;
     p.move_by(ctx, p.vel);
     let cell = p.pos().floor().as_ivec3();
-    if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water) || p.on_ground
+    if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
+        || p.flags.on(ParticleFlag::OnGround)
     {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
     }
     p.behavior = Behavior::CurrentDown {
         angle: angle + 0.08,
@@ -484,7 +487,7 @@ fn firefly(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
     let cell = p.pos().floor().as_ivec3();
     let state = ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0);
     if !super::client::block_name(state).ends_with("air") {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
         return;
     }
     let progress =
@@ -499,7 +502,7 @@ fn firefly(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
 /// `PlayerCloudParticle.tick`: follows a player below it down.
 fn player_cloud(p: &mut Particle, ctx: &TickCtx) {
     p.base_tick(ctx);
-    if !p.removed
+    if !p.flags.on(ParticleFlag::Removed)
         && let Some(player) = (ctx.nearest_player)(p.pos(), 2.0)
         && p.pos().y > player.pos.y
     {
@@ -538,11 +541,11 @@ fn sulfur_bubble(
 ) {
     const RISE: f64 = 3.0;
     p.base_tick(ctx);
-    if !p.removed && !water_source(ctx, p.pos().floor().as_ivec3()) {
-        p.removed = true;
+    if !p.flags.on(ParticleFlag::Removed) && !water_source(ctx, p.pos().floor().as_ivec3()) {
+        p.flags.set(ParticleFlag::Removed, true);
     }
-    if !p.removed && (p.pos().y >= y_start + RISE || p.pos().y <= y_prev) {
-        p.removed = true;
+    if !p.flags.on(ParticleFlag::Removed) && (p.pos().y >= y_start + RISE || p.pos().y <= y_prev) {
+        p.flags.set(ParticleFlag::Removed, true);
     }
     let mut wiggle = || {
         let side = if rng.next_boolean() { 1.0 } else { -1.0 };
@@ -565,7 +568,7 @@ fn geyser_plume(p: &mut Particle, ctx: &TickCtx, mut plume: Plume) {
     let y_before = p.pos().y;
     p.base_tick(ctx);
     let max_y = plume.start_y + f64::from(plume.height) - 1.0;
-    if !plume.done && (p.vel.y < 0.0 || p.pos().y > max_y || p.pos().y == y_before) {
+    if !plume.done && (p.vel.y < 0.0 || p.pos().y > max_y || crate::same(p.pos().y, y_before)) {
         p.lifetime = p.lifetime.min(p.age + 5);
         p.friction = 0.0;
         plume.done = true;
@@ -605,10 +608,12 @@ fn falling_leaf(p: &mut Particle, ctx: &TickCtx, mut leaf: Leaf) {
     leaf.rot_speed += leaf.spin / 20.0;
     p.roll += leaf.rot_speed / 20.0;
     p.move_by(ctx, p.vel);
-    if p.on_ground || (p.lifetime < 299 && (p.vel.x == 0.0 || p.vel.z == 0.0)) {
-        p.removed = true;
+    if p.flags.on(ParticleFlag::OnGround)
+        || (p.lifetime < 299 && (p.vel.x == 0.0 || p.vel.z == 0.0))
+    {
+        p.flags.set(ParticleFlag::Removed, true);
     }
-    if !p.removed {
+    if !p.flags.on(ParticleFlag::Removed) {
         p.vel *= f64::from(p.friction);
     }
     p.behavior = Behavior::Leaf(leaf);
@@ -623,9 +628,9 @@ fn water_drop(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
     p.vel.y -= f64::from(p.gravity);
     p.move_by(ctx, p.vel);
     p.vel *= f64::from(0.98f32);
-    if p.on_ground {
+    if p.flags.on(ParticleFlag::OnGround) {
         if rng.next_float() < 0.5 {
-            p.removed = true;
+            p.flags.set(ParticleFlag::Removed, true);
         }
         p.vel.x *= f64::from(0.7f32);
         p.vel.z *= f64::from(0.7f32);
@@ -633,7 +638,7 @@ fn water_drop(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
     let cell = p.pos().floor().as_ivec3();
     let inside = surface_at(ctx, cell, p.pos());
     if inside > 0.0 && p.pos().y < f64::from(cell.y) + inside {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
     }
 }
 
@@ -670,16 +675,18 @@ fn tick_drip(p: &mut Particle, drip: Drip, ctx: &TickCtx, out: &mut Vec<Spawn>) 
     p.move_by(ctx, p.vel);
     match drip.stage {
         DripStage::Hang => p.vel *= 0.02,
-        DripStage::Fall if p.on_ground => p.removed = true,
-        DripStage::FallAndLand if p.on_ground => {
-            p.removed = true;
+        DripStage::Fall if p.flags.on(ParticleFlag::OnGround) => {
+            p.flags.set(ParticleFlag::Removed, true);
+        }
+        DripStage::FallAndLand if p.flags.on(ParticleFlag::OnGround) => {
+            p.flags.set(ParticleFlag::Removed, true);
             if let Some(next) = drip.next {
                 out.push(Spawn::new(ParticleSpec::simple(next), p.pos(), DVec3::ZERO));
             }
         }
         _ => {}
     }
-    if p.removed {
+    if p.flags.on(ParticleFlag::Removed) {
         return;
     }
     p.vel *= f64::from(0.98f32);
@@ -688,7 +695,7 @@ fn tick_drip(p: &mut Particle, drip: Drip, ctx: &TickCtx, out: &mut Vec<Spawn>) 
         if let Some(height) = physics::fluid_height(ctx.level, cell, fluid)
             && p.pos().y < f64::from(cell.y) + f64::from(height)
         {
-            p.removed = true;
+            p.flags.set(ParticleFlag::Removed, true);
         }
     }
 }
@@ -804,7 +811,7 @@ mod tests {
             for _ in 0..20 {
                 tick(&mut p, ctx, &mut rng, &mut out);
             }
-            assert!(!p.removed);
+            assert!(!p.flags.on(ParticleFlag::Removed));
             assert!(p.pos().y < at.y);
             assert_ne!(p.roll, 0.0);
             assert!(p.pos().x != 0.0 || p.pos().z != 0.0);

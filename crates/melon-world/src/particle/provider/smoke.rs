@@ -4,10 +4,11 @@ use super::{
     Behavior, Cx, DVec3, Emitter, Glow, JavaRandom, Kind, P, Particle, ParticleData, SizeCurve,
     lerp, rgb_of,
 };
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `CampfireCosySmoke | CampfireSignalSmoke`.
-pub(super) fn campfire_smoke(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn campfire_smoke(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = c.sprite(rng);
@@ -29,11 +30,11 @@ pub(super) fn campfire_smoke(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         0.9
     };
     p.behavior = Behavior::Campfire;
-    Some(p)
+    p
 }
 
 /// `Cloud | Sneeze`.
-pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.friction = 0.96;
@@ -43,7 +44,7 @@ pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size *= 1.875;
     let base = (8.0 / (rng.next_float() * 0.8 + 0.3)).saturating_as::<i32>();
     p.lifetime = ((base.nearest_as::<f32>() * 2.5).saturating_as::<i32>()).max(1);
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.animated = true;
     p.look.translucent = true;
     p.look.size = SizeCurve::GrowIn;
@@ -52,24 +53,24 @@ pub(super) fn cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.color[3] = 0.4;
     }
     p.behavior = Behavior::PlayerCloud;
-    Some(p)
+    p
 }
 
 /// `Flame | SoulFireFlame | CopperFireFlame | SmallFlame`.
-pub(super) fn flame(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn flame(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = rising(kind, pos, aux, c.sprite(rng), rng);
-    p.free_move = true;
+    p.flags.set(ParticleFlag::FreeMove, true);
     p.look.size = SizeCurve::Flame;
     p.look.glow = Glow::Emission;
     if kind == P::SmallFlame {
         p.scale(0.5);
     }
-    Some(p)
+    p
 }
 
 /// `DragonBreath`.
-pub(super) fn dragon_breath(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn dragon_breath(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
         kind,
@@ -87,27 +88,27 @@ pub(super) fn dragon_breath(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     ]);
     p.quad_size *= 0.75;
     p.lifetime = (20.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
     p.behavior = Behavior::DragonBreath { landed: false };
     if let ParticleData::Power(power) = spec.data {
         p.set_power(power);
     }
-    Some(p)
+    p
 }
 
 /// `ExplosionEmitter`.
-pub(super) fn explosion_emitter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn explosion_emitter(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.lifetime = 8;
     p.behavior = Behavior::Emitter(Emitter::ExplosionSeed);
-    Some(p)
+    p
 }
 
 /// `Explosion | SonicBoom`.
-pub(super) fn explosion(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn explosion(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.lifetime = 6 + rng.next_int(4);
@@ -121,11 +122,11 @@ pub(super) fn explosion(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.animated = true;
     p.look.glow = Glow::Full;
     p.behavior = Behavior::Still;
-    Some(p)
+    p
 }
 
 /// `LargeSmoke | Smoke | WhiteSmoke`.
-pub(super) fn smoke(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn smoke(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let scale = if kind == P::LargeSmoke { 2.5 } else { 1.0 };
     let mut p = ash_smoke(
@@ -145,13 +146,13 @@ pub(super) fn smoke(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     if kind == P::WhiteSmoke {
         p.set_rgb([0.729_411_8, 0.694_117_67, 0.760_784_3]);
     }
-    Some(p)
+    p
 }
 
 /// `Ash`.
-pub(super) fn ash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn ash(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
-    Some(ash_smoke(
+    ash_smoke(
         kind,
         pos,
         DVec3::ZERO,
@@ -164,11 +165,11 @@ pub(super) fn ash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
             physics: false,
         },
         rng,
-    ))
+    )
 }
 
 /// `WhiteAsh`.
-pub(super) fn white_ash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn white_ash(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let xa = f64::from(rng.next_float()) * -1.9 * f64::from(rng.next_float()) * 0.1;
     let ya = f64::from(rng.next_float()) * -0.5 * f64::from(rng.next_float()) * 0.1 * 5.0;
@@ -188,11 +189,11 @@ pub(super) fn white_ash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         rng,
     );
     p.set_rgb(rgb_of(12_235_202));
-    Some(p)
+    p
 }
 
 /// `Poof | Spit`.
-pub(super) fn poof(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn poof(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.gravity = if kind == P::Spit { 0.5 } else { -0.1 };
@@ -204,11 +205,11 @@ pub(super) fn poof(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size = 0.1 * (rng.next_float() * rng.next_float() * 6.0 + 1.0);
     p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>() + 2;
     p.look.animated = true;
-    Some(p)
+    p
 }
 
 /// `Soul | SculkSoul`.
-pub(super) fn soul(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn soul(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         kind,
         pos,
@@ -223,11 +224,11 @@ pub(super) fn soul(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     if kind == P::SculkSoul {
         p.look.glow = Glow::Block;
     }
-    Some(p)
+    p
 }
 
 /// `NoxiousGas`.
-pub(super) fn noxious_gas(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn noxious_gas(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = ash_smoke(
         kind,
@@ -247,20 +248,20 @@ pub(super) fn noxious_gas(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.lifetime = (6.0 / f64::from(rng.next_float() * 0.5 + 0.5) * 3.0).saturating_as::<i32>();
     p.look.translucent = true;
     p.behavior = Behavior::NoxiousGas;
-    Some(p)
+    p
 }
 
 /// `NoxiousGasCloud`.
-pub(super) fn noxious_gas_cloud(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn noxious_gas_cloud(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.lifetime = 20;
     p.behavior = Behavior::Emitter(Emitter::NoxiousGasCloud);
-    Some(p)
+    p
 }
 
 /// `Gust | SmallGust`.
-pub(super) fn gust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn gust(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.lifetime = 12 + rng.next_int(4);
@@ -273,11 +274,11 @@ pub(super) fn gust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     if kind == P::SmallGust {
         p.scale(0.15);
     }
-    Some(p)
+    p
 }
 
 /// `GustEmitterLarge | GustEmitterSmall`.
-pub(super) fn gust_emitter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn gust_emitter(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     let (scale, lifetime, delay) = if kind == P::GustEmitterLarge {
@@ -287,11 +288,11 @@ pub(super) fn gust_emitter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     p.lifetime = lifetime;
     p.behavior = Behavior::Emitter(Emitter::GustSeed { scale, delay });
-    Some(p)
+    p
 }
 
 /// `DustPlume`.
-pub(super) fn dust_plume(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn dust_plume(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let aux = aux + DVec3::Y * f64::from(0.15f32);
     let mut p = ash_smoke(
@@ -311,7 +312,7 @@ pub(super) fn dust_plume(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let shift = rng.next_float() * 0.2;
     p.set_rgb(rgb_of(12_235_202).map(|c| c - shift));
     p.behavior = Behavior::DustPlume;
-    Some(p)
+    p
 }
 
 /// `RisingParticle`: barely thrown, `aux` its drift, a short life.
@@ -358,7 +359,7 @@ pub(super) fn ash_smoke(
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.friction = 0.96;
     p.gravity = gravity;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.vel *= DVec3::new(f64::from(dir[0]), f64::from(dir[1]), f64::from(dir[2]));
     p.vel += aux;
     let col = rng.next_float() * color_random;
@@ -367,7 +368,7 @@ pub(super) fn ash_smoke(
     p.lifetime = ((f64::from(max_lifetime) / (rng.next_double() * 0.8 + 0.2) * f64::from(scale))
         .saturating_as::<i32>())
     .max(1);
-    p.physics = physics;
+    p.flags.set(ParticleFlag::Physics, physics);
     p.look.animated = true;
     p.look.size = SizeCurve::GrowIn;
     p

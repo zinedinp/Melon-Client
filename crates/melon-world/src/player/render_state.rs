@@ -3,10 +3,13 @@
 use super::PlayerState;
 use super::first_person;
 use super::hands::ItemUse;
+use crate::entity::humanoid::HumanoidFlag;
 use crate::entity::humanoid::{ArmPose, HumanoidRenderState, SwingPose};
 use crate::entity::living::{Swim, SwimTurn};
 use crate::entity::player::{Arm, AvatarRenderState, ShownParts};
+use crate::player::PlayerFlag;
 use glam::{DVec3, Mat4, Vec3};
+use melon_core::bits::Bits;
 use melon_core::math::angle::{self, PI, Rotation};
 use melon_core::math::euler::{self, Look};
 use melon_core::math::wrap_degrees;
@@ -34,7 +37,7 @@ impl PlayerState {
             self.pos.as_vec3(),
             self.yaw_degrees + 180.0,
             main_arm == Arm::Right,
-            self.crouching,
+            self.flags.on(PlayerFlag::Crouching),
             height,
         )
     }
@@ -46,7 +49,7 @@ impl PlayerState {
             self.eye().as_vec3(),
             self.yaw_degrees + 180.0,
             right,
-            self.crouching,
+            self.flags.on(PlayerFlag::Crouching),
             1.0,
         )
     }
@@ -97,30 +100,35 @@ impl PlayerState {
         spectator: bool,
         shown: ShownParts,
     ) -> AvatarRenderState {
-        let (body_yaw, head_turn) = match self.ride_body.filter(|_| self.riding) {
-            Some((before, now)) => {
-                let mount = crate::entity::living::rot_lerp(self.partial, before, now);
-                let turn =
-                    melon_core::math::wrap_degrees(self.yaw_degrees - mount).clamp(-85.0, 85.0);
-                let body =
-                    self.yaw_degrees - turn + if turn.abs() > 50.0 { turn * 0.2 } else { 0.0 };
-                (body, self.yaw_degrees - body)
-            }
-            None => (self.yaw_degrees, 0.0),
-        };
+        let (body_yaw, head_turn) =
+            match self.ride_body.filter(|_| self.flags.on(PlayerFlag::Riding)) {
+                Some((before, now)) => {
+                    let mount = crate::entity::living::rot_lerp(self.partial, before, now);
+                    let turn =
+                        melon_core::math::wrap_degrees(self.yaw_degrees - mount).clamp(-85.0, 85.0);
+                    let body =
+                        self.yaw_degrees - turn + if turn.abs() > 50.0 { turn * 0.2 } else { 0.0 };
+                    (body, self.yaw_degrees - body)
+                }
+                None => (self.yaw_degrees, 0.0),
+            };
         AvatarRenderState {
             humanoid: HumanoidRenderState {
                 x_rot: self.pitch_degrees,
                 y_rot: melon_core::math::wrap_degrees(head_turn),
-                riding: self.riding,
+                flags: Bits::NONE
+                    .with(HumanoidFlag::Riding, self.flags.on(PlayerFlag::Riding))
+                    .with(
+                        HumanoidFlag::Crouching,
+                        self.flags.on(PlayerFlag::Crouching),
+                    )
+                    .with(HumanoidFlag::UsingItem, self.item_use.is_some()),
                 walk_position: self.walk.position(self.partial),
                 walk_speed: self.walk.speed(self.partial),
                 speed_value: 1.0,
                 age_in_ticks: self.age_ticks,
-                crouching: self.crouching,
                 swim_amount: self.swim_amount_old
                     + (self.swim_amount - self.swim_amount_old) * self.partial,
-                using_item: self.item_use.is_some(),
                 right_arm_pose: arms.right,
                 left_arm_pose: arms.left,
                 swing,
@@ -137,8 +145,9 @@ impl PlayerState {
                 amount: self.swim_amount_old
                     + (self.swim_amount - self.swim_amount_old) * self.partial,
                 turn: SwimTurn::Avatar {
-                    in_water: self.in_water,
-                    visually_swimming: self.swim_pose && self.in_water,
+                    in_water: self.flags.on(PlayerFlag::InWater),
+                    visually_swimming: self.flags.on(PlayerFlag::SwimPose)
+                        && self.flags.on(PlayerFlag::InWater),
                 },
             },
         }

@@ -1,6 +1,7 @@
 //! `ChickenModel`.
 
 use super::{ClientEntity, LayerSpec, ModelId as M, variant_body};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::look;
@@ -155,7 +156,7 @@ pub(crate) fn setup_anim(
 /// `ChickenRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     debug_assert_eq!(ChickenVariant::Cold as i32, 0);
     out.push(variant_body(
         baby,

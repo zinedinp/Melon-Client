@@ -256,19 +256,19 @@ fn column_biome(
             if inside {
                 let [low, high] = row.corners;
                 let at = |i: usize| {
-                    let c = biome_zoom::corner(parent, i);
-                    let cell = ((c[2] - grid.quart_min[1]) * grid.quart_side + c[0]
+                    let quart = biome_zoom::corner(parent, i);
+                    let cell = ((quart[2] - grid.quart_min[1]) * grid.quart_side + quart[0]
                         - grid.quart_min[0])
                         .wrapping_as::<usize>();
-                    (if i & 2 == 0 { low } else { high }, cell, c)
+                    (if i & 2 == 0 { low } else { high }, cell, quart)
                 };
                 let mut ids = [0u16; 8];
                 let mut corner_ids = |corners: &mut [CornerRow]| {
                     for (i, id) in ids.iter_mut().enumerate() {
-                        let (r, cell, c) = at(i);
-                        let corner = &mut corners[r].corners[cell];
+                        let (layer, cell, quart) = at(i);
+                        let corner = &mut corners[layer].corners[cell];
                         if corner.biome == NO_BIOME {
-                            corner.biome = noise(c[0], c[1], c[2]);
+                            corner.biome = noise(quart[0], quart[1], quart[2]);
                         }
                         *id = corner.biome;
                     }
@@ -288,12 +288,12 @@ fn column_biome(
                 }
                 if verdict == MIXED {
                     let mut i = 0;
-                    let best = biome_zoom::nearest_corner(x, y, z, |c| {
-                        let (r, cell, _) = at(i);
+                    let best = biome_zoom::nearest_corner(x, y, z, |quart| {
+                        let (layer, cell, _) = at(i);
                         i += 1;
-                        let corner = &mut corners[r].corners[cell];
+                        let corner = &mut corners[layer].corners[cell];
                         if corner.fiddle[0].is_nan() {
-                            corner.fiddle = biome_zoom::corner_fiddle(seed, c);
+                            corner.fiddle = biome_zoom::corner_fiddle(seed, quart);
                         }
                         corner.fiddle
                     });

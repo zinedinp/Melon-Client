@@ -2,10 +2,12 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animation::rot_lerp_rad;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::{self, QuadrupedParts};
 use crate::model_part::{Cube, Pose};
+use melon_core::bits::Bits;
 use melon_core::math::angle::{self, HALF_PI, PI, QUARTER_PI};
 use miraculix::cast::Cast;
 
@@ -132,15 +134,23 @@ impl PandaParts {
     }
 }
 
+melon_core::bits! {
+    /// [`PandaPose`]'s on/off fields.
+    pub enum PandaFlag {
+        Unhappy,
+        Sneezing,
+        Eating,
+        Scared,
+    }
+}
+
 /// `PandaRenderState` as far as the pose reads it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PandaPose {
-    pub unhappy: bool,
-    pub sneezing: bool,
+    /// The [`PandaFlag`]s that are on.
+    pub flags: Bits<PandaFlag>,
     /// `Panda.getSneezeCounter`.
     pub sneeze_time: i32,
-    pub eating: bool,
-    pub scared: bool,
     /// `Panda.getSitAmount`.
     pub sit_amount: f32,
     /// `Panda.getLieOnBackAmount`.
@@ -152,11 +162,13 @@ pub struct PandaPose {
 /// Sit, lie and roll as 0 or 1 from the flags.
 pub(crate) fn pose_from_flags(flags: u8) -> PandaPose {
     PandaPose {
-        unhappy: flags & FLAG_UNHAPPY != 0,
-        sneezing: flags & FLAG_SNEEZE != 0,
+        flags: Bits::NONE
+            .with(PandaFlag::Unhappy, flags & FLAG_UNHAPPY != 0)
+            .with(PandaFlag::Sneezing, flags & FLAG_SNEEZE != 0)
+            .with(PandaFlag::Eating, false)
+            .with(PandaFlag::Scared, flags & FLAG_SCARED != 0),
         sneeze_time: if flags & FLAG_SNEEZE != 0 { 10 } else { 0 },
-        eating: false,
-        scared: flags & FLAG_SCARED != 0,
+
         sit_amount: if flags & FLAG_SIT != 0 { 1.0 } else { 0.0 },
         lie_on_back_amount: if flags & FLAG_ON_BACK != 0 { 1.0 } else { 0.0 },
         roll_amount: if flags & FLAG_ROLL != 0 { 1.0 } else { 0.0 },
@@ -177,7 +189,7 @@ pub(crate) fn setup_anim(
     quadruped::setup_anim(&parts.quadruped, pose, living);
     let head = parts.quadruped.head;
     let legs = parts.quadruped.legs;
-    if panda.unhappy {
+    if panda.flags.on(PandaFlag::Unhappy) {
         let wiggle = 0.35 * angle::sin(0.6 * living.age_in_ticks);
         pose[head].pose.rotation.y = wiggle;
         pose[head].pose.rotation.z = wiggle;
@@ -187,7 +199,7 @@ pub(crate) fn setup_anim(
         pose[head].pose.rotation.z = 0.0;
     }
 
-    if panda.sneezing {
+    if panda.flags.on(PandaFlag::Sneezing) {
         if panda.sneeze_time < 15 {
             pose[head].pose.rotation.x =
                 (-QUARTER_PI) * panda.sneeze_time.nearest_as::<f32>() / 14.0;
@@ -199,14 +211,14 @@ pub(crate) fn setup_anim(
 
     if panda.sit_amount > 0.0 {
         animate_sitting(parts, pose, panda.sit_amount);
-        if panda.eating {
+        if panda.flags.on(PandaFlag::Eating) {
             pose[head].pose.rotation.x = HALF_PI + 0.2 * angle::sin(living.age_in_ticks * 0.6);
             pose[legs.right_front].pose.rotation.x =
                 -0.4 - 0.2 * angle::sin(living.age_in_ticks * 0.6);
             pose[legs.left_front].pose.rotation.x =
                 -0.4 - 0.2 * angle::sin(living.age_in_ticks * 0.6);
         }
-        if panda.scared {
+        if panda.flags.on(PandaFlag::Scared) {
             pose[head].pose.rotation.x = 2.170_796_4;
             pose[legs.right_front].pose.rotation.x = -0.9;
             pose[legs.left_front].pose.rotation.x = -0.9;
@@ -269,7 +281,7 @@ fn animate_sitting(parts: &PandaParts, pose: &mut ModelPose, sit: f32) {
 /// `PandaRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     out.push(plain(
         if baby { M::PandaBaby } else { M::Panda },

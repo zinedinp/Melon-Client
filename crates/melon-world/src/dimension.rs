@@ -241,6 +241,10 @@ impl DimensionType {
     }
 
     /// Reads one registry entry as the datapack JSON has it.
+    ///
+    /// # Errors
+    ///
+    /// When the height doesn't fill whole sections.
     pub fn from_json(json: &Value, base: &Self) -> Result<Self> {
         let int = |key: &str| json.get(key).and_then(Value::as_i64);
         let flag = |key: &str, default: bool| json.get(key).and_then(as_bool).unwrap_or(default);
@@ -274,8 +278,7 @@ impl DimensionType {
             skybox: match json.get("skybox").and_then(Value::as_str) {
                 Some("none") => Skybox::None,
                 Some("end") => Skybox::End,
-                Some(_) => Skybox::Overworld,
-                None => Skybox::Overworld,
+                _ => Skybox::Overworld,
             },
             cardinal_light: match json.get("cardinal_light").and_then(Value::as_str) {
                 Some("nether") => CardinalLight::Nether,

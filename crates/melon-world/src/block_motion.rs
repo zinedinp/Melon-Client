@@ -157,7 +157,7 @@ pub fn factor(
     if speed && (here_block == &Block::WATER || here_block == &Block::BUBBLE_COLUMN) {
         return here;
     }
-    if here == 1.0 {
+    if crate::same(here, 1.0) {
         pick(block_below_supported(level, feet, supporting))
     } else {
         here

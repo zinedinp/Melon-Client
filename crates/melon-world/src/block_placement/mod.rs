@@ -374,12 +374,12 @@ pub(crate) fn state_for(ctx: &Ctx, block: &'static Block) -> Option<Edit> {
             Block::from_state_id(BlockStateId::new_or_air(ctx.get(d.offset(ctx.pos))))
                 .has_tag(&tag::Block::MINECRAFT_WALLS)
         };
-        let in_wall = if dir.axis() == pumpkin_data::block_properties::Axis::Z {
+        let walled = if dir.axis() == pumpkin_data::block_properties::Axis::Z {
             is_wall(Dir::West) || is_wall(Dir::East)
         } else {
             is_wall(Dir::North) || is_wall(Dir::South)
         };
-        edit.set_facing(dir).set(Property::InWall(in_wall));
+        edit.set_facing(dir).set(Property::InWall(walled));
     } else if has(|p| matches!(p, Property::Part(_))) {
         let dir = ctx.horizontal();
         if !ctx.replaceable(ctx.get(dir.offset(ctx.pos))) {

@@ -1,6 +1,7 @@
 //! `LlamaModel` and `BabyLlamaModel`.
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M, push_equipment_textures};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::equipment_asset;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -170,7 +171,7 @@ pub(crate) fn setup_anim(
 /// `LlamaRenderer` and `LlamaDecorLayer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Llama | EntityKind::TraderLlama => {

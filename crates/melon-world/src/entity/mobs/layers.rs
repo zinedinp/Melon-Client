@@ -9,6 +9,7 @@ use super::{
     spider, squid, strider, sulfur_cube, turtle, vehicle, vex, villager, warden, wither, wolf,
     zombie,
 };
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 /// `DyeColor.getTextureDiffuseColor` as factors (collars).
@@ -54,29 +55,37 @@ impl PartialEq<&str> for TexturePath {
     }
 }
 
+melon_core::bits! {
+    /// [`LayerSpec`]'s on/off fields.
+    pub enum LayerFlag {
+        FullBright,
+        /// Blended over what is behind it (a slime's jelly).
+        Translucent,
+        /// `RenderTypes.waterMask`: depth only.
+        WaterMask,
+        /// Humanoid armor: posed by copying the wearer, not `setupAnim`.
+        CopyHumanoid,
+        /// `ItemStack.hasFoil`: the armor or equipment glint overlay.
+        Foil,
+        /// Added onto what is behind it (`RenderTypes.energySwirl`).
+        Additive,
+    }
+}
+
 /// One model drawn for an entity, with its texture and how it is blended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerSpec {
     pub model: ModelId,
     pub texture: TexturePath,
     pub tint: [f32; 3],
-    pub full_bright: bool,
-    /// Blended over what is behind it (a slime's jelly).
-    pub translucent: bool,
-    /// `RenderTypes.waterMask`: depth only.
-    pub water_mask: bool,
-    /// Humanoid armor: posed by copying the wearer, not `setupAnim`.
-    pub copy_humanoid: bool,
-    /// `ItemStack.hasFoil`: the armor or equipment glint overlay.
-    pub foil: bool,
+    /// The [`LayerFlag`]s that are on.
+    pub flags: Bits<LayerFlag>,
     /// Its own overlay instead of the body's (a sulfur cube's lit core).
     pub overlay: Option<f32>,
     /// The colour's alpha it is drawn with (a shulker bullet's glow).
     pub alpha: f32,
     /// `OffsetTextureTransform`: the texture slid this far.
     pub scroll: Option<[f32; 2]>,
-    /// Added onto what is behind it (`RenderTypes.energySwirl`).
-    pub additive: bool,
 }
 
 impl LayerSpec {
@@ -96,15 +105,11 @@ impl LayerSpec {
             model,
             texture: TexturePath::Pooled(texture),
             tint,
-            full_bright: false,
-            translucent: false,
-            water_mask: false,
-            copy_humanoid: false,
-            foil: false,
+            flags: Bits::NONE,
+
             overlay: None,
             alpha: 1.0,
             scroll: None,
-            additive: false,
         }
     }
 
@@ -114,19 +119,22 @@ impl LayerSpec {
         tint: [f32; 3],
     ) -> Self {
         Self {
-            copy_humanoid: true,
+            flags: Bits::of(&[LayerFlag::CopyHumanoid]),
             ..Self::pooled(model, texture, tint)
         }
     }
 
     pub(super) fn with_foil(self, foil: bool) -> Self {
-        Self { foil, ..self }
+        Self {
+            flags: self.flags.with(LayerFlag::Foil, foil),
+            ..self
+        }
     }
 
     /// Drawn at full brightness (`RenderTypes.eyes`).
     pub(super) fn glowing(self) -> Self {
         Self {
-            full_bright: true,
+            flags: self.flags.with(LayerFlag::FullBright, true),
             ..self
         }
     }
@@ -134,7 +142,7 @@ impl LayerSpec {
     /// Blended over what is behind it.
     pub(super) fn translucent(self) -> Self {
         Self {
-            translucent: true,
+            flags: self.flags.with(LayerFlag::Translucent, true),
             ..self
         }
     }
@@ -142,7 +150,7 @@ impl LayerSpec {
     /// Only the depth (`RenderTypes.waterMask`).
     pub(super) fn water_mask(self) -> Self {
         Self {
-            water_mask: true,
+            flags: self.flags.with(LayerFlag::WaterMask, true),
             ..self
         }
     }
@@ -157,15 +165,11 @@ impl LayerSpec {
             model,
             texture: TexturePath::Static(texture),
             tint: [1.0; 3],
-            full_bright: false,
-            translucent: false,
-            water_mask: false,
-            copy_humanoid: false,
-            foil: false,
+            flags: Bits::NONE,
+
             overlay: None,
             alpha: 1.0,
             scroll: None,
-            additive: false,
         }
     }
 
@@ -182,8 +186,10 @@ impl LayerSpec {
     pub(super) fn energy_swirl(self, u: f32, v: f32) -> Self {
         Self {
             scroll: Some([u % 1.0, v % 1.0]),
-            additive: true,
-            full_bright: true,
+            flags: self
+                .flags
+                .with(LayerFlag::Additive, true)
+                .with(LayerFlag::FullBright, true),
             tint: [128.0 / 255.0; 3],
             overlay: Some(0.0),
             ..self
@@ -194,7 +200,7 @@ impl LayerSpec {
     pub(super) fn scrolled(self, u: f32, v: f32) -> Self {
         Self {
             scroll: Some([u % 1.0, v % 1.0]),
-            translucent: true,
+            flags: self.flags.with(LayerFlag::Translucent, true),
             overlay: Some(0.0),
             ..self
         }
@@ -204,7 +210,7 @@ impl LayerSpec {
     pub(super) fn faded(self, alpha: f32) -> Self {
         Self {
             alpha,
-            translucent: true,
+            flags: self.flags.with(LayerFlag::Translucent, true),
             ..self
         }
     }
@@ -338,8 +344,8 @@ fn more_layers(
         | K::FireworkRocket
         | K::OminousItemSpawner
         | K::Painting
-        | K::LightningBolt => {}
-        K::Player
+        | K::LightningBolt
+        | K::Player
         | K::Mannequin
         | K::FallingBlock
         | K::PrimedTnt

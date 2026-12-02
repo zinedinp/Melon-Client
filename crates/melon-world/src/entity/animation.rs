@@ -103,7 +103,7 @@ mod tests {
     fn a_crossbow_is_aimed_with_the_off_arm_across_and_pulled_back_as_it_charges() {
         let (mut l, mut r) = (Pose::ZERO, Pose::ZERO);
         animate_crossbow_hold(&mut r, &mut l, (0.0, 0.0), true);
-        assert!((r.rotation.x + PI / 2.0 - 0.1).abs() < 1e-5 && l.rotation.x == -1.5);
+        assert!((r.rotation.x + PI / 2.0 - 0.1).abs() < 1e-5 && crate::same(l.rotation.x, -1.5));
         assert!(r.rotation.y < 0.0 && l.rotation.y > 0.0);
         animate_crossbow_charge(&mut r, &mut l, 25.0, 0.0, true);
         let start = l.rotation.x;

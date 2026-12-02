@@ -4,10 +4,11 @@ use super::{
     Behavior, Cx, DVec3, Glow, JavaRandom, LifetimeAlpha, P, Particle, ParticleData, SizeCurve,
     motion, rgb_of,
 };
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `Dust | DustColorTransition`.
-pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
         kind,
@@ -22,7 +23,7 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.friction = 0.96;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.vel *= f64::from(0.1f32);
     p.quad_size *= 0.75 * scale;
     let base = (8.0 / (rng.next_double() * 0.8 + 0.2)).saturating_as::<i32>();
@@ -31,8 +32,7 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.size = SizeCurve::GrowIn;
     let base = rng.next_float() * 0.4 + 0.6;
     let mut shade = |c: f32| (rng.next_float() * 0.2 + 0.8) * c * base;
-    let [r, g, b] = rgb_of(rgb);
-    p.set_rgb([shade(r), shade(g), shade(b)]);
+    p.set_rgb(rgb_of(rgb).map(&mut shade));
     if let ParticleData::DustTransition { from, to, .. } = spec.data {
         let [fr, fg, fb] = rgb_of(from);
         let [tr, tg, tb] = rgb_of(to);
@@ -41,11 +41,11 @@ pub(super) fn dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.set_rgb(from);
         p.behavior = Behavior::DustTransition { from, to };
     }
-    Some(p)
+    p
 }
 
 /// `Effect | InstantEffect | EntityEffect | Witch | Infested | RaidOmen | TrialOmen`.
-pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
         kind,
@@ -62,7 +62,7 @@ pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     );
     p.friction = 0.96;
     p.gravity = -0.1;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.vel.y *= f64::from(0.2f32);
     if aux.x == 0.0 && aux.z == 0.0 {
         p.vel.x *= f64::from(0.1f32);
@@ -70,7 +70,7 @@ pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     }
     p.quad_size *= 0.75;
     p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.animated = true;
     p.look.translucent = true;
     match spec.data {
@@ -92,11 +92,11 @@ pub(super) fn effect(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     if ctx.close_to_scope(p.pos()) {
         p.color[3] = 0.0;
     }
-    Some(p)
+    p
 }
 
 /// `Enchant | Nautilus | VaultConnection`.
-pub(super) fn enchant(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn enchant(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos + aux, rng);
     p.set_prev(pos + aux);
@@ -105,8 +105,8 @@ pub(super) fn enchant(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size = 0.1 * (rng.next_float() * 0.5 + 0.2);
     let br = rng.next_float() * 0.6 + 0.4;
     p.set_rgb([0.9 * br, 0.9 * br, br]);
-    p.physics = false;
-    p.free_move = true;
+    p.flags.set(ParticleFlag::Physics, false);
+    p.flags.set(ParticleFlag::FreeMove, true);
     p.lifetime = (rng.next_float() * 10.0).saturating_as::<i32>() + 30;
     p.look.glow = Glow::EmissionQuartic;
     p.behavior = Behavior::FlyTowards { start: pos };
@@ -122,11 +122,11 @@ pub(super) fn enchant(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.look.glow = Glow::Block;
         p.scale(1.5);
     }
-    Some(p)
+    p
 }
 
 /// `EndRod | TotemOfUndying`.
-pub(super) fn end_rod(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn end_rod(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.friction = if kind == P::TotemOfUndying { 0.6 } else { 0.91 };
@@ -142,7 +142,7 @@ pub(super) fn end_rod(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.translucent = true;
     p.look.glow = Glow::Full;
     let fade = if kind == P::EndRod {
-        p.free_move = true;
+        p.flags.set(ParticleFlag::FreeMove, true);
         Some(rgb_of(15_916_745))
     } else {
         let rgb = if rng.next_int(4) == 0 {
@@ -162,11 +162,11 @@ pub(super) fn end_rod(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         None
     };
     p.behavior = Behavior::Animated { fade };
-    Some(p)
+    p
 }
 
 /// `Glow | WaxOn | WaxOff | ElectricSpark | Scrape`.
-pub(super) fn glow(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn glow(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let start = if kind == P::Glow {
         DVec3::new(0.5 - rng.next_double(), aux.y, 0.5 - rng.next_double())
@@ -175,9 +175,9 @@ pub(super) fn glow(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     let mut p = Particle::moving(kind, pos, start, rng);
     p.friction = 0.96;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.quad_size *= 0.75;
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.animated = true;
     p.look.glow = Glow::Emission;
     match kind {
@@ -218,16 +218,16 @@ pub(super) fn glow(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
             p.lifetime = rng.next_int(30) + 10;
         }
     }
-    Some(p)
+    p
 }
 
 /// `Note`.
-pub(super) fn note(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn note(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.look.uv = c.sprite(rng);
     p.friction = 0.66;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.vel *= f64::from(0.01f32);
     p.vel.y += 0.2;
     let note = aux.x.nearest_as::<f32>();
@@ -241,11 +241,11 @@ pub(super) fn note(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.quad_size *= 1.5;
     p.lifetime = 6;
     p.look.size = SizeCurve::GrowIn;
-    Some(p)
+    p
 }
 
 /// `Portal | ReversePortal`.
-pub(super) fn portal(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn portal(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = c.sprite(rng);
@@ -254,7 +254,7 @@ pub(super) fn portal(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let br = rng.next_float() * 0.6 + 0.4;
     p.set_rgb([br * 0.9, br * 0.3, br]);
     p.lifetime = (rng.next_float() * 10.0).saturating_as::<i32>() + 40;
-    p.free_move = true;
+    p.flags.set(ParticleFlag::FreeMove, true);
     p.look.size = SizeCurve::Portal;
     p.look.glow = Glow::EmissionQuartic;
     p.behavior = Behavior::Portal { start: pos };
@@ -264,7 +264,7 @@ pub(super) fn portal(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.look.size = SizeCurve::ReversePortal;
         p.behavior = Behavior::ReversePortal;
     }
-    Some(p)
+    p
 }
 
 /// `Trail`.
@@ -282,8 +282,7 @@ pub(super) fn trail(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.look.uv = c.sprite(rng);
     let mut vary = |c: f32| (c * (0.875 + rng.next_float() * 0.25)).min(1.0);
-    let [r, g, b] = rgb_of(rgb);
-    p.set_rgb([vary(r), vary(g), vary(b)]);
+    p.set_rgb(rgb_of(rgb).map(&mut vary));
     p.quad_size = 0.26;
     p.lifetime = ticks;
     p.look.glow = Glow::Full;
@@ -324,7 +323,7 @@ pub(super) fn vibration(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
 }
 
 /// `PauseMobGrowth | ResetMobGrowth`.
-pub(super) fn mob_growth(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn mob_growth(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.look.uv = c.sprite(rng);
@@ -337,11 +336,11 @@ pub(super) fn mob_growth(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     p.quad_size *= rng.next_float() * 0.6 + 0.5;
     p.lifetime = 8;
-    Some(p)
+    p
 }
 
 /// `Firework`.
-pub(super) fn firework(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn firework(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.friction = 0.91;
@@ -354,11 +353,11 @@ pub(super) fn firework(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.translucent = true;
     p.look.glow = Glow::Full;
     p.behavior = Behavior::Animated { fade: None };
-    Some(p)
+    p
 }
 
 /// `Flash`.
-pub(super) fn flash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn flash(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec, kind, pos, ..
     } = *c;
@@ -378,11 +377,11 @@ pub(super) fn flash(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     p.look.translucent = true;
     p.look.size = SizeCurve::Flash;
-    Some(p)
+    p
 }
 
 /// `SculkCharge | SculkChargePop`.
-pub(super) fn sculk_charge(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn sculk_charge(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
         kind,
@@ -393,7 +392,7 @@ pub(super) fn sculk_charge(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.friction = 0.96;
     p.scale(if kind == P::SculkCharge { 1.5 } else { 1.0 });
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.vel = aux;
     if let ParticleData::SculkCharge(roll) = spec.data {
         p.roll = roll;
@@ -407,7 +406,7 @@ pub(super) fn sculk_charge(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.animated = true;
     p.look.translucent = true;
     p.look.glow = Glow::Block;
-    Some(p)
+    p
 }
 
 /// `Shriek`.
@@ -439,13 +438,13 @@ pub(super) fn shriek(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
 }
 
 /// `TrialSpawnerDetection | TrialSpawnerDetectionOminous`.
-pub(super) fn trial_spawner_detection(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn trial_spawner_detection(c: &Cx, rng: &mut JavaRandom) -> Particle {
     const SCALE: f32 = 1.5;
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.friction = 0.96;
     p.gravity = -0.1;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.vel = DVec3::new(0.0, p.vel.y * 0.9, 0.0) + aux;
     p.quad_size *= 0.75 * SCALE;
     let between = rng.next_float() * 0.5 + 0.5;
@@ -454,11 +453,11 @@ pub(super) fn trial_spawner_detection(c: &Cx, rng: &mut JavaRandom) -> Option<Pa
     p.look.glow = Glow::Block;
     p.look.facing = crate::particle::base::Facing::Upright;
     p.look.size = SizeCurve::GrowIn;
-    Some(p)
+    p
 }
 
 /// `OminousSpawning`.
-pub(super) fn ominous_spawning(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn ominous_spawning(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
@@ -467,8 +466,8 @@ pub(super) fn ominous_spawning(c: &Cx, rng: &mut JavaRandom) -> Option<Particle>
     p.set_pos(pos + aux);
     p.reset_prev();
     p.quad_size = 0.1 * (rng.next_float() * 0.5 + 0.2);
-    p.physics = false;
-    p.free_move = true;
+    p.flags.set(ParticleFlag::Physics, false);
+    p.flags.set(ParticleFlag::FreeMove, true);
     p.lifetime = (rng.next_float() * 5.0).saturating_as::<i32>() + 25;
     p.look.glow = Glow::Block;
     p.behavior = Behavior::FlyStraight {
@@ -477,5 +476,5 @@ pub(super) fn ominous_spawning(c: &Cx, rng: &mut JavaRandom) -> Option<Particle>
         to: 0xFFFF_FFFF,
     };
     p.scale(rng.next_float() * 2.0 + 3.0);
-    Some(p)
+    p
 }

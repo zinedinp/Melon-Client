@@ -5,6 +5,7 @@ use glam::{DVec3, IVec3};
 use crate::fluid::{self, FluidKind};
 use crate::level::Level;
 use crate::physics::{self, Aabb};
+use melon_core::bits::Bits;
 use melon_core::math::angle::{DEG_TO_RAD, cos, sin};
 use miraculix::cast::Cast;
 
@@ -21,13 +22,21 @@ pub enum Status {
     InAir,
 }
 
+melon_core::bits! {
+    /// [`BoatInput`]'s on/off fields.
+    pub enum BoatKey {
+        Left,
+        Right,
+        Up,
+        Down,
+    }
+}
+
 /// The keys that steer it (`AbstractBoat.setInput`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoatInput {
-    pub left: bool,
-    pub right: bool,
-    pub up: bool,
-    pub down: bool,
+    /// The [`BoatKey`]s that are on.
+    pub keys: Bits<BoatKey>,
 }
 
 impl BoatInput {
@@ -35,8 +44,10 @@ impl BoatInput {
     #[must_use]
     pub fn paddles(self) -> (bool, bool) {
         (
-            self.right && !self.left || self.up,
-            self.left && !self.right || self.up,
+            self.keys.on(BoatKey::Right) && !self.keys.on(BoatKey::Left)
+                || self.keys.on(BoatKey::Up),
+            self.keys.on(BoatKey::Left) && !self.keys.on(BoatKey::Right)
+                || self.keys.on(BoatKey::Up),
         )
     }
 }
@@ -260,20 +271,23 @@ impl BoatSim {
     /// `controlBoat`: the turn, and the push along where it faces.
     fn steer(&mut self, body: &mut BoatBody, input: BoatInput) {
         let mut acceleration = 0.0_f32;
-        if input.left {
+        if input.keys.on(BoatKey::Left) {
             self.delta_rotation -= 1.0;
         }
-        if input.right {
+        if input.keys.on(BoatKey::Right) {
             self.delta_rotation += 1.0;
         }
-        if input.right != input.left && !input.up && !input.down {
+        if input.keys.on(BoatKey::Right) != input.keys.on(BoatKey::Left)
+            && !input.keys.on(BoatKey::Up)
+            && !input.keys.on(BoatKey::Down)
+        {
             acceleration += 0.005;
         }
         body.yaw += self.delta_rotation;
-        if input.up {
+        if input.keys.on(BoatKey::Up) {
             acceleration += 0.04;
         }
-        if input.down {
+        if input.keys.on(BoatKey::Down) {
             acceleration -= 0.005;
         }
         self.velocity += DVec3::new(
@@ -292,7 +306,7 @@ impl BoatSim {
         let blocked = |a: f64, b: f64| (a - b).abs() >= 1.0e-5;
         let x_collision = blocked(delta.x, moved.x);
         let z_collision = blocked(delta.z, moved.z);
-        let vertical = delta.y != moved.y;
+        let vertical = !crate::same(delta.y, moved.y);
         self.on_ground = vertical && delta.y < 0.0;
         self.last_yd = self.velocity.y;
         if x_collision {
@@ -455,8 +469,7 @@ mod tests {
         let level = lake();
         let mut boat = body(62.5);
         let ahead = BoatInput {
-            up: true,
-            ..BoatInput::default()
+            keys: Bits::of(&[BoatKey::Up]),
         };
         run(&level, &mut boat, ahead, 40);
         assert!(boat.pos.z > 8.0 + 3.0, "{boat:?}");
@@ -468,8 +481,7 @@ mod tests {
         let level = lake();
         let mut boat = body(62.5);
         let right = BoatInput {
-            right: true,
-            ..BoatInput::default()
+            keys: Bits::of(&[BoatKey::Right]),
         };
         run(&level, &mut boat, right, 20);
         assert!(boat.yaw > 10.0, "{boat:?}");
@@ -486,8 +498,7 @@ mod tests {
         }
         let mut boat = body(62.5);
         let ahead = BoatInput {
-            up: true,
-            ..BoatInput::default()
+            keys: Bits::of(&[BoatKey::Up]),
         };
         let sim = run(&level, &mut boat, ahead, 80);
         assert!(boat.pos.z + 1.375 / 2.0 <= 11.0 + 1.0e-6, "{boat:?}");
@@ -497,10 +508,11 @@ mod tests {
     #[test]
     fn paddles_move_for_a_turn_or_for_ahead() {
         let key = |left, right, up| BoatInput {
-            left,
-            right,
-            up,
-            down: false,
+            keys: Bits::NONE
+                .with(BoatKey::Left, left)
+                .with(BoatKey::Right, right)
+                .with(BoatKey::Up, up)
+                .with(BoatKey::Down, false),
         };
         assert_eq!(key(false, false, false).paddles(), (false, false));
         assert_eq!(key(false, true, false).paddles(), (true, false));

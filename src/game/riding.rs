@@ -2,8 +2,10 @@
 //! then tell the server.
 
 use super::{InWorld, melon_yaw, minecraft_yaw};
+use melon_core::bits::Bits;
 use melon_net::play::game::PlayerCommand;
 use melon_world::entity::boat_sim::BoatInput;
+use melon_world::entity::boat_sim::BoatKey;
 use melon_world::entity::horse_sim::HorseInput;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::ride::{JumpCharge, Steering};
@@ -56,10 +58,11 @@ impl InWorld {
             let keys = steering.controls().filter(input);
             match steering {
                 Steering::Paddles => Some(DriveInput::Boat(BoatInput {
-                    left: keys.strafe < 0.0,
-                    right: keys.strafe > 0.0,
-                    up: keys.forward > 0.0,
-                    down: keys.forward < 0.0,
+                    keys: Bits::NONE
+                        .with(BoatKey::Left, keys.strafe < 0.0)
+                        .with(BoatKey::Right, keys.strafe > 0.0)
+                        .with(BoatKey::Up, keys.forward > 0.0)
+                        .with(BoatKey::Down, keys.forward < 0.0),
                 })),
                 Steering::Horse => Some(DriveInput::Horse(HorseInput::from_keys(
                     keys.forward,

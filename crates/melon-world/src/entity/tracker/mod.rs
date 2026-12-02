@@ -22,6 +22,7 @@ use super::mobs::{
 };
 use super::ride;
 use super::walk::WalkAnimation;
+use crate::entity::appearance::ThingFlag;
 use crate::entity::wire::{
     AddEntity, EVENT_DEATH, EntityPacket, EquipmentSlot, MoveEntity, SetPosition, relative,
 };
@@ -29,6 +30,7 @@ use crate::item_model::KeyedStack;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
 use crate::player::hands::{Hand, SwingState};
+use melon_core::bits::Bits;
 use melon_core::math::wrap_degrees;
 use miraculix::cast::Cast;
 
@@ -135,6 +137,17 @@ struct Lerp {
     steps: u32,
 }
 
+melon_core::bits! {
+    /// [`ClientEntity`]'s on/off fields.
+    enum EntityMark {
+        WasOnGround,
+        /// The name changed and its effect (`Magic`) is not worked out yet.
+        NamePending,
+        /// `isPickable`, from the type once rather than at every pick.
+        Pickable,
+    }
+}
+
 /// One tracked entity. Angles are vanilla's degrees (yaw 0 faces south).
 #[derive(Clone)]
 pub struct ClientEntity {
@@ -219,7 +232,8 @@ pub struct ClientEntity {
     /// `Shulker.currentPeekAmount` now and a tick ago.
     peek: f32,
     prev_peek: f32,
-    was_on_ground: bool,
+    /// The [`EntityMark`]s that are on.
+    marks: Bits<EntityMark>,
     /// A boat's paddle clocks.
     paddles: mobs::vehicle::Paddles,
     /// `Squid.aiStep`'s swimming.
@@ -234,8 +248,6 @@ pub struct ClientEntity {
     pub appearance: Appearance,
     /// `Entity.getCustomName` as plain text, for the name tag.
     pub custom_name: Option<Box<Component>>,
-    /// The name changed and its effect (`Magic`) is not worked out yet.
-    name_pending: bool,
     pub equipment: Equipment,
     /// `ItemEntity.DATA_ITEM`: the dropped stack.
     pub item: KeyedStack,
@@ -252,8 +264,6 @@ pub struct ClientEntity {
     pub leash_holder: Option<i32>,
     /// A fishing bobber's player (`Projectile.getOwner`, the spawn data).
     pub owner: Option<i32>,
-    /// `isPickable`, from the type once rather than at every pick.
-    pickable: bool,
     /// What it rides (`getVehicle`), and who rides it (`getPassengers`), in order.
     pub vehicle: Option<i32>,
     pub passengers: Vec<i32>,
@@ -374,7 +384,10 @@ impl ClientEntity {
             target_squish: 0.0,
             peek: 0.0,
             prev_peek: 0.0,
-            was_on_ground: false,
+            marks: Bits::NONE
+                .with(EntityMark::WasOnGround, false)
+                .with(EntityMark::NamePending, false)
+                .with(EntityMark::Pickable, pickable(ty)),
             paddles: mobs::vehicle::Paddles::default(),
             squid: mobs::squid::Swim::new(add.id),
             guardian: mobs::guardian::Swim::new(add.id),
@@ -383,7 +396,6 @@ impl ClientEntity {
             on_ground: false,
             support: crate::physics::Support::default(),
             custom_name: None,
-            name_pending: false,
             appearance: Appearance::holding_block(spawn_block_state(kind, add.data)),
             equipment: Equipment::default(),
             item: KeyedStack::new(ItemStack::EMPTY.clone()),
@@ -394,7 +406,6 @@ impl ClientEntity {
             bob_offs: bob_offset(add.uuid),
             leash_holder: None,
             owner: (kind == EntityKind::FishingBobber).then_some(add.data),
-            pickable: pickable(ty),
             vehicle: None,
             passengers: Vec::new(),
             max_health: attrs[0],
@@ -507,7 +518,11 @@ impl ClientEntity {
         self.appearance.apply(self.kind, index, value);
         let now = self.appearance.thing;
         // `AbstractArrow.onSyncedDataUpdated`: it shakes as it sticks.
-        if now.in_ground && !thing.in_ground && self.age > 0 && self.arrow_shake <= 0 {
+        if now.flags.on(ThingFlag::InGround)
+            && !thing.flags.on(ThingFlag::InGround)
+            && self.age > 0
+            && self.arrow_shake <= 0
+        {
             self.arrow_shake = mobs::projectile::ARROW_SHAKE_TICKS;
         }
         // `SulfurCube.onSyncedDataUpdated(MAX_FUSE)`.
@@ -518,7 +533,7 @@ impl ClientEntity {
             && let Some(name) = value.name()
         {
             self.custom_name = name.cloned().map(Box::new);
-            self.name_pending = true;
+            self.marks.set(EntityMark::NamePending, true);
         }
     }
 

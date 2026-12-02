@@ -20,7 +20,7 @@ impl CullAvx {
 }
 
 /// Eight lanes of a row.
-#[inline(always)]
+#[inline]
 fn lanes(row: &[f32; LANES], at: usize) -> [f32; 8] {
     std::array::from_fn(|i| row[at + i])
 }

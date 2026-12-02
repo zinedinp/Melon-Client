@@ -68,11 +68,12 @@ impl PartialEq for DataValue {
             (Self::Long(a), Self::Long(b)) => a == b,
             (Self::Float(a), Self::Float(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
-            (Self::Villager(a, b, c), Self::Villager(x, y, z)) => (a, b, c) == (x, y, z),
+            (Self::Villager(a0, a1, a2), Self::Villager(b0, b1, b2)) => {
+                (a0, a1, a2) == (b0, b1, b2)
+            }
             (Self::Name(a), Self::Name(b)) => a == b,
             (Self::Particles(a), Self::Particles(b)) => a == b,
-            (Self::Rotations(a), Self::Rotations(b)) => a == b,
-            (Self::Vec3(a), Self::Vec3(b)) => a == b,
+            (Self::Rotations(a), Self::Rotations(b)) | (Self::Vec3(a), Self::Vec3(b)) => a == b,
             (Self::Quat(a), Self::Quat(b)) => a == b,
             (Self::Text(a), Self::Text(b)) => a == b,
             (Self::BlockPos(a), Self::BlockPos(b)) => a == b,

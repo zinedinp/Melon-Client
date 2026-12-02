@@ -143,7 +143,7 @@ pub(crate) fn salmon(size: f32) -> LayerDefinition {
         (2.0, 0.0, 2.0),
         turned((1.5, 21.5, -7.2), (0.0, 0.0, Q)),
     );
-    if size != 1.0 {
+    if !crate::same(size, 1.0) {
         r.pose = super::ghast::scaling(Pose::ZERO, size);
     }
     LayerDefinition::new(r, 32.0, 32.0)

@@ -1,6 +1,7 @@
 //! `VillagerModel` and what is built on it (`WitchModel`, the wandering trader).
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::humanoid;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -613,7 +614,7 @@ fn villager_layers(entity: &ClientEntity, hat: &dyn Fn(&str) -> Hat, out: &mut V
         )
     };
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     let (kind, job, level) = a.villager;
     let kind = usize::try_from(kind).ok().filter(|&k| k < 7).unwrap_or(2);

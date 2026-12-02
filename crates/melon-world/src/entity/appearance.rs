@@ -22,6 +22,7 @@ use super::player::{Arm, ShownParts};
 use crate::entity::wire::DataValue;
 use crate::entity::wire::{LIVING_OFF_HAND, LIVING_USING_ITEM};
 use crate::player::hands::Hand;
+use melon_core::bits::{Bit, Bits};
 use miraculix::cast::Cast;
 
 /// `PrimedTnt.DEFAULT_FUSE_TIME`.
@@ -56,19 +57,82 @@ const WOOL_SHEARED: u8 = 0x10;
 const POSE_SWIMMING: i32 = 3;
 const POSE_CROUCHING: i32 = 5;
 
+melon_core::bits! {
+    /// [`Appearance`]'s on/off fields.
+    pub enum AppearanceFlag {
+        /// `Entity.DATA_NO_GRAVITY`: a server holds an item in the air with it.
+        NoGravity,
+        /// `Entity.DATA_SILENT`.
+        Silent,
+        Baby,
+        /// `Piglin.DATA_IS_DANCING`.
+        Dancing,
+        /// `Piglin.DATA_IS_CHARGING_CROSSBOW`.
+        ChargingCrossbow,
+        /// A raider cheering (`isCelebrating`).
+        Celebrating,
+        /// `MushroomCow.Variant.BROWN` (id 1); red (0) otherwise.
+        BrownMushrooms,
+        /// Whether that is still ahead (set each tick from the game time).
+        Angry,
+        /// `Wolf.isInterested`: begging, the head tilted.
+        Interested,
+        /// `Cat.IS_LYING` and `RELAX_STATE_ONE`.
+        Lying,
+        Relaxed,
+        /// `AbstractChestedHorse.DATA_ID_CHEST`.
+        HasChest,
+        /// `SpellcasterIllager.DATA_SPELL_CASTING_ID` is above 0.
+        CastingSpell,
+        /// `AbstractVillager.getUnhappyCounter() > 0`.
+        Unhappy,
+        /// A zombie villager curing (`isConverting`), a zombie drowning into a drowned, ...
+        Converting,
+        /// `DATA_IMMUNE_TO_ZOMBIFICATION` of a piglin.
+        ImmuneToZombification,
+        /// A piglin that is turning into a zombified one (`isConverting`).
+        Zombifying,
+        Powered,
+        Ignited,
+        Creepy,
+        /// `Ghast.isCharging`: it shows its fiery face.
+        Charging,
+        /// `SnowGolem.hasPumpkin`.
+        Pumpkin,
+        PlayingDead,
+        /// `Turtle.hasEgg` and `isLayingEgg`.
+        HasEgg,
+        LayingEgg,
+        /// `Guardian.isMoving`.
+        GuardianMoving,
+        /// A bat hangs (`Bat.isResting`).
+        Resting,
+        /// `PolarBear.DATA_STANDING_ID`.
+        PolarStanding,
+        /// `Camel.DASH`.
+        CamelDashing,
+        /// `Goat.DATA_HAS_LEFT_HORN` / `DATA_HAS_RIGHT_HORN`.
+        GoatLeftHorn,
+        GoatRightHorn,
+        /// `Strider.DATA_SUFFOCATING`.
+        StriderCold,
+        /// `Creaking.IS_ACTIVE`.
+        CreakingActive,
+        /// `Entity.DATA_CUSTOM_NAME_VISIBLE`: the name hangs over it.
+        NameVisible,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Appearance {
     pub shared_flags: u8,
-    /// `Entity.DATA_NO_GRAVITY`: a server holds an item in the air with it.
-    pub no_gravity: bool,
-    /// `Entity.DATA_SILENT`.
-    pub silent: bool,
+    /// The [`AppearanceFlag`]s that are on.
+    pub flags: Bits<AppearanceFlag>,
     pub mob_flags: u8,
     /// `DATA_LIVING_ENTITY_FLAGS`: using an item, in which hand.
     pub living_flags: u8,
     pub pose: i32,
     pub health: f32,
-    pub baby: bool,
     /// The pig, cow or chicken variant's registry id.
     pub variant: i32,
     pub wool: u8,
@@ -76,14 +140,6 @@ pub struct Appearance {
     pub swell_dir: i32,
     /// `AbstractCubeMob.getSize`: 1, 2 or 4 (up to 127).
     pub size: i32,
-    /// `Piglin.DATA_IS_DANCING`.
-    pub dancing: bool,
-    /// `Piglin.DATA_IS_CHARGING_CROSSBOW`.
-    pub charging_crossbow: bool,
-    /// A raider cheering (`isCelebrating`).
-    pub celebrating: bool,
-    /// `MushroomCow.Variant.BROWN` (id 1); red (0) otherwise.
-    pub brown_mushrooms: bool,
     /// `TamableAnimal.DATA_FLAGS_ID`.
     pub tamable_flags: u8,
     /// `DATA_COLLAR_COLOR`: a dye id (red by default).
@@ -94,35 +150,14 @@ pub struct Appearance {
     pub cat_variant: i32,
     /// `Wolf.DATA_ANGER_END_TIME`: the game time its anger ends, -1 for none.
     pub anger_end: i64,
-    /// Whether that is still ahead (set each tick from the game time).
-    pub angry: bool,
-    /// `Wolf.isInterested`: begging, the head tilted.
-    pub interested: bool,
-    /// `Cat.IS_LYING` and `RELAX_STATE_ONE`.
-    pub lying: bool,
-    pub relaxed: bool,
     /// `AbstractHorse.DATA_ID_FLAGS`: eating 16, rearing 32, mouth open 64.
     pub horse_flags: u8,
     /// `Horse.DATA_ID_TYPE_VARIANT`: colour, and markings in the next byte.
     pub horse_variant: i32,
-    /// `AbstractChestedHorse.DATA_ID_CHEST`.
-    pub has_chest: bool,
-    /// `SpellcasterIllager.DATA_SPELL_CASTING_ID` is above 0.
-    pub casting_spell: bool,
     /// `VillagerData`: type, profession and level (registry ids).
     pub villager: (i32, i32, i32),
-    /// `AbstractVillager.getUnhappyCounter() > 0`.
-    pub unhappy: bool,
-    /// A zombie villager curing (`isConverting`), a zombie drowning into a drowned, ...
-    pub converting: bool,
-    /// `DATA_IMMUNE_TO_ZOMBIFICATION` of a piglin.
-    pub immune_to_zombification: bool,
-    /// A piglin that is turning into a zombified one (`isConverting`).
-    pub zombifying: bool,
     /// `DATA_TICKS_FROZEN`.
     pub frozen_ticks: i32,
-    pub powered: bool,
-    pub ignited: bool,
     /// An enderman holds a block (`DATA_CARRY_STATE` is a state).
     pub block_state: u16,
     /// `PrimedTnt.DATA_FUSE_ID`: ticks until it blows.
@@ -133,11 +168,6 @@ pub struct Appearance {
     pub vehicle_damage: f32,
     /// A boat's paddles in the water, left and right.
     pub paddles: (bool, bool),
-    pub creepy: bool,
-    /// `Ghast.isCharging`: it shows its fiery face.
-    pub charging: bool,
-    /// `SnowGolem.hasPumpkin`.
-    pub pumpkin: bool,
     /// `GlowSquid.getDarkTicksRemaining`: it dims after a hit.
     pub dark_ticks: i32,
     /// `Salmon.Variant`'s id: small, medium (the default), large.
@@ -148,18 +178,10 @@ pub struct Appearance {
     pub tropical_variant: i32,
     /// `Axolotl.Variant`'s id, and whether it plays dead.
     pub axolotl_variant: i32,
-    pub playing_dead: bool,
-    /// `Turtle.hasEgg` and `isLayingEgg`.
-    pub has_egg: bool,
-    pub laying_egg: bool,
-    /// `Guardian.isMoving`.
-    pub guardian_moving: bool,
     /// What the custom name makes renderers do (`Magic::of`).
     pub magic: Magic,
     /// `Rabbit.Variant`'s id (brown is 0, not the registry's temperate).
     pub rabbit_variant: i32,
-    /// A bat hangs (`Bat.isResting`).
-    pub resting: bool,
     /// A player's skin layers and main arm.
     pub shown: ShownParts,
     pub player_main_arm: Arm,
@@ -169,15 +191,8 @@ pub struct Appearance {
     pub fox_variant: i32,
     /// `Armadillo.ARMADILLO_STATE`.
     pub armadillo_state: i32,
-    /// `PolarBear.DATA_STANDING_ID`.
-    pub polar_standing: bool,
     /// `Camel.LAST_POSE_CHANGE_TICK`: sitting when negative.
     pub camel_pose_tick: i64,
-    /// `Camel.DASH`.
-    pub camel_dashing: bool,
-    /// `Goat.DATA_HAS_LEFT_HORN` / `DATA_HAS_RIGHT_HORN`.
-    pub goat_left_horn: bool,
-    pub goat_right_horn: bool,
     /// `Bee.DATA_FLAGS_ID`: rolling 2, stung 4, nectar 8.
     pub bee_flags: u8,
     /// `Llama.DATA_VARIANT_ID`.
@@ -196,10 +211,6 @@ pub struct Appearance {
     pub shulker_color: u8,
     /// `Shulker.DATA_ATTACH_FACE_ID`.
     pub attach_face: i32,
-    /// `Strider.DATA_SUFFOCATING`.
-    pub strider_cold: bool,
-    /// `Creaking.IS_ACTIVE`.
-    pub creaking_active: bool,
     /// `CopperGolem.COPPER_GOLEM_STATE`.
     pub copper_state: i32,
     /// `CopperGolem.DATA_WEATHER_STATE`.
@@ -210,8 +221,6 @@ pub struct Appearance {
     pub wither_invul: i32,
     /// `ArmorStand.DATA_CLIENT_FLAGS`.
     pub stand_flags: u8,
-    /// `Entity.DATA_CUSTOM_NAME_VISIBLE`: the name hangs over it.
-    pub name_visible: bool,
     /// The limb angles in degrees (x, y, z), by [`StandPose`]'s order.
     pub stand_pose: [[f32; 3]; 6],
     /// What projectiles, orbs and decorations sync about how they look.
@@ -248,61 +257,46 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             shared_flags: 0,
-            no_gravity: false,
-            silent: false,
+            flags: Bits::of(&[
+                AppearanceFlag::Pumpkin,
+                AppearanceFlag::GoatLeftHorn,
+                AppearanceFlag::GoatRightHorn,
+            ]),
             mob_flags: 0,
             living_flags: 0,
             pose: 0,
             health: f32::MAX,
-            baby: false,
             variant: 1,
             wool: 0,
             swell_dir: -1,
             size: 1,
-            dancing: false,
-            charging_crossbow: false,
-            celebrating: false,
-            brown_mushrooms: false,
+
             tamable_flags: 0,
             collar: 14,
             wolf_variant: 3,
             cat_variant: 9,
             anger_end: -1,
-            angry: false,
-            interested: false,
-            lying: false,
-            relaxed: false,
+
             horse_flags: 0,
             horse_variant: 0,
-            has_chest: false,
-            casting_spell: false,
+
             villager: (2, 0, 1),
-            unhappy: false,
-            converting: false,
-            immune_to_zombification: false,
-            zombifying: false,
+
             frozen_ticks: 0,
-            powered: false,
-            ignited: false,
+
             block_state: 0,
             fuse: DEFAULT_FUSE,
             vehicle_hurt: 0,
             vehicle_hurt_dir: 1,
             vehicle_damage: 0.0,
             paddles: (false, false),
-            creepy: false,
-            charging: false,
-            pumpkin: true,
+
             dark_ticks: 0,
             salmon_variant: 1,
             puff_state: 0,
             axolotl_variant: 0,
-            playing_dead: false,
-            has_egg: false,
-            laying_egg: false,
-            guardian_moving: false,
+
             tropical_variant: super::mobs::fish::DEFAULT_TROPICAL,
-            resting: false,
             rabbit_variant: 0,
             magic: Magic::None,
             shown: ShownParts::default(),
@@ -310,11 +304,8 @@ impl Default for Appearance {
             fox_flags: 0,
             fox_variant: 0,
             armadillo_state: 0,
-            polar_standing: false,
             camel_pose_tick: 0,
-            camel_dashing: false,
-            goat_left_horn: true,
-            goat_right_horn: true,
+
             bee_flags: 0,
             llama_variant: 0,
             panda_gene: 0,
@@ -324,14 +315,12 @@ impl Default for Appearance {
             shulker_peek: 0,
             shulker_color: 16,
             attach_face: 1,
-            strider_cold: false,
-            creaking_active: false,
+
             copper_state: 0,
             copper_weather: 0,
             warden_anger: 0,
             wither_invul: 0,
             stand_flags: 0,
-            name_visible: false,
             stand_pose: DEFAULT_STAND_POSE,
             thing: ThingLook::default(),
         }
@@ -340,6 +329,13 @@ impl Default for Appearance {
 
 /// `Entity.getTicksRequiredToFreeze`.
 const FROZEN_TICKS_TO_FREEZE: i32 = 140;
+
+/// `bit` from a boolean `value`, kept when it is none.
+fn read_bit<T: Bit>(bits: &mut Bits<T>, bit: T, value: &DataValue) {
+    if let Some(on) = value.bool() {
+        bits.set(bit, on);
+    }
+}
 
 impl Appearance {
     /// The defaults, showing `block_state` (a falling block's, TNT's).
@@ -370,16 +366,16 @@ impl Appearance {
                 }
             }
             _ if i == index(entity::DATA_SILENT) => {
-                self.silent = value.bool().unwrap_or(self.silent);
+                self.read_flag(AppearanceFlag::Silent, value);
             }
             _ if i == index(entity::DATA_NO_GRAVITY) => {
                 if let Some(v) = value.bool() {
-                    self.no_gravity = v;
+                    self.flags.set(AppearanceFlag::NoGravity, v);
                 }
             }
             _ if i == index(entity::DATA_CUSTOM_NAME_VISIBLE) => {
                 if let Some(v) = value.bool() {
-                    self.name_visible = v;
+                    self.flags.set(AppearanceFlag::NameVisible, v);
                 }
             }
             _ if i == index(entity::DATA_TICKS_FROZEN) => {
@@ -426,6 +422,7 @@ impl Appearance {
 
     /// What players, mobs, babies, armor stands and variants share; whether `i` was one.
     fn apply_shared(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         if kind.is_avatar() {
             if i == index(avatar::DATA_PLAYER_MODE_CUSTOMISATION)
@@ -455,7 +452,7 @@ impl Appearance {
         };
         if Some(i) == baby_index {
             if let Some(b) = value.bool() {
-                self.baby = b;
+                self.flags.set(F::Baby, b);
             }
             return true;
         }
@@ -494,7 +491,13 @@ impl Appearance {
     }
 
     /// Villagers, illagers, piglins, wolves, cats and horses; whether `i` was one.
+    /// `flag` from a boolean `value`, kept when it is none.
+    fn read_flag(&mut self, flag: AppearanceFlag, value: &DataValue) {
+        read_bit(&mut self.flags, flag, value);
+    }
+
     fn apply_people_and_pets(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::Villager if i == index(villager::DATA_VILLAGER_DATA) => {
@@ -504,21 +507,23 @@ impl Appearance {
                 self.villager = value.villager().unwrap_or(self.villager);
             }
             K::Villager | K::WanderingTrader if i == index(villager::DATA_UNHAPPY_COUNTER) => {
-                self.unhappy = value.int().is_some_and(|c| c > 0);
+                self.flags
+                    .set(F::Unhappy, value.int().is_some_and(|c| c > 0));
             }
             K::ZombieVillager if i == index(zombie_villager::DATA_CONVERTING_ID) => {
-                self.converting = value.bool().unwrap_or(self.converting);
+                self.read_flag(F::Converting, value);
             }
             K::Zombie | K::Husk | K::Drowned if i == index(zombie::DATA_DROWNED_CONVERSION_ID) => {
-                self.converting = value.bool().unwrap_or(self.converting);
+                self.read_flag(F::Converting, value);
             }
             K::Skeleton if i == index(skeleton::DATA_STRAY_CONVERSION_ID) => {
-                self.converting = value.bool().unwrap_or(self.converting);
+                self.read_flag(F::Converting, value);
             }
             K::Piglin | K::PiglinBrute
                 if i == index(abstract_piglin::DATA_IMMUNE_TO_ZOMBIFICATION) =>
             {
-                self.immune_to_zombification = value.bool().unwrap_or(false);
+                self.flags
+                    .set(F::ImmuneToZombification, value.bool().unwrap_or(false));
             }
             K::Wolf if i == index(wolf::DATA_FLAGS_ID) => {
                 self.tamable_flags = value.byte().unwrap_or(self.tamable_flags);
@@ -545,47 +550,39 @@ impl Appearance {
             K::Wolf if i == index(wolf::DATA_ANGER_END_TIME) => {
                 self.anger_end = value.long().unwrap_or(self.anger_end);
             }
-            K::Wolf if i == index(wolf::DATA_INTERESTED_ID) => {
-                self.interested = value.bool().unwrap_or(self.interested);
-            }
-            K::Cat if i == index(cat::IS_LYING) => {
-                self.lying = value.bool().unwrap_or(self.lying);
-            }
-            K::Cat if i == index(cat::RELAX_STATE_ONE) => {
-                self.relaxed = value.bool().unwrap_or(self.relaxed);
-            }
+            K::Wolf if i == index(wolf::DATA_INTERESTED_ID) => self.read_flag(F::Interested, value),
+            K::Cat if i == index(cat::IS_LYING) => self.read_flag(F::Lying, value),
+            K::Cat if i == index(cat::RELAX_STATE_ONE) => self.read_flag(F::Relaxed, value),
             k if k.is_equine() && i == index(horse::DATA_ID_FLAGS) => {
                 self.horse_flags = value.byte().unwrap_or(self.horse_flags);
             }
             K::Horse if i == index(horse::DATA_ID_TYPE_VARIANT) => {
                 self.horse_variant = value.int().unwrap_or(self.horse_variant);
             }
-            K::Donkey if i == index(donkey::DATA_ID_CHEST) => {
-                self.has_chest = value.bool().unwrap_or(self.has_chest);
-            }
-            K::Mule if i == index(mule::DATA_ID_CHEST) => {
-                self.has_chest = value.bool().unwrap_or(self.has_chest);
-            }
+            K::Donkey if i == index(donkey::DATA_ID_CHEST) => self.read_flag(F::HasChest, value),
+            K::Mule if i == index(mule::DATA_ID_CHEST) => self.read_flag(F::HasChest, value),
             K::Mooshroom if i == index(mooshroom::DATA_TYPE) => {
-                self.brown_mushrooms = value.int() == Some(1);
+                self.flags.set(F::BrownMushrooms, value.int() == Some(1));
             }
             K::Pillager if i == index(pillager::IS_CELEBRATING) => {
-                self.celebrating = value.bool().unwrap_or(self.celebrating);
+                self.read_flag(F::Celebrating, value);
             }
             K::Vindicator if i == index(vindicator::IS_CELEBRATING) => {
-                self.celebrating = value.bool().unwrap_or(self.celebrating);
+                self.read_flag(F::Celebrating, value);
             }
             K::Evoker if i == index(evoker::IS_CELEBRATING) => {
-                self.celebrating = value.bool().unwrap_or(self.celebrating);
+                self.read_flag(F::Celebrating, value);
             }
             K::Evoker if i == index(evoker::DATA_SPELL_CASTING_ID) => {
-                self.casting_spell = value.byte().is_some_and(|b| b > 0);
+                self.flags
+                    .set(F::CastingSpell, value.byte().is_some_and(|b| b > 0));
             }
             K::Illusioner if i == index(illusioner::IS_CELEBRATING) => {
-                self.celebrating = value.bool().unwrap_or(self.celebrating);
+                self.read_flag(F::Celebrating, value);
             }
             K::Illusioner if i == index(illusioner::DATA_SPELL_CASTING_ID) => {
-                self.casting_spell = value.byte().is_some_and(|b| b > 0);
+                self.flags
+                    .set(F::CastingSpell, value.byte().is_some_and(|b| b > 0));
             }
             _ => return false,
         }
@@ -594,12 +591,14 @@ impl Appearance {
 
     /// Foxes to llamas, pandas and parrots; whether `i` was one.
     fn apply_animals(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::Fox if i == index(fox::DATA_FLAGS_ID) => {
                 if let Some(b) = value.byte() {
                     self.fox_flags = b;
-                    self.interested = b & super::mobs::fox::FLAG_INTERESTED != 0;
+                    self.flags
+                        .set(F::Interested, b & super::mobs::fox::FLAG_INTERESTED != 0);
                 }
             }
             K::Fox if i == index(fox::DATA_TYPE_ID) => {
@@ -609,14 +608,12 @@ impl Appearance {
                 self.armadillo_state = value.int().unwrap_or(self.armadillo_state);
             }
             K::PolarBear if i == index(polar_bear::DATA_STANDING_ID) => {
-                self.polar_standing = value.bool().unwrap_or(self.polar_standing);
+                self.read_flag(F::PolarStanding, value);
             }
             K::Camel if i == index(camel::LAST_POSE_CHANGE_TICK) => {
                 self.camel_pose_tick = value.long().unwrap_or(self.camel_pose_tick);
             }
-            K::Camel if i == index(camel::DASH) => {
-                self.camel_dashing = value.bool().unwrap_or(self.camel_dashing);
-            }
+            K::Camel if i == index(camel::DASH) => self.read_flag(F::CamelDashing, value),
             K::Bee if i == index(bee::DATA_FLAGS_ID) => {
                 self.bee_flags = value.byte().unwrap_or(self.bee_flags);
             }
@@ -630,22 +627,21 @@ impl Appearance {
 
     /// Goats to the warden; whether `i` was one.
     fn apply_beasts(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::Goat if i == index(goat::DATA_HAS_LEFT_HORN) => {
-                self.goat_left_horn = value.bool().unwrap_or(self.goat_left_horn);
+                self.read_flag(F::GoatLeftHorn, value);
             }
             K::Goat if i == index(goat::DATA_HAS_RIGHT_HORN) => {
-                self.goat_right_horn = value.bool().unwrap_or(self.goat_right_horn);
+                self.read_flag(F::GoatRightHorn, value);
             }
-            K::Llama if i == index(llama::DATA_ID_CHEST) => {
-                self.has_chest = value.bool().unwrap_or(self.has_chest);
-            }
+            K::Llama if i == index(llama::DATA_ID_CHEST) => self.read_flag(F::HasChest, value),
             K::Llama if i == index(llama::DATA_VARIANT_ID) => {
                 self.llama_variant = value.int().unwrap_or(self.llama_variant);
             }
             K::TraderLlama if i == index(trader_llama::DATA_ID_CHEST) => {
-                self.has_chest = value.bool().unwrap_or(self.has_chest);
+                self.read_flag(F::HasChest, value);
             }
             K::TraderLlama if i == index(trader_llama::DATA_VARIANT_ID) => {
                 self.llama_variant = value.int().unwrap_or(self.llama_variant);
@@ -663,19 +659,19 @@ impl Appearance {
                 self.tamable_flags = value.byte().unwrap_or(self.tamable_flags);
             }
             K::Hoglin if i == index(hoglin::DATA_IMMUNE_TO_ZOMBIFICATION) => {
-                self.immune_to_zombification = value.bool().unwrap_or(false);
+                self.flags
+                    .set(F::ImmuneToZombification, value.bool().unwrap_or(false));
             }
             K::Phantom if i == index(phantom::ID_SIZE) => {
                 self.size = value.int().unwrap_or(self.size);
             }
             K::Vex if i == index(vex::DATA_FLAGS_ID) => {
-                self.charging = value.byte().is_some_and(|b| b & 1 != 0);
+                self.flags
+                    .set(F::Charging, value.byte().is_some_and(|b| b & 1 != 0));
             }
-            K::Allay if i == index(allay::DATA_DANCING) => {
-                self.dancing = value.bool().unwrap_or(self.dancing);
-            }
+            K::Allay if i == index(allay::DATA_DANCING) => self.read_flag(F::Dancing, value),
             K::Strider if i == index(strider::DATA_SUFFOCATING) => {
-                self.strider_cold = value.bool().unwrap_or(self.strider_cold);
+                self.read_flag(F::StriderCold, value);
             }
             K::Shulker if i == index(shulker::DATA_PEEK_ID) => {
                 self.shulker_peek = value.byte().unwrap_or(self.shulker_peek);
@@ -690,7 +686,7 @@ impl Appearance {
                 self.sniffer_state = value.int().unwrap_or(self.sniffer_state);
             }
             K::Creaking if i == index(creaking::IS_ACTIVE) => {
-                self.creaking_active = value.bool().unwrap_or(self.creaking_active);
+                self.read_flag(F::CreakingActive, value);
             }
             K::CopperGolem if i == index(copper_golem::COPPER_GOLEM_STATE) => {
                 self.copper_state = value.int().unwrap_or(self.copper_state);
@@ -708,6 +704,7 @@ impl Appearance {
 
     /// The wither, golems' kin and crossbow wielders; whether `i` was one.
     fn apply_monsters(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::Wither if i == index(wither::DATA_ID_INV) => {
@@ -716,9 +713,7 @@ impl Appearance {
             K::CamelHusk if i == index(camel_husk::LAST_POSE_CHANGE_TICK) => {
                 self.camel_pose_tick = value.long().unwrap_or(self.camel_pose_tick);
             }
-            K::CamelHusk if i == index(camel_husk::DASH) => {
-                self.camel_dashing = value.bool().unwrap_or(self.camel_dashing);
-            }
+            K::CamelHusk if i == index(camel_husk::DASH) => self.read_flag(F::CamelDashing, value),
             K::Bogged if i == index(bogged::DATA_SHEARED) => {
                 if value.bool() == Some(true) {
                     self.wool |= WOOL_SHEARED;
@@ -727,14 +722,12 @@ impl Appearance {
                 }
             }
             K::Pillager if i == index(pillager::IS_CHARGING_CROSSBOW) => {
-                self.charging_crossbow = value.bool().unwrap_or(self.charging_crossbow);
+                self.read_flag(F::ChargingCrossbow, value);
             }
             K::Piglin if i == index(piglin::DATA_IS_CHARGING_CROSSBOW) => {
-                self.charging_crossbow = value.bool().unwrap_or(self.charging_crossbow);
+                self.read_flag(F::ChargingCrossbow, value);
             }
-            K::Piglin if i == index(piglin::DATA_IS_DANCING) => {
-                self.dancing = value.bool().unwrap_or(self.dancing);
-            }
+            K::Piglin if i == index(piglin::DATA_IS_DANCING) => self.read_flag(F::Dancing, value),
             _ => return false,
         }
         true
@@ -742,6 +735,7 @@ impl Appearance {
 
     /// Sulfur cubes, projectiles and things; whether `i` was one.
     fn apply_things(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::SulfurCube if i == index(sulfur_cube::ID_SIZE) => {
@@ -753,16 +747,16 @@ impl Appearance {
                 self.thing.max_fuse = value.int().unwrap_or(self.thing.max_fuse);
             }
             K::WitherSkull if i == index(wither_skull::DATA_DANGEROUS) => {
-                self.thing.dangerous = value.bool().unwrap_or(self.thing.dangerous);
+                read_bit(&mut self.thing.flags, ThingFlag::Dangerous, value);
             }
             K::Arrow | K::SpectralArrow | K::Trident if i == index(abstract_arrow::IN_GROUND) => {
-                self.thing.in_ground = value.bool().unwrap_or(self.thing.in_ground);
+                read_bit(&mut self.thing.flags, ThingFlag::InGround, value);
             }
             K::Arrow if i == index(arrow::ID_EFFECT_COLOR) => {
                 self.thing.arrow_color = value.int().unwrap_or(self.thing.arrow_color);
             }
             K::Trident if i == index(thrown_trident::ID_FOIL) => {
-                self.thing.foil = value.bool().unwrap_or(self.thing.foil);
+                read_bit(&mut self.thing.flags, ThingFlag::Foil, value);
             }
             K::EndCrystal if i == index(end_crystal::DATA_BEAM_TARGET) => {
                 if let Some(target) = value.block_pos() {
@@ -770,13 +764,13 @@ impl Appearance {
                 }
             }
             K::EndCrystal if i == index(end_crystal::DATA_SHOW_BOTTOM) => {
-                self.thing.show_bottom = value.bool().unwrap_or(self.thing.show_bottom);
+                read_bit(&mut self.thing.flags, ThingFlag::ShowBottom, value);
             }
             K::ExperienceOrb if i == index(experience_orb::DATA_VALUE) => {
                 self.thing.xp_value = value.int().unwrap_or(self.thing.xp_value);
             }
             K::FireworkRocket if i == index(firework_rocket::DATA_SHOT_AT_ANGLE) => {
-                self.thing.shot_at_angle = value.bool().unwrap_or(self.thing.shot_at_angle);
+                read_bit(&mut self.thing.flags, ThingFlag::ShotAtAngle, value);
             }
             K::Cushion if i == index(cushion::DATA_COLOR) => {
                 self.thing.color = value
@@ -811,9 +805,12 @@ impl Appearance {
                 self.rabbit_variant = value.int().unwrap_or(self.rabbit_variant);
             }
             K::Bat if i == index(bat::DATA_ID_FLAGS) => {
-                self.resting = value
-                    .byte()
-                    .is_some_and(|flags| flags & super::mobs::bat::FLAG_RESTING != 0);
+                self.flags.set(
+                    F::Resting,
+                    value
+                        .byte()
+                        .is_some_and(|flags| flags & super::mobs::bat::FLAG_RESTING != 0),
+                );
             }
             K::Enderman if i == index(enderman::DATA_CARRY_STATE) => {
                 self.block_state = value.int().and_then(|s| u16::try_from(s).ok()).unwrap_or(0);
@@ -825,6 +822,7 @@ impl Appearance {
 
     /// Boats, minecarts, TNT and the remaining mobs; whether `i` was one.
     fn apply_vehicles_and_mobs(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use AppearanceFlag as F;
         use EntityKind as K;
         match kind {
             K::Boat | K::Minecart if i == index(boat::DATA_ID_HURT) => {
@@ -844,7 +842,7 @@ impl Appearance {
                 self.thing.display_offset = value.int();
             }
             K::Minecart if i == index(minecart_furnace::DATA_ID_FUEL) => {
-                self.thing.fuel = value.bool().unwrap_or(self.thing.fuel);
+                read_bit(&mut self.thing.flags, ThingFlag::Fuel, value);
             }
             K::Boat if i == index(boat::DATA_ID_PADDLE_LEFT) => {
                 self.paddles.0 = value.bool().unwrap_or(false);
@@ -858,26 +856,18 @@ impl Appearance {
             K::PrimedTnt if i == index(primed_tnt::DATA_BLOCK_STATE_ID) => {
                 self.block_state = value.int().and_then(|s| u16::try_from(s).ok()).unwrap_or(0);
             }
-            K::Enderman if i == index(enderman::DATA_CREEPY) => {
-                self.creepy = value.bool().unwrap_or(self.creepy);
-            }
-            K::Ghast if i == index(ghast::DATA_IS_CHARGING) => {
-                self.charging = value.bool().unwrap_or(self.charging);
-            }
+            K::Enderman if i == index(enderman::DATA_CREEPY) => self.read_flag(F::Creepy, value),
+            K::Ghast if i == index(ghast::DATA_IS_CHARGING) => self.read_flag(F::Charging, value),
             K::Axolotl if i == index(axolotl::DATA_VARIANT) => {
                 self.axolotl_variant = value.int().unwrap_or(self.axolotl_variant);
             }
             K::Axolotl if i == index(axolotl::DATA_PLAYING_DEAD) => {
-                self.playing_dead = value.bool().unwrap_or(self.playing_dead);
+                self.read_flag(F::PlayingDead, value);
             }
-            K::Turtle if i == index(turtle::HAS_EGG) => {
-                self.has_egg = value.bool().unwrap_or(self.has_egg);
-            }
-            K::Turtle if i == index(turtle::LAYING_EGG) => {
-                self.laying_egg = value.bool().unwrap_or(self.laying_egg);
-            }
+            K::Turtle if i == index(turtle::HAS_EGG) => self.read_flag(F::HasEgg, value),
+            K::Turtle if i == index(turtle::LAYING_EGG) => self.read_flag(F::LayingEgg, value),
             K::Guardian | K::ElderGuardian if i == index(guardian::DATA_ID_MOVING) => {
-                self.guardian_moving = value.bool().unwrap_or(self.guardian_moving);
+                self.read_flag(F::GuardianMoving, value);
             }
             K::Salmon if i == index(salmon::DATA_TYPE) => {
                 self.salmon_variant = value.int().unwrap_or(self.salmon_variant);
@@ -892,14 +882,11 @@ impl Appearance {
                 self.dark_ticks = value.int().unwrap_or(self.dark_ticks);
             }
             K::SnowGolem if i == index(snow_golem::DATA_PUMPKIN_ID) => {
-                self.pumpkin = value.byte().is_none_or(|flags| flags & 16 != 0);
+                self.flags
+                    .set(F::Pumpkin, value.byte().is_none_or(|flags| flags & 16 != 0));
             }
-            K::Creeper if i == index(creeper::DATA_IS_POWERED) => {
-                self.powered = value.bool().unwrap_or(self.powered);
-            }
-            K::Creeper if i == index(creeper::DATA_IS_IGNITED) => {
-                self.ignited = value.bool().unwrap_or(self.ignited);
-            }
+            K::Creeper if i == index(creeper::DATA_IS_POWERED) => self.read_flag(F::Powered, value),
+            K::Creeper if i == index(creeper::DATA_IS_IGNITED) => self.read_flag(F::Ignited, value),
             _ => return false,
         }
         true
@@ -942,13 +929,17 @@ impl Appearance {
 
     /// `AbstractPiglin.isConverting`, given whether the dimension zombifies.
     pub(crate) fn piglin_converting(&self, dimension_zombifies: bool) -> bool {
-        dimension_zombifies && !self.immune_to_zombification && self.mob_flags & MOB_NO_AI == 0
+        dimension_zombifies
+            && !self.flags.on(AppearanceFlag::ImmuneToZombification)
+            && self.mob_flags & MOB_NO_AI == 0
     }
 
     /// `LivingEntityRenderer.isShaking`.
     #[must_use]
     pub fn shaking(&self) -> bool {
-        self.converting || self.zombifying || self.frozen_ticks >= FROZEN_TICKS_TO_FREEZE
+        self.flags.on(AppearanceFlag::Converting)
+            || self.flags.on(AppearanceFlag::Zombifying)
+            || self.frozen_ticks >= FROZEN_TICKS_TO_FREEZE
     }
 
     /// `AbstractHorse.isEating`, `isStanding` and the open mouth.
@@ -1042,7 +1033,7 @@ mod tests {
         assert!(a.sheared());
         assert_eq!(a.wool_color(), DyeColor::Lime);
         a.apply(EntityKind::Sheep, 16, &DataValue::Bool(true));
-        assert!(a.baby);
+        assert!(a.flags.on(AppearanceFlag::Baby));
         let mut pig = Appearance::default();
         pig.apply(EntityKind::Pig, 19, &DataValue::Int(0));
         assert_eq!(pig.variant, 0);
@@ -1104,7 +1095,7 @@ mod tests {
             assert!(kind.can_be_baby(), "{kind:?}");
             let mut a = Appearance::default();
             a.apply(kind, at, &DataValue::Bool(true));
-            assert!(a.baby, "{kind:?} at {at}");
+            assert!(a.flags.on(AppearanceFlag::Baby), "{kind:?} at {at}");
         }
     }
 
@@ -1117,26 +1108,36 @@ mod tests {
     }
 }
 
+melon_core::bits! {
+    /// [`ThingLook`]'s on/off fields.
+    pub enum ThingFlag {
+        /// `WitherSkull.DATA_DANGEROUS`: the blue skull.
+        Dangerous,
+        /// `AbstractArrow.IN_GROUND`.
+        InGround,
+        /// `ThrownTrident.ID_FOIL`.
+        Foil,
+        ShowBottom,
+        /// `FireworkRocketEntity.DATA_SHOT_AT_ANGLE`.
+        ShotAtAngle,
+        /// `MinecartFurnace.DATA_ID_FUEL`: its furnace is lit.
+        Fuel,
+    }
+}
+
 /// The synced data of the things that are not mobs: projectiles, orbs,
 /// crystals, paintings (and the sulfur cube's fuse, the zombie nautilus's
 /// variant, which share the fields).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThingLook {
-    /// `WitherSkull.DATA_DANGEROUS`: the blue skull.
-    pub dangerous: bool,
-    /// `AbstractArrow.IN_GROUND`.
-    pub in_ground: bool,
+    /// The [`ThingFlag`]s that are on.
+    pub flags: Bits<ThingFlag>,
     /// `Arrow.ID_EFFECT_COLOR`: above 0 for a tipped arrow.
     pub arrow_color: i32,
-    /// `ThrownTrident.ID_FOIL`.
-    pub foil: bool,
     /// `EndCrystal.DATA_BEAM_TARGET` and `DATA_SHOW_BOTTOM`.
     pub beam_target: Option<[i32; 3]>,
-    pub show_bottom: bool,
     /// `ExperienceOrb.DATA_VALUE`.
     pub xp_value: i32,
-    /// `FireworkRocketEntity.DATA_SHOT_AT_ANGLE`.
-    pub shot_at_angle: bool,
     /// `Cushion.DATA_COLOR`, a dye id.
     pub color: u8,
     /// `SulfurCube.MAX_FUSE`: the fuse it was lit with, -1 unlit.
@@ -1149,28 +1150,21 @@ pub struct ThingLook {
     /// own) and `DATA_ID_DISPLAY_OFFSET` (`None` for the type's default).
     pub display_block: i32,
     pub display_offset: Option<i32>,
-    /// `MinecartFurnace.DATA_ID_FUEL`: its furnace is lit.
-    pub fuel: bool,
 }
 
 impl Default for ThingLook {
     fn default() -> Self {
         Self {
-            dangerous: false,
-            in_ground: false,
+            flags: Bits::of(&[ThingFlag::ShowBottom]),
             arrow_color: -1,
-            foil: false,
             beam_target: None,
-            show_bottom: true,
             xp_value: 0,
-            shot_at_angle: false,
             color: 0,
             max_fuse: -1,
             variant: 0,
             direction: 2,
             display_block: 0,
             display_offset: None,
-            fuel: false,
         }
     }
 }

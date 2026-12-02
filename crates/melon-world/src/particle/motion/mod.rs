@@ -5,6 +5,7 @@ use glam::DVec3;
 use super::base::Particle;
 use super::options::PositionSource;
 use super::{EntityBox, TickCtx};
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 pub mod emitter;
@@ -101,7 +102,7 @@ pub(crate) fn vibration(p: &mut Particle, ctx: &TickCtx) {
         return;
     };
     let Some(target) = destination(to, ctx) else {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
         return;
     };
     let left = (p.lifetime - p.age).max(1);

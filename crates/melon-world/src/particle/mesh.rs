@@ -60,11 +60,11 @@ fn world_light(level: &Level, pos: DVec3) -> [u8; 2] {
 /// and frustum tests, build the corners with `Vec3A`; structure of arrays
 /// only if that is not enough.
 /// The quads of `particles`, sorted into `out` by `(atlas, translucent)`.
-pub fn build(
+pub fn build<S: std::hash::BuildHasher>(
     particles: &[Particle],
     level: &Level,
     view: &View,
-    out: &mut HashMap<(Atlas, bool), Batch>,
+    out: &mut HashMap<(Atlas, bool), Batch, S>,
 ) {
     let partial = view.partial;
     for p in particles {
@@ -199,7 +199,7 @@ pub struct ParticleQuad {
     pub color: [u8; 4],
     /// Block then sky in vanilla's light-coordinate units (`UV2`).
     pub light: [u8; 2],
-    pub _pad: [u8; 2],
+    _pad: [u8; 2],
 }
 
 const _: () = assert!(std::mem::size_of::<ParticleQuad>() == 40);

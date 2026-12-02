@@ -8,6 +8,7 @@ use super::behavior::Behavior;
 use super::{Kind, TickCtx};
 use crate::java_random::JavaRandom;
 use crate::physics::{self, Aabb};
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 /// `Particle.MAXIMUM_COLLISION_VELOCITY_SQUARED`.
@@ -61,6 +62,21 @@ impl Default for Look {
     }
 }
 
+melon_core::bits! {
+    /// [`Particle`]'s on/off fields.
+    pub enum ParticleFlag {
+        /// `hasPhysics`: collides with blocks.
+        Physics,
+        /// Moves without colliding nor landing (classes that override `move`).
+        FreeMove,
+        OnGround,
+        /// Once its fall is stopped by a block it never moves again.
+        Stopped,
+        SpeedUpWhenBlocked,
+        Removed,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Particle {
     pub kind: Kind,
@@ -84,15 +100,8 @@ pub struct Particle {
     pub prev_roll: f32,
     pub look: Look,
     pub alpha_curve: LifetimeAlpha,
-    /// `hasPhysics`: collides with blocks.
-    pub physics: bool,
-    /// Moves without colliding nor landing (classes that override `move`).
-    pub free_move: bool,
-    pub on_ground: bool,
-    /// Once its fall is stopped by a block it never moves again.
-    pub stopped: bool,
-    pub speed_up_when_blocked: bool,
-    pub removed: bool,
+    /// The [`ParticleFlag`]s that are on.
+    pub flags: Bits<ParticleFlag>,
     pub behavior: Behavior,
 }
 
@@ -118,12 +127,8 @@ impl Particle {
             prev_roll: 0.0,
             look: Look::default(),
             alpha_curve: LifetimeAlpha::OPAQUE,
-            physics: true,
-            free_move: false,
-            on_ground: false,
-            stopped: false,
-            speed_up_when_blocked: false,
-            removed: false,
+            flags: Bits::of(&[ParticleFlag::Physics]),
+
             behavior: Behavior::Default,
         }
     }
@@ -172,26 +177,32 @@ impl Particle {
 
     /// `Particle.move`.
     pub(crate) fn move_by(&mut self, ctx: &TickCtx, delta: DVec3) {
-        if self.free_move {
+        if self.flags.on(ParticleFlag::FreeMove) {
             self.set_pos(self.pos + delta);
             return;
         }
-        if self.stopped {
+        if self.flags.on(ParticleFlag::Stopped) {
             return;
         }
         let mut moved = delta;
-        if self.physics && delta != DVec3::ZERO && delta.length_squared() < MAX_COLLISION_SPEED_SQ {
+        if self.flags.on(ParticleFlag::Physics)
+            && delta != DVec3::ZERO
+            && delta.length_squared() < MAX_COLLISION_SPEED_SQ
+        {
             moved = physics::collide(ctx.level, &[], self.bounds(), delta, 0.0, false);
         }
         self.set_pos(self.pos + moved);
         if delta.y.abs() >= 1.0e-5 && moved.y.abs() < 1.0e-5 {
-            self.stopped = true;
+            self.flags.set(ParticleFlag::Stopped, true);
         }
-        self.on_ground = delta.y != moved.y && delta.y < 0.0;
-        if delta.x != moved.x {
+        self.flags.set(
+            ParticleFlag::OnGround,
+            !crate::same(delta.y, moved.y) && delta.y < 0.0,
+        );
+        if !crate::same(delta.x, moved.x) {
             self.vel.x = 0.0;
         }
-        if delta.z != moved.z {
+        if !crate::same(delta.z, moved.z) {
             self.vel.z = 0.0;
         }
     }
@@ -201,19 +212,19 @@ impl Particle {
         self.reset_prev();
         if self.age >= self.lifetime {
             self.age += 1;
-            self.removed = true;
+            self.flags.set(ParticleFlag::Removed, true);
             return;
         }
         self.age += 1;
         self.vel.y -= 0.04 * f64::from(self.gravity);
         let y = self.pos.y;
         self.move_by(ctx, self.vel);
-        if self.speed_up_when_blocked && self.pos.y == y {
+        if self.flags.on(ParticleFlag::SpeedUpWhenBlocked) && crate::same(self.pos.y, y) {
             self.vel.x *= 1.1;
             self.vel.z *= 1.1;
         }
         self.vel *= f64::from(self.friction);
-        if self.on_ground {
+        if self.flags.on(ParticleFlag::OnGround) {
             self.vel.x *= f64::from(0.7f32);
             self.vel.z *= f64::from(0.7f32);
         }
@@ -230,9 +241,9 @@ impl Particle {
         let old = self.age;
         self.age += 1;
         if old >= self.lifetime {
-            self.removed = true;
+            self.flags.set(ParticleFlag::Removed, true);
         }
-        self.removed
+        self.flags.on(ParticleFlag::Removed)
     }
 
     /// The `lifetime-- <= 0` countdown some classes use instead of age.
@@ -240,9 +251,9 @@ impl Particle {
         let old = self.lifetime;
         self.lifetime -= 1;
         if old <= 0 {
-            self.removed = true;
+            self.flags.set(ParticleFlag::Removed, true);
         }
-        self.removed
+        self.flags.on(ParticleFlag::Removed)
     }
 
     /// The quad's size at `partial` (`getQuadSize`).

@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::creaking as anim;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -118,7 +119,7 @@ impl CreakingParts {
 
 /// `CreakingModel.setupAnim`.
 pub(crate) fn setup_anim(
-    parts: &CreakingParts,
+    parts: CreakingParts,
     walk: &KeyframeAnimation,
     pose: &mut ModelPose,
     living: &LivingRenderState,
@@ -148,7 +149,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
     let plain = LayerSpec::plain;
     out.push(plain(M::Creaking, texture()));
-    if eyes_glowing(a.creaking_active, false, false) {
+    if eyes_glowing(a.flags.on(AppearanceFlag::CreakingActive), false, false) {
         out.push(plain(M::Creaking, eyes_texture()).glowing());
     }
 }
@@ -167,7 +168,7 @@ mod tests {
         let parts = CreakingParts::find(&model);
         let mut pose = model.initial_pose();
         setup_anim(
-            &parts,
+            parts,
             &walk,
             &mut pose,
             &LivingRenderState::default(),

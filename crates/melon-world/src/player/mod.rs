@@ -1,8 +1,10 @@
 //! The local player.
 
 use crate::game_mode::Abilities;
+use crate::game_mode::Ability;
 use crate::physics::Aabb;
 use glam::DVec3;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 mod attributes;
@@ -83,6 +85,50 @@ pub struct MoveInput {
     pub sneak: bool,
 }
 
+melon_core::bits! {
+    /// [`PlayerState`]'s on/off fields.
+    enum PlayerFlag {
+        OnGround,
+        HorizontalCollision,
+        /// `minorHorizontalCollision`.
+        MinorHorizontalCollision,
+        /// `onClimbable()` as of this tick's start (ladder, vine, scaffolding).
+        OnClimbable,
+        /// Effects that change the physics (`SLOW_FALLING`, `JUMP_BOOST` amplifier + 1).
+        SlowFalling,
+        /// `DOLPHINS_GRACE`: water barely slows the player.
+        DolphinsGrace,
+        /// `LocalPlayer.crouching`.
+        Crouching,
+        /// `Entity.isSwimming()`: sprinting in water with the head under it.
+        Swimming,
+        /// `Pose.SWIMMING`.
+        SwimPose,
+        /// `Entity.isInWater` and `wasEyeInWater`, as of the tick.
+        InWater,
+        EyeInWater,
+        /// `Entity.isSprinting()`, which the double-tap and the sprint key both set.
+        Sprinting,
+        /// `LocalPlayer.aiStep`'s `hasForwardImpulse`, sampled *before* the movement input updates.
+        HadForwardImpulse,
+        /// `Entity.noPhysics`, for spectators: no collisions, never on ground.
+        Spectator,
+        /// Last tick's jump key, for the double-tap's rising edge.
+        HadJump,
+        /// `Entity.isFallFlying`: gliding on an elytra.
+        Gliding,
+        /// A glider is worn in its slot (`canGlideUsing`).
+        GliderWorn,
+        /// The glide began and the server doesn't know yet.
+        GlideStartPending,
+        /// Set when the player started or stopped flying, for the server.
+        AbilitiesChanged,
+        /// Seated on a vehicle (`isPassenger`), and the turn of its body, last tick's and this
+        /// tick's.
+        Riding,
+    }
+}
+
 pub struct PlayerState {
     /// The boxes of the entities that stop it near it (boats, ...).
     colliders: Vec<crate::physics::Aabb>,
@@ -98,21 +144,13 @@ pub struct PlayerState {
     /// Melon's yaw: 0 looks north, unlike vanilla's south.
     yaw_degrees: f32,
     pitch_degrees: f32,
-    on_ground: bool,
-    horizontal_collision: bool,
-    /// `minorHorizontalCollision`.
-    minor_horizontal_collision: bool,
+    /// The [`PlayerFlag`]s that are on.
+    flags: Bits<PlayerFlag>,
     /// This tick's input as a horizontal world direction.
     intent: DVec3,
     no_jump_delay: u32,
-    /// `onClimbable()` as of this tick's start (ladder, vine, scaffolding).
-    on_climbable: bool,
     /// What the server set (`Attributes`); defaults are vanilla's.
     attributes: PlayerAttributes,
-    /// Effects that change the physics (`SLOW_FALLING`, `JUMP_BOOST` amplifier + 1).
-    slow_falling: bool,
-    /// `DOLPHINS_GRACE`: water barely slows the player.
-    dolphins_grace: bool,
     /// `Entity.stuckSpeedMultiplier`: set by cobwebs and the like, spent by the next move.
     stuck: DVec3,
     jump_boost: u32,
@@ -133,44 +171,19 @@ pub struct PlayerState {
     pitch_bob: f32,
     /// `ageInTicks`.
     age_ticks: f32,
-    /// `LocalPlayer.crouching`.
-    crouching: bool,
-    /// `Entity.isSwimming()`: sprinting in water with the head under it.
-    swimming: bool,
-    /// `Pose.SWIMMING`.
-    swim_pose: bool,
-    /// `Entity.isInWater` and `wasEyeInWater`, as of the tick.
-    in_water: bool,
-    eye_in_water: bool,
     /// `LivingEntity.swimAmount` now and a tick ago.
     swim_amount: f32,
     swim_amount_old: f32,
-    /// `Entity.isSprinting()`, which the double-tap and the sprint key both set.
-    sprinting: bool,
     /// `LocalPlayer.sprintTriggerTime`, in ticks.
     sprint_trigger_ticks: u32,
-    /// `LocalPlayer.aiStep`'s `hasForwardImpulse`, sampled *before* the movement input updates.
-    had_forward_impulse: bool,
     /// What the server allows: flying, and how fast.
     abilities: Abilities,
-    /// `Entity.noPhysics`, for spectators: no collisions, never on ground.
-    spectator: bool,
     /// `Player.jumpTriggerTime`, in ticks.
     jump_trigger_ticks: u32,
-    /// Last tick's jump key, for the double-tap's rising edge.
-    had_jump: bool,
-    /// `Entity.isFallFlying`: gliding on an elytra.
-    gliding: bool,
-    /// A glider is worn in its slot (`canGlideUsing`).
-    glider_worn: bool,
-    /// The glide began and the server doesn't know yet.
-    glide_start_pending: bool,
     /// `autoSpinAttackTicks`: the riptide spin left.
     spin_ticks: u32,
     /// The box the last tick swept while spinning.
     spin_sweep: Option<Aabb>,
-    /// Set when the player started or stopped flying, for the server.
-    abilities_changed: bool,
     /// `ClientAvatarState.walkDist` now and a tick ago.
     walk_dist: f32,
     walk_dist_old: f32,
@@ -183,9 +196,6 @@ pub struct PlayerState {
     item_use: Option<hands::ItemUse>,
     /// What Speed and Slowness make of `MOVEMENT_SPEED`
     speed_effects: f32,
-    /// Seated on a vehicle (`isPassenger`), and the turn of its body, last tick's and this
-    /// tick's.
-    riding: bool,
     ride_body: Option<(f32, f32)>,
     /// The ways of moving, by priority, and the one the last tick used.
     move_states: movement::MoveStates,
@@ -219,15 +229,12 @@ impl PlayerState {
             pos: feet,
             yaw_degrees: 0.0,
             pitch_degrees: 0.0,
-            on_ground: false,
-            horizontal_collision: false,
-            minor_horizontal_collision: false,
+            flags: Bits::NONE,
+
             intent: DVec3::ZERO,
             no_jump_delay: 0,
-            on_climbable: false,
             attributes: PlayerAttributes::default(),
-            slow_falling: false,
-            dolphins_grace: false,
+
             stuck: DVec3::ZERO,
             jump_boost: 0,
             fall_distance: 0.0,
@@ -239,26 +246,15 @@ impl PlayerState {
             yaw_bob: 0.0,
             pitch_bob: 0.0,
             age_ticks: 0.0,
-            crouching: false,
-            swimming: false,
-            swim_pose: false,
-            in_water: false,
-            eye_in_water: false,
+
             swim_amount: 0.0,
             swim_amount_old: 0.0,
-            sprinting: false,
             sprint_trigger_ticks: 0,
-            had_forward_impulse: false,
             abilities: Abilities::default(),
-            spectator: false,
             jump_trigger_ticks: 0,
-            had_jump: false,
-            gliding: false,
-            glider_worn: false,
-            glide_start_pending: false,
+
             spin_ticks: 0,
             spin_sweep: None,
-            abilities_changed: false,
             walk_dist: 0.0,
             walk_dist_old: 0.0,
             bob: 0.0,
@@ -266,7 +262,6 @@ impl PlayerState {
             partial: 1.0,
             item_use: None,
             speed_effects: 1.0,
-            riding: false,
             ride_body: None,
             move_states: movement::MoveStates::vanilla(),
             move_mode: MoveMode::Walk,
@@ -298,7 +293,8 @@ impl PlayerState {
             new.velocity = self.velocity;
             new.yaw_degrees = self.yaw_degrees;
             new.pitch_degrees = self.pitch_degrees;
-            new.sprinting = self.sprinting;
+            new.flags
+                .set(PlayerFlag::Sprinting, self.flags.on(PlayerFlag::Sprinting));
         }
         new.move_states = std::mem::replace(&mut self.move_states, movement::MoveStates::vanilla());
         new.allowed_moves = std::mem::take(&mut self.allowed_moves);
@@ -307,7 +303,7 @@ impl PlayerState {
 
     #[must_use]
     pub fn flying(&self) -> bool {
-        self.abilities.flying
+        self.abilities.flags.on(Ability::Flying)
     }
 
     /// Feet position after the last tick.
@@ -328,9 +324,12 @@ impl PlayerState {
     }
 
     fn base_eye_height(&self) -> f32 {
-        if self.swim_pose || self.gliding || self.spin_ticks > 0 {
+        if self.flags.on(PlayerFlag::SwimPose)
+            || self.flags.on(PlayerFlag::Gliding)
+            || self.spin_ticks > 0
+        {
             SWIM_EYE_HEIGHT
-        } else if self.crouching {
+        } else if self.flags.on(PlayerFlag::Crouching) {
             CROUCH_EYE_HEIGHT
         } else {
             EYE_HEIGHT
@@ -349,9 +348,12 @@ impl PlayerState {
     }
 
     fn base_box_height(&self) -> f64 {
-        if self.swim_pose || self.gliding || self.spin_ticks > 0 {
+        if self.flags.on(PlayerFlag::SwimPose)
+            || self.flags.on(PlayerFlag::Gliding)
+            || self.spin_ticks > 0
+        {
             SWIM_HEIGHT
-        } else if self.crouching {
+        } else if self.flags.on(PlayerFlag::Crouching) {
             CROUCH_HEIGHT
         } else {
             HEIGHT
@@ -361,25 +363,25 @@ impl PlayerState {
     /// `Entity.isSwimming`: the swim stroke, sprinting through water.
     #[must_use]
     pub fn swimming(&self) -> bool {
-        self.swimming
+        self.flags.on(PlayerFlag::Swimming)
     }
 
     /// `Entity.isVisuallySwimming`: lying flat, swimming or crawling.
     #[cfg(test)]
     pub(crate) fn visually_swimming(&self) -> bool {
-        self.swim_pose
+        self.flags.on(PlayerFlag::SwimPose)
     }
 
     /// Whether the eyes are in water (`isEyeInFluid(WATER)`).
     #[must_use]
     pub fn eye_in_water(&self) -> bool {
-        self.eye_in_water
+        self.flags.on(PlayerFlag::EyeInWater)
     }
 
     /// `Entity.isInWater`.
     #[must_use]
     pub fn in_water(&self) -> bool {
-        self.in_water
+        self.flags.on(PlayerFlag::InWater)
     }
 
     /// Feet position as drawn this frame, between the last two ticks.
@@ -418,9 +420,9 @@ impl PlayerState {
 
     /// Takes off, if the player may fly (the benchmark's double tap).
     pub fn start_flying(&mut self) {
-        if self.abilities.may_fly && !self.abilities.flying {
-            self.abilities.flying = true;
-            self.abilities_changed = true;
+        if self.abilities.flags.on(Ability::MayFly) && !self.abilities.flags.on(Ability::Flying) {
+            self.abilities.flags.set(Ability::Flying, true);
+            self.flags.set(PlayerFlag::AbilitiesChanged, true);
         }
     }
 
@@ -447,15 +449,15 @@ impl PlayerState {
         jump_boost: u32,
         dolphins_grace: bool,
     ) {
-        self.slow_falling = slow_falling;
+        self.flags.set(PlayerFlag::SlowFalling, slow_falling);
         self.jump_boost = jump_boost;
-        self.dolphins_grace = dolphins_grace;
+        self.flags.set(PlayerFlag::DolphinsGrace, dolphins_grace);
     }
 
     /// `LivingEntity.getEffectiveGravity`.
     pub(super) fn effective_gravity(&self) -> f64 {
         let gravity = self.attributes.gravity();
-        if self.slow_falling && self.velocity.y <= 0.0 {
+        if self.flags.on(PlayerFlag::SlowFalling) && self.velocity.y <= 0.0 {
             gravity.min(0.01)
         } else {
             gravity
@@ -470,11 +472,14 @@ impl PlayerState {
 
     /// `Attributes.MOVEMENT_SPEED` as the player's own movement reads it.
     pub(crate) fn movement_speed(&self) -> f32 {
-        if let Some(speed) = self.attributes.movement_speed(self.sprinting) {
+        if let Some(speed) = self
+            .attributes
+            .movement_speed(self.flags.on(PlayerFlag::Sprinting))
+        {
             return speed;
         }
         let base = MOVEMENT_SPEED * self.speed_effects;
-        if self.sprinting {
+        if self.flags.on(PlayerFlag::Sprinting) {
             base * (1.0 + SPRINT_SPEED_MODIFIER)
         } else {
             base
@@ -485,7 +490,7 @@ impl PlayerState {
     #[must_use]
     pub fn fov_modifier(&self) -> f32 {
         let mut modifier = 1.0;
-        if self.abilities.flying {
+        if self.abilities.flags.on(Ability::Flying) {
             modifier *= 1.1;
         }
         let walking = self.abilities.walking_speed;
@@ -510,18 +515,18 @@ impl PlayerState {
 
     /// Whether flight was toggled since the last call.
     pub fn take_abilities_changed(&mut self) -> bool {
-        std::mem::take(&mut self.abilities_changed)
+        self.flags.take(PlayerFlag::AbilitiesChanged)
     }
 
     /// `LocalPlayer.onGameModeChanged`: becoming a spectator stops any fall.
     fn set_spectator(&mut self, spectator: bool) {
-        if spectator && !self.spectator {
+        if spectator && !self.flags.on(PlayerFlag::Spectator) {
             self.velocity.y = 0.0;
         }
-        self.spectator = spectator;
+        self.flags.set(PlayerFlag::Spectator, spectator);
         if spectator {
-            self.on_ground = false;
-            self.crouching = false;
+            self.flags.set(PlayerFlag::OnGround, false);
+            self.flags.set(PlayerFlag::Crouching, false);
         }
     }
 
@@ -543,7 +548,7 @@ impl PlayerState {
         if crate::physics::find_supporting_block(level, &under, self.feet).is_none() {
             return;
         }
-        self.on_ground = true;
+        self.flags.set(PlayerFlag::OnGround, true);
         if self.velocity.y > 0.0 {
             self.velocity.y = 0.0;
         }
@@ -566,7 +571,7 @@ impl PlayerState {
     /// `LivingEntity.isPushable`: not a spectator and not climbing.
     #[must_use]
     pub fn is_pushable(&self) -> bool {
-        !self.spectator && !self.on_climbable
+        !self.flags.on(PlayerFlag::Spectator) && !self.flags.on(PlayerFlag::OnClimbable)
     }
 
     /// Where it stood the tick before (`xo`, `yo`, `zo`).
@@ -578,25 +583,25 @@ impl PlayerState {
     /// `Entity.isPassenger`.
     #[must_use]
     pub fn riding(&self) -> bool {
-        self.riding
+        self.flags.on(PlayerFlag::Riding)
     }
 
     /// `LocalPlayer.rideTick`.
     pub fn ride_tick(&mut self, seat_feet: DVec3, body: Option<(f32, f32)>) {
-        self.riding = true;
+        self.flags.set(PlayerFlag::Riding, true);
         self.ride_body = body;
         self.prev_feet = self.feet;
         self.walk_dist_old = self.walk_dist;
         self.feet = seat_feet;
         self.velocity = DVec3::ZERO;
-        self.on_ground = false;
-        self.horizontal_collision = false;
-        self.minor_horizontal_collision = false;
-        self.sprinting = false;
-        self.crouching = false;
-        self.swimming = false;
-        self.swim_pose = false;
-        self.gliding = false;
+        self.flags.set(PlayerFlag::OnGround, false);
+        self.flags.set(PlayerFlag::HorizontalCollision, false);
+        self.flags.set(PlayerFlag::MinorHorizontalCollision, false);
+        self.flags.set(PlayerFlag::Sprinting, false);
+        self.flags.set(PlayerFlag::Crouching, false);
+        self.flags.set(PlayerFlag::Swimming, false);
+        self.flags.set(PlayerFlag::SwimPose, false);
+        self.flags.set(PlayerFlag::Gliding, false);
         self.spin_ticks = 0;
         self.bob_old = self.bob;
         self.bob = 0.0;
@@ -605,7 +610,7 @@ impl PlayerState {
 
     /// Off the vehicle: walking again from where the server puts the player.
     pub fn dismount(&mut self) {
-        self.riding = false;
+        self.flags.set(PlayerFlag::Riding, false);
         self.ride_body = None;
     }
 
@@ -627,7 +632,7 @@ impl PlayerState {
 
     #[must_use]
     pub fn on_ground(&self) -> bool {
-        self.on_ground
+        self.flags.on(PlayerFlag::OnGround)
     }
 
     /// `Entity.mainSupportingBlockPos`.
@@ -639,7 +644,7 @@ impl PlayerState {
     /// `Entity.isCrouching`.
     #[must_use]
     pub fn crouching(&self) -> bool {
-        self.crouching
+        self.flags.on(PlayerFlag::Crouching)
     }
 
     #[must_use]
@@ -654,12 +659,12 @@ impl PlayerState {
 
     #[must_use]
     pub fn horizontal_collision(&self) -> bool {
-        self.horizontal_collision
+        self.flags.on(PlayerFlag::HorizontalCollision)
     }
 
     #[must_use]
     pub fn sprinting(&self) -> bool {
-        self.sprinting
+        self.flags.on(PlayerFlag::Sprinting)
     }
 
     /// `LocalPlayer.aiStep`'s sprint block, transcribed.
@@ -676,37 +681,42 @@ impl PlayerState {
             self.sprint_trigger_ticks = 0;
         }
 
-        let under_water = self.eye_in_water && self.in_water;
-        let moving_slowly = self.crouching || (self.swim_pose && !self.in_water);
-        if !self.sprinting
+        let under_water =
+            self.flags.on(PlayerFlag::EyeInWater) && self.flags.on(PlayerFlag::InWater);
+        let moving_slowly = self.flags.on(PlayerFlag::Crouching)
+            || (self.flags.on(PlayerFlag::SwimPose) && !self.flags.on(PlayerFlag::InWater));
+        if !self.flags.on(PlayerFlag::Sprinting)
             && forward_impulse
             && (!moving_slowly || under_water)
             && can_sprint
             && !slowed_by_item
         {
-            if !self.had_forward_impulse {
+            if !self.flags.on(PlayerFlag::HadForwardImpulse) {
                 if self.sprint_trigger_ticks > 0 {
-                    self.sprinting = true;
+                    self.flags.set(PlayerFlag::Sprinting, true);
                 } else {
                     self.sprint_trigger_ticks = sprint_window;
                 }
             }
             if input.sprint {
-                self.sprinting = true;
+                self.flags.set(PlayerFlag::Sprinting, true);
             }
         }
 
-        let bumped = self.horizontal_collision && !self.minor_horizontal_collision;
-        let stop = if self.swimming {
-            !self.in_water || (!forward_impulse && !self.on_ground && !input.sneak)
+        let bumped = self.flags.on(PlayerFlag::HorizontalCollision)
+            && !self.flags.on(PlayerFlag::MinorHorizontalCollision);
+        let stop = if self.flags.on(PlayerFlag::Swimming) {
+            !self.flags.on(PlayerFlag::InWater)
+                || (!forward_impulse && !self.flags.on(PlayerFlag::OnGround) && !input.sneak)
         } else {
             !forward_impulse || bumped || !can_sprint
         };
-        if self.sprinting && stop {
-            self.sprinting = false;
+        if self.flags.on(PlayerFlag::Sprinting) && stop {
+            self.flags.set(PlayerFlag::Sprinting, false);
         }
 
-        self.had_forward_impulse = forward_impulse;
+        self.flags
+            .set(PlayerFlag::HadForwardImpulse, forward_impulse);
     }
 
     /// `dx`/`dy` are already scaled look deltas (`MouseHandler` × `turn`'s 0.15).
@@ -744,12 +754,12 @@ mod tests {
         player.set_speed_effects(1.4);
         assert!((player.fov_modifier() - 1.2).abs() < 1e-6);
         player.set_speed_effects(1.0);
-        player.sprinting = true;
+        player.flags.set(PlayerFlag::Sprinting, true);
         assert!((player.fov_modifier() - 1.15).abs() < 1e-6);
-        player.sprinting = false;
-        player.abilities.flying = true;
+        player.flags.set(PlayerFlag::Sprinting, false);
+        player.abilities.flags.set(Ability::Flying, true);
         assert!((player.fov_modifier() - 1.1).abs() < 1e-6);
-        player.abilities.flying = false;
+        player.abilities.flags.set(Ability::Flying, false);
         player.set_speed_effects(0.7);
         assert!(player.fov_modifier() < 1.0);
     }
@@ -791,11 +801,11 @@ mod tests {
         level.set_block([0, 63, 0], ice, false);
         level.set_block([1, 63, 0], 0, false);
         let mut player = PlayerState::new(DVec3::new(1.02, 64.0, 0.5));
-        player.on_ground = true;
+        player.flags.set(PlayerFlag::OnGround, true);
         player.update_supporting_block(&level, DVec3::ZERO);
         assert_eq!(player.support.block, Some((0, 63, 0)));
         assert_eq!(player.block_below(&level), &pumpkin_data::Block::ICE);
-        player.on_ground = false;
+        player.flags.set(PlayerFlag::OnGround, false);
         player.update_supporting_block(&level, DVec3::ZERO);
         assert_eq!(player.support.block, None);
     }
@@ -805,16 +815,16 @@ mod tests {
         let level = flat_world(false);
         let mut player = PlayerState::new(DVec3::new(0.5, 64.0, 0.5));
         player.velocity = DVec3::new(0.1, 0.42, 0.0);
-        player.on_ground = false;
+        player.flags.set(PlayerFlag::OnGround, false);
         player.settle_after_teleport(&level);
-        assert!(player.on_ground);
+        assert!(player.flags.on(PlayerFlag::OnGround));
         assert_eq!(player.velocity.y, 0.0);
         assert!((player.velocity.x - 0.1).abs() < 1e-9);
 
         let mut air = PlayerState::new(DVec3::new(0.5, 80.0, 0.5));
         air.velocity = DVec3::new(0.0, 0.42, 0.0);
         air.settle_after_teleport(&level);
-        assert!(!air.on_ground);
+        assert!(!air.flags.on(PlayerFlag::OnGround));
         assert!((air.velocity.y - 0.42).abs() < 1e-9);
     }
 
@@ -844,7 +854,7 @@ mod tests {
             }
         }
         let mut player = PlayerState::new(DVec3::new(1.2, 64.0, 0.5));
-        player.on_ground = true;
+        player.flags.set(PlayerFlag::OnGround, true);
         player.velocity = DVec3::new(0.2, 0.0, 0.0);
         player.move_colliding(&level, true);
         assert!(
@@ -897,20 +907,24 @@ mod tests {
         for _ in 0..3 {
             player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
         }
-        assert!(player.on_ground);
+        assert!(player.flags.on(PlayerFlag::OnGround));
         let mut fell_at = None;
         let mut trail = Vec::new();
         for tick in 0..40 {
             let from = player.feet.x;
             player.tick(forward(true), &level, 20, SPRINT_WINDOW_DEFAULT);
-            trail.push((player.on_ground, player.feet.y, player.feet.x));
+            trail.push((
+                player.flags.on(PlayerFlag::OnGround),
+                player.feet.y,
+                player.feet.x,
+            ));
             let began_clear = from - f64::from(0.6_f32) / 2.0 >= 1.0;
-            if !player.on_ground && fell_at.is_none() {
+            if !player.flags.on(PlayerFlag::OnGround) && fell_at.is_none() {
                 fell_at = Some(tick);
                 assert!(began_clear, "left the ground early: {trail:?}");
             }
             assert!(
-                !(player.on_ground && began_clear && fell_at.is_none()),
+                !(player.flags.on(PlayerFlag::OnGround) && began_clear && fell_at.is_none()),
                 "still on the ground past the edge: {trail:?}"
             );
         }
@@ -1002,7 +1016,7 @@ mod tests {
         assert!(player.swim_amount > 0.0);
         assert_eq!(player.box_height(), SWIM_HEIGHT);
         assert!((player.eye_height() - SWIM_EYE_HEIGHT).abs() < 1e-6);
-        assert!(!player.crouching);
+        assert!(!player.flags.on(PlayerFlag::Crouching));
         assert!(player.feet.y < start, "looking down swims down");
         for _ in 0..30 {
             player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
@@ -1202,7 +1216,7 @@ mod tests {
         for _ in 0..5 {
             player.tick(MoveInput::default(), &level, 20, SPRINT_WINDOW_DEFAULT);
         }
-        assert!(player.on_climbable);
+        assert!(player.flags.on(PlayerFlag::OnClimbable));
         assert!(!player.is_pushable());
         let jump = MoveInput {
             jump: true,
@@ -1241,7 +1255,7 @@ mod tests {
         for _ in 0..40 {
             player.tick(jump, &level, 20, SPRINT_WINDOW_DEFAULT);
             if player.feet.y >= 72.0 {
-                assert!(!player.on_climbable);
+                assert!(!player.flags.on(PlayerFlag::OnClimbable));
                 assert!(player.velocity.y < 0.1, "boosted: {}", player.velocity.y);
                 return;
             }

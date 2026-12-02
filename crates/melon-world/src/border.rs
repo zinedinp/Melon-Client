@@ -139,7 +139,7 @@ impl WorldBorder {
 
     #[must_use]
     pub fn status(&self) -> Status {
-        if !self.moving() || self.from == self.to {
+        if !self.moving() || crate::same(self.from, self.to) {
             Status::Stationary
         } else if self.from < self.to {
             Status::Growing

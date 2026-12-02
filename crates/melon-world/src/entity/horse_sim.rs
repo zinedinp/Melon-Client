@@ -208,8 +208,8 @@ impl HorseSim {
         if (delta.z - moved.z).abs() >= 1.0e-5 {
             self.velocity.z = 0.0;
         }
-        self.on_ground = delta.y < 0.0 && moved.y != delta.y;
-        if moved.y != delta.y {
+        self.on_ground = delta.y < 0.0 && !crate::same(moved.y, delta.y);
+        if !crate::same(moved.y, delta.y) {
             self.velocity.y = 0.0;
         }
         let factor = f64::from(block_below(level, body.pos).velocity_multiplier);

@@ -7,11 +7,17 @@ use super::{
     phantom, piglin, placement, projectile, ravager, shulker, sniffer, strider, turtle, vehicle,
     vex, villager, wither, wolf,
 };
+use crate::entity::appearance::AppearanceFlag;
+use crate::entity::humanoid::HumanoidFlag;
+use crate::entity::mobs::PoseFlag;
+use crate::entity::mobs::bee::BeeFlag;
+use crate::entity::mobs::fox::FoxFlag;
+use melon_core::bits::Bits;
 
 /// Everything the pose of `entity` reads this frame.
 pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
     let mut living = entity.living_state(partial);
-    if entity.kind == EntityKind::Enderman && entity.appearance.creepy {
+    if entity.kind == EntityKind::Enderman && entity.appearance.flags.on(AppearanceFlag::Creepy) {
         let (dx, dz) = enderman::creepy_shake(living.age_in_ticks, 1.0);
         living.position.x += dx;
         living.position.z += dz;
@@ -22,7 +28,14 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
         thing: entity.thing_pose(partial),
         living,
         humanoid,
-        skeleton_melee: kind.skeleton_melee,
+        flags: Bits::NONE
+            .with(PoseFlag::SkeletonMelee, kind.skeleton_melee)
+            .with(PoseFlag::InWater, entity.in_water)
+            .with(PoseFlag::Moving, entity.moving)
+            .with(
+                PoseFlag::BatResting,
+                entity.appearance.flags.on(AppearanceFlag::Resting),
+            ),
         flap: entity.flap(partial),
         squish: entity.squish(partial),
         piglin: kind.piglin,
@@ -32,10 +45,8 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
         feline: kind.feline,
         equine: kind.equine,
         golem: kind.golem,
-        in_water: entity.in_water,
-        moving: entity.moving,
+
         anim: entity.anim,
-        bat_resting: entity.appearance.resting,
         enderman: kind.enderman,
         fox: kind.fox,
         ..PoseInput::default()
@@ -54,10 +65,15 @@ fn humanoid_state(
     let mut humanoid = HumanoidRenderState::from_living(living);
     let a = &entity.appearance;
     let main_arm = a.main_arm(entity.kind);
-    humanoid.crouching = a.crouching();
+    humanoid.flags.set(HumanoidFlag::Crouching, a.crouching());
     humanoid.swim_amount = living.swim.amount;
-    humanoid.using_item = a.using_hand().is_some();
-    humanoid.drowned_swim = entity.kind == EntityKind::Drowned;
+    humanoid
+        .flags
+        .set(HumanoidFlag::UsingItem, a.using_hand().is_some());
+    humanoid.flags.set(
+        HumanoidFlag::DrownedSwim,
+        entity.kind == EntityKind::Drowned,
+    );
     humanoid.swing = entity.swing.current().map(|(hand, swing)| SwingPose {
         arm: hand.arm(main_arm),
         animation: entity.swing.animation(partial),
@@ -97,7 +113,7 @@ impl KindPoses {
             | EntityKind::ZombifiedPiglin
             | EntityKind::Giant => zombie_arms(entity, humanoid),
             EntityKind::Villager | EntityKind::WanderingTrader => {
-                poses.villager.unhappy = a.unhappy;
+                poses.villager.unhappy = a.flags.on(AppearanceFlag::Unhappy);
             }
             EntityKind::Witch => {
                 poses.villager.witch = Some(villager::WitchPose {
@@ -115,7 +131,7 @@ impl KindPoses {
                     standing: amounts.stand,
                     feeding: amounts.mouth,
                     animate_tail: false,
-                    has_chest: a.has_chest,
+                    has_chest: a.flags.on(AppearanceFlag::HasChest),
                     in_water: false,
                 };
             }
@@ -123,14 +139,18 @@ impl KindPoses {
             EntityKind::Enderman => {
                 poses.enderman = enderman::EndermanPose {
                     carrying: a.carrying(),
-                    creepy: a.creepy,
+                    creepy: a.flags.on(AppearanceFlag::Creepy),
                 };
             }
             EntityKind::Wolf => {
                 poses.wolf = wolf::WolfPose {
-                    angry: a.angry,
+                    angry: a.flags.on(AppearanceFlag::Angry),
                     sitting: a.sitting(),
-                    tail_angle: wolf::tail_angle(a.angry, a.tame(), a.health),
+                    tail_angle: wolf::tail_angle(
+                        a.flags.on(AppearanceFlag::Angry),
+                        a.tame(),
+                        a.health,
+                    ),
                     head_roll: entity.head_roll(partial),
                 };
             }
@@ -175,7 +195,7 @@ fn zombie_arms(entity: &ClientEntity, humanoid: &mut HumanoidRenderState) {
     let main_hand = entity.equipment.get(EquipmentSlot::MainHand);
     humanoid.attack = AttackStyle::Zombie {
         aggressive: a.aggressive(),
-        baby_holding: a.baby && !main_hand.is_empty(),
+        baby_holding: a.flags.on(AppearanceFlag::Baby) && !main_hand.is_empty(),
     };
     if entity.kind == EntityKind::Drowned && a.aggressive() && main_hand.item.id == Item::TRIDENT.id
     {
@@ -196,7 +216,7 @@ fn piglin_pose(
     let main_hand = entity.equipment.get(EquipmentSlot::MainHand);
     let off_hand = entity.equipment.get(EquipmentSlot::OffHand);
     let melee = a.aggressive() && !main_hand.is_empty() && main_hand.item.id != Item::CROSSBOW.id;
-    let arms = if a.dancing {
+    let arms = if a.flags.on(AppearanceFlag::Dancing) {
         piglin::ArmsPose::Dancing
     } else if entity.kind == EntityKind::Piglin
         && off_hand
@@ -208,7 +228,7 @@ fn piglin_pose(
         piglin::ArmsPose::Melee {
             swing: humanoid.swing.map_or(0.0, |s| s.animation),
         }
-    } else if a.charging_crossbow {
+    } else if a.flags.on(AppearanceFlag::ChargingCrossbow) {
         piglin::ArmsPose::CrossbowCharge {
             ticks: entity.ticks_using_item(partial),
             max: CROSSBOW_CHARGE_TICKS,
@@ -242,18 +262,20 @@ fn illager_pose(
     let swing = humanoid.swing.map_or(0.0, |s| s.animation);
     let weapon = !main_hand.is_empty();
     let arms = match entity.kind {
-        EntityKind::Evoker | EntityKind::Illusioner if a.casting_spell => {
+        EntityKind::Evoker | EntityKind::Illusioner if a.flags.on(AppearanceFlag::CastingSpell) => {
             illager::ArmPose::Spellcasting
         }
-        EntityKind::Pillager if a.charging_crossbow => illager::ArmPose::CrossbowCharge {
-            ticks: entity.ticks_using_item(partial),
-            max: CROSSBOW_CHARGE_TICKS,
-        },
+        EntityKind::Pillager if a.flags.on(AppearanceFlag::ChargingCrossbow) => {
+            illager::ArmPose::CrossbowCharge {
+                ticks: entity.ticks_using_item(partial),
+                max: CROSSBOW_CHARGE_TICKS,
+            }
+        }
         EntityKind::Pillager if main_hand.item.id == Item::CROSSBOW.id => {
             illager::ArmPose::CrossbowHold
         }
         EntityKind::Evoker | EntityKind::Illusioner => {
-            if a.celebrating {
+            if a.flags.on(AppearanceFlag::Celebrating) {
                 illager::ArmPose::Celebrating
             } else {
                 illager::ArmPose::Crossed
@@ -261,7 +283,7 @@ fn illager_pose(
         }
         EntityKind::Pillager if !a.aggressive() => illager::ArmPose::Neutral,
         _ if a.aggressive() => illager::ArmPose::Attacking { weapon, swing },
-        _ if a.celebrating => illager::ArmPose::Celebrating,
+        _ if a.flags.on(AppearanceFlag::Celebrating) => illager::ArmPose::Celebrating,
         _ => illager::ArmPose::Crossed,
     };
     illager::IllagerPose {
@@ -275,11 +297,13 @@ fn illager_pose(
 fn fox_pose(entity: &ClientEntity, partial: f32) -> fox::FoxPose {
     let flags = entity.appearance.fox_flags;
     fox::FoxPose {
-        sitting: flags & fox::FLAG_SITTING != 0,
-        sleeping: flags & fox::FLAG_SLEEPING != 0,
-        crouching: flags & fox::FLAG_CROUCHING != 0,
-        pouncing: flags & fox::FLAG_POUNCING != 0,
-        faceplanted: flags & fox::FLAG_FACEPLANTED != 0,
+        flags: Bits::NONE
+            .with(FoxFlag::Sitting, flags & fox::FLAG_SITTING != 0)
+            .with(FoxFlag::Sleeping, flags & fox::FLAG_SLEEPING != 0)
+            .with(FoxFlag::Crouching, flags & fox::FLAG_CROUCHING != 0)
+            .with(FoxFlag::Pouncing, flags & fox::FLAG_POUNCING != 0)
+            .with(FoxFlag::Faceplanted, flags & fox::FLAG_FACEPLANTED != 0),
+
         crouch_amount: entity.fox_crouch(partial),
         head_roll: entity.head_roll(partial),
     }
@@ -290,8 +314,8 @@ fn creature_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
     let a = &entity.appearance;
     input.turtle = turtle::TurtlePose {
         on_land: !entity.in_water && entity.on_ground,
-        laying_egg: a.laying_egg,
-        has_egg: !a.baby && a.has_egg,
+        laying_egg: a.flags.on(AppearanceFlag::LayingEgg),
+        has_egg: !a.flags.on(AppearanceFlag::Baby) && a.flags.on(AppearanceFlag::HasEgg),
     };
     input.guardian = if matches!(
         entity.kind,
@@ -325,18 +349,27 @@ fn creature_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
     } else {
         0.0
     };
-    input.armadillo_hiding = entity.kind == EntityKind::Armadillo
-        && armadillo::hide_in_shell(a.armadillo_state, entity.armadillo_ticks());
+    input.flags.set(
+        PoseFlag::ArmadilloHiding,
+        entity.kind == EntityKind::Armadillo
+            && armadillo::hide_in_shell(a.armadillo_state, entity.armadillo_ticks()),
+    );
     input.camel_jump = 0.0;
-    input.frog_croak = entity.kind == EntityKind::Frog && a.pose == frog::POSE_CROAKING;
-    input.sheared = a.sheared();
+    input.flags.set(
+        PoseFlag::FrogCroak,
+        entity.kind == EntityKind::Frog && a.pose == frog::POSE_CROAKING,
+    );
+    input.flags.set(PoseFlag::Sheared, a.sheared());
     input.goat = goat::GoatPose {
-        has_left_horn: a.goat_left_horn,
-        has_right_horn: a.goat_right_horn,
+        has_left_horn: a.flags.on(AppearanceFlag::GoatLeftHorn),
+        has_right_horn: a.flags.on(AppearanceFlag::GoatRightHorn),
         ramming_x_head_rot: 0.0,
     };
-    input.llama_chest =
-        matches!(entity.kind, EntityKind::Llama | EntityKind::TraderLlama) && a.has_chest;
+    input.flags.set(
+        PoseFlag::LlamaChest,
+        matches!(entity.kind, EntityKind::Llama | EntityKind::TraderLlama)
+            && a.flags.on(AppearanceFlag::HasChest),
+    );
 }
 
 /// The poses of pandas to armor stands.
@@ -358,13 +391,14 @@ fn mob_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
         } else {
             0.0
         },
-        has_stinger: a.bee_flags & bee::FLAG_HAS_STUNG == 0,
-        on_ground: entity.on_ground,
-        angry: a.angry,
-        nectar: a.bee_flags & bee::FLAG_HAS_NECTAR != 0,
+        flags: Bits::NONE
+            .with(BeeFlag::HasStinger, a.bee_flags & bee::FLAG_HAS_STUNG == 0)
+            .with(BeeFlag::OnGround, entity.on_ground)
+            .with(BeeFlag::Angry, a.flags.on(AppearanceFlag::Angry))
+            .with(BeeFlag::Nectar, a.bee_flags & bee::FLAG_HAS_NECTAR != 0),
     };
     input.strider = strider::StriderPose {
-        suffocating: a.strider_cold,
+        suffocating: a.flags.on(AppearanceFlag::StriderCold),
         ridden: false,
     };
     input.ravager = ravager::RavagerPose::default();
@@ -376,12 +410,12 @@ fn mob_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
         invul: a.wither_invul > 0,
     };
     input.vex = vex::VexPose {
-        charging: a.charging,
+        charging: a.flags.on(AppearanceFlag::Charging),
         right_item: !main_hand.is_empty(),
         left_item: !entity.equipment.get(EquipmentSlot::OffHand).is_empty(),
     };
     input.allay = allay::AllayPose {
-        dancing: a.dancing,
+        dancing: a.flags.on(AppearanceFlag::Dancing),
         spinning: false,
         spinning_progress: 0.0,
         holding: if entity.kind == EntityKind::Allay && !main_hand.is_empty() {
@@ -394,10 +428,19 @@ fn mob_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
         flap_time: (age_in_ticks * 0.1).fract(),
     };
     input.phantom_flap = phantom::flap_time(entity.id, age_in_ticks);
-    input.sniffer_searching = a.sniffer_state == sniffer::STATE_SEARCHING;
+    input.flags.set(
+        PoseFlag::SnifferSearching,
+        a.sniffer_state == sniffer::STATE_SEARCHING,
+    );
     input.warden_tendril = entity.warden.tendril(partial);
-    input.creaking_move = a.creaking_active;
-    input.copper_holding = entity.kind == EntityKind::CopperGolem && !main_hand.is_empty();
+    input.flags.set(
+        PoseFlag::CreakingMove,
+        a.flags.on(AppearanceFlag::CreakingActive),
+    );
+    input.flags.set(
+        PoseFlag::CopperHolding,
+        entity.kind == EntityKind::CopperGolem && !main_hand.is_empty(),
+    );
     input.armor_stand = armor_stand::StandPoseInput::of(a, entity.yaw_degrees(partial));
 }
 

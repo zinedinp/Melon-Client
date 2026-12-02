@@ -2,8 +2,10 @@
 
 use super::PlayerState;
 use crate::fluid::FluidKind;
+use crate::game_mode::Ability;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
+use crate::player::PlayerFlag;
 use glam::DVec3;
 use miraculix::cast::Cast;
 use pumpkin_data::{Block, BlockStateId};
@@ -118,7 +120,7 @@ impl PlayerState {
                 FluidKind::Water => heights.water = current.height,
                 FluidKind::Lava => heights.lava = current.height,
             }
-            if !self.abilities.flying
+            if !self.abilities.flags.on(Ability::Flying)
                 && current.height > 0.0
                 && let Some(impulse) =
                     current_impulse(current.flow, current.count, scale, self.velocity)
@@ -131,7 +133,7 @@ impl PlayerState {
 
     /// The blocks the player stands in after a move.
     pub(super) fn apply_block_effects(&mut self, level: &Level) {
-        if self.spectator {
+        if self.flags.on(PlayerFlag::Spectator) {
             return;
         }
         let bounds: Aabb = self.bounding_box().deflate(1.0e-5);
@@ -155,7 +157,7 @@ impl PlayerState {
                     self.feet,
                     self.box_width(),
                     cell,
-                    self.on_ground,
+                    self.flags.on(PlayerFlag::OnGround),
                 )
             {
                 self.velocity = v;
@@ -163,7 +165,7 @@ impl PlayerState {
             }
         }
         if let Some(multiplier) = stuck
-            && !self.abilities.flying
+            && !self.abilities.flags.on(Ability::Flying)
         {
             self.stuck = multiplier;
             self.fall_distance = 0.0;

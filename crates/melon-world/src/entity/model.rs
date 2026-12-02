@@ -246,6 +246,10 @@ impl Model {
     }
 
     /// The part named `name` anywhere in the tree (`getChild` down the parts).
+    ///
+    /// # Panics
+    ///
+    /// When no part is named `name`.
     #[must_use]
     pub fn part(&self, name: &str) -> PartId {
         self.find(name)

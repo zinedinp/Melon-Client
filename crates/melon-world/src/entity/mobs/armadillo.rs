@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::{armadillo as adult_anim, baby_armadillo as baby_anim};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -256,7 +257,7 @@ pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32, tick
 /// `ArmadilloRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     out.push(LayerSpec::aged(
         baby,
         (M::Armadillo, "minecraft:entity/armadillo/armadillo"),

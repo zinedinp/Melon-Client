@@ -285,7 +285,7 @@ mod tests {
         let rim = 16.0 / SKY_DISC_RADIUS;
         assert!((highest / 64.0 - rim).abs() < 1e-6);
         assert!(band.iter().all(|v| v.pos[1] >= -64.0));
-        assert!(band.iter().any(|v| v.pos == [0.0, -64.0, 0.0]));
+        assert!(band.iter().any(|v| crate::same(v.pos, [0.0, -64.0, 0.0])));
     }
     use crate::clock::Environment;
 
@@ -303,14 +303,14 @@ mod tests {
     fn the_disc_reaches_five_hundred_blocks_round_and_the_dark_one_lies_below() {
         let top = sky_disc(16.0);
         assert_eq!(top.len(), 32);
-        assert!(top.iter().all(|v| v.pos[1] == 16.0));
+        assert!(top.iter().all(|v| crate::same(v.pos[1], 16.0)));
         let far = top
             .iter()
             .map(|v| (v.pos[0] * v.pos[0] + v.pos[2] * v.pos[2]).sqrt())
             .fold(0.0, f32::max);
         assert!((far - 512.0).abs() < 1e-3);
         let bottom = sky_disc(-16.0);
-        assert!(bottom.iter().all(|v| v.pos[1] == -16.0));
+        assert!(bottom.iter().all(|v| crate::same(v.pos[1], -16.0)));
         assert!((bottom[1].pos[0] - 512.0).abs() < 1e-3);
         assert!((top[1].pos[0] + 512.0).abs() < 1e-3);
     }

@@ -4,6 +4,8 @@ use super::{
     AIR_DRAG, Aabb, ClientEntity, DVec3, EntityKind, EntityType, GRAVITY, LERP_STEPS, Lerp, Level,
     MoveEntity, SNAP_DISTANCE, SetPosition, decode_delta, physics, relative,
 };
+use crate::entity::appearance::AppearanceFlag;
+use crate::entity::appearance::ThingFlag;
 use crate::fluid::FluidKind;
 use miraculix::cast::Cast;
 
@@ -216,7 +218,7 @@ impl ClientEntity {
             self.fly(level, flight);
             return false;
         }
-        if !self.appearance.no_gravity {
+        if !self.appearance.flags.on(AppearanceFlag::NoGravity) {
             self.velocity.y -= GRAVITY;
         }
         self.move_by_velocity(level);
@@ -248,7 +250,7 @@ impl ClientEntity {
                     self.velocity.z * drag,
                 );
             }
-            None if self.appearance.no_gravity => {}
+            None if self.appearance.flags.on(AppearanceFlag::NoGravity) => {}
             None => self.velocity.y -= GRAVITY,
         }
         let horizontal = self.velocity.x * self.velocity.x + self.velocity.z * self.velocity.z;
@@ -285,7 +287,7 @@ impl ClientEntity {
         let differs = |a: f64, b: f64| (b - a).abs() >= 1.0e-5;
         let (x_hit, z_hit) = (differs(delta.x, moved.x), differs(delta.z, moved.z));
         let moved_vertically = delta.y.abs() > 0.0;
-        let vertical_hit = moved_vertically && delta.y != moved.y;
+        let vertical_hit = moved_vertically && !crate::same(delta.y, moved.y);
         if moved_vertically {
             self.on_ground = vertical_hit && delta.y < 0.0;
             let now = Aabb::at_feet(self.pos, f64::from(w), f64::from(h));
@@ -335,7 +337,7 @@ impl ClientEntity {
 
     /// `Entity.applyGravity`'s pull, none with `NoGravity`.
     fn gravity(&self, gravity: f64) -> f64 {
-        if self.appearance.no_gravity {
+        if self.appearance.flags.on(AppearanceFlag::NoGravity) {
             0.0
         } else {
             gravity
@@ -358,7 +360,9 @@ impl ClientEntity {
                     1.0
                 } else if self.projectile_in_water(level) {
                     0.8
-                } else if self.kind == EntityKind::WitherSkull && self.appearance.thing.dangerous {
+                } else if self.kind == EntityKind::WitherSkull
+                    && self.appearance.thing.flags.on(ThingFlag::Dangerous)
+                {
                     0.73
                 } else {
                     0.95
@@ -391,7 +395,7 @@ impl ClientEntity {
                 self.rotate_towards_movement(0.5);
             }
             Flight::Arrow { water_drag } => {
-                if self.appearance.thing.in_ground {
+                if self.appearance.thing.flags.on(ThingFlag::InGround) {
                     return;
                 }
                 let movement = self.velocity;

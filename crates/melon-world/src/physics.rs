@@ -202,7 +202,7 @@ pub(crate) fn find_supporting_block(
         let later = |a: (i32, i32, i32), b: (i32, i32, i32)| (a.1, a.2, a.0) > (b.1, b.2, b.0);
         let better = match best {
             None => true,
-            Some((at, d)) => distance < d || (distance == d && later(cell, at)),
+            Some((at, d)) => distance < d || (crate::same(distance, d) && later(cell, at)),
         };
         if better {
             best = Some((cell, distance));
@@ -231,11 +231,11 @@ pub(crate) fn no_collision(level: &Level, region: &Aabb) -> bool {
 }
 
 /// `Entity.collideWithShapes`.
-fn collide_with_boxes(boxes: &[Aabb], mover: Aabb, mut delta: DVec3) -> DVec3 {
+fn collide_with_boxes(boxes: &[Aabb], body: Aabb, mut delta: DVec3) -> DVec3 {
     for b in boxes {
-        delta.y = b.clip(&mover, 1, delta.y);
+        delta.y = b.clip(&body, 1, delta.y);
     }
-    let mut moved = mover.offset(DVec3::new(0.0, delta.y, 0.0));
+    let mut moved = body.offset(DVec3::new(0.0, delta.y, 0.0));
     let (first, second) = if delta.x.abs() < delta.z.abs() {
         (2, 0)
     } else {
@@ -257,28 +257,28 @@ fn collide_with_boxes(boxes: &[Aabb], mover: Aabb, mut delta: DVec3) -> DVec3 {
 pub(crate) fn collide(
     level: &Level,
     colliders: &[Aabb],
-    mover: Aabb,
+    body: Aabb,
     delta: DVec3,
     step_height: f64,
     on_ground: bool,
 ) -> DVec3 {
     SCRATCH.with_borrow_mut(|(boxes, step_boxes)| {
-        let region = mover.expand_towards(delta);
+        let region = body.expand_towards(delta);
         block_boxes_into(level, &region, boxes);
         boxes.extend(colliders.iter().filter(|b| b.intersects(&region)));
-        let moved = collide_with_boxes(boxes, mover, delta);
+        let moved = collide_with_boxes(boxes, body, delta);
 
-        let blocked_x = delta.x != moved.x;
-        let blocked_z = delta.z != moved.z;
-        let landed = delta.y != moved.y && delta.y < 0.0;
+        let blocked_x = !crate::same(delta.x, moved.x);
+        let blocked_z = !crate::same(delta.z, moved.z);
+        let landed = !crate::same(delta.y, moved.y) && delta.y < 0.0;
         if step_height <= 0.0 || !(on_ground || landed) || !(blocked_x || blocked_z) {
             return moved;
         }
 
         let grounded = if landed {
-            mover.offset(DVec3::new(0.0, moved.y, 0.0))
+            body.offset(DVec3::new(0.0, moved.y, 0.0))
         } else {
-            mover
+            body
         };
         let mut step_region = grounded.expand_towards(DVec3::new(delta.x, step_height, delta.z));
         if !landed {
@@ -291,7 +291,7 @@ pub(crate) fn collide(
             for y in [b.min.y, b.max.y] {
                 let h = (y - grounded.min.y).nearest_as::<f32>();
                 if h >= 0.0
-                    && h != moved.y.nearest_as::<f32>()
+                    && !crate::same(h, moved.y.nearest_as::<f32>())
                     && h <= step_height.nearest_as::<f32>()
                     && !heights.contains(&h)
                 {
@@ -309,7 +309,7 @@ pub(crate) fn collide(
                 DVec3::new(delta.x, f64::from(h), delta.z),
             );
             if stepped.x * stepped.x + stepped.z * stepped.z > flat {
-                let drop = mover.min.y - grounded.min.y;
+                let drop = body.min.y - grounded.min.y;
                 return stepped - DVec3::new(0.0, drop, 0.0);
             }
         }

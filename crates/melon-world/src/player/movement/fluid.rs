@@ -10,13 +10,14 @@ use super::state::{MoveState, Travel, priority};
 use crate::fluid::FluidKind;
 use crate::level::Level;
 use crate::physics;
+use crate::player::PlayerFlag;
 use miraculix::cast::Cast;
 
 pub(super) struct Water;
 
 impl MoveState for Water {
     fn mode(&self, player: &PlayerState) -> MoveMode {
-        if player.swimming {
+        if player.flags.on(PlayerFlag::Swimming) {
             MoveMode::Swim
         } else {
             MoveMode::Fluid
@@ -59,7 +60,7 @@ impl MoveState for Lava {
 impl PlayerState {
     /// `Player.travel`'s swim stroke: the look steers up and down.
     pub(super) fn swim_stroke(&mut self, env: &Travel) {
-        if !self.swimming {
+        if !self.flags.on(PlayerFlag::Swimming) {
             return;
         }
         let look = super::super::forward_vector_for(self.yaw_degrees, self.pitch_degrees).y;
@@ -81,9 +82,13 @@ impl PlayerState {
         let falling = self.velocity.y <= 0.0;
         let old_y = self.feet.y;
         let gravity = self.effective_gravity();
-        let efficiency =
-            self.attributes.water_movement_efficiency() * if self.on_ground { 1.0 } else { 0.5 };
-        let mut slow_down = if self.sprinting {
+        let efficiency = self.attributes.water_movement_efficiency()
+            * if self.flags.on(PlayerFlag::OnGround) {
+                1.0
+            } else {
+                0.5
+            };
+        let mut slow_down = if self.flags.on(PlayerFlag::Sprinting) {
             WATER_SPRINT_DRAG.nearest_as::<f32>()
         } else {
             WATER_DRAG.nearest_as::<f32>()
@@ -93,13 +98,17 @@ impl PlayerState {
             slow_down += (0.546_000_06 - slow_down) * efficiency;
             acceleration += (self.movement_speed() - acceleration) * efficiency;
         }
-        if self.dolphins_grace {
+        if self.flags.on(PlayerFlag::DolphinsGrace) {
             slow_down = DOLPHINS_GRACE_DRAG;
         }
         self.move_relative(env, acceleration);
         self.move_colliding(env.level, env.input.sneak);
-        self.on_climbable = self.compute_on_climbable(env.level);
-        if self.horizontal_collision && self.on_climbable {
+        self.flags.set(
+            PlayerFlag::OnClimbable,
+            self.compute_on_climbable(env.level),
+        );
+        if self.flags.on(PlayerFlag::HorizontalCollision) && self.flags.on(PlayerFlag::OnClimbable)
+        {
             self.velocity.y = super::super::climb::CLIMB_UP_SPEED;
         }
 
@@ -120,7 +129,10 @@ impl PlayerState {
         let gravity = self.effective_gravity();
         self.move_relative(env, WATER_ACCELERATION);
         self.move_colliding(env.level, env.input.sneak);
-        self.on_climbable = self.compute_on_climbable(env.level);
+        self.flags.set(
+            PlayerFlag::OnClimbable,
+            self.compute_on_climbable(env.level),
+        );
         if shallow {
             self.velocity.x *= LAVA_DRAG;
             self.velocity.z *= LAVA_DRAG;
@@ -138,7 +150,7 @@ impl PlayerState {
     /// `LivingEntity.getFluidFallingAdjustedMovement`'s vertical speed:
     /// gravity at a sixteenth, and a slow sink instead of hovering.
     fn fluid_falling_adjusted(&self, gravity: f64, falling: bool, dy: f64) -> f64 {
-        if gravity == 0.0 || self.sprinting {
+        if gravity == 0.0 || self.flags.on(PlayerFlag::Sprinting) {
             dy
         } else if falling && (dy - 0.005).abs() >= 0.003 && (dy - gravity / 16.0).abs() < 0.003 {
             -0.003
@@ -150,7 +162,7 @@ impl PlayerState {
     /// `LivingEntity.jumpOutOfFluid`: against a wall with room above it and
     /// no fluid there, hop up onto the bank.
     fn jump_out_of_fluid(&mut self, level: &Level, old_y: f64) {
-        if !self.horizontal_collision {
+        if !self.flags.on(PlayerFlag::HorizontalCollision) {
             return;
         }
         let lift = self.velocity.y + f64::from(0.6_f32) - self.feet.y + old_y;

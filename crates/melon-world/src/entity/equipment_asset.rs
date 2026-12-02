@@ -15,8 +15,16 @@ use pumpkin_data::item_stack::ItemStack;
 struct Layer {
     /// `namespace:name`, under `textures/entity/equipment/<layer type>/`.
     texture: String,
-    /// `dyeable`: its `color_when_undyed`, if it says one.
-    dyeable: Option<Option<u32>>,
+    dyeable: Dye,
+}
+
+/// Whether a layer takes the item's dye (`dyeable`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dye {
+    /// Never dyed: drawn untinted.
+    Fixed,
+    /// Dyed; undyed it shows `color_when_undyed`, or nothing without one.
+    Dyeable(Option<u32>),
 }
 
 /// One asset's layers by `LayerType`; `any` for the built-in guesses.
@@ -95,6 +103,7 @@ fn parse_layer(json: &serde_json::Value) -> Option<Layer> {
             .and_then(serde_json::Value::as_i64)
             .map(|c| c.wrapping_as::<u32>() & 0xFF_FFFF)
     });
+    let dyeable = dyeable.map_or(Dye::Fixed, Dye::Dyeable);
     Some(Layer {
         texture: with_namespace(texture),
         dyeable,
@@ -114,11 +123,11 @@ fn built_in(asset: &str) -> Info {
     let name = asset.strip_prefix("minecraft:").unwrap_or(asset);
     let plain = |texture: &str| Layer {
         texture: format!("minecraft:{texture}"),
-        dyeable: None,
+        dyeable: Dye::Fixed,
     };
     let dyed = |texture: &str, undyed| Layer {
         texture: format!("minecraft:{texture}"),
-        dyeable: Some(undyed),
+        dyeable: Dye::Dyeable(undyed),
     };
     let any = match name {
         "leather" => vec![dyed("leather", Some(0xA0_6540)), plain("leather_overlay")],
@@ -173,8 +182,8 @@ pub(crate) fn each_asset_texture(
 ) {
     for layer in info(asset).layers(layer_type) {
         let rgb = match layer.dyeable {
-            None => 0xFF_FFFF,
-            Some(undyed) => match dye.or(undyed) {
+            Dye::Fixed => 0xFF_FFFF,
+            Dye::Dyeable(undyed) => match dye.or(undyed) {
                 Some(rgb) => rgb,
                 None => continue,
             },
@@ -223,7 +232,7 @@ pub(crate) fn has_textures(stack: &ItemStack, layer_type: &str) -> bool {
     info(asset)
         .layers(layer_type)
         .iter()
-        .any(|layer| !matches!(layer.dyeable, Some(None)) || dyed)
+        .any(|layer| !matches!(layer.dyeable, Dye::Dyeable(None)) || dyed)
 }
 
 #[cfg(test)]
@@ -244,8 +253,11 @@ mod tests {
         let wolf = info.layers("wolf_body");
         assert_eq!(wolf.len(), 2);
         assert_eq!(wolf[1].texture, "minecraft:armadillo_scute_overlay");
-        assert_eq!(wolf[1].dyeable, Some(None));
-        assert_eq!(info.layers("humanoid")[0].dyeable, Some(Some(0xA0_6540)));
+        assert_eq!(wolf[1].dyeable, Dye::Dyeable(None));
+        assert_eq!(
+            info.layers("humanoid")[0].dyeable,
+            Dye::Dyeable(Some(0xA0_6540))
+        );
         assert_eq!(info.layers("horse_body"), []);
     }
 

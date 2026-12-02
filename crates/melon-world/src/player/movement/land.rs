@@ -7,15 +7,16 @@ use super::super::{
 };
 use super::state::{MoveState, Travel, priority};
 use crate::level::Level;
+use crate::player::PlayerFlag;
 use miraculix::cast::Cast;
 
 pub(super) struct Land;
 
 impl MoveState for Land {
     fn mode(&self, player: &PlayerState) -> MoveMode {
-        if player.on_climbable {
+        if player.flags.on(PlayerFlag::OnClimbable) {
             MoveMode::Climb
-        } else if player.sprinting {
+        } else if player.flags.on(PlayerFlag::Sprinting) {
             MoveMode::Sprint
         } else {
             MoveMode::Walk
@@ -32,10 +33,10 @@ impl MoveState for Land {
 
     fn travel(&mut self, player: &mut PlayerState, env: &Travel) {
         // A glider caught on a ladder (`travelFallFlying` gives way) lets go.
-        let gliding = player.gliding;
+        let gliding = player.flags.on(PlayerFlag::Gliding);
         player.travel_on_land(env);
         if gliding {
-            player.gliding = false;
+            player.flags.set(PlayerFlag::Gliding, false);
         }
     }
 }
@@ -45,14 +46,17 @@ impl PlayerState {
     pub(crate) fn travel_on_land(&mut self, env: &Travel) {
         let level = env.level;
         let sneak = env.input.sneak;
-        let was_on_ground = self.on_ground;
+        let was_on_ground = self.flags.on(PlayerFlag::OnGround);
         let friction = self.surface_friction(level);
         let acceleration = self.friction_speed(friction, false);
         self.move_relative(env, acceleration);
         self.handle_on_climbable(level, sneak);
         self.move_colliding(level, sneak);
-        self.on_climbable = self.compute_on_climbable(level);
-        if self.on_climbable && (self.horizontal_collision || env.input.jump) {
+        self.flags
+            .set(PlayerFlag::OnClimbable, self.compute_on_climbable(level));
+        if self.flags.on(PlayerFlag::OnClimbable)
+            && (self.flags.on(PlayerFlag::HorizontalCollision) || env.input.jump)
+        {
             self.velocity.y = super::super::climb::CLIMB_UP_SPEED;
         }
 
@@ -75,7 +79,7 @@ impl PlayerState {
     /// `blockFriction` of `travelInAir`: the ground's slipperiness through
     /// the friction attribute, `1` in the air.
     pub(super) fn surface_friction(&self, level: &Level) -> f32 {
-        if self.on_ground {
+        if self.flags.on(PlayerFlag::OnGround) {
             attributes::modified_friction(
                 self.block_below(level).slipperiness,
                 self.attributes.friction_modifier(),
@@ -88,7 +92,7 @@ impl PlayerState {
     /// `getFrictionInfluencedSpeed`: on the ground the speed, slippery
     /// ground less; in the air the flying speed.
     pub(super) fn friction_speed(&self, friction: f32, flying: bool) -> f32 {
-        if self.on_ground {
+        if self.flags.on(PlayerFlag::OnGround) {
             let speed = self.movement_speed();
             if friction > 0.6 {
                 speed * (GROUND_ACCELERATION / (friction * friction * friction))
@@ -96,12 +100,12 @@ impl PlayerState {
                 speed
             }
         } else if flying {
-            if self.sprinting {
+            if self.flags.on(PlayerFlag::Sprinting) {
                 self.abilities.flying_speed * 2.0
             } else {
                 self.abilities.flying_speed
             }
-        } else if self.sprinting {
+        } else if self.flags.on(PlayerFlag::Sprinting) {
             SPRINT_AIR_ACCELERATION
         } else {
             AIR_ACCELERATION

@@ -1,27 +1,23 @@
 //! Creatures and combat: hearts, villagers' moods, crits and sweeps.
 
 use super::{Behavior, Cx, DVec3, Glow, JavaRandom, Kind, P, Particle, SizeCurve};
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `Heart`.
-pub(super) fn heart(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn heart(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
-    Some(heart_particle(kind, pos, c.sprite(rng), rng))
+    heart_particle(kind, pos, c.sprite(rng), rng)
 }
 
 /// `AngryVillager`.
-pub(super) fn angry_villager(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn angry_villager(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
-    Some(heart_particle(
-        kind,
-        pos + DVec3::Y * 0.5,
-        c.sprite(rng),
-        rng,
-    ))
+    heart_particle(kind, pos + DVec3::Y * 0.5, c.sprite(rng), rng)
 }
 
 /// `Composter | Dolphin | EggCrack | HappyVillager | Mycelium`.
-pub(super) fn composter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn composter(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, aux, rng);
     p.look.uv = c.sprite(rng);
@@ -46,11 +42,11 @@ pub(super) fn composter(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         P::EggCrack | P::HappyVillager => p.set_rgb([1.0; 3]),
         _ => {}
     }
-    Some(p)
+    p
 }
 
 /// `Crit | DamageIndicator | EnchantedHit`.
-pub(super) fn crit(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn crit(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         kind,
         pos,
@@ -72,7 +68,7 @@ pub(super) fn crit(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.set_rgb([col; 3]);
     p.quad_size *= 0.75;
     p.lifetime = ((6.0 / (rng.next_float() * 0.8 + 0.6)).saturating_as::<i32>()).max(1);
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.size = SizeCurve::GrowIn;
     p.behavior = Behavior::Crit;
     p.base_tick(ctx);
@@ -84,11 +80,11 @@ pub(super) fn crit(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         p.color[0] *= 0.3;
         p.color[1] *= 0.8;
     }
-    Some(p)
+    p
 }
 
 /// `SweepAttack`.
-pub(super) fn sweep_attack(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn sweep_attack(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.lifetime = 4;
@@ -98,20 +94,20 @@ pub(super) fn sweep_attack(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.animated = true;
     p.look.glow = Glow::Full;
     p.behavior = Behavior::Still;
-    Some(p)
+    p
 }
 
 /// `HeartParticle`: rises a little and slows.
 fn heart_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> Particle {
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.look.uv = uv;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.friction = 0.86;
     p.vel *= f64::from(0.01f32);
     p.vel.y += 0.1;
     p.quad_size *= 1.5;
     p.lifetime = 16;
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.look.size = SizeCurve::GrowIn;
     p
 }

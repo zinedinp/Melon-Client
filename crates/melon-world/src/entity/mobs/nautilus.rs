@@ -3,6 +3,7 @@
 use super::rounded;
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::animations::nautilus::SWIMMING;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -216,7 +217,7 @@ impl NautilusParts {
 
 /// `NautilusModel.setupAnim`'s turn of the body toward the look.
 pub(crate) fn setup_anim(
-    parts: &NautilusParts,
+    parts: NautilusParts,
     swim: &KeyframeAnimation,
     pose: &mut ModelPose,
     state: &LivingRenderState,
@@ -236,7 +237,7 @@ pub(crate) fn setup_anim(
 /// `NautilusRenderer` and `ZombieNautilusRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Nautilus => out.push(LayerSpec::aged(
@@ -280,7 +281,7 @@ mod tests {
                 y_rot: 45.0,
                 ..Default::default()
             };
-            setup_anim(&parts, &swim, &mut pose, &state);
+            setup_anim(parts, &swim, &mut pose, &state);
             assert_ne!(pose, rest);
             assert!((pose[parts.body].pose.rotation.y - 10.0_f32.to_radians()).abs() < 1e-5);
         }

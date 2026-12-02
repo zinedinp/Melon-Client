@@ -48,13 +48,24 @@ struct TabEntry {
     icon: String,
     #[serde(rename = "type")]
     kind: TabType,
-    aligned_right: bool,
-    show_title: bool,
-    scrollbar: bool,
+    #[serde(flatten)]
+    look: TabLook,
     background: String,
     #[serde(default)]
     operator_only: bool,
     items: Vec<ItemEntry>,
+}
+
+/// Where a tab sits and what it draws; a mod's tab may leave them out.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct TabLook {
+    /// In the row's right corner, like the inventory and search tabs.
+    #[serde(default)]
+    pub aligned_right: bool,
+    #[serde(default = "default_true")]
+    pub show_title: bool,
+    #[serde(default = "default_true")]
+    pub scrollbar: bool,
 }
 
 #[derive(Deserialize)]
@@ -83,9 +94,7 @@ pub struct CreativeTab {
     pub title: String,
     pub icon: ItemStack,
     pub kind: TabType,
-    pub aligned_right: bool,
-    pub show_title: bool,
-    pub scrollbar: bool,
+    pub look: TabLook,
     /// `textures/gui/container/creative_inventory/<background>.png`.
     pub background: String,
     /// The operator utilities tab, hidden unless enabled and permitted.
@@ -189,9 +198,7 @@ fn tab_from_entry(entry: TabEntry) -> CreativeTab {
         column: entry.column,
         title: entry.title,
         kind: entry.kind,
-        aligned_right: entry.aligned_right,
-        show_title: entry.show_title,
-        scrollbar: entry.scrollbar,
+        look: entry.look,
         background: entry.background,
         operator_only: entry.operator_only,
         items,
@@ -220,12 +227,8 @@ struct ModTabFile {
     icon: String,
     row: Row,
     column: u8,
-    #[serde(default)]
-    aligned_right: bool,
-    #[serde(default = "default_true")]
-    show_title: bool,
-    #[serde(default = "default_true")]
-    scrollbar: bool,
+    #[serde(flatten)]
+    look: TabLook,
     #[serde(default = "default_background")]
     background: String,
     #[serde(rename = "type", default)]
@@ -274,9 +277,7 @@ fn tab_from_mod(entry: ModTabFile) -> CreativeTab {
         title: entry.title,
         icon: entry.icon,
         kind: entry.kind,
-        aligned_right: entry.aligned_right,
-        show_title: entry.show_title,
-        scrollbar: entry.scrollbar,
+        look: entry.look,
         background: entry.background,
         operator_only: entry.operator_only,
         items: entry.items,
@@ -459,7 +460,6 @@ fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
             })
             .collect(),
         "suspicious_stews" => stack("suspicious_stew").into_iter().collect(),
-        "ominous_banner" => Vec::new(),
         _ => Vec::new(),
     }
 }
@@ -537,11 +537,11 @@ mod tests {
         assert_eq!(tab.id, "example_things");
         assert_eq!(tab.title, "itemGroup.example_things");
         assert_eq!(
-            (tab.row, tab.column, tab.aligned_right),
+            (tab.row, tab.column, tab.look.aligned_right),
             (Row::Bottom, 5, true)
         );
         assert_eq!(tab.kind, TabType::Category);
-        assert!(tab.show_title && tab.scrollbar);
+        assert!(tab.look.show_title && tab.look.scrollbar);
         assert_eq!(tab.icon.item.registry_key, "example:thing");
         let items: Vec<_> = tab.items.iter().map(|s| s.item.registry_key).collect();
         assert_eq!(items, ["example:thing", "stone"]);

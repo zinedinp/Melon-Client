@@ -1,10 +1,11 @@
 //! Nature: spores and the underwater haze, snow, leaves, fireflies.
 
 use super::{Behavior, Cx, DVec3, Glow, JavaRandom, Leaf, P, Particle, ParticleData, rgb_of};
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `Underwater | CrimsonSpore | WarpedSpore | SporeBlossomAir`.
-pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let at = pos - DVec3::Y * 0.125;
     let mut p = match kind {
@@ -29,7 +30,7 @@ pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let grow = if kind == P::Underwater { 0.2 } else { 0.6 };
     p.quad_size *= rng.next_float() * 0.6 + grow;
     p.lifetime = (16.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.friction = 1.0;
     p.gravity = 0.0;
     match kind {
@@ -46,11 +47,11 @@ pub(super) fn underwater(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
             p.set_rgb([0.32, 0.5, 0.22]);
         }
     }
-    Some(p)
+    p
 }
 
 /// `Snowflake`.
-pub(super) fn snowflake(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn snowflake(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.gravity = 0.225;
@@ -62,11 +63,11 @@ pub(super) fn snowflake(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.animated = true;
     p.set_rgb([0.923, 0.964, 0.999]);
     p.behavior = Behavior::Snowflake;
-    Some(p)
+    p
 }
 
 /// `CherryLeaves | PaleOakLeaves | RedPoplarLeaves | OrangePoplarLeaves | YellowPoplarLeaves | TintedLeaves`.
-pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec, kind, pos, ..
     } = *c;
@@ -83,10 +84,10 @@ pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let spin = (if rng.next_boolean() { -5.0f32 } else { 5.0 }).to_radians();
     p.lifetime = 300;
     p.gravity = fall * 1.2 * 0.0025;
-    let size = scale * if rng.next_boolean() { 0.05 } else { 0.075 };
-    p.quad_size = size;
-    p.width = size;
-    p.height = size;
+    let extent = scale * if rng.next_boolean() { 0.05 } else { 0.075 };
+    p.quad_size = extent;
+    p.width = extent;
+    p.height = extent;
     p.friction = 1.0;
     p.vel.y = -f64::from(start);
     let r = rng.next_float();
@@ -106,11 +107,11 @@ pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     if let ParticleData::Color(argb) = spec.data {
         p.set_rgb(rgb_of(argb));
     }
-    Some(p)
+    p
 }
 
 /// `Firefly`.
-pub(super) fn firefly(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn firefly(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let xa = 0.5 - rng.next_double();
     let ya = if rng.next_boolean() { aux.y } else { -aux.y };
@@ -118,7 +119,7 @@ pub(super) fn firefly(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let uv = c.sprite(rng);
     let mut p = Particle::moving(kind, pos, DVec3::new(xa, ya, za), rng);
     p.look.uv = uv;
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.friction = 0.96;
     p.quad_size *= 0.75;
     p.vel *= f64::from(0.8f32);
@@ -128,5 +129,5 @@ pub(super) fn firefly(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.translucent = true;
     p.look.glow = Glow::Firefly;
     p.behavior = Behavior::Firefly;
-    Some(p)
+    p
 }

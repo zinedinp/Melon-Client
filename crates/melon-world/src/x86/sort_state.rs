@@ -21,31 +21,31 @@ impl SseWide {
 impl Wide for SseWide {
     const N: usize = 4;
     type V = [f32; 4];
-    #[inline(always)]
+    #[inline]
     fn load(self, src: &[f32]) -> Self::V {
         [src[0], src[1], src[2], src[3]]
     }
-    #[inline(always)]
+    #[inline]
     fn splat(self, v: f32) -> Self::V {
         [v; 4]
     }
-    #[inline(always)]
+    #[inline]
     fn store(self, v: Self::V, dst: &mut [f32]) {
         dst[..4].copy_from_slice(&v);
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.add_f32x4(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.sub_f32x4(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.mul_f32x4(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn any_lt(self, a: Self::V, b: Self::V) -> bool {
         self.0.movemask_f32x4(self.0.cmplt_f32x4(a, b)) != 0
     }
@@ -64,31 +64,31 @@ impl AvxWide {
 impl Wide for AvxWide {
     const N: usize = 8;
     type V = [f32; 8];
-    #[inline(always)]
+    #[inline]
     fn load(self, src: &[f32]) -> Self::V {
         std::array::from_fn(|i| src[i])
     }
-    #[inline(always)]
+    #[inline]
     fn splat(self, v: f32) -> Self::V {
         [v; 8]
     }
-    #[inline(always)]
+    #[inline]
     fn store(self, v: Self::V, dst: &mut [f32]) {
         dst[..8].copy_from_slice(&v);
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.add_f32x8(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.sub_f32x8(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, a: Self::V, b: Self::V) -> Self::V {
         self.0.mul_f32x8(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn any_lt(self, a: Self::V, b: Self::V) -> bool {
         self.0.movemask_f32x8(self.0.cmplt_f32x8(a, b)) != 0
     }

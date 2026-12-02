@@ -266,10 +266,10 @@ fn clip_blocks_where(
         if t > length {
             return None;
         }
-        if t_max.x == t {
+        if crate::same(t_max.x, t) {
             cell.x += step.x;
             t_max.x += t_delta.x;
-        } else if t_max.y == t {
+        } else if crate::same(t_max.y, t) {
             cell.y += step.y;
             t_max.y += t_delta.y;
         } else {
@@ -526,7 +526,7 @@ mod tests {
 
     /// `cargo test --lib -- --ignored pick_cost --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "timing"]
     fn pick_cost() {
         use crate::chunk::{Chunk, Section};
         use pumpkin_data::Block;

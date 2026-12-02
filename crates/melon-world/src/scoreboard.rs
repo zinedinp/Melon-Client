@@ -369,42 +369,42 @@ impl Scoreboard {
                     }
                 }
             },
-            ScoreUpdate::Team { name, action } => self.apply_team(name, action),
+            ScoreUpdate::Team { name, action } => self.apply_team(&name, action),
         }
     }
 
-    fn apply_team(&mut self, name: Box<str>, action: TeamAction) {
+    fn apply_team(&mut self, name: &str, action: TeamAction) {
         match action {
             TeamAction::Add { look, players } => {
-                if !self.teams.contains_key(&name) {
+                if !self.teams.contains_key(name) {
                     self.teams.insert(
-                        name.clone(),
+                        name.into(),
                         Team {
                             look: *look,
                             members: Vec::new(),
                         },
                     );
                 }
-                self.join(&name, players);
+                self.join(name, players);
             }
             TeamAction::Remove => {
-                if let Some(team) = self.teams.remove(&name) {
+                if let Some(team) = self.teams.remove(name) {
                     for member in team.members {
                         self.team_of.remove(&member);
                     }
                 }
             }
             TeamAction::Change(look) => {
-                if let Some(team) = self.teams.get_mut(&name) {
+                if let Some(team) = self.teams.get_mut(name) {
                     team.look = *look;
                 }
             }
-            TeamAction::Join(players) => self.join(&name, players),
+            TeamAction::Join(players) => self.join(name, players),
             TeamAction::Leave(players) => {
                 for player in players {
-                    if self.team_of.get(&player) == Some(&name) {
+                    if self.team_of.get(&player).map(|team| &**team) == Some(name) {
                         self.team_of.remove(&player);
-                        if let Some(team) = self.teams.get_mut(&name) {
+                        if let Some(team) = self.teams.get_mut(name) {
                             team.members.retain(|m| *m != player);
                         }
                     }
@@ -797,10 +797,6 @@ mod push_rule_tests {
     use super::*;
     use CollisionRule::*;
 
-    fn team(name: &str, rule: CollisionRule) -> Option<(&str, CollisionRule)> {
-        Some((name, rule))
-    }
-
     #[test]
     fn without_teams_everything_pushes() {
         assert!(team_allows_push(None, None));
@@ -808,26 +804,32 @@ mod push_rule_tests {
 
     #[test]
     fn never_stops_the_push_from_either_side() {
-        assert!(!team_allows_push(team("a", Never), None));
-        assert!(!team_allows_push(None, team("b", Never)));
+        assert!(!team_allows_push(Some(("a", Never)), None));
+        assert!(!team_allows_push(None, Some(("b", Never))));
     }
 
     #[test]
     fn push_own_team_spares_team_mates_only() {
-        assert!(!team_allows_push(team("a", PushOwnTeam), team("a", Always)));
-        assert!(team_allows_push(team("a", PushOwnTeam), team("b", Always)));
+        assert!(!team_allows_push(
+            Some(("a", PushOwnTeam)),
+            Some(("a", Always))
+        ));
+        assert!(team_allows_push(
+            Some(("a", PushOwnTeam)),
+            Some(("b", Always))
+        ));
     }
 
     #[test]
     fn push_other_teams_pushes_only_across_teams() {
         assert!(team_allows_push(
-            team("a", PushOtherTeams),
-            team("a", PushOtherTeams)
+            Some(("a", PushOtherTeams)),
+            Some(("a", PushOtherTeams))
         ));
-        assert!(!team_allows_push(team("a", PushOtherTeams), None));
+        assert!(!team_allows_push(Some(("a", PushOtherTeams)), None));
         assert!(!team_allows_push(
-            team("a", PushOtherTeams),
-            team("b", Always)
+            Some(("a", PushOtherTeams)),
+            Some(("b", Always))
         ));
     }
 }

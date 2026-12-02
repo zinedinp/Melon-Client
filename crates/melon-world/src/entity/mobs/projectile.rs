@@ -8,6 +8,7 @@ use super::rounded;
 use glam::{Mat3, Mat4, Quat, Vec3};
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::ThingFlag;
 use crate::entity::kind::EntityKind;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -498,7 +499,7 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
         EntityKind::Cushion => out.push(plain(M::Cushion, cushion_texture(a.thing.color))),
         EntityKind::WitherSkull => out.push(plain(
             M::WitherSkull,
-            if a.thing.dangerous {
+            if a.thing.flags.on(ThingFlag::Dangerous) {
                 WITHER_INVULNERABLE_TEXTURE
             } else {
                 WITHER_TEXTURE
@@ -517,7 +518,8 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
             }
         }
         EntityKind::EndCrystal => out.push(plain(M::EndCrystal, END_CRYSTAL_TEXTURE)),
-        EntityKind::Trident => out.push(plain(M::Trident, TRIDENT_TEXTURE).with_foil(a.thing.foil)),
+        EntityKind::Trident => out
+            .push(plain(M::Trident, TRIDENT_TEXTURE).with_foil(a.thing.flags.on(ThingFlag::Foil))),
         EntityKind::Arrow => out.push(plain(
             M::Arrow,
             if a.thing.arrow_color > 0 {

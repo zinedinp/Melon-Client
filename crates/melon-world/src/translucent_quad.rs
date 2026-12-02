@@ -105,19 +105,12 @@ const _: () = assert!(BLOCK_BASE + MAX_BLOCK_ID as u32 <= 0xFF);
 impl TranslucentQuad {
     /// A block face: `quad` and the offset the vertex path adds to it.
     pub fn block(quad: TerrainQuad, offset: [f32; 3]) -> Self {
-        let [a, b, c, d, e] = quad.0;
         let id = u32::from(quad.block_id().min(MAX_BLOCK_ID));
-        let [x, y, z] = offset.map(f32::to_bits);
-        Self([
-            a,
-            b,
-            c,
-            d,
-            e & 0x00FF_FFFF | (BLOCK_BASE + id) << 24,
-            x,
-            y,
-            z,
-        ])
+        let mut words = [0; 8];
+        words[..5].copy_from_slice(&quad.0);
+        words[4] = words[4] & 0x00FF_FFFF | (BLOCK_BASE + id) << 24;
+        words[5..].copy_from_slice(&offset.map(f32::to_bits));
+        Self(words)
     }
 
     /// A water face.
@@ -136,17 +129,17 @@ impl TranslucentQuad {
             | block << 20
             | sky << 24;
         let [h0, h1, h2, h3] = face.heights.map(f32::to_bits);
-        let (s, c) = face.flow.unwrap_or_default();
-        let [r, g, b] = face.color;
+        let (sin, cos) = face.flow.unwrap_or_default();
+        let [red, green, blue] = face.color;
         Self([
             h0,
             h1,
             h2,
             h3,
             header,
-            u32::from_le_bytes([r, g, b, face.block_id]),
-            s.to_bits(),
-            c.to_bits(),
+            u32::from_le_bytes([red, green, blue, face.block_id]),
+            sin.to_bits(),
+            cos.to_bits(),
         ])
     }
 
@@ -206,16 +199,16 @@ impl TranslucentQuad {
         let bottom = if header >> 18 & 1 != 0 { OFFSET } else { 0.0 };
         let flowing = header >> 19 & 1 != 0;
         let light = [(header >> 20 & 15) as u8, (header >> 24 & 15) as u8];
-        let h = [self.0[0], self.0[1], self.0[2], self.0[3]].map(f32::from_bits);
-        let (s, c) = (f32::from_bits(self.0[6]), f32::from_bits(self.0[7]));
+        let heights = [self.0[0], self.0[1], self.0[2], self.0[3]].map(f32::from_bits);
+        let (sin, cos) = (f32::from_bits(self.0[6]), f32::from_bits(self.0[7]));
         let corners: [([f32; 3], [f32; 2]); 4] = match side {
             FluidSide::Up => {
                 let uvs = if flowing {
                     [
-                        atlas_uv(sprite, 0.5 + (-c - s), 0.5 + (-c + s)),
-                        atlas_uv(sprite, 0.5 + (-c + s), 0.5 + (c + s)),
-                        atlas_uv(sprite, 0.5 + (c + s), 0.5 + (c - s)),
-                        atlas_uv(sprite, 0.5 + (c - s), 0.5 + (-c - s)),
+                        atlas_uv(sprite, 0.5 + (-cos - sin), 0.5 + (-cos + sin)),
+                        atlas_uv(sprite, 0.5 + (-cos + sin), 0.5 + (cos + sin)),
+                        atlas_uv(sprite, 0.5 + (cos + sin), 0.5 + (cos - sin)),
+                        atlas_uv(sprite, 0.5 + (cos - sin), 0.5 + (-cos - sin)),
                     ]
                 } else {
                     [
@@ -226,10 +219,10 @@ impl TranslucentQuad {
                     ]
                 };
                 [
-                    ([x, y + h[0], z], uvs[0]),
-                    ([x, y + h[1], z + 1.0], uvs[1]),
-                    ([x + 1.0, y + h[2], z + 1.0], uvs[2]),
-                    ([x + 1.0, y + h[3], z], uvs[3]),
+                    ([x, y + heights[0], z], uvs[0]),
+                    ([x, y + heights[1], z + 1.0], uvs[1]),
+                    ([x + 1.0, y + heights[2], z + 1.0], uvs[2]),
+                    ([x + 1.0, y + heights[3], z], uvs[3]),
                 ]
             }
             FluidSide::Down => [
@@ -247,19 +240,19 @@ impl TranslucentQuad {
                 };
                 [
                     (
-                        [x0, y + h[0], z0],
-                        atlas_uv(sprite, 0.0, (1.0 - h[0]) * 0.5),
+                        [x0, y + heights[0], z0],
+                        atlas_uv(sprite, 0.0, (1.0 - heights[0]) * 0.5),
                     ),
                     (
-                        [x1, y + h[1], z1],
-                        atlas_uv(sprite, 0.5, (1.0 - h[1]) * 0.5),
+                        [x1, y + heights[1], z1],
+                        atlas_uv(sprite, 0.5, (1.0 - heights[1]) * 0.5),
                     ),
                     ([x1, y + bottom, z1], atlas_uv(sprite, 0.5, 0.5)),
                     ([x0, y + bottom, z0], atlas_uv(sprite, 0.0, 0.5)),
                 ]
             }
         };
-        let [r, g, b, id] = self.0[5].to_le_bytes();
+        let [red, green, blue, id] = self.0[5].to_le_bytes();
         let order = if flipped {
             QUAD_CORNERS_FLIPPED
         } else {
@@ -267,11 +260,11 @@ impl TranslucentQuad {
         };
         order.map(|i| {
             let (pos, uv) = corners[i];
-            let mut v = Vertex::new(pos, uv, [0.0; 3]).with_light(light[0], light[1]);
-            v.color = [r, g, b, 255];
-            v.block_id = id;
-            v.face = side.direction();
-            v
+            let mut vertex = Vertex::new(pos, uv, [0.0; 3]).with_light(light[0], light[1]);
+            vertex.color = [red, green, blue, 255];
+            vertex.block_id = id;
+            vertex.face = side.direction();
+            vertex
         })
     }
 }

@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::animations::{camel as adult_anim, camel_baby as baby_anim};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -260,15 +261,13 @@ impl CamelClock {
         (self.rng % 40).wrapping_as::<i32>() + 80
     }
 
-    /// `Camel.setupAnimationStates`, given whether it sits.
+    /// `Camel.setupAnimationStates`, given its seat.
     pub(crate) fn tick(
         &mut self,
         anim: &mut [AnimationState],
         tick: i32,
-        sitting: bool,
-        sitting_down: bool,
+        seat: Seat,
         dashing: bool,
-        standing_up: bool,
     ) {
         if self.idle_timeout <= 0 {
             self.idle_timeout = self.next_timeout();
@@ -276,10 +275,10 @@ impl CamelClock {
         } else {
             self.idle_timeout -= 1;
         }
-        if sitting {
+        if matches!(seat, Seat::SittingDown | Seat::Sitting) {
             anim[STANDUP].stop();
             anim[DASH].stop();
-            if sitting_down {
+            if seat == Seat::SittingDown {
                 anim[SIT].start_if_stopped(tick);
                 anim[SIT_POSE].stop();
             } else {
@@ -290,15 +289,26 @@ impl CamelClock {
             anim[SIT].stop();
             anim[SIT_POSE].stop();
             anim[DASH].animate_when(dashing, tick);
-            anim[STANDUP].animate_when(standing_up, tick);
+            anim[STANDUP].animate_when(seat == Seat::StandingUp, tick);
         }
     }
+}
+
+/// Where a camel is between sitting and standing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seat {
+    /// Sat for less than 40 ticks.
+    SittingDown,
+    Sitting,
+    /// Up for less than 52 ticks, after sitting.
+    StandingUp,
+    Standing,
 }
 
 /// `CamelRenderer` and `CamelHuskRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     match entity.kind {
         EntityKind::Camel => out.push(LayerSpec::aged(
             baby,

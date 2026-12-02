@@ -3,6 +3,7 @@
 use pumpkin_data::dye_color::DyeColor;
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::magic_name::Magic;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::entity::quadruped;
@@ -121,7 +122,7 @@ pub(crate) fn jeb_tint(age_in_ticks: f32) -> [f32; 3] {
 /// `SheepRenderer` with its wool layers.
 pub(super) fn push_layers(entity: &ClientEntity, age_in_ticks: f32, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     let jeb = a.magic == Magic::Jeb;
     let tint = if jeb {

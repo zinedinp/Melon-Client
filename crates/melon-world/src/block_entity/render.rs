@@ -210,7 +210,7 @@ impl BlockEntities {
                     Some(Anim::Book(book)) => *book,
                     _ => Book::default(),
                 };
-                self.build_book(&book, at, partial, &sprite(BOOK, models::BOOK_TEXTURE), out);
+                Self::build_book(&book, at, partial, &sprite(BOOK, models::BOOK_TEXTURE), out);
             }
             Kind::DecoratedPot { facing } => {
                 let mut transform =
@@ -355,7 +355,6 @@ impl BlockEntities {
 
     /// `EnchantTableRenderer.submit` with `BookModel.setupAnim`.
     pub(super) fn build_book(
-        &self,
         book: &Book,
         at: Mat4,
         partial: f32,

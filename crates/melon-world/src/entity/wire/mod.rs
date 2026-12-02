@@ -175,6 +175,10 @@ fn read_attributes(r: &mut Reader<'_>) -> Result<EntityPacket> {
 }
 
 /// The entity packet `pid` is, if it is one.
+///
+/// # Errors
+///
+/// When the packet's body is malformed.
 pub fn decode(pid: i32, r: &mut Reader<'_>) -> Result<Option<EntityPacket>> {
     Ok(Some(match pid {
         p if p == cb::ADD_ENTITY.0 => EntityPacket::Add(spawn::read_add_entity(r)?),
@@ -281,6 +285,10 @@ impl EntityFlags {
 }
 
 /// `ClientboundUpdateMobEffectPacket`.
+///
+/// # Errors
+///
+/// When the packet's body is malformed.
 pub fn read_update_effect(r: &mut Reader<'_>) -> Result<(i32, i32, i32, i32, u8)> {
     let entity_id = r.var_int()?;
     let effect = r.var_int()?;
@@ -291,6 +299,10 @@ pub fn read_update_effect(r: &mut Reader<'_>) -> Result<(i32, i32, i32, i32, u8)
 }
 
 /// `ClientboundRemoveMobEffectPacket`.
+///
+/// # Errors
+///
+/// When the packet's body is malformed.
 pub fn read_remove_effect(r: &mut Reader<'_>) -> Result<(i32, i32)> {
     Ok((r.var_int()?, r.var_int()?))
 }

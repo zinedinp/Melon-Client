@@ -1,5 +1,7 @@
 use super::*;
+use crate::entity::boat_sim::BoatKey;
 use crate::entity::wire::DataValue;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 fn add(id: i32, kind: &EntityType, pos: [f64; 3]) -> EntityPacket {
@@ -715,8 +717,7 @@ fn a_steered_boat_is_moved_by_the_client_and_not_by_the_server() {
         99,
     );
     let ahead = DriveInput::Boat(boat_sim::BoatInput {
-        up: true,
-        ..Default::default()
+        keys: Bits::of(&[BoatKey::Up]),
     });
     for _ in 0..30 {
         entities.tick(true);

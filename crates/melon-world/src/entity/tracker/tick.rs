@@ -5,6 +5,8 @@ use super::{
     SwimTurn, armadillo, breeze, camel, copper_golem, creaking, fox, golem, mobs, rot_lerp,
     sniffer, tick_head_turn, warden, wrap_degrees,
 };
+use crate::entity::appearance::AppearanceFlag;
+use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
 
 impl ClientEntity {
@@ -77,13 +79,18 @@ impl ClientEntity {
         match self.kind {
             EntityKind::Cat => {
                 self.feline.0 = self.feline.1;
-                self.feline
-                    .1
-                    .step(self.appearance.lying, self.appearance.relaxed);
+                self.feline.1.step(
+                    self.appearance.flags.on(AppearanceFlag::Lying),
+                    self.appearance.flags.on(AppearanceFlag::Relaxed),
+                );
             }
             EntityKind::Wolf | EntityKind::Fox => {
                 self.interest.0 = self.interest.1;
-                let target = if self.appearance.interested { 1.0 } else { 0.0 };
+                let target = if self.appearance.flags.on(AppearanceFlag::Interested) {
+                    1.0
+                } else {
+                    0.0
+                };
                 self.interest.1 += (target - self.interest.1) * 0.4;
                 if self.kind == EntityKind::Fox {
                     self.fox_crouch.0 = self.fox_crouch.1;
@@ -96,7 +103,7 @@ impl ClientEntity {
             }
             EntityKind::PolarBear => {
                 self.polar_stand.0 = self.polar_stand.1;
-                let step = if self.appearance.polar_standing {
+                let step = if self.appearance.flags.on(AppearanceFlag::PolarStanding) {
                     1.0
                 } else {
                     -1.0
@@ -127,15 +134,19 @@ impl ClientEntity {
                     self.camel_pose_age = 0;
                 }
                 let age = self.camel_pose_age;
-                let sitting_down = sitting && age < 40;
-                let standing_up = !sitting && self.appearance.camel_pose_tick != 0 && age < 52;
+                let seat = match (sitting, age) {
+                    (true, ..40) => mobs::camel::Seat::SittingDown,
+                    (true, _) => mobs::camel::Seat::Sitting,
+                    (false, ..52) if self.appearance.camel_pose_tick != 0 => {
+                        mobs::camel::Seat::StandingUp
+                    }
+                    (false, _) => mobs::camel::Seat::Standing,
+                };
                 self.camel.tick(
                     &mut self.anim,
                     self.age.wrapping_as::<i32>(),
-                    sitting,
-                    sitting_down,
-                    self.appearance.camel_dashing,
-                    standing_up,
+                    seat,
+                    self.appearance.flags.on(AppearanceFlag::CamelDashing),
                 );
             }
             EntityKind::Boat | EntityKind::Minecart => {
@@ -180,7 +191,7 @@ impl ClientEntity {
                 let beat = self
                     .warden
                     .tick(self.age.wrapping_as::<i32>(), self.appearance.warden_anger);
-                if beat && !self.appearance.silent {
+                if beat && !self.appearance.flags.on(AppearanceFlag::Silent) {
                     self.sounds.push("entity.warden.heartbeat");
                 }
             }
@@ -220,7 +231,7 @@ impl ClientEntity {
             }
             EntityKind::Bat => {
                 let tick = self.age.wrapping_as::<i32>();
-                let resting = self.appearance.resting;
+                let resting = self.appearance.flags.on(AppearanceFlag::Resting);
                 self.anim[mobs::bat::REST].animate_when(resting, tick);
                 self.anim[mobs::bat::FLY].animate_when(!resting, tick);
             }
@@ -308,8 +319,10 @@ impl ClientEntity {
         }
         match self.kind {
             EntityKind::Guardian | EntityKind::ElderGuardian => {
-                self.guardian
-                    .tick(self.in_water, self.appearance.guardian_moving);
+                self.guardian.tick(
+                    self.in_water,
+                    self.appearance.flags.on(AppearanceFlag::GuardianMoving),
+                );
             }
             EntityKind::Axolotl => self.tick_axolotl(),
             _ => {}
@@ -371,7 +384,7 @@ impl ClientEntity {
     /// `Creeper.tick`'s fuse.
     pub(super) fn tick_swell(&mut self) {
         self.prev_swell = self.swell;
-        let dir = if self.appearance.ignited {
+        let dir = if self.appearance.flags.on(AppearanceFlag::Ignited) {
             1
         } else {
             self.appearance.swell_dir
@@ -382,12 +395,16 @@ impl ClientEntity {
     /// `Axolotl.tickAdultAnimations` and `tickBabyAnimations`.
     pub(super) fn tick_axolotl(&mut self) {
         use mobs::axolotl as ax;
-        let (dead, wet, ground) = (self.appearance.playing_dead, self.in_water, self.on_ground);
+        let (dead, wet, ground) = (
+            self.appearance.flags.on(AppearanceFlag::PlayingDead),
+            self.in_water,
+            self.on_ground,
+        );
         let moving = self.walk.speed(1.0) > 1.0e-5
-            || self.pitch != self.prev_pitch
-            || self.yaw != self.prev_yaw;
+            || !crate::same(self.pitch, self.prev_pitch)
+            || !crate::same(self.yaw, self.prev_yaw);
         self.axolotl.moving.tick(moving);
-        if self.appearance.baby {
+        if self.appearance.flags.on(AppearanceFlag::Baby) {
             let tick = self.age.wrapping_as::<i32>();
             let target = if dead {
                 ax::PLAY_DEAD
@@ -428,12 +445,12 @@ impl ClientEntity {
     pub(super) fn tick_squish(&mut self) {
         self.prev_squish = self.squish;
         self.squish += (self.target_squish - self.squish) * 0.5;
-        if self.on_ground && !self.was_on_ground {
+        if self.on_ground && !self.marks.on(EntityMark::WasOnGround) {
             self.target_squish = -0.5;
-        } else if !self.on_ground && self.was_on_ground {
+        } else if !self.on_ground && self.marks.on(EntityMark::WasOnGround) {
             self.target_squish = 1.0;
         }
-        self.was_on_ground = self.on_ground;
+        self.marks.set(EntityMark::WasOnGround, self.on_ground);
         self.target_squish *= 0.6;
     }
 
@@ -451,7 +468,7 @@ impl ClientEntity {
 
     /// Works out what the custom name makes renderers do, with the text `text_of` gives.
     pub(crate) fn resolve_name(&mut self, text_of: &impl Fn(&Component) -> String) {
-        if !std::mem::take(&mut self.name_pending) {
+        if !self.marks.take(EntityMark::NamePending) {
             return;
         }
         self.appearance.magic = self
@@ -490,7 +507,11 @@ impl ClientEntity {
     /// `updateWalkAnimation`, with the overrides of the mobs that walk
     /// their own way.
     fn update_walk_animation(&mut self, distance: f32) {
-        let scale = if self.appearance.baby { 3.0 } else { 1.0 };
+        let scale = if self.appearance.flags.on(AppearanceFlag::Baby) {
+            3.0
+        } else {
+            1.0
+        };
         match self.kind {
             // `Creaking`: quick to swing, no baby.
             EntityKind::Creaking => self.walk.update((distance * 25.0).min(3.0), 0.4, 1.0),
@@ -513,7 +534,9 @@ impl ClientEntity {
                 };
                 self.walk.update(target, 0.4, scale);
             }
-            _ => self.walk.tick(distance, self.appearance.baby),
+            _ => self
+                .walk
+                .tick(distance, self.appearance.flags.on(AppearanceFlag::Baby)),
         }
     }
 
@@ -521,7 +544,8 @@ impl ClientEntity {
     pub(crate) fn squid_pose(&self, partial: f32) -> (f32, mobs::squid::Tilt) {
         (
             self.squid.tentacle_angle(partial),
-            self.squid.tilt(partial, self.appearance.baby),
+            self.squid
+                .tilt(partial, self.appearance.flags.on(AppearanceFlag::Baby)),
         )
     }
 

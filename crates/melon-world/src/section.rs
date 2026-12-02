@@ -231,6 +231,10 @@ impl Section {
     }
 
     /// The 16 blocks along x of row `row` (`y*16 + z`).
+    ///
+    /// # Panics
+    ///
+    /// When `row` is past the section's 256 rows.
     #[inline]
     #[must_use]
     pub fn row(&self, row: usize) -> [u16; 16] {

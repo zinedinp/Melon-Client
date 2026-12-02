@@ -91,6 +91,7 @@ use super::player::Arm;
 use super::quadruped::{self, QuadrupedParts};
 use super::tracker::{ClientEntity, Equipment};
 use crate::entity::wire::EquipmentSlot;
+use melon_core::bits::Bits;
 
 /// Every baked mob model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -918,19 +919,17 @@ impl ModelId {
 
 const fn armor_index(style: ArmorStyle, slot: ArmorSlot) -> usize {
     let base = match style {
-        ArmorStyle::Humanoid => 0,
+        ArmorStyle::Humanoid | ArmorStyle::ArmorStand => 0,
         ArmorStyle::ZombieVillager => 4,
         ArmorStyle::Piglin => 8,
-        ArmorStyle::ArmorStand => 0,
     };
     base + slot as usize
 }
 
 const fn baby_armor_index(style: ArmorStyle, slot: ArmorSlot) -> usize {
     let base = match style {
-        ArmorStyle::Humanoid | ArmorStyle::ZombieVillager => 0,
+        ArmorStyle::Humanoid | ArmorStyle::ZombieVillager | ArmorStyle::ArmorStand => 0,
         ArmorStyle::Piglin => 4,
-        ArmorStyle::ArmorStand => 0,
     };
     base + slot as usize
 }
@@ -1011,8 +1010,10 @@ impl Rig {
             | M::Cow
             | M::CowCold
             | M::CowWarm
-            | M::CowBaby => Self::Quadruped(QuadrupedParts::find(model)),
-            M::Sheep | M::SheepBaby | M::SheepFur => Self::Quadruped(QuadrupedParts::find(model)),
+            | M::CowBaby
+            | M::Sheep
+            | M::SheepBaby
+            | M::SheepFur => Self::Quadruped(QuadrupedParts::find(model)),
             M::Chicken | M::ChickenCold | M::ChickenBaby => {
                 Self::Chicken(chicken::ChickenParts::find(model))
             }
@@ -1080,14 +1081,12 @@ impl Rig {
     fn of_tail(id: ModelId, model: &Model) -> Self {
         use ModelId as M;
         match id {
-            M::Bee => Self::Bee(bee::BeeParts::find(model)),
-            M::BeeBaby => Self::Bee(bee::BeeParts::find(model)),
+            M::Bee | M::BeeBaby => Self::Bee(bee::BeeParts::find(model)),
             M::Goat | M::GoatBaby => Self::Goat(goat::GoatParts::find(model)),
             M::Llama | M::LlamaBaby | M::LlamaDecor | M::LlamaBabyDecor => {
                 Self::Llama(llama::LlamaParts::find(model))
             }
-            M::Panda => Self::Panda(panda::PandaParts::find(model)),
-            M::PandaBaby => Self::Panda(panda::PandaParts::find(model)),
+            M::Panda | M::PandaBaby => Self::Panda(panda::PandaParts::find(model)),
             M::Parrot => Self::Parrot(parrot::ParrotParts::find(model)),
             M::Hoglin | M::HoglinBaby => Self::Hoglin(hoglin::HoglinParts::find(model)),
             M::Phantom => Self::Phantom(phantom::PhantomParts::find(model)),
@@ -1115,7 +1114,14 @@ impl Rig {
             | M::Minecart
             | M::BoatWaterPatch
             | M::Breeze
-            | M::BreezeWind => Self::Static,
+            | M::BreezeWind
+            | M::SulfurCubeOuter
+            | M::SulfurCubeInner
+            | M::SulfurCubeSmallOuter
+            | M::SulfurCubeSmallInner
+            | M::LlamaSpit
+            | M::Trident
+            | M::Cushion => Self::Static,
             M::Boat | M::ChestBoat | M::Raft | M::ChestRaft => {
                 Self::Boat(vehicle::BoatParts::find(model))
             }
@@ -1128,13 +1134,6 @@ impl Rig {
             M::EvokerFangs => Self::Thing(projectile::ThingParts::fangs(model)),
             M::EndCrystal => Self::Thing(projectile::ThingParts::crystal(model)),
             M::Arrow => Self::Thing(projectile::ThingParts::Arrow),
-            M::SulfurCubeOuter
-            | M::SulfurCubeInner
-            | M::SulfurCubeSmallOuter
-            | M::SulfurCubeSmallInner
-            | M::LlamaSpit
-            | M::Trident
-            | M::Cushion => Self::Static,
             M::Villager | M::VillagerNoHat | M::VillagerBaby | M::VillagerBabyNoHat | M::Witch => {
                 Self::Villager(villager::VillagerParts::find(model))
             }
@@ -1155,10 +1154,8 @@ impl Rig {
             M::ZombieVillager
             | M::ZombieVillagerNoHat
             | M::ZombieVillagerBaby
-            | M::ZombieVillagerBabyNoHat => Self::Humanoid(HumanoidParts::find(model)),
-            M::Piglin => Self::Piglin(piglin::PiglinParts::find(model, false)),
-            M::PiglinBaby => Self::Piglin(piglin::PiglinParts::find(model, true)),
-            M::Zombie
+            | M::ZombieVillagerBabyNoHat
+            | M::Zombie
             | M::ZombieBaby
             | M::Drowned
             | M::DrownedOuter
@@ -1168,6 +1165,8 @@ impl Rig {
             | M::StrayClothes
             | M::Armor(..)
             | M::BabyArmor(..) => Self::Humanoid(HumanoidParts::find(model)),
+            M::Piglin => Self::Piglin(piglin::PiglinParts::find(model, false)),
+            M::PiglinBaby => Self::Piglin(piglin::PiglinParts::find(model, true)),
             _ => unreachable!("the first half has it"),
         }
     }
@@ -1189,13 +1188,32 @@ pub struct MobModel {
 /// How many animation clocks an entity has: the most any mob runs at once.
 pub(crate) const ANIMATION_SLOTS: usize = 6;
 
+melon_core::bits! {
+    /// [`PoseInput`]'s on/off fields.
+    pub enum PoseFlag {
+        /// A skeleton's chop when aggressive without a bow.
+        SkeletonMelee,
+        /// Whether a fish or dolphin is in the water, and moving sideways.
+        InWater,
+        Moving,
+        BatResting,
+        ArmadilloHiding,
+        FrogCroak,
+        Sheared,
+        LlamaChest,
+        SnifferSearching,
+        CreakingMove,
+        CopperHolding,
+    }
+}
+
 /// What a pose reads.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PoseInput {
     pub living: LivingRenderState,
     pub humanoid: HumanoidRenderState,
-    /// A skeleton's chop when aggressive without a bow.
-    pub skeleton_melee: bool,
+    /// The [`PoseFlag`]s that are on.
+    pub flags: Bits<PoseFlag>,
     /// `ChickenRenderState.flap` and `flapSpeed`.
     pub flap: (f32, f32),
     /// `SlimeRenderState.squish`.
@@ -1210,27 +1228,19 @@ pub struct PoseInput {
     pub happy_ghast: ghast::HappyGhastPose,
     /// `SquidRenderState.tentacleAngle`.
     pub squid_angle: f32,
-    /// Whether a fish or dolphin is in the water, and moving sideways.
-    pub in_water: bool,
-    pub moving: bool,
     pub turtle: turtle::TurtlePose,
     pub guardian: guardian::GuardianPose,
     /// An adult axolotl's blend factors.
     pub axolotl: axolotl::Factors,
     /// The keyframe animation clocks, by slot (`AnimationState`s of the entity).
     pub anim: [AnimationState; ANIMATION_SLOTS],
-    pub bat_resting: bool,
     pub enderman: enderman::EndermanPose,
     /// A boat's paddles.
     pub rowing: vehicle::Rowing,
     pub fox: fox::FoxPose,
     pub polar_stand: f32,
-    pub armadillo_hiding: bool,
     pub camel_jump: f32,
-    pub frog_croak: bool,
-    pub sheared: bool,
     pub goat: goat::GoatPose,
-    pub llama_chest: bool,
     pub panda: panda::PandaPose,
     pub parrot: parrot::ParrotPose,
     pub parrot_flap: f32,
@@ -1244,15 +1254,25 @@ pub struct PoseInput {
     pub allay: allay::AllayPose,
     pub dragon: dragon::DragonPose,
     pub phantom_flap: f32,
-    pub sniffer_searching: bool,
     pub warden_tendril: f32,
-    pub creaking_move: bool,
-    pub copper_holding: bool,
     pub armor_stand: armor_stand::StandPoseInput,
     pub thing: projectile::ThingPose,
 }
 
+impl PoseInput {
+    /// Whether `flag` is on.
+    #[must_use]
+    pub fn on(&self, flag: PoseFlag) -> bool {
+        self.flags.on(flag)
+    }
+}
+
 impl MobModel {
+    /// The model `id` names, baked with its animations.
+    ///
+    /// # Panics
+    ///
+    /// When an animation of `id` names a part its model lacks.
     #[must_use]
     pub fn new(id: ModelId) -> Self {
         let model = Model::bake(&id.layer());
@@ -1339,9 +1359,11 @@ impl MobModel {
             Rig::Spider(parts) => spider::setup_anim(parts, pose, &input.living),
             Rig::Segmented(parts) => segmented::setup_anim(parts, pose, &input.living),
             Rig::Rabbit(parts) => {
-                rabbit::setup_anim(parts, pose, &input.living, &input.anim[rabbit::IDLE]);
+                rabbit::setup_anim(*parts, pose, &input.living, input.anim[rabbit::IDLE]);
             }
-            Rig::Bat(parts) => bat::setup_anim(parts, pose, &input.living, input.bat_resting),
+            Rig::Bat(parts) => {
+                bat::setup_anim(*parts, pose, &input.living, input.on(PoseFlag::BatResting));
+            }
             Rig::Enderman(parts) => {
                 humanoid::setup_anim(parts, pose, &input.humanoid);
                 enderman::setup_anim(parts, pose, input.enderman);
@@ -1355,10 +1377,15 @@ impl MobModel {
             }
             Rig::Squid(parts) => squid::setup_anim(parts, pose, input.squid_angle),
             Rig::Fish(rig) => {
-                fish::setup_anim(rig, pose, input.living.age_in_ticks, input.in_water);
+                fish::setup_anim(
+                    rig,
+                    pose,
+                    input.living.age_in_ticks,
+                    input.on(PoseFlag::InWater),
+                );
             }
             Rig::Dolphin(parts) => {
-                dolphin::setup_anim(parts, pose, &input.living, input.moving);
+                dolphin::setup_anim(parts, pose, &input.living, input.on(PoseFlag::Moving));
             }
             Rig::Turtle(parts) => turtle::setup_anim(parts, pose, &input.living, input.turtle),
             Rig::Guardian(parts) => {
@@ -1366,7 +1393,7 @@ impl MobModel {
             }
             Rig::Nautilus(parts) => {
                 if let Some((swim, _)) = &self.walk {
-                    nautilus::setup_anim(parts, swim, pose, &input.living);
+                    nautilus::setup_anim(*parts, swim, pose, &input.living);
                 }
             }
             Rig::Axolotl(parts) => {
@@ -1384,11 +1411,11 @@ impl MobModel {
             Rig::Frog(parts) => {
                 if let (Some((walk, _)), Some(swim)) = (&self.walk, &self.extra_walk) {
                     frog::setup_anim(
-                        parts,
+                        *parts,
                         pose,
                         &input.living,
-                        input.in_water,
-                        input.frog_croak,
+                        input.on(PoseFlag::InWater),
+                        input.on(PoseFlag::FrogCroak),
                         walk,
                         swim,
                     );
@@ -1401,7 +1428,13 @@ impl MobModel {
             }
             Rig::Armadillo(parts) => {
                 if let Some((walk, _)) = &self.walk {
-                    armadillo::setup_anim(parts, walk, pose, &input.living, input.armadillo_hiding);
+                    armadillo::setup_anim(
+                        parts,
+                        walk,
+                        pose,
+                        &input.living,
+                        input.on(PoseFlag::ArmadilloHiding),
+                    );
                 }
             }
             Rig::PolarBear(parts) => {
@@ -1409,8 +1442,15 @@ impl MobModel {
             }
             Rig::Bee(parts) => bee::setup_anim(parts, pose, &input.living, input.bee),
             Rig::Goat(parts) => goat::setup_anim(parts, pose, &input.living, input.goat),
+            _ => self.setup_rig_middle(pose, input),
+        }
+    }
+
+    /// [`Self::setup_rig`] from the llama to the shulker.
+    fn setup_rig_middle(&self, pose: &mut ModelPose, input: &PoseInput) {
+        match &self.rig {
             Rig::Llama(parts) => {
-                llama::setup_anim(parts, pose, &input.living, input.llama_chest);
+                llama::setup_anim(parts, pose, &input.living, input.on(PoseFlag::LlamaChest));
             }
             Rig::Panda(parts) => panda::setup_anim(parts, pose, &input.living, input.panda),
             Rig::Parrot(parts) => {
@@ -1420,13 +1460,6 @@ impl MobModel {
             Rig::Phantom(parts) => phantom::setup_anim(parts, pose, input.phantom_flap),
             Rig::Vex(parts) => vex::setup_anim(parts, pose, &input.living, input.vex),
             Rig::Allay(parts) => allay::setup_anim(parts, pose, &input.living, input.allay),
-            _ => self.setup_rig_tail(pose, input),
-        }
-    }
-
-    /// [`Self::setup_rig`] from the strider on.
-    fn setup_rig_tail(&self, pose: &mut ModelPose, input: &PoseInput) {
-        match &self.rig {
             Rig::Strider(parts) => {
                 strider::setup_anim(parts, pose, &input.living, input.strider);
             }
@@ -1438,13 +1471,20 @@ impl MobModel {
             Rig::Shulker(parts) => {
                 shulker::setup_anim(parts, pose, &input.living, input.shulker);
             }
+            _ => self.setup_rig_tail(pose, input),
+        }
+    }
+
+    /// [`Self::setup_rig`] from the sniffer on.
+    fn setup_rig_tail(&self, pose: &mut ModelPose, input: &PoseInput) {
+        match &self.rig {
             Rig::Sniffer(parts) => {
                 if let (Some((walk, _)), Some(search)) = (&self.walk, &self.extra_walk) {
                     sniffer::setup_anim(
-                        parts,
+                        *parts,
                         pose,
                         &input.living,
-                        input.sniffer_searching,
+                        input.on(PoseFlag::SnifferSearching),
                         walk,
                         search,
                         None,
@@ -1456,7 +1496,13 @@ impl MobModel {
             }
             Rig::Creaking(parts) => {
                 if let Some((walk, _)) = &self.walk {
-                    creaking::setup_anim(parts, walk, pose, &input.living, input.creaking_move);
+                    creaking::setup_anim(
+                        *parts,
+                        walk,
+                        pose,
+                        &input.living,
+                        input.on(PoseFlag::CreakingMove),
+                    );
                 }
             }
             Rig::CopperGolem(parts) => {
@@ -1467,20 +1513,20 @@ impl MobModel {
                         walk_item,
                         pose,
                         &input.living,
-                        input.copper_holding,
+                        input.on(PoseFlag::CopperHolding),
                     );
                 }
             }
             Rig::Bogged(parts) => {
                 humanoid::setup_anim(&parts.humanoid, pose, &input.humanoid);
-                if input.skeleton_melee {
+                if input.on(PoseFlag::SkeletonMelee) {
                     let swing = input.humanoid.swing.map_or(0.0, |s| s.animation);
                     skeleton::melee(&parts.humanoid, pose, swing, input.living.age_in_ticks);
                 }
-                parts.hide_mushrooms(pose, input.sheared);
+                parts.hide_mushrooms(pose, input.on(PoseFlag::Sheared));
             }
             Rig::HappyGhastHarness(parts) => {
-                ghast::harness_setup_anim(parts, pose, input.happy_ghast);
+                ghast::harness_setup_anim(*parts, pose, input.happy_ghast);
             }
             Rig::Static => {
                 if let Some((walk, axolotl::WALK)) = &self.walk
@@ -1515,7 +1561,7 @@ impl MobModel {
             }
             Rig::Humanoid(parts) => {
                 humanoid::setup_anim(parts, pose, &input.humanoid);
-                if input.skeleton_melee {
+                if input.on(PoseFlag::SkeletonMelee) {
                     let swing = input.humanoid.swing.map_or(0.0, |s| s.animation);
                     skeleton::melee(parts, pose, swing, input.living.age_in_ticks);
                 }
@@ -1541,6 +1587,7 @@ impl MobModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entity::appearance::{AppearanceFlag, ThingFlag};
     use crate::entity::living;
     use crate::entity::magic_name::Magic;
     use pumpkin_data::entity::EntityType;
@@ -1590,7 +1637,7 @@ mod tests {
     fn shadows_follow_each_renderers_radius() {
         let radius = |ty: &EntityType, baby: bool| {
             let mut entity = spawned(ty);
-            entity.appearance.baby = baby;
+            entity.appearance.flags.set(AppearanceFlag::Baby, baby);
             shadow_radius(&entity)
         };
         let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
@@ -1605,7 +1652,7 @@ mod tests {
         assert!(close(radius(&EntityType::GIANT, false), 3.0));
         let mut cube = spawned(&EntityType::SULFUR_CUBE);
         cube.appearance.size = 2;
-        cube.appearance.baby = true;
+        cube.appearance.flags.set(AppearanceFlag::Baby, true);
         assert!(close(shadow_radius(&cube), 0.5));
         assert!(close(shadow_strength(&spawned(&EntityType::ITEM)), 0.75));
     }
@@ -1614,14 +1661,14 @@ mod tests {
     fn the_new_things_have_their_layers() {
         let mut skull = spawned(&EntityType::WITHER_SKULL);
         assert_eq!(body(&skull)[0].texture, projectile::WITHER_TEXTURE);
-        skull.appearance.thing.dangerous = true;
+        skull.appearance.thing.flags.set(ThingFlag::Dangerous, true);
         assert_eq!(
             body(&skull)[0].texture,
             projectile::WITHER_INVULNERABLE_TEXTURE
         );
         let bullet = body(&spawned(&EntityType::SHULKER_BULLET));
         assert_eq!(bullet.len(), 2);
-        assert!(bullet[1].translucent && bullet[1].alpha < 0.2);
+        assert!(bullet[1].flags.on(LayerFlag::Translucent) && bullet[1].alpha < 0.2);
         let cube = body(&spawned(&EntityType::SULFUR_CUBE));
         assert_eq!(cube.len(), 2, "core then shell");
         assert_eq!(cube[0].model, ModelId::SulfurCubeInner);
@@ -1655,7 +1702,7 @@ mod tests {
         assert!(body(&rabbit)[0].texture.ends_with("brown"));
         rabbit.appearance.magic = Magic::Toast;
         assert!(body(&rabbit)[0].texture.ends_with("rabbit_toast"));
-        rabbit.appearance.baby = true;
+        rabbit.appearance.flags.set(AppearanceFlag::Baby, true);
         assert!(body(&rabbit)[0].texture.ends_with("rabbit_toast_baby"));
     }
 
@@ -1781,7 +1828,7 @@ mod tests {
             ["minecraft:entity/equipment/llama_body/white"]
         );
         // A young llama shows no carpet.
-        llama.appearance.baby = true;
+        llama.appearance.flags.set(AppearanceFlag::Baby, true);
         assert_eq!(decor(&llama), [] as [std::string::String; 0]);
     }
 
@@ -1789,17 +1836,17 @@ mod tests {
     fn a_charged_creeper_and_a_powered_wither_wear_a_swirl() {
         let mut creeper = spawned(&EntityType::CREEPER);
         assert_eq!(body(&creeper).len(), 1);
-        creeper.appearance.powered = true;
+        creeper.appearance.flags.set(AppearanceFlag::Powered, true);
         let swirl = &body(&creeper)[1];
         assert_eq!(swirl.model, ModelId::CreeperArmor);
-        assert!(swirl.additive && swirl.scroll.is_some());
+        assert!(swirl.flags.on(LayerFlag::Additive) && swirl.scroll.is_some());
         assert_eq!(swirl.overlay, Some(0.0));
 
         let mut wither = spawned(&EntityType::WITHER);
         wither.max_health = 300.0;
         wither.appearance.health = 100.0;
         let armor = &body(&wither)[1];
-        assert!(armor.additive);
+        assert!(armor.flags.on(LayerFlag::Additive));
         // `cos(0) * 3 % 1`: the swirl starts slid by nothing.
         assert_eq!(armor.scroll, Some([0.0, 0.0]));
     }
@@ -1809,8 +1856,14 @@ mod tests {
         let breeze = spawned(&EntityType::BREEZE);
         let layers = body(&breeze);
         assert_eq!(layers[1].model, ModelId::BreezeWind);
-        assert!(layers[1].scroll.is_some() && !layers[1].additive && layers[1].translucent);
-        assert!(layers[2].full_bright && layers[2].translucent);
+        assert!(
+            layers[1].scroll.is_some()
+                && !layers[1].flags.on(LayerFlag::Additive)
+                && layers[1].flags.on(LayerFlag::Translucent)
+        );
+        assert!(
+            layers[2].flags.on(LayerFlag::FullBright) && layers[2].flags.on(LayerFlag::Translucent)
+        );
     }
 
     #[test]
@@ -1841,7 +1894,7 @@ mod tests {
     #[test]
     fn a_camel_husk_has_no_young_form() {
         let mut husk = spawned(&EntityType::CAMEL_HUSK);
-        husk.appearance.baby = true;
+        husk.appearance.flags.set(AppearanceFlag::Baby, true);
         let layers = body(&husk);
         assert_eq!(layers[0].model, ModelId::Camel);
         assert_eq!(layers[0].texture, "minecraft:entity/camel/camel_husk");
@@ -1858,7 +1911,7 @@ mod tests {
                     age_in_ticks: age,
                     ..Default::default()
                 },
-                bat_resting: slot == bat::REST,
+                flags: Bits::NONE.with(PoseFlag::BatResting, slot == bat::REST),
                 ..Default::default()
             };
             input.anim[slot].start(0);
@@ -1932,7 +1985,7 @@ mod tests {
         );
         pig.appearance.variant = 0;
         assert_eq!(body(&pig)[0].model, ModelId::PigCold);
-        pig.appearance.baby = true;
+        pig.appearance.flags.set(AppearanceFlag::Baby, true);
         assert_eq!(
             body(&pig),
             [LayerSpec::plain(
@@ -1946,9 +1999,13 @@ mod tests {
     fn effect_layers_glow_blend_and_tint() {
         let spider = body(&spawned(&EntityType::SPIDER));
         assert_eq!(spider.len(), 2);
-        assert!(!spider[0].full_bright && spider[1].full_bright);
+        assert!(
+            !spider[0].flags.on(LayerFlag::FullBright) && spider[1].flags.on(LayerFlag::FullBright)
+        );
         let slime = body(&spawned(&EntityType::SLIME));
-        assert!(!slime[0].translucent && slime[1].translucent);
+        assert!(
+            !slime[0].flags.on(LayerFlag::Translucent) && slime[1].flags.on(LayerFlag::Translucent)
+        );
         let mut wolf = spawned(&EntityType::WOLF);
         assert_eq!(body(&wolf).len(), 1);
         wolf.appearance.tamable_flags = 4;
@@ -2015,7 +2072,11 @@ mod tests {
             EquipmentSlot::Head,
             ItemStack::new(1, &Item::LEATHER_HELMET),
         );
-        assert!(body(&zombie).iter().any(|layer| layer.copy_humanoid));
+        assert!(
+            body(&zombie)
+                .iter()
+                .any(|layer| layer.flags.on(LayerFlag::CopyHumanoid))
+        );
     }
 
     #[test]
@@ -2031,7 +2092,10 @@ mod tests {
             [&empty, &leather, &empty, &empty],
             &mut layers,
         );
-        let foil: Vec<bool> = layers.iter().map(|layer| layer.foil).collect();
+        let foil: Vec<bool> = layers
+            .iter()
+            .map(|layer| layer.flags.on(LayerFlag::Foil))
+            .collect();
         assert_eq!(foil, [true, false], "the dyed leather, not its overlay");
     }
 

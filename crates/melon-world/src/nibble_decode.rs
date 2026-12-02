@@ -49,7 +49,7 @@ fn unpack_scalar(packed: &[u8; LIGHT_NIBBLES], out: &mut [u8; BLOCKS_PER_SECTION
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little")
 ))]
-#[inline(always)]
+#[inline]
 pub(super) fn unpack_with<B: Bytes>(
     b: B,
     packed: &[u8; LIGHT_NIBBLES],

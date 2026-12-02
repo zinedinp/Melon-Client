@@ -97,7 +97,7 @@ pub fn sample_lit(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
 #[must_use]
 pub fn block_gain(block: u8, sky: u8, params: &LightmapParams) -> f32 {
     let gain = params.block_gain;
-    if gain == 1.0 {
+    if crate::same(gain, 1.0) {
         return 1.0;
     }
     let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];

@@ -43,8 +43,9 @@ pub(super) fn bake_tint(
         ("birch_leaves", _) => (rgb(0x0080_A755), TintKind::None),
         ("lily_pad", _) => (rgb(0x0020_8030), TintKind::None),
         ("redstone_wire", _) => (rgb(0x00FF_0000), TintKind::None),
-        ("attached_melon_stem" | "attached_pumpkin_stem", _) => (rgb(0x00E0_C71C), TintKind::None),
-        ("melon_stem" | "pumpkin_stem", _) => (rgb(0x00E0_C71C), TintKind::None),
+        ("attached_melon_stem" | "attached_pumpkin_stem" | "melon_stem" | "pumpkin_stem", _) => {
+            (rgb(0x00E0_C71C), TintKind::None)
+        }
         _ => ([1.0; 3], TintKind::None),
     }
 }

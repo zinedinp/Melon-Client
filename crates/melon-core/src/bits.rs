@@ -7,12 +7,12 @@ pub trait Bit: Copy + std::fmt::Debug + 'static {
     /// Every bit, in order.
     const ALL: &'static [Self];
     /// Its mask in the set.
-    fn mask(self) -> u32;
+    fn mask(self) -> u64;
 }
 
 /// Which bits of `T` are on.
 pub struct Bits<T: Bit> {
-    bits: u32,
+    bits: u64,
     kind: PhantomData<T>,
 }
 
@@ -48,6 +48,13 @@ impl<T: Bit> Bits<T> {
     pub fn with(mut self, bit: T, on: bool) -> Self {
         self.set(bit, on);
         self
+    }
+
+    /// Whether `bit` was on, turning it off.
+    pub fn take(&mut self, bit: T) -> bool {
+        let was = self.on(bit);
+        self.set(bit, false);
+        was
     }
 
     pub fn flip(&mut self, bit: T) {
@@ -92,7 +99,7 @@ impl<T: Bit> std::fmt::Debug for Bits<T> {
     }
 }
 
-/// An enum of [`Bit`]s, one per variant (at most 32).
+/// An enum of [`Bit`]s, one per variant (at most 64).
 #[macro_export]
 macro_rules! bits {
     (
@@ -110,8 +117,8 @@ macro_rules! bits {
         impl $crate::bits::Bit for $name {
             const ALL: &'static [Self] = &[$(Self::$variant),*];
 
-            fn mask(self) -> u32 {
-                const { assert!(Self::ALL.len() <= 32) };
+            fn mask(self) -> u64 {
+                const { assert!(Self::ALL.len() <= 64) };
                 1 << (self as u32)
             }
         }

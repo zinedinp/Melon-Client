@@ -563,9 +563,10 @@ fn dripstone(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &
     if roll > 0.12 {
         return;
     }
-    let Some(fluid) = fluid_above_stalactite(world, pos) else {
+    let Some(root) = stalactite_root(world, pos) else {
         return;
     };
+    let fluid = fluid_above(world, pos, root);
     if fluid.is_some() || roll < 0.02 {
         out.push(drip_of(state, pos, fluid));
     }
@@ -576,8 +577,8 @@ pub(crate) fn dripstone_drip(world: &World, state: u16, pos: IVec3) -> Option<Sp
     if block_name(state) != "pointed_dripstone" || !hangs(state) {
         return None;
     }
-    let fluid = fluid_above_stalactite(world, pos)?;
-    Some(drip_of(state, pos, fluid))
+    let root = stalactite_root(world, pos)?;
+    Some(drip_of(state, pos, fluid_above(world, pos, root)))
 }
 
 /// `isStalactite`: pointed dripstone pointing down.
@@ -585,9 +586,9 @@ fn hangs(state: u16) -> bool {
     prop(state, "vertical_direction").as_deref() == Some("down")
 }
 
-/// `getFluidAboveStalactite`.
-fn fluid_above_stalactite(world: &World, pos: IVec3) -> Option<Option<crate::fluid::FluidKind>> {
-    use crate::fluid::FluidKind;
+/// `getFluidAboveStalactite`, first half: the height above the
+/// stalactite at `pos`, if it is whole.
+fn stalactite_root(world: &World, pos: IVec3) -> Option<i32> {
     let at = |y: i32| world.level.block_state(pos.x, y, pos.z).unwrap_or(0);
     let mut root = None;
     for step in 1..11 {
@@ -601,12 +602,17 @@ fn fluid_above_stalactite(world: &World, pos: IVec3) -> Option<Option<crate::flu
             return None;
         }
     }
-    let root = root?;
-    Some(if block_name(at(root + 1)) == "mud" {
-        Some(FluidKind::Water)
+    root
+}
+
+/// `getFluidAboveStalactite`, second half: the fluid over `root`.
+fn fluid_above(world: &World, pos: IVec3, root: i32) -> Option<crate::fluid::FluidKind> {
+    let above = world.level.block_state(pos.x, root + 1, pos.z).unwrap_or(0);
+    if block_name(above) == "mud" {
+        Some(crate::fluid::FluidKind::Water)
     } else {
         crate::physics::fluid_at(world.level, pos.x, root + 1, pos.z)
-    })
+    }
 }
 
 /// The drip from a tip: lava's, else water's.

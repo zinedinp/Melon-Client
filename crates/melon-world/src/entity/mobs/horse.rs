@@ -2,6 +2,7 @@
 
 use super::rounded;
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -504,7 +505,7 @@ const MARKINGS: [[&str; 2]; 4] = {
 /// `HorseRenderer`, `DonkeyRenderer`, `UndeadHorseRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Horse => {

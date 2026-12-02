@@ -50,6 +50,11 @@ impl<'a> Neighborhood<'a> {
         }
     }
 
+    /// The chunk in the middle of the neighbourhood.
+    ///
+    /// # Panics
+    ///
+    /// When `chunks[4]` was set to `None`.
     #[must_use]
     pub fn center(&self) -> &'a Chunk {
         self.chunks[4].expect("a neighbourhood has its centre")
@@ -1162,7 +1167,7 @@ mod tests {
         assert_ne!(upper.as_slice(), []);
         assert!(upper.iter().all(|v| (0.0..=16.0).contains(&v.pos[1])));
         assert!(
-            upper.iter().any(|v| v.pos[1] == 6.0),
+            upper.iter().any(|v| crate::same(v.pos[1], 6.0)),
             "glass top at 21 - 16 + 1"
         );
         assert_eq!(
@@ -1210,7 +1215,7 @@ mod tests {
         for quad in mesh.solid() {
             let vertices = models.quad_vertices(quad, [0, 0, 0], &[1.0; 6]);
             let on_top = vertices.iter().all(|v| {
-                v.pos[1] == top
+                crate::same(v.pos[1], top)
                     && (bx.nearest_as::<f32>()..=(bx + 1).nearest_as::<f32>()).contains(&v.pos[0])
                     && (bz.nearest_as::<f32>()..=(bz + 1).nearest_as::<f32>()).contains(&v.pos[2])
             });
@@ -1469,7 +1474,10 @@ mod tests {
         let after = &mesh.sections[0].translucent;
         assert_eq!(after.quad_count(), before);
         for quad in after.vertices.chunks(4) {
-            let planar = (0..3).any(|axis| quad.iter().all(|v| v.pos[axis] == quad[0].pos[axis]));
+            let planar = (0..3).any(|axis| {
+                quad.iter()
+                    .all(|v| crate::same(v.pos[axis], quad[0].pos[axis]))
+            });
             let sloped_top = quad.iter().all(|v| v.pos[1] > 4.5);
             assert!(planar || sloped_top, "{quad:?}");
         }

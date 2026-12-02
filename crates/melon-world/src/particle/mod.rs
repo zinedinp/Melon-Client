@@ -25,6 +25,7 @@ pub use base::Particle;
 pub use kind::Kind;
 pub use options::{ParticleData, ParticleSpec, PositionSource};
 
+use crate::particle::base::ParticleFlag;
 use animation::SpriteSets;
 use miraculix::cast::Cast;
 
@@ -386,7 +387,7 @@ impl ParticleEngine {
         for group in [&mut self.quads, &mut self.hidden] {
             for p in group.iter_mut() {
                 behavior::tick(p, &ctx, &mut self.rng, &mut spawned);
-                if p.look.animated && !p.removed {
+                if p.look.animated && !p.flags.on(ParticleFlag::Removed) {
                     p.look.uv = ctx.sprites.at_age(p.kind, p.age, p.lifetime);
                 }
             }
@@ -394,10 +395,10 @@ impl ParticleEngine {
         let mut gone_blossoms = 0;
         for group in [&mut self.quads, &mut self.hidden] {
             group.retain(|p| {
-                if p.removed && p.kind == Kind::SporeBlossomAir {
+                if p.flags.on(ParticleFlag::Removed) && p.kind == Kind::SporeBlossomAir {
                     gone_blossoms += 1;
                 }
-                !p.removed
+                !p.flags.on(ParticleFlag::Removed)
             });
         }
         self.spore_blossoms = self.spore_blossoms.saturating_sub(gone_blossoms);

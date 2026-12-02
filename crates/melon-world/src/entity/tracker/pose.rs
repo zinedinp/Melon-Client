@@ -4,6 +4,9 @@ use super::{
     Aabb, ClientEntity, DVec3, EntityKind, LivingRenderState, MAX_SWELL, Vec3, feline, horse, mobs,
     ride, rot_lerp, wrap_degrees,
 };
+use crate::entity::appearance::AppearanceFlag;
+use crate::entity::appearance::ThingFlag;
+use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
 
 impl ClientEntity {
@@ -51,7 +54,7 @@ impl ClientEntity {
         } else if self.kind == EntityKind::Phantom {
             // `Phantom.getDefaultDimensions`.
             crate::entity::mobs::phantom::size_scale(self.appearance.size)
-        } else if self.appearance.baby
+        } else if self.appearance.flags.on(AppearanceFlag::Baby)
             || (self.kind == EntityKind::ArmorStand && self.appearance.stand_small())
         {
             0.5
@@ -109,7 +112,9 @@ impl ClientEntity {
         let bounds = Aabb::at_feet(self.pos, f64::from(w), f64::from(h));
         let solid = match self.kind {
             EntityKind::Boat => true,
-            EntityKind::HappyGhast => !self.appearance.baby && other_feet >= bounds.max.y,
+            EntityKind::HappyGhast => {
+                !self.appearance.flags.on(AppearanceFlag::Baby) && other_feet >= bounds.max.y
+            }
             _ => false,
         };
         solid.then_some(bounds)
@@ -117,7 +122,8 @@ impl ClientEntity {
 
     /// The box the crosshair hits (`getBoundingBox` at this tick's position).
     pub fn pick_box(&self) -> Option<Aabb> {
-        if !self.pickable || (self.kind == EntityKind::ArmorStand && self.appearance.stand_marker())
+        if !self.marks.on(EntityMark::Pickable)
+            || (self.kind == EntityKind::ArmorStand && self.appearance.stand_marker())
         {
             return None;
         }
@@ -129,7 +135,7 @@ impl ClientEntity {
     pub(crate) fn as_vehicle(&self) -> ride::Vehicle<'_> {
         ride::Vehicle {
             ty: self.ty,
-            baby: self.appearance.baby,
+            baby: self.appearance.flags.on(AppearanceFlag::Baby),
             yaw: self.yaw,
             scale: 1.0,
             rearing: if self.kind.is_equine() {
@@ -157,7 +163,7 @@ impl ClientEntity {
             } else {
                 0.0
             },
-            shows_bottom: self.appearance.thing.show_bottom,
+            shows_bottom: self.appearance.thing.flags.on(ThingFlag::ShowBottom),
         }
     }
 
@@ -293,7 +299,7 @@ impl ClientEntity {
                 0.0
             },
             hurt: self.hurt_time > 0 || self.death_time > 0,
-            baby: self.appearance.baby,
+            baby: self.appearance.flags.on(AppearanceFlag::Baby),
             riding,
             swim: self.swim(partial),
             upside_down,

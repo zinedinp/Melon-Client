@@ -544,13 +544,13 @@ impl Rays {
             return true;
         }
 
-        let size = f64::from(SECTION_SIZE);
+        let edge = f64::from(SECTION_SIZE);
         let min_y = self.min_y;
         let cam = self.cam;
         let mut check = [
-            f64::from(corner[0] - self.radius + self.camera.0) * size,
-            min_y + f64::from(corner[1]) * size,
-            f64::from(corner[2] - self.radius + self.camera.2) * size,
+            f64::from(corner[0] - self.radius + self.camera.0) * edge,
+            min_y + f64::from(corner[1]) * edge,
+            f64::from(corner[2] - self.radius + self.camera.2) * edge,
         ];
         let to = [cam[0] - check[0], cam[1] - check[1], cam[2] - check[2]];
         let scale = SECTION_DIAGONAL / (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
@@ -708,6 +708,10 @@ impl OcclusionCache {
     }
 
     /// The newest finished mask, after asking for a walk if `camera` or the level changed.
+    ///
+    /// # Panics
+    ///
+    /// When the walk thread stops before its first mask.
     pub fn update(
         &mut self,
         camera: SectionPos,
@@ -838,16 +842,16 @@ mod tests {
         assert!(!mask.contains((2, 0, 0)));
     }
 
-    fn eye_at(x: f64, y: f64, z: f64) -> Option<Eye> {
-        Some(Eye {
+    fn eye_at(x: f64, y: f64, z: f64) -> Eye {
+        Eye {
             position: DVec3::new(x, y, z),
             min_y: 0,
-        })
+        }
     }
 
     #[test]
     fn a_distant_step_needs_the_line_to_the_camera_reached() {
-        let eye = eye_at(8.0, 72.0, 8.0).unwrap();
+        let eye = eye_at(8.0, 72.0, 8.0);
         let far = (0, 4, -8);
         let mut mask = OcclusionMask::new((0, 0), 12, HEIGHT);
         let mut rays = Rays::new(eye, (0, 4, 0), 12, HEIGHT);
@@ -866,7 +870,7 @@ mod tests {
     fn the_smart_cull_never_hides_what_is_near() {
         let open = |_| SectionState::Loaded(VisibilitySet::ALL);
         let plain = walk((0, 4, 0), HEIGHT, 8, None, open);
-        let smart = walk((0, 4, 0), HEIGHT, 8, eye_at(8.0, 72.0, 8.0), open);
+        let smart = walk((0, 4, 0), HEIGHT, 8, Some(eye_at(8.0, 72.0, 8.0)), open);
         assert_eq!(plain.count(), smart.count());
     }
 
@@ -881,7 +885,7 @@ mod tests {
             })
         };
         let plain = walk((0, 4, 0), HEIGHT, 12, None, section);
-        let smart = walk((0, 4, 0), HEIGHT, 12, eye_at(8.0, 72.0, 8.0), section);
+        let smart = walk((0, 4, 0), HEIGHT, 12, Some(eye_at(8.0, 72.0, 8.0)), section);
         assert!(smart.count() <= plain.count());
         assert!(!smart.contains((0, 4, -9)));
         assert!(!plain.contains((0, 4, -9)) || smart.count() < plain.count());
@@ -912,11 +916,11 @@ mod tests {
             |pos| SectionState::Loaded(sets.get(&pos).copied().unwrap_or(VisibilitySet::ALL));
         for camera in [(0, 3, 0), (2, 7, -1), (0, 11, 0), (-3, 0, 4)] {
             let grid = SectionGrid::from_fn((camera.0, camera.2), r - 1, H, section);
-            let eye = eye_at(
+            let eye = Some(eye_at(
                 f64::from(camera.0 * 16) + 3.3,
                 f64::from(camera.1 * 16) + 9.1,
                 f64::from(camera.2 * 16) + 12.7,
-            );
+            ));
             for eye in [None, eye] {
                 let whole = walk_grid(camera, r - 1, eye, &grid, false, false);
                 let banded = walk_grid(camera, r - 1, eye, &grid, true, false);

@@ -4,6 +4,7 @@ use melon_core::math::angle::{HALF_PI as FRAC_PI_2, PI, QUARTER_PI as FRAC_PI_4}
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::baby_axolotl as baby_anim;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::AnimationDefinition;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -203,7 +204,7 @@ impl Eased {
         }
     }
 
-    pub(crate) fn factor(&self, partial: f32) -> f32 {
+    pub(crate) fn factor(self, partial: f32) -> f32 {
         let linear = (self.old.nearest_as::<f32>()
             + (self.ticks - self.old).nearest_as::<f32>() * partial)
             / Self::LENGTH.nearest_as::<f32>();
@@ -478,7 +479,7 @@ fn mirror_legs(p: &AxolotlParts, pose: &mut ModelPose, factor: f32) {
 /// `AxolotlRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     let texture = texture(a.axolotl_variant, baby);
     out.push(plain(

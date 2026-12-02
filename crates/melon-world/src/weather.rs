@@ -139,13 +139,13 @@ pub fn prepare(query: &WeatherQuery<'_>) -> Vec<Prepared> {
     let cam_x = query.camera.x.floor().saturating_as::<i32>();
     let cam_y = query.camera.y.floor().saturating_as::<i32>();
     let cam_z = query.camera.z.floor().saturating_as::<i32>();
-    let r = query.radius;
+    let radius = query.radius;
     let mut out = Vec::new();
-    for z in (cam_z - r)..=(cam_z + r) {
-        for x in (cam_x - r)..=(cam_x + r) {
+    for z in (cam_z - radius)..=(cam_z + radius) {
+        for x in (cam_x - radius)..=(cam_x + radius) {
             let terrain = (query.height)(x, z);
-            let y0 = (cam_y - r).max(terrain);
-            let y1 = (cam_y + r).max(terrain);
+            let y0 = (cam_y - radius).max(terrain);
+            let y1 = (cam_y + radius).max(terrain);
             if y1 == y0 {
                 continue;
             }

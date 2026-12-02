@@ -5,6 +5,7 @@
 //! ignored meanwhile.
 
 use super::{Aabb, ClientEntity, DVec3, Entities, EntityKind, Level, boat_sim, horse_sim};
+use crate::entity::appearance::AppearanceFlag;
 use miraculix::cast::Cast;
 
 /// The steered vehicle and the client's simulation of it.
@@ -213,7 +214,9 @@ fn drive_horse(
     let distance = (moved.x * moved.x + moved.z * moved.z)
         .sqrt()
         .nearest_as::<f32>();
-    entity.walk.tick(distance, entity.appearance.baby);
+    entity
+        .walk
+        .tick(distance, entity.appearance.flags.on(AppearanceFlag::Baby));
     entity.pos = body.pos;
     entity.yaw = body.yaw;
     entity.pitch = body.pitch;

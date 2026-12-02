@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::fox_baby::FOX_BABY_WALK;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::AnimationDefinition;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -149,14 +150,22 @@ impl FoxParts {
     }
 }
 
+melon_core::bits! {
+    /// [`FoxPose`]'s on/off fields.
+    pub enum FoxFlag {
+        Sitting,
+        Sleeping,
+        Crouching,
+        Pouncing,
+        Faceplanted,
+    }
+}
+
 /// What the pose adds to the walk.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FoxPose {
-    pub sitting: bool,
-    pub sleeping: bool,
-    pub crouching: bool,
-    pub pouncing: bool,
-    pub faceplanted: bool,
+    /// The [`FoxFlag`]s that are on.
+    pub flags: melon_core::bits::Bits<FoxFlag>,
     /// `Fox.getCrouchAmount`, pixels.
     pub crouch_amount: f32,
     /// `Fox.getHeadRollAngle`, radians.
@@ -199,7 +208,7 @@ pub(crate) fn setup_anim(
         pose[parts.legs.left_front].pose.rotation.x = angle::cos(pos * 0.6662) * 1.4 * speed;
     }
 
-    if fox.crouching {
+    if fox.flags.on(FoxFlag::Crouching) {
         pose[parts.body].pose.rotation.x += 0.104_719_76;
         pose[parts.head].pose.offset.y += fox.crouch_amount * if living.baby { 0.5 } else { 1.0 };
         let wiggle = angle::cos(living.age_in_ticks) * 0.05;
@@ -213,28 +222,31 @@ pub(crate) fn setup_anim(
         } else {
             pose[parts.body].pose.offset.y += fox.crouch_amount;
         }
-    } else if fox.sleeping {
+    } else if fox.flags.on(FoxFlag::Sleeping) {
         sleep(parts, pose);
-    } else if fox.sitting {
+    } else if fox.flags.on(FoxFlag::Sitting) {
         sit(parts, pose);
     }
 
-    if fox.pouncing {
+    if fox.flags.on(FoxFlag::Pouncing) {
         let crouch = fox.crouch_amount / 2.0;
         pose[parts.body].pose.offset.y -= crouch;
         pose[parts.head].pose.offset.y -= crouch;
     }
 
-    if !fox.sleeping && !fox.faceplanted && !fox.crouching {
+    if !fox.flags.on(FoxFlag::Sleeping)
+        && !fox.flags.on(FoxFlag::Faceplanted)
+        && !fox.flags.on(FoxFlag::Crouching)
+    {
         pose[parts.head].pose.rotation.x = living.x_rot.to_radians();
         pose[parts.head].pose.rotation.y = living.y_rot.to_radians();
     }
-    if fox.sleeping {
+    if fox.flags.on(FoxFlag::Sleeping) {
         pose[parts.head].pose.rotation.x = 0.0;
         pose[parts.head].pose.rotation.y = -PI * 2.0 / 3.0;
         pose[parts.head].pose.rotation.z = angle::cos(living.age_in_ticks * 0.027) / 22.0;
     }
-    if fox.faceplanted {
+    if fox.flags.on(FoxFlag::Faceplanted) {
         let t = living.age_in_ticks * 0.67;
         pose[parts.legs.right_hind].pose.rotation.x = angle::cos(t * 0.4662) * 0.1;
         pose[parts.legs.left_hind].pose.rotation.x = angle::cos(t * 0.4662 + PI) * 0.1;
@@ -321,7 +333,7 @@ fn sleep(parts: &FoxParts, pose: &mut ModelPose) {
 /// `FoxRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     out.push(plain(
         if baby { M::FoxBaby } else { M::Fox },

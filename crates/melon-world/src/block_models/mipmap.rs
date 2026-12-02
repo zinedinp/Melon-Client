@@ -34,13 +34,13 @@ pub fn chain(sprite: &RgbaImage, holes: bool) -> Vec<RgbaImage> {
 /// between them don't bring the clear pixels' colour (often black) into
 /// the edges.
 pub(crate) fn solidify(image: &mut RgbaImage) {
-    let (w, h) = image.dimensions();
-    let index = |x: u32, y: u32| (y * w + x) as usize;
-    let mut nearest = vec![[0u8; 3]; (w * h) as usize];
-    let mut distance = vec![u32::MAX; (w * h) as usize];
+    let (width, height) = image.dimensions();
+    let index = |x: u32, y: u32| (y * width + x) as usize;
+    let mut nearest = vec![[0u8; 3]; (width * height) as usize];
+    let mut distance = vec![u32::MAX; (width * height) as usize];
     let mut queue = std::collections::VecDeque::new();
-    for x in 0..w {
-        for y in 0..h {
+    for x in 0..width {
+        for y in 0..height {
             let p = image.get_pixel(x, y).0;
             if p[3] != 0 {
                 distance[index(x, y)] = 0;
@@ -53,7 +53,7 @@ pub(crate) fn solidify(image: &mut RgbaImage) {
         let here = index(x, y);
         for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
             let (nx, ny) = (i64::from(x) + dx, i64::from(y) + dy);
-            if nx < 0 || ny < 0 || nx >= i64::from(w) || ny >= i64::from(h) {
+            if nx < 0 || ny < 0 || nx >= i64::from(width) || ny >= i64::from(height) {
                 continue;
             }
             let (nx, ny) = (nx.wrapping_as::<u32>(), ny.wrapping_as::<u32>());
@@ -67,8 +67,7 @@ pub(crate) fn solidify(image: &mut RgbaImage) {
     }
     for (x, y, p) in image.enumerate_pixels_mut() {
         if p.0[3] == 0 {
-            let [r, g, b] = nearest[index(x, y)];
-            p.0 = [r, g, b, 0];
+            p.0[..3].copy_from_slice(&nearest[index(x, y)]);
         }
     }
 }

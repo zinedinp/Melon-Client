@@ -6,6 +6,7 @@ use super::super::base::Particle;
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{Kind, Spawn, TickCtx};
 use crate::java_random::JavaRandom;
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,7 +49,7 @@ pub fn tick(
             }
             p.age += 1;
             if p.age == p.lifetime {
-                p.removed = true;
+                p.flags.set(ParticleFlag::Removed, true);
             }
         }
         Emitter::Tracking { entity, spec } => tracking(p, (entity, spec), ctx, rng, out),
@@ -70,7 +71,7 @@ pub fn tick(
             let old = p.age;
             p.age += 1;
             if old == p.lifetime {
-                p.removed = true;
+                p.flags.set(ParticleFlag::Removed, true);
             }
         }
         Emitter::NoxiousGasCloud => {
@@ -103,7 +104,7 @@ fn tracking(
     out: &mut Vec<Spawn>,
 ) {
     let Some(body) = (ctx.entity)(entity) else {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
         return;
     };
     for _ in 0..16 {
@@ -124,7 +125,7 @@ fn tracking(
     }
     p.age += 1;
     if p.age >= p.lifetime {
-        p.removed = true;
+        p.flags.set(ParticleFlag::Removed, true);
     }
 }
 

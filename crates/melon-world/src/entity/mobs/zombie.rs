@@ -1,6 +1,7 @@
 //! `ZombieModel` (the humanoid, arms held out) and `BabyZombieModel`.
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::humanoid;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::model_part::{Cube, Pose};
@@ -73,7 +74,7 @@ pub(crate) fn baby_grown(g: f32) -> LayerDefinition {
 /// The zombie renderers.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Zombie => out.push(if baby {

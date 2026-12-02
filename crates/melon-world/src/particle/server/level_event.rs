@@ -165,10 +165,10 @@ fn block_events(at: &LevelEvent, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
             }
             let mut angle = 0.0f64;
             while angle < melon_core::math::angle::double::TAU {
-                let ring = at + DVec3::new(angle.cos() * 5.0, -0.4, angle.sin() * 5.0);
+                let point = at + DVec3::new(angle.cos() * 5.0, -0.4, angle.sin() * 5.0);
                 for speed in [-5.0, -7.0] {
                     let aux = DVec3::new(angle.cos() * speed, 0.0, angle.sin() * speed);
-                    out.push(simple(Kind::Portal, ring, aux));
+                    out.push(simple(Kind::Portal, point, aux));
                 }
                 angle += melon_core::math::angle::double::PI / 20.0;
             }

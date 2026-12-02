@@ -3,6 +3,7 @@
 use melon_core::math::angle::THIRD_PI as THIRD;
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -142,7 +143,7 @@ pub(crate) fn setup_anim(
 /// `DolphinRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     out.push(LayerSpec::aged(
         baby,
         (M::Dolphin, "minecraft:entity/dolphin/dolphin"),

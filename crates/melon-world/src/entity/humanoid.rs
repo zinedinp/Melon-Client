@@ -6,6 +6,7 @@ use super::animation::{animate_zombie_arms, bob_model_part, out_quart, rot_lerp_
 use super::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use super::player::Arm;
 use crate::model_part::{Cube, Pose};
+use melon_core::bits::Bits;
 use melon_core::math::angle::{self, PI};
 
 /// `HumanoidModel.OVERLAY_SCALE`: how far the outer layer stands off.
@@ -143,6 +144,19 @@ pub struct SwingPose {
     pub whack: bool,
 }
 
+melon_core::bits! {
+    /// [`HumanoidRenderState`]'s on/off fields.
+    pub enum HumanoidFlag {
+        Crouching,
+        /// `isPassenger`: seated, the legs out in front.
+        Riding,
+        /// `isUsingItem`: a swimmer keeps the arms of the item in use.
+        UsingItem,
+        /// Which stroke.
+        DrownedSwim,
+    }
+}
+
 /// What `HumanoidModel.setupAnim` reads of `HumanoidRenderState`.
 #[derive(Clone, Copy, Debug)]
 pub struct HumanoidRenderState {
@@ -157,15 +171,10 @@ pub struct HumanoidRenderState {
     pub speed_value: f32,
     /// `ageInTicks`, for the idle arm bob.
     pub age_in_ticks: f32,
-    pub crouching: bool,
-    /// `isPassenger`: seated, the legs out in front.
-    pub riding: bool,
+    /// The [`HumanoidFlag`]s that are on.
+    pub flags: Bits<HumanoidFlag>,
     /// `swimAmount`: 0 on land, 1 in the swimming pose.
     pub swim_amount: f32,
-    /// `isUsingItem`: a swimmer keeps the arms of the item in use.
-    pub using_item: bool,
-    /// Which stroke.
-    pub drowned_swim: bool,
     pub right_arm_pose: ArmPose,
     pub left_arm_pose: ArmPose,
     pub swing: Option<SwingPose>,
@@ -181,11 +190,9 @@ impl Default for HumanoidRenderState {
             walk_speed: 0.0,
             speed_value: 1.0,
             age_in_ticks: 0.0,
-            crouching: false,
-            riding: false,
+            flags: Bits::NONE,
             swim_amount: 0.0,
-            using_item: false,
-            drowned_swim: false,
+
             right_arm_pose: ArmPose::Empty,
             left_arm_pose: ArmPose::Empty,
             swing: None,
@@ -204,7 +211,7 @@ impl HumanoidRenderState {
             walk_position: living.walk_position,
             walk_speed: living.walk_speed,
             age_in_ticks: living.age_in_ticks,
-            riding: living.riding,
+            flags: Bits::NONE.with(HumanoidFlag::Riding, living.riding),
             ..Default::default()
         }
     }
@@ -256,7 +263,7 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     pose[parts.right_leg].pose.rotation = Vec3::new(angle::cos(phase) * 1.4 * speed, 0.005, 0.005);
     pose[parts.left_leg].pose.rotation =
         Vec3::new(angle::cos(phase + PI) * 1.4 * speed, -0.005, -0.005);
-    if state.riding {
+    if state.flags.on(HumanoidFlag::Riding) {
         pose[parts.right_arm].pose.rotation.x += -PI / 5.0;
         pose[parts.left_arm].pose.rotation.x += -PI / 5.0;
         sit(parts, pose);
@@ -320,7 +327,7 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
         );
     }
 
-    if state.crouching {
+    if state.flags.on(HumanoidFlag::Crouching) {
         pose[parts.body].pose.rotation.x = 0.5;
         pose[parts.right_arm].pose.rotation.x += 0.4;
         pose[parts.left_arm].pose.rotation.x += 0.4;
@@ -336,7 +343,7 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     bob_model_part(&mut pose[parts.left_arm].pose, state.age_in_ticks, -1.0);
 
     if state.swim_amount > 0.0 {
-        if state.drowned_swim {
+        if state.flags.on(HumanoidFlag::DrownedSwim) {
             setup_drowned_swim(parts, pose, state);
         } else {
             setup_swim_animation(parts, pose, state);
@@ -360,7 +367,7 @@ fn setup_swim_animation(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hum
     let swinging = |arm: Arm| state.swing.is_some_and(|s| s.arm == arm);
     let right_amount = if swinging(Arm::Right) { 0.0 } else { swim };
     let left_amount = if swinging(Arm::Left) { 0.0 } else { swim };
-    if !state.using_item {
+    if !state.flags.on(HumanoidFlag::UsingItem) {
         let quadratic = |x: f32| -65.0 * x + x * x;
         let (x, z_left, z_right) = if swim_pos < 14.0 {
             let k = 1.870_796_4 * quadratic(swim_pos) / quadratic(14.0);
@@ -432,13 +439,13 @@ fn setup_attack_animation(parts: &HumanoidParts, pose: &mut ModelPose, swing: Sw
     if swing.whack {
         let head_x = pose[parts.head].pose.rotation.x;
         let arc = angle::sin(out_quart(animation) * PI);
-        let lift = angle::sin(animation * PI) * -(head_x - 0.7) * 0.75;
+        let raise = angle::sin(animation * PI) * -(head_x - 0.7) * 0.75;
         let arm = match swing.arm {
             Arm::Right => parts.right_arm,
             Arm::Left => parts.left_arm,
         };
         let rotation = &mut pose[arm].pose.rotation;
-        rotation.x -= arc * 1.2 + lift;
+        rotation.x -= arc * 1.2 + raise;
         rotation.y += body_y * 2.0;
         rotation.z += angle::sin(animation * PI) * -0.4;
     }
@@ -639,7 +646,7 @@ mod tests {
     fn a_passenger_sits_with_its_legs_out_and_does_not_walk() {
         let (model, parts) = model();
         let state = HumanoidRenderState {
-            riding: true,
+            flags: Bits::of(&[HumanoidFlag::Riding]),
             walk_position: 3.0,
             walk_speed: 0.0,
             ..Default::default()
@@ -679,7 +686,7 @@ mod tests {
             &parts,
             &mut holding,
             &HumanoidRenderState {
-                using_item: true,
+                flags: state.flags.with(HumanoidFlag::UsingItem, true),
                 right_arm_pose: ArmPose::ThrowTrident,
                 ..state
             },
@@ -697,7 +704,7 @@ mod tests {
             &mut pose,
             &HumanoidRenderState {
                 swim_amount: 1.0,
-                drowned_swim: true,
+                flags: Bits::of(&[HumanoidFlag::DrownedSwim]),
                 x_rot: 30.0,
                 ..Default::default()
             },
@@ -731,7 +738,7 @@ mod tests {
             &parts,
             &mut pose,
             &HumanoidRenderState {
-                crouching: true,
+                flags: Bits::of(&[HumanoidFlag::Crouching]),
                 ..Default::default()
             },
         );

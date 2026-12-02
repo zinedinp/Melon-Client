@@ -2,9 +2,11 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animation::rot_lerp_rad;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
+use melon_core::bits::Bits;
 use melon_core::math::angle::{self, DEG_TO_RAD, EIGHTH_PI, PI, QUARTER_PI};
 
 /// `Bee.FLAG_ROLL`.
@@ -14,25 +16,30 @@ pub(crate) const FLAG_HAS_STUNG: u8 = 4;
 /// `Bee.FLAG_HAS_NECTAR`.
 pub(crate) const FLAG_HAS_NECTAR: u8 = 8;
 
+melon_core::bits! {
+    /// [`BeePose`]'s on/off fields.
+    pub enum BeeFlag {
+        /// `!Bee.hasStung()`.
+        HasStinger,
+        OnGround,
+        Angry,
+        Nectar,
+    }
+}
+
 /// `BeeRenderState` as far as the pose and texture read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeePose {
     pub roll_amount: f32,
-    /// `!Bee.hasStung()`.
-    pub has_stinger: bool,
-    pub on_ground: bool,
-    pub angry: bool,
-    pub nectar: bool,
+    /// The [`BeeFlag`]s that are on.
+    pub flags: Bits<BeeFlag>,
 }
 
 impl Default for BeePose {
     fn default() -> Self {
         Self {
             roll_amount: 0.0,
-            has_stinger: true,
-            on_ground: false,
-            angry: false,
-            nectar: false,
+            flags: Bits::of(&[BeeFlag::HasStinger]),
         }
     }
 }
@@ -40,7 +47,11 @@ impl Default for BeePose {
 /// `BeeRenderer.getTextureLocation`.
 #[must_use]
 pub fn texture(bee: BeePose, baby: bool) -> &'static str {
-    match (bee.angry, bee.nectar, baby) {
+    match (
+        bee.flags.on(BeeFlag::Angry),
+        bee.flags.on(BeeFlag::Nectar),
+        baby,
+    ) {
         (true, true, false) => "minecraft:entity/bee/bee_angry_nectar",
         (true, true, true) => "minecraft:entity/bee/bee_angry_nectar_baby",
         (true, false, false) => "minecraft:entity/bee/bee_angry",
@@ -194,8 +205,8 @@ pub(crate) fn setup_anim(
     state: &LivingRenderState,
     bee: BeePose,
 ) {
-    pose[parts.stinger].visible = bee.has_stinger;
-    if !bee.on_ground {
+    pose[parts.stinger].visible = bee.flags.on(BeeFlag::HasStinger);
+    if !bee.flags.on(BeeFlag::OnGround) {
         let speed = state.age_in_ticks * 120.32113 * DEG_TO_RAD;
         let right = &mut pose[parts.right_wing].pose.rotation;
         right.y = 0.0;
@@ -211,7 +222,7 @@ pub(crate) fn setup_anim(
         pose[parts.middle_legs].pose.rotation.x = QUARTER_PI;
         pose[parts.back_legs].pose.rotation.x = QUARTER_PI;
     }
-    if !bee.angry && !bee.on_ground {
+    if !bee.flags.on(BeeFlag::Angry) && !bee.flags.on(BeeFlag::OnGround) {
         let speed = angle::cos(state.age_in_ticks * 0.18);
         pose[parts.bone].pose.rotation.x = 0.1 + speed * PI * 0.025;
         pose[parts.bone].pose.offset.y -= angle::cos(state.age_in_ticks * 0.18) * 0.9;
@@ -234,7 +245,7 @@ pub(crate) fn setup_anim(
 /// `BeeRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     out.push(plain(
         if baby { M::BeeBaby } else { M::Bee },
@@ -245,10 +256,11 @@ pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
                 } else {
                     0.0
                 },
-                has_stinger: a.bee_flags & FLAG_HAS_STUNG == 0,
-                on_ground: entity.on_ground,
-                angry: a.angry,
-                nectar: a.bee_flags & FLAG_HAS_NECTAR != 0,
+                flags: Bits::NONE
+                    .with(BeeFlag::HasStinger, a.bee_flags & FLAG_HAS_STUNG == 0)
+                    .with(BeeFlag::OnGround, entity.on_ground)
+                    .with(BeeFlag::Angry, a.flags.on(AppearanceFlag::Angry))
+                    .with(BeeFlag::Nectar, a.bee_flags & FLAG_HAS_NECTAR != 0),
             },
             baby,
         ),
@@ -278,7 +290,7 @@ mod tests {
                 &mut pose,
                 &LivingRenderState::default(),
                 BeePose {
-                    has_stinger: false,
+                    flags: Bits::NONE,
                     ..Default::default()
                 },
             );
@@ -310,7 +322,7 @@ mod tests {
             &mut ground,
             &state,
             BeePose {
-                on_ground: true,
+                flags: Bits::of(&[BeeFlag::OnGround]),
                 ..Default::default()
             },
         );
@@ -322,9 +334,8 @@ mod tests {
             &mut rolling,
             &state,
             BeePose {
-                on_ground: true,
+                flags: Bits::of(&[BeeFlag::OnGround]),
                 roll_amount: 1.0,
-                ..Default::default()
             },
         );
         assert!((rolling[parts.bone].pose.rotation.x - 3.091_592_8).abs() < 1e-5);
@@ -336,13 +347,15 @@ mod tests {
         assert_eq!(texture(idle, false), "minecraft:entity/bee/bee");
         assert_eq!(texture(idle, true), "minecraft:entity/bee/bee_baby");
         let nectar = BeePose {
-            nectar: true,
+            flags: idle.flags.with(BeeFlag::Nectar, true),
             ..idle
         };
         assert_eq!(texture(nectar, false), "minecraft:entity/bee/bee_nectar");
         let angry = BeePose {
-            angry: true,
-            nectar: true,
+            flags: idle
+                .flags
+                .with(BeeFlag::Angry, true)
+                .with(BeeFlag::Nectar, true),
             ..idle
         };
         assert_eq!(

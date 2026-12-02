@@ -435,20 +435,20 @@ pub(crate) fn smooth_corners(
     let base = if cubic { front } else { here };
     let cell = |i: usize, d: isize| cache.cells[i.wrapping_add_signed(d)];
 
-    let n = around.sides.map(|d| cell(base, d));
+    let near = around.sides.map(|d| cell(base, d));
     // Past each corner's side, one more along the face: vanilla's
     // `corners[i]` then `move(direction)`, from `base`.
     let beyond = base.wrapping_add_signed(around.forward);
     let permeable = around
         .sides
         .map(|d| cell(beyond, d).flags.light_permeable());
-    let (light, shade) = (n.map(Cell::light), n.map(Cell::shade));
+    let (light, shades) = (near.map(Cell::light), near.map(Cell::shade));
     let diagonal = |k: usize, a: usize, b: usize| {
         if !permeable[a] && !permeable[b] {
-            (shade[0], light[0])
+            (shades[0], light[0])
         } else {
-            let c = cell(base, around.diagonals[k]);
-            (c.shade(), c.light())
+            let diagonal_cell = cell(base, around.diagonals[k]);
+            (diagonal_cell.shade(), diagonal_cell.light())
         }
     };
     let (shade02, light02) = diagonal(0, 2, 0);
@@ -465,10 +465,10 @@ pub(crate) fn smooth_corners(
     let shade_center = cache.cells[base].shade();
 
     let ao = [
-        (shade[3] + shade[0] + shade03 + shade_center) * 0.25,
-        (shade[2] + shade[0] + shade02 + shade_center) * 0.25,
-        (shade[2] + shade[1] + shade12 + shade_center) * 0.25,
-        (shade[3] + shade[1] + shade13 + shade_center) * 0.25,
+        (shades[3] + shades[0] + shade03 + shade_center) * 0.25,
+        (shades[2] + shades[0] + shade02 + shade_center) * 0.25,
+        (shades[2] + shades[1] + shade12 + shade_center) * 0.25,
+        (shades[3] + shades[1] + shade13 + shade_center) * 0.25,
     ];
     let blended = [
         smooth_blend(light[3], light[0], light03, light_center),
@@ -643,13 +643,13 @@ mod tests {
     /// `prepareQuadAmbientOcclusion` read off the neighbourhood by
     /// coordinates, for full faces: what the cache's offsets must match.
     fn corners_by_coordinates(
-        n: &Neighborhood,
+        hood: &Neighborhood,
         shape: &AoShape,
         pos: [i32; 3],
         center: AoFlags,
     ) -> [CornerLight; 4] {
-        let at = |p: [i32; 3]| compute_cell(n, 1, p);
-        let shade = |f: AoFlags| if f.shade_dark() { 0.2 } else { 1.0 };
+        let at = |p: [i32; 3]| compute_cell(hood, 1, p);
+        let factor = |f: AoFlags| if f.shade_dark() { 0.2 } else { 1.0 };
         let step = |a: [i32; 3], d: Direction| {
             let [x, y, z] = d.step();
             [a[0] + x, a[1] + y, a[2] + z]
@@ -657,16 +657,16 @@ mod tests {
         let d = shape.direction;
         let cubic = shape.cubic(center.collision_full());
         let base = if cubic { step(pos, d) } else { pos };
-        let c = adjacent(d);
-        let side = c.map(|c| at(step(base, c)));
-        let permeable = c.map(|c| at(step(step(base, c), d)).1.light_permeable());
+        let dirs = adjacent(d);
+        let side = dirs.map(|dirs| at(step(base, dirs)));
+        let permeable = dirs.map(|dirs| at(step(step(base, dirs), d)).1.light_permeable());
         let diagonal = |i: usize, j: usize| {
             let (light, flags) = if !permeable[i] && !permeable[j] {
                 side[0]
             } else {
-                at(step(step(base, c[i]), c[j]))
+                at(step(step(base, dirs[i]), dirs[j]))
             };
-            (shade(flags), light)
+            (factor(flags), light)
         };
         let [d02, d03, d12, d13] = [
             diagonal(0, 2),
@@ -680,8 +680,8 @@ mod tests {
         } else {
             at(pos).0
         };
-        let center_shade = shade(at(base).1);
-        let (l, sh) = (side.map(|s| s.0), side.map(|s| shade(s.1)));
+        let center_shade = factor(at(base).1);
+        let (lights, sh) = (side.map(|s| s.0), side.map(|s| factor(s.1)));
         let ao = [
             (sh[3] + sh[0] + d03.0 + center_shade) * 0.25,
             (sh[2] + sh[0] + d02.0 + center_shade) * 0.25,
@@ -689,10 +689,10 @@ mod tests {
             (sh[3] + sh[1] + d13.0 + center_shade) * 0.25,
         ];
         let blended = [
-            smooth_blend(l[3], l[0], d03.1, center_light),
-            smooth_blend(l[2], l[0], d02.1, center_light),
-            smooth_blend(l[2], l[1], d12.1, center_light),
-            smooth_blend(l[3], l[1], d13.1, center_light),
+            smooth_blend(lights[3], lights[0], d03.1, center_light),
+            smooth_blend(lights[2], lights[0], d02.1, center_light),
+            smooth_blend(lights[2], lights[1], d12.1, center_light),
+            smooth_blend(lights[3], lights[1], d13.1, center_light),
         ];
         std::array::from_fn(|i| {
             let k = usize::from(shape.groups[i]);
@@ -702,11 +702,11 @@ mod tests {
 
     /// A whole face towards `d`, on the block's side (`at` 1) or inside it.
     fn face(d: Direction, at: f32) -> AoShape {
-        let a = d.axis();
-        let (u, w) = ((a + 1) % 3, (a + 2) % 3);
+        let axis = d.axis();
+        let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
         let mut corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)].map(|(cu, cw)| {
             let mut v = glam::Vec3::ZERO;
-            v[a] = if d.is_positive() { at } else { 1.0 - at };
+            v[axis] = if d.is_positive() { at } else { 1.0 - at };
             v[u] = cu;
             v[w] = cw;
             v

@@ -291,7 +291,7 @@ impl CreativeOverlay {
     }
 
     fn can_scroll(&self) -> bool {
-        self.tab().scrollbar && self.items.len() > ROWS * COLUMNS
+        self.tab().look.scrollbar && self.items.len() > ROWS * COLUMNS
     }
 
     /// `getRowIndexForScroll`.

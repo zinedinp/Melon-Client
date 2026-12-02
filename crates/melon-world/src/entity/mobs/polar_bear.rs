@@ -1,6 +1,7 @@
 //! `PolarBearModel` and `BabyPolarBearModel`.
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::{self, QuadrupedParts};
@@ -115,7 +116,7 @@ pub(crate) fn setup_anim(
 /// `PolarBearRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     out.push(LayerSpec::aged(
         baby,
         (M::PolarBear, "minecraft:entity/bear/polarbear"),

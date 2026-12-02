@@ -214,7 +214,7 @@ impl AnimationState {
         self.start_tick = None;
     }
 
-    pub(crate) fn is_started(&self) -> bool {
+    pub(crate) fn is_started(self) -> bool {
         self.start_tick.is_some()
     }
 
@@ -227,7 +227,7 @@ impl AnimationState {
     }
 
     /// `getTimeInMillis`, if it runs.
-    pub(crate) fn time_in_millis(&self, age_in_ticks: f32) -> Option<i64> {
+    pub(crate) fn time_in_millis(self, age_in_ticks: f32) -> Option<i64> {
         self.start_tick
             .map(|start| ((age_in_ticks - start.nearest_as::<f32>()) * 50.0).saturating_as::<i64>())
     }
@@ -344,6 +344,10 @@ pub struct KeyframeAnimation {
 
 impl KeyframeAnimation {
     /// `AnimationDefinition.bake`: finds the parts the definition names.
+    ///
+    /// # Errors
+    ///
+    /// When `model` lacks a part the definition animates.
     pub fn bake(
         model: &Model,
         definition: &'static AnimationDefinition,
@@ -391,7 +395,7 @@ impl KeyframeAnimation {
     pub(crate) fn apply_state(
         &self,
         pose: &mut ModelPose,
-        state: &AnimationState,
+        state: AnimationState,
         age_in_ticks: f32,
         speed_factor: f32,
     ) {
@@ -441,6 +445,10 @@ pub struct KeyframeSet {
 
 impl KeyframeSet {
     /// Bakes `animations` (a definition and the clock slot that plays it)
+    ///
+    /// # Errors
+    ///
+    /// When `model` lacks a part an animation animates.
     pub fn bake(
         model: &Model,
         animations: &[(&'static AnimationDefinition, usize)],
@@ -557,10 +565,10 @@ mod tests {
         let anim = KeyframeAnimation::bake(&model, &ONE_SHOT).unwrap();
         let mut state = AnimationState::default();
         let mut pose = model.initial_pose();
-        anim.apply_state(&mut pose, &state, 100.0, 1.0);
+        anim.apply_state(&mut pose, state, 100.0, 1.0);
         assert_eq!(pose, model.initial_pose());
         state.start(100);
-        anim.apply_state(&mut pose, &state, 110.0, 1.0);
+        anim.apply_state(&mut pose, state, 110.0, 1.0);
         assert_eq!(
             pose[model.part("body")].pose.offset,
             Vec3::new(5.0, 10.0, 0.0)

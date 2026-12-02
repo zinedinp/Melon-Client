@@ -88,11 +88,11 @@ impl Cube {
         let l1 = Vec3::new(hi.x, lo.y, hi.z);
         let l2 = Vec3::new(hi.x, hi.y, hi.z);
         let l3 = Vec3::new(lo.x, hi.y, hi.z);
-        let (w, h, d) = (self.size.x, self.size.y, self.size.z);
+        let (width, height, depth) = (self.size.x, self.size.y, self.size.z);
         let (u, v) = (self.uv.x, self.uv.y);
-        let (u0, u1, u2, u22) = (u, u + d, u + d + w, u + d + w + w);
-        let (u3, u4) = (u + d + w + d, u + d + w + d + w);
-        let (v0, v1, v2) = (v, v + d, v + d + h);
+        let (u0, u1, u2, u22) = (u, u + depth, u + depth + width, u + depth + width + width);
+        let (u3, u4) = (u + depth + width + depth, u + depth + width + depth + width);
+        let (v0, v1, v2) = (v, v + depth, v + depth + height);
         let faces = [
             (Direction::Down, [l1, l0, t0, t1], (u1, v0, u2, v1)),
             (Direction::Up, [t2, t3, l3, l2], (u2, v1, u22, v0)),

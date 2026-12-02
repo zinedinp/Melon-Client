@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::animation::{animate_crossbow_charge, animate_crossbow_hold, bob_arms};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::humanoid::HumanoidParts;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -275,7 +276,7 @@ pub(super) fn swing_weapon_down(
 /// The piglin renderers.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Piglin => out.push(if baby {

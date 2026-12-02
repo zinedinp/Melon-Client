@@ -9,10 +9,12 @@ use crate::game::keys::KeyFlag;
 use melon_audio::SoundInstance;
 use melon_audio::block_sounds::BlockSound;
 use melon_audio::source::SoundSource;
+use melon_core::bits::Bits;
 use melon_gui::overlay::container::ContainerOverlay;
 use melon_gui::overlay::{ChatExit, OverlayKind};
 use melon_net::play::SWAP_CHANNEL;
 use melon_net::play::game::PlayerAction;
+use melon_world::entity::interact::TargetFlag;
 use melon_world::entity::interact::{self as entity_interact, EntityUse, Holder};
 use melon_world::entity::kind::EntityKind;
 use melon_world::inventory::{ClickType, OFFHAND_SLOT, empty};
@@ -671,13 +673,20 @@ impl InWorld {
         let target = entity_interact::Target {
             kind: entity.kind,
             appearance: &entity.appearance,
-            saddled: entity.equipment.saddled,
+            flags: Bits::NONE
+                .with(TargetFlag::Saddled, entity.equipment.saddled)
+                .with(TargetFlag::HoldsLeash, self.entities.holds_leash(hit.id))
+                .with(TargetFlag::Occupied, !entity.passengers.is_empty())
+                .with(
+                    TargetFlag::Container,
+                    entity.ty.resource_name.contains("chest")
+                        || entity.ty.resource_name.contains("hopper"),
+                )
+                .with(
+                    TargetFlag::Response,
+                    entity.interaction.is_some_and(|b| b.response),
+                ),
             leashed_to,
-            holds_leash: self.entities.holds_leash(hit.id),
-            occupied: !entity.passengers.is_empty(),
-            container: entity.ty.resource_name.contains("chest")
-                || entity.ty.resource_name.contains("hopper"),
-            response: entity.interaction.is_some_and(|b| b.response),
         };
         let sneaking = self.keys.flags.on(KeyFlag::Sneak);
         self.joined

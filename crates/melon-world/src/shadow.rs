@@ -126,16 +126,16 @@ fn piece(
     let x1 = x0 + 1.0;
     let z0 = z.nearest_as::<f32>();
     let z1 = z0 + 1.0;
-    let u = |world_x: f32| -(world_x - feet.x) / 2.0 / radius + 0.5;
-    let v = |world_z: f32| -(world_z - feet.z) / 2.0 / radius + 0.5;
+    let u_at = |world_x: f32| -(world_x - feet.x) / 2.0 / radius + 0.5;
+    let v_at = |world_z: f32| -(world_z - feet.z) / 2.0 / radius + 0.5;
     // Vanilla's corner order, an upward face: the pipeline culls back faces.
     geometry::push_quad(
         out,
         [
-            ([x0, y_top, z0], [u(x0), v(z0)]),
-            ([x0, y_top, z1], [u(x0), v(z1)]),
-            ([x1, y_top, z1], [u(x1), v(z1)]),
-            ([x1, y_top, z0], [u(x1), v(z0)]),
+            ([x0, y_top, z0], [u_at(x0), v_at(z0)]),
+            ([x0, y_top, z1], [u_at(x0), v_at(z1)]),
+            ([x1, y_top, z1], [u_at(x1), v_at(z1)]),
+            ([x1, y_top, z0], [u_at(x1), v_at(z0)]),
         ],
         [1.0; 3],
         false,

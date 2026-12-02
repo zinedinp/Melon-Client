@@ -2,6 +2,7 @@
 
 use super::rounded;
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M, variant_body};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::PI;
@@ -137,24 +138,26 @@ pub fn baby() -> LayerDefinition {
 
 /// `MushroomCowMushroomLayer`'s block model.
 pub fn mushroom_model(entity: &ClientEntity) -> Option<&'static str> {
-    if entity.kind != EntityKind::Mooshroom || entity.appearance.baby {
+    if entity.kind != EntityKind::Mooshroom || entity.appearance.flags.on(AppearanceFlag::Baby) {
         return None;
     }
-    Some(if entity.appearance.brown_mushrooms {
-        "minecraft:block/brown_mushroom"
-    } else {
-        "minecraft:block/red_mushroom"
-    })
+    Some(
+        if entity.appearance.flags.on(AppearanceFlag::BrownMushrooms) {
+            "minecraft:block/brown_mushroom"
+        } else {
+            "minecraft:block/red_mushroom"
+        },
+    )
 }
 
 /// `CowRenderer` and `MushroomCowRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Mooshroom => {
-            let brown = a.brown_mushrooms;
+            let brown = a.flags.on(AppearanceFlag::BrownMushrooms);
             out.push(match (baby, brown) {
                 (false, false) => plain(M::Cow, "minecraft:entity/cow/mooshroom_red"),
                 (false, true) => plain(M::Cow, "minecraft:entity/cow/mooshroom_brown"),

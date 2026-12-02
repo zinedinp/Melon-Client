@@ -110,6 +110,10 @@ impl SortState {
     /// [`Self::sort`]'s order as the quads' indices themselves, `u16`s
     /// two to a word (the first low), for the compact quads' shader to
     /// look each up by its place: a section has fewer than 65536.
+    ///
+    /// # Panics
+    ///
+    /// When the section has more than 65536 quads.
     pub fn sort_order(&mut self, eye: Vec3, out: &mut Vec<u32>) {
         assert!(self.quad_count() <= 1 << 16, "a section's quads fit u16");
         self.sorted(eye, |order| {
@@ -245,20 +249,20 @@ fn distances_on(kernel: Kernel, axes: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
 }
 
 /// [`distances_on`] `W::N` at a time, the rest one at a time.
-#[inline(always)]
-pub(crate) fn distances_wide<W: Wide>(w: W, [x, y, z]: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
+#[inline]
+pub(crate) fn distances_wide<W: Wide>(w: W, [xs, ys, zs]: [&[f32]; 3], eye: Vec3, out: &mut [f32]) {
     let n = W::N;
     let (ex, ey, ez) = (w.splat(eye.x), w.splat(eye.y), w.splat(eye.z));
     let mut i = 0;
     while i + n <= out.len() {
-        let dx = w.sub(ex, w.load(&x[i..i + n]));
-        let dy = w.sub(ey, w.load(&y[i..i + n]));
-        let dz = w.sub(ez, w.load(&z[i..i + n]));
-        let d = w.add(w.mul(dx, dx), w.add(w.mul(dy, dy), w.mul(dz, dz)));
-        w.store(d, &mut out[i..i + n]);
+        let dx = w.sub(ex, w.load(&xs[i..i + n]));
+        let dy = w.sub(ey, w.load(&ys[i..i + n]));
+        let dz = w.sub(ez, w.load(&zs[i..i + n]));
+        let dist = w.add(w.mul(dx, dx), w.add(w.mul(dy, dy), w.mul(dz, dz)));
+        w.store(dist, &mut out[i..i + n]);
         i += n;
     }
-    distances_scalar([x, y, z], eye, out, i);
+    distances_scalar([xs, ys, zs], eye, out, i);
 }
 
 /// [`distances_on`] one at a time, from `at` on.
@@ -282,17 +286,17 @@ fn crossed_on(kernel: Kernel, axes: [&[f32]; 3], from: Vec3, eye: Vec3) -> bool 
 }
 
 /// [`crossed_on`] `W::N` at a time, the rest one at a time.
-#[inline(always)]
+#[inline]
 pub(crate) fn crossed_wide<W: Wide>(w: W, axes: [&[f32]; 3], from: Vec3, eye: Vec3) -> bool {
     let n = W::N;
     let len = axes[0].len();
     let zero = w.splat(0.0);
     for (axis, values) in axes.iter().enumerate() {
-        let (f, e) = (w.splat(from[axis]), w.splat(eye[axis]));
+        let (at_from, at_eye) = (w.splat(from[axis]), w.splat(eye[axis]));
         let mut i = 0;
         while i + n <= len {
             let c = w.load(&values[i..i + n]);
-            if w.any_lt(w.mul(w.sub(f, c), w.sub(e, c)), zero) {
+            if w.any_lt(w.mul(w.sub(at_from, c), w.sub(at_eye, c)), zero) {
                 return true;
             }
             i += n;
@@ -358,6 +362,27 @@ mod tests {
             })
             .collect();
         SortState::of_centroids(centroids.into_iter(), n)
+    }
+
+    /// Times the sort and the crossing test on 4096 quads.
+    /// `cargo test --profile fast --lib sort_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing"]
+    fn sort_speed() {
+        let mut state = random_state(4096, 7);
+        let mut out = Vec::new();
+        let (mut sort, mut cross) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        let mut crossed = 0u32;
+        for step in 0..200u16 {
+            let eye = Vec3::new(3.3, 9.1, 12.7) + Vec3::splat(f32::from(step) * 0.01);
+            let clock = std::time::Instant::now();
+            state.sort_order(eye, &mut out);
+            sort = sort.min(clock.elapsed());
+            let clock = std::time::Instant::now();
+            crossed += u32::from(state.camera_crossed_a_face(eye + Vec3::X));
+            cross = cross.min(clock.elapsed());
+        }
+        println!("sort_order {sort:?}, camera_crossed_a_face {cross:?} ({crossed})");
     }
 
     #[test]

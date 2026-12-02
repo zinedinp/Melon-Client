@@ -8,6 +8,7 @@ use melon_audio::block_sounds::{BlockSound, SoundType};
 use melon_audio::level_sounds::LevelSound;
 use melon_audio::source::SoundSource;
 use melon_net::play::game::sound::{BREAK_BLOCK, Explosion, LevelEvent, ServerSound, SoundAt};
+use melon_world::game_mode::Ability;
 use melon_world::{block_motion, physics};
 use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
@@ -513,7 +514,7 @@ impl InWorld {
             _ => 1.0,
         };
         // `Player.causeFallDamage`: no damage, and so no sound, for who may fly.
-        if self.player.abilities().may_fly {
+        if self.player.abilities().flags.on(Ability::MayFly) {
             return;
         }
         let attributes = self.player.attributes();

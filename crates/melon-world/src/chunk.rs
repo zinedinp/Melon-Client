@@ -11,7 +11,7 @@ pub use crate::section::{BLOCKS_PER_SECTION, Section};
 pub const LIGHT_NIBBLES: usize = 2048;
 
 /// `DataLayer.get(index)`: even indices in the low nibble, odd in the high.
-#[inline(always)]
+#[inline]
 pub(crate) fn nibble(data: &[u8; LIGHT_NIBBLES], index: usize) -> u8 {
     data[index >> 1] >> ((index & 1) * 4) & 15
 }

@@ -1,6 +1,7 @@
 //! `GhastModel` and `HappyGhastModel`.
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::java_random::JavaRandom;
@@ -202,11 +203,7 @@ impl HarnessParts {
 }
 
 /// `HappyGhastHarnessModel.setupAnim`.
-pub(crate) fn harness_setup_anim(
-    parts: &HarnessParts,
-    pose: &mut ModelPose,
-    happy: HappyGhastPose,
-) {
+pub(crate) fn harness_setup_anim(parts: HarnessParts, pose: &mut ModelPose, happy: HappyGhastPose) {
     let goggles = &mut pose[parts.goggles].pose;
     if happy.ridden {
         goggles.rotation.x = 0.0;
@@ -247,12 +244,12 @@ pub(crate) fn setup_anim(parts: &GhastParts, pose: &mut ModelPose, state: &Livin
 /// `GhastRenderer` and `HappyGhastRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Ghast => out.push(plain(
             M::Ghast,
-            if a.charging {
+            if a.flags.on(AppearanceFlag::Charging) {
                 "minecraft:entity/ghast/ghast_shooting"
             } else {
                 "minecraft:entity/ghast/ghast"
@@ -319,10 +316,10 @@ mod tests {
         let model = Model::bake(&harness(false));
         let parts = HarnessParts::find(&model);
         let mut pose = model.initial_pose();
-        harness_setup_anim(&parts, &mut pose, HappyGhastPose::default());
+        harness_setup_anim(parts, &mut pose, HappyGhastPose::default());
         assert_eq!(pose[parts.goggles].pose.offset.y, 9.0);
         harness_setup_anim(
-            &parts,
+            parts,
             &mut pose,
             HappyGhastPose {
                 harnessed: true,

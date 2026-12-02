@@ -334,7 +334,7 @@ impl BlockModels {
             i += 1;
             let [px, py, pz] = v.pos;
             let gray = u32::from(corner.ao) * 255 / u32::from(CornerLight::AO_ONE);
-            let [r, g, b, a] = v.color;
+            let [red, green, blue, alpha] = v.color;
             let [tr, tg, tb] = quad.tint();
             let scale = cardinal[usize::from(v.face).min(5)];
             let shade = |c: u8, t: u8| {
@@ -344,7 +344,7 @@ impl BlockModels {
             };
             WorldVertex {
                 pos: [at[0] + px, at[1] + py, at[2] + pz],
-                color: [shade(r, tr), shade(g, tg), shade(b, tb), a],
+                color: [shade(red, tr), shade(green, tg), shade(blue, tb), alpha],
                 light: [corner.block * 4, corner.sky * 4],
                 ..v
             }
@@ -465,6 +465,10 @@ impl BlockModels {
     }
 
     /// Bakes every state from the models under `assets_root` and packs one atlas.
+    ///
+    /// # Panics
+    ///
+    /// When the states bake to more quads than a `TerrainQuad` can name.
     #[must_use]
     pub fn bake(
         assets_root: &Path,
@@ -585,12 +589,12 @@ fn blocks_in_order(last: u16) -> Vec<&'static str> {
 
 /// `id`'s model with its parents' folded in, and its elements' quads.
 fn resolve_model(assets_root: &Path, id: &str) -> Option<Arc<ResolvedModel>> {
-    with_quads(Model::resolve(assets_root, id)?)
+    Some(with_quads(Model::resolve(assets_root, id)?))
 }
 
-fn with_quads(model: Model) -> Option<Arc<ResolvedModel>> {
+fn with_quads(model: Model) -> Arc<ResolvedModel> {
     let quads = model.elements.iter().flat_map(element_quads).collect();
-    Some(Arc::new((model, quads)))
+    Arc::new((model, quads))
 }
 
 /// Model files read once and shared by the threads resolving models:
@@ -622,13 +626,12 @@ fn corner_key(vertices: &[WorldVertex; 4]) -> [u32; 28] {
     let mut key = [0; 28];
     for (out, v) in key.as_chunks_mut::<7>().0.iter_mut().zip(vertices) {
         let [x, y, z] = v.pos.map(f32::to_bits);
-        let [u, w] = v.uv;
         out.copy_from_slice(&[
             x,
             y,
             z,
-            u.to_bits(),
-            w.to_bits(),
+            v.uv[0].to_bits(),
+            v.uv[1].to_bits(),
             u32::from_le_bytes(v.color),
             u32::from(v.light[0]) | u32::from(v.light[1]) << 8,
         ]);
@@ -752,7 +755,7 @@ impl<'a> Baker<'a> {
             read: std::sync::Mutex::default(),
         };
         let resolved = atlas::parallel_map(models, |id| {
-            let model = Model::resolve_with(&id, &|file| files.load(file)).and_then(with_quads);
+            let model = Model::resolve_with(&id, &|file| files.load(file)).map(with_quads);
             (id, model)
         });
         let mut textures = Vec::new();
@@ -1220,10 +1223,10 @@ mod tests {
         assert_eq!(stone.len(), 6);
         assert!(stone.iter().all(|q| q.cullface.is_some()));
         assert!(stone.iter().all(|q| q.facing == q.cullface));
-        let grass = models.quads(state_of(&Block::SHORT_GRASS));
-        assert!(grass.iter().all(|q| q.facing.is_none()));
+        let short_grass = models.quads(state_of(&Block::SHORT_GRASS));
+        assert!(short_grass.iter().all(|q| q.facing.is_none()));
         // The cross's two planes, both sides: the four upright diagonals.
-        let mut groups: Vec<u8> = grass.iter().map(|q| q.group).collect();
+        let mut groups: Vec<u8> = short_grass.iter().map(|q| q.group).collect();
         groups.sort_unstable();
         assert_eq!(groups, [6, 7, 8, 9]);
         assert!(models.quads(0).is_empty());
@@ -1253,9 +1256,9 @@ mod tests {
             }
         }
 
-        let grass = models.quads(state_of(&Block::GRASS_BLOCK));
-        assert!(grass.iter().any(|q| q.tint == TintKind::Grass));
-        assert!(grass.iter().any(|q| q.tint == TintKind::None));
+        let grass_block = models.quads(state_of(&Block::GRASS_BLOCK));
+        assert!(grass_block.iter().any(|q| q.tint == TintKind::Grass));
+        assert!(grass_block.iter().any(|q| q.tint == TintKind::None));
     }
 
     /// `FaceBakery`: a face's layer is read from the texels its `uv`

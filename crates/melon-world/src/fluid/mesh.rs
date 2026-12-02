@@ -413,14 +413,14 @@ fn add_top(
         ]
     } else {
         let angle = fz.atan2(fx) - HALF_PI;
-        let (s, c) = (angle::sin(angle) * 0.25, angle::cos(angle) * 0.25);
-        flow = Some((s, c));
+        let (sin, cos) = (angle::sin(angle) * 0.25, angle::cos(angle) * 0.25);
+        flow = Some((sin, cos));
         let flowing = look.flowing;
         [
-            atlas_uv(flowing, 0.5 + (-c - s), 0.5 + (-c + s)),
-            atlas_uv(flowing, 0.5 + (-c + s), 0.5 + (c + s)),
-            atlas_uv(flowing, 0.5 + (c + s), 0.5 + (c - s)),
-            atlas_uv(flowing, 0.5 + (c - s), 0.5 + (-c - s)),
+            atlas_uv(flowing, 0.5 + (-cos - sin), 0.5 + (-cos + sin)),
+            atlas_uv(flowing, 0.5 + (-cos + sin), 0.5 + (cos + sin)),
+            atlas_uv(flowing, 0.5 + (cos + sin), 0.5 + (cos - sin)),
+            atlas_uv(flowing, 0.5 + (cos - sin), 0.5 + (-cos - sin)),
         ]
     };
     add_face(

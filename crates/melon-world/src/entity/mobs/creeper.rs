@@ -3,6 +3,7 @@
 use glam::Vec3;
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::entity::quadruped::{Legs, look};
@@ -90,7 +91,7 @@ pub(super) fn push_layers(entity: &ClientEntity, age_in_ticks: f32, out: &mut Ve
         M::Creeper,
         "minecraft:entity/creeper/creeper",
     ));
-    if entity.appearance.powered {
+    if entity.appearance.flags.on(AppearanceFlag::Powered) {
         let t = age_in_ticks * 0.01;
         out.push(
             LayerSpec::plain(M::CreeperArmor, "minecraft:entity/creeper/creeper_armor")

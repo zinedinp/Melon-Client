@@ -1,8 +1,10 @@
 //! Climbing: ladders, vines, scaffolding and ladder-backed trapdoors.
 
 use super::PlayerState;
+use crate::game_mode::Ability;
 use crate::level::Level;
 use crate::physics;
+use crate::player::PlayerFlag;
 use glam::DVec3;
 use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
@@ -60,7 +62,7 @@ pub(super) fn clamp_climb(velocity: DVec3, sneaking: bool, in_scaffolding: bool)
 impl PlayerState {
     /// `Player.onClimbable`.
     pub(super) fn compute_on_climbable(&self, level: &Level) -> bool {
-        if self.abilities.flying || self.spectator {
+        if self.abilities.flags.on(Ability::Flying) || self.flags.on(PlayerFlag::Spectator) {
             return false;
         }
         let (x, y, z) = (
@@ -81,8 +83,9 @@ impl PlayerState {
 
     /// `LivingEntity.handleOnClimbable` for the player's own velocity.
     pub(super) fn handle_on_climbable(&mut self, level: &Level, sneaking: bool) {
-        self.on_climbable = self.compute_on_climbable(level);
-        if !self.on_climbable {
+        self.flags
+            .set(PlayerFlag::OnClimbable, self.compute_on_climbable(level));
+        if !self.flags.on(PlayerFlag::OnClimbable) {
             return;
         }
         self.fall_distance = 0.0;

@@ -4,6 +4,7 @@ use super::{
     Atlas, Behavior, Cx, DVec3, JavaRandom, Kind, P, Particle, ParticleData, SizeCurve, TickCtx,
     rgb_of,
 };
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `Block | BlockCrumble | DustPillar`.
@@ -52,7 +53,7 @@ pub(super) fn block_marker(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.translucent = look.translucent;
     p.gravity = 0.0;
     p.lifetime = 80;
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.quad_size = 0.5;
     p.look.size = SizeCurve::Marker;
     Some(p)
@@ -71,9 +72,9 @@ pub(super) fn falling_dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         return None;
     };
     let at = pos.floor().as_ivec3();
-    let [r, g, b] = dust_color(ctx, state, [at.x, at.y, at.z]);
+    let color = dust_color(ctx, state, [at.x, at.y, at.z]);
     let mut p = Particle::at(kind, pos, rng);
-    p.set_rgb([r, g, b]);
+    p.set_rgb(color);
     p.quad_size *= 0.674_999_95;
     let base = (32.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.lifetime = ((base.nearest_as::<f32>() * 0.9).saturating_as::<i32>()).max(1);
@@ -87,7 +88,7 @@ pub(super) fn falling_dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
 }
 
 /// `Item | ItemSlime | ItemCobweb | ItemSnowball | SulfurCubeGoo`.
-pub(super) fn item(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn item(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
         kind,
@@ -115,7 +116,7 @@ pub(super) fn item(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     };
     p.look.atlas = atlas;
     p.look.uv = quarter(whole, rng);
-    Some(p)
+    p
 }
 
 /// `TerrainParticle`.

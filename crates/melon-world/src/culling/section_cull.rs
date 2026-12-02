@@ -228,6 +228,7 @@ mod tests {
     #[test]
     #[ignore = "timing"]
     fn column_cull_speed() {
+        type Body<'a> = Box<dyn Fn(&(i32, i32, [f32; 6], Option<f32>)) -> u32 + 'a>;
         let projection = crate::projection::world_projection(70.0, 16.0 / 9.0, 512.0);
         let culler = Culler::new(
             Frustum::from_view_projection(projection * Mat4::from_rotation_y(0.7)),
@@ -251,7 +252,6 @@ mod tests {
                 (x, z, least, room)
             })
             .collect();
-        type Body<'a> = Box<dyn Fn(&(i32, i32, [f32; 6], Option<f32>)) -> u32 + 'a>;
         let bodies: [(&str, Body); 2] = [
             ("column (dispatch)", Box::new(|p| cull.column((p.0, p.1)))),
             ("scalar, masks", Box::new(|p| cull.column_scalar(&p.2, p.3))),

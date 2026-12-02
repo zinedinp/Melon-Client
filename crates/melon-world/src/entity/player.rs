@@ -6,6 +6,7 @@ use super::humanoid::{self, HumanoidParts, HumanoidRenderState, OVERLAY_SCALE};
 use super::living::{self, LivingRenderState, Placement, Swim};
 use super::magic_name::Magic;
 use super::model::{LayerDefinition, Model, ModelPose, PartId};
+use crate::entity::humanoid::HumanoidFlag;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle::Rotation;
 use miraculix::cast::Cast;
@@ -383,7 +384,7 @@ impl PlayerModel {
     /// From model pixels to the world.
     #[must_use]
     pub fn root_transform(state: &AvatarRenderState) -> Mat4 {
-        let crouch = if state.humanoid.crouching {
+        let crouch = if state.humanoid.flags.on(HumanoidFlag::Crouching) {
             -2.0 / 16.0
         } else {
             0.0

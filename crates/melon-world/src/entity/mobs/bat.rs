@@ -85,7 +85,7 @@ impl BatParts {
 
 /// `BatModel.setupAnim` before the animations.
 pub(crate) fn setup_anim(
-    parts: &BatParts,
+    parts: BatParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,
     resting: bool,

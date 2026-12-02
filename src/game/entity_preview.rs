@@ -17,8 +17,10 @@ use melon_gui::entity_preview::{self, EntityPreview, PreviewLayer};
 use melon_render::{EntityDraw, Glint, PictureDraw, RenderLayer, Renderer, pixel_projection};
 use melon_settings::options::Config;
 use melon_world::block_entity::models::SkullType;
+use melon_world::entity::humanoid::HumanoidFlag;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::mobs;
+use melon_world::entity::mobs::LayerFlag;
 use melon_world::entity::mobs::custom_head::HeadTransforms;
 use melon_world::entity::model::{Model, ModelPose, PartId};
 use melon_world::entity::player::{AvatarRenderState, PlayerModel};
@@ -254,7 +256,7 @@ impl InWorld {
         state.body_yaw = x_angle * 20.0;
         state.humanoid.y_rot = x_angle * 20.0;
         state.humanoid.x_rot = -y_angle * 20.0;
-        let height = if state.humanoid.crouching {
+        let height = if state.humanoid.flags.on(HumanoidFlag::Crouching) {
             CROUCHING_HEIGHT
         } else {
             STANDING_HEIGHT
@@ -320,11 +322,11 @@ impl InWorld {
                     layer: RenderLayer::Entities,
                     light: Some(layer.tint),
                     overlay: 0.0,
-                    glint: Glint::armor(layer.foil),
+                    glint: Glint::armor(layer.flags.on(LayerFlag::Foil)),
                 },
                 out,
             );
-            if layer.translucent {
+            if layer.flags.on(LayerFlag::Translucent) {
                 for draw in &mut out[first..] {
                     draw.blend = melon_render::Blending::Translucent;
                 }
@@ -356,6 +358,14 @@ fn over<'a>(
 }
 
 impl InWorld {
+    /// Loads the mob texture `texture` for the preview, once.
+    fn cache_mob_image(&mut self, assets: &WorldResources, texture: &str) {
+        self.preview
+            .mob_images
+            .entry(texture.to_owned())
+            .or_insert_with(|| assets.mobs.image(texture));
+    }
+
     /// The own player turned toward the mouse, skin then worn armor.
     fn player_preview(
         &mut self,
@@ -373,10 +383,7 @@ impl InWorld {
         let mut worn = Vec::new();
         mobs::push_humanoid_armor(EntityKind::Player, false, self.own_armor(), &mut worn);
         for layer in &worn {
-            let images = &mut self.preview.mob_images;
-            images
-                .entry(layer.texture.to_string())
-                .or_insert_with(|| assets.mobs.image(&layer.texture));
+            self.cache_mob_image(assets, &layer.texture);
         }
         let armor_posed: Vec<_> = worn
             .iter()
@@ -392,10 +399,7 @@ impl InWorld {
         let skull = SkullType::of_item(worn_head.item.registry_key);
         let head_profile = HeadProfile::of_stack(worn_head);
         if let Some(kind) = skull.filter(|&k| k != SkullType::Player) {
-            let images = &mut self.preview.mob_images;
-            images
-                .entry(kind.texture().to_owned())
-                .or_insert_with(|| assets.mobs.image(kind.texture()));
+            self.cache_mob_image(assets, kind.texture());
         }
         let head_skull = skull.map(|kind| {
             let model = assets.players.head.model(kind);
@@ -446,7 +450,10 @@ impl InWorld {
                 tint: layer
                     .tint
                     .map(|c| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>()),
-                glint: layer.foil.then_some(&assets.glint.armor_image),
+                glint: layer
+                    .flags
+                    .on(LayerFlag::Foil)
+                    .then_some(&assets.glint.armor_image),
                 ..over(&mob.model, armor_pose, root, texture)
             });
         }
@@ -510,7 +517,10 @@ impl InWorld {
                     skip: &[],
                     only: None,
                     share_depth: i > 0,
-                    glint: layer.foil.then_some(&assets.glint.armor_image),
+                    glint: layer
+                        .flags
+                        .on(LayerFlag::Foil)
+                        .then_some(&assets.glint.armor_image),
                 })
             })
             .collect();
@@ -530,7 +540,7 @@ fn mob_specs(
 ) -> (Vec<mobs::LayerSpec>, mobs::PoseInput) {
     let mut specs = Vec::new();
     mobs::layers(entity, 0.0, &|id| assets.mobs.hat(id), &mut specs);
-    specs.retain(|layer| translucent || !layer.translucent);
+    specs.retain(|layer| translucent || !layer.flags.on(LayerFlag::Translucent));
     let mut input = mobs::pose_input(entity, 1.0);
     let (x_angle, y_angle) = preview.angles();
     input.living.position = Vec3::ZERO;
@@ -553,7 +563,7 @@ fn pose_layers(
     let mut body_pose: Option<(&mobs::MobModel, melon_world::entity::model::ModelPose)> = None;
     for layer in specs {
         let (mob, _) = assets.mobs.get(layer.model);
-        let pose = if layer.copy_humanoid {
+        let pose = if layer.flags.on(LayerFlag::CopyHumanoid) {
             body_pose
                 .as_ref()
                 .and_then(|(from_mob, from_pose)| {

@@ -7,6 +7,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::kind::EntityKind;
 use crate::player::MoveInput;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 /// How a vehicle takes what its rider does.
@@ -24,54 +25,59 @@ pub enum Steering {
     Swimmer { climbs: bool },
 }
 
+melon_core::bits! {
+    /// [`Controls`]'s on/off fields.
+    pub enum Control {
+        Forward,
+        Back,
+        Left,
+        Right,
+        Jump,
+        Sprint,
+    }
+}
+
 /// Which keys have an effect, `Entity.getRiddenInput` by vehicle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Controls {
-    pub forward: bool,
-    pub back: bool,
-    pub left: bool,
-    pub right: bool,
-    pub jump: bool,
-    pub sprint: bool,
+    /// The [`Control`]s that are on.
+    pub keys: Bits<Control>,
 }
 
 impl Controls {
     /// No key at all.
-    pub const NONE: Self = Self {
-        forward: false,
-        back: false,
-        left: false,
-        right: false,
-        jump: false,
-        sprint: false,
-    };
+    pub const NONE: Self = Self { keys: Bits::NONE };
 
-    const MOVEMENT: Self = Self {
-        forward: true,
-        back: true,
-        left: true,
-        right: true,
-        ..Self::NONE
-    };
+    /// The four ways to move.
+    fn movement() -> Self {
+        Self {
+            keys: Bits::of(&[
+                Control::Forward,
+                Control::Back,
+                Control::Left,
+                Control::Right,
+            ]),
+        }
+    }
 
     /// `input` with what has no effect taken out.
     #[must_use]
     pub fn filter(self, input: MoveInput) -> MoveInput {
         let forward = match input.forward {
-            f if f > 0.0 && !self.forward => 0.0,
-            f if f < 0.0 && !self.back => 0.0,
+            f if f > 0.0 && !self.keys.on(Control::Forward) => 0.0,
+            f if f < 0.0 && !self.keys.on(Control::Back) => 0.0,
             f => f,
         };
         let strafe = match input.strafe {
-            s if s > 0.0 && !self.right => 0.0,
-            s if s < 0.0 && !self.left => 0.0,
+            s if s > 0.0 && !self.keys.on(Control::Right) => 0.0,
+            s if s < 0.0 && !self.keys.on(Control::Left) => 0.0,
             s => s,
         };
         MoveInput {
             forward,
             strafe,
-            jump: input.jump && self.jump,
-            sprint: input.sprint && self.sprint,
+            jump: input.jump && self.keys.on(Control::Jump),
+            sprint: input.sprint && self.keys.on(Control::Sprint),
             sneak: input.sneak,
         }
     }
@@ -79,7 +85,11 @@ impl Controls {
     /// Whether any key moves the vehicle.
     #[must_use]
     pub fn moves(self) -> bool {
-        self.forward || self.back || self.left || self.right || self.jump
+        self.keys.on(Control::Forward)
+            || self.keys.on(Control::Back)
+            || self.keys.on(Control::Left)
+            || self.keys.on(Control::Right)
+            || self.keys.on(Control::Jump)
     }
 }
 
@@ -89,14 +99,12 @@ impl Steering {
     pub fn controls(self) -> Controls {
         match self {
             Self::Carried | Self::Stick => Controls::NONE,
-            Self::Paddles => Controls::MOVEMENT,
+            Self::Paddles => Controls::movement(),
             Self::Horse => Controls {
-                jump: true,
-                ..Controls::MOVEMENT
+                keys: Controls::movement().keys.with(Control::Jump, true),
             },
             Self::Swimmer { climbs } => Controls {
-                jump: climbs,
-                ..Controls::MOVEMENT
+                keys: Controls::movement().keys.with(Control::Jump, climbs),
             },
         }
     }
@@ -363,8 +371,18 @@ mod tests {
         assert!(!boat.jump && !boat.sprint);
         assert!(Steering::Horse.controls().filter(walk).jump);
         assert!(!Steering::Stick.controls().moves());
-        assert!(!Steering::Swimmer { climbs: false }.controls().jump);
-        assert!(Steering::Swimmer { climbs: true }.controls().jump);
+        assert!(
+            !Steering::Swimmer { climbs: false }
+                .controls()
+                .keys
+                .on(Control::Jump)
+        );
+        assert!(
+            Steering::Swimmer { climbs: true }
+                .controls()
+                .keys
+                .on(Control::Jump)
+        );
     }
 
     #[test]
@@ -397,8 +415,7 @@ mod tests {
     #[test]
     fn a_missing_key_is_not_taken_from_the_other_direction() {
         let controls = Controls {
-            forward: true,
-            ..Controls::NONE
+            keys: Bits::of(&[Control::Forward]),
         };
         let back = MoveInput {
             forward: -1.0,

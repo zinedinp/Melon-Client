@@ -3,6 +3,7 @@
 use super::PlayerState;
 use crate::level::Level;
 use crate::physics::{self, Aabb};
+use crate::player::PlayerFlag;
 use miraculix::cast::Cast;
 
 /// The sides tried, in vanilla's order.
@@ -52,7 +53,7 @@ impl PlayerState {
 
     /// The four corners `LocalPlayer.aiStep` tries, `0.35` of a width out.
     pub(super) fn push_out_of_blocks(&mut self, level: &Level) {
-        if self.spectator || self.riding {
+        if self.flags.on(PlayerFlag::Spectator) || self.flags.on(PlayerFlag::Riding) {
             return;
         }
         let reach = self.box_width() * 0.35;

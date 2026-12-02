@@ -8,6 +8,7 @@ use pumpkin_data::Block;
 
 use super::tnt;
 use super::{LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::model::{LayerDefinition, PartDefinition};
 use crate::entity::tracker::ClientEntity;
 use crate::entity::wire::EquipmentSlot;
@@ -125,7 +126,7 @@ pub fn core_flashes(fuse: f32) -> bool {
 /// `SulfurCubeRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     let fuse = fuse_remaining(entity.fuse_ticks, 0.0);
     let holds_block = swallowed_block(entity).is_some();

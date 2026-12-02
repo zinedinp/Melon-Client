@@ -42,7 +42,7 @@ impl CreativeOverlay {
             [0.0, 0.0, IMAGE_WIDTH / 256.0, IMAGE_HEIGHT / 256.0],
             [1.0; 4],
         );
-        if self.tab().scrollbar {
+        if self.tab().look.scrollbar {
             let sprite = if self.can_scroll() {
                 textures.scroller
             } else {
@@ -58,7 +58,7 @@ impl CreativeOverlay {
         if self.tab_type() == TabType::Search {
             self.draw_search(draw_list, painter.glyphs());
         }
-        if self.tab().show_title {
+        if self.tab().look.show_title {
             painter.font.push_text_flat(
                 draw_list,
                 painter.font_textures,

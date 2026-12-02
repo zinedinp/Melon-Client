@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::sniffer as anim;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
@@ -249,7 +250,7 @@ impl SnifferParts {
 
 /// `SnifferModel.setupAnim`.
 pub(crate) fn setup_anim(
-    parts: &SnifferParts,
+    parts: SnifferParts,
     pose: &mut ModelPose,
     living: &LivingRenderState,
     searching: bool,
@@ -286,7 +287,7 @@ pub(crate) fn tick_anim(anim: &mut [AnimationState], tick: i32, state: i32) {
 /// `SnifferRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     out.push(LayerSpec::aged(
         baby,
         (M::Sniffer, texture(false)),
@@ -324,7 +325,7 @@ mod tests {
             x_rot: 10.0,
             ..Default::default()
         };
-        setup_anim(&parts, &mut pose, &living, false, &walk, &search, None);
+        setup_anim(parts, &mut pose, &living, false, &walk, &search, None);
         assert!((pose[parts.head].pose.rotation.x - 10.0_f32.to_radians()).abs() < 1e-5);
         let mut states = [AnimationState::default(); 6];
         tick_anim(&mut states, 0, STATE_DIGGING);

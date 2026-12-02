@@ -115,8 +115,7 @@ impl BlockEntities {
                     ticks,
                     animating: true,
                 } => *ticks += 1,
-                Anim::Skull { .. } => {}
-                Anim::Pot { .. } => {}
+                Anim::Skull { .. } | Anim::Pot { .. } => {}
             }
             self.anims.insert(pos, anim);
         }
@@ -147,7 +146,7 @@ impl BlockEntities {
             book.open += 0.1;
             if book.open < 0.5 || self.random(40) == 0 {
                 let old = book.flip_target;
-                while book.flip_target == old {
+                while crate::same(book.flip_target, old) {
                     book.flip_target += (self.random(4) - self.random(4)).nearest_as::<f32>();
                 }
             }
@@ -238,7 +237,7 @@ impl Anim {
     /// Whether it changes the model from one frame to the next.
     pub(super) fn is_running(&self, now: u64) -> bool {
         match *self {
-            Anim::Lid(lid) => lid.old != lid.openness,
+            Anim::Lid(lid) => !crate::same(lid.old, lid.openness),
             Anim::Bell { shaking, .. } => shaking,
             Anim::Book(_) => true,
             Anim::Skull { animating, .. } => animating,

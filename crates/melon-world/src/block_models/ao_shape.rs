@@ -249,7 +249,7 @@ impl AoShape {
         let axis = direction.axis();
         let plane = plane_axes(d);
         let partial = plane.iter().any(|&a| min[a] >= lo || max[a] <= hi);
-        let flat = min[axis] == max[axis];
+        let flat = crate::same(min[axis], max[axis]);
         let boundary = if direction.is_positive() {
             max[axis] > hi
         } else {

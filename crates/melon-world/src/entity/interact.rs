@@ -7,6 +7,8 @@ use pumpkin_data::tag::{self, Taggable};
 
 use super::appearance::Appearance;
 use super::kind::EntityKind;
+use crate::entity::appearance::AppearanceFlag;
+use melon_core::bits::Bits;
 
 /// `InteractionResult` on the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,22 +32,30 @@ pub enum Holder {
     Other,
 }
 
+melon_core::bits! {
+    /// [`Target`]'s on/off fields.
+    pub enum TargetFlag {
+        Saddled,
+        /// It holds the lead of another (a knot, a player, a mob).
+        HoldsLeash,
+        /// Somebody already rides it.
+        Occupied,
+        /// A chest boat or a chest or hopper minecart: a click opens it.
+        Container,
+        /// An `Interaction`'s `DATA_RESPONSE_ID`.
+        Response,
+    }
+}
+
 /// The entity clicked, as the client knows it.
 #[derive(Clone, Copy, Debug)]
 pub struct Target<'a> {
     pub kind: EntityKind,
     pub appearance: &'a Appearance,
-    pub saddled: bool,
+    /// The [`TargetFlag`]s that are on.
+    pub flags: Bits<TargetFlag>,
     /// Who holds its lead, if it is on one.
     pub leashed_to: Option<Holder>,
-    /// It holds the lead of another (a knot, a player, a mob).
-    pub holds_leash: bool,
-    /// Somebody already rides it.
-    pub occupied: bool,
-    /// A chest boat or a chest or hopper minecart: a click opens it.
-    pub container: bool,
-    /// An `Interaction`'s `DATA_RESPONSE_ID`.
-    pub response: bool,
 }
 
 impl<'a> Target<'a> {
@@ -55,12 +65,8 @@ impl<'a> Target<'a> {
         Self {
             kind,
             appearance,
-            saddled: false,
+            flags: Bits::NONE,
             leashed_to: None,
-            holds_leash: false,
-            occupied: false,
-            container: false,
-            response: false,
         }
     }
 }
@@ -72,7 +78,7 @@ pub fn predict(target: Target, held: &ItemStack, sneaking: bool) -> EntityUse {
         return EntityUse::Swing;
     }
     if target.kind == EntityKind::Interaction {
-        return if target.response {
+        return if target.flags.on(TargetFlag::Response) {
             EntityUse::Swing
         } else {
             EntityUse::Quiet
@@ -90,13 +96,13 @@ fn interact(target: Target, held: &ItemStack, sneaking: bool) -> EntityUse {
     let Target {
         kind,
         appearance,
-        saddled,
+        flags,
         leashed_to,
-        holds_leash,
-        occupied,
-        container,
-        response: _,
     } = target;
+    let saddled = flags.on(TargetFlag::Saddled);
+    let holds_leash = flags.on(TargetFlag::HoldsLeash);
+    let occupied = flags.on(TargetFlag::Occupied);
+    let container = flags.on(TargetFlag::Container);
     let item = held.item;
     let mob = kind.is_mob();
     if mob {
@@ -129,7 +135,7 @@ fn interact(target: Target, held: &ItemStack, sneaking: bool) -> EntityUse {
     if !mob {
         return EntityUse::Pass;
     }
-    if shears && saddled && !sneaking && !appearance.baby {
+    if shears && saddled && !sneaking && !appearance.flags.on(AppearanceFlag::Baby) {
         return EntityUse::Swing;
     }
     match leashed_to {
@@ -157,7 +163,11 @@ fn mob_interact(
             }
             animal(appearance, food)
         }
-        EntityKind::Cow if is(item, &Item::BUCKET) && !appearance.baby => EntityUse::Swing,
+        EntityKind::Cow
+            if is(item, &Item::BUCKET) && !appearance.flags.on(AppearanceFlag::Baby) =>
+        {
+            EntityUse::Swing
+        }
         EntityKind::Cow => animal(appearance, item.has_tag(&tag::Item::MINECRAFT_COW_FOOD)),
         EntityKind::Sheep if is(item, &Item::SHEARS) => EntityUse::Quiet,
         EntityKind::Sheep => animal(appearance, item.has_tag(&tag::Item::MINECRAFT_SHEEP_FOOD)),
@@ -199,7 +209,7 @@ fn mob_interact(
 
 /// `Animal.mobInteract`.
 fn animal(appearance: &Appearance, food: bool) -> EntityUse {
-    match (food, appearance.baby) {
+    match (food, appearance.flags.on(AppearanceFlag::Baby)) {
         (false, _) => EntityUse::Pass,
         (true, true) => EntityUse::Swing,
         (true, false) => EntityUse::Quiet,
@@ -211,18 +221,18 @@ fn item_on(target: Target, held: &ItemStack) -> EntityUse {
     let Target {
         kind,
         appearance,
-        saddled,
+        flags,
         ..
     } = target;
+    let saddled = flags.on(TargetFlag::Saddled);
     if appearance.dying() {
         return EntityUse::Pass;
     }
     match kind {
-        EntityKind::Pig if is(held.item, &Item::SADDLE) && !saddled && !appearance.baby => {
-            EntityUse::Swing
-        }
-        EntityKind::Camel | EntityKind::CamelHusk | EntityKind::Strider
-            if is(held.item, &Item::SADDLE) && !saddled && !appearance.baby =>
+        EntityKind::Pig | EntityKind::Camel | EntityKind::CamelHusk | EntityKind::Strider
+            if is(held.item, &Item::SADDLE)
+                && !saddled
+                && !appearance.flags.on(AppearanceFlag::Baby) =>
         {
             EntityUse::Swing
         }
@@ -258,7 +268,7 @@ mod tests {
     fn a_bucket_milks_a_cow_but_not_a_calf_or_a_pig() {
         let adult = Appearance::default();
         let calf = Appearance {
-            baby: true,
+            flags: Bits::of(&[AppearanceFlag::Baby]),
             ..Default::default()
         };
         assert_eq!(
@@ -279,7 +289,7 @@ mod tests {
     fn food_feeds_babies_at_once_and_grown_ones_on_the_server() {
         let adult = Appearance::default();
         let baby = Appearance {
-            baby: true,
+            flags: Bits::of(&[AppearanceFlag::Baby]),
             ..Default::default()
         };
         assert_eq!(
@@ -308,7 +318,7 @@ mod tests {
     fn a_saddled_pig_is_ridden_unless_sneaking() {
         let pig = Appearance::default();
         let saddled = Target {
-            saddled: true,
+            flags: Bits::of(&[TargetFlag::Saddled]),
             ..target(EntityKind::Pig, &pig)
         };
         let hand = ItemStack::EMPTY;
@@ -402,7 +412,7 @@ mod tests {
         let any = Appearance::default();
         let shears = ItemStack::new(1, &Item::SHEARS);
         let holding = Target {
-            holds_leash: true,
+            flags: Bits::of(&[TargetFlag::HoldsLeash]),
             ..target(EntityKind::Player, &any)
         };
         assert_eq!(predict(holding, &shears, false), EntityUse::Swing);

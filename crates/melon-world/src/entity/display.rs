@@ -8,6 +8,7 @@ use pumpkin_data::item_stack::ItemStack;
 use super::kind::EntityKind;
 use crate::entity::wire::DataValue;
 use crate::item_model::KeyedStack;
+use melon_core::bits::Bits;
 use melon_protocol::component::Component;
 use miraculix::cast::Cast;
 
@@ -74,6 +75,22 @@ impl Transform {
     }
 }
 
+melon_core::bits! {
+    /// [`DisplayState`]'s on/off fields.
+    enum DisplayMark {
+        /// A change of the transformation came in since the last tick.
+        DirtyTransform,
+        DirtyStart,
+        DirtyDuration,
+        /// Opacity and background changed since the last tick.
+        DirtyStyle,
+        /// A transformation has been shown already.
+        Shown,
+        StyleShown,
+        DirtyShadow,
+    }
+}
+
 /// What a display's entity data says, and where its transformation is in its interpolation.
 #[derive(Clone)]
 pub struct DisplayState {
@@ -81,12 +98,8 @@ pub struct DisplayState {
     to: Transform,
     /// What the data says now, taken in by the next tick.
     pending: Transform,
-    /// A change of the transformation came in since the last tick.
-    dirty_transform: bool,
-    dirty_start: bool,
-    dirty_duration: bool,
-    /// Opacity and background changed since the last tick.
-    dirty_style: bool,
+    /// The [`DisplayMark`]s that are on.
+    marks: Bits<DisplayMark>,
     /// `TextRenderState`'s interpolators: `(opacity, background)` from and to.
     style_from: (i32, i32),
     style_to: (i32, i32),
@@ -97,9 +110,6 @@ pub struct DisplayState {
     start_tick: i32,
     /// `lastProgress`: where the last frame left the interpolation.
     last_progress: Cell<f32>,
-    /// A transformation has been shown already.
-    shown: bool,
-    style_shown: bool,
     /// `BillboardConstraints` by id: fixed, vertical, horizontal, center.
     pub billboard: u8,
     /// Packed block and sky light, or `-1` for the world's.
@@ -127,7 +137,6 @@ pub struct DisplayState {
     shadow: (f32, f32),
     shadow_from: (f32, f32),
     shadow_to: (f32, f32),
-    dirty_shadow: bool,
 }
 
 impl std::fmt::Debug for DisplayState {
@@ -142,18 +151,15 @@ impl Default for DisplayState {
             from: Transform::IDENTITY,
             to: Transform::IDENTITY,
             pending: Transform::IDENTITY,
-            dirty_transform: false,
-            dirty_start: false,
-            dirty_duration: false,
-            dirty_style: true,
+            marks: Bits::of(&[DisplayMark::DirtyStyle]),
+
             style_from: (255, 0x4000_0000),
             style_to: (255, 0x4000_0000),
             start_delta: 0,
             duration: 0,
             start_tick: i32::MIN,
             last_progress: Cell::new(0.0),
-            shown: false,
-            style_shown: false,
+
             billboard: 0,
             brightness: -1,
             view_range: 1.0,
@@ -172,7 +178,6 @@ impl Default for DisplayState {
             shadow: (0.0, 1.0),
             shadow_from: (0.0, 1.0),
             shadow_to: (0.0, 1.0),
-            dirty_shadow: false,
         }
     }
 }
@@ -208,13 +213,13 @@ impl DisplayState {
             index::SHADOW_RADIUS => {
                 if let Some(v) = value.float() {
                     self.shadow.0 = v;
-                    self.dirty_shadow = true;
+                    self.marks.set(DisplayMark::DirtyShadow, true);
                 }
             }
             index::SHADOW_STRENGTH => {
                 if let Some(v) = value.float() {
                     self.shadow.1 = v;
-                    self.dirty_shadow = true;
+                    self.marks.set(DisplayMark::DirtyShadow, true);
                 }
             }
             index::VIEW_RANGE => {
@@ -263,13 +268,13 @@ impl DisplayState {
             index::BACKGROUND if kind == EntityKind::TextDisplay => {
                 if let Some(v) = int() {
                     self.background = v;
-                    self.dirty_style = true;
+                    self.marks.set(DisplayMark::DirtyStyle, true);
                 }
             }
             index::OPACITY if kind == EntityKind::TextDisplay => {
                 if let Some(v) = value.byte() {
                     self.opacity = v.wrapping_as::<i8>();
-                    self.dirty_style = true;
+                    self.marks.set(DisplayMark::DirtyStyle, true);
                 }
             }
             index::FLAGS if kind == EntityKind::TextDisplay => {
@@ -288,38 +293,38 @@ impl DisplayState {
             index::START_DELTA => {
                 if let Some(v) = int() {
                     self.start_delta = v;
-                    self.dirty_start = true;
+                    self.marks.set(DisplayMark::DirtyStart, true);
                 }
             }
             index::DURATION => {
                 if let Some(v) = int() {
                     self.duration = v;
-                    self.dirty_duration = true;
+                    self.marks.set(DisplayMark::DirtyDuration, true);
                 }
             }
             index::TELEPORT_DURATION => {}
             index::TRANSLATION => {
                 if let Some([x, y, z]) = value.vec3() {
                     self.pending.translation = Vec3::new(x, y, z);
-                    self.dirty_transform = true;
+                    self.marks.set(DisplayMark::DirtyTransform, true);
                 }
             }
             index::SCALE => {
                 if let Some([x, y, z]) = value.vec3() {
                     self.pending.scale = Vec3::new(x, y, z);
-                    self.dirty_transform = true;
+                    self.marks.set(DisplayMark::DirtyTransform, true);
                 }
             }
             index::LEFT_ROTATION => {
                 if let Some([x, y, z, w]) = value.quat() {
                     self.pending.left = quat(x, y, z, w);
-                    self.dirty_transform = true;
+                    self.marks.set(DisplayMark::DirtyTransform, true);
                 }
             }
             index::RIGHT_ROTATION => {
                 if let Some([x, y, z, w]) = value.quat() {
                     self.pending.right = quat(x, y, z, w);
-                    self.dirty_transform = true;
+                    self.marks.set(DisplayMark::DirtyTransform, true);
                 }
             }
             _ => return false,
@@ -329,37 +334,37 @@ impl DisplayState {
 
     /// `Display.tick`, on the client: takes in what changed.
     pub fn tick(&mut self, tick: i32) {
-        if std::mem::take(&mut self.dirty_start) {
+        if self.marks.take(DisplayMark::DirtyStart) {
             self.start_tick = tick.wrapping_add(self.start_delta);
         }
-        std::mem::take(&mut self.dirty_duration);
-        if std::mem::take(&mut self.dirty_transform) {
-            let interpolate = self.duration != 0 && self.shown;
+        self.marks.take(DisplayMark::DirtyDuration);
+        if self.marks.take(DisplayMark::DirtyTransform) {
+            let interpolate = self.duration != 0 && self.marks.on(DisplayMark::Shown);
             self.from = if interpolate {
                 self.value(self.last_progress.get())
             } else {
                 self.pending
             };
             self.to = self.pending;
-            self.shown = true;
+            self.marks.set(DisplayMark::Shown, true);
         }
-        if std::mem::take(&mut self.dirty_shadow) {
-            self.shadow_from = if self.duration != 0 && self.style_shown {
+        if self.marks.take(DisplayMark::DirtyShadow) {
+            self.shadow_from = if self.duration != 0 && self.marks.on(DisplayMark::StyleShown) {
                 self.shadow_value(self.last_progress.get())
             } else {
                 self.shadow
             };
             self.shadow_to = self.shadow;
         }
-        if std::mem::take(&mut self.dirty_style) {
+        if self.marks.take(DisplayMark::DirtyStyle) {
             let now = (i32::from(self.opacity.wrapping_as::<u8>()), self.background);
-            self.style_from = if self.duration != 0 && self.style_shown {
+            self.style_from = if self.duration != 0 && self.marks.on(DisplayMark::StyleShown) {
                 self.style_value(self.last_progress.get())
             } else {
                 now
             };
             self.style_to = now;
-            self.style_shown = true;
+            self.marks.set(DisplayMark::StyleShown, true);
         }
     }
 
@@ -446,9 +451,9 @@ impl DisplayState {
 }
 
 fn quat(x: f32, y: f32, z: f32, w: f32) -> Quat {
-    let q = Quat::from_xyzw(x, y, z, w);
-    if q.length_squared() > 1e-12 {
-        q.normalize()
+    let rotation = Quat::from_xyzw(x, y, z, w);
+    if rotation.length_squared() > 1e-12 {
+        rotation.normalize()
     } else {
         Quat::IDENTITY
     }

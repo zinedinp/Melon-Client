@@ -1,6 +1,7 @@
 //! `AdultFelineModel` and `BabyFelineModel`.
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M, dye_tint};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -371,7 +372,7 @@ const TEXTURES: [[&str; 2]; 11] = {
 /// `CatRenderer` and `OcelotRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let plain = LayerSpec::plain;
     match entity.kind {
         EntityKind::Cat => {

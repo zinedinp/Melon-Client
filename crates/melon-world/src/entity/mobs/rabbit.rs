@@ -2,6 +2,7 @@
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
 use crate::entity::animations::{baby_rabbit, rabbit};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::keyframe::{AnimationDefinition, AnimationState};
 use crate::entity::living::LivingRenderState;
 use crate::entity::magic_name::Magic;
@@ -268,10 +269,10 @@ impl RabbitParts {
 
 /// `RabbitModel.setupAnim` before the animations.
 pub(crate) fn setup_anim(
-    parts: &RabbitParts,
+    parts: RabbitParts,
     pose: &mut ModelPose,
     state: &LivingRenderState,
-    idle: &AnimationState,
+    idle: AnimationState,
 ) {
     if !idle.is_started() {
         let head = &mut pose[parts.head].pose;
@@ -344,7 +345,7 @@ impl RabbitClock {
 /// `RabbitRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     let coat = if a.magic == Magic::Toast {
         TOAST
     } else {

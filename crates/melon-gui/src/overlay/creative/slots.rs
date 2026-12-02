@@ -51,7 +51,7 @@ impl CreativeOverlay {
 
     /// `getTabX`/`getTabY`, relative to the panel.
     pub(super) fn tab_position(tab: &CreativeTab) -> (f32, f32) {
-        let x = if tab.aligned_right {
+        let x = if tab.look.aligned_right {
             IMAGE_WIDTH - 27.0 * (7.0 - f32::from(tab.column)) + 1.0
         } else {
             27.0 * f32::from(tab.column)
@@ -75,7 +75,7 @@ impl CreativeOverlay {
     pub(super) fn inside_scrollbar(&self, (mx, my): (f32, f32)) -> bool {
         let x = self.left + 175.0;
         let y = self.top + 18.0;
-        mx >= x && my >= y && mx < x + 14.0 && my < y + 112.0 && self.tab().scrollbar
+        mx >= x && my >= y && mx < x + 14.0 && my < y + 112.0 && self.tab().look.scrollbar
     }
 }
 

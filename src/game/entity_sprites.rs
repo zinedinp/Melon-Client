@@ -14,6 +14,7 @@ use super::entities::{EntityFrame, Placed, from_block, submit_item, submit_item_
 use super::world_resources::WorldResources;
 use melon_core::math::angle::{self, Rotation};
 use melon_render::{Blending, EntityDraw, Glint, MeshId, Renderer};
+use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::display;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::mobs::projectile::thrown_look;
@@ -245,7 +246,7 @@ pub(super) fn submit(
                 return;
             };
             let mut m = at * facing(view);
-            if entity.appearance.thing.shot_at_angle {
+            if entity.appearance.thing.flags.on(ThingFlag::ShotAtAngle) {
                 m = m * Mat4::rot_z_deg(180.0) * Mat4::rot_y_deg(180.0) * Mat4::rot_x_deg(90.0);
             }
             submit_item(assets, &*stack, HandPose::Ground, false, m, placed, out);

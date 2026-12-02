@@ -34,7 +34,6 @@ impl SizeCurve {
         let life = lifetime.max(1).nearest_as::<f32>();
         let s = (age.nearest_as::<f32>() + partial) / life;
         match self {
-            Self::Fixed => 1.0,
             Self::GrowIn => (s * 32.0).clamp(0.0, 1.0),
             Self::Flame => 1.0 - s * s * 0.5,
             Self::Lava => 1.0 - s * s,
@@ -43,7 +42,7 @@ impl SizeCurve {
                 1.0 - rest * rest
             }
             Self::ReversePortal => 1.0 - (age.nearest_as::<f32>() + partial) / (life * 1.5),
-            Self::Marker => 1.0,
+            Self::Fixed | Self::Marker => 1.0,
             Self::Flash => {
                 7.1 * melon_core::math::sin((age.nearest_as::<f32>() + partial - 1.0) * 0.25 * PI)
             }

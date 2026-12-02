@@ -44,7 +44,13 @@ impl Cx<'_> {
 }
 
 /// One type's provider.
-type Provider = fn(&Cx, &mut JavaRandom) -> Option<Particle>;
+#[derive(Clone, Copy)]
+enum Provider {
+    /// Always makes a particle.
+    Always(fn(&Cx, &mut JavaRandom) -> Particle),
+    /// Makes none when the options do not fit.
+    Maybe(fn(&Cx, &mut JavaRandom) -> Option<Particle>),
+}
 
 /// A new particle of `spec` at `pos`; `aux` is the packet's or caller's
 /// speed or offset. `None` when the type has no provider or its options do
@@ -64,7 +70,10 @@ pub fn create(
         aux,
         ctx,
     };
-    let mut p = provider(kind)?(&cx, rng)?;
+    let mut p = match provider(kind)? {
+        Provider::Always(make) => make(&cx, rng),
+        Provider::Maybe(make) => make(&cx, rng)?,
+    };
     if p.look.animated {
         p.look.uv = ctx.sprites.at_age(kind, p.age, p.lifetime);
     }
@@ -75,22 +84,24 @@ pub fn create(
 /// elder guardian's is a model, not a particle (`MobAppearanceParticle`).
 fn provider(kind: Kind) -> Option<Provider> {
     Some(match kind {
-        P::Heart => living::heart,
-        P::AngryVillager => living::angry_villager,
-        P::Block | P::BlockCrumble | P::DustPillar => block::block,
-        P::BlockMarker => block::block_marker,
-        P::BubbleColumnUp => liquid::bubble_column_up,
-        P::CurrentDown => liquid::current_down,
-        P::Bubble => liquid::bubble,
-        P::BubblePop => liquid::bubble_pop,
-        P::CampfireCosySmoke | P::CampfireSignalSmoke => smoke::campfire_smoke,
-        P::Cloud | P::Sneeze => smoke::cloud,
+        P::Heart => Provider::Always(living::heart),
+        P::AngryVillager => Provider::Always(living::angry_villager),
+        P::Block | P::BlockCrumble | P::DustPillar => Provider::Maybe(block::block),
+        P::BlockMarker => Provider::Maybe(block::block_marker),
+        P::BubbleColumnUp => Provider::Always(liquid::bubble_column_up),
+        P::CurrentDown => Provider::Always(liquid::current_down),
+        P::Bubble => Provider::Always(liquid::bubble),
+        P::BubblePop => Provider::Always(liquid::bubble_pop),
+        P::CampfireCosySmoke | P::CampfireSignalSmoke => Provider::Always(smoke::campfire_smoke),
+        P::Cloud | P::Sneeze => Provider::Always(smoke::cloud),
         P::Composter | P::Dolphin | P::EggCrack | P::HappyVillager | P::Mycelium => {
-            living::composter
+            Provider::Always(living::composter)
         }
-        P::Flame | P::SoulFireFlame | P::CopperFireFlame | P::SmallFlame => smoke::flame,
-        P::Crit | P::DamageIndicator | P::EnchantedHit => living::crit,
-        P::DragonBreath => smoke::dragon_breath,
+        P::Flame | P::SoulFireFlame | P::CopperFireFlame | P::SmallFlame => {
+            Provider::Always(smoke::flame)
+        }
+        P::Crit | P::DamageIndicator | P::EnchantedHit => Provider::Always(living::crit),
+        P::DragonBreath => Provider::Always(smoke::dragon_breath),
         P::DrippingLava
         | P::FallingLava
         | P::LandingLava
@@ -107,63 +118,69 @@ fn provider(kind: Kind) -> Option<Provider> {
         | P::DrippingDripstoneLava
         | P::FallingDripstoneLava
         | P::DrippingDripstoneWater
-        | P::FallingDripstoneWater => liquid::drip,
-        P::Dust | P::DustColorTransition => magic::dust,
+        | P::FallingDripstoneWater => Provider::Always(liquid::drip),
+        P::Dust | P::DustColorTransition => Provider::Always(magic::dust),
         P::Effect
         | P::InstantEffect
         | P::EntityEffect
         | P::Witch
         | P::Infested
         | P::RaidOmen
-        | P::TrialOmen => magic::effect,
-        P::Enchant | P::Nautilus | P::VaultConnection => magic::enchant,
-        P::EndRod | P::TotemOfUndying => magic::end_rod,
-        P::ExplosionEmitter => smoke::explosion_emitter,
-        P::Explosion | P::SonicBoom => smoke::explosion,
-        P::SweepAttack => living::sweep_attack,
-        P::FallingDust => block::falling_dust,
-        P::Glow | P::WaxOn | P::WaxOff | P::ElectricSpark | P::Scrape => magic::glow,
-        P::Item | P::ItemSlime | P::ItemCobweb | P::ItemSnowball | P::SulfurCubeGoo => block::item,
-        P::LargeSmoke | P::Smoke | P::WhiteSmoke => smoke::smoke,
-        P::Ash => smoke::ash,
-        P::WhiteAsh => smoke::white_ash,
-        P::Lava => liquid::lava,
-        P::Note => magic::note,
-        P::Poof | P::Spit => smoke::poof,
-        P::Portal | P::ReversePortal => magic::portal,
-        P::Rain | P::Splash => liquid::rain,
-        P::SquidInk | P::GlowSquidInk => liquid::squid_ink,
-        P::Underwater | P::CrimsonSpore | P::WarpedSpore | P::SporeBlossomAir => nature::underwater,
-        P::Snowflake => nature::snowflake,
-        P::Trail => magic::trail,
-        P::Vibration => magic::vibration,
-        P::PauseMobGrowth | P::ResetMobGrowth => magic::mob_growth,
-        P::Soul | P::SculkSoul => smoke::soul,
-        P::SulfurBubbles => liquid::sulfur_bubbles,
-        P::NoxiousGas => smoke::noxious_gas,
-        P::NoxiousGasCloud => smoke::noxious_gas_cloud,
-        P::Geyser => liquid::geyser,
-        P::GeyserBase | P::GeyserPoof => liquid::geyser_base,
-        P::GeyserPlume => liquid::geyser_plume,
-        P::Gust | P::SmallGust => smoke::gust,
-        P::GustEmitterLarge | P::GustEmitterSmall => smoke::gust_emitter,
-        P::Firework => magic::firework,
-        P::Flash => magic::flash,
-        P::Fishing => liquid::fishing,
+        | P::TrialOmen => Provider::Always(magic::effect),
+        P::Enchant | P::Nautilus | P::VaultConnection => Provider::Always(magic::enchant),
+        P::EndRod | P::TotemOfUndying => Provider::Always(magic::end_rod),
+        P::ExplosionEmitter => Provider::Always(smoke::explosion_emitter),
+        P::Explosion | P::SonicBoom => Provider::Always(smoke::explosion),
+        P::SweepAttack => Provider::Always(living::sweep_attack),
+        P::FallingDust => Provider::Maybe(block::falling_dust),
+        P::Glow | P::WaxOn | P::WaxOff | P::ElectricSpark | P::Scrape => {
+            Provider::Always(magic::glow)
+        }
+        P::Item | P::ItemSlime | P::ItemCobweb | P::ItemSnowball | P::SulfurCubeGoo => {
+            Provider::Always(block::item)
+        }
+        P::LargeSmoke | P::Smoke | P::WhiteSmoke => Provider::Always(smoke::smoke),
+        P::Ash => Provider::Always(smoke::ash),
+        P::WhiteAsh => Provider::Always(smoke::white_ash),
+        P::Lava => Provider::Always(liquid::lava),
+        P::Note => Provider::Always(magic::note),
+        P::Poof | P::Spit => Provider::Always(smoke::poof),
+        P::Portal | P::ReversePortal => Provider::Always(magic::portal),
+        P::Rain | P::Splash => Provider::Always(liquid::rain),
+        P::SquidInk | P::GlowSquidInk => Provider::Always(liquid::squid_ink),
+        P::Underwater | P::CrimsonSpore | P::WarpedSpore | P::SporeBlossomAir => {
+            Provider::Always(nature::underwater)
+        }
+        P::Snowflake => Provider::Always(nature::snowflake),
+        P::Trail => Provider::Maybe(magic::trail),
+        P::Vibration => Provider::Maybe(magic::vibration),
+        P::PauseMobGrowth | P::ResetMobGrowth => Provider::Always(magic::mob_growth),
+        P::Soul | P::SculkSoul => Provider::Always(smoke::soul),
+        P::SulfurBubbles => Provider::Always(liquid::sulfur_bubbles),
+        P::NoxiousGas => Provider::Always(smoke::noxious_gas),
+        P::NoxiousGasCloud => Provider::Always(smoke::noxious_gas_cloud),
+        P::Geyser => Provider::Maybe(liquid::geyser),
+        P::GeyserBase | P::GeyserPoof => Provider::Maybe(liquid::geyser_base),
+        P::GeyserPlume => Provider::Maybe(liquid::geyser_plume),
+        P::Gust | P::SmallGust => Provider::Always(smoke::gust),
+        P::GustEmitterLarge | P::GustEmitterSmall => Provider::Always(smoke::gust_emitter),
+        P::Firework => Provider::Always(magic::firework),
+        P::Flash => Provider::Always(magic::flash),
+        P::Fishing => Provider::Always(liquid::fishing),
         P::CherryLeaves
         | P::PaleOakLeaves
         | P::RedPoplarLeaves
         | P::OrangePoplarLeaves
         | P::YellowPoplarLeaves
-        | P::TintedLeaves => nature::leaves,
-        P::SculkCharge | P::SculkChargePop => magic::sculk_charge,
-        P::Shriek => magic::shriek,
-        P::DustPlume => smoke::dust_plume,
+        | P::TintedLeaves => Provider::Always(nature::leaves),
+        P::SculkCharge | P::SculkChargePop => Provider::Always(magic::sculk_charge),
+        P::Shriek => Provider::Maybe(magic::shriek),
+        P::DustPlume => Provider::Always(smoke::dust_plume),
         P::TrialSpawnerDetection | P::TrialSpawnerDetectionOminous => {
-            magic::trial_spawner_detection
+            Provider::Always(magic::trial_spawner_detection)
         }
-        P::OminousSpawning => magic::ominous_spawning,
-        P::Firefly => nature::firefly,
+        P::OminousSpawning => Provider::Always(magic::ominous_spawning),
+        P::Firefly => Provider::Always(nature::firefly),
         P::ElderGuardian => return None,
     })
 }

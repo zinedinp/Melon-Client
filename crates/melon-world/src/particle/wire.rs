@@ -9,6 +9,10 @@ use melon_protocol::packet::Reader;
 use miraculix::cast::Cast;
 
 /// `ParticleTypes.STREAM_CODEC`: the type id, then its data.
+///
+/// # Errors
+///
+/// When the type is unknown or its data is malformed.
 pub fn particle(r: &mut Reader<'_>) -> Result<ParticleSpec> {
     let id = r.var_int()?;
     let kind = u16::try_from(id)
@@ -78,6 +82,10 @@ fn state_id(id: i32) -> u16 {
 }
 
 /// `ClientboundLevelParticlesPacket.STREAM_CODEC`.
+///
+/// # Errors
+///
+/// When the packet's body is malformed.
 pub fn read_level_particles(r: &mut Reader) -> Result<LevelParticles> {
     let spec = particle(r)?;
     let override_limiter = r.bool()?;

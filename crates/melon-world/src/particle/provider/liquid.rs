@@ -5,10 +5,11 @@ use super::{
     Behavior, Cx, DVec3, Drip, DripStage, Emitter, FluidKind, Glow, JavaRandom, Kind, P, Particle,
     ParticleData, Plume, SizeCurve, lerp,
 };
+use crate::particle::base::ParticleFlag;
 use miraculix::cast::Cast;
 
 /// `BubbleColumnUp`.
-pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
@@ -23,28 +24,28 @@ pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Option<Particle>
     p.vel = DVec3::new(drift(aux.x), drift(aux.y), drift(aux.z));
     p.lifetime = (40.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::InWater;
-    Some(p)
+    p
 }
 
 /// `CurrentDown`.
-pub(super) fn current_down(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn current_down(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = uv;
     p.lifetime = (rng.next_float() * 60.0).saturating_as::<i32>() + 30;
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.vel = DVec3::new(0.0, -0.05, 0.0);
     p.width = 0.02;
     p.height = 0.02;
     p.quad_size *= rng.next_float() * 0.6 + 0.2;
     p.gravity = 0.002;
     p.behavior = Behavior::CurrentDown { angle: 0.0 };
-    Some(p)
+    p
 }
 
 /// `Bubble`.
-pub(super) fn bubble(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn bubble(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = c.sprite(rng);
@@ -55,11 +56,11 @@ pub(super) fn bubble(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel = DVec3::new(drift(aux.x), drift(aux.y), drift(aux.z));
     p.lifetime = (8.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
     p.behavior = Behavior::Bubble;
-    Some(p)
+    p
 }
 
 /// `BubblePop`.
-pub(super) fn bubble_pop(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn bubble_pop(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.lifetime = 4;
@@ -67,17 +68,17 @@ pub(super) fn bubble_pop(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel = aux;
     p.look.animated = true;
     p.behavior = Behavior::BubblePop;
-    Some(p)
+    p
 }
 
 /// `DrippingLava | FallingLava | LandingLava | DrippingWater | FallingWater | DrippingHoney | FallingHoney | LandingHoney | FallingNectar | FallingSporeBlossom | DrippingObsidianTear | FallingObsidianTear | LandingObsidianTear | DrippingDripstoneLava | FallingDripstoneLava | DrippingDripstoneWater | FallingDripstoneWater`.
-pub(super) fn drip(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn drip(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
-    Some(drip_particle(kind, pos, c.sprite(rng), rng))
+    drip_particle(kind, pos, c.sprite(rng), rng)
 }
 
 /// `Lava`.
-pub(super) fn lava(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn lava(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.look.uv = c.sprite(rng);
@@ -90,11 +91,11 @@ pub(super) fn lava(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.look.size = SizeCurve::Lava;
     p.look.glow = Glow::Block;
     p.behavior = Behavior::Lava;
-    Some(p)
+    p
 }
 
 /// `Rain | Splash`.
-pub(super) fn rain(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn rain(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.look.uv = c.sprite(rng);
@@ -112,11 +113,11 @@ pub(super) fn rain(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
             p.vel = DVec3::new(aux.x, 0.1, aux.z);
         }
     }
-    Some(p)
+    p
 }
 
 /// `SquidInk | GlowSquidInk`.
-pub(super) fn squid_ink(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn squid_ink(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::at(kind, pos, rng);
     p.friction = 0.92;
@@ -127,17 +128,17 @@ pub(super) fn squid_ink(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         [0.0; 3]
     });
     p.lifetime = (p.quad_size * 12.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.physics = false;
+    p.flags.set(ParticleFlag::Physics, false);
     p.vel = aux;
     p.look.animated = true;
     p.look.translucent = true;
     p.look.glow = Glow::Full;
     p.behavior = Behavior::SquidInk;
-    Some(p)
+    p
 }
 
 /// `SulfurBubbles`.
-pub(super) fn sulfur_bubbles(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn sulfur_bubbles(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx { kind, pos, aux, .. } = *c;
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
@@ -158,7 +159,7 @@ pub(super) fn sulfur_bubbles(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
         y_prev: pos.y,
         size_start,
     };
-    Some(p)
+    p
 }
 
 /// `Geyser`.
@@ -235,12 +236,14 @@ pub(super) fn geyser_plume(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     let ParticleData::Geyser { water_blocks } = spec.data else {
         return None;
     };
-    let x = f64::from((rng.next_float() - 0.5) * 0.2);
-    let y = f64::from(rng.next_float());
-    let z = f64::from((rng.next_float() - 0.5) * 0.2);
-    let mut p = Particle::moving(kind, pos + DVec3::new(x, y, z), aux, rng);
+    let offset = DVec3::new(
+        f64::from((rng.next_float() - 0.5) * 0.2),
+        f64::from(rng.next_float()),
+        f64::from((rng.next_float() - 0.5) * 0.2),
+    );
+    let mut p = Particle::moving(kind, pos + offset, aux, rng);
     let height = 5 * water_blocks.max(1);
-    p.speed_up_when_blocked = true;
+    p.flags.set(ParticleFlag::SpeedUpWhenBlocked, true);
     p.lifetime = height * 5;
     p.vel.y = 0.0;
     let spray = [
@@ -268,7 +271,7 @@ pub(super) fn geyser_plume(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
 }
 
 /// `Fishing`.
-pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
+pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         kind,
         pos,
@@ -287,7 +290,7 @@ pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     p.vel = aux;
     p.look.uv = ctx.sprites.at_age(kind, p.age, p.lifetime);
     p.behavior = Behavior::Wake;
-    Some(p)
+    p
 }
 
 /// A drip kind's fluid, stage, the kind it turns into, whether it cools
@@ -301,9 +304,11 @@ fn drip_stage(kind: Kind) -> (Option<FluidKind>, DripStage, Option<Kind>, bool, 
     let lava = Some(FluidKind::Lava);
     match kind {
         P::DrippingWater => (water, DripStage::Hang, Some(P::FallingWater), false, WATER),
-        P::FallingWater => (water, DripStage::FallAndLand, Some(P::Splash), false, WATER),
+        P::FallingWater | P::FallingDripstoneWater => {
+            (water, DripStage::FallAndLand, Some(P::Splash), false, WATER)
+        }
         P::DrippingLava => (lava, DripStage::Hang, Some(P::FallingLava), true, [1.0; 3]),
-        P::FallingLava => (
+        P::FallingLava | P::FallingDripstoneLava => (
             lava,
             DripStage::FallAndLand,
             Some(P::LandingLava),
@@ -318,20 +323,12 @@ fn drip_stage(kind: Kind) -> (Option<FluidKind>, DripStage, Option<Kind>, bool, 
             false,
             WATER,
         ),
-        P::FallingDripstoneWater => (water, DripStage::FallAndLand, Some(P::Splash), false, WATER),
         P::DrippingDripstoneLava => (
             lava,
             DripStage::Hang,
             Some(P::FallingDripstoneLava),
             true,
             [1.0; 3],
-        ),
-        P::FallingDripstoneLava => (
-            lava,
-            DripStage::FallAndLand,
-            Some(P::LandingLava),
-            false,
-            LAVA,
         ),
         P::DrippingHoney => (
             None,
@@ -393,7 +390,7 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
         DripStage::Fall => {}
     }
     match kind {
-        P::FallingHoney => p.gravity = 0.01,
+        P::FallingHoney | P::FallingObsidianTear => p.gravity = 0.01,
         P::DrippingHoney | P::DrippingObsidianTear => {
             p.gravity *= 0.01;
             p.lifetime = 100;
@@ -407,7 +404,6 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
             p.lifetime = (64.0 / lerp(rng.next_float(), 0.1, 0.9)).saturating_as::<i32>();
             p.gravity = 0.005;
         }
-        P::FallingObsidianTear => p.gravity = 0.01,
         P::LandingObsidianTear => p.lifetime = land(rng, 28.0),
         _ => {}
     }

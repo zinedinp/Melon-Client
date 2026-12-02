@@ -1,6 +1,7 @@
 //! `VexModel`.
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -151,7 +152,7 @@ pub(crate) fn setup_anim(
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
     let plain = LayerSpec::plain;
-    out.push(plain(M::Vex, texture(a.charging)));
+    out.push(plain(M::Vex, texture(a.flags.on(AppearanceFlag::Charging))));
 }
 
 #[cfg(test)]

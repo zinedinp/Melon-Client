@@ -1,6 +1,7 @@
 //! `HoglinModel` and `BabyHoglinModel`: also used for a zoglin.
 
 use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use crate::model_part::{Cube, Pose};
@@ -221,7 +222,7 @@ fn animate_headbutt(parts: &HoglinParts, pose: &mut ModelPose, headbutt: f32) {
 /// `HoglinRenderer` and `ZoglinRenderer`.
 pub(super) fn push_layers(entity: &ClientEntity, out: &mut Vec<LayerSpec>) {
     let a = &entity.appearance;
-    let baby = a.baby;
+    let baby = a.flags.on(AppearanceFlag::Baby);
     match entity.kind {
         EntityKind::Hoglin => out.push(LayerSpec::aged(
             baby,

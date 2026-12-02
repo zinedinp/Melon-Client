@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use melon_net::singleplayer::server::{self, IntegratedServer, Options};
 use melon_net::singleplayer::{self, WorldSettings};
 use melon_net::{Identity, Session, Teleport, WorldEvent};
+use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::game_mode::GameMode;
 use miraculix::cast::Cast;
 
@@ -1017,7 +1018,7 @@ fn summoned_mobs_are_tracked() {
     session.send_command("summon minecraft:zombie ~ ~ ~-3 {IsBaby:1b}");
     let babies = |e: &Entities| {
         e.iter()
-            .filter(|z| z.kind == EntityKind::Zombie && z.appearance.baby)
+            .filter(|z| z.kind == EntityKind::Zombie && z.appearance.flags.on(AppearanceFlag::Baby))
             .count()
     };
     wait(session, &mut entities, "a baby zombie", &|e| babies(e) > 0);
@@ -1135,12 +1136,21 @@ fn flint_and_steel_lights_a_creeper() {
         .session
         .send_command("give @s minecraft:flint_and_steel");
     let id = mobs.summon("creeper", EntityKind::Creeper);
-    assert!(!mobs.entities.get(id).unwrap().appearance.ignited);
+    assert!(
+        !mobs
+            .entities
+            .get(id)
+            .unwrap()
+            .appearance
+            .flags
+            .on(AppearanceFlag::Ignited)
+    );
     mobs.world
         .session
         .send_interact(id, Hand::Main, [0.0, 1.0, -0.3], false);
     mobs.wait("the creeper lit", |e| {
-        e.get(id).is_some_and(|c| c.appearance.ignited)
+        e.get(id)
+            .is_some_and(|c| c.appearance.flags.on(AppearanceFlag::Ignited))
     });
 }
 
