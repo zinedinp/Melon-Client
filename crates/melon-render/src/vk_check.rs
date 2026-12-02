@@ -46,184 +46,51 @@ fn ensure_layer_search_path() {
     }
 }
 
-unsafe extern "system" fn collect_messages(
-    severity: vk::DebugUtilsMessageSeverityFlagsEXT,
-    _types: vk::DebugUtilsMessageTypeFlagsEXT,
-    data: *const vk::DebugUtilsMessengerCallbackDataEXT,
-    _user_data: *mut std::ffi::c_void,
-) -> vk::Bool32 {
-    let wanted = vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
-        | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR;
-    if !severity.intersects(wanted) {
-        return vk::FALSE;
-    }
-    // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
-    let message = unsafe { CStr::from_ptr((*data).p_message) }.to_string_lossy();
-    messages().push(message.into_owned());
-    vk::FALSE
+/// An instance asking for at most `ceiling`, with validation and its
+/// synchronization checks logging into [`MESSAGES`].
+fn validated_instance(ceiling: ApiVersion) -> anyhow::Result<majestix_vk::Instance> {
+    ensure_layer_search_path();
+    melon_base::gfx::vulkan::loader::prepare();
+    let instance = majestix_vk::Instance::new(majestix_vk::InstanceDesc {
+        app: c"Melon",
+        ceiling,
+        validation: true,
+        sync_validation: true,
+        on_message: Some(Box::new(|_, text| messages().push(text.to_owned()))),
+        ..majestix_vk::InstanceDesc::default()
+    })?;
+    anyhow::ensure!(
+        instance.validated(),
+        "VK_LAYER_KHRONOS_validation missing. Install vulkan-validation-layers, \
+         or put the Khronos layer in .vulkan/validation (VkLayer_khronos_validation.json), \
+         or set VK_LAYER_PATH. See https://github.com/KhronosGroup/Vulkan-ValidationLayers"
+    );
+    Ok(instance)
 }
 
+/// The GPU the game picks, with the game's features, so the layer checks
+/// the chain it builds.
 struct Gpu {
-    _entry: ash::Entry,
-    instance: ash::Instance,
-    debug: ash::ext::debug_utils::Instance,
-    messenger: vk::DebugUtilsMessengerEXT,
-    physical: vk::PhysicalDevice,
-    device: ash::Device,
-    /// What `device` was made from, for [`Self::adopt`].
-    plan: numerobis::vulkan::Plan,
-    family: u32,
-    /// The layer owns `device` now, and destroys it.
-    adopted: bool,
+    instance: majestix_vk::Instance,
+    gpu: device::Gpu,
 }
 
 impl Gpu {
     /// At the version the game picks.
-    unsafe fn new() -> anyhow::Result<Self> {
-        // SAFETY: a test instance and device of its own; nothing else uses them.
-        unsafe { Self::at(None) }
+    fn new() -> anyhow::Result<Self> {
+        Self::at(None)
     }
 
     /// At `version` instead, if given: `1.0` checks the floor every path has.
-    unsafe fn at(version: Option<ApiVersion>) -> anyhow::Result<Self> {
-        ensure_layer_search_path();
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let entry = unsafe { melon_base::gfx::vulkan::loader::load() }?;
-        let layer = c"VK_LAYER_KHRONOS_validation";
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let found = unsafe { entry.enumerate_instance_layer_properties() }?
-            .iter()
-            // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
-            .any(|l| unsafe { CStr::from_ptr(l.layer_name.as_ptr()) } == layer);
-        anyhow::ensure!(
-            found,
-            "VK_LAYER_KHRONOS_validation missing. Install vulkan-validation-layers, \
-             or put the Khronos layer in .vulkan/validation (VkLayer_khronos_validation.json), \
-             or set VK_LAYER_PATH. See https://github.com/KhronosGroup/Vulkan-ValidationLayers"
-        );
-
-        let api = version.unwrap_or_else(|| api::instance_version(&entry));
-        let app_name = c"Melon";
-        let app_info = vk::ApplicationInfo::default()
-            .application_name(app_name)
-            .application_version(0)
-            .engine_name(app_name)
-            .engine_version(0)
-            .api_version(api.raw());
-        let layers = [layer.as_ptr()];
-        let extensions = [
-            ash::ext::debug_utils::NAME.as_ptr(),
-            ash::khr::surface::NAME.as_ptr(),
-            c"VK_EXT_layer_settings".as_ptr(),
-        ];
-        // Synchronization validation too: hazards between commands and
-        // submissions.
-        let on = 1u32.to_ne_bytes();
-        let mut sync = vk::LayerSettingEXT::default()
-            .layer_name(layer)
-            .setting_name(c"validate_sync")
-            .ty(vk::LayerSettingTypeEXT::BOOL32)
-            .values(&on);
-        // ash counts the bytes; a BOOL32 setting has one value.
-        sync.value_count = 1;
-        let sync = [sync];
-        let mut settings = vk::LayerSettingsCreateInfoEXT::default().settings(&sync);
-        let mut messenger_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
-            .message_severity(
-                vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
-                    | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR,
-            )
-            .message_type(
-                vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
-                    | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
-                    | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
-            )
-            .pfn_user_callback(Some(collect_messages));
-        let instance_info = vk::InstanceCreateInfo::default()
-            .application_info(&app_info)
-            .enabled_layer_names(&layers)
-            .enabled_extension_names(&extensions)
-            .push_next(&mut messenger_info)
-            .push_next(&mut settings);
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let instance = unsafe { entry.create_instance(&instance_info, None) }?;
-        let debug = ash::ext::debug_utils::Instance::new(&entry, &instance);
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let messenger = unsafe { debug.create_debug_utils_messenger(&messenger_info, None) }?;
-
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let physical = unsafe { instance.enumerate_physical_devices() }?
-            .into_iter()
-            .find(|&pd| {
-                // SAFETY: `instance` is live, and the physical device and surface are its own.
-                unsafe { instance.get_physical_device_queue_family_properties(pd) }
-                    .iter()
-                    .any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            })
-            .ok_or_else(|| anyhow::anyhow!("no graphics GPU found"))?;
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        let family = (unsafe { instance.get_physical_device_queue_family_properties(physical) }
-            .iter()
-            .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
-            .expect("graphics queue"))
-        .wrapping_as::<u32>();
-
-        let priorities = [1.0f32];
-        let queue_info = vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(family)
-            .queue_priorities(&priorities);
-        let queues = [queue_info];
-        // The game's features, so the layer checks the chain it builds.
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let features = unsafe { features::probe(&instance, physical, api, &[], features::GAME) };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let device = unsafe { device::create_with(&instance, physical, &queues, &features) }?;
-
-        Ok(Self {
-            _entry: entry,
-            instance,
-            debug,
-            messenger,
-            physical,
-            device,
-            plan: features.plan.clone(),
-            family,
-            adopted: false,
-        })
+    fn at(version: Option<ApiVersion>) -> anyhow::Result<Self> {
+        let instance = validated_instance(version.unwrap_or_else(api::ceiling))?;
+        let gpu = device::pick(&instance, None, features::GAME)?;
+        Ok(Self { instance, gpu })
     }
 
-    /// majestix-vk's device over this one, and its queue: dropped before `self`, it destroys
-    /// the device.
-    unsafe fn adopt(&mut self) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
-        // SAFETY: made from `plan` on `physical` with one queue of `family`; the instance
-        // outlives the layer (the caller drops it first).
-        let layer = unsafe {
-            majestix_vk::Device::adopt(
-                &self.instance,
-                self.physical,
-                self.device.clone(),
-                self.plan.clone(),
-                &[(self.family, 1)],
-            )
-        }?;
-        self.adopted = true;
-        let queue = layer.queue(self.family, 0)?;
-        Ok((layer, queue))
-    }
-}
-
-impl Drop for Gpu {
-    fn drop(&mut self) {
-        // SAFETY: the test's own device, waited idle before it is destroyed.
-        unsafe {
-            if !self.adopted {
-                self.device.device_wait_idle().ok();
-                self.device.destroy_device(None);
-            }
-            self.debug
-                .destroy_debug_utils_messenger(self.messenger, None);
-            self.instance.destroy_instance(None);
-        }
+    /// majestix-vk's device and its queue; the device keeps the instance alive.
+    fn device(&self) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
+        device::create(&self.instance, &self.gpu)
     }
 }
 
@@ -404,8 +271,8 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::at(version).expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::at(version).expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let depth = find_depth_format(&layer).expect("depth format");
         let color = vk::Format::B8G8R8A8_UNORM;
         let passes =
@@ -579,8 +446,8 @@ fn post_chains_pass_validation() {
     }
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let depth = find_depth_format(&layer).expect("depth format");
         let color = vk::Format::B8G8R8A8_UNORM;
         let passes = crate::setup::create_render_passes(&layer, color, depth).expect("passes");
@@ -627,20 +494,9 @@ fn post_chains_pass_validation() {
 
 #[test]
 fn khronos_validation_layer_is_on_the_loader_path() {
-    ensure_layer_search_path();
-    // SAFETY: `entry` holds the loaded Vulkan loader.
-    let entry = unsafe { melon_base::gfx::vulkan::loader::load() }.expect("libvulkan");
-    let layer = CString::new("VK_LAYER_KHRONOS_validation").unwrap();
-    // SAFETY: `entry` holds the loaded Vulkan loader.
-    let found = unsafe {
-        entry
-            .enumerate_instance_layer_properties()
-            .expect("instance layers")
-            .iter()
-            .any(|l| CStr::from_ptr(l.layer_name.as_ptr()) == layer.as_c_str())
-    };
+    let found = validated_instance(api::ceiling());
     assert!(
-        found,
+        found.is_ok(),
         "VK_LAYER_KHRONOS_validation not visible to the loader (VK_LAYER_PATH={:?})",
         std::env::var_os("VK_LAYER_PATH")
     );
@@ -655,8 +511,8 @@ fn synchronization_validation_sees_a_missing_barrier() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let buffer = layer
             .create_buffer(&BufferDesc::new(
@@ -699,8 +555,8 @@ fn textures_share_blocks_and_retire() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let layout = create_set_layout(&layer).expect("texture set layout");
         let sampler = crate::vk_util::create_sampler(
             &layer,
@@ -755,8 +611,8 @@ fn queued_texture_uploads_land_without_waiting() {
     // is checked before each read and cleared after it.
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, layer_queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, layer_queue) = gpu.device().expect("layer");
         let uploader = Uploader {
             device: &layer,
             layout: create_set_layout(&layer).expect("texture set layout"),
@@ -884,8 +740,8 @@ fn mesh_arenas_grow_from_a_small_block() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let mut arena = MeshArena::<u32>::new(
             &layer,
@@ -941,8 +797,8 @@ fn empty_mesh_blocks_are_released() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let mut arena = MeshArena::<TerrainQuad>::new(
             &layer,
@@ -1033,20 +889,16 @@ fn written_and_copied_meshes_land() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
-        let mem_props = gpu
-            .instance
-            .get_physical_device_memory_properties(gpu.physical);
-        let mapped_vram = mem_props.memory_types[..mem_props.memory_type_count as usize]
-            .iter()
-            .any(|t| {
-                t.property_flags.contains(
-                    vk::MemoryPropertyFlags::DEVICE_LOCAL
-                        | vk::MemoryPropertyFlags::HOST_VISIBLE
-                        | vk::MemoryPropertyFlags::HOST_COHERENT,
-                )
-            });
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
+        let mapped_vram = layer.memory().types.iter().any(|t| {
+            t.has(
+                (vk::MemoryPropertyFlags::DEVICE_LOCAL
+                    | vk::MemoryPropertyFlags::HOST_VISIBLE
+                    | vk::MemoryPropertyFlags::HOST_COHERENT)
+                    .as_raw(),
+            )
+        });
         let quads: Vec<TerrainQuad> = (0..1000u32)
             .map(|i| TerrainQuad([i, i * 3, i ^ 0xABCD, 7, !i]))
             .collect();
@@ -1184,16 +1036,7 @@ unsafe fn read_back(
             height,
             depth: 1,
         });
-    // SAFETY: a live image in `source` and a live buffer of its size, both this device's.
-    unsafe {
-        layer.raw().cmd_copy_image_to_buffer(
-            rec.raw(),
-            image.raw(),
-            source,
-            readback.buffer().raw(),
-            &[region],
-        );
-    }
+    rec.copy_image_to_buffer(image, source, readback.buffer(), &[region]);
     let after = Scope::new(
         vk::PipelineStageFlags2::ALL_COMMANDS,
         vk::AccessFlags2::NONE,
@@ -1232,8 +1075,8 @@ fn occlusion_culls_what_the_depth_hides() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         // One slot: each frame begins once the one before is done.
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let slot = frames.slots().next().expect("a slot");
@@ -1456,8 +1299,8 @@ fn expanded_draws_match_the_gathered_ones() {
     let first = 5u32;
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         // One slot: each frame begins once the one before is done.
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let slot = frames.slots().next().expect("a slot");
@@ -1681,8 +1524,8 @@ fn the_output_pass_codes_as_keinbonus_does() {
     curve.fit_basic_curve(1000.0, crate::hdr::output::ANCHORS);
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let mut pass = OutputPass::new(&layer).expect("output pass");
         let (ten, float) = (
@@ -2165,8 +2008,8 @@ fn the_frame_statistics_count_the_scene_image() {
     let nits = ((2.0f64 + 0.055) / 1.055).powf(2.4) * paper_white;
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let mut stats = HdrStats::new(&layer, &frames).expect("statistics");
         let extent = vk::Extent2D {
@@ -2299,8 +2142,8 @@ fn compact_translucent_quads_expand_on_the_gpu_as_meshed() {
 
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let words = translucent_check(
             &layer,
@@ -2504,8 +2347,8 @@ fn the_unorm_table_converts_as_the_format_does() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the layer goes before it.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("layer");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("layer");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 1).expect("frames");
         let slot = frames.slots().next().expect("a slot");
         let image = layer
@@ -3010,8 +2853,8 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let setup = pack_setup(&layer, &queue, &frames, texture_layout);
@@ -3105,8 +2948,8 @@ fn the_local_test_pack_runs_its_passes() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let depth = find_depth_format(&layer).expect("depth format");
         let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
@@ -3215,8 +3058,8 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let mut pack = built_pack(
@@ -3309,8 +3152,8 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let depth = find_depth_format(&layer).expect("depth format");
         let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
@@ -3405,8 +3248,8 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     messages().clear();
     // SAFETY: a test instance and device of its own; the queue is waited idle before anything is freed.
     unsafe {
-        let mut gpu = Gpu::new().expect("Vulkan instance with validation");
-        let (layer, queue) = gpu.adopt().expect("majestix-vk device");
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let mut pack = built_pack(
