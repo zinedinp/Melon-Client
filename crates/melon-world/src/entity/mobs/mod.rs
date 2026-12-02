@@ -1414,7 +1414,7 @@ impl MobModel {
             }
             Rig::Panda(parts) => panda::setup_anim(parts, pose, &input.living, input.panda),
             Rig::Parrot(parts) => {
-                parrot::setup_anim(parts, pose, &input.living, input.parrot, input.parrot_flap)
+                parrot::setup_anim(parts, pose, &input.living, input.parrot, input.parrot_flap);
             }
             Rig::Hoglin(parts) => hoglin::setup_anim(parts, pose, &input.living, input.hoglin),
             Rig::Phantom(parts) => phantom::setup_anim(parts, pose, input.phantom_flap),

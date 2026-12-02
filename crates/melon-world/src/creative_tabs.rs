@@ -398,7 +398,7 @@ fn paintings() -> Vec<ItemStack> {
 /// The stacks of one of `CreativeModeTabs`' generator functions.
 fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
     match generator {
-        "potions" => item.map(potions).unwrap_or_default(),
+        "potions" => item.map_or_else(Vec::new, potions),
         "enchanted_books_max" | "enchanted_books_all" => {
             enchanted_books(generator == "enchanted_books_all")
         }

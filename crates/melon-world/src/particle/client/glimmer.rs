@@ -37,7 +37,7 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
             redstone_ore(world, pos, rng, out);
         }
         "respawn_anchor" if prop(state, "charges").is_some_and(|c| c != "0") => {
-            respawn_anchor(base, rng, out)
+            respawn_anchor(base, rng, out);
         }
         "enchanting_table" => enchanting_table(world, pos, rng, out),
         "brewing_stand" => {

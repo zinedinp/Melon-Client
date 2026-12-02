@@ -18,7 +18,7 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
     }
     let mut humanoid = humanoid_state(entity, partial, &living);
     let kind = KindPoses::of(entity, partial, &mut humanoid);
-    let base = PoseInput {
+    let mut input = PoseInput {
         thing: entity.thing_pose(partial),
         living,
         humanoid,
@@ -40,7 +40,9 @@ pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
         fox: kind.fox,
         ..PoseInput::default()
     };
-    with_mob_poses(with_creature_poses(base, entity, partial), entity, partial)
+    creature_poses(&mut input, entity, partial);
+    mob_poses(&mut input, entity, partial);
+    input
 }
 
 /// The humanoid state every humanoid model reads: crouch, swim, item use, swing.
@@ -283,126 +285,120 @@ fn fox_pose(entity: &ClientEntity, partial: f32) -> fox::FoxPose {
     }
 }
 
-/// `base` with the poses of turtles to llamas.
-fn with_creature_poses(base: PoseInput, entity: &ClientEntity, partial: f32) -> PoseInput {
+/// The poses of turtles to llamas.
+fn creature_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
     let a = &entity.appearance;
-    PoseInput {
-        turtle: turtle::TurtlePose {
-            on_land: !entity.in_water && entity.on_ground,
-            laying_egg: a.laying_egg,
-            has_egg: !a.baby && a.has_egg,
-        },
-        guardian: if matches!(
-            entity.kind,
-            EntityKind::Guardian | EntityKind::ElderGuardian
-        ) {
-            entity.guardian_pose(partial)
-        } else {
-            super::guardian::GuardianPose::default()
-        },
-        axolotl: if entity.kind == EntityKind::Axolotl {
-            entity.axolotl_factors(partial)
-        } else {
-            super::axolotl::Factors::default()
-        },
-        squid_angle: if entity.kind.is_squid() {
-            entity.squid_pose(partial).0
-        } else {
-            0.0
-        },
-        happy_ghast: ghast::HappyGhastPose {
-            harnessed: !entity.equipment.get(EquipmentSlot::Body).is_empty(),
-            ridden: false,
-        },
-        rowing: if entity.kind == EntityKind::Boat {
-            entity.rowing(partial)
-        } else {
-            vehicle::Rowing::default()
-        },
-        polar_stand: if entity.kind == EntityKind::PolarBear {
-            entity.polar_stand(partial)
-        } else {
-            0.0
-        },
-        armadillo_hiding: entity.kind == EntityKind::Armadillo
-            && armadillo::hide_in_shell(a.armadillo_state, entity.armadillo_ticks()),
-        camel_jump: 0.0,
-        frog_croak: entity.kind == EntityKind::Frog && a.pose == frog::POSE_CROAKING,
-        sheared: a.sheared(),
-        goat: goat::GoatPose {
-            has_left_horn: a.goat_left_horn,
-            has_right_horn: a.goat_right_horn,
-            ramming_x_head_rot: 0.0,
-        },
-        llama_chest: matches!(entity.kind, EntityKind::Llama | EntityKind::TraderLlama)
-            && a.has_chest,
-        ..base
-    }
+    input.turtle = turtle::TurtlePose {
+        on_land: !entity.in_water && entity.on_ground,
+        laying_egg: a.laying_egg,
+        has_egg: !a.baby && a.has_egg,
+    };
+    input.guardian = if matches!(
+        entity.kind,
+        EntityKind::Guardian | EntityKind::ElderGuardian
+    ) {
+        entity.guardian_pose(partial)
+    } else {
+        super::guardian::GuardianPose::default()
+    };
+    input.axolotl = if entity.kind == EntityKind::Axolotl {
+        entity.axolotl_factors(partial)
+    } else {
+        super::axolotl::Factors::default()
+    };
+    input.squid_angle = if entity.kind.is_squid() {
+        entity.squid_pose(partial).0
+    } else {
+        0.0
+    };
+    input.happy_ghast = ghast::HappyGhastPose {
+        harnessed: !entity.equipment.get(EquipmentSlot::Body).is_empty(),
+        ridden: false,
+    };
+    input.rowing = if entity.kind == EntityKind::Boat {
+        entity.rowing(partial)
+    } else {
+        vehicle::Rowing::default()
+    };
+    input.polar_stand = if entity.kind == EntityKind::PolarBear {
+        entity.polar_stand(partial)
+    } else {
+        0.0
+    };
+    input.armadillo_hiding = entity.kind == EntityKind::Armadillo
+        && armadillo::hide_in_shell(a.armadillo_state, entity.armadillo_ticks());
+    input.camel_jump = 0.0;
+    input.frog_croak = entity.kind == EntityKind::Frog && a.pose == frog::POSE_CROAKING;
+    input.sheared = a.sheared();
+    input.goat = goat::GoatPose {
+        has_left_horn: a.goat_left_horn,
+        has_right_horn: a.goat_right_horn,
+        ramming_x_head_rot: 0.0,
+    };
+    input.llama_chest =
+        matches!(entity.kind, EntityKind::Llama | EntityKind::TraderLlama) && a.has_chest;
 }
 
-/// `base` with the poses of pandas to armor stands.
-fn with_mob_poses(base: PoseInput, entity: &ClientEntity, partial: f32) -> PoseInput {
+/// The poses of pandas to armor stands.
+fn mob_poses(input: &mut PoseInput, entity: &ClientEntity, partial: f32) {
     let a = &entity.appearance;
     let main_hand = entity.equipment.get(EquipmentSlot::MainHand);
-    let age_in_ticks = base.living.age_in_ticks;
-    PoseInput {
-        panda: panda::pose_from_flags(a.panda_flags),
-        parrot: parrot::pose(
-            false,
-            entity.kind == EntityKind::Parrot && a.sitting(),
-            entity.kind == EntityKind::Parrot && !entity.on_ground,
-        ),
-        parrot_flap: entity.flap(partial).0,
-        hoglin: hoglin::HoglinPose::default(),
-        bee: bee::BeePose {
-            roll_amount: if a.bee_flags & bee::FLAG_ROLL != 0 {
-                1.0
-            } else {
-                0.0
-            },
-            has_stinger: a.bee_flags & bee::FLAG_HAS_STUNG == 0,
-            on_ground: entity.on_ground,
-            angry: a.angry,
-            nectar: a.bee_flags & bee::FLAG_HAS_NECTAR != 0,
+    let age_in_ticks = input.living.age_in_ticks;
+    input.panda = panda::pose_from_flags(a.panda_flags);
+    input.parrot = parrot::pose(
+        false,
+        entity.kind == EntityKind::Parrot && a.sitting(),
+        entity.kind == EntityKind::Parrot && !entity.on_ground,
+    );
+    input.parrot_flap = entity.flap(partial).0;
+    input.hoglin = hoglin::HoglinPose::default();
+    input.bee = bee::BeePose {
+        roll_amount: if a.bee_flags & bee::FLAG_ROLL != 0 {
+            1.0
+        } else {
+            0.0
         },
-        strider: strider::StriderPose {
-            suffocating: a.strider_cold,
-            ridden: false,
+        has_stinger: a.bee_flags & bee::FLAG_HAS_STUNG == 0,
+        on_ground: entity.on_ground,
+        angry: a.angry,
+        nectar: a.bee_flags & bee::FLAG_HAS_NECTAR != 0,
+    };
+    input.strider = strider::StriderPose {
+        suffocating: a.strider_cold,
+        ridden: false,
+    };
+    input.ravager = ravager::RavagerPose::default();
+    input.shulker = shulker::ShulkerPose {
+        peek: entity.peek(partial),
+        attach: a.attach_face,
+    };
+    input.wither = wither::WitherPose {
+        invul: a.wither_invul > 0,
+    };
+    input.vex = vex::VexPose {
+        charging: a.charging,
+        right_item: !main_hand.is_empty(),
+        left_item: !entity.equipment.get(EquipmentSlot::OffHand).is_empty(),
+    };
+    input.allay = allay::AllayPose {
+        dancing: a.dancing,
+        spinning: false,
+        spinning_progress: 0.0,
+        holding: if entity.kind == EntityKind::Allay && !main_hand.is_empty() {
+            1.0
+        } else {
+            0.0
         },
-        ravager: ravager::RavagerPose::default(),
-        shulker: shulker::ShulkerPose {
-            peek: entity.peek(partial),
-            attach: a.attach_face,
-        },
-        wither: wither::WitherPose {
-            invul: a.wither_invul > 0,
-        },
-        vex: vex::VexPose {
-            charging: a.charging,
-            right_item: !main_hand.is_empty(),
-            left_item: !entity.equipment.get(EquipmentSlot::OffHand).is_empty(),
-        },
-        allay: allay::AllayPose {
-            dancing: a.dancing,
-            spinning: false,
-            spinning_progress: 0.0,
-            holding: if entity.kind == EntityKind::Allay && !main_hand.is_empty() {
-                1.0
-            } else {
-                0.0
-            },
-        },
-        dragon: dragon::DragonPose {
-            flap_time: (age_in_ticks * 0.1).fract(),
-        },
-        phantom_flap: phantom::flap_time(entity.id, age_in_ticks),
-        sniffer_searching: a.sniffer_state == sniffer::STATE_SEARCHING,
-        warden_tendril: entity.warden.tendril(partial),
-        creaking_move: a.creaking_active,
-        copper_holding: entity.kind == EntityKind::CopperGolem && !main_hand.is_empty(),
-        armor_stand: armor_stand::StandPoseInput::of(a, entity.yaw_degrees(partial)),
-        ..base
-    }
+    };
+    input.dragon = dragon::DragonPose {
+        flap_time: (age_in_ticks * 0.1).fract(),
+    };
+    input.phantom_flap = phantom::flap_time(entity.id, age_in_ticks);
+    input.sniffer_searching = a.sniffer_state == sniffer::STATE_SEARCHING;
+    input.warden_tendril = entity.warden.tendril(partial);
+    input.creaking_move = a.creaking_active;
+    input.copper_holding = entity.kind == EntityKind::CopperGolem && !main_hand.is_empty();
+    input.armor_stand = armor_stand::StandPoseInput::of(a, entity.yaw_degrees(partial));
 }
 
 // From model space to the world.

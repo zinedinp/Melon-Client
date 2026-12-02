@@ -436,72 +436,43 @@ impl EntityKind {
     #[must_use]
     pub const fn look(self) -> Look {
         match self {
-            Self::Pig | Self::Cow | Self::Mooshroom | Self::Sheep => Look::new(0.7),
-            Self::Chicken => Look::new(0.3),
-            Self::Bat => Look::new(0.25),
-            Self::Rabbit => Look::new(0.3),
+            Self::Pig
+            | Self::Cow
+            | Self::Mooshroom
+            | Self::Sheep
+            | Self::IronGolem
+            | Self::Squid
+            | Self::GlowSquid
+            | Self::Dolphin
+            | Self::Turtle
+            | Self::Nautilus
+            | Self::Camel
+            | Self::CamelHusk
+            | Self::Goat
+            | Self::Llama
+            | Self::TraderLlama
+            | Self::Hoglin
+            | Self::Zoglin
+            | Self::Minecart
+            | Self::ZombieNautilus => Look::new(0.7),
+            Self::Chicken | Self::Rabbit | Self::Cod | Self::Frog | Self::Parrot | Self::Vex => {
+                Look::new(0.3)
+            }
+            Self::Bat | Self::SulfurCube => Look::new(0.25),
             Self::Spider => Look::new(0.8).on_back(),
             Self::CaveSpider => Look::new(0.56).scaled(0.7).on_back(),
             Self::Endermite | Self::Silverfish => Look::new(0.3).on_back(),
-            Self::IronGolem => Look::new(0.7),
-            Self::Blaze | Self::SnowGolem => Look::new(0.5),
-            Self::Ghast => Look::new(1.5),
-            Self::HappyGhast => Look::new(2.0),
-            Self::Squid | Self::GlowSquid => Look::new(0.7),
-            Self::Cod => Look::new(0.3),
-            Self::Salmon => Look::new(0.4),
-            Self::Pufferfish => Look::new(0.2),
-            Self::TropicalFish => Look::new(0.15),
-            Self::Dolphin => Look::new(0.7),
-            Self::Turtle => Look::new(0.7),
-            Self::Guardian => Look::new(0.5),
-            Self::ElderGuardian => Look::new(1.2),
-            Self::Tadpole => Look::new(0.14),
-            Self::Nautilus => Look::new(0.7),
-            Self::Axolotl => Look::new(0.5),
-            Self::Wolf => Look::new(0.5),
-            Self::Horse => Look::new(0.75).adults_scaled(1.1),
-            Self::Donkey => Look::new(0.75).adults_scaled(0.87),
-            Self::Mule => Look::new(0.75).adults_scaled(0.92),
-            Self::SkeletonHorse | Self::ZombieHorse => Look::new(0.75),
-            Self::Cat => Look::new(0.4).adults_scaled(0.8),
-            Self::Ocelot => Look::new(0.4),
-            Self::Slime | Self::MagmaCube => Look::new(0.0),
-            Self::Witch | Self::Pillager | Self::Vindicator | Self::Evoker | Self::Illusioner => {
-                Look::new(0.5).scaled(0.9375)
-            }
-            Self::Villager | Self::WanderingTrader => Look::new(0.5).adults_scaled(0.9375),
-            Self::ZombieVillager => Look::new(0.5),
-            Self::Player | Self::Mannequin => Look::new(0.5).scaled(0.9375),
-            Self::Husk => Look::new(0.5).adults_scaled(1.0625),
-            Self::WitherSkeleton => Look::new(0.5).scaled(1.2),
-            _ => self.look_tail(),
-        }
-    }
-
-    /// [`Self::look`] from the fox on.
-    const fn look_tail(self) -> Look {
-        match self {
-            Self::Fox => Look::new(0.4),
-            Self::Frog => Look::new(0.3),
-            Self::Camel | Self::CamelHusk => Look::new(0.7),
-            Self::Armadillo => Look::new(0.4),
-            Self::PolarBear => Look::new(0.9).adults_scaled(1.2),
-            Self::Bee | Self::Allay => Look::new(0.4),
-            Self::Goat | Self::Llama | Self::TraderLlama | Self::Hoglin | Self::Zoglin => {
-                Look::new(0.7)
-            }
-            Self::Panda | Self::Warden => Look::new(0.9),
-            Self::Parrot | Self::Vex => Look::new(0.3),
-            Self::Phantom => Look::new(0.75),
-            Self::Strider | Self::Breeze | Self::CopperGolem => Look::new(0.5),
-            Self::Ravager => Look::new(1.1),
-            Self::Wither => Look::new(1.0),
-            Self::EnderDragon => Look::new(0.5),
-            Self::Shulker => Look::new(0.0),
-            Self::Sniffer => Look::new(1.1),
-            Self::Creaking => Look::new(0.6),
-            Self::Creeper
+            Self::Blaze
+            | Self::SnowGolem
+            | Self::Guardian
+            | Self::Axolotl
+            | Self::Wolf
+            | Self::ZombieVillager
+            | Self::Strider
+            | Self::Breeze
+            | Self::CopperGolem
+            | Self::EnderDragon
+            | Self::Creeper
             | Self::Enderman
             | Self::Zombie
             | Self::Drowned
@@ -510,19 +481,37 @@ impl EntityKind {
             | Self::ZombifiedPiglin
             | Self::Skeleton
             | Self::Stray
-            | Self::Bogged => Look::new(0.5),
-            Self::FallingBlock | Self::PrimedTnt => Look::new(0.5),
-            Self::Item => Look::new(0.15),
-            Self::Boat => Look::new(0.8),
-            Self::Minecart => Look::new(0.7),
-            Self::ArmorStand => Look::new(0.0),
-            Self::SulfurCube => Look::new(0.25),
-            Self::Parched => Look::new(0.5),
-            Self::Giant => Look::new(3.0).scaled(6.0),
-            Self::ZombieNautilus => Look::new(0.7),
-            Self::EndCrystal => Look::new(0.5),
-            Self::ExperienceOrb => Look::new(0.15),
-            Self::Cushion
+            | Self::Bogged
+            | Self::FallingBlock
+            | Self::PrimedTnt
+            | Self::Parched
+            | Self::EndCrystal => Look::new(0.5),
+            Self::Ghast => Look::new(1.5),
+            Self::HappyGhast => Look::new(2.0),
+            Self::Salmon | Self::Ocelot | Self::Fox | Self::Armadillo | Self::Bee | Self::Allay => {
+                Look::new(0.4)
+            }
+            _ => self.look_tail(),
+        }
+    }
+
+    /// [`Self::look`] for the other shadow sizes.
+    const fn look_tail(self) -> Look {
+        match self {
+            Self::Pufferfish => Look::new(0.2),
+            Self::TropicalFish | Self::Item | Self::ExperienceOrb => Look::new(0.15),
+            Self::ElderGuardian => Look::new(1.2),
+            Self::Tadpole => Look::new(0.14),
+            Self::Horse => Look::new(0.75).adults_scaled(1.1),
+            Self::Donkey => Look::new(0.75).adults_scaled(0.87),
+            Self::Mule => Look::new(0.75).adults_scaled(0.92),
+            Self::SkeletonHorse | Self::ZombieHorse | Self::Phantom => Look::new(0.75),
+            Self::Cat => Look::new(0.4).adults_scaled(0.8),
+            Self::Slime
+            | Self::MagmaCube
+            | Self::Shulker
+            | Self::ArmorStand
+            | Self::Cushion
             | Self::WitherSkull
             | Self::ShulkerBullet
             | Self::LlamaSpit
@@ -536,8 +525,8 @@ impl EntityKind {
             | Self::FireworkRocket
             | Self::OminousItemSpawner
             | Self::Painting
-            | Self::LightningBolt => Look::new(0.0),
-            Self::LeashKnot
+            | Self::LightningBolt
+            | Self::LeashKnot
             | Self::Other
             | Self::ItemDisplay
             | Self::BlockDisplay
@@ -546,6 +535,23 @@ impl EntityKind {
             | Self::GlowItemFrame
             | Self::Interaction
             | Self::FishingBobber => Look::new(0.0),
+            Self::Witch
+            | Self::Pillager
+            | Self::Vindicator
+            | Self::Evoker
+            | Self::Illusioner
+            | Self::Player
+            | Self::Mannequin => Look::new(0.5).scaled(0.9375),
+            Self::Villager | Self::WanderingTrader => Look::new(0.5).adults_scaled(0.9375),
+            Self::Husk => Look::new(0.5).adults_scaled(1.0625),
+            Self::WitherSkeleton => Look::new(0.5).scaled(1.2),
+            Self::PolarBear => Look::new(0.9).adults_scaled(1.2),
+            Self::Panda | Self::Warden => Look::new(0.9),
+            Self::Ravager | Self::Sniffer => Look::new(1.1),
+            Self::Wither => Look::new(1.0),
+            Self::Creaking => Look::new(0.6),
+            Self::Boat => Look::new(0.8),
+            Self::Giant => Look::new(3.0).scaled(6.0),
             _ => panic!("the first half has it"),
         }
     }
