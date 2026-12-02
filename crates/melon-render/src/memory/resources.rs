@@ -368,6 +368,7 @@ impl Renderer {
             device: &self.layer.device,
             layout: self.pipelines.layout,
             sampler,
+            usage: ash::vk::ImageUsageFlags::empty(),
         }
     }
 }

@@ -40,6 +40,9 @@ pub struct Uploader<'a> {
     /// The texture set's layout: one combined image sampler at binding 0.
     pub layout: DescriptorSetLayout,
     pub sampler: Sampler,
+    /// Usage beyond uploading and sampling, as `TRANSFER_SRC` for a test
+    /// that reads textures back.
+    pub usage: vk::ImageUsageFlags,
 }
 
 impl Uploader<'_> {
@@ -133,7 +136,7 @@ impl Uploader<'_> {
                 vk::Format::R8G8B8A8_UNORM,
                 width,
                 height,
-                vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
+                vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED | self.usage,
             )
         })?;
         // What was made goes again when a later step fails (the VRAM

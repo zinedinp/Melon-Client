@@ -30,7 +30,6 @@ anyhow = "1.0.105"
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 arc-swap = "1.9.5"
 ash = "0.38.0"
-ash-window = "0.13.0"
 cfb8 = "0.9.1"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 crossbeam-channel = "0.5.17"
