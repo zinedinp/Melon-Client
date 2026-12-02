@@ -27,6 +27,53 @@ impl ClientEntity {
         if let Some(display) = &mut self.display {
             display.tick(self.age.wrapping_as::<i32>());
         }
+        self.tick_kind_motion();
+        self.tick_kind_animations();
+        self.using_ticks = if self.appearance.using_hand().is_some() {
+            self.using_ticks + 1
+        } else {
+            0
+        };
+
+        self.tick_lerp();
+
+        let moved = self.pos - self.prev_pos;
+        let side = moved.x * moved.x + moved.z * moved.z;
+        self.moving = side > 1.0e-7;
+        if self.kind.is_mob() {
+            self.body_rotation.tick(
+                side > 2.500_000_3e-7,
+                self.yaw,
+                &mut self.body,
+                &mut self.head,
+            );
+        } else if self.kind.is_avatar() {
+            self.body = tick_head_turn(self.body, self.walk_direction(moved), self.head, 50.0);
+        } else {
+            self.body = self.yaw;
+        }
+
+        let dying = self.appearance.dying();
+        if dying && self.death_time < DEATH_DURATION {
+            self.death_time += 1;
+        }
+        // `calculateEntityAnimation`: no walk while riding or dead.
+        if dying || self.vehicle.is_some() {
+            self.walk.stop();
+        } else {
+            let distance = if self.omnidirectional_air_mover() {
+                moved.length()
+            } else {
+                side.sqrt()
+            };
+            self.update_walk_animation(distance.nearest_as::<f32>());
+        }
+        self.tick_parts(moved);
+    }
+
+    /// The kinds whose state steps each tick: cats to camels, vehicles,
+    /// iron golems and horses (a camel before the horses it is one of).
+    fn tick_kind_motion(&mut self) {
         match self.kind {
             EntityKind::Cat => {
                 self.feline.0 = self.feline.1;
@@ -91,6 +138,32 @@ impl ClientEntity {
                     standing_up,
                 );
             }
+            EntityKind::Boat | EntityKind::Minecart => {
+                let a = &mut self.appearance;
+                a.vehicle_hurt = (a.vehicle_hurt - 1).max(0);
+                a.vehicle_damage = (a.vehicle_damage - 1.0).max(0.0);
+                if self.kind == EntityKind::Boat {
+                    self.paddles.tick(a.paddles);
+                }
+            }
+            EntityKind::IronGolem => {
+                self.golem.0 = (self.golem.0 - 1).max(0);
+                self.golem.1 = (self.golem.1 - 1).max(0);
+            }
+            k if k.is_equine() => {
+                self.equine.0 = self.equine.1;
+                let a = &self.appearance;
+                let (eating, rearing, mouth) =
+                    (a.horse_eating(), a.horse_rearing(), a.horse_mouth_open());
+                self.equine.1.step(eating, rearing, mouth);
+            }
+            _ => {}
+        }
+    }
+
+    /// The kinds whose keyframe animations step each tick.
+    fn tick_kind_animations(&mut self) {
+        match self.kind {
             EntityKind::Sniffer => {
                 sniffer::tick_anim(
                     &mut self.anim,
@@ -127,36 +200,6 @@ impl ClientEntity {
                     false,
                 );
             }
-            EntityKind::CopperGolem => {
-                use copper_golem::{
-                    CHEST_ITEM_DROP, CHEST_ITEM_NODROP, CHEST_NOITEM_GET, CHEST_NOITEM_NOGET, IDLE,
-                    STATE_DROPPING_ITEM, STATE_DROPPING_NO_ITEM, STATE_GETTING_ITEM,
-                    STATE_GETTING_NO_ITEM,
-                };
-                let tick = self.age.wrapping_as::<i32>();
-                let state = self.appearance.copper_state;
-                match state {
-                    STATE_GETTING_ITEM => {
-                        self.anim[CHEST_NOITEM_GET].start_if_stopped(tick);
-                    }
-                    STATE_GETTING_NO_ITEM => {
-                        self.anim[CHEST_NOITEM_NOGET].start_if_stopped(tick);
-                    }
-                    STATE_DROPPING_ITEM => {
-                        self.anim[CHEST_ITEM_DROP].start_if_stopped(tick);
-                    }
-                    STATE_DROPPING_NO_ITEM => {
-                        self.anim[CHEST_ITEM_NODROP].start_if_stopped(tick);
-                    }
-                    _ => {
-                        self.anim[IDLE].stop();
-                        self.anim[CHEST_NOITEM_GET].stop();
-                        self.anim[CHEST_NOITEM_NOGET].stop();
-                        self.anim[CHEST_ITEM_DROP].stop();
-                        self.anim[CHEST_ITEM_NODROP].stop();
-                    }
-                }
-            }
             EntityKind::Frog => {
                 let tick = self.age.wrapping_as::<i32>();
                 let pose = self.appearance.pose;
@@ -181,33 +224,44 @@ impl ClientEntity {
                 self.anim[mobs::bat::REST].animate_when(resting, tick);
                 self.anim[mobs::bat::FLY].animate_when(!resting, tick);
             }
-            EntityKind::Boat | EntityKind::Minecart => {
-                let a = &mut self.appearance;
-                a.vehicle_hurt = (a.vehicle_hurt - 1).max(0);
-                a.vehicle_damage = (a.vehicle_damage - 1.0).max(0.0);
-                if self.kind == EntityKind::Boat {
-                    self.paddles.tick(a.paddles);
-                }
-            }
-            EntityKind::IronGolem => {
-                self.golem.0 = (self.golem.0 - 1).max(0);
-                self.golem.1 = (self.golem.1 - 1).max(0);
-            }
-            k if k.is_equine() => {
-                self.equine.0 = self.equine.1;
-                let a = &self.appearance;
-                let (eating, rearing, mouth) =
-                    (a.horse_eating(), a.horse_rearing(), a.horse_mouth_open());
-                self.equine.1.step(eating, rearing, mouth);
-            }
+            EntityKind::CopperGolem => self.tick_copper_golem(),
             _ => {}
         }
-        self.using_ticks = if self.appearance.using_hand().is_some() {
-            self.using_ticks + 1
-        } else {
-            0
-        };
+    }
 
+    /// The copper golem's chest animations, by its state.
+    fn tick_copper_golem(&mut self) {
+        use copper_golem::{
+            CHEST_ITEM_DROP, CHEST_ITEM_NODROP, CHEST_NOITEM_GET, CHEST_NOITEM_NOGET, IDLE,
+            STATE_DROPPING_ITEM, STATE_DROPPING_NO_ITEM, STATE_GETTING_ITEM, STATE_GETTING_NO_ITEM,
+        };
+        let tick = self.age.wrapping_as::<i32>();
+        let state = self.appearance.copper_state;
+        match state {
+            STATE_GETTING_ITEM => {
+                self.anim[CHEST_NOITEM_GET].start_if_stopped(tick);
+            }
+            STATE_GETTING_NO_ITEM => {
+                self.anim[CHEST_NOITEM_NOGET].start_if_stopped(tick);
+            }
+            STATE_DROPPING_ITEM => {
+                self.anim[CHEST_ITEM_DROP].start_if_stopped(tick);
+            }
+            STATE_DROPPING_NO_ITEM => {
+                self.anim[CHEST_ITEM_NODROP].start_if_stopped(tick);
+            }
+            _ => {
+                self.anim[IDLE].stop();
+                self.anim[CHEST_NOITEM_GET].stop();
+                self.anim[CHEST_NOITEM_NOGET].stop();
+                self.anim[CHEST_ITEM_DROP].stop();
+                self.anim[CHEST_ITEM_NODROP].stop();
+            }
+        }
+    }
+
+    /// A step of the server's position and head interpolation.
+    fn tick_lerp(&mut self) {
         if let Some(lerp) = &mut self.lerp {
             let t = 1.0 / lerp.steps.nearest_as::<f32>();
             self.pos += (lerp.pos - self.pos) / f64::from(lerp.steps);
@@ -225,38 +279,11 @@ impl ClientEntity {
                 self.head_lerp = None;
             }
         }
+    }
 
-        let moved = self.pos - self.prev_pos;
-        let side = moved.x * moved.x + moved.z * moved.z;
-        self.moving = side > 1.0e-7;
-        if self.kind.is_mob() {
-            self.body_rotation.tick(
-                side > 2.500_000_3e-7,
-                self.yaw,
-                &mut self.body,
-                &mut self.head,
-            );
-        } else if self.kind.is_avatar() {
-            self.body = tick_head_turn(self.body, self.walk_direction(moved), self.head, 50.0);
-        } else {
-            self.body = self.yaw;
-        }
-
-        let dying = self.appearance.dying();
-        if dying && self.death_time < DEATH_DURATION {
-            self.death_time += 1;
-        }
-        // `calculateEntityAnimation`: no walk while riding or dead.
-        if dying || self.vehicle.is_some() {
-            self.walk.stop();
-        } else {
-            let distance = if self.omnidirectional_air_mover() {
-                moved.length()
-            } else {
-                side.sqrt()
-            };
-            self.update_walk_animation(distance.nearest_as::<f32>());
-        }
+    /// Hurt time, custom moves, the swing and the parts kinds tick on their own;
+    /// `moved` is this tick's motion.
+    fn tick_parts(&mut self, moved: DVec3) {
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
         }

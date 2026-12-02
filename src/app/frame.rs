@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
 use super::{RunningState, heartbeat};
+use crate::game::world_resources::WorldResources;
 use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
+use melon_render::Renderer;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -183,45 +185,30 @@ impl RunningState {
     }
 
     /// Draws a frame of the world. Whether the benchmark has finished.
-    fn draw_world(&mut self, now: Instant, dt: f32) -> bool {
-        self.update_pause();
-        let blocked = self.paused() || self.overlay_open();
-        let framerate_limit = self.framerate_limit();
+    /// The world's part of a frame before drawing: what the server sent,
+    /// the ticks, the sounds, the meshes and icons, then the scene.
+    fn update_world(
+        &mut self,
+        now: Instant,
+        dt: f32,
+        blocked: bool,
+    ) -> Option<(melon_render::SceneFrame, melon_gui::hud::debug::RenderStats)> {
         let scale = self.scale();
         let size = scale.virtual_size();
         let env = &self.env;
-        let received = match &mut self.world {
-            Some(world) => {
-                world.profiler.begin_at(now);
-                world.receive(&mut self.renderer, &env.lang, &env.gui_assets.font)
-            }
-            None => return false,
-        };
+        let world = self.world.as_mut()?;
+        world.profiler.begin_at(now);
+        let received = world.receive(&mut self.renderer, &env.lang, &env.gui_assets.font);
         self.after_receive(received);
         let env = &self.env;
         let (Some(world), Some(world_resources)) = (&mut self.world, &mut self.world_resources)
         else {
-            return false;
+            return None;
         };
         world.profiler.mark("receive");
         let paused = self.game_paused;
         let ticks = world.advance(dt, blocked, paused, &env.world_context(size));
-        let ears = world.listener();
-        env.audio.set_listener(ears.position, ears.forward, ears.up);
-        world.sample_subsystems(env.audio.stats());
-        world.set_sound_channels(env.audio.channels_used());
-        if world.debug_extended() {
-            world.set_sound_cache(env.audio.cache_stats());
-        }
-        env.audio
-            .set_subtitles(env.config.toggles.on(Toggle::ShowSubtitles));
-        if world.take_stop_all() {
-            env.audio.stop_all();
-        }
-        for sound in world.take_sounds() {
-            env.audio.play(&sound);
-        }
-        world.hear(env.audio.take_heard(), &env.lang);
+        play_world_sounds(world, env);
         world_resources.animate(&mut self.renderer, ticks);
         if let Some(screen) = self.screens.top_mut() {
             screen.tick();
@@ -229,47 +216,14 @@ impl RunningState {
             screen.upload_images(&mut |image| renderer.load_texture(image).ok());
         }
         world.profiler.mark("tick");
-        world.mesh(&mut self.renderer, world_resources);
-        world.profiler.mark("mesh");
-        let screens = &self.screens;
-        world_resources.prepare_icons(&mut self.renderer, |visit| {
-            world.visit_shown_stacks(visit);
-            if let Some(screen) = screens.top() {
-                screen.visit_stacks(visit);
-            }
-        });
-        for (stack, using) in world.held_stacks() {
-            world_resources.prepare_held(&mut self.renderer, stack, using);
-        }
-        world.debug_view.gui_scale = scale.scale().nearest_as::<f32>();
-        world.prepare_entities(&mut self.renderer, world_resources);
-        let own = world.profile_id();
-        world_resources
-            .players
-            .request(own, world.profile_textures(own));
-        world_resources.players.poll(&mut self.renderer);
-        world.prepare_entity_preview(
-            &mut self.renderer,
+        prepare_world(
+            world,
             world_resources,
-            &env.config,
-            scale.scale(),
+            &mut self.renderer,
+            (env, &self.screens),
+            scale,
         );
-        world.profiler.mark("icons");
         let aspect = self.renderer.aspect_ratio();
-        {
-            let gui = &env.gui_assets;
-            world.prepare_text_displays(
-                &mut self.renderer,
-                ItemPainter {
-                    icons: &world_resources.icons,
-                    font: &gui.font,
-                    font_textures: &gui.font_textures,
-                    white: gui.white,
-                    tooltip: gui.tooltip,
-                },
-                &env.lang,
-            );
-        }
         // The shader pack's programs for this dimension.
         self.renderer.set_pack_dimension(world.dimension());
         // Its block ids in the meshes: new ones mesh the world again.
@@ -283,15 +237,26 @@ impl RunningState {
             (&env.gui_assets.font, &env.gui_assets.font_textures),
         );
         world.profiler.mark("scene");
+        Some((scene, render))
+    }
+
+    fn draw_world(&mut self, now: Instant, dt: f32) -> bool {
+        self.update_pause();
+        let blocked = self.paused() || self.overlay_open();
+        let framerate_limit = self.framerate_limit();
+        let Some((scene, render)) = self.update_world(now, dt, blocked) else {
+            return false;
+        };
+        let scale = self.scale();
+        let size = scale.virtual_size();
+        let env = &self.env;
+        let (Some(world), Some(world_resources)) = (&mut self.world, &mut self.world_resources)
+        else {
+            return false;
+        };
 
         let gui = &env.gui_assets;
-        let painter = ItemPainter {
-            icons: &world_resources.icons,
-            font: &gui.font,
-            font_textures: &gui.font_textures,
-            white: gui.white,
-            tooltip: gui.tooltip,
-        };
+        let painter = item_painter(world_resources, gui);
         // One capture at a time: the renderer reads it back frames later.
         let capture_free = self.capture_for.is_none() && !self.renderer.capture_pending();
         let icon_path = if blocked || !capture_free {
@@ -308,8 +273,6 @@ impl RunningState {
             &env.config,
             size,
         );
-        let physical = self.window.inner_size();
-        let density = self.window.scale_factor();
         let refresh_rate = if world.debug_shown() {
             refresh_rate(&self.window, &mut self.refresh_rate)
         } else {
@@ -321,26 +284,11 @@ impl RunningState {
             biome_blend: env.config.biome_blend,
             framerate_limit,
             frame_seconds: dt,
-            window: (
-                (f64::from(physical.width) / density)
-                    .round()
-                    .saturating_as::<u32>(),
-                (f64::from(physical.height) / density)
-                    .round()
-                    .saturating_as::<u32>(),
-                density,
-            ),
+            window: window_size(&self.window),
             refresh_rate,
             screen_open: self.screens.top().is_some(),
             gui_scale: scale.scale(),
-            debug_scale: {
-                let (w, h) = self.renderer.framebuffer_size();
-                match env.config.debug_gui_scale {
-                    -1 => scale.scale(),
-                    0 => melon_gui::screen::calculate_scale(0, w, h) / 2,
-                    n => melon_gui::screen::calculate_scale(n.wrapping_as::<u32>(), w, h),
-                }
-            },
+            debug_scale: debug_scale(env.config.debug_gui_scale, scale, &self.renderer),
         };
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size.0);
         let mut blur = None;
@@ -350,22 +298,12 @@ impl RunningState {
             screen.draw(&mut ui, &env.ctx(scale));
         }
         world.profiler.mark("ui");
-        if icon_path.is_some() {
-            self.draw_list.clear();
-            self.renderer.request_capture();
-        }
-        let probe_shot = if capture_free && icon_path.is_none() {
-            melon_core::probe::screenshot_due()
-        } else {
-            None
-        };
-        if probe_shot.is_some() {
-            self.renderer.request_capture();
-        }
-        let screenshot_free = capture_free && icon_path.is_none() && probe_shot.is_none();
-        if self.screenshots.begin_frame(screenshot_free) {
-            self.renderer.request_capture();
-        }
+        let probe_shot = request_captures(
+            &mut self.renderer,
+            (&mut self.draw_list, &mut self.screenshots),
+            capture_free,
+            icon_path.is_some(),
+        );
 
         let frame = Frame {
             scene: Some(&scene),
@@ -390,21 +328,7 @@ impl RunningState {
             &mut self.screenshots,
             (self.env.assets.game_dir(), self.env.config.hdr.screenshots),
         );
-        let waits = self.renderer.last_waits();
-        world.profiler.mark_split(
-            "render",
-            &[
-                ("gpu wait", waits.gpu),
-                ("acquire wait", waits.acquire),
-                ("present", waits.present),
-                ("record", waits.record),
-                ("record scene", waits.record_scene),
-                ("record ui", waits.record_ui),
-                ("submit", waits.submit),
-                ("gather", waits.gather),
-                ("prepare", waits.prepare),
-            ],
-        );
+        mark_render_waits(world, self.renderer.last_waits());
         world.profiler.end();
         match &mut self.bench {
             Some(run) => run.frame(
@@ -416,6 +340,148 @@ impl RunningState {
             ),
             None => false,
         }
+    }
+}
+
+/// Asks the renderer for this frame's copy: the world icon's (`icon`, the
+/// UI left out), else the tester's screenshot, else a player's screenshot.
+/// The tester's path, when it is its turn.
+fn request_captures(
+    renderer: &mut Renderer,
+    (draw_list, screenshots): (
+        &mut melon_base::gfx::quad::DrawList,
+        &mut super::screenshot::Screenshots,
+    ),
+    capture_free: bool,
+    icon: bool,
+) -> Option<std::path::PathBuf> {
+    if icon {
+        draw_list.clear();
+        renderer.request_capture();
+    }
+    let probe_shot = if capture_free && !icon {
+        melon_core::probe::screenshot_due()
+    } else {
+        None
+    };
+    if probe_shot.is_some() {
+        renderer.request_capture();
+    }
+    let screenshot_free = capture_free && !icon && probe_shot.is_none();
+    if screenshots.begin_frame(screenshot_free) {
+        renderer.request_capture();
+    }
+    probe_shot
+}
+
+/// What draws items and their tooltips in the GUI.
+fn item_painter<'a>(
+    world_resources: &'a WorldResources,
+    gui: &'a melon_gui::assets::GuiAssets,
+) -> ItemPainter<'a> {
+    ItemPainter {
+        icons: &world_resources.icons,
+        font: &gui.font,
+        font_textures: &gui.font_textures,
+        white: gui.white,
+        tooltip: gui.tooltip,
+    }
+}
+
+/// The renderer's waits in the profiler's "render".
+fn mark_render_waits(world: &mut InWorld, waits: melon_render::FrameWaits) {
+    world.profiler.mark_split(
+        "render",
+        &[
+            ("gpu wait", waits.gpu),
+            ("acquire wait", waits.acquire),
+            ("present", waits.present),
+            ("record", waits.record),
+            ("record scene", waits.record_scene),
+            ("record ui", waits.record_ui),
+            ("submit", waits.submit),
+            ("gather", waits.gather),
+            ("prepare", waits.prepare),
+        ],
+    );
+}
+
+/// The world's sounds this frame: the listener, what plays and stops, the subtitles.
+fn play_world_sounds(world: &mut InWorld, env: &super::Env) {
+    let ears = world.listener();
+    env.audio.set_listener(ears.position, ears.forward, ears.up);
+    world.sample_subsystems(env.audio.stats());
+    world.set_sound_channels(env.audio.channels_used());
+    if world.debug_extended() {
+        world.set_sound_cache(env.audio.cache_stats());
+    }
+    env.audio
+        .set_subtitles(env.config.toggles.on(Toggle::ShowSubtitles));
+    if world.take_stop_all() {
+        env.audio.stop_all();
+    }
+    for sound in world.take_sounds() {
+        env.audio.play(&sound);
+    }
+    world.hear(env.audio.take_heard(), &env.lang);
+}
+
+/// What the frame draws, made ready: the meshes, icons, entities and text displays.
+fn prepare_world(
+    world: &mut InWorld,
+    world_resources: &mut WorldResources,
+    renderer: &mut Renderer,
+    (env, screens): (&super::Env, &super::screen_stack::ScreenStack),
+    scale: melon_gui::screen::GuiScale,
+) {
+    world.mesh(renderer, world_resources);
+    world.profiler.mark("mesh");
+    world_resources.prepare_icons(renderer, |visit| {
+        world.visit_shown_stacks(visit);
+        if let Some(screen) = screens.top() {
+            screen.visit_stacks(visit);
+        }
+    });
+    for (stack, using) in world.held_stacks() {
+        world_resources.prepare_held(renderer, stack, using);
+    }
+    world.debug_view.gui_scale = scale.scale().nearest_as::<f32>();
+    world.prepare_entities(renderer, world_resources);
+    let own = world.profile_id();
+    world_resources
+        .players
+        .request(own, world.profile_textures(own));
+    world_resources.players.poll(renderer);
+    world.prepare_entity_preview(renderer, world_resources, &env.config, scale.scale());
+    world.profiler.mark("icons");
+    {
+        let gui = &env.gui_assets;
+        world.prepare_text_displays(renderer, item_painter(world_resources, gui), &env.lang);
+    }
+}
+
+/// The window's size in logical pixels, and its pixel density.
+fn window_size(window: &winit::window::Window) -> (u32, u32, f64) {
+    let physical = window.inner_size();
+    let density = window.scale_factor();
+    (
+        (f64::from(physical.width) / density)
+            .round()
+            .saturating_as::<u32>(),
+        (f64::from(physical.height) / density)
+            .round()
+            .saturating_as::<u32>(),
+        density,
+    )
+}
+
+/// F3's GUI scale: `option` (-1: the GUI's, 0: half the automatic one).
+fn debug_scale(option: i32, scale: melon_gui::screen::GuiScale, renderer: &Renderer) -> u32 {
+    let (w, h) = renderer.framebuffer_size();
+    match option {
+        -1 => scale.scale(),
+        0 => melon_gui::screen::calculate_scale(0, w, h) / 2,
+        n => melon_gui::screen::calculate_scale(n.wrapping_as::<u32>(), w, h),
     }
 }
 

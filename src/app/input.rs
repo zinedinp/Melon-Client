@@ -487,6 +487,46 @@ impl RunningState {
         }
     }
 
+    /// Whether `bind` takes a screenshot.
+    fn is_screenshot_key(&self, bind: &InputBind) -> bool {
+        self.env
+            .config
+            .input
+            .binds
+            .actions_for(bind)
+            .any(|action| action == melon_settings::input::Action::Screenshot)
+    }
+
+    /// Gives `bind` to the screen binding a key.
+    fn bind_captured(&mut self, bind: InputBind, event_loop: &ActiveEventLoop) {
+        let scale = self.scale();
+        let action = self
+            .screens
+            .top_mut()
+            .map_or(melon_gui::screen::ScreenAction::None, |screen| {
+                screen.on_bind(bind, &self.env.ctx(scale))
+            });
+        self.apply(action, event_loop);
+    }
+
+    /// Escape in a world: to the paused screens, else to the world (closing
+    /// what it has open), else the pause menu.
+    fn world_escape(&mut self, event_loop: &ActiveEventLoop) {
+        if self.paused() {
+            if self.screens.capturing_bind() {
+                self.bind_captured(InputBind::unknown(), event_loop);
+            } else if self.screens.top_closes_on_escape() {
+                self.escape_top_screen(event_loop);
+            }
+        } else {
+            let ui = self.env.world_context(self.gui_size());
+            let taken = self.world.as_mut().is_some_and(|world| world.escape(&ui));
+            if !taken {
+                self.open_pause_menu();
+            }
+        }
+    }
+
     fn keyboard(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
         let pressed = event.state == ElementState::Pressed;
         if pressed && !event.repeat && matches!(event.logical_key, Key::Named(NamedKey::F11)) {
@@ -503,14 +543,9 @@ impl RunningState {
         if pressed
             && !event.repeat
             && !self.screens.capturing_bind()
-            && bind.as_ref().is_some_and(|bind| {
-                self.env
-                    .config
-                    .input
-                    .binds
-                    .actions_for(bind)
-                    .any(|action| action == melon_settings::input::Action::Screenshot)
-            })
+            && bind
+                .as_ref()
+                .is_some_and(|bind| self.is_screenshot_key(bind))
         {
             self.screenshots.request();
             return;
@@ -526,26 +561,7 @@ impl RunningState {
         };
         if self.world.is_some() {
             if pressed && escape {
-                if self.paused() {
-                    if self.screens.capturing_bind() {
-                        let scale = self.scale();
-                        let action = self
-                            .screens
-                            .top_mut()
-                            .map_or(melon_gui::screen::ScreenAction::None, |screen| {
-                                screen.on_bind(InputBind::unknown(), &self.env.ctx(scale))
-                            });
-                        self.apply(action, event_loop);
-                    } else if self.screens.top_closes_on_escape() {
-                        self.escape_top_screen(event_loop);
-                    }
-                } else {
-                    let ui = self.env.world_context(self.gui_size());
-                    let taken = self.world.as_mut().is_some_and(|world| world.escape(&ui));
-                    if !taken {
-                        self.open_pause_menu();
-                    }
-                }
+                self.world_escape(event_loop);
                 return;
             }
             if !self.paused() {
@@ -571,14 +587,7 @@ impl RunningState {
             } else {
                 bind.unwrap_or_else(InputBind::unknown)
             };
-            let scale = self.scale();
-            let action = self
-                .screens
-                .top_mut()
-                .map_or(melon_gui::screen::ScreenAction::None, |screen| {
-                    screen.on_bind(captured, &self.env.ctx(scale))
-                });
-            self.apply(action, event_loop);
+            self.bind_captured(captured, event_loop);
             return;
         }
         if escape && self.screens.top_closes_on_escape() {

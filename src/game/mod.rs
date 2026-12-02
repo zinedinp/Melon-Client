@@ -709,7 +709,7 @@ impl InWorld {
     pub fn reload_resources(
         &mut self,
         renderer: &mut Renderer,
-        colormaps: std::sync::Arc<melon_world::colormap::ColorMaps>,
+        colormaps: &std::sync::Arc<melon_world::colormap::ColorMaps>,
         biome_blend: u8,
     ) {
         self.meshes.clear(renderer);
@@ -718,7 +718,7 @@ impl InWorld {
         self.clear_particles(renderer);
         self.outline.clear(renderer);
         self.debug_view.clear(renderer);
-        self.set_tints(&colormaps, biome_blend);
+        self.set_tints(colormaps, biome_blend);
         self.level.remesh_all();
     }
 

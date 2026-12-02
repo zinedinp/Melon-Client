@@ -185,7 +185,7 @@ impl RunningState {
                     Ok(resources) => {
                         world.reload_resources(
                             &mut self.renderer,
-                            std::sync::Arc::clone(&resources.colormaps),
+                            &resources.colormaps,
                             self.env.config.biome_blend,
                         );
                         self.world_resources = Some(resources);

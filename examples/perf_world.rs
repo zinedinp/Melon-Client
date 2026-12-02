@@ -332,7 +332,7 @@ fn main() -> anyhow::Result<()> {
                 by_section.push(lookups);
             }
         }
-        tinted.push((n, by_section));
+        tinted.push((neighbors, by_section));
     }
     let quads: usize = tinted.iter().flat_map(|c| &c.1).map(Vec::len).sum();
     for blend in [0u8, 2, 7] {
@@ -394,7 +394,8 @@ fn main() -> anyhow::Result<()> {
                     for quad in quads {
                         let hidden = quad.cullface.is_some_and(|side| {
                             let [dx, dy, dz] = side.step();
-                            n.block(s, x + dx, y + dy, z + dz)
+                            neighbors
+                                .block(s, x + dx, y + dy, z + dz)
                                 .is_some_and(melon_world::block::state_flags::is_solid)
                         });
                         if !hidden {

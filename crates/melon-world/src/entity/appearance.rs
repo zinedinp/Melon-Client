@@ -341,6 +341,9 @@ impl Default for Appearance {
 /// `Entity.getTicksRequiredToFreeze`.
 const FROZEN_TICKS_TO_FREEZE: i32 = 140;
 
+/// One group of [`Appearance::apply_kind`]'s entity data.
+type ApplyData = fn(&mut Appearance, EntityKind, u8, &DataValue) -> bool;
+
 impl Appearance {
     /// Takes in one synced value of an entity of `kind`.
     pub fn apply(&mut self, kind: EntityKind, index_: u8, value: &DataValue) {
@@ -394,6 +397,25 @@ impl Appearance {
     }
 
     fn apply_kind(&mut self, kind: EntityKind, i: u8, value: &DataValue) {
+        // Tried in order, the first that knows `i` takes it.
+        let groups: [ApplyData; 7] = [
+            Self::apply_shared,
+            Self::apply_people_and_pets,
+            Self::apply_animals,
+            Self::apply_beasts,
+            Self::apply_monsters,
+            Self::apply_things,
+            Self::apply_vehicles_and_mobs,
+        ];
+        for apply in groups {
+            if apply(self, kind, i, value) {
+                return;
+            }
+        }
+    }
+
+    /// What players, mobs, babies, armor stands and variants share; whether `i` was one.
+    fn apply_shared(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
         use EntityKind as K;
         if kind.is_avatar() {
             if i == index(avatar::DATA_PLAYER_MODE_CUSTOMISATION)
@@ -405,13 +427,13 @@ impl Appearance {
             {
                 self.player_main_arm = if arm == 0 { Arm::Left } else { Arm::Right };
             }
-            return;
+            return true;
         }
         if kind.is_mob() && i == index(mob::DATA_MOB_FLAGS_ID) {
             if let Some(b) = value.byte() {
                 self.mob_flags = b;
             }
-            return;
+            return true;
         }
         let baby_index = match kind {
             K::Zombie | K::Husk | K::Drowned | K::ZombifiedPiglin | K::ZombieVillager => {
@@ -425,7 +447,7 @@ impl Appearance {
             if let Some(b) = value.bool() {
                 self.baby = b;
             }
-            return;
+            return true;
         }
         if kind == K::ArmorStand {
             let pose = [
@@ -443,7 +465,7 @@ impl Appearance {
             {
                 self.stand_pose[*limb as usize] = r;
             }
-            return;
+            return true;
         }
         let variant_index = match kind {
             K::Pig => Some(index(pig::DATA_VARIANT_ID)),
@@ -456,8 +478,14 @@ impl Appearance {
             if let Some(v) = value.int() {
                 self.variant = v;
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// Villagers, illagers, piglins, wolves, cats and horses; whether `i` was one.
+    fn apply_people_and_pets(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
         match kind {
             K::Villager if i == index(villager::DATA_VILLAGER_DATA) => {
                 self.villager = value.villager().unwrap_or(self.villager);
@@ -549,6 +577,15 @@ impl Appearance {
             K::Illusioner if i == index(illusioner::DATA_SPELL_CASTING_ID) => {
                 self.casting_spell = value.byte().is_some_and(|b| b > 0);
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Foxes to llamas, pandas and parrots; whether `i` was one.
+    fn apply_animals(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
+        match kind {
             K::Fox if i == index(fox::DATA_FLAGS_ID) => {
                 if let Some(b) = value.byte() {
                     self.fox_flags = b;
@@ -576,6 +613,15 @@ impl Appearance {
             K::Bee if i == index(bee::DATA_ANGER_END_TIME) => {
                 self.anger_end = value.long().unwrap_or(self.anger_end);
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Goats to the warden; whether `i` was one.
+    fn apply_beasts(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
+        match kind {
             K::Goat if i == index(goat::DATA_HAS_LEFT_HORN) => {
                 self.goat_left_horn = value.bool().unwrap_or(self.goat_left_horn);
             }
@@ -645,6 +691,15 @@ impl Appearance {
             K::Warden if i == index(warden::CLIENT_ANGER_LEVEL) => {
                 self.warden_anger = value.int().unwrap_or(self.warden_anger);
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The wither, golems' kin and crossbow wielders; whether `i` was one.
+    fn apply_monsters(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
+        match kind {
             K::Wither if i == index(wither::DATA_ID_INV) => {
                 self.wither_invul = value.int().unwrap_or(self.wither_invul);
             }
@@ -670,6 +725,15 @@ impl Appearance {
             K::Piglin if i == index(piglin::DATA_IS_DANCING) => {
                 self.dancing = value.bool().unwrap_or(self.dancing);
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Sulfur cubes, projectiles and things; whether `i` was one.
+    fn apply_things(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
+        match kind {
             K::SulfurCube if i == index(sulfur_cube::ID_SIZE) => {
                 if let Some(s) = value.int() {
                     self.size = s.clamp(1, 127);
@@ -744,6 +808,15 @@ impl Appearance {
             K::Enderman if i == index(enderman::DATA_CARRY_STATE) => {
                 self.block_state = value.int().and_then(|s| u16::try_from(s).ok()).unwrap_or(0);
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Boats, minecarts, TNT and the remaining mobs; whether `i` was one.
+    fn apply_vehicles_and_mobs(&mut self, kind: EntityKind, i: u8, value: &DataValue) -> bool {
+        use EntityKind as K;
+        match kind {
             K::Boat | K::Minecart if i == index(boat::DATA_ID_HURT) => {
                 self.vehicle_hurt = value.int().unwrap_or(0);
             }
@@ -817,8 +890,9 @@ impl Appearance {
             K::Creeper if i == index(creeper::DATA_IS_IGNITED) => {
                 self.ignited = value.bool().unwrap_or(self.ignited);
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     /// An enderman holds a block.

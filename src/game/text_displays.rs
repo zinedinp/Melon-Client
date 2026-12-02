@@ -149,7 +149,12 @@ fn build(
     let same = |a: &[Vertex], b: &[Vertex]| {
         a.iter()
             .zip(b)
-            .all(|(a, b)| a.pos == b.pos && a.uv == b.uv && a.color == b.color)
+            // Bit for bit: the same text drawn twice.
+            .all(|(a, b)| {
+                a.pos.map(f32::to_bits) == b.pos.map(f32::to_bits)
+                    && a.uv.map(f32::to_bits) == b.uv.map(f32::to_bits)
+                    && a.color == b.color
+            })
     };
     // One mesh per texture, in the order the textures first appear: the
     // depth tells the quads apart, not the order they are drawn in.
