@@ -23,7 +23,7 @@ pub(crate) struct Frozen {
     held: Cell<bool>,
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Keeps the next frame's world and shows it in its place until
     /// [`Self::thaw`]; `false` when the frame's image can't be copied.
     ///

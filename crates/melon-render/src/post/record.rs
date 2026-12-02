@@ -44,7 +44,7 @@ const AFTER_PASS: Scope = Scope::new(
     ),
 );
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Loads these chains in place of the ones there are; those that can't be built are left
     /// out.
     pub fn set_post_chains(
@@ -336,7 +336,7 @@ impl Renderer {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Draws the glowing entities flat into the outline target.
     pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
         use crate::RenderLayer;

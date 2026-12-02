@@ -13,7 +13,7 @@ use melon_net::join::Target;
 use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldSettings, rules, rules::Value,
 };
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config};
 

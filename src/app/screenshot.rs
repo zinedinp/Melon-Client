@@ -36,7 +36,7 @@ pub(super) struct Shot {
 impl Shot {
     /// The renderer's captured frame, if it has one, to be written as `files` say.
     pub(super) fn take(
-        renderer: &mut melon_render::Renderer,
+        renderer: &mut melon_render_vulkan::Renderer,
         files: ScreenshotFiles,
     ) -> Option<Self> {
         #[cfg(not(feature = "hdr"))]

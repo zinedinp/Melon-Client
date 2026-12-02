@@ -211,7 +211,7 @@ impl Compact {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Whether translucent terrain goes up as compact quads
     /// ([`Self::upload_translucent`]); the meshes are made for it.
     pub fn compact_translucent(&self) -> bool {

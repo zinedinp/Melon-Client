@@ -101,6 +101,8 @@ melon-gui = { path = "crates/melon-gui", default-features = false }
 melon-net = { path = "crates/melon-net" }
 melon-protocol = { path = "crates/melon-protocol" }
 melon-render = { path = "crates/melon-render", default-features = false }
+# The renderer on Vulkan, until the app picks an API (`ActiveRenderer`).
+melon-render-vulkan = { path = "crates/melon-render-vulkan" }
 melon-settings = { path = "crates/melon-settings" }
 melon-shaderpack = { path = "crates/melon-shaderpack" }
 melon-world = { path = "crates/melon-world" }

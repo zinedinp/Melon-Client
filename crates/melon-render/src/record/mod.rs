@@ -77,7 +77,7 @@ impl Recording {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// The bound pipeline's layout (the world pipeline's before any).
     pub(crate) fn bound_layout(&self) -> majestix_vk::PipelineLayout {
         self.recording

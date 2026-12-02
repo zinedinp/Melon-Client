@@ -82,7 +82,7 @@ pub(crate) struct Readback {
     hdr: Option<(Mapped<u8>, crate::hdr::output::HdrShot)>,
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Copies the next frame out.
     pub fn request_capture(&mut self) {
         self.capture.requested = true;

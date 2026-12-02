@@ -3,7 +3,8 @@
 use glam::{DVec3, Mat4};
 
 use melon_base::gfx::TextureId;
-use melon_render::{EntityDraw, MeshId, RenderLayer, Renderer};
+use melon_render::{EntityDraw, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::border::WorldBorder;
 use miraculix::cast::Cast;
 

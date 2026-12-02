@@ -8,7 +8,8 @@ use glam::{DVec3, IVec3, Mat4};
 
 use super::world_resources::WorldResources;
 use melon_core::math::ChunkHash;
-use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer, Renderer};
+use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::entity::painting;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::level::Level;

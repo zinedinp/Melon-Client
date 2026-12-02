@@ -18,7 +18,7 @@ use crate::text::{self, StyledText};
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{self, ContainerKind, OpenContainer};
 

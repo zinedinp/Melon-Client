@@ -5,7 +5,7 @@ use ash::vk;
 use majestix_vk::InPass;
 use melon_base::gfx::quad::DrawCall;
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// UI quads, in GUI coordinates: `calls` of `frame.ui`.
     pub(crate) fn record_ui(
         &self,

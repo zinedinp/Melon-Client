@@ -230,7 +230,7 @@ pub(crate) const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     layer_count: 1,
 };
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Whether this frame can be blurred.
     pub(crate) fn prepare_blur(&mut self) -> bool {
         if !self.swapchain.flags.on(SwapchainFlag::CanCopy) {

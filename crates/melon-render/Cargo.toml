@@ -4,7 +4,7 @@ version.workspace = true
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "The Melon client's Vulkan renderer: device, swapchain, textures, meshes, the world and post-effect pipelines"
+description = "The Melon client's renderer, generic over the graphics API: textures, meshes, the world and post-effect pipelines"
 repository.workspace = true
 license.workspace = true
 
@@ -24,6 +24,7 @@ anyhow.workspace = true
 ash.workspace = true
 glam.workspace = true
 image.workspace = true
+majestix-core.workspace = true
 majestix-vk.workspace = true
 miraculix.workspace = true
 numerobis.workspace = true

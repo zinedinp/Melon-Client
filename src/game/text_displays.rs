@@ -12,7 +12,8 @@ use melon_core::math::ChunkHash;
 use melon_core::math::argb;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::text::{self, StyledText};
-use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer, Renderer};
+use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::entity::display::{
     self, FLAG_ALIGN_LEFT, FLAG_ALIGN_RIGHT, FLAG_DEFAULT_BACKGROUND, FLAG_SEE_THROUGH, FLAG_SHADOW,
 };

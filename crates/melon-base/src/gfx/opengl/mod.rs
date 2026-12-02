@@ -5,6 +5,7 @@
 //! The context is current on the thread that made it, and stays so while
 //! the renderer lives: GL objects are reached only from that thread.
 
+pub mod context;
 mod renderer2d;
 
 pub(crate) use renderer2d::OpenGl2d;

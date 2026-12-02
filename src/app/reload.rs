@@ -11,7 +11,7 @@ use melon_assets::i18n::Lang;
 use melon_gui::assets::GuiAssets;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_gui::screens::packs::PackConfirmScreen;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::options::Config;
 use std::fmt::Write as _;
 

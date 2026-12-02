@@ -6,7 +6,8 @@ use rustc_hash::FxHashMap;
 use glam::{DVec3, Mat4};
 
 use super::world_resources::WorldResources;
-use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer, Renderer};
+use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::entity::crystal_beam;
 
 /// A crystal beam: where it starts, toward where (in blocks) and the time it

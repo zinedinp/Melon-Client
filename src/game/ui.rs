@@ -8,7 +8,7 @@ use melon_base::gfx::quad::DrawList;
 use melon_gui::hud::debug_entries::Entry;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::overlay::{OverlayDraw, OverlayKind, OverlayTextures};
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;

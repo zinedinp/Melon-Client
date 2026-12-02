@@ -2796,6 +2796,7 @@ dependencies = [
  "melon-net",
  "melon-protocol",
  "melon-render",
+ "melon-render-vulkan",
  "melon-settings",
  "melon-shaderpack",
  "melon-world",
@@ -2908,6 +2909,7 @@ dependencies = [
  "melon-net",
  "melon-protocol",
  "melon-render",
+ "melon-render-vulkan",
  "melon-settings",
  "melon-shaderpack",
  "melon-world",
@@ -2988,6 +2990,7 @@ dependencies = [
  "glam",
  "image",
  "keinbonus",
+ "majestix-core",
  "majestix-vk",
  "melon-assets",
  "melon-base",
@@ -3000,6 +3003,31 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash",
  "serde_json",
+ "winit",
+]
+
+[[package]]
+name = "melon-render-opengl"
+version = "0.12.2+mc26.3"
+dependencies = [
+ "anyhow",
+ "majestix-gl",
+ "melon-base",
+ "melon-render",
+ "miraculix",
+ "winit",
+]
+
+[[package]]
+name = "melon-render-vulkan"
+version = "0.12.2+mc26.3"
+dependencies = [
+ "anyhow",
+ "majestix-vk",
+ "melon-base",
+ "melon-render",
+ "miraculix",
+ "raw-window-handle",
  "winit",
 ]
 

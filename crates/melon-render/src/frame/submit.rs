@@ -10,7 +10,7 @@ use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Where the last frame waited.
     pub fn last_waits(&self) -> FrameWaits {
         self.frames.last_waits

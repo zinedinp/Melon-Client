@@ -1,0 +1,25 @@
+[package]
+name = "melon-render-vulkan"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Melon renderer on Vulkan: the bring-up through numerobis and majestix-vk"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+melon-base = { path = "../melon-base", default-features = false, features = ["vulkan"] }
+melon-render = { path = "../melon-render", default-features = false }
+anyhow.workspace = true
+majestix-vk.workspace = true
+miraculix.workspace = true
+raw-window-handle.workspace = true
+winit.workspace = true
+
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

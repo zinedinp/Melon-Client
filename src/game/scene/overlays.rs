@@ -4,7 +4,8 @@ use super::DebugFont;
 use crate::game::InWorld;
 use crate::game::camera::Camera;
 use crate::game::world_resources::WorldResources;
-use melon_render::{EntityDraw, LineDraw, Renderer};
+use melon_render::{EntityDraw, LineDraw};
+use melon_render_vulkan::Renderer;
 use miraculix::cast::Cast;
 
 /// What the overlay layer draws from.

@@ -93,7 +93,7 @@ impl ScenePart {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Pass 1.
     pub(crate) fn record_scene(
         &self,

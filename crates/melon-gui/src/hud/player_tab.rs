@@ -12,7 +12,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_protocol::component::Component;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_world::scoreboard::{NumberFormat, Objective, RenderType, Score};
 use miraculix::cast::Cast;
 

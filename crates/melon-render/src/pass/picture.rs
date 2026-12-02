@@ -70,7 +70,7 @@ impl Pictures {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// A `width`x`height` texture that [`PictureDraw`]s draw into. It shows
     /// nothing until drawn into: the UI only draws it in a frame that does.
     ///

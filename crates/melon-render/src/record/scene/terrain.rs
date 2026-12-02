@@ -47,7 +47,7 @@ impl TerrainPath {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// The path [`Self::record_terrain`] takes.
     pub(crate) fn terrain_path(&self) -> TerrainPath {
         match (&self.cull.indirect, &self.cull.occlusion) {

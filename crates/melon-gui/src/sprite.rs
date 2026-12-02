@@ -8,7 +8,7 @@ use serde_json::Value;
 use melon_assets::assets::{Assets, decode_png, packs, split_id};
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_world::texture_animation;
 use miraculix::cast::Cast;
 

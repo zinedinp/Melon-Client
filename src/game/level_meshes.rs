@@ -6,9 +6,10 @@ use glam::{DVec3, IVec3, Vec3};
 
 use melon_core::math::{ChunkMap, SECTION_SIZE, radix, section_coord};
 use melon_render::{
-    ChunkDraw, IndexMeshId, MeshId, QuadMeshId, Renderer, SectionCull, SectionDraw, SectionRecord,
+    ChunkDraw, IndexMeshId, MeshId, QuadMeshId, SectionCull, SectionDraw, SectionRecord,
     ShadowDraw, TerrainMesh, TranslucentId,
 };
+use melon_render_vulkan::Renderer;
 use melon_world::block::direction::Direction;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_models::BlockModels;

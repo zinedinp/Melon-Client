@@ -3,7 +3,8 @@
 use rustc_hash::FxHashMap;
 
 use melon_base::gfx::TextureId;
-use melon_render::{EntityDraw, MeshId, RenderLayer, Renderer};
+use melon_render::{EntityDraw, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::block_models::BlockModels;
 use melon_world::level::Level;
 use melon_world::mesh::WorldVertex;

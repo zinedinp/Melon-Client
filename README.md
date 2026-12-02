@@ -71,7 +71,9 @@ cargo run --release -- --bench              # benchmark, results in target/melon
 | `crates/melon-protocol` | Packet framing, compression, encryption, text components |
 | `crates/melon-net` | Login, play session, server list ping, LAN |
 | `crates/melon-world` | Chunks, blocks and models, entities, inventories, terrain meshing |
-| `crates/melon-render` | Vulkan renderer: pipelines, terrain draws, post effects |
+| `crates/melon-render` | Renderer, generic over the graphics API (`Platform`): pipelines, terrain draws, post effects |
+| `crates/melon-render-vulkan` | The renderer on Vulkan: bring-up (numerobis, majestix-vk) |
+| `crates/melon-render-opengl` | The renderer on OpenGL 3.3+ / GLES 3.0+: the glutin context |
 | `crates/melon-gui` | Widgets, screens, HUD, text |
 | `crates/melon-assets` | Assets, resource packs, languages |
 | `crates/melon-audio` | Sound |

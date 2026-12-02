@@ -72,7 +72,7 @@ impl SceneTargets {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// The target the scene's pass `start` begins on, for image `image_index`.
     pub(crate) fn scene_target(
         &self,

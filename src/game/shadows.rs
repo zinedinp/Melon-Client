@@ -5,7 +5,8 @@ use rustc_hash::FxHashMap;
 use glam::{IVec3, Mat4, Vec3};
 
 use melon_base::gfx::TextureId;
-use melon_render::{EntityDraw, MeshId, RenderLayer, Renderer};
+use melon_render::{EntityDraw, MeshId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::level::Level;
 use melon_world::mesh::WorldVertex;
 use melon_world::shadow;

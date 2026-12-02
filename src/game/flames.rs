@@ -6,7 +6,8 @@ use glam::{IVec3, Mat4, Vec3};
 use rustc_hash::FxHashMap;
 
 use super::world_resources::WorldResources;
-use melon_render::{Blending, EntityDraw, Glint, MeshId, PackId, RenderLayer, Renderer};
+use melon_render::{Blending, EntityDraw, Glint, MeshId, PackId, RenderLayer};
+use melon_render_vulkan::Renderer;
 use melon_world::entity::flame;
 
 #[derive(Default)]

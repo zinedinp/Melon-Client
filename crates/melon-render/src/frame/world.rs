@@ -68,7 +68,7 @@ pub(crate) struct WorldTarget {
     pub depth: Option<Image>,
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// What of vanilla's world this frame draws. A shader pack's world has
     /// none: its own light and shadows, no vanilla chains (the glow outline
     /// comes with the entities' programs), and no occlusion yet (its pyramid

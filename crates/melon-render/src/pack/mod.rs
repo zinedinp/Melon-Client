@@ -1283,7 +1283,7 @@ impl PackBuild {
     }
 }
 
-impl crate::Renderer {
+impl<P: crate::OnVulkan> crate::Renderer<P> {
     /// Takes `pack` in place of the one there is (`None`: vanilla again).
     /// What doesn't change is made now, its images with the swapchain;
     /// its pipelines follow over the next frames ([`Self::build_shader_pack`]),

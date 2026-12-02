@@ -41,7 +41,7 @@ use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::{ConnectingScreen, disconnected_screen};
 use melon_gui::screens::menu::title::TitleScreen;
 use melon_net::join::{Joined, Target};
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;

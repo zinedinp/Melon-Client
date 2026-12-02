@@ -21,7 +21,7 @@ use melon_assets::assets::Assets;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::bits::Bits;
 use melon_core::math::argb;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_settings::options::AttackIndicator;
 use melon_world::entity::player::Arm;
 use melon_world::game_mode::GameMode;

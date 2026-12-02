@@ -1,0 +1,24 @@
+[package]
+name = "melon-render-opengl"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Melon renderer on OpenGL 3.3+ and GLES 3.0+: the context through glutin and majestix-gl"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+melon-base = { path = "../melon-base", default-features = false, features = ["opengl"] }
+melon-render = { path = "../melon-render", default-features = false }
+anyhow.workspace = true
+majestix-gl.workspace = true
+miraculix.workspace = true
+winit.workspace = true
+
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

@@ -5,7 +5,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::math::angle::{self, PI};
 use melon_core::math::argb;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 
 /// The field of view the hand and these overlays are drawn with.
 const HUD_FOV_DEGREES: f32 = 70.0;

@@ -16,7 +16,7 @@ use melon_world::particle::mesh::ParticleQuad;
 /// uploaded at once instead.
 const UPLOAD_BUDGET: u64 = 64 << 20;
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     pub fn white_texture(&self) -> TextureId {
         self.memory.textures.white
     }
@@ -373,7 +373,7 @@ impl Renderer {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Draws each program's quads with its shader in `shaders` from now on.
     pub fn set_gui_shaders(
         &mut self,

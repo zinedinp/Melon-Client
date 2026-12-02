@@ -323,7 +323,7 @@ fn create_pass(
     .build(device, color_pass, texture_layout)
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// The pack's outline shaders from now on, or Melon's flat colour when `None`.
     ///
     /// # Panics

@@ -3,7 +3,8 @@
 
 use glam::{DVec3, IVec3, Mat4};
 
-use melon_render::{LineDraw, LineMeshId, LineStyle, Renderer};
+use melon_render::{LineDraw, LineMeshId, LineStyle};
+use melon_render_vulkan::Renderer;
 use melon_world::level::Level;
 use melon_world::mesh::LineSegment;
 use melon_world::physics::Aabb;

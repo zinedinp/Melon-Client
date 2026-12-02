@@ -12,7 +12,7 @@ use melon_assets::i18n::Lang;
 use melon_gui::text::{StyledText, font::Font};
 use melon_net::WorldEvent;
 use melon_net::play::game::GameEvent;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::empty;
 

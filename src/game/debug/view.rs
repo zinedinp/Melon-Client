@@ -11,7 +11,8 @@ use crate::game::gizmos::{DEFAULT_WIDTH, GizmoMesh, Gizmos, TextView};
 use crate::game::scene::OverlayInput;
 use melon_core::math::argb;
 use melon_gui::hud::debug_entries::Category;
-use melon_render::{EntityDraw, Renderer};
+use melon_render::EntityDraw;
+use melon_render_vulkan::Renderer;
 use melon_world::physics::Aabb;
 use miraculix::cast::Cast;
 

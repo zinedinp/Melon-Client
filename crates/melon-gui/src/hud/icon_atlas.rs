@@ -6,7 +6,7 @@
 use image::RgbaImage;
 
 use melon_base::gfx::TextureId;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use miraculix::cast::Cast;
 
 /// Edge length of a page, at most the device's limit.

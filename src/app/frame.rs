@@ -9,7 +9,7 @@ use crate::game::world_resources::WorldResources;
 use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -564,7 +564,7 @@ impl CaptureFor {
 /// the tester (`capture_for`), else to the screenshot waiting for it.
 fn collect_captures(
     capture_for: &mut Option<CaptureFor>,
-    renderer: &mut melon_render::Renderer,
+    renderer: &mut melon_render_vulkan::Renderer,
     screenshots: &mut super::screenshot::Screenshots,
     (game_dir, files): (&std::path::Path, melon_settings::options::ScreenshotFiles),
 ) {

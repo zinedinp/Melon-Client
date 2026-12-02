@@ -1,15 +1,16 @@
-//! Bringing Vulkan up, one step each: instance, device, render passes and
-//! pipelines, then the long-lived pools and buffers.
+//! Setting the renderer up, one step each: the platform's device, render
+//! passes and pipelines, then the long-lived pools and buffers.
 
 mod pipelines;
 
-use melon_base::gfx::vulkan::{device, features, instance, residency};
+use melon_base::gfx::vulkan::device;
 use melon_base::gfx::vulkan::features::Features;
 #[cfg(test)]
 pub(super) use pipelines::create_render_passes;
 pub(super) use pipelines::{RenderPasses, attachments};
 mod resources;
 
+use crate::platform::{OnVulkan, VulkanStarted};
 use crate::SwapchainFlag;
 use crate::{
     MAX_FRAMES_IN_FLIGHT, Renderer, choose_surface_format, find_depth_format, memory::mesh_arena,
@@ -17,19 +18,17 @@ use crate::{
 };
 use ash::vk;
 use image::RgbaImage;
-use miraculix::cast::Cast;
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 /// The scene's format in full HDR.
 const HDR_SCENE_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 
-impl Renderer {
+impl<P: OnVulkan> Renderer<P> {
     /// A renderer for `window`; `hdr_scene` draws the scene in 16-bit
     /// float for full HDR, every pipeline built for it (so only at start).
     ///
     /// # Errors
     ///
-    /// When Vulkan can't be loaded, no device fits, or a resource can't be made.
+    /// When the API can't be loaded, no device fits, or a resource can't be made.
     pub fn new(
         window: &winit::window::Window,
         enable_validation: bool,
@@ -44,18 +43,17 @@ impl Renderer {
         enable_validation: bool,
         hdr_scene: bool,
     ) -> anyhow::Result<Self> {
-        residency::warm_up();
         // SAFETY: the window outlives the renderer, which makes every handle itself.
-        let Vulkan {
+        let VulkanStarted {
             color_spaces,
             gpu,
-            layer,
+            device: layer,
             queue,
-            ring,
+            frames: ring,
             mut presenter,
-            pipeline_cache,
             mesh_memory,
-        } = unsafe { Vulkan::bring_up(window, enable_validation) }?;
+        } = unsafe { P::bring_up(window, enable_validation) }?;
+        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
         let depth_format = find_depth_format(&layer)?;
         let surface_format = choose_surface_format(&presenter)?.format;
         let (hdr_scene, scene_format) = scene_format(&layer, hdr_scene, surface_format);
@@ -91,6 +89,7 @@ impl Renderer {
         };
         let features = &gpu.features;
         let mut renderer = Self {
+            platform: std::marker::PhantomData,
             layer: std::mem::ManuallyDrop::new(crate::Layer {
                 queue,
                 device: layer,
@@ -162,61 +161,6 @@ impl Renderer {
             }
         );
         Ok(())
-    }
-}
-
-/// The device the renderer stands on; it keeps the instance and the
-/// surface alive until it goes.
-struct Vulkan {
-    /// HDR colour spaces are listed.
-    color_spaces: bool,
-    gpu: device::Gpu,
-    layer: majestix_vk::Device,
-    queue: majestix_vk::Queue,
-    ring: majestix_vk::Frames,
-    presenter: majestix_vk::Presenter,
-    pipeline_cache: Option<crate::pipeline::cache::PipelineCache>,
-    mesh_memory: majestix_vk::MemoryUse,
-}
-
-impl Vulkan {
-    /// # Safety
-    ///
-    /// `window` outlives the device made for it.
-    unsafe fn bring_up(
-        window: &winit::window::Window,
-        enable_validation: bool,
-    ) -> anyhow::Result<Self> {
-        let display = window.display_handle()?.as_raw();
-        let instance = instance::create(Some(display), enable_validation)?;
-        // SAFETY: the window outlives the renderer, which the device (that
-        // keeps the surface alive) is dropped with.
-        let surface = unsafe { instance.surface(display, window.window_handle()?.as_raw()) }?;
-        let gpu = device::pick(&instance, Some(&surface), features::GAME)?;
-        let (layer, queue) = device::create(&instance, &gpu)?;
-        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
-        let ring =
-            majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
-        let mesh_memory = residency::Residency::new(&layer, gpu.info.gpu).mesh_memory();
-        // The config waits for the formats; there is no swapchain before the
-        // first acquire.
-        let presenter = majestix_vk::Presenter::on_surface(
-            &layer,
-            &instance,
-            &surface,
-            &ring,
-            majestix_vk::PresentConfig::default(),
-        )?;
-        Ok(Self {
-            color_spaces: instance.color_spaces(),
-            gpu,
-            layer,
-            queue,
-            ring,
-            presenter,
-            pipeline_cache,
-            mesh_memory,
-        })
     }
 }
 

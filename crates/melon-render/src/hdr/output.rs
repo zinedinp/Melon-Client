@@ -73,7 +73,7 @@ impl ActiveOutput {
     }
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// What the surface and device offered when last asked.
     #[must_use]
     pub fn surface_info(&self) -> &SurfaceInfo {

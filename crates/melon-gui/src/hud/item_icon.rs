@@ -14,7 +14,7 @@ use crate::sprite::GuiSprite;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::angle::Rotation;
-use melon_render::Renderer;
+use melon_render_vulkan::Renderer;
 use melon_world::block_entity::models::SkullType;
 use melon_world::glint::GlintUv;
 use melon_world::head_profile::HeadProfile;

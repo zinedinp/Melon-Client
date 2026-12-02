@@ -1,5 +1,8 @@
-//! Vulkan renderer, every call after `Device::adopt` through majestix-vk
+//! The renderer, generic over the graphics API ([`Platform`]); its parts
+//! bounded by [`OnVulkan`] still call majestix-vk.
 //!
+//! - `platform`: what an API brings, implemented by `melon-render-vulkan`
+//!   and `melon-render-opengl`.
 //! - `setup`: bringing the device, passes and pipelines up.
 //! - `memory`: meshes, quad table, textures, globals on the GPU.
 //! - `cull`: which draws run, gathered, expanded and culled.
@@ -24,6 +27,7 @@ mod memory;
 mod pack;
 mod pass;
 mod pipeline;
+pub mod platform;
 pub mod post;
 mod query;
 mod record;
@@ -41,6 +45,7 @@ use melon_base::gfx::gui_blocks;
 use melon_base::gfx::vulkan::{gui_uniforms, texture, texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
+pub use platform::{OnVulkan, Platform, VulkanStarted};
 /// The preludes and sets shader packs are compiled with for this renderer.
 pub use pack::prelude::geometry as pack_geometry;
 /// A shader pack uniform's value, as the world gives them.
@@ -62,7 +67,8 @@ use melon_base::gfx::vulkan::ui_vertices::{UiVertices, VERTEX_CAPACITY};
 use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::PresentMode;
 
-const MAX_FRAMES_IN_FLIGHT: usize = 2;
+/// The frames recorded ahead of the GPU.
+pub const MAX_FRAMES_IN_FLIGHT: usize = 2;
 
 /// A resource pack's replacement for one of vanilla's GUI shaders, compiled to SPIR-V.
 pub struct GuiShader {
@@ -101,7 +107,8 @@ pub struct TranslucentId(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndexMeshId(pub usize);
 
-pub struct Renderer {
+pub struct Renderer<P: OnVulkan> {
+    platform: std::marker::PhantomData<fn() -> P>,
     /// majestix-vk's device and queue.
     layer: std::mem::ManuallyDrop<Layer>,
     /// The frames in flight; lent out while a frame is rendered.
@@ -336,7 +343,7 @@ struct Textures {
     tracked: Option<Vec<TextureId>>,
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Drawable aspect ratio.
     /// What the GUI's blocks say this frame: the world's clock and camera when there is one.
     pub(crate) fn gui_frame(
@@ -393,7 +400,7 @@ pub fn is_device_lost(e: &anyhow::Error) -> bool {
     })
 }
 
-impl Drop for Renderer {
+impl<P: OnVulkan> Drop for Renderer<P> {
     fn drop(&mut self) {
         let _ = self.layer.device.wait_idle();
         if let Some(cache) = self.pipeline_cache.take() {

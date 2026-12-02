@@ -31,7 +31,7 @@ pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<Desc
     }])?)
 }
 
-impl Renderer {
+impl<P: crate::OnVulkan> Renderer<P> {
     /// Uploads the baked quads' corners, four per quad in index order. A
     /// table it replaces retires: frames in flight still read it.
     ///
