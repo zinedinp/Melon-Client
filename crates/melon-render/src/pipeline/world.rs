@@ -1,9 +1,11 @@
 //! 3D pass: terrain, fluids, entities and the sky bodies, depth-tested.
 
-use ash::vk;
-
-use super::{Pass, PipelineDesc};
-use majestix_vk::{DescriptorSetLayout, Spirv};
+use super::{Attribute, Formats, Pass, PipelineDesc, added};
+use crate::memory::compact;
+use majestix_core::desc::{
+    Blend, ColorMask, Compare, Cull, DepthTest, Factor, Format, LayoutEntry,
+};
+use majestix_vk::Spirv;
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
@@ -65,11 +67,6 @@ impl FogInput {
         }
     }
 }
-/// The fragment shaders read the ambient light, the overlay and the scroll.
-pub(crate) const PUSH_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
-    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
-);
-
 /// How one world/celestial draw is lit and fogged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawLight {
@@ -232,87 +229,45 @@ pub(crate) enum Geometry {
     Compact,
 }
 
-/// The descriptor sets after the texture's that every world pipeline binds.
-#[derive(Clone, Copy)]
-pub(crate) struct Layouts {
-    /// Set 1: the quad table.
-    pub table: DescriptorSetLayout,
-    /// Set 2: the multi-draws' offsets.
-    pub draws: DescriptorSetLayout,
-    /// Set 3: the frame's globals.
-    pub globals: DescriptorSetLayout,
-    /// The compact quads' sets 1 and 4 ([`crate::memory::compact::create_layouts`]).
-    pub compact: (DescriptorSetLayout, DescriptorSetLayout),
-}
-
-impl Layouts {
-    fn sets(&self) -> [DescriptorSetLayout; 3] {
-        [self.table, self.draws, self.globals]
-    }
-}
+/// Set 1 to 3 after the texture's: the quad table, the multi-draws'
+/// offsets, the frame's globals.
+const TABLE: &[LayoutEntry] = &crate::memory::quad_table::LAYOUT;
+const DRAWS: &[LayoutEntry] = &crate::cull::indirect::LAYOUT;
+const GLOBALS: &[LayoutEntry] = &crate::memory::globals::LAYOUT;
 
 /// `BlendFunction.TRANSLUCENT`: src α, dst 1-α.
-fn translucent_blend() -> vk::PipelineColorBlendAttachmentState {
-    added(
-        (
-            vk::BlendFactor::SRC_ALPHA,
-            vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
-        ),
-        (vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_ALPHA),
-    )
-}
-
-/// Colour and alpha each `src * s + dst * d`, by their `(s, d)` factors.
-fn added(
-    (src_color, dst_color): (vk::BlendFactor, vk::BlendFactor),
-    (src_alpha, dst_alpha): (vk::BlendFactor, vk::BlendFactor),
-) -> vk::PipelineColorBlendAttachmentState {
-    vk::PipelineColorBlendAttachmentState::default()
-        .color_write_mask(vk::ColorComponentFlags::RGBA)
-        .blend_enable(true)
-        .src_color_blend_factor(src_color)
-        .dst_color_blend_factor(dst_color)
-        .color_blend_op(vk::BlendOp::ADD)
-        .src_alpha_blend_factor(src_alpha)
-        .dst_alpha_blend_factor(dst_alpha)
-        .alpha_blend_op(vk::BlendOp::ADD)
-}
-
-/// Written as it is.
-fn opaque_blend() -> vk::PipelineColorBlendAttachmentState {
-    vk::PipelineColorBlendAttachmentState::default()
-        .color_write_mask(vk::ColorComponentFlags::RGBA)
-        .blend_enable(false)
-}
+const TRANSLUCENT: Blend = Blend::ALPHA;
 
 /// Tested (reversed: nearer is greater), and written when `write`.
-fn tested(write: bool) -> vk::PipelineDepthStencilStateCreateInfo<'static> {
-    vk::PipelineDepthStencilStateCreateInfo::default()
-        .depth_test_enable(true)
-        .depth_write_enable(write)
-        .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
+const fn tested(write: bool) -> DepthTest {
+    DepthTest {
+        compare: Compare::GreaterOrEqual,
+        write,
+    }
 }
 
 /// The sky's: tested, not written. It is drawn after the opaque terrain at
 /// the cleared depth (`record_sky`'s viewport), so it lands only where
 /// nothing covers it, as if drawn first and covered.
-fn sky_depth() -> vk::PipelineDepthStencilStateCreateInfo<'static> {
-    tested(false)
-}
+const SKY_DEPTH: DepthTest = tested(false);
 
 /// A mode's culling, depth test and blending, as vanilla draws it
 /// (reversed depth: nearer is greater).
-pub(crate) fn mode_parts(
-    mode: Mode,
-) -> (
-    vk::CullModeFlags,
-    vk::PipelineDepthStencilStateCreateInfo<'static>,
-    vk::PipelineColorBlendAttachmentState,
-) {
-    (mode_cull(mode), mode_depth(mode), mode_blend(mode))
+pub(crate) fn mode_parts(mode: Mode) -> (Cull, Option<DepthTest>, Option<Blend>, ColorMask) {
+    (
+        mode_cull(mode),
+        mode_depth(mode),
+        mode_blend(mode),
+        // The water mask writes depth alone.
+        if mode == Mode::WaterMask {
+            ColorMask::NONE
+        } else {
+            ColorMask::ALL
+        },
+    )
 }
 
-fn mode_cull(mode: Mode) -> vk::CullModeFlags {
+fn mode_cull(mode: Mode) -> Cull {
     match mode {
         Mode::Solid
         | Mode::Opaque
@@ -324,7 +279,7 @@ fn mode_cull(mode: Mode) -> vk::CullModeFlags {
         | Mode::Lightning
         | Mode::WaterMask
         | Mode::Crumbling
-        | Mode::Glint => vk::CullModeFlags::BACK,
+        | Mode::Glint => Cull::Back,
         // Vanilla's `LINES_SNIPPET` among them: no cull.
         Mode::Weather
         | Mode::Lines
@@ -336,21 +291,21 @@ fn mode_cull(mode: Mode) -> vk::CullModeFlags {
         | Mode::Celestial
         | Mode::SkyDisc
         | Mode::SkyGlow
-        | Mode::Outline => vk::CullModeFlags::NONE,
+        | Mode::Outline => Cull::None,
     }
 }
 
-fn mode_depth(mode: Mode) -> vk::PipelineDepthStencilStateCreateInfo<'static> {
+fn mode_depth(mode: Mode) -> Option<DepthTest> {
     match mode {
         Mode::Translucent | Mode::Weather | Mode::Crumbling | Mode::LinesNoDepthWrite => {
-            tested(false)
+            Some(tested(false))
         }
-        Mode::Celestial | Mode::SkyDisc | Mode::SkyGlow => sky_depth(),
-        Mode::Outline => super::depth_disabled(),
-        Mode::Glint => vk::PipelineDepthStencilStateCreateInfo::default()
-            .depth_test_enable(true)
-            .depth_write_enable(false)
-            .depth_compare_op(vk::CompareOp::EQUAL),
+        Mode::Celestial | Mode::SkyDisc | Mode::SkyGlow => Some(SKY_DEPTH),
+        Mode::Outline => None,
+        Mode::Glint => Some(DepthTest {
+            compare: Compare::Equal,
+            write: false,
+        }),
         Mode::Solid
         | Mode::Opaque
         | Mode::Lines
@@ -363,19 +318,20 @@ fn mode_depth(mode: Mode) -> vk::PipelineDepthStencilStateCreateInfo<'static> {
         | Mode::Lightning
         | Mode::EnergySwirl
         | Mode::Scrolled
-        | Mode::WaterMask => tested(true),
+        | Mode::WaterMask => Some(tested(true)),
     }
 }
 
-fn mode_blend(mode: Mode) -> vk::PipelineColorBlendAttachmentState {
-    use vk::BlendFactor as F;
+fn mode_blend(mode: Mode) -> Option<Blend> {
+    use Factor as F;
     match mode {
         Mode::Solid
         | Mode::Opaque
         | Mode::Lines
         | Mode::LinesDepthBias
         | Mode::SkyDisc
-        | Mode::Outline => opaque_blend(),
+        | Mode::Outline
+        | Mode::WaterMask => None,
         Mode::Translucent
         | Mode::Weather
         | Mode::LinesTranslucent
@@ -385,15 +341,12 @@ fn mode_blend(mode: Mode) -> vk::PipelineColorBlendAttachmentState {
         | Mode::Text
         | Mode::EntityTranslucent
         | Mode::Scrolled
-        | Mode::SkyGlow => translucent_blend(),
-        Mode::Lightning => added((F::SRC_ALPHA, F::ONE), (F::SRC_ALPHA, F::ONE)),
-        Mode::EnergySwirl => added((F::ONE, F::ONE), (F::ONE, F::ONE)),
-        Mode::Celestial => added((F::SRC_ALPHA, F::ONE), (F::ONE, F::ZERO)),
-        Mode::Crumbling => added((F::DST_COLOR, F::SRC_COLOR), (F::ONE, F::ZERO)),
-        Mode::Glint => added((F::SRC_COLOR, F::ONE), (F::ZERO, F::ONE)),
-        Mode::WaterMask => vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::empty())
-            .blend_enable(false),
+        | Mode::SkyGlow => Some(TRANSLUCENT),
+        Mode::Lightning => Some(added((F::SrcAlpha, F::One), (F::SrcAlpha, F::One))),
+        Mode::EnergySwirl => Some(added((F::One, F::One), (F::One, F::One))),
+        Mode::Celestial => Some(added((F::SrcAlpha, F::One), (F::One, F::Zero))),
+        Mode::Crumbling => Some(added((F::DstColor, F::SrcColor), (F::One, F::Zero))),
+        Mode::Glint => Some(added((F::SrcColor, F::One), (F::Zero, F::One))),
     }
 }
 
@@ -412,23 +365,20 @@ pub(crate) fn mode_bias(mode: Mode) -> Option<(f32, f32)> {
     }
 }
 
-/// An attribute's format and its offset in the vertex or instance.
-type Attribute = (vk::Format, u32);
-
 /// A [`Vertex`]'s attributes.
 fn vertex_attributes() -> [Attribute; 4] {
     [
-        (vk::Format::R32G32B32_SFLOAT, 0),
+        (Format::Rgb32Sfloat, 0),
         (
-            vk::Format::R32G32_SFLOAT,
+            Format::Rg32Sfloat,
             (std::mem::offset_of!(Vertex, uv)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8B8A8_UNORM,
+            Format::Rgba8Unorm,
             (std::mem::offset_of!(Vertex, color)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8_UINT,
+            Format::Rg8Uint,
             (std::mem::offset_of!(Vertex, light)).wrapping_as::<u32>(),
         ),
     ]
@@ -438,11 +388,11 @@ fn vertex_attributes() -> [Attribute; 4] {
 fn weather_pieces(vertex: &[Attribute; 4]) -> [Attribute; 5] {
     let second = (std::mem::size_of::<Vertex>()).wrapping_as::<u32>();
     [
-        (vk::Format::R32G32B32_SFLOAT, 0),
-        (vk::Format::R32G32_SFLOAT, vertex[1].1),
-        (vk::Format::R8G8B8A8_UNORM, vertex[2].1),
-        (vk::Format::R32G32B32_SFLOAT, second),
-        (vk::Format::R32G32_SFLOAT, second + vertex[1].1),
+        (Format::Rgb32Sfloat, 0),
+        (Format::Rg32Sfloat, vertex[1].1),
+        (Format::Rgba8Unorm, vertex[2].1),
+        (Format::Rgb32Sfloat, second),
+        (Format::Rg32Sfloat, second + vertex[1].1),
     ]
 }
 
@@ -450,20 +400,20 @@ fn weather_pieces(vertex: &[Attribute; 4]) -> [Attribute; 5] {
 fn particle_quads() -> [Attribute; 6] {
     let axes = (std::mem::offset_of!(ParticleQuad, axes)).wrapping_as::<u32>();
     [
-        (vk::Format::R32G32B32_SFLOAT, 0),
+        (Format::Rgb32Sfloat, 0),
         // `right` and `up`'s x, then `up`'s y and z.
-        (vk::Format::R16G16B16A16_SFLOAT, axes),
-        (vk::Format::R16G16_SFLOAT, axes + 8),
+        (Format::Rgba16Sfloat, axes),
+        (Format::Rg16Sfloat, axes + 8),
         (
-            vk::Format::R16G16B16A16_UNORM,
+            Format::Rgba16Unorm,
             (std::mem::offset_of!(ParticleQuad, uv)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8B8A8_UNORM,
+            Format::Rgba8Unorm,
             (std::mem::offset_of!(ParticleQuad, color)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8_UINT,
+            Format::Rg8Uint,
             (std::mem::offset_of!(ParticleQuad, light)).wrapping_as::<u32>(),
         ),
     ]
@@ -472,21 +422,21 @@ fn particle_quads() -> [Attribute; 6] {
 /// A [`LineSegment`]'s attributes.
 fn line_segments() -> [Attribute; 5] {
     [
-        (vk::Format::R32G32B32_SFLOAT, 0),
+        (Format::Rgb32Sfloat, 0),
         (
-            vk::Format::R8G8B8A8_UNORM,
+            Format::Rgba8Unorm,
             (std::mem::offset_of!(LineSegment, color)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R32G32B32_SFLOAT,
+            Format::Rgb32Sfloat,
             (std::mem::offset_of!(LineSegment, b)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R16_UINT,
+            Format::R16Uint,
             (std::mem::offset_of!(LineSegment, width)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8_UINT,
+            Format::R8Uint,
             (std::mem::offset_of!(LineSegment, point)).wrapping_as::<u32>(),
         ),
     ]
@@ -540,20 +490,18 @@ fn fragment_shader(mode: Mode, geometry: Geometry) -> Spirv<'static> {
     }
 }
 
-/// The world pipeline, for `pass` and the passes compatible with it.
+/// The world pipeline, for every target of `formats`.
 ///
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
 pub(crate) fn create(
     device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    descriptor_set_layout: DescriptorSetLayout,
-    layouts: &Layouts,
+    formats: Formats,
     mode: Mode,
     geometry: Geometry,
 ) -> anyhow::Result<Pass> {
-    let (cull, depth, blend) = mode_parts(mode);
+    let (cull, depth, blend, mask) = mode_parts(mode);
     let vertex = vertex_attributes();
     let weather = weather_pieces(&vertex);
     let particles = particle_quads();
@@ -582,28 +530,26 @@ pub(crate) fn create(
         | Geometry::Quads { .. }
         | Geometry::Compact => None,
     };
-    let quad_sets = [layouts.table, layouts.draws, layouts.globals, layouts.table];
-    let glint_sets = [descriptor_set_layout, layouts.draws, layouts.globals];
-    let compact_sets = [
-        layouts.compact.0,
-        layouts.draws,
-        layouts.globals,
-        layouts.compact.1,
-    ];
-    let extra_sets: &[DescriptorSetLayout] = match (mode, geometry) {
-        (Mode::Glint, Geometry::Vertices) => &glint_sets,
+    let texture: &[LayoutEntry] = &melon_base::gfx::texture::LAYOUT;
+    let sets: &[&[LayoutEntry]] = match (mode, geometry) {
+        // The glint's texture in the table's place.
+        (Mode::Glint, Geometry::Vertices) => &[texture, texture, DRAWS, GLOBALS],
         (
             _,
             Geometry::Vertices | Geometry::IndirectVertices | Geometry::Particles | Geometry::Lines,
-        ) => &layouts.sets(),
-        (_, Geometry::Quads { .. }) => &quad_sets,
-        (_, Geometry::Compact) => &compact_sets,
+        ) => &[texture, TABLE, DRAWS, GLOBALS],
+        (_, Geometry::Quads { .. }) => &[texture, TABLE, DRAWS, GLOBALS, TABLE],
+        (_, Geometry::Compact) => &[
+            texture,
+            &compact::TABLES_LAYOUT,
+            DRAWS,
+            GLOBALS,
+            &compact::MESHES_LAYOUT,
+        ],
     };
-    PipelineDesc {
-        vert: &vert,
-        frag: &fragment_shader(mode, geometry),
-        push_constant_size: PUSH_CONSTANT_SIZE,
-        push_stages: PUSH_STAGES,
+    let frag = fragment_shader(mode, geometry);
+    let desc = PipelineDesc {
+        push: PUSH_CONSTANT_SIZE,
         vertex_stride: vertex_stride.wrapping_as::<u32>(),
         attributes,
         instance,
@@ -611,11 +557,12 @@ pub(crate) fn create(
         used_locations: (mode == Mode::Weather).then_some(&[0, 1, 3][..]),
         cull,
         depth,
-        blend,
-        extra_sets,
         depth_bias: mode_bias(mode),
-    }
-    .build(device, pass, descriptor_set_layout)
+        blend,
+        mask,
+        ..PipelineDesc::new(&vert, &frag, sets)
+    };
+    Pass::new(device, formats, &desc)
 }
 
 #[cfg(test)]

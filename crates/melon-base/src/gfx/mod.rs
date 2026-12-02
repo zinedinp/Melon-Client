@@ -17,6 +17,8 @@ pub mod quad;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod renderer2d;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
+pub mod pipeline;
+#[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod texture;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod texture_update;

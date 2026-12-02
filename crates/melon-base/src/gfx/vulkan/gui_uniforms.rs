@@ -4,8 +4,9 @@
 
 use ash::vk;
 use image::RgbaImage;
+use majestix_core::desc::{BindingKind, LayoutEntry};
 use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Image, ImageDesc, ImageView,
+    Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Image, ImageDesc, ImageView,
     Mapped, MemoryUse, Queue, Sampler, Slot, ViewDesc, Write,
 };
 use miraculix::cast::Cast;
@@ -15,31 +16,22 @@ use crate::gfx::gui_blocks::{
     projection,
 };
 
-/// The blocks' stages.
-const BLOCK_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
-    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
-);
-
 /// The set's bindings: the blocks, then the glint.
-pub const BINDINGS: [Binding; 4] = [
+pub const LAYOUT: [LayoutEntry; 4] = [
     block_binding(0),
     block_binding(1),
     block_binding(2),
-    Binding {
+    LayoutEntry {
         binding: GLINT_BINDING,
-        ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-        count: 1,
-        stages: vk::ShaderStageFlags::FRAGMENT,
+        kind: BindingKind::SampledTexture,
     },
 ];
 const _: () = assert!(BLOCKS.len() == 3);
 
-const fn block_binding(binding: u32) -> Binding {
-    Binding {
+const fn block_binding(binding: u32) -> LayoutEntry {
+    LayoutEntry {
         binding,
-        ty: vk::DescriptorType::UNIFORM_BUFFER,
-        count: 1,
-        stages: BLOCK_STAGES,
+        kind: BindingKind::Uniform,
     }
 }
 
@@ -52,6 +44,7 @@ pub struct GuiUniforms {
 
 struct Own {
     device: majestix_vk::Device,
+    /// [`LAYOUT`]'s, which the device keeps.
     layout: DescriptorSetLayout,
     ring: Mapped<u8>,
     /// The ring's slots, by index.
@@ -77,7 +70,7 @@ impl GuiUniforms {
         frames: &Frames,
         glint: &RgbaImage,
     ) -> anyhow::Result<Self> {
-        let layout = layer.create_descriptor_set_layout(&BINDINGS)?;
+        let layout = layer.set_layout(&LAYOUT)?;
         let made = Mapped::<u8>::new(
             layer,
             frames,
@@ -86,13 +79,7 @@ impl GuiUniforms {
             MemoryUse::Upload,
         )
         .and_then(|ring| Ok((ring, layer.create_sampler(&sampler_info())?)));
-        let (ring, sampler) = match made {
-            Ok(made) => made,
-            Err(e) => {
-                layer.retire(layout);
-                return Err(e.into());
-            }
-        };
+        let (ring, sampler) = made?;
         let slots: Vec<Slot> = frames.slots().collect();
         let made = upload(layer, queue, glint).and_then(|glint| {
             match sets(layer, layout, &ring, &slots, glint.1, sampler) {
@@ -107,7 +94,6 @@ impl GuiUniforms {
             Ok(made) => made,
             Err(e) => {
                 layer.retire(sampler);
-                layer.retire(layout);
                 return Err(e);
             }
         };
@@ -195,7 +181,7 @@ impl GuiUniforms {
         self.own().sets[slot]
     }
 
-    /// Retires the ring, the sets, the glint, the sampler and the layout.
+    /// Retires the ring, the sets, the glint and the sampler.
     pub fn destroy(&mut self) {
         if let Some(own) = self.own.take() {
             for set in own.sets {
@@ -203,7 +189,6 @@ impl GuiUniforms {
             }
             retire_glint(&own.device, own.glint);
             own.device.retire(own.sampler);
-            own.device.retire(own.layout);
         }
     }
 

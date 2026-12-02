@@ -1,6 +1,6 @@
 //! Recording the UI quads over the scene.
 
-use crate::{Frame, Renderer, frame, pipeline};
+use crate::{Frame, Renderer, pipeline};
 use ash::vk;
 use majestix_vk::InPass;
 use melon_base::gfx::quad::DrawCall;
@@ -39,23 +39,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return;
         };
         let ui = targets.ui;
-        let depth = self.swapchain.depth.0.map(|(image, _)| image);
+        let depth = self.swapchain.depth.map(|depth| depth.image());
         let extent = self.swapchain.extent;
         let whole = vk::Rect2D {
             offset: vk::Offset2D::default(),
             extent,
         };
-        let clear = [
-            vk::ClearValue {
-                color: vk::ClearColorValue { float32: [0.0; 4] },
-            },
-            vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: frame::DEPTH_CLEAR,
-                    stencil: 0,
-                },
-            },
-        ];
         let undefined = vk::ImageLayout::UNDEFINED;
         let into: Vec<_> = std::iter::once(pass::color_in(ui, undefined))
             .chain(depth.map(|d| pass::depth_in(d, undefined)))
@@ -64,7 +53,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             images: &into,
             ..majestix_vk::Barriers::default()
         });
-        let mut in_pass = rec.begin_pass(target, &clear);
+        let start = crate::PassStart::Clear;
+        let mut in_pass = crate::pass::scene::begin(rec, target, start, [0.0; 4]);
         self.set_full_view(&mut in_pass);
         self.record_ui(&mut in_pass, frame, calls, whole);
         drop(in_pass);

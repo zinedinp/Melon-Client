@@ -5,9 +5,6 @@ mod pipelines;
 
 use melon_base::gfx::vulkan::device;
 use melon_base::gfx::vulkan::features::Features;
-#[cfg(test)]
-pub(super) use pipelines::create_render_passes;
-pub(super) use pipelines::{RenderPasses, attachments};
 mod resources;
 
 use crate::platform::{OnVulkan, VulkanStarted};
@@ -62,7 +59,7 @@ impl<P: OnVulkan> Renderer<P> {
         let parts = Parts::new(
             (&layer, &queue, &ring),
             (scene_format, depth_format),
-            (&gpu, pipeline_cache.as_ref()),
+            &gpu,
             mesh_memory,
             &white,
         )?;
@@ -96,7 +93,6 @@ impl<P: OnVulkan> Renderer<P> {
             }),
             ring: Some(ring),
             presenter: Some(presenter),
-            passes: parts.passes,
             post: parts.post,
             blur: parts.blur,
             pipeline_cache,
@@ -166,7 +162,6 @@ impl<P: OnVulkan> Renderer<P> {
 
 /// What the renderer draws with: its passes, pipelines, buffers and memory.
 struct Parts {
-    passes: RenderPasses,
     post: crate::post::gpu::Post,
     pictures: crate::pass::picture::Pictures,
     gui_uniforms: crate::gui_uniforms::GuiUniforms,
@@ -188,40 +183,36 @@ impl Parts {
             &majestix_vk::Frames,
         ),
         (scene_format, depth_format): (vk::Format, vk::Format),
-        (gpu, pipeline_cache): (&device::Gpu, Option<&crate::pipeline::cache::PipelineCache>),
+        gpu: &device::Gpu,
         mesh_memory: majestix_core::desc::Memory,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         let features: &Features = &gpu.features;
-        let passes = pipelines::create_render_passes(layer, scene_format, depth_format)?;
         let post = crate::post::gpu::Post::new(layer, queue, scene_format)?;
-        let pictures = crate::pass::picture::Pictures::new(layer, scene_format, depth_format)?;
+        let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
         let gui_uniforms = crate::gui_uniforms::GuiUniforms::new(layer, queue, ring, white)?;
-        let layouts =
-            pipelines::create_set_layouts(layer, gui_uniforms.set_layout())?;
+        let scene = crate::pipeline::formats(scene_format, Some(depth_format))?;
+        let color = crate::pipeline::formats(scene_format, None)?;
         let cull = create_cull(
             layer,
             ring,
             (features.multi_draw(), features.draw_count()),
             depth_format,
-            layouts.world.draws,
+            crate::cull::indirect::create_layout(layer)?,
         )?;
         let pipelines = pipelines::create(
             layer,
-            &passes.clear,
-            &post.color_pass,
-            &layouts,
+            scene,
+            color,
             features.multi_draw(),
         )?;
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
             layer,
             scene_format,
-            &passes.clear,
-            layouts.texture,
+            scene,
             samplers.linear,
-            pipeline_cache.map(crate::pipeline::cache::PipelineCache::handle),
         )?;
         let ui_vertices = crate::UiVertices::new(layer, queue, ring)?;
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())
@@ -246,7 +237,6 @@ impl Parts {
             features.statistics(),
         );
         Ok(Self {
-            passes,
             post,
             pictures,
             gui_uniforms,

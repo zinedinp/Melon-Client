@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use ash::vk;
+use majestix_core::desc::{ColorTarget, Format};
 use majestix_vk::{
     DepthBias, DepthTest, DescriptorSetLayout, Device, Graphics, Pipeline, PipelineCache,
     PipelineLayout, Shader, Spirv,
@@ -19,7 +20,9 @@ use melon_shaderpack::ir::Program;
 use super::format::Numeric;
 use super::prelude::DrawKind;
 use crate::RenderLayer;
-use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, PUSH_STAGES, mode_bias, mode_parts};
+use crate::pipeline::PUSH_STAGES;
+use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, mode_bias, mode_parts};
+use majestix_vk::backend::convert;
 use melon_shaderpack::ir::Switch;
 use miraculix::cast::Cast;
 
@@ -577,35 +580,16 @@ fn vertex_input(
     (vec![binding], attributes)
 }
 
-/// The pipeline of `key` (`key.program` is `build.program`).
-pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> {
+/// Each attachment's blend state: `blend` (the category's), unless the
+/// program leaves it alone, its texels don't blend or the pack sets its own.
+fn blends(
+    build: &Build<'_>,
+    blend: vk::PipelineColorBlendAttachmentState,
+    shadow: bool,
+) -> Vec<vk::PipelineColorBlendAttachmentState> {
     let program = build.program;
-    let vertex = program
-        .vertex_for(key.kind.name())
-        .ok_or_else(|| anyhow::anyhow!("{}: no {} stage", program.name, key.kind.name()))?;
-    let shadow = key.phase == super::gbuffers::SHADOW;
-    let late = key.phase == super::gbuffers::TRANSLUCENT;
-    let fragment = if late && !program.fragment_translucent.is_empty() {
-        &program.fragment_translucent
-    } else {
-        &program.fragment
-    };
-    for (stage, words) in [("vertex", vertex), ("fragment", &fragment[..])] {
-        anyhow::ensure!(
-            words.first() == Some(&MAGIC),
-            "{}: no {stage} SPIR-V",
-            program.name
-        );
-    }
-    let (cull, depth, blend) = mode_parts(key.mode);
-    // `rain.depth=true`: rain and snow write depth.
-    let rain_depth = key.mode == Mode::Weather && build.pack.switches().on(Switch::RainDepth);
-    let depth = (depth.depth_test_enable != 0).then(|| DepthTest {
-        write: depth.depth_write_enable != 0 || rain_depth,
-        compare: forward(depth.depth_compare_op),
-    });
     let targets = &program.targets;
-    let blends: Vec<vk::PipelineColorBlendAttachmentState> = build
+    build
         .attachments
         .iter()
         .map(|a| {
@@ -629,7 +613,44 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
                 None => blend,
             }
         })
-        .collect();
+        .collect()
+}
+
+/// The pipeline of `key` (`key.program` is `build.program`).
+pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> {
+    let program = build.program;
+    let vertex = program
+        .vertex_for(key.kind.name())
+        .ok_or_else(|| anyhow::anyhow!("{}: no {} stage", program.name, key.kind.name()))?;
+    let shadow = key.phase == super::gbuffers::SHADOW;
+    let late = key.phase == super::gbuffers::TRANSLUCENT;
+    let fragment = if late && !program.fragment_translucent.is_empty() {
+        &program.fragment_translucent
+    } else {
+        &program.fragment
+    };
+    for (stage, words) in [("vertex", vertex), ("fragment", &fragment[..])] {
+        anyhow::ensure!(
+            words.first() == Some(&MAGIC),
+            "{}: no {stage} SPIR-V",
+            program.name
+        );
+    }
+    let (cull, depth, blend, mask) = mode_parts(key.mode);
+    let cull = convert::cull(cull);
+    let blend = convert::blend(&ColorTarget {
+        // The blend state doesn't depend on it.
+        format: Format::Rgba8Unorm,
+        blend,
+        mask,
+    });
+    // `rain.depth=true`: rain and snow write depth.
+    let rain_depth = key.mode == Mode::Weather && build.pack.switches().on(Switch::RainDepth);
+    let depth = depth.map(|d| DepthTest {
+        write: d.write || rain_depth,
+        compare: forward(convert::compare(d.compare)),
+    });
+    let blends = blends(build, blend, shadow);
     let (bindings, attributes) = vertex_input(key.kind, &input_locations(vertex));
     // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
     // or the cache's copy of it, checked against its hash when read.
@@ -700,7 +721,7 @@ pub(crate) struct WorldLayouts {
 impl WorldLayouts {
     /// Layouts defined as Melon's are, so Melon's sets bind with them.
     pub(crate) fn new(device: &Device) -> anyhow::Result<Self> {
-        // The device keeps all but the draws' layout, made last.
+        // The device keeps them.
         Ok(Self {
             texture: melon_base::gfx::vulkan::texture::create_set_layout(device)?,
             table: crate::memory::quad_table::create_layout(device)?,
@@ -740,10 +761,5 @@ impl WorldLayouts {
                 size: PUSH_CONSTANT_SIZE,
             }],
         )?)
-    }
-
-    /// Retires its own layout; the device keeps the others.
-    pub(crate) fn retire(self, device: &Device) {
-        device.retire(self.draws);
     }
 }

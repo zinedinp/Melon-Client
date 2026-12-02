@@ -115,8 +115,6 @@ pub struct Renderer<P: OnVulkan> {
     ring: Option<majestix_vk::Frames>,
     /// The swapchain; lent out while a frame is rendered.
     presenter: Option<majestix_vk::Presenter>,
-    /// The scene's passes, in each way a frame starts one.
-    passes: setup::RenderPasses,
     /// Full HDR's light groups.
     light_gains: memory::globals::LightGains,
     /// Post effect chains.
@@ -200,12 +198,12 @@ struct Swapchain {
     views: Vec<majestix_vk::ImageView>,
     format: vk::Format,
     depth_format: vk::Format,
-    /// One depth buffer shared by every target.
-    depth: DepthImage,
-    /// Per image, a target for each way the scene's pass starts.
-    targets: Vec<pass::swapchain::SceneTargets>,
+    /// One depth buffer shared by every target; none without a swapchain.
+    depth: Option<majestix_vk::Texture>,
+    /// Per image, what the scene's passes draw into.
+    targets: Vec<majestix_vk::RenderTarget>,
     /// The HDR output's UI layer and the depth buffer; `None` without it.
-    ui_target: Option<majestix_vk::Target>,
+    ui_target: Option<majestix_vk::RenderTarget>,
     /// Where the frame's colour rests between passes: `PRESENT_SRC_KHR` in
     /// the swapchain, `COLOR_ATTACHMENT_OPTIMAL` in the HDR output's scene image.
     rest: vk::ImageLayout,
@@ -440,7 +438,3 @@ impl<P: OnVulkan> Drop for Renderer<P> {
         unsafe { std::mem::ManuallyDrop::drop(&mut self.layer) };
     }
 }
-
-/// The shared depth buffer and its view, majestix-vk's; none while there is no swapchain.
-#[derive(Default)]
-struct DepthImage(Option<(majestix_vk::Image, majestix_vk::ImageView)>);

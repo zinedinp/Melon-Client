@@ -18,7 +18,7 @@ use melon_base::gfx::vulkan::vk_util::PassStart;
 use melon_core::bits::{Bit, Bits};
 
 use crate::SwapchainFlag;
-use crate::pass::scene::ScenePass;
+use crate::pass::scene::{Into, ScenePass};
 use crate::post::record::OUTLINE_CHAIN;
 use crate::record::scene::ScenePart;
 use crate::{Frame, Renderer};
@@ -152,7 +152,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                         // `depthtex2`: the depth without the hand.
                         pack.copy_depth(pass.recording(), 0, 2);
                     }
-                    pass.begin(PassStart::ResumeKeep, target, &[]);
+                    pass.begin(PassStart::ResumeKeep, Into::Pack(target));
                     self.set_full_view(pass.in_pass());
                     self.record_scene(scene, part, &mut pass);
                     pass.end();
@@ -197,7 +197,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 if translucent {
                     pack.copy_shadow_depth(pass.recording());
                 }
-                pass.begin(PassStart::ResumeKeep, target, &[]);
+                pass.begin(PassStart::ResumeKeep, Into::Pack(target));
                 Self::set_view(pass.in_pass(), extent);
                 self.record_shadow(pass.in_pass(), scene, (world, shadow), (view, translucent));
                 pass.end();
@@ -219,19 +219,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         (chains, occluding): (&Chains, bool),
         recorded: &mut Duration,
     ) -> ScenePass<'r, 'a> {
-        let clear_values = [
-            vk::ClearValue {
-                color: vk::ClearColorValue {
-                    float32: frame.clear_color,
-                },
-            },
-            vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: crate::frame::DEPTH_CLEAR,
-                    stencil: 0,
-                },
-            },
-        ];
         let index = target.index;
         let world = frame.scene.is_some_and(|scene| scene.world.is_some());
         // The kept frame, or the pack's last image, laid over a cleared pass.
@@ -247,12 +234,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         };
         let mut scene_pass =
             ScenePass::new(rec, (target.main, self.swapchain.rest), target.depth, index);
+        let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {
-            scene_pass.begin(
-                PassStart::Clear,
-                self.scene_target(index, PassStart::Clear),
-                &clear_values,
-            );
+            scene_pass.begin(PassStart::Clear, into);
             self.set_full_view(scene_pass.in_pass());
             self.draw_image(scene_pass.in_pass(), set, flip);
             return scene_pass;
@@ -265,7 +249,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         } else {
             PassStart::Clear
         };
-        scene_pass.begin(start, self.scene_target(index, start), &clear_values);
+        scene_pass.begin(start, into);
         self.set_full_view(scene_pass.in_pass());
 
         // `GameRenderer.render`: the level (the outline's chain in it), the hand, the outline's
@@ -273,7 +257,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         // TODO(parity): vanilla draws the hand into a depth of its own when chains follow and
         // merges it in (`integrate3DHudDepth`), so they see the level's depth too.
         let resume = |scene_pass: &mut ScenePass<'_, '_>, start| {
-            scene_pass.begin(start, self.scene_target(index, start), &[]);
+            scene_pass.begin(start, Into::Scene(self.scene_target(index), [0.0; 4]));
             self.set_full_view(scene_pass.in_pass());
         };
         let Some(scene) = frame.scene else {

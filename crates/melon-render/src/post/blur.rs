@@ -6,10 +6,9 @@
 use crate::SwapchainFlag;
 use crate::{Frame, Renderer, pipeline};
 use ash::vk;
+use crate::pipeline::{Formats, formats};
 use majestix_vk::{
-    Attachment, Barriers, Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Graphics,
-    ImageBarrier, ImageDesc, ImageView, Pass, Pipeline, PipelineLayout, Sampler, Scope, Shader,
-    Target, ViewDesc, Write,
+    Attachment, Barriers, Descriptor, DescriptorSet, ImageBarrier, ImageDesc, ImageView, Pass, Sampler, Scope, Target, ViewDesc, Write,
 };
 use melon_base::gfx::quad::DrawCall;
 use miraculix::cast::Cast;
@@ -20,8 +19,6 @@ pub(crate) struct Blur {
     own: Option<Own>,
     /// Built for the frame's own render pass, which draws the y axis.
     vertical: pipeline::Pass,
-    /// The texture set's layout, which `vertical` samples with.
-    vertical_layout: DescriptorSetLayout,
     /// The renderer's sampler [`Targets::vertical_set`] names.
     vertical_sampler: Sampler,
     /// Whether the frame is blurred at half size.
@@ -34,9 +31,7 @@ struct Own {
     device: majestix_vk::Device,
     /// One colour attachment: draws into [`Targets::scratch`].
     pass: Pass,
-    horizontal: Pipeline,
-    layout: PipelineLayout,
-    set_layout: DescriptorSetLayout,
+    horizontal: pipeline::Pass,
     sampler: Sampler,
 }
 
@@ -64,41 +59,12 @@ impl Blur {
     pub(crate) fn new(
         layer: &majestix_vk::Device,
         format: vk::Format,
-        frame_pass: &Pass,
-        set_layout: DescriptorSetLayout,
+        frame: Formats,
         sampler: Sampler,
-        cache: Option<majestix_vk::PipelineCache>,
     ) -> anyhow::Result<Self> {
         let pass = Pass::new(layer, &[Attachment::cleared(format)], None)?;
-        let own_layout = layer.create_descriptor_set_layout(&[Binding {
-            binding: 0,
-            ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-            count: 1,
-            stages: vk::ShaderStageFlags::FRAGMENT,
-        }])?;
-        let layout = layer.create_pipeline_layout(
-            &[own_layout],
-            &[vk::PushConstantRange {
-                stage_flags: vk::ShaderStageFlags::FRAGMENT,
-                offset: 0,
-                size: pipeline::blur::PUSH_CONSTANT_SIZE,
-            }],
-        )?;
-        let vert = layer.create_shader(&pipeline::blur::VERT_SPV)?;
-        let frag = match layer.create_shader(&pipeline::blur::FRAG_SPV) {
-            Ok(frag) => frag,
-            Err(e) => {
-                layer.retire(vert);
-                return Err(e.into());
-            }
-        };
-        let mut desc = Graphics::new(layout, Shader::main(vert), Some(Shader::main(frag)));
-        desc.blend = &[majestix_vk::render::pipeline::OPAQUE];
-        desc.dynamic = &[vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
-        desc.cache = cache;
-        let horizontal = layer.create_graphics_pipeline(&pass, &desc);
-        layer.retire(vert);
-        layer.retire(frag);
+        let color = formats(format, None)?;
+        let horizontal = pipeline::blur::create(layer, color)?;
         let sampler_info = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
             .min_filter(vk::Filter::LINEAR)
@@ -106,7 +72,7 @@ impl Blur {
             .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
-        let vertical = pipeline::blur::create(layer, frame_pass, set_layout)?;
+        let vertical = pipeline::blur::create(layer, frame)?;
         let features = layer.format_properties(format).optimal_tiling_features;
         let halve = features.contains(
             vk::FormatFeatureFlags::BLIT_SRC
@@ -117,13 +83,10 @@ impl Blur {
             own: Some(Own {
                 device: layer.clone(),
                 pass,
-                horizontal: horizontal?,
-                layout,
-                set_layout: own_layout,
+                horizontal,
                 sampler: layer.create_sampler(&sampler_info)?,
             }),
             vertical,
-            vertical_layout: set_layout,
             vertical_sampler: sampler,
             halve,
             targets: None,
@@ -134,9 +97,7 @@ impl Blur {
         self.destroy_targets();
         if let Some(own) = self.own.take() {
             self.vertical.retire(&own.device);
-            own.device.retire(own.horizontal);
-            own.device.retire(own.layout);
-            own.device.retire(own.set_layout);
+            own.horizontal.retire(&own.device);
             own.device.retire(own.sampler);
         }
     }
@@ -197,12 +158,13 @@ impl Blur {
         let copy_view = device.create_image_view(&ViewDesc::d2(copy))?;
         let scratch_view = device.create_image_view(&ViewDesc::d2(scratch))?;
         let target = Target::new(&own.pass, &[scratch_view], None)?;
+        let set_layout = device.set_layout(&melon_base::gfx::texture::LAYOUT)?;
         let copy_set = device.create_descriptor_set(
-            own.set_layout,
+            set_layout,
             &[Write::new(0, Descriptor::sampled(copy_view, own.sampler))],
         )?;
         let vertical_set = device.create_descriptor_set(
-            self.vertical_layout,
+            set_layout,
             &[Write::new(
                 0,
                 Descriptor::sampled(scratch_view, self.vertical_sampler),
@@ -279,7 +241,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         // The label opened outside the pass closes outside it.
         self.gpu_timer.close_pass(scene_pass.recording());
         let start = melon_base::gfx::vulkan::vk_util::PassStart::Overwrite;
-        scene_pass.begin(start, self.scene_target(image_index, start), &[]);
+        let target = self.scene_target(image_index);
+        scene_pass.begin(start, crate::pass::scene::Into::Scene(target, [0.0; 4]));
         let ip = scene_pass.in_pass();
         ip.set_viewport(0, &[viewport(extent)]);
         ip.set_scissor(0, &[whole(extent)]);
@@ -288,7 +251,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ip.bind_descriptor_sets(graphics, vertical.layout, 0, &[targets.vertical_set], &[]);
         ip.push_constants(
             vertical.layout,
-            vk::ShaderStageFlags::FRAGMENT,
+            pipeline::PUSH_STAGES,
             0,
             pipeline::push_constant_bytes(&push, pipeline::blur::PUSH_CONSTANT_SIZE),
         );
@@ -430,16 +393,16 @@ fn blur_x(rec: &mut majestix_vk::Recording<'_>, own: &Own, targets: &Targets, ra
         let mut pass = rec.begin_pass(&targets.target, &[clear]);
         pass.set_viewport(0, &[viewport(size)]);
         pass.set_scissor(0, &[whole(size)]);
-        pass.bind_pipeline(own.horizontal);
+        pass.bind_pipeline(own.horizontal.pipeline);
         pass.bind_descriptor_sets(
             vk::PipelineBindPoint::GRAPHICS,
-            own.layout,
+            own.horizontal.layout,
             0,
             &[targets.copy_set],
             &[],
         );
         let push = [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
-        pass.push_constants(own.layout, vk::ShaderStageFlags::FRAGMENT, 0, &push);
+        pass.push_constants(own.horizontal.layout, pipeline::PUSH_STAGES, 0, &push);
         pass.draw(3, 1, 0, 0);
     }
     rec.barrier(&Barriers {

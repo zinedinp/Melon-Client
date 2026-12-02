@@ -68,8 +68,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
             self.post
                 .set_chains(self.gui_uniforms.set_layout(), sources),
         );
-        // SAFETY: the pack's blit, compiled to SPIR-V for its set.
-        if let Err(e) = self.post.set_blit(&self.passes.clear, blit) {
+        let (color, depth) = (self.swapchain.format, self.swapchain.depth_format);
+        let set = crate::pipeline::formats(color, Some(depth))
+            .and_then(|formats| self.post.set_blit(formats, blit));
+        if let Err(e) = set {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
@@ -93,10 +95,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let depth = self
             .swapchain
             .depth
-            .0
-            .as_ref()
             .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
-            .map(|&(image, _)| image);
+            .map(|depth| depth.image());
         self.post.main_layout = self.swapchain.rest;
         let views = self.main_views();
         self.post.resize(self.swapchain.extent, &views, depth)

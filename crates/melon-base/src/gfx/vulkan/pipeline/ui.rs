@@ -1,10 +1,13 @@
 //! 2D pass: alpha-blended textured quads in GUI pixel coords.
 
 use ash::vk;
-use majestix_vk::{DescriptorSet, DescriptorSetLayout, InPass, PipelineLayout, Spirv};
+use majestix_core::desc::{Blend, Factor, Format};
+use majestix_vk::{DescriptorSet, InPass, PipelineLayout, Spirv};
 
-use super::{Pass, PipelineDesc, depth_disabled};
+use super::{Formats, PUSH_STAGES, Pass, PipelineDesc, added};
 use crate::gfx::quad::{BlendMode, Program, Vertex};
+use crate::gfx::texture;
+use crate::gfx::vulkan::gui_uniforms;
 use miraculix::cast::Cast;
 
 const VERT: Spirv = crate::built_shader!("ui.vert");
@@ -22,8 +25,8 @@ pub const BLENDS: [BlendMode; 4] = [
 /// A vertex and a fragment shader.
 #[derive(Clone, Copy)]
 pub struct Shaders<'a> {
-    pub vert: &'a Spirv<'a>,
-    pub frag: &'a Spirv<'a>,
+    pub vert: &'a Spirv<'static>,
+    pub frag: &'a Spirv<'static>,
     /// The vertex attribute locations the vertex shader reads; `None` for Melon's own shaders.
     pub inputs: Option<&'a [u32]>,
 }
@@ -77,21 +80,19 @@ impl UiPipelines {
     }
 }
 
-/// `shaders` once per blend mode, for `pass` and the passes compatible with it.
+/// `shaders` once per blend mode, for every target of `formats`.
 ///
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
 pub fn create_all(
     device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    texture_layout: DescriptorSetLayout,
-    gui_layout: DescriptorSetLayout,
+    formats: Formats,
     shaders: Shaders,
 ) -> anyhow::Result<[Pass; 4]> {
     let mut built = Vec::with_capacity(BLENDS.len());
     for blend in BLENDS {
-        match create(device, pass, texture_layout, gui_layout, blend, shaders) {
+        match create(device, formats, blend, shaders) {
             Ok(pass) => built.push(pass),
             Err(e) => {
                 for pass in &built {
@@ -116,61 +117,39 @@ pub const PUSH_CONSTANT_SIZE: u32 = 8;
 /// Out of memory, or shaders the driver refuses.
 pub fn create(
     device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    texture_layout: DescriptorSetLayout,
-    gui_layout: DescriptorSetLayout,
+    formats: Formats,
     blend: BlendMode,
     shaders: Shaders,
 ) -> anyhow::Result<Pass> {
-    let attachment = vk::PipelineColorBlendAttachmentState::default()
-        .color_write_mask(vk::ColorComponentFlags::RGBA)
-        .blend_enable(true)
-        .color_blend_op(vk::BlendOp::ADD)
-        .alpha_blend_op(vk::BlendOp::ADD);
+    use Factor as F;
     let blend = match blend {
-        BlendMode::Alpha => attachment
-            .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
-            .src_alpha_blend_factor(vk::BlendFactor::ONE)
-            .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA),
-        BlendMode::Invert => attachment
-            .src_color_blend_factor(vk::BlendFactor::ONE_MINUS_DST_COLOR)
-            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_COLOR)
-            .src_alpha_blend_factor(vk::BlendFactor::ONE)
-            .dst_alpha_blend_factor(vk::BlendFactor::ZERO),
+        BlendMode::Alpha => Blend::ALPHA,
+        BlendMode::Invert => added(
+            (F::OneMinusDstColor, F::OneMinusSrcColor),
+            (F::One, F::Zero),
+        ),
         // Alpha kept: the HDR output's UI layer stays premultiplied, so
         // the scene shows through as it does under the SDR image's add.
-        BlendMode::Additive => attachment
-            .src_color_blend_factor(vk::BlendFactor::ONE)
-            .dst_color_blend_factor(vk::BlendFactor::ONE)
-            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-            .dst_alpha_blend_factor(vk::BlendFactor::ONE),
-        BlendMode::Vignette => attachment
-            .src_color_blend_factor(vk::BlendFactor::ZERO)
-            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_COLOR)
-            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-            .dst_alpha_blend_factor(vk::BlendFactor::ONE),
+        BlendMode::Additive => added((F::One, F::One), (F::Zero, F::One)),
+        BlendMode::Vignette => added((F::Zero, F::OneMinusSrcColor), (F::Zero, F::One)),
     };
-    PipelineDesc {
-        vert: shaders.vert,
-        frag: shaders.frag,
-        push_constant_size: PUSH_CONSTANT_SIZE,
-        push_stages: vk::ShaderStageFlags::VERTEX,
+    let desc = PipelineDesc {
+        push: PUSH_CONSTANT_SIZE,
         vertex_stride: (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
         attributes: &[
-            (vk::Format::R32G32_SFLOAT, 0),
-            (vk::Format::R32G32_SFLOAT, 8),
-            (vk::Format::R8G8B8A8_UNORM, 16),
+            (Format::Rg32Sfloat, 0),
+            (Format::Rg32Sfloat, 8),
+            (Format::Rgba8Unorm, 16),
         ],
-        instance: None,
         used_locations: shaders.inputs,
-        cull: vk::CullModeFlags::NONE,
-        depth: depth_disabled(),
-        blend,
-        extra_sets: &[gui_layout],
-        depth_bias: None,
-    }
-    .build(device, pass, texture_layout)
+        blend: Some(blend),
+        ..PipelineDesc::new(
+            shaders.vert,
+            shaders.frag,
+            &[&texture::LAYOUT, &gui_uniforms::LAYOUT],
+        )
+    };
+    Pass::new(device, formats, &desc)
 }
 
 /// What UI quads are drawn with, and into what size.
@@ -203,7 +182,7 @@ pub fn record(
         in_pass.bind_pipeline(p.pipeline);
         in_pass.push_constants(
             p.layout,
-            vk::ShaderStageFlags::VERTEX,
+            PUSH_STAGES,
             0,
             super::push_constant_bytes(&push, PUSH_CONSTANT_SIZE),
         );

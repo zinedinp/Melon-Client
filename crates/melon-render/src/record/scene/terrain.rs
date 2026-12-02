@@ -15,7 +15,7 @@
 //! list, sorted far to near (vanilla's sorted index buffers), so a sort
 //! uploads only that. Vertex meshes (lava) always take the per-draw path.
 
-use crate::pass::scene::ScenePass;
+use crate::pass::scene::{Into, ScenePass};
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, RenderLayer, Renderer, TerrainMesh, WorldDraw,
@@ -312,7 +312,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             self.gpu_timer.mark(pass.recording(), "occlusion");
         }
         let start = melon_base::gfx::vulkan::vk_util::PassStart::ResumeKeep;
-        pass.begin(start, self.scene_target(pass.image_index, start), &[]);
+        let target = self.scene_target(pass.image_index);
+        pass.begin(start, Into::Scene(target, [0.0; 4]));
         self.set_full_view(pass.in_pass());
         self.recording.forget_all();
     }
@@ -385,7 +386,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let at = [0.0; 4];
         ip.push_constants(
             layout,
-            pipeline::world::PUSH_STAGES,
+            pipeline::PUSH_STAGES,
             pipeline::world::OFFSET_AT,
             pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
         );

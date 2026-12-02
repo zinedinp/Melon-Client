@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use ash::vk;
 use image::RgbaImage;
+use crate::pipeline::{Formats, PipelineDesc, added};
+use majestix_core::desc::{ColorMask, Factor};
 use majestix_vk::{
     Attachment, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout,
     Graphics, Image, ImageDesc, ImageView, MemoryUse, Pipeline, PipelineLayout, Queue, Sampler,
@@ -138,10 +140,6 @@ struct Screen {
 /// What the chains and the entity outline share.
 pub(crate) struct Post {
     pub format: vk::Format,
-    /// Colour only, loaded: what the outline's entity draw and the pack
-    /// outline are built for (they draw into the outline's target, a
-    /// compatible pass's).
-    pub color_pass: majestix_vk::Pass,
     own: Option<Own>,
     pub chains: HashMap<String, Chain>,
     pub extent: vk::Extent2D,
@@ -226,10 +224,8 @@ impl Post {
                 vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
             )?,
         };
-        let color_pass = majestix_vk::Pass::new(layer, &[Attachment::loaded(format)], None)?;
         Ok(Self {
             format,
-            color_pass,
             own: Some(own),
             chains: HashMap::new(),
             extent: vk::Extent2D::default(),
@@ -251,7 +247,7 @@ impl Post {
     /// Out of memory, or shaders the driver refuses.
     pub(crate) fn set_blit(
         &mut self,
-        render_pass: &majestix_vk::Pass,
+        formats: Formats,
         compiled: Option<&Compiled>,
     ) -> anyhow::Result<()> {
         let own = self
@@ -267,35 +263,19 @@ impl Post {
         let Some(compiled) = compiled else {
             return Ok(());
         };
-        let blend = vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(
-                vk::ColorComponentFlags::R
-                    | vk::ColorComponentFlags::G
-                    | vk::ColorComponentFlags::B,
+        let desc = PipelineDesc {
+            blend: Some(added(
+                (Factor::SrcAlpha, Factor::OneMinusSrcAlpha),
+                (Factor::Zero, Factor::One),
+            )),
+            mask: ColorMask::R | ColorMask::G | ColorMask::B,
+            ..PipelineDesc::new(
+                &compiled.vertex,
+                &compiled.fragment,
+                &[&melon_base::gfx::texture::LAYOUT],
             )
-            .blend_enable(true)
-            .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
-            .color_blend_op(vk::BlendOp::ADD)
-            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-            .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-            .alpha_blend_op(vk::BlendOp::ADD);
-        let pass = pipeline::PipelineDesc {
-            vert: &compiled.vertex,
-            frag: &compiled.fragment,
-            push_constant_size: 0,
-            push_stages: vk::ShaderStageFlags::empty(),
-            vertex_stride: 0,
-            attributes: &[],
-            instance: None,
-            used_locations: None,
-            cull: vk::CullModeFlags::NONE,
-            depth: pipeline::depth_disabled(),
-            blend,
-            extra_sets: &[],
-            depth_bias: None,
-        }
-        .build(&own.device, render_pass, own.sampler_layouts[1])?;
+        };
+        let pass = pipeline::Pass::new(&own.device, formats, &desc)?;
         self.blit = Some(pass);
         self.make_blit_set()
     }
@@ -309,7 +289,7 @@ impl Post {
             return Ok(());
         };
         let set = own.device.create_descriptor_set(
-            own.sampler_layouts[1],
+            own.device.set_layout(&melon_base::gfx::texture::LAYOUT)?,
             &[Write::new(
                 0,
                 Descriptor::sampled(outline.view, own.nearest),

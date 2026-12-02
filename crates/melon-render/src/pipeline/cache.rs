@@ -3,16 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use melon_base::gfx::vulkan::pipeline::cache::Installed;
-
 /// Under the home's `cache` directory.
 const FILE: &str = "pipelines.bin";
 
 pub(crate) struct PipelineCache {
     cache: majestix_vk::PipelineCache,
     path: PathBuf,
-    /// Hands `cache` to the pipeline builders while it lives.
-    installed: Installed,
 }
 
 impl PipelineCache {
@@ -27,13 +23,8 @@ impl PipelineCache {
                 return None;
             }
         };
-        // Retired only after the guard is dropped (in `close`, or with the device).
-        let installed = Installed::new(layer, cache);
-        Some(Self {
-            cache,
-            path,
-            installed,
-        })
+        layer.set_pipeline_cache(Some(cache));
+        Some(Self { cache, path })
     }
 
     /// For pipelines majestix-vk builds.
@@ -43,12 +34,8 @@ impl PipelineCache {
 
     /// Writes the cache to disk and retires it.
     pub(crate) fn close(self, layer: &majestix_vk::Device) {
-        let Self {
-            cache,
-            path,
-            installed,
-        } = self;
-        drop(installed);
+        let Self { cache, path } = self;
+        layer.set_pipeline_cache(None);
         match layer.pipeline_cache_data(cache) {
             Ok(data) => {
                 if let Err(e) = write(&path, &data) {

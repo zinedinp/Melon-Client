@@ -192,7 +192,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         );
         ip.push_constants(
             compose.layout,
-            vk::ShaderStageFlags::FRAGMENT,
+            crate::pipeline::PUSH_STAGES,
             0,
             &[if flip { 1.0f32 } else { 0.0 }],
         );

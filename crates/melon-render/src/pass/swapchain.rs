@@ -4,7 +4,8 @@
 use crate::Renderer;
 use crate::SwapchainFlag;
 use ash::vk;
-use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
+use majestix_core::backend::{Device as _, View};
+use majestix_vk::{PresentConfig, Presenter, RenderTarget, Texture, ViewDesc};
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
@@ -28,11 +29,7 @@ impl crate::Swapchain {
     }
 }
 
-/// One image's targets, one for each way the scene's pass starts: the
-/// passes are compatible, but a framebuffer is made for one.
-pub(crate) struct SceneTargets([majestix_vk::Target; 5]);
-
-/// The starts [`SceneTargets`] holds a target for, in order.
+/// The ways the scene's pass starts on a frame's image.
 const STARTS: [PassStart; 5] = [
     PassStart::Clear,
     PassStart::Overwrite,
@@ -41,45 +38,24 @@ const STARTS: [PassStart; 5] = [
     PassStart::ResumeKeep,
 ];
 
-impl SceneTargets {
-    fn new(
-        passes: &crate::setup::RenderPasses,
-        color: majestix_vk::ImageView,
-        depth: majestix_vk::ImageView,
-    ) -> anyhow::Result<Self> {
-        let target = |start| majestix_vk::Target::new(passes.get(start), &[color], Some(depth));
-        Ok(Self([
-            target(STARTS[0])?,
-            target(STARTS[1])?,
-            target(STARTS[2])?,
-            target(STARTS[3])?,
-            target(STARTS[4])?,
-        ]))
-    }
-
-    /// The target `start`'s pass begins on.
-    pub(crate) fn get(&self, start: PassStart) -> &majestix_vk::Target {
-        let start = if start == PassStart::Picture {
-            PassStart::Clear
-        } else {
-            start
-        };
-        let at = STARTS
-            .iter()
-            .position(|&s| s == start)
-            .expect("every start");
-        &self.0[at]
-    }
+/// `color` (its image and view) and `depth` as a target, ready for `starts`.
+fn scene_target(
+    device: &majestix_vk::Device,
+    (image, view): (majestix_vk::Image, majestix_vk::ImageView),
+    depth: Texture,
+    starts: &[PassStart],
+) -> anyhow::Result<RenderTarget> {
+    let color = Texture::borrowed(image, view)
+        .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", image.format()))?;
+    let target = device.create_target(&[View::whole(color)], Some(View::whole(depth)))?;
+    crate::pass::scene::prepare(device, &target, starts)?;
+    Ok(target)
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
-    /// The target the scene's pass `start` begins on, for image `image_index`.
-    pub(crate) fn scene_target(
-        &self,
-        image_index: usize,
-        start: PassStart,
-    ) -> &majestix_vk::Target {
-        self.swapchain.targets[image_index].get(start)
+    /// The target the scene's passes begin on, for image `image_index`.
+    pub(crate) fn scene_target(&self, image_index: usize) -> &RenderTarget {
+        &self.swapchain.targets[image_index]
     }
 
     /// The views, depth buffer, targets and what is sized with them,
@@ -148,24 +124,23 @@ impl<P: crate::OnVulkan> Renderer<P> {
             self.swapchain.views = views;
             self.swapchain.images = images;
         }
-        let (depth, depth_view) = self.create_depth(extent)?;
-        self.swapchain.depth = crate::DepthImage(Some((depth, depth_view)));
+        let depth = self.create_depth(extent)?;
+        self.swapchain.depth = Some(depth);
 
+        let device = &self.layer.device;
         let mut targets = Vec::with_capacity(self.swapchain.images.len());
-        for view in self.main_views() {
-            targets.push(SceneTargets::new(&self.passes, view, depth_view)?);
+        for (&image, view) in self.swapchain.images.iter().zip(self.main_views()) {
+            let main = (self.main_image(image), view);
+            targets.push(scene_target(device, main, depth, &STARTS)?);
         }
         self.swapchain.targets = targets;
-        if let Some(ui_view) = self.hdr.output.targets.as_ref().map(|t| t.ui_view) {
-            self.swapchain.ui_target = Some(majestix_vk::Target::new(
-                &self.passes.clear,
-                &[ui_view],
-                Some(depth_view),
-            )?);
+        if let Some(t) = &self.hdr.output.targets {
+            let ui = scene_target(device, (t.ui, t.ui_view), depth, &[PassStart::Clear])?;
+            self.swapchain.ui_target = Some(ui);
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.cull.occlusion {
-            occlusion.resize(depth, extent)?;
+            occlusion.resize(depth.image(), extent)?;
         }
         if let Some(pack) = &mut self.pack {
             pack.resize(extent)?;
@@ -175,34 +150,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The depth buffer for `extent`: transient unless a post chain or
     /// culling reads it.
-    fn create_depth(
-        &self,
-        extent: vk::Extent2D,
-    ) -> anyhow::Result<(majestix_vk::Image, majestix_vk::ImageView)> {
-        let layer = &self.layer.device;
-        let sampled = self.swapchain.flags.on(SwapchainFlag::DepthSampled);
-        let mut desc = ImageDesc::d2(
+    fn create_depth(&self, extent: vk::Extent2D) -> anyhow::Result<Texture> {
+        crate::create_depth_image(
+            &self.layer.device,
             self.swapchain.depth_format,
-            extent.width,
-            extent.height,
-            if sampled {
-                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
-            } else {
-                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                    | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
-            },
-        );
-        if !sampled {
-            desc.memory = MemoryUse::Transient;
-        }
-        let depth = layer.create_image(&desc)?;
-        match layer.create_image_view(&ViewDesc::d2(depth)) {
-            Ok(view) => Ok((depth, view)),
-            Err(e) => {
-                layer.retire(depth);
-                Err(e.into())
-            }
-        }
+            extent,
+            self.swapchain.flags.on(SwapchainFlag::DepthSampled),
+        )
     }
 
     /// [`Self::rebuild_targets`] outside a frame (a post chain now reads depth).
@@ -238,9 +192,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             layer.retire(view);
         }
         self.swapchain.images.clear();
-        if let Some((image, view)) = std::mem::take(&mut self.swapchain.depth).0 {
-            layer.retire(view);
-            layer.retire(image);
+        if let Some(depth) = self.swapchain.depth.take() {
+            layer.retire_texture(depth);
         }
     }
 

@@ -2,6 +2,7 @@
 //! sections' sorted index lists the same way.
 
 use ash::vk;
+use majestix_core::desc::{BindingKind, LayoutEntry};
 use majestix_vk::{Descriptor, DescriptorSet, DescriptorSetLayout, Frame, MemoryUse, Slot, Write};
 use numerobis::elem::Pod;
 
@@ -338,18 +339,19 @@ pub(crate) fn corner_offset(quad: u32) -> i32 {
     (quad * 4).wrapping_as::<i32>()
 }
 
-/// The set layout of the offsets: one storage buffer for the vertex stage.
+/// The offsets' set: one storage buffer.
+pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
+    binding: 0,
+    kind: BindingKind::Storage,
+}];
+
+/// [`LAYOUT`] as the pipelines have it: the device keeps it.
 ///
 /// # Errors
 ///
 /// Out of memory.
 pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
-    Ok(device.create_descriptor_set_layout(&[majestix_vk::Binding {
-        binding: 0,
-        ty: vk::DescriptorType::STORAGE_BUFFER,
-        count: 1,
-        stages: vk::ShaderStageFlags::VERTEX,
-    }])?)
+    Ok(device.set_layout(&LAYOUT)?)
 }
 
 impl DrawBuffers {

@@ -381,18 +381,16 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let mut failed = Vec::new();
         // What is replaced retires: frames in flight still draw with it.
         self.pipelines.ui.clear_pack(&self.layer.device);
+        let (color, depth) = (self.swapchain.format, self.swapchain.depth_format);
         for shader in shaders {
-            let built = crate::pipeline::ui::create_all(
-                &self.layer.device,
-                &self.passes.clear,
-                self.pipelines.layout,
-                self.gui_uniforms.set_layout(),
-                crate::pipeline::ui::Shaders {
+            let built = crate::pipeline::formats(color, Some(depth)).and_then(|formats| {
+                let shaders = crate::pipeline::ui::Shaders {
                     vert: &shader.vert,
                     frag: &shader.frag,
                     inputs: Some(&shader.inputs),
-                },
-            );
+                };
+                crate::pipeline::ui::create_all(&self.layer.device, formats, shaders)
+            });
             match built {
                 Ok(passes) => self.pipelines.ui.pack[shader.program.index()] = Some(passes),
                 Err(e) => failed.push((shader.program, e)),

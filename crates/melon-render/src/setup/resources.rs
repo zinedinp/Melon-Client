@@ -5,7 +5,7 @@ use ash::vk;
 
 use crate::SwapchainFlag;
 use crate::{
-    DepthImage, FrameWaits, Frames, Swapchain, Textures, create_sampler,
+    FrameWaits, Frames, Swapchain, Textures, create_sampler,
 };
 use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;
@@ -86,7 +86,7 @@ pub(super) fn swapchain(
         views: Vec::new(),
         format,
         depth_format,
-        depth: DepthImage::default(),
+        depth: None,
         targets: Vec::new(),
         rest: vk::ImageLayout::PRESENT_SRC_KHR,
         ui_target: None,

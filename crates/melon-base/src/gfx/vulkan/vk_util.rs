@@ -1,6 +1,7 @@
 //! Small Vulkan helpers.
 
 use ash::vk;
+use majestix_core::desc::{Priority, TextureDesc, TextureUsage};
 use miraculix::cast::Cast;
 use numerobis::vulkan::format::{self, Depth};
 use numerobis::vulkan::swapchain::{self, Encoding, SurfaceFormat};
@@ -119,30 +120,23 @@ pub fn create_depth_image(
     format: vk::Format,
     extent: vk::Extent2D,
     sampled: bool,
-) -> anyhow::Result<(majestix_vk::Image, majestix_vk::ImageView)> {
-    let mut desc = majestix_vk::ImageDesc::d2(
-        format,
-        extent.width,
-        extent.height,
-        if sampled {
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
-        } else {
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
-        },
-    );
-    if !sampled {
-        desc.memory = majestix_vk::MemoryUse::Transient;
-    }
-    // Read every frame: the last to page out.
-    desc.priority = majestix_vk::Priority::High;
-    let image = device.create_image(&desc)?;
-    match device.create_image_view(&majestix_vk::ViewDesc::d2(image)) {
-        Ok(view) => Ok((image, view)),
-        Err(e) => {
-            device.retire(image);
-            Err(e.into())
-        }
-    }
+) -> anyhow::Result<majestix_vk::Texture> {
+    let format = majestix_vk::format::to_desc(format)
+        .ok_or_else(|| anyhow::anyhow!("no neutral name for {format:?}"))?;
+    let other = if sampled {
+        TextureUsage::SAMPLED
+    } else {
+        TextureUsage::TRANSIENT
+    };
+    Ok(device.create_texture(&TextureDesc {
+        // Read every frame: the last to page out.
+        priority: Priority::High,
+        ..TextureDesc::d2(
+            format,
+            extent.width,
+            extent.height,
+            TextureUsage::DEPTH_TARGET | other,
+        )
+    })?)
 }
 

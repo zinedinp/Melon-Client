@@ -377,7 +377,6 @@ impl Gbuffers {
             device.retire(layouts.compact);
             device.retire(layouts.samplers);
         }
-        self.layouts.retire(device);
     }
 }
 

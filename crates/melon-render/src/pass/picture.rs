@@ -5,13 +5,14 @@
 
 use ash::vk;
 use glam::{Mat4, Vec3};
+use majestix_core::backend::{Device as _, View};
 use majestix_core::desc::{Priority, TextureDesc, TextureUsage};
 use majestix_vk::{
-    Barriers, Image, ImageView, Pass, Recording, Scope, Target,
+    Barriers, Image, Recording, RenderTarget, Scope, Texture,
 };
 use rustc_hash::FxHashMap;
 
-use crate::frame::DEPTH_CLEAR;
+use crate::pass::scene;
 use crate::pipeline::world::{DrawLight, Mode};
 use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
 use melon_base::gfx::TextureId;
@@ -34,9 +35,9 @@ pub struct PictureDraw {
 /// What a picture's colour texture needs besides itself.
 struct Canvas {
     extent: vk::Extent2D,
-    depth: (Image, ImageView),
-    /// The texture's view and the depth's, drawn into with [`Pictures::pass`].
-    target: Target,
+    depth: Texture,
+    /// The texture and the depth.
+    target: RenderTarget,
 }
 
 impl Canvas {
@@ -44,30 +45,13 @@ impl Canvas {
     /// retires its framebuffer as it drops).
     fn retire(self, device: &majestix_vk::Device) {
         drop(self.target);
-        device.retire(self.depth.1);
-        device.retire(self.depth.0);
+        device.retire_texture(self.depth);
     }
 }
 
+#[derive(Default)]
 pub(crate) struct Pictures {
-    /// [`PassStart::Picture`]'s, compatible with the scene's: the world's
-    /// pipelines draw in it.
-    pass: Pass,
     canvases: FxHashMap<usize, Canvas>,
-}
-
-impl Pictures {
-    pub(crate) fn new(
-        layer: &majestix_vk::Device,
-        format: vk::Format,
-        depth_format: vk::Format,
-    ) -> anyhow::Result<Self> {
-        let (color, depth) = crate::setup::attachments(PassStart::Picture, format, depth_format);
-        Ok(Self {
-            pass: Pass::new(layer, &[color], Some(depth))?,
-            canvases: FxHashMap::default(),
-        })
-    }
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -102,20 +86,21 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED,
             )
         })?;
-        let view = color.view().expect("sampled textures have a view");
         let tex = texture::Texture::new(layer, color, self.memory.textures.nearest_sampler, 1)
             .inspect_err(|_| layer.retire_texture(color))?;
         let depth = create_depth_image(layer, self.swapchain.depth_format, extent, false)
             .inspect_err(|_| tex.retire(layer))?;
-        let target = match Target::new(&self.pictures.pass, &[view], Some(depth.1)) {
-            Ok(target) => target,
-            Err(e) => {
-                layer.retire(depth.1);
-                layer.retire(depth.0);
+        let target = layer
+            .create_target(&[View::whole(color)], Some(View::whole(depth)))
+            .map_err(anyhow::Error::from)
+            .and_then(|target| {
+                scene::prepare(layer, &target, &[PassStart::Picture])?;
+                Ok(target)
+            })
+            .inspect_err(|_| {
+                layer.retire_texture(depth);
                 tex.retire(layer);
-                return Err(e.into());
-            }
-        };
+            })?;
         Ok((
             tex,
             Canvas {
@@ -160,17 +145,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         canvas: &Canvas,
         image: Image,
     ) {
-        let clear_values = [
-            vk::ClearValue {
-                color: vk::ClearColorValue { float32: [0.0; 4] },
-            },
-            vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: DEPTH_CLEAR,
-                    stencil: 0,
-                },
-            },
-        ];
         let area = vk::Rect2D {
             offset: vk::Offset2D::default(),
             extent: canvas.extent,
@@ -179,11 +153,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
         rec.barrier(&Barriers {
             images: &[
                 pass::color_in(image, undefined),
-                pass::depth_in(canvas.depth.0, undefined),
+                pass::depth_in(canvas.depth.image(), undefined),
             ],
             ..Barriers::default()
         });
-        let mut in_pass = rec.begin_pass(&canvas.target, &clear_values);
+        let mut in_pass = scene::begin(rec, &canvas.target, PassStart::Picture, [0.0; 4]);
         in_pass.set_viewport(
             0,
             &[vk::Viewport {

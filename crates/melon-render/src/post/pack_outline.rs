@@ -4,14 +4,15 @@ use std::path::Path;
 
 use ash::vk;
 use glam::Mat4;
+use majestix_core::desc::{BindingKind, Format, LayoutEntry};
 use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Spirv,
+    Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Spirv,
     Write,
 };
 
 use crate::Renderer;
 use crate::gui_blocks::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
-use crate::pipeline::{Pass, PipelineDesc, depth_disabled};
+use crate::pipeline::{Formats, Pass, PipelineDesc, formats};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
 use miraculix::cast::Cast;
@@ -19,33 +20,22 @@ use miraculix::cast::Cast;
 /// The glowing entities a frame draws with the pack's shader; the rest go without (logged once).
 pub(crate) const MAX_ENTITIES: usize = 1024;
 
-/// The blocks' stages.
-const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
-    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
-);
-
 /// Set 1: each entity's `DynamicTransforms` (at a dynamic offset), `Projection`, `Globals`.
-const BINDINGS: [Binding; 3] = [
-    Binding {
+const LAYOUT: [LayoutEntry; 3] = [
+    LayoutEntry {
         binding: 0,
-        ty: vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC,
-        count: 1,
-        stages: STAGES,
+        kind: BindingKind::UniformDynamic,
     },
-    Binding {
+    LayoutEntry {
         binding: 1,
-        ty: vk::DescriptorType::UNIFORM_BUFFER,
-        count: 1,
-        stages: STAGES,
+        kind: BindingKind::Uniform,
     },
-    Binding {
+    LayoutEntry {
         binding: 2,
-        ty: vk::DescriptorType::UNIFORM_BUFFER,
-        count: 1,
-        stages: STAGES,
+        kind: BindingKind::Uniform,
     },
 ];
-const _: () = assert!(BLOCKS.len() == BINDINGS.len());
+const _: () = assert!(BLOCKS.len() == LAYOUT.len());
 
 /// Where a slot's blocks sit in its range: the projection, the globals, then the entities.
 const PROJECTION_AT: usize = 0;
@@ -73,7 +63,6 @@ pub(crate) struct PackOutline {
 
 struct Own {
     device: majestix_vk::Device,
-    layout: DescriptorSetLayout,
     /// Per frame slot: the blocks, as [`PROJECTION_AT`] and the rest say.
     ring: Mapped<u8>,
     /// By slot index.
@@ -124,7 +113,7 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
 }
 
 impl PackOutline {
-    /// The pipeline for `color_pass` and a set per slot of `frames`.
+    /// The pipeline for `formats` and a set per slot of `frames`.
     ///
     /// # Errors
     ///
@@ -132,11 +121,10 @@ impl PackOutline {
     pub(crate) fn create(
         layer: &majestix_vk::Device,
         frames: &Frames,
-        color_pass: &majestix_vk::Pass,
-        texture_layout: DescriptorSetLayout,
+        formats: Formats,
         shader: &Shader,
     ) -> anyhow::Result<Self> {
-        let layout = layer.create_descriptor_set_layout(&BINDINGS)?;
+        let layout = layer.set_layout(&LAYOUT)?;
         let made = Mapped::<u8>::new(
             layer,
             frames,
@@ -146,20 +134,13 @@ impl PackOutline {
         )
         .map_err(anyhow::Error::from)
         .and_then(|ring| Ok((sets(layer, layout, &ring, frames)?, ring)));
-        let (sets, ring) = match made {
-            Ok(made) => made,
-            Err(e) => {
-                layer.retire(layout);
-                return Err(e);
-            }
-        };
+        let (sets, ring) = made?;
         let own = Own {
             device: layer.clone(),
-            layout,
             ring,
             sets,
         };
-        match create_pass(layer, color_pass, texture_layout, layout, shader) {
+        match create_pass(layer, formats, shader) {
             Ok(pass) => Ok(Self {
                 pass,
                 drawn: Vec::new(),
@@ -224,7 +205,7 @@ impl PackOutline {
             .sets[slot]
     }
 
-    /// Retires the pipeline, the ring, the sets and the layout: frames in
+    /// Retires the pipeline, the ring, and the sets: frames in
     /// flight still draw with them.
     pub(crate) fn destroy(mut self) {
         if let Some(own) = self.own.take() {
@@ -239,7 +220,6 @@ impl Own {
         for set in self.sets {
             self.device.retire(set);
         }
-        self.device.retire(self.layout);
     }
 }
 
@@ -283,44 +263,35 @@ fn sets(
 
 fn create_pass(
     device: &majestix_vk::Device,
-    color_pass: &majestix_vk::Pass,
-    texture_layout: DescriptorSetLayout,
-    blocks_layout: DescriptorSetLayout,
+    formats: Formats,
     shader: &Shader,
 ) -> anyhow::Result<Pass> {
     let attributes = [
-        (vk::Format::R32G32B32_SFLOAT, 0),
+        (Format::Rgb32Sfloat, 0),
         (
-            vk::Format::R32G32_SFLOAT,
+            Format::Rg32Sfloat,
             (std::mem::offset_of!(WorldVertex, uv)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8B8A8_UNORM,
+            Format::Rgba8Unorm,
             (std::mem::offset_of!(WorldVertex, color)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8_UINT,
+            Format::Rg8Uint,
             (std::mem::offset_of!(WorldVertex, light)).wrapping_as::<u32>(),
         ),
     ];
-    PipelineDesc {
-        vert: &shader.vert,
-        frag: &shader.frag,
-        push_constant_size: 0,
-        push_stages: vk::ShaderStageFlags::VERTEX,
+    let desc = PipelineDesc {
         vertex_stride: (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>(),
         attributes: &attributes,
-        instance: None,
         used_locations: Some(&shader.inputs),
-        cull: vk::CullModeFlags::NONE,
-        depth: depth_disabled(),
-        blend: vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA)
-            .blend_enable(false),
-        extra_sets: &[blocks_layout],
-        depth_bias: None,
-    }
-    .build(device, color_pass, texture_layout)
+        ..PipelineDesc::new(
+            &shader.vert,
+            &shader.frag,
+            &[&melon_base::gfx::texture::LAYOUT, &LAYOUT],
+        )
+    };
+    Pass::new(device, formats, &desc)
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -339,13 +310,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .ring
             .as_ref()
             .expect("the frame ring is back between frames");
-        match PackOutline::create(
-            &self.layer.device,
-            frames,
-            &self.post.color_pass,
-            self.pipelines.layout,
-            shader,
-        ) {
+        let made = formats(self.swapchain.format, None)
+            .and_then(|f| PackOutline::create(&self.layer.device, frames, f, shader));
+        match made {
             Ok(pack) => {
                 self.pack_outline = Some(pack);
                 None

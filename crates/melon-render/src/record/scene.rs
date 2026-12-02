@@ -496,7 +496,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             ip.bind_pipeline(sky_pass.pipeline);
             ip.push_constants(
                 sky_pass.layout,
-                vk::ShaderStageFlags::VERTEX,
+                pipeline::PUSH_STAGES,
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
             );
@@ -1005,7 +1005,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         offset: Vec3,
         light: &DrawLight,
     ) {
-        use pipeline::world::{OFFSET_AT, OFFSET_SIZE, PUSH_STAGES, VIEW_AT};
+        use pipeline::PUSH_STAGES;
+        use pipeline::world::{OFFSET_AT, OFFSET_SIZE, VIEW_AT};
         let push = pipeline::world::PushBlock(pipeline::world::push_bytes(&mvp, light));
         if self.recording.push.get() != Some(push) {
             self.recording.push.set(Some(push));

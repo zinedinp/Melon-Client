@@ -4,7 +4,9 @@
 //! ([`melon_base::gfx::vulkan::pass`]).
 
 use ash::vk;
-use majestix_vk::{Barriers, Image, ImageBarrier, InPass, Recording, Target};
+use majestix_core::backend::Device as _;
+use majestix_core::desc::{Load, PassDesc, Store};
+use majestix_vk::{Barriers, Image, ImageBarrier, InPass, Recording, RenderTarget, Target};
 use melon_base::gfx::vulkan::pass;
 use melon_base::gfx::vulkan::vk_util::PassStart;
 
@@ -40,6 +42,74 @@ fn loads(start: PassStart) -> bool {
 
 fn keeps(start: PassStart) -> bool {
     matches!(start, PassStart::SceneSplit | PassStart::ResumeKeep)
+}
+
+/// What a pass starting as `start` does with its colour and depth: colour
+/// kept, depth only where something reads it after (a post chain, the
+/// culling); `clear` is the colour it clears to, if it does.
+pub(crate) fn ops(start: PassStart, clear: [f32; 4]) -> ((Load, Store), (Load, Store)) {
+    let (color, depth) = match start {
+        PassStart::Clear | PassStart::SceneSplit | PassStart::Picture => (
+            Load::ClearColor(clear),
+            Load::ClearDepth(crate::frame::DEPTH_CLEAR),
+        ),
+        PassStart::Overwrite => (Load::DontCare, Load::DontCare),
+        PassStart::Resume | PassStart::ResumeKeep => (Load::Keep, Load::Keep),
+    };
+    let kept = if keeps(start) {
+        Store::Keep
+    } else {
+        Store::DontCare
+    };
+    ((color, Store::Keep), (depth, kept))
+}
+
+/// Begins `start`'s pass on `target`, one colour and depth.
+pub(crate) fn begin<'r, 'a>(
+    rec: &'r mut Recording<'a>,
+    target: &RenderTarget,
+    start: PassStart,
+    clear: [f32; 4],
+) -> InPass<'r, 'a> {
+    let (color, depth) = ops(start, clear);
+    let desc = PassDesc {
+        colors: &[color],
+        depth: Some(depth),
+    };
+    majestix_core::backend::Recording::begin_pass(rec, target, &desc)
+}
+
+/// Makes what passes of `starts` on `target` need, so that beginning one
+/// allocates nothing.
+///
+/// # Errors
+///
+/// Out of memory.
+pub(crate) fn prepare(
+    device: &majestix_vk::Device,
+    target: &RenderTarget,
+    starts: &[PassStart],
+) -> anyhow::Result<()> {
+    for &start in starts {
+        let (color, depth) = ops(start, [0.0; 4]);
+        device.prepare_pass(
+            target,
+            &PassDesc {
+                colors: &[color],
+                depth: Some(depth),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// What a scene pass begins on.
+#[derive(Clone, Copy)]
+pub(crate) enum Into<'t> {
+    /// The scene's target, with the colour a clearing start clears to.
+    Scene(&'t RenderTarget, [f32; 4]),
+    /// A shader pack's buffers, in its own pass, which loads them.
+    Pack(&'t Target),
 }
 
 impl<'r, 'a> ScenePass<'r, 'a> {
@@ -93,13 +163,12 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         }
     }
 
-    /// Begins `start`'s pass into `target` (its pass's, one of the
-    /// image's), bringing the image and depth in from where they rest.
+    /// Begins `start`'s pass into `target`, bringing the image and depth in from where they rest.
     ///
     /// # Panics
     ///
     /// While a pass is open.
-    pub(crate) fn begin(&mut self, start: PassStart, target: &Target, clears: &[vk::ClearValue]) {
+    pub(crate) fn begin(&mut self, start: PassStart, target: Into<'_>) {
         let State::Out(rec) = std::mem::replace(&mut self.state, State::Moving) else {
             panic!("a pass begun inside a pass");
         };
@@ -119,7 +188,10 @@ impl<'r, 'a> ScenePass<'r, 'a> {
             images: &barriers,
             ..Barriers::default()
         });
-        self.state = State::In(Recording::begin_pass(rec, target, clears));
+        self.state = State::In(match target {
+            Into::Scene(target, clear) => begin(rec, target, start, clear),
+            Into::Pack(target) => Recording::begin_pass(rec, target, &[]),
+        });
         self.open = Some(start);
     }
 

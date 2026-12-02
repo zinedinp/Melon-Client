@@ -334,7 +334,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let target = WorldTarget {
             main,
             index,
-            depth: self.swapchain.depth.0.map(|(image, _)| image),
+            depth: self.swapchain.depth.map(|depth| depth.image()),
         };
         let mut scene_pass = self.record_world(
             rec,

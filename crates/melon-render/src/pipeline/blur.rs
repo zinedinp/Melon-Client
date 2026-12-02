@@ -1,43 +1,25 @@
 //! The menu background blur.
 
-use ash::vk;
-
 use majestix_vk::Spirv;
 
-use super::{Pass, PipelineDesc, depth_disabled};
+use super::{Formats, Pass, PipelineDesc};
+use melon_base::gfx::texture;
 
-pub(crate) const VERT_SPV: Spirv = melon_base::built_shader!("blur.vert");
-pub(crate) const FRAG_SPV: Spirv = melon_base::built_shader!("blur.frag");
+pub(crate) static VERT_SPV: Spirv = melon_base::built_shader!("blur.vert");
+pub(crate) static FRAG_SPV: Spirv = melon_base::built_shader!("blur.frag");
 
 /// `vec2 texel_step`, `float radius`, padded to a `vec4`.
 pub(crate) const PUSH_CONSTANT_SIZE: u32 = 16;
 
-/// The blur pipeline, for `pass` and the passes compatible with it.
+/// The blur pipeline, for every target of `formats`.
 ///
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(
-    device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    descriptor_set_layout: majestix_vk::DescriptorSetLayout,
-) -> anyhow::Result<Pass> {
-    PipelineDesc {
-        vert: &VERT_SPV,
-        frag: &FRAG_SPV,
-        push_constant_size: PUSH_CONSTANT_SIZE,
-        push_stages: vk::ShaderStageFlags::FRAGMENT,
-        vertex_stride: 0,
-        attributes: &[],
-        instance: None,
-        used_locations: None,
-        cull: vk::CullModeFlags::NONE,
-        depth: depth_disabled(),
-        blend: vk::PipelineColorBlendAttachmentState::default()
-            .color_write_mask(vk::ColorComponentFlags::RGBA)
-            .blend_enable(false),
-        extra_sets: &[],
-        depth_bias: None,
-    }
-    .build(device, pass, descriptor_set_layout)
+pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<Pass> {
+    let desc = PipelineDesc {
+        push: PUSH_CONSTANT_SIZE,
+        ..PipelineDesc::new(&VERT_SPV, &FRAG_SPV, &[&texture::LAYOUT])
+    };
+    Pass::new(device, formats, &desc)
 }

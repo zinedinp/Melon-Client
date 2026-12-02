@@ -273,37 +273,13 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     let (layer, queue) = gpu.device().expect("layer");
     let depth = find_depth_format(&layer).expect("depth format");
     let color = vk::Format::B8G8R8A8_UNORM;
-    let passes =
-        crate::setup::create_render_passes(&layer, color, depth).expect("scene passes");
-    let blur_pass =
-        majestix_vk::Pass::new(&layer, &[majestix_vk::Attachment::cleared(color)], None)
-            .expect("blur pass");
-    let tex_layout = crate::texture::create_set_layout(&layer).expect("texture set layout");
-    let layouts = pipeline::world::Layouts {
-        table: quad_table::create_layout(&layer).expect("quad table layout"),
-        draws: indirect::create_layout(&layer).expect("draw offset layout"),
-        globals: globals::create_layout(&layer).expect("globals layout"),
-        compact: crate::memory::compact::create_layouts(&layer).expect("compact layouts"),
-    };
-    let gui_layout = layer
-        .create_descriptor_set_layout(&crate::gui_uniforms::BINDINGS)
-        .expect("gui layout");
-
-    let mut passes_built = screen_pipelines(
-        &layer,
-        (&passes.clear, &blur_pass),
-        (tex_layout, gui_layout),
-    );
-    passes_built.extend(world_pipelines(
-        &layer,
-        (&passes.clear, &blur_pass),
-        tex_layout,
-        &layouts,
-    ));
+    let scene = pipeline::formats(color, Some(depth)).expect("formats");
+    let flat = pipeline::formats(color, None).expect("formats");
+    let mut passes_built = screen_pipelines(&layer, scene, flat);
+    passes_built.extend(world_pipelines(&layer, scene, flat));
 
     layer.wait_idle().expect("idle after pipelines");
     drop(passes_built);
-    drop((passes, blur_pass));
     drop(queue);
     drop(layer);
     assert_clean();
@@ -313,24 +289,13 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
 /// and the blur's pipelines.
 fn screen_pipelines(
     layer: &majestix_vk::Device,
-    (render_pass, blur_pass): (&majestix_vk::Pass, &majestix_vk::Pass),
-    (tex_layout, gui_layout): (
-        majestix_vk::DescriptorSetLayout,
-        majestix_vk::DescriptorSetLayout,
-    ),
+    scene: pipeline::Formats,
+    flat: pipeline::Formats,
 ) -> Vec<pipeline::Pass> {
-    let mut built = vec![pipeline::sky::create(layer, render_pass, tex_layout).expect("sky")];
+    let mut built = vec![pipeline::sky::create(layer, scene).expect("sky")];
     for mode in pipeline::ui::BLENDS {
         built.push(
-            pipeline::ui::create(
-                layer,
-                render_pass,
-                tex_layout,
-                gui_layout,
-                mode,
-                pipeline::ui::BUILT_IN,
-            )
-            .expect("ui"),
+            pipeline::ui::create(layer, scene, mode, pipeline::ui::BUILT_IN).expect("ui"),
         );
     }
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
@@ -343,27 +308,24 @@ fn screen_pipelines(
                 inputs: Some(&shader.inputs),
             };
             built.extend(
-                pipeline::ui::create_all(layer, render_pass, tex_layout, gui_layout, shaders)
+                pipeline::ui::create_all(layer, scene, shaders)
                     .expect("pack GUI pipeline"),
             );
         }
     }
-    built.push(pipeline::blur::create(layer, blur_pass, tex_layout).expect("blur x"));
-    built.push(pipeline::blur::create(layer, render_pass, tex_layout).expect("blur y"));
+    built.push(pipeline::blur::create(layer, flat).expect("blur x"));
+    built.push(pipeline::blur::create(layer, scene).expect("blur y"));
     built
 }
 
 /// The world's pipelines: each mode in the geometries it draws.
 fn world_pipelines(
     layer: &majestix_vk::Device,
-    (render_pass, blur_pass): (&majestix_vk::Pass, &majestix_vk::Pass),
-    tex_layout: majestix_vk::DescriptorSetLayout,
-    layouts: &pipeline::world::Layouts,
+    scene: pipeline::Formats,
+    flat: pipeline::Formats,
 ) -> Vec<pipeline::Pass> {
     use pipeline::world::{Geometry, Mode};
-    let world = |mode, geometry| {
-        pipeline::world::create(layer, render_pass, tex_layout, layouts, mode, geometry)
-    };
+    let world = |mode, geometry| pipeline::world::create(layer, scene, mode, geometry);
     let mut built = Vec::new();
     for mode in [
         Mode::Solid,
@@ -394,14 +356,7 @@ fn world_pipelines(
         built.push(world(mode, Geometry::Lines).expect("lines"));
     }
     built.push(
-        pipeline::world::create(
-            layer,
-            blur_pass,
-            tex_layout,
-            layouts,
-            Mode::Outline,
-            Geometry::Vertices,
-        )
+        pipeline::world::create(layer, flat, Mode::Outline, Geometry::Vertices)
         .expect("outline"),
     );
     for mode in [Mode::Solid, Mode::Opaque] {
@@ -443,9 +398,8 @@ fn post_chains_pass_validation() {
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let depth = find_depth_format(&layer).expect("depth format");
     let color = vk::Format::B8G8R8A8_UNORM;
-    let passes = crate::setup::create_render_passes(&layer, color, depth).expect("passes");
     let gui_layout = layer
-        .create_descriptor_set_layout(&crate::gui_uniforms::BINDINGS)
+        .set_layout(&crate::gui_uniforms::LAYOUT)
         .expect("gui layout");
     let mut post = Post::new(&layer, &queue, color).expect("post");
 
@@ -453,7 +407,8 @@ fn post_chains_pass_validation() {
     assert!(!chains.is_empty(), "no chains in {}", root.display());
     let failed = post.set_chains(gui_layout, chains);
     assert!(failed.is_empty(), "chains failed: {failed:?}");
-    post.set_blit(&passes.clear, blit.as_ref()).expect("blit");
+    let scene = pipeline::formats(color, Some(depth)).expect("formats");
+    post.set_blit(scene, blit.as_ref()).expect("blit");
     let (width, height) = (640, 360);
     let depth_image = layer
         .create_image(&majestix_vk::ImageDesc::d2(
@@ -470,9 +425,7 @@ fn post_chains_pass_validation() {
 
     post.destroy();
     layer.retire(depth_image);
-    layer.retire(gui_layout);
     layer.wait_idle().expect("idle");
-    drop(passes);
     drop(queue);
     drop(layer);
     packs::activate(ResourceStack::default());
@@ -720,7 +673,7 @@ fn a_packs_layouts_go_without_the_devices() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, _queue) = gpu.device().expect("layer");
     for _ in 0..2 {
-        WorldLayouts::new(&layer).expect("layouts").retire(&layer);
+        WorldLayouts::new(&layer).expect("layouts");
     }
     let table = quad_table::create_layout(&layer).expect("table layout");
     let compact = crate::memory::compact::create_layouts(&layer).expect("compact layouts");
@@ -2477,7 +2430,6 @@ struct ComposeTarget {
 impl ComposeTarget {
     fn new(
         layer: &majestix_vk::Device,
-        texture_layout: majestix_vk::DescriptorSetLayout,
         extent: vk::Extent2D,
     ) -> Self {
         use majestix_vk::{Attachment, ImageDesc, Target, ViewDesc};
@@ -2485,7 +2437,8 @@ impl ComposeTarget {
         let pass =
             majestix_vk::Pass::new(layer, &[Attachment::cleared(color)], None).expect("pass");
         let compose =
-            crate::pipeline::compose::create(layer, &pass, texture_layout).expect("compose");
+            crate::pipeline::compose::create(layer, pipeline::formats(color, None).expect("formats"))
+                .expect("compose");
         let image = layer
             .create_image(&ImageDesc::d2(
                 color,
@@ -2545,7 +2498,7 @@ impl ComposeTarget {
             );
             ip.push_constants(
                 self.compose.layout,
-                vk::ShaderStageFlags::FRAGMENT,
+                pipeline::PUSH_STAGES,
                 0,
                 &[1.0f32],
             );
@@ -2717,7 +2670,7 @@ fn draw_pack_quad(
             Some(gdepth),
             0,
         );
-        scene.begin(PassStart::ResumeKeep, gtarget, &[]);
+        scene.begin(PassStart::ResumeKeep, crate::pass::scene::Into::Pack(gtarget));
         let ip = scene.in_pass();
         full_view(ip, out.extent);
         let pipeline = pack.pipeline_for(quad.program).expect(quad.expect);
@@ -2733,7 +2686,7 @@ fn draw_pack_quad(
         push.extend([0.0; 4]); // params
         push.extend([0.0; 4]); // offset
         push.extend([0.0; 4]); // view: the base vertex 0
-        ip.push_constants(pipeline.layout, pipeline::world::PUSH_STAGES, 0, &push);
+        ip.push_constants(pipeline.layout, pipeline::PUSH_STAGES, 0, &push);
         let (vertices, binding) = quad.vertices;
         ip.bind_vertex_buffers(binding, &[(vertices, 0)]);
         ip.bind_index_buffer(quad.indices, 0, vk::IndexType::UINT16);
@@ -2833,7 +2786,7 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
     pack.resize(extent).expect("resize");
 
     // The frame's image, and a pass like the scene's to compose into.
-    let out = ComposeTarget::new(&layer, texture_layout, extent);
+    let out = ComposeTarget::new(&layer, extent);
     for _ in 0..3 {
         let frame = frames.begin().expect("frame");
         pack.prepare(&frame, None, (1.0, &[[0; 4]; 64]));
@@ -2877,7 +2830,6 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
 
     pack.destroy();
     let main_pass = out.retire(&layer);
-    layer.retire(texture_layout);
     layer.wait_idle().expect("idle");
     drop(main_pass);
     drop(frames);
@@ -2963,7 +2915,6 @@ fn the_local_test_pack_runs_its_passes() {
     }
     layer.wait_idle().expect("idle");
     pack.destroy();
-    layer.retire(texture_layout);
     layer.wait_idle().expect("idle");
     drop(frames);
     drop(queue);
@@ -3033,7 +2984,7 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let world = test_world_draw();
     let aspect = extent.width.nearest_as::<f32>() / extent.height.nearest_as::<f32>();
     let view_proj = melon_world::projection::world_projection(70.0, aspect, 256.0);
-    let out = ComposeTarget::new(&layer, texture_layout, extent);
+    let out = ComposeTarget::new(&layer, extent);
     let model = PackQuad {
         program: (RenderLayer::Entities, Mode::Opaque, DrawKind::Models, false),
         expect: "gbuffers_entities draws opaque entities",
@@ -3064,7 +3015,6 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     layer.retire(table_layout);
     layer.retire(vertices);
     layer.retire(indices);
-    layer.retire(texture_layout);
     layer.wait_idle().expect("idle");
     drop(main_pass);
     drop(frames);
@@ -3149,7 +3099,6 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
         );
     }
     pack.destroy();
-    layer.retire(texture_layout);
     layer.wait_idle().expect("idle");
     drop(frames);
     drop(queue);
@@ -3213,7 +3162,7 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let world = test_world_draw();
     let aspect = extent.width.nearest_as::<f32>() / extent.height.nearest_as::<f32>();
     let view_proj = melon_world::projection::world_projection(70.0, aspect, 256.0);
-    let out = ComposeTarget::new(&layer, texture_layout, extent);
+    let out = ComposeTarget::new(&layer, extent);
     let particle = PackQuad {
         program: (
             RenderLayer::Particles,
@@ -3247,7 +3196,6 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let main_pass = out.retire(&layer);
     layer.retire(vertices);
     layer.retire(indices);
-    layer.retire(texture_layout);
     layer.wait_idle().expect("idle");
     drop(main_pass);
     drop(frames);
