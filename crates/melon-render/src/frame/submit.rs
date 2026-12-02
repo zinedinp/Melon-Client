@@ -134,34 +134,11 @@ impl Renderer {
         presenter: &mut Presenter,
         frame: &Frame<'_>,
     ) -> anyhow::Result<()> {
-        let ui_vertices = frame.ui.vertices.len().min(VERTEX_CAPACITY);
-        if ui_vertices < frame.ui.vertices.len() {
-            static WARNED: std::sync::Once = std::sync::Once::new();
-            WARNED.call_once(|| {
-                melon_base::warn!(
-                    "UI vertex buffer full ({} > {VERTEX_CAPACITY}): the rest is not drawn",
-                    frame.ui.vertices.len()
-                );
-            });
-        }
-        let calls = fitting(&frame.ui.calls, ui_vertices);
+        let calls = ui_calls(frame);
         let mut waits = FrameWaits::default();
         // What only reads the CPU's state, before waiting for the frame's slot.
         let started = Instant::now();
-        if let Some(indirect) = &mut self.cull.indirect {
-            match frame.scene.and_then(|s| s.world.as_ref()) {
-                Some(world) => {
-                    let arenas = (
-                        &self.memory.quad_meshes,
-                        &self.memory.meshes,
-                        &self.memory.index_lists,
-                        &self.memory.translucent_quads,
-                    );
-                    indirect.gather(world, arenas);
-                }
-                None => indirect.clear(),
-            }
-        }
+        self.gather_terrain(frame);
         waits.gather = started.elapsed();
         let started = Instant::now();
         // Waits for the slot's last frame and destroys what finished frames retired.
@@ -173,28 +150,8 @@ impl Renderer {
         if let Some((_, readback)) = self.capture.pending.take_if(|(slot, _)| *slot == current) {
             self.finish_capture(&gpu_frame, readback);
         }
-        // The HDR10+ curve from what this slot's last frame counted.
         #[cfg(feature = "hdr")]
-        let dynamic = matches!(
-            self.hdr.output.settings.tone,
-            Some(
-                crate::hdr::output::ToneCurve::Hdr10Plus
-                    | crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. }
-            )
-        );
-        #[cfg(feature = "hdr")]
-        if dynamic && let Some(stats) = &mut self.hdr.stats {
-            let target = self.hdr.output.settings.peak;
-            if let Some(mut curve) = stats.read(&gpu_frame, target) {
-                // HDR10+'s first application version, as its displays take it.
-                curve.application_version = 1;
-                let to_display = matches!(
-                    self.hdr.output.settings.tone,
-                    Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. })
-                ) && presenter.set_hdr10_plus(&curve.to_t35());
-                self.hdr.output.dynamic = (!to_display).then_some(curve);
-            }
-        }
+        self.read_hdr10_plus(&gpu_frame, presenter);
 
         // Every allocation the frame needs, before an image is acquired: an
         // image acquired and then dropped costs the presenter a device wait.
@@ -203,250 +160,32 @@ impl Renderer {
         self.prepare_frame(&gpu_frame)?;
         waits.prepare = started.elapsed();
 
-        let started = Instant::now();
-        let window = Extent::new(self.swapchain.window.width, self.swapchain.window.height);
         // Minimized: nothing to draw into, the frame is skipped.
-        let Some(acquired) = presenter.acquire(&gpu_frame, window)? else {
+        let Some(acquired) = self.acquire(presenter, &gpu_frame, &mut waits)? else {
             return Ok(());
         };
-        waits.acquire = started.elapsed();
-        let fresh = presenter.images().len() != self.swapchain.images.len()
-            || presenter
-                .images()
-                .iter()
-                .zip(&self.swapchain.images)
-                .any(|(new, old)| new != old);
-        if fresh || self.swapchain.targets.is_empty() {
-            // A new swapchain (or a rebuild that failed half-way).
-            self.rebuild_targets(presenter)?;
-        }
-        let image_index = acquired.index;
         let recording = Instant::now();
 
         self.ui_vertices.write(&gpu_frame, &frame.ui.vertices);
-
         let features = self.world_features();
         self.recording.features.set(features);
-        let mut globals = frame
-            .scene
-            .and_then(|scene| scene.world.as_ref())
-            .map_or_else(Globals::plain, |world| {
-                Globals::for_world(world, self.aspect_ratio())
-            });
-        if features.on(crate::frame::world::WorldFeature::LightGains)
-            && self.hdr.surface_info.hdr_scene
-            && let Some(world) = frame.scene.and_then(|scene| scene.world.as_ref())
-        {
-            globals.with_gains(&self.light_gains, &world.lightmap);
-        }
-        globals.screen = [
-            self.swapchain.extent.width.max(1).nearest_as::<f32>(),
-            self.swapchain.extent.height.max(1).nearest_as::<f32>(),
-            0.0,
-            0.0,
-        ];
-        self.memory.globals.write(&gpu_frame, &globals);
-        let world = frame.scene.and_then(|scene| scene.world.as_ref());
-        self.gui_uniforms
-            .write(&gpu_frame, &self.gui_frame(frame.ui_size, world));
-        if let Some(scene) = frame.scene {
-            self.prepare_pack_outline(&gpu_frame, scene);
-        }
-        let aspect = self.aspect_ratio();
-        if self
-            .pack
-            .as_ref()
-            .is_some_and(crate::pack::PackGpu::draws_world)
-        {
-            // A pack's model prelude reads the vertex meshes through set 4.
-            let meshes = self.memory.meshes.handles();
-            if let Err(e) = self.memory.quad_sets.sync(meshes) {
-                melon_base::warn!("Shader pack: vertex mesh sets: {e:#}");
-            }
-        }
-        if let Some(pack) = self.pack.as_mut().filter(|p| p.draws_world()) {
-            let world = frame.scene.and_then(|s| s.world.as_ref());
-            pack.prepare(&gpu_frame, world, (aspect, &globals.lightmap));
-        }
+        self.write_uniforms(&gpu_frame, frame, features);
 
         let mut rec = gpu_frame.record()?;
-        self.gpu_timer.begin(&mut rec, self.frames.current);
-        self.gpu_timer.pass(&mut rec, "upload");
-        let inits = std::mem::take(&mut self.memory.textures.pending_inits);
-        self.memory.textures.pending_init_bytes = 0;
-        let updates = std::mem::take(&mut self.memory.textures.pending_updates);
-        crate::texture_update::record(
-            &self.layer.device,
-            &mut self.memory.textures.update_staging,
-            &gpu_frame,
-            &mut rec,
-            &inits,
-            &updates,
-        );
-        crate::memory::mesh_arena::record_all(&gpu_frame, &mut rec, &mut self.arenas());
+        self.record_uploads(&gpu_frame, &mut rec, frame);
+        let occluding = self.select_occlusion(&mut rec, frame, features);
 
-        self.gpu_timer.mark(&mut rec, "upload");
-        self.record_pictures(&mut rec, frame.pictures);
-        if let (Some(expand), Some(indirect)) = (&self.cull.expand, &self.cull.indirect) {
-            let (entries, eye) = indirect.expanding();
-            let bounds = self.cull.occlusion.is_some();
-            if entries > 0 {
-                self.gpu_timer.pass(&mut rec, "expand");
-            }
-            expand.record(&gpu_frame, &mut rec, (entries, eye, bounds));
-            if entries > 0 {
-                self.gpu_timer.mark(&mut rec, "expand");
-            }
-        }
-
-        // The terrain's occlusion culling: phase 1 picked before the scene's pass.
-        let (draws, runs) = self
-            .cull
-            .indirect
-            .as_ref()
-            .map_or((0, 0), |i| (i.gathered(), i.run_count()));
-        let occluding = features.on(crate::frame::world::WorldFeature::Occlusion)
-            && draws > 0
-            && frame.scene.is_some_and(|scene| scene.world.is_some())
-            && self
-                .cull
-                .occlusion
-                .as_ref()
-                .is_some_and(|o| o.ready(self.frames.current));
-        self.recording.occluding.set(occluding);
-        if occluding && let Some(occlusion) = &mut self.cull.occlusion {
-            self.gpu_timer.pass(&mut rec, "occlusion");
-            occlusion.record_select(&mut rec, self.frames.current, (draws, runs));
-            self.gpu_timer.mark(&mut rec, "occlusion");
-        }
-
-        let chains = self.world_chains(frame, features);
-        let index = image_index as usize;
         let main = self.main_image(acquired.image);
-        let full_scissor = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent: self.swapchain.extent,
-        };
-
-        let blur = frame
-            .blur
-            .filter(|blur| blur.radius > 0.0)
-            .filter(|_| self.prepare_blur());
-        let (early, late) = match blur {
-            Some(blur) => calls.split_at(blur.ui_split.min(calls.len())),
-            None => (calls, &[][..]),
-        };
-        // With the HDR output, the UI after the last call that reads the
-        // scene under it (the crosshair's invert, the vignette) goes into a
-        // layer of its own, which the output pass lays over the scene at the
-        // UI's brightness; with the menu blur, the UI over the blur.
-        let layered = self.hdr.output.targets.is_some();
-        let (early, late) = if layered && blur.is_none() {
-            let reads_scene = |c: &quad::DrawCall| {
-                matches!(c.blend, quad::BlendMode::Invert | quad::BlendMode::Vignette)
-            };
-            early.split_at(early.iter().rposition(reads_scene).map_or(0, |i| i + 1))
-        } else {
-            (early, late)
-        };
-
-        let target = WorldTarget {
-            main,
-            index,
-            depth: self.swapchain.depth.0.map(|(image, _)| image),
-        };
-        let mut scene_pass = self.record_world(
+        let index = acquired.index as usize;
+        self.record_scene_and_ui(
             &mut rec,
             frame,
-            target,
-            (&chains, occluding),
-            &mut waits.record_scene,
+            (main, index),
+            (features, occluding),
+            calls,
+            &mut waits,
         );
-        self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
-        let started = Instant::now();
-        self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);
-        waits.record_ui = started.elapsed();
-        self.gpu_timer.mark(scene_pass.in_pass(), "ui");
-
-        scene_pass.end();
-        if let Some(blur) = blur {
-            self.record_blur(
-                &mut scene_pass,
-                main,
-                blur.radius,
-                frame,
-                if layered { &[] } else { late },
-            );
-        }
-        let _ = scene_pass.finish();
-        if layered {
-            self.record_ui_layer(&mut rec, frame, late);
-        }
-        let capture = self.capturing();
-        let readback = if capture && !layered {
-            self.record_capture(&mut rec, gpu_frame.slot(), main)
-        } else {
-            None
-        };
-        if self.hdr.output.targets.is_some() {
-            self.gpu_timer.pass(&mut rec, "output");
-            self.hdr.output.record(
-                &mut rec,
-                (image_index as usize, acquired.image),
-                self.swapchain.extent,
-                vk::ImageLayout::PRESENT_SRC_KHR,
-            );
-            self.gpu_timer.mark(&mut rec, "output");
-            #[cfg(feature = "hdr")]
-            if dynamic
-                && let (Some(stats), Some(targets)) = (&self.hdr.stats, &self.hdr.output.targets)
-            {
-                stats.record(
-                    &mut rec,
-                    &gpu_frame,
-                    targets.scene,
-                    self.swapchain.extent,
-                    self.hdr.output.settings.paper_white.nearest_as::<f32>(),
-                );
-            }
-        }
-        // A screenshot of the HDR output: the frame as the display gets it
-        // (HDR outputs), coded while the scene image and UI layer are still
-        // sampled; then the SDR image, the UI layer laid over the scene image.
-        #[cfg(feature = "hdr")]
-        let hdr_shot = if layered && capture {
-            self.hdr
-                .output
-                .record_hdr_shot(&mut rec, self.swapchain.extent)
-                .unwrap_or_else(|e| {
-                    melon_base::warn!("renderer: no HDR screenshot: {e:#}");
-                    None
-                })
-        } else {
-            None
-        };
-        let readback = if layered && capture {
-            if !self.hdr.output.record_sdr(&mut rec, self.swapchain.extent) {
-                self.hdr
-                    .output
-                    .record_merge(&mut rec, self.swapchain.extent);
-            }
-            self.record_capture(&mut rec, gpu_frame.slot(), main)
-        } else {
-            readback
-        };
-        #[cfg(feature = "hdr")]
-        let readback = match (readback, hdr_shot) {
-            (Some(readback), Some(shot)) => {
-                Some(self.record_hdr_capture(&mut rec, gpu_frame.slot(), readback, shot))
-            }
-            (readback, shot) => {
-                if let Some(shot) = shot {
-                    self.hdr.output.retire_shot(shot);
-                }
-                readback
-            }
-        };
+        let readback = self.record_output(&mut rec, &gpu_frame, (index, acquired.image), main);
         self.gpu_timer.end(&mut rec, self.frames.current);
         let recorded = match rec.finish() {
             Ok(recorded) => recorded,
@@ -486,9 +225,371 @@ impl Renderer {
         self.frames.last_waits = waits;
         Ok(())
     }
+
+    /// The terrain's draws for this frame, gathered from the meshes.
+    fn gather_terrain(&mut self, frame: &Frame<'_>) {
+        if let Some(indirect) = &mut self.cull.indirect {
+            match frame.scene.and_then(|s| s.world.as_ref()) {
+                Some(world) => {
+                    let arenas = (
+                        &self.memory.quad_meshes,
+                        &self.memory.meshes,
+                        &self.memory.index_lists,
+                        &self.memory.translucent_quads,
+                    );
+                    indirect.gather(world, arenas);
+                }
+                None => indirect.clear(),
+            }
+        }
+    }
+
+    /// Whether the tone curve is HDR10+'s, counted from each frame.
+    #[cfg(feature = "hdr")]
+    fn dynamic_tone(&self) -> bool {
+        use crate::hdr::output::ToneCurve;
+        matches!(
+            self.hdr.output.settings.tone,
+            Some(ToneCurve::Hdr10Plus | ToneCurve::Hdr10PlusDisplay { .. })
+        )
+    }
+
+    /// The HDR10+ curve from what this slot's last frame counted.
+    #[cfg(feature = "hdr")]
+    fn read_hdr10_plus(&mut self, gpu_frame: &majestix_vk::Frame<'_>, presenter: &mut Presenter) {
+        use crate::hdr::output::ToneCurve;
+        if self.dynamic_tone()
+            && let Some(stats) = &mut self.hdr.stats
+        {
+            let target = self.hdr.output.settings.peak;
+            if let Some(mut curve) = stats.read(gpu_frame, target) {
+                // HDR10+'s first application version, as its displays take it.
+                curve.application_version = 1;
+                let to_display = matches!(
+                    self.hdr.output.settings.tone,
+                    Some(ToneCurve::Hdr10PlusDisplay { .. })
+                ) && presenter.set_hdr10_plus(&curve.to_t35());
+                self.hdr.output.dynamic = (!to_display).then_some(curve);
+            }
+        }
+    }
+
+    /// The next swapchain image, its targets rebuilt when the swapchain is
+    /// new; `None` while minimized.
+    fn acquire(
+        &mut self,
+        presenter: &mut Presenter,
+        gpu_frame: &majestix_vk::Frame<'_>,
+        waits: &mut FrameWaits,
+    ) -> anyhow::Result<Option<majestix_vk::Acquired>> {
+        let started = Instant::now();
+        let window = Extent::new(self.swapchain.window.width, self.swapchain.window.height);
+        let Some(acquired) = presenter.acquire(gpu_frame, window)? else {
+            return Ok(None);
+        };
+        waits.acquire = started.elapsed();
+        let fresh = presenter.images().len() != self.swapchain.images.len()
+            || presenter
+                .images()
+                .iter()
+                .zip(&self.swapchain.images)
+                .any(|(new, old)| new != old);
+        if fresh || self.swapchain.targets.is_empty() {
+            // A new swapchain (or a rebuild that failed half-way).
+            self.rebuild_targets(presenter)?;
+        }
+        Ok(Some(acquired))
+    }
+
+    /// The world into `main` (swapchain image `index`), then the UI over it,
+    /// the menu blur and the UI's own layer.
+    fn record_scene_and_ui(
+        &mut self,
+        rec: &mut majestix_vk::Recording<'_>,
+        frame: &Frame<'_>,
+        (main, index): (majestix_vk::Image, usize),
+        (features, occluding): (crate::frame::world::WorldFeatures, bool),
+        calls: &[quad::DrawCall],
+        waits: &mut FrameWaits,
+    ) {
+        let chains = self.world_chains(frame, features);
+        let full_scissor = vk::Rect2D {
+            offset: vk::Offset2D::default(),
+            extent: self.swapchain.extent,
+        };
+        let blur = frame
+            .blur
+            .filter(|blur| blur.radius > 0.0)
+            .filter(|_| self.prepare_blur());
+        let layered = self.hdr.output.targets.is_some();
+        let (early, late) = split_ui(calls, blur.map(|blur| blur.ui_split), layered);
+
+        let target = WorldTarget {
+            main,
+            index,
+            depth: self.swapchain.depth.0.map(|(image, _)| image),
+        };
+        let mut scene_pass = self.record_world(
+            rec,
+            frame,
+            target,
+            (&chains, occluding),
+            &mut waits.record_scene,
+        );
+        self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
+        let started = Instant::now();
+        self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);
+        waits.record_ui = started.elapsed();
+        self.gpu_timer.mark(scene_pass.in_pass(), "ui");
+
+        scene_pass.end();
+        if let Some(blur) = blur {
+            self.record_blur(
+                &mut scene_pass,
+                main,
+                blur.radius,
+                frame,
+                if layered { &[] } else { late },
+            );
+        }
+        let _ = scene_pass.finish();
+        if layered {
+            self.record_ui_layer(rec, frame, late);
+        }
+    }
+
+    /// The HDR output pass into swapchain image `image`, and a screenshot's
+    /// copy when one is wanted.
+    fn record_output(
+        &mut self,
+        rec: &mut majestix_vk::Recording<'_>,
+        gpu_frame: &majestix_vk::Frame<'_>,
+        image: (usize, majestix_vk::Image),
+        main: majestix_vk::Image,
+    ) -> Option<crate::frame::capture::Readback> {
+        let layered = self.hdr.output.targets.is_some();
+        let capture = self.capturing();
+        let readback = if capture && !layered {
+            self.record_capture(rec, gpu_frame.slot(), main)
+        } else {
+            None
+        };
+        if layered {
+            self.gpu_timer.pass(rec, "output");
+            self.hdr.output.record(
+                rec,
+                image,
+                self.swapchain.extent,
+                vk::ImageLayout::PRESENT_SRC_KHR,
+            );
+            self.gpu_timer.mark(rec, "output");
+        }
+        #[cfg(feature = "hdr")]
+        if self.dynamic_tone()
+            && let (Some(stats), Some(targets)) = (&self.hdr.stats, &self.hdr.output.targets)
+        {
+            stats.record(
+                rec,
+                gpu_frame,
+                targets.scene,
+                self.swapchain.extent,
+                self.hdr.output.settings.paper_white.nearest_as::<f32>(),
+            );
+        }
+        if layered && capture {
+            self.record_output_capture(rec, gpu_frame.slot(), main)
+        } else {
+            readback
+        }
+    }
+
+    /// The globals, the UI's uniforms and what a shader pack reads this frame.
+    fn write_uniforms(
+        &mut self,
+        gpu_frame: &majestix_vk::Frame<'_>,
+        frame: &Frame<'_>,
+        features: crate::frame::world::WorldFeatures,
+    ) {
+        let world = frame.scene.and_then(|scene| scene.world.as_ref());
+        let mut globals = world.map_or_else(Globals::plain, |world| {
+            Globals::for_world(world, self.aspect_ratio())
+        });
+        if features.on(crate::frame::world::WorldFeature::LightGains)
+            && self.hdr.surface_info.hdr_scene
+            && let Some(world) = world
+        {
+            globals.with_gains(&self.light_gains, &world.lightmap);
+        }
+        globals.screen = [
+            self.swapchain.extent.width.max(1).nearest_as::<f32>(),
+            self.swapchain.extent.height.max(1).nearest_as::<f32>(),
+            0.0,
+            0.0,
+        ];
+        self.memory.globals.write(gpu_frame, &globals);
+        self.gui_uniforms
+            .write(gpu_frame, &self.gui_frame(frame.ui_size, world));
+        if let Some(scene) = frame.scene {
+            self.prepare_pack_outline(gpu_frame, scene);
+        }
+        let aspect = self.aspect_ratio();
+        if self
+            .pack
+            .as_ref()
+            .is_some_and(crate::pack::PackGpu::draws_world)
+        {
+            // A pack's model prelude reads the vertex meshes through set 4.
+            let meshes = self.memory.meshes.handles();
+            if let Err(e) = self.memory.quad_sets.sync(meshes) {
+                melon_base::warn!("Shader pack: vertex mesh sets: {e:#}");
+            }
+        }
+        if let Some(pack) = self.pack.as_mut().filter(|p| p.draws_world()) {
+            pack.prepare(gpu_frame, world, (aspect, &globals.lightmap));
+        }
+    }
+
+    /// The frame's uploads, pictures and the terrain's expansion, first in `rec`.
+    fn record_uploads(
+        &mut self,
+        gpu_frame: &majestix_vk::Frame<'_>,
+        rec: &mut majestix_vk::Recording<'_>,
+        frame: &Frame<'_>,
+    ) {
+        self.gpu_timer.begin(rec, self.frames.current);
+        self.gpu_timer.pass(rec, "upload");
+        let inits = std::mem::take(&mut self.memory.textures.pending_inits);
+        self.memory.textures.pending_init_bytes = 0;
+        let updates = std::mem::take(&mut self.memory.textures.pending_updates);
+        crate::texture_update::record(
+            &self.layer.device,
+            &mut self.memory.textures.update_staging,
+            gpu_frame,
+            rec,
+            &inits,
+            &updates,
+        );
+        crate::memory::mesh_arena::record_all(gpu_frame, rec, &mut self.arenas());
+
+        self.gpu_timer.mark(rec, "upload");
+        self.record_pictures(rec, frame.pictures);
+        if let (Some(expand), Some(indirect)) = (&self.cull.expand, &self.cull.indirect) {
+            let (entries, eye) = indirect.expanding();
+            let bounds = self.cull.occlusion.is_some();
+            if entries > 0 {
+                self.gpu_timer.pass(rec, "expand");
+            }
+            expand.record(gpu_frame, rec, (entries, eye, bounds));
+            if entries > 0 {
+                self.gpu_timer.mark(rec, "expand");
+            }
+        }
+    }
+
+    /// The terrain's occlusion culling: phase 1 picked before the scene's
+    /// pass; whether it culls this frame.
+    fn select_occlusion(
+        &mut self,
+        rec: &mut majestix_vk::Recording<'_>,
+        frame: &Frame<'_>,
+        features: crate::frame::world::WorldFeatures,
+    ) -> bool {
+        let (draws, runs) = self
+            .cull
+            .indirect
+            .as_ref()
+            .map_or((0, 0), |i| (i.gathered(), i.run_count()));
+        let occluding = features.on(crate::frame::world::WorldFeature::Occlusion)
+            && draws > 0
+            && frame.scene.is_some_and(|scene| scene.world.is_some())
+            && self
+                .cull
+                .occlusion
+                .as_ref()
+                .is_some_and(|o| o.ready(self.frames.current));
+        self.recording.occluding.set(occluding);
+        if occluding && let Some(occlusion) = &mut self.cull.occlusion {
+            self.gpu_timer.pass(rec, "occlusion");
+            occlusion.record_select(rec, self.frames.current, (draws, runs));
+            self.gpu_timer.mark(rec, "occlusion");
+        }
+        occluding
+    }
+
+    /// A screenshot of the HDR output: the frame as the display gets it (HDR
+    /// outputs), coded while the scene image and UI layer are still sampled;
+    /// then the SDR image, the UI layer laid over the scene image.
+    fn record_output_capture(
+        &mut self,
+        rec: &mut majestix_vk::Recording<'_>,
+        slot: majestix_vk::Slot,
+        main: majestix_vk::Image,
+    ) -> Option<crate::frame::capture::Readback> {
+        #[cfg(feature = "hdr")]
+        let hdr_shot = self
+            .hdr
+            .output
+            .record_hdr_shot(rec, self.swapchain.extent)
+            .unwrap_or_else(|e| {
+                melon_base::warn!("renderer: no HDR screenshot: {e:#}");
+                None
+            });
+        if !self.hdr.output.record_sdr(rec, self.swapchain.extent) {
+            self.hdr.output.record_merge(rec, self.swapchain.extent);
+        }
+        let readback = self.record_capture(rec, slot, main);
+        #[cfg(feature = "hdr")]
+        let readback = match (readback, hdr_shot) {
+            (Some(readback), Some(hdr)) => Some(self.record_hdr_capture(rec, slot, readback, hdr)),
+            (readback, hdr) => {
+                if let Some(hdr) = hdr {
+                    self.hdr.output.retire_shot(hdr);
+                }
+                readback
+            }
+        };
+        readback
+    }
 }
 
-/// The leading calls whose vertices all fit in the first `vertices`.
+/// The UI's calls whose vertices fit the buffer; past it, a warning once.
+fn ui_calls<'f>(frame: &'f Frame<'_>) -> &'f [quad::DrawCall] {
+    let ui_vertices = frame.ui.vertices.len().min(VERTEX_CAPACITY);
+    if ui_vertices < frame.ui.vertices.len() {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            melon_base::warn!(
+                "UI vertex buffer full ({} > {VERTEX_CAPACITY}): the rest is not drawn",
+                frame.ui.vertices.len()
+            );
+        });
+    }
+    fitting(&frame.ui.calls, ui_vertices)
+}
+
+/// The UI drawn in the scene's pass, and the rest. With the menu blur
+/// (`blur_split`), the UI over the blur; with the HDR output (`layered`),
+/// the UI after the last call that reads the scene under it (the
+/// crosshair's invert, the vignette) goes into a layer of its own, which the
+/// output pass lays over the scene at the UI's brightness.
+fn split_ui(
+    calls: &[quad::DrawCall],
+    blur_split: Option<usize>,
+    layered: bool,
+) -> (&[quad::DrawCall], &[quad::DrawCall]) {
+    match blur_split {
+        Some(split) => calls.split_at(split.min(calls.len())),
+        None if layered => {
+            let reads_scene = |c: &quad::DrawCall| {
+                matches!(c.blend, quad::BlendMode::Invert | quad::BlendMode::Vignette)
+            };
+            calls.split_at(calls.iter().rposition(reads_scene).map_or(0, |i| i + 1))
+        }
+        None => (calls, &[][..]),
+    }
+}
+
+// The leading calls whose vertices all fit in the first `vertices`.
 fn fitting(calls: &[quad::DrawCall], vertices: usize) -> &[quad::DrawCall] {
     &calls[..calls.partition_point(|c| (c.first + c.count) as usize / 6 * 4 <= vertices)]
 }

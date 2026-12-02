@@ -103,28 +103,7 @@ pub(crate) fn standard(
     rotation.w_axis = Vec4::W;
     let model_view = world.bob * world.distortion * rotation;
     let projection = projection(world.fov_y_degrees, aspect, world.far);
-    let hand_projection = self::projection(world.hand_fov_y_degrees, aspect, world.far);
-    let block = FrameBlock::new(
-        (
-            world_projection(world.fov_y_degrees, aspect, world.far),
-            projection,
-        ),
-        (
-            world_projection(world.hand_fov_y_degrees, aspect, world.far),
-            hand_projection,
-        ),
-        [
-            world.fog.color[0],
-            world.fog.color[1],
-            world.fog.color[2],
-            1.0,
-        ],
-        {
-            let (start, end) = (world.fog.environmental_start, world.fog.environmental_end);
-            [0.0, start, end, 1.0 / (end - start).max(1e-3)]
-        },
-        shadow.projection,
-    );
+    let block = frame_block(world, aspect, (projection, shadow.projection));
     if history.first {
         history.model_view = model_view;
         history.projection = projection;
@@ -143,25 +122,87 @@ pub(crate) fn standard(
     ];
     history.wetness = ease(history.wetness, pack.rain, (half.wetness, half.dryness), dt);
 
-    // The sun 100 blocks up the sky's turn.
-    let sky = super::shadow::sky(pack.sun_angle, sun_path_rotation);
-    let sun = (model_view * sky * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
-    let up = (model_view * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
-    let sun_angle = (pack.sun_angle / TAU + 0.25).rem_euclid(1.0);
-    let day = sun_angle < 0.5;
-    let shadow_angle = if day { sun_angle } else { sun_angle - 0.5 };
-    let camera = world.eye;
-    let int = camera.floor();
-
     let mut v: FxHashMap<&'static str, Value> = FxHashMap::default();
-    let vec3 = |x: Vec3| Value::Vec3(x.to_array());
-    let dvec3 = |x: DVec3| {
-        Value::Vec3([
-            x.x.nearest_as::<f32>(),
-            x.y.nearest_as::<f32>(),
-            x.z.nearest_as::<f32>(),
-        ])
-    };
+    matrices(&mut v, (model_view, projection), shadow, history);
+    camera(&mut v, world, history);
+    sky(&mut v, pack, model_view, sun_path_rotation);
+    v.insert("far", Value::Float(world.far / 4.0));
+    v.insert("wetness", Value::Float(history.wetness));
+    v.insert(
+        "eyeBrightness",
+        Value::IVec2([
+            eye_light[0].saturating_as::<i32>(),
+            eye_light[1].saturating_as::<i32>(),
+        ]),
+    );
+    v.insert(
+        "eyeBrightnessSmooth",
+        Value::IVec2([
+            history.eye_light[0].round().saturating_as::<i32>(),
+            history.eye_light[1].round().saturating_as::<i32>(),
+        ]),
+    );
+    surroundings(&mut v, world, model_view);
+    player(&mut v, &pack.player);
+
+    history.model_view = model_view;
+    history.projection = projection;
+    history.camera = world.eye;
+    (v, block)
+}
+
+/// Melon's frame block: the world's and the hand's projections, the fog,
+/// the shadow's projection.
+fn frame_block(world: &WorldDraw, aspect: f32, (projection, shadow): (Mat4, Mat4)) -> FrameBlock {
+    let hand_projection = self::projection(world.hand_fov_y_degrees, aspect, world.far);
+    FrameBlock::new(
+        (
+            world_projection(world.fov_y_degrees, aspect, world.far),
+            projection,
+        ),
+        (
+            world_projection(world.hand_fov_y_degrees, aspect, world.far),
+            hand_projection,
+        ),
+        [
+            world.fog.color[0],
+            world.fog.color[1],
+            world.fog.color[2],
+            1.0,
+        ],
+        {
+            let (start, end) = (world.fog.environmental_start, world.fog.environmental_end);
+            [0.0, start, end, 1.0 / (end - start).max(1e-3)]
+        },
+        shadow,
+    )
+}
+
+/// `f64`s as a `vec3`.
+fn dvec3(x: DVec3) -> Value {
+    Value::Vec3([
+        x.x.nearest_as::<f32>(),
+        x.y.nearest_as::<f32>(),
+        x.z.nearest_as::<f32>(),
+    ])
+}
+
+/// `f64`s as an `ivec3`.
+fn ivec3(x: DVec3) -> Value {
+    Value::IVec3([
+        x.x.saturating_as::<i32>(),
+        x.y.saturating_as::<i32>(),
+        x.z.saturating_as::<i32>(),
+    ])
+}
+
+/// The world's, the shadow's and last frame's matrices.
+fn matrices(
+    v: &mut FxHashMap<&'static str, Value>,
+    (model_view, projection): (Mat4, Mat4),
+    shadow: &ShadowCamera,
+    history: &History,
+) {
     v.insert("gbufferModelView", Value::Mat4(model_view));
     v.insert("gbufferModelViewInverse", Value::Mat4(model_view.inverse()));
     v.insert("gbufferProjection", Value::Mat4(projection));
@@ -181,15 +222,14 @@ pub(crate) fn standard(
     );
     v.insert("gbufferPreviousModelView", Value::Mat4(history.model_view));
     v.insert("gbufferPreviousProjection", Value::Mat4(history.projection));
+}
+
+/// Where the camera and the eye are, and were last frame.
+fn camera(v: &mut FxHashMap<&'static str, Value>, world: &WorldDraw, history: &History) {
+    let camera = world.eye;
+    let int = camera.floor();
     v.insert("cameraPosition", dvec3(camera));
     v.insert("previousCameraPosition", dvec3(history.camera));
-    let ivec3 = |x: DVec3| {
-        Value::IVec3([
-            x.x.saturating_as::<i32>(),
-            x.y.saturating_as::<i32>(),
-            x.z.saturating_as::<i32>(),
-        ])
-    };
     v.insert("cameraPositionInt", ivec3(int));
     v.insert("cameraPositionFract", dvec3(camera - int));
     let previous_int = history.camera.floor();
@@ -200,7 +240,26 @@ pub(crate) fn standard(
     );
     v.insert("eyeAltitude", Value::Float(camera.y.nearest_as::<f32>()));
     v.insert("near", Value::Float(WORLD_Z_NEAR));
-    v.insert("far", Value::Float(world.far / 4.0));
+    let pack = &world.pack;
+    v.insert("eyePosition", dvec3(pack.eye));
+    v.insert("relativeEyePosition", dvec3(camera - pack.eye));
+}
+
+/// The sun, the moon, the time and the weather.
+fn sky(
+    v: &mut FxHashMap<&'static str, Value>,
+    pack: &crate::PackWorld,
+    model_view: Mat4,
+    sun_path_rotation: f32,
+) {
+    let vec3 = |x: Vec3| Value::Vec3(x.to_array());
+    // The sun 100 blocks up the sky's turn.
+    let sky = super::shadow::sky(pack.sun_angle, sun_path_rotation);
+    let sun = (model_view * sky * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
+    let up = (model_view * Vec4::new(0.0, 100.0, 0.0, 0.0)).truncate();
+    let sun_angle = (pack.sun_angle / TAU + 0.25).rem_euclid(1.0);
+    let day = sun_angle < 0.5;
+    let shadow_angle = if day { sun_angle } else { sun_angle - 0.5 };
     v.insert("sunPosition", vec3(sun));
     v.insert("moonPosition", vec3(-sun));
     v.insert("shadowLightPosition", vec3(if day { sun } else { -sun }));
@@ -212,23 +271,15 @@ pub(crate) fn standard(
     v.insert("moonPhase", Value::Int(pack.moon_phase));
     v.insert("rainStrength", Value::Float(pack.rain));
     v.insert("thunderStrength", Value::Float(pack.thunder));
-    v.insert("wetness", Value::Float(history.wetness));
-    v.insert("isEyeInWater", Value::Int(pack.eye_in));
-    v.insert(
-        "eyeBrightness",
-        Value::IVec2([
-            eye_light[0].saturating_as::<i32>(),
-            eye_light[1].saturating_as::<i32>(),
-        ]),
-    );
-    v.insert(
-        "eyeBrightnessSmooth",
-        Value::IVec2([
-            history.eye_light[0].round().saturating_as::<i32>(),
-            history.eye_light[1].round().saturating_as::<i32>(),
-        ]),
-    );
     v.insert("skyColor", Value::Vec3(pack.sky_color));
+    v.insert("cloudHeight", Value::Float(pack.cloud_height));
+}
+
+/// The fog, the effects on the view, the screen, and the level and biome
+/// around the player.
+fn surroundings(v: &mut FxHashMap<&'static str, Value>, world: &WorldDraw, model_view: Mat4) {
+    let pack = &world.pack;
+    v.insert("isEyeInWater", Value::Int(pack.eye_in));
     v.insert(
         "fogColor",
         Value::Vec3([world.fog.color[0], world.fog.color[1], world.fog.color[2]]),
@@ -244,15 +295,14 @@ pub(crate) fn standard(
     v.insert("endFlashIntensity", Value::Float(pack.end_flash));
     let [x_angle, y_angle] = pack.end_flash_angles;
     let flash = end_flash(x_angle, y_angle);
-    v.insert("endFlashPosition", vec3((model_view * flash).truncate()));
+    v.insert(
+        "endFlashPosition",
+        Value::Vec3((model_view * flash).truncate().to_array()),
+    );
     v.insert("screenBrightness", Value::Float(pack.screen_brightness));
     v.insert("hideGUI", Value::Int(i32::from(pack.hide_gui)));
     v.insert("handDepth", Value::Float(HAND_DEPTH));
-    player(&mut v, &pack.player);
-    v.insert("eyePosition", dvec3(pack.eye));
-    v.insert("relativeEyePosition", dvec3(camera - pack.eye));
-    v.insert("playerLookVector", vec3(pack.look));
-    v.insert("cloudHeight", Value::Float(pack.cloud_height));
+    v.insert("playerLookVector", Value::Vec3(pack.look.to_array()));
     v.insert("bedrockLevel", Value::Int(pack.bedrock_level));
     v.insert("heightLimit", Value::Int(pack.height_limit));
     v.insert("logicalHeightLimit", Value::Int(pack.height_limit));
@@ -260,14 +310,9 @@ pub(crate) fn standard(
     v.insert("biome_precipitation", Value::Int(pack.biome.precipitation));
     v.insert("temperature", Value::Float(pack.biome.temperature));
     v.insert("rainfall", Value::Float(pack.biome.rainfall));
-
-    history.model_view = model_view;
-    history.projection = projection;
-    history.camera = camera;
-    (v, block)
 }
 
-/// The custom uniforms, parsed once, each with where its calls' state
+// The custom uniforms, parsed once, each with where its calls' state
 /// starts in [`History`]'s (`smooth` keeps one per call).
 pub(crate) struct Customs {
     list: Vec<(CustomUniform, Option<Expr>, usize)>,

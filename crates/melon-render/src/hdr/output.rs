@@ -264,6 +264,41 @@ pub(crate) fn params(
     dynamic: Option<&keinbonus::hdr::formats::Hdr10Plus>,
     pattern: Option<HdrPattern>,
 ) -> [f32; 32] {
+    let rows = gamut_rows(output, settings);
+    let [m1, m2, c1, c2, c3] = keinbonus::hdr::shader::PQ;
+    let [a, b, c] = keinbonus::hdr::shader::HLG;
+    let gamma = keinbonus::hdr::hlg_system_gamma(settings.peak).nearest_as::<f32>();
+    // On the encoded values the UI blends in.
+    let ui = settings
+        .ui_brightness
+        .max(0.0)
+        .powf(1.0 / 2.2)
+        .nearest_as::<f32>();
+    let itm = tone_curve(settings, dynamic, pattern);
+    let mut out = [0.0f32; 32];
+    for (i, row) in rows.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(row);
+    }
+    out[24..32].copy_from_slice(&itm);
+    out[12..24].copy_from_slice(&[
+        m1,
+        m2,
+        c1,
+        c2,
+        c3,
+        a,
+        b,
+        c,
+        settings.paper_white.nearest_as::<f32>(),
+        settings.peak.nearest_as::<f32>(),
+        gamma,
+        ui,
+    ]);
+    out
+}
+
+/// The rows taking BT.709 to `output`'s primaries, through the display's.
+fn gamut_rows(output: Output, settings: &OutputSettings) -> [[f32; 4]; 3] {
     use keinbonus::cicp::ColourPrimaries as P;
     use keinbonus::primaries::gamut::{self, GamutMode};
     let primaries = |p: P| p.primaries().ok();
@@ -277,7 +312,7 @@ pub(crate) fn params(
         Output::DisplayNative => display.or_else(|| primaries(P::Bt709)),
         _ => primaries(P::Bt709),
     };
-    let rows = match (primaries(P::Bt709), signal) {
+    match (primaries(P::Bt709), signal) {
         (Some(source), Some(signal)) => {
             let display = display.unwrap_or(source);
             let mode = if settings.expanded {
@@ -288,22 +323,21 @@ pub(crate) fn params(
             keinbonus::hdr::shader::rows(&gamut::source_to_signal(&source, &display, &signal, mode))
         }
         _ => keinbonus::hdr::shader::rows(&keinbonus::math::IDENTITY),
-    };
-    let [m1, m2, c1, c2, c3] = keinbonus::hdr::shader::PQ;
-    let [a, b, c] = keinbonus::hdr::shader::HLG;
-    let gamma = keinbonus::hdr::hlg_system_gamma(settings.peak).nearest_as::<f32>();
-    // On the encoded values the UI blends in.
-    let ui = settings
-        .ui_brightness
-        .max(0.0)
-        .powf(1.0 / 2.2)
-        .nearest_as::<f32>();
+    }
+}
+
+/// The tone curve's or the expansion's eight parameters, its kind last.
+fn tone_curve(
+    settings: &OutputSettings,
+    dynamic: Option<&keinbonus::hdr::formats::Hdr10Plus>,
+    pattern: Option<HdrPattern>,
+) -> [f32; 8] {
     let eetf = |source_peak: f64| {
         let eetf = keinbonus::hdr::Eetf::new(0.0, source_peak, 0.0, settings.peak);
         let [black, range, ks, max, min] = keinbonus::hdr::shader::eetf(&eetf);
         [black, range, ks, max, min, 0.0, 0.0, 1.0]
     };
-    let itm = match (settings.tone, &settings.expansion) {
+    match (settings.tone, &settings.expansion) {
         _ if pattern.is_some() => {
             let mode = if pattern == Some(HdrPattern::Peak) {
                 1.0
@@ -344,11 +378,7 @@ pub(crate) fn params(
             }
             None => eetf(settings.paper_white * SCENE_HEADROOM),
         },
-        (Some(ToneCurve::Bt2390 { source_peak }), _) => {
-            let eetf = keinbonus::hdr::Eetf::new(0.0, source_peak, 0.0, settings.peak);
-            let [black, range, ks, max, min] = keinbonus::hdr::shader::eetf(&eetf);
-            [black, range, ks, max, min, 0.0, 0.0, 1.0]
-        }
+        (Some(ToneCurve::Bt2390 { source_peak }), _) => eetf(source_peak),
         (Some(ToneCurve::Clip(nits)), _) => {
             [0.0, 0.0, 0.0, 0.0, 0.0, nits.nearest_as::<f32>(), 0.0, 2.0]
         }
@@ -358,27 +388,7 @@ pub(crate) fn params(
         }
         // Without expansion every light is below the inflection.
         (None, None) => [1.0, 1.0, 0.0, 0.0, f32::MAX, f32::MAX, 0.01, 0.0],
-    };
-    let mut out = [0.0f32; 32];
-    for (i, row) in rows.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(row);
     }
-    out[24..32].copy_from_slice(&itm);
-    out[12..24].copy_from_slice(&[
-        m1,
-        m2,
-        c1,
-        c2,
-        c3,
-        a,
-        b,
-        c,
-        settings.paper_white.nearest_as::<f32>(),
-        settings.peak.nearest_as::<f32>(),
-        gamma,
-        ui,
-    ]);
-    out
 }
 
 /// Bytes of [`params`].

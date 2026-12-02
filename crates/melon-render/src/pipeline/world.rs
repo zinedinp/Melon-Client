@@ -253,25 +253,51 @@ impl Layouts {
 
 /// `BlendFunction.TRANSLUCENT`: src α, dst 1-α.
 fn translucent_blend() -> vk::PipelineColorBlendAttachmentState {
+    added(
+        (
+            vk::BlendFactor::SRC_ALPHA,
+            vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+        ),
+        (vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_ALPHA),
+    )
+}
+
+/// Colour and alpha each `src * s + dst * d`, by their `(s, d)` factors.
+fn added(
+    (src_color, dst_color): (vk::BlendFactor, vk::BlendFactor),
+    (src_alpha, dst_alpha): (vk::BlendFactor, vk::BlendFactor),
+) -> vk::PipelineColorBlendAttachmentState {
     vk::PipelineColorBlendAttachmentState::default()
         .color_write_mask(vk::ColorComponentFlags::RGBA)
         .blend_enable(true)
-        .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-        .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+        .src_color_blend_factor(src_color)
+        .dst_color_blend_factor(dst_color)
         .color_blend_op(vk::BlendOp::ADD)
-        .src_alpha_blend_factor(vk::BlendFactor::ONE)
-        .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+        .src_alpha_blend_factor(src_alpha)
+        .dst_alpha_blend_factor(dst_alpha)
         .alpha_blend_op(vk::BlendOp::ADD)
+}
+
+/// Written as it is.
+fn opaque_blend() -> vk::PipelineColorBlendAttachmentState {
+    vk::PipelineColorBlendAttachmentState::default()
+        .color_write_mask(vk::ColorComponentFlags::RGBA)
+        .blend_enable(false)
+}
+
+/// Tested (reversed: nearer is greater), and written when `write`.
+fn tested(write: bool) -> vk::PipelineDepthStencilStateCreateInfo<'static> {
+    vk::PipelineDepthStencilStateCreateInfo::default()
+        .depth_test_enable(true)
+        .depth_write_enable(write)
+        .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
 }
 
 /// The sky's: tested, not written. It is drawn after the opaque terrain at
 /// the cleared depth (`record_sky`'s viewport), so it lands only where
 /// nothing covers it, as if drawn first and covered.
-fn sky_depth<'a>() -> vk::PipelineDepthStencilStateCreateInfo<'a> {
-    vk::PipelineDepthStencilStateCreateInfo::default()
-        .depth_test_enable(true)
-        .depth_write_enable(false)
-        .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL)
+fn sky_depth() -> vk::PipelineDepthStencilStateCreateInfo<'static> {
+    tested(false)
 }
 
 /// A mode's culling, depth test and blending, as vanilla draws it
@@ -283,170 +309,91 @@ pub(crate) fn mode_parts(
     vk::PipelineDepthStencilStateCreateInfo<'static>,
     vk::PipelineColorBlendAttachmentState,
 ) {
+    (mode_cull(mode), mode_depth(mode), mode_blend(mode))
+}
+
+fn mode_cull(mode: Mode) -> vk::CullModeFlags {
     match mode {
-        Mode::Solid | Mode::Opaque => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-        ),
-        Mode::Translucent => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(false)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            translucent_blend(),
-        ),
-        Mode::Weather => (
-            vk::CullModeFlags::NONE,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(false)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            translucent_blend(),
-        ),
-        // Vanilla's `LINES_SNIPPET`: no cull, the default depth test.
-        Mode::Lines | Mode::LinesDepthBias => (
-            vk::CullModeFlags::NONE,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-        ),
-        Mode::LinesTranslucent | Mode::LinesNoDepthWrite => (
-            vk::CullModeFlags::NONE,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(mode == Mode::LinesTranslucent)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            translucent_blend(),
-        ),
-        Mode::Clouds | Mode::TranslucentTerrain | Mode::Text | Mode::EntityTranslucent => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            translucent_blend(),
-        ),
-        Mode::Lightning => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(true)
-                .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-                .dst_color_blend_factor(vk::BlendFactor::ONE)
-                .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::SRC_ALPHA)
-                .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                .alpha_blend_op(vk::BlendOp::ADD),
-        ),
-        Mode::EnergySwirl => (
-            vk::CullModeFlags::NONE,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(true)
-                .src_color_blend_factor(vk::BlendFactor::ONE)
-                .dst_color_blend_factor(vk::BlendFactor::ONE)
-                .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::ONE)
-                .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                .alpha_blend_op(vk::BlendOp::ADD),
-        ),
-        Mode::Scrolled => (
-            vk::CullModeFlags::NONE,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            translucent_blend(),
-        ),
-        Mode::Celestial => (
-            vk::CullModeFlags::NONE,
-            sky_depth(),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(true)
-                .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-                .dst_color_blend_factor(vk::BlendFactor::ONE)
-                .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::ONE)
-                .dst_alpha_blend_factor(vk::BlendFactor::ZERO)
-                .alpha_blend_op(vk::BlendOp::ADD),
-        ),
-        Mode::SkyDisc => (
-            vk::CullModeFlags::NONE,
-            sky_depth(),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-        ),
-        Mode::SkyGlow => (vk::CullModeFlags::NONE, sky_depth(), translucent_blend()),
-        Mode::Outline => (
-            vk::CullModeFlags::NONE,
-            super::depth_disabled(),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(false),
-        ),
-        Mode::WaterMask => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(true)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::empty())
-                .blend_enable(false),
-        ),
-        Mode::Crumbling => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(false)
-                .depth_compare_op(vk::CompareOp::GREATER_OR_EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(true)
-                .src_color_blend_factor(vk::BlendFactor::DST_COLOR)
-                .dst_color_blend_factor(vk::BlendFactor::SRC_COLOR)
-                .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::ONE)
-                .dst_alpha_blend_factor(vk::BlendFactor::ZERO)
-                .alpha_blend_op(vk::BlendOp::ADD),
-        ),
-        Mode::Glint => (
-            vk::CullModeFlags::BACK,
-            vk::PipelineDepthStencilStateCreateInfo::default()
-                .depth_test_enable(true)
-                .depth_write_enable(false)
-                .depth_compare_op(vk::CompareOp::EQUAL),
-            vk::PipelineColorBlendAttachmentState::default()
-                .color_write_mask(vk::ColorComponentFlags::RGBA)
-                .blend_enable(true)
-                .src_color_blend_factor(vk::BlendFactor::SRC_COLOR)
-                .dst_color_blend_factor(vk::BlendFactor::ONE)
-                .color_blend_op(vk::BlendOp::ADD)
-                .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                .alpha_blend_op(vk::BlendOp::ADD),
-        ),
+        Mode::Solid
+        | Mode::Opaque
+        | Mode::Translucent
+        | Mode::Clouds
+        | Mode::TranslucentTerrain
+        | Mode::Text
+        | Mode::EntityTranslucent
+        | Mode::Lightning
+        | Mode::WaterMask
+        | Mode::Crumbling
+        | Mode::Glint => vk::CullModeFlags::BACK,
+        // Vanilla's `LINES_SNIPPET` among them: no cull.
+        Mode::Weather
+        | Mode::Lines
+        | Mode::LinesDepthBias
+        | Mode::LinesTranslucent
+        | Mode::LinesNoDepthWrite
+        | Mode::EnergySwirl
+        | Mode::Scrolled
+        | Mode::Celestial
+        | Mode::SkyDisc
+        | Mode::SkyGlow
+        | Mode::Outline => vk::CullModeFlags::NONE,
+    }
+}
+
+fn mode_depth(mode: Mode) -> vk::PipelineDepthStencilStateCreateInfo<'static> {
+    match mode {
+        Mode::Translucent | Mode::Weather | Mode::Crumbling | Mode::LinesNoDepthWrite => {
+            tested(false)
+        }
+        Mode::Celestial | Mode::SkyDisc | Mode::SkyGlow => sky_depth(),
+        Mode::Outline => super::depth_disabled(),
+        Mode::Glint => vk::PipelineDepthStencilStateCreateInfo::default()
+            .depth_test_enable(true)
+            .depth_write_enable(false)
+            .depth_compare_op(vk::CompareOp::EQUAL),
+        Mode::Solid
+        | Mode::Opaque
+        | Mode::Lines
+        | Mode::LinesDepthBias
+        | Mode::LinesTranslucent
+        | Mode::Clouds
+        | Mode::TranslucentTerrain
+        | Mode::Text
+        | Mode::EntityTranslucent
+        | Mode::Lightning
+        | Mode::EnergySwirl
+        | Mode::Scrolled
+        | Mode::WaterMask => tested(true),
+    }
+}
+
+fn mode_blend(mode: Mode) -> vk::PipelineColorBlendAttachmentState {
+    use vk::BlendFactor as F;
+    match mode {
+        Mode::Solid
+        | Mode::Opaque
+        | Mode::Lines
+        | Mode::LinesDepthBias
+        | Mode::SkyDisc
+        | Mode::Outline => opaque_blend(),
+        Mode::Translucent
+        | Mode::Weather
+        | Mode::LinesTranslucent
+        | Mode::LinesNoDepthWrite
+        | Mode::Clouds
+        | Mode::TranslucentTerrain
+        | Mode::Text
+        | Mode::EntityTranslucent
+        | Mode::Scrolled
+        | Mode::SkyGlow => translucent_blend(),
+        Mode::Lightning => added((F::SRC_ALPHA, F::ONE), (F::SRC_ALPHA, F::ONE)),
+        Mode::EnergySwirl => added((F::ONE, F::ONE), (F::ONE, F::ONE)),
+        Mode::Celestial => added((F::SRC_ALPHA, F::ONE), (F::ONE, F::ZERO)),
+        Mode::Crumbling => added((F::DST_COLOR, F::SRC_COLOR), (F::ONE, F::ZERO)),
+        Mode::Glint => added((F::SRC_COLOR, F::ONE), (F::ZERO, F::ONE)),
+        Mode::WaterMask => vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::empty())
+            .blend_enable(false),
     }
 }
 
@@ -465,21 +412,12 @@ pub(crate) fn mode_bias(mode: Mode) -> Option<(f32, f32)> {
     }
 }
 
-/// The world pipeline, for `pass` and the passes compatible with it.
-///
-/// # Errors
-///
-/// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(
-    device: &majestix_vk::Device,
-    pass: &majestix_vk::Pass,
-    descriptor_set_layout: DescriptorSetLayout,
-    layouts: &Layouts,
-    mode: Mode,
-    geometry: Geometry,
-) -> anyhow::Result<Pass> {
-    let (cull, depth, blend) = mode_parts(mode);
-    let vertex_attributes = [
+/// An attribute's format and its offset in the vertex or instance.
+type Attribute = (vk::Format, u32);
+
+/// A [`Vertex`]'s attributes.
+fn vertex_attributes() -> [Attribute; 4] {
+    [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
             vk::Format::R32G32_SFLOAT,
@@ -493,18 +431,25 @@ pub(crate) fn create(
             vk::Format::R8G8_UINT,
             (std::mem::offset_of!(Vertex, light)).wrapping_as::<u32>(),
         ),
-    ];
-    // `world::weather::pieces`: two vertices of data per instance.
+    ]
+}
+
+/// `world::weather::pieces`: two vertices of data per instance.
+fn weather_pieces(vertex: &[Attribute; 4]) -> [Attribute; 5] {
     let second = (std::mem::size_of::<Vertex>()).wrapping_as::<u32>();
-    let weather_pieces = [
+    [
         (vk::Format::R32G32B32_SFLOAT, 0),
-        (vk::Format::R32G32_SFLOAT, vertex_attributes[1].1),
-        (vk::Format::R8G8B8A8_UNORM, vertex_attributes[2].1),
+        (vk::Format::R32G32_SFLOAT, vertex[1].1),
+        (vk::Format::R8G8B8A8_UNORM, vertex[2].1),
         (vk::Format::R32G32B32_SFLOAT, second),
-        (vk::Format::R32G32_SFLOAT, second + vertex_attributes[1].1),
-    ];
+        (vk::Format::R32G32_SFLOAT, second + vertex[1].1),
+    ]
+}
+
+/// A [`ParticleQuad`]'s attributes.
+fn particle_quads() -> [Attribute; 6] {
     let axes = (std::mem::offset_of!(ParticleQuad, axes)).wrapping_as::<u32>();
-    let particle_quads = [
+    [
         (vk::Format::R32G32B32_SFLOAT, 0),
         // `right` and `up`'s x, then `up`'s y and z.
         (vk::Format::R16G16B16A16_SFLOAT, axes),
@@ -521,8 +466,12 @@ pub(crate) fn create(
             vk::Format::R8G8_UINT,
             (std::mem::offset_of!(ParticleQuad, light)).wrapping_as::<u32>(),
         ),
-    ];
-    let line_segments = [
+    ]
+}
+
+/// A [`LineSegment`]'s attributes.
+fn line_segments() -> [Attribute; 5] {
+    [
         (vk::Format::R32G32B32_SFLOAT, 0),
         (
             vk::Format::R8G8B8A8_UNORM,
@@ -540,8 +489,12 @@ pub(crate) fn create(
             vk::Format::R8_UINT,
             (std::mem::offset_of!(LineSegment, point)).wrapping_as::<u32>(),
         ),
-    ];
-    let (vert, vertex_stride, attributes): (_, _, &[_]) = match geometry {
+    ]
+}
+
+/// The vertex shader for `mode` drawing `geometry`, and the vertex stride.
+fn vertex_shader(mode: Mode, geometry: Geometry) -> (Spirv<'static>, usize) {
+    match geometry {
         Geometry::Vertices => (
             if mode == Mode::SkyDisc {
                 SKY_DISC_VERT_SPV
@@ -551,17 +504,8 @@ pub(crate) fn create(
                 VERT_SPV
             },
             std::mem::size_of::<Vertex>(),
-            if mode == Mode::SkyDisc {
-                &vertex_attributes[..1]
-            } else {
-                &vertex_attributes
-            },
         ),
-        Geometry::IndirectVertices => (
-            INDIRECT_VERT_SPV,
-            std::mem::size_of::<Vertex>(),
-            &vertex_attributes,
-        ),
+        Geometry::IndirectVertices => (INDIRECT_VERT_SPV, std::mem::size_of::<Vertex>()),
         Geometry::Quads { indirect } => (
             if indirect {
                 TERRAIN_INDIRECT_VERT_SPV
@@ -569,24 +513,69 @@ pub(crate) fn create(
                 TERRAIN_VERT_SPV
             },
             std::mem::size_of::<TerrainQuad>(),
-            &[],
         ),
-        Geometry::Particles => (PARTICLE_VERT_SPV, 0, &[]),
-        Geometry::Lines => (LINES_VERT_SPV, 0, &[]),
-        Geometry::Compact => (TRANSLUCENT_VERT_SPV, 0, &[]),
+        Geometry::Particles => (PARTICLE_VERT_SPV, 0),
+        Geometry::Lines => (LINES_VERT_SPV, 0),
+        Geometry::Compact => (TRANSLUCENT_VERT_SPV, 0),
+    }
+}
+
+/// The fragment shader for `mode` drawing `geometry`.
+fn fragment_shader(mode: Mode, geometry: Geometry) -> Spirv<'static> {
+    match mode {
+        Mode::Solid => SOLID_FRAG_SPV,
+        Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => CUTOUT_TERRAIN_FRAG_SPV,
+        Mode::Clouds => CLOUDS_FRAG_SPV,
+        Mode::Weather => WEATHER_FRAG_SPV,
+        Mode::SkyDisc => SKY_DISC_FRAG_SPV,
+        Mode::Celestial => CELESTIAL_FRAG_SPV,
+        Mode::Lightning => LIGHTNING_FRAG_SPV,
+        Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
+        Mode::Crumbling => CRUMBLING_FRAG_SPV,
+        Mode::Outline => OUTLINE_FRAG_SPV,
+        Mode::WaterMask => WATER_MASK_FRAG_SPV,
+        Mode::Glint => GLINT_FRAG_SPV,
+        Mode::EnergySwirl | Mode::Scrolled => SCROLL_FRAG_SPV,
+        _ => FRAG_SPV,
+    }
+}
+
+/// The world pipeline, for `pass` and the passes compatible with it.
+///
+/// # Errors
+///
+/// Out of memory, or shaders the driver refuses.
+pub(crate) fn create(
+    device: &majestix_vk::Device,
+    pass: &majestix_vk::Pass,
+    descriptor_set_layout: DescriptorSetLayout,
+    layouts: &Layouts,
+    mode: Mode,
+    geometry: Geometry,
+) -> anyhow::Result<Pass> {
+    let (cull, depth, blend) = mode_parts(mode);
+    let vertex = vertex_attributes();
+    let weather = weather_pieces(&vertex);
+    let particles = particle_quads();
+    let lines = line_segments();
+    let (vert, vertex_stride) = vertex_shader(mode, geometry);
+    let attributes: &[Attribute] = match geometry {
+        Geometry::Vertices if mode == Mode::SkyDisc => &vertex[..1],
+        Geometry::Vertices | Geometry::IndirectVertices => &vertex,
+        Geometry::Quads { .. } | Geometry::Particles | Geometry::Lines | Geometry::Compact => &[],
     };
     let instance = match geometry {
         Geometry::Vertices if mode == Mode::Weather => Some((
             2 * (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
-            &weather_pieces[..],
+            &weather[..],
         )),
         Geometry::Particles => Some((
             (std::mem::size_of::<ParticleQuad>()).wrapping_as::<u32>(),
-            &particle_quads[..],
+            &particles[..],
         )),
         Geometry::Lines => Some((
             (std::mem::size_of::<LineSegment>()).wrapping_as::<u32>(),
-            &line_segments[..],
+            &lines[..],
         )),
         Geometry::Vertices
         | Geometry::IndirectVertices
@@ -612,22 +601,7 @@ pub(crate) fn create(
     };
     PipelineDesc {
         vert: &vert,
-        frag: &match mode {
-            Mode::Solid => SOLID_FRAG_SPV,
-            Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => CUTOUT_TERRAIN_FRAG_SPV,
-            Mode::Clouds => CLOUDS_FRAG_SPV,
-            Mode::Weather => WEATHER_FRAG_SPV,
-            Mode::SkyDisc => SKY_DISC_FRAG_SPV,
-            Mode::Celestial => CELESTIAL_FRAG_SPV,
-            Mode::Lightning => LIGHTNING_FRAG_SPV,
-            Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
-            Mode::Crumbling => CRUMBLING_FRAG_SPV,
-            Mode::Outline => OUTLINE_FRAG_SPV,
-            Mode::WaterMask => WATER_MASK_FRAG_SPV,
-            Mode::Glint => GLINT_FRAG_SPV,
-            Mode::EnergySwirl | Mode::Scrolled => SCROLL_FRAG_SPV,
-            _ => FRAG_SPV,
-        },
+        frag: &fragment_shader(mode, geometry),
         push_constant_size: PUSH_CONSTANT_SIZE,
         push_stages: PUSH_STAGES,
         vertex_stride: vertex_stride.wrapping_as::<u32>(),

@@ -148,32 +148,7 @@ impl Renderer {
             self.swapchain.views = views;
             self.swapchain.images = images;
         }
-        let layer = &self.layer.device;
-
-        // Transient unless a post chain or culling reads it.
-        let sampled = self.swapchain.flags.on(SwapchainFlag::DepthSampled);
-        let mut desc = ImageDesc::d2(
-            self.swapchain.depth_format,
-            extent.width,
-            extent.height,
-            if sampled {
-                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
-            } else {
-                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                    | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
-            },
-        );
-        if !sampled {
-            desc.memory = MemoryUse::Transient;
-        }
-        let depth = layer.create_image(&desc)?;
-        let depth_view = match layer.create_image_view(&ViewDesc::d2(depth)) {
-            Ok(view) => view,
-            Err(e) => {
-                layer.retire(depth);
-                return Err(e.into());
-            }
-        };
+        let (depth, depth_view) = self.create_depth(extent)?;
         self.swapchain.depth = crate::DepthImage(Some((depth, depth_view)));
 
         let mut targets = Vec::with_capacity(self.swapchain.images.len());
@@ -196,6 +171,38 @@ impl Renderer {
             pack.resize(extent)?;
         }
         Ok(())
+    }
+
+    /// The depth buffer for `extent`: transient unless a post chain or
+    /// culling reads it.
+    fn create_depth(
+        &self,
+        extent: vk::Extent2D,
+    ) -> anyhow::Result<(majestix_vk::Image, majestix_vk::ImageView)> {
+        let layer = &self.layer.device;
+        let sampled = self.swapchain.flags.on(SwapchainFlag::DepthSampled);
+        let mut desc = ImageDesc::d2(
+            self.swapchain.depth_format,
+            extent.width,
+            extent.height,
+            if sampled {
+                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED
+            } else {
+                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                    | vk::ImageUsageFlags::TRANSIENT_ATTACHMENT
+            },
+        );
+        if !sampled {
+            desc.memory = MemoryUse::Transient;
+        }
+        let depth = layer.create_image(&desc)?;
+        match layer.create_image_view(&ViewDesc::d2(depth)) {
+            Ok(view) => Ok((depth, view)),
+            Err(e) => {
+                layer.retire(depth);
+                Err(e.into())
+            }
+        }
     }
 
     /// [`Self::rebuild_targets`] outside a frame (a post chain now reads depth).

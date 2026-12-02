@@ -100,7 +100,7 @@ fn int(value: &Value) -> Option<i32> {
     value
         .as_i64()
         .and_then(|n| i32::try_from(n).ok())
-        .or_else(|| value.as_u64().map(|n| n.wrapping_as::<i32>()))
+        .or_else(|| value.as_u64().map(Cast::wrapping_as::<i32>))
 }
 
 /// A std140 block built member by member (`Std140Builder`).

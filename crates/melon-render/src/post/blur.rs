@@ -265,132 +265,13 @@ impl Renderer {
         let extent = self.swapchain.extent;
         let size = targets.size;
         let halved = size != extent;
-        let whole = |extent: vk::Extent2D| vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent,
-        };
-        let drawn = Scope::new(
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        let sampled = Scope::new(
-            vk::PipelineStageFlags2::FRAGMENT_SHADER,
-            vk::AccessFlags2::SHADER_SAMPLED_READ,
-        );
-        let read = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_READ,
-        );
-        let written = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_WRITE,
-        );
-        let undefined = vk::ImageLayout::UNDEFINED;
-        let (src, dst, shader) = (
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        );
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(image, drawn, read, self.swapchain.rest, src),
-                ImageBarrier::whole(targets.copy, Scope::NONE, written, undefined, dst),
-            ],
-            ..Barriers::default()
-        });
-        let layer = vk::ImageSubresourceLayers {
-            aspect_mask: vk::ImageAspectFlags::COLOR,
-            mip_level: 0,
-            base_array_layer: 0,
-            layer_count: 1,
-        };
-        let corner = |e: vk::Extent2D| vk::Offset3D {
-            x: e.width.wrapping_as::<i32>(),
-            y: e.height.wrapping_as::<i32>(),
-            z: 1,
-        };
-        if halved {
-            rec.blit_image(
-                image,
-                src,
-                targets.copy,
-                dst,
-                &[vk::ImageBlit {
-                    src_subresource: layer,
-                    src_offsets: [vk::Offset3D::default(), corner(extent)],
-                    dst_subresource: layer,
-                    dst_offsets: [vk::Offset3D::default(), corner(size)],
-                }],
-                vk::Filter::LINEAR,
-            );
-        } else {
-            rec.copy_image(
-                image,
-                src,
-                targets.copy,
-                dst,
-                &[vk::ImageCopy {
-                    src_subresource: layer,
-                    src_offset: vk::Offset3D::default(),
-                    dst_subresource: layer,
-                    dst_offset: vk::Offset3D::default(),
-                    extent: targets.copy.extent(),
-                }],
-            );
-        }
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(targets.copy, written, sampled, dst, shader),
-                ImageBarrier::whole(
-                    targets.scratch,
-                    Scope::NONE,
-                    drawn,
-                    undefined,
-                    vk::ImageLayout::ATTACHMENT_OPTIMAL,
-                ),
-            ],
-            ..Barriers::default()
-        });
+        copy_frame(rec, (image, self.swapchain.rest), targets, extent);
         let radius = if halved {
             (radius / 2.0).floor()
         } else {
             radius
         };
-        let viewport = |extent: vk::Extent2D| vk::Viewport {
-            x: 0.0,
-            y: 0.0,
-            width: extent.width.nearest_as::<f32>(),
-            height: extent.height.nearest_as::<f32>(),
-            min_depth: 0.0,
-            max_depth: 1.0,
-        };
-        {
-            let clear = vk::ClearValue::default();
-            let mut pass = rec.begin_pass(&targets.target, &[clear]);
-            pass.set_viewport(0, &[viewport(size)]);
-            pass.set_scissor(0, &[whole(size)]);
-            pass.bind_pipeline(own.horizontal);
-            pass.bind_descriptor_sets(
-                vk::PipelineBindPoint::GRAPHICS,
-                own.layout,
-                0,
-                &[targets.copy_set],
-                &[],
-            );
-            let push = [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
-            pass.push_constants(own.layout, vk::ShaderStageFlags::FRAGMENT, 0, &push);
-            pass.draw(3, 1, 0, 0);
-        }
-        rec.barrier(&Barriers {
-            images: &[ImageBarrier::whole(
-                targets.scratch,
-                drawn,
-                sampled,
-                vk::ImageLayout::ATTACHMENT_OPTIMAL,
-                shader,
-            )],
-            ..Barriers::default()
-        });
+        blur_x(rec, own, targets, radius);
 
         // The y axis, straight into the swapchain in the frame's own pass.
         let vertical = &self.blur.vertical;
@@ -418,4 +299,157 @@ impl Renderer {
         self.gpu_timer.mark(scene_pass.in_pass(), "menu");
         scene_pass.end();
     }
+}
+
+/// All of an `extent` target.
+fn whole(extent: vk::Extent2D) -> vk::Rect2D {
+    vk::Rect2D {
+        offset: vk::Offset2D::default(),
+        extent,
+    }
+}
+
+/// The viewport over all of an `extent` target.
+fn viewport(extent: vk::Extent2D) -> vk::Viewport {
+    vk::Viewport {
+        x: 0.0,
+        y: 0.0,
+        width: extent.width.nearest_as::<f32>(),
+        height: extent.height.nearest_as::<f32>(),
+        min_depth: 0.0,
+        max_depth: 1.0,
+    }
+}
+
+/// Colour attachment writes.
+fn drawn() -> Scope {
+    Scope::new(
+        vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+        vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+    )
+}
+
+/// Fragment shader samples.
+fn sampled() -> Scope {
+    Scope::new(
+        vk::PipelineStageFlags2::FRAGMENT_SHADER,
+        vk::AccessFlags2::SHADER_SAMPLED_READ,
+    )
+}
+
+/// The frame (`image`, resting in `rest`) shrunk or copied into
+/// `targets.copy`, left sampled; `targets.scratch` made ready to draw into.
+fn copy_frame(
+    rec: &mut majestix_vk::Recording<'_>,
+    (image, rest): (majestix_vk::Image, vk::ImageLayout),
+    targets: &Targets,
+    extent: vk::Extent2D,
+) {
+    let size = targets.size;
+    let read = Scope::new(
+        vk::PipelineStageFlags2::COPY,
+        vk::AccessFlags2::TRANSFER_READ,
+    );
+    let written = Scope::new(
+        vk::PipelineStageFlags2::COPY,
+        vk::AccessFlags2::TRANSFER_WRITE,
+    );
+    let undefined = vk::ImageLayout::UNDEFINED;
+    let (src, dst, shader) = (
+        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    );
+    rec.barrier(&Barriers {
+        images: &[
+            ImageBarrier::whole(image, drawn(), read, rest, src),
+            ImageBarrier::whole(targets.copy, Scope::NONE, written, undefined, dst),
+        ],
+        ..Barriers::default()
+    });
+    let layer = vk::ImageSubresourceLayers {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        mip_level: 0,
+        base_array_layer: 0,
+        layer_count: 1,
+    };
+    let corner = |e: vk::Extent2D| vk::Offset3D {
+        x: e.width.wrapping_as::<i32>(),
+        y: e.height.wrapping_as::<i32>(),
+        z: 1,
+    };
+    if size == extent {
+        rec.copy_image(
+            image,
+            src,
+            targets.copy,
+            dst,
+            &[vk::ImageCopy {
+                src_subresource: layer,
+                src_offset: vk::Offset3D::default(),
+                dst_subresource: layer,
+                dst_offset: vk::Offset3D::default(),
+                extent: targets.copy.extent(),
+            }],
+        );
+    } else {
+        rec.blit_image(
+            image,
+            src,
+            targets.copy,
+            dst,
+            &[vk::ImageBlit {
+                src_subresource: layer,
+                src_offsets: [vk::Offset3D::default(), corner(extent)],
+                dst_subresource: layer,
+                dst_offsets: [vk::Offset3D::default(), corner(size)],
+            }],
+            vk::Filter::LINEAR,
+        );
+    }
+    rec.barrier(&Barriers {
+        images: &[
+            ImageBarrier::whole(targets.copy, written, sampled(), dst, shader),
+            ImageBarrier::whole(
+                targets.scratch,
+                Scope::NONE,
+                drawn(),
+                undefined,
+                vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            ),
+        ],
+        ..Barriers::default()
+    });
+}
+
+/// The x axis: `targets.copy` blurred into `targets.scratch`, left sampled.
+fn blur_x(rec: &mut majestix_vk::Recording<'_>, own: &Own, targets: &Targets, radius: f32) {
+    let size = targets.size;
+    {
+        let clear = vk::ClearValue::default();
+        let mut pass = rec.begin_pass(&targets.target, &[clear]);
+        pass.set_viewport(0, &[viewport(size)]);
+        pass.set_scissor(0, &[whole(size)]);
+        pass.bind_pipeline(own.horizontal);
+        pass.bind_descriptor_sets(
+            vk::PipelineBindPoint::GRAPHICS,
+            own.layout,
+            0,
+            &[targets.copy_set],
+            &[],
+        );
+        let push = [1.0 / size.width.nearest_as::<f32>(), 0.0, radius, 0.0];
+        pass.push_constants(own.layout, vk::ShaderStageFlags::FRAGMENT, 0, &push);
+        pass.draw(3, 1, 0, 0);
+    }
+    rec.barrier(&Barriers {
+        images: &[ImageBarrier::whole(
+            targets.scratch,
+            drawn(),
+            sampled(),
+            vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        )],
+        ..Barriers::default()
+    });
 }

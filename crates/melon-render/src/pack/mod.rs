@@ -280,15 +280,20 @@ fn clear_value(color: [f32; 4], numeric: Numeric) -> vk::ClearColorValue {
     }
 }
 
-impl PackGpu {
-    /// What of `pack` doesn't change with the screen; its pipelines
-    /// follow with [`Self::build`].
-    pub(crate) fn new(setup: &Setup<'_>, pack: Arc<CompiledPack>) -> anyhow::Result<Self> {
+/// What a pack's [`Own`] makes first, retired together when a later step fails.
+struct Basics {
+    textures: targets::PackTextures,
+    placeholders: Placeholders,
+    samplers: Samplers,
+    uniforms: Uniforms,
+    lightmap: Plain,
+    lightmap_texels: majestix_vk::Mapped<u8>,
+}
+
+impl Basics {
+    fn new(setup: &Setup<'_>, pack: &Arc<CompiledPack>) -> anyhow::Result<Self> {
         let device = setup.device;
-        let formats = pick_formats(device, &pack)?;
-        let pending = program_jobs(&pack, &formats, setup.max_samplers)?;
-        let shadow_formats = pick_shadow_formats(device, &pack)?;
-        let textures = targets::PackTextures::new(device, setup.queue, &pack)?;
+        let textures = targets::PackTextures::new(device, setup.queue, pack)?;
         let placeholders = match Placeholders::new(device, setup.queue, setup.depth_format) {
             Ok(p) => p,
             Err(e) => {
@@ -313,31 +318,7 @@ impl PackGpu {
                 return Err(e);
             }
         };
-        let lightmap = (|| -> anyhow::Result<(Plain, majestix_vk::Mapped<u8>)> {
-            let image = Plain::new(
-                device,
-                vk::Format::R8G8B8A8_UNORM,
-                vk::Extent2D {
-                    width: 16,
-                    height: 16,
-                },
-                vk::ImageUsageFlags::TRANSFER_DST,
-            )?;
-            match majestix_vk::Mapped::new(
-                device,
-                setup.frames,
-                16 * 16 * 4,
-                vk::BufferUsageFlags::TRANSFER_SRC,
-                majestix_vk::MemoryUse::Upload,
-            ) {
-                Ok(texels) => Ok((image, texels)),
-                Err(e) => {
-                    image.retire(device);
-                    Err(e.into())
-                }
-            }
-        })();
-        let (lightmap, lightmap_texels) = match lightmap {
+        let (lightmap, lightmap_texels) = match pack_lightmap(device, setup.frames) {
             Ok(l) => l,
             Err(e) => {
                 textures.retire(device);
@@ -347,13 +328,140 @@ impl PackGpu {
                 return Err(e);
             }
         };
+        Ok(Self {
+            textures,
+            placeholders,
+            samplers,
+            uniforms,
+            lightmap,
+            lightmap_texels,
+        })
+    }
+
+    fn retire(self, device: &Device) {
+        self.textures.retire(device);
+        self.placeholders.retire(device);
+        self.samplers.retire(device);
+        self.uniforms.retire(device);
+        self.lightmap.retire(device);
+    }
+}
+
+/// The lightmap packs sample, 16 × 16, and its texels per frame in flight.
+fn pack_lightmap(
+    device: &Device,
+    frames: &Frames,
+) -> anyhow::Result<(Plain, majestix_vk::Mapped<u8>)> {
+    let image = Plain::new(
+        device,
+        vk::Format::R8G8B8A8_UNORM,
+        vk::Extent2D {
+            width: 16,
+            height: 16,
+        },
+        vk::ImageUsageFlags::TRANSFER_DST,
+    )?;
+    match majestix_vk::Mapped::new(
+        device,
+        frames,
+        16 * 16 * 4,
+        vk::BufferUsageFlags::TRANSFER_SRC,
+        majestix_vk::MemoryUse::Upload,
+    ) {
+        Ok(texels) => Ok((image, texels)),
+        Err(e) => {
+            image.retire(device);
+            Err(e.into())
+        }
+    }
+}
+
+/// The pack's block ids by the meshes' dense id, and what the meshes take
+/// of each block state (its dense id, its `layer.*` move).
+fn block_tables(
+    pack: &CompiledPack,
+) -> ([i32; 256], Option<Arc<melon_world::terrain::PackBlocks>>) {
+    let most = melon_world::mesh::MAX_BLOCK_ID;
+    let dense = pack.ids.dense_blocks(usize::from(most));
+    if dense.dropped > 0 {
+        melon_base::warn!(
+            "Shader pack: {} block ids past the {most} the meshes carry, left out",
+            dense.dropped
+        );
+    }
+    let mut block_table = [-1; 256];
+    for (slot, &id) in block_table.iter_mut().zip(&dense.ids) {
+        *slot = id;
+    }
+    let mut blocks = melon_world::terrain::PackBlocks {
+        ids: dense.states,
+        layers: Vec::new(),
+    };
+    for (&state, layer) in &pack.ids.layers {
+        use melon_world::block_models::ChunkLayer;
+        let layer = match layer.as_str() {
+            "solid" => ChunkLayer::Solid,
+            "cutout" | "cutout_mipped" => ChunkLayer::Cutout,
+            "translucent" => ChunkLayer::Translucent,
+            other => {
+                melon_base::warn!("Shader pack: unknown layer.{other}");
+                continue;
+            }
+        };
+        blocks.move_to(state, layer);
+    }
+    (block_table, (!blocks.is_empty()).then(|| Arc::new(blocks)))
+}
+
+/// What `shaders.properties` and the depth format turn on.
+fn pack_options(setup: &Setup<'_>, pack: &CompiledPack) -> Bits<PackOption> {
+    Bits::NONE
+        .with(
+            PackOption::DepthLinear,
+            setup
+                .device
+                .format_properties(setup.depth_format)
+                .optimal_tiling_features
+                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
+        )
+        .with(
+            PackOption::Unshaded,
+            pack.property("oldLighting") != Some("true"),
+        )
+        .with(
+            PackOption::OldHandLight,
+            pack.property("oldHandLight") != Some("false"),
+        )
+        .with(
+            PackOption::SeparateAo,
+            pack.property("separateAo") == Some("true"),
+        )
+}
+
+/// By dimension: its flips, and the starts its frames take in turn.
+fn flip_plans(pack: &CompiledPack) -> Vec<(Plan, Vec<Parity>)> {
+    pack.dimensions
+        .iter()
+        .map(|d| {
+            let plan = pack.flip_plan(d);
+            let starts = plan.starts();
+            (plan, starts)
+        })
+        .collect()
+}
+
+impl PackGpu {
+    /// What of `pack` doesn't change with the screen; its pipelines
+    /// follow with [`Self::build`].
+    pub(crate) fn new(setup: &Setup<'_>, pack: Arc<CompiledPack>) -> anyhow::Result<Self> {
+        let device = setup.device;
+        let formats = pick_formats(device, &pack)?;
+        let pending = program_jobs(&pack, &formats, setup.max_samplers)?;
+        let shadow_formats = pick_shadow_formats(device, &pack)?;
+        let basics = Basics::new(setup, &pack)?;
         let has_gbuffers = pack.programs.iter().any(|p| p.kind == Kind::Geometry);
         if has_gbuffers && !setup.independent_blend {
-            textures.retire(device);
-            placeholders.retire(device);
-            samplers.retire(device);
-            uniforms.retire(device);
-            lightmap.retire(device);
+            basics.retire(device);
             anyhow::bail!("the GPU lacks independentBlend, which shader packs' gbuffers need");
         }
         let shadow_maps = (has_gbuffers && gbuffers::casts_shadows(&pack))
@@ -369,11 +477,7 @@ impl PackGpu {
         let shadow_maps = match shadow_maps {
             Ok(maps) => maps,
             Err(e) => {
-                textures.retire(device);
-                placeholders.retire(device);
-                samplers.retire(device);
-                uniforms.retire(device);
-                lightmap.retire(device);
+                basics.retire(device);
                 return Err(e);
             }
         };
@@ -387,7 +491,7 @@ impl PackGpu {
                         shadowcolor: &shadow_formats,
                         depth: setup.depth_format,
                     },
-                    uniforms.layout,
+                    basics.uniforms.layout,
                     setup.max_attachments,
                 )
             })
@@ -395,11 +499,7 @@ impl PackGpu {
         let geometry = match geometry {
             Ok(g) => g,
             Err(e) => {
-                textures.retire(device);
-                placeholders.retire(device);
-                samplers.retire(device);
-                uniforms.retire(device);
-                lightmap.retire(device);
+                basics.retire(device);
                 if let Some(maps) = shadow_maps {
                     maps.retire(device);
                 }
@@ -407,81 +507,24 @@ impl PackGpu {
             }
         };
         let jobs = pending.len() + geometry.as_ref().map_or(0, gbuffers::Gbuffers::jobs);
-        let most = melon_world::mesh::MAX_BLOCK_ID;
-        let dense = pack.ids.dense_blocks(usize::from(most));
-        if dense.dropped > 0 {
-            melon_base::warn!(
-                "Shader pack: {} block ids past the {most} the meshes carry, left out",
-                dense.dropped
-            );
-        }
-        let mut block_table = [-1; 256];
-        for (slot, &id) in block_table.iter_mut().zip(&dense.ids) {
-            *slot = id;
-        }
-        let mut blocks = melon_world::terrain::PackBlocks {
-            ids: dense.states,
-            layers: Vec::new(),
-        };
-        for (&state, layer) in &pack.ids.layers {
-            use melon_world::block_models::ChunkLayer;
-            let layer = match layer.as_str() {
-                "solid" => ChunkLayer::Solid,
-                "cutout" | "cutout_mipped" => ChunkLayer::Cutout,
-                "translucent" => ChunkLayer::Translucent,
-                other => {
-                    melon_base::warn!("Shader pack: unknown layer.{other}");
-                    continue;
-                }
-            };
-            blocks.move_to(state, layer);
-        }
-        let pack_blocks = (!blocks.is_empty()).then(|| Arc::new(blocks));
+        let (block_table, pack_blocks) = block_tables(&pack);
         let own = Own {
             device: device.clone(),
             formats,
             depth_format: setup.depth_format,
             programs: pack.programs.iter().map(|_| None).collect(),
-            uniforms,
-            samplers,
-            placeholders,
-            textures,
+            uniforms: basics.uniforms,
+            samplers: basics.samplers,
+            placeholders: basics.placeholders,
+            textures: basics.textures,
             compose_layout: setup.compose_layout,
-            plans: pack
-                .dimensions
-                .iter()
-                .map(|d| {
-                    let plan = pack.flip_plan(d);
-                    let starts = plan.starts();
-                    (plan, starts)
-                })
-                .collect(),
-            options: Bits::NONE
-                .with(
-                    PackOption::DepthLinear,
-                    device
-                        .format_properties(setup.depth_format)
-                        .optimal_tiling_features
-                        .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
-                )
-                .with(
-                    PackOption::Unshaded,
-                    pack.property("oldLighting") != Some("true"),
-                )
-                .with(
-                    PackOption::OldHandLight,
-                    pack.property("oldHandLight") != Some("false"),
-                )
-                .with(
-                    PackOption::SeparateAo,
-                    pack.property("separateAo") == Some("true"),
-                )
-                .with(PackOption::UnfilledLogged, false),
+            plans: flip_plans(&pack),
+            options: pack_options(setup, &pack),
             hardware_filtering: pack.settings.shadow_hardware_filtering,
             gbuffers: geometry,
             shadow_maps,
-            lightmap,
-            lightmap_texels,
+            lightmap: basics.lightmap,
+            lightmap_texels: basics.lightmap_texels,
             customs: standard::Customs::new(&pack.custom_uniforms),
             history: standard::History::default(),
             block_table,
