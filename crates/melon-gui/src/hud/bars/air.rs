@@ -5,6 +5,7 @@ use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
+use crate::hud::StatusFlag;
 
 /// `Entity.getMaxAirSupply` of a player.
 pub const MAX_AIR: i32 = 300;
@@ -16,6 +17,11 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// The bubbles, by `load`.
+    ///
+    /// # Errors
+    ///
+    /// When `load` fails for one of them.
     pub fn load(load: &mut impl FnMut(&str) -> anyhow::Result<GuiSprite>) -> anyhow::Result<Self> {
         Ok(Self {
             full: load("air")?,
@@ -43,7 +49,7 @@ pub fn draw(
     random: &mut JavaRandom,
 ) {
     let air = status.air.clamp(0, MAX_AIR);
-    let under = status.under_water;
+    let under = status.flags.on(StatusFlag::UnderWater);
     if !under && air >= MAX_AIR {
         return;
     }

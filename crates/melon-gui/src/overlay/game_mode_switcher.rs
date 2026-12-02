@@ -37,6 +37,11 @@ pub struct SwitcherTextures {
 }
 
 impl SwitcherTextures {
+    /// The switcher's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         Ok(Self {
             background: renderer

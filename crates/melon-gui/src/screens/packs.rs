@@ -328,13 +328,13 @@ impl PackSelectionScreen {
         row_icon::zone(
             self.icon_rect(side, row),
             self.mouse,
-            self.icon_layout(side),
+            Self::icon_layout(side),
             self.icon_moves(side, row),
         )
     }
 
     /// `TransferableSelectionList.PackEntry`.
-    fn icon_layout(&self, side: Side) -> row_icon::Layout {
+    fn icon_layout(side: Side) -> row_icon::Layout {
         match side {
             Side::Available => row_icon::Layout::Whole,
             Side::Selected => row_icon::Layout::Selected,
@@ -577,9 +577,8 @@ impl Screen for PackSelectionScreen {
     fn on_scroll(&mut self, delta: f32) {
         match self.hovered().map(|(side, _)| side) {
             Some(Side::Selected) => self.selected_list.on_scroll(delta),
-            Some(Side::Available) => self.available_list.on_scroll(delta),
             None if self.mouse.0 >= self.width / 2.0 => self.selected_list.on_scroll(delta),
-            None => self.available_list.on_scroll(delta),
+            Some(Side::Available) | None => self.available_list.on_scroll(delta),
         }
     }
 
@@ -880,7 +879,7 @@ pub struct PackConfirmScreen {
 
 impl PackConfirmScreen {
     #[must_use]
-    pub fn new(request: PromptRequest, lang: &Lang) -> Self {
+    pub fn new(request: &PromptRequest, lang: &Lang) -> Self {
         let (line1, line2, yes, no) = if request.required {
             (
                 "multiplayer.requiredTexturePrompt.line1",

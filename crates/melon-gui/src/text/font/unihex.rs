@@ -196,7 +196,7 @@ impl Unihex {
                 .iter()
                 .find(|o| (o.from..=o.to).contains(&c))
                 .map(|o| (o.left, o.right));
-            let (left, right) = by_override.unwrap_or_else(|| bitmap_columns(entry, rows));
+            let (left, right) = by_override.unwrap_or_else(|| bitmap_columns(*entry, rows));
             entry.left = left.wrapping_as::<i8>();
             entry.right = right.wrapping_as::<i8>();
         }
@@ -235,7 +235,7 @@ impl Unihex {
             .wrapping_as::<u32>();
         let mut image = RgbaImage::new(width, GLYPH_HEIGHT);
         for y in 0..GLYPH_HEIGHT {
-            let row = row_bits(entry, &self.rows, y);
+            let row = row_bits(*entry, &self.rows, y);
             for x in 0..width {
                 let column = i32::from(entry.left) + x.wrapping_as::<i32>();
                 if (0..32).contains(&column) && row >> (31 - column) & 1 != 0 {
@@ -305,7 +305,7 @@ fn zip_entries(
 }
 
 /// A row of the glyph as 32 bits, its first pixel the highest.
-fn row_bits(entry: &Entry, rows: &[u8], y: u32) -> u32 {
+fn row_bits(entry: Entry, rows: &[u8], y: u32) -> u32 {
     let bytes = usize::from(entry.row_bytes);
     let start = entry.offset as usize + y as usize * bytes;
     let mut row = 0u32;
@@ -316,7 +316,7 @@ fn row_bits(entry: &Entry, rows: &[u8], y: u32) -> u32 {
 }
 
 /// `LineData.calculateWidth`.
-fn bitmap_columns(entry: &Entry, rows: &[u8]) -> (i32, i32) {
+fn bitmap_columns(entry: Entry, rows: &[u8]) -> (i32, i32) {
     let mask = (0..GLYPH_HEIGHT).fold(0u32, |mask, y| mask | row_bits(entry, rows, y));
     if mask == 0 {
         (0, i32::from(entry.row_bytes) * 8)

@@ -382,9 +382,8 @@ impl DebugEntries {
     pub fn toggle_status(&mut self, entry: Entry) -> bool {
         let next = match (self.status(entry), self.overlay) {
             (Status::AlwaysOn, _) | (Status::InOverlay, true) => Status::Never,
-            (Status::InOverlay, false) => Status::AlwaysOn,
+            (Status::InOverlay | Status::Never, false) => Status::AlwaysOn,
             (Status::Never, true) => Status::InOverlay,
-            (Status::Never, false) => Status::AlwaysOn,
         };
         self.set_status(entry, next);
         next != Status::Never

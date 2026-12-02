@@ -223,9 +223,9 @@ pub(super) fn load_bitmap(
                 col_i.wrapping_as::<u32>(),
                 row_i.wrapping_as::<u32>(),
             );
-            let advance = ((0.5 + actual_w.nearest_as::<f32>() * pixel_scale)
-                .saturating_as::<i32>()
-                + 1) as f32;
+            let advance =
+                ((0.5 + actual_w.nearest_as::<f32>() * pixel_scale).saturating_as::<i32>() + 1)
+                    .nearest_as::<f32>();
             let u0 = (col_i.wrapping_as::<u32>() * glyph_w).nearest_as::<f32>()
                 / img_w.nearest_as::<f32>();
             let v0 = (row_i.wrapping_as::<u32>() * glyph_h).nearest_as::<f32>()

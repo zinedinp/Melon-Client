@@ -15,11 +15,11 @@ impl Scroller {
         entries.div_ceil(columns).saturating_sub(visible_rows)
     }
 
-    pub(crate) fn offs(&self) -> f32 {
+    pub(crate) fn offs(self) -> f32 {
         self.offs
     }
 
-    pub(crate) fn is_dragging(&self) -> bool {
+    pub(crate) fn is_dragging(self) -> bool {
         self.dragging
     }
 
@@ -37,12 +37,12 @@ impl Scroller {
     }
 
     /// The first entry shown, `(int)(offs * offscreen + 0.5) * columns`.
-    pub(crate) fn start_index(&self, offscreen_rows: usize, columns: usize) -> usize {
+    pub(crate) fn start_index(self, offscreen_rows: usize, columns: usize) -> usize {
         (self.offs * offscreen_rows.nearest_as::<f32>() + 0.5).saturating_as::<usize>() * columns
     }
 
     /// The thumb's offset from the top of its track of `travel` pixels.
-    pub(crate) fn thumb(&self, travel: f32) -> f32 {
+    pub(crate) fn thumb(self, travel: f32) -> f32 {
         (travel * self.offs).floor()
     }
 

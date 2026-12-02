@@ -33,6 +33,11 @@ pub struct TabTextures {
 }
 
 impl TabTextures {
+    /// The player list's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str| {
             GuiSprite::load(

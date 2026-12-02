@@ -177,6 +177,11 @@ pub struct RecipeBookSprites {
 }
 
 impl RecipeBookSprites {
+    /// The recipe book's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut sprite = |name: &str| {
             GuiSprite::load(
@@ -421,14 +426,14 @@ impl RecipeBookPanel {
 
     /// Where the menu's left edge is (`updateScreenPosition`).
     pub(crate) fn menu_left(&self, width: f32, image_width: f32) -> f32 {
-        if self.visible && !self.too_narrow(width) {
+        if self.visible && !Self::too_narrow(width) {
             (177.0 + ((width - image_width - 200.0) / 2.0).floor()).floor()
         } else {
             ((width - image_width) / 2.0).floor()
         }
     }
 
-    fn too_narrow(&self, width: f32) -> bool {
+    fn too_narrow(width: f32) -> bool {
         width < 379.0
     }
 
@@ -436,11 +441,11 @@ impl RecipeBookPanel {
     /// (`AbstractRecipeBookScreen`'s `widthTooNarrow`): the menu shows only
     /// its background, and its slots, labels and the toggle take no mouse.
     pub(crate) fn covers_menu(&self, width: f32) -> bool {
-        self.visible && self.too_narrow(width)
+        self.visible && Self::too_narrow(width)
     }
 
     fn origin(&self) -> (f32, f32) {
-        let offset = if self.too_narrow(self.size.0) {
+        let offset = if Self::too_narrow(self.size.0) {
             0.0
         } else {
             OFFSET_X

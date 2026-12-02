@@ -486,9 +486,6 @@ fn attribute_lines(lang: &Lang, stack: &ItemStack, lines: &mut Vec<StyledText>) 
     use pumpkin_data::attributes::Attributes;
     use pumpkin_data::data_component_impl::{AttributeModifiersImpl, Operation};
 
-    let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() else {
-        return;
-    };
     const SLOTS: [(Slot, &str); 11] = [
         (Slot::Any, "any"),
         (Slot::MainHand, "mainhand"),
@@ -502,6 +499,9 @@ fn attribute_lines(lang: &Lang, stack: &ItemStack, lines: &mut Vec<StyledText>) 
         (Slot::Body, "body"),
         (Slot::Saddle, "saddle"),
     ];
+    let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() else {
+        return;
+    };
     for (slot, slot_name) in SLOTS {
         let mut first = true;
         for modifier in modifiers

@@ -25,6 +25,11 @@ pub struct EffectTextures {
 }
 
 impl EffectTextures {
+    /// The screen effects' textures, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         Ok(Self {
             vignette: renderer

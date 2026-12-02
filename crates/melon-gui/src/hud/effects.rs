@@ -33,6 +33,11 @@ pub struct EffectTextures {
 }
 
 impl EffectTextures {
+    /// The effects' icons and backgrounds, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut icons = HashMap::new();
         for id in 0..=u16::from(u8::MAX) {
@@ -230,10 +235,6 @@ pub fn draw_inventory(
 
 /// `EffectsInInventory.getEffectName`.
 pub(crate) fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
-    let mut name = effect.translation_key().map_or_else(
-        || format!("effect.{}", effect.id),
-        |key| lang.get(key).to_owned(),
-    );
     const LEVELS: [&str; 10] = [
         "enchantment.level.1",
         "enchantment.level.2",
@@ -246,6 +247,10 @@ pub(crate) fn effect_name(lang: &Lang, effect: &ActiveEffect) -> String {
         "enchantment.level.9",
         "enchantment.level.10",
     ];
+    let mut name = effect.translation_key().map_or_else(
+        || format!("effect.{}", effect.id),
+        |key| lang.get(key).to_owned(),
+    );
     if (1..=9).contains(&effect.amplifier) {
         name.push(' ');
         name.push_str(lang.get(LEVELS[effect.amplifier.wrapping_as::<usize>()]));
@@ -313,7 +318,11 @@ mod tests {
             );
             assert_eq!(*y, if effect.beneficial() { 1.0 } else { 27.0 });
         }
-        assert!(tiles.iter().any(|(_, x, _)| *x == 375.0));
+        assert!(
+            tiles
+                .iter()
+                .any(|(_, x, _)| x.to_bits() == 375.0f32.to_bits())
+        );
     }
 
     #[test]

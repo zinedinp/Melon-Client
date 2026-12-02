@@ -46,12 +46,12 @@ impl Scaling {
                 let border = if let Some(all) = border.as_u64() {
                     [all.wrapping_as::<u32>(); 4]
                 } else {
-                    let side = |key: &str| {
+                    let edge = |key: &str| {
                         border[key]
                             .as_u64()
                             .map(miraculix::cast::Cast::wrapping_as::<u32>)
                     };
-                    match (side("left"), side("top"), side("right"), side("bottom")) {
+                    match (edge("left"), edge("top"), edge("right"), edge("bottom")) {
                         (Some(l), Some(t), Some(r), Some(b)) => [l, t, r, b],
                         _ => return Self::Stretch,
                     }
@@ -104,6 +104,10 @@ impl From<TextureId> for GuiSprite {
 
 impl GuiSprite {
     /// `textures/<path>` from the top resource pack that has it, with its `.mcmeta`.
+    ///
+    /// # Errors
+    ///
+    /// When no pack has it, it doesn't decode, or the upload fails.
     pub fn load(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Result<Self> {
         let (namespace, path) = split_id(id);
         let path = format!("textures/{path}");
@@ -352,7 +356,7 @@ impl Blit {
         let (left, right) = (left.min(half_w), right.min(half_w));
         let (top, bottom) = (top.min(half_h), bottom.min(half_h));
         let axis = |start: f32, len: f32, size: f32, lo: f32, hi: f32| -> Vec<Segment> {
-            if len == size {
+            if len.partial_cmp(&size) == Some(std::cmp::Ordering::Equal) {
                 vec![(start, len, 0.0, size, false)]
             } else {
                 vec![

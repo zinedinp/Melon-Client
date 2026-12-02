@@ -5,6 +5,7 @@ use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
+use crate::hud::StatusFlag;
 
 /// Empty, half and full, plain and with hunger.
 pub struct Sprites {
@@ -13,6 +14,11 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// The food icons, by `load`.
+    ///
+    /// # Errors
+    ///
+    /// When `load` fails for one of them.
     pub fn load(load: &mut impl FnMut(&str) -> anyhow::Result<GuiSprite>) -> anyhow::Result<Self> {
         Ok(Self {
             plain: [load("food_empty")?, load("food_half")?, load("food_full")?],
@@ -41,7 +47,7 @@ pub fn draw(
     random: &mut JavaRandom,
 ) {
     let food = status.food.clamp(0, 20);
-    let set = if status.hunger {
+    let set = if status.flags.on(StatusFlag::Hunger) {
         &sprites.hunger
     } else {
         &sprites.plain

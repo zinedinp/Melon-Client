@@ -145,6 +145,10 @@ impl GuiAssets {
     }
 
     /// Every GUI sprite plus the font, uploaded once.
+    ///
+    /// # Errors
+    ///
+    /// When a sprite or the font is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut font = Font::load(assets, "minecraft:default")?;
         font.white = renderer.white_texture();

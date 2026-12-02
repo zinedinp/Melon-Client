@@ -224,7 +224,7 @@ impl RunningState {
         let ctx = self.env.ctx(self.scale());
         match action {
             Action::Prompt(request) => {
-                let screen = PackConfirmScreen::new(request, &self.env.lang);
+                let screen = PackConfirmScreen::new(&request, &self.env.lang);
                 self.screens.push(Box::new(screen), &ctx);
             }
             Action::Reload => self.reload_resources(),

@@ -117,7 +117,7 @@ impl Chat {
             let total = self.lines.len().nearest_as::<f32>();
             let chat_height = lines.len().nearest_as::<f32>() * entry_height;
             let virtual_height = total * entry_height;
-            if virtual_height != chat_height {
+            if lines.len() != self.lines.len() {
                 let y = self.scroll.nearest_as::<f32>() * chat_height / total - chat_bottom;
                 let height = chat_height * chat_height / virtual_height;
                 let alpha = if y > 0.0 { 170.0 } else { 96.0 } / 255.0;

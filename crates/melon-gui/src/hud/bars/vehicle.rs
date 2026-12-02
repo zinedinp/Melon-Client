@@ -11,6 +11,11 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// The mount's hearts, by `load`.
+    ///
+    /// # Errors
+    ///
+    /// When `load` fails for one of them.
     pub fn load(load: &mut impl FnMut(&str) -> anyhow::Result<GuiSprite>) -> anyhow::Result<Self> {
         Ok(Self {
             sprites: [

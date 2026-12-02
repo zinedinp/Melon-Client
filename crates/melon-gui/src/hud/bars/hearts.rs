@@ -5,6 +5,7 @@ use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
+use crate::hud::StatusFlag;
 
 /// `Hud.HeartType`: how the hearts look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +60,9 @@ pub struct Sprites {
 }
 
 impl Sprites {
+    /// # Errors
+    ///
+    /// When `load` fails for one of them.
     pub fn load(load: &mut impl FnMut(&str) -> anyhow::Result<GuiSprite>) -> anyhow::Result<Self> {
         let mut one = |kind: HeartKind, hardcore: bool, half: bool, blink: bool| {
             load(&format!(
@@ -69,21 +73,17 @@ impl Sprites {
                 if blink { "_blinking" } else { "" },
             ))
         };
-        let mut hearts = Vec::new();
-        for kind in HeartKind::ALL {
-            let mut by_hardcore = Vec::new();
-            for hardcore in [false, true] {
-                let mut by_half = Vec::new();
-                for half in [false, true] {
-                    by_half.push([
-                        one(kind, hardcore, half, false)?,
-                        one(kind, hardcore, half, true)?,
-                    ]);
-                }
-                by_hardcore.push(<[_; 2]>::try_from(by_half).ok().unwrap());
-            }
-            hearts.push(<[_; 2]>::try_from(by_hardcore).ok().unwrap());
-        }
+        let mut kind = |kind: HeartKind| {
+            pair(|hardcore| pair(|half| pair(|blink| one(kind, hardcore, half, blink))))
+        };
+        let [normal, poisoned, withered, absorbing, frozen] = HeartKind::ALL;
+        let hearts = [
+            kind(normal)?,
+            kind(poisoned)?,
+            kind(withered)?,
+            kind(absorbing)?,
+            kind(frozen)?,
+        ];
         let mut container = |hardcore: bool, blink: bool| {
             load(&format!(
                 "heart/container{}{}",
@@ -92,7 +92,7 @@ impl Sprites {
             ))
         };
         Ok(Self {
-            hearts: <[_; 5]>::try_from(hearts).ok().unwrap(),
+            hearts,
             containers: [
                 [container(false, false)?, container(false, true)?],
                 [container(true, false)?, container(true, true)?],
@@ -174,7 +174,7 @@ pub fn draw(
     random: &mut JavaRandom,
 ) {
     let kind = status.heart_kind;
-    let hardcore = status.hardcore;
+    let hardcore = status.flags.on(StatusFlag::Hardcore);
     let current = status.health.ceil().max(0.0).saturating_as::<i32>();
     let old = blink.display;
     let max = max_health(status).max(old.nearest_as::<f32>());
@@ -185,7 +185,7 @@ pub fn draw(
         .saturating_as::<i32>();
     let blinking = blink.blinking(ticks);
     let wave = status
-        .regeneration
+        .flags.on(StatusFlag::Regeneration)
         .then(|| (ticks % (max + 5.0).ceil().saturating_as::<u32>()).wrapping_as::<i32>());
     for index in (0..containers + absorbing).rev() {
         let x = layout.left() + (index % 10).nearest_as::<f32>() * 8.0;
@@ -223,6 +223,11 @@ pub fn draw(
                 .draw(draw_list, x, y, ICON, ICON);
         }
     }
+}
+
+/// `make(false)` and `make(true)`, in that order.
+fn pair<T>(mut make: impl FnMut(bool) -> anyhow::Result<T>) -> anyhow::Result<[T; 2]> {
+    Ok([make(false)?, make(true)?])
 }
 
 #[cfg(test)]

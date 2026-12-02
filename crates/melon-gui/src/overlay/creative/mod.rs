@@ -20,6 +20,7 @@ use melon_world::creative_tabs::{CreativeTab, TabType, tabs};
 use melon_world::hotbars::{HOTBARS, Hotbars};
 use melon_world::inventory::{Inventory, SLOT_COUNT, empty};
 use miraculix::cast::Cast;
+use melon_core::bits::Bits;
 
 /// `searchBox`: `EditBox(font, leftPos + 82, topPos + 6, 80, 9)`, borderless.
 pub(super) const SEARCH_BOX: (f32, f32, f32, f32) = (82.0, 6.0, 80.0, 9.0);
@@ -52,6 +53,11 @@ pub struct CreativeTextures {
 }
 
 impl CreativeTextures {
+    /// The creative screen's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let background = "minecraft:gui/container/creative_inventory";
         let sprites = "minecraft:gui/sprites/container/creative_inventory";
@@ -103,6 +109,18 @@ pub(crate) struct CreativeChanges {
     pub sets: Vec<(i16, ItemStack)>,
 }
 
+melon_core::bits! {
+    /// [`CreativeOverlay`]'s on/off fields.
+    enum CreativeFlag {
+        Scrolling,
+        /// The left button went down in the search box and is still held.
+        Selecting,
+        HasClickedOutside,
+        /// The chat key switched to the search tab; its character is not typed.
+        IgnoreTextInput,
+    }
+}
+
 pub struct CreativeOverlay {
     left: f32,
     top: f32,
@@ -115,16 +133,12 @@ pub struct CreativeOverlay {
     /// Picker items that can't be taken (the saved hotbars' placeholders).
     locked: Vec<bool>,
     scroll: f32,
-    scrolling: bool,
-    /// The left button went down in the search box and is still held.
-    selecting: bool,
+    /// The [`CreativeFlag`]s that are on.
+    flags: melon_core::bits::Bits<CreativeFlag>,
     /// `CreativeModeInventoryScreen.searchBox`: at most 50 characters.
     search: TextInput,
     mouse: ContainerMouse,
     cursor: (f32, f32),
-    has_clicked_outside: bool,
-    /// The chat key switched to the search tab; its character is not typed.
-    ignore_text_input: bool,
     empty: KeyedStack,
 }
 
@@ -153,13 +167,13 @@ impl CreativeOverlay {
             items: Vec::new(),
             locked: Vec::new(),
             scroll: 0.0,
-            scrolling: false,
+            flags: Bits::NONE,
             search: TextInput::new(SEARCH_MAX_LEN),
-            selecting: false,
+            
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
-            has_clicked_outside: false,
-            ignore_text_input: false,
+            
+            
             empty: KeyedStack::default(),
         };
         screen.resize(width, height);
@@ -316,7 +330,7 @@ impl CreativeOverlay {
             return true;
         }
         if self.tab_type() != TabType::Inventory && self.inside_scrollbar(self.cursor) {
-            self.scrolling = self.can_scroll();
+            self.flags.set(CreativeFlag::Scrolling, self.can_scroll());
             return true;
         }
         false
@@ -327,7 +341,7 @@ impl CreativeOverlay {
         if !left_button {
             return false;
         }
-        self.scrolling = false;
+        self.flags.set(CreativeFlag::Scrolling, false);
         if let Some(tab) = self.tab_at(self.cursor) {
             self.select_tab(tab, hotbars, lang);
             return true;
@@ -340,7 +354,7 @@ impl CreativeOverlay {
         if self.tab_type() != TabType::Search {
             return false;
         }
-        if self.ignore_text_input && matches!(event, TextEvent::Char(_)) {
+        if self.flags.on(CreativeFlag::IgnoreTextInput) && matches!(event, TextEvent::Char(_)) {
             return true;
         }
         let changed = self.search.handle(event) == Edit::Changed;
@@ -352,10 +366,10 @@ impl CreativeOverlay {
 
     /// `keyPressed`.
     fn key_takes_text(&mut self, key_char: Option<&str>, hotbars: &Hotbars, lang: &Lang) -> bool {
-        self.ignore_text_input = false;
+        self.flags.set(CreativeFlag::IgnoreTextInput, false);
         if self.tab_type() != TabType::Search {
             if matches!(key_char, Some("t" | "T")) {
-                self.ignore_text_input = true;
+                self.flags.set(CreativeFlag::IgnoreTextInput, true);
                 if let Some(search) = self
                     .tabs
                     .iter()
@@ -414,10 +428,10 @@ impl Overlay for CreativeOverlay {
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
         self.cursor = (x, y);
         self.selecting &= dragging;
-        if self.selecting {
+        if self.flags.on(CreativeFlag::Selecting) {
             self.search.drag(x - (self.left + SEARCH_BOX.0));
         }
-        if self.scrolling {
+        if self.flags.on(CreativeFlag::Scrolling) {
             let top = self.top + 18.0;
             self.scroll = ((y - top - 7.5) / (112.0 - 15.0)).clamp(0.0, 1.0);
         }
@@ -434,13 +448,13 @@ impl Overlay for CreativeOverlay {
     ) -> OverlayAction {
         let left = button == MouseButtonKind::Left;
         if !pressed {
-            self.selecting = false;
+            self.flags.set(CreativeFlag::Selecting, false);
         } else if self.tab_type() == TabType::Search {
             let (x, y) = (self.cursor.0 - self.left, self.cursor.1 - self.top);
             let (bx, by, bw, bh) = SEARCH_BOX;
             if (bx..bx + bw).contains(&x) && (by..by + bh).contains(&y) {
                 self.search.click(x - bx, ctx.shift);
-                self.selecting = left;
+                self.flags.set(CreativeFlag::Selecting, left);
                 return OverlayAction::None;
             }
         }

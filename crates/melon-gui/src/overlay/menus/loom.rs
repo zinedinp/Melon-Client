@@ -188,7 +188,7 @@ impl MenuScreen for LoomScreen {
 
         let result = &draw.menu.slots[3];
         if !result.is_empty() && !self.full {
-            self.draw_banner(draw, result);
+            Self::draw_banner(draw, result);
         } else if self.full {
             draw.sprite(&loom_sprites.error, 143.0 - 5.0, 57.0 - 5.0, 26.0, 26.0);
         }
@@ -204,7 +204,7 @@ impl MenuScreen for LoomScreen {
                 &loom_sprites.pattern
             };
             draw.sprite(sprite, x, y, BUTTON, BUTTON);
-            self.draw_button_icon(draw, self.patterns[index], x, y);
+            Self::draw_button_icon(draw, self.patterns[index], x, y);
         }
     }
 
@@ -287,7 +287,7 @@ impl MenuScreen for LoomScreen {
 
 impl LoomScreen {
     /// The pattern on its button.
-    fn draw_button_icon(&self, draw: &mut MenuDraw, pattern: BannerPattern, x: f32, y: f32) {
+    fn draw_button_icon(draw: &mut MenuDraw, pattern: BannerPattern, x: f32, y: f32) {
         let (left, top) = (draw.frame.left + x + 4.0, draw.frame.top + y + 2.0);
         let white = draw.ui.painter.white;
         draw.ui
@@ -304,7 +304,7 @@ impl LoomScreen {
     }
 
     /// The banner in the result slot, flat.
-    fn draw_banner(&self, draw: &mut MenuDraw, banner: &ItemStack) {
+    fn draw_banner(draw: &mut MenuDraw, banner: &ItemStack) {
         let Some(base) = loom::banner_color(banner) else {
             return;
         };

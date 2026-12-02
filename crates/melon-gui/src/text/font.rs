@@ -173,6 +173,11 @@ pub struct Glyphs<'a> {
 }
 
 impl Font {
+    /// The font `root_id` and the providers it names.
+    ///
+    /// # Errors
+    ///
+    /// When a provider's file is missing or malformed.
     pub fn load(assets: &Assets, root_id: &str) -> anyhow::Result<Self> {
         let mut pages = Vec::new();
         let mut page_index_by_path = HashMap::new();
@@ -913,6 +918,7 @@ mod wrap_tests {
 #[cfg(test)]
 mod unifont_tests {
     use super::*;
+    use std::fmt::Write as _;
     use unihex::Unihex;
 
     fn font_with(hex: &str) -> Font {
@@ -1059,7 +1065,7 @@ mod unifont_tests {
     fn glyphs_fill_rows_then_new_pages_without_overlapping() {
         let mut hex = String::new();
         for code in 0x4E00u32..0x4E00 + 300 {
-            hex.push_str(&format!("{code:04X}:{}\n", rows("FFFF")));
+            let _ = writeln!(hex, "{code:04X}:{}", rows("FFFF"));
         }
         let font = font_with(&hex);
         for code in 0x4E00u32..0x4E00 + 300 {

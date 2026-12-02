@@ -51,6 +51,11 @@ pub struct ContainerTextures {
 }
 
 impl ContainerTextures {
+    /// The containers' backgrounds, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         Ok(Self {
             generic_54: renderer.asset_texture(assets, "minecraft:gui/container/generic_54.png")?,

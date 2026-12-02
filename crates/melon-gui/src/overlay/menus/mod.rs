@@ -342,6 +342,11 @@ pub struct MenuSprites {
 }
 
 impl MenuSprites {
+    /// The menus' sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = Loader { renderer, assets };
         Ok(Self {

@@ -76,7 +76,9 @@ impl Subtitle {
 
     /// `refresh`: the same place again replaces the old one.
     fn refresh(&mut self, at: [f64; 3], now: Instant) {
-        self.played_at.retain(|p| p.at != at);
+        // `Vec3.equals`: `Double.compare` per axis.
+        self.played_at
+            .retain(|p| p.at.map(f64::to_bits) != at.map(f64::to_bits));
         self.played_at.push(PlayedAt { at, time: now });
     }
 

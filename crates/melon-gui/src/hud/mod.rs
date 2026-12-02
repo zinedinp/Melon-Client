@@ -27,6 +27,7 @@ use melon_world::game_mode::GameMode;
 use melon_world::inventory::{Inventory, OFFHAND_SLOT};
 pub use melon_world::java_random::JavaRandom;
 use miraculix::cast::Cast;
+use melon_core::bits::Bits;
 
 /// `Hud.setOverlayMessage`: 3 seconds.
 const OVERLAY_TICKS: u32 = 60;
@@ -69,6 +70,11 @@ impl HudTextures {
         &self.bars.hearts
     }
 
+    /// The HUD's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let boss = boss::BossSprites::load(renderer, assets)?;
         let mut load = |name: &str| {
@@ -100,6 +106,17 @@ impl HudTextures {
     }
 }
 
+melon_core::bits! {
+    /// [`PlayerStatus`]'s on/off fields.
+    pub enum StatusFlag {
+        Hardcore,
+        UnderWater,
+        /// What the effects and the cold make of the bars.
+        Hunger,
+        Regeneration,
+    }
+}
+
 /// What the HUD shows about the player, from the server.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerStatus {
@@ -109,7 +126,8 @@ pub struct PlayerStatus {
     pub experience_progress: f32,
     pub experience_level: i32,
     pub game_mode: GameMode,
-    pub hardcore: bool,
+    /// The [`StatusFlag`]s that are on.
+    pub flags: melon_core::bits::Bits<StatusFlag>,
     /// The jump bar's fill (0 to 1) while riding a mount that jumps.
     pub jump_bar: Option<f32>,
     /// `Attributes.MAX_HEALTH` and `ARMOR`, as the server set them, and the absorption.
@@ -118,10 +136,6 @@ pub struct PlayerStatus {
     pub absorption: f32,
     /// The air supply in ticks, and whether the eyes are under water.
     pub air: i32,
-    pub under_water: bool,
-    /// What the effects and the cold make of the bars.
-    pub hunger: bool,
-    pub regeneration: bool,
     pub heart_kind: bars::hearts::HeartKind,
     /// The health and maximum of the mount ridden, if it has hearts.
     pub mount: Option<(f32, f32)>,
@@ -136,15 +150,15 @@ impl Default for PlayerStatus {
             experience_progress: 0.0,
             experience_level: 0,
             game_mode: GameMode::Survival,
-            hardcore: false,
+            flags: Bits::NONE,
             jump_bar: None,
             max_health: 20.0,
             armor: 0,
             absorption: 0.0,
             air: bars::air::MAX_AIR,
-            under_water: false,
-            hunger: false,
-            regeneration: false,
+            
+            
+            
             heart_kind: bars::hearts::HeartKind::Normal,
             mount: None,
         }

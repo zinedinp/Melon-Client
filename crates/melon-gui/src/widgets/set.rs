@@ -315,7 +315,7 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
             (Control::Button(button), TextEvent::Enter) if button.enabled => {
                 KeyResult::Pressed(*id)
             }
-            (_, TextEvent::Enter) => KeyResult::Ignored,
+            (_, TextEvent::Enter) | (Control::Button(_), _) => KeyResult::Ignored,
             (Control::Field(field), event) => {
                 if field.handle(event) {
                     KeyResult::Edited(*id)
@@ -323,7 +323,6 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
                     KeyResult::Taken
                 }
             }
-            (Control::Button(_), _) => KeyResult::Ignored,
         }
     }
 

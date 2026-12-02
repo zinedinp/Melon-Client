@@ -37,6 +37,11 @@ pub struct ConnectingScreen {
 }
 
 impl ConnectingScreen {
+    /// Joins `target` on a thread of its own.
+    ///
+    /// # Panics
+    ///
+    /// When the join's thread can't be spawned.
     #[must_use]
     pub fn new(target: Target, ctx: &ScreenContext) -> Self {
         // Refreshed on the join's thread; the name and UUID stay the same.

@@ -24,6 +24,11 @@ pub struct SpectatorTextures {
 }
 
 impl SpectatorTextures {
+    /// The spectator menu's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str| {
             GuiSprite::load(
@@ -190,10 +195,8 @@ impl SpectatorMenu {
             Item::ScrollLeft => menu.page = menu.page.saturating_sub(1),
             Item::ScrollRight { .. } => menu.page += 1,
             Item::TeleportToPlayer { .. } => {
-                let players = match &menu.category {
-                    Category::Root { players } => players.clone(),
-                    Category::Players(players) => players.clone(),
-                };
+                let (Category::Root { players } | Category::Players(players)) = &menu.category;
+                let players = players.clone();
                 menu.category = Category::Players(players);
                 menu.selected = None;
                 menu.page = 0;

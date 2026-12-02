@@ -59,6 +59,11 @@ pub struct BarSprites {
 }
 
 impl BarSprites {
+    /// Every bar's sprites, by `load`.
+    ///
+    /// # Errors
+    ///
+    /// When `load` fails for one of them.
     pub fn load(load: &mut impl FnMut(&str) -> anyhow::Result<GuiSprite>) -> anyhow::Result<Self> {
         Ok(Self {
             hearts: hearts::Sprites::load(load)?,

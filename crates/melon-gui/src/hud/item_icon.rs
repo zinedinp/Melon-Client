@@ -127,6 +127,10 @@ impl ItemIcons {
 
     /// Makes a parallel batch of missing icons from `stacks` on the CPU,
     /// then uploads them.
+    ///
+    /// # Panics
+    ///
+    /// When a baking thread panics.
     pub fn prepare_batch(
         &mut self,
         renderer: &mut Renderer,
@@ -194,7 +198,7 @@ impl ItemIcons {
         let made = make(&self.assets_root, name, None, Some(skin), &self.sheet);
         let icon = made.and_then(|made| self.upload(renderer, name, made));
         if let Some((_, Some(old))) = self.heads.insert(key, (own_skin, icon)) {
-            self.free(renderer, old);
+            self.free(renderer, &old);
         }
         true
     }
@@ -205,7 +209,7 @@ impl ItemIcons {
         let heads: Vec<_> = self.heads.drain().filter_map(|(_, (_, i))| i).collect();
         let icons: Vec<_> = self.icons.drain().filter_map(|(_, i)| i).collect();
         for icon in icons.into_iter().chain(heads) {
-            self.free(renderer, icon);
+            self.free(renderer, &icon);
         }
         self.atlas.release(renderer);
     }
@@ -224,11 +228,11 @@ impl ItemIcons {
             .and_then(Option::as_ref)
     }
 
-    fn free(&mut self, renderer: &mut Renderer, icon: Icon) {
-        match icon.home {
+    fn free(&mut self, renderer: &mut Renderer, icon: &Icon) {
+        match &icon.home {
             Home::Sheet => {}
-            Home::Atlas(slot) => self.atlas.free(slot),
-            Home::Own(texture) => renderer.free_texture(texture),
+            Home::Atlas(slot) => self.atlas.free(*slot),
+            Home::Own(texture) => renderer.free_texture(*texture),
         }
     }
 
@@ -622,10 +626,10 @@ pub(crate) fn draw_triangle(
                 continue;
             }
             let t = uv[0] * w0 + uv[1] * w1 + uv[2] * w2;
-            let tx = ((t.x * tw.nearest_as::<f32>()) as i32)
+            let tx = ((t.x * tw.nearest_as::<f32>()).saturating_as::<i32>())
                 .clamp(0, tw.wrapping_as::<i32>() - 1)
                 .wrapping_as::<usize>();
-            let ty = ((t.y * th.nearest_as::<f32>()) as i32)
+            let ty = ((t.y * th.nearest_as::<f32>()).saturating_as::<i32>())
                 .clamp(0, th.wrapping_as::<i32>() - 1)
                 .wrapping_as::<usize>();
             let at = (ty * tw + tx) * 4;
@@ -761,7 +765,9 @@ mod tests {
         };
         assert_eq!(layers.len(), 2, "overlay and bottle");
         assert!(
-            layers.iter().any(|&(_, c)| c == [1.0, 0.0, 0.0, 1.0]),
+            layers
+                .iter()
+                .any(|&(_, c)| c.map(f32::to_bits) == [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits)),
             "{layers:?}"
         );
         assert!(matches!(

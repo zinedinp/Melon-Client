@@ -26,27 +26,27 @@ impl HeaderFooter {
     }
 
     /// Where the contents start.
-    pub(crate) fn top(&self) -> f32 {
+    pub(crate) fn top(self) -> f32 {
         self.header
     }
 
     /// Where the contents end and the footer starts.
-    pub(crate) fn bottom(&self, height: f32) -> f32 {
+    pub(crate) fn bottom(self, height: f32) -> f32 {
         height - self.footer
     }
 
     /// A title alone in the header, centred in it.
-    pub(crate) fn title_y(&self) -> f32 {
+    pub(crate) fn title_y(self) -> f32 {
         ((self.header - LINE_HEIGHT) / 2.0).floor()
     }
 
     /// The top of something `content_h` tall centred in the footer.
-    pub(crate) fn footer_y(&self, height: f32, content_h: f32) -> f32 {
+    pub(crate) fn footer_y(self, height: f32, content_h: f32) -> f32 {
         self.bottom(height) + ((self.footer - content_h) / 2.0).floor()
     }
 
     /// A single row of buttons in the footer.
-    pub(crate) fn footer_button_y(&self, height: f32) -> f32 {
+    pub(crate) fn footer_button_y(self, height: f32) -> f32 {
         self.footer_y(height, BUTTON_H)
     }
 }

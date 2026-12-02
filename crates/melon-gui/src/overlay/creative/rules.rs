@@ -9,6 +9,7 @@ use melon_world::inventory::{
 };
 use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
+use crate::overlay::creative::CreativeFlag;
 
 impl CreativeOverlay {
     /// `CreativeModeInventoryScreen.slotClicked`.
@@ -63,7 +64,7 @@ impl CreativeOverlay {
 
     /// A click outside the window with a stack on the cursor drops it.
     fn click_outside(&self, inventory: &mut Inventory, button: i8, changes: &mut CreativeChanges) {
-        if !inventory.carried().is_empty() && self.has_clicked_outside {
+        if !inventory.carried().is_empty() && self.flags.on(CreativeFlag::HasClickedOutside) {
             if button == 0 {
                 let carried = inventory.take_carried();
                 changes.sets.push((-1, carried));
@@ -84,7 +85,7 @@ impl CreativeOverlay {
             || my < self.top
             || mx >= self.left + IMAGE_WIDTH
             || my >= self.top + IMAGE_HEIGHT;
-        self.has_clicked_outside = outside && self.tab_at(self.cursor).is_none();
+        self.flags.set(CreativeFlag::HasClickedOutside, outside && self.tab_at(self.cursor).is_none());
     }
 }
 

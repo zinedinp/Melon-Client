@@ -39,6 +39,11 @@ pub struct InventoryTextures {
 }
 
 impl InventoryTextures {
+    /// The inventory's sprites, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let background = renderer.asset_texture(assets, "minecraft:gui/container/inventory.png")?;
         let mut load = |id: &str| GuiSprite::load(renderer, assets, id);
@@ -473,6 +478,7 @@ pub(crate) fn push_entity_preview(
 }
 
 /// A drag over slots in progress, for previewing what it leaves in each.
+#[derive(Clone, Copy)]
 pub(crate) struct SlotDrag<'a> {
     pub quick_craft: &'a QuickCraft,
     pub carried: &'a ItemStack,

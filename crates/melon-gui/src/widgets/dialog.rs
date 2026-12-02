@@ -46,6 +46,7 @@ impl DialogScreen {
 
     /// Adds a button under the text that puts `text` on the clipboard: an
     /// error to paste into a report.
+    #[must_use]
     pub fn copyable(mut self, text: impl Into<String>) -> Self {
         self.copy = Some(text.into());
         self.widgets = self.widgets.with_button(
@@ -66,12 +67,14 @@ impl DialogScreen {
     }
 
     /// Adds a paragraph of text.
+    #[must_use]
     pub fn line(mut self, text: impl Into<Label>, color: [f32; 4]) -> Self {
         self.paragraphs.push((text.into(), color));
         self
     }
 
     /// Adds a button to the row.
+    #[must_use]
     pub fn button(
         mut self,
         label: impl Into<Label>,
