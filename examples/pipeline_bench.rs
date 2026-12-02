@@ -174,6 +174,62 @@ fn main() -> anyhow::Result<()> {
     let (spawn, chunks) = frozen_chunks(&mut report, args.fresh)?;
     report.count("world.chunks", chunks.len() as u64);
 
+    parsing(&mut report, &chunks)?;
+
+    println!("\nArrival (main thread)");
+    let mut level = Level::default();
+    let mut samples = Vec::new();
+    for chunk in &chunks {
+        let chunk = chunk.clone();
+        let t = Instant::now();
+        level.insert(chunk);
+        samples.push(t.elapsed());
+    }
+    report.samples("level.insert", "chunk", samples);
+
+    println!("\nMeshing");
+    let by_key: HashMap<(i32, i32), &Chunk> = chunks.iter().map(|c| ((c.x, c.z), c)).collect();
+    let plains_tints = TintSettings::plains();
+    let context = MeshContext {
+        smooth_lighting: true,
+        cutout_leaves: true,
+        compact_translucent: false,
+        models: &models,
+        fluids: &fluids,
+        min_y: melon_world::dimension::Height::OVERWORLD.min_y,
+        cardinal: [1.0; 6],
+        tints: &plains_tints,
+        pack_blocks: None,
+    };
+    mesh_single(&mut report, &chunks, &by_key, &context);
+    mesh_parallel(&mut report, &chunks, &by_key, &context);
+    let finished = mesh_pipeline(&mut report, &mut level, &models, fluids, spawn)?;
+
+    println!("\nCulling and draw lists (main thread, per frame)");
+    let mut meshes = LevelMeshes::default();
+    let mut next_id = 0;
+    for mesh in finished {
+        meshes.insert_headless(mesh, || {
+            next_id += 1;
+            next_id
+        });
+    }
+    let surface = surface_y(
+        &level,
+        spawn.x.floor().saturating_as::<i32>(),
+        spawn.z.floor().saturating_as::<i32>(),
+    );
+    cull(&mut report, &level, &mut meshes, spawn, surface);
+
+    println!("\nBlock changes (light, urgent remesh)");
+    edits(&mut report, &mut level, &models, fluids, spawn, surface)?;
+
+    compare_and_save(&report, &args)
+}
+
+/// The connection thread's work on the chunks: decoding their packets
+/// (checked against the chunks first) and scanning them.
+fn parsing(report: &mut Report, chunks: &[Chunk]) -> anyhow::Result<()> {
     println!("\nParsing (connection thread)");
     let packets: Vec<Vec<u8>> = chunks.iter().map(encode_chunk).collect();
     report.count(
@@ -226,56 +282,7 @@ fn main() -> anyhow::Result<()> {
     }
     report.samples("parse.chunk_scan", "chunk", samples);
     report.count("parse.block_entities", block_entities);
-
-    println!("\nArrival (main thread)");
-    let mut level = Level::default();
-    let mut samples = Vec::new();
-    for chunk in &chunks {
-        let chunk = chunk.clone();
-        let t = Instant::now();
-        level.insert(chunk);
-        samples.push(t.elapsed());
-    }
-    report.samples("level.insert", "chunk", samples);
-
-    println!("\nMeshing");
-    let by_key: HashMap<(i32, i32), &Chunk> = chunks.iter().map(|c| ((c.x, c.z), c)).collect();
-    let plains_tints = TintSettings::plains();
-    let context = MeshContext {
-        smooth_lighting: true,
-        cutout_leaves: true,
-        compact_translucent: false,
-        models: &models,
-        fluids: &fluids,
-        min_y: melon_world::dimension::Height::OVERWORLD.min_y,
-        cardinal: [1.0; 6],
-        tints: &plains_tints,
-        pack_blocks: None,
-    };
-    mesh_single(&mut report, &chunks, &by_key, &context);
-    mesh_parallel(&mut report, &chunks, &by_key, &context);
-    let finished = mesh_pipeline(&mut report, &mut level, &models, fluids, spawn)?;
-
-    println!("\nCulling and draw lists (main thread, per frame)");
-    let mut meshes = LevelMeshes::default();
-    let mut next_id = 0;
-    for mesh in finished {
-        meshes.insert_headless(mesh, || {
-            next_id += 1;
-            next_id
-        });
-    }
-    let surface = surface_y(
-        &level,
-        spawn.x.floor().saturating_as::<i32>(),
-        spawn.z.floor().saturating_as::<i32>(),
-    );
-    cull(&mut report, &level, &mut meshes, spawn, surface);
-
-    println!("\nBlock changes (light, urgent remesh)");
-    edits(&mut report, &mut level, &models, fluids, spawn, surface)?;
-
-    compare_and_save(&report, &args)
+    Ok(())
 }
 
 fn machine() -> Machine {
@@ -903,61 +910,85 @@ fn compare_and_save(report: &Report, args: &Args) -> anyhow::Result<()> {
     let baseline: Option<Report> = std::fs::read_to_string(BASELINE)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok());
+    let problems = match &baseline {
+        None => {
+            println!("\nNo baseline at {BASELINE}.");
+            0
+        }
+        Some(base) => compare(report, base, args.tolerance),
+    };
+
+    anomalies(report);
+
+    if args.save {
+        std::fs::create_dir_all(Path::new(BASELINE).parent().expect("has a dir"))?;
+        std::fs::write(BASELINE, json)?;
+        println!("\nSaved as the baseline: {BASELINE}");
+    } else if problems > 0 {
+        println!("\n{problems} regression(s) against the baseline.");
+        std::process::exit(1);
+    } else if baseline.is_some() {
+        println!("\nNo regression against the baseline.");
+    }
+    Ok(())
+}
+
+/// Prints each stage against `base`; how many got slower by more than
+/// `tolerance` (on the same machine), or changed their counts.
+fn compare(report: &Report, base: &Report, tolerance: f64) -> usize {
     let mut problems = 0;
-    match &baseline {
-        None => println!("\nNo baseline at {BASELINE}."),
-        Some(base) => {
-            println!(
-                "\nCompared with the baseline ({}, {})",
-                base.git, base.machine.cpu
-            );
-            if base.machine != report.machine {
-                println!("  ! Other machine: only the counts compare, not the times.");
+    println!(
+        "\nCompared with the baseline ({}, {})",
+        base.git, base.machine.cpu
+    );
+    if base.machine != report.machine {
+        println!("  ! Other machine: only the counts compare, not the times.");
+    }
+    let same_machine = base.machine == report.machine;
+    let same_chunks = base.chunks == report.chunks;
+    if !same_chunks {
+        println!("  ! Other frozen chunks: the counts do not compare.");
+    }
+    let old: HashMap<&str, &Stage> = base.stages.iter().map(|s| (s.name.as_str(), s)).collect();
+    for stage in &report.stages {
+        let Some(before) = old.get(stage.name.as_str()) else {
+            println!("  {:<34} new", stage.name);
+            continue;
+        };
+        let ratio = stage.median_us / before.median_us.max(1e-9);
+        let lost = stage.median_us - before.median_us;
+        let checked = same_machine && !stage.name.starts_with("world.");
+        let flag = if checked && ratio > 1.0 + tolerance && lost > NOISE_FLOOR_US {
+            problems += 1;
+            "SLOWER"
+        } else if checked && ratio < 1.0 - tolerance && -lost > NOISE_FLOOR_US {
+            "faster"
+        } else {
+            ""
+        };
+        println!(
+            "  {:<34} {:>10} -> {:>10}  {:>+6.1} %  {flag}",
+            stage.name,
+            fmt_us(before.median_us),
+            fmt_us(stage.median_us),
+            (ratio - 1.0) * 100.0
+        );
+    }
+    for (name, &value) in report.counts.iter().filter(|_| same_chunks) {
+        match base.counts.get(name) {
+            Some(&before) if before != value => {
+                problems += 1;
+                println!("  {name:<34} {before} -> {value}  CHANGED");
             }
-            let same_machine = base.machine == report.machine;
-            let same_chunks = base.chunks == report.chunks;
-            if !same_chunks {
-                println!("  ! Other frozen chunks: the counts do not compare.");
-            }
-            let old: HashMap<&str, &Stage> =
-                base.stages.iter().map(|s| (s.name.as_str(), s)).collect();
-            for stage in &report.stages {
-                let Some(before) = old.get(stage.name.as_str()) else {
-                    println!("  {:<34} new", stage.name);
-                    continue;
-                };
-                let ratio = stage.median_us / before.median_us.max(1e-9);
-                let lost = stage.median_us - before.median_us;
-                let checked = same_machine && !stage.name.starts_with("world.");
-                let flag = if checked && ratio > 1.0 + args.tolerance && lost > NOISE_FLOOR_US {
-                    problems += 1;
-                    "SLOWER"
-                } else if checked && ratio < 1.0 - args.tolerance && -lost > NOISE_FLOOR_US {
-                    "faster"
-                } else {
-                    ""
-                };
-                println!(
-                    "  {:<34} {:>10} -> {:>10}  {:>+6.1} %  {flag}",
-                    stage.name,
-                    fmt_us(before.median_us),
-                    fmt_us(stage.median_us),
-                    (ratio - 1.0) * 100.0
-                );
-            }
-            for (name, &value) in report.counts.iter().filter(|_| same_chunks) {
-                match base.counts.get(name) {
-                    Some(&before) if before != value => {
-                        problems += 1;
-                        println!("  {name:<34} {before} -> {value}  CHANGED");
-                    }
-                    None => println!("  {name:<34} new: {value}"),
-                    _ => {}
-                }
-            }
+            None => println!("  {name:<34} new: {value}"),
+            _ => {}
         }
     }
+    problems
+}
 
+/// Prints the stages with outliers, and meshing that scales poorly.
+fn anomalies(report: &Report) {
     println!("\nAnomalies");
     let mut unusual = 0;
     for stage in &report.stages {
@@ -990,16 +1021,4 @@ fn compare_and_save(report: &Report, args: &Args) -> anyhow::Result<()> {
     if unusual == 0 {
         println!("  none");
     }
-
-    if args.save {
-        std::fs::create_dir_all(Path::new(BASELINE).parent().expect("has a dir"))?;
-        std::fs::write(BASELINE, json)?;
-        println!("\nSaved as the baseline: {BASELINE}");
-    } else if problems > 0 {
-        println!("\n{problems} regression(s) against the baseline.");
-        std::process::exit(1);
-    } else if baseline.is_some() {
-        println!("\nNo regression against the baseline.");
-    }
-    Ok(())
 }

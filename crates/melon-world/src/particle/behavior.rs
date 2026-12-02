@@ -211,204 +211,38 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             }
         }
         Behavior::WaterDrop => water_drop(p, ctx, rng),
-        Behavior::Bubble => {
-            p.begin_tick();
-            if p.count_down() {
-                return;
-            }
-            p.vel.y += 0.002;
-            p.move_by(ctx, p.vel);
-            p.vel *= f64::from(0.85f32);
-            let cell = p.pos().floor().as_ivec3();
-            if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water) {
-                p.removed = true;
-            }
-        }
-        Behavior::BubblePop => {
-            p.begin_tick();
-            if p.age_out() {
-                return;
-            }
-            p.vel.y -= f64::from(p.gravity);
-            p.move_by(ctx, p.vel);
-        }
-        Behavior::Lava => {
-            if !p.removed {
-                let odds = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
-                if rng.next_float() > odds {
-                    out.push(Spawn::new(
-                        ParticleSpec::simple(Kind::Smoke),
-                        p.pos(),
-                        p.vel,
-                    ));
-                }
-            }
-        }
-        Behavior::Campfire => {
-            p.begin_tick();
-            let old = p.age;
-            p.age += 1;
-            if old >= p.lifetime || p.color[3] <= 0.0 {
-                p.removed = true;
-                return;
-            }
-            let mut sway = || {
-                let side = if rng.next_boolean() { 1.0 } else { -1.0 };
-                f64::from(rng.next_float() / 5000.0) * side
-            };
-            p.vel.x += sway();
-            p.vel.z += sway();
-            p.vel.y -= f64::from(p.gravity);
-            p.move_by(ctx, p.vel);
-            if p.age >= p.lifetime - 60 && p.color[3] > 0.01 {
-                p.color[3] -= 0.015;
-            }
-        }
-        Behavior::Animated { fade } => {
-            if p.age > p.lifetime / 2 {
-                p.color[3] = 1.0
-                    - (p.age - p.lifetime / 2).nearest_as::<f32>()
-                        / p.lifetime.max(1).nearest_as::<f32>();
-                if let Some([r, g, b]) = fade {
-                    p.color[0] += (r - p.color[0]) * 0.2;
-                    p.color[1] += (g - p.color[1]) * 0.2;
-                    p.color[2] += (b - p.color[2]) * 0.2;
-                }
-            }
-        }
-        Behavior::SquidInk => {
-            p.base_tick(ctx);
-            if p.removed {
-                return;
-            }
-            if p.age > p.lifetime / 2 {
-                p.color[3] = 1.0
-                    - (p.age - p.lifetime / 2).nearest_as::<f32>()
-                        / p.lifetime.max(1).nearest_as::<f32>();
-            }
-            let cell = p.pos().floor().as_ivec3();
-            if ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0) == 0 {
-                p.vel.y -= f64::from(0.0074f32);
-            }
-        }
+        Behavior::Bubble => bubble(p, ctx),
+        Behavior::BubblePop => bubble_pop(p, ctx),
+        Behavior::Lava => lava_smoke(p, rng, out),
+        Behavior::Campfire => campfire(p, ctx, rng),
+        Behavior::Animated { fade } => animated_fade(p, fade),
+        Behavior::SquidInk => squid_ink(p, ctx),
         Behavior::Portal { start } => motion::portal(p, start),
         Behavior::ReversePortal => motion::reverse_portal(p),
         Behavior::FlyTowards { start } => motion::fly_towards(p, start),
         Behavior::Trail { target } => motion::trail(p, target),
         Behavior::Vibration { .. } => motion::vibration(p, ctx),
-        Behavior::FallingDust { spin } => {
-            p.begin_tick();
-            if p.age_out() {
-                return;
-            }
-            p.roll += melon_core::math::angle::PI * spin * 2.0;
-            if p.on_ground {
-                p.prev_roll = 0.0;
-                p.roll = 0.0;
-            }
-            p.move_by(ctx, p.vel);
-            p.vel.y -= f64::from(0.003f32);
-            p.vel.y = p.vel.y.max(f64::from(-0.14f32));
-        }
-        Behavior::DragonBreath { landed } => {
-            p.begin_tick();
-            if p.age_out() {
-                return;
-            }
-            let mut landed = landed;
-            if p.on_ground {
-                p.vel.y = 0.0;
-                landed = true;
-            }
-            if landed {
-                p.vel.y += 0.002;
-            }
-            let y = p.pos().y;
-            p.move_by(ctx, p.vel);
-            if p.pos().y == y {
-                p.vel.x *= 1.1;
-                p.vel.z *= 1.1;
-            }
-            let friction = f64::from(p.friction);
-            p.vel.x *= friction;
-            p.vel.z *= friction;
-            if landed {
-                p.vel.y *= friction;
-            }
-            p.behavior = Behavior::DragonBreath { landed };
-        }
+        Behavior::FallingDust { spin } => falling_dust(p, ctx, spin),
+        Behavior::DragonBreath { landed } => dragon_breath(p, ctx, landed),
         Behavior::Snowflake => {
             p.base_tick(ctx);
             p.vel.x *= f64::from(0.95f32);
             p.vel.y *= f64::from(0.9f32);
             p.vel.z *= f64::from(0.95f32);
         }
-        Behavior::Spell { alpha } => {
-            p.base_tick(ctx);
-            if ctx.close_to_scope(p.pos()) {
-                p.color[3] = 0.0;
-            } else {
-                p.color[3] += (alpha - p.color[3]) * 0.05;
-            }
-        }
+        Behavior::Spell { alpha } => spell(p, ctx, alpha),
         Behavior::Drip(drip) => tick_drip(p, drip, ctx, out),
         Behavior::DustTransition { .. } => p.base_tick(ctx),
-        Behavior::InWater => {
-            p.base_tick(ctx);
-            let cell = p.pos().floor().as_ivec3();
-            if !p.removed
-                && physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
-            {
-                p.removed = true;
-            }
-        }
-        Behavior::CurrentDown { angle } => {
-            p.begin_tick();
-            if p.age_out() {
-                return;
-            }
-            let (sin, cos) = (melon_core::math::sin(angle), melon_core::math::cos(angle));
-            p.vel.x = (p.vel.x + f64::from(0.6 * cos)) * 0.07;
-            p.vel.z = (p.vel.z + f64::from(0.6 * sin)) * 0.07;
-            p.move_by(ctx, p.vel);
-            let cell = p.pos().floor().as_ivec3();
-            if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
-                || p.on_ground
-            {
-                p.removed = true;
-            }
-            p.behavior = Behavior::CurrentDown {
-                angle: angle + 0.08,
-            };
-        }
+        Behavior::InWater => in_water(p, ctx),
+        Behavior::CurrentDown { angle } => current_down(p, ctx, angle),
         Behavior::SulfurBubble {
             y_start,
             y_prev,
             size_start,
         } => sulfur_bubble(p, ctx, rng, y_start, y_prev, size_start),
-        Behavior::NoxiousGas => {
-            p.base_tick(ctx);
-            let fade_start = p.lifetime.nearest_as::<f32>() / 2.0;
-            if p.age.nearest_as::<f32>() > fade_start {
-                let life = p.lifetime.nearest_as::<f32>();
-                p.color[3] = (life - (p.age.nearest_as::<f32>() - fade_start)) / life;
-            }
-        }
+        Behavior::NoxiousGas => noxious_gas(p, ctx),
         Behavior::GeyserPlume(plume) => geyser_plume(p, ctx, plume),
-        Behavior::Wake => {
-            p.begin_tick();
-            let life = 60 - p.lifetime;
-            if p.count_down() {
-                return;
-            }
-            p.vel.y -= f64::from(p.gravity);
-            p.move_by(ctx, p.vel);
-            p.vel *= f64::from(0.98f32);
-            let size = life.nearest_as::<f32>() * 0.001;
-            p.width = size;
-            p.height = size;
-            p.look.uv = ctx.sprites.at_age(p.kind, life % 4, 4);
-        }
+        Behavior::Wake => wake(p, ctx),
         Behavior::Leaf(leaf) => falling_leaf(p, ctx, leaf),
         Behavior::Shriek { delay } => {
             if delay > 0 {
@@ -423,45 +257,256 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             p.friction *= 0.92;
             p.base_tick(ctx);
         }
-        Behavior::FlyStraight { start, from, to } => {
-            p.begin_tick();
-            if p.age_out() {
-                return;
-            }
-            let t = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
-            p.set_pos(start + p.vel * f64::from(1.0 - t));
-            let [a, r, g, b] = srgb_lerp(t, from, to);
-            p.color = [r, g, b, a];
-        }
-        Behavior::Firefly => {
-            p.base_tick(ctx);
-            let cell = p.pos().floor().as_ivec3();
-            let state = ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0);
-            if !super::client::block_name(state).ends_with("air") {
-                p.removed = true;
-                return;
-            }
-            let progress =
-                (p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>()).clamp(0.0, 1.0);
-            p.color[3] = super::animation::fade::firefly_fade(progress, 0.3, 0.5);
-            if rng.next_float() > 0.95 || p.age == 1 {
-                let mut speed = || f64::from(-0.05 + 0.1 * rng.next_float());
-                p.vel = DVec3::new(speed(), speed(), speed());
-            }
-        }
-        Behavior::PlayerCloud => {
-            p.base_tick(ctx);
-            if !p.removed
-                && let Some(player) = (ctx.nearest_player)(p.pos(), 2.0)
-                && p.pos().y > player.pos.y
-            {
-                let mut pos = p.pos();
-                pos.y += (player.pos.y - pos.y) * 0.2;
-                p.set_pos(pos);
-                p.vel.y += (player.vel.y - p.vel.y) * 0.2;
-            }
-        }
+        Behavior::FlyStraight { start, from, to } => fly_straight(p, start, from, to),
+        Behavior::Firefly => firefly(p, ctx, rng),
+        Behavior::PlayerCloud => player_cloud(p, ctx),
         Behavior::Emitter(emitter) => motion::emitter::tick(p, emitter, ctx, rng, out),
+    }
+}
+
+/// `BubblePopParticle.tick`: falls until it ages out.
+fn bubble_pop(p: &mut Particle, ctx: &TickCtx) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    p.vel.y -= f64::from(p.gravity);
+    p.move_by(ctx, p.vel);
+}
+
+/// `LavaParticle.tick`'s smoke, ever rarer as it ages.
+fn lava_smoke(p: &Particle, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    if !p.removed {
+        let odds = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
+        if rng.next_float() > odds {
+            out.push(Spawn::new(
+                ParticleSpec::simple(Kind::Smoke),
+                p.pos(),
+                p.vel,
+            ));
+        }
+    }
+}
+
+/// `SpellParticle.tick`: hidden close to a spyglass's view, else towards `alpha`.
+fn spell(p: &mut Particle, ctx: &TickCtx, alpha: f32) {
+    p.base_tick(ctx);
+    if ctx.close_to_scope(p.pos()) {
+        p.color[3] = 0.0;
+    } else {
+        p.color[3] += (alpha - p.color[3]) * 0.05;
+    }
+}
+
+/// A particle gone out of water.
+fn in_water(p: &mut Particle, ctx: &TickCtx) {
+    p.base_tick(ctx);
+    let cell = p.pos().floor().as_ivec3();
+    if !p.removed && physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
+    {
+        p.removed = true;
+    }
+}
+
+/// The noxious gas: fading over its second half.
+fn noxious_gas(p: &mut Particle, ctx: &TickCtx) {
+    p.base_tick(ctx);
+    let fade_start = p.lifetime.nearest_as::<f32>() / 2.0;
+    if p.age.nearest_as::<f32>() > fade_start {
+        let life = p.lifetime.nearest_as::<f32>();
+        p.color[3] = (life - (p.age.nearest_as::<f32>() - fade_start)) / life;
+    }
+}
+
+/// `BubbleParticle.tick`: rises, gone out of water.
+fn bubble(p: &mut Particle, ctx: &TickCtx) {
+    p.begin_tick();
+    if p.count_down() {
+        return;
+    }
+    p.vel.y += 0.002;
+    p.move_by(ctx, p.vel);
+    p.vel *= f64::from(0.85f32);
+    let cell = p.pos().floor().as_ivec3();
+    if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water) {
+        p.removed = true;
+    }
+}
+
+/// `CampfireSmokeParticle.tick`: sways up, fading in its last 60 ticks.
+fn campfire(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
+    p.begin_tick();
+    let old = p.age;
+    p.age += 1;
+    if old >= p.lifetime || p.color[3] <= 0.0 {
+        p.removed = true;
+        return;
+    }
+    let mut sway = || {
+        let side = if rng.next_boolean() { 1.0 } else { -1.0 };
+        f64::from(rng.next_float() / 5000.0) * side
+    };
+    p.vel.x += sway();
+    p.vel.z += sway();
+    p.vel.y -= f64::from(p.gravity);
+    p.move_by(ctx, p.vel);
+    if p.age >= p.lifetime - 60 && p.color[3] > 0.01 {
+        p.color[3] -= 0.015;
+    }
+}
+
+/// `SimpleAnimatedParticle`: fading out its second half, towards `fade`.
+fn animated_fade(p: &mut Particle, fade: Option<[f32; 3]>) {
+    if p.age > p.lifetime / 2 {
+        p.color[3] = 1.0
+            - (p.age - p.lifetime / 2).nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
+        if let Some([red, green, blue]) = fade {
+            p.color[0] += (red - p.color[0]) * 0.2;
+            p.color[1] += (green - p.color[1]) * 0.2;
+            p.color[2] += (blue - p.color[2]) * 0.2;
+        }
+    }
+}
+
+/// `SquidInkParticle.tick`: fades its second half, sinks in air.
+fn squid_ink(p: &mut Particle, ctx: &TickCtx) {
+    p.base_tick(ctx);
+    if p.removed {
+        return;
+    }
+    if p.age > p.lifetime / 2 {
+        p.color[3] = 1.0
+            - (p.age - p.lifetime / 2).nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
+    }
+    let cell = p.pos().floor().as_ivec3();
+    if ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0) == 0 {
+        p.vel.y -= f64::from(0.0074f32);
+    }
+}
+
+/// `FallingDustParticle.tick`: spins until it lands.
+fn falling_dust(p: &mut Particle, ctx: &TickCtx, spin: f32) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    p.roll += melon_core::math::angle::PI * spin * 2.0;
+    if p.on_ground {
+        p.prev_roll = 0.0;
+        p.roll = 0.0;
+    }
+    p.move_by(ctx, p.vel);
+    p.vel.y -= f64::from(0.003f32);
+    p.vel.y = p.vel.y.max(f64::from(-0.14f32));
+}
+
+/// `DragonBreathParticle.tick`: spreads once it lands.
+fn dragon_breath(p: &mut Particle, ctx: &TickCtx, landed: bool) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    let mut landed = landed;
+    if p.on_ground {
+        p.vel.y = 0.0;
+        landed = true;
+    }
+    if landed {
+        p.vel.y += 0.002;
+    }
+    let y = p.pos().y;
+    p.move_by(ctx, p.vel);
+    if p.pos().y == y {
+        p.vel.x *= 1.1;
+        p.vel.z *= 1.1;
+    }
+    let friction = f64::from(p.friction);
+    p.vel.x *= friction;
+    p.vel.z *= friction;
+    if landed {
+        p.vel.y *= friction;
+    }
+    p.behavior = Behavior::DragonBreath { landed };
+}
+
+/// `WaterCurrentDownParticle.tick`: swirls down, gone out of water.
+fn current_down(p: &mut Particle, ctx: &TickCtx, angle: f32) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    let (sin, cos) = (melon_core::math::sin(angle), melon_core::math::cos(angle));
+    p.vel.x = (p.vel.x + f64::from(0.6 * cos)) * 0.07;
+    p.vel.z = (p.vel.z + f64::from(0.6 * sin)) * 0.07;
+    p.move_by(ctx, p.vel);
+    let cell = p.pos().floor().as_ivec3();
+    if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water) || p.on_ground
+    {
+        p.removed = true;
+    }
+    p.behavior = Behavior::CurrentDown {
+        angle: angle + 0.08,
+    };
+}
+
+/// `WakeParticle.tick`: grows through its four frames.
+fn wake(p: &mut Particle, ctx: &TickCtx) {
+    p.begin_tick();
+    let life = 60 - p.lifetime;
+    if p.count_down() {
+        return;
+    }
+    p.vel.y -= f64::from(p.gravity);
+    p.move_by(ctx, p.vel);
+    p.vel *= f64::from(0.98f32);
+    let size = life.nearest_as::<f32>() * 0.001;
+    p.width = size;
+    p.height = size;
+    p.look.uv = ctx.sprites.at_age(p.kind, life % 4, 4);
+}
+
+/// `FlyStraightTowardsParticle.tick`: from `start` along its velocity, its
+/// colour from `from` to `to`.
+fn fly_straight(p: &mut Particle, start: DVec3, from: u32, to: u32) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    let t = p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>();
+    p.set_pos(start + p.vel * f64::from(1.0 - t));
+    let [alpha, red, green, blue] = srgb_lerp(t, from, to);
+    p.color = [red, green, blue, alpha];
+}
+
+/// `FireflyParticle.tick`: gone out of air, wanders and fades.
+fn firefly(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom) {
+    p.base_tick(ctx);
+    let cell = p.pos().floor().as_ivec3();
+    let state = ctx.level.block_state(cell.x, cell.y, cell.z).unwrap_or(0);
+    if !super::client::block_name(state).ends_with("air") {
+        p.removed = true;
+        return;
+    }
+    let progress =
+        (p.age.nearest_as::<f32>() / p.lifetime.max(1).nearest_as::<f32>()).clamp(0.0, 1.0);
+    p.color[3] = super::animation::fade::firefly_fade(progress, 0.3, 0.5);
+    if rng.next_float() > 0.95 || p.age == 1 {
+        let mut speed = || f64::from(-0.05 + 0.1 * rng.next_float());
+        p.vel = DVec3::new(speed(), speed(), speed());
+    }
+}
+
+/// `PlayerCloudParticle.tick`: follows a player below it down.
+fn player_cloud(p: &mut Particle, ctx: &TickCtx) {
+    p.base_tick(ctx);
+    if !p.removed
+        && let Some(player) = (ctx.nearest_player)(p.pos(), 2.0)
+        && p.pos().y > player.pos.y
+    {
+        let mut pos = p.pos();
+        pos.y += (player.pos.y - pos.y) * 0.2;
+        p.set_pos(pos);
+        p.vel.y += (player.vel.y - p.vel.y) * 0.2;
     }
 }
 

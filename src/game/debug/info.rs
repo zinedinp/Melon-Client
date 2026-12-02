@@ -117,55 +117,8 @@ fn client_heightmaps(level: &melon_world::level::Level, x: i32, z: i32) -> Strin
 }
 
 impl InWorld {
-    /// The game's F3 lines, each worked out only when its entry is on.
-    pub(in crate::game) fn debug_extras(
-        &self,
-        clouds: CloudStatus,
-        biome_blend: u8,
-    ) -> DebugExtras {
-        let entries = self.debug.entries();
-        let on = |entry: Entry| entries.is_enabled(entry);
-        let mut extras = DebugExtras::default();
-        if on(Entry::Tps) {
-            let (sent, received) = self.subsystems.packets();
-            extras.tps = Some(if self.is_integrated() {
-                match self.server_mspt() {
-                    Some(mspt) => format!(
-                        "Integrated server @ {mspt:.1}/50.0 ms, {sent:.0} tx, {received:.0} rx"
-                    ),
-                    None => format!("Integrated server, {sent:.0} tx, {received:.0} rx"),
-                }
-            } else {
-                let brand = self.registries.brand.as_deref().unwrap_or("unknown");
-                format!("\"{brand}\" server, {sent:.0} tx, {received:.0} rx")
-            });
-        }
-        if on(Entry::SimplePerformanceImpactors) {
-            extras.impactors.push(format!(
-                "{}B: {biome_blend}",
-                match clouds {
-                    CloudStatus::Off => "",
-                    CloudStatus::Fast => "fast-clouds ",
-                    CloudStatus::Fancy => "fancy-clouds ",
-                }
-            ));
-            extras
-                .impactors
-                .push("Terrain Rendering: multidrawindirect".to_owned());
-        }
-
-        let feet = self.player.pos();
-        let (bx, by, bz) = (
-            feet.x.floor().saturating_as::<i32>(),
-            feet.y.floor().saturating_as::<i32>(),
-            feet.z.floor().saturating_as::<i32>(),
-        );
-        if on(Entry::PlayerSpeed) {
-            extras.speed = Some(format!(
-                "Speed: {:.3} blocks/tick",
-                self.player.velocity().length()
-            ));
-        }
+    /// The lines of what the crosshair is on: the block, the fluid, the entity.
+    fn targeted_extras(&self, on: &impl Fn(Entry) -> bool, extras: &mut DebugExtras) {
         // `cameraEntity.pick(20.0, 0.0F, fluids)`: further than the reach.
         let eye = self.player.tick_eye();
         let reach = eye + self.player.forward_vector().as_dvec3() * 20.0;
@@ -215,23 +168,15 @@ impl InWorld {
                 extras.entity_tags = tags_of(RegistryKey::EntityType, entity.ty.id);
             }
         }
-        if on(Entry::Biome)
-            && let Some(biome) = self.level.biome(bx, by, bz)
-        {
-            let name = self
-                .level_info
-                .biomes
-                .name(biome)
-                .unwrap_or("[unregistered]");
-            extras.biome = Some(format!("Biome: {name}"));
-        }
-        if on(Entry::LightLevels) {
-            let (block, sky) = self.level.light_at(bx, by, bz);
-            extras.light = Some(format!(
-                "Client Light: {} ({sky} sky, {block} block)",
-                block.max(sky)
-            ));
-        }
+    }
+
+    /// The lines read from the integrated server's world, around block `[bx, by, bz]`.
+    fn server_extras(
+        &self,
+        on: &impl Fn(Entry) -> bool,
+        extras: &mut DebugExtras,
+        [bx, by, bz]: [i32; 3],
+    ) {
         let server = if on(Entry::Heightmap)
             || on(Entry::LocalDifficulty)
             || on(Entry::EntitySpawnCounts)
@@ -252,7 +197,7 @@ impl InWorld {
             ];
         }
         if let Some(world) = &server {
-            let at = feet.to_array();
+            let at = self.player.pos().to_array();
             if on(Entry::LocalDifficulty) {
                 extras.local_difficulty = super::server::local_difficulty(world, at);
             }
@@ -272,6 +217,76 @@ impl InWorld {
                 }
             }
         }
+    }
+
+    /// The game's F3 lines, each worked out only when its entry is on.
+    pub(in crate::game) fn debug_extras(
+        &self,
+        clouds: CloudStatus,
+        biome_blend: u8,
+    ) -> DebugExtras {
+        let entries = self.debug.entries();
+        let on = |entry: Entry| entries.is_enabled(entry);
+        let mut extras = DebugExtras::default();
+        if on(Entry::Tps) {
+            let (sent, received) = self.subsystems.packets();
+            extras.tps = Some(if self.is_integrated() {
+                match self.server_mspt() {
+                    Some(mspt) => format!(
+                        "Integrated server @ {mspt:.1}/50.0 ms, {sent:.0} tx, {received:.0} rx"
+                    ),
+                    None => format!("Integrated server, {sent:.0} tx, {received:.0} rx"),
+                }
+            } else {
+                let brand = self.registries.brand.as_deref().unwrap_or("unknown");
+                format!("\"{brand}\" server, {sent:.0} tx, {received:.0} rx")
+            });
+        }
+        if on(Entry::SimplePerformanceImpactors) {
+            extras.impactors.push(format!(
+                "{}B: {biome_blend}",
+                match clouds {
+                    CloudStatus::Off => "",
+                    CloudStatus::Fast => "fast-clouds ",
+                    CloudStatus::Fancy => "fancy-clouds ",
+                }
+            ));
+            extras
+                .impactors
+                .push("Terrain Rendering: multidrawindirect".to_owned());
+        }
+
+        let feet = self.player.pos();
+        let (bx, by, bz) = (
+            feet.x.floor().saturating_as::<i32>(),
+            feet.y.floor().saturating_as::<i32>(),
+            feet.z.floor().saturating_as::<i32>(),
+        );
+        if on(Entry::PlayerSpeed) {
+            extras.speed = Some(format!(
+                "Speed: {:.3} blocks/tick",
+                self.player.velocity().length()
+            ));
+        }
+        self.targeted_extras(&on, &mut extras);
+        if on(Entry::Biome)
+            && let Some(biome) = self.level.biome(bx, by, bz)
+        {
+            let name = self
+                .level_info
+                .biomes
+                .name(biome)
+                .unwrap_or("[unregistered]");
+            extras.biome = Some(format!("Biome: {name}"));
+        }
+        if on(Entry::LightLevels) {
+            let (block, sky) = self.level.light_at(bx, by, bz);
+            extras.light = Some(format!(
+                "Client Light: {} ({sky} sky, {block} block)",
+                block.max(sky)
+            ));
+        }
+        self.server_extras(&on, &mut extras, [bx, by, bz]);
         if on(Entry::SoundMood) {
             let [used, streaming] = self.audio.channels;
             extras.sound_mood = Some(format!(

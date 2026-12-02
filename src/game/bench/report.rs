@@ -191,6 +191,97 @@ fn nvml(samples: &[GpuSample]) -> Value {
     })
 }
 
+/// One phase's summary: its frame times, rates, memory and threads.
+fn phase_summary(record: &PhaseRecord, end: &Snapshot, resolution: (u32, u32)) -> Value {
+    let rates = Rates::between(&record.start, end);
+    let frames = &record.frames;
+    let frame_ms: Vec<f32> = frames.iter().map(|f| f.frame_ms).collect();
+    let cpu_ms: Vec<f32> = frames.iter().map(|f| f.cpu_ms).collect();
+    let gpu_ms: Vec<f32> = frames.iter().map(|f| f.gpu_ms).collect();
+    let mean_of = |values: &[f32]| {
+        values.iter().map(|&v| f64::from(v)).sum::<f64>() / values.len().max(1).nearest_as::<f64>()
+    };
+    let draws: Vec<f32> = frames
+        .iter()
+        .map(|f| f.terrain_draws.nearest_as::<f32>())
+        .collect();
+    let sections: Vec<f32> = frames
+        .iter()
+        .map(|f| f.sections_drawn.nearest_as::<f32>())
+        .collect();
+    let entities: Vec<f32> = frames
+        .iter()
+        .map(|f| f.entities.nearest_as::<f32>())
+        .collect();
+    let waited: Vec<f32> = frames
+        .iter()
+        .map(|f| {
+            f.cpu
+                .iter()
+                .filter(|(name, _)| crate::game::profiler::WAITS.contains(name))
+                .map(|&(_, ms)| ms)
+                .sum()
+        })
+        .collect();
+    // The main thread's time on a core over the share of the frame it had work.
+    let working = 1.0 - mean_of(&waited) / mean_of(&frame_ms).max(1e-9);
+    let main_on_core = rates
+        .threads
+        .iter()
+        .find(|(name, _)| name == "melon")
+        .map(|&(_, cores)| round(cores / working.max(1e-9)));
+    let threads: Map<String, Value> = rates
+        .threads
+        .iter()
+        .filter(|(_, cores)| *cores >= 0.001)
+        .map(|(name, cores)| (name.clone(), json!(round(*cores))))
+        .collect();
+    let mspt = if record.mspt.is_empty() {
+        Value::Null
+    } else {
+        json!(round(
+            record.mspt.iter().sum::<f64>() / record.mspt.len().nearest_as::<f64>()
+        ))
+    };
+    json!({
+            "seconds": round(rates.seconds),
+            "frames": frames.len(),
+            "fps": round(frames.len().nearest_as::<f64>() / rates.seconds),
+            "frame_ms": distribution(&frame_ms),
+            "cpu_ms": distribution(&cpu_ms),
+            "gpu_ms": distribution(&gpu_ms),
+            "cpu": mean_by_name(frames.iter().map(|f| f.cpu.as_slice())),
+            "gpu": mean_by_name(frames.iter().map(|f| f.gpu.as_slice())),
+            "terrain_draws": round(mean_of(&draws)),
+            "sections_drawn": round(mean_of(&sections)),
+            "entities": round(mean_of(&entities)),
+            "net": {
+                "kib_s": round(rates.net_kib),
+                "packets_s": round(rates.net_packets),
+                "chunks_s": round(rates.net_chunks),
+                "decode_cores": round(rates.net_decode_cores),
+                "backlog_max": record.backlog_max,
+                "ms_per_chunk": round(rates.net_ms_per_chunk),
+                "chunks_loaded": record.chunks_end,
+            },
+            "sound": {
+                "started_s": round(rates.sounds_started),
+                "playing_end": rates.sounds_playing,
+                "play_ms": round(rates.sound_play_ms),
+                "decodes": rates.sound_decodes,
+                "decode_ms": round(rates.sound_decode_ms),
+            },
+            "shading": shading(frames, resolution),
+            "nvml": nvml(&record.gpu_samples),
+            "server_mspt": mspt,
+            "threads": threads,
+            "main_on_core": main_on_core,
+            "rss_mib": round(record.rss_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
+            "mesh_mib": round(record.mesh_memory_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
+            "mesh_allocated_mib": round(record.mesh_allocated_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
+    })
+}
+
 impl Recorder {
     #[must_use]
     pub fn new(setup: Setup) -> Self {
@@ -272,96 +363,9 @@ impl Recorder {
         let mut phases = Map::new();
         for record in &self.phases {
             let Some(end) = &record.end else { continue };
-            let rates = Rates::between(&record.start, end);
-            let frames = &record.frames;
-            let frame_ms: Vec<f32> = frames.iter().map(|f| f.frame_ms).collect();
-            let cpu_ms: Vec<f32> = frames.iter().map(|f| f.cpu_ms).collect();
-            let gpu_ms: Vec<f32> = frames.iter().map(|f| f.gpu_ms).collect();
-            let mean_of = |values: &[f32]| {
-                values.iter().map(|&v| f64::from(v)).sum::<f64>()
-                    / values.len().max(1).nearest_as::<f64>()
-            };
-            let draws: Vec<f32> = frames
-                .iter()
-                .map(|f| f.terrain_draws.nearest_as::<f32>())
-                .collect();
-            let sections: Vec<f32> = frames
-                .iter()
-                .map(|f| f.sections_drawn.nearest_as::<f32>())
-                .collect();
-            let entities: Vec<f32> = frames
-                .iter()
-                .map(|f| f.entities.nearest_as::<f32>())
-                .collect();
-            let waited: Vec<f32> = frames
-                .iter()
-                .map(|f| {
-                    f.cpu
-                        .iter()
-                        .filter(|(name, _)| crate::game::profiler::WAITS.contains(name))
-                        .map(|&(_, ms)| ms)
-                        .sum()
-                })
-                .collect();
-            // The main thread's time on a core over the share of the frame it had work.
-            let working = 1.0 - mean_of(&waited) / mean_of(&frame_ms).max(1e-9);
-            let main_on_core = rates
-                .threads
-                .iter()
-                .find(|(name, _)| name == "melon")
-                .map(|&(_, cores)| round(cores / working.max(1e-9)));
-            let threads: Map<String, Value> = rates
-                .threads
-                .iter()
-                .filter(|(_, cores)| *cores >= 0.001)
-                .map(|(name, cores)| (name.clone(), json!(round(*cores))))
-                .collect();
-            let mspt = if record.mspt.is_empty() {
-                Value::Null
-            } else {
-                json!(round(
-                    record.mspt.iter().sum::<f64>() / record.mspt.len().nearest_as::<f64>()
-                ))
-            };
             phases.insert(
                 record.phase.name().to_owned(),
-                json!({
-                    "seconds": round(rates.seconds),
-                    "frames": frames.len(),
-                    "fps": round(frames.len().nearest_as::<f64>() / rates.seconds),
-                    "frame_ms": distribution(&frame_ms),
-                    "cpu_ms": distribution(&cpu_ms),
-                    "gpu_ms": distribution(&gpu_ms),
-                    "cpu": mean_by_name(frames.iter().map(|f| f.cpu.as_slice())),
-                    "gpu": mean_by_name(frames.iter().map(|f| f.gpu.as_slice())),
-                    "terrain_draws": round(mean_of(&draws)),
-                    "sections_drawn": round(mean_of(&sections)),
-                    "entities": round(mean_of(&entities)),
-                    "net": {
-                        "kib_s": round(rates.net_kib),
-                        "packets_s": round(rates.net_packets),
-                        "chunks_s": round(rates.net_chunks),
-                        "decode_cores": round(rates.net_decode_cores),
-                        "backlog_max": record.backlog_max,
-                        "ms_per_chunk": round(rates.net_ms_per_chunk),
-                        "chunks_loaded": record.chunks_end,
-                    },
-                    "sound": {
-                        "started_s": round(rates.sounds_started),
-                        "playing_end": rates.sounds_playing,
-                        "play_ms": round(rates.sound_play_ms),
-                        "decodes": rates.sound_decodes,
-                        "decode_ms": round(rates.sound_decode_ms),
-                    },
-                    "shading": shading(frames, self.setup.resolution),
-                    "nvml": nvml(&record.gpu_samples),
-                    "server_mspt": mspt,
-                    "threads": threads,
-                    "main_on_core": main_on_core,
-                    "rss_mib": round(record.rss_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
-                    "mesh_mib": round(record.mesh_memory_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
-                    "mesh_allocated_mib": round(record.mesh_allocated_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
-                }),
+                phase_summary(record, end, self.setup.resolution),
             );
         }
         let setup = &self.setup;

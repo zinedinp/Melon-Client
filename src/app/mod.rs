@@ -166,6 +166,74 @@ struct RunningState {
     heartbeat: heartbeat::Heartbeat,
 }
 
+/// The game's window, 854 × 480 and centred; a benchmark's fullscreen from
+/// the first frame (the window manager takes its time with a switch made
+/// later, and the run would start small).
+fn create_window(event_loop: &ActiveEventLoop, bench: bool) -> anyhow::Result<Window> {
+    let mut attributes = Window::default_attributes()
+        .with_title("Melon")
+        .with_inner_size(LogicalSize::new(854.0, 480.0));
+    if bench {
+        let largest = bench::largest_monitor(event_loop.available_monitors());
+        attributes =
+            attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(largest)));
+    }
+    Ok(melon_base::platform::create_centered_window(
+        event_loop, attributes,
+    )?)
+}
+
+/// The GUI's sprites and font from the packs; when they fail, from the
+/// defaults alone.
+fn load_gui_assets(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<GuiAssets> {
+    match GuiAssets::load(renderer, assets) {
+        Ok(gui_assets) => Ok(gui_assets),
+        Err(e) => {
+            melon_base::warn!("Resource packs not loaded, using the defaults: {e:#}");
+            let mut stack = melon_assets::assets::packs::ResourceStack::default();
+            stack
+                .packs
+                .extend(melon_assets::assets::packs::repository::discover_mods(
+                    assets.game_dir(),
+                ));
+            melon_assets::assets::packs::activate(stack);
+            melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
+            reload::apply_gui_shaders(renderer, assets);
+            reload::apply_post_chains(renderer, assets);
+            let (failed, _) = renderer.take_tracked();
+            for t in failed {
+                renderer.free_texture(t);
+            }
+            renderer.track_textures();
+            GuiAssets::load(renderer, assets)
+        }
+    }
+}
+
+impl RunningState {
+    /// The title screen, and over it the join or benchmark `options` ask for.
+    fn open_first_screens(
+        &mut self,
+        splashes: &[String],
+        options: LaunchOptions,
+    ) -> anyhow::Result<()> {
+        let scale = self.scale();
+        let ctx = self.env.ctx(scale);
+        let title = TitleScreen::new(splashes, &ctx);
+        self.screens.push(Box::new(title), &ctx);
+        if let Some(address) = options.join {
+            let connecting = ConnectingScreen::new(Target::Server(address), &ctx);
+            self.screens.push(Box::new(connecting), &ctx);
+        } else if let Some(bench_options) = options.bench {
+            let target = bench::prepare_world(self.env.assets.game_dir(), bench_options.scene)?;
+            let connecting = ConnectingScreen::new(target, &ctx);
+            self.screens.push(Box::new(connecting), &ctx);
+            self.bench = Some(bench::BenchRun::new(bench_options));
+        }
+        Ok(())
+    }
+}
+
 impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         let Some(Startup {
@@ -176,17 +244,7 @@ impl App {
         else {
             return Ok(());
         };
-        let mut attributes = Window::default_attributes()
-            .with_title("Melon")
-            .with_inner_size(LogicalSize::new(854.0, 480.0));
-        if options.bench.is_some() {
-            // Fullscreen from the first frame: the window manager takes its
-            // time with a switch made later, and the run would start small.
-            let largest = bench::largest_monitor(event_loop.available_monitors());
-            attributes =
-                attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(largest)));
-        }
-        let window = melon_base::platform::create_centered_window(event_loop, attributes)?;
+        let window = create_window(event_loop, options.bench.is_some())?;
 
         let display = melon_base::display::query(&window);
         for line in display.lines() {
@@ -198,28 +256,7 @@ impl App {
         reload::apply_gui_shaders(&mut renderer, &assets);
         reload::apply_post_chains(&mut renderer, &assets);
         renderer.track_textures();
-        let gui_assets = match GuiAssets::load(&mut renderer, &assets) {
-            Ok(gui_assets) => gui_assets,
-            Err(e) => {
-                melon_base::warn!("Resource packs not loaded, using the defaults: {e:#}");
-                let mut stack = melon_assets::assets::packs::ResourceStack::default();
-                stack
-                    .packs
-                    .extend(melon_assets::assets::packs::repository::discover_mods(
-                        assets.game_dir(),
-                    ));
-                melon_assets::assets::packs::activate(stack);
-                melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
-                reload::apply_gui_shaders(&mut renderer, &assets);
-                reload::apply_post_chains(&mut renderer, &assets);
-                let (failed, _) = renderer.take_tracked();
-                for t in failed {
-                    renderer.free_texture(t);
-                }
-                renderer.track_textures();
-                GuiAssets::load(&mut renderer, &assets)?
-            }
-        };
+        let gui_assets = load_gui_assets(&mut renderer, &assets)?;
         let (gui_textures, _) = renderer.take_tracked();
         let lang = Lang::load(&assets, config.lang);
         let splashes = melon_gui::text::splash::load_splashes(&assets);
@@ -274,19 +311,7 @@ impl App {
             shader_packs: shaderpack::ShaderPacks::default(),
             heartbeat: heartbeat::Heartbeat::default(),
         };
-        let scale = state.scale();
-        let ctx = state.env.ctx(scale);
-        let title = TitleScreen::new(&splashes, &ctx);
-        state.screens.push(Box::new(title), &ctx);
-        if let Some(address) = options.join {
-            let connecting = ConnectingScreen::new(Target::Server(address), &ctx);
-            state.screens.push(Box::new(connecting), &ctx);
-        } else if let Some(bench_options) = options.bench {
-            let target = bench::prepare_world(state.env.assets.game_dir(), bench_options.scene)?;
-            let connecting = ConnectingScreen::new(target, &ctx);
-            state.screens.push(Box::new(connecting), &ctx);
-            state.bench = Some(bench::BenchRun::new(bench_options));
-        }
+        state.open_first_screens(&splashes, options)?;
         if state.bench.is_none()
             && let Some(name) = state.env.config.shader_pack.pack.clone()
         {
@@ -414,65 +439,77 @@ impl RunningState {
             ScreenAction::SetResourcePacks {
                 selected,
                 incompatible,
-            } => {
-                self.close_top_screen();
-                let changed = selected != self.env.config.resource_packs;
-                self.set_config(Config {
-                    resource_packs: selected,
-                    incompatible_resource_packs: incompatible,
-                    ..self.env.config.clone()
-                });
-                if changed {
-                    self.reload_resources();
-                }
-            }
+            } => self.set_resource_packs(selected, incompatible),
             ScreenAction::ReloadResources => self.reload_resources(),
-            ScreenAction::RequeryDisplay => {
-                self.env.hdr.display = melon_base::display::query(&self.window);
-                for line in self.env.hdr.display.lines() {
-                    melon_base::info!("{line}");
-                }
-                self.renderer.requery_surface();
-                self.env.hdr.surface = self.renderer.surface_info().clone();
-                self.apply_display_options();
-            }
+            ScreenAction::RequeryDisplay => self.requery_display(),
             ScreenAction::AnswerServerPacks(accept) => {
                 self.close_top_screen();
                 self.answer_server_packs(accept);
             }
             ScreenAction::Dialog(request) => self.apply_dialog(request),
-            ScreenAction::SetShaderPack(settings) => {
-                self.close_top_screen();
-                let pack = settings.pack.clone();
-                self.set_config(Config {
-                    shader_pack: settings,
-                    ..self.env.config.clone()
-                });
-                if let Some(name) = pack {
-                    self.load_shader_pack(&name);
-                } else {
-                    self.shader_packs.clear();
-                    self.renderer.thaw();
-                    if let Err(e) = self.renderer.set_shader_pack(None) {
-                        melon_base::warn!("Shader pack not unloaded: {e:#}");
-                    }
-                }
-            }
+            ScreenAction::SetShaderPack(settings) => self.set_shader_pack(settings),
             ScreenAction::ReloadShaderPack(name) => {
                 self.close_top_screen();
                 if self.env.config.shader_pack.pack.as_deref() == Some(name.as_str()) {
                     self.load_shader_pack(&name);
                 }
             }
-            ScreenAction::ClearShaderCache => {
-                if self.shader_packs.is_loading() {
-                    melon_base::warn!("Shader cache not cleared: a pack is loading");
-                } else if let Err(e) = melon_shaderpack::cache::clear(&shaderpack::cache_root()) {
-                    melon_base::warn!("Shader cache not cleared: {e}");
-                } else {
-                    melon_base::info!("Shader cache cleared");
-                }
+            ScreenAction::ClearShaderCache => self.clear_shader_cache(),
+        }
+    }
+
+    /// The resource pack screen's Done: the packs chosen, loaded when they changed.
+    fn set_resource_packs(&mut self, selected: Vec<String>, incompatible: Vec<String>) {
+        self.close_top_screen();
+        let changed = selected != self.env.config.resource_packs;
+        self.set_config(Config {
+            resource_packs: selected,
+            incompatible_resource_packs: incompatible,
+            ..self.env.config.clone()
+        });
+        if changed {
+            self.reload_resources();
+        }
+    }
+
+    /// What the display and the surface say about HDR, asked again.
+    fn requery_display(&mut self) {
+        self.env.hdr.display = melon_base::display::query(&self.window);
+        for line in self.env.hdr.display.lines() {
+            melon_base::info!("{line}");
+        }
+        self.renderer.requery_surface();
+        self.env.hdr.surface = self.renderer.surface_info().clone();
+        self.apply_display_options();
+    }
+
+    /// The shader pack screen's Done: `settings`' pack loaded, or none.
+    fn set_shader_pack(&mut self, settings: melon_settings::options::ShaderPackSettings) {
+        self.close_top_screen();
+        let pack = settings.pack.clone();
+        self.set_config(Config {
+            shader_pack: settings,
+            ..self.env.config.clone()
+        });
+        if let Some(name) = pack {
+            self.load_shader_pack(&name);
+        } else {
+            self.shader_packs.clear();
+            self.renderer.thaw();
+            if let Err(e) = self.renderer.set_shader_pack(None) {
+                melon_base::warn!("Shader pack not unloaded: {e:#}");
             }
+        }
+    }
+
+    /// The shader pack screen's Clear Cache, unless a pack is loading.
+    fn clear_shader_cache(&self) {
+        if self.shader_packs.is_loading() {
+            melon_base::warn!("Shader cache not cleared: a pack is loading");
+        } else if let Err(e) = melon_shaderpack::cache::clear(&shaderpack::cache_root()) {
+            melon_base::warn!("Shader cache not cleared: {e}");
+        } else {
+            melon_base::info!("Shader cache cleared");
         }
     }
 

@@ -148,9 +148,6 @@ impl InWorld {
     pub(super) fn debug_key(&mut self, key: &Key, ui: &WorldContext) -> Option<ScreenAction> {
         let feedback =
             |this: &mut Self, key: &'static str| this.debug_feedback(ui.lang, ui.font, key);
-        let on_off = |on: bool, on_key: &'static str, off_key: &'static str| {
-            if on { on_key } else { off_key }
-        };
         let mut action = ScreenAction::None;
         match key {
             Key::Named(NamedKey::F4) => {
@@ -168,113 +165,137 @@ impl InWorld {
                     melon_gui::screens::options::debug::debug_options_screen(self.debug.shared()),
                 );
             }
-            Key::Character(c) => match c.to_ascii_lowercase().as_str() {
-                "a" => {
-                    self.level.remesh_all();
-                    feedback(self, "debug.reload_chunks.message");
-                }
-                "b" => {
-                    let on = self
-                        .debug
-                        .entries_mut()
-                        .toggle_status(Entry::EntityHitboxes);
-                    let key = on_off(on, "debug.show_hitboxes.on", "debug.show_hitboxes.off");
-                    feedback(self, key);
-                }
-                "c" => {
-                    let feet = self.player.pos();
-                    action = ScreenAction::Clipboard(format!(
-                        "/execute in {} run tp @s {:.2} {:.2} {:.2} {:.2} {:.2}",
-                        self.level_info.dimension,
-                        feet.x,
-                        feet.y,
-                        feet.z,
-                        wrap_degrees(minecraft_yaw(self.player.yaw())),
-                        wrap_degrees(self.player.pitch()),
-                    ));
-                    feedback(self, "debug.copy_location.message");
-                }
-                "d" => self.chat.clear_messages(),
-                "g" => {
-                    let on = self.debug.entries_mut().toggle_status(Entry::ChunkBorders);
-                    let key = on_off(
-                        on,
-                        "debug.chunk_boundaries.on",
-                        "debug.chunk_boundaries.off",
-                    );
-                    feedback(self, key);
-                }
-                // `keyDebugFocusPause`.
-                "p" => {
-                    let on = !ui.config.toggles.on(Toggle::PauseOnLostFocus);
-                    action = ScreenAction::ChangeConfig(Box::new(move |config| {
-                        config.toggles.set(Toggle::PauseOnLostFocus, on);
-                    }));
-                    feedback(
-                        self,
-                        on_off(on, "debug.pause_focus.on", "debug.pause_focus.off"),
-                    );
-                }
-                // `keyDebugReloadResourcePacks`.
-                "t" => {
-                    feedback(self, "debug.reload_resourcepacks.message");
-                    action = ScreenAction::ReloadResources;
-                }
-                // `keyDebugDumpVersion`: `VersionCommand.dumpVersion`.
-                "v" => {
-                    feedback(self, "debug.version.header");
-                    for line in version_lines(ui.lang) {
-                        self.show_client_message(StyledText::plain(&line), ui.font);
-                    }
-                }
-                "h" => {
-                    let on = !item_slot::advanced_tooltips();
-                    item_slot::set_advanced_tooltips(on);
-                    feedback(
-                        self,
-                        on_off(
-                            on,
-                            "debug.advanced_tooltips.on",
-                            "debug.advanced_tooltips.off",
-                        ),
-                    );
-                }
-                "i" => {
-                    if let Some(hit) = self.hit_block() {
-                        let [x, y, z] = hit.pos;
-                        let state = self.level.block_state(x, y, z).unwrap_or(0);
-                        action = ScreenAction::Clipboard(
-                            super::super::debug::info::setblock_command(hit.pos, state),
-                        );
-                        feedback(self, "debug.inspect.client.block");
-                    } else if let Some(entity) =
-                        self.hit_entity().and_then(|hit| self.entities.get(hit.id))
-                    {
-                        let at = entity.tick_pos();
-                        action = ScreenAction::Clipboard(format!(
-                            "/summon minecraft:{} {:.2} {:.2} {:.2}",
-                            entity.ty.resource_name, at.x, at.y, at.z
-                        ));
-                        feedback(self, "debug.inspect.client.entity");
-                    }
-                }
-                "n" if self.overlay.is_none() => {
-                    if !self.can_switch_game_mode() {
-                        feedback(self, "debug.creative_spectator.error");
-                    } else if self.game_mode.current.is_spectator() {
-                        let back = self.game_mode.previous.unwrap_or(GameMode::Creative);
-                        self.joined.session.send_change_game_mode(back);
-                    } else {
-                        self.joined
-                            .session
-                            .send_change_game_mode(GameMode::Spectator);
-                    }
-                }
-                _ => return None,
-            },
+            Key::Character(c) => action = self.debug_letter(&c.to_ascii_lowercase(), ui)?,
             _ => return None,
         }
         self.save_debug_settings();
+        Some(action)
+    }
+
+    /// F3 + C: the command that puts the player where they are, looking where they look.
+    fn location_command(&self) -> ScreenAction {
+        let feet = self.player.pos();
+        ScreenAction::Clipboard(format!(
+            "/execute in {} run tp @s {:.2} {:.2} {:.2} {:.2} {:.2}",
+            self.level_info.dimension,
+            feet.x,
+            feet.y,
+            feet.z,
+            wrap_degrees(minecraft_yaw(self.player.yaw())),
+            wrap_degrees(self.player.pitch()),
+        ))
+    }
+
+    /// F3 + I: the command that makes what the crosshair is on again, and
+    /// the message saying so.
+    fn inspect_command(&self) -> Option<(String, &'static str)> {
+        if let Some(hit) = self.hit_block() {
+            let [x, y, z] = hit.pos;
+            let state = self.level.block_state(x, y, z).unwrap_or(0);
+            let command = super::super::debug::info::setblock_command(hit.pos, state);
+            return Some((command, "debug.inspect.client.block"));
+        }
+        let entity = self
+            .hit_entity()
+            .and_then(|hit| self.entities.get(hit.id))?;
+        let at = entity.tick_pos();
+        let command = format!(
+            "/summon minecraft:{} {:.2} {:.2} {:.2}",
+            entity.ty.resource_name, at.x, at.y, at.z
+        );
+        Some((command, "debug.inspect.client.entity"))
+    }
+
+    /// F3 with letter key `letter`; `None` for a letter without a combination.
+    fn debug_letter(&mut self, letter: &str, ui: &WorldContext) -> Option<ScreenAction> {
+        let feedback =
+            |this: &mut Self, key: &'static str| this.debug_feedback(ui.lang, ui.font, key);
+        let on_off = |on: bool, on_key: &'static str, off_key: &'static str| {
+            if on { on_key } else { off_key }
+        };
+        let mut action = ScreenAction::None;
+        match letter {
+            "a" => {
+                self.level.remesh_all();
+                feedback(self, "debug.reload_chunks.message");
+            }
+            "b" => {
+                let on = self
+                    .debug
+                    .entries_mut()
+                    .toggle_status(Entry::EntityHitboxes);
+                let key = on_off(on, "debug.show_hitboxes.on", "debug.show_hitboxes.off");
+                feedback(self, key);
+            }
+            "c" => {
+                action = self.location_command();
+                feedback(self, "debug.copy_location.message");
+            }
+            "d" => self.chat.clear_messages(),
+            "g" => {
+                let on = self.debug.entries_mut().toggle_status(Entry::ChunkBorders);
+                let key = on_off(
+                    on,
+                    "debug.chunk_boundaries.on",
+                    "debug.chunk_boundaries.off",
+                );
+                feedback(self, key);
+            }
+            // `keyDebugFocusPause`.
+            "p" => {
+                let on = !ui.config.toggles.on(Toggle::PauseOnLostFocus);
+                action = ScreenAction::ChangeConfig(Box::new(move |config| {
+                    config.toggles.set(Toggle::PauseOnLostFocus, on);
+                }));
+                feedback(
+                    self,
+                    on_off(on, "debug.pause_focus.on", "debug.pause_focus.off"),
+                );
+            }
+            // `keyDebugReloadResourcePacks`.
+            "t" => {
+                feedback(self, "debug.reload_resourcepacks.message");
+                action = ScreenAction::ReloadResources;
+            }
+            // `keyDebugDumpVersion`: `VersionCommand.dumpVersion`.
+            "v" => {
+                feedback(self, "debug.version.header");
+                for line in version_lines(ui.lang) {
+                    self.show_client_message(StyledText::plain(&line), ui.font);
+                }
+            }
+            "h" => {
+                let on = !item_slot::advanced_tooltips();
+                item_slot::set_advanced_tooltips(on);
+                feedback(
+                    self,
+                    on_off(
+                        on,
+                        "debug.advanced_tooltips.on",
+                        "debug.advanced_tooltips.off",
+                    ),
+                );
+            }
+            "i" => {
+                if let Some((command, message)) = self.inspect_command() {
+                    action = ScreenAction::Clipboard(command);
+                    feedback(self, message);
+                }
+            }
+            "n" if self.overlay.is_none() => {
+                if !self.can_switch_game_mode() {
+                    feedback(self, "debug.creative_spectator.error");
+                } else if self.game_mode.current.is_spectator() {
+                    let back = self.game_mode.previous.unwrap_or(GameMode::Creative);
+                    self.joined.session.send_change_game_mode(back);
+                } else {
+                    self.joined
+                        .session
+                        .send_change_game_mode(GameMode::Spectator);
+                }
+            }
+            _ => return None,
+        }
         Some(action)
     }
 

@@ -40,35 +40,14 @@ fn batch(angles: &[f32], k: usize, f: impl Fn(f32) -> f32) -> f32 {
 }
 
 fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
-    let mobs: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
-    let animated: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
-    let with_ids = || -> Vec<(ModelId, MobModel)> {
-        ModelId::ALL
-            .into_iter()
-            .map(|id| (id, MobModel::new(id)))
-            .collect()
-    };
-    let (cached_walking, cached_still) = (with_ids(), with_ids());
-    let (mut walking_cache, mut still_cache) = (PoseCache::default(), PoseCache::default());
-    let player = PlayerModel::new(PlayerModelType::Wide);
-    let walking = |k: usize| {
-        let a = angles[k];
-        let living = LivingRenderState {
-            body_rot: a * 40.0,
-            y_rot: a * 10.0,
-            x_rot: a * 5.0,
-            walk_position: a * 3.0 + 20.0,
-            walk_speed: 0.8,
-            age_in_ticks: k.nearest_as::<f32>(),
-            ..Default::default()
-        };
-        PoseInput {
-            living,
-            humanoid: HumanoidRenderState::from_living(&living),
-            flap: (a, 0.5),
-            ..Default::default()
-        }
-    };
+    let mut all = math_pipelines(angles);
+    all.extend(matrix_pipelines(angles));
+    all.extend(pose_pipelines(angles));
+    all
+}
+
+/// The circle functions alone, and a baseline without them.
+fn math_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
     vec![
         Pipeline {
             name: "baseline (no math)",
@@ -146,6 +125,12 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
                 })
             }),
         },
+    ]
+}
+
+/// Rotations and the camera's orientation, built from the circle functions.
+fn matrix_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
+    vec![
         Pipeline {
             name: "rotation rot_x * rot_y * rot_z",
             calls: 400_000,
@@ -180,12 +165,49 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
                 })
             }),
         },
+    ]
+}
+
+/// A walking pose's input, the `k`th call's.
+fn walking(angles: &[f32], k: usize) -> PoseInput {
+    let a = angles[k];
+    let living = LivingRenderState {
+        body_rot: a * 40.0,
+        y_rot: a * 10.0,
+        x_rot: a * 5.0,
+        walk_position: a * 3.0 + 20.0,
+        walk_speed: 0.8,
+        age_in_ticks: k.nearest_as::<f32>(),
+        ..Default::default()
+    };
+    PoseInput {
+        living,
+        humanoid: HumanoidRenderState::from_living(&living),
+        flap: (a, 0.5),
+        ..Default::default()
+    }
+}
+
+/// The poses of every mob model and of the player.
+fn pose_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
+    let mobs: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
+    let animated: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
+    let with_ids = || -> Vec<(ModelId, MobModel)> {
+        ModelId::ALL
+            .into_iter()
+            .map(|id| (id, MobModel::new(id)))
+            .collect()
+    };
+    let (cached_walking, cached_still) = (with_ids(), with_ids());
+    let (mut walking_cache, mut still_cache) = (PoseCache::default(), PoseCache::default());
+    let player = PlayerModel::new(PlayerModelType::Wide);
+    vec![
         Pipeline {
             name: "mob pose, every model",
             calls: 4_000,
             ops: 1,
             run: Box::new(move |k| {
-                let input = walking(k);
+                let input = walking(angles, k);
                 let root = living::root_transform(&input.living, Placement::default());
                 mobs.iter()
                     .map(|mob| {
@@ -201,7 +223,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             calls: 4_000,
             ops: 1,
             run: Box::new(move |k| {
-                let input = walking(k);
+                let input = walking(angles, k);
                 let root = living::root_transform(&input.living, Placement::default());
                 cached_walking
                     .iter()
@@ -225,7 +247,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             calls: 4_000,
             ops: 1,
             run: Box::new(move |_| {
-                let input = walking(0);
+                let input = walking(angles, 0);
                 let root = living::root_transform(&input.living, Placement::default());
                 cached_still
                     .iter()
@@ -249,7 +271,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             calls: 4_000,
             ops: 1,
             run: Box::new(move |k| {
-                let input = walking(k);
+                let input = walking(angles, k);
                 animated
                     .iter()
                     .map(|mob| mob.pose(&input)[mob.model.root()].pose.offset.y)
@@ -261,7 +283,7 @@ fn pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
             calls: 40_000,
             ops: 1,
             run: Box::new(move |k| {
-                let input = walking(k);
+                let input = walking(angles, k);
                 let state = AvatarRenderState {
                     humanoid: input.humanoid,
                     body_yaw: input.living.body_rot,

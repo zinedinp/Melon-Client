@@ -51,19 +51,26 @@ impl InWorld {
         config: &Config,
         aspect: f32,
     ) -> (Option<CloudDraw>, Vec<WeatherDraw>) {
+        let clouds = self.cloud_draw(renderer, assets, view, config);
+        let weather = self.weather_draws(renderer, assets, view, (config, aspect));
+        (clouds, weather)
+    }
+
+    /// The clouds' boxes, built again when what they show changed.
+    fn cloud_draw(
+        &mut self,
+        renderer: &mut Renderer,
+        assets: &WorldResources,
+        view: &FrameView,
+        config: &Config,
+    ) -> Option<CloudDraw> {
         let FrameView {
             camera,
             look,
-            lightmap: lightmap_params,
             partial,
             ..
         } = view;
         let partial = *partial;
-        // The weather's quads are relative to the camera: placed from its
-        // block, so the floats stay small however far out it is.
-        let camera_block = camera.position.floor();
-        let model = Mat4::from_translation((camera.position - camera_block).as_vec3());
-        let camera_origin = camera_block.as_ivec3();
         // A shader pack's `clouds=` over the player's setting.
         let status = match renderer.pack_clouds() {
             Some(Clouds::Off) => CloudStatus::Off,
@@ -93,7 +100,7 @@ impl InWorld {
             let block = at.floor();
             (block.as_ivec3(), (at - block).as_vec3())
         };
-        let clouds = self.sky.cloud_mesh.map(|mesh| CloudDraw {
+        self.sky.cloud_mesh.map(|mesh| CloudDraw {
             color: cloud_frame.color,
             draw: EntityDraw {
                 pack: melon_render::PackId::None,
@@ -109,8 +116,29 @@ impl InWorld {
                 overlay: 0.0,
                 glint: melon_render::Glint::None,
             },
-        });
+        })
+    }
 
+    /// The rain's and the snow's pieces around the camera.
+    fn weather_draws(
+        &mut self,
+        renderer: &mut Renderer,
+        assets: &WorldResources,
+        view: &FrameView,
+        (config, aspect): (&Config, f32),
+    ) -> Vec<WeatherDraw> {
+        let FrameView {
+            camera,
+            lightmap: lightmap_params,
+            partial,
+            ..
+        } = view;
+        let partial = *partial;
+        // The weather's quads are relative to the camera: placed from its
+        // block, so the floats stay small however far out it is.
+        let camera_block = camera.position.floor();
+        let model = Mat4::from_translation((camera.position - camera_block).as_vec3());
+        let camera_origin = camera_block.as_ivec3();
         let mut weather = Vec::new();
         let intensity = self.weather.rain;
         let radius = i32::from(config.weather_radius);
@@ -190,7 +218,7 @@ impl InWorld {
             replace_mesh(renderer, &mut self.sky.rain_mesh, &[]);
             replace_mesh(renderer, &mut self.sky.snow_mesh, &[]);
         }
-        (clouds, weather)
+        weather
     }
 }
 

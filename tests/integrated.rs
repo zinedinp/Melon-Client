@@ -148,6 +148,85 @@ fn joins_two_worlds_in_one_process() {
     }
 }
 
+/// The first of `events` that is `found`, polling `session` for up to 20
+/// seconds until one arrives.
+fn wait_for(
+    session: &mut melon_net::Session,
+    events: &mut Vec<melon_net::play::game::GameEvent>,
+    what: &str,
+    found: &dyn Fn(&melon_net::play::game::GameEvent) -> bool,
+) -> melon_net::play::game::GameEvent {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        if let Some(i) = events.iter().position(found) {
+            return events.remove(i);
+        }
+        assert!(std::time::Instant::now() < until, "no {what} arrived");
+        for event in session.poll() {
+            if let WorldEvent::Game(event) = event {
+                events.push(event);
+            }
+        }
+        assert!(session.ended().is_none(), "{:?}", session.ended());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// The command tree completes a literal and a registry argument, and the
+/// server suggests player names.
+fn check_completions(
+    session: &mut melon_net::Session,
+    events: &mut Vec<melon_net::play::game::GameEvent>,
+) {
+    use melon_net::play::chat::ChatEvent;
+    use melon_net::play::game::GameEvent;
+    let tree = wait_for(session, events, "the command tree", &|e| {
+        matches!(e, GameEvent::Commands(_))
+    });
+    let GameEvent::Commands(tree) = tree else {
+        unreachable!()
+    };
+    let gamem = tree.complete("gamem");
+    assert_eq!(
+        (gamem.start, gamem.literals),
+        (0, vec!["gamemode".to_owned()])
+    );
+
+    let source = melon_net::play::chat::command_suggestions::Source {
+        registries: &session.info.registries,
+        players: &[],
+        selectors: true,
+    };
+    let enchant = tree.complete("enchant @a eff");
+    let found: Vec<String> = enchant
+        .arguments
+        .iter()
+        .filter_map(|a| melon_net::play::chat::command_suggestions::suggest(a, "eff", &source))
+        .flatten()
+        .map(|s| s.text)
+        .collect();
+    assert_eq!(found, ["minecraft:efficiency"]);
+
+    session.send_command_suggestion(7, "/give Ch");
+    let suggestions = wait_for(
+        session,
+        events,
+        "suggestions",
+        &|e| matches!(e, GameEvent::Chat(ChatEvent::Suggestions(s)) if s.transaction == 7),
+    );
+    let GameEvent::Chat(ChatEvent::Suggestions(suggestions)) = suggestions else {
+        unreachable!()
+    };
+    println!("suggestions: {suggestions:?}");
+    assert_ne!(
+        suggestions.matches,
+        [] as [(
+            std::string::String,
+            std::option::Option<melon_protocol::component::Component>
+        ); 0]
+    );
+}
+
 /// Game modes and chat against the integrated server: the owner gets
 #[test]
 #[ignore = "starts an integrated server"]
@@ -175,25 +254,6 @@ fn game_mode_switching_and_chat_round_trip() {
         .collect();
     let session = &mut world.session;
     let entity_id = session.info.entity_id;
-    let wait_for = |session: &mut melon_net::Session,
-                    events: &mut Vec<GameEvent>,
-                    what: &str,
-                    found: &dyn Fn(&GameEvent) -> bool| {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        loop {
-            if let Some(i) = events.iter().position(found) {
-                return events.remove(i);
-            }
-            assert!(std::time::Instant::now() < until, "no {what} arrived");
-            for event in session.poll() {
-                if let WorldEvent::Game(event) = event {
-                    events.push(event);
-                }
-            }
-            assert!(session.ended().is_none(), "{:?}", session.ended());
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    };
 
     let level = wait_for(
         session,
@@ -241,51 +301,7 @@ fn game_mode_switching_and_chat_round_trip() {
         assert_eq!(decoration.parameters, vec!["content".to_owned()]);
     }
 
-    let tree = wait_for(session, &mut events, "the command tree", &|e| {
-        matches!(e, GameEvent::Commands(_))
-    });
-    let GameEvent::Commands(tree) = tree else {
-        unreachable!()
-    };
-    let gamem = tree.complete("gamem");
-    assert_eq!(
-        (gamem.start, gamem.literals),
-        (0, vec!["gamemode".to_owned()])
-    );
-
-    let source = melon_net::play::chat::command_suggestions::Source {
-        registries: &session.info.registries,
-        players: &[],
-        selectors: true,
-    };
-    let enchant = tree.complete("enchant @a eff");
-    let found: Vec<String> = enchant
-        .arguments
-        .iter()
-        .filter_map(|a| melon_net::play::chat::command_suggestions::suggest(a, "eff", &source))
-        .flatten()
-        .map(|s| s.text)
-        .collect();
-    assert_eq!(found, ["minecraft:efficiency"]);
-
-    session.send_command_suggestion(7, "/give Ch");
-    let suggestions = wait_for(
-        session,
-        &mut events,
-        "suggestions",
-        &|e| matches!(e, GameEvent::Chat(ChatEvent::Suggestions(s)) if s.transaction == 7),
-    );
-    let GameEvent::Chat(ChatEvent::Suggestions(suggestions)) = suggestions else {
-        unreachable!()
-    };
-    println!("suggestions: {suggestions:?}");
-    assert_ne!(
-        suggestions.matches,
-        [] as [(
-            std::string::String,
-            std::option::Option<melon_protocol::component::Component>
-        ); 0]
-    );
+    check_completions(session, &mut events);
 
     session.send_command("gamemode survival");
     wait_for(session, &mut events, "survival again", &|e| {
@@ -356,29 +372,19 @@ fn cave_culling_hides_terrain_from_underground() {
     );
 }
 
-/// Walks around a freshly generated world with the real physics: the
-#[test]
-#[ignore = "generates terrain and writes worlds to disk"]
-fn the_player_stands_and_walks_on_generated_terrain() {
+/// Lets `player` fall onto the terrain and stand there for 100 ticks,
+/// following the server's teleports; where it stands, near the spawn's `y`.
+fn land(
+    session: &mut Session,
+    level: &mut melon_world::level::Level,
+    player: &mut melon_world::player::PlayerState,
+    y: f64,
+) -> glam::DVec3 {
     use glam::DVec3;
-    use melon_world::player::{MoveInput, PlayerState};
+    use melon_world::player::MoveInput;
 
-    let settings = WorldSettings {
-        seed: "4831".to_owned(),
-        ..WorldSettings::default()
-    };
-    let mut world = TestWorld::open("physics", settings, 2, "Walker");
-    let mut level = melon_world::level::Level::default();
-    for event in std::mem::take(&mut world.joined) {
-        if let WorldEvent::ChunkLoaded(chunk) = event {
-            level.insert(chunk);
-        }
-    }
-    let (x, y, z) = world.spawn.pos;
-    let session = &mut world.session;
-    let mut player = PlayerState::new(DVec3::new(x, y, z));
-
-    let mut pump = |level: &mut melon_world::level::Level, player: &mut PlayerState| {
+    let mut pump = |level: &mut melon_world::level::Level,
+                    player: &mut melon_world::player::PlayerState| {
         for event in session.poll() {
             match event {
                 WorldEvent::ChunkLoaded(chunk) => level.insert(chunk),
@@ -401,10 +407,10 @@ fn the_player_stands_and_walks_on_generated_terrain() {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut settled_ticks = 0;
     while settled_ticks < 100 && std::time::Instant::now() < until {
-        pump(&mut level, &mut player);
+        pump(level, player);
         player.tick(
             MoveInput::default(),
-            &level,
+            level,
             20,
             melon_world::player::SPRINT_WINDOW_DEFAULT,
         );
@@ -423,6 +429,32 @@ fn the_player_stands_and_walks_on_generated_terrain() {
         (rest.y - y).abs() < 3.0,
         "landed at {rest:?}, far from the spawn at y {y}"
     );
+    rest
+}
+
+/// Walks around a freshly generated world with the real physics: the
+#[test]
+#[ignore = "generates terrain and writes worlds to disk"]
+fn the_player_stands_and_walks_on_generated_terrain() {
+    use glam::DVec3;
+    use melon_world::player::{MoveInput, PlayerState};
+
+    let settings = WorldSettings {
+        seed: "4831".to_owned(),
+        ..WorldSettings::default()
+    };
+    let mut world = TestWorld::open("physics", settings, 2, "Walker");
+    let mut level = melon_world::level::Level::default();
+    for event in std::mem::take(&mut world.joined) {
+        if let WorldEvent::ChunkLoaded(chunk) = event {
+            level.insert(chunk);
+        }
+    }
+    let (x, y, z) = world.spawn.pos;
+    let session = &mut world.session;
+    let mut player = PlayerState::new(DVec3::new(x, y, z));
+
+    let rest = land(session, &mut level, &mut player, y);
 
     // The server's move checks must not mistake walking for cheating.
     let mut snapped_back = 0;
@@ -541,10 +573,11 @@ fn a_custom_movement_state_bends_the_move_checks() {
     );
 }
 
-/// Writes the command tree an operator gets, in the shape of vanilla's
-#[test]
-#[ignore = "starts an integrated server; set MELON_COMMANDS_DUMP"]
-fn dump_command_tree() {
+/// The JSON of a command tree, in the shape of vanilla's `commands.json` report.
+mod command_dump {
+    use melon_net::play::chat::commands::{CommandTree, NodeKind};
+    use serde_json::{Map, Value, json};
+
     const PARSERS: &[&str] = &[
         "brigadier:bool",
         "brigadier:float",
@@ -609,7 +642,7 @@ fn dump_command_tree() {
         "swing_animation",
         "uuid",
     ];
-    fn paths(tree: &CommandTree) -> Vec<Option<Vec<String>>> {
+    pub(super) fn paths(tree: &CommandTree) -> Vec<Option<Vec<String>>> {
         let mut out = vec![None; tree.nodes.len()];
         out[tree.root] = Some(Vec::new());
         let mut queue = std::collections::VecDeque::from([tree.root]);
@@ -629,7 +662,12 @@ fn dump_command_tree() {
         }
         out
     }
-    fn node(tree: &CommandTree, paths: &[Option<Vec<String>>], n: usize, depth: usize) -> Value {
+    pub(super) fn node(
+        tree: &CommandTree,
+        paths: &[Option<Vec<String>>],
+        n: usize,
+        depth: usize,
+    ) -> Value {
         let node = &tree.nodes[n];
         let mut out = Map::new();
         match &node.kind {
@@ -691,9 +729,13 @@ fn dump_command_tree() {
     ) -> Value {
         node(tree, paths, n, depth + 1)
     }
-    use melon_net::play::chat::commands::{CommandTree, NodeKind};
+}
+
+/// Writes the command tree an operator gets, in the shape of vanilla's
+#[test]
+#[ignore = "starts an integrated server; set MELON_COMMANDS_DUMP"]
+fn dump_command_tree() {
     use melon_net::play::game::GameEvent;
-    use serde_json::{Map, Value, json};
 
     let Ok(path) = std::env::var("MELON_COMMANDS_DUMP") else {
         return;
@@ -723,10 +765,61 @@ fn dump_command_tree() {
     }
     let tree = tree.expect("a command tree");
 
-    let paths = paths(&tree);
-    let dump = node(&tree, &paths, tree.root, 0);
+    let paths = command_dump::paths(&tree);
+    let dump = command_dump::node(&tree, &paths, tree.root, 0);
     std::fs::write(&path, serde_json::to_string_pretty(&dump).unwrap()).unwrap();
     println!("wrote {path}");
+}
+
+/// What kind of event `event` is, for the log.
+fn event_kind(event: &WorldEvent) -> &'static str {
+    match event {
+        WorldEvent::ChunkLoaded(_) => "chunk",
+        WorldEvent::ChunkUnloaded(..) => "unload",
+        WorldEvent::LightUpdated { .. } => "light",
+        WorldEvent::BiomesChanged(_) => "biomes",
+        WorldEvent::Teleport(_) => "teleport",
+        WorldEvent::Ping(_) => "ping",
+        WorldEvent::PostEffects(_) => "post effects",
+        WorldEvent::Movement(_) => "movement",
+        WorldEvent::ServerChannels(_) => "channels",
+        WorldEvent::Game(_) => "game",
+        WorldEvent::Reconfiguring => "reconfiguring",
+        WorldEvent::Rejoined(..) => "rejoined",
+    }
+}
+
+/// A nether chunk, checked to be decoded by the nether's height, into `level`.
+fn insert_nether_chunk(level: &mut melon_world::level::Level, chunk: melon_world::chunk::Chunk) {
+    use melon_world::dimension::Height;
+    assert_eq!(
+        chunk.height,
+        Height::NETHER,
+        "decoded by the nether's height"
+    );
+    assert_eq!(chunk.sections.len(), 16);
+    assert_eq!(chunk.biomes.sections.len(), 16);
+    level.insert(chunk);
+    assert_eq!(level.light_at(0, 100, 0).1, 0, "no sky light in the nether");
+}
+
+/// The biome at the nether's origin is one of the nether's.
+fn assert_nether_biome(level: &melon_world::level::Level, session: &Session) {
+    let biome = level.biome_at(0, 100, 0).expect("the chunk at the origin");
+    let name = session.info.biomes.name(biome).unwrap_or("?").to_owned();
+    println!("biome at the nether origin: {name}");
+    assert!(
+        [
+            "nether_wastes",
+            "soul_sand_valley",
+            "crimson_forest",
+            "warped_forest",
+            "basalt_deltas"
+        ]
+        .iter()
+        .any(|n| name.ends_with(n)),
+        "{name}"
+    );
 }
 
 /// Another dimension on a real server: a command sends the player to the
@@ -798,15 +891,7 @@ fn the_nether_comes_with_its_own_height() {
                     in_nether = true;
                 }
                 WorldEvent::ChunkLoaded(chunk) if in_nether => {
-                    assert_eq!(
-                        chunk.height,
-                        Height::NETHER,
-                        "decoded by the nether's height"
-                    );
-                    assert_eq!(chunk.sections.len(), 16);
-                    assert_eq!(chunk.biomes.sections.len(), 16);
-                    level.insert(chunk);
-                    assert_eq!(level.light_at(0, 100, 0).1, 0, "no sky light in the nether");
+                    insert_nether_chunk(&mut level, chunk);
                     nether_chunks += 1;
                     println!(
                         "  nether chunk {nether_chunks} after {:.1}s",
@@ -819,20 +904,7 @@ fn the_nether_comes_with_its_own_height() {
                     teleported = true;
                 }
                 other if in_nether => {
-                    let kind = match &other {
-                        WorldEvent::ChunkLoaded(_) => "chunk",
-                        WorldEvent::ChunkUnloaded(..) => "unload",
-                        WorldEvent::LightUpdated { .. } => "light",
-                        WorldEvent::BiomesChanged(_) => "biomes",
-                        WorldEvent::Teleport(_) => "teleport",
-                        WorldEvent::Ping(_) => "ping",
-                        WorldEvent::PostEffects(_) => "post effects",
-                        WorldEvent::Movement(_) => "movement",
-                        WorldEvent::ServerChannels(_) => "channels",
-                        WorldEvent::Game(_) => "game",
-                        WorldEvent::Reconfiguring => "reconfiguring",
-                        WorldEvent::Rejoined(..) => "rejoined",
-                    };
+                    let kind = event_kind(&other);
                     println!("  {kind} after {:.1}s", started.elapsed().as_secs_f32());
                 }
                 _ => {}
@@ -857,21 +929,7 @@ fn the_nether_comes_with_its_own_height() {
     assert_eq!(level.world_height(), Height::NETHER);
     assert!(!level.has_skylight());
     assert!(level.chunk_count() >= 9);
-    let biome = level.biome_at(0, 100, 0).expect("the chunk at the origin");
-    let name = session.info.biomes.name(biome).unwrap_or("?").to_owned();
-    println!("biome at the nether origin: {name}");
-    assert!(
-        [
-            "nether_wastes",
-            "soul_sand_valley",
-            "crimson_forest",
-            "warped_forest",
-            "basalt_deltas"
-        ]
-        .iter()
-        .any(|n| name.ends_with(n)),
-        "{name}"
-    );
+    assert_nether_biome(&level, session);
 }
 
 /// Summoned mobs reach the client: each starter kind is tracked with its

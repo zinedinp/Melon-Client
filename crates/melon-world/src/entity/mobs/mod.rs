@@ -587,6 +587,13 @@ impl ModelId {
             Self::TropicalSmallPattern => 68,
             Self::TropicalLarge => 69,
             Self::TropicalLargePattern => 70,
+            _ => self.index_tail(),
+        }
+    }
+
+    /// [`Self::index`] from the dolphin on.
+    const fn index_tail(self) -> usize {
+        match self {
             Self::Dolphin => 71,
             Self::DolphinBaby => 72,
             Self::Turtle => 73,
@@ -683,6 +690,7 @@ impl ModelId {
             Self::WardenBioluminescent => 188,
             Self::WardenPulsatingSpots => 189,
             Self::Parched => 190,
+            _ => panic!("the first half has it"),
         }
     }
 
@@ -808,6 +816,13 @@ impl ModelId {
             Self::ArmadilloBaby => armadillo::baby(),
             Self::PolarBear => polar_bear::adult(),
             Self::PolarBearBaby => polar_bear::baby(),
+            _ => self.layer_tail(),
+        }
+    }
+
+    /// [`Self::layer`] from the bogged on.
+    fn layer_tail(self) -> LayerDefinition {
+        match self {
             Self::Bogged => skeleton::bogged(),
             Self::BoggedClothes => skeleton::bogged_clothes(),
             Self::SlimeInner => slime::inner(),
@@ -896,6 +911,7 @@ impl ModelId {
             Self::WardenHeart => warden::heart(),
             Self::WardenBioluminescent => warden::bioluminescent(),
             Self::WardenPulsatingSpots => warden::pulsating_spots(),
+            _ => unreachable!("the first half has it"),
         }
     }
 }
@@ -1056,6 +1072,14 @@ impl Rig {
             M::HappyGhastHarness | M::HappyGhastBabyHarness => {
                 Self::HappyGhastHarness(ghast::HarnessParts::find(model))
             }
+            _ => Self::of_tail(id, model),
+        }
+    }
+
+    /// [`Self::of`] from the bee on.
+    fn of_tail(id: ModelId, model: &Model) -> Self {
+        use ModelId as M;
+        match id {
             M::Bee => Self::Bee(bee::BeeParts::find(model)),
             M::BeeBaby => Self::Bee(bee::BeeParts::find(model)),
             M::Goat | M::GoatBaby => Self::Goat(goat::GoatParts::find(model)),
@@ -1144,6 +1168,7 @@ impl Rig {
             | M::StrayClothes
             | M::Armor(..)
             | M::BabyArmor(..) => Self::Humanoid(HumanoidParts::find(model)),
+            _ => unreachable!("the first half has it"),
         }
     }
 }
@@ -1297,51 +1322,60 @@ impl MobModel {
     #[must_use]
     pub fn pose(&self, input: &PoseInput) -> ModelPose {
         let mut pose = self.model.initial_pose();
+        self.setup_rig(&mut pose, input);
+        self.animations
+            .apply(&mut pose, &input.anim, input.living.age_in_ticks);
+        pose
+    }
+
+    /// The rig's `setupAnim`, before the keyframe animations.
+    #[inline]
+    fn setup_rig(&self, pose: &mut ModelPose, input: &PoseInput) {
         match &self.rig {
-            Rig::Boat(parts) => vehicle::setup_anim(parts, &mut pose, input.rowing),
-            Rig::Quadruped(parts) => quadruped::setup_anim(parts, &mut pose, &input.living),
-            Rig::Chicken(parts) => chicken::setup_anim(parts, &mut pose, &input.living, input.flap),
-            Rig::Creeper(parts) => creeper::setup_anim(parts, &mut pose, &input.living),
-            Rig::Spider(parts) => spider::setup_anim(parts, &mut pose, &input.living),
-            Rig::Segmented(parts) => segmented::setup_anim(parts, &mut pose, &input.living),
+            Rig::Boat(parts) => vehicle::setup_anim(parts, pose, input.rowing),
+            Rig::Quadruped(parts) => quadruped::setup_anim(parts, pose, &input.living),
+            Rig::Chicken(parts) => chicken::setup_anim(parts, pose, &input.living, input.flap),
+            Rig::Creeper(parts) => creeper::setup_anim(parts, pose, &input.living),
+            Rig::Spider(parts) => spider::setup_anim(parts, pose, &input.living),
+            Rig::Segmented(parts) => segmented::setup_anim(parts, pose, &input.living),
             Rig::Rabbit(parts) => {
-                rabbit::setup_anim(parts, &mut pose, &input.living, &input.anim[rabbit::IDLE]);
+                rabbit::setup_anim(parts, pose, &input.living, &input.anim[rabbit::IDLE]);
             }
-            Rig::Bat(parts) => bat::setup_anim(parts, &mut pose, &input.living, input.bat_resting),
+            Rig::Bat(parts) => bat::setup_anim(parts, pose, &input.living, input.bat_resting),
             Rig::Enderman(parts) => {
-                humanoid::setup_anim(parts, &mut pose, &input.humanoid);
-                enderman::setup_anim(parts, &mut pose, input.enderman);
+                humanoid::setup_anim(parts, pose, &input.humanoid);
+                enderman::setup_anim(parts, pose, input.enderman);
             }
-            Rig::Golem(parts) => golem::setup_anim(parts, &mut pose, &input.living, input.golem),
-            Rig::Blaze(parts) => blaze::setup_anim(parts, &mut pose, &input.living),
-            Rig::SnowGolem(parts) => snow_golem::setup_anim(parts, &mut pose, &input.living),
-            Rig::Ghast(parts) => ghast::setup_anim(parts, &mut pose, &input.living),
+            Rig::Golem(parts) => golem::setup_anim(parts, pose, &input.living, input.golem),
+            Rig::Blaze(parts) => blaze::setup_anim(parts, pose, &input.living),
+            Rig::SnowGolem(parts) => snow_golem::setup_anim(parts, pose, &input.living),
+            Rig::Ghast(parts) => ghast::setup_anim(parts, pose, &input.living),
             Rig::HappyGhast(parts) => {
-                ghast::happy_setup_anim(parts, &mut pose, &input.living, input.happy_ghast);
+                ghast::happy_setup_anim(parts, pose, &input.living, input.happy_ghast);
             }
-            Rig::Squid(parts) => squid::setup_anim(parts, &mut pose, input.squid_angle),
+            Rig::Squid(parts) => squid::setup_anim(parts, pose, input.squid_angle),
             Rig::Fish(rig) => {
-                fish::setup_anim(rig, &mut pose, input.living.age_in_ticks, input.in_water);
+                fish::setup_anim(rig, pose, input.living.age_in_ticks, input.in_water);
             }
             Rig::Dolphin(parts) => {
-                dolphin::setup_anim(parts, &mut pose, &input.living, input.moving);
+                dolphin::setup_anim(parts, pose, &input.living, input.moving);
             }
-            Rig::Turtle(parts) => turtle::setup_anim(parts, &mut pose, &input.living, input.turtle),
+            Rig::Turtle(parts) => turtle::setup_anim(parts, pose, &input.living, input.turtle),
             Rig::Guardian(parts) => {
-                guardian::setup_anim(parts, &mut pose, &input.living, input.guardian);
+                guardian::setup_anim(parts, pose, &input.living, input.guardian);
             }
             Rig::Nautilus(parts) => {
                 if let Some((swim, _)) = &self.walk {
-                    nautilus::setup_anim(parts, swim, &mut pose, &input.living);
+                    nautilus::setup_anim(parts, swim, pose, &input.living);
                 }
             }
             Rig::Axolotl(parts) => {
-                axolotl::setup_anim(parts, &mut pose, &input.living, input.axolotl);
+                axolotl::setup_anim(parts, pose, &input.living, input.axolotl);
             }
             Rig::Fox(parts) => {
                 fox::setup_anim(
                     parts,
-                    &mut pose,
+                    pose,
                     &input.living,
                     input.fox,
                     self.walk.as_ref().map(|(a, _)| a),
@@ -1351,7 +1385,7 @@ impl MobModel {
                 if let (Some((walk, _)), Some(swim)) = (&self.walk, &self.extra_walk) {
                     frog::setup_anim(
                         parts,
-                        &mut pose,
+                        pose,
                         &input.living,
                         input.in_water,
                         input.frog_croak,
@@ -1362,56 +1396,53 @@ impl MobModel {
             }
             Rig::Camel(parts) => {
                 if let Some((walk, _)) = &self.walk {
-                    camel::setup_anim(parts, walk, &mut pose, &input.living, input.camel_jump);
+                    camel::setup_anim(parts, walk, pose, &input.living, input.camel_jump);
                 }
             }
             Rig::Armadillo(parts) => {
                 if let Some((walk, _)) = &self.walk {
-                    armadillo::setup_anim(
-                        parts,
-                        walk,
-                        &mut pose,
-                        &input.living,
-                        input.armadillo_hiding,
-                    );
+                    armadillo::setup_anim(parts, walk, pose, &input.living, input.armadillo_hiding);
                 }
             }
             Rig::PolarBear(parts) => {
-                polar_bear::setup_anim(parts, &mut pose, &input.living, input.polar_stand);
+                polar_bear::setup_anim(parts, pose, &input.living, input.polar_stand);
             }
-            Rig::Bee(parts) => bee::setup_anim(parts, &mut pose, &input.living, input.bee),
-            Rig::Goat(parts) => goat::setup_anim(parts, &mut pose, &input.living, input.goat),
+            Rig::Bee(parts) => bee::setup_anim(parts, pose, &input.living, input.bee),
+            Rig::Goat(parts) => goat::setup_anim(parts, pose, &input.living, input.goat),
             Rig::Llama(parts) => {
-                llama::setup_anim(parts, &mut pose, &input.living, input.llama_chest);
+                llama::setup_anim(parts, pose, &input.living, input.llama_chest);
             }
-            Rig::Panda(parts) => panda::setup_anim(parts, &mut pose, &input.living, input.panda),
-            Rig::Parrot(parts) => parrot::setup_anim(
-                parts,
-                &mut pose,
-                &input.living,
-                input.parrot,
-                input.parrot_flap,
-            ),
-            Rig::Hoglin(parts) => hoglin::setup_anim(parts, &mut pose, &input.living, input.hoglin),
-            Rig::Phantom(parts) => phantom::setup_anim(parts, &mut pose, input.phantom_flap),
-            Rig::Vex(parts) => vex::setup_anim(parts, &mut pose, &input.living, input.vex),
-            Rig::Allay(parts) => allay::setup_anim(parts, &mut pose, &input.living, input.allay),
+            Rig::Panda(parts) => panda::setup_anim(parts, pose, &input.living, input.panda),
+            Rig::Parrot(parts) => {
+                parrot::setup_anim(parts, pose, &input.living, input.parrot, input.parrot_flap)
+            }
+            Rig::Hoglin(parts) => hoglin::setup_anim(parts, pose, &input.living, input.hoglin),
+            Rig::Phantom(parts) => phantom::setup_anim(parts, pose, input.phantom_flap),
+            Rig::Vex(parts) => vex::setup_anim(parts, pose, &input.living, input.vex),
+            Rig::Allay(parts) => allay::setup_anim(parts, pose, &input.living, input.allay),
+            _ => self.setup_rig_tail(pose, input),
+        }
+    }
+
+    /// [`Self::setup_rig`] from the strider on.
+    fn setup_rig_tail(&self, pose: &mut ModelPose, input: &PoseInput) {
+        match &self.rig {
             Rig::Strider(parts) => {
-                strider::setup_anim(parts, &mut pose, &input.living, input.strider);
+                strider::setup_anim(parts, pose, &input.living, input.strider);
             }
             Rig::Ravager(parts) => {
-                ravager::setup_anim(parts, &mut pose, &input.living, input.ravager);
+                ravager::setup_anim(parts, pose, &input.living, input.ravager);
             }
-            Rig::Wither(parts) => wither::setup_anim(parts, &mut pose, &input.living, input.wither),
-            Rig::Dragon(parts) => dragon::setup_anim(parts, &mut pose, input.dragon),
+            Rig::Wither(parts) => wither::setup_anim(parts, pose, &input.living, input.wither),
+            Rig::Dragon(parts) => dragon::setup_anim(parts, pose, input.dragon),
             Rig::Shulker(parts) => {
-                shulker::setup_anim(parts, &mut pose, &input.living, input.shulker);
+                shulker::setup_anim(parts, pose, &input.living, input.shulker);
             }
             Rig::Sniffer(parts) => {
                 if let (Some((walk, _)), Some(search)) = (&self.walk, &self.extra_walk) {
                     sniffer::setup_anim(
                         parts,
-                        &mut pose,
+                        pose,
                         &input.living,
                         input.sniffer_searching,
                         walk,
@@ -1421,17 +1452,11 @@ impl MobModel {
                 }
             }
             Rig::Warden(parts) => {
-                warden::setup_anim(parts, &mut pose, &input.living, input.warden_tendril);
+                warden::setup_anim(parts, pose, &input.living, input.warden_tendril);
             }
             Rig::Creaking(parts) => {
                 if let Some((walk, _)) = &self.walk {
-                    creaking::setup_anim(
-                        parts,
-                        walk,
-                        &mut pose,
-                        &input.living,
-                        input.creaking_move,
-                    );
+                    creaking::setup_anim(parts, walk, pose, &input.living, input.creaking_move);
                 }
             }
             Rig::CopperGolem(parts) => {
@@ -1440,29 +1465,29 @@ impl MobModel {
                         parts,
                         walk,
                         walk_item,
-                        &mut pose,
+                        pose,
                         &input.living,
                         input.copper_holding,
                     );
                 }
             }
             Rig::Bogged(parts) => {
-                humanoid::setup_anim(&parts.humanoid, &mut pose, &input.humanoid);
+                humanoid::setup_anim(&parts.humanoid, pose, &input.humanoid);
                 if input.skeleton_melee {
                     let swing = input.humanoid.swing.map_or(0.0, |s| s.animation);
-                    skeleton::melee(&parts.humanoid, &mut pose, swing, input.living.age_in_ticks);
+                    skeleton::melee(&parts.humanoid, pose, swing, input.living.age_in_ticks);
                 }
-                parts.hide_mushrooms(&mut pose, input.sheared);
+                parts.hide_mushrooms(pose, input.sheared);
             }
             Rig::HappyGhastHarness(parts) => {
-                ghast::harness_setup_anim(parts, &mut pose, input.happy_ghast);
+                ghast::harness_setup_anim(parts, pose, input.happy_ghast);
             }
             Rig::Static => {
                 if let Some((walk, axolotl::WALK)) = &self.walk
                     && input.anim[axolotl::WALK].is_started()
                 {
                     walk.apply_walk(
-                        &mut pose,
+                        pose,
                         input.living.walk_position,
                         input.living.walk_speed,
                         15.0,
@@ -1470,35 +1495,33 @@ impl MobModel {
                     );
                 }
             }
-            Rig::MagmaCube(parts) => slime::setup_anim(parts, &mut pose, input.squish),
+            Rig::MagmaCube(parts) => slime::setup_anim(parts, pose, input.squish),
             Rig::Villager(parts) => {
-                villager::setup_anim(parts, &mut pose, &input.living, input.villager);
+                villager::setup_anim(parts, pose, &input.living, input.villager);
             }
             Rig::Illager(parts) => {
-                illager::setup_anim(parts, &mut pose, &input.living, input.illager);
+                illager::setup_anim(parts, pose, &input.living, input.illager);
             }
-            Rig::Wolf(parts) => wolf::setup_anim(parts, &mut pose, &input.living, input.wolf),
-            Rig::Equine(parts) => horse::setup_anim(parts, &mut pose, &input.living, input.equine),
-            Rig::Feline(parts) => feline::setup_anim(parts, &mut pose, &input.living, input.feline),
+            Rig::Wolf(parts) => wolf::setup_anim(parts, pose, &input.living, input.wolf),
+            Rig::Equine(parts) => horse::setup_anim(parts, pose, &input.living, input.equine),
+            Rig::Feline(parts) => feline::setup_anim(parts, pose, &input.living, input.feline),
             Rig::Piglin(parts) => {
-                humanoid::setup_anim(&parts.humanoid, &mut pose, &input.humanoid);
-                piglin::setup_anim(parts, &mut pose, &input.living, input.piglin);
+                humanoid::setup_anim(&parts.humanoid, pose, &input.humanoid);
+                piglin::setup_anim(parts, pose, &input.living, input.piglin);
             }
-            Rig::ArmorStand(parts) => armor_stand::setup_anim(parts, &mut pose, &input.armor_stand),
+            Rig::ArmorStand(parts) => armor_stand::setup_anim(parts, pose, &input.armor_stand),
             Rig::Thing(parts) => {
-                projectile::setup_anim(&self.model, *parts, &mut pose, input.thing);
+                projectile::setup_anim(&self.model, *parts, pose, input.thing);
             }
             Rig::Humanoid(parts) => {
-                humanoid::setup_anim(parts, &mut pose, &input.humanoid);
+                humanoid::setup_anim(parts, pose, &input.humanoid);
                 if input.skeleton_melee {
                     let swing = input.humanoid.swing.map_or(0.0, |s| s.animation);
-                    skeleton::melee(parts, &mut pose, swing, input.living.age_in_ticks);
+                    skeleton::melee(parts, pose, swing, input.living.age_in_ticks);
                 }
             }
+            _ => unreachable!("the first half has it"),
         }
-        self.animations
-            .apply(&mut pose, &input.anim, input.living.age_in_ticks);
-        pose
     }
 
     /// The humanoid parts, for armor and items in hand.

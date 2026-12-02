@@ -240,135 +240,8 @@ impl InWorld {
         }
         let mut layers = Vec::new();
         for entity in self.entities.iter() {
-            if entity.kind.is_avatar() {
-                match entity.mannequin.as_deref() {
-                    Some(mannequin) => {
-                        if let Some(profile) = &mannequin.profile.profile {
-                            assets.players.request_head(profile);
-                        }
-                    }
-                    None => assets
-                        .players
-                        .request(entity.uuid, self.profile_textures(entity.uuid)),
-                }
-                layers.clear();
-                mobs::equipment_layers(entity, &mut layers);
-                for layer in &layers {
-                    assets.mobs.prepare_texture(renderer, &layer.texture);
-                }
-            } else {
-                layers.clear();
-                if !entity.kind.is_block() {
-                    mobs::layers(entity, 0.0, &|id| assets.mobs.hat(id), &mut layers);
-                }
-                for layer in &layers {
-                    assets.mobs.prepare_texture(renderer, &layer.texture);
-                }
-            }
-            let fishing = entity.kind == EntityKind::Player && self.entities.is_fishing(entity.id);
-            for hand in Hand::ALL {
-                let stack = entity.equipment.hand(hand);
-                assets.prepare_held(renderer, stack, false);
-                if entity.appearance.using_hand() == Some(hand) {
-                    assets.prepare_held(renderer, stack, true);
-                }
-                let held = remote_held_use(entity, hand, false, fishing);
-                if held == HeldUse::Cast {
-                    assets.prepare_held(renderer, stack, held);
-                }
-            }
-            if entity.kind == EntityKind::Item {
-                assets.prepare_held(renderer, &entity.item, false);
-            }
-            if let Some(stack) = entity_sprites::shown_item(entity) {
-                assets.prepare_held(renderer, &*stack, false);
-            }
-            match entity.kind {
-                EntityKind::ExperienceOrb => {
-                    assets
-                        .mobs
-                        .prepare_texture(renderer, entity_sprites::ORB_TEXTURE);
-                }
-                EntityKind::DragonFireball => {
-                    assets
-                        .mobs
-                        .prepare_texture(renderer, entity_sprites::DRAGON_FIREBALL_TEXTURE);
-                }
-                EntityKind::EndCrystal | EntityKind::EnderDragon => {
-                    assets
-                        .mobs
-                        .prepare_texture(renderer, melon_world::entity::crystal_beam::TEXTURE);
-                }
-                EntityKind::Minecart => {
-                    if let Some((state, _)) = minecart_block(entity) {
-                        let models = assets.models.clone();
-                        let at = block_at(entity);
-                        assets.blocks.prepare(renderer, &models, state, |kind| {
-                            self.level.tint_at(kind, at)
-                        });
-                    }
-                }
-                EntityKind::Painting => {
-                    use melon_world::entity::painting;
-                    if let Some(variant) = painting::variant(entity.appearance.thing.variant) {
-                        assets
-                            .mobs
-                            .prepare_texture(renderer, &painting::front_texture(variant));
-                        assets
-                            .mobs
-                            .prepare_texture(renderer, painting::BACK_TEXTURE);
-                    }
-                }
-                EntityKind::SulfurCube => {
-                    if let Some(state) = mobs::sulfur_cube::swallowed_block(entity) {
-                        let models = assets.models.clone();
-                        let at = block_at(entity);
-                        assets.blocks.prepare(renderer, &models, state, |kind| {
-                            self.level.tint_at(kind, at)
-                        });
-                    }
-                }
-                _ => {}
-            }
-            if entity.kind.is_item_frame() {
-                for model in FRAME_MODELS {
-                    assets.held.prepare_block(renderer, model);
-                }
-                assets.prepare_held(renderer, &entity.item, false);
-            }
-            if let Some(display) = entity.display.as_deref() {
-                match entity.kind {
-                    EntityKind::ItemDisplay => assets.prepare_held(renderer, &display.item, false),
-                    EntityKind::BlockDisplay if display.block_state != 0 => {
-                        let models = assets.models.clone();
-                        let at = block_at(entity);
-                        assets
-                            .blocks
-                            .prepare(renderer, &models, display.block_state, |kind| {
-                                self.level.tint_at(kind, at)
-                            });
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(model) = mobs::cow::mushroom_model(entity) {
-                assets.held.prepare_block(renderer, model);
-            }
-            if let Some(state) = shown_block(entity) {
-                let models = assets.models.clone();
-                let at = block_at(entity);
-                assets.blocks.prepare(renderer, &models, state, |kind| {
-                    self.level.tint_at(kind, at)
-                });
-            }
-            if entity.kind == EntityKind::SnowGolem && entity.appearance.pumpkin {
-                assets.held.prepare_block(renderer, mobs::snow_golem::HEAD);
-            }
-            if entity.kind == EntityKind::IronGolem && entity.golem_pose(0.0).offer_flower > 0 {
-                assets
-                    .held
-                    .prepare_block(renderer, mobs::golem::FLOWER_MODEL);
-            }
+            self.prepare_entity_textures(renderer, assets, entity, &mut layers);
+            self.prepare_entity_models(renderer, assets, entity);
         }
         self.prepare_fishing(renderer, assets);
         self.prepare_heads(renderer, assets);
@@ -377,6 +250,151 @@ impl InWorld {
         for layer in &own {
             assets.mobs.prepare_texture(renderer, &layer.texture);
         }
+    }
+
+    /// `entity`'s skins and its layers' textures; `layers` is scratch.
+    fn prepare_entity_textures(
+        &self,
+        renderer: &mut Renderer,
+        assets: &mut WorldResources,
+        entity: &ClientEntity,
+        layers: &mut Vec<LayerSpec>,
+    ) {
+        if entity.kind.is_avatar() {
+            match entity.mannequin.as_deref() {
+                Some(mannequin) => {
+                    if let Some(profile) = &mannequin.profile.profile {
+                        assets.players.request_head(profile);
+                    }
+                }
+                None => assets
+                    .players
+                    .request(entity.uuid, self.profile_textures(entity.uuid)),
+            }
+            layers.clear();
+            mobs::equipment_layers(entity, layers);
+            for layer in layers.iter() {
+                assets.mobs.prepare_texture(renderer, &layer.texture);
+            }
+        } else {
+            layers.clear();
+            if !entity.kind.is_block() {
+                mobs::layers(entity, 0.0, &|id| assets.mobs.hat(id), layers);
+            }
+            for layer in layers.iter() {
+                assets.mobs.prepare_texture(renderer, &layer.texture);
+            }
+        }
+    }
+
+    /// The items and blocks `entity` holds or shows.
+    fn prepare_entity_models(
+        &self,
+        renderer: &mut Renderer,
+        assets: &mut WorldResources,
+        entity: &ClientEntity,
+    ) {
+        let fishing = entity.kind == EntityKind::Player && self.entities.is_fishing(entity.id);
+        for hand in Hand::ALL {
+            let stack = entity.equipment.hand(hand);
+            assets.prepare_held(renderer, stack, false);
+            if entity.appearance.using_hand() == Some(hand) {
+                assets.prepare_held(renderer, stack, true);
+            }
+            let held = remote_held_use(entity, hand, false, fishing);
+            if held == HeldUse::Cast {
+                assets.prepare_held(renderer, stack, held);
+            }
+        }
+        if entity.kind == EntityKind::Item {
+            assets.prepare_held(renderer, &entity.item, false);
+        }
+        if let Some(stack) = entity_sprites::shown_item(entity) {
+            assets.prepare_held(renderer, &*stack, false);
+        }
+        match entity.kind {
+            EntityKind::ExperienceOrb => {
+                assets
+                    .mobs
+                    .prepare_texture(renderer, entity_sprites::ORB_TEXTURE);
+            }
+            EntityKind::DragonFireball => {
+                assets
+                    .mobs
+                    .prepare_texture(renderer, entity_sprites::DRAGON_FIREBALL_TEXTURE);
+            }
+            EntityKind::EndCrystal | EntityKind::EnderDragon => {
+                assets
+                    .mobs
+                    .prepare_texture(renderer, melon_world::entity::crystal_beam::TEXTURE);
+            }
+            EntityKind::Minecart => {
+                if let Some((state, _)) = minecart_block(entity) {
+                    self.prepare_block(renderer, assets, entity, state);
+                }
+            }
+            EntityKind::Painting => {
+                use melon_world::entity::painting;
+                if let Some(variant) = painting::variant(entity.appearance.thing.variant) {
+                    assets
+                        .mobs
+                        .prepare_texture(renderer, &painting::front_texture(variant));
+                    assets
+                        .mobs
+                        .prepare_texture(renderer, painting::BACK_TEXTURE);
+                }
+            }
+            EntityKind::SulfurCube => {
+                if let Some(state) = mobs::sulfur_cube::swallowed_block(entity) {
+                    self.prepare_block(renderer, assets, entity, state);
+                }
+            }
+            _ => {}
+        }
+        if entity.kind.is_item_frame() {
+            for model in FRAME_MODELS {
+                assets.held.prepare_block(renderer, model);
+            }
+            assets.prepare_held(renderer, &entity.item, false);
+        }
+        if let Some(display) = entity.display.as_deref() {
+            match entity.kind {
+                EntityKind::ItemDisplay => assets.prepare_held(renderer, &display.item, false),
+                EntityKind::BlockDisplay if display.block_state != 0 => {
+                    self.prepare_block(renderer, assets, entity, display.block_state);
+                }
+                _ => {}
+            }
+        }
+        if let Some(model) = mobs::cow::mushroom_model(entity) {
+            assets.held.prepare_block(renderer, model);
+        }
+        if let Some(state) = shown_block(entity) {
+            self.prepare_block(renderer, assets, entity, state);
+        }
+        if entity.kind == EntityKind::SnowGolem && entity.appearance.pumpkin {
+            assets.held.prepare_block(renderer, mobs::snow_golem::HEAD);
+        }
+        if entity.kind == EntityKind::IronGolem && entity.golem_pose(0.0).offer_flower > 0 {
+            assets
+                .held
+                .prepare_block(renderer, mobs::golem::FLOWER_MODEL);
+        }
+    }
+
+    /// Block state `state`'s mesh, tinted where `entity` is.
+    fn prepare_block(
+        &self,
+        renderer: &mut Renderer,
+        assets: &mut WorldResources,
+        entity: &ClientEntity,
+        state: u16,
+    ) {
+        let models = assets.models.clone();
+        let at = block_at(entity);
+        assets.blocks.prepare(renderer, &models, state, |kind| {
+            self.level.tint_at(kind, at)
+        });
     }
 
     /// The own armor, by [`ArmorSlot::ALL`] (`InventoryMenu`'s slots 5-8).
@@ -407,6 +425,182 @@ impl InWorld {
         [block.max(glow), sky]
     }
 
+    /// Another player or a mannequin; whether it is a spectator (drawn as a head alone).
+    fn submit_remote_avatar(
+        &self,
+        assets: &WorldResources,
+        entity: &ClientEntity,
+        placed: Placed,
+        partial: f32,
+        out: &mut Vec<EntityDraw>,
+    ) -> bool {
+        let origin = placed.origin;
+        let spectator = entity.kind == EntityKind::Player
+            && self
+                .players
+                .get(&entity.uuid)
+                .is_some_and(|p| p.game_mode.is_spectator());
+        // `AvatarRenderer.isEntityUpsideDown`: a player by its
+        // profile's name, a mannequin by its custom name.
+        let upside_down = match &entity.mannequin {
+            Some(_) => entity.custom_name.as_deref().is_some_and(|name| {
+                AvatarRenderState::wants_upside_down(&name.plain_text(), entity.appearance.shown)
+            }),
+            None => self.players.get(&entity.uuid).is_some_and(|p| {
+                AvatarRenderState::wants_upside_down(&p.name, entity.appearance.shown)
+            }),
+        };
+        let look = match &entity.mannequin {
+            Some(mannequin) => assets.players.for_avatar(&mannequin.profile),
+            None => assets.players.for_profile(entity.uuid),
+        };
+        let avatar = remote_avatar(
+            entity,
+            look,
+            placed,
+            partial,
+            spectator,
+            upside_down,
+            self.entities.is_fishing(entity.id),
+        );
+        submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
+        spectator
+    }
+
+    /// A mob, sprite, block, item or minecart, with what it carries.
+    fn submit_other(
+        (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
+        renderer: &mut Renderer,
+        assets: &WorldResources,
+        (entity, beam): (&ClientEntity, Option<Beam>),
+        (placed, frame): (Placed, EntityFrame<'_>),
+        out: &mut Vec<EntityDraw>,
+    ) {
+        let partial = frame.partial;
+        let light = placed.light;
+        let at = block_at(entity);
+        if entity.kind.is_sprite() {
+            entity_sprites::submit(
+                &mut meshes.sprites,
+                renderer,
+                assets,
+                entity,
+                placed,
+                frame,
+                out,
+            );
+        } else if entity.kind.is_block() {
+            submit_block_entity(
+                assets,
+                entity,
+                placed,
+                partial,
+                |kind| level.tint_at(kind, at),
+                out,
+            );
+        } else if entity.kind == EntityKind::Item {
+            submit_item_entity(assets, entity, placed, partial, out);
+        } else {
+            submit_mob(
+                assets,
+                &mut meshes.poses,
+                entity,
+                placed,
+                partial,
+                |kind| level.tint_at(kind, at),
+                out,
+            );
+            if entity.kind == EntityKind::Minecart {
+                submit_minecart_block(
+                    assets,
+                    entity,
+                    placed,
+                    partial,
+                    |kind| level.tint_at(kind, at),
+                    out,
+                );
+            }
+            if entity.kind == EntityKind::SulfurCube {
+                submit_swallowed_block(
+                    assets,
+                    &mut meshes.poses,
+                    entity,
+                    placed,
+                    partial,
+                    |kind| level.tint_at(kind, at),
+                    out,
+                );
+            }
+            if let Some(beam) = beam {
+                meshes
+                    .beams
+                    .draw(renderer, assets, entity.id, beam, light, out);
+            }
+        }
+    }
+
+    /// A display, an item frame or a painting, drawn, identified and marked
+    /// glowing; whether entity `id` is one.
+    fn submit_fixture(
+        &mut self,
+        renderer: &mut Renderer,
+        assets: &WorldResources,
+        (id, frame): (i32, EntityFrame<'_>),
+        out: &mut Vec<EntityDraw>,
+        glowing: &mut Vec<(usize, [u8; 3])>,
+    ) -> bool {
+        let Some(entity) = self.entities.get(id) else {
+            return false;
+        };
+        let partial = frame.partial;
+        let params = frame.lightmap;
+        let first = out.len();
+        let outline = self.outline_color(entity);
+        let shadows = ShadowScene {
+            level: &self.level,
+            light: self.shadow_light(),
+            texture: assets.shadow,
+            camera: frame.camera.as_vec3(),
+        };
+        if entity.kind.is_display() {
+            self.submit_display(assets, entity, frame, out);
+            let levels = self.levels_at_eye(entity.eye(partial), 0);
+            identify(&mut out[first..], entity, levels);
+            mark_glowing(glowing, first..out.len(), outline);
+            if let Some(state) = entity.display.as_deref()
+                && !entity.appearance.invisible()
+            {
+                let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
+                self.entity_meshes.shadows.draw(
+                    renderer,
+                    shadows,
+                    entity.id,
+                    entity.pos(partial).as_vec3(),
+                    state.shadow(tick, partial),
+                    out,
+                );
+            }
+            return true;
+        }
+        if entity.kind.is_item_frame() {
+            self.submit_item_frame(assets, entity, partial, params, out);
+            let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
+            identify(&mut out[first..], entity, levels);
+            mark_glowing(glowing, first..out.len(), outline);
+            return true;
+        }
+        if entity.kind == EntityKind::Painting {
+            self.entity_meshes
+                .paintings
+                .draw(renderer, assets, &self.level, entity, out);
+            let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
+            identify(&mut out[first..], entity, levels);
+            mark_glowing(glowing, first..out.len(), outline);
+            return true;
+        }
+        false
+    }
+
     /// The draws and shadows of the entities in `visible`.
     pub(super) fn entity_draws(
         &mut self,
@@ -418,62 +612,27 @@ impl InWorld {
         glowing: &mut Vec<(usize, [u8; 3])>,
     ) {
         let params = frame.lightmap;
-        let shadows = ShadowScene {
-            level: &self.level,
-            light: self.shadow_light(),
-            texture: assets.shadow,
-            camera: frame.camera.as_vec3(),
-        };
-        for entity in visible.iter().filter_map(|&id| self.entities.get(id)) {
+        let shadow_light = self.shadow_light();
+        for &id in visible {
             // `LevelRenderer`: a frozen entity's partial tick is 1.
-            let partial = if self.entities.is_frozen(entity.id) {
+            let partial = if self.entities.is_frozen(id) {
                 1.0
             } else {
                 frame.partial
             };
             let frame = EntityFrame { partial, ..frame };
+            if self.submit_fixture(renderer, assets, (id, frame), out, glowing) {
+                continue;
+            }
+            let Some(entity) = self.entities.get(id) else {
+                continue;
+            };
             let first = out.len();
             let outline = self.outline_color(entity);
-            if entity.kind.is_display() {
-                self.submit_display(assets, entity, frame, out);
-                let levels = self.levels_at_eye(entity.eye(partial), 0);
-                identify(&mut out[first..], entity, levels);
-                mark_glowing(glowing, first..out.len(), outline);
-                if let Some(state) = entity.display.as_deref()
-                    && !entity.appearance.invisible()
-                {
-                    let tick = entity.age_in_ticks(0.0).saturating_as::<i32>();
-                    self.entity_meshes.shadows.draw(
-                        renderer,
-                        shadows,
-                        entity.id,
-                        entity.pos(partial).as_vec3(),
-                        state.shadow(tick, partial),
-                        out,
-                    );
-                }
-                continue;
-            }
-            if entity.kind.is_item_frame() {
-                self.submit_item_frame(assets, entity, partial, params, out);
-                let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
-                identify(&mut out[first..], entity, levels);
-                mark_glowing(glowing, first..out.len(), outline);
-                continue;
-            }
             if matches!(
                 entity.kind,
                 EntityKind::LeashKnot | EntityKind::FishingBobber
             ) {
-                continue;
-            }
-            if entity.kind == EntityKind::Painting {
-                self.entity_meshes
-                    .paintings
-                    .draw(renderer, assets, &self.level, entity, out);
-                let levels = self.levels_at_eye(entity.pos(partial).as_vec3(), 0);
-                identify(&mut out[first..], entity, levels);
-                mark_glowing(glowing, first..out.len(), outline);
                 continue;
             }
             let glow = mobs::block_glow(entity);
@@ -494,103 +653,21 @@ impl InWorld {
                 light,
             };
             if entity.kind.is_avatar() {
-                let spectator = entity.kind == EntityKind::Player
-                    && self
-                        .players
-                        .get(&entity.uuid)
-                        .is_some_and(|p| p.game_mode.is_spectator());
-                // `AvatarRenderer.isEntityUpsideDown`: a player by its
-                // profile's name, a mannequin by its custom name.
-                let upside_down = match &entity.mannequin {
-                    Some(_) => entity.custom_name.as_deref().is_some_and(|name| {
-                        AvatarRenderState::wants_upside_down(
-                            &name.plain_text(),
-                            entity.appearance.shown,
-                        )
-                    }),
-                    None => self.players.get(&entity.uuid).is_some_and(|p| {
-                        AvatarRenderState::wants_upside_down(&p.name, entity.appearance.shown)
-                    }),
-                };
-                let look = match &entity.mannequin {
-                    Some(mannequin) => assets.players.for_avatar(&mannequin.profile),
-                    None => assets.players.for_profile(entity.uuid),
-                };
-                let avatar = remote_avatar(
-                    entity,
-                    look,
-                    placed,
-                    partial,
-                    spectator,
-                    upside_down,
-                    self.entities.is_fishing(entity.id),
-                );
-                submit_avatar(assets, &avatar, origin, RenderLayer::Entities, out);
-                if spectator {
+                if self.submit_remote_avatar(assets, entity, placed, partial, out) {
                     identify(&mut out[first..], entity, levels);
                     mark_glowing(glowing, first..out.len(), outline);
                     continue;
                 }
             } else {
-                let at = block_at(entity);
-                if entity.kind.is_sprite() {
-                    entity_sprites::submit(
-                        &mut self.entity_meshes.sprites,
-                        renderer,
-                        assets,
-                        entity,
-                        placed,
-                        frame,
-                        out,
-                    );
-                } else if entity.kind.is_block() {
-                    submit_block_entity(
-                        assets,
-                        entity,
-                        placed,
-                        partial,
-                        |kind| self.level.tint_at(kind, at),
-                        out,
-                    );
-                } else if entity.kind == EntityKind::Item {
-                    submit_item_entity(assets, entity, placed, partial, out);
-                } else {
-                    submit_mob(
-                        assets,
-                        &mut self.entity_meshes.poses,
-                        entity,
-                        placed,
-                        partial,
-                        |kind| self.level.tint_at(kind, at),
-                        out,
-                    );
-                    if entity.kind == EntityKind::Minecart {
-                        submit_minecart_block(
-                            assets,
-                            entity,
-                            placed,
-                            partial,
-                            |kind| self.level.tint_at(kind, at),
-                            out,
-                        );
-                    }
-                    if entity.kind == EntityKind::SulfurCube {
-                        submit_swallowed_block(
-                            assets,
-                            &mut self.entity_meshes.poses,
-                            entity,
-                            placed,
-                            partial,
-                            |kind| self.level.tint_at(kind, at),
-                            out,
-                        );
-                    }
-                    if let Some(beam) = self.crystal_beam(entity, partial) {
-                        self.entity_meshes
-                            .beams
-                            .draw(renderer, assets, entity.id, beam, light, out);
-                    }
-                }
+                let beam = self.crystal_beam(entity, partial);
+                Self::submit_other(
+                    (&mut self.entity_meshes, &self.level),
+                    renderer,
+                    assets,
+                    (entity, beam),
+                    (placed, frame),
+                    out,
+                );
             }
             // `EntityRenderDispatcher.submit`: the fire after the entity,
             // at its light (block light 15 while it burns).
@@ -611,6 +688,12 @@ impl InWorld {
             // `extractShadow`: none for an invisible entity, even one whose
             // armor still shows.
             if !entity.appearance.invisible() {
+                let shadows = ShadowScene {
+                    level: &self.level,
+                    light: shadow_light,
+                    texture: assets.shadow,
+                    camera: frame.camera.as_vec3(),
+                };
                 self.entity_meshes.shadows.draw(
                     renderer,
                     shadows,

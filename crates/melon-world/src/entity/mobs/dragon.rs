@@ -91,159 +91,128 @@ pub fn layer() -> LayerDefinition {
         ],
         Pose::offset(0.0, 20.0, 8.0),
     );
-    {
-        let left_wing = body.add_or_replace_child(
-            "left_wing",
-            vec![
-                Cube::new((112.0, 88.0), (0.0, -4.0, -4.0), (56.0, 8.0, 8.0)).mirrored(),
-                Cube::new((-56.0, 88.0), (0.0, 0.0, 2.0), (56.0, 0.0, 56.0)).mirrored(),
-            ],
-            Pose::offset(12.0, -15.0, -6.0),
-        );
-        left_wing.add_or_replace_child(
-            "left_wing_tip",
-            vec![
-                Cube::new((112.0, 136.0), (0.0, -2.0, -2.0), (56.0, 4.0, 4.0)).mirrored(),
-                Cube::new((-56.0, 144.0), (0.0, 0.0, 2.0), (56.0, 0.0, 56.0)).mirrored(),
-            ],
-            Pose::offset(56.0, 0.0, 0.0),
-        );
-    }
-    {
-        let left_front_leg = body.add_or_replace_child(
-            "left_front_leg",
-            vec![Cube::new(
-                (112.0, 104.0),
-                (-4.0, -4.0, -4.0),
-                (8.0, 24.0, 8.0),
-            )],
-            Pose::offset_rotation((12.0, 0.0, -6.0), (1.3, 0.0, 0.0)),
-        );
-        let left_front_leg_tip = left_front_leg.add_or_replace_child(
-            "left_front_leg_tip",
-            vec![Cube::new(
-                (226.0, 138.0),
-                (-3.0, -1.0, -3.0),
-                (6.0, 24.0, 6.0),
-            )],
-            Pose::offset_rotation((0.0, 20.0, -1.0), (-0.5, 0.0, 0.0)),
-        );
-        left_front_leg_tip.add_or_replace_child(
-            "left_front_foot",
-            vec![Cube::new(
-                (144.0, 104.0),
-                (-4.0, 0.0, -12.0),
-                (8.0, 4.0, 16.0),
-            )],
-            Pose::offset_rotation((0.0, 23.0, 0.0), (0.75, 0.0, 0.0)),
-        );
-    }
-    {
-        let left_hind_leg = body.add_or_replace_child(
-            "left_hind_leg",
-            vec![Cube::new(
-                (0.0, 0.0),
-                (-8.0, -4.0, -8.0),
-                (16.0, 32.0, 16.0),
-            )],
-            Pose::offset_rotation((16.0, -4.0, 34.0), (1.0, 0.0, 0.0)),
-        );
-        let left_hind_leg_tip = left_hind_leg.add_or_replace_child(
-            "left_hind_leg_tip",
-            vec![Cube::new(
-                (196.0, 0.0),
-                (-6.0, -2.0, 0.0),
-                (12.0, 32.0, 12.0),
-            )],
-            Pose::offset_rotation((0.0, 32.0, -4.0), (0.5, 0.0, 0.0)),
-        );
-        left_hind_leg_tip.add_or_replace_child(
-            "left_hind_foot",
-            vec![Cube::new(
-                (112.0, 0.0),
-                (-9.0, 0.0, -20.0),
-                (18.0, 6.0, 24.0),
-            )],
-            Pose::offset_rotation((0.0, 31.0, 4.0), (0.75, 0.0, 0.0)),
-        );
-    }
-    {
-        let right_wing = body.add_or_replace_child(
-            "right_wing",
-            vec![
-                Cube::new((112.0, 88.0), (-56.0, -4.0, -4.0), (56.0, 8.0, 8.0)),
-                Cube::new((-56.0, 88.0), (-56.0, 0.0, 2.0), (56.0, 0.0, 56.0)),
-            ],
-            Pose::offset(-12.0, -15.0, -6.0),
-        );
-        right_wing.add_or_replace_child(
-            "right_wing_tip",
-            vec![
-                Cube::new((112.0, 136.0), (-56.0, -2.0, -2.0), (56.0, 4.0, 4.0)),
-                Cube::new((-56.0, 144.0), (-56.0, 0.0, 2.0), (56.0, 0.0, 56.0)),
-            ],
-            Pose::offset(-56.0, 0.0, 0.0),
-        );
-    }
-    {
-        let right_front_leg = body.add_or_replace_child(
-            "right_front_leg",
-            vec![Cube::new(
-                (112.0, 104.0),
-                (-4.0, -4.0, -4.0),
-                (8.0, 24.0, 8.0),
-            )],
-            Pose::offset_rotation((-12.0, 0.0, -6.0), (1.3, 0.0, 0.0)),
-        );
-        let right_front_leg_tip = right_front_leg.add_or_replace_child(
-            "right_front_leg_tip",
-            vec![Cube::new(
-                (226.0, 138.0),
-                (-3.0, -1.0, -3.0),
-                (6.0, 24.0, 6.0),
-            )],
-            Pose::offset_rotation((0.0, 20.0, -1.0), (-0.5, 0.0, 0.0)),
-        );
-        right_front_leg_tip.add_or_replace_child(
-            "right_front_foot",
-            vec![Cube::new(
-                (144.0, 104.0),
-                (-4.0, 0.0, -12.0),
-                (8.0, 4.0, 16.0),
-            )],
-            Pose::offset_rotation((0.0, 23.0, 0.0), (0.75, 0.0, 0.0)),
-        );
-    }
-    {
-        let right_hind_leg = body.add_or_replace_child(
-            "right_hind_leg",
-            vec![Cube::new(
-                (0.0, 0.0),
-                (-8.0, -4.0, -8.0),
-                (16.0, 32.0, 16.0),
-            )],
-            Pose::offset_rotation((-16.0, -4.0, 34.0), (1.0, 0.0, 0.0)),
-        );
-        let right_hind_leg_tip = right_hind_leg.add_or_replace_child(
-            "right_hind_leg_tip",
-            vec![Cube::new(
-                (196.0, 0.0),
-                (-6.0, -2.0, 0.0),
-                (12.0, 32.0, 12.0),
-            )],
-            Pose::offset_rotation((0.0, 32.0, -4.0), (0.5, 0.0, 0.0)),
-        );
-        right_hind_leg_tip.add_or_replace_child(
-            "right_hind_foot",
-            vec![Cube::new(
-                (112.0, 0.0),
-                (-9.0, 0.0, -20.0),
-                (18.0, 6.0, 24.0),
-            )],
-            Pose::offset_rotation((0.0, 31.0, 4.0), (0.75, 0.0, 0.0)),
-        );
+    for side in [Side::Left, Side::Right] {
+        add_wing(body, side);
+        add_front_leg(body, side);
+        add_hind_leg(body, side);
     }
     LayerDefinition::new(root, 256.0, 256.0)
+}
+
+/// Which side of the body a wing or leg is on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    /// `left` names on the left, `right` names on the right.
+    fn pick<T>(self, left: T, right: T) -> T {
+        match self {
+            Self::Left => left,
+            Self::Right => right,
+        }
+    }
+
+    /// The sign of its x: 1 left, -1 right.
+    fn sign(self) -> f32 {
+        match self {
+            Self::Left => 1.0,
+            Self::Right => -1.0,
+        }
+    }
+}
+
+/// A wing and its tip; the left's cubes are mirrored.
+fn add_wing(body: &mut PartDefinition, side: Side) {
+    let x = side.pick(0.0, -56.0);
+    let sign = side.sign();
+    let cube = |cube: Cube| {
+        if side == Side::Left {
+            cube.mirrored()
+        } else {
+            cube
+        }
+    };
+    let wing = body.add_or_replace_child(
+        side.pick("left_wing", "right_wing"),
+        vec![
+            cube(Cube::new((112.0, 88.0), (x, -4.0, -4.0), (56.0, 8.0, 8.0))),
+            cube(Cube::new((-56.0, 88.0), (x, 0.0, 2.0), (56.0, 0.0, 56.0))),
+        ],
+        Pose::offset(sign * 12.0, -15.0, -6.0),
+    );
+    wing.add_or_replace_child(
+        side.pick("left_wing_tip", "right_wing_tip"),
+        vec![
+            cube(Cube::new((112.0, 136.0), (x, -2.0, -2.0), (56.0, 4.0, 4.0))),
+            cube(Cube::new((-56.0, 144.0), (x, 0.0, 2.0), (56.0, 0.0, 56.0))),
+        ],
+        Pose::offset(sign * 56.0, 0.0, 0.0),
+    );
+}
+
+/// A front leg, its tip and its foot.
+fn add_front_leg(body: &mut PartDefinition, side: Side) {
+    let leg = body.add_or_replace_child(
+        side.pick("left_front_leg", "right_front_leg"),
+        vec![Cube::new(
+            (112.0, 104.0),
+            (-4.0, -4.0, -4.0),
+            (8.0, 24.0, 8.0),
+        )],
+        Pose::offset_rotation((side.sign() * 12.0, 0.0, -6.0), (1.3, 0.0, 0.0)),
+    );
+    let tip = leg.add_or_replace_child(
+        side.pick("left_front_leg_tip", "right_front_leg_tip"),
+        vec![Cube::new(
+            (226.0, 138.0),
+            (-3.0, -1.0, -3.0),
+            (6.0, 24.0, 6.0),
+        )],
+        Pose::offset_rotation((0.0, 20.0, -1.0), (-0.5, 0.0, 0.0)),
+    );
+    tip.add_or_replace_child(
+        side.pick("left_front_foot", "right_front_foot"),
+        vec![Cube::new(
+            (144.0, 104.0),
+            (-4.0, 0.0, -12.0),
+            (8.0, 4.0, 16.0),
+        )],
+        Pose::offset_rotation((0.0, 23.0, 0.0), (0.75, 0.0, 0.0)),
+    );
+}
+
+/// A hind leg, its tip and its foot.
+fn add_hind_leg(body: &mut PartDefinition, side: Side) {
+    let leg = body.add_or_replace_child(
+        side.pick("left_hind_leg", "right_hind_leg"),
+        vec![Cube::new(
+            (0.0, 0.0),
+            (-8.0, -4.0, -8.0),
+            (16.0, 32.0, 16.0),
+        )],
+        Pose::offset_rotation((side.sign() * 16.0, -4.0, 34.0), (1.0, 0.0, 0.0)),
+    );
+    let tip = leg.add_or_replace_child(
+        side.pick("left_hind_leg_tip", "right_hind_leg_tip"),
+        vec![Cube::new(
+            (196.0, 0.0),
+            (-6.0, -2.0, 0.0),
+            (12.0, 32.0, 12.0),
+        )],
+        Pose::offset_rotation((0.0, 32.0, -4.0), (0.5, 0.0, 0.0)),
+    );
+    tip.add_or_replace_child(
+        side.pick("left_hind_foot", "right_hind_foot"),
+        vec![Cube::new(
+            (112.0, 0.0),
+            (-9.0, 0.0, -20.0),
+            (18.0, 6.0, 24.0),
+        )],
+        Pose::offset_rotation((0.0, 31.0, 4.0), (0.75, 0.0, 0.0)),
+    );
 }
 
 #[derive(Clone, Copy, Debug)]

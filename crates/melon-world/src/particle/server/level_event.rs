@@ -63,246 +63,17 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, event: i32, pos: [i32; 
     let mut out = Vec::new();
     {
         let rng = engine.rng();
-        let simple = |kind, at, aux| Spawn::simple(kind, at, aux);
-        match event {
-            id::LAVA_FIZZ => {
-                for _ in 0..8 {
-                    let at = base + DVec3::new(rng.next_double(), 1.2, rng.next_double());
-                    out.push(simple(Kind::LargeSmoke, at, DVec3::ZERO));
-                }
-            }
-            id::REDSTONE_TORCH_BURNOUT => {
-                for _ in 0..5 {
-                    let mut r = || rng.next_double() * 0.6 + 0.2;
-                    let at = base + DVec3::new(r(), r(), r());
-                    out.push(simple(Kind::Smoke, at, DVec3::ZERO));
-                }
-            }
-            id::END_PORTAL_FRAME_FILL => {
-                for _ in 0..16 {
-                    let mut r = || (5.0 + rng.next_double() * 6.0) / 16.0;
-                    let at = base + DVec3::new(r(), 0.8125, r());
-                    out.push(simple(Kind::Smoke, at, DVec3::ZERO));
-                }
-            }
-            id::DRIPSTONE_DRIP => {
-                let state = world.level.block_state(pos[0], pos[1], pos[2]).unwrap_or(0);
-                let at = glam::IVec3::from_array(pos);
-                if let Some(drip) = super::super::client::glimmer::dripstone_drip(world, state, at)
-                {
-                    out.push(drip);
-                }
-            }
-            id::BONE_MEAL_USE => growth(world, pos, data, rng, &mut out),
-            id::DISPENSER_SMOKE => shoot(base, data, Kind::Smoke, rng, &mut out),
-            id::WHITE_SMOKE => shoot(base, data, Kind::WhiteSmoke, rng, &mut out),
-            id::SPLASH_POTION | id::INSTANT_POTION => {
-                let kind = if event == id::SPLASH_POTION {
-                    Kind::Effect
-                } else {
-                    Kind::InstantEffect
-                };
-                potion_splash(base, data, kind, rng, &mut out);
-            }
-            id::EYE_OF_ENDER_DEATH => {
-                let at = base + DVec3::new(0.5, 0.0, 0.5);
-                let eye = ParticleSpec::item(pumpkin_data::item::Item::ENDER_EYE.id);
-                for _ in 0..8 {
-                    let aux = DVec3::new(
-                        rng.next_gaussian() * 0.15,
-                        rng.next_double() * 0.2,
-                        rng.next_gaussian() * 0.15,
-                    );
-                    out.push(Spawn::new(eye, at, aux));
-                }
-                let mut angle = 0.0f64;
-                while angle < melon_core::math::angle::double::TAU {
-                    let ring = at + DVec3::new(angle.cos() * 5.0, -0.4, angle.sin() * 5.0);
-                    for speed in [-5.0, -7.0] {
-                        let aux = DVec3::new(angle.cos() * speed, 0.0, angle.sin() * speed);
-                        out.push(simple(Kind::Portal, ring, aux));
-                    }
-                    angle += melon_core::math::angle::double::PI / 20.0;
-                }
-            }
-            id::MOB_SPAWNER => {
-                for _ in 0..20 {
-                    let mut r = || (rng.next_double() - 0.5) * 2.0;
-                    let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
-                    out.push(simple(Kind::Smoke, at, DVec3::ZERO));
-                    out.push(simple(Kind::Flame, at, DVec3::ZERO));
-                }
-            }
-            id::DRAGON_FIREBALL_SPLASH => {
-                for _ in 0..200 {
-                    let dist = rng.next_float() * 4.0;
-                    let angle = rng.next_float() * melon_core::math::angle::TAU;
-                    let aux = DVec3::new(
-                        f64::from(angle.cos() * dist),
-                        0.01 + rng.next_double() * 0.5,
-                        f64::from(angle.sin() * dist),
-                    );
-                    let at = base + DVec3::new(aux.x * 0.1, 0.3, aux.z * 0.1);
-                    let spec = ParticleSpec {
-                        kind: Kind::DragonBreath,
-                        data: super::super::ParticleData::Power(dist),
-                    };
-                    out.push(Spawn::new(spec, at, aux));
-                }
-            }
-            id::EXPLOSION => {
-                out.push(simple(
-                    Kind::Explosion,
-                    base + DVec3::splat(0.5),
-                    DVec3::ZERO,
-                ));
-            }
-            id::EVAPORATE => {
-                for _ in 0..8 {
-                    let at = base + DVec3::new(rng.next_double(), 1.2, rng.next_double());
-                    out.push(simple(Kind::Cloud, at, DVec3::ZERO));
-                }
-            }
-            id::BEE_GROWTH | id::TURTLE_EGG_PLACEMENT => {
-                in_block(world, pos, data, Kind::HappyVillager, rng, &mut out);
-            }
-            id::SMASH_ATTACK => smash_attack(world, base, pos, data, rng, &mut out),
-            id::DRAGON_EGG_TELEPORT | id::SHULKER_TELEPORT | id::CONSUME_TELEPORT => {
-                let radius = match event {
-                    id::DRAGON_EGG_TELEPORT => [16, 8, 16],
-                    id::SHULKER_TELEPORT => [8, 8, 8],
-                    _ => [127, 127, 127],
-                };
-                let to = unpack_difference(pos, data, radius);
-                teleport_trail(base, to, [1.0, 0.0], rng, &mut out);
-            }
-            id::ENDERMAN_TELEPORT => {
-                let to = unpack_difference(pos, data, [127, 127, 127]);
-                teleport_trail(base, to, [0.6, 2.9], rng, &mut out);
-            }
-            id::END_GATEWAY_SPAWN => {
-                let at = base + DVec3::splat(0.5);
-                out.push(simple(Kind::ExplosionEmitter, at, DVec3::ZERO).always_show(true));
-            }
-            id::ELECTRIC_SPARK => {
-                if (0..3).contains(&data) {
-                    let count = 10 + rng.next_int(10);
-                    let kind = Kind::ElectricSpark;
-                    faces::along_axis(
-                        base,
-                        data.wrapping_as::<usize>(),
-                        0.125,
-                        kind,
-                        count,
-                        rng,
-                        &mut out,
-                    );
-                } else {
-                    faces::on_faces(base, Kind::ElectricSpark, (3, 5), 0.55, rng, &mut out);
-                }
-            }
-            id::SCULK_CHARGE => sculk_charge(world, base, pos, data, rng, &mut out),
-            id::WAX_ON => faces::on_faces(base, Kind::WaxOn, (3, 5), 0.55, rng, &mut out),
-            id::WAX_OFF => faces::on_faces(base, Kind::WaxOff, (3, 5), 0.55, rng, &mut out),
-            id::SCRAPE => faces::on_faces(base, Kind::Scrape, (3, 5), 0.55, rng, &mut out),
-            id::EGG_CRACK => faces::on_faces(base, Kind::EggCrack, (3, 6), 0.55, rng, &mut out),
-            id::SHRIEK => {
-                for i in 0..10 {
-                    let spec = ParticleSpec {
-                        kind: Kind::Shriek,
-                        data: super::super::ParticleData::Shriek(i * 5),
-                    };
-                    out.push(Spawn::new(
-                        spec,
-                        base + DVec3::new(0.5, 0.5, 0.5),
-                        DVec3::ZERO,
-                    ));
-                }
-            }
-            id::COBWEB_WEAVE => {
-                for _ in 0..10 {
-                    let aux = DVec3::new(
-                        rng.next_gaussian() * 0.02,
-                        rng.next_gaussian() * 0.02,
-                        rng.next_gaussian() * 0.02,
-                    );
-                    let mut r = || rng.next_double();
-                    let at = base + DVec3::new(r(), r(), r());
-                    out.push(simple(Kind::Poof, at, aux));
-                }
-            }
-            id::TRIAL_SPAWNER_SPAWN
-            | id::TRIAL_SPAWNER_SPAWN_MOB_AT
-            | id::TRIAL_SPAWNER_SPAWN_ITEM => {
-                let flame = if data == 1 {
-                    Kind::SoulFireFlame
-                } else {
-                    Kind::Flame
-                };
-                for _ in 0..20 {
-                    let mut r = || (rng.next_double() - 0.5) * 2.0;
-                    let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
-                    out.push(simple(Kind::Smoke, at, DVec3::ZERO));
-                    out.push(simple(flame, at, DVec3::ZERO));
-                }
-            }
-            id::TRIAL_SPAWNER_DETECT_PLAYER | id::TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS => {
-                let kind = if event == id::TRIAL_SPAWNER_DETECT_PLAYER {
-                    Kind::TrialSpawnerDetection
-                } else {
-                    Kind::TrialSpawnerDetectionOminous
-                };
-                detect_player(base, data, kind, rng, &mut out);
-            }
-            id::TRIAL_SPAWNER_BECOME_OMINOUS => {
-                detect_player(base, 0, Kind::TrialSpawnerDetectionOminous, rng, &mut out);
-                for _ in 0..20 {
-                    let mut r = || (rng.next_double() - 0.5) * 2.0;
-                    let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
-                    let mut g = || rng.next_gaussian() * 0.02;
-                    let aux = DVec3::new(g(), g(), g());
-                    out.push(simple(Kind::TrialOmen, at, aux));
-                    out.push(simple(Kind::SoulFireFlame, at, aux));
-                }
-            }
-            id::TRIAL_SPAWNER_EJECT_ITEM | id::VAULT_EJECT_ITEM => {
-                for _ in 0..20 {
-                    let mut r = || 0.4 + rng.next_double() * 0.2;
-                    let at = base + DVec3::new(r(), r(), r());
-                    let mut g = || rng.next_gaussian() * 0.02;
-                    let aux = DVec3::new(g(), g(), g());
-                    let flame = DVec3::new(aux.x, aux.y, aux.z * 0.25);
-                    out.push(simple(Kind::SmallFlame, at, flame));
-                    out.push(simple(Kind::Smoke, at, aux));
-                }
-            }
-            id::VAULT_ACTIVATE | id::VAULT_DEACTIVATE => {
-                let flame = if data == 0 {
-                    Kind::SmallFlame
-                } else {
-                    Kind::SoulFireFlame
-                };
-                for _ in 0..20 {
-                    if event == id::VAULT_ACTIVATE {
-                        let at = base
-                            + DVec3::new(
-                                faces::between(rng, 0.1, 0.9),
-                                faces::between(rng, 0.25, 0.75),
-                                faces::between(rng, 0.1, 0.9),
-                            );
-                        out.push(simple(Kind::Smoke, at, DVec3::ZERO));
-                        out.push(simple(flame, at, DVec3::ZERO));
-                    } else {
-                        let mut r = || faces::between(rng, 0.4, 0.6);
-                        let at = base + DVec3::new(r(), r(), r());
-                        let mut g = || rng.next_gaussian() * 0.02;
-                        let aux = DVec3::new(g(), g(), g());
-                        out.push(simple(flame, at, aux));
-                    }
-                }
-            }
-            _ => {}
-        }
+        let at = LevelEvent {
+            world,
+            event,
+            pos,
+            base,
+            data,
+        };
+        // The ids are apart: at most one of them spawns.
+        block_events(&at, rng, &mut out);
+        magic_events(&at, rng, &mut out);
+        spawner_events(&at, rng, &mut out);
     }
     engine.request_all(out);
     match event {
@@ -317,6 +88,290 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, event: i32, pos: [i32; 
         id::BREAKING_BLOCK | id::BREAKING_BLOCK_SOUND => {
             let face = Direction::ALL[data.clamp(0, 5).wrapping_as::<usize>()];
             terrain::crack(engine, world, pos, face);
+        }
+        _ => {}
+    }
+}
+
+/// Where and what a level event is.
+#[derive(Clone, Copy)]
+struct LevelEvent<'w> {
+    world: &'w World<'w>,
+    event: i32,
+    pos: [i32; 3],
+    base: DVec3,
+    data: i32,
+}
+
+/// Fizzing, burnouts, drips, growth, smoke, potions, the eye and spawners.
+fn block_events(at: &LevelEvent, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let LevelEvent {
+        world,
+        event,
+        pos,
+        base,
+        data,
+    } = *at;
+    let simple = |kind, at, aux| Spawn::simple(kind, at, aux);
+    match event {
+        id::LAVA_FIZZ => {
+            for _ in 0..8 {
+                let at = base + DVec3::new(rng.next_double(), 1.2, rng.next_double());
+                out.push(simple(Kind::LargeSmoke, at, DVec3::ZERO));
+            }
+        }
+        id::REDSTONE_TORCH_BURNOUT => {
+            for _ in 0..5 {
+                let mut r = || rng.next_double() * 0.6 + 0.2;
+                let at = base + DVec3::new(r(), r(), r());
+                out.push(simple(Kind::Smoke, at, DVec3::ZERO));
+            }
+        }
+        id::END_PORTAL_FRAME_FILL => {
+            for _ in 0..16 {
+                let mut r = || (5.0 + rng.next_double() * 6.0) / 16.0;
+                let at = base + DVec3::new(r(), 0.8125, r());
+                out.push(simple(Kind::Smoke, at, DVec3::ZERO));
+            }
+        }
+        id::DRIPSTONE_DRIP => {
+            let state = world.level.block_state(pos[0], pos[1], pos[2]).unwrap_or(0);
+            let at = glam::IVec3::from_array(pos);
+            if let Some(drip) = super::super::client::glimmer::dripstone_drip(world, state, at) {
+                out.push(drip);
+            }
+        }
+        id::BONE_MEAL_USE => growth(world, pos, data, rng, out),
+        id::DISPENSER_SMOKE => shoot(base, data, Kind::Smoke, rng, out),
+        id::WHITE_SMOKE => shoot(base, data, Kind::WhiteSmoke, rng, out),
+        id::SPLASH_POTION | id::INSTANT_POTION => {
+            let kind = if event == id::SPLASH_POTION {
+                Kind::Effect
+            } else {
+                Kind::InstantEffect
+            };
+            potion_splash(base, data, kind, rng, out);
+        }
+        id::EYE_OF_ENDER_DEATH => {
+            let at = base + DVec3::new(0.5, 0.0, 0.5);
+            let eye = ParticleSpec::item(pumpkin_data::item::Item::ENDER_EYE.id);
+            for _ in 0..8 {
+                let aux = DVec3::new(
+                    rng.next_gaussian() * 0.15,
+                    rng.next_double() * 0.2,
+                    rng.next_gaussian() * 0.15,
+                );
+                out.push(Spawn::new(eye, at, aux));
+            }
+            let mut angle = 0.0f64;
+            while angle < melon_core::math::angle::double::TAU {
+                let ring = at + DVec3::new(angle.cos() * 5.0, -0.4, angle.sin() * 5.0);
+                for speed in [-5.0, -7.0] {
+                    let aux = DVec3::new(angle.cos() * speed, 0.0, angle.sin() * speed);
+                    out.push(simple(Kind::Portal, ring, aux));
+                }
+                angle += melon_core::math::angle::double::PI / 20.0;
+            }
+        }
+        id::MOB_SPAWNER => {
+            for _ in 0..20 {
+                let mut r = || (rng.next_double() - 0.5) * 2.0;
+                let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
+                out.push(simple(Kind::Smoke, at, DVec3::ZERO));
+                out.push(simple(Kind::Flame, at, DVec3::ZERO));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Dragon breath, explosions, teleports, sparks, wax and eggs.
+fn magic_events(at: &LevelEvent, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let LevelEvent {
+        world,
+        event,
+        pos,
+        base,
+        data,
+    } = *at;
+    let simple = |kind, at, aux| Spawn::simple(kind, at, aux);
+    match event {
+        id::DRAGON_FIREBALL_SPLASH => {
+            for _ in 0..200 {
+                let dist = rng.next_float() * 4.0;
+                let angle = rng.next_float() * melon_core::math::angle::TAU;
+                let aux = DVec3::new(
+                    f64::from(angle.cos() * dist),
+                    0.01 + rng.next_double() * 0.5,
+                    f64::from(angle.sin() * dist),
+                );
+                let at = base + DVec3::new(aux.x * 0.1, 0.3, aux.z * 0.1);
+                let spec = ParticleSpec {
+                    kind: Kind::DragonBreath,
+                    data: super::super::ParticleData::Power(dist),
+                };
+                out.push(Spawn::new(spec, at, aux));
+            }
+        }
+        id::EXPLOSION => {
+            out.push(simple(
+                Kind::Explosion,
+                base + DVec3::splat(0.5),
+                DVec3::ZERO,
+            ));
+        }
+        id::EVAPORATE => {
+            for _ in 0..8 {
+                let at = base + DVec3::new(rng.next_double(), 1.2, rng.next_double());
+                out.push(simple(Kind::Cloud, at, DVec3::ZERO));
+            }
+        }
+        id::BEE_GROWTH | id::TURTLE_EGG_PLACEMENT => {
+            in_block(world, pos, data, Kind::HappyVillager, rng, out);
+        }
+        id::SMASH_ATTACK => smash_attack(world, base, pos, data, rng, out),
+        id::DRAGON_EGG_TELEPORT | id::SHULKER_TELEPORT | id::CONSUME_TELEPORT => {
+            let radius = match event {
+                id::DRAGON_EGG_TELEPORT => [16, 8, 16],
+                id::SHULKER_TELEPORT => [8, 8, 8],
+                _ => [127, 127, 127],
+            };
+            let to = unpack_difference(pos, data, radius);
+            teleport_trail(base, to, [1.0, 0.0], rng, out);
+        }
+        id::ENDERMAN_TELEPORT => {
+            let to = unpack_difference(pos, data, [127, 127, 127]);
+            teleport_trail(base, to, [0.6, 2.9], rng, out);
+        }
+        id::END_GATEWAY_SPAWN => {
+            let at = base + DVec3::splat(0.5);
+            out.push(simple(Kind::ExplosionEmitter, at, DVec3::ZERO).always_show(true));
+        }
+        id::ELECTRIC_SPARK => {
+            if (0..3).contains(&data) {
+                let count = 10 + rng.next_int(10);
+                let kind = Kind::ElectricSpark;
+                faces::along_axis(
+                    base,
+                    data.wrapping_as::<usize>(),
+                    0.125,
+                    kind,
+                    count,
+                    rng,
+                    out,
+                );
+            } else {
+                faces::on_faces(base, Kind::ElectricSpark, (3, 5), 0.55, rng, out);
+            }
+        }
+        id::SCULK_CHARGE => sculk_charge(world, base, pos, data, rng, out),
+        id::WAX_ON => faces::on_faces(base, Kind::WaxOn, (3, 5), 0.55, rng, out),
+        id::WAX_OFF => faces::on_faces(base, Kind::WaxOff, (3, 5), 0.55, rng, out),
+        id::SCRAPE => faces::on_faces(base, Kind::Scrape, (3, 5), 0.55, rng, out),
+        id::EGG_CRACK => faces::on_faces(base, Kind::EggCrack, (3, 6), 0.55, rng, out),
+        _ => {}
+    }
+}
+
+/// Shrieks, cobwebs, trial spawners and vaults.
+fn spawner_events(at: &LevelEvent, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let LevelEvent {
+        event, base, data, ..
+    } = *at;
+    let simple = |kind, at, aux| Spawn::simple(kind, at, aux);
+    match event {
+        id::SHRIEK => {
+            for i in 0..10 {
+                let spec = ParticleSpec {
+                    kind: Kind::Shriek,
+                    data: super::super::ParticleData::Shriek(i * 5),
+                };
+                out.push(Spawn::new(
+                    spec,
+                    base + DVec3::new(0.5, 0.5, 0.5),
+                    DVec3::ZERO,
+                ));
+            }
+        }
+        id::COBWEB_WEAVE => {
+            for _ in 0..10 {
+                let aux = DVec3::new(
+                    rng.next_gaussian() * 0.02,
+                    rng.next_gaussian() * 0.02,
+                    rng.next_gaussian() * 0.02,
+                );
+                let mut r = || rng.next_double();
+                let at = base + DVec3::new(r(), r(), r());
+                out.push(simple(Kind::Poof, at, aux));
+            }
+        }
+        id::TRIAL_SPAWNER_SPAWN | id::TRIAL_SPAWNER_SPAWN_MOB_AT | id::TRIAL_SPAWNER_SPAWN_ITEM => {
+            let flame = if data == 1 {
+                Kind::SoulFireFlame
+            } else {
+                Kind::Flame
+            };
+            for _ in 0..20 {
+                let mut r = || (rng.next_double() - 0.5) * 2.0;
+                let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
+                out.push(simple(Kind::Smoke, at, DVec3::ZERO));
+                out.push(simple(flame, at, DVec3::ZERO));
+            }
+        }
+        id::TRIAL_SPAWNER_DETECT_PLAYER | id::TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS => {
+            let kind = if event == id::TRIAL_SPAWNER_DETECT_PLAYER {
+                Kind::TrialSpawnerDetection
+            } else {
+                Kind::TrialSpawnerDetectionOminous
+            };
+            detect_player(base, data, kind, rng, out);
+        }
+        id::TRIAL_SPAWNER_BECOME_OMINOUS => {
+            detect_player(base, 0, Kind::TrialSpawnerDetectionOminous, rng, out);
+            for _ in 0..20 {
+                let mut r = || (rng.next_double() - 0.5) * 2.0;
+                let at = base + DVec3::splat(0.5) + DVec3::new(r(), r(), r());
+                let mut g = || rng.next_gaussian() * 0.02;
+                let aux = DVec3::new(g(), g(), g());
+                out.push(simple(Kind::TrialOmen, at, aux));
+                out.push(simple(Kind::SoulFireFlame, at, aux));
+            }
+        }
+        id::TRIAL_SPAWNER_EJECT_ITEM | id::VAULT_EJECT_ITEM => {
+            for _ in 0..20 {
+                let mut r = || 0.4 + rng.next_double() * 0.2;
+                let at = base + DVec3::new(r(), r(), r());
+                let mut g = || rng.next_gaussian() * 0.02;
+                let aux = DVec3::new(g(), g(), g());
+                let flame = DVec3::new(aux.x, aux.y, aux.z * 0.25);
+                out.push(simple(Kind::SmallFlame, at, flame));
+                out.push(simple(Kind::Smoke, at, aux));
+            }
+        }
+        id::VAULT_ACTIVATE | id::VAULT_DEACTIVATE => {
+            let flame = if data == 0 {
+                Kind::SmallFlame
+            } else {
+                Kind::SoulFireFlame
+            };
+            for _ in 0..20 {
+                if event == id::VAULT_ACTIVATE {
+                    let at = base
+                        + DVec3::new(
+                            faces::between(rng, 0.1, 0.9),
+                            faces::between(rng, 0.25, 0.75),
+                            faces::between(rng, 0.1, 0.9),
+                        );
+                    out.push(simple(Kind::Smoke, at, DVec3::ZERO));
+                    out.push(simple(flame, at, DVec3::ZERO));
+                } else {
+                    let mut r = || faces::between(rng, 0.4, 0.6);
+                    let at = base + DVec3::new(r(), r(), r());
+                    let mut g = || rng.next_gaussian() * 0.02;
+                    let aux = DVec3::new(g(), g(), g());
+                    out.push(simple(flame, at, aux));
+                }
+            }
         }
         _ => {}
     }
