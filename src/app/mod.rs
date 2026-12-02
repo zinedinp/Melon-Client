@@ -47,6 +47,10 @@ use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;
 
 /// Runs the game until its window closes.
+///
+/// # Errors
+///
+/// When the window, the renderer or the first resources can't be made.
 pub fn run(options: LaunchOptions, assets: Assets, mut config: Config) -> anyhow::Result<()> {
     if let Some(bench) = &options.bench {
         bench::override_config(&mut config, bench.render_distance, bench.hdr);
@@ -382,7 +386,7 @@ impl RunningState {
             }
             ScreenAction::WorldOptions(change) => {
                 if let Some(world) = &mut self.world {
-                    world.apply_world_options(*change, &self.env.lang, &self.env.gui_assets.font);
+                    world.apply_world_options(&change, &self.env.lang, &self.env.gui_assets.font);
                 }
                 self.close_top_screen();
             }
@@ -579,10 +583,7 @@ impl RunningState {
         world.set_compact_translucent(self.renderer.compact_translucent());
         world.set_chunk_builder(self.env.config.chunk_builder);
         if let Some(assets) = &self.world_resources {
-            world.set_tints(
-                std::sync::Arc::clone(&assets.colormaps),
-                self.env.config.biome_blend,
-            );
+            world.set_tints(&assets.colormaps, self.env.config.biome_blend);
         }
         if let Some(run) = &mut self.bench {
             world.start_bench(self.env.config.render_distance, &run.options);

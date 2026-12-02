@@ -5,30 +5,38 @@ use melon_settings::input::InputToggle;
 use melon_settings::input::{Action, InputBind, InputSettings};
 use melon_world::player::MoveInput;
 
+melon_core::bits! {
+    /// [`Keys`]'s on/off fields.
+    pub enum KeyFlag {
+        Forward,
+        Back,
+        Left,
+        Right,
+        Jump,
+        Sprint,
+        Sneak,
+        /// `keySaveHotbarActivator` (C) and `keyLoadHotbarActivator` (X).
+        SaveHotbar,
+        LoadHotbar,
+        /// `keyPlayerList` (Tab): the player list shows while it is held.
+        PlayerList,
+        /// F3 held (`keyDebugModifier`), and whether it was used for a combination.
+        F3Held,
+        F3Used,
+        Attack,
+        UseItem,
+        PickItem,
+    }
+}
+
 /// WASD, Space, Left Shift (`keyShift`, sneak) and Left Control (`keySprint`).
 #[derive(Default)]
 pub struct Keys {
-    pub forward: bool,
-    pub back: bool,
-    pub left: bool,
-    pub right: bool,
-    pub jump: bool,
-    pub sprint: bool,
-    pub sneak: bool,
-    /// `keySaveHotbarActivator` (C) and `keyLoadHotbarActivator` (X).
-    pub save_hotbar: bool,
-    pub load_hotbar: bool,
-    /// `keyPlayerList` (Tab): the player list shows while it is held.
-    pub player_list: bool,
-    /// F3 held (`keyDebugModifier`), and whether it was used for a combination.
-    pub f3_held: bool,
-    pub f3_used: bool,
+    /// The [`KeyFlag`]s that are on.
+    pub flags: melon_core::bits::Bits<KeyFlag>,
     /// The mouse in GUI pixels, and which buttons are down (left, right, middle).
     pub mouse: (f32, f32),
     pub buttons: [bool; 3],
-    pub attack: bool,
-    pub use_item: bool,
-    pub pick_item: bool,
     /// `KeyMapping.clickCount` waiting for `consumeClick`.
     pub attack_clicks: u32,
     pub use_clicks: u32,
@@ -40,11 +48,14 @@ impl Keys {
     #[must_use]
     pub fn movement(&self) -> MoveInput {
         MoveInput {
-            forward: impulse(self.forward, self.back),
-            strafe: impulse(self.right, self.left),
-            jump: self.jump,
-            sprint: self.sprint,
-            sneak: self.sneak,
+            forward: impulse(
+                self.flags.on(KeyFlag::Forward),
+                self.flags.on(KeyFlag::Back),
+            ),
+            strafe: impulse(self.flags.on(KeyFlag::Right), self.flags.on(KeyFlag::Left)),
+            jump: self.flags.on(KeyFlag::Jump),
+            sprint: self.flags.on(KeyFlag::Sprint),
+            sneak: self.flags.on(KeyFlag::Sneak),
         }
     }
 
@@ -65,27 +76,27 @@ impl Keys {
         if toggle {
             if pressed {
                 match action {
-                    Action::Sneak => self.sneak = !self.sneak,
-                    Action::Sprint => self.sprint = !self.sprint,
+                    Action::Sneak => self.flags.flip(KeyFlag::Sneak),
+                    Action::Sprint => self.flags.flip(KeyFlag::Sprint),
                     _ => {}
                 }
             }
             return;
         }
         let slot = match action {
-            Action::Forward => &mut self.forward,
-            Action::Back => &mut self.back,
-            Action::Left => &mut self.left,
-            Action::Right => &mut self.right,
-            Action::Jump => &mut self.jump,
-            Action::Sprint => &mut self.sprint,
-            Action::Sneak => &mut self.sneak,
-            Action::SaveHotbar => &mut self.save_hotbar,
-            Action::LoadHotbar => &mut self.load_hotbar,
-            Action::PlayerList => &mut self.player_list,
-            Action::Attack => &mut self.attack,
-            Action::Use => &mut self.use_item,
-            Action::PickItem => &mut self.pick_item,
+            Action::Forward => &mut self.flags.on(KeyFlag::Forward),
+            Action::Back => &mut self.flags.on(KeyFlag::Back),
+            Action::Left => &mut self.flags.on(KeyFlag::Left),
+            Action::Right => &mut self.flags.on(KeyFlag::Right),
+            Action::Jump => &mut self.flags.on(KeyFlag::Jump),
+            Action::Sprint => &mut self.flags.on(KeyFlag::Sprint),
+            Action::Sneak => &mut self.flags.on(KeyFlag::Sneak),
+            Action::SaveHotbar => &mut self.flags.on(KeyFlag::SaveHotbar),
+            Action::LoadHotbar => &mut self.flags.on(KeyFlag::LoadHotbar),
+            Action::PlayerList => &mut self.flags.on(KeyFlag::PlayerList),
+            Action::Attack => &mut self.flags.on(KeyFlag::Attack),
+            Action::Use => &mut self.flags.on(KeyFlag::UseItem),
+            Action::PickItem => &mut self.flags.on(KeyFlag::PickItem),
             _ => return,
         };
         *slot = pressed;
@@ -128,10 +139,10 @@ impl Keys {
         self.attack_clicks = 0;
         self.use_clicks = 0;
         self.pick_clicks = 0;
-        self.attack = false;
-        self.use_item = false;
-        self.pick_item = false;
-        self.player_list = false;
+        self.flags.set(KeyFlag::Attack, false);
+        self.flags.set(KeyFlag::UseItem, false);
+        self.flags.set(KeyFlag::PickItem, false);
+        self.flags.set(KeyFlag::PlayerList, false);
     }
 }
 
@@ -173,9 +184,9 @@ mod tests {
         let mut keys = Keys::default();
         let input = InputSettings::default();
         keys.apply_bind(&InputBind::new("key.mouse.left"), true, &input);
-        assert!(keys.attack && keys.attack_clicks == 1);
+        assert!(keys.flags.on(KeyFlag::Attack) && keys.attack_clicks == 1);
         keys.clear_clicks();
-        assert!(!keys.attack && keys.attack_clicks == 0);
+        assert!(!keys.flags.on(KeyFlag::Attack) && keys.attack_clicks == 0);
         assert!(!keys.consume_attack());
     }
 }

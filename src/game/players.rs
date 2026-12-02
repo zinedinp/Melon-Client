@@ -3,6 +3,7 @@
 use super::InWorld;
 use super::PlayerEntry;
 use super::world_resources::WorldResources;
+use crate::game::keys::KeyFlag;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_gui::hud::item_slot::ItemPainter;
@@ -29,10 +30,10 @@ impl InWorld {
     /// Picks from the spectator menu, teleporting when a player is chosen.
     pub fn spectator_action(
         &mut self,
-        action: melon_gui::overlay::spectator_menu::SpectatorAction,
+        action: &melon_gui::overlay::spectator_menu::SpectatorAction,
     ) {
         if let melon_gui::overlay::spectator_menu::SpectatorAction::TeleportTo(id) = action {
-            self.joined.session.send_teleport_to_entity(id);
+            self.joined.session.send_teleport_to_entity(*id);
         }
     }
 
@@ -78,7 +79,7 @@ impl InWorld {
             .display_objective(DisplaySlot::LIST)
             .is_some();
         let alone = self.players.values().filter(|p| p.listed).count() <= 1;
-        let shown = self.keys.player_list
+        let shown = self.keys.flags.on(KeyFlag::PlayerList)
             && self.overlay.is_none()
             && !(self.is_integrated() && alone && !objective);
         self.tab_list.set_visible(shown);

@@ -379,20 +379,18 @@ fn file_stem(now: chrono::DateTime<chrono::Local>) -> String {
 /// `Screenshot.getFile`: `<stem>`, else `<stem>_2`, `_3` and on, the first
 /// with none of a screenshot's files (`.png`, `.hdr.png`, `.exr`) taken.
 fn free_base(dir: &Path, stem: &str) -> String {
-    (1..)
-        .map(|count| {
-            if count == 1 {
-                stem.to_owned()
-            } else {
-                format!("{stem}_{count}")
-            }
-        })
-        .find(|base| {
-            ["png", "hdr.png", "exr"]
-                .iter()
-                .all(|extension| !dir.join(format!("{base}.{extension}")).exists())
-        })
-        .expect("some name is free")
+    let taken = |base: &str| {
+        ["png", "hdr.png", "exr"]
+            .iter()
+            .any(|extension| dir.join(format!("{base}.{extension}")).exists())
+    };
+    let mut base = stem.to_owned();
+    let mut count = 1;
+    while taken(&base) {
+        count += 1;
+        base = format!("{stem}_{count}");
+    }
+    base
 }
 
 #[cfg(test)]

@@ -65,7 +65,9 @@ impl PositionReport {
         self.reminder += 1;
         let moved = (pos - self.pos).length_squared() > Self::MOVE_SQUARED
             || self.reminder >= Self::REMINDER_TICKS;
-        let turned = yaw != self.yaw || pitch != self.pitch;
+        // `deltaYRot != 0.0 || deltaXRot != 0.0`.
+        let same = |a: f32, b: f32| a.partial_cmp(&b) == Some(std::cmp::Ordering::Equal);
+        let turned = !same(yaw, self.yaw) || !same(pitch, self.pitch);
         let report = match (moved, turned) {
             (true, true) => Some(Report::PosRot),
             (true, false) => Some(Report::Pos),

@@ -23,7 +23,7 @@ impl InWorld {
         aspect: f32,
     ) -> SkyLayer {
         let camera = &view.camera;
-        let celestials = self.sky_draws(
+        let celestials = Self::sky_draws(
             assets,
             &view.look,
             camera,

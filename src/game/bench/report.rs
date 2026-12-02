@@ -435,6 +435,10 @@ impl Recorder {
     }
 
     /// Writes `<dir>/<label>-<unix time>.csv` and `.json`; returns the JSON's path.
+    ///
+    /// # Errors
+    ///
+    /// When the folder or a file can't be written.
     pub fn write(&self, dir: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let stamp = std::time::SystemTime::now()

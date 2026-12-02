@@ -347,6 +347,7 @@ fn potion_lines(lang: &Lang, stack: &ItemStack, lines: &mut Vec<StyledText>) {
 }
 
 /// `ItemStack.getTooltipLines`; advanced (F3+H) adds the durability and the item id.
+#[must_use]
 pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
     let mut lines = vec![styled_hover_name(lang, stack)];
     let mut enchantments: Vec<(&'static pumpkin_data::Enchantment, i32)> = Vec::new();

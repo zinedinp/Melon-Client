@@ -110,7 +110,7 @@ impl InWorld {
     /// World Options' Apply Changes (`WorldOptionsScreen.applyChanges`).
     pub fn apply_world_options(
         &mut self,
-        change: melon_gui::screens::ingame::world_options::WorldOptionsChange,
+        change: &melon_gui::screens::ingame::world_options::WorldOptionsChange,
         lang: &melon_assets::i18n::Lang,
         font: &Font,
     ) {

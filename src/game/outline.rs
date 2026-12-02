@@ -140,13 +140,13 @@ fn edges(boxes: &[Aabb]) -> Vec<Edge> {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for &cu in &[b.min[u], b.max[u]] {
                 for &cv in &[b.min[v], b.max[v]] {
-                    let mut a = DVec3::ZERO;
-                    a[axis] = b.min[axis];
-                    a[u] = cu;
-                    a[v] = cv;
-                    let mut e = a;
-                    e[axis] = b.max[axis];
-                    let mid = (a + e) / 2.0;
+                    let mut start = DVec3::ZERO;
+                    start[axis] = b.min[axis];
+                    start[u] = cu;
+                    start[v] = cv;
+                    let mut end = start;
+                    end[axis] = b.max[axis];
+                    let mid = (start + end) / 2.0;
                     let mut quarter = [[false; 2]; 2];
                     for (i, su) in [-1.0, 1.0].into_iter().enumerate() {
                         for (j, sv) in [-1.0, 1.0].into_iter().enumerate() {
@@ -162,11 +162,11 @@ fn edges(boxes: &[Aabb]) -> Vec<Edge> {
                         continue;
                     }
                     let same = |p: Edge| {
-                        (p.0.distance(a) < 1.0e-6 && p.1.distance(e) < 1.0e-6)
-                            || (p.0.distance(e) < 1.0e-6 && p.1.distance(a) < 1.0e-6)
+                        (p.0.distance(start) < 1.0e-6 && p.1.distance(end) < 1.0e-6)
+                            || (p.0.distance(end) < 1.0e-6 && p.1.distance(start) < 1.0e-6)
                     };
                     if !out.iter().any(|&p| same(p)) {
-                        out.push((a, e));
+                        out.push((start, end));
                     }
                 }
             }
@@ -217,7 +217,10 @@ mod tests {
         };
         let found = edges(&[lower, upper]);
         assert!(
-            found.iter().all(|(a, b)| !(a.y == 0.5 && b.y == 0.5)),
+            found
+                .iter()
+                .all(|(a, b)| !(a.y.to_bits() == 0.5f64.to_bits()
+                    && b.y.to_bits() == 0.5f64.to_bits())),
             "{found:?}"
         );
     }

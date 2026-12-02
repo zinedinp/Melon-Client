@@ -40,13 +40,6 @@ pub(crate) const TOAST: i32 = -1;
 /// The texture of a rabbit of this variant (unknown ids are brown).
 #[must_use]
 pub fn texture(variant: i32, baby: bool) -> &'static str {
-    if variant == TOAST {
-        return if baby {
-            "minecraft:entity/rabbit/rabbit_toast_baby"
-        } else {
-            "minecraft:entity/rabbit/rabbit_toast"
-        };
-    }
     const ADULT: [&str; 7] = [
         "minecraft:entity/rabbit/rabbit_brown",
         "minecraft:entity/rabbit/rabbit_white",
@@ -65,6 +58,13 @@ pub fn texture(variant: i32, baby: bool) -> &'static str {
         "minecraft:entity/rabbit/rabbit_salt_baby",
         "minecraft:entity/rabbit/rabbit_caerbannog_baby",
     ];
+    if variant == TOAST {
+        return if baby {
+            "minecraft:entity/rabbit/rabbit_toast_baby"
+        } else {
+            "minecraft:entity/rabbit/rabbit_toast"
+        };
+    }
     let index = VARIANTS
         .iter()
         .position(|&(id, _)| id == variant)

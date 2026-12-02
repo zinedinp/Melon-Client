@@ -35,7 +35,7 @@ impl InWorld {
         if pressed && button == MouseButtonKind::Left && self.game_mode.current.is_spectator() {
             let targets = self.teleport_targets();
             let action = self.spectator_menu.action_key(targets);
-            self.spectator_action(action);
+            self.spectator_action(&action);
         }
         ScreenAction::None
     }

@@ -5,6 +5,7 @@ use pumpkin_data::{Block, BlockStateId};
 
 use super::{InWorld, sounds};
 use crate::game::controls::WorldContext;
+use crate::game::keys::KeyFlag;
 use melon_audio::SoundInstance;
 use melon_audio::block_sounds::BlockSound;
 use melon_audio::source::SoundSource;
@@ -115,7 +116,7 @@ impl InWorld {
         self.hit_result = self.pick_hit(self.player.tick_eye());
         let mut instant = false;
         if self.hands.using.is_some() {
-            if !self.keys.use_item {
+            if !self.keys.flags.on(KeyFlag::UseItem) {
                 self.release_using_item();
             }
             while self.keys.consume_attack() {}
@@ -135,13 +136,13 @@ impl InWorld {
                 self.pick_block();
             }
         }
-        if self.keys.use_item
+        if self.keys.flags.on(KeyFlag::UseItem)
             && self.interaction.right_click_delay == 0
             && self.hands.using.is_none()
         {
             self.start_use_item();
         }
-        self.continue_attack(self.keys.attack && !instant);
+        self.continue_attack(self.keys.flags.on(KeyFlag::Attack) && !instant);
     }
 
     /// `MultiPlayerGameMode.getDestroyStage` into `destroyBlockProgress`.
@@ -499,11 +500,11 @@ impl InWorld {
     /// registered the channel; elsewhere both run as usual.
     fn try_swap(&mut self) -> bool {
         let attack = self.keys.attack_clicked()
-            || self.keys.attack
+            || self.keys.flags.on(KeyFlag::Attack)
                 && self.interaction.destroy_delay == 0
                 && self.interaction.miss_time == 0;
         let use_due = self.keys.use_clicked()
-            || self.keys.use_item && self.interaction.right_click_delay == 0;
+            || self.keys.flags.on(KeyFlag::UseItem) && self.interaction.right_click_delay == 0;
         if !attack
             || !use_due
             || self.interaction.destroying.is_some()
@@ -678,7 +679,7 @@ impl InWorld {
                 || entity.ty.resource_name.contains("hopper"),
             response: entity.interaction.is_some_and(|b| b.response),
         };
-        let sneaking = self.keys.sneak;
+        let sneaking = self.keys.flags.on(KeyFlag::Sneak);
         self.joined
             .session
             .send_interact(hit.id, hand, location, sneaking);
@@ -693,7 +694,7 @@ impl InWorld {
         let clicked = self.block_at(hit.pos);
         let holding_any =
             !self.hand_stack(Hand::Main).is_empty() || !self.hand_stack(Hand::Off).is_empty();
-        let suppress_block = self.keys.sneak && holding_any;
+        let suppress_block = self.keys.flags.on(KeyFlag::Sneak) && holding_any;
         if !suppress_block && hand == Hand::Main && is_interactive_block(clicked) {
             return UseOutcome::Done {
                 swing: self.use_without_item(hit.pos),
@@ -806,7 +807,7 @@ impl InWorld {
             location: hit.location,
             yaw: super::minecraft_yaw(self.player.yaw()),
             pitch: self.player.pitch(),
-            sneaking: self.keys.sneak,
+            sneaking: self.keys.flags.on(KeyFlag::Sneak),
         };
         let Some(placement) = block_placement::place(block, &input) else {
             return false;
@@ -875,7 +876,7 @@ impl InWorld {
         };
         self.joined
             .session
-            .send_pick_item_from_block(hit.pos, self.keys.sprint);
+            .send_pick_item_from_block(hit.pos, self.keys.flags.on(KeyFlag::Sprint));
     }
 
     fn is_air(&self, pos: [i32; 3]) -> bool {

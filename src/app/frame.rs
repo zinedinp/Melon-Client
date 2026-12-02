@@ -342,7 +342,7 @@ impl RunningState {
                 }
             },
         };
-        world.draw_debug(&mut self.draw_list, gui, &self.renderer, debug, size.0);
+        world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size.0);
         let mut blur = None;
         if let Some(screen) = self.screens.top() {
             blur = menu_blur(screen, &mut self.draw_list, true);

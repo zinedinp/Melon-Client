@@ -23,9 +23,8 @@ pub(super) fn output_settings(hdr: &HdrSettings, status: &HdrStatus) -> OutputSe
     };
     let (hdr10, hlg) = (Output::Hdr10(precision), Output::Hlg(precision));
     let wishes = match hdr.output {
-        HdrOutput::Sdr => vec![sdr],
         HdrOutput::Auto if display.hdr_on() == Some(true) => vec![hdr10, Output::ScRgb, sdr],
-        HdrOutput::Auto => vec![sdr],
+        HdrOutput::Sdr | HdrOutput::Auto => vec![sdr],
         HdrOutput::DisplayP3 => vec![Output::DisplayP3(Encoding::Unorm), sdr],
         HdrOutput::Hdr10 => vec![hdr10, sdr],
         HdrOutput::ScRgb => vec![Output::ScRgb, sdr],

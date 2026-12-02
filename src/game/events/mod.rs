@@ -83,7 +83,7 @@ impl InWorld {
                     self.respawn_in(renderer, dimension_id, dimension_name, hashed_seed);
                     self.close_container_for_respawn();
                     self.new_local_player(keep_entity_data, keep_attributes);
-                    self.set_game_mode(game_mode, Some(previous_game_mode));
+                    self.set_game_modes(game_mode, previous_game_mode);
                     loading = Some(reason);
                     // The death screen closes with the new player.
                     received.revived |= died;
@@ -101,7 +101,7 @@ impl InWorld {
                     self.level_info.dimension.clear();
                     self.respawn_in(renderer, dimension_id, dimension_name, hashed_seed);
                     self.new_local_player(false, false);
-                    self.set_game_mode(game_mode, Some(previous_game_mode));
+                    self.set_game_modes(game_mode, previous_game_mode);
                     loading = Some(LoadingReason::Other);
                 }
                 WorldEvent::Game(event) => {
@@ -153,11 +153,19 @@ impl InWorld {
 
     /// `MultiPlayerGameMode.setLocalMode`: the game mode, its abilities and
     /// the HUD's copy.
-    pub(super) fn set_game_mode(&mut self, mode: GameMode, previous: Option<Option<GameMode>>) {
-        match previous {
-            Some(previous) => self.game_mode.set_both(mode, previous),
-            None => self.game_mode.set(mode),
-        }
+    pub(super) fn set_game_mode(&mut self, mode: GameMode) {
+        self.game_mode.set(mode);
+        self.game_mode_set(mode);
+    }
+
+    /// [`Self::set_game_mode`] with the previous mode the server says.
+    pub(super) fn set_game_modes(&mut self, mode: GameMode, previous: Option<GameMode>) {
+        self.game_mode.set_both(mode, previous);
+        self.game_mode_set(mode);
+    }
+
+    /// The HUD's and the player's copy of `mode`.
+    fn game_mode_set(&mut self, mode: GameMode) {
         self.status.game_mode = mode;
         self.player.set_game_mode(mode);
     }
@@ -234,7 +242,7 @@ impl InWorld {
                 self.status.experience_progress = progress;
                 self.status.experience_level = level;
             }
-            GameEvent::GameMode(mode) => self.set_game_mode(mode, None),
+            GameEvent::GameMode(mode) => self.set_game_mode(mode),
             GameEvent::Abilities {
                 flags,
                 flying_speed,

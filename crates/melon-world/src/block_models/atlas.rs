@@ -245,6 +245,8 @@ fn scaled_size((mut w, mut h): (u32, u32), cap: u32) -> (u32, u32) {
 
 /// Places `cells` (all multiples of [`mipmap::ALIGN`]) in the atlas.
 fn pack(cells: &[(u32, u32)], max_side: u32) -> (u32, u32, Vec<(u32, u32)>) {
+    /// Area, width, height and corners of the best packing so far.
+    type Packing = (u64, u32, u32, Vec<(u32, u32)>);
     let mut order: Vec<usize> = (0..cells.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse((cells[i].1, cells[i].0)));
     let area: u64 = cells
@@ -258,8 +260,6 @@ fn pack(cells: &[(u32, u32)], max_side: u32) -> (u32, u32, Vec<(u32, u32)>) {
         .saturating_as::<u32>())
     .max(widest)
     .max(mipmap::ALIGN);
-    /// Area, width, height and corners of the best packing so far.
-    type Packing = (u64, u32, u32, Vec<(u32, u32)>);
     let mut best: Option<Packing> = None;
     for step in 0..8 {
         let width = cell(square + square * step / 8).min(max_side).max(widest);

@@ -26,11 +26,20 @@ pub struct ModelMeshes {
 }
 
 impl ModelMeshes {
+    /// Uploads `model`'s meshes, front faces only.
+    ///
+    /// # Errors
+    ///
+    /// When a mesh can't be uploaded.
     pub fn upload(renderer: &mut Renderer, model: &Model) -> anyhow::Result<Self> {
         Self::upload_sided(renderer, model, false)
     }
 
     /// [`Self::upload`], both sides of every face when `two_sided`.
+    ///
+    /// # Errors
+    ///
+    /// When a mesh can't be uploaded.
     pub fn upload_sided(
         renderer: &mut Renderer,
         model: &Model,
@@ -209,6 +218,11 @@ pub struct PlayerLook<'a> {
 }
 
 impl PlayerModels {
+    /// The player models, every default skin's texture uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When a skin is missing from the packs or a mesh can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let skins = (0..DEFAULT_SKINS.len())
             .map(|i| {
@@ -467,6 +481,11 @@ pub struct MobModels {
 }
 
 impl MobModels {
+    /// Every mob's model and texture, uploaded.
+    ///
+    /// # Errors
+    ///
+    /// When a texture is missing from the packs or a mesh can't be uploaded.
     pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
         let models = ModelId::ALL
             .into_iter()

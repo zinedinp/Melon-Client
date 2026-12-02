@@ -609,7 +609,7 @@ mod tests {
     /// Times 250 mobs' hitboxes (box, eye band, look arrow, feet). Run with
     /// `cargo test --profile fast --lib hitbox_segments_time -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "a timing run, by hand"]
     fn hitbox_segments_time() {
         let mut gizmos = Gizmos::default();
         let mut out = [Vec::new(), Vec::new()];

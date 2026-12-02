@@ -440,8 +440,8 @@ pub(super) fn shriek(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
 
 /// `TrialSpawnerDetection | TrialSpawnerDetectionOminous`.
 pub(super) fn trial_spawner_detection(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
-    let Cx { kind, pos, aux, .. } = *c;
     const SCALE: f32 = 1.5;
+    let Cx { kind, pos, aux, .. } = *c;
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);
     p.friction = 0.96;
     p.gravity = -0.1;

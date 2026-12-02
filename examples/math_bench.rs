@@ -30,7 +30,7 @@ struct Pipeline {
 const BATCH: usize = 16;
 
 /// `f` over [`BATCH`] consecutive angles from the `k`th call's.
-#[inline(always)]
+#[inline]
 fn batch(angles: &[f32], k: usize, f: impl Fn(f32) -> f32) -> f32 {
     let mut acc = 0.0;
     for j in 0..BATCH {

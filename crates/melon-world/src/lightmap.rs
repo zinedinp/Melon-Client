@@ -58,6 +58,7 @@ pub(crate) fn get_brightness(level: u8) -> f32 {
 /// `lightmap.fsh`.
 #[must_use]
 pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
+    const BOSS_TINT: [f32; 3] = [0.7, 0.6, 0.6];
     let block_b = get_brightness(block) * params.block_factor;
     let sky_b = get_brightness(sky);
     let t = f32::from(block.min(15)) / 15.0;
@@ -69,7 +70,6 @@ pub fn sample(block: u8, sky: u8, params: &LightmapParams) -> [f32; 3] {
         tint[1] + (1.0 - tint[1]) * mix,
         tint[2] + (1.0 - tint[2]) * mix,
     ];
-    const BOSS_TINT: [f32; 3] = [0.7, 0.6, 0.6];
     apply_brightness(
         std::array::from_fn(|i| {
             let lit = params.ambient[i].max(params.night_vision[i])

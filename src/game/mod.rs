@@ -638,10 +638,14 @@ impl InWorld {
     }
 
     /// Colour maps, the biome registry and biome blend, for terrain tints.
-    pub fn set_tints(&mut self, maps: std::sync::Arc<melon_world::colormap::ColorMaps>, blend: u8) {
+    pub fn set_tints(
+        &mut self,
+        maps: &std::sync::Arc<melon_world::colormap::ColorMaps>,
+        blend: u8,
+    ) {
         self.level.set_tints(TintSettings::new(
             &self.level_info.biomes,
-            &maps,
+            maps,
             blend,
             Some(self.level_info.hashed_seed),
         ));
@@ -714,7 +718,7 @@ impl InWorld {
         self.clear_particles(renderer);
         self.outline.clear(renderer);
         self.debug_view.clear(renderer);
-        self.set_tints(colormaps, biome_blend);
+        self.set_tints(&colormaps, biome_blend);
         self.level.remesh_all();
     }
 

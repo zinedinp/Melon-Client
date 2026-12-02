@@ -267,6 +267,10 @@ impl GlintTextures {
 
 impl WorldResources {
     /// Uploads `baked`, or what it would hold, baked now.
+    ///
+    /// # Errors
+    ///
+    /// When a texture or mesh can't be uploaded.
     pub fn load(
         renderer: &mut Renderer,
         assets: &Assets,
@@ -295,6 +299,10 @@ impl WorldResources {
     }
 
     /// Loads everything again from the current resource packs.
+    ///
+    /// # Errors
+    ///
+    /// When a texture or mesh can't be uploaded.
     pub fn reload(
         mut self,
         renderer: &mut Renderer,

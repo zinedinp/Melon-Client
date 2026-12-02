@@ -128,13 +128,13 @@ impl ClientEntity {
                 );
             }
             EntityKind::CopperGolem => {
-                let tick = self.age.wrapping_as::<i32>();
-                let state = self.appearance.copper_state;
                 use copper_golem::{
                     CHEST_ITEM_DROP, CHEST_ITEM_NODROP, CHEST_NOITEM_GET, CHEST_NOITEM_NOGET, IDLE,
                     STATE_DROPPING_ITEM, STATE_DROPPING_NO_ITEM, STATE_GETTING_ITEM,
                     STATE_GETTING_NO_ITEM,
                 };
+                let tick = self.age.wrapping_as::<i32>();
+                let state = self.appearance.copper_state;
                 match state {
                     STATE_GETTING_ITEM => {
                         self.anim[CHEST_NOITEM_GET].start_if_stopped(tick);

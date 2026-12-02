@@ -5,6 +5,7 @@ use glam::DVec3;
 use crate::game::{InWorld, melon_yaw, minecraft_yaw};
 use melon_net::Teleport;
 use miraculix::cast::Cast;
+use std::fmt::Write as _;
 
 impl InWorld {
     /// `handleMovePlayer`, with its relative flags for position, rotation
@@ -77,7 +78,7 @@ impl InWorld {
                                         melon_world::physics::block_shapes(level, at)
                                             .map(|b| format!("y{:.3}..{:.3}", b.min.y, b.max.y))
                                             .collect();
-                                    cells.push_str(&format!("\n  {at:?} state={id} {boxes:?}"));
+                                    let _ = write!(cells, "\n  {at:?} state={id} {boxes:?}");
                                 }
                             }
                         }

@@ -491,6 +491,58 @@ impl Screen for HdrInfoScreen {
 const WHITE: [f32; 4] = [1.0; 4];
 const GREY: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
 
+/// What the OS says of HDR on the display: on or off, SDR white, bits.
+fn os_line(d: &melon_base::display::DisplayInfo, lang: &Lang) -> String {
+    let unknown = || lang.get("melon.options.hdr.info.unknown").to_owned();
+    match d.os {
+        Some(os) => lang.format(
+            "melon.options.hdr.info.os",
+            &[
+                lang.get(if os.advanced.enabled() {
+                    "options.on"
+                } else {
+                    "options.off"
+                }),
+                &os.sdr_white.map_or_else(unknown, |v| format!("{v:.0}")),
+                &os.bits_per_channel.to_string(),
+            ],
+        ),
+        None => lang.format(
+            "melon.options.hdr.info.os",
+            &[&unknown(), &unknown(), &unknown()],
+        ),
+    }
+}
+
+/// What the display's EDID says it can: transfers, gamuts, dynamic HDR, bits.
+fn edid_line(d: &melon_base::display::DisplayInfo, lang: &Lang) -> Option<String> {
+    let e = d.edid.as_ref()?;
+    let mut can: Vec<&str> = Vec::new();
+    if let Some(h) = e.hdr {
+        if h.eotfs.pq() {
+            can.push("PQ");
+        }
+        if h.eotfs.hlg() {
+            can.push("HLG");
+        }
+    }
+    for (has, name) in [
+        (e.colorimetry.bt2020_rgb, "BT.2020"),
+        (e.colorimetry.dci_p3, "DCI-P3"),
+        (e.hdr10_plus, "HDR10+"),
+        (e.dolby_vision, "Dolby Vision"),
+    ] {
+        if has {
+            can.push(name);
+        }
+    }
+    let bits = e.bits_per_color.map_or_else(
+        || lang.get("melon.options.hdr.info.unknown").to_owned(),
+        |b| b.to_string(),
+    );
+    Some(lang.format("melon.options.hdr.info.edid", &[&can.join(", "), &bits]))
+}
+
 /// The info screen's lines: what is known, unknowns said as such.
 fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
     let on_off = |v: bool| {
@@ -507,23 +559,7 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
         ),
         WHITE,
     )];
-    lines.push((
-        match (d.os, d.output) {
-            (Some(os), _) => lang.format(
-                "melon.options.hdr.info.os",
-                &[
-                    &on_off(os.advanced.enabled()),
-                    &os.sdr_white.map_or_else(unknown, nits),
-                    &os.bits_per_channel.to_string(),
-                ],
-            ),
-            (None, _) => lang.format(
-                "melon.options.hdr.info.os",
-                &[&unknown(), &unknown(), &unknown()],
-            ),
-        },
-        WHITE,
-    ));
+    lines.push((os_line(d, lang), WHITE));
     let (min, full) = d.output.map_or((None, None), |o| {
         (Some(o.mastering.min_luminance), Some(o.max_full_frame))
     });
@@ -553,36 +589,8 @@ fn info_lines(status: &HdrStatus, lang: &Lang) -> Vec<(String, [f32; 4])> {
             WHITE,
         ));
     }
-    if let Some(e) = &d.edid {
-        let mut can: Vec<&str> = Vec::new();
-        if let Some(h) = e.hdr {
-            if h.eotfs.pq() {
-                can.push("PQ");
-            }
-            if h.eotfs.hlg() {
-                can.push("HLG");
-            }
-        }
-        for (has, name) in [
-            (e.colorimetry.bt2020_rgb, "BT.2020"),
-            (e.colorimetry.dci_p3, "DCI-P3"),
-            (e.hdr10_plus, "HDR10+"),
-            (e.dolby_vision, "Dolby Vision"),
-        ] {
-            if has {
-                can.push(name);
-            }
-        }
-        lines.push((
-            lang.format(
-                "melon.options.hdr.info.edid",
-                &[
-                    &can.join(", "),
-                    &e.bits_per_color.map_or_else(unknown, |b| b.to_string()),
-                ],
-            ),
-            WHITE,
-        ));
+    if let Some(edid) = edid_line(d, lang) {
+        lines.push((edid, WHITE));
     }
     let s = &status.surface;
     lines.push((

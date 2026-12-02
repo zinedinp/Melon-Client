@@ -30,6 +30,10 @@ pub fn instance(args: &[String]) -> Option<String> {
 }
 
 /// Reads the command line. A flag missing its address is an error.
+///
+/// # Errors
+///
+/// When a flag misses its address or the address doesn't parse.
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let value_of = |flag: &str| -> Result<Option<String>, String> {
         match args.iter().position(|a| a == flag) {

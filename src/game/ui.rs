@@ -200,7 +200,7 @@ impl InWorld {
         draw_list: &mut DrawList,
         gui: &melon_gui::assets::GuiAssets,
         renderer: &Renderer,
-        frame: DebugFrame,
+        frame: &DebugFrame,
         width: f32,
     ) {
         if !self.debug.shown(self.hud_hidden, frame.screen_open) {

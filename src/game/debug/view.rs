@@ -105,6 +105,7 @@ impl InWorld {
         out: &mut Vec<EntityDraw>,
         lines: &mut Vec<melon_render::LineDraw>,
     ) {
+        use melon_gui::hud::debug_entries::Entry;
         let OverlayInput {
             camera,
             visible,
@@ -114,7 +115,6 @@ impl InWorld {
         } = *input;
         // Like culling's, never narrower than the fov option.
         let frustum = &camera.frustum_with_fov(input.aspect, camera.fov.max(input.fov_setting));
-        use melon_gui::hud::debug_entries::Entry;
         let entries = self.debug.entries();
         let crosshair = entries.is_enabled(Entry::ThreeDimensionalCrosshair)
             && !self.hud_hidden

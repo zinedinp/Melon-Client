@@ -1,6 +1,7 @@
 //! The sounds of the world.
 
 use super::InWorld;
+use crate::game::keys::KeyFlag;
 use glam::DVec3;
 use melon_audio::SoundInstance;
 use melon_audio::block_sounds::{BlockSound, SoundType};
@@ -383,7 +384,7 @@ impl InWorld {
             self.landing_sounds(fallen);
         }
         // `Player.getMovementEmission`: flying or sneaking on the ground is silent.
-        if self.player.flying() || (self.player.on_ground() && self.keys.sneak) {
+        if self.player.flying() || (self.player.on_ground() && self.keys.flags.on(KeyFlag::Sneak)) {
             return;
         }
         let moved = feet - last;
@@ -501,7 +502,7 @@ impl InWorld {
                 self.queue_player_sound("block.honey_block.slide", 1.0, 1.0);
                 0.2
             }
-            "slime_block" if !self.keys.sneak => 0.0,
+            "slime_block" if !self.keys.flags.on(KeyFlag::Sneak) => 0.0,
             "powder_snow" => {
                 if fallen >= 4.0 {
                     let event = if fallen < 7.0 { SMALL_FALL } else { BIG_FALL };

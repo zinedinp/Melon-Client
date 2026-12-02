@@ -7,6 +7,7 @@ use super::camera::Camera;
 use super::controls::WorldContext;
 use super::particle_meshes::ParticleMeshes;
 use super::world_resources::WorldResources;
+use crate::game::keys::KeyFlag;
 use melon_net::play::game::EquipmentSlot;
 use melon_net::play::game::sound::{Explosion, LevelEvent};
 use melon_render::{ParticleDraw, Renderer};
@@ -306,7 +307,8 @@ impl InWorld {
         let mut out = Vec::new();
         let rng = self.particles.engine.rng();
         let spectator = self.game_mode.current.is_spectator();
-        if self.player.sprinting() && !in_water && !spectator && !self.keys.sneak {
+        if self.player.sprinting() && !in_water && !spectator && !self.keys.flags.on(KeyFlag::Sneak)
+        {
             let on = [
                 feet.x.floor().saturating_as::<i32>(),
                 (feet.y - 0.2).floor().saturating_as::<i32>(),

@@ -12,6 +12,7 @@ use winit::window::{CursorGrabMode, CursorIcon, Window};
 
 use super::RunningState;
 use melon_base::platform::clipboard_text;
+use melon_core::bits::Bits;
 use melon_gui::overlay::container_input::MouseButtonKind;
 use melon_gui::screen::{CursorKind, TextEvent};
 use melon_settings::input::InputBind;
@@ -19,29 +20,37 @@ use melon_settings::input::InputToggle;
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
 
+melon_core::bits! {
+    /// [`InputState`]'s on/off fields.
+    pub(super) enum InputFlag {
+        /// Whether the window has the keyboard: the cursor is only grabbed then.
+        Focused,
+        /// Hidden by other windows or minimized.
+        Occluded,
+        /// Whether the cursor is grabbed for looking around.
+        Grabbed,
+        /// Whether the cursor was last asked to be grabbed, so a failing grab isn't retried every
+        /// frame.
+        GrabWanted,
+        /// The cursor was let go and sent to the centre, but is still locked.
+        ReleasePending,
+        /// Whether the window takes composed text (an input method editor is on).
+        ImeAllowed,
+    }
+}
+
 /// What the window last said about input, and the cursor grab.
 pub(super) struct InputState {
     /// The cursor in physical pixels.
     cursor: PhysicalPosition<f64>,
-    /// Whether the window has the keyboard: the cursor is only grabbed then.
-    focused: bool,
+    /// The [`InputFlag`]s that are on.
+    pub(super) flags: Bits<InputFlag>,
     /// `Minecraft.lastActiveTime`: when the window last had the focus.
     last_active: Instant,
     /// Shift, Control and friends.
     modifiers: ModifiersState,
-    /// Hidden by other windows or minimized.
-    pub occluded: bool,
     /// The last key, click, scroll or mouse move, for the AFK framerate.
     pub last_input: Instant,
-    /// Whether the cursor is grabbed for looking around.
-    grabbed: bool,
-    /// Whether the cursor was last asked to be grabbed, so a failing grab isn't retried every
-    /// frame.
-    grab_wanted: bool,
-    /// The cursor was let go and sent to the centre, but is still locked.
-    release_pending: bool,
-    /// Whether the window takes composed text (an input method editor is on).
-    ime_allowed: bool,
     /// Where the input method's candidate window was last put, in physical pixels.
     ime_area: Option<(i32, i32)>,
 }
@@ -50,41 +59,37 @@ impl InputState {
     pub(super) fn new() -> Self {
         Self {
             cursor: PhysicalPosition::new(0.0, 0.0),
-            focused: true,
+            flags: Bits::of(&[InputFlag::Focused]),
             last_active: Instant::now(),
             modifiers: ModifiersState::empty(),
-            occluded: false,
             last_input: Instant::now(),
-            grabbed: false,
-            grab_wanted: false,
-            release_pending: false,
-            ime_allowed: false,
+
             ime_area: None,
         }
     }
 
     /// Grabs or frees the cursor, asked once per change so a refused grab isn't retried.
     pub(super) fn want_grab(&mut self, window: &Window, want: bool) -> bool {
-        if self.release_pending && !want {
+        if self.flags.on(InputFlag::ReleasePending) && !want {
             self.release_cursor(window);
             self.center_cursor(window);
         }
-        if want == self.grab_wanted {
+        if want == self.flags.on(InputFlag::GrabWanted) {
             return false;
         }
-        self.grab_wanted = want;
+        self.flags.set(InputFlag::GrabWanted, want);
         if want {
-            self.release_pending = false;
-            self.grabbed = grab_cursor(window);
+            self.flags.set(InputFlag::ReleasePending, false);
+            self.flags.set(InputFlag::Grabbed, grab_cursor(window));
             return false;
         }
-        if !self.grabbed {
+        if !self.flags.on(InputFlag::Grabbed) {
             self.release_cursor(window);
             return false;
         }
-        self.grabbed = false;
+        self.flags.set(InputFlag::Grabbed, false);
         self.center_cursor(window);
-        self.release_pending = true;
+        self.flags.set(InputFlag::ReleasePending, true);
         true
     }
 
@@ -98,9 +103,9 @@ impl InputState {
     }
 
     pub(super) fn release_cursor(&mut self, window: &Window) {
-        self.grabbed = false;
-        self.grab_wanted = false;
-        self.release_pending = false;
+        self.flags.set(InputFlag::Grabbed, false);
+        self.flags.set(InputFlag::GrabWanted, false);
+        self.flags.set(InputFlag::ReleasePending, false);
         let _ = window.set_cursor_grab(CursorGrabMode::None);
         window.set_cursor_visible(true);
     }
@@ -184,7 +189,8 @@ impl RunningState {
         if self.world.is_none() || self.bench.is_some() {
             return;
         }
-        let want = self.input.focused && !self.paused() && !self.overlay_open();
+        let want =
+            self.input.flags.on(InputFlag::Focused) && !self.paused() && !self.overlay_open();
         if self.input.want_grab(&self.window, want) {
             self.cursor_moved();
         }
@@ -213,7 +219,7 @@ impl RunningState {
 
     /// Mouse motion while the cursor is grabbed: the player looks around.
     pub(super) fn device_event(&mut self, event: DeviceEvent) {
-        if !self.input.grabbed || self.bench.is_some() {
+        if !self.input.flags.on(InputFlag::Grabbed) || self.bench.is_some() {
             return;
         }
         if let (Some(world), DeviceEvent::MouseMotion { delta: (dx, dy) }) =
@@ -245,8 +251,8 @@ impl RunningState {
             self.input.last_input = Instant::now();
         }
         match event {
-            WindowEvent::Focused(focused) => self.input.focused = focused,
-            WindowEvent::Occluded(occluded) => self.input.occluded = occluded,
+            WindowEvent::Focused(focused) => self.input.flags.set(InputFlag::Focused, focused),
+            WindowEvent::Occluded(occluded) => self.input.flags.set(InputFlag::Occluded, occluded),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.input.modifiers = modifiers.state();
                 melon_gui::input_state::set_shift(self.input.modifiers.shift_key());
@@ -399,8 +405,8 @@ impl RunningState {
     /// Lets the window take composed text where text can be typed (a screen or the chat).
     pub(super) fn sync_ime(&mut self) {
         let want = !self.playing();
-        if want != self.input.ime_allowed {
-            self.input.ime_allowed = want;
+        if want != self.input.flags.on(InputFlag::ImeAllowed) {
+            self.input.flags.set(InputFlag::ImeAllowed, want);
             self.window.set_ime_allowed(want);
         }
     }
@@ -446,7 +452,7 @@ impl RunningState {
         let Some((x, y, height)) = melon_gui::ime::take_cursor() else {
             return;
         };
-        if !self.input.ime_allowed {
+        if !self.input.flags.on(InputFlag::ImeAllowed) {
             return;
         }
         let scale = self.scale();
@@ -466,7 +472,9 @@ impl RunningState {
     /// world that nothing else covers.
     pub(super) fn pause_if_inactive(&mut self) {
         let now = Instant::now();
-        if self.input.focused || !self.env.config.toggles.on(Toggle::PauseOnLostFocus) {
+        if self.input.flags.on(InputFlag::Focused)
+            || !self.env.config.toggles.on(Toggle::PauseOnLostFocus)
+        {
             self.input.last_active = now;
             return;
         }

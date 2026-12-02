@@ -137,6 +137,9 @@ impl ChatOption {
                 &[lang.get(caption), &pixels.to_string()],
             )
         };
+        let on_off = |caption: &'static str, flag: ChatToggle| {
+            on_off_label(lang, caption, chat.toggles.on(flag))
+        };
         let height = |pct: f64| (pct * 160.0 + 20.0).floor().saturating_as::<i64>();
         match self {
             Self::Visibility => value_label(
@@ -144,21 +147,9 @@ impl ChatOption {
                 "options.chat.visibility",
                 lang.get(chat.visibility.key()),
             ),
-            Self::Colors => on_off_label(
-                lang,
-                "options.chat.color",
-                chat.toggles.on(ChatToggle::Colors),
-            ),
-            Self::Links => on_off_label(
-                lang,
-                "options.chat.links",
-                chat.toggles.on(ChatToggle::Links),
-            ),
-            Self::LinksPrompt => on_off_label(
-                lang,
-                "options.chat.links.prompt",
-                chat.toggles.on(ChatToggle::LinksPrompt),
-            ),
+            Self::Colors => on_off("options.chat.color", ChatToggle::Colors),
+            Self::Links => on_off("options.chat.links", ChatToggle::Links),
+            Self::LinksPrompt => on_off("options.chat.links.prompt", ChatToggle::LinksPrompt),
             Self::Opacity => percent("options.chat.opacity", chat.opacity * 0.9 + 0.1),
             Self::BackgroundOpacity => percent(
                 "options.accessibility.text_background_opacity",
@@ -204,31 +195,19 @@ impl ChatOption {
                 "options.narrator",
                 lang.get("options.narrator.notavailable"),
             ),
-            Self::AutoSuggestions => on_off_label(
-                lang,
-                "options.autoSuggestCommands",
-                chat.toggles.on(ChatToggle::AutoSuggestions),
-            ),
-            Self::HideMatchedNames => on_off_label(
-                lang,
-                "options.hideMatchedNames",
-                chat.toggles.on(ChatToggle::HideMatchedNames),
-            ),
-            Self::ReducedDebugInfo => on_off_label(
-                lang,
-                "options.reducedDebugInfo",
-                chat.toggles.on(ChatToggle::ReducedDebugInfo),
-            ),
-            Self::OnlyShowSecureChat => on_off_label(
-                lang,
-                "options.onlyShowSecureChat",
-                chat.toggles.on(ChatToggle::OnlyShowSecureChat),
-            ),
-            Self::SaveDrafts => on_off_label(
-                lang,
-                "options.chat.drafts",
-                chat.toggles.on(ChatToggle::SaveDrafts),
-            ),
+            Self::AutoSuggestions => {
+                on_off("options.autoSuggestCommands", ChatToggle::AutoSuggestions)
+            }
+            Self::HideMatchedNames => {
+                on_off("options.hideMatchedNames", ChatToggle::HideMatchedNames)
+            }
+            Self::ReducedDebugInfo => {
+                on_off("options.reducedDebugInfo", ChatToggle::ReducedDebugInfo)
+            }
+            Self::OnlyShowSecureChat => {
+                on_off("options.onlyShowSecureChat", ChatToggle::OnlyShowSecureChat)
+            }
+            Self::SaveDrafts => on_off("options.chat.drafts", ChatToggle::SaveDrafts),
         }
     }
 }

@@ -84,9 +84,9 @@ pub(super) fn orb_tint(age_in_ticks: f32) -> [f32; 3] {
 }
 
 impl SpriteMeshes {
-    fn upload(slot: &mut Option<MeshId>, renderer: &mut Renderer, quads: Vec<WorldVertex>) {
+    fn upload(slot: &mut Option<MeshId>, renderer: &mut Renderer, quads: &[WorldVertex]) {
         if slot.is_none() {
-            match renderer.upload_mesh(&quads) {
+            match renderer.upload_mesh(quads) {
                 Ok(mesh) => *slot = Some(mesh),
                 Err(e) => melon_base::warn!("Sprite mesh failed: {e:#}"),
             }
@@ -98,7 +98,7 @@ impl SpriteMeshes {
         Self::upload(
             &mut self.orbs[icon],
             renderer,
-            quad(-0.5, -0.25, orb_uv(icon)),
+            &quad(-0.5, -0.25, orb_uv(icon)),
         );
         self.orbs[icon]
     }
@@ -107,7 +107,7 @@ impl SpriteMeshes {
         Self::upload(
             &mut self.fireball,
             renderer,
-            quad(-0.5, -0.25, [0.0, 0.0, 1.0, 1.0]),
+            &quad(-0.5, -0.25, [0.0, 0.0, 1.0, 1.0]),
         );
         self.fireball
     }

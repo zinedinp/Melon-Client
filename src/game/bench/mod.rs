@@ -205,12 +205,10 @@ impl Phase {
             Phase::Spawn => Some(SPAWN_TICKS),
             Phase::Crowd => Some(300),
             Phase::Rise => Some(40),
-            Phase::Turn => Some(200),
+            Phase::Turn | Phase::Sound | Phase::Forest => Some(200),
             Phase::Fly => Some(400),
-            Phase::Sound => Some(200),
             Phase::Idle => Some(100),
             Phase::Enter => Some(ENTER_TICKS),
-            Phase::Forest => Some(200),
         }
     }
 
@@ -318,7 +316,7 @@ impl BenchDriver {
             find_forest,
         } = &mut step;
         match self.phase {
-            Phase::Load | Phase::Done => {}
+            Phase::Load | Phase::Done | Phase::Idle => {}
             Phase::Spawn => {
                 if self.ticks == 0 {
                     commands.push("weather thunder 6000".to_owned());
@@ -368,7 +366,6 @@ impl BenchDriver {
                         .at(at),
                 );
             }
-            Phase::Idle => {}
             Phase::Enter => {
                 *find_forest = self.ticks == 0;
                 player.set_rotation(self.yaw, 0.0);

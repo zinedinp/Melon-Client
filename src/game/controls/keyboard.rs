@@ -15,6 +15,7 @@ use melon_world::inventory::HOTBAR_SLOTS;
 use pumpkin_data::item_stack::ItemStack;
 use winit::keyboard::{Key, NamedKey};
 
+use crate::game::keys::KeyFlag;
 use melon_gui::hud::debug_entries::Entry;
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -68,19 +69,19 @@ impl InWorld {
 
         if let Key::Named(NamedKey::F3) = key {
             if pressed {
-                if !self.keys.f3_held {
-                    self.keys.f3_used = false;
+                if !self.keys.flags.on(KeyFlag::F3Held) {
+                    self.keys.flags.set(KeyFlag::F3Used, false);
                 }
-                self.keys.f3_held = true;
+                self.keys.flags.set(KeyFlag::F3Held, true);
             } else {
-                self.keys.f3_held = false;
+                self.keys.flags.set(KeyFlag::F3Held, false);
                 let mode = self
                     .overlay
                     .as_ref()
                     .and_then(|overlay| overlay.released_debug_key());
                 if let Some(mode) = mode {
                     return self.apply_overlay_action(OverlayAction::SwitchGameMode(mode), ui);
-                } else if !self.keys.f3_used {
+                } else if !self.keys.flags.on(KeyFlag::F3Used) {
                     self.debug.toggle();
                     self.save_debug_settings();
                 }
@@ -90,10 +91,10 @@ impl InWorld {
         if !pressed {
             return ScreenAction::None;
         }
-        if self.keys.f3_held
+        if self.keys.flags.on(KeyFlag::F3Held)
             && let Some(action) = self.debug_key(key, ui)
         {
-            self.keys.f3_used = true;
+            self.keys.flags.set(KeyFlag::F3Used, true);
             return action;
         }
 
@@ -131,7 +132,7 @@ impl InWorld {
             Action::Chat => self.open_chat(false, ui),
             Action::Command => self.open_chat(true, ui),
             Action::Drop if !mode.is_spectator() => {
-                let whole = self.keys.sprint;
+                let whole = self.keys.flags.on(KeyFlag::Sprint);
                 self.drop_selected(whole);
             }
             Action::SwapOffhand if !mode.is_spectator() => self.swap_offhand(),
@@ -288,10 +289,13 @@ impl InWorld {
         if mode.is_spectator() {
             let targets = self.teleport_targets();
             let action = self.spectator_menu.select_slot(usize::from(index), targets);
-            self.spectator_action(action);
+            self.spectator_action(&action);
             return;
         }
-        let (load, save) = (self.keys.load_hotbar, self.keys.save_hotbar);
+        let (load, save) = (
+            self.keys.flags.on(KeyFlag::LoadHotbar),
+            self.keys.flags.on(KeyFlag::SaveHotbar),
+        );
         if mode == GameMode::Creative && (load || save) {
             let index = usize::from(index);
             if load {

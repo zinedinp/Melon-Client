@@ -13,6 +13,7 @@ use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_gui::screens::packs::PackConfirmScreen;
 use melon_render::Renderer;
 use melon_settings::options::Config;
+use std::fmt::Write as _;
 
 /// Reads through the packs `config` selects, with the server's on top.
 pub(super) fn activate_packs(assets: &Assets, config: &Config) {
@@ -33,12 +34,6 @@ pub(super) fn activate_packs(assets: &Assets, config: &Config) {
 
 /// What the active resource packs hold, and which of it Melon has no use for.
 fn describe_packs() {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    use melon_core::probe::{enabled, note, section};
-    if !enabled() {
-        return;
-    }
     use melon_assets::assets::packs;
     const USED: &[&str] = &[
         "models",
@@ -54,13 +49,19 @@ fn describe_packs() {
         "particles",
         "texts",
     ];
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use melon_core::probe::{enabled, note, section};
+    if !enabled() {
+        return;
+    }
     let stack = packs::active();
     let mut text = String::new();
     if stack.packs.is_empty() {
         return;
     }
     for pack in &stack.packs {
-        text.push_str(&format!("### {} ({})\n\n", pack.title, pack.id));
+        let _ = write!(text, "### {} ({})\n\n", pack.title, pack.id);
         let inventory = pack.inventory();
         let mut by_namespace: BTreeMap<&str, Vec<(&str, usize)>> = BTreeMap::new();
         for ((namespace, folder), n) in &inventory {
@@ -71,7 +72,7 @@ fn describe_packs() {
         }
         for (namespace, folders) in by_namespace {
             let list: Vec<String> = folders.iter().map(|(f, n)| format!("{f} {n}")).collect();
-            text.push_str(&format!("- `{namespace}`: {}\n", list.join(", ")));
+            let _ = writeln!(text, "- `{namespace}`: {}", list.join(", "));
             for (folder, n) in &folders {
                 if !USED.contains(folder) {
                     note("pack.feature", format!("{namespace}/{folder}"), || {

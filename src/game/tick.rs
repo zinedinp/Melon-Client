@@ -2,6 +2,7 @@
 
 use super::position_report::Report;
 use super::{InWorld, controls, keys, minecraft_yaw};
+use crate::game::keys::KeyFlag;
 use melon_gui::hud::item_slot::{self};
 use melon_gui::overlay::inventory::InventoryOverlay;
 use melon_gui::overlay::{ChatExit, OverlayKind};
@@ -310,7 +311,9 @@ impl InWorld {
                 let screen = self.creative_overlay(ui);
                 self.open_overlay(Box::new(screen), ui);
             }
-            Some(OverlayKind::Creative) if spectator => self.close_overlay(ui),
+            Some(OverlayKind::Creative | OverlayKind::Inventory) if spectator => {
+                self.close_overlay(ui);
+            }
             Some(OverlayKind::Creative) if !creative => {
                 self.with_overlay(ui, |overlay, ctx| {
                     overlay.closed(ChatExit::Interrupted, ctx);
@@ -319,7 +322,6 @@ impl InWorld {
                 let screen = InventoryOverlay::new(ui.lang, width, height);
                 self.open_overlay(Box::new(screen), ui);
             }
-            Some(OverlayKind::Inventory) if spectator => self.close_overlay(ui),
             _ => {}
         }
     }
@@ -409,7 +411,7 @@ impl InWorld {
                 v.z,
                 self.player.on_ground(),
                 self.player.sprinting(),
-                self.keys.sneak,
+                self.keys.flags.on(KeyFlag::Sneak),
             ));
         }
         if self.player.riding() {

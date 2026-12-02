@@ -20,16 +20,16 @@ fn main() -> anyhow::Result<()> {
     let dir = std::env::args().nth(1).expect("save dir");
     let assets = melon_assets::assets::Assets::discover()?;
 
-    let t = Instant::now();
+    let clock = Instant::now();
     let (models, _atlas) = BlockModels::bake(assets.root(), Vec::new(), 16384);
-    println!("BlockModels::bake: {:?}", t.elapsed());
-    let s = |id: &str| models.sprite(id).unwrap_or([0.0; 4]);
+    println!("BlockModels::bake: {:?}", clock.elapsed());
+    let sprite = |id: &str| models.sprite(id).unwrap_or([0.0; 4]);
     let fluids = FluidSprites {
-        water_still: s(FluidSprites::TEXTURES[0]),
-        water_flow: s(FluidSprites::TEXTURES[1]),
-        water_overlay: s(FluidSprites::TEXTURES[2]),
-        lava_still: s(FluidSprites::TEXTURES[3]),
-        lava_flow: s(FluidSprites::TEXTURES[4]),
+        water_still: sprite(FluidSprites::TEXTURES[0]),
+        water_flow: sprite(FluidSprites::TEXTURES[1]),
+        water_overlay: sprite(FluidSprites::TEXTURES[2]),
+        lava_still: sprite(FluidSprites::TEXTURES[3]),
+        lava_flow: sprite(FluidSprites::TEXTURES[4]),
     };
 
     let tabs = &*melon_world::creative_tabs::TABS;
@@ -45,12 +45,12 @@ fn main() -> anyhow::Result<()> {
         .filter(|s| seen.insert(s.item.id))
         .take(300)
     {
-        let t = Instant::now();
+        let clock = Instant::now();
         std::hint::black_box(melon_gui::hud::item_icon::bake(
             assets.root(),
             stack.item.registry_key,
         ));
-        icon_times.push(t.elapsed());
+        icon_times.push(clock.elapsed());
     }
     icon_times.sort();
     let sum: Duration = icon_times.iter().sum();
@@ -63,7 +63,7 @@ fn main() -> anyhow::Result<()> {
         sum
     );
 
-    let t = Instant::now();
+    let clock = Instant::now();
     let (server, pipe) = server::start(server::Options {
         save_path: dir.into(),
         game_dir: PathBuf::from("."),
@@ -91,12 +91,12 @@ fn main() -> anyhow::Result<()> {
         &melon_net::ClientInfo::default(),
         Box::new(|| {}),
     )?;
-    println!("server start + join: {:?}", t.elapsed());
+    println!("server start + join: {:?}", clock.elapsed());
 
-    let t = Instant::now();
+    let clock = Instant::now();
     let mut chunks: HashMap<(i32, i32), Chunk> = HashMap::new();
     let mut events = 0usize;
-    while t.elapsed() < Duration::from_secs(90) && chunks.len() < 289 {
+    while clock.elapsed() < Duration::from_secs(90) && chunks.len() < 289 {
         for event in session.poll() {
             events += 1;
             if let WorldEvent::ChunkLoaded(c) = event {
@@ -111,7 +111,7 @@ fn main() -> anyhow::Result<()> {
     println!(
         "received {} chunks ({events} events) in {:?}",
         chunks.len(),
-        t.elapsed()
+        clock.elapsed()
     );
 
     let (mut sections, mut uniform, mut heap) = (0usize, 0usize, 0usize);
@@ -155,23 +155,23 @@ fn main() -> anyhow::Result<()> {
     let mut gpu_bytes = 0usize;
     let mut visibility: HashMap<(i32, i32), Vec<VisibilitySet>> = HashMap::new();
     for (&key, chunk) in &chunks {
-        let mut n = Neighborhood::alone(chunk);
+        let mut neighbors = Neighborhood::alone(chunk);
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
+                    neighbors.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
         }
-        let t = Instant::now();
-        let mesh = terrain::mesh_chunk(&n, &context);
-        times.push(t.elapsed());
-        let t = Instant::now();
+        let clock = Instant::now();
+        let mesh = terrain::mesh_chunk(&neighbors, &context);
+        times.push(clock.elapsed());
+        let clock = Instant::now();
         let v = terrain::section_visibility(chunk);
-        vis_times.push(t.elapsed());
+        vis_times.push(clock.elapsed());
         visibility.insert(key, v);
-        let t = Instant::now();
+        let clock = Instant::now();
         let mut found = 0;
         let kinds = &*melon_world::block_entity::KIND_STATES;
         for section in &chunk.sections {
@@ -182,7 +182,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
         std::hint::black_box(found);
-        scan_times.push(t.elapsed());
+        scan_times.push(clock.elapsed());
         let [solid, cutout, translucent] = mesh.iter().fold([0; 3], |sum, section| {
             let counts = section.vertex_counts();
             std::array::from_fn(|i| sum[i] + counts[i])
@@ -232,17 +232,17 @@ fn main() -> anyhow::Result<()> {
         by_bits[8],
     );
     let reps = 50u32;
-    let per = |t: Instant| t.elapsed() / (reps * packed.len().wrapping_as::<u32>());
+    let per = |start: Instant| start.elapsed() / (reps * packed.len().wrapping_as::<u32>());
     let mut blocks = Box::new([0u16; melon_world::section::BLOCKS_PER_SECTION]);
-    let t = Instant::now();
+    let clock = Instant::now();
     for _ in 0..reps {
         for s in &packed {
             s.copy_to(&mut blocks);
             std::hint::black_box(&blocks);
         }
     }
-    let decode = per(t);
-    let t = Instant::now();
+    let decode = per(clock);
+    let clock = Instant::now();
     for _ in 0..reps {
         for s in &packed {
             std::hint::black_box(s.flag_rows::<3>(|id| {
@@ -251,7 +251,7 @@ fn main() -> anyhow::Result<()> {
             }));
         }
     }
-    let rows = per(t);
+    let rows = per(clock);
     println!("per packed section: copy_to={decode:?} flag_rows::<3>={rows:?}");
 
     // Where meshing goes: the visibility graph alone, and meshing again
@@ -260,13 +260,16 @@ fn main() -> anyhow::Result<()> {
         .iter()
         .map(|s| s.flag_rows::<1>(|id| u8::from(models.mesh_flags(id).solid()))[0])
         .collect();
-    let t = Instant::now();
+    let clock = Instant::now();
     for _ in 0..reps {
         for solid in &solids {
             std::hint::black_box(melon_world::culling::visgraph::compute_rows(solid));
         }
     }
-    println!("per packed section: visgraph::compute_rows={:?}", per(t));
+    println!(
+        "per packed section: visgraph::compute_rows={:?}",
+        per(clock)
+    );
     let flat_context = MeshContext {
         smooth_lighting: false,
         cutout_leaves: true,
@@ -275,29 +278,29 @@ fn main() -> anyhow::Result<()> {
     };
     let mut flat_times = Vec::new();
     for (&key, chunk) in &chunks {
-        let mut n = Neighborhood::alone(chunk);
+        let mut neighbors = Neighborhood::alone(chunk);
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
+                    neighbors.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
         }
-        let t = Instant::now();
-        std::hint::black_box(terrain::mesh_chunk(&n, &flat_context));
-        flat_times.push(t.elapsed());
+        let clock = Instant::now();
+        std::hint::black_box(terrain::mesh_chunk(&neighbors, &flat_context));
+        flat_times.push(clock.elapsed());
     }
     stats("mesh_chunk (flat light)", &mut flat_times);
 
     // Tints alone: one sampler per section, one lookup per tinted quad.
     let mut tinted = Vec::new();
     for (&key, chunk) in &chunks {
-        let mut n = Neighborhood::alone(chunk);
+        let mut neighbors = Neighborhood::alone(chunk);
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
+                    neighbors.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -343,14 +346,14 @@ fn main() -> anyhow::Result<()> {
         );
         let mut tint_times = Vec::new();
         for (n, by_section) in &tinted {
-            let t = Instant::now();
+            let clock = Instant::now();
             for lookups in by_section {
                 let mut sampler = settings.sampler(|qx, qy, qz| n.biome_at(qx * 4, qy * 4, qz * 4));
                 for &(kind, pos) in lookups {
                     std::hint::black_box(sampler.color(kind, pos));
                 }
             }
-            tint_times.push(t.elapsed());
+            tint_times.push(clock.elapsed());
         }
         stats(
             &format!("tints per chunk (blend {blend}, {quads} quads)"),
@@ -365,11 +368,11 @@ fn main() -> anyhow::Result<()> {
     let mut by_block: HashMap<u16, usize> = HashMap::new();
     let mut nocull = 0usize;
     for (&key, chunk) in &chunks {
-        let mut n = Neighborhood::alone(chunk);
+        let mut neighbors = Neighborhood::alone(chunk);
         for dz in -1..=1 {
             for dx in -1..=1 {
                 if (dx, dz) != (0, 0) {
-                    n.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
+                    neighbors.chunks[((dx + 1) + (dz + 1) * 3).wrapping_as::<usize>()] =
                         chunks.get(&(key.0 + dx, key.1 + dz));
                 }
             }
@@ -423,7 +426,7 @@ fn main() -> anyhow::Result<()> {
     let height = 24;
     let mut walk_times = Vec::new();
     for _ in 0..20 {
-        let t = Instant::now();
+        let clock = Instant::now();
         let mask = occlusion::walk((0, 4, 0), height, 8, None, |(x, y, z)| {
             match visibility.get(&(x, z)) {
                 None => SectionState::Missing,
@@ -435,7 +438,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
         std::hint::black_box(&mask);
-        walk_times.push(t.elapsed());
+        walk_times.push(clock.elapsed());
     }
     stats("occlusion::walk (r=8)", &mut walk_times);
 

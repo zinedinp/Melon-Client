@@ -27,6 +27,10 @@ const WINDOWS_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalon
 /// takes as it is. The images stay PNGs, as Windows reads icons since
 /// Vista, so no resource compiler is needed.
 fn embed_windows_resources(out_dir: &str) {
+    const RT_ICON: u16 = 3;
+    const RT_GROUP_ICON: u16 = 14;
+    // `CREATEPROCESS_MANIFEST_RESOURCE_ID`.
+    const RT_MANIFEST: u16 = 24;
     let target = |key: &str| std::env::var(key).unwrap_or_default();
     if target("CARGO_CFG_TARGET_OS") != "windows" || target("CARGO_CFG_TARGET_ENV") != "msvc" {
         return;
@@ -41,8 +45,6 @@ fn embed_windows_resources(out_dir: &str) {
     let mut res = Vec::new();
     // A `.res` file opens with an empty entry.
     push_resource(&mut res, 0, 0, &[]);
-    const RT_ICON: u16 = 3;
-    const RT_GROUP_ICON: u16 = 14;
     let mut group = Vec::new();
     group.extend_from_slice(&[0, 0, 1, 0]);
     group.extend_from_slice(
@@ -66,8 +68,6 @@ fn embed_windows_resources(out_dir: &str) {
         group.extend_from_slice(&id.to_le_bytes());
     }
     push_resource(&mut res, RT_GROUP_ICON, 1, &group);
-    // `CREATEPROCESS_MANIFEST_RESOURCE_ID`.
-    const RT_MANIFEST: u16 = 24;
     push_resource(&mut res, RT_MANIFEST, 1, WINDOWS_MANIFEST.as_bytes());
     let path = format!("{out_dir}/melon.res");
     std::fs::write(&path, res).expect("icon resource");

@@ -1262,13 +1262,13 @@ fn submit_minecart_block(
     let mut input = mobs::pose_input(entity, partial);
     input.living.position = from_block(entity.pos(partial), placed.origin);
     let root = mobs::root(entity, &input, partial);
-    let tnt = entity.ty.resource_name == "tnt_minecart";
+    let is_tnt = entity.ty.resource_name == "tnt_minecart";
     let fuse = if entity.fuse_ticks > -1 {
         entity.fuse_ticks.nearest_as::<f32>() - partial + 1.0
     } else {
         -1.0
     };
-    let swell = (tnt && fuse > -1.0 && fuse < 10.0).then(|| tnt::swell_amount(fuse));
+    let swell = (is_tnt && fuse > -1.0 && fuse < 10.0).then(|| tnt::swell_amount(fuse));
     out.push(EntityDraw {
         pack: melon_render::PackId::None,
         scroll: None,
@@ -1280,7 +1280,11 @@ fn submit_minecart_block(
         layer: placed.layer,
         blend: melon_render::Blending::Opaque,
         light: Some(placed.light),
-        overlay: if tnt && tnt::is_lit(fuse) { -1.0 } else { 0.0 },
+        overlay: if is_tnt && tnt::is_lit(fuse) {
+            -1.0
+        } else {
+            0.0
+        },
         glint: Glint::None,
     });
 }
@@ -1727,7 +1731,7 @@ fn submit_mushrooms(
     let parts: Vec<_> = assets.held.block(model).collect();
     let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     let back = root * Mat4::from_translation(Vec3::new(0.2, -0.35, 0.5));
-    let places = [
+    let spots = [
         back * Mat4::rot_y_deg(-48.0) * flip,
         back * Mat4::rot_y_deg(42.0)
             * Mat4::from_translation(Vec3::new(0.1, 0.0, -0.6))
@@ -1735,7 +1739,7 @@ fn submit_mushrooms(
             * flip,
         head * Mat4::from_translation(Vec3::new(0.0, -0.7, -0.2)) * Mat4::rot_y_deg(-78.0) * flip,
     ];
-    for model in places {
+    for model in spots {
         for &(mesh, atlas, translucent) in &parts {
             out.push(EntityDraw {
                 pack: melon_render::PackId::None,

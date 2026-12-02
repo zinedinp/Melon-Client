@@ -85,6 +85,7 @@ impl Drop for TestWorld {
 #[ignore = "generates terrain and writes worlds to disk"]
 fn joins_two_worlds_in_one_process() {
     for label in ["first", "second"] {
+        use melon_net::play::game::GameEvent;
         let mut world = TestWorld::open(
             &format!("integrated-{label}"),
             WorldSettings::default(),
@@ -97,7 +98,6 @@ fn joins_two_worlds_in_one_process() {
             .filter(|e| matches!(e, WorldEvent::ChunkLoaded(_)))
             .count();
         assert!(chunks > 0, "the spawn chunk should arrive");
-        use melon_net::play::game::GameEvent;
         let mut health = None;
         let mut inventory = None;
         let note = |event: &GameEvent, health: &mut Option<f32>, inventory: &mut Option<usize>| {
@@ -154,6 +154,8 @@ fn joins_two_worlds_in_one_process() {
 fn game_mode_switching_and_chat_round_trip() {
     use melon_net::play::chat::ChatEvent;
     use melon_net::play::game::GameEvent;
+    use pumpkin_data::item::Item;
+    use pumpkin_data::item_stack::ItemStack;
 
     let settings = WorldSettings {
         name: "World".to_owned(),
@@ -216,8 +218,6 @@ fn game_mode_switching_and_chat_round_trip() {
     );
     assert!(matches!(abilities, GameEvent::Abilities { .. }));
 
-    use pumpkin_data::item::Item;
-    use pumpkin_data::item_stack::ItemStack;
     let book = melon_world::creative_tabs::TABS
         .iter()
         .flat_map(|t| &t.items)
@@ -545,38 +545,6 @@ fn a_custom_movement_state_bends_the_move_checks() {
 #[test]
 #[ignore = "starts an integrated server; set MELON_COMMANDS_DUMP"]
 fn dump_command_tree() {
-    use melon_net::play::chat::commands::{CommandTree, NodeKind};
-    use melon_net::play::game::GameEvent;
-    use serde_json::{Map, Value, json};
-
-    let Ok(path) = std::env::var("MELON_COMMANDS_DUMP") else {
-        return;
-    };
-    let settings = WorldSettings {
-        name: "World".to_owned(),
-        game_mode: singleplayer::WorldCreationMode::Creative,
-        seed: "42".to_owned(),
-        difficulty: singleplayer::Difficulty::Easy,
-        allow_cheats: true,
-        ..Default::default()
-    };
-    let mut world = TestWorld::open("commands", settings, 2, "Dumper");
-    let mut tree = None;
-    let mut take = |events: Vec<WorldEvent>| {
-        for event in events {
-            if let WorldEvent::Game(GameEvent::Commands(t)) = event {
-                tree = Some(t);
-            }
-        }
-    };
-    take(std::mem::take(&mut world.joined));
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while std::time::Instant::now() < until {
-        take(world.session.poll());
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let tree = tree.expect("a command tree");
-
     const PARSERS: &[&str] = &[
         "brigadier:bool",
         "brigadier:float",
@@ -723,6 +691,38 @@ fn dump_command_tree() {
     ) -> Value {
         node(tree, paths, n, depth + 1)
     }
+    use melon_net::play::chat::commands::{CommandTree, NodeKind};
+    use melon_net::play::game::GameEvent;
+    use serde_json::{Map, Value, json};
+
+    let Ok(path) = std::env::var("MELON_COMMANDS_DUMP") else {
+        return;
+    };
+    let settings = WorldSettings {
+        name: "World".to_owned(),
+        game_mode: singleplayer::WorldCreationMode::Creative,
+        seed: "42".to_owned(),
+        difficulty: singleplayer::Difficulty::Easy,
+        allow_cheats: true,
+        ..Default::default()
+    };
+    let mut world = TestWorld::open("commands", settings, 2, "Dumper");
+    let mut tree = None;
+    let mut take = |events: Vec<WorldEvent>| {
+        for event in events {
+            if let WorldEvent::Game(GameEvent::Commands(t)) = event {
+                tree = Some(t);
+            }
+        }
+    };
+    take(std::mem::take(&mut world.joined));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < until {
+        take(world.session.poll());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let tree = tree.expect("a command tree");
+
     let paths = paths(&tree);
     let dump = node(&tree, &paths, tree.root, 0);
     std::fs::write(&path, serde_json::to_string_pretty(&dump).unwrap()).unwrap();

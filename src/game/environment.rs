@@ -204,7 +204,6 @@ impl InWorld {
 
     /// The sky's meshes in drawing order for this frame, as `SkyRenderer`
     pub(super) fn sky_draws(
-        &self,
         assets: &WorldResources,
         look: &FrameEnvironment,
         camera: &Camera,

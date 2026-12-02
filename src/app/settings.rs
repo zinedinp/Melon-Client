@@ -6,6 +6,7 @@ use numerobis::vulkan::swapchain::PresentMode as Mode;
 use winit::window::Fullscreen;
 
 use super::RunningState;
+use crate::app::input::InputFlag;
 use melon_assets::i18n::Lang;
 use melon_assets::i18n::languages::Language;
 use melon_net::ClientInfo;
@@ -93,7 +94,13 @@ impl RunningState {
         if self.world.is_none()
             && let Some(source) = melon_audio::source::SoundSource::ALL
                 .into_iter()
-                .find(|&s| config.sound_volumes.get(s) != old.sound_volumes.get(s))
+                .find(|&s| {
+                    config
+                        .sound_volumes
+                        .get(s)
+                        .partial_cmp(&old.sound_volumes.get(s))
+                        != Some(std::cmp::Ordering::Equal)
+                })
         {
             let volume = config.sound_volumes.get(source).nearest_as::<f32>();
             self.sound_preview.preview(&self.env.audio, source, volume);
@@ -152,7 +159,7 @@ impl RunningState {
         if let Some(run) = &self.bench {
             return run.options.fps_cap;
         }
-        if self.input.occluded || self.window.is_minimized() == Some(true) {
+        if self.input.flags.on(InputFlag::Occluded) || self.window.is_minimized() == Some(true) {
             return Some(10);
         }
         let config = &self.env.config;

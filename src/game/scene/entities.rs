@@ -66,7 +66,7 @@ impl InWorld {
         let angles = frame.angles;
         let mut draws = std::mem::take(&mut self.spare_entities);
         draws.clear();
-        let mut drawn = visible.len();
+        let mut count = visible.len();
 
         if self.camera_mode == CameraMode::FirstPerson {
             // `GameRenderer.renderItemInHand`: not while the HUD is hidden.
@@ -74,7 +74,7 @@ impl InWorld {
                 self.hand_draws(assets, view, config, &mut draws);
             }
         } else if own_visible {
-            drawn += 1;
+            count += 1;
             self.own_body_draws(renderer, assets, view, config, &mut draws);
         }
         let mut glowing = Vec::new();
@@ -158,7 +158,7 @@ impl InWorld {
         EntityLayer {
             draws,
             glowing,
-            drawn,
+            drawn: count,
             shadow_draws,
         }
     }

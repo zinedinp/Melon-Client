@@ -431,12 +431,12 @@ struct Columns {
 }
 
 impl Columns {
-    fn get(&self, key: &(i32, i32)) -> Option<&Column> {
-        self.index.get(key).map(|&i| &self.list[i as usize])
+    fn get(&self, key: (i32, i32)) -> Option<&Column> {
+        self.index.get(&key).map(|&i| &self.list[i as usize])
     }
 
-    fn get_mut(&mut self, key: &(i32, i32)) -> Option<&mut Column> {
-        self.index.get(key).map(|&i| &mut self.list[i as usize])
+    fn get_mut(&mut self, key: (i32, i32)) -> Option<&mut Column> {
+        self.index.get(&key).map(|&i| &mut self.list[i as usize])
     }
 
     fn entry(&mut self, key: (i32, i32)) -> &mut Column {
@@ -448,8 +448,8 @@ impl Columns {
         &mut self.list[i as usize]
     }
 
-    fn remove(&mut self, key: &(i32, i32)) -> Option<Column> {
-        let i = self.index.remove(key)? as usize;
+    fn remove(&mut self, key: (i32, i32)) -> Option<Column> {
+        let i = self.index.remove(&key)? as usize;
         let column = self.list.swap_remove(i);
         self.keys.swap_remove(i);
         if let Some(&moved) = self.keys.get(i) {
@@ -472,7 +472,7 @@ impl Columns {
 impl std::ops::Index<&(i32, i32)> for Columns {
     type Output = Column;
     fn index(&self, key: &(i32, i32)) -> &Column {
-        self.get(key).expect("no such column")
+        self.get(*key).expect("no such column")
     }
 }
 
@@ -614,7 +614,7 @@ impl LevelMeshes {
             .filter(|&y| y < MASK_SECTIONS)
             .is_some_and(|y| {
                 self.columns
-                    .get(&(x, z))
+                    .get((x, z))
                     .is_some_and(|column| column.compiled & (1 << y) != 0)
             })
     }
@@ -628,7 +628,7 @@ impl LevelMeshes {
             .filter(|&y| y < MASK_SECTIONS)
             .is_some_and(|y| {
                 self.columns
-                    .get(&(x, z))
+                    .get((x, z))
                     .is_some_and(|column| column.filled & (1 << y) != 0)
             })
     }
@@ -707,7 +707,7 @@ impl LevelMeshes {
     pub fn remove(&mut self, renderer: &mut Renderer, key: (i32, i32)) {
         self.waiting
             .retain(|waiting| (waiting.pos.0, waiting.pos.2) != key);
-        if let Some(column) = self.columns.remove(&key) {
+        if let Some(column) = self.columns.remove(key) {
             for draws in &column.draws {
                 self.slots.give_back(draws.slot);
             }
@@ -803,14 +803,14 @@ impl LevelMeshes {
 
     fn translucent(&self, (x, y, z): SectionPos) -> Option<&Translucent> {
         self.columns
-            .get(&(x, z))
+            .get((x, z))
             .and_then(|column| column.sections.get(y.wrapping_as::<usize>()))
             .and_then(|section| section.translucent.as_deref())
     }
 
     fn translucent_mut(&mut self, (x, y, z): SectionPos) -> Option<&mut Translucent> {
         self.columns
-            .get_mut(&(x, z))
+            .get_mut((x, z))
             .and_then(|column| column.sections.get_mut(y.wrapping_as::<usize>()))
             .and_then(|section| section.translucent.as_deref_mut())
     }
@@ -850,7 +850,7 @@ impl LevelMeshes {
         );
         if let Some(draws) = self
             .columns
-            .get_mut(&(pos.0, pos.2))
+            .get_mut((pos.0, pos.2))
             .and_then(|column| column.draws.get_mut(pos.1.wrapping_as::<usize>()))
         {
             draws.translucent.1 = indices;
@@ -1591,7 +1591,7 @@ mod tests {
     /// cutout layers holding quads, the camera looking along a row. Run with
     /// `cargo test --profile fast --lib visible_sections_at_rd32 -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "a timing run, by hand"]
     fn visible_sections_at_rd32() {
         use melon_world::culling::frustum::Frustum;
         use melon_world::culling::{CullSettings, Culler};
@@ -1767,6 +1767,8 @@ mod tests {
     /// draws name, layer by layer in the same order, with the same counts.
     #[test]
     fn expanded_sections_draw_what_the_chunk_draws_draw() {
+        /// Per layer, in order: each section's slot and the quad ranges drawn.
+        type Layers = [Vec<(u32, Vec<(u32, u32)>)>; 2];
         use melon_world::culling::frustum::Frustum;
         use melon_world::culling::{CullSettings, Culler};
         let mut meshes = LevelMeshes {
@@ -1782,8 +1784,6 @@ mod tests {
             .filter(|draws| draws.slot != NO_MESH)
             .map(|draws| (draws.slot, draws))
             .collect();
-        /// Per layer, in order: each section's slot and the quad ranges drawn.
-        type Layers = [Vec<(u32, Vec<(u32, u32)>)>; 2];
         // Above, inside and below the sections, so up, down and both show.
         for (turn, height) in [(0.0, 200.0), (1.7, 90.0), (3.1, -40.0), (4.4, 75.5)] {
             let eye = DVec3::new(3.25, height, -7.5);

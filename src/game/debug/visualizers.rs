@@ -45,13 +45,13 @@ fn lerp_color(t: f32, from: u32, to: u32) -> [f32; 4] {
 
 /// `Mth.hsvToRgb`, opaque.
 fn hsv(hue: f32, saturation: f32, value: f32) -> [f32; 4] {
-    let h = hue.rem_euclid(1.0) * 6.0;
-    let sector = h.floor().saturating_as::<i32>() % 6;
-    let f = h - h.floor();
+    let scaled = hue.rem_euclid(1.0) * 6.0;
+    let sector = scaled.floor().saturating_as::<i32>() % 6;
+    let frac = scaled - scaled.floor();
     let p = value * (1.0 - saturation);
-    let q = value * (1.0 - f * saturation);
-    let t = value * (1.0 - (1.0 - f) * saturation);
-    let (r, g, b) = match sector {
+    let q = value * (1.0 - frac * saturation);
+    let t = value * (1.0 - (1.0 - frac) * saturation);
+    let (red, green, blue) = match sector {
         0 => (value, t, p),
         1 => (q, value, p),
         2 => (p, value, t),
@@ -59,7 +59,7 @@ fn hsv(hue: f32, saturation: f32, value: f32) -> [f32; 4] {
         4 => (t, p, value),
         _ => (value, p, q),
     };
-    [r, g, b, 1.0]
+    [red, green, blue, 1.0]
 }
 
 fn with_alpha(mut color: [f32; 4], alpha: f32) -> [f32; 4] {
@@ -754,13 +754,13 @@ impl VoxelShape<'_> {
     /// edge is one when of the four cells around it one or three are
     /// filled, or two across from each other.
     fn edges(&self, min: IVec3, color: [f32; 4], out: &mut Vec<Line>) {
-        let s = self.size.wrapping_as::<i32>();
+        let size = self.size.wrapping_as::<i32>();
         let base = (min * 16).as_dvec3();
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            for a in 0..s {
-                for i in 0..=s {
-                    for j in 0..=s {
+            for a in 0..size {
+                for i in 0..=size {
+                    for j in 0..=size {
                         let cell = |du: i32, dv: i32| {
                             let mut p = [0; 3];
                             p[axis] = a;
@@ -769,8 +769,9 @@ impl VoxelShape<'_> {
                             self.filled(p[0], p[1], p[2])
                         };
                         let around = [cell(0, 0), cell(1, 0), cell(1, 1), cell(0, 1)];
-                        let n = around.iter().filter(|&&f| f).count();
-                        let crease = n == 1 || n == 3 || (n == 2 && around[0] == around[2]);
+                        let filled = around.iter().filter(|&&f| f).count();
+                        let crease =
+                            filled == 1 || filled == 3 || (filled == 2 && around[0] == around[2]);
                         if !crease {
                             continue;
                         }

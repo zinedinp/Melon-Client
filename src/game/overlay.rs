@@ -2,6 +2,7 @@
 
 use super::InWorld;
 use crate::game::controls::WorldContext;
+use crate::game::keys::KeyFlag;
 use melon_assets::i18n::Lang;
 use melon_gui::overlay::chat::input::ChatInput;
 use melon_gui::overlay::creative::CreativeOverlay;
@@ -66,8 +67,8 @@ impl InWorld {
             chat_settings: &ui.config.chat,
             config: ui.config,
             size: ui.size,
-            shift: self.keys.sneak,
-            control: self.keys.sprint,
+            shift: self.keys.flags.on(KeyFlag::Sneak),
+            control: self.keys.flags.on(KeyFlag::Sprint),
         };
         Some(f(overlay, &mut ctx))
     }

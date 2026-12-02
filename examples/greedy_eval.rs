@@ -132,7 +132,8 @@ fn face(dir: usize, quad: &[WorldVertex]) -> Option<Face> {
         _ => (0, 1),
     };
     let plane = quad[0].pos[normal];
-    if plane.fract() != 0.0 || quad.iter().any(|v| v.pos[normal] != plane) {
+    let off = |v: f32| v.partial_cmp(&plane) != Some(std::cmp::Ordering::Equal);
+    if plane.fract() != 0.0 || quad.iter().any(|v| off(v.pos[normal])) {
         return None;
     }
     let min_a = quad.iter().map(|v| v.pos[a]).fold(f32::MAX, f32::min);

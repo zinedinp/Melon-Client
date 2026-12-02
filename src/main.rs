@@ -6,6 +6,7 @@ use melon_assets::i18n::languages::Language;
 use melon_assets::text::Format;
 use melon_settings::options::Config;
 use miraculix::cast::Cast;
+use std::fmt::Write as _;
 
 fn main() -> anyhow::Result<()> {
     melon_base::platform::drop_cargo_stack();
@@ -41,7 +42,10 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
     let _probe = start_probe(&args, &assets);
 
     let options = match command {
-        cli::Command::Connect(address) => return connect(&address, &assets),
+        cli::Command::Connect(address) => {
+            connect(&address, &assets);
+            return Ok(());
+        }
         cli::Command::Packets(_) => unreachable!("handled above"),
         cli::Command::Play(options) => options,
     };
@@ -60,11 +64,11 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
 }
 
 /// `--connect`: joins a server and logs what it sent, no GUI.
-fn connect(address: &str, assets: &Assets) -> anyhow::Result<()> {
+fn connect(address: &str, assets: &Assets) {
+    use melon_assets::assets::packs::server as packs;
     let identity = melon_net::Identity::saved(assets.launcher_dir());
     let config = Config::load(assets.game_dir());
     let client = melon_net::ClientInfo::from_config(&config);
-    use melon_assets::assets::packs::server as packs;
     packs::begin(
         assets.game_dir(),
         None,
@@ -140,11 +144,13 @@ fn connect(address: &str, assets: &Assets) -> anyhow::Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    Ok(())
 }
 
 fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
+    use melon_net::play::chat::ChatEvent;
     use melon_net::play::game::GameEvent;
+    use melon_net::play::game::scores::ScorePacket;
+    use melon_world::scoreboard::{ScoreUpdate, TeamAction};
     let item = |slot: String, stack: &pumpkin_data::item_stack::ItemStack| {
         if stack.is_empty() {
             return;
@@ -166,9 +172,6 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
             components.join(", ")
         );
     };
-    use melon_net::play::chat::ChatEvent;
-    use melon_net::play::game::scores::ScorePacket;
-    use melon_world::scoreboard::{ScoreUpdate, TeamAction};
     let text = |component: &melon_protocol::component::Component| {
         styled(&melon_gui::text::StyledText::from_component(
             component, lang,
@@ -242,32 +245,30 @@ fn log_event(event: &melon_net::WorldEvent, lang: &melon_assets::i18n::Lang) {
 
 /// A styled text as its runs.
 fn styled(text: &melon_gui::text::StyledText) -> String {
-    text.spans
-        .iter()
-        .map(|span| {
-            let style = &span.style;
-            let mut marks = Vec::new();
-            if let Some([r, g, b]) = style.color {
-                let byte = |c: f32| (c * 255.0).round().saturating_as::<u8>();
-                marks.push(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)));
+    text.spans.iter().fold(String::new(), |mut out, span| {
+        let style = &span.style;
+        let mut marks = Vec::new();
+        if let Some([r, g, b]) = style.color {
+            let byte = |c: f32| (c * 255.0).round().saturating_as::<u8>();
+            marks.push(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b)));
+        }
+        for (format, mark) in [
+            (Format::Bold, "bold"),
+            (Format::Italic, "italic"),
+            (Format::Underlined, "underlined"),
+            (Format::Strikethrough, "strikethrough"),
+            (Format::Obfuscated, "obfuscated"),
+        ] {
+            if style.formats.on(format) {
+                marks.push(mark.to_owned());
             }
-            for (format, mark) in [
-                (Format::Bold, "bold"),
-                (Format::Italic, "italic"),
-                (Format::Underlined, "underlined"),
-                (Format::Strikethrough, "strikethrough"),
-                (Format::Obfuscated, "obfuscated"),
-            ] {
-                if style.formats.on(format) {
-                    marks.push(mark.to_owned());
-                }
-            }
-            if let Some(font) = &style.font {
-                marks.push(format!("font {font}"));
-            }
-            format!("«{}»{{{}}}", span.text, marks.join(" "))
-        })
-        .collect()
+        }
+        if let Some(font) = &style.font {
+            marks.push(format!("font {font}"));
+        }
+        let _ = write!(out, "«{}»{{{}}}", span.text, marks.join(" "));
+        out
+    })
 }
 
 /// Starts the tester when asked to; the report is written when the guard drops.

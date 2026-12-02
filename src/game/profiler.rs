@@ -73,7 +73,8 @@ impl FrameProfiler {
             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
             let interval = ms(now.saturating_duration_since(self.started));
             self.events_ms += (ms(events) - self.events_ms) * SMOOTHING;
-            self.event_loop_ms += (ms(between - events) - self.event_loop_ms) * SMOOTHING;
+            self.event_loop_ms +=
+                (ms(between.saturating_sub(events)) - self.event_loop_ms) * SMOOTHING;
             self.events_per_frame +=
                 (count.nearest_as::<f32>() - self.events_per_frame) * SMOOTHING;
             self.interval_ms += (interval - self.interval_ms) * SMOOTHING;

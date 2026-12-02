@@ -210,7 +210,6 @@ impl Model {
     /// `LayerDefinition.bakeRoot`.
     #[must_use]
     pub fn bake(layer: &LayerDefinition) -> Self {
-        let mut nodes = Vec::new();
         fn walk(def: &PartDefinition, parent: Option<usize>, nodes: &mut Vec<Node>) {
             let index = nodes.len();
             nodes.push(Node {
@@ -223,6 +222,7 @@ impl Model {
                 walk(child, Some(index), nodes);
             }
         }
+        let mut nodes = Vec::new();
         walk(&layer.root, None, &mut nodes);
         Self {
             nodes,

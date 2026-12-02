@@ -348,9 +348,9 @@ pub(crate) fn back_off_from_edge(
     mut delta: DVec3,
     max_drop: f64,
 ) -> DVec3 {
+    const STEP: f64 = 0.05;
     let can_fall =
         |dx: f64, dz: f64| can_fall_at_least(level, colliders, mover, (dx, dz), max_drop);
-    const STEP: f64 = 0.05;
     let step_x = delta.x.signum() * STEP;
     let step_z = delta.z.signum() * STEP;
     while delta.x != 0.0 && can_fall(delta.x, 0.0) {
