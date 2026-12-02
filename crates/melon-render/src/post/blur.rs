@@ -278,7 +278,7 @@ impl Renderer {
         let push = [0.0, 1.0 / size.height.nearest_as::<f32>(), radius, 0.0];
         // The label opened outside the pass closes outside it.
         self.gpu_timer.close_pass(scene_pass.recording());
-        let start = melon_base::gfx::vk_util::PassStart::Overwrite;
+        let start = melon_base::gfx::vulkan::vk_util::PassStart::Overwrite;
         scene_pass.begin(start, self.scene_target(image_index, start), &[]);
         let ip = scene_pass.in_pass();
         ip.set_viewport(0, &[viewport(extent)]);

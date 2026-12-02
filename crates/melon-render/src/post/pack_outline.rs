@@ -10,7 +10,7 @@ use majestix_vk::{
 };
 
 use crate::Renderer;
-use crate::gui_uniforms::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
+use crate::gui_blocks::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
 use crate::pipeline::{Pass, PipelineDesc, depth_disabled};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;

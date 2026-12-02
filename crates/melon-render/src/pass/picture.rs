@@ -14,7 +14,8 @@ use rustc_hash::FxHashMap;
 use crate::frame::DEPTH_CLEAR;
 use crate::pipeline::world::{DrawLight, Mode};
 use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
-use melon_base::gfx::{TextureId, pass};
+use melon_base::gfx::TextureId;
+use melon_base::gfx::vulkan::pass;
 use miraculix::cast::Cast;
 
 /// One picture for this frame: `entities` drawn into `target`.

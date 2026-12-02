@@ -43,7 +43,13 @@ exr = "1.74.2"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9.1"
 # The safe Vulkan call layer: devices, frame rings, swapchains, mapped rings.
-majestix-vk = "^0.5.0"
+majestix-vk = "^0.6.0"
+# What the majestix backends share: neutral descriptions, the backend traits.
+majestix-core = "^0.2.0"
+# The safe OpenGL 3.3+ / GLES 3.0+ call layer.
+majestix-gl = "^0.2.0"
+# GL contexts on the window (WGL, GLX, EGL, CGL).
+glutin = "0.32.3"
 miraculix = "^0.7.2"
 num-bigint = "0.5.1"
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
@@ -90,7 +96,7 @@ undocumented_unsafe_blocks = "warn"
 [dependencies]
 melon-assets = { path = "crates/melon-assets" }
 melon-audio = { path = "crates/melon-audio" }
-melon-base = { path = "crates/melon-base", default-features = false }
+melon-base = { path = "crates/melon-base", default-features = false, features = ["vulkan"] }
 melon-core = { path = "crates/melon-core" }
 melon-gui = { path = "crates/melon-gui", default-features = false }
 melon-net = { path = "crates/melon-net" }
@@ -185,5 +191,7 @@ pedantic = { level = "warn", priority = -1 }
 # Work against the sibling checkouts in `Documents/minecraft`; drop an entry
 # once its version is published.
 [patch.crates-io]
+majestix-core = { path = "../../majestix/crates/majestix-core" }
+majestix-gl = { path = "../../majestix/crates/majestix-gl" }
 majestix-vk = { path = "../../majestix/crates/majestix-vk" }
 numerobis = { path = "../../numerobis" }

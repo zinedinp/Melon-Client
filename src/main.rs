@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 fn main() -> anyhow::Result<()> {
     melon_base::platform::drop_cargo_stack();
-    melon_base::gfx::loader::driver_defaults();
+    melon_base::gfx::vulkan::loader::driver_defaults();
     melon_base::platform::name_main_thread();
     // The frame is drawn here: ahead of the meshers and the server's generation.
     melon_base::platform::raise_frame_thread_priority();
@@ -50,7 +50,7 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
         cli::Command::Play(options) => options,
     };
     if options.crash_diagnostic {
-        melon_base::gfx::instance::crash_diagnostic_to(&logs.join("crash-diagnostic"));
+        melon_base::gfx::vulkan::instance::crash_diagnostic_to(&logs.join("crash-diagnostic"));
     }
 
     let mut config = Config::load(assets.game_dir());

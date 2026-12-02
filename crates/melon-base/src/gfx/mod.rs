@@ -1,39 +1,26 @@
-//! The 2D Vulkan base: device, textures, the UI pipeline and the list of quads it draws.
-//! The client's renderer is built from these parts; [`Renderer2d`] is them alone.
+//! Graphics: the 2D renderer, and the parts the client's renderer is built
+//! from. What every API shares lives here; each API's own parts in its
+//! module, behind its feature:
 //!
-//! Vulkan 1.0 is the floor; [`api`] picks the version, [`features`] the
-//! faster paths a newer one or an extension adds.
-//!
-//! Every `unsafe` block leans on three rules: each Vulkan handle is made by the
-//! one device and outlives its uses; nothing a frame in flight reads is changed
-//! or destroyed before that frame's fence (or a device wait); a command buffer
-//! is recorded by one thread at a time.
+//! - [`quad`], [`ascii8`]: the quads a 2D frame is made of, and the font.
+//! - [`gui_blocks`]: the uniform blocks vanilla's GUI shaders read.
+//! - [`renderer2d`]: the 2D renderer, on whichever API the build has.
+//! - [`vulkan`] (feature `vulkan`): instance, device, the UI pipeline and
+//!   textures on majestix-vk, which the client's renderer is built from.
+//! - [`opengl`] (feature `opengl`): the GL context through glutin.
 
-pub mod api;
 pub mod ascii8;
-pub mod device;
-pub mod device_info;
-pub mod device_pick;
-pub mod features;
-pub mod gui_uniforms;
-pub mod instance;
-pub mod loader;
-pub mod pass;
-pub mod pipeline;
+pub mod gui_blocks;
+#[cfg(feature = "opengl")]
+pub mod opengl;
 pub mod quad;
-mod renderer2d;
-pub mod residency;
-pub mod texture;
-pub mod texture_update;
-pub mod ui_vertices;
-pub mod vk_util;
+#[cfg(any(feature = "vulkan", feature = "opengl"))]
+pub mod renderer2d;
+#[cfg(feature = "vulkan")]
+pub mod vulkan;
 
-pub use device_info::read_device_info;
-pub use renderer2d::Renderer2d;
-pub use vk_util::{
-    PassStart, choose_surface_format, create_depth_image, create_sampler, debug_callback,
-    find_depth_format,
-};
+#[cfg(any(feature = "vulkan", feature = "opengl"))]
+pub use renderer2d::{Api, Renderer2d};
 
 /// Handle to a 2D texture (UI sprites, font pages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

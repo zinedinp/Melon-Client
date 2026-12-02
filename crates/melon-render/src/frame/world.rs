@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use ash::vk;
 use majestix_vk::{Image, Recording};
-use melon_base::gfx::vk_util::PassStart;
+use melon_base::gfx::vulkan::vk_util::PassStart;
 use melon_core::bits::{Bit, Bits};
 
 use crate::SwapchainFlag;

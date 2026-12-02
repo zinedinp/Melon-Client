@@ -8,7 +8,7 @@ use ash::vk;
 use numerobis::vulkan::ApiVersion;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-use crate::gfx::debug_callback;
+use crate::gfx::vulkan::debug_callback;
 
 /// The instance and what came up with it.
 pub struct Instance {
@@ -17,10 +17,10 @@ pub struct Instance {
     pub debug: Option<(ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
     /// `VK_EXT_debug_utils` is on: passes get labels for GPU profilers.
     pub labels: bool,
-    /// The `apiVersion` it was made with ([`crate::gfx::api`]).
+    /// The `apiVersion` it was made with ([`crate::gfx::vulkan::api`]).
     pub api: ApiVersion,
     /// The extensions it was made with, for the device plan
-    /// ([`crate::gfx::features::probe`]).
+    /// ([`crate::gfx::vulkan::features::probe`]).
     pub extensions: Vec<&'static CStr>,
     /// `VK_EXT_swapchain_colorspace` is on: surfaces list HDR and wide-gamut formats.
     pub color_spaces: bool,
@@ -72,7 +72,7 @@ pub unsafe fn create(
         .map(|&name| unsafe { CStr::from_ptr(name) })
         .collect();
 
-    let api = crate::gfx::api::instance_version(entry);
+    let api = crate::gfx::vulkan::api::instance_version(entry);
     let app_name = c"Melon";
     let app_info = vk::ApplicationInfo::default()
         .application_name(app_name)
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn an_instance_takes_the_layers_settings() {
         // SAFETY: the loader is loaded once here.
-        let Ok(entry) = (unsafe { crate::gfx::loader::load() }) else {
+        let Ok(entry) = (unsafe { crate::gfx::vulkan::loader::load() }) else {
             eprintln!("no Vulkan loader: skipped");
             return;
         };

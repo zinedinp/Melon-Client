@@ -33,7 +33,7 @@ impl Renderer {
         frame: &Frame<'_>,
         calls: &[DrawCall],
     ) {
-        use melon_base::gfx::pass;
+        use melon_base::gfx::vulkan::pass;
         let (Some(target), Some(targets)) = (&self.swapchain.ui_target, &self.hdr.output.targets)
         else {
             return;

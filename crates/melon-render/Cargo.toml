@@ -15,7 +15,7 @@ hdr = ["melon-base/hdr"]
 
 [dependencies]
 melon-assets = { path = "../melon-assets" }
-melon-base = { path = "../melon-base", default-features = false }
+melon-base = { path = "../melon-base", default-features = false, features = ["vulkan"] }
 melon-core = { path = "../melon-core" }
 melon-shaderpack = { path = "../melon-shaderpack" }
 melon-world = { path = "../melon-world" }

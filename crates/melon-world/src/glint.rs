@@ -41,7 +41,7 @@ pub fn has_foil(stack: &ItemStack) -> bool {
 /// `Util.getMillis() * glintSpeed * 8` from process start, speed 1.
 #[must_use]
 pub fn millis() -> f32 {
-    melon_base::gfx::gui_uniforms::glint_millis()
+    melon_base::gfx::gui_blocks::glint_millis()
 }
 
 /// `TextureTransform.setupGlintTexturing` on a model's UV.

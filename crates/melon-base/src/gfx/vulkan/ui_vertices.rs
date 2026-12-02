@@ -4,7 +4,7 @@
 use ash::vk;
 use majestix_vk::{Buffer, BufferDesc, Frame, Frames, Mapped, MemoryUse, Queue};
 
-use super::quad::Vertex;
+use crate::gfx::quad::Vertex;
 use miraculix::cast::Cast;
 
 /// Vertices a frame's UI holds at most.

@@ -311,7 +311,7 @@ impl Renderer {
             occlusion.record_cull(pass.recording(), self.frames.current, draws, &view_proj);
             self.gpu_timer.mark(pass.recording(), "occlusion");
         }
-        let start = melon_base::gfx::vk_util::PassStart::ResumeKeep;
+        let start = melon_base::gfx::vulkan::vk_util::PassStart::ResumeKeep;
         pass.begin(start, self.scene_target(pass.image_index, start), &[]);
         self.set_full_view(pass.in_pass());
         self.recording.forget_all();

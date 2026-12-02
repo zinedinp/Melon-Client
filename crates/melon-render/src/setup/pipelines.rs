@@ -8,7 +8,7 @@ use crate::{PassStart, Pipelines, pipeline};
 
 /// The main pass in each way a frame starts it: one colour and one depth
 /// attachment, compatible with each other, so a pipeline built for one
-/// draws in all. They make no layout moves; [`melon_base::gfx::pass`]'s
+/// draws in all. They make no layout moves; [`melon_base::gfx::vulkan::pass`]'s
 /// barriers bring the images in and out.
 pub(crate) struct RenderPasses {
     /// [`PassStart::Clear`]: the usual one, and what pipelines are built in.
@@ -105,7 +105,7 @@ pub(super) fn create_set_layouts(
     gui: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<SetLayouts> {
     Ok(SetLayouts {
-        texture: melon_base::gfx::texture::create_set_layout(layer)?,
+        texture: melon_base::gfx::vulkan::texture::create_set_layout(layer)?,
         gui,
         world: Layouts {
             table: crate::memory::quad_table::create_layout(layer)?,

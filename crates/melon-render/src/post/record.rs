@@ -341,7 +341,7 @@ impl Renderer {
     pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
         use crate::RenderLayer;
         use crate::pipeline::world::{DrawLight, Mode};
-        use melon_base::gfx::pass;
+        use melon_base::gfx::vulkan::pass;
         let Some(world) = &scene.world else {
             return;
         };
@@ -415,7 +415,7 @@ impl Renderer {
             self.aspect_ratio(),
             world.far,
         );
-        let globals = crate::gui_uniforms::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
+        let globals = crate::gui_blocks::Globals::of(&self.gui_frame((1.0, 1.0), Some(world)));
         let (textures, meshes) = (&self.memory.textures, &self.memory.meshes);
         let entities = scene.glowing.iter().filter_map(|&(index, [r, g, b])| {
             let entity = scene.entities.get(index)?;

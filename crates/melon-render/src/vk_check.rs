@@ -4,7 +4,7 @@ use crate::{
     cull::indirect, memory::globals, memory::quad_table, pipeline, vk_util::find_depth_format,
 };
 use ash::vk;
-use melon_base::gfx::{api, device, features};
+use melon_base::gfx::vulkan::{api, device, features};
 use miraculix::cast::Cast;
 use numerobis::vulkan::ApiVersion;
 use std::ffi::{CStr, CString};
@@ -88,7 +88,7 @@ impl Gpu {
     unsafe fn at(version: Option<ApiVersion>) -> anyhow::Result<Self> {
         ensure_layer_search_path();
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let entry = unsafe { melon_base::gfx::loader::load() }?;
+        let entry = unsafe { melon_base::gfx::vulkan::loader::load() }?;
         let layer = c"VK_LAYER_KHRONOS_validation";
         // SAFETY: `instance` is live, and the physical device and surface are its own.
         let found = unsafe { entry.enumerate_instance_layer_properties() }?
@@ -629,7 +629,7 @@ fn post_chains_pass_validation() {
 fn khronos_validation_layer_is_on_the_loader_path() {
     ensure_layer_search_path();
     // SAFETY: `entry` holds the loaded Vulkan loader.
-    let entry = unsafe { melon_base::gfx::loader::load() }.expect("libvulkan");
+    let entry = unsafe { melon_base::gfx::vulkan::loader::load() }.expect("libvulkan");
     let layer = CString::new("VK_LAYER_KHRONOS_validation").unwrap();
     // SAFETY: `entry` holds the loaded Vulkan loader.
     let found = unsafe {
@@ -2893,7 +2893,7 @@ fn draw_pack_quad(
     out: &ComposeTarget,
 ) {
     use crate::pack::gbuffers::OPAQUE;
-    use melon_base::gfx::vk_util::PassStart;
+    use melon_base::gfx::vulkan::vk_util::PassStart;
     let aspect = out.extent.width.nearest_as::<f32>() / out.extent.height.nearest_as::<f32>();
     let frame = frames.begin().expect("frame");
     let slot = frame.slot().index() as usize;
@@ -3013,7 +3013,7 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let setup = pack_setup(&layer, &queue, &frames, texture_layout);
         let mut pack =
             crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
@@ -3109,7 +3109,7 @@ fn the_local_test_pack_runs_its_passes() {
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let depth = find_depth_format(&layer).expect("depth format");
-        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let setup = crate::pack::Setup {
             device: &layer,
             queue: &queue,
@@ -3218,7 +3218,7 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let mut pack = built_pack(
             &pack_setup(&layer, &queue, &frames, texture_layout),
             compiled,
@@ -3313,7 +3313,7 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
         let depth = find_depth_format(&layer).expect("depth format");
-        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let setup = crate::pack::Setup {
             device: &layer,
             queue: &queue,
@@ -3408,7 +3408,7 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
         let mut gpu = Gpu::new().expect("Vulkan instance with validation");
         let (layer, queue) = gpu.adopt().expect("majestix-vk device");
         let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-        let texture_layout = melon_base::gfx::texture::create_set_layout(&layer).expect("layout");
+        let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
         let mut pack = built_pack(
             &pack_setup(&layer, &queue, &frames, texture_layout),
             compiled,

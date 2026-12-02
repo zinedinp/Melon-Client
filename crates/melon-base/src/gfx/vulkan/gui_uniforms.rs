@@ -1,4 +1,6 @@
-//! The uniform blocks vanilla's GUI shaders read (`DynamicTransforms`, `Projection`).
+//! The GUI uniform blocks on Vulkan: each frame slot's blocks in a mapped
+//! ring, and a set per slot naming them and the item glint. What the blocks
+//! hold is [`gui_blocks`](crate::gfx::gui_blocks)'.
 
 use ash::vk;
 use image::RgbaImage;
@@ -7,128 +9,11 @@ use majestix_vk::{
     Mapped, MemoryUse, Queue, Sampler, Slot, ViewDesc, Write,
 };
 use miraculix::cast::Cast;
-use numerobis::elem::Pod;
 
-/// Each block's binding in set 1, by the name a shader declares it with.
-pub const BLOCKS: [&str; 3] = ["DynamicTransforms", "Projection", "Globals"];
-
-/// Room for each block; `minUniformBufferOffsetAlignment` is at most 256.
-pub const STRIDE: u64 = 256;
-
-/// `dynamictransforms.glsl`, std140.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DynamicTransforms {
-    pub model_view: [f32; 16],
-    pub texture: [f32; 16],
-    pub color_modulator: [f32; 4],
-    /// `vec3 ModelOffset`; its padding (`w`) carries [`glint_millis`] for Melon's GUI glint.
-    pub model_offset: [f32; 4],
-}
-
-const _: () = assert!(std::mem::size_of::<DynamicTransforms>() == 160);
-// SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
-unsafe impl Pod for DynamicTransforms {}
-
-/// `globals.glsl`, std140.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Globals {
-    pub camera_block_pos: [i32; 3],
-    pub glint_alpha: f32,
-    pub camera_offset: [f32; 3],
-    pub game_time: f32,
-    pub screen_size: [f32; 2],
-    pub menu_blur_radius: i32,
-    pub use_rgss: i32,
-}
-
-const _: () = assert!(std::mem::size_of::<Globals>() == 48);
-// SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
-unsafe impl Pod for Globals {}
-
-impl Globals {
-    /// `GlobalSettingsUniform.update`'s block for a frame.
-    pub fn of(frame: &GuiFrame) -> Self {
-        let block = frame.camera.map(f64::floor);
-        Self {
-            camera_block_pos: block.map(Cast::saturating_as::<i32>),
-            glint_alpha: 1.0,
-            camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]).nearest_as::<f32>()),
-            game_time: frame.game_time,
-            screen_size: [frame.screen_size.0, frame.screen_size.1],
-            menu_blur_radius: 5,
-            use_rgss: 0,
-        }
-    }
-}
-
-pub const IDENTITY: [f32; 16] = [
-    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-];
-
-/// What the blocks say this frame.
-#[derive(Clone, Copy, Debug)]
-pub struct GuiFrame {
-    /// The GUI's size in its own coordinates.
-    pub gui_size: (f32, f32),
-    /// The window's size in pixels.
-    pub screen_size: (f32, f32),
-    /// `Globals.GameTime`: `((gameTime % 24000) + partialTick) / 24000`, 0 without a level.
-    pub game_time: f32,
-    /// The camera's position, 0 without a level.
-    pub camera: [f64; 3],
-}
-
-impl GuiFrame {
-    /// A frame without a level.
-    #[must_use]
-    pub fn without_level(gui_size: (f32, f32), screen_size: (f32, f32)) -> Self {
-        Self {
-            gui_size,
-            screen_size,
-            game_time: 0.0,
-            camera: [0.0; 3],
-        }
-    }
-}
-
-/// `Util.getMillis() * glintSpeed * 8` from process start, speed 1: what scrolls the glint.
-pub fn glint_millis() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    (START
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_secs_f64()
-        * 1000.0
-        * 8.0)
-        .nearest_as::<f32>()
-}
-
-/// `ProjMat` for GUI coordinates.
-fn projection(w: f32, h: f32) -> [f32; 16] {
-    [
-        2.0 / w,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        2.0 / h,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        -1.0 / 20000.0,
-        0.0,
-        -1.0,
-        -1.0,
-        0.5,
-        1.0,
-    ]
-}
-
-/// Binding of the item-glint sampler in set 1: after the three [`BLOCKS`].
-pub(crate) const GLINT_BINDING: u32 = 3;
+use crate::gfx::gui_blocks::{
+    BLOCKS, DynamicTransforms, GLINT_BINDING, Globals, GuiFrame, IDENTITY, STRIDE, glint_millis,
+    projection,
+};
 
 /// The blocks' stages.
 const BLOCK_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
@@ -434,37 +319,4 @@ fn sets(
 fn retire_glint(device: &majestix_vk::Device, (image, view): (Image, ImageView)) {
     device.retire(view);
     device.retire(image);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn blocks_have_their_std140_sizes() {
-        assert_eq!(std::mem::size_of::<DynamicTransforms>(), 160);
-        assert_eq!(std::mem::size_of::<Globals>(), 48);
-    }
-
-    #[test]
-    fn the_projection_maps_gui_corners_to_clip_corners() {
-        let m = projection(320.0, 240.0);
-        let apply = |x: f32, y: f32| [m[0] * x + m[12], m[5] * y + m[13], m[14]];
-        assert_eq!(apply(0.0, 0.0), [-1.0, -1.0, 0.5]);
-        assert_eq!(apply(320.0, 240.0), [1.0, 1.0, 0.5]);
-    }
-
-    #[test]
-    fn the_camera_splits_into_its_block_and_the_offset_back_to_it() {
-        let frame = GuiFrame {
-            gui_size: (1.0, 1.0),
-            screen_size: (1.0, 1.0),
-            game_time: 0.25,
-            camera: [-1.25, 64.5, 3.0],
-        };
-        let globals = Globals::of(&frame);
-        assert_eq!(globals.camera_block_pos, [-2, 64, 3]);
-        assert_eq!(globals.camera_offset, [-0.75, -0.5, 0.0]);
-        assert_eq!(globals.game_time, 0.25);
-    }
 }

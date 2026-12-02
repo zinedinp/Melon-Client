@@ -1,6 +1,6 @@
 //! What F3 shows about the GPU.
 
-use super::DeviceInfo;
+use crate::gfx::DeviceInfo;
 use ash::vk;
 use numerobis::vulkan::ApiVersion;
 use std::ffi::CStr;
@@ -114,10 +114,10 @@ mod tests {
     #[test]
     fn reads_the_driver() {
         // SAFETY: loading the system Vulkan loader for this test.
-        let Ok(entry) = (unsafe { crate::gfx::loader::load() }) else {
+        let Ok(entry) = (unsafe { crate::gfx::vulkan::loader::load() }) else {
             return;
         };
-        let api = crate::gfx::api::instance_version(&entry);
+        let api = crate::gfx::vulkan::api::instance_version(&entry);
         let app = vk::ApplicationInfo::default().api_version(api.raw());
         let create = vk::InstanceCreateInfo::default().application_info(&app);
         // SAFETY: `entry` holds the loaded Vulkan loader.

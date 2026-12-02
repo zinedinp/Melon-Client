@@ -7,4 +7,4 @@ pub(crate) mod compose;
 pub(crate) mod sky;
 pub(crate) mod world;
 
-pub(crate) use melon_base::gfx::pipeline::*;
+pub(crate) use melon_base::gfx::vulkan::pipeline::*;

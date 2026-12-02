@@ -179,7 +179,7 @@ pub struct Target<'a> {
     /// The GUI uniform blocks' set of the frame being recorded.
     pub gui_set: DescriptorSet,
     /// The frame's vertices and the indices.
-    pub vertices: crate::gfx::ui_vertices::Bound,
+    pub vertices: crate::gfx::vulkan::ui_vertices::Bound,
     /// The size of what is drawn into, in pixels.
     pub extent: vk::Extent2D,
 }

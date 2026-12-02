@@ -155,7 +155,7 @@ fn compute_pipeline(
     spirv: &Spirv,
 ) -> anyhow::Result<Pipeline> {
     let module = device.create_shader(spirv)?;
-    let cache = melon_base::gfx::pipeline::cache::of(device);
+    let cache = melon_base::gfx::vulkan::pipeline::cache::of(device);
     let pipeline = device.create_compute_pipeline(layout, Shader::main(module), cache);
     device.retire(module);
     Ok(pipeline?)

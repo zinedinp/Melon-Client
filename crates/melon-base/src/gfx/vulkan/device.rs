@@ -6,8 +6,9 @@ use std::ffi::CStr;
 use ash::vk;
 use numerobis::vulkan::ApiVersion;
 
-use crate::gfx::features::Features;
-use crate::gfx::{DeviceInfo, read_device_info};
+use crate::gfx::vulkan::features::Features;
+use crate::gfx::DeviceInfo;
+use crate::gfx::vulkan::read_device_info;
 
 /// The picked GPU and what Melon reads of it once.
 pub struct Gpu {
@@ -20,7 +21,7 @@ pub struct Gpu {
     pub info: DeviceInfo,
 }
 
-/// The GPU [`device_pick`](crate::gfx::device_pick) chooses for `surface`;
+/// The GPU [`device_pick`](crate::gfx::vulkan::device_pick) chooses for `surface`;
 /// `api` is the instance's `apiVersion`.
 ///
 /// # Safety
@@ -38,7 +39,7 @@ pub unsafe fn pick(
 ) -> anyhow::Result<Gpu> {
     let (physical, queue_family) =
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { crate::gfx::device_pick::pick(instance, surface_loader, surface) }?;
+        unsafe { crate::gfx::vulkan::device_pick::pick(instance, surface_loader, surface) }?;
     // SAFETY: `instance` is live, and the physical device and surface are its own.
     let timestamp_bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
         .get(queue_family as usize)

@@ -5,7 +5,7 @@ use crate::Renderer;
 use crate::SwapchainFlag;
 use ash::vk;
 use majestix_vk::{ImageDesc, MemoryUse, PresentConfig, Presenter, ViewDesc};
-use melon_base::gfx::vk_util::PassStart;
+use melon_base::gfx::vulkan::vk_util::PassStart;
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
 impl crate::Swapchain {

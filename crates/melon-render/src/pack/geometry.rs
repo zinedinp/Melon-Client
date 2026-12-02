@@ -706,7 +706,7 @@ impl WorldLayouts {
                 made.push(l);
                 l
             };
-            let texture = keep(melon_base::gfx::texture::create_set_layout(device)?);
+            let texture = keep(melon_base::gfx::vulkan::texture::create_set_layout(device)?);
             let table = keep(crate::memory::quad_table::create_layout(device)?);
             let draws = keep(crate::cull::indirect::create_layout(device)?);
             let globals = keep(crate::memory::globals::create_layout(device)?);

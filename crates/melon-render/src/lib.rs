@@ -37,7 +37,8 @@ pub use frame::capture::HdrCapture;
 pub use frame::{PackBiome, PackId, PackPlayer, PackWorld, PlayerState};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
-use melon_base::gfx::{gui_uniforms, texture, texture_update, vk_util};
+use melon_base::gfx::gui_blocks;
+use melon_base::gfx::vulkan::{gui_uniforms, texture, texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
 /// The preludes and sets shader packs are compiled with for this renderer.
@@ -57,7 +58,7 @@ pub use frame::{
 };
 
 use ash::vk;
-use melon_base::gfx::ui_vertices::{UiVertices, VERTEX_CAPACITY};
+use melon_base::gfx::vulkan::ui_vertices::{UiVertices, VERTEX_CAPACITY};
 use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::PresentMode;
 
@@ -155,7 +156,7 @@ pub struct Renderer {
     cull: cull::Cull,
     /// The HDR output.
     hdr: hdr::Hdr,
-    _teardown: melon_base::gfx::instance::Teardown,
+    _teardown: melon_base::gfx::vulkan::instance::Teardown,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
@@ -345,19 +346,19 @@ impl Renderer {
         &self,
         ui_size: (f32, f32),
         world: Option<&WorldDraw>,
-    ) -> gui_uniforms::GuiFrame {
+    ) -> gui_blocks::GuiFrame {
         let screen = (
             self.swapchain.extent.width.nearest_as::<f32>(),
             self.swapchain.extent.height.nearest_as::<f32>(),
         );
         match world {
-            Some(world) => gui_uniforms::GuiFrame {
+            Some(world) => gui_blocks::GuiFrame {
                 gui_size: ui_size,
                 screen_size: screen,
                 game_time: world.game_time,
                 camera: world.eye.to_array(),
             },
-            None => gui_uniforms::GuiFrame::without_level(ui_size, screen),
+            None => gui_blocks::GuiFrame::without_level(ui_size, screen),
         }
     }
 

@@ -1,12 +1,12 @@
 //! The scene's passes over a frame's image, begun, ended and begun again
 //! as the post chains, the occlusion culling and the menu blur need, with
 //! the layout moves majestix-vk's passes leave to the host
-//! ([`melon_base::gfx::pass`]).
+//! ([`melon_base::gfx::vulkan::pass`]).
 
 use ash::vk;
 use majestix_vk::{Barriers, Image, ImageBarrier, InPass, Recording, Target};
-use melon_base::gfx::pass;
-use melon_base::gfx::vk_util::PassStart;
+use melon_base::gfx::vulkan::pass;
+use melon_base::gfx::vulkan::vk_util::PassStart;
 
 /// Where a scene pass is: between passes, with the recording, or in one.
 enum State<'r, 'a> {

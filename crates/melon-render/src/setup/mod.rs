@@ -3,7 +3,7 @@
 
 mod pipelines;
 
-use melon_base::gfx::{device, features, instance, residency};
+use melon_base::gfx::vulkan::{device, features, instance, residency};
 #[cfg(test)]
 pub(super) use pipelines::create_render_passes;
 pub(super) use pipelines::{RenderPasses, attachments};
@@ -101,7 +101,7 @@ impl Renderer {
         // SAFETY: the instance's own surface and messenger; the renderer
         // keeps it last, so it drops after every clone of the device.
         let teardown = unsafe {
-            melon_base::gfx::instance::Teardown::new(
+            melon_base::gfx::vulkan::instance::Teardown::new(
                 entry,
                 instance.clone(),
                 debug,
@@ -209,7 +209,7 @@ impl Vulkan {
         enable_validation: bool,
     ) -> anyhow::Result<Self> {
         // SAFETY: `device` is live, and the infos name only its own live handles.
-        let entry = unsafe { melon_base::gfx::loader::load() }?;
+        let entry = unsafe { melon_base::gfx::vulkan::loader::load() }?;
         let display = window.display_handle()?.as_raw();
         // SAFETY: `device` is live, and the infos name only its own live handles.
         let made = unsafe { instance::create(&entry, display, enable_validation) }?;

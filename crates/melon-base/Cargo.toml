@@ -9,19 +9,26 @@ repository = "https://github.com/zinedinp/Melon-Client"
 license = "GPL-3.0"
 
 [features]
-default = ["hdr"]
+default = ["hdr", "opengl", "vulkan"]
 # Wide colour spaces and HDR metadata on the instance and device, and the
 # display's HDR values from the OS.
-hdr = []
+hdr = ["vulkan"]
+# The Vulkan parts of `gfx`, and `display` (majestix-vk reads it).
+vulkan = ["dep:ash", "dep:ash-window", "dep:majestix-core", "dep:majestix-vk"]
+# The OpenGL parts of `gfx`: GL 3.3+ or GLES 3.0+ through glutin.
+opengl = ["dep:glutin", "dep:majestix-core", "dep:majestix-gl"]
 
 [dependencies]
 miraculix.workspace = true
 anyhow.workspace = true
 arboard.workspace = true
-ash.workspace = true
-ash-window.workspace = true
+ash = { workspace = true, optional = true }
+ash-window = { workspace = true, optional = true }
+glutin = { workspace = true, optional = true }
 image.workspace = true
-majestix-vk.workspace = true
+majestix-core = { workspace = true, optional = true }
+majestix-gl = { workspace = true, optional = true }
+majestix-vk = { workspace = true, optional = true }
 numerobis.workspace = true
 open.workspace = true
 raw-window-handle.workspace = true
@@ -32,6 +39,10 @@ ureq.workspace = true
 uuid.workspace = true
 winit.workspace = true
 zip.workspace = true
+
+# The SPIR-V names GL binds by, written before SPIRV-Cross translates (`opengl`).
+[build-dependencies]
+majestix-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # The Credential Manager keeps the account tokens.

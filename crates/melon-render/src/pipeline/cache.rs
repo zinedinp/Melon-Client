@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use melon_base::gfx::pipeline::cache::Installed;
+use melon_base::gfx::vulkan::pipeline::cache::Installed;
 
 /// Under the home's `cache` directory.
 const FILE: &str = "pipelines.bin";
