@@ -29,6 +29,66 @@ pub(super) type DebugFont<'a> = (
 );
 
 impl InWorld {
+    /// F3's counts of what the scene draws.
+    fn render_stats(
+        &self,
+        chunks: &crate::game::level_meshes::VisibleChunks,
+        entities_drawn: usize,
+        particles: (usize, usize),
+    ) -> RenderStats {
+        RenderStats {
+            sections_drawn: chunks.count.drawn,
+            sections_total: chunks.count.total,
+            vertices_drawn: chunks.count.vertices,
+            terrain_draws: chunks.count.draws,
+            entities_drawn,
+            entities_total: self.entities.len() + 1,
+            particles,
+        }
+    }
+
+    /// The world part of the scene: the terrain, the camera and the light.
+    fn world_draw(
+        &self,
+        assets: &WorldResources,
+        view: &FrameView,
+        chunks: crate::game::level_meshes::VisibleChunks,
+        pack: melon_render::PackWorld,
+    ) -> WorldDraw {
+        let camera = &view.camera;
+        WorldDraw {
+            chunks: chunks.solid,
+            cutout: chunks.cutout,
+            translucent: chunks.translucent,
+            sections: chunks.sections,
+            atlas: assets.atlas,
+            view: camera.view,
+            eye: camera.position,
+            game_time: (self
+                .clocks
+                .game_time()
+                .rem_euclid(24000)
+                .nearest_as::<f32>()
+                + view.level_partial)
+                / 24000.0,
+            fov_y_degrees: camera.fov,
+            hand_fov_y_degrees: view.hand_fov,
+            far: camera.far,
+            ambient: {
+                let eye = self.player.tick_eye().floor().as_ivec3();
+                let (block, sky) = self.level.light_at(eye.x, eye.y, eye.z);
+                lightmap::sample_lit(block, sky, &view.lightmap)
+            },
+            lightmap: view.lightmap,
+            fog: view.look.fog,
+            cardinal: self.level_info.dimension_type.cardinal_light.relative(),
+            distortion: view.distortion,
+            bob: camera.bob,
+            section_slots: chunks.slots,
+            pack,
+        }
+    }
+
     /// This frame's 3D scene: the chunks and entities the camera can see.
     pub fn scene(
         &mut self,
@@ -111,15 +171,7 @@ impl InWorld {
         }
         self.profiler.mark("shadow");
 
-        let stats = RenderStats {
-            sections_drawn: chunks.count.drawn,
-            sections_total: chunks.count.total,
-            vertices_drawn: chunks.count.vertices,
-            terrain_draws: chunks.count.draws,
-            entities_drawn: layer.drawn,
-            entities_total: self.entities.len() + 1,
-            particles,
-        };
+        let stats = self.render_stats(&chunks, layer.drawn, particles);
         let camera = &view.camera;
         // `LevelRenderer.render`'s `renderSky`: not under a boss's world fog.
         let sky_shown = !self.hud.bosses.creates_world_fog();
@@ -130,37 +182,7 @@ impl InWorld {
                 fov_y_degrees: camera.fov,
                 celestials: sky.celestials,
             }),
-            world: Some(WorldDraw {
-                chunks: chunks.solid,
-                cutout: chunks.cutout,
-                translucent: chunks.translucent,
-                sections: chunks.sections,
-                atlas: assets.atlas,
-                view: camera.view,
-                eye: camera.position,
-                game_time: (self
-                    .clocks
-                    .game_time()
-                    .rem_euclid(24000)
-                    .nearest_as::<f32>()
-                    + view.level_partial)
-                    / 24000.0,
-                fov_y_degrees: camera.fov,
-                hand_fov_y_degrees: view.hand_fov,
-                far: camera.far,
-                ambient: {
-                    let eye = self.player.tick_eye().floor().as_ivec3();
-                    let (block, sky) = self.level.light_at(eye.x, eye.y, eye.z);
-                    lightmap::sample_lit(block, sky, &view.lightmap)
-                },
-                lightmap: view.lightmap,
-                fog: view.look.fog,
-                cardinal: self.level_info.dimension_type.cardinal_light.relative(),
-                distortion: view.distortion,
-                bob: camera.bob,
-                section_slots: chunks.slots,
-                pack,
-            }),
+            world: Some(self.world_draw(assets, &view, chunks, pack)),
             entities: layer.draws,
             particles: particle_draws,
             clouds: sky.clouds,

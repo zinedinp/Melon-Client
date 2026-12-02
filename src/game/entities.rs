@@ -1569,54 +1569,13 @@ fn submit_mob(
         if hide_body && !layer.copy_humanoid {
             continue;
         }
-        let first = out.len();
-        meshes.draws(
-            matrices,
-            placed.origin,
-            DrawStyle {
-                texture,
-                layer: if layer.water_mask {
-                    RenderLayer::WaterMask
-                } else {
-                    placed.layer
-                },
-                light: Some(light),
-                overlay: match layer.overlay {
-                    _ if layer.copy_humanoid => 0.0,
-                    Some(own) => own,
-                    None => overlay,
-                },
-                // `entitySolidGlint`: a thrown trident's glint is an
-                // entity's, over its own texture; worn things the armor's.
-                glint: if entity.kind == EntityKind::Trident {
-                    Glint::entity(layer.foil, 16)
-                } else {
-                    Glint::armor(layer.foil)
-                },
-            },
+        submit_layer(
+            meshes,
+            (matrices, texture),
+            (layer, entity.kind),
+            (placed, light, overlay),
             out,
         );
-        // `entityTranslucent`: lit and sorted with the other entities.
-        if layer.translucent {
-            for draw in &mut out[first..] {
-                draw.blend = melon_render::Blending::Translucent;
-            }
-        }
-        if layer.alpha < 1.0 {
-            for draw in &mut out[first..] {
-                draw.alpha = layer.alpha;
-            }
-        }
-        if let Some(scroll) = layer.scroll {
-            for draw in &mut out[first..] {
-                draw.scroll = Some(scroll);
-                draw.blend = if layer.additive {
-                    melon_render::Blending::Additive
-                } else {
-                    melon_render::Blending::Translucent
-                };
-            }
-        }
     }
     if let Some(model) = mobs::cow::mushroom_model(entity)
         && let Some(Rig::Quadruped(parts)) = last.as_ref().map(|(_, mob, _)| &mob.rig)
@@ -1627,13 +1586,92 @@ fn submit_mob(
     let Some((mob, pose)) = body.or(last.map(|(_, mob, pose)| (mob, pose))) else {
         return;
     };
+    submit_carried(
+        assets,
+        entity,
+        (mob, &pose, matrices, &input),
+        (root, placed, overlay, partial),
+        tint,
+        out,
+    );
+}
+
+/// A mob layer's draws: its texture and light, the water mask, the glint,
+/// and how it blends.
+fn submit_layer(
+    meshes: &super::entity_models::ModelMeshes,
+    (matrices, texture): (&[Option<Mat4>], TextureId),
+    (layer, kind): (&LayerSpec, EntityKind),
+    (placed, light, overlay): (Placed, [f32; 3], f32),
+    out: &mut Vec<EntityDraw>,
+) {
+    let first = out.len();
+    meshes.draws(
+        matrices,
+        placed.origin,
+        DrawStyle {
+            texture,
+            layer: if layer.water_mask {
+                RenderLayer::WaterMask
+            } else {
+                placed.layer
+            },
+            light: Some(light),
+            overlay: match layer.overlay {
+                _ if layer.copy_humanoid => 0.0,
+                Some(own) => own,
+                None => overlay,
+            },
+            // `entitySolidGlint`: a thrown trident's glint is an
+            // entity's, over its own texture; worn things the armor's.
+            glint: if kind == EntityKind::Trident {
+                Glint::entity(layer.foil, 16)
+            } else {
+                Glint::armor(layer.foil)
+            },
+        },
+        out,
+    );
+    // `entityTranslucent`: lit and sorted with the other entities.
+    if layer.translucent {
+        for draw in &mut out[first..] {
+            draw.blend = melon_render::Blending::Translucent;
+        }
+    }
+    if layer.alpha < 1.0 {
+        for draw in &mut out[first..] {
+            draw.alpha = layer.alpha;
+        }
+    }
+    if let Some(scroll) = layer.scroll {
+        for draw in &mut out[first..] {
+            draw.scroll = Some(scroll);
+            draw.blend = if layer.additive {
+                melon_render::Blending::Additive
+            } else {
+                melon_render::Blending::Translucent
+            };
+        }
+    }
+}
+
+/// What a mob carries over its layers: a worn head, a held block, a flower
+/// or pumpkin, the item in its mouth or hands.
+fn submit_carried(
+    assets: &WorldResources,
+    entity: &ClientEntity,
+    (mob, pose, matrices, input): (&MobModel, &ModelPose, &[Option<Mat4>], &mobs::PoseInput),
+    (root, placed, overlay, partial): (Mat4, Placed, f32, f32),
+    tint: impl FnOnce(TintKind) -> [u8; 3],
+    out: &mut Vec<EntityDraw>,
+) {
     if let Some((head, transforms)) = mobs::custom_head::custom_head(entity.kind, mob) {
         super::heads::submit_worn_head(
             assets,
             entity.equipment.armor()[0],
             &super::heads::Wearer {
                 model: &mob.model,
-                pose: &pose,
+                pose,
                 head,
                 transforms,
                 walk_position: input.living.walk_position,
@@ -1674,45 +1712,7 @@ fn submit_mob(
     {
         submit_pumpkin(assets, *head, placed, overlay, out);
     }
-    if entity.kind == EntityKind::Dolphin {
-        let stack = entity.equipment.hand(Hand::Main);
-        if !stack.is_empty() {
-            let at = mobs::mouth_item::dolphin(root, input.living.x_rot);
-            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
-        }
-        return;
-    }
-    if entity.kind == EntityKind::Fox
-        && let Rig::Fox(parts) = &mob.rig
-    {
-        let stack = entity.equipment.hand(Hand::Main);
-        if !stack.is_empty() {
-            let at = mobs::mouth_item::fox(
-                root,
-                mobs::mouth_item::FoxMouth {
-                    head: mobs::fox::head_blocks(parts, &pose),
-                    baby: entity.appearance.baby,
-                    sleeping: input.fox.sleeping,
-                    head_roll: input.fox.head_roll,
-                    y_rot: input.living.y_rot,
-                    x_rot: input.living.x_rot,
-                },
-            );
-            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
-        }
-        return;
-    }
-    if let Rig::Villager(parts) = &mob.rig {
-        let stack = entity.equipment.hand(Hand::Main);
-        if !stack.is_empty() {
-            let potion = entity.kind == EntityKind::Witch && stack.item.id == Item::POTION.id;
-            let at = if potion {
-                villager::potion_transform(&mob.model, parts, &pose, root)
-            } else {
-                villager::crossed_arms_transform(&mob.model, parts, &pose, root)
-            };
-            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
-        }
+    if submit_mouth_item(assets, entity, (mob, pose, input), (root, placed), out) {
         return;
     }
     let Some(parts) = mob.humanoid() else {
@@ -1730,7 +1730,7 @@ fn submit_mob(
         }
         let arm = hand.arm(main_arm);
         let at = player_model::item_in_hand(
-            humanoid::hand_transform(&mob.model, parts, &pose, arm, outward, root),
+            humanoid::hand_transform(&mob.model, parts, pose, arm, outward, root),
             arm,
         );
         submit_item(
@@ -1743,6 +1743,59 @@ fn submit_mob(
             out,
         );
     }
+}
+
+/// A dolphin's, fox's or villager's item in its mouth or crossed arms;
+/// whether the mob is one of those.
+fn submit_mouth_item(
+    assets: &WorldResources,
+    entity: &ClientEntity,
+    (mob, pose, input): (&MobModel, &ModelPose, &mobs::PoseInput),
+    (root, placed): (Mat4, Placed),
+    out: &mut Vec<EntityDraw>,
+) -> bool {
+    if entity.kind == EntityKind::Dolphin {
+        let stack = entity.equipment.hand(Hand::Main);
+        if !stack.is_empty() {
+            let at = mobs::mouth_item::dolphin(root, input.living.x_rot);
+            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
+        }
+        return true;
+    }
+    if entity.kind == EntityKind::Fox
+        && let Rig::Fox(parts) = &mob.rig
+    {
+        let stack = entity.equipment.hand(Hand::Main);
+        if !stack.is_empty() {
+            let at = mobs::mouth_item::fox(
+                root,
+                mobs::mouth_item::FoxMouth {
+                    head: mobs::fox::head_blocks(parts, pose),
+                    baby: entity.appearance.baby,
+                    sleeping: input.fox.sleeping,
+                    head_roll: input.fox.head_roll,
+                    y_rot: input.living.y_rot,
+                    x_rot: input.living.x_rot,
+                },
+            );
+            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
+        }
+        return true;
+    }
+    if let Rig::Villager(parts) = &mob.rig {
+        let stack = entity.equipment.hand(Hand::Main);
+        if !stack.is_empty() {
+            let potion = entity.kind == EntityKind::Witch && stack.item.id == Item::POTION.id;
+            let at = if potion {
+                villager::potion_transform(&mob.model, parts, pose, root)
+            } else {
+                villager::crossed_arms_transform(&mob.model, parts, pose, root)
+            };
+            submit_item(assets, stack, HandPose::Ground, false, at, placed, out);
+        }
+        return true;
+    }
+    false
 }
 
 /// `IronGolemFlowerLayer`: a poppy held out in the right arm.

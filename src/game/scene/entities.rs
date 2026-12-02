@@ -41,6 +41,44 @@ pub(super) struct EntityLayer {
     pub shadow_draws: Vec<EntityDraw>,
 }
 
+/// The camera's near plane, for the fishing line's first person end.
+fn near_plane(
+    camera: &crate::game::camera::Camera,
+    fov: f32,
+    aspect: f32,
+) -> melon_world::entity::fishing::NearPlane {
+    melon_world::entity::fishing::NearPlane {
+        forward: camera.forward(),
+        left: camera.left(),
+        up: camera.up(),
+        near: melon_world::projection::WORLD_Z_NEAR,
+        fov,
+        aspect,
+    }
+}
+
+/// A block entity's baked mesh at `origin`, lit by its vertices.
+fn block_entity_draw(
+    mesh: melon_render::MeshId,
+    origin: glam::IVec3,
+    atlas: melon_base::gfx::TextureId,
+) -> EntityDraw {
+    EntityDraw {
+        pack: melon_render::PackId::BlockEntities,
+        scroll: None,
+        alpha: 1.0,
+        mesh,
+        atlas,
+        model: Mat4::IDENTITY,
+        origin,
+        layer: RenderLayer::Entities,
+        blend: Blending::Opaque,
+        light: None,
+        overlay: 0.0,
+        glint: Glint::None,
+    }
+}
+
 impl InWorld {
     pub(super) fn entity_layer(
         &mut self,
@@ -100,14 +138,7 @@ impl InWorld {
             visible,
             &crate::game::fishing::View {
                 frame,
-                plane: melon_world::entity::fishing::NearPlane {
-                    forward: camera.forward(),
-                    left: camera.left(),
-                    up: camera.up(),
-                    near: melon_world::projection::WORLD_Z_NEAR,
-                    fov: f32::from(config.fov),
-                    aspect,
-                },
+                plane: near_plane(camera, f32::from(config.fov), aspect),
             },
             main_arm,
             &mut draws,
@@ -133,20 +164,7 @@ impl InWorld {
             block_entities
                 .into_iter()
                 .flatten()
-                .map(|(mesh, origin)| EntityDraw {
-                    pack: melon_render::PackId::BlockEntities,
-                    scroll: None,
-                    alpha: 1.0,
-                    mesh,
-                    atlas: assets.atlas,
-                    model: Mat4::IDENTITY,
-                    origin,
-                    layer: RenderLayer::Entities,
-                    blend: Blending::Opaque,
-                    light: None,
-                    overlay: 0.0,
-                    glint: Glint::None,
-                }),
+                .map(|(mesh, origin)| block_entity_draw(mesh, origin, assets.atlas)),
         );
         self.cracks.draws(
             renderer,

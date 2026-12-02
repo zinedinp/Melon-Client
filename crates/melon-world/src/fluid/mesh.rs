@@ -250,6 +250,51 @@ fn scaled(color: [f32; 3], shade: f32) -> [f32; 3] {
     color.map(|c| c * shade)
 }
 
+/// What every face of one fluid block shares.
+#[derive(Clone, Copy)]
+struct FaceBase {
+    pos: [u32; 3],
+    /// The underside is drawn, so the bottom is lifted.
+    bottom: bool,
+    block_id: u8,
+}
+
+impl FaceBase {
+    /// A face of the block, its colour set by [`add_face`].
+    #[inline]
+    fn face(
+        self,
+        side: FluidSide,
+        sprite: FluidSprite,
+        heights: [f32; 4],
+        flow: Option<(f32, f32)>,
+        light: [u8; 2],
+    ) -> FluidFace {
+        FluidFace {
+            pos: self.pos,
+            side,
+            flipped: false,
+            sprite,
+            bottom: self.bottom,
+            heights,
+            flow,
+            color: [0; 3],
+            light,
+            block_id: self.block_id,
+        }
+    }
+}
+
+/// A fluid's sprites and tint.
+#[derive(Clone, Copy)]
+struct FluidLook {
+    tint: [f32; 3],
+    still: [f32; 4],
+    flowing: [f32; 4],
+    /// Water's side facing glass, ice or leaves.
+    overlay: Option<[f32; 4]>,
+}
+
 /// `FluidRenderer.tesselate` for the fluid of block `state`, shaded by
 /// `cardinal` per face.
 pub fn mesh(
@@ -277,34 +322,34 @@ pub fn mesh(
         return;
     }
 
-    let (out, tint, still, flowing, overlay): (&mut dyn FluidOut, _, _, _, _) = match kind {
+    let (out, look): (&mut dyn FluidOut, _) = match kind {
         FluidKind::Water => (
             translucent,
-            water_tint,
-            sprites.water_still,
-            sprites.water_flow,
-            Some(sprites.water_overlay),
+            FluidLook {
+                tint: water_tint,
+                still: sprites.water_still,
+                flowing: sprites.water_flow,
+                overlay: Some(sprites.water_overlay),
+            },
         ),
-        FluidKind::Lava => (solid, [1.0; 3], sprites.lava_still, sprites.lava_flow, None),
+        FluidKind::Lava => (
+            solid,
+            FluidLook {
+                tint: [1.0; 3],
+                still: sprites.lava_still,
+                flowing: sprites.lava_flow,
+                overlay: None,
+            },
+        ),
     };
-
-    let light = around.fluid_light(0);
-    let pos = around.pos.map(Cast::wrapping_as::<u32>);
-    let face = |side, sprite, heights, flow, light| FluidFace {
-        pos,
-        side,
-        flipped: false,
-        sprite,
+    let base = FaceBase {
+        pos: around.pos.map(Cast::wrapping_as::<u32>),
         bottom: render_down,
-        heights,
-        flow,
-        color: [0; 3],
-        light,
         block_id,
     };
 
     let own = around.height(kind, 0, 0);
-    let [mut nw, mut sw, mut se, mut ne] = if own >= 1.0 {
+    let mut heights = if own >= 1.0 {
         [1.0; 4]
     } else {
         [
@@ -314,80 +359,138 @@ pub fn mesh(
             around.corner_height(kind, own, 1, -1),
         ]
     };
-    let [x, y, z] = origin;
-    let bottom = if render_down { OFFSET } else { 0.0 };
-
+    let [nw, sw, se, ne] = heights;
     let lowest = nw.min(sw).min(se.min(ne));
     if render_up && !is_face_occluded_by_neighbor(Direction::Up, lowest, around.state(0, 1, 0)) {
-        for h in [&mut nw, &mut sw, &mut se, &mut ne] {
+        for h in &mut heights {
             *h -= OFFSET;
         }
-        let (fx, fz) = around.flow(fluid);
-        let still_top = fx == 0.0 && fz == 0.0;
-        let mut flow = None;
-        let uvs = if still_top {
-            [
-                atlas_uv(still, 0.0, 0.0),
-                atlas_uv(still, 0.0, 1.0),
-                atlas_uv(still, 1.0, 1.0),
-                atlas_uv(still, 1.0, 0.0),
-            ]
-        } else {
-            let angle = fz.atan2(fx) - HALF_PI;
-            let (s, c) = (angle::sin(angle) * 0.25, angle::cos(angle) * 0.25);
-            flow = Some((s, c));
-            [
-                atlas_uv(flowing, 0.5 + (-c - s), 0.5 + (-c + s)),
-                atlas_uv(flowing, 0.5 + (-c + s), 0.5 + (c + s)),
-                atlas_uv(flowing, 0.5 + (c + s), 0.5 + (c - s)),
-                atlas_uv(flowing, 0.5 + (c - s), 0.5 + (-c - s)),
-            ]
-        };
-        add_face(
+        add_top(
             out,
-            [
-                ([x, y + nw, z], uvs[0]),
-                ([x, y + sw, z + 1.0], uvs[1]),
-                ([x + 1.0, y + se, z + 1.0], uvs[2]),
-                ([x + 1.0, y + ne, z], uvs[3]),
-            ],
-            scaled(tint, SHADE_UP * cardinal[1]),
-            should_render_backward_up_face(&around, kind),
-            face(
-                FluidSide::Up,
-                if still_top {
-                    FluidSprite::Still
-                } else {
-                    FluidSprite::Flow
-                },
-                [nw, sw, se, ne],
-                flow,
-                light,
-            ),
+            &around,
+            fluid,
+            (origin, heights),
+            look,
+            cardinal[1],
+            base,
         );
     }
-
     if render_down {
-        add_face(
-            out,
-            [
-                ([x, y + bottom, z], atlas_uv(still, 0.0, 0.0)),
-                ([x + 1.0, y + bottom, z], atlas_uv(still, 1.0, 0.0)),
-                ([x + 1.0, y + bottom, z + 1.0], atlas_uv(still, 1.0, 1.0)),
-                ([x, y + bottom, z + 1.0], atlas_uv(still, 0.0, 1.0)),
-            ],
-            scaled(tint, SHADE_DOWN * cardinal[0]),
-            false,
-            face(
-                FluidSide::Down,
-                FluidSprite::Still,
-                [0.0; 4],
-                None,
-                around.fluid_light(-1),
-            ),
-        );
+        add_bottom(out, &around, origin, look, cardinal[0], base);
     }
+    add_sides(
+        out,
+        &around,
+        [render_north, render_south, render_west, render_east],
+        (origin, heights),
+        look,
+        cardinal,
+        base,
+    );
+}
 
+/// The top, still or along the flow, `heights` its corners.
+#[inline]
+fn add_top(
+    out: &mut dyn FluidOut,
+    around: &Around,
+    fluid: FluidState,
+    ([x, y, z], [nw, sw, se, ne]): ([f32; 3], [f32; 4]),
+    look: FluidLook,
+    cardinal: f32,
+    base: FaceBase,
+) {
+    let (fx, fz) = around.flow(fluid);
+    let still_top = fx == 0.0 && fz == 0.0;
+    let mut flow = None;
+    let uvs = if still_top {
+        let still = look.still;
+        [
+            atlas_uv(still, 0.0, 0.0),
+            atlas_uv(still, 0.0, 1.0),
+            atlas_uv(still, 1.0, 1.0),
+            atlas_uv(still, 1.0, 0.0),
+        ]
+    } else {
+        let angle = fz.atan2(fx) - HALF_PI;
+        let (s, c) = (angle::sin(angle) * 0.25, angle::cos(angle) * 0.25);
+        flow = Some((s, c));
+        let flowing = look.flowing;
+        [
+            atlas_uv(flowing, 0.5 + (-c - s), 0.5 + (-c + s)),
+            atlas_uv(flowing, 0.5 + (-c + s), 0.5 + (c + s)),
+            atlas_uv(flowing, 0.5 + (c + s), 0.5 + (c - s)),
+            atlas_uv(flowing, 0.5 + (c - s), 0.5 + (-c - s)),
+        ]
+    };
+    add_face(
+        out,
+        [
+            ([x, y + nw, z], uvs[0]),
+            ([x, y + sw, z + 1.0], uvs[1]),
+            ([x + 1.0, y + se, z + 1.0], uvs[2]),
+            ([x + 1.0, y + ne, z], uvs[3]),
+        ],
+        scaled(look.tint, SHADE_UP * cardinal),
+        should_render_backward_up_face(around, fluid.kind),
+        base.face(
+            FluidSide::Up,
+            if still_top {
+                FluidSprite::Still
+            } else {
+                FluidSprite::Flow
+            },
+            [nw, sw, se, ne],
+            flow,
+            around.fluid_light(0),
+        ),
+    );
+}
+
+/// The underside, lifted by [`OFFSET`].
+#[inline]
+fn add_bottom(
+    out: &mut dyn FluidOut,
+    around: &Around,
+    [x, y, z]: [f32; 3],
+    look: FluidLook,
+    cardinal: f32,
+    base: FaceBase,
+) {
+    let (still, bottom) = (look.still, OFFSET);
+    add_face(
+        out,
+        [
+            ([x, y + bottom, z], atlas_uv(still, 0.0, 0.0)),
+            ([x + 1.0, y + bottom, z], atlas_uv(still, 1.0, 0.0)),
+            ([x + 1.0, y + bottom, z + 1.0], atlas_uv(still, 1.0, 1.0)),
+            ([x, y + bottom, z + 1.0], atlas_uv(still, 0.0, 1.0)),
+        ],
+        scaled(look.tint, SHADE_DOWN * cardinal),
+        false,
+        base.face(
+            FluidSide::Down,
+            FluidSprite::Still,
+            [0.0; 4],
+            None,
+            around.fluid_light(-1),
+        ),
+    );
+}
+
+/// The four sides that `render` says to draw and no neighbour hides.
+#[inline]
+fn add_sides(
+    out: &mut dyn FluidOut,
+    around: &Around,
+    [render_north, render_south, render_west, render_east]: [bool; 4],
+    ([x, y, z], [nw, sw, se, ne]): ([f32; 3], [f32; 4]),
+    look: FluidLook,
+    cardinal: &[f32; 6],
+    base: FaceBase,
+) {
+    let bottom = if base.bottom { OFFSET } else { 0.0 };
+    let light = around.fluid_light(0);
     let sides = [
         (
             Direction::North,
@@ -431,9 +534,9 @@ pub fn mesh(
         if !render || is_face_occluded_by_neighbor(direction, h0.max(h1), neighbor) {
             continue;
         }
-        let (sprite, is_overlay) = match overlay {
+        let (sprite, is_overlay) = match look.overlay {
             Some(overlay) if shows_overlay(neighbor) => (overlay, true),
-            _ => (flowing, false),
+            _ => (look.flowing, false),
         };
         let side = match direction {
             Direction::North => FluidSide::North,
@@ -459,9 +562,9 @@ pub fn mesh(
                 ([x1, y + bottom, z1], atlas_uv(sprite, 0.5, 0.5)),
                 ([x0, y + bottom, z0], atlas_uv(sprite, 0.0, 0.5)),
             ],
-            scaled(tint, SHADE_UP * shade),
+            scaled(look.tint, SHADE_UP * shade),
             !is_overlay,
-            face(side, which, [h0, h1, 0.0, 0.0], None, light),
+            base.face(side, which, [h0, h1, 0.0, 0.0], None, light),
         );
     }
 }

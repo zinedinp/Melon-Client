@@ -810,6 +810,130 @@ fn pack_textures(
     Some((packed, places))
 }
 
+/// A `condition` model's property, as the item is now.
+fn condition(model: &Value, state: &State) -> bool {
+    match model["property"].as_str().map(trim_namespace) {
+        Some("using_item") => state.using,
+        Some("broken") => state.variant.is_some_and(|v| v.broken),
+        Some("custom_model_data") => state
+            .variant
+            .and_then(|v| v.flags.get(index_of(model)))
+            .copied()
+            .unwrap_or(false),
+        Some("fishing_rod/cast") => state.cast,
+        Some("has_component") => has_component(model, state.variant),
+        Some("bundle/has_selected_item") => false,
+        other => {
+            if melon_core::probe::enabled() {
+                melon_core::probe::count(
+                    "item.unsupported",
+                    format!("condition {}", other.unwrap_or("?")),
+                );
+            }
+            false
+        }
+    }
+}
+
+/// A `select` model: the case the item matches, else the fallback.
+fn collect_select(
+    model: &Value,
+    transform: Mat4,
+    state: &State,
+    out: &mut Vec<Layer>,
+) -> Option<()> {
+    let cases = model["cases"].as_array();
+    let property = model["property"].as_str().map(trim_namespace);
+    if property == Some("custom_model_data") {
+        let value = state
+            .variant
+            .and_then(|v| v.strings.get(index_of(model)))
+            .map(String::as_str);
+        let case = value.and_then(|value| {
+            cases?
+                .iter()
+                .find(|case| when_has(&case["when"], value))
+                .map(|case| &case["model"])
+        });
+        let chosen = case.or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
+        if let Some(chosen) = chosen {
+            collect_layers(chosen, transform, state, out)?;
+        }
+        return Some(());
+    }
+    if property == Some("display_context") {
+        let value = state.display.select_name();
+        let case = cases.and_then(|cases| {
+            cases
+                .iter()
+                .find(|case| matches_display_context(&case["when"], value))
+        });
+        let chosen = case
+            .map(|case| &case["model"])
+            .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
+        if let Some(chosen) = chosen {
+            collect_layers(chosen, transform, state, out)?;
+        }
+        return Some(());
+    }
+    if property == Some("trim_material") {
+        let value = state.variant.and_then(|v| v.trim_material.as_deref());
+        let case = value.and_then(|value| {
+            cases?.iter().find(|case| {
+                when_has(&case["when"], value) || when_has(&case["when"], trim_namespace(value))
+            })
+        });
+        let chosen = case
+            .map(|case| &case["model"])
+            .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
+        if let Some(chosen) = chosen {
+            collect_layers(chosen, transform, state, out)?;
+        }
+        return Some(());
+    }
+    let chosen = if model["fallback"].is_object() {
+        &model["fallback"]
+    } else {
+        &cases?.first()?["model"]
+    };
+    collect_layers(chosen, transform, state, out)?;
+    Some(())
+}
+
+/// A `range_dispatch` model: the highest entry the value reaches, else the fallback.
+fn collect_range(
+    model: &Value,
+    transform: Mat4,
+    state: &State,
+    out: &mut Vec<Layer>,
+) -> Option<()> {
+    if model["property"].as_str().map(trim_namespace) == Some("custom_model_data") {
+        let value = state
+            .variant
+            .and_then(|v| v.float(index_of(model)))
+            .unwrap_or(0.0);
+        let value = f64::from(value) * model["scale"].as_f64().unwrap_or(1.0);
+        let chosen = highest_entry(model, value)
+            .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
+        if let Some(chosen) = chosen {
+            collect_layers(chosen, transform, state, out)?;
+        }
+        return Some(());
+    }
+    let counted = (model["property"] == "minecraft:count")
+        .then(|| count_entry(model, state.count))
+        .flatten();
+    let chosen = if let Some(entry) = counted {
+        entry
+    } else if model["fallback"].is_object() {
+        &model["fallback"]
+    } else {
+        &model["entries"].as_array()?.first()?["model"]
+    };
+    collect_layers(chosen, transform, state, out)?;
+    Some(())
+}
+
 /// Follows an item model's selectors.
 fn collect_layers(
     model: &Value,
@@ -817,7 +941,6 @@ fn collect_layers(
     state: &State,
     out: &mut Vec<Layer>,
 ) -> Option<()> {
-    let (using, count) = (state.using, state.count);
     let transform = transform * transformation(&model["transformation"]);
     let kind = model["type"].as_str()?.trim_start_matches("minecraft:");
     match kind {
@@ -849,115 +972,15 @@ fn collect_layers(
             transform,
         }),
         "condition" => {
-            let on = match model["property"].as_str().map(trim_namespace) {
-                Some("using_item") => using,
-                Some("broken") => state.variant.is_some_and(|v| v.broken),
-                Some("custom_model_data") => state
-                    .variant
-                    .and_then(|v| v.flags.get(index_of(model)))
-                    .copied()
-                    .unwrap_or(false),
-                Some("fishing_rod/cast") => state.cast,
-                Some("has_component") => has_component(model, state.variant),
-                Some("bundle/has_selected_item") => false,
-                other => {
-                    if melon_core::probe::enabled() {
-                        melon_core::probe::count(
-                            "item.unsupported",
-                            format!("condition {}", other.unwrap_or("?")),
-                        );
-                    }
-                    false
-                }
+            let branch = if condition(model, state) {
+                "on_true"
+            } else {
+                "on_false"
             };
-            let branch = if on { "on_true" } else { "on_false" };
             collect_layers(&model[branch], transform, state, out)?;
         }
-        "select" => {
-            let cases = model["cases"].as_array();
-            let property = model["property"].as_str().map(trim_namespace);
-            if property == Some("custom_model_data") {
-                let value = state
-                    .variant
-                    .and_then(|v| v.strings.get(index_of(model)))
-                    .map(String::as_str);
-                let case = value.and_then(|value| {
-                    cases?
-                        .iter()
-                        .find(|case| when_has(&case["when"], value))
-                        .map(|case| &case["model"])
-                });
-                let chosen =
-                    case.or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
-                if let Some(chosen) = chosen {
-                    collect_layers(chosen, transform, state, out)?;
-                }
-                return Some(());
-            }
-            if property == Some("display_context") {
-                let value = state.display.select_name();
-                let case = cases.and_then(|cases| {
-                    cases
-                        .iter()
-                        .find(|case| matches_display_context(&case["when"], value))
-                });
-                let chosen = case
-                    .map(|case| &case["model"])
-                    .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
-                if let Some(chosen) = chosen {
-                    collect_layers(chosen, transform, state, out)?;
-                }
-                return Some(());
-            }
-            if property == Some("trim_material") {
-                let value = state.variant.and_then(|v| v.trim_material.as_deref());
-                let case = value.and_then(|value| {
-                    cases?.iter().find(|case| {
-                        when_has(&case["when"], value)
-                            || when_has(&case["when"], trim_namespace(value))
-                    })
-                });
-                let chosen = case
-                    .map(|case| &case["model"])
-                    .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
-                if let Some(chosen) = chosen {
-                    collect_layers(chosen, transform, state, out)?;
-                }
-                return Some(());
-            }
-            let chosen = if model["fallback"].is_object() {
-                &model["fallback"]
-            } else {
-                &cases?.first()?["model"]
-            };
-            collect_layers(chosen, transform, state, out)?;
-        }
-        "range_dispatch" => {
-            if model["property"].as_str().map(trim_namespace) == Some("custom_model_data") {
-                let value = state
-                    .variant
-                    .and_then(|v| v.float(index_of(model)))
-                    .unwrap_or(0.0);
-                let value = f64::from(value) * model["scale"].as_f64().unwrap_or(1.0);
-                let chosen = highest_entry(model, value)
-                    .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
-                if let Some(chosen) = chosen {
-                    collect_layers(chosen, transform, state, out)?;
-                }
-                return Some(());
-            }
-            let counted = (model["property"] == "minecraft:count")
-                .then(|| count_entry(model, count))
-                .flatten();
-            let chosen = if let Some(entry) = counted {
-                entry
-            } else if model["fallback"].is_object() {
-                &model["fallback"]
-            } else {
-                &model["entries"].as_array()?.first()?["model"]
-            };
-            collect_layers(chosen, transform, state, out)?;
-        }
+        "select" => collect_select(model, transform, state, out)?,
+        "range_dispatch" => collect_range(model, transform, state, out)?,
         "composite" => {
             for part in model["models"].as_array()? {
                 collect_layers(part, transform, state, out);

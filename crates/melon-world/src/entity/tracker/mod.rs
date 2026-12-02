@@ -313,8 +313,8 @@ impl ClientEntity {
     /// `recreateFromPacket`; `None` for a type the registry doesn't know.
     pub fn spawn(add: &AddEntity) -> Option<Self> {
         let ty = EntityType::from_raw(u16::try_from(add.kind).ok()?)?;
+        let kind = EntityKind::of(ty);
         if melon_core::probe::enabled() {
-            let kind = EntityKind::of(ty);
             melon_core::probe::count("entity.spawned", ty.resource_name);
             if kind == EntityKind::Other {
                 melon_core::probe::note("entity.not_drawn", ty.resource_name, || {
@@ -323,10 +323,19 @@ impl ClientEntity {
             }
         }
         let pos = DVec3::from_array(add.pos);
+        let [
+            max_health,
+            movement_speed,
+            jump_strength,
+            step_height,
+            scale_attribute,
+            name_tag_distance,
+            below_name_distance,
+        ] = type_attrs(ty);
         Some(Self {
             id: add.id,
             uuid: add.uuid,
-            kind: EntityKind::of(ty),
+            kind,
             ty,
             base: pos,
             pos,
@@ -391,11 +400,7 @@ impl ClientEntity {
             custom_name: None,
             name_pending: false,
             appearance: Appearance {
-                block_state: match EntityKind::of(ty) {
-                    EntityKind::FallingBlock => u16::try_from(add.data).unwrap_or(0),
-                    EntityKind::PrimedTnt => pumpkin_data::Block::TNT.default_state.id.as_u16(),
-                    _ => 0,
-                },
+                block_state: spawn_block_state(kind, add.data),
                 ..Appearance::default()
             },
             equipment: Equipment::default(),
@@ -406,30 +411,22 @@ impl ClientEntity {
             frame_turn: 0,
             bob_offs: bob_offset(add.uuid),
             leash_holder: None,
-            owner: (EntityKind::of(ty) == EntityKind::FishingBobber).then_some(add.data),
+            owner: (kind == EntityKind::FishingBobber).then_some(add.data),
             pickable: pickable(ty),
             vehicle: None,
             passengers: Vec::new(),
-            max_health: type_attr(ty, crate::entity::wire::ATTRIBUTE_MAX_HEALTH, 20.0),
-            movement_speed: type_attr(ty, crate::entity::wire::ATTRIBUTE_MOVEMENT_SPEED, 0.7),
-            jump_strength: type_attr(ty, crate::entity::wire::ATTRIBUTE_JUMP_STRENGTH, 0.42),
-            step_height: type_attr(ty, crate::entity::wire::ATTRIBUTE_STEP_HEIGHT, 0.6),
-            scale_attribute: type_attr(ty, crate::entity::wire::ATTRIBUTE_SCALE, 1.0),
-            name_tag_distance: type_attr(
-                ty,
-                crate::entity::wire::ATTRIBUTE_NAME_TAG_DISTANCE,
-                64.0,
-            ),
-            below_name_distance: type_attr(
-                ty,
-                crate::entity::wire::ATTRIBUTE_BELOW_NAME_DISTANCE,
-                10.0,
-            ),
+            max_health,
+            movement_speed,
+            jump_strength,
+            step_height,
+            scale_attribute,
+            name_tag_distance,
+            below_name_distance,
             vehicle_body: None,
             fangs_life: None,
             arrow_shake: 0,
             fuse_ticks: -1,
-            mannequin: (EntityKind::of(ty) == EntityKind::Mannequin).then(Default::default),
+            mannequin: (kind == EntityKind::Mannequin).then(Default::default),
             nearest_crystal: None,
         })
     }
@@ -442,83 +439,7 @@ impl ClientEntity {
             EntityPacket::HeadRotation { yaw, .. } => self.head_lerp = Some((yaw, LERP_STEPS)),
             EntityPacket::Data { values, .. } => {
                 for (index, value) in &values {
-                    // `ItemEntity.DATA_ITEM`, and the thrown items', rockets' and
-                    // spawners' stack (index 8 of each).
-                    let holds_item = match self.kind {
-                        EntityKind::Item => {
-                            *index == pumpkin_data::tracked_data::item::DATA_ITEM.id.0
-                        }
-                        EntityKind::ThrownItem
-                        | EntityKind::FireworkRocket
-                        | EntityKind::OminousItemSpawner => *index == 8,
-                        _ => false,
-                    };
-                    if holds_item && let crate::entity::wire::DataValue::Item(stack) = value {
-                        self.item.set((**stack).clone());
-                    }
-                    if let Some(mannequin) = &mut self.mannequin {
-                        use pumpkin_data::tracked_data::mannequin as m;
-                        match value {
-                            crate::entity::wire::DataValue::Profile(profile)
-                                if *index == m::DATA_PROFILE.id.0 =>
-                            {
-                                mannequin.profile = (**profile).clone();
-                            }
-                            crate::entity::wire::DataValue::Name(text)
-                                if *index == m::DATA_DESCRIPTION.id.0 =>
-                            {
-                                mannequin.description = text.as_deref().cloned();
-                            }
-                            _ => {}
-                        }
-                    }
-                    if self.kind.is_item_frame() {
-                        match (index, value) {
-                            (9, crate::entity::wire::DataValue::Item(stack)) => {
-                                self.item.set((**stack).clone());
-                            }
-                            (10, v) => self.frame_turn = v.int().unwrap_or(0),
-                            _ => {}
-                        }
-                    }
-                    if self.kind == EntityKind::Interaction
-                        && self
-                            .interaction
-                            .get_or_insert_with(Default::default)
-                            .apply(*index, value)
-                    {
-                        continue;
-                    }
-                    if self.kind.is_display() && *index >= 8 {
-                        self.display
-                            .get_or_insert_with(Default::default)
-                            .apply(self.kind, *index, value);
-                        continue;
-                    }
-                    if self.kind == EntityKind::Other && melon_core::probe::enabled() {
-                        melon_core::probe::note(
-                            "entity.data",
-                            format!("{} #{index}", self.ty.resource_name),
-                            || format!("{value:?}"),
-                        );
-                    }
-                    let thing = self.appearance.thing;
-                    self.appearance.apply(self.kind, *index, value);
-                    let now = self.appearance.thing;
-                    // `AbstractArrow.onSyncedDataUpdated`: it shakes as it sticks.
-                    if now.in_ground && !thing.in_ground && self.age > 0 && self.arrow_shake <= 0 {
-                        self.arrow_shake = mobs::projectile::ARROW_SHAKE_TICKS;
-                    }
-                    // `SulfurCube.onSyncedDataUpdated(MAX_FUSE)`.
-                    if now.max_fuse != thing.max_fuse {
-                        self.fuse_ticks = now.max_fuse;
-                    }
-                    if *index == appearance::CUSTOM_NAME_INDEX
-                        && let Some(name) = value.name()
-                    {
-                        self.custom_name = name.cloned().map(Box::new);
-                        self.name_pending = true;
-                    }
+                    self.apply_value(*index, value);
                 }
             }
             EntityPacket::Equipment { slots, .. } => {
@@ -532,67 +453,172 @@ impl ClientEntity {
             EntityPacket::Swing { hand, swing, .. } => {
                 self.swing.start_if_able(hand, swing);
             }
-            EntityPacket::Event { event, .. } => {
-                if event == EVENT_DEATH && self.kind != EntityKind::Player {
-                    self.appearance.health = 0.0;
-                }
-                if self.kind.is_squid() && event == mobs::squid::EVENT_STROKE {
-                    self.squid.stroke();
-                }
-                if self.kind == EntityKind::Minecart
-                    && self.ty.resource_name == "tnt_minecart"
-                    && event == mobs::vehicle::EVENT_PRIME_TNT
-                {
-                    self.fuse_ticks = crate::entity::appearance::DEFAULT_FUSE;
-                }
-                if self.kind == EntityKind::EvokerFangs
-                    && event == mobs::projectile::EVENT_FANGS_ATTACK
-                {
-                    self.fangs_life = Some(mobs::projectile::FANGS_LIFE_TICKS);
-                }
-                if self.kind == EntityKind::Rabbit && event == mobs::rabbit::EVENT_JUMP {
-                    self.rabbit.jump();
-                }
-                if self.kind == EntityKind::Warden {
-                    self.warden
-                        .event(event, &mut self.anim, self.age.wrapping_as::<i32>());
-                }
-                if self.kind == EntityKind::IronGolem {
-                    match event {
-                        golem::EVENT_ATTACK => self.golem.0 = golem::ATTACK_TICKS,
-                        golem::EVENT_OFFER_FLOWER => self.golem.1 = golem::OFFER_FLOWER_TICKS,
-                        golem::EVENT_STOP_OFFER_FLOWER => self.golem.1 = 0,
-                        _ => {}
-                    }
-                }
-            }
+            EntityPacket::Event { event, .. } => self.apply_event(event),
             EntityPacket::Leash { holder, .. } => self.leash_holder = holder,
-            EntityPacket::Attributes { values, .. } => {
-                for (attribute, value) in values {
-                    let value = value.nearest_as::<f32>();
-                    if attribute == crate::entity::wire::ATTRIBUTE_MAX_HEALTH {
-                        self.max_health = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_MOVEMENT_SPEED {
-                        self.movement_speed = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_JUMP_STRENGTH {
-                        self.jump_strength = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_STEP_HEIGHT {
-                        self.step_height = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_SCALE {
-                        self.scale_attribute = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_NAME_TAG_DISTANCE {
-                        self.name_tag_distance = value;
-                    } else if attribute == crate::entity::wire::ATTRIBUTE_BELOW_NAME_DISTANCE {
-                        self.below_name_distance = value;
-                    }
-                }
-            }
+            EntityPacket::Attributes { values, .. } => self.apply_attributes(&values),
             EntityPacket::Add(_)
             | EntityPacket::Remove(_)
             | EntityPacket::Take { .. }
             | EntityPacket::Passengers { .. } => {}
         }
     }
+    /// One `SynchedEntityData` value: the held item, a mannequin's, a frame's,
+    /// an interaction's or display's, else the appearance's.
+    fn apply_value(&mut self, index: u8, value: &crate::entity::wire::DataValue) {
+        // `ItemEntity.DATA_ITEM`, and the thrown items', rockets' and
+        // spawners' stack (index 8 of each).
+        let holds_item = match self.kind {
+            EntityKind::Item => index == pumpkin_data::tracked_data::item::DATA_ITEM.id.0,
+            EntityKind::ThrownItem
+            | EntityKind::FireworkRocket
+            | EntityKind::OminousItemSpawner => index == 8,
+            _ => false,
+        };
+        if holds_item && let crate::entity::wire::DataValue::Item(stack) = value {
+            self.item.set((**stack).clone());
+        }
+        if let Some(mannequin) = &mut self.mannequin {
+            use pumpkin_data::tracked_data::mannequin as m;
+            match value {
+                crate::entity::wire::DataValue::Profile(profile)
+                    if index == m::DATA_PROFILE.id.0 =>
+                {
+                    mannequin.profile = (**profile).clone();
+                }
+                crate::entity::wire::DataValue::Name(text) if index == m::DATA_DESCRIPTION.id.0 => {
+                    mannequin.description = text.as_deref().cloned();
+                }
+                _ => {}
+            }
+        }
+        if self.kind.is_item_frame() {
+            match (index, value) {
+                (9, crate::entity::wire::DataValue::Item(stack)) => {
+                    self.item.set((**stack).clone());
+                }
+                (10, v) => self.frame_turn = v.int().unwrap_or(0),
+                _ => {}
+            }
+        }
+        if self.kind == EntityKind::Interaction
+            && self
+                .interaction
+                .get_or_insert_with(Default::default)
+                .apply(index, value)
+        {
+            return;
+        }
+        if self.kind.is_display() && index >= 8 {
+            self.display
+                .get_or_insert_with(Default::default)
+                .apply(self.kind, index, value);
+            return;
+        }
+        if self.kind == EntityKind::Other && melon_core::probe::enabled() {
+            melon_core::probe::note(
+                "entity.data",
+                format!("{} #{index}", self.ty.resource_name),
+                || format!("{value:?}"),
+            );
+        }
+        let thing = self.appearance.thing;
+        self.appearance.apply(self.kind, index, value);
+        let now = self.appearance.thing;
+        // `AbstractArrow.onSyncedDataUpdated`: it shakes as it sticks.
+        if now.in_ground && !thing.in_ground && self.age > 0 && self.arrow_shake <= 0 {
+            self.arrow_shake = mobs::projectile::ARROW_SHAKE_TICKS;
+        }
+        // `SulfurCube.onSyncedDataUpdated(MAX_FUSE)`.
+        if now.max_fuse != thing.max_fuse {
+            self.fuse_ticks = now.max_fuse;
+        }
+        if index == appearance::CUSTOM_NAME_INDEX
+            && let Some(name) = value.name()
+        {
+            self.custom_name = name.cloned().map(Box::new);
+            self.name_pending = true;
+        }
+    }
+
+    /// `handleEntityEvent`: what an event starts or ends.
+    fn apply_event(&mut self, event: u8) {
+        if event == EVENT_DEATH && self.kind != EntityKind::Player {
+            self.appearance.health = 0.0;
+        }
+        if self.kind.is_squid() && event == mobs::squid::EVENT_STROKE {
+            self.squid.stroke();
+        }
+        if self.kind == EntityKind::Minecart
+            && self.ty.resource_name == "tnt_minecart"
+            && event == mobs::vehicle::EVENT_PRIME_TNT
+        {
+            self.fuse_ticks = crate::entity::appearance::DEFAULT_FUSE;
+        }
+        if self.kind == EntityKind::EvokerFangs && event == mobs::projectile::EVENT_FANGS_ATTACK {
+            self.fangs_life = Some(mobs::projectile::FANGS_LIFE_TICKS);
+        }
+        if self.kind == EntityKind::Rabbit && event == mobs::rabbit::EVENT_JUMP {
+            self.rabbit.jump();
+        }
+        if self.kind == EntityKind::Warden {
+            self.warden
+                .event(event, &mut self.anim, self.age.wrapping_as::<i32>());
+        }
+        if self.kind == EntityKind::IronGolem {
+            match event {
+                golem::EVENT_ATTACK => self.golem.0 = golem::ATTACK_TICKS,
+                golem::EVENT_OFFER_FLOWER => self.golem.1 = golem::OFFER_FLOWER_TICKS,
+                golem::EVENT_STOP_OFFER_FLOWER => self.golem.1 = 0,
+                _ => {}
+            }
+        }
+    }
+
+    /// The attributes the server synced.
+    fn apply_attributes(&mut self, values: &[(i32, f64)]) {
+        for &(attribute, value) in values {
+            let value = value.nearest_as::<f32>();
+            if attribute == crate::entity::wire::ATTRIBUTE_MAX_HEALTH {
+                self.max_health = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_MOVEMENT_SPEED {
+                self.movement_speed = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_JUMP_STRENGTH {
+                self.jump_strength = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_STEP_HEIGHT {
+                self.step_height = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_SCALE {
+                self.scale_attribute = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_NAME_TAG_DISTANCE {
+                self.name_tag_distance = value;
+            } else if attribute == crate::entity::wire::ATTRIBUTE_BELOW_NAME_DISTANCE {
+                self.below_name_distance = value;
+            }
+        }
+    }
+}
+
+/// The block a falling block or primed TNT shows from its spawn `data`.
+fn spawn_block_state(kind: EntityKind, data: i32) -> u16 {
+    match kind {
+        EntityKind::FallingBlock => u16::try_from(data).unwrap_or(0),
+        EntityKind::PrimedTnt => pumpkin_data::Block::TNT.default_state.id.as_u16(),
+        _ => 0,
+    }
+}
+
+/// The type's max health, speed, jump, step height, scale and name tag
+/// distances, before the server syncs any.
+fn type_attrs(ty: &EntityType) -> [f32; 7] {
+    use crate::entity::wire as w;
+    [
+        type_attr(ty, w::ATTRIBUTE_MAX_HEALTH, 20.0),
+        type_attr(ty, w::ATTRIBUTE_MOVEMENT_SPEED, 0.7),
+        type_attr(ty, w::ATTRIBUTE_JUMP_STRENGTH, 0.42),
+        type_attr(ty, w::ATTRIBUTE_STEP_HEIGHT, 0.6),
+        type_attr(ty, w::ATTRIBUTE_SCALE, 1.0),
+        type_attr(ty, w::ATTRIBUTE_NAME_TAG_DISTANCE, 64.0),
+        type_attr(ty, w::ATTRIBUTE_BELOW_NAME_DISTANCE, 10.0),
+    ]
 }
 
 /// `VecDeltaCodec.decode`: an axis with no delta keeps the base exactly.

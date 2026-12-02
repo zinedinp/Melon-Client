@@ -111,6 +111,13 @@ impl Bolt {
 }
 
 impl LightEffects {
+    /// Fresh, in a dimension with or without the End's flashes.
+    pub(super) fn in_dimension(end_flashes: bool) -> Self {
+        let mut light = Self::default();
+        light.enter_dimension(end_flashes);
+        light
+    }
+
     /// A new dimension's: the End's flashes start over, the rest carries on.
     pub(super) fn enter_dimension(&mut self, end_flashes: bool) {
         self.end_flash = end_flashes.then(EndFlash::default);

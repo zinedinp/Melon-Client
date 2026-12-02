@@ -167,72 +167,19 @@ impl BlockEntities {
                 sprite: texture,
                 ..
             } => {
-                let mut open = self.lid(pos, partial);
-                if let Some(partner) = chest_partner(pos, *half, *facing) {
-                    open = open.max(self.lid(partner, partial));
-                }
-                let open = 1.0 - (1.0 - open).powi(3);
-                let mut model = models::chest(*half);
-                model.lid.pose.rotation.x = -(open * HALF_PI);
-                model.lock.pose.rotation.x = model.lid.pose.rotation.x;
-                let transform = at
-                    * around(
-                        Vec3::new(0.5, 0.0, 0.5),
-                        Mat4::rot_y(-facing.y_rot().to_radians()),
-                    );
                 let sprite = sprite(texture, models::CHEST_TEXTURE);
-                for part in [&model.bottom, &model.lid, &model.lock] {
-                    emit(part, transform, &sprite, [1.0; 3], out);
-                }
+                self.build_chest(pos, (*half, *facing), (at, &sprite), partial, out);
             }
             Kind::Shulker { texture, facing } => {
-                let progress = self.lid(pos, partial);
-                let mut model = models::shulker_box();
-                model.lid.pose.offset.y = 24.0 - progress * 0.5 * 16.0;
-                model.lid.pose.rotation.y = 270.0f32.to_radians() * progress;
-                let transform = at
-                    * Mat4::from_translation(Vec3::splat(0.5))
-                    * Mat4::from_scale(Vec3::splat(0.9995))
-                    * facing_rotation(*facing)
-                    * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0))
-                    * Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0));
                 let sprite = sprite(texture, models::SHULKER_TEXTURE);
-                emit(&model.base, transform, &sprite, [1.0; 3], out);
-                emit(&model.lid, transform, &sprite, [1.0; 3], out);
+                self.build_shulker(pos, *facing, (at, &sprite), partial, out);
             }
             Kind::Banner { color, placement } => {
-                let standing = matches!(placement, Placement::Ground(_));
-                let angle = match placement {
-                    Placement::Ground(segment) => f32::from(*segment) * 22.5,
-                    Placement::Wall(facing) => facing.y_rot(),
-                };
-                let transform = at
-                    * Mat4::from_translation(Vec3::new(0.5, 0.0, 0.5))
-                    * Mat4::rot_y(-angle.to_radians())
-                    * Mat4::from_scale(Vec3::new(2.0, -2.0, -2.0) / 3.0);
-                let mut model = models::banner(standing);
-                let clock = (i64::from(pos[0]) * 7
-                    + i64::from(pos[1]) * 9
-                    + i64::from(pos[2]) * 13
-                    + self.ticks.wrapping_as::<i64>())
-                .rem_euclid(100)
-                .nearest_as::<f32>();
-                let phase = (clock + partial) / 100.0;
-                model.flag.pose.rotation.x = (-0.0125 + 0.01 * angle::cos(TAU * phase)) * PI;
-                emit(
-                    &model.frame,
-                    transform,
-                    &sprite(BANNER_BASE, models::BANNER_TEXTURE),
-                    [1.0; 3],
-                    out,
-                );
-                emit(
-                    &model.flag,
-                    transform,
-                    &sprite(&BANNER_SPRITES[*color], models::BANNER_TEXTURE),
-                    [1.0; 3],
-                    out,
-                );
+                let sprites = [
+                    sprite(BANNER_BASE, models::BANNER_TEXTURE),
+                    sprite(&BANNER_SPRITES[*color], models::BANNER_TEXTURE),
+                ];
+                self.build_banner(pos, *placement, (at, &sprites), partial, out);
             }
             Kind::Skull {
                 skull, placement, ..
@@ -255,30 +202,8 @@ impl BlockEntities {
                 );
             }
             Kind::Bell => {
-                let mut body = models::bell();
-                if let Some(Anim::Bell {
-                    ticks,
-                    shaking: true,
-                    direction,
-                }) = self.anims.get(&pos)
-                {
-                    let t = (*ticks).nearest_as::<f32>() + partial;
-                    let swing = angle::sin(t / PI) / (4.0 + t / 3.0);
-                    match direction {
-                        Direction::North => body.pose.rotation.x = -swing,
-                        Direction::South => body.pose.rotation.x = swing,
-                        Direction::East => body.pose.rotation.z = -swing,
-                        Direction::West => body.pose.rotation.z = swing,
-                        _ => {}
-                    }
-                }
-                emit(
-                    &body,
-                    at,
-                    &sprite(BELL_BODY, models::BELL_TEXTURE),
-                    [1.0; 3],
-                    out,
-                );
+                let sprite = sprite(BELL_BODY, models::BELL_TEXTURE);
+                self.build_bell(pos, (at, &sprite), partial, out);
             }
             Kind::EnchantingTable => {
                 let book = match self.anims.get(&pos) {
@@ -317,6 +242,115 @@ impl BlockEntities {
                 end_cube(min, matches!(kind, Kind::EndGateway), rect, out);
             }
         }
+    }
+
+    /// `ChestRenderer.submit`: the lid as open as its or its partner's.
+    fn build_chest(
+        &self,
+        pos: [i32; 3],
+        (half, facing): (ChestHalf, Direction),
+        (at, sprite): (Mat4, &Sprite),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) {
+        let mut open = self.lid(pos, partial);
+        if let Some(partner) = chest_partner(pos, half, facing) {
+            open = open.max(self.lid(partner, partial));
+        }
+        let open = 1.0 - (1.0 - open).powi(3);
+        let mut model = models::chest(half);
+        model.lid.pose.rotation.x = -(open * HALF_PI);
+        model.lock.pose.rotation.x = model.lid.pose.rotation.x;
+        let transform = at
+            * around(
+                Vec3::new(0.5, 0.0, 0.5),
+                Mat4::rot_y(-facing.y_rot().to_radians()),
+            );
+        for part in [&model.bottom, &model.lid, &model.lock] {
+            emit(part, transform, sprite, [1.0; 3], out);
+        }
+    }
+
+    /// `ShulkerBoxRenderer.submit`: the lid lifted and turned as it opens.
+    fn build_shulker(
+        &self,
+        pos: [i32; 3],
+        facing: Direction,
+        (at, sprite): (Mat4, &Sprite),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) {
+        let progress = self.lid(pos, partial);
+        let mut model = models::shulker_box();
+        model.lid.pose.offset.y = 24.0 - progress * 0.5 * 16.0;
+        model.lid.pose.rotation.y = 270.0f32.to_radians() * progress;
+        let transform = at
+            * Mat4::from_translation(Vec3::splat(0.5))
+            * Mat4::from_scale(Vec3::splat(0.9995))
+            * facing_rotation(facing)
+            * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0));
+        emit(&model.base, transform, sprite, [1.0; 3], out);
+        emit(&model.lid, transform, sprite, [1.0; 3], out);
+    }
+
+    /// `BannerRenderer.submit`: the frame and the waving flag (`sprites`).
+    fn build_banner(
+        &self,
+        pos: [i32; 3],
+        placement: Placement,
+        (at, [frame, flag]): (Mat4, &[Sprite; 2]),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) {
+        let standing = matches!(placement, Placement::Ground(_));
+        let angle = match placement {
+            Placement::Ground(segment) => f32::from(segment) * 22.5,
+            Placement::Wall(facing) => facing.y_rot(),
+        };
+        let transform = at
+            * Mat4::from_translation(Vec3::new(0.5, 0.0, 0.5))
+            * Mat4::rot_y(-angle.to_radians())
+            * Mat4::from_scale(Vec3::new(2.0, -2.0, -2.0) / 3.0);
+        let mut model = models::banner(standing);
+        let clock = (i64::from(pos[0]) * 7
+            + i64::from(pos[1]) * 9
+            + i64::from(pos[2]) * 13
+            + self.ticks.wrapping_as::<i64>())
+        .rem_euclid(100)
+        .nearest_as::<f32>();
+        let phase = (clock + partial) / 100.0;
+        model.flag.pose.rotation.x = (-0.0125 + 0.01 * angle::cos(TAU * phase)) * PI;
+        emit(&model.frame, transform, frame, [1.0; 3], out);
+        emit(&model.flag, transform, flag, [1.0; 3], out);
+    }
+
+    /// `BellRenderer.submit`: the body swinging while it shakes.
+    fn build_bell(
+        &self,
+        pos: [i32; 3],
+        (at, sprite): (Mat4, &Sprite),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) {
+        let mut body = models::bell();
+        if let Some(Anim::Bell {
+            ticks,
+            shaking: true,
+            direction,
+        }) = self.anims.get(&pos)
+        {
+            let t = (*ticks).nearest_as::<f32>() + partial;
+            let swing = angle::sin(t / PI) / (4.0 + t / 3.0);
+            match direction {
+                Direction::North => body.pose.rotation.x = -swing,
+                Direction::South => body.pose.rotation.x = swing,
+                Direction::East => body.pose.rotation.z = -swing,
+                Direction::West => body.pose.rotation.z = swing,
+                _ => {}
+            }
+        }
+        emit(&body, at, sprite, [1.0; 3], out);
     }
 
     /// `EnchantTableRenderer.submit` with `BookModel.setupAnim`.

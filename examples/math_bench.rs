@@ -192,6 +192,61 @@ fn walking(angles: &[f32], k: usize) -> PoseInput {
 fn pose_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
     let mobs: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
     let animated: Vec<MobModel> = ModelId::ALL.into_iter().map(MobModel::new).collect();
+    let player = PlayerModel::new(PlayerModelType::Wide);
+    let mut all = vec![Pipeline {
+        name: "mob pose, every model",
+        calls: 4_000,
+        ops: 1,
+        run: Box::new(move |k| {
+            let input = walking(angles, k);
+            let root = living::root_transform(&input.living, Placement::default());
+            mobs.iter()
+                .map(|mob| {
+                    let pose = mob.pose(&input);
+                    let matrices = mob.model.part_matrices(&pose, root);
+                    matrices.iter().flatten().map(|m| m.w_axis.x).sum::<f32>()
+                })
+                .sum()
+        }),
+    }];
+    all.extend(cached_pose_pipelines(angles));
+    all.extend([
+        Pipeline {
+            name: "mob pose, animation only",
+            calls: 4_000,
+            ops: 1,
+            run: Box::new(move |k| {
+                let input = walking(angles, k);
+                animated
+                    .iter()
+                    .map(|mob| mob.pose(&input)[mob.model.root()].pose.offset.y)
+                    .sum()
+            }),
+        },
+        Pipeline {
+            name: "player pose",
+            calls: 40_000,
+            ops: 1,
+            run: Box::new(move |k| {
+                let input = walking(angles, k);
+                let state = AvatarRenderState {
+                    humanoid: input.humanoid,
+                    body_yaw: input.living.body_rot,
+                    ..Default::default()
+                };
+                let pose = player.pose(&state);
+                let matrices = player
+                    .model
+                    .part_matrices(&pose, PlayerModel::root_transform(&state));
+                matrices.iter().flatten().map(|m| m.w_axis.y).sum()
+            }),
+        },
+    ]);
+    all
+}
+
+/// Every mob model's pose through the pose cache, walking and standing.
+fn cached_pose_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
     let with_ids = || -> Vec<(ModelId, MobModel)> {
         ModelId::ALL
             .into_iter()
@@ -200,24 +255,7 @@ fn pose_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
     };
     let (cached_walking, cached_still) = (with_ids(), with_ids());
     let (mut walking_cache, mut still_cache) = (PoseCache::default(), PoseCache::default());
-    let player = PlayerModel::new(PlayerModelType::Wide);
     vec![
-        Pipeline {
-            name: "mob pose, every model",
-            calls: 4_000,
-            ops: 1,
-            run: Box::new(move |k| {
-                let input = walking(angles, k);
-                let root = living::root_transform(&input.living, Placement::default());
-                mobs.iter()
-                    .map(|mob| {
-                        let pose = mob.pose(&input);
-                        let matrices = mob.model.part_matrices(&pose, root);
-                        matrices.iter().flatten().map(|m| m.w_axis.x).sum::<f32>()
-                    })
-                    .sum()
-            }),
-        },
         Pipeline {
             name: "mob pose, every model, cache: walking",
             calls: 4_000,
@@ -264,36 +302,6 @@ fn pose_pipelines(angles: &'static [f32]) -> Vec<Pipeline> {
                         matrices.iter().flatten().map(|m| m.w_axis.x).sum::<f32>()
                     })
                     .sum()
-            }),
-        },
-        Pipeline {
-            name: "mob pose, animation only",
-            calls: 4_000,
-            ops: 1,
-            run: Box::new(move |k| {
-                let input = walking(angles, k);
-                animated
-                    .iter()
-                    .map(|mob| mob.pose(&input)[mob.model.root()].pose.offset.y)
-                    .sum()
-            }),
-        },
-        Pipeline {
-            name: "player pose",
-            calls: 40_000,
-            ops: 1,
-            run: Box::new(move |k| {
-                let input = walking(angles, k);
-                let state = AvatarRenderState {
-                    humanoid: input.humanoid,
-                    body_yaw: input.living.body_rot,
-                    ..Default::default()
-                };
-                let pose = player.pose(&state);
-                let matrices = player
-                    .model
-                    .part_matrices(&pose, PlayerModel::root_transform(&state));
-                matrices.iter().flatten().map(|m| m.w_axis.y).sum()
             }),
         },
     ]

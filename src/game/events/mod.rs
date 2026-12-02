@@ -179,6 +179,12 @@ impl InWorld {
         lang: &Lang,
         font: &Font,
     ) {
+        let Some(event) = self.apply_menu_event(event, lang) else {
+            return;
+        };
+        let Some(event) = self.apply_player_event(event, received) else {
+            return;
+        };
         match event {
             // Chat.
             GameEvent::Chat(event) => self.receive_chat(event, lang, font),
@@ -190,86 +196,6 @@ impl InWorld {
             GameEvent::PlayersRemoved(removed) => self.remove_player_info(removed),
             GameEvent::Scores(packet) => self.apply_scores(packet),
             GameEvent::Boss(event) => self.hud.bosses.apply(event, lang),
-
-            // Inventory and menus.
-            GameEvent::ContainerContent {
-                container,
-                state_id,
-                slots,
-                carried,
-            } => self.set_container_content(container, state_id, slots, carried),
-            GameEvent::ContainerSlot {
-                container,
-                state_id,
-                slot,
-                item,
-            } => self.set_container_slot(container, state_id, slot, item),
-            GameEvent::ContainerData {
-                container,
-                id,
-                value,
-            } => self.set_container_data(container, id, value),
-            GameEvent::OpenScreen {
-                container,
-                window_type,
-                title,
-            } => self.open_screen(container, window_type, &title, lang),
-            GameEvent::OpenMount {
-                container,
-                columns,
-                entity_id,
-            } => self.open_mount_screen(container, columns, entity_id, lang),
-            GameEvent::ContainerClose { .. } => self.close_container(),
-            GameEvent::MerchantOffers { container, offers } => {
-                self.set_merchant_offers(container, offers);
-            }
-            GameEvent::CursorItem(item) => self.set_cursor_item(item),
-            GameEvent::PlayerInventorySlot { slot, item } => {
-                self.set_player_inventory_slot(slot, item);
-            }
-            GameEvent::HeldSlot(slot) => self.set_held_slot(slot),
-            GameEvent::Recipes(event) => self.apply_recipes(event),
-
-            // The local player.
-            GameEvent::Health {
-                health,
-                food,
-                saturation,
-            } => self.set_health(health, food, saturation, received),
-            GameEvent::Experience {
-                progress, level, ..
-            } => {
-                self.status.experience_progress = progress;
-                self.status.experience_level = level;
-            }
-            GameEvent::GameMode(mode) => self.set_game_mode(mode),
-            GameEvent::Abilities {
-                flags,
-                flying_speed,
-                walking_speed,
-            } => self
-                .player
-                .set_abilities(flags, flying_speed, walking_speed),
-            GameEvent::PermissionLevel { entity_id, level } => {
-                if entity_id == self.joined.session.info.entity_id {
-                    self.permission_level = level;
-                }
-            }
-            GameEvent::MobEffect {
-                entity_id,
-                effect,
-                amplifier,
-                duration,
-                flags,
-            } => self.update_mob_effect(entity_id, effect, Some((amplifier, duration, flags))),
-            GameEvent::RemoveMobEffect { entity_id, effect } => {
-                self.update_mob_effect(entity_id, effect, None);
-            }
-            GameEvent::EntityMotion {
-                entity_id,
-                velocity,
-            } => self.set_entity_motion(entity_id, velocity),
-            GameEvent::MoveVehicle { pos, yaw, pitch } => self.move_vehicle(pos, yaw, pitch),
 
             // The level.
             GameEvent::Entity(packet) => {
@@ -324,9 +250,131 @@ impl InWorld {
             GameEvent::Border(update) => self.border.apply(update),
             GameEvent::Level(setting) => self.level_settings.apply(setting),
 
-            // Handled in `receive`, or not at all.
-            GameEvent::Respawn { .. } | GameEvent::Login { .. } | GameEvent::Ignored => {}
+            // Handled in `receive`, by the groups above, or not at all.
+            GameEvent::Respawn { .. }
+            | GameEvent::Login { .. }
+            | GameEvent::Ignored
+            | GameEvent::ContainerContent { .. }
+            | GameEvent::ContainerSlot { .. }
+            | GameEvent::ContainerData { .. }
+            | GameEvent::OpenScreen { .. }
+            | GameEvent::OpenMount { .. }
+            | GameEvent::ContainerClose { .. }
+            | GameEvent::MerchantOffers { .. }
+            | GameEvent::CursorItem(_)
+            | GameEvent::PlayerInventorySlot { .. }
+            | GameEvent::HeldSlot(_)
+            | GameEvent::Recipes(_)
+            | GameEvent::Health { .. }
+            | GameEvent::Experience { .. }
+            | GameEvent::GameMode(_)
+            | GameEvent::Abilities { .. }
+            | GameEvent::PermissionLevel { .. }
+            | GameEvent::MobEffect { .. }
+            | GameEvent::RemoveMobEffect { .. }
+            | GameEvent::EntityMotion { .. }
+            | GameEvent::MoveVehicle { .. } => {}
         }
+    }
+
+    /// The inventory's and the menus' events; any other comes back.
+    fn apply_menu_event(&mut self, event: GameEvent, lang: &Lang) -> Option<GameEvent> {
+        match event {
+            // Inventory and menus.
+            GameEvent::ContainerContent {
+                container,
+                state_id,
+                slots,
+                carried,
+            } => self.set_container_content(container, state_id, slots, carried),
+            GameEvent::ContainerSlot {
+                container,
+                state_id,
+                slot,
+                item,
+            } => self.set_container_slot(container, state_id, slot, item),
+            GameEvent::ContainerData {
+                container,
+                id,
+                value,
+            } => self.set_container_data(container, id, value),
+            GameEvent::OpenScreen {
+                container,
+                window_type,
+                title,
+            } => self.open_screen(container, window_type, &title, lang),
+            GameEvent::OpenMount {
+                container,
+                columns,
+                entity_id,
+            } => self.open_mount_screen(container, columns, entity_id, lang),
+            GameEvent::ContainerClose { .. } => self.close_container(),
+            GameEvent::MerchantOffers { container, offers } => {
+                self.set_merchant_offers(container, offers);
+            }
+            GameEvent::CursorItem(item) => self.set_cursor_item(item),
+            GameEvent::PlayerInventorySlot { slot, item } => {
+                self.set_player_inventory_slot(slot, item);
+            }
+            GameEvent::HeldSlot(slot) => self.set_held_slot(slot),
+            GameEvent::Recipes(event) => self.apply_recipes(event),
+
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// The local player's events; any other comes back.
+    fn apply_player_event(
+        &mut self,
+        event: GameEvent,
+        received: &mut Received,
+    ) -> Option<GameEvent> {
+        match event {
+            // The local player.
+            GameEvent::Health {
+                health,
+                food,
+                saturation,
+            } => self.set_health(health, food, saturation, received),
+            GameEvent::Experience {
+                progress, level, ..
+            } => {
+                self.status.experience_progress = progress;
+                self.status.experience_level = level;
+            }
+            GameEvent::GameMode(mode) => self.set_game_mode(mode),
+            GameEvent::Abilities {
+                flags,
+                flying_speed,
+                walking_speed,
+            } => self
+                .player
+                .set_abilities(flags, flying_speed, walking_speed),
+            GameEvent::PermissionLevel { entity_id, level } => {
+                if entity_id == self.joined.session.info.entity_id {
+                    self.permission_level = level;
+                }
+            }
+            GameEvent::MobEffect {
+                entity_id,
+                effect,
+                amplifier,
+                duration,
+                flags,
+            } => self.update_mob_effect(entity_id, effect, Some((amplifier, duration, flags))),
+            GameEvent::RemoveMobEffect { entity_id, effect } => {
+                self.update_mob_effect(entity_id, effect, None);
+            }
+            GameEvent::EntityMotion {
+                entity_id,
+                velocity,
+            } => self.set_entity_motion(entity_id, velocity),
+            GameEvent::MoveVehicle { pos, yaw, pitch } => self.move_vehicle(pos, yaw, pitch),
+
+            other => return Some(other),
+        }
+        None
     }
 
     /// The probe's note of a block changing near the player.

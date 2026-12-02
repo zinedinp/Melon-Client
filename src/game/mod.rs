@@ -311,14 +311,23 @@ impl Default for Lasting {
     }
 }
 
-impl InWorld {
-    /// `game_dir` holds `hotbar.nbt` and `command_history.txt`.
-    /// `lasting` is what the last world left.
-    pub fn enter(mut joined: Joined, game_dir: &Path, lasting: Lasting) -> Self {
-        let (debug_view, debug_visible) = debug::view::DebugView::load(game_dir);
-        let mut debug =
-            DebugOverlay::new(melon_gui::hud::debug_entries::DebugEntries::load(game_dir));
-        debug.set_visible(debug_visible);
+/// What a world starts from, out of the join: the level, the player, the
+/// chat and the registries.
+struct Entered {
+    level: Level,
+    meshes: LevelMeshes,
+    level_info: level_info::LevelInfo,
+    player: PlayerState,
+    game_mode: LocalGameMode,
+    status: PlayerStatus,
+    chat: Chat,
+    registries: melon_net::play::chat::command_suggestions::Registries,
+    /// The dimension flashes in the sky (the End).
+    end_flashes: bool,
+}
+
+impl Entered {
+    fn from_join(joined: &mut Joined, game_dir: &Path) -> Self {
         let mut player = PlayerState::new(DVec3::new(8.0, 80.0, 8.0));
         let chat_types = std::mem::take(&mut joined.session.info.chat_types);
         // The main thread writes item stacks (creative slots) too.
@@ -328,7 +337,6 @@ impl InWorld {
         let dimension = info.dimension_name.clone();
         let dimension_types = info.dimension_types.clone();
         let hashed_seed = info.hashed_seed;
-        let online_mode = info.online_mode;
         let biomes = info.biomes.clone();
         let dimension_type = dimension_types.get(info.dimension_id);
         let end_flashes = dimension_type.has_end_flashes();
@@ -350,9 +358,6 @@ impl InWorld {
             melon_net::play::SWAP_CHANNEL,
         ]);
         Self {
-            uuid: info.uuid,
-            preview: entity_preview::PreviewTextures::default(),
-            joined,
             level,
             meshes,
             level_info: level_info::LevelInfo {
@@ -362,6 +367,44 @@ impl InWorld {
                 biomes,
                 hashed_seed,
             },
+            player,
+            game_mode,
+            status,
+            chat,
+            registries,
+            end_flashes,
+        }
+    }
+}
+
+impl InWorld {
+    /// `game_dir` holds `hotbar.nbt` and `command_history.txt`.
+    /// `lasting` is what the last world left.
+    pub fn enter(mut joined: Joined, game_dir: &Path, lasting: Lasting) -> Self {
+        let (debug_view, debug_visible) = debug::view::DebugView::load(game_dir);
+        let mut debug =
+            DebugOverlay::new(melon_gui::hud::debug_entries::DebugEntries::load(game_dir));
+        debug.set_visible(debug_visible);
+        let Entered {
+            level,
+            meshes,
+            level_info,
+            player,
+            game_mode,
+            status,
+            chat,
+            registries,
+            end_flashes,
+        } = Entered::from_join(&mut joined, game_dir);
+        let info = &joined.session.info;
+        let online_mode = info.online_mode;
+        Self {
+            uuid: info.uuid,
+            preview: entity_preview::PreviewTextures::default(),
+            joined,
+            level,
+            meshes,
+            level_info,
             ambient: ambient_sounds::Ambient::default(),
             fog: environment::FogState::default(),
             sky: atmosphere::SkyMeshes::default(),
@@ -372,11 +415,7 @@ impl InWorld {
             loading: Some(loading::LevelLoad::new()),
             level_became_ready: false,
             effects: effects::EffectState::with_vignette(lasting.vignette),
-            light: {
-                let mut light = light_effects::LightEffects::default();
-                light.enter_dimension(end_flashes);
-                light
-            },
+            light: light_effects::LightEffects::in_dimension(end_flashes),
             effects_frame: melon_gui::effects::ScreenEffects::default(),
             player,
             inventory: Inventory::default(),

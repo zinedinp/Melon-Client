@@ -789,6 +789,17 @@ fn event_kind(event: &WorldEvent) -> &'static str {
     }
 }
 
+/// The respawn into dimension `id`, checked to be the nether's, and `level` set to it.
+fn enter_nether(level: &mut melon_world::level::Level, session: &Session, id: i32, name: &str) {
+    use melon_world::dimension::Height;
+    println!("respawn into {name} ({id})");
+    assert_eq!(name, "minecraft:the_nether");
+    let dimension = session.info.dimension_types.get(id);
+    assert_eq!(dimension.height, Height::NETHER);
+    assert!(!dimension.has_skylight);
+    level.set_dimension(&dimension);
+}
+
 /// A nether chunk, checked to be decoded by the nether's height, into `level`.
 fn insert_nether_chunk(level: &mut melon_world::level::Level, chunk: melon_world::chunk::Chunk) {
     use melon_world::dimension::Height;
@@ -882,12 +893,7 @@ fn the_nether_comes_with_its_own_height() {
                     dimension_name,
                     ..
                 }) => {
-                    println!("respawn into {dimension_name} ({dimension_id})");
-                    assert_eq!(dimension_name, "minecraft:the_nether");
-                    let dimension = session.info.dimension_types.get(dimension_id);
-                    assert_eq!(dimension.height, Height::NETHER);
-                    assert!(!dimension.has_skylight);
-                    level.set_dimension(&dimension);
+                    enter_nether(&mut level, session, dimension_id, &dimension_name);
                     in_nether = true;
                 }
                 WorldEvent::ChunkLoaded(chunk) if in_nether => {

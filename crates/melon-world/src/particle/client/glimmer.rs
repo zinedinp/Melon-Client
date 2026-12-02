@@ -18,45 +18,12 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
     match name {
         "end_rod" => end_rod(state, base, rng, out),
         "nether_portal" => nether_portal(world, base, pos, rng, out),
-        "ender_chest" => {
-            for _ in 0..3 {
-                let flip_x = f64::from(rng.next_int(2) * 2 - 1);
-                let flip_z = f64::from(rng.next_int(2) * 2 - 1);
-                let at = base
-                    + DVec3::new(
-                        0.5 + 0.25 * flip_x,
-                        f64::from(rng.next_float()),
-                        0.5 + 0.25 * flip_z,
-                    );
-                let aux = DVec3::new(
-                    f64::from(rng.next_float()) * flip_x,
-                    f64::from((rng.next_float() - 0.5) * 0.125),
-                    f64::from(rng.next_float()) * flip_z,
-                );
-                out.push(Spawn::simple(Kind::Portal, at, aux));
-            }
-        }
+        "ender_chest" => ender_chest(base, rng, out),
         "end_portal" => {
             let at = base + DVec3::new(rng.next_double(), 0.8, rng.next_double());
             out.push(Spawn::simple(Kind::Smoke, at, DVec3::ZERO));
         }
-        "crying_obsidian" => {
-            if rng.next_int(5) == 0 {
-                let dir = random_direction(rng);
-                if dir != Direction::Up && !sturdy_toward(world, pos, dir) {
-                    let [sx, sy, sz] = dir.step();
-                    let mut off = |step: i32| {
-                        if step == 0 {
-                            rng.next_double()
-                        } else {
-                            0.5 + f64::from(step) * 0.6
-                        }
-                    };
-                    let at = base + DVec3::new(off(sx), off(sy), off(sz));
-                    out.push(Spawn::simple(Kind::DrippingObsidianTear, at, DVec3::ZERO));
-                }
-            }
-        }
+        "crying_obsidian" => crying_obsidian(world, base, pos, rng, out),
         "wet_sponge" => wet_sponge(world, pos, rng, out),
         "spore_blossom" => spore_blossom(world, pos, rng, out),
         "mycelium" => {
@@ -65,32 +32,12 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
                 out.push(Spawn::simple(Kind::Mycelium, at, DVec3::ZERO));
             }
         }
-        "wither_rose" => {
-            let (x, z) = (base.x + 0.5, base.z + 0.5);
-            for _ in 0..3 {
-                if rng.next_boolean() {
-                    let at = DVec3::new(
-                        x + rng.next_double() / 5.0,
-                        base.y + (0.5 - rng.next_double()),
-                        z + rng.next_double() / 5.0,
-                    );
-                    out.push(Spawn::simple(Kind::Smoke, at, DVec3::ZERO));
-                }
-            }
-        }
+        "wither_rose" => wither_rose(base, rng, out),
         "redstone_ore" | "deepslate_redstone_ore" if lit(state) => {
             redstone_ore(world, pos, rng, out);
         }
         "respawn_anchor" if prop(state, "charges").is_some_and(|c| c != "0") => {
-            let _sound = rng.next_int(100);
-            let at = base
-                + DVec3::new(
-                    0.5 + (0.5 - rng.next_double()),
-                    1.0,
-                    0.5 + (0.5 - rng.next_double()),
-                );
-            let aux = DVec3::new(0.0, f64::from(rng.next_float() * 0.04), 0.0);
-            out.push(Spawn::simple(Kind::ReversePortal, at, aux));
+            respawn_anchor(base, rng, out)
         }
         "enchanting_table" => enchanting_table(world, pos, rng, out),
         "brewing_stand" => {
@@ -112,67 +59,164 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
                 honey_drip(world, pos, rng, out);
             }
         }
-        "bubble_column" => {
-            if prop(state, "drag").as_deref() == Some("true") {
-                let at = base + DVec3::new(0.5, 0.8, 0.0);
-                out.push(Spawn::simple(Kind::CurrentDown, at, DVec3::ZERO).always_show(true));
-                sound_roll(rng, 200, 2);
-            } else {
-                let up = DVec3::new(0.0, 0.04, 0.0);
-                let middle = base + DVec3::new(0.5, 0.0, 0.5);
-                out.push(Spawn::simple(Kind::BubbleColumnUp, middle, up).always_show(true));
-                let mut r = || f64::from(rng.next_float());
-                let at = base + DVec3::new(r(), r(), r());
-                out.push(Spawn::simple(Kind::BubbleColumnUp, at, up).always_show(true));
-                sound_roll(rng, 200, 2);
-            }
-        }
+        "bubble_column" => bubble_column(state, base, rng, out),
         "end_gateway" => end_gateway(world, base, pos, rng, out),
-        "firefly_bush" => {
-            let _sound = rng.next_int(30);
-            if world.raw_brightness(pos) <= 13 && rng.next_double() <= 0.7 {
-                let at = base
-                    + DVec3::new(
-                        rng.next_double() * 10.0 - 5.0,
-                        rng.next_double() * 5.0,
-                        rng.next_double() * 10.0 - 5.0,
-                    );
-                out.push(Spawn::simple(Kind::Firefly, at, DVec3::ZERO));
-            }
-        }
-        "dried_ghast" => {
-            let middle = base + DVec3::splat(0.5);
-            let _sound = rng.next_int(40);
-            if prop(state, "waterlogged").as_deref() != Some("true") {
-                if rng.next_int(6) == 0 {
-                    let aux = DVec3::new(0.0, 0.02, 0.0);
-                    out.push(Spawn::simple(Kind::WhiteSmoke, middle, aux));
-                }
-            } else if rng.next_int(6) == 0 {
-                let x = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
-                let z = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
-                let aux = DVec3::new(0.0, f64::from(rng.next_float()), 0.0);
-                let at = middle + DVec3::new(x, 0.4, z);
-                out.push(Spawn::simple(Kind::HappyVillager, at, aux));
-            }
-        }
-        "lightning_rod" => {
-            if world.thundering
-                && i64::from(rng.next_int(200)) <= world.game_time.rem_euclid(200)
-                && pos.y == world.level.motion_blocking_height(pos.x, pos.z) - 1
-            {
-                let axis = prop(state, "facing")
-                    .as_deref()
-                    .and_then(Direction::from_name)
-                    .map_or(1, Direction::axis);
-                let count = 1 + rng.next_int(2);
-                let kind = Kind::ElectricSpark;
-                super::faces::along_axis(base, axis, 0.125, kind, count, rng, out);
-            }
-        }
+        "firefly_bush" => firefly_bush(world, base, pos, rng, out),
+        "dried_ghast" => dried_ghast(state, base, rng, out),
+        "lightning_rod" => lightning_rod(world, state, (base, pos), rng, out),
         _ if name.ends_with("_leaves") => leaves(world, name, pos, rng, out),
         _ if falls(name) => falling_dust(world, state, pos, rng, out),
         _ => {}
+    }
+}
+
+/// `EnderChestBlock.animateTick`: portal motes out of two sides.
+fn ender_chest(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    for _ in 0..3 {
+        let flip_x = f64::from(rng.next_int(2) * 2 - 1);
+        let flip_z = f64::from(rng.next_int(2) * 2 - 1);
+        let at = base
+            + DVec3::new(
+                0.5 + 0.25 * flip_x,
+                f64::from(rng.next_float()),
+                0.5 + 0.25 * flip_z,
+            );
+        let aux = DVec3::new(
+            f64::from(rng.next_float()) * flip_x,
+            f64::from((rng.next_float() - 0.5) * 0.125),
+            f64::from(rng.next_float()) * flip_z,
+        );
+        out.push(Spawn::simple(Kind::Portal, at, aux));
+    }
+}
+
+/// `CryingObsidianBlock.animateTick`: a tear off a free side.
+fn crying_obsidian(
+    world: &World,
+    base: DVec3,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+) {
+    if rng.next_int(5) == 0 {
+        let dir = random_direction(rng);
+        if dir != Direction::Up && !sturdy_toward(world, pos, dir) {
+            let [sx, sy, sz] = dir.step();
+            let mut off = |step: i32| {
+                if step == 0 {
+                    rng.next_double()
+                } else {
+                    0.5 + f64::from(step) * 0.6
+                }
+            };
+            let at = base + DVec3::new(off(sx), off(sy), off(sz));
+            out.push(Spawn::simple(Kind::DrippingObsidianTear, at, DVec3::ZERO));
+        }
+    }
+}
+
+/// `WitherRoseBlock.animateTick`: smoke around the stem.
+fn wither_rose(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let (x, z) = (base.x + 0.5, base.z + 0.5);
+    for _ in 0..3 {
+        if rng.next_boolean() {
+            let at = DVec3::new(
+                x + rng.next_double() / 5.0,
+                base.y + (0.5 - rng.next_double()),
+                z + rng.next_double() / 5.0,
+            );
+            out.push(Spawn::simple(Kind::Smoke, at, DVec3::ZERO));
+        }
+    }
+}
+
+/// `RespawnAnchorBlock.animateTick`: reverse portal motes over a charged one.
+fn respawn_anchor(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let _sound = rng.next_int(100);
+    let at = base
+        + DVec3::new(
+            0.5 + (0.5 - rng.next_double()),
+            1.0,
+            0.5 + (0.5 - rng.next_double()),
+        );
+    let aux = DVec3::new(0.0, f64::from(rng.next_float() * 0.04), 0.0);
+    out.push(Spawn::simple(Kind::ReversePortal, at, aux));
+}
+
+/// `BubbleColumnBlock.animateTick`: a whirlpool's current, or rising bubbles.
+fn bubble_column(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    if prop(state, "drag").as_deref() == Some("true") {
+        let at = base + DVec3::new(0.5, 0.8, 0.0);
+        out.push(Spawn::simple(Kind::CurrentDown, at, DVec3::ZERO).always_show(true));
+        sound_roll(rng, 200, 2);
+    } else {
+        let up = DVec3::new(0.0, 0.04, 0.0);
+        let middle = base + DVec3::new(0.5, 0.0, 0.5);
+        out.push(Spawn::simple(Kind::BubbleColumnUp, middle, up).always_show(true));
+        let mut r = || f64::from(rng.next_float());
+        let at = base + DVec3::new(r(), r(), r());
+        out.push(Spawn::simple(Kind::BubbleColumnUp, at, up).always_show(true));
+        sound_roll(rng, 200, 2);
+    }
+}
+
+/// `FireflyBushBlock.animateTick`: fireflies in the dark.
+fn firefly_bush(
+    world: &World,
+    base: DVec3,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+) {
+    let _sound = rng.next_int(30);
+    if world.raw_brightness(pos) <= 13 && rng.next_double() <= 0.7 {
+        let at = base
+            + DVec3::new(
+                rng.next_double() * 10.0 - 5.0,
+                rng.next_double() * 5.0,
+                rng.next_double() * 10.0 - 5.0,
+            );
+        out.push(Spawn::simple(Kind::Firefly, at, DVec3::ZERO));
+    }
+}
+
+/// `DriedGhastBlock.animateTick`: dry smoke, or a soaking one's sparkles.
+fn dried_ghast(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let middle = base + DVec3::splat(0.5);
+    let _sound = rng.next_int(40);
+    if prop(state, "waterlogged").as_deref() != Some("true") {
+        if rng.next_int(6) == 0 {
+            let aux = DVec3::new(0.0, 0.02, 0.0);
+            out.push(Spawn::simple(Kind::WhiteSmoke, middle, aux));
+        }
+    } else if rng.next_int(6) == 0 {
+        let x = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
+        let z = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
+        let aux = DVec3::new(0.0, f64::from(rng.next_float()), 0.0);
+        let at = middle + DVec3::new(x, 0.4, z);
+        out.push(Spawn::simple(Kind::HappyVillager, at, aux));
+    }
+}
+
+/// `LightningRodBlock.animateTick`: sparks along a top rod in a thunderstorm.
+fn lightning_rod(
+    world: &World,
+    state: u16,
+    (base, pos): (DVec3, IVec3),
+    rng: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+) {
+    if world.thundering
+        && i64::from(rng.next_int(200)) <= world.game_time.rem_euclid(200)
+        && pos.y == world.level.motion_blocking_height(pos.x, pos.z) - 1
+    {
+        let axis = prop(state, "facing")
+            .as_deref()
+            .and_then(Direction::from_name)
+            .map_or(1, Direction::axis);
+        let count = 1 + rng.next_int(2);
+        let kind = Kind::ElectricSpark;
+        super::faces::along_axis(base, axis, 0.125, kind, count, rng, out);
     }
 }
 

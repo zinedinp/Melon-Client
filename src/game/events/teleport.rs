@@ -34,66 +34,7 @@ impl InWorld {
             }
             let (x, y, z) = t.pos;
             if melon_core::probe::enabled() {
-                let (from, rel) = (feet, t.relative);
-                melon_core::probe::note(
-                    "teleport",
-                    format!(
-                        "to=({x:.2},{y:.2},{z:.2}) {}",
-                        melon_core::probe::relative_flags(rel)
-                    ),
-                    || {
-                        format!(
-                            "id={} from={from:?} delta={:?} dist={:.4} on_ground={} handler=game-thread apply then accept_teleportation",
-                            t.id,
-                            t.delta,
-                            from.distance(DVec3::new(x, y, z)),
-                            self.player.on_ground()
-                        )
-                    },
-                );
-                let now = self.clocks.game_time();
-                let last =
-                    crate::game::tick::LAST_HOLD.swap(now, std::sync::atomic::Ordering::Relaxed);
-                if rel.trailing_zeros() >= 3 && (now - last).abs() > 100 {
-                    crate::game::tick::HOLD_TRACE_UNTIL
-                        .store(now + 30, std::sync::atomic::Ordering::Relaxed);
-                    let level = &self.level;
-                    melon_core::probe::note("hold", format!("{now}"), || {
-                        let (bx, by, bz) = (
-                            x.floor().saturating_as::<i32>(),
-                            y.floor().saturating_as::<i32>(),
-                            z.floor().saturating_as::<i32>(),
-                        );
-                        let mut cells = String::new();
-                        for dy in (-1..=3).rev() {
-                            for dz in -1..=1 {
-                                for dx in -1..=1 {
-                                    let at = (bx + dx, by + dy, bz + dz);
-                                    let id =
-                                        melon_world::physics::block_at(level, at.0, at.1, at.2);
-                                    if id == 0 {
-                                        continue;
-                                    }
-                                    let boxes: Vec<String> =
-                                        melon_world::physics::block_shapes(level, at)
-                                            .map(|b| format!("y{:.3}..{:.3}", b.min.y, b.max.y))
-                                            .collect();
-                                    let _ = write!(cells, "\n  {at:?} state={id} {boxes:?}");
-                                }
-                            }
-                        }
-                        format!(
-                            "packets of the last 5 s: {}\nwe sent (last 5 s): {}\nour last moves:{}\nmove.log:{}\nblocks around the pin ({x:.2},{y:.2},{z:.2}), y-1..head+1:{cells}",
-                            melon_core::probe::recent_packets(5),
-                            melon_core::probe::recent_sent(
-                                5,
-                                melon_net::play::debug::serverbound_name
-                            ),
-                            melon_core::probe::recent_moves(),
-                            melon_core::probe::recent_io()
-                        )
-                    });
-                }
+                self.probe_teleport(t, feet);
             }
             self.player.teleport(
                 DVec3::new(
@@ -126,6 +67,66 @@ impl InWorld {
         }
         self.sent.input_dirty = true;
         self.abort_destroy();
+    }
+
+    /// The probe's notes of teleport `t` from `feet`; and of the blocks
+    /// around where it pins the player, when the server holds them in place.
+    fn probe_teleport(&self, t: &Teleport, feet: DVec3) {
+        let (x, y, z) = t.pos;
+        let (from, rel) = (feet, t.relative);
+        melon_core::probe::note(
+            "teleport",
+            format!(
+                "to=({x:.2},{y:.2},{z:.2}) {}",
+                melon_core::probe::relative_flags(rel)
+            ),
+            || {
+                format!(
+                    "id={} from={from:?} delta={:?} dist={:.4} on_ground={} handler=game-thread apply then accept_teleportation",
+                    t.id,
+                    t.delta,
+                    from.distance(DVec3::new(x, y, z)),
+                    self.player.on_ground()
+                )
+            },
+        );
+        let now = self.clocks.game_time();
+        let last = crate::game::tick::LAST_HOLD.swap(now, std::sync::atomic::Ordering::Relaxed);
+        if rel.trailing_zeros() >= 3 && (now - last).abs() > 100 {
+            crate::game::tick::HOLD_TRACE_UNTIL
+                .store(now + 30, std::sync::atomic::Ordering::Relaxed);
+            let level = &self.level;
+            melon_core::probe::note("hold", format!("{now}"), || {
+                let (bx, by, bz) = (
+                    x.floor().saturating_as::<i32>(),
+                    y.floor().saturating_as::<i32>(),
+                    z.floor().saturating_as::<i32>(),
+                );
+                let mut cells = String::new();
+                for dy in (-1..=3).rev() {
+                    for dz in -1..=1 {
+                        for dx in -1..=1 {
+                            let at = (bx + dx, by + dy, bz + dz);
+                            let id = melon_world::physics::block_at(level, at.0, at.1, at.2);
+                            if id == 0 {
+                                continue;
+                            }
+                            let boxes: Vec<String> = melon_world::physics::block_shapes(level, at)
+                                .map(|b| format!("y{:.3}..{:.3}", b.min.y, b.max.y))
+                                .collect();
+                            let _ = write!(cells, "\n  {at:?} state={id} {boxes:?}");
+                        }
+                    }
+                }
+                format!(
+                    "packets of the last 5 s: {}\nwe sent (last 5 s): {}\nour last moves:{}\nmove.log:{}\nblocks around the pin ({x:.2},{y:.2},{z:.2}), y-1..head+1:{cells}",
+                    melon_core::probe::recent_packets(5),
+                    melon_core::probe::recent_sent(5, melon_net::play::debug::serverbound_name),
+                    melon_core::probe::recent_moves(),
+                    melon_core::probe::recent_io()
+                )
+            });
+        }
     }
 }
 

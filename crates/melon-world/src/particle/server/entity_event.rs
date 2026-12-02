@@ -80,46 +80,9 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
             around(&body, Kind::HappyVillager, 5, 1.0, rng, &mut out);
         }
         id::VILLAGER_SWEAT => around(&body, Kind::Splash, 5, 1.0, rng, &mut out),
-        id::WITCH_HAT_MAGIC => {
-            let mut i = 0;
-            while i < rng.next_int(35) + 10 {
-                let spread = f64::from(0.13f32);
-                let at = DVec3::new(
-                    body.pos.x + rng.next_gaussian() * spread,
-                    body.pos.y + f64::from(body.height) + 0.5 + rng.next_gaussian() * spread,
-                    body.pos.z + rng.next_gaussian() * spread,
-                );
-                out.push(Spawn::simple(Kind::Witch, at, DVec3::ZERO));
-                i += 1;
-            }
-        }
-        id::SILVERFISH_MERGE_ANIM | id::POOF => {
-            for _ in 0..20 {
-                let aux = DVec3::new(
-                    rng.next_gaussian() * 0.02,
-                    rng.next_gaussian() * 0.02,
-                    rng.next_gaussian() * 0.02,
-                );
-                let at = body.random_point(rng) - aux * 10.0;
-                out.push(Spawn::simple(Kind::Poof, at, aux));
-            }
-        }
-        id::TELEPORT => {
-            for i in 0..128 {
-                let d = f64::from(i) / 127.0;
-                let mut v = || f64::from((rng.next_float() - 0.5) * 0.2);
-                let aux = DVec3::new(v(), v(), v());
-                let along = body.prev.lerp(body.pos, d);
-                let w = f64::from(body.width);
-                let at = along
-                    + DVec3::new(
-                        (rng.next_double() - 0.5) * w * 2.0,
-                        rng.next_double() * f64::from(body.height),
-                        (rng.next_double() - 0.5) * w * 2.0,
-                    );
-                out.push(Spawn::simple(Kind::Portal, at, aux));
-            }
-        }
+        id::WITCH_HAT_MAGIC => witch_magic(&body, rng, &mut out),
+        id::SILVERFISH_MERGE_ANIM | id::POOF => poof(&body, rng, &mut out),
+        id::TELEPORT => teleport(&body, rng, &mut out),
         id::TALISMAN_ACTIVATE => {
             tracking(
                 engine,
@@ -137,18 +100,7 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
         | id::FEET_BREAK
         | id::BODY_BREAK
         | id::SADDLE_BREAK => {
-            use crate::entity::wire::EquipmentSlot as Slot;
-            let slot = match event {
-                id::MAINHAND_BREAK => Slot::MainHand,
-                id::OFFHAND_BREAK => Slot::OffHand,
-                id::HEAD_BREAK => Slot::Head,
-                id::CHEST_BREAK => Slot::Chest,
-                id::LEGS_BREAK => Slot::Legs,
-                id::FEET_BREAK => Slot::Feet,
-                id::BODY_BREAK => Slot::Body,
-                _ => Slot::Saddle,
-            };
-            let Some(item) = (world.equipment)(entity, slot) else {
+            let Some(item) = (world.equipment)(entity, broken_slot(event)) else {
                 return;
             };
             rng.next_float();
@@ -161,42 +113,10 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
             else {
                 return;
             };
-            let spec = ParticleSpec::item(item);
-            let (yaw, pitch) = (body.yaw.to_radians(), body.pitch.to_radians());
-            let look_x = f64::from(-yaw.sin() * pitch.cos());
-            let look_z = f64::from(yaw.cos() * pitch.cos());
-            let at = body.pos + DVec3::new(look_x / 2.0, 0.0, look_z / 2.0);
-            for _ in 0..8 {
-                let d = DVec3::new(
-                    (f64::from(rng.next_float()) - 0.5) * 0.1,
-                    f64::from(rng.next_float()) * 0.1 + 0.1,
-                    0.0,
-                );
-                let d = own::y_rot(
-                    own::x_rot(d, -body.pitch.to_radians()),
-                    -body.yaw.to_radians(),
-                );
-                out.push(Spawn::new(spec, at, DVec3::new(d.x, d.y + 0.05, d.z)));
-            }
+            fox_eat(&body, item, rng, &mut out);
         }
-        id::HONEY_SLIDE | id::HONEY_JUMP => {
-            let honey = pumpkin_data::Block::HONEY_BLOCK.default_state.id.as_u16();
-            let count = if event == id::HONEY_SLIDE { 5 } else { 10 };
-            for _ in 0..count {
-                out.push(Spawn::new(
-                    ParticleSpec::block(Kind::Block, honey),
-                    body.pos,
-                    DVec3::ZERO,
-                ));
-            }
-        }
-        id::DROWN_PARTICLES => {
-            for _ in 0..8 {
-                let mut triangle = || rng.next_double() - rng.next_double();
-                let at = body.pos + DVec3::new(triangle(), triangle(), triangle());
-                out.push(Spawn::simple(Kind::Bubble, at, body.vel));
-            }
-        }
+        id::HONEY_SLIDE | id::HONEY_JUMP => honey(&body, event, &mut out),
+        id::DROWN_PARTICLES => drown(&body, rng, &mut out),
         id::JUMP if body.name == "rabbit" => {
             let on = [
                 body.pos.x.floor().saturating_as::<i32>(),
@@ -209,6 +129,110 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
         _ => return,
     }
     engine.request_all(out);
+}
+
+/// `Witch.handleEntityEvent`: magic over its hat.
+fn witch_magic(body: &EntityBox, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let mut i = 0;
+    while i < rng.next_int(35) + 10 {
+        let spread = f64::from(0.13f32);
+        let at = DVec3::new(
+            body.pos.x + rng.next_gaussian() * spread,
+            body.pos.y + f64::from(body.height) + 0.5 + rng.next_gaussian() * spread,
+            body.pos.z + rng.next_gaussian() * spread,
+        );
+        out.push(Spawn::simple(Kind::Witch, at, DVec3::ZERO));
+        i += 1;
+    }
+}
+
+/// `spawnAnim`: a puff of poof around the body.
+fn poof(body: &EntityBox, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    for _ in 0..20 {
+        let aux = DVec3::new(
+            rng.next_gaussian() * 0.02,
+            rng.next_gaussian() * 0.02,
+            rng.next_gaussian() * 0.02,
+        );
+        let at = body.random_point(rng) - aux * 10.0;
+        out.push(Spawn::simple(Kind::Poof, at, aux));
+    }
+}
+
+/// `teleport`'s portal trail from where the body was to where it is.
+fn teleport(body: &EntityBox, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    for i in 0..128 {
+        let d = f64::from(i) / 127.0;
+        let mut v = || f64::from((rng.next_float() - 0.5) * 0.2);
+        let aux = DVec3::new(v(), v(), v());
+        let along = body.prev.lerp(body.pos, d);
+        let w = f64::from(body.width);
+        let at = along
+            + DVec3::new(
+                (rng.next_double() - 0.5) * w * 2.0,
+                rng.next_double() * f64::from(body.height),
+                (rng.next_double() - 0.5) * w * 2.0,
+            );
+        out.push(Spawn::simple(Kind::Portal, at, aux));
+    }
+}
+
+/// Honey block crumbs: five sliding, ten jumping.
+fn honey(body: &EntityBox, event: u8, out: &mut Vec<Spawn>) {
+    let honey = pumpkin_data::Block::HONEY_BLOCK.default_state.id.as_u16();
+    let count = if event == id::HONEY_SLIDE { 5 } else { 10 };
+    for _ in 0..count {
+        out.push(Spawn::new(
+            ParticleSpec::block(Kind::Block, honey),
+            body.pos,
+            DVec3::ZERO,
+        ));
+    }
+}
+
+/// `DROWN_PARTICLES`: bubbles around the body.
+fn drown(body: &EntityBox, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    for _ in 0..8 {
+        let mut triangle = || rng.next_double() - rng.next_double();
+        let at = body.pos + DVec3::new(triangle(), triangle(), triangle());
+        out.push(Spawn::simple(Kind::Bubble, at, body.vel));
+    }
+}
+
+/// The slot whose item broke in a `*_BREAK` event.
+fn broken_slot(event: u8) -> crate::entity::wire::EquipmentSlot {
+    use crate::entity::wire::EquipmentSlot as Slot;
+    match event {
+        id::MAINHAND_BREAK => Slot::MainHand,
+        id::OFFHAND_BREAK => Slot::OffHand,
+        id::HEAD_BREAK => Slot::Head,
+        id::CHEST_BREAK => Slot::Chest,
+        id::LEGS_BREAK => Slot::Legs,
+        id::FEET_BREAK => Slot::Feet,
+        id::BODY_BREAK => Slot::Body,
+        _ => Slot::Saddle,
+    }
+}
+
+/// `Fox.handleEntityEvent`: crumbs of `item` out of its mouth.
+fn fox_eat(body: &EntityBox, item: u16, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+    let spec = ParticleSpec::item(item);
+    let (yaw, pitch) = (body.yaw.to_radians(), body.pitch.to_radians());
+    let look_x = f64::from(-yaw.sin() * pitch.cos());
+    let look_z = f64::from(yaw.cos() * pitch.cos());
+    let at = body.pos + DVec3::new(look_x / 2.0, 0.0, look_z / 2.0);
+    for _ in 0..8 {
+        let d = DVec3::new(
+            (f64::from(rng.next_float()) - 0.5) * 0.1,
+            f64::from(rng.next_float()) * 0.1 + 0.1,
+            0.0,
+        );
+        let d = own::y_rot(
+            own::x_rot(d, -body.pitch.to_radians()),
+            -body.yaw.to_radians(),
+        );
+        out.push(Spawn::new(spec, at, DVec3::new(d.x, d.y + 0.05, d.z)));
+    }
 }
 
 /// `ClientboundAnimatePacket`: a critical hit's sparks around `entity`.
