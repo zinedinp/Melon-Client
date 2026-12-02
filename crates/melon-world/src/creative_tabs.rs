@@ -329,53 +329,78 @@ pub(crate) fn intern_item(name: &str) -> Option<&'static Item> {
     Some(item)
 }
 
+/// `stack(name)` changed by `f`.
+fn stack_with(name: &str, f: &dyn Fn(&mut ItemStack)) -> Option<ItemStack> {
+    stack(name).map(|mut s| {
+        f(&mut s);
+        s
+    })
+}
+
+/// Every potion as `item` (a potion, splash, lingering or tipped arrow).
+fn potions(item: &str) -> Vec<ItemStack> {
+    (0..=u8::MAX)
+        .filter_map(pumpkin_data::potion::Potion::from_id)
+        .filter_map(|potion| {
+            stack_with(item, &|s| {
+                s.set_data_component(PotionContentsImpl {
+                    potion_id: Some(i32::from(potion.id)),
+                    custom_color: None,
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                });
+            })
+        })
+        .collect()
+}
+
+/// Every enchantment's book, at each level when `all_levels`, else at its highest.
+fn enchanted_books(all_levels: bool) -> Vec<ItemStack> {
+    let mut enchantments: Vec<_> = pumpkin_data::Enchantment::all().copied().collect();
+    enchantments.sort_by_key(|e| e.registry_key);
+    enchantments
+        .into_iter()
+        .flat_map(|enchantment| {
+            let levels = if all_levels {
+                1..=enchantment.max_level
+            } else {
+                enchantment.max_level..=enchantment.max_level
+            };
+            levels.filter_map(move |level| {
+                stack("enchanted_book").map(|mut s| {
+                    s.set_data_component(StoredEnchantmentsImpl {
+                        enchantment: Cow::Owned(vec![(enchantment, level)]),
+                    });
+                    s
+                })
+            })
+        })
+        .collect()
+}
+
+/// Every placeable painting, the smallest first.
+fn paintings() -> Vec<ItemStack> {
+    let mut paintings: Vec<_> =
+        pumpkin_data::painting_variant::PaintingVariant::all_placeable().to_vec();
+    paintings.sort_by_key(|p| (p.width() * p.height(), p.width()));
+    paintings
+        .into_iter()
+        .filter_map(|painting| {
+            stack_with("painting", &|s| {
+                s.set_data_component(PaintingVariantImpl {
+                    value: Cow::Owned(format!("minecraft:{}", painting.to_name())),
+                });
+            })
+        })
+        .collect()
+}
+
 /// The stacks of one of `CreativeModeTabs`' generator functions.
 fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
-    let with = |name: &str, f: &dyn Fn(&mut ItemStack)| {
-        stack(name).map(|mut s| {
-            f(&mut s);
-            s
-        })
-    };
     match generator {
-        "potions" => {
-            let Some(item) = item else { return Vec::new() };
-            (0..=u8::MAX)
-                .filter_map(pumpkin_data::potion::Potion::from_id)
-                .filter_map(|potion| {
-                    with(item, &|s| {
-                        s.set_data_component(PotionContentsImpl {
-                            potion_id: Some(i32::from(potion.id)),
-                            custom_color: None,
-                            custom_effects: Vec::new(),
-                            custom_name: None,
-                        });
-                    })
-                })
-                .collect()
-        }
+        "potions" => item.map(potions).unwrap_or_default(),
         "enchanted_books_max" | "enchanted_books_all" => {
-            let mut enchantments: Vec<_> = pumpkin_data::Enchantment::all().copied().collect();
-            enchantments.sort_by_key(|e| e.registry_key);
-            let all_levels = generator == "enchanted_books_all";
-            enchantments
-                .into_iter()
-                .flat_map(|enchantment| {
-                    let levels = if all_levels {
-                        1..=enchantment.max_level
-                    } else {
-                        enchantment.max_level..=enchantment.max_level
-                    };
-                    levels.filter_map(move |level| {
-                        stack("enchanted_book").map(|mut s| {
-                            s.set_data_component(StoredEnchantmentsImpl {
-                                enchantment: Cow::Owned(vec![(enchantment, level)]),
-                            });
-                            s
-                        })
-                    })
-                })
-                .collect()
+            enchanted_books(generator == "enchanted_books_all")
         }
         "goat_horns" => [
             "ponder_goat_horn",
@@ -389,7 +414,7 @@ fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
         ]
         .iter()
         .filter_map(|instrument| {
-            with("goat_horn", &|s| {
+            stack_with("goat_horn", &|s| {
                 s.set_data_component(InstrumentImpl {
                     instrument: Cow::Owned(format!("minecraft:{instrument}")),
                 });
@@ -398,36 +423,22 @@ fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
         .collect(),
         "fireworks" => (1..=3)
             .filter_map(|duration| {
-                with("firework_rocket", &|s| {
+                stack_with("firework_rocket", &|s| {
                     s.set_data_component(FireworksImpl::new(duration, Vec::new()));
                 })
             })
             .collect(),
         "ominous_bottles" => (0..=4)
             .filter_map(|amplifier| {
-                with("ominous_bottle", &|s| {
+                stack_with("ominous_bottle", &|s| {
                     s.set_data_component(OminousBottleAmplifierImpl { amplifier });
                 })
             })
             .collect(),
-        "paintings" => {
-            let mut paintings: Vec<_> =
-                pumpkin_data::painting_variant::PaintingVariant::all_placeable().to_vec();
-            paintings.sort_by_key(|p| (p.width() * p.height(), p.width()));
-            paintings
-                .into_iter()
-                .filter_map(|painting| {
-                    with("painting", &|s| {
-                        s.set_data_component(PaintingVariantImpl {
-                            value: Cow::Owned(format!("minecraft:{}", painting.to_name())),
-                        });
-                    })
-                })
-                .collect()
-        }
+        "paintings" => paintings(),
         "light_blocks" => (0..=15)
             .filter_map(|level: u8| {
-                with("light", &|s| {
+                stack_with("light", &|s| {
                     s.set_data_component(BlockStateImpl {
                         properties: Cow::Owned(vec![(
                             Cow::Borrowed("level"),
@@ -440,7 +451,7 @@ fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
         "test_blocks" => ["start", "log", "fail", "accept"]
             .iter()
             .filter_map(|mode| {
-                with("test_block", &|s| {
+                stack_with("test_block", &|s| {
                     s.set_data_component(BlockStateImpl {
                         properties: Cow::Owned(vec![(Cow::Borrowed("mode"), Cow::Borrowed(*mode))]),
                     });

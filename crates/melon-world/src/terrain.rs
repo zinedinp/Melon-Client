@@ -652,6 +652,90 @@ impl SectionRows {
     }
 }
 
+/// Whether the face of block `id` at `[x, y, z]` toward `side` is hidden: by a
+/// solid neighbour, or by the neighbour's rule when the block has one (`rule`).
+#[inline]
+fn face_hidden(
+    solid: &SolidCache,
+    (neighborhood, s): (&Neighborhood, usize),
+    (id, [x, y, z]): (u16, [i32; 3]),
+    side: crate::block::direction::Direction,
+    (rule, opaque_leaves): (bool, bool),
+) -> bool {
+    let [dx, dy, dz] = side.step();
+    solid.at(x + dx, y + dy, z + dz)
+        || rule
+            && neighborhood
+                .block(s, x + dx, y + dy, z + dz)
+                .is_some_and(|next| {
+                    skip_rendering::hides(id, next, side)
+                        || opaque_leaves && state_flags::is_leaves(next)
+                })
+}
+
+/// The layer a quad goes in: the pack's move, else solid for opaque leaves, else its own.
+#[inline]
+fn chunk_layer(moved: Option<ChunkLayer>, opaque_leaves: bool, own: ChunkLayer) -> ChunkLayer {
+    moved.unwrap_or(if opaque_leaves {
+        ChunkLayer::Solid
+    } else {
+        own
+    })
+}
+
+/// The light at a quad's four corners: smooth, or flat from the block it faces.
+#[inline]
+fn quad_corners(
+    cache: &LightCache,
+    shape: &crate::block_models::ao_shape::AoShape,
+    (here, center): ([i32; 3], crate::block::ao_flags::AoFlags),
+    (cullface, emission): (Option<crate::block::direction::Direction>, u8),
+    smooth: bool,
+) -> [crate::mesh::CornerLight; 4] {
+    if smooth {
+        return smooth_corners(cache, shape, here, center, emission);
+    }
+    let side = cullface.or_else(|| {
+        shape
+            .cubic(center.collision_full())
+            .then_some(shape.direction)
+    });
+    let light_pos = side.map_or(here, |side| {
+        let [dx, dy, dz] = side.step();
+        [here[0] + dx, here[1] + dy, here[2] + dz]
+    });
+    flat_corners(cache, light_pos, center, emission)
+}
+
+/// The fluid of block `id` at `around`: lava with the slanted solid faces,
+/// water with the translucent ones.
+#[inline]
+fn mesh_fluid(
+    around: fluid::Around,
+    context: &MeshContext,
+    (id, block_id): (u16, u8),
+    water_tint: [f32; 3],
+    (lava, translucent): (&mut LayerBuilder<Vertex>, &mut TranslucentBuilder),
+) {
+    let [x, y, z] = around.pos;
+    let origin = [
+        x.nearest_as::<f32>(),
+        y.nearest_as::<f32>(),
+        z.nearest_as::<f32>(),
+    ];
+    // The pack's id of the fluid, not of the block it fills.
+    let fluid_id = fluid::fluid_block_state(id).map_or(block_id, |s| context.block_id(s));
+    fluid::mesh(
+        around,
+        origin,
+        (id, fluid_id),
+        (context.fluids, &context.cardinal),
+        water_tint,
+        &mut lava.groups[SLANTED],
+        translucent,
+    );
+}
+
 fn fill_section(
     builders: &mut Builders,
     neighborhood: &Neighborhood,
@@ -697,11 +781,7 @@ fn fill_section(
                 } else {
                     0
                 };
-                let block = [
-                    x.wrapping_as::<u32>(),
-                    (local_y + y).wrapping_as::<u32>(),
-                    z.wrapping_as::<u32>(),
-                ];
+                let block = [x, local_y + y, z].map(Cast::wrapping_as::<u32>);
                 let here = [x, y, z];
                 let center = light_cache.flags(here);
                 let smooth = context.smooth_lighting
@@ -710,45 +790,31 @@ fn fill_section(
                 let opaque_leaves = !context.cutout_leaves && state_flags::is_leaves(id);
                 // Only solid neighbours hide the faces of most blocks: no lookup then.
                 let rule = opaque_leaves || skip_rendering::has_rule(id);
+                let hides = |side| {
+                    face_hidden(
+                        &solid,
+                        (neighborhood, s),
+                        (id, here),
+                        side,
+                        (rule, opaque_leaves),
+                    )
+                };
                 context.models.quads_at(id, pos, |quads| {
                     for quad in quads {
-                        let hidden = quad.cullface.is_some_and(|side| {
-                            let [dx, dy, dz] = side.step();
-                            solid.at(x + dx, y + dy, z + dz)
-                                || rule
-                                    && neighborhood.block(s, x + dx, y + dy, z + dz).is_some_and(
-                                        |next| {
-                                            skip_rendering::hides(id, next, side)
-                                                || opaque_leaves && state_flags::is_leaves(next)
-                                        },
-                                    )
-                        });
-                        if hidden {
+                        if quad.cullface.is_some_and(&hides) {
                             continue;
                         }
-                        let shape = context.models.ao_shape(quad);
-                        let corners = if smooth {
-                            smooth_corners(light_cache, shape, here, center, quad.emission)
-                        } else {
-                            let side = quad.cullface.or_else(|| {
-                                shape
-                                    .cubic(center.collision_full())
-                                    .then_some(shape.direction)
-                            });
-                            let light_pos = side.map_or(here, |side| {
-                                let [dx, dy, dz] = side.step();
-                                [x + dx, y + dy, z + dz]
-                            });
-                            flat_corners(light_cache, light_pos, center, quad.emission)
-                        };
+                        let corners = quad_corners(
+                            light_cache,
+                            context.models.ao_shape(quad),
+                            (here, center),
+                            (quad.cullface, quad.emission),
+                            smooth,
+                        );
                         let tint = tints.color(quad.tint, pos);
                         let terrain = TerrainQuad::tinted(quad.index, block, corners, offset, tint)
                             .with_block_id(block_id);
-                        let chunk_layer = moved.unwrap_or(if opaque_leaves {
-                            ChunkLayer::Solid
-                        } else {
-                            quad.layer
-                        });
+                        let chunk_layer = chunk_layer(moved, opaque_leaves, quad.layer);
                         if chunk_layer == ChunkLayer::Translucent {
                             translucent.block(context.models, terrain, local_y, &context.cardinal);
                             continue;
@@ -758,11 +824,6 @@ fn fill_section(
                     }
                 });
                 if fluid.is_some() {
-                    let origin = [
-                        x.nearest_as::<f32>(),
-                        y.nearest_as::<f32>(),
-                        z.nearest_as::<f32>(),
-                    ];
                     let water_tint = tints
                         .color(TintKind::Water, pos)
                         .map(|c| f32::from(c) / 255.0);
@@ -771,17 +832,12 @@ fn fill_section(
                         section: s,
                         pos: [x, y, z],
                     };
-                    // The pack's id of the fluid, not of the block it fills.
-                    let fluid_id =
-                        fluid::fluid_block_state(id).map_or(block_id, |s| context.block_id(s));
-                    fluid::mesh(
+                    mesh_fluid(
                         around,
-                        origin,
-                        (id, fluid_id),
-                        (context.fluids, &context.cardinal),
+                        context,
+                        (id, block_id),
                         water_tint,
-                        &mut lava.groups[SLANTED],
-                        translucent,
+                        (lava, translucent),
                     );
                 }
             }
@@ -1758,30 +1814,8 @@ mod tests {
             (5, 1, 1, id(&Block::HONEY_BLOCK)),
         ];
         let mut tested = 0;
-        let world_y = |y: i32| crate::dimension::Height::OVERWORLD.light_min_y() + 16 + y;
         for scene in [pool, slope, fall, boundary, blocks] {
-            let mut light = crate::chunk::ChunkLight::default();
-            for y in 0..32 {
-                for z in 0..16 {
-                    for x in 0..16 {
-                        light.set_layer(
-                            false,
-                            x,
-                            world_y(y),
-                            z,
-                            ((x + y) % 16).wrapping_as::<u8>(),
-                        );
-                        light.set_layer(
-                            true,
-                            x,
-                            world_y(y),
-                            z,
-                            ((z + 3 * y) % 16).wrapping_as::<u8>(),
-                        );
-                    }
-                }
-            }
-            let chunk = chunk_with_light(&scene, light);
+            let chunk = chunk_with_light(&scene, varied_light());
             let neighborhood = Neighborhood::alone(&chunk);
             let (Some(plain), Some(compact)) = (
                 build_on(&neighborhood, true, false),
@@ -1823,6 +1857,27 @@ mod tests {
             }
         }
         assert!(tested > 100, "{tested} quads");
+    }
+
+    /// Block and sky light of every level in the two lowest sections, varying by place.
+    fn varied_light() -> crate::chunk::ChunkLight {
+        let world_y = |y: i32| crate::dimension::Height::OVERWORLD.light_min_y() + 16 + y;
+        let mut light = crate::chunk::ChunkLight::default();
+        for y in 0..32 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    light.set_layer(false, x, world_y(y), z, ((x + y) % 16).wrapping_as::<u8>());
+                    light.set_layer(
+                        true,
+                        x,
+                        world_y(y),
+                        z,
+                        ((z + 3 * y) % 16).wrapping_as::<u8>(),
+                    );
+                }
+            }
+        }
+        light
     }
 
     /// Quads with centroids on a coarse grid (many ties), from a seed.

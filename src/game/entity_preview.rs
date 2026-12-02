@@ -20,7 +20,7 @@ use melon_world::block_entity::models::SkullType;
 use melon_world::entity::kind::EntityKind;
 use melon_world::entity::mobs;
 use melon_world::entity::mobs::custom_head::HeadTransforms;
-use melon_world::entity::model::PartId;
+use melon_world::entity::model::{Model, ModelPose, PartId};
 use melon_world::entity::player::{AvatarRenderState, PlayerModel};
 use melon_world::head_profile::HeadProfile;
 use melon_world::player::hands::Hand;
@@ -334,6 +334,27 @@ impl InWorld {
     }
 }
 
+/// A layer of `model` drawn over the ones before (their depth kept), whole,
+/// untinted and without glint.
+fn over<'a>(
+    model: &'a Model,
+    pose: &'a ModelPose,
+    root: Mat4,
+    texture: &'a RgbaImage,
+) -> PreviewLayer<'a> {
+    PreviewLayer {
+        model,
+        pose,
+        root,
+        texture,
+        tint: [255; 3],
+        skip: &[],
+        only: None,
+        share_depth: true,
+        glint: None,
+    }
+}
+
 impl InWorld {
     /// The own player turned toward the mouse, skin then worn armor.
     fn player_preview(
@@ -403,26 +424,13 @@ impl InWorld {
             .collect();
         let mut layers = vec![
             PreviewLayer {
-                model: &player.model,
-                pose: &pose,
-                root,
-                texture: look.image,
-                tint: [255; 3],
                 skip: &overlay,
-                only: None,
                 share_depth: false,
-                glint: None,
+                ..over(&player.model, &pose, root, look.image)
             },
             PreviewLayer {
-                model: &player.model,
-                pose: &pose,
-                root,
-                texture: look.image,
-                tint: [255; 3],
-                skip: &[],
                 only: Some(&overlay),
-                share_depth: true,
-                glint: None,
+                ..over(&player.model, &pose, root, look.image)
             },
         ];
         for (layer, (mob, armor_pose)) in worn.iter().zip(&armor_posed) {
@@ -435,42 +443,22 @@ impl InWorld {
                 continue;
             };
             layers.push(PreviewLayer {
-                model: &mob.model,
-                pose: armor_pose,
-                root,
-                texture,
                 tint: layer
                     .tint
                     .map(|c| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u8>()),
-                skip: &[],
-                only: None,
-                share_depth: true,
                 glint: layer.foil.then_some(&assets.glint.armor_image),
+                ..over(&mob.model, armor_pose, root, texture)
             });
         }
         if let (Some((model, pose, at)), Some(texture)) = (&head_skull, head_texture) {
             layers.push(PreviewLayer {
-                model: model.model(),
-                pose,
-                root: *at,
-                texture,
-                tint: [255; 3],
                 skip: &head_overlay,
-                only: None,
-                share_depth: true,
-                glint: None,
+                ..over(model.model(), pose, *at, texture)
             });
             if !head_overlay.is_empty() {
                 layers.push(PreviewLayer {
-                    model: model.model(),
-                    pose,
-                    root: *at,
-                    texture,
-                    tint: [255; 3],
-                    skip: &[],
                     only: Some(&head_overlay),
-                    share_depth: true,
-                    glint: None,
+                    ..over(model.model(), pose, *at, texture)
                 });
             }
         }

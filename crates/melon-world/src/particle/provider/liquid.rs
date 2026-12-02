@@ -290,25 +290,16 @@ pub(super) fn fishing(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     Some(p)
 }
 
-/// `DripParticle`'s providers: colour, stage and what each turns into.
-fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> Particle {
+/// A drip kind's fluid, stage, the kind it turns into, whether it cools
+/// (dripping lava), and its colour.
+fn drip_stage(kind: Kind) -> (Option<FluidKind>, DripStage, Option<Kind>, bool, [f32; 3]) {
     use Kind as P;
     const WATER: [f32; 3] = [0.2, 0.3, 1.0];
     const LAVA: [f32; 3] = [1.0, 0.285_714_3, 0.083_333_336];
     const TEAR: [f32; 3] = [0.511_718_75, 0.031_25, 0.890_625];
-    let mut p = Particle::at(kind, pos, rng);
-    p.look.uv = uv;
-    p.width = 0.01;
-    p.height = 0.01;
-    p.gravity = 0.06;
     let water = Some(FluidKind::Water);
     let lava = Some(FluidKind::Lava);
-    let fall_and_land =
-        |rng: &mut JavaRandom| (64.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    let land = |rng: &mut JavaRandom, of: f32| {
-        (of / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>()
-    };
-    let (fluid, stage, next, cooling, rgb) = match kind {
+    match kind {
         P::DrippingWater => (water, DripStage::Hang, Some(P::FallingWater), false, WATER),
         P::FallingWater => (water, DripStage::FallAndLand, Some(P::Splash), false, WATER),
         P::DrippingLava => (lava, DripStage::Hang, Some(P::FallingLava), true, [1.0; 3]),
@@ -374,7 +365,23 @@ fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> 
             TEAR,
         ),
         _ => (None, DripStage::Land, None, false, TEAR),
+    }
+}
+
+/// `DripParticle`'s providers: colour, stage and what each turns into.
+fn drip_particle(kind: Kind, pos: DVec3, uv: [f32; 4], rng: &mut JavaRandom) -> Particle {
+    use Kind as P;
+    let mut p = Particle::at(kind, pos, rng);
+    p.look.uv = uv;
+    p.width = 0.01;
+    p.height = 0.01;
+    p.gravity = 0.06;
+    let fall_and_land =
+        |rng: &mut JavaRandom| (64.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
+    let land = |rng: &mut JavaRandom, of: f32| {
+        (of / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>()
     };
+    let (fluid, stage, next, cooling, rgb) = drip_stage(kind);
     p.set_rgb(rgb);
     match stage {
         DripStage::Hang => {

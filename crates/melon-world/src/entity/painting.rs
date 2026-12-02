@@ -75,6 +75,104 @@ pub fn light_blocks(variant: PaintingVariant, direction: i32, center: DVec3) -> 
     out
 }
 
+/// Where a painting's quads go: turned to face its way, at its place.
+#[derive(Clone, Copy)]
+struct Canvas {
+    turn: glam::Quat,
+    at: Vec3,
+}
+
+impl Canvas {
+    /// A quad of `corners` (position, then texture coordinates), shaded by
+    /// its turned `normal`, at `light`.
+    fn push(
+        self,
+        out: &mut Vec<WorldVertex>,
+        corners: [(f32, f32, f32, f32, f32); 4],
+        normal: Vec3,
+        light: [u8; 2],
+    ) {
+        let world_normal = self.turn * normal;
+        let shade = geometry::shade(world_normal);
+        let corners = corners.map(|(x, y, z, u, v)| {
+            (
+                (self.at + self.turn * Vec3::new(x, y, z)).to_array(),
+                [u, v],
+            )
+        });
+        let start = out.len();
+        geometry::push_quad(out, corners, [shade; 3], false);
+        geometry::mark_shade(&mut out[start..], shade);
+        for vertex in &mut out[start..] {
+            vertex.light = [light[0] * 16, light[1] * 16];
+        }
+    }
+
+    /// A segment's edges on the canvas's border: its top, bottom, left and
+    /// right ones where it is on them.
+    fn push_edges(
+        self,
+        back: &mut Vec<WorldVertex>,
+        [x0, x1, y0, y1, z]: [f32; 5],
+        [top, bottom, left, right]: [bool; 4],
+        light: [u8; 2],
+    ) {
+        let edge = 0.0625;
+        if top {
+            self.push(
+                back,
+                [
+                    (x0, y0, -z, 0.0, 0.0),
+                    (x1, y0, -z, 1.0, 0.0),
+                    (x1, y0, z, 1.0, edge),
+                    (x0, y0, z, 0.0, edge),
+                ],
+                Vec3::Y,
+                light,
+            );
+        }
+        if bottom {
+            self.push(
+                back,
+                [
+                    (x0, y1, z, 0.0, 0.0),
+                    (x1, y1, z, 1.0, 0.0),
+                    (x1, y1, -z, 1.0, edge),
+                    (x0, y1, -z, 0.0, edge),
+                ],
+                Vec3::NEG_Y,
+                light,
+            );
+        }
+        if left {
+            self.push(
+                back,
+                [
+                    (x0, y0, z, edge, 0.0),
+                    (x0, y1, z, edge, 1.0),
+                    (x0, y1, -z, 0.0, 1.0),
+                    (x0, y0, -z, 0.0, 0.0),
+                ],
+                Vec3::NEG_X,
+                light,
+            );
+        }
+        if right {
+            self.push(
+                back,
+                [
+                    (x1, y0, -z, edge, 0.0),
+                    (x1, y1, -z, edge, 1.0),
+                    (x1, y1, z, 0.0, 1.0),
+                    (x1, y0, z, 0.0, 0.0),
+                ],
+                Vec3::X,
+                light,
+            );
+        }
+    }
+}
+
 /// The canvas's front and its back with the edges, relative to `origin`,
 /// each segment with its light (block, sky levels).
 #[must_use]
@@ -98,20 +196,9 @@ pub fn quads(
     );
     let mut front = Vec::new();
     let mut back = Vec::new();
-    let push = |out: &mut Vec<WorldVertex>,
-                corners: [(f32, f32, f32, f32, f32); 4],
-                normal: Vec3,
-                light: [u8; 2]| {
-        let world_normal = turn * normal;
-        let shade = geometry::shade(world_normal);
-        let corners =
-            corners.map(|(x, y, z, u, v)| ((at + turn * Vec3::new(x, y, z)).to_array(), [u, v]));
-        let start = out.len();
-        geometry::push_quad(out, corners, [shade; 3], false);
-        geometry::mark_shade(&mut out[start..], shade);
-        for vertex in &mut out[start..] {
-            vertex.light = [light[0] * 16, light[1] * 16];
-        }
+    let canvas = Canvas { turn, at };
+    let push = |out: &mut Vec<WorldVertex>, corners, normal, light| {
+        canvas.push(out, corners, normal, light);
     };
     let (du, dv) = (1.0 / w.nearest_as::<f32>(), 1.0 / h.nearest_as::<f32>());
     let z = HALF_DEPTH;
@@ -151,59 +238,17 @@ pub fn quads(
                 Vec3::Z,
                 light,
             );
-            let edge = 0.0625;
-            if segment_y == h - 1 {
-                push(
-                    &mut back,
-                    [
-                        (x0, y0, -z, 0.0, 0.0),
-                        (x1, y0, -z, 1.0, 0.0),
-                        (x1, y0, z, 1.0, edge),
-                        (x0, y0, z, 0.0, edge),
-                    ],
-                    Vec3::Y,
-                    light,
-                );
-            }
-            if segment_y == 0 {
-                push(
-                    &mut back,
-                    [
-                        (x0, y1, z, 0.0, 0.0),
-                        (x1, y1, z, 1.0, 0.0),
-                        (x1, y1, -z, 1.0, edge),
-                        (x0, y1, -z, 0.0, edge),
-                    ],
-                    Vec3::NEG_Y,
-                    light,
-                );
-            }
-            if segment_x == w - 1 {
-                push(
-                    &mut back,
-                    [
-                        (x0, y0, z, edge, 0.0),
-                        (x0, y1, z, edge, 1.0),
-                        (x0, y1, -z, 0.0, 1.0),
-                        (x0, y0, -z, 0.0, 0.0),
-                    ],
-                    Vec3::NEG_X,
-                    light,
-                );
-            }
-            if segment_x == 0 {
-                push(
-                    &mut back,
-                    [
-                        (x1, y0, -z, edge, 0.0),
-                        (x1, y1, -z, edge, 1.0),
-                        (x1, y1, z, 0.0, 1.0),
-                        (x1, y0, z, 0.0, 0.0),
-                    ],
-                    Vec3::X,
-                    light,
-                );
-            }
+            canvas.push_edges(
+                &mut back,
+                [x0, x1, y0, y1, z],
+                [
+                    segment_y == h - 1,
+                    segment_y == 0,
+                    segment_x == w - 1,
+                    segment_x == 0,
+                ],
+                light,
+            );
         }
     }
     Some((front, back))

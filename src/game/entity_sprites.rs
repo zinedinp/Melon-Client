@@ -193,6 +193,29 @@ fn facing(view: (f32, f32)) -> Mat4 {
     Mat4::from_quat(display::orientation(3, (0.0, 0.0), view))
 }
 
+/// A sprite's draw: `mesh` with `atlas`, placed by `model`.
+fn sprite_draw(
+    (mesh, atlas): (MeshId, melon_base::gfx::TextureId),
+    model: Mat4,
+    placed: Placed,
+    (alpha, blend, light): (f32, Blending, [f32; 3]),
+) -> EntityDraw {
+    EntityDraw {
+        pack: melon_render::PackId::None,
+        scroll: None,
+        alpha,
+        mesh,
+        atlas,
+        model,
+        origin: placed.origin,
+        layer: placed.layer,
+        blend,
+        light: Some(light),
+        overlay: 0.0,
+        glint: Glint::None,
+    }
+}
+
 /// The draws of a sprite-like entity at `feet` (relative to the draw's
 /// block): `view` is the camera's yaw and pitch.
 pub(super) fn submit(
@@ -252,42 +275,29 @@ pub(super) fn submit(
                 return;
             };
             let tint = orb_tint(age);
-            out.push(EntityDraw {
-                pack: melon_render::PackId::None,
-                scroll: None,
-                alpha: 128.0 / 255.0,
-                mesh,
-                atlas: texture,
-                model: at
-                    * Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0))
+            out.push(sprite_draw(
+                (mesh, texture),
+                at * Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0))
                     * facing(view)
                     * Mat4::from_scale(Vec3::splat(0.3)),
-                origin: placed.origin,
-                layer: placed.layer,
-                blend: Blending::Translucent,
-                light: Some(std::array::from_fn(|i| placed.light[i] * tint[i])),
-                overlay: 0.0,
-                glint: Glint::None,
-            });
+                placed,
+                (
+                    128.0 / 255.0,
+                    Blending::Translucent,
+                    std::array::from_fn(|i| placed.light[i] * tint[i]),
+                ),
+            ));
         }
         EntityKind::LightningBolt => {
             let Some(mesh) = sprites.bolt(renderer, entity) else {
                 return;
             };
-            out.push(EntityDraw {
-                pack: melon_render::PackId::None,
-                scroll: None,
-                alpha: 1.0,
-                mesh,
-                atlas: renderer.white_texture(),
-                model: at,
-                origin: placed.origin,
-                layer: placed.layer,
-                blend: Blending::Additive,
-                light: Some([1.0; 3]),
-                overlay: 0.0,
-                glint: Glint::None,
-            });
+            out.push(sprite_draw(
+                (mesh, renderer.white_texture()),
+                at,
+                placed,
+                (1.0, Blending::Additive, [1.0; 3]),
+            ));
         }
         EntityKind::DragonFireball => {
             let (Some(mesh), Some(texture)) = (
@@ -296,20 +306,12 @@ pub(super) fn submit(
             ) else {
                 return;
             };
-            out.push(EntityDraw {
-                pack: melon_render::PackId::None,
-                scroll: None,
-                alpha: 1.0,
-                mesh,
-                atlas: texture,
-                model: at * Mat4::from_scale(Vec3::splat(2.0)) * facing(view),
-                origin: placed.origin,
-                layer: placed.layer,
-                blend: Blending::Opaque,
-                light: Some(placed.light),
-                overlay: 0.0,
-                glint: Glint::None,
-            });
+            out.push(sprite_draw(
+                (mesh, texture),
+                at * Mat4::from_scale(Vec3::splat(2.0)) * facing(view),
+                placed,
+                (1.0, Blending::Opaque, placed.light),
+            ));
         }
         _ => {}
     }

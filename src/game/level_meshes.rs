@@ -1084,7 +1084,6 @@ fn cull_columns<'c>(
             continue;
         }
         let (x, z) = (f64::from(cx * SECTION_SIZE), f64::from(cz * SECTION_SIZE));
-        let bottom = |y: u32| f64::from(min_y + y.wrapping_as::<i32>() * SECTION_SIZE);
         let origin = DVec3::new(x, 0.0, z);
         // Bit per facing group: whether some face of it can face the eye.
         let sides = if frame.all_faces {
@@ -1094,101 +1093,116 @@ fn cull_columns<'c>(
                 mask | u32::from(faces_camera(group, origin, 0, frame.eye, min_y)) << group
             })
         };
-        let vertical = 1 << Direction::Up.index() | 1 << Direction::Down.index();
-        let corner = (cx * SECTION_SIZE, cz * SECTION_SIZE);
-        let quads_origin = IVec3::new(corner.0, min_y, corner.1);
         let mut rest = in_view;
         while rest != 0 {
             let y = rest.trailing_zeros();
             rest &= rest - 1;
-            // Lava and translucent vertices count from the section's corner.
-            let vertices_origin = IVec3::new(
-                corner.0,
-                min_y + y.wrapping_as::<i32>() * SECTION_SIZE,
-                corner.1,
-            );
             let Some(section) = column.draws.get(y as usize) else {
                 continue;
             };
-            out.drawn += 1;
-            let center = DVec3::new(x + 8.0, bottom(y) + 8.0, z + 8.0);
-            let distance = center.distance_squared(frame.eye).nearest_as::<f32>();
-            let shown = sides & !vertical
-                | (frame.up >> y & 1) << Direction::Up.index()
-                | (frame.down >> y & 1) << Direction::Down.index();
-            for (cutout, layer, list) in [
-                (false, &section.solid, &mut out.solid),
-                (true, &section.cutout, &mut out.cutout),
-            ] {
-                if layer.mesh == NO_MESH {
-                    continue;
-                }
-                if frame.expand {
-                    let (draws, quads) =
-                        melon_render::cull::expand::layer_draws(&layer.ends, shown);
-                    if draws > 0 {
-                        let draw = SectionDraw::new(
-                            section.slot,
-                            cutout,
-                            shown,
-                            layer.block,
-                            draws.wrapping_as::<u16>(),
-                        );
-                        let counts = (quads as usize * 4, draws as usize);
-                        out.sections.push(distance, draw, counts);
-                    }
-                    continue;
-                }
-                let mesh = TerrainMesh::Quads(QuadMeshId(layer.mesh as usize));
-                let cull = Some(SectionCull {
-                    slot: section.slot,
-                    bottom: y.wrapping_as::<i32>() * SECTION_SIZE,
-                });
-                melon_render::cull::expand::layer_runs(&layer.ends, shown, |first, end| {
-                    let draw = ChunkDraw {
-                        mesh,
-                        origin: quads_origin,
-                        range: (first..end).into(),
-                        cull,
-                    };
-                    list.push(distance, draw, (draw.vertex_count(), 1));
-                });
-            }
-            let (lava, count) = section.lava;
-            if lava != NO_MESH {
-                let draw = ChunkDraw {
-                    mesh: TerrainMesh::Vertices(MeshId(lava as usize)),
-                    origin: vertices_origin,
-                    range: (0..count).into(),
-                    cull: None,
-                };
-                out.solid.push(distance, draw, (draw.vertex_count(), 1));
-            }
-            let (mesh, indices, count) = section.translucent;
-            if mesh != NO_MESH {
-                out.seen_translucent.push((cx, y.wrapping_as::<i32>(), cz));
-                let (mesh, range) = if count & COMPACT == 0 {
-                    let vertices = MeshId(mesh as usize);
-                    let indices = IndexMeshId(indices as usize);
-                    (TerrainMesh::Sorted { vertices, indices }, 0..count)
-                } else {
-                    let quads = TranslucentId(mesh as usize);
-                    let order = IndexMeshId(indices as usize);
-                    (
-                        TerrainMesh::Compact { quads, order },
-                        0..(count & !COMPACT) / 4,
-                    )
-                };
-                let draw = ChunkDraw {
-                    mesh,
-                    origin: vertices_origin,
-                    range: range.into(),
-                    cull: None,
-                };
-                out.translucent
-                    .push_far_first(distance, draw, (draw.vertex_count(), 1));
-            }
+            push_section(out, frame, section, ((cx, cz), y), sides);
         }
+    }
+}
+
+/// Section `y` of column `(cx, cz)`'s draws, its faces in `sides` facing
+/// the eye: the solid and cutout quads, the lava and the translucent.
+#[inline]
+fn push_section(
+    out: &mut CulledColumns,
+    frame: &CullFrame<'_>,
+    section: &SectionDraws,
+    ((cx, cz), y): ((i32, i32), u32),
+    sides: u32,
+) {
+    let min_y = frame.min_y;
+    let (x, z) = (f64::from(cx * SECTION_SIZE), f64::from(cz * SECTION_SIZE));
+    let bottom = |y: u32| f64::from(min_y + y.wrapping_as::<i32>() * SECTION_SIZE);
+    let vertical = 1 << Direction::Up.index() | 1 << Direction::Down.index();
+    let corner = (cx * SECTION_SIZE, cz * SECTION_SIZE);
+    let quads_origin = IVec3::new(corner.0, min_y, corner.1);
+    // Lava and translucent vertices count from the section's corner.
+    let vertices_origin = IVec3::new(
+        corner.0,
+        min_y + y.wrapping_as::<i32>() * SECTION_SIZE,
+        corner.1,
+    );
+    out.drawn += 1;
+    let center = DVec3::new(x + 8.0, bottom(y) + 8.0, z + 8.0);
+    let distance = center.distance_squared(frame.eye).nearest_as::<f32>();
+    let shown = sides & !vertical
+        | (frame.up >> y & 1) << Direction::Up.index()
+        | (frame.down >> y & 1) << Direction::Down.index();
+    for (cutout, layer, list) in [
+        (false, &section.solid, &mut out.solid),
+        (true, &section.cutout, &mut out.cutout),
+    ] {
+        if layer.mesh == NO_MESH {
+            continue;
+        }
+        if frame.expand {
+            let (draws, quads) = melon_render::cull::expand::layer_draws(&layer.ends, shown);
+            if draws > 0 {
+                let draw = SectionDraw::new(
+                    section.slot,
+                    cutout,
+                    shown,
+                    layer.block,
+                    draws.wrapping_as::<u16>(),
+                );
+                let counts = (quads as usize * 4, draws as usize);
+                out.sections.push(distance, draw, counts);
+            }
+            continue;
+        }
+        let mesh = TerrainMesh::Quads(QuadMeshId(layer.mesh as usize));
+        let cull = Some(SectionCull {
+            slot: section.slot,
+            bottom: y.wrapping_as::<i32>() * SECTION_SIZE,
+        });
+        melon_render::cull::expand::layer_runs(&layer.ends, shown, |first, end| {
+            let draw = ChunkDraw {
+                mesh,
+                origin: quads_origin,
+                range: (first..end).into(),
+                cull,
+            };
+            list.push(distance, draw, (draw.vertex_count(), 1));
+        });
+    }
+    let (lava, count) = section.lava;
+    if lava != NO_MESH {
+        let draw = ChunkDraw {
+            mesh: TerrainMesh::Vertices(MeshId(lava as usize)),
+            origin: vertices_origin,
+            range: (0..count).into(),
+            cull: None,
+        };
+        out.solid.push(distance, draw, (draw.vertex_count(), 1));
+    }
+    let (mesh, indices, count) = section.translucent;
+    if mesh != NO_MESH {
+        out.seen_translucent.push((cx, y.wrapping_as::<i32>(), cz));
+        let (mesh, range) = if count & COMPACT == 0 {
+            let vertices = MeshId(mesh as usize);
+            let indices = IndexMeshId(indices as usize);
+            (TerrainMesh::Sorted { vertices, indices }, 0..count)
+        } else {
+            let quads = TranslucentId(mesh as usize);
+            let order = IndexMeshId(indices as usize);
+            (
+                TerrainMesh::Compact { quads, order },
+                0..(count & !COMPACT) / 4,
+            )
+        };
+        let draw = ChunkDraw {
+            mesh,
+            origin: vertices_origin,
+            range: range.into(),
+            cull: None,
+        };
+        out.translucent
+            .push_far_first(distance, draw, (draw.vertex_count(), 1));
     }
 }
 

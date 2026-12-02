@@ -175,5 +175,9 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
-[lints]
-workspace = true
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }
