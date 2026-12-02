@@ -533,7 +533,7 @@ pub(crate) struct Surface<'a> {
 pub(crate) fn draw_triangle(
     out: &mut RgbaImage,
     depth: &mut [f32],
-    p: [Vec3; 3],
+    corners: [Vec3; 3],
     uv: [Vec2; 3],
     surface: Surface,
     shade: f32,
@@ -543,67 +543,36 @@ pub(crate) fn draw_triangle(
         tint,
         glint,
     } = surface;
-    let area = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y);
+    let [c0, c1, c2] = corners;
+    let area = (c1.x - c0.x) * (c2.y - c0.y) - (c2.x - c0.x) * (c1.y - c0.y);
     if area.abs() < 1.0e-6 || texture.width() == 0 || texture.height() == 0 {
         return;
     }
-    let (w, h) = (
-        out.width().wrapping_as::<i32>(),
-        out.height().wrapping_as::<i32>(),
-    );
-    let xs = [p[0].x, p[1].x, p[2].x];
-    let ys = [p[0].y, p[1].y, p[2].y];
-    let min_x = (xs
-        .into_iter()
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0))
-    .saturating_as::<i32>();
-    let max_x = (xs
-        .into_iter()
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(w.nearest_as::<f32>()))
-    .saturating_as::<i32>();
-    let min_y = (ys
-        .into_iter()
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0))
-    .saturating_as::<i32>();
-    let max_y = (ys
-        .into_iter()
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(h.nearest_as::<f32>()))
-    .saturating_as::<i32>();
-    if min_x >= max_x || min_y >= max_y {
+    let Some((min_x, max_x, min_y, max_y)) = pixel_bounds(corners, out.dimensions()) else {
         return;
-    }
+    };
     // Weight `i` at `(px, py)` is `c[i] + a[i] * px + b[i] * py`: the edge
     // opposite corner `i` over the area.
     let inv = 1.0 / area;
     let edge = |j: usize, k: usize| {
         (
-            (p[j].y - p[k].y) * inv,
-            (p[k].x - p[j].x) * inv,
-            (p[j].x * p[k].y - p[k].x * p[j].y) * inv,
+            (corners[j].y - corners[k].y) * inv,
+            (corners[k].x - corners[j].x) * inv,
+            (corners[j].x * corners[k].y - corners[k].x * corners[j].y) * inv,
         )
     };
-    let (a0, b0, c0) = edge(1, 2);
-    let (a1, b1, c1) = edge(2, 0);
-    let (tw, th) = (texture.width() as usize, texture.height() as usize);
-    let texels = texture.as_raw();
-    let glint = glint.map(|g| {
+    let (a0, b0, row_c0) = edge(1, 2);
+    let (a1, b1, row_c1) = edge(2, 0);
+    let glint = glint.map(|image| {
         let millis = melon_world::glint::millis();
-        (g, GlintUv::new(melon_world::glint::ARMOR_SCALE, millis))
+        (image, GlintUv::new(melon_world::glint::ARMOR_SCALE, millis))
     });
-    let lit = tint.map(|t| f32::from(t) / 255.0 * shade);
-    let width = w.wrapping_as::<usize>();
+    let lit = tint.map(|channel| f32::from(channel) / 255.0 * shade);
+    let width = out.width() as usize;
     let pixels: &mut [u8] = out;
     for y in min_y..max_y {
         let py = y.nearest_as::<f32>() + 0.5;
-        let (row0, row1) = (c0 + b0 * py, c1 + b1 * py);
+        let (row0, row1) = (row_c0 + b0 * py, row_c1 + b1 * py);
         let Some((from, to)) = row_span(
             [(row0, a0), (row1, a1), (1.0 - row0 - row1, -a0 - a1)],
             (min_x, max_x),
@@ -618,47 +587,89 @@ pub(crate) fn draw_triangle(
             if w0 < -1.0e-4 || w1 < -1.0e-4 || w2 < -1.0e-4 {
                 continue;
             }
-            let z = w0 * p[0].z + w1 * p[1].z + w2 * p[2].z;
+            let near = w0 * c0.z + w1 * c1.z + w2 * c2.z;
             let index = y.wrapping_as::<usize>() * width + x.wrapping_as::<usize>();
             // `GL_LEQUAL`: a layer at the same depth (an armor trim on its
             // armor, the leather overlay) draws over the one before.
-            if z < depth[index] {
+            if near < depth[index] {
                 continue;
             }
-            let t = uv[0] * w0 + uv[1] * w1 + uv[2] * w2;
-            let tx = ((t.x * tw.nearest_as::<f32>()).saturating_as::<i32>())
-                .clamp(0, tw.wrapping_as::<i32>() - 1)
-                .wrapping_as::<usize>();
-            let ty = ((t.y * th.nearest_as::<f32>()).saturating_as::<i32>())
-                .clamp(0, th.wrapping_as::<i32>() - 1)
-                .wrapping_as::<usize>();
-            let at = (ty * tw + tx) * 4;
-            let texel = &texels[at..at + 4];
+            let at = uv[0] * w0 + uv[1] * w1 + uv[2] * w2;
+            let texel = nearest_texel(texture, at);
             if texel[3] < 26 {
                 continue;
             }
             let color = [0, 1, 2].map(|i| f32::from(texel[i]) * lit[i]);
             let pixel = &mut pixels[index * 4..index * 4 + 4];
             if texel[3] == 255 {
-                depth[index] = z;
-                for i in 0..3 {
-                    pixel[i] = to_byte(color[i]);
-                }
-                pixel[3] = 255;
-            } else {
-                let alpha = f32::from(texel[3]) / 255.0;
-                let below_alpha = f32::from(pixel[3]) / 255.0;
-                let total = alpha + below_alpha * (1.0 - alpha);
-                for i in 0..3 {
-                    let below = f32::from(pixel[i]) * below_alpha * (1.0 - alpha);
-                    pixel[i] = to_byte((color[i] * alpha + below) / total);
-                }
-                pixel[3] = to_byte(total * 255.0);
+                depth[index] = near;
             }
-            if let Some((glint, at)) = &glint {
-                add_glint(pixel, at.at(t), glint);
+            blend(pixel, color, texel[3]);
+            if let Some((glint, glint_uv)) = &glint {
+                add_glint(pixel, glint_uv.at(at), glint);
             }
         }
+    }
+}
+
+/// The pixels `min_x..max_x`, `min_y..max_y` of a `size` image the
+/// triangle's box covers; `None` when it covers none.
+#[inline]
+fn pixel_bounds(corners: [Vec3; 3], size: (u32, u32)) -> Option<(i32, i32, i32, i32)> {
+    let xs = corners.map(|c| c.x);
+    let ys = corners.map(|c| c.y);
+    let low = |values: [f32; 3]| {
+        values
+            .into_iter()
+            .fold(f32::INFINITY, f32::min)
+            .floor()
+            .max(0.0)
+            .saturating_as::<i32>()
+    };
+    let high = |values: [f32; 3], limit: u32| {
+        values
+            .into_iter()
+            .fold(f32::NEG_INFINITY, f32::max)
+            .ceil()
+            .min(limit.wrapping_as::<i32>().nearest_as::<f32>())
+            .saturating_as::<i32>()
+    };
+    let (min_x, max_x) = (low(xs), high(xs, size.0));
+    let (min_y, max_y) = (low(ys), high(ys, size.1));
+    (min_x < max_x && min_y < max_y).then_some((min_x, max_x, min_y, max_y))
+}
+
+/// The texel of `texture` nearest `uv`, clamped to its edges.
+#[inline]
+fn nearest_texel(texture: &RgbaImage, uv: Vec2) -> &[u8] {
+    let (tw, th) = (texture.width() as usize, texture.height() as usize);
+    let tx = ((uv.x * tw.nearest_as::<f32>()).saturating_as::<i32>())
+        .clamp(0, tw.wrapping_as::<i32>() - 1)
+        .wrapping_as::<usize>();
+    let ty = ((uv.y * th.nearest_as::<f32>()).saturating_as::<i32>())
+        .clamp(0, th.wrapping_as::<i32>() - 1)
+        .wrapping_as::<usize>();
+    let at = (ty * tw + tx) * 4;
+    &texture.as_raw()[at..at + 4]
+}
+
+/// `color` with alpha `alpha` over `pixel`: written as it is when opaque.
+#[inline]
+fn blend(pixel: &mut [u8], color: [f32; 3], alpha: u8) {
+    if alpha == 255 {
+        for i in 0..3 {
+            pixel[i] = to_byte(color[i]);
+        }
+        pixel[3] = 255;
+    } else {
+        let alpha = f32::from(alpha) / 255.0;
+        let below_alpha = f32::from(pixel[3]) / 255.0;
+        let total = alpha + below_alpha * (1.0 - alpha);
+        for i in 0..3 {
+            let below = f32::from(pixel[i]) * below_alpha * (1.0 - alpha);
+            pixel[i] = to_byte((color[i] * alpha + below) / total);
+        }
+        pixel[3] = to_byte(total * 255.0);
     }
 }
 

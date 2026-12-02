@@ -408,7 +408,10 @@ impl Drop for Renderer {
         // The textures, pipelines, passes, set layouts and staging buffers
         // are the layer's: they go with the device.
         let pending = self.capture.pending.take().map(|(_, readback)| readback);
+        #[cfg(feature = "hdr")]
         self.drop_capture(pending);
+        #[cfg(not(feature = "hdr"))]
+        drop(pending);
         self.blur.destroy();
         self.thaw();
         if let Some(mut pack) = self.pack.take() {

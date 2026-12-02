@@ -897,6 +897,86 @@ impl RecipeBookPanel {
         std::mem::take(&mut self.focused)
     }
 
+    /// The tabs down the book's side, the selected one out front.
+    fn draw_tabs(&self, ui: &mut OverlayDraw, sprites: &RecipeBookSprites) {
+        let mut slot = 0;
+        for (i, view) in self.tabs.iter().enumerate() {
+            if !view.visible {
+                continue;
+            }
+            let (x, y) = self.tab_pos(slot);
+            slot += 1;
+            // `RecipeBookTabButton`: a selected tab, sprite and icons, sits
+            // 2 pixels to the left; it is still hit where it would be.
+            // A tab with new recipes squeezes up and down about `(x + 8, y + 12)`.
+            let scale = (1.0, squeeze(view.squeeze_from).unwrap_or(1.0));
+            let pivot = (x + 8.0, y + 12.0);
+            let selected = i == self.tab;
+            let x = if selected { x - 2.0 } else { x };
+            let tab = if selected {
+                &sprites.tab_selected
+            } else {
+                &sprites.tab
+            };
+            let (tx, ty, tw, th) = squeezed((x, y, TAB_W, TAB_H), pivot, scale);
+            tab.draw(ui.draw_list, tx, ty, tw, th);
+            // `fakeItem`: the item alone, no count.
+            let icon = |ui: &mut OverlayDraw, stack: &ItemStack, dx: f32| {
+                let (ix, iy, iw, ih) = squeezed((x + dx, y + 5.0, 16.0, 16.0), pivot, scale);
+                ui.painter.icon_rect(ui.draw_list, stack, ix, iy, iw, ih);
+            };
+            match view.icons.as_slice() {
+                [only] => icon(ui, only, 9.0),
+                [a, b] => {
+                    icon(ui, a, 3.0);
+                    icon(ui, b, 14.0);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// This page's recipe buttons and their results.
+    fn draw_cells(&self, ui: &mut OverlayDraw, sprites: &RecipeBookSprites) {
+        for (i, cell) in self
+            .cells
+            .iter()
+            .skip(self.page * PER_PAGE)
+            .take(PER_PAGE)
+            .enumerate()
+        {
+            let (x, y) = self.cell_pos(i);
+            let many = cell.recipes.len() > 1;
+            let frame = match (cell.craftable, many) {
+                (true, false) => 0,
+                (true, true) => 1,
+                (false, false) => 2,
+                (false, true) => 3,
+            };
+            // A button that showed a new recipe squeezes about `(x + 8, y + 12)`.
+            let s = squeeze(self.button_squeeze[i]).unwrap_or(1.0);
+            let pivot = (x + 8.0, y + 12.0);
+            let (bx, by, bw, bh) = squeezed((x, y, BUTTON, BUTTON), pivot, (s, s));
+            sprites.slot[frame].draw(ui.draw_list, bx, by, bw, bh);
+            if let Some((_, stack)) = self.current(cell) {
+                // `RecipeButton`: the item alone, no count. Several recipes
+                // of one result show it twice, a pixel down-right behind and
+                // a pixel up-left in front.
+                let mut offset = 4.0;
+                let icon = |ui: &mut OverlayDraw, offset: f32| {
+                    let rect = (x + offset, y + offset, 16.0, 16.0);
+                    let (ix, iy, iw, ih) = squeezed(rect, pivot, (s, s));
+                    ui.painter.icon_rect(ui.draw_list, &stack, ix, iy, iw, ih);
+                };
+                if many && same_result(cell) {
+                    icon(ui, 5.0);
+                    offset = 3.0;
+                }
+                icon(ui, offset);
+            }
+        }
+    }
+
     /// The panel, tabs, buttons and the toggle, under the slots.
     pub(crate) fn draw(
         &mut self,
@@ -940,78 +1020,8 @@ impl RecipeBookPanel {
         let filter_hover = hovered((xo + 110.0, yo + 12.0, 26.0, 16.0));
         let filter = &sprites.filter[kind][usize::from(!filtering) + 2 * usize::from(filter_hover)];
         filter.draw(ui.draw_list, xo + 110.0, yo + 12.0, 26.0, 16.0);
-        let mut slot = 0;
-        for (i, view) in self.tabs.iter().enumerate() {
-            if !view.visible {
-                continue;
-            }
-            let (x, y) = self.tab_pos(slot);
-            slot += 1;
-            // `RecipeBookTabButton`: a selected tab, sprite and icons, sits
-            // 2 pixels to the left; it is still hit where it would be.
-            // A tab with new recipes squeezes up and down about `(x + 8, y + 12)`.
-            let scale = (1.0, squeeze(view.squeeze_from).unwrap_or(1.0));
-            let pivot = (x + 8.0, y + 12.0);
-            let selected = i == self.tab;
-            let x = if selected { x - 2.0 } else { x };
-            let tab = if selected {
-                &sprites.tab_selected
-            } else {
-                &sprites.tab
-            };
-            let (tx, ty, tw, th) = squeezed((x, y, TAB_W, TAB_H), pivot, scale);
-            tab.draw(ui.draw_list, tx, ty, tw, th);
-            // `fakeItem`: the item alone, no count.
-            let icon = |ui: &mut OverlayDraw, stack: &ItemStack, dx: f32| {
-                let (ix, iy, iw, ih) = squeezed((x + dx, y + 5.0, 16.0, 16.0), pivot, scale);
-                ui.painter.icon_rect(ui.draw_list, stack, ix, iy, iw, ih);
-            };
-            match view.icons.as_slice() {
-                [only] => icon(ui, only, 9.0),
-                [a, b] => {
-                    icon(ui, a, 3.0);
-                    icon(ui, b, 14.0);
-                }
-                _ => {}
-            }
-        }
-        for (i, cell) in self
-            .cells
-            .iter()
-            .skip(self.page * PER_PAGE)
-            .take(PER_PAGE)
-            .enumerate()
-        {
-            let (x, y) = self.cell_pos(i);
-            let many = cell.recipes.len() > 1;
-            let frame = match (cell.craftable, many) {
-                (true, false) => 0,
-                (true, true) => 1,
-                (false, false) => 2,
-                (false, true) => 3,
-            };
-            // A button that showed a new recipe squeezes about `(x + 8, y + 12)`.
-            let s = squeeze(self.button_squeeze[i]).unwrap_or(1.0);
-            let pivot = (x + 8.0, y + 12.0);
-            let (bx, by, bw, bh) = squeezed((x, y, BUTTON, BUTTON), pivot, (s, s));
-            sprites.slot[frame].draw(ui.draw_list, bx, by, bw, bh);
-            if let Some((_, stack)) = self.current(cell) {
-                // `RecipeButton`: the item alone, no count. Several recipes
-                // of one result show it twice, a pixel down-right behind and
-                // a pixel up-left in front.
-                let mut offset = 4.0;
-                let icon = |ui: &mut OverlayDraw, offset: f32| {
-                    let rect = (x + offset, y + offset, 16.0, 16.0);
-                    let (ix, iy, iw, ih) = squeezed(rect, pivot, (s, s));
-                    ui.painter.icon_rect(ui.draw_list, &stack, ix, iy, iw, ih);
-                };
-                if many && same_result(cell) {
-                    icon(ui, 5.0);
-                    offset = 3.0;
-                }
-                icon(ui, offset);
-            }
-        }
+        self.draw_tabs(ui, sprites);
+        self.draw_cells(ui, sprites);
         let pages = self.pages();
         if pages > 1 {
             let text = format!("{}/{pages}", self.page + 1);

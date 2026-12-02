@@ -1,11 +1,11 @@
 //! `Hud.extractHearts`.
 
 use super::Layout;
+use crate::hud::StatusFlag;
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
-use crate::hud::StatusFlag;
 
 /// `Hud.HeartType`: how the hearts look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,7 +185,8 @@ pub fn draw(
         .saturating_as::<i32>();
     let blinking = blink.blinking(ticks);
     let wave = status
-        .flags.on(StatusFlag::Regeneration)
+        .flags
+        .on(StatusFlag::Regeneration)
         .then(|| (ticks % (max + 5.0).ceil().saturating_as::<u32>()).wrapping_as::<i32>());
     for index in (0..containers + absorbing).rev() {
         let x = layout.left() + (index % 10).nearest_as::<f32>() * 8.0;

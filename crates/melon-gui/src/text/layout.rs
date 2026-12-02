@@ -71,11 +71,15 @@ fn draw_glyphs(
     for span in &text.spans {
         let style = &span.style;
         let face = style.font.as_deref();
-        let [r, g, b] = style.color.unwrap_or(paint.color);
-        let color = [r, g, b, paint.alpha];
+        let [red, green, blue] = style.color.unwrap_or(paint.color);
+        let color = [red, green, blue, paint.alpha];
         let shadow = match style.shadow_color {
-            Some([r, g, b, a]) => [r, g, b, a * paint.alpha],
+            Some([red, green, blue, alpha]) => [red, green, blue, alpha * paint.alpha],
             None => shadow_color(color),
+        };
+        let colors = Colors {
+            color,
+            shadow: (paint.shadow && shadow[3] > 0.0).then_some(shadow),
         };
         let start = pen;
         for ch in span.text.chars() {
@@ -85,7 +89,7 @@ fn draw_glyphs(
             {
                 if let Some(quads) = paint.font.object_quads(info) {
                     for quad in [Some(quads.face), quads.hat].into_iter().flatten() {
-                        if paint.shadow && shadow[3] > 0.0 {
+                        if let Some(shadow) = colors.shadow {
                             let (dx, dy) = (font::SHADOW_OFFSET, font::SHADOW_OFFSET);
                             draw_list.push_rect(
                                 quad.texture,
@@ -115,84 +119,103 @@ fn draw_glyphs(
                 } else {
                     0.0
                 };
-            if let Some(glyph) = glyph
-                && let GlyphKind::Bitmap {
-                    page,
-                    u0,
-                    v0,
-                    u1,
-                    v1,
-                    width,
-                    height,
-                    ascent,
-                } = glyph.kind
-            {
-                let texture = paint.pages[page];
-                let uv = [u0, v0, u1, v1];
-                let top = y + (BASELINE_ASCENT - ascent.nearest_as::<f32>());
-                let mut glyph_at = |dx: f32, dy: f32, color: [f32; 4]| {
-                    if style.formats.on(Format::Italic) {
-                        let up = top - y;
-                        draw_list.push_rect_sheared(
-                            texture,
-                            [pen + dx, top + dy, width, height],
-                            [1.0 - 0.25 * up, 1.0 - 0.25 * (up + height)],
-                            uv,
-                            color,
-                        );
-                    } else {
-                        draw_list.push_rect(
-                            texture,
-                            [pen + dx, top + dy, width, height],
-                            uv,
-                            color,
-                        );
-                    }
-                };
-                let bold = if style.formats.on(Format::Bold) { 2 } else { 1 };
-                if paint.shadow && shadow[3] > 0.0 {
-                    for i in 0..bold {
-                        glyph_at(
-                            glyph.shadow + i.nearest_as::<f32>() * glyph.bold,
-                            glyph.shadow,
-                            shadow,
-                        );
-                    }
-                }
-                for i in 0..bold {
-                    glyph_at(i.nearest_as::<f32>() * glyph.bold, 0.0, color);
-                }
+            if let Some(glyph) = glyph {
+                draw_bitmap(draw_list, (paint, style), &glyph, (pen, y), colors);
             }
             pen += advance;
         }
-        let mut line = |line_y: f32, color: [f32; 4]| {
-            draw_list.push_fill(
-                paint.white,
-                start - 1.0,
-                line_y,
-                pen - start + 1.0,
-                1.0,
-                color,
-            );
-        };
-        for (is_shadow, color) in [(true, shadow), (false, color)] {
-            if is_shadow && (!paint.shadow || shadow[3] <= 0.0) {
-                continue;
-            }
-            let offset = if is_shadow {
-                crate::text::font::SHADOW_OFFSET
-            } else {
-                0.0
-            };
-            if style.formats.on(Format::Strikethrough) {
-                line(y + 3.5 + offset, color);
-            }
-            if style.formats.on(Format::Underlined) {
-                line(y + 8.0 + offset, color);
-            }
-        }
+        draw_lines(draw_list, (paint, style), (start, pen), y, colors);
     }
     pen - x
+}
+
+/// A run's colour, and its shadow's when it has one.
+#[derive(Clone, Copy)]
+struct Colors {
+    color: [f32; 4],
+    shadow: Option<[f32; 4]>,
+}
+
+/// A bitmap `glyph` at `(pen, y)` in `style`: shadowed, bold and italic as it says.
+fn draw_bitmap(
+    draw_list: &mut DrawList,
+    (paint, style): (&TextPaint, &TextStyle),
+    glyph: &font::Glyph,
+    (pen, y): (f32, f32),
+    colors: Colors,
+) {
+    let GlyphKind::Bitmap {
+        page,
+        u0,
+        v0,
+        u1,
+        v1,
+        width,
+        height,
+        ascent,
+    } = glyph.kind
+    else {
+        return;
+    };
+    let texture = paint.pages[page];
+    let uv = [u0, v0, u1, v1];
+    let top = y + (BASELINE_ASCENT - ascent.nearest_as::<f32>());
+    let mut glyph_at = |dx: f32, dy: f32, color: [f32; 4]| {
+        if style.formats.on(Format::Italic) {
+            let up = top - y;
+            draw_list.push_rect_sheared(
+                texture,
+                [pen + dx, top + dy, width, height],
+                [1.0 - 0.25 * up, 1.0 - 0.25 * (up + height)],
+                uv,
+                color,
+            );
+        } else {
+            draw_list.push_rect(texture, [pen + dx, top + dy, width, height], uv, color);
+        }
+    };
+    let bold = if style.formats.on(Format::Bold) { 2 } else { 1 };
+    if let Some(shadow) = colors.shadow {
+        for i in 0..bold {
+            glyph_at(
+                glyph.shadow + i.nearest_as::<f32>() * glyph.bold,
+                glyph.shadow,
+                shadow,
+            );
+        }
+    }
+    for i in 0..bold {
+        glyph_at(i.nearest_as::<f32>() * glyph.bold, 0.0, colors.color);
+    }
+}
+
+/// The strikethrough and underline of a run from `start` to `pen`.
+fn draw_lines(
+    draw_list: &mut DrawList,
+    (paint, style): (&TextPaint, &TextStyle),
+    (start, pen): (f32, f32),
+    y: f32,
+    colors: Colors,
+) {
+    let mut line = |line_y: f32, color: [f32; 4]| {
+        draw_list.push_fill(
+            paint.white,
+            start - 1.0,
+            line_y,
+            pen - start + 1.0,
+            1.0,
+            color,
+        );
+    };
+    let shadow = colors.shadow.map(|shadow| (shadow, font::SHADOW_OFFSET));
+    for (color, offset) in [shadow, Some((colors.color, 0.0))].into_iter().flatten() {
+        if style.formats.on(Format::Strikethrough) {
+            line(y + 3.5 + offset, color);
+        }
+        if style.formats.on(Format::Underlined) {
+            line(y + 8.0 + offset, color);
+        }
+    }
 }
 
 /// `StringSplitter.splitLines`.

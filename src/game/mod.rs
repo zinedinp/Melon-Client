@@ -66,6 +66,8 @@ use glam::DVec3;
 use camera::CameraMode;
 use keys::Keys;
 use level_meshes::{BlockEntityMeshes, LevelMeshes};
+use melon_core::bits::Bits;
+use melon_gui::hud::StatusFlag;
 use melon_gui::hud::debug::{DebugOverlay, RenderStats};
 use melon_gui::hud::{Hud, PlayerStatus};
 use melon_gui::overlay::chat::Chat;
@@ -339,7 +341,7 @@ impl InWorld {
         player.set_game_mode(game_mode.current);
         let status = PlayerStatus {
             game_mode: game_mode.current,
-            hardcore: info.hardcore,
+            flags: Bits::NONE.with(StatusFlag::Hardcore, info.hardcore),
             ..Default::default()
         };
         let chat = Chat::new(chat_types, info.uuid, Some(game_dir.to_path_buf()));
@@ -563,7 +565,7 @@ impl InWorld {
 
     /// Whether the world is hardcore: dying ends it.
     pub fn hardcore(&self) -> bool {
-        self.status.hardcore
+        self.status.flags.on(StatusFlag::Hardcore)
     }
 
     /// The death screen's Respawn (`ServerboundClientCommandPacket`).

@@ -1,11 +1,11 @@
 //! `Hud.extractFood`.
 
 use super::{Layout, fill};
+use crate::hud::StatusFlag;
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
-use crate::hud::StatusFlag;
 
 /// Empty, half and full, plain and with hunger.
 pub struct Sprites {

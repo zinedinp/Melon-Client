@@ -190,6 +190,7 @@ impl Renderer {
         let recorded = match rec.finish() {
             Ok(recorded) => recorded,
             Err(e) => {
+                #[cfg(feature = "hdr")]
                 self.drop_capture(readback);
                 return Err(e.into());
             }
@@ -203,6 +204,7 @@ impl Renderer {
         let submitted =
             gpu_frame.submit(&self.layer.queue, [recorded], &waits_on, &[acquired.signal]);
         if let Err(e) = submitted {
+            #[cfg(feature = "hdr")]
             self.drop_capture(readback);
             return Err(e.into());
         }

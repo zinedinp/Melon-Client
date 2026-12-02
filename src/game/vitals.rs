@@ -1,6 +1,7 @@
 //! What the status bars show of the local player beyond health and food.
 
 use super::InWorld;
+use melon_gui::hud::StatusFlag;
 use melon_gui::hud::bars::air::MAX_AIR;
 use melon_gui::hud::bars::hearts::HeartKind;
 use melon_net::play::game::DataValue;
@@ -116,14 +117,21 @@ impl InWorld {
     /// Once a tick.
     pub(super) fn tick_vitals(&mut self) {
         let effects = &self.status_effects;
-        self.status.hunger = effects.get(HUNGER_ID).is_some();
-        self.status.regeneration = effects.get(REGENERATION_ID).is_some();
+        self.status
+            .flags
+            .set(StatusFlag::Hunger, effects.get(HUNGER_ID).is_some());
+        self.status.flags.set(
+            StatusFlag::Regeneration,
+            effects.get(REGENERATION_ID).is_some(),
+        );
         self.status.heart_kind = HeartKind::of(
             effects.get(WITHER_ID).is_some(),
             effects.get(POISON_ID).is_some(),
             self.body.frozen_ticks >= FROZEN_TICKS,
         );
-        self.status.under_water = self.player.eye_in_water();
+        self.status
+            .flags
+            .set(StatusFlag::UnderWater, self.player.eye_in_water());
         self.status.mount = self.entities.own_mount_health();
     }
 }

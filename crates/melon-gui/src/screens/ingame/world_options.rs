@@ -9,10 +9,10 @@ use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, HeaderFooter};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Label, Rect, Ui, Widget};
+use melon_core::bits::Bits;
 use melon_net::singleplayer::server::{BEDROCK_PORT, Publish};
 use melon_world::game_mode::GameMode;
 use miraculix::cast::Cast;
-use melon_core::bits::Bits;
 
 /// `Button.builder`'s and `CycleButton`'s default width, and the grids' gap.
 const W: f32 = 150.0;
@@ -53,7 +53,7 @@ pub struct WorldOptionsState {
     /// The host's own; `None` without its player on the server.
     pub personal_game_mode: Option<GameMode>,
     /// The [`WorldFlag`]s that are on.
-    pub flags: melon_core::bits::Bits<WorldFlag>,
+    pub flags: Bits<WorldFlag>,
     /// The player's permission level (`COMMANDS_OWNER` is 4).
     pub permission_level: u8,
     pub difficulty: u8,
@@ -116,7 +116,7 @@ pub struct WorldOptionsScreen {
     initial: WorldOptionsState,
     difficulty: u8,
     /// The [`ScreenFlag`]s that are on.
-    flags: melon_core::bits::Bits<ScreenFlag>,
+    flags: Bits<ScreenFlag>,
     default_game_mode: GameMode,
     personal_game_mode: Option<GameMode>,
     /// The port a publish uses: the field's, or a free one while it is blank.
@@ -236,17 +236,27 @@ impl WorldOptionsScreen {
             flags: Bits::NONE
                 .with(
                     ScreenFlag::Locked,
-                    state.flags.on(WorldFlag::DifficultyLocked) || state.flags.on(WorldFlag::Hardcore),
+                    state.flags.on(WorldFlag::DifficultyLocked)
+                        || state.flags.on(WorldFlag::Hardcore),
                 )
-                .with(ScreenFlag::AllowCommands, state.flags.on(WorldFlag::AllowCommands))
+                .with(
+                    ScreenFlag::AllowCommands,
+                    state.flags.on(WorldFlag::AllowCommands),
+                )
                 .with(ScreenFlag::Lan, state.published.is_some())
-                .with(ScreenFlag::OnlineMode, state.published.is_none_or(|p| p.online_mode))
+                .with(
+                    ScreenFlag::OnlineMode,
+                    state.published.is_none_or(|p| p.online_mode),
+                )
                 .with(ScreenFlag::Bedrock, initial_bedrock.is_some())
                 .with(
                     ScreenFlag::GuestCommandAccess,
                     state.flags.on(WorldFlag::GuestCommandAccess),
                 )
-                .with(ScreenFlag::ForceGameMode, state.flags.on(WorldFlag::ForceGameMode)),
+                .with(
+                    ScreenFlag::ForceGameMode,
+                    state.flags.on(WorldFlag::ForceGameMode),
+                ),
             default_game_mode: state.default_game_mode,
             personal_game_mode: state.personal_game_mode,
             port: initial_port.unwrap_or_else(available_port),
@@ -302,7 +312,8 @@ impl WorldOptionsScreen {
     /// The difficulty buttons' `updateDifficultyButtonsState`: the host may
     /// change it unless the level's is locked or hardcore.
     fn difficulty_usable(&self) -> bool {
-        !self.initial.flags.on(WorldFlag::DifficultyLocked) && !self.initial.flags.on(WorldFlag::Hardcore)
+        !self.initial.flags.on(WorldFlag::DifficultyLocked)
+            && !self.initial.flags.on(WorldFlag::Hardcore)
     }
 
     /// `updateGuestCommandAccessButton`: guests get commands only with the
@@ -329,9 +340,12 @@ impl WorldOptionsScreen {
 
     /// Which widgets are live, and whether Apply Changes is.
     fn update(&mut self) {
-        let guests_free = self.flags.on(ScreenFlag::Lan) && !self.flags.on(ScreenFlag::GuestCommandAccess) && !self.initial.flags.on(WorldFlag::Hardcore);
+        let guests_free = self.flags.on(ScreenFlag::Lan)
+            && !self.flags.on(ScreenFlag::GuestCommandAccess)
+            && !self.initial.flags.on(WorldFlag::Hardcore);
         let commands = self.commands_usable();
-        let can_allow = !self.initial.flags.on(WorldFlag::Hardcore) || self.initial.permission_level >= 4;
+        let can_allow =
+            !self.initial.flags.on(WorldFlag::Hardcore) || self.initial.permission_level >= 4;
         let difficulty = self.difficulty_usable();
         let bedrock = self.bedrock_wanted();
         let apply = self.has_changes()
@@ -359,12 +373,18 @@ impl WorldOptionsScreen {
         w.set_enabled(Id::AllowCommands, can_allow);
         w.set_enabled(Id::Difficulty, difficulty);
         w.set_enabled(Id::Lock, difficulty && !self.flags.on(ScreenFlag::Locked));
-        w.set_enabled(Id::GuestCommands, self.flags.on(ScreenFlag::Lan) && self.flags.on(ScreenFlag::AllowCommands));
+        w.set_enabled(
+            Id::GuestCommands,
+            self.flags.on(ScreenFlag::Lan) && self.flags.on(ScreenFlag::AllowCommands),
+        );
         w.set_enabled(Id::ForceGameMode, guests_free);
         w.set_enabled(Id::OnlineMode, self.flags.on(ScreenFlag::Lan));
         w.set_enabled(Id::Bedrock, self.flags.on(ScreenFlag::Lan));
         w.set_enabled(Id::Apply, apply);
-        for (id, live) in [(Id::Port, self.flags.on(ScreenFlag::Lan)), (Id::BedrockPort, bedrock)] {
+        for (id, live) in [
+            (Id::Port, self.flags.on(ScreenFlag::Lan)),
+            (Id::BedrockPort, bedrock),
+        ] {
             if !live {
                 w.field_mut(id).set_value("");
                 if w.focused() == Some(id) {
@@ -385,7 +405,10 @@ impl WorldOptionsScreen {
         self.flags.on(ScreenFlag::Lan).then_some(Publish {
             port: self.port,
             online_mode: self.flags.on(ScreenFlag::OnlineMode),
-            bedrock: self.flags.on(ScreenFlag::Bedrock).then_some(self.bedrock_port),
+            bedrock: self
+                .flags
+                .on(ScreenFlag::Bedrock)
+                .then_some(self.bedrock_port),
         })
     }
 
@@ -397,15 +420,75 @@ impl WorldOptionsScreen {
         let s = &self.initial;
         WorldOptionsChange {
             difficulty: differs(self.difficulty, s.difficulty),
-            lock_difficulty: self.flags.on(ScreenFlag::Locked) && !(s.flags.on(WorldFlag::DifficultyLocked) || s.flags.on(WorldFlag::Hardcore)),
-            allow_commands: differs(self.flags.on(ScreenFlag::AllowCommands), s.flags.on(WorldFlag::AllowCommands)),
-            force_game_mode: differs(self.flags.on(ScreenFlag::ForceGameMode), s.flags.on(WorldFlag::ForceGameMode)),
+            lock_difficulty: self.flags.on(ScreenFlag::Locked)
+                && !(s.flags.on(WorldFlag::DifficultyLocked) || s.flags.on(WorldFlag::Hardcore)),
+            allow_commands: differs(
+                self.flags.on(ScreenFlag::AllowCommands),
+                s.flags.on(WorldFlag::AllowCommands),
+            ),
+            force_game_mode: differs(
+                self.flags.on(ScreenFlag::ForceGameMode),
+                s.flags.on(WorldFlag::ForceGameMode),
+            ),
             default_game_mode: differs(self.default_game_mode, s.default_game_mode),
             personal_game_mode: self
                 .personal_game_mode
                 .filter(|&mode| Some(mode) != s.personal_game_mode),
-            guest_command_access: differs(self.flags.on(ScreenFlag::GuestCommandAccess), s.flags.on(WorldFlag::GuestCommandAccess)),
+            guest_command_access: differs(
+                self.flags.on(ScreenFlag::GuestCommandAccess),
+                s.flags.on(WorldFlag::GuestCommandAccess),
+            ),
             publish: (self.wanted_publish() != s.published).then(|| self.wanted_publish()),
+        }
+    }
+
+    /// The difficulty lock's question, over everything.
+    fn draw_confirm(&self, ui: &mut Ui) {
+        let middle = (ui.height / 2.0).floor();
+        let question_title = ui.tr("difficulty.lock.title");
+        ui.title(question_title, middle - 30.0);
+        let difficulty = ui
+            .lang
+            .get(DIFFICULTIES[usize::from(self.difficulty.min(3))]);
+        let question = ui.lang.format("difficulty.lock.question", &[difficulty]);
+        for (i, line) in ui.font().wrap(&question, 300.0).iter().enumerate() {
+            ui.title_colored(line, middle - 14.0 + i.nearest_as::<f32>() * 10.0, [1.0; 4]);
+        }
+        self.widgets.button(Id::Yes).draw(ui);
+        self.widgets.button(Id::No).draw(ui);
+    }
+
+    /// The hovered widget's tooltip, inactive ones too.
+    fn draw_tooltip(&self, ui: &mut Ui, frame: HeaderFooter) {
+        let hovered = [
+            Id::DefaultGameMode,
+            Id::PersonalGameMode,
+            Id::AllowCommands,
+            Id::Difficulty,
+            Id::GameRules,
+            Id::Restrictions,
+            Id::Lan,
+            Id::Port,
+            Id::GuestCommands,
+            Id::ForceGameMode,
+            Id::OnlineMode,
+            Id::Bedrock,
+            Id::BedrockPort,
+        ]
+        .into_iter()
+        .filter(|&id| id != Id::PersonalGameMode || self.personal_game_mode.is_some())
+        .find(|&id| {
+            let rect = self.widgets.widget(id).rect();
+            rect.contains(self.mouse.0, self.mouse.1)
+                && self.mouse.1 >= frame.top()
+                && self.mouse.1 < frame.bottom(ui.height)
+        });
+        if let Some(id) = hovered
+            && let Some(key) = self.tooltip(id)
+        {
+            let text = ui.lang.get(key);
+            let rect = self.widgets.widget(id).rect();
+            ui.widget_tooltip(text, self.mouse, rect);
         }
     }
 
@@ -466,7 +549,10 @@ impl WorldOptionsScreen {
                 self.reset_bedrock_port();
             }
             Id::Apply => {
-                if self.flags.on(ScreenFlag::Locked) != (self.initial.flags.on(WorldFlag::DifficultyLocked) || self.initial.flags.on(WorldFlag::Hardcore)) {
+                if self.flags.on(ScreenFlag::Locked)
+                    != (self.initial.flags.on(WorldFlag::DifficultyLocked)
+                        || self.initial.flags.on(WorldFlag::Hardcore))
+                {
                     self.set_confirming(true);
                     return ScreenAction::None;
                 }
@@ -551,7 +637,11 @@ impl WorldOptionsScreen {
                 "options.worldOptions.personal_game_mode",
                 self.personal_game_mode?,
             ),
-            Id::AllowCommands => Self::on_off(ui, "selectWorld.allowCommands", self.flags.on(ScreenFlag::AllowCommands)),
+            Id::AllowCommands => Self::on_off(
+                ui,
+                "selectWorld.allowCommands",
+                self.flags.on(ScreenFlag::AllowCommands),
+            ),
             Id::Difficulty => {
                 let value = ui
                     .lang
@@ -561,7 +651,11 @@ impl WorldOptionsScreen {
                     &[ui.tr("options.difficulty"), value],
                 )
             }
-            Id::Lan => Self::on_off(ui, "menu.multiplayerOptions.lan", self.flags.on(ScreenFlag::Lan)),
+            Id::Lan => Self::on_off(
+                ui,
+                "menu.multiplayerOptions.lan",
+                self.flags.on(ScreenFlag::Lan),
+            ),
             Id::GuestCommands => Self::on_off(
                 ui,
                 "options.worldOptions.guest.command_access",
@@ -572,8 +666,16 @@ impl WorldOptionsScreen {
                 "options.worldOptions.guest.force_game_mode",
                 self.flags.on(ScreenFlag::ForceGameMode),
             ),
-            Id::OnlineMode => Self::on_off(ui, "melon.worldOptions.onlineMode", self.flags.on(ScreenFlag::OnlineMode)),
-            Id::Bedrock => Self::on_off(ui, "melon.worldOptions.bedrock", self.flags.on(ScreenFlag::Bedrock)),
+            Id::OnlineMode => Self::on_off(
+                ui,
+                "melon.worldOptions.onlineMode",
+                self.flags.on(ScreenFlag::OnlineMode),
+            ),
+            Id::Bedrock => Self::on_off(
+                ui,
+                "melon.worldOptions.bedrock",
+                self.flags.on(ScreenFlag::Bedrock),
+            ),
             Id::Lock => String::new(),
             _ => return None,
         })
@@ -606,7 +708,9 @@ impl WorldOptionsScreen {
             }
             Id::GameRules | Id::Restrictions => "melon.worldOptions.unavailable.tooltip",
             // `MultiplayerScope.getTooltip`.
-            Id::Lan if self.flags.on(ScreenFlag::Lan) => "menu.multiplayerOptions.network.lan.tooltip",
+            Id::Lan if self.flags.on(ScreenFlag::Lan) => {
+                "menu.multiplayerOptions.network.lan.tooltip"
+            }
             Id::Lan => "menu.multiplayerOptions.network.off.tooltip",
             Id::Port => self.port_error.unwrap_or("lanServer.port"),
             Id::GuestCommands if !self.flags.on(ScreenFlag::Lan) => {
@@ -781,18 +885,7 @@ impl Screen for WorldOptionsScreen {
         let title = ui.tr("options.worldOptions.title");
         ui.title(title, frame.title_y());
         if self.flags.on(ScreenFlag::Confirming) {
-            let middle = (ui.height / 2.0).floor();
-            let question_title = ui.tr("difficulty.lock.title");
-            ui.title(question_title, middle - 30.0);
-            let difficulty = ui
-                .lang
-                .get(DIFFICULTIES[usize::from(self.difficulty.min(3))]);
-            let question = ui.lang.format("difficulty.lock.question", &[difficulty]);
-            for (i, line) in ui.font().wrap(&question, 300.0).iter().enumerate() {
-                ui.title_colored(line, middle - 14.0 + i.nearest_as::<f32>() * 10.0, [1.0; 4]);
-            }
-            self.widgets.button(Id::Yes).draw(ui);
-            self.widgets.button(Id::No).draw(ui);
+            self.draw_confirm(ui);
             return;
         }
         ui.clip(Rect::new(
@@ -855,37 +948,7 @@ impl Screen for WorldOptionsScreen {
         ui.unclip();
         self.widgets.button(Id::Apply).draw(ui);
         self.widgets.button(Id::Cancel).draw(ui);
-        // The hovered widget's tooltip, inactive ones too.
-        let hovered = [
-            Id::DefaultGameMode,
-            Id::PersonalGameMode,
-            Id::AllowCommands,
-            Id::Difficulty,
-            Id::GameRules,
-            Id::Restrictions,
-            Id::Lan,
-            Id::Port,
-            Id::GuestCommands,
-            Id::ForceGameMode,
-            Id::OnlineMode,
-            Id::Bedrock,
-            Id::BedrockPort,
-        ]
-        .into_iter()
-        .filter(|&id| id != Id::PersonalGameMode || self.personal_game_mode.is_some())
-        .find(|&id| {
-            let rect = self.widgets.widget(id).rect();
-            rect.contains(self.mouse.0, self.mouse.1)
-                && self.mouse.1 >= frame.top()
-                && self.mouse.1 < frame.bottom(ui.height)
-        });
-        if let Some(id) = hovered
-            && let Some(key) = self.tooltip(id)
-        {
-            let text = ui.lang.get(key);
-            let rect = self.widgets.widget(id).rect();
-            ui.widget_tooltip(text, self.mouse, rect);
-        }
+        self.draw_tooltip(ui, frame);
     }
 }
 
@@ -898,13 +961,9 @@ mod tests {
             default_game_mode: GameMode::Survival,
             personal_game_mode: Some(GameMode::Survival),
             flags: Bits::of(&[WorldFlag::AllowCommands, WorldFlag::ForceGameMode]),
-            
             permission_level: 4,
             difficulty: 2,
-            
             published: None,
-            
-            
         }
     }
 

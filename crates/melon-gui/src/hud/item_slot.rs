@@ -105,9 +105,16 @@ impl<'a> ItemPainter<'a> {
                 let width = (13.0 - damage.nearest_as::<f32>() * 13.0 / max.nearest_as::<f32>())
                     .round()
                     .max(0.0);
-                let [r, g, b] = hsv_to_rgb(fraction / 3.0);
+                let [red, green, blue] = hsv_to_rgb(fraction / 3.0);
                 draw_list.push_fill(self.white, x + 2.0, y + 13.0, 13.0, 2.0, argb(0xFF00_0000));
-                draw_list.push_fill(self.white, x + 2.0, y + 13.0, width, 1.0, [r, g, b, 1.0]);
+                draw_list.push_fill(
+                    self.white,
+                    x + 2.0,
+                    y + 13.0,
+                    width,
+                    1.0,
+                    [red, green, blue, 1.0],
+                );
             }
         }
 
@@ -298,6 +305,47 @@ pub fn advanced_tooltips() -> bool {
     ADVANCED_TOOLTIPS.load(Ordering::Relaxed)
 }
 
+/// `PotionContents.addToTooltip`: each effect, its level and duration.
+fn potion_lines(lang: &Lang, stack: &ItemStack, lines: &mut Vec<StyledText>) {
+    let Some(contents) = stack.get_data_component::<PotionContentsImpl>() else {
+        return;
+    };
+    let potion = contents
+        .potion_id
+        .and_then(|id| u8::try_from(id).ok())
+        .and_then(pumpkin_data::potion::Potion::from_id);
+    let effects = potion.map_or(&[][..], |p| p.effects);
+    if effects.is_empty() {
+        lines.push(StyledText::colored(lang.get("effect.none"), colors::GRAY));
+    }
+    let scale = match stack.item.registry_key {
+        "lingering_potion" => 0.25,
+        "tipped_arrow" => 0.125,
+        _ => 1.0,
+    };
+    for effect in effects {
+        let mut text = lang
+            .get_dynamic(effect.effect_type.translation_key)
+            .to_owned();
+        if effect.amplifier > 0 {
+            let potency_key = format!("potion.potency.{}", effect.amplifier);
+            let potency = lang.get_dynamic(&potency_key);
+            text = lang.format("potion.withAmplifier", &[&text, potency]);
+        }
+        let ticks = (effect.duration.nearest_as::<f32>() * scale).saturating_as::<i32>();
+        if ticks > 20 {
+            let seconds = ticks / 20;
+            let duration = format!("{}:{:02}", seconds / 60, seconds % 60);
+            text = lang.format("potion.withDuration", &[&text, &duration]);
+        }
+        let color = match effect.effect_type.category {
+            MobEffectCategory::Harmful => colors::RED,
+            _ => colors::BLUE,
+        };
+        lines.push(StyledText::colored(&text, color));
+    }
+}
+
 /// `ItemStack.getTooltipLines`; advanced (F3+H) adds the durability and the item id.
 pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
     let mut lines = vec![styled_hover_name(lang, stack)];
@@ -316,42 +364,7 @@ pub fn tooltip_lines(lang: &Lang, stack: &ItemStack) -> Vec<StyledText> {
             if curse { colors::RED } else { colors::GRAY },
         ));
     }
-    if let Some(contents) = stack.get_data_component::<PotionContentsImpl>() {
-        let potion = contents
-            .potion_id
-            .and_then(|id| u8::try_from(id).ok())
-            .and_then(pumpkin_data::potion::Potion::from_id);
-        let effects = potion.map_or(&[][..], |p| p.effects);
-        if effects.is_empty() {
-            lines.push(StyledText::colored(lang.get("effect.none"), colors::GRAY));
-        }
-        let scale = match stack.item.registry_key {
-            "lingering_potion" => 0.25,
-            "tipped_arrow" => 0.125,
-            _ => 1.0,
-        };
-        for effect in effects {
-            let mut text = lang
-                .get_dynamic(effect.effect_type.translation_key)
-                .to_owned();
-            if effect.amplifier > 0 {
-                let potency_key = format!("potion.potency.{}", effect.amplifier);
-                let potency = lang.get_dynamic(&potency_key);
-                text = lang.format("potion.withAmplifier", &[&text, potency]);
-            }
-            let ticks = (effect.duration.nearest_as::<f32>() * scale).saturating_as::<i32>();
-            if ticks > 20 {
-                let seconds = ticks / 20;
-                let duration = format!("{}:{:02}", seconds / 60, seconds % 60);
-                text = lang.format("potion.withDuration", &[&text, &duration]);
-            }
-            let color = match effect.effect_type.category {
-                MobEffectCategory::Harmful => colors::RED,
-                _ => colors::BLUE,
-            };
-            lines.push(StyledText::colored(&text, color));
-        }
-    }
+    potion_lines(lang, stack, &mut lines);
     if let Some(instrument) = stack.get_data_component::<InstrumentImpl>() {
         let id = instrument.instrument.trim_start_matches("minecraft:");
         lines.push(StyledText::colored(

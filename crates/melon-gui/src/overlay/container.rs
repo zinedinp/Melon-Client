@@ -199,74 +199,35 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
             .player_inventory(8.0, 84.0)
             .inventory_label(),
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
-            standard(166.0)
-                .centered_title()
-                .slot(56.0, 17.0)
-                .slot(56.0, 53.0)
-                .slot(116.0, 35.0)
-                .player_inventory(8.0, 84.0)
-                .inventory_label()
+            usual(&[(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)]).centered_title()
         }
-        ContainerKind::Anvil => standard(166.0)
-            .title_at(60.0, 6.0)
-            .slot(27.0, 47.0)
-            .slot(76.0, 47.0)
-            .slot(134.0, 47.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Grindstone => standard(166.0)
-            .slot(49.0, 19.0)
-            .slot(49.0, 40.0)
-            .slot(129.0, 34.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Smithing => standard(166.0)
-            .title_at(44.0, 15.0)
-            .slot(8.0, 48.0)
-            .slot(26.0, 48.0)
-            .slot(44.0, 48.0)
-            .slot(98.0, 48.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Cartography => standard(166.0)
-            .title_at(8.0, 4.0)
-            .slot(15.0, 15.0)
-            .slot(15.0, 52.0)
-            .slot(145.0, 39.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Loom => standard(166.0)
-            .title_at(8.0, 4.0)
-            .slot(13.0, 26.0)
-            .slot(33.0, 26.0)
-            .slot(23.0, 45.0)
-            .slot(143.0, 57.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Stonecutter => standard(166.0)
-            .title_at(8.0, 5.0)
-            .slot(20.0, 33.0)
-            .slot(143.0, 33.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Brewing => standard(166.0)
-            .centered_title()
-            .slot(56.0, 51.0)
-            .slot(79.0, 58.0)
-            .slot(102.0, 51.0)
-            .slot(79.0, 17.0)
-            .slot(17.0, 17.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
+        ContainerKind::Anvil => {
+            usual(&[(27.0, 47.0), (76.0, 47.0), (134.0, 47.0)]).title_at(60.0, 6.0)
+        }
+        ContainerKind::Grindstone => usual(&[(49.0, 19.0), (49.0, 40.0), (129.0, 34.0)]),
+        ContainerKind::Smithing => {
+            usual(&[(8.0, 48.0), (26.0, 48.0), (44.0, 48.0), (98.0, 48.0)]).title_at(44.0, 15.0)
+        }
+        ContainerKind::Cartography => {
+            usual(&[(15.0, 15.0), (15.0, 52.0), (145.0, 39.0)]).title_at(8.0, 4.0)
+        }
+        ContainerKind::Loom => {
+            usual(&[(13.0, 26.0), (33.0, 26.0), (23.0, 45.0), (143.0, 57.0)]).title_at(8.0, 4.0)
+        }
+        ContainerKind::Stonecutter => usual(&[(20.0, 33.0), (143.0, 33.0)]).title_at(8.0, 5.0),
+        ContainerKind::Brewing => usual(&[
+            (56.0, 51.0),
+            (79.0, 58.0),
+            (102.0, 51.0),
+            (79.0, 17.0),
+            (17.0, 17.0),
+        ])
+        .centered_title(),
         ContainerKind::Beacon => MenuLayout::new(230.0, 219.0)
             .without_title()
             .slot(136.0, 110.0)
             .player_inventory(36.0, 137.0),
-        ContainerKind::Enchantment => standard(166.0)
-            .slot(15.0, 47.0)
-            .slot(35.0, 47.0)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
+        ContainerKind::Enchantment => usual(&[(15.0, 47.0), (35.0, 47.0)]),
         ContainerKind::Merchant => MenuLayout::new(276.0, 166.0)
             .on_sheet(512.0, 256.0)
             .without_title()
@@ -284,6 +245,15 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
             .inventory_label(),
         ContainerKind::Unsupported => MenuLayout::new(IMAGE_WIDTH, 80.0).strips(Vec::new()),
     }
+}
+
+/// The usual 166 tall panel with `slots`, the player's inventory under them.
+fn usual(slots: &[(f32, f32)]) -> MenuLayout {
+    slots
+        .iter()
+        .fold(standard(166.0), |layout, &(x, y)| layout.slot(x, y))
+        .player_inventory(8.0, 84.0)
+        .inventory_label()
 }
 
 /// The usual 176 wide panel `height` tall, cut whole from its sheet.

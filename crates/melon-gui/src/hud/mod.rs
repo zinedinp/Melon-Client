@@ -19,6 +19,7 @@ use crate::sprite::GuiSprite;
 use crate::text::{self, StyledText, TextPaint, colors};
 use melon_assets::assets::Assets;
 use melon_base::gfx::quad::{BlendMode, DrawList};
+use melon_core::bits::Bits;
 use melon_core::math::argb;
 use melon_render::Renderer;
 use melon_settings::options::AttackIndicator;
@@ -27,7 +28,6 @@ use melon_world::game_mode::GameMode;
 use melon_world::inventory::{Inventory, OFFHAND_SLOT};
 pub use melon_world::java_random::JavaRandom;
 use miraculix::cast::Cast;
-use melon_core::bits::Bits;
 
 /// `Hud.setOverlayMessage`: 3 seconds.
 const OVERLAY_TICKS: u32 = 60;
@@ -127,7 +127,7 @@ pub struct PlayerStatus {
     pub experience_level: i32,
     pub game_mode: GameMode,
     /// The [`StatusFlag`]s that are on.
-    pub flags: melon_core::bits::Bits<StatusFlag>,
+    pub flags: Bits<StatusFlag>,
     /// The jump bar's fill (0 to 1) while riding a mount that jumps.
     pub jump_bar: Option<f32>,
     /// `Attributes.MAX_HEALTH` and `ARMOR`, as the server set them, and the absorption.
@@ -156,9 +156,6 @@ impl Default for PlayerStatus {
             armor: 0,
             absorption: 0.0,
             air: bars::air::MAX_AIR,
-            
-            
-            
             heart_kind: bars::hearts::HeartKind::Normal,
             mount: None,
         }

@@ -38,5 +38,9 @@ melon-core = { path = "../melon-core", features = ["test-support"] }
 melon-world = { path = "../melon-world", features = ["test-support"] }
 pumpkin-data.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

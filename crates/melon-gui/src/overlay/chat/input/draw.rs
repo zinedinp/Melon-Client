@@ -103,82 +103,9 @@ impl ChatInput {
             (Self::text_x(), text_y),
         );
 
-        if self.suggestions.is_none() && !self.usage.is_empty() {
-            let usage_width = self
-                .usage
-                .iter()
-                .map(|line| text::width(font, line))
-                .fold(0.0, f32::max);
-            let before = self.input.slice(0, self.usage_start);
-            let x = (Self::text_x() + font.text_width(&before))
-                .min(Self::text_x() + (width - 4.0) - usage_width)
-                .max(0.0);
-            for (i, line) in self.usage.iter().enumerate() {
-                let y = height - USAGE_OFFSET - 12.0 * i.nearest_as::<f32>();
-                draw_list.push_fill(
-                    painter.white,
-                    x - 1.0,
-                    y,
-                    usage_width + 2.0,
-                    12.0,
-                    argb(0xD000_0000),
-                );
-                text::draw(draw_list, &painter.paint(colors::WHITE), line, x, y + 2.0);
-            }
-        }
-
-        if let Some((x, top, list_width, shown)) = self.suggestion_box(font, size)
-            && let Some(list) = &self.suggestions
-        {
-            let more_above = list.offset > 0;
-            let more_below = list.matches.len() > list.offset + shown;
-            if more_above || more_below {
-                draw_list.push_fill(
-                    painter.white,
-                    x,
-                    top - 1.0,
-                    list_width,
-                    1.0,
-                    argb(0xD000_0000),
-                );
-                draw_list.push_fill(
-                    painter.white,
-                    x,
-                    top + shown.nearest_as::<f32>() * 12.0,
-                    list_width,
-                    1.0,
-                    argb(0xD000_0000),
-                );
-            }
-            let mut hovered_tooltip = None;
-            for row in 0..shown {
-                let index = list.offset + row;
-                let y = top + row.nearest_as::<f32>() * 12.0;
-                draw_list.push_fill(painter.white, x, y, list_width, 12.0, argb(0xD000_0000));
-                let selected = index == list.selected;
-                let color = if selected {
-                    SUGGESTION_SELECTED
-                } else {
-                    SUGGESTION_COLOR
-                };
-                let (text, tooltip) = &list.matches[index];
-                font.push_text(
-                    draw_list,
-                    painter.font_textures,
-                    text,
-                    x + 1.0,
-                    y + 2.0,
-                    [color[0], color[1], color[2], 1.0],
-                );
-                let (mx, my) = self.mouse;
-                if mx >= x && mx < x + list_width && my >= y && my < y + 12.0 {
-                    hovered_tooltip.clone_from(tooltip);
-                }
-            }
-            if let Some(tooltip) = hovered_tooltip {
-                painter.tooltip_lines(draw_list, &[tooltip], self.mouse, size);
-                return;
-            }
+        self.draw_usage(draw_list, painter, size);
+        if self.draw_suggestions(draw_list, painter, size) {
+            return;
         }
 
         let (mx, my) = self.mouse;
@@ -201,5 +128,100 @@ impl ChatInput {
             };
             painter.tooltip_lines(draw_list, &lines, self.mouse, size);
         }
+    }
+
+    /// The usage of the command typed, above the input.
+    fn draw_usage(&self, draw_list: &mut DrawList, painter: ItemPainter, size: (f32, f32)) {
+        if self.suggestions.is_some() || self.usage.is_empty() {
+            return;
+        }
+        let (width, height) = size;
+        let font = painter.font;
+        let usage_width = self
+            .usage
+            .iter()
+            .map(|line| text::width(font, line))
+            .fold(0.0, f32::max);
+        let before = self.input.slice(0, self.usage_start);
+        let x = (Self::text_x() + font.text_width(&before))
+            .min(Self::text_x() + (width - 4.0) - usage_width)
+            .max(0.0);
+        for (i, line) in self.usage.iter().enumerate() {
+            let y = height - USAGE_OFFSET - 12.0 * i.nearest_as::<f32>();
+            draw_list.push_fill(
+                painter.white,
+                x - 1.0,
+                y,
+                usage_width + 2.0,
+                12.0,
+                argb(0xD000_0000),
+            );
+            text::draw(draw_list, &painter.paint(colors::WHITE), line, x, y + 2.0);
+        }
+    }
+
+    /// The completion list; whether a hovered entry's tooltip is drawn.
+    fn draw_suggestions(
+        &self,
+        draw_list: &mut DrawList,
+        painter: ItemPainter,
+        size: (f32, f32),
+    ) -> bool {
+        let font = painter.font;
+        let (Some((x, top, list_width, shown)), Some(list)) =
+            (self.suggestion_box(font, size), &self.suggestions)
+        else {
+            return false;
+        };
+        let more_above = list.offset > 0;
+        let more_below = list.matches.len() > list.offset + shown;
+        if more_above || more_below {
+            draw_list.push_fill(
+                painter.white,
+                x,
+                top - 1.0,
+                list_width,
+                1.0,
+                argb(0xD000_0000),
+            );
+            draw_list.push_fill(
+                painter.white,
+                x,
+                top + shown.nearest_as::<f32>() * 12.0,
+                list_width,
+                1.0,
+                argb(0xD000_0000),
+            );
+        }
+        let mut hovered_tooltip = None;
+        for row in 0..shown {
+            let index = list.offset + row;
+            let y = top + row.nearest_as::<f32>() * 12.0;
+            draw_list.push_fill(painter.white, x, y, list_width, 12.0, argb(0xD000_0000));
+            let selected = index == list.selected;
+            let color = if selected {
+                SUGGESTION_SELECTED
+            } else {
+                SUGGESTION_COLOR
+            };
+            let (text, tooltip) = &list.matches[index];
+            font.push_text(
+                draw_list,
+                painter.font_textures,
+                text,
+                x + 1.0,
+                y + 2.0,
+                [color[0], color[1], color[2], 1.0],
+            );
+            let (mx, my) = self.mouse;
+            if mx >= x && mx < x + list_width && my >= y && my < y + 12.0 {
+                hovered_tooltip.clone_from(tooltip);
+            }
+        }
+        let Some(tooltip) = hovered_tooltip else {
+            return false;
+        };
+        painter.tooltip_lines(draw_list, &[tooltip], self.mouse, size);
+        true
     }
 }

@@ -155,127 +155,85 @@ impl GuiAssets {
 
         let logo = standalone(renderer, assets, "minecraft:gui/title/minecraft.png")?;
         let edition = standalone(renderer, assets, "minecraft:gui/title/edition.png")?;
-        let load = |renderer: &mut Renderer, id: &str| GuiSprite::load(renderer, assets, id);
-
-        let mut lock = |name: &str| -> anyhow::Result<[GuiSprite; 3]> {
-            Ok([
-                load(
-                    renderer,
-                    &format!("minecraft:gui/sprites/widget/{name}.png"),
-                )?,
-                load(
-                    renderer,
-                    &format!("minecraft:gui/sprites/widget/{name}_highlighted.png"),
-                )?,
-                load(
-                    renderer,
-                    &format!("minecraft:gui/sprites/widget/{name}_disabled.png"),
-                )?,
-            ])
+        // `gui/sprites/<name>.png`.
+        let sprite = |renderer: &mut Renderer, name: &str| {
+            GuiSprite::load(
+                renderer,
+                assets,
+                &format!("minecraft:gui/sprites/{name}.png"),
+            )
         };
-        let lock_icons = [lock("locked_button")?, lock("unlocked_button")?];
-        let language_icon = load(renderer, "minecraft:gui/sprites/icon/language.png")?;
-        let accessibility_icon = load(renderer, "minecraft:gui/sprites/icon/accessibility.png")?;
-        let friends_icon = load(renderer, "minecraft:gui/sprites/friends/friends.png")?;
-        let bug_icon = load(renderer, "minecraft:gui/sprites/pause_menu/bug.png")?;
-        let feedback_icon = load(
-            renderer,
-            "minecraft:gui/sprites/pause_menu/social_interactions.png",
-        )?;
-        let player_reporting_icon = load(
-            renderer,
-            "minecraft:gui/sprites/pause_menu/player_reporting.png",
-        )?;
-        let realms_trial_icon = load(renderer, "minecraft:gui/sprites/icon/trial_available.png")?;
-        let button_normal = load(renderer, "minecraft:gui/sprites/widget/button.png")?;
-        let button_highlighted = load(
-            renderer,
-            "minecraft:gui/sprites/widget/button_highlighted.png",
-        )?;
-        let button_disabled = load(renderer, "minecraft:gui/sprites/widget/button_disabled.png")?;
-        let text_field = load(renderer, "minecraft:gui/sprites/widget/text_field.png")?;
-        let text_field_highlighted = load(
-            renderer,
-            "minecraft:gui/sprites/widget/text_field_highlighted.png",
-        )?;
+        let lock = |states: ButtonTextures| [states.normal, states.highlighted, states.disabled];
+        let lock_icons = [
+            lock(button_states(renderer, assets, "widget/locked_button")?),
+            lock(button_states(renderer, assets, "widget/unlocked_button")?),
+        ];
         let tiled =
             |renderer: &mut Renderer, id: &str| renderer.load_texture_tiled(&assets.image(id)?);
-        let list_background = tiled(renderer, "minecraft:gui/menu_list_background.png")?;
-        let header_separator = tiled(renderer, "minecraft:gui/header_separator.png")?;
-        let footer_separator = tiled(renderer, "minecraft:gui/footer_separator.png")?;
-        let scroller = load(renderer, "minecraft:gui/sprites/widget/scroller.png")?;
-        let scroller_background = load(
-            renderer,
-            "minecraft:gui/sprites/widget/scroller_background.png",
-        )?;
-        let tooltip = TooltipSprites::load(renderer, assets);
-        let tab_textures = load_tabs(renderer, assets)?;
-        let slider_textures = load_sliders(renderer, assets)?;
-        let checkbox = load_checkbox(renderer, assets)?;
-        let dialog_warning = ButtonTextures {
-            normal: load(renderer, "minecraft:gui/sprites/dialog/warning_button.png")?,
-            highlighted: load(
-                renderer,
-                "minecraft:gui/sprites/dialog/warning_button_highlighted.png",
-            )?,
-            disabled: load(
-                renderer,
-                "minecraft:gui/sprites/dialog/warning_button_disabled.png",
-            )?,
-        };
-        let server_list = load_server_list(renderer, assets)?;
-        let world_row = load_row_icons(renderer, assets, "world_list", "join", false)?;
         let pack_row = load_row_icons(renderer, assets, "transferable_list", "select", true)?;
-        let pack_selected_row = RowIconSprites {
-            primary: load_arrow(renderer, assets, "transferable_list", "unselect")?,
-            up: pack_row.up,
-            down: pack_row.down,
-        };
-        let white = renderer.white_texture();
         let font_textures = font
             .pages
             .iter()
             .map(|page| renderer.load_texture(page))
             .collect::<anyhow::Result<Vec<_>>>()?;
-
         Ok(Self {
-            button_textures: ButtonTextures {
-                normal: button_normal,
-                highlighted: button_highlighted,
-                disabled: button_disabled,
-            },
+            button_textures: button_states(renderer, assets, "widget/button")?,
             logo,
             edition,
             lock_icons,
-            language_icon,
-            accessibility_icon,
-            friends_icon,
-            bug_icon,
-            feedback_icon,
-            player_reporting_icon,
-            realms_trial_icon,
-            white,
-            text_field,
-            text_field_highlighted,
-            list_background,
-            header_separator,
-            footer_separator,
-            scroller,
-            scroller_background,
-            tooltip,
-            tab_textures,
-            slider_textures,
-            checkbox,
-            dialog_warning,
-            server_list,
-            world_row,
+            language_icon: sprite(renderer, "icon/language")?,
+            accessibility_icon: sprite(renderer, "icon/accessibility")?,
+            friends_icon: sprite(renderer, "friends/friends")?,
+            bug_icon: sprite(renderer, "pause_menu/bug")?,
+            feedback_icon: sprite(renderer, "pause_menu/social_interactions")?,
+            player_reporting_icon: sprite(renderer, "pause_menu/player_reporting")?,
+            realms_trial_icon: sprite(renderer, "icon/trial_available")?,
+            white: renderer.white_texture(),
+            text_field: sprite(renderer, "widget/text_field")?,
+            text_field_highlighted: sprite(renderer, "widget/text_field_highlighted")?,
+            list_background: tiled(renderer, "minecraft:gui/menu_list_background.png")?,
+            header_separator: tiled(renderer, "minecraft:gui/header_separator.png")?,
+            footer_separator: tiled(renderer, "minecraft:gui/footer_separator.png")?,
+            scroller: sprite(renderer, "widget/scroller")?,
+            scroller_background: sprite(renderer, "widget/scroller_background")?,
+            tooltip: TooltipSprites::load(renderer, assets),
+            tab_textures: load_tabs(renderer, assets)?,
+            slider_textures: load_sliders(renderer, assets)?,
+            checkbox: load_checkbox(renderer, assets)?,
+            dialog_warning: button_states(renderer, assets, "dialog/warning_button")?,
+            server_list: load_server_list(renderer, assets)?,
+            world_row: load_row_icons(renderer, assets, "world_list", "join", false)?,
+            pack_selected_row: RowIconSprites {
+                primary: load_arrow(renderer, assets, "transferable_list", "unselect")?,
+                up: pack_row.up,
+                down: pack_row.down,
+            },
             pack_row,
-            pack_selected_row,
             font,
             font_textures,
             assets_root: Some(assets.root().to_path_buf()),
         })
     }
+}
+
+/// A button's `gui/sprites/<name>.png`, and its `_highlighted` and `_disabled`.
+fn button_states(
+    renderer: &mut Renderer,
+    assets: &Assets,
+    name: &str,
+) -> anyhow::Result<ButtonTextures> {
+    let mut state = |suffix: &str| {
+        GuiSprite::load(
+            renderer,
+            assets,
+            &format!("minecraft:gui/sprites/{name}{suffix}.png"),
+        )
+    };
+    Ok(ButtonTextures {
+        normal: state("")?,
+        highlighted: state("_highlighted")?,
+        disabled: state("_disabled")?,
+    })
 }
 
 fn load(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Result<GuiSprite> {

@@ -106,6 +106,18 @@ impl CreativeOverlay {
             |slot| (view.item(slot).clone(), view.max_in(slot)),
         );
 
+        self.draw_tooltip(draw_list, (painter, inventory, lang), size, hovered);
+    }
+
+    /// The tooltip of the slot or tab under the cursor, while nothing is carried.
+    fn draw_tooltip(
+        &self,
+        draw_list: &mut DrawList,
+        (painter, inventory, lang): (ItemPainter, &melon_world::inventory::Inventory, &Lang),
+        size: (f32, f32),
+        hovered: Option<usize>,
+    ) {
+        let (left, top) = (self.left, self.top);
         if !inventory.carried().is_empty() {
             return;
         }

@@ -288,9 +288,10 @@ impl Renderer {
         });
     }
 
-    /// Lets the copy go unread: its buffers retire as they drop.
+    /// Lets the copy go unread: its buffers retire as they drop, the HDR
+    /// shot's image here. Without HDR, dropping it is all.
+    #[cfg(feature = "hdr")]
     pub(crate) fn drop_capture(&self, readback: Option<Readback>) {
-        #[cfg(feature = "hdr")]
         if let Some(Readback {
             hdr: Some((_, shot)),
             ..
@@ -298,7 +299,5 @@ impl Renderer {
         {
             self.hdr.output.retire_shot(shot);
         }
-        #[cfg(not(feature = "hdr"))]
-        drop(readback);
     }
 }

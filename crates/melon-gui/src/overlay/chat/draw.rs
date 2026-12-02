@@ -50,13 +50,10 @@ impl Chat {
         let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing)
             .round()
             .nearest_as::<f32>();
-        let to_screen = |x: f32, y: f32| ((x + 4.0) * scale, y * scale);
-        let fill =
-            |draw_list: &mut DrawList, x0: f32, y0: f32, x1: f32, y1: f32, color: [f32; 4]| {
-                let (sx0, sy0) = to_screen(x0, y0);
-                let (sx1, sy1) = to_screen(x1, y1);
-                draw_list.push_fill(white, sx0, sy0, sx1 - sx0, sy1 - sy0, color);
-            };
+        let canvas = Canvas { white, scale };
+        let fill = |draw_list: &mut DrawList, x0, y0, x1, y1, color| {
+            canvas.fill(draw_list, [x0, y0, x1, y1], color);
+        };
         let lines = self.visible_lines(focused);
         for &(i, _, alpha) in &lines {
             let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
@@ -85,14 +82,14 @@ impl Chat {
             let top = bottom - entry_height;
             let text_top = bottom - entry_bottom_to_text;
             if let Some(tag) = &line.tag {
-                let [r, g, b] = tag.indicator;
+                let [red, green, blue] = tag.indicator;
                 fill(
                     draw_list,
                     -4.0,
                     top,
                     -2.0,
                     bottom,
-                    [r, g, b, alpha * text_opacity],
+                    [red, green, blue, alpha * text_opacity],
                 );
             }
             self.draw_line(
@@ -114,39 +111,46 @@ impl Chat {
             );
         }
         if focused && !self.lines.is_empty() {
-            let total = self.lines.len().nearest_as::<f32>();
-            let chat_height = lines.len().nearest_as::<f32>() * entry_height;
-            let virtual_height = total * entry_height;
-            if lines.len() != self.lines.len() {
-                let y = self.scroll.nearest_as::<f32>() * chat_height / total - chat_bottom;
-                let height = chat_height * chat_height / virtual_height;
-                let alpha = if y > 0.0 { 170.0 } else { 96.0 } / 255.0;
-                let color = if self.new_since_scroll {
-                    0xCC_3333
-                } else {
-                    0x33_33AA
-                };
-                let rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
-                    .map(|c| c.nearest_as::<f32>() / 255.0);
-                let x = max_width + 4.0;
-                fill(
-                    draw_list,
-                    x,
-                    -y - height,
-                    x + 2.0,
-                    -y,
-                    [rgb[0], rgb[1], rgb[2], alpha],
-                );
-                fill(
-                    draw_list,
-                    x + 1.0,
-                    -y - height,
-                    x + 2.0,
-                    -y,
-                    [0.8, 0.8, 0.8, alpha],
-                );
-            }
+            self.draw_scrollbar(draw_list, canvas, (max_width, chat_bottom), lines.len());
         }
+    }
+
+    /// The scroll bar right of `max_width`, when not every line shows.
+    fn draw_scrollbar(
+        &self,
+        draw_list: &mut DrawList,
+        canvas: Canvas,
+        (max_width, chat_bottom): (f32, f32),
+        shown: usize,
+    ) {
+        if shown == self.lines.len() {
+            return;
+        }
+        let entry_height = self.line_height();
+        let total = self.lines.len().nearest_as::<f32>();
+        let chat_height = shown.nearest_as::<f32>() * entry_height;
+        let virtual_height = total * entry_height;
+        let y = self.scroll.nearest_as::<f32>() * chat_height / total - chat_bottom;
+        let height = chat_height * chat_height / virtual_height;
+        let alpha = if y > 0.0 { 170.0 } else { 96.0 } / 255.0;
+        let color = if self.new_since_scroll {
+            0xCC_3333
+        } else {
+            0x33_33AA
+        };
+        let rgb = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
+            .map(|c| c.nearest_as::<f32>() / 255.0);
+        let x = max_width + 4.0;
+        canvas.fill(
+            draw_list,
+            [x, -y - height, x + 2.0, -y],
+            [rgb[0], rgb[1], rgb[2], alpha],
+        );
+        canvas.fill(
+            draw_list,
+            [x + 1.0, -y - height, x + 2.0, -y],
+            [0.8, 0.8, 0.8, alpha],
+        );
     }
 
     fn draw_line(
@@ -232,5 +236,22 @@ impl Chat {
             && lx < (self.width() / scale).ceil() + 4.0
             && ly >= chat_bottom
             && ly < chat_bottom + 9.0
+    }
+}
+
+/// Where the chat's fills go: its own coordinates, scaled, four pixels in.
+#[derive(Clone, Copy)]
+struct Canvas {
+    white: melon_base::gfx::TextureId,
+    scale: f32,
+}
+
+impl Canvas {
+    /// A fill from `(x0, y0)` to `(x1, y1)`.
+    fn fill(self, draw_list: &mut DrawList, [x0, y0, x1, y1]: [f32; 4], color: [f32; 4]) {
+        let to_screen = |x: f32, y: f32| ((x + 4.0) * self.scale, y * self.scale);
+        let (sx0, sy0) = to_screen(x0, y0);
+        let (sx1, sy1) = to_screen(x1, y1);
+        draw_list.push_fill(self.white, sx0, sy0, sx1 - sx0, sy1 - sy0, color);
     }
 }

@@ -1,11 +1,11 @@
 //! `Hud.extractAirBubbles`.
 
 use super::Layout;
+use crate::hud::StatusFlag;
 use crate::hud::{ICON, JavaRandom, PlayerStatus};
 use crate::sprite::GuiSprite;
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
-use crate::hud::StatusFlag;
 
 /// `Entity.getMaxAirSupply` of a player.
 pub const MAX_AIR: i32 = 300;

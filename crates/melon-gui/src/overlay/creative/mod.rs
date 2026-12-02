@@ -14,13 +14,13 @@ use crate::widgets::text_input::{Edit, TextInput};
 use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
+use melon_core::bits::Bits;
 use melon_render::Renderer;
 use melon_settings::input::InputBind;
 use melon_world::creative_tabs::{CreativeTab, TabType, tabs};
 use melon_world::hotbars::{HOTBARS, Hotbars};
 use melon_world::inventory::{Inventory, SLOT_COUNT, empty};
 use miraculix::cast::Cast;
-use melon_core::bits::Bits;
 
 /// `searchBox`: `EditBox(font, leftPos + 82, topPos + 6, 80, 9)`, borderless.
 pub(super) const SEARCH_BOX: (f32, f32, f32, f32) = (82.0, 6.0, 80.0, 9.0);
@@ -134,7 +134,7 @@ pub struct CreativeOverlay {
     locked: Vec<bool>,
     scroll: f32,
     /// The [`CreativeFlag`]s that are on.
-    flags: melon_core::bits::Bits<CreativeFlag>,
+    flags: Bits<CreativeFlag>,
     /// `CreativeModeInventoryScreen.searchBox`: at most 50 characters.
     search: TextInput,
     mouse: ContainerMouse,
@@ -169,11 +169,8 @@ impl CreativeOverlay {
             scroll: 0.0,
             flags: Bits::NONE,
             search: TextInput::new(SEARCH_MAX_LEN),
-            
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
-            
-            
             empty: KeyedStack::default(),
         };
         screen.resize(width, height);
@@ -427,7 +424,9 @@ impl Overlay for CreativeOverlay {
 
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
         self.cursor = (x, y);
-        self.selecting &= dragging;
+        let selecting = self.flags.on(CreativeFlag::Selecting);
+        self.flags
+            .set(CreativeFlag::Selecting, selecting && dragging);
         if self.flags.on(CreativeFlag::Selecting) {
             self.search.drag(x - (self.left + SEARCH_BOX.0));
         }

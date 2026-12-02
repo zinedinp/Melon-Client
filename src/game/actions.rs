@@ -2,6 +2,8 @@
 
 use super::InWorld;
 use melon_assets::i18n::Lang;
+use melon_core::bits::Bits;
+use melon_gui::screens::ingame::world_options::WorldFlag;
 use melon_gui::text::font::Font;
 use melon_gui::text::{StyledText, TextStyle, colors};
 use melon_net::play::game::PlayerAction;
@@ -89,14 +91,18 @@ impl InWorld {
                     .default_game_mode()
                     .map_or(self.game_mode.current, mode),
                 personal_game_mode: server.personal_game_mode().map(mode),
-                allow_commands: server.allow_commands(),
-                hardcore: self.hardcore(),
+                flags: Bits::NONE
+                    .with(WorldFlag::AllowCommands, server.allow_commands())
+                    .with(WorldFlag::Hardcore, self.hardcore())
+                    .with(
+                        WorldFlag::DifficultyLocked,
+                        self.level_settings.difficulty_locked,
+                    )
+                    .with(WorldFlag::GuestCommandAccess, server.guest_command_access())
+                    .with(WorldFlag::ForceGameMode, server.force_game_mode()),
                 permission_level: self.permission_level,
                 difficulty: self.level_settings.difficulty,
-                difficulty_locked: self.level_settings.difficulty_locked,
                 published: server.published(),
-                guest_command_access: server.guest_command_access(),
-                force_game_mode: server.force_game_mode(),
             },
         )
     }

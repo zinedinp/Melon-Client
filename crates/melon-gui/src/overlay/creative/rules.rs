@@ -2,6 +2,7 @@
 
 use super::{CreativeChanges, CreativeOverlay, IMAGE_HEIGHT, IMAGE_WIDTH, Slot};
 use crate::overlay::container_input::SlotClick;
+use crate::overlay::creative::CreativeFlag;
 use melon_world::creative_tabs::TabType;
 use melon_world::inventory::ClickType;
 use melon_world::inventory::{
@@ -9,7 +10,6 @@ use melon_world::inventory::{
 };
 use miraculix::cast::Cast;
 use pumpkin_data::item_stack::ItemStack;
-use crate::overlay::creative::CreativeFlag;
 
 impl CreativeOverlay {
     /// `CreativeModeInventoryScreen.slotClicked`.
@@ -85,7 +85,10 @@ impl CreativeOverlay {
             || my < self.top
             || mx >= self.left + IMAGE_WIDTH
             || my >= self.top + IMAGE_HEIGHT;
-        self.flags.set(CreativeFlag::HasClickedOutside, outside && self.tab_at(self.cursor).is_none());
+        self.flags.set(
+            CreativeFlag::HasClickedOutside,
+            outside && self.tab_at(self.cursor).is_none(),
+        );
     }
 }
 

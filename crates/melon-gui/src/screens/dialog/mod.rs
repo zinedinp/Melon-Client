@@ -114,6 +114,46 @@ pub struct DialogScreen {
 /// The warning button's index.
 const WARNING: usize = 0;
 
+/// `ServerLinksDialog`'s buttons: each of the server's links, opened.
+fn link_buttons(button_width: u32, ctx: &ScreenContext) -> Vec<Box<dyn Element>> {
+    connection::links()
+        .into_iter()
+        .map(|link| -> Box<dyn Element> {
+            let open = ClickEvent::OpenUrl {
+                url: link.url.clone(),
+            };
+            Box::new(ButtonElement::new(
+                &link.display_name(),
+                None,
+                button_width,
+                ButtonAction::Action(Some(melon_net::dialog::Action::Static(open))),
+                ctx,
+            ))
+        })
+        .collect()
+}
+
+/// `DialogListDialog`'s buttons: each dialog of `dialogs`, shown.
+fn dialog_buttons(
+    dialogs: &melon_net::dialog::DialogSet,
+    button_width: u32,
+    ctx: &ScreenContext,
+) -> Vec<Box<dyn Element>> {
+    connection::resolve_set(dialogs)
+        .into_iter()
+        .map(|entry| -> Box<dyn Element> {
+            let title = entry.common.external_title().clone();
+            Box::new(ButtonElement::new(
+                &title,
+                None,
+                button_width,
+                ButtonAction::Show(entry),
+                ctx,
+            ))
+        })
+        .collect()
+}
+
 impl DialogScreen {
     /// `DialogScreens.createFromData`: the dialog's screen.
     #[must_use]
@@ -169,45 +209,17 @@ impl DialogScreen {
                     exit,
                     columns,
                     button_width,
-                } => {
-                    let links = connection::links()
-                        .into_iter()
-                        .map(|link| -> Box<dyn Element> {
-                            let open = ClickEvent::OpenUrl {
-                                url: link.url.clone(),
-                            };
-                            Box::new(ButtonElement::new(
-                                &link.display_name(),
-                                None,
-                                *button_width,
-                                ButtonAction::Action(Some(melon_net::dialog::Action::Static(open))),
-                                ctx,
-                            ))
-                        })
-                        .collect();
-                    (links, *columns, exit.as_ref())
-                }
+                } => (link_buttons(*button_width, ctx), *columns, exit.as_ref()),
                 DialogKind::DialogList {
                     dialogs,
                     exit,
                     columns,
                     button_width,
-                } => {
-                    let entries = connection::resolve_set(dialogs)
-                        .into_iter()
-                        .map(|entry| -> Box<dyn Element> {
-                            let title = entry.common.external_title().clone();
-                            Box::new(ButtonElement::new(
-                                &title,
-                                None,
-                                *button_width,
-                                ButtonAction::Show(entry),
-                                ctx,
-                            ))
-                        })
-                        .collect();
-                    (entries, *columns, exit.as_ref())
-                }
+                } => (
+                    dialog_buttons(dialogs, *button_width, ctx),
+                    *columns,
+                    exit.as_ref(),
+                ),
             };
         if matches!(
             dialog.kind,
