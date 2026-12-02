@@ -1,12 +1,10 @@
 //! A world scene's constants for the whole frame, in a uniform buffer the world shaders read.
 
-use ash::vk;
 use glam::Mat4;
+use majestix_core::backend::{Backend, Device, Frames, Mapped, Resource, Slot};
+use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
 
 use crate::frame::WorldDraw;
-use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Write,
-};
 use melon_world::fog::FogData;
 use melon_world::lightmap::{self, LightmapParams};
 use numerobis::elem::Pod;
@@ -186,129 +184,78 @@ pub(crate) fn up_in_view(view: &Mat4) -> glam::Vec3 {
     view.y_axis.truncate()
 }
 
-/// The globals' binding: one uniform buffer, for both shader stages.
-const TYPE: vk::DescriptorType = vk::DescriptorType::UNIFORM_BUFFER;
-const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
-    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
-);
+/// The globals' set: one uniform buffer at binding 0.
+pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
+    binding: 0,
+    kind: BindingKind::Uniform,
+}];
 
-/// The globals' set layout: one uniform buffer at binding 0.
+/// The globals' set layout, as the sets are made with, for the pipelines
+/// made by hand: the device keeps it.
+///
+/// # Errors
+///
+/// Out of memory.
 pub(crate) fn create_layout(
     device: &majestix_vk::Device,
 ) -> anyhow::Result<majestix_vk::DescriptorSetLayout> {
-    Ok(device.create_descriptor_set_layout(&[Binding {
-        binding: 0,
-        ty: TYPE,
-        count: 1,
-        stages: STAGES,
-    }])?)
+    Ok(device.set_layout(&LAYOUT)?)
 }
 
 /// A range per frame slot and the set binding it.
-pub(crate) struct GlobalBuffers {
-    /// majestix-vk's part; given up in [`Self::destroy`], before the device goes.
-    own: Option<Own>,
+pub(crate) struct GlobalBuffers<B: Backend = majestix_vk::Vulkan> {
+    /// Given up in [`Self::destroy`], before the device goes.
+    own: Option<Own<B>>,
 }
 
-struct Own {
-    device: majestix_vk::Device,
-    layout: DescriptorSetLayout,
-    ring: Mapped<Globals>,
-    /// Each slot's set, naming its range.
-    sets: Vec<DescriptorSet>,
+struct Own<B: Backend> {
+    ring: B::Mapped<Globals>,
+    /// Each slot's set, naming its range; they go with the ring.
+    sets: Vec<B::BindSet>,
 }
 
-/// The globals' set layout, for the headless checks.
-#[cfg(test)]
-pub(crate) const BINDINGS: [majestix_vk::Binding; 1] = [majestix_vk::Binding {
-    binding: 0,
-    ty: TYPE,
-    count: 1,
-    stages: STAGES,
-}];
-
-impl GlobalBuffers {
-    pub(crate) fn new(layer: &majestix_vk::Device, frames: &Frames) -> anyhow::Result<Self> {
-        let layout = layer.create_descriptor_set_layout(&[Binding {
-            binding: 0,
-            ty: TYPE,
-            count: 1,
-            stages: STAGES,
-        }])?;
-        let ring = match Mapped::new(
-            layer,
-            frames,
-            1,
-            vk::BufferUsageFlags::UNIFORM_BUFFER,
-            MemoryUse::Upload,
-        ) {
-            Ok(ring) => ring,
-            Err(e) => {
-                layer.retire(layout);
-                return Err(e.into());
-            }
-        };
-        let mut sets = Vec::with_capacity(frames.count() as usize);
-        for slot in frames.slots() {
-            let set = layer.create_descriptor_set(
-                layout,
-                &[Write::new(
-                    0,
-                    Descriptor::Buffer {
-                        buffer: ring.buffer(),
-                        offset: ring.offset(slot),
-                        range: ring.bytes(),
-                    },
-                )],
-            );
-            match set {
-                Ok(set) => sets.push(set),
-                Err(e) => {
-                    for set in sets {
-                        layer.retire(set);
-                    }
-                    layer.retire(layout);
-                    return Err(e.into());
-                }
-            }
-        }
+impl<B: Backend> GlobalBuffers<B> {
+    pub(crate) fn new(device: &B::Device, frames: &B::Frames) -> anyhow::Result<Self> {
+        let ring = device.create_mapped::<Globals>(frames, 1, BufferUsage::UNIFORM)?;
+        let count = frames.count();
+        let sets = (0..count)
+            .map(|index| {
+                let offset = ring.offset(Slot { index, count });
+                device.create_bind_set(
+                    &LAYOUT,
+                    &[(
+                        0,
+                        Resource::Uniform {
+                            buffer: ring.buffer(),
+                            offset,
+                            size: size_of::<Globals>() as u64,
+                        },
+                    )],
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            own: Some(Own {
-                device: layer.clone(),
-                layout,
-                ring,
-                sets,
-            }),
+            own: Some(Own { ring, sets }),
         })
     }
 
-    /// Set 3 of the world pipelines.
-    pub(crate) fn set_layout(&self) -> majestix_vk::DescriptorSetLayout {
-        self.own().layout
-    }
-
     /// Writes the frame's globals.
-    pub(crate) fn write(&mut self, frame: &majestix_vk::Frame<'_>, globals: &Globals) {
+    pub(crate) fn write(&mut self, frame: &B::Frame<'_>, globals: &Globals) {
         let own = self.own.as_mut().expect("globals written after destroy");
-        own.ring.get_mut(frame)[0] = *globals;
+        own.ring.write(frame)[0] = *globals;
     }
 
     /// Frame slot `slot`'s set.
-    pub(crate) fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
-        self.own().sets[slot]
+    pub(crate) fn set(&self, slot: usize) -> B::BindSet {
+        self.own().sets[slot].clone()
     }
 
-    /// Retires the buffer, the sets and the layout.
+    /// Retires the ring, and the sets with it.
     pub(crate) fn destroy(&mut self) {
-        if let Some(own) = self.own.take() {
-            for set in own.sets {
-                own.device.retire(set);
-            }
-            own.device.retire(own.layout);
-        }
+        self.own = None;
     }
 
-    fn own(&self) -> &Own {
+    fn own(&self) -> &Own<B> {
         self.own.as_ref().expect("globals used after destroy")
     }
 }

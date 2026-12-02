@@ -5,16 +5,15 @@
 //! quads with a block of order lists, one set per pair the draws use.
 //! On with the terrain's multi-draws, unless `MELON_NO_COMPACT_WATER=1`.
 
-use ash::vk;
-use majestix_vk::{
-    Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, MemoryUse,
-    Priority, Write,
-};
+use majestix_core::backend::{Arena, Backend, Device, Resource, Staging};
+use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry, Memory, Priority};
 use melon_world::fluid::FluidSprites;
 use melon_world::mesh::WorldVertex;
 use melon_world::translucent_quad::TranslucentQuad;
+use numerobis::elem::Pod;
 
 use crate::Renderer;
+use crate::memory::mesh_arena::Uploads;
 use miraculix::cast::Cast;
 
 /// Whether the compact quads are wanted: unless `MELON_NO_COMPACT_WATER=1`.
@@ -22,28 +21,35 @@ pub(crate) fn wanted() -> bool {
     std::env::var_os("MELON_NO_COMPACT_WATER").is_none_or(|v| v != "1")
 }
 
-/// `n` storage buffers for the vertex stage, at bindings `0..n`.
-fn storage_layout(device: &majestix_vk::Device, n: u32) -> anyhow::Result<DescriptorSetLayout> {
-    let bindings: Vec<Binding> = (0..n)
-        .map(|binding| Binding {
-            binding,
-            ty: vk::DescriptorType::STORAGE_BUFFER,
-            count: 1,
-            stages: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::COMPUTE,
-        })
-        .collect();
-    Ok(device.create_descriptor_set_layout(&bindings)?)
+/// A storage buffer at `binding`.
+const fn storage(binding: u32) -> LayoutEntry {
+    LayoutEntry {
+        binding,
+        kind: BindingKind::Storage,
+    }
 }
 
-/// Set 1's layout (table, UVs, sprites) and set 4's (quads, order).
+/// Set 1: the quad table, the UVs, the tables.
+pub(crate) const TABLES_LAYOUT: [LayoutEntry; 3] = [storage(0), storage(1), storage(2)];
+/// Set 4: a block of quads and a block of order lists.
+pub(crate) const MESHES_LAYOUT: [LayoutEntry; 2] = [storage(0), storage(1)];
+
+/// Set 1's layout and set 4's, as the sets are made with, for the
+/// pipelines made by hand: the device keeps them.
 ///
 /// # Errors
 ///
 /// Out of memory.
 pub(crate) fn create_layouts(
     device: &majestix_vk::Device,
-) -> anyhow::Result<(DescriptorSetLayout, DescriptorSetLayout)> {
-    Ok((storage_layout(device, 3)?, storage_layout(device, 2)?))
+) -> anyhow::Result<(
+    majestix_vk::DescriptorSetLayout,
+    majestix_vk::DescriptorSetLayout,
+)> {
+    Ok((
+        device.set_layout(&TABLES_LAYOUT)?,
+        device.set_layout(&MESHES_LAYOUT)?,
+    ))
 }
 
 /// `translucent.vert`'s `Tables`: the water sprites and `c / 255` per byte.
@@ -71,31 +77,50 @@ impl Tables {
     }
 }
 
-/// What the compact quads' draws bind besides the arena.
-pub(crate) struct Compact {
-    device: majestix_vk::Device,
-    pub tables_layout: DescriptorSetLayout,
-    pub meshes_layout: DescriptorSetLayout,
-    /// The quad table's buffer, set with it.
-    table: Option<Buffer>,
-    /// Each table corner's UV, as the vertex path has it.
-    uvs: Option<Buffer>,
-    tables: Option<Buffer>,
-    /// Set 1, once all three are there.
-    pub set: Option<DescriptorSet>,
-    /// Set 4 per (quad block, order block), by raw handle.
-    pairs: Vec<((Buffer, Buffer), DescriptorSet)>,
+/// A storage buffer filled once by the next frame's copies.
+fn filled<T: Pod, B: Backend>(device: &B::Device, data: &[T]) -> anyhow::Result<B::Arena<T>> {
+    let mut arena = device.create_arena::<T>(
+        data.len().wrapping_as::<u32>(),
+        BufferUsage::STORAGE,
+        Memory::Device,
+        Priority::High,
+    )?;
+    arena.alloc(data).expect("a new arena fits its data");
+    Ok(arena)
 }
 
-impl Compact {
-    pub(crate) fn new(
-        device: &majestix_vk::Device,
-        (tables_layout, meshes_layout): (DescriptorSetLayout, DescriptorSetLayout),
-    ) -> Self {
+/// A storage binding of all of `buffer`.
+fn whole<B: Backend>(buffer: B::Buffer) -> Resource<B> {
+    Resource::Storage {
+        buffer,
+        offset: 0,
+        size: majestix_core::backend::Buffer::size(&buffer),
+    }
+}
+
+/// A block of quads and a block of order lists.
+type Pair<B> = (<B as Backend>::Buffer, <B as Backend>::Buffer);
+
+/// What the compact quads' draws bind besides the arena.
+pub(crate) struct Compact<B: Backend = majestix_vk::Vulkan> {
+    device: B::Device,
+    staging: B::Staging,
+    /// The quad table's buffer, set with it.
+    table: Option<B::Buffer>,
+    /// Each table corner's UV, as the vertex path has it.
+    uvs: Option<B::Arena<[f32; 2]>>,
+    tables: Option<B::Arena<Tables>>,
+    /// Set 1, once all three are there.
+    pub set: Option<B::BindSet>,
+    /// Set 4 per (quad block, order block).
+    pairs: Vec<(Pair<B>, B::BindSet)>,
+}
+
+impl<B: Backend> Compact<B> {
+    pub(crate) fn new(device: &B::Device, frames: &B::Frames) -> Self {
         Self {
             device: device.clone(),
-            tables_layout,
-            meshes_layout,
+            staging: device.create_staging(frames, 0, 64 * 1024),
             table: None,
             uvs: None,
             tables: None,
@@ -111,19 +136,16 @@ impl Compact {
     /// Out of memory.
     pub(crate) fn set_table(
         &mut self,
-        queue: &majestix_vk::Queue,
-        table: Buffer,
+        device: &B::Device,
+        table: B::Buffer,
         corners: &[WorldVertex],
     ) -> anyhow::Result<()> {
         let mut uvs: Vec<[f32; 2]> = corners.iter().map(|v| v.uv).collect();
         if uvs.is_empty() {
             uvs.push([0.0; 2]);
         }
-        let buffer = self.upload(queue, &uvs)?;
+        self.uvs = Some(filled::<_, B>(device, &uvs)?);
         self.table = Some(table);
-        if let Some(old) = self.uvs.replace(buffer) {
-            self.device.retire(old);
-        }
         self.rebuild_set()
     }
 
@@ -132,45 +154,29 @@ impl Compact {
     /// # Errors
     ///
     /// Out of memory.
-    pub(crate) fn set_sprites(
-        &mut self,
-        queue: &majestix_vk::Queue,
-        sprites: &FluidSprites,
-    ) -> anyhow::Result<()> {
-        let buffer = self.upload(queue, std::slice::from_ref(&Tables::new(sprites)))?;
-        if let Some(old) = self.tables.replace(buffer) {
-            self.device.retire(old);
-        }
+    pub(crate) fn set_sprites(&mut self, sprites: &FluidSprites) -> anyhow::Result<()> {
+        self.tables = Some(filled::<_, B>(
+            &self.device,
+            std::slice::from_ref(&Tables::new(sprites)),
+        )?);
         self.rebuild_set()
     }
 
-    fn upload<T: numerobis::elem::Pod>(
-        &self,
-        queue: &majestix_vk::Queue,
-        data: &[T],
-    ) -> anyhow::Result<Buffer> {
-        let desc = BufferDesc {
-            priority: Priority::High,
-            ..BufferDesc::new(
-                std::mem::size_of_val(data) as u64,
-                vk::BufferUsageFlags::STORAGE_BUFFER,
-                MemoryUse::Device,
-            )
-        };
-        Ok(self.device.create_buffer_init(queue, &desc, data)?)
-    }
-
     fn rebuild_set(&mut self) -> anyhow::Result<()> {
-        let (Some(table), Some(uvs), Some(tables)) = (self.table, self.uvs, self.tables) else {
+        let (Some(table), Some(uvs), Some(tables)) = (self.table, &self.uvs, &self.tables) else {
             return Ok(());
         };
-        let writes = [table, uvs, tables].map(Descriptor::buffer);
-        let writes: Vec<Write> = (0..).zip(writes).map(|(b, d)| Write::new(b, d)).collect();
-        let set = self
-            .device
-            .create_descriptor_set(self.tables_layout, &writes)?;
-        if let Some(old) = self.set.replace(set) {
-            self.device.retire(old);
+        let resources = [
+            (0, whole::<B>(table)),
+            (1, whole::<B>(uvs.buffer())),
+            (2, whole::<B>(tables.buffer())),
+        ];
+        let set = self.device.create_bind_set(&TABLES_LAYOUT, &resources)?;
+        // The old set went with a replaced buffer, or goes now.
+        if let Some(old) = self.set.replace(set)
+            && self.device.is_live_set(&old)
+        {
+            self.device.retire_bind_set(old);
         }
         Ok(())
     }
@@ -183,31 +189,66 @@ impl Compact {
     /// Out of memory.
     pub(crate) fn sync_pairs(
         &mut self,
-        pairs: impl Iterator<Item = (Buffer, Buffer)>,
+        pairs: impl Iterator<Item = Pair<B>>,
     ) -> anyhow::Result<()> {
         let device = &self.device;
-        self.pairs.retain(|(_, set)| device.is_live(set));
+        self.pairs.retain(|(_, set)| device.is_live_set(set));
         for (quads, order) in pairs {
             let key = (quads, order);
-            if self.pairs.iter().any(|&(k, _)| k == key) {
+            if self.pairs.iter().any(|(k, _)| *k == key) {
                 continue;
             }
-            let writes = [
-                Write::new(0, Descriptor::buffer(quads)),
-                Write::new(1, Descriptor::buffer(order)),
-            ];
-            let set = device.create_descriptor_set(self.meshes_layout, &writes)?;
+            let set = device.create_bind_set(
+                &MESHES_LAYOUT,
+                &[(0, whole::<B>(quads)), (1, whole::<B>(order))],
+            )?;
             self.pairs.push((key, set));
         }
         Ok(())
     }
 
     /// The set binding `quads` and `order`, made by [`Self::sync_pairs`].
-    pub(crate) fn pair(&self, quads: Buffer, order: Buffer) -> Option<DescriptorSet> {
+    pub(crate) fn pair(&self, quads: B::Buffer, order: B::Buffer) -> Option<&B::BindSet> {
         self.pairs
             .iter()
-            .find(|&&(k, _)| k == (quads, order))
-            .map(|&(_, set)| set)
+            .find(|(k, _)| *k == (quads, order))
+            .map(|(_, set)| set)
+    }
+
+    /// Bytes the queued copies take.
+    fn pending_bytes(&self) -> usize {
+        self.uvs.as_ref().map_or(0, Arena::pending_bytes)
+            + self.tables.as_ref().map_or(0, Arena::pending_bytes)
+    }
+}
+
+impl<B: Backend> Uploads<B> for Compact<B> {
+    fn has_copies(&self) -> bool {
+        self.pending_bytes() > 0
+    }
+
+    fn prepare(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()> {
+        Ok(self.staging.prepare(frame, self.pending_bytes())?)
+    }
+
+    fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool {
+        let mut recorded = false;
+        if let Some(uvs) = &mut self.uvs {
+            recorded |= uvs.record(frame, rec, &mut self.staging);
+        }
+        if let Some(tables) = &mut self.tables {
+            recorded |= tables.record(frame, rec, &mut self.staging);
+        }
+        recorded
+    }
+
+    fn submitted(&mut self) {
+        if let Some(uvs) = &mut self.uvs {
+            uvs.submitted();
+        }
+        if let Some(tables) = &mut self.tables {
+            tables.submitted();
+        }
     }
 }
 
@@ -225,7 +266,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Out of memory.
     pub fn set_fluid_sprites(&mut self, sprites: &FluidSprites) -> anyhow::Result<()> {
         match &mut self.memory.compact {
-            Some(compact) => compact.set_sprites(&self.layer.queue, sprites),
+            Some(compact) => compact.set_sprites(sprites),
             None => Ok(()),
         }
     }

@@ -189,7 +189,7 @@ impl Parts {
         ),
         (scene_format, depth_format): (vk::Format, vk::Format),
         (gpu, pipeline_cache): (&device::Gpu, Option<&crate::pipeline::cache::PipelineCache>),
-        mesh_memory: majestix_vk::MemoryUse,
+        mesh_memory: majestix_core::desc::Memory,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         let features: &Features = &gpu.features;
@@ -199,7 +199,7 @@ impl Parts {
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
         let gui_uniforms = crate::gui_uniforms::GuiUniforms::new(layer, queue, ring, white)?;
         let layouts =
-            pipelines::create_set_layouts(layer, globals.set_layout(), gui_uniforms.set_layout())?;
+            pipelines::create_set_layouts(layer, gui_uniforms.set_layout())?;
         let cull = create_cull(
             layer,
             ring,
@@ -225,16 +225,16 @@ impl Parts {
         )?;
         let ui_vertices = crate::UiVertices::new(layer, queue, ring)?;
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())
-            .then(|| crate::memory::compact::Compact::new(layer, layouts.world.compact));
+            .then(|| crate::memory::compact::Compact::new(layer, ring));
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
         let textures = resources::textures(
             &samplers,
             majestix_vk::Staging::new(layer, ring, 1 << 20, 64 * 1024),
         );
-        let quad_sets = crate::memory::quad_table::QuadSets::new(layer, layouts.world.table);
+        let quad_sets = crate::memory::quad_table::QuadSets::new(layer);
         let memory = create_memory(
             layer,
-            (queue, ring),
+            ring,
             mesh_memory,
             (compact, textures, quad_sets, globals),
         )?;
@@ -352,8 +352,8 @@ fn create_cull(
 /// The sky cube, the meshes' arenas, and the rest of the memory made before.
 fn create_memory(
     layer: &majestix_vk::Device,
-    (queue, ring): (&majestix_vk::Queue, &majestix_vk::Frames),
-    mesh_memory: majestix_vk::MemoryUse,
+    ring: &majestix_vk::Frames,
+    mesh_memory: majestix_core::desc::Memory,
     (compact, textures, quad_sets, globals): (
         Option<crate::memory::compact::Compact>,
         crate::Textures,
@@ -363,15 +363,20 @@ fn create_memory(
 ) -> anyhow::Result<crate::memory::Memory> {
     use mesh_arena::{Kind, MeshArena};
     Ok(crate::memory::Memory {
-        sky_cube: resources::create_sky_cube(layer, queue)?,
-        meshes: MeshArena::new(layer, queue, ring, Kind::Vertices, mesh_memory)?,
-        quad_meshes: MeshArena::new(layer, queue, ring, Kind::Quads, mesh_memory)?,
-        particle_meshes: MeshArena::new(layer, queue, ring, Kind::Instances, mesh_memory)?,
-        line_meshes: MeshArena::new(layer, queue, ring, Kind::Instances, mesh_memory)?,
-        index_lists: MeshArena::new(layer, queue, ring, Kind::Indices, mesh_memory)?,
-        translucent_quads: MeshArena::new(layer, queue, ring, Kind::Quads, mesh_memory)?,
+        sky_cube: crate::memory::quad_table::Filled::new(
+            layer,
+            ring,
+            &crate::pipeline::sky::CUBE_VERTICES,
+            majestix_core::desc::BufferUsage::VERTEX,
+        )?,
+        meshes: MeshArena::new(layer, ring, Kind::Vertices, mesh_memory)?,
+        quad_meshes: MeshArena::new(layer, ring, Kind::Quads, mesh_memory)?,
+        particle_meshes: MeshArena::new(layer, ring, Kind::Instances, mesh_memory)?,
+        line_meshes: MeshArena::new(layer, ring, Kind::Instances, mesh_memory)?,
+        index_lists: MeshArena::new(layer, ring, Kind::Indices, mesh_memory)?,
+        translucent_quads: MeshArena::new(layer, ring, Kind::Quads, mesh_memory)?,
         compact,
-        quad_table: None,
+        quad_table: crate::memory::quad_table::QuadTable::new(layer, ring),
         textures,
         tracked_meshes: None,
         quad_sets,

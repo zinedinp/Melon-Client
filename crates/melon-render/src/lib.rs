@@ -307,9 +307,6 @@ pub struct FrameWaits {
     pub prepare: std::time::Duration,
 }
 
-/// The layer's: it goes with the device.
-struct SkyCube(majestix_vk::Buffer);
-
 /// Textures and cube maps with their descriptor sets and samplers.
 struct Textures {
     list: Vec<texture::Texture>,

@@ -50,5 +50,5 @@ pub struct VulkanStarted {
     /// With no swapchain before the first acquire.
     pub presenter: majestix_vk::Presenter,
     /// Where meshes go: VRAM the CPU maps, or VRAM through staging.
-    pub mesh_memory: majestix_vk::MemoryUse,
+    pub mesh_memory: majestix_core::desc::Memory,
 }

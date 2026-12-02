@@ -5,9 +5,9 @@
 
 use ash::vk;
 use glam::{Mat4, Vec3};
+use majestix_core::desc::{Priority, TextureDesc, TextureUsage};
 use majestix_vk::{
-    Barriers, Descriptor, Image, ImageDesc, ImageView, Pass, Priority, Recording, Scope, Target,
-    ViewDesc, Write,
+    Barriers, Image, ImageView, Pass, Recording, Scope, Target,
 };
 use rustc_hash::FxHashMap;
 
@@ -90,57 +90,31 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     fn make_picture(&self, extent: vk::Extent2D) -> anyhow::Result<(texture::Texture, Canvas)> {
         let layer = &self.layer.device;
-        let color = layer.create_image(&ImageDesc {
+        let format = majestix_vk::format::to_desc(self.swapchain.format)
+            .ok_or_else(|| anyhow::anyhow!("no name for {:?}", self.swapchain.format))?;
+        let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.
             priority: Priority::High,
-            ..ImageDesc::d2(
-                self.swapchain.format,
+            ..TextureDesc::d2(
+                format,
                 extent.width,
                 extent.height,
-                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+                TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED,
             )
         })?;
-        let view = match layer.create_image_view(&ViewDesc::d2(color)) {
-            Ok(view) => view,
-            Err(e) => {
-                layer.retire(color);
-                return Err(e.into());
-            }
-        };
-        let retire_color = || {
-            layer.retire(view);
-            layer.retire(color);
-        };
-        let set = layer
-            .create_descriptor_set(
-                self.pipelines.layout,
-                &[Write::new(
-                    0,
-                    Descriptor::sampled(view, self.memory.textures.nearest_sampler),
-                )],
-            )
-            .inspect_err(|_| retire_color())?;
+        let view = color.view().expect("sampled textures have a view");
+        let tex = texture::Texture::new(layer, color, self.memory.textures.nearest_sampler, 1)
+            .inspect_err(|_| layer.retire_texture(color))?;
         let depth = create_depth_image(layer, self.swapchain.depth_format, extent, false)
-            .inspect_err(|_| {
-                layer.retire(set);
-                retire_color();
-            })?;
+            .inspect_err(|_| tex.retire(layer))?;
         let target = match Target::new(&self.pictures.pass, &[view], Some(depth.1)) {
             Ok(target) => target,
             Err(e) => {
                 layer.retire(depth.1);
                 layer.retire(depth.0);
-                layer.retire(set);
-                retire_color();
+                tex.retire(layer);
                 return Err(e.into());
             }
-        };
-        let tex = texture::Texture {
-            image: color,
-            view,
-            set,
-            mip_levels: 1,
-            shared: false,
         };
         Ok((
             tex,
@@ -175,7 +149,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let Some(texture) = self.memory.textures.list.get(picture.target.0) else {
                 continue;
             };
-            self.record_picture(rec, picture, canvas, texture.image);
+            self.record_picture(rec, picture, canvas, texture.texture.image());
         }
     }
 

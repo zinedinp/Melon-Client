@@ -101,7 +101,6 @@ pub(super) struct SetLayouts {
 /// the GUI's from [`GuiUniforms`](crate::gui_uniforms::GuiUniforms).
 pub(super) fn create_set_layouts(
     layer: &majestix_vk::Device,
-    globals: majestix_vk::DescriptorSetLayout,
     gui: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<SetLayouts> {
     Ok(SetLayouts {
@@ -110,7 +109,7 @@ pub(super) fn create_set_layouts(
         world: Layouts {
             table: crate::memory::quad_table::create_layout(layer)?,
             draws: crate::cull::indirect::create_layout(layer)?,
-            globals,
+            globals: crate::memory::globals::create_layout(layer)?,
             compact: crate::memory::compact::create_layouts(layer)?,
         },
     })

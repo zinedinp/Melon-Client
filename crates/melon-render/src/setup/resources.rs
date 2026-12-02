@@ -5,7 +5,7 @@ use ash::vk;
 
 use crate::SwapchainFlag;
 use crate::{
-    DepthImage, FrameWaits, Frames, SkyCube, Swapchain, Textures, create_sampler, pipeline,
+    DepthImage, FrameWaits, Frames, Swapchain, Textures, create_sampler,
 };
 use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;
@@ -63,20 +63,6 @@ pub(super) fn create_frames() -> Frames {
         last_waits: FrameWaits::default(),
         applied_post_effects: Vec::new(),
     }
-}
-
-/// The skybox's cube, uploaded once.
-pub(super) fn create_sky_cube(
-    device: &majestix_vk::Device,
-    queue: &majestix_vk::Queue,
-) -> anyhow::Result<SkyCube> {
-    let cube = &pipeline::sky::CUBE_VERTICES;
-    let desc = majestix_vk::BufferDesc::new(
-        std::mem::size_of_val(cube) as u64,
-        vk::BufferUsageFlags::VERTEX_BUFFER,
-        majestix_vk::MemoryUse::Device,
-    );
-    Ok(SkyCube(device.create_buffer_init(queue, &desc, cube)?))
 }
 
 /// No swapchain yet: the first frame's acquire makes it, for `window`.

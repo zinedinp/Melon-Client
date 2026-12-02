@@ -3023,6 +3023,7 @@ name = "melon-render-vulkan"
 version = "0.12.2+mc26.3"
 dependencies = [
  "anyhow",
+ "majestix-core",
  "majestix-vk",
  "melon-base",
  "melon-render",

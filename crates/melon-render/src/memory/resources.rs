@@ -122,7 +122,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 .textures
                 .pending_updates
                 .push(texture_update::PendingUpdate {
-                    image: target.image,
+                    texture: target.texture,
                     level,
                     x,
                     y,
@@ -366,9 +366,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     pub(crate) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
         texture::Uploader {
             device: &self.layer.device,
-            layout: self.pipelines.layout,
             sampler,
-            usage: ash::vk::ImageUsageFlags::empty(),
+            usage: majestix_core::desc::TextureUsage::NONE,
         }
     }
 }

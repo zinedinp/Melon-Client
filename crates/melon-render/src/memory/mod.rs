@@ -9,8 +9,8 @@ pub(crate) mod resources;
 
 /// What the renderer keeps on the GPU across frames.
 pub(crate) struct Memory {
-    /// Static cube for the sky pass, uploaded once at startup.
-    pub(crate) sky_cube: crate::SkyCube,
+    /// Static cube for the sky pass, uploaded by the first frame.
+    pub(crate) sky_cube: quad_table::Filled<crate::pipeline::sky::Vertex>,
     /// Entity, fluid and other vertex meshes, slices of a few device-local buffers.
     pub(crate) meshes: mesh_arena::MeshArena<melon_world::mesh::WorldVertex>,
     /// Terrain [`TerrainQuad`](melon_world::mesh::TerrainQuad) lists, the same way.
@@ -28,7 +28,7 @@ pub(crate) struct Memory {
     /// What their draws bind; `None` without multi-draws, or when turned off.
     pub(crate) compact: Option<compact::Compact>,
     /// Every baked block quad's corners, which terrain quads index.
-    pub(crate) quad_table: Option<quad_table::QuadTable>,
+    pub(crate) quad_table: quad_table::QuadTable,
     pub(crate) textures: crate::Textures,
     /// The ids of meshes uploaded since [`Renderer::track_textures`].
     pub(crate) tracked_meshes: Option<Vec<crate::MeshId>>,

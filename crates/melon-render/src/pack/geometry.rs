@@ -700,33 +700,14 @@ pub(crate) struct WorldLayouts {
 impl WorldLayouts {
     /// Layouts defined as Melon's are, so Melon's sets bind with them.
     pub(crate) fn new(device: &Device) -> anyhow::Result<Self> {
-        let mut made: Vec<DescriptorSetLayout> = Vec::new();
-        let result = (|| -> anyhow::Result<Self> {
-            let mut keep = |l: DescriptorSetLayout| {
-                made.push(l);
-                l
-            };
-            let texture = keep(melon_base::gfx::vulkan::texture::create_set_layout(device)?);
-            let table = keep(crate::memory::quad_table::create_layout(device)?);
-            let draws = keep(crate::cull::indirect::create_layout(device)?);
-            let globals = keep(crate::memory::globals::create_layout(device)?);
-            let (one, four) = crate::memory::compact::create_layouts(device)?;
-            keep(one);
-            keep(four);
-            Ok(Self {
-                texture,
-                table,
-                draws,
-                globals,
-                compact: (one, four),
-            })
-        })();
-        if result.is_err() {
-            for layout in made {
-                device.retire(layout);
-            }
-        }
-        result
+        // The device keeps all but the draws' layout, made last.
+        Ok(Self {
+            texture: melon_base::gfx::vulkan::texture::create_set_layout(device)?,
+            table: crate::memory::quad_table::create_layout(device)?,
+            globals: crate::memory::globals::create_layout(device)?,
+            compact: crate::memory::compact::create_layouts(device)?,
+            draws: crate::cull::indirect::create_layout(device)?,
+        })
     }
 
     /// A pipeline layout for `kind` with the program's `samplers` and the
@@ -761,16 +742,8 @@ impl WorldLayouts {
         )?)
     }
 
+    /// Retires its own layout; the device keeps the others.
     pub(crate) fn retire(self, device: &Device) {
-        for layout in [
-            self.texture,
-            self.table,
-            self.draws,
-            self.globals,
-            self.compact.0,
-            self.compact.1,
-        ] {
-            device.retire(layout);
-        }
+        device.retire(self.draws);
     }
 }

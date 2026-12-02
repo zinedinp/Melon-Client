@@ -1,5 +1,5 @@
-//! Where terrain and entity meshes live on the GPU: blocks of majestix-vk
-//! [`Arena`]s, each a buffer meshes take ranges of.
+//! Where terrain and entity meshes live on the GPU: blocks of the
+//! backend's [`Arena`]s, each a buffer meshes take ranges of.
 //!
 //! A block the CPU maps (VRAM with resizable BAR, unified memory, host
 //! memory) is written into directly as a mesh is placed; any other is
@@ -7,11 +7,9 @@
 //! freed range is reused only once the frames that drew it are done, so
 //! no write waits.
 
-use ash::vk;
-use majestix_vk::{
-    Arena, Barriers, Buffer, BufferDesc, Frame, MemoryBarrier, MemoryUse, Priority, Range,
-    Recording, Scope, Staging,
-};
+use majestix_core::arena::Range;
+use majestix_core::backend::{Arena, Backend, Barrier, Device, Recording, Staging};
+use majestix_core::desc::{Access, BufferUsage, Memory, Priority};
 use numerobis::elem::Pod;
 
 use melon_world::mesh::QUAD_INDICES;
@@ -61,54 +59,54 @@ impl Slot {
     }
 }
 
-pub(crate) struct MeshArena<T: Pod> {
-    device: majestix_vk::Device,
+/// The arena's buffers are `B`'s; Vulkan's until every user is generic.
+pub(crate) struct MeshArena<T: Pod, B: Backend = majestix_vk::Vulkan> {
+    device: B::Device,
     /// How blocks are bound.
-    usage: vk::BufferUsageFlags,
+    usage: BufferUsage,
     /// Where blocks go: VRAM the CPU maps when it maps all of it.
-    memory: MemoryUse,
+    memory: Memory,
     /// Elements of the largest block.
     block_elements: u32,
     /// Elements of the first block.
     min_elements: u32,
     /// By [`Slot::block`]; `None` where an empty block went, so the indices
     /// of the others stay put.
-    blocks: Vec<Option<Arena<T>>>,
+    blocks: Vec<Option<B::Arena<T>>>,
     /// By `MeshId`; `None` for a free id.
     slots: Vec<Option<Slot>>,
     free_ids: Vec<usize>,
-    staging: Staging,
-    /// [`QUAD_INDICES`] for [`QUADS_PER_DRAW`] quads, for vertex meshes.
-    index: Option<majestix_vk::Buffer>,
+    staging: B::Staging,
+    /// [`QUAD_INDICES`] for [`QUADS_PER_DRAW`] quads, for vertex meshes:
+    /// an arena of its own, filled by the first frame's copies.
+    index: Option<B::Arena<u16>>,
 }
 
-impl<T: Pod> MeshArena<T> {
+impl<T: Pod, B: Backend> MeshArena<T, B> {
     /// An arena for `T`s of `kind`, its blocks in `memory`.
     ///
     /// # Errors
     ///
     /// Out of memory (the quad index buffer).
     pub(crate) fn new(
-        device: &majestix_vk::Device,
-        queue: &majestix_vk::Queue,
-        frames: &majestix_vk::Frames,
+        device: &B::Device,
+        frames: &B::Frames,
         kind: Kind,
-        memory: MemoryUse,
+        memory: Memory,
     ) -> anyhow::Result<Self> {
         let index = if kind == Kind::Vertices {
             let indices: Vec<u16> = (0..QUADS_PER_DRAW)
                 .flat_map(|q| QUAD_INDICES.map(|i| (q * 4).wrapping_as::<u16>() + i))
                 .collect();
-            let desc = BufferDesc {
-                // Every indexed draw reads it.
-                priority: Priority::High,
-                ..BufferDesc::new(
-                    std::mem::size_of_val(indices.as_slice()) as u64,
-                    vk::BufferUsageFlags::INDEX_BUFFER,
-                    MemoryUse::Device,
-                )
-            };
-            Some(device.create_buffer_init(queue, &desc, &indices)?)
+            // Every indexed draw reads it.
+            let mut index = device.create_arena::<u16>(
+                indices.len().wrapping_as::<u32>(),
+                BufferUsage::INDEX,
+                Memory::Device,
+                Priority::High,
+            )?;
+            index.alloc(&indices).expect("a new arena fits its indices");
+            Some(index)
         } else {
             None
         };
@@ -116,15 +114,11 @@ impl<T: Pod> MeshArena<T> {
             device: device.clone(),
             usage: match kind {
                 // A shader pack's model prelude reads a quad's corners.
-                Kind::Vertices => {
-                    vk::BufferUsageFlags::VERTEX_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER
-                }
-                Kind::Instances => vk::BufferUsageFlags::VERTEX_BUFFER,
-                Kind::Quads => vk::BufferUsageFlags::STORAGE_BUFFER,
+                Kind::Vertices => BufferUsage::VERTEX | BufferUsage::STORAGE,
+                Kind::Instances => BufferUsage::VERTEX,
+                Kind::Quads => BufferUsage::STORAGE,
                 // The compact translucent quads' shader reads their orders.
-                Kind::Indices => {
-                    vk::BufferUsageFlags::INDEX_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER
-                }
+                Kind::Indices => BufferUsage::INDEX | BufferUsage::STORAGE,
             },
             memory,
             block_elements: (BLOCK_BYTES / size_of::<T>() as u64).wrapping_as::<u32>(),
@@ -134,7 +128,7 @@ impl<T: Pod> MeshArena<T> {
             blocks: Vec::new(),
             slots: Vec::new(),
             free_ids: Vec::new(),
-            staging: Staging::new(device, frames, STAGING_KEPT, STAGING_MIN),
+            staging: device.create_staging(frames, STAGING_KEPT, STAGING_MIN),
             index,
         })
     }
@@ -144,8 +138,8 @@ impl<T: Pod> MeshArena<T> {
     /// # Panics
     ///
     /// For an arena made without one.
-    pub(crate) fn index_buffer(&self) -> Buffer {
-        self.index.expect("an arena with quad indices")
+    pub(crate) fn index_buffer(&self) -> B::Buffer {
+        self.index.as_ref().expect("an arena with quad indices").buffer()
     }
 
     /// The mesh's slot; `None` for a free id or an empty mesh, which has
@@ -159,12 +153,12 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Every block's buffer.
-    pub(crate) fn handles(&self) -> impl Iterator<Item = majestix_vk::Buffer> + '_ {
+    pub(crate) fn handles(&self) -> impl Iterator<Item = B::Buffer> + '_ {
         self.blocks.iter().flatten().map(Arena::buffer)
     }
 
     /// The buffer a slot is in and its first element there.
-    pub(crate) fn location(&self, slot: Slot) -> (Buffer, u32) {
+    pub(crate) fn location(&self, slot: Slot) -> (B::Buffer, u32) {
         let block = self.blocks[slot.block as usize]
             .as_ref()
             .expect("a live mesh's block is kept");
@@ -172,7 +166,7 @@ impl<T: Pod> MeshArena<T> {
     }
 
     /// Block `block`'s buffer, while it lives.
-    pub(crate) fn block_buffer(&self, block: u32) -> Option<Buffer> {
+    pub(crate) fn block_buffer(&self, block: u32) -> Option<B::Buffer> {
         self.blocks
             .get(block as usize)
             .and_then(Option::as_ref)
@@ -234,13 +228,9 @@ impl<T: Pod> MeshArena<T> {
                 found
             } else {
                 let capacity = count.max(self.next_capacity());
-                let mut arena = Arena::new(
-                    &self.device,
-                    capacity,
-                    self.usage,
-                    self.memory,
-                    Priority::Normal,
-                )?;
+                let mut arena =
+                    self.device
+                        .create_arena::<T>(capacity, self.usage, self.memory, Priority::Normal)?;
                 let range = arena.alloc(elements).expect("a new block fits its mesh");
                 let index = if let Some(index) = self.blocks.iter().position(Option::is_none) {
                     self.blocks[index] = Some(arena);
@@ -297,7 +287,8 @@ impl<T: Pod> MeshArena<T> {
 
     /// Bytes the queued copies take in staging.
     fn pending_bytes(&self) -> usize {
-        self.blocks.iter().flatten().map(Arena::pending_bytes).sum()
+        self.blocks.iter().flatten().map(Arena::pending_bytes).sum::<usize>()
+            + self.index.as_ref().map_or(0, Arena::pending_bytes)
     }
 
     /// Lets go of the blocks left empty, all but the largest one up to the
@@ -334,18 +325,18 @@ impl<T: Pod> MeshArena<T> {
 }
 
 /// What the frame does with every arena alike, whatever its elements.
-pub(crate) trait Uploads {
+pub(crate) trait Uploads<B: Backend> {
     /// Whether copies are queued.
     fn has_copies(&self) -> bool;
 
     /// Room in this frame's staging buffer for the queued copies: done
     /// before the frame acquires an image, so running out of memory skips
     /// the frame instead of breaking it halfway.
-    fn prepare(&mut self, frame: &Frame<'_>) -> anyhow::Result<()>;
+    fn prepare(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()>;
 
     /// Lets go of empty blocks and records the queued copies; whether
     /// there were any.
-    fn record(&mut self, frame: &Frame<'_>, rec: &mut Recording<'_>) -> bool;
+    fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool;
 
     /// The frame [`Self::record`] recorded into was submitted: its copies
     /// are done with. Until then they stay queued, so a frame that fails
@@ -354,18 +345,21 @@ pub(crate) trait Uploads {
     fn submitted(&mut self);
 }
 
-impl<T: Pod> Uploads for MeshArena<T> {
+impl<T: Pod, B: Backend> Uploads<B> for MeshArena<T, B> {
     fn has_copies(&self) -> bool {
         self.pending_bytes() > 0
     }
 
-    fn prepare(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+    fn prepare(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()> {
         Ok(self.staging.prepare(frame, self.pending_bytes())?)
     }
 
-    fn record(&mut self, frame: &Frame<'_>, rec: &mut Recording<'_>) -> bool {
+    fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool {
         self.release_empty();
         let mut recorded = false;
+        if let Some(index) = &mut self.index {
+            recorded |= index.record(frame, rec, &mut self.staging);
+        }
         for block in self.blocks.iter_mut().flatten() {
             recorded |= block.record(frame, rec, &mut self.staging);
         }
@@ -373,6 +367,9 @@ impl<T: Pod> Uploads for MeshArena<T> {
     }
 
     fn submitted(&mut self) {
+        if let Some(index) = &mut self.index {
+            index.submitted();
+        }
         for block in self.blocks.iter_mut().flatten() {
             block.submitted();
         }
@@ -381,46 +378,26 @@ impl<T: Pod> Uploads for MeshArena<T> {
 
 /// Records every arena's copies, between the barriers they share: after
 /// what the last frames read, before what this one reads.
-pub(crate) fn record_all(
-    frame: &Frame<'_>,
-    rec: &mut Recording<'_>,
-    arenas: &mut [&mut dyn Uploads],
+pub(crate) fn record_all<B: Backend>(
+    frame: &B::Frame<'_>,
+    rec: &mut B::Recording<'_>,
+    arenas: &mut [Option<&mut dyn Uploads<B>>],
 ) {
-    const DRAWN: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::VERTEX_ATTRIBUTE_INPUT.as_raw()
-            | vk::PipelineStageFlags2::INDEX_INPUT.as_raw()
-            | vk::PipelineStageFlags2::VERTEX_SHADER.as_raw(),
-    );
-    const READ: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::VERTEX_ATTRIBUTE_READ.as_raw()
-            | vk::AccessFlags2::INDEX_READ.as_raw()
-            | vk::AccessFlags2::SHADER_READ.as_raw(),
-    );
-    let copy = |access| Scope::new(vk::PipelineStageFlags2::COPY, access);
-    if !arenas.iter().any(|a| a.has_copies()) {
-        for arena in arenas {
+    const DRAWN: Access = Access::VERTEX_READ
+        .with(Access::INDEX_READ)
+        .with(Access::STORAGE_READ);
+    if !arenas.iter().flatten().any(|a| a.has_copies()) {
+        for arena in arenas.iter_mut().flatten() {
             arena.record(frame, rec);
         }
         return;
     }
-    rec.barrier(&Barriers {
-        memory: &[MemoryBarrier {
-            src: Scope::new(DRAWN, vk::AccessFlags2::NONE),
-            dst: copy(vk::AccessFlags2::NONE),
-        }],
-        ..Barriers::default()
-    });
+    rec.barrier(&[Barrier::memory(DRAWN, Access::COPY_WRITE)]);
     let mut recorded = false;
-    for arena in arenas {
+    for arena in arenas.iter_mut().flatten() {
         recorded |= arena.record(frame, rec);
     }
     if recorded {
-        rec.barrier(&Barriers {
-            memory: &[MemoryBarrier {
-                src: copy(vk::AccessFlags2::TRANSFER_WRITE),
-                dst: Scope::new(DRAWN, READ),
-            }],
-            ..Barriers::default()
-        });
+        rec.barrier(&[Barrier::memory(Access::COPY_WRITE, DRAWN)]);
     }
 }

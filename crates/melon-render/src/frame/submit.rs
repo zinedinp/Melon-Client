@@ -1,5 +1,6 @@
 //! One frame on the GPU.
 
+use crate::memory::mesh_arena::Uploads;
 use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
@@ -61,7 +62,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             &self.memory.textures.pending_inits,
             &self.memory.textures.pending_updates,
         )?;
-        for arena in self.arenas() {
+        for arena in self.arenas().into_iter().flatten() {
             arena.prepare(gpu_frame)?;
         }
         if let Some(indirect) = &mut self.cull.indirect {
@@ -93,14 +94,18 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The mesh arenas, as the frame handles them alike.
-    fn arenas(&mut self) -> [&mut dyn crate::memory::mesh_arena::Uploads; 6] {
+    fn arenas(&mut self) -> [Option<&mut dyn Uploads<majestix_vk::Vulkan>>; 9] {
+        let memory = &mut self.memory;
         [
-            &mut self.memory.meshes,
-            &mut self.memory.quad_meshes,
-            &mut self.memory.particle_meshes,
-            &mut self.memory.line_meshes,
-            &mut self.memory.index_lists,
-            &mut self.memory.translucent_quads,
+            Some(&mut memory.meshes),
+            Some(&mut memory.quad_meshes),
+            Some(&mut memory.particle_meshes),
+            Some(&mut memory.line_meshes),
+            Some(&mut memory.index_lists),
+            Some(&mut memory.translucent_quads),
+            Some(&mut memory.quad_table),
+            Some(&mut memory.sky_cube),
+            memory.compact.as_mut().map(|c| c as &mut dyn Uploads<_>),
         ]
     }
 
@@ -211,7 +216,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         waits.submit = submitting.elapsed();
         waits.record =
             (submitting - recording).saturating_sub(waits.record_scene + waits.record_ui);
-        for arena in self.arenas() {
+        for arena in self.arenas().into_iter().flatten() {
             arena.submitted();
         }
         if let Some(readback) = readback {

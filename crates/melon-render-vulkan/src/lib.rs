@@ -5,6 +5,7 @@
 //! What only Vulkan has moves here as the renderer turns universal: HDR,
 //! the pipeline cache, pipeline statistics, the SPIR-V build.
 
+use majestix_core::desc::Memory;
 use melon_base::gfx::vulkan::{device, features, instance, residency};
 use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform, VulkanStarted};
 use miraculix::cast::Cast;
@@ -34,7 +35,10 @@ impl Platform for VulkanPlatform {
         let (layer, queue) = device::create(&instance, &gpu)?;
         let frames =
             majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
-        let mesh_memory = residency::Residency::new(&layer, gpu.info.gpu).mesh_memory();
+        let mesh_memory = match residency::Residency::new(&layer, gpu.info.gpu).mesh_memory() {
+            majestix_vk::MemoryUse::DeviceMapped => Memory::DeviceMapped,
+            _ => Memory::Device,
+        };
         // The config waits for the formats; there is no swapchain before the
         // first acquire.
         let presenter = majestix_vk::Presenter::on_surface(

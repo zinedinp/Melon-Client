@@ -228,7 +228,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             ) else {
                 continue;
             };
-            let Some(set) = compact.pair(quads, orders) else {
+            let Some(&set) = compact.pair(quads, orders) else {
                 continue;
             };
             ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
@@ -478,7 +478,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if self.recording.quads.replace(Some(buffer)) == Some(buffer) {
             return;
         }
-        let Some(set) = self.memory.quad_sets.get(buffer) else {
+        let Some(&set) = self.memory.quad_sets.get(buffer) else {
             return;
         };
         ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 4, &[set], &[]);

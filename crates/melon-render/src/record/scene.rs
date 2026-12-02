@@ -500,7 +500,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
             );
-            let cube = self.memory.sky_cube.0;
+            let cube = self.memory.sky_cube.buffer();
             ip.bind_vertex_buffers(0, &[(cube, 0)]);
             self.recording.vertex_buffer.set(Some(cube));
             ip.bind_descriptor_sets(GRAPHICS, sky_pass.layout, 0, &[texture.set], &[]);
@@ -848,7 +848,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     ) -> bool {
         let (Some(texture), Some(table)) = (
             self.memory.textures.list.get(atlas.0),
-            &self.memory.quad_table,
+            self.memory.quad_table.set(),
         ) else {
             return false;
         };
@@ -856,7 +856,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return false;
         };
         self.set_stage(mode);
-        self.bind_textured(ip, pass, &[texture.set, table.set]);
+        self.bind_textured(ip, pass, &[texture.set, *table]);
         self.recording.quads.set(None);
         true
     }

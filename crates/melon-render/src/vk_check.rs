@@ -6,6 +6,7 @@ use crate::{
 use ash::vk;
 use melon_base::gfx::vulkan::{api, device, features};
 use miraculix::cast::Cast;
+use majestix_core::desc::{Memory, TextureUsage};
 use numerobis::vulkan::ApiVersion;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -281,9 +282,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     let layouts = pipeline::world::Layouts {
         table: quad_table::create_layout(&layer).expect("quad table layout"),
         draws: indirect::create_layout(&layer).expect("draw offset layout"),
-        globals: layer
-            .create_descriptor_set_layout(&globals::BINDINGS)
-            .expect("globals layout"),
+        globals: globals::create_layout(&layer).expect("globals layout"),
         compact: crate::memory::compact::create_layouts(&layer).expect("compact layouts"),
     };
     let gui_layout = layer
@@ -539,13 +538,12 @@ fn synchronization_validation_sees_a_missing_barrier() {
 /// the device idle, their memory and sets are gone again, with validation on.
 #[test]
 fn textures_share_blocks_and_retire() {
-    use crate::texture::{Texture, Uploader, create_set_layout};
+    use crate::texture::{Texture, Uploader};
 
     let _serial = serial();
     messages().clear();
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("layer");
-    let layout = create_set_layout(&layer).expect("texture set layout");
     let sampler = crate::vk_util::create_sampler(
         &layer,
         vk::Filter::NEAREST,
@@ -555,9 +553,8 @@ fn textures_share_blocks_and_retire() {
     .expect("sampler");
     let uploader = Uploader {
         device: &layer,
-        layout,
         sampler,
-        usage: vk::ImageUsageFlags::empty(),
+        usage: TextureUsage::NONE,
     };
     let before = layer.allocations().live();
     let pixel = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
@@ -589,7 +586,7 @@ fn textures_share_blocks_and_retire() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use crate::texture::{Uploader, create_set_layout};
+    use crate::texture::Uploader;
     use crate::texture_update::{self, PendingUpdate};
     use image::{Rgba, RgbaImage};
 
@@ -599,10 +596,9 @@ fn queued_texture_uploads_land_without_waiting() {
     let (layer, layer_queue) = gpu.device().expect("layer");
     let uploader = Uploader {
         device: &layer,
-        layout: create_set_layout(&layer).expect("texture set layout"),
         sampler: nearest_sampler(&layer),
         // Read back below.
-        usage: vk::ImageUsageFlags::TRANSFER_SRC,
+        usage: TextureUsage::COPY_SRC,
     };
 
     let gradient = RgbaImage::from_fn(4, 4, |x, y| {
@@ -626,7 +622,7 @@ fn queued_texture_uploads_land_without_waiting() {
     let (cube, cube_init) = uploader.cubemap(&faces).expect("cubemap");
     let patch = RgbaImage::from_pixel(2, 1, Rgba([200, 100, 50, 255]));
     let updates = [PendingUpdate {
-        image: flat.image,
+        texture: flat.texture,
         level: 0,
         x: 1,
         y: 2,
@@ -662,21 +658,21 @@ fn queued_texture_uploads_land_without_waiting() {
         expected.put_pixel(x, 2, Rgba([200, 100, 50, 255]));
     }
     assert_eq!(
-        read(flat.image, 0, 0, (4, 4)),
+        read(flat.texture.image(), 0, 0, (4, 4)),
         expected,
         "pixels plus the rewrite"
     );
     assert_eq!(
-        read(mipped.image, 0, 0, (2, 2)).get_pixel(1, 1),
+        read(mipped.texture.image(), 0, 0, (2, 2)).get_pixel(1, 1),
         &Rgba([1, 2, 3, 4])
     );
     assert_eq!(
-        read(mipped.image, 1, 0, (1, 1)).get_pixel(0, 0),
+        read(mipped.texture.image(), 1, 0, (1, 1)).get_pixel(0, 0),
         &Rgba([9, 8, 7, 6])
     );
     for (layer, face) in faces.iter().enumerate() {
         assert_eq!(
-            &read(cube.image, 0, layer.wrapping_as::<u32>(), (1, 1)),
+            &read(cube.texture.image(), 0, layer.wrapping_as::<u32>(), (1, 1)),
             face,
             "face {layer}"
         );
@@ -686,7 +682,7 @@ fn queued_texture_uploads_land_without_waiting() {
     let (late, late_init) = uploader.image_2d(&gradient).expect("2d");
     texture_update::submit_now(&layer, &layer_queue, &[late_init]).expect("submit now");
     assert_clean_at("submitted at once");
-    assert_eq!(read(late.image, 0, 0, (4, 4)), gradient);
+    assert_eq!(read(late.texture.image(), 0, 0, (4, 4)), gradient);
 
     drop(staging);
     drop(frames);
@@ -706,11 +702,34 @@ fn mesh_frame<T: numerobis::elem::Pod>(
     let frame = frames.begin().expect("frame");
     arena.prepare(&frame).expect("staging");
     let mut rec = frame.record().expect("record");
-    crate::memory::mesh_arena::record_all(&frame, &mut rec, &mut [arena as &mut dyn Uploads]);
+    crate::memory::mesh_arena::record_all(&frame, &mut rec, &mut [Some(arena as &mut dyn Uploads<majestix_vk::Vulkan>)]);
     extra(&frame, &mut rec);
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");
     arena.submitted();
+}
+
+/// Unloading a shader pack leaves the layouts the device keeps: the next
+/// pack's, and Melon's own sets, are made from them.
+#[test]
+fn a_packs_layouts_go_without_the_devices() {
+    use crate::pack::geometry::WorldLayouts;
+
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, _queue) = gpu.device().expect("layer");
+    for _ in 0..2 {
+        WorldLayouts::new(&layer).expect("layouts").retire(&layer);
+    }
+    let table = quad_table::create_layout(&layer).expect("table layout");
+    let compact = crate::memory::compact::create_layouts(&layer).expect("compact layouts");
+    let globals = globals::create_layout(&layer).expect("globals layout");
+    for layout in [table, compact.0, compact.1, globals] {
+        assert!(layer.is_live(&layout), "a layout the device keeps was retired");
+    }
+    drop(layer);
+    assert_clean();
 }
 
 /// An arena starts with a small block and doubles: each new block as big
@@ -724,14 +743,8 @@ fn mesh_arenas_grow_from_a_small_block() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("layer");
     let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let mut arena = MeshArena::<u32>::new(
-        &layer,
-        &queue,
-        &frames,
-        Kind::Indices,
-        majestix_vk::MemoryUse::DeviceMapped,
-    )
-    .expect("arena");
+    let mut arena = MeshArena::<u32>::new(&layer, &frames, Kind::Indices, Memory::DeviceMapped)
+        .expect("arena");
     let min = 1usize << 18;
     let words = vec![0u32; 4 * min];
     let total = |arena: &MeshArena<u32>| arena.usage().0.wrapping_as::<usize>() / 4;
@@ -770,7 +783,7 @@ fn mesh_arenas_grow_from_a_small_block() {
 #[test]
 fn empty_mesh_blocks_are_released() {
     use crate::memory::mesh_arena::{Kind, MeshArena};
-    use crate::memory::quad_table::{QuadSets, create_layout};
+    use crate::memory::quad_table::QuadSets;
     use melon_world::mesh::TerrainQuad;
 
     let _serial = serial();
@@ -778,16 +791,10 @@ fn empty_mesh_blocks_are_released() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("layer");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let mut arena = MeshArena::<TerrainQuad>::new(
-        &layer,
-        &queue,
-        &frames,
-        Kind::Quads,
-        majestix_vk::MemoryUse::DeviceMapped,
-    )
-    .expect("arena");
-    let layout = create_layout(&layer).expect("quad set layout");
-    let mut sets = QuadSets::new(&layer, layout);
+    let mut arena =
+        MeshArena::<TerrainQuad>::new(&layer, &frames, Kind::Quads, Memory::DeviceMapped)
+            .expect("arena");
+    let mut sets = QuadSets::<majestix_vk::Vulkan>::new(&layer);
     let block_bytes = arena.block_bytes();
     let per_block =
         (block_bytes / std::mem::size_of::<TerrainQuad>() as u64).wrapping_as::<usize>();
@@ -881,13 +888,12 @@ fn written_and_copied_meshes_land() {
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
     for direct in [true, false] {
         let memory = if direct {
-            MemoryUse::DeviceMapped
+            Memory::DeviceMapped
         } else {
-            MemoryUse::Device
+            Memory::Device
         };
         let mut arena =
-            MeshArena::<TerrainQuad>::new(&layer, &queue, &frames, Kind::Quads, memory)
-                .expect("arena");
+            MeshArena::<TerrainQuad>::new(&layer, &frames, Kind::Quads, memory).expect("arena");
         // Not at the block's start, so the offset counts.
         arena.upload(&quads[..3]).expect("upload");
         let id = arena.upload(&quads).expect("upload");
