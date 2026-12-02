@@ -148,19 +148,16 @@ pub struct Renderer {
     capture: frame::capture::Capture,
     /// Targets of [`PictureDraw`]s.
     pictures: pass::picture::Pictures,
-    /// The instance and surface, destroyed after every field above (some
-    /// hold the device): keep it last.
     /// Meshes, the quad table, textures and globals on the GPU.
     memory: memory::Memory,
     /// Which terrain draws run.
     cull: cull::Cull,
     /// The HDR output.
     hdr: hdr::Hdr,
-    _teardown: melon_base::gfx::vulkan::instance::Teardown,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
-/// renderer's own handles, before the surface and the instance.
+/// renderer's own handles; the instance and the surface go with it.
 struct Layer {
     queue: majestix_vk::Queue,
     device: majestix_vk::Device,
@@ -432,8 +429,7 @@ impl Drop for Renderer {
         self.memory.textures.pending_updates.clear();
         self.post.destroy();
         // The swapchain, then the frames (which destroy what was retired),
-        // then the device; `_teardown` destroys the surface and the
-        // instance once the other fields are gone too.
+        // then the device, which takes the surface and the instance along.
         drop(self.presenter.take());
         drop(self.ring.take());
         // SAFETY: taken once, here, and not used after.

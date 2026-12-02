@@ -1,4 +1,6 @@
-//! Loading the Vulkan loader, with OBS's capture hook kept out by default.
+//! Melon's switches for the Vulkan loader and drivers, set before
+//! majestix-vk loads it (`Instance::new`): OBS's capture hook kept out by
+//! default, turnip untiled.
 //!
 //! OBS Studio registers `VK_LAYER_OBS_HOOK` as an implicit layer, which the
 //! loader puts into every Vulkan process. Its manifest names Vulkan 1.3, so
@@ -36,19 +38,10 @@ pub(crate) fn turnip_untiled() -> bool {
     TURNIP_UNTILED.load(Ordering::Relaxed)
 }
 
-/// `ash::Entry::load`, with OBS's hook kept out unless [`OBS_CAPTURE_ENV`] asks for it.
-///
-/// # Safety
-///
-/// As `ash::Entry::load`: the library found must be a Vulkan loader.
-///
-/// # Errors
-///
-/// When no Vulkan loader is installed.
-pub unsafe fn load() -> Result<ash::Entry, ash::LoadingError> {
+/// Sets what the loader reads when it loads: OBS's hook kept out unless
+/// [`OBS_CAPTURE_ENV`] asks for it.
+pub fn prepare() {
     keep_obs_out();
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    unsafe { ash::Entry::load() }
 }
 
 /// Sets OBS's off switch, unless the user opted in or set the switch themselves.

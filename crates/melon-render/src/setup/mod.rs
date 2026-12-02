@@ -4,6 +4,7 @@
 mod pipelines;
 
 use melon_base::gfx::vulkan::{device, features, instance, residency};
+use melon_base::gfx::vulkan::features::Features;
 #[cfg(test)]
 pub(super) use pipelines::create_render_passes;
 pub(super) use pipelines::{RenderPasses, attachments};
@@ -46,18 +47,8 @@ impl Renderer {
         residency::warm_up();
         // SAFETY: the window outlives the renderer, which makes every handle itself.
         let Vulkan {
-            entry,
-            instance:
-                instance::Instance {
-                    instance,
-                    debug,
-                    color_spaces,
-                    ..
-                },
-            surface_loader,
-            surface,
+            color_spaces,
             gpu,
-            features,
             layer,
             queue,
             ring,
@@ -73,7 +64,7 @@ impl Renderer {
         let parts = Parts::new(
             (&layer, &queue, &ring),
             (scene_format, depth_format),
-            (&gpu, &features, pipeline_cache.as_ref()),
+            (&gpu, pipeline_cache.as_ref()),
             mesh_memory,
             &white,
         )?;
@@ -98,18 +89,8 @@ impl Renderer {
                 .then(|| crate::hdr::stats::HdrStats::new(&layer, &ring))
                 .transpose()?,
         };
-        // SAFETY: the instance's own surface and messenger; the renderer
-        // keeps it last, so it drops after every clone of the device.
-        let teardown = unsafe {
-            melon_base::gfx::vulkan::instance::Teardown::new(
-                entry,
-                instance.clone(),
-                debug,
-                (surface_loader.clone(), surface),
-            )
-        };
+        let features = &gpu.features;
         let mut renderer = Self {
-            _teardown: teardown,
             layer: std::mem::ManuallyDrop::new(crate::Layer {
                 queue,
                 device: layer,
@@ -184,14 +165,12 @@ impl Renderer {
     }
 }
 
-/// The instance, surface and device the renderer stands on.
+/// The device the renderer stands on; it keeps the instance and the
+/// surface alive until it goes.
 struct Vulkan {
-    entry: ash::Entry,
-    instance: instance::Instance,
-    surface_loader: ash::khr::surface::Instance,
-    surface: vk::SurfaceKHR,
+    /// HDR colour spaces are listed.
+    color_spaces: bool,
     gpu: device::Gpu,
-    features: features::Features,
     layer: majestix_vk::Device,
     queue: majestix_vk::Queue,
     ring: majestix_vk::Frames,
@@ -203,74 +182,34 @@ struct Vulkan {
 impl Vulkan {
     /// # Safety
     ///
-    /// `window` outlives what is made for it.
+    /// `window` outlives the device made for it.
     unsafe fn bring_up(
         window: &winit::window::Window,
         enable_validation: bool,
     ) -> anyhow::Result<Self> {
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let entry = unsafe { melon_base::gfx::vulkan::loader::load() }?;
         let display = window.display_handle()?.as_raw();
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let made = unsafe { instance::create(&entry, display, enable_validation) }?;
-        let (surface_loader, surface) =
-            // SAFETY: `instance` is live, and the physical device and surface are its own.
-            unsafe { instance::create_surface(&entry, &made.instance, display, window.window_handle()?.as_raw()) }?;
-
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let gpu = unsafe { device::pick(&made.instance, made.api, &surface_loader, surface) }?;
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let features = unsafe {
-            features::probe(
-                &made.instance,
-                gpu.physical,
-                made.api,
-                &made.extensions,
-                features::GAME,
-            )
-        };
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        let (raw_device, _) = unsafe { device::create(&made.instance, &gpu, &features) }?;
-        // SAFETY: made just now from `features.plan` on `gpu.physical`, with one
-        // queue of `gpu.queue_family`; the layer is dropped before the instance.
-        let layer = unsafe {
-            majestix_vk::Device::adopt(
-                &made.instance,
-                gpu.physical,
-                raw_device,
-                features.plan.clone(),
-                &[(gpu.queue_family, 1)],
-            )
-        }?;
-        if made.labels {
-            // SAFETY: the instance was made with `VK_EXT_debug_utils` on.
-            unsafe { layer.enable_debug_utils() };
-        }
+        let instance = instance::create(Some(display), enable_validation)?;
+        // SAFETY: the window outlives the renderer, which the device (that
+        // keeps the surface alive) is dropped with.
+        let surface = unsafe { instance.surface(display, window.window_handle()?.as_raw()) }?;
+        let gpu = device::pick(&instance, Some(&surface), features::GAME)?;
+        let (layer, queue) = device::create(&instance, &gpu)?;
         let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
-        let queue = layer.queue(gpu.queue_family, 0)?;
         let ring =
             majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
         let mesh_memory = residency::Residency::new(&layer, gpu.info.gpu).mesh_memory();
         // The config waits for the formats; there is no swapchain before the
         // first acquire.
-        // SAFETY: `surface` is the instance's, outlives the presenter (dropped
-        // first in `Drop`), and `device_pick` chose a family that presents to it.
-        let presenter = unsafe {
-            majestix_vk::Presenter::new(
-                &layer,
-                &entry,
-                surface,
-                &ring,
-                majestix_vk::PresentConfig::default(),
-            )
-        }?;
+        let presenter = majestix_vk::Presenter::on_surface(
+            &layer,
+            &instance,
+            &surface,
+            &ring,
+            majestix_vk::PresentConfig::default(),
+        )?;
         Ok(Self {
-            entry,
-            instance: made,
-            surface_loader,
-            surface,
+            color_spaces: instance.color_spaces(),
             gpu,
-            features,
             layer,
             queue,
             ring,
@@ -305,14 +244,11 @@ impl Parts {
             &majestix_vk::Frames,
         ),
         (scene_format, depth_format): (vk::Format, vk::Format),
-        (gpu, features, pipeline_cache): (
-            &device::Gpu,
-            &features::Features,
-            Option<&crate::pipeline::cache::PipelineCache>,
-        ),
+        (gpu, pipeline_cache): (&device::Gpu, Option<&crate::pipeline::cache::PipelineCache>),
         mesh_memory: majestix_vk::MemoryUse,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
+        let features: &Features = &gpu.features;
         let passes = pipelines::create_render_passes(layer, scene_format, depth_format)?;
         let post = crate::post::gpu::Post::new(layer, queue, scene_format)?;
         let pictures = crate::pass::picture::Pictures::new(layer, scene_format, depth_format)?;

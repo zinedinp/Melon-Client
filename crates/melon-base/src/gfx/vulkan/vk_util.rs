@@ -4,7 +4,6 @@ use ash::vk;
 use miraculix::cast::Cast;
 use numerobis::vulkan::format::{self, Depth};
 use numerobis::vulkan::swapchain::{self, Encoding, SurfaceFormat};
-use std::ffi::CStr;
 
 /// A sampler filtering with `filter`, between levels too when
 /// `mipmapped`, addressing with `address`.
@@ -147,19 +146,3 @@ pub fn create_depth_image(
     }
 }
 
-/// The debug messenger's callback: the validation layer's warnings and errors to the log.
-///
-/// # Safety
-///
-/// Only the Vulkan loader calls it, with a valid `data`.
-pub unsafe extern "system" fn debug_callback(
-    _severity: vk::DebugUtilsMessageSeverityFlagsEXT,
-    _types: vk::DebugUtilsMessageTypeFlagsEXT,
-    data: *const vk::DebugUtilsMessengerCallbackDataEXT,
-    _user_data: *mut std::ffi::c_void,
-) -> vk::Bool32 {
-    // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
-    let message = unsafe { CStr::from_ptr((*data).p_message) }.to_string_lossy();
-    crate::warn!("[vulkan] {message}");
-    vk::FALSE
-}

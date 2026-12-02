@@ -1,117 +1,61 @@
-//! The physical device and the logical device with the
-//! [`features`](super::features) Melon turns on.
-
-use std::ffi::CStr;
+//! The GPU Melon draws with and its device, through majestix-vk's bring-up
+//! with Melon's choices: the [`features`](super::features) it wants and
+//! [`device_pick`](super::device_pick)'s rule.
 
 use ash::vk;
-use numerobis::vulkan::ApiVersion;
+use majestix_vk::{Instance, Surface};
+use numerobis::vulkan::Capability;
 
-use crate::gfx::vulkan::features::Features;
 use crate::gfx::DeviceInfo;
+use crate::gfx::vulkan::features::{self, Features};
 use crate::gfx::vulkan::read_device_info;
 
 /// The picked GPU and what Melon reads of it once.
 pub struct Gpu {
-    pub physical: vk::PhysicalDevice,
+    pub gpu: majestix_vk::Gpu,
     /// The one family Melon draws, computes and presents with.
     pub queue_family: u32,
-    pub mem_props: vk::PhysicalDeviceMemoryProperties,
     pub limits: vk::PhysicalDeviceLimits,
     pub timestamp_bits: u32,
     pub info: DeviceInfo,
+    pub features: Features,
 }
 
-/// The GPU [`device_pick`](crate::gfx::vulkan::device_pick) chooses for `surface`;
-/// `api` is the instance's `apiVersion`.
-///
-/// # Safety
-///
-/// `instance` and `surface` must be live, `surface` made from `instance`.
+/// The GPU [`device_pick`](super::device_pick) chooses (one that presents
+/// to `surface`, where given), probed for `wanted` less what the
+/// `MELON_NO_*` switches turn off.
 ///
 /// # Errors
 ///
-/// When no GPU can draw to `surface`.
-pub unsafe fn pick(
-    instance: &ash::Instance,
-    api: ApiVersion,
-    surface_loader: &ash::khr::surface::Instance,
-    surface: vk::SurfaceKHR,
-) -> anyhow::Result<Gpu> {
-    let (physical, queue_family) =
-        // SAFETY: `device` is live, and the infos name only its own live handles.
-        unsafe { crate::gfx::vulkan::device_pick::pick(instance, surface_loader, surface) }?;
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    let timestamp_bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
-        .get(queue_family as usize)
-        .map_or(0, |family| family.timestamp_valid_bits);
+/// When the GPUs can't be listed or none can draw (to `surface`).
+pub fn pick(instance: &Instance, surface: Option<&Surface>, wanted: &[Capability]) -> anyhow::Result<Gpu> {
+    let wanted = features::wanted(wanted);
+    let mut gpus = instance.gpus(&wanted, &[], surface)?;
+    let at = super::device_pick::pick(&gpus)?;
+    let gpu = gpus.swap_remove(at);
+    crate::info!("vulkan: {}", gpu.plan);
+    let queue_family = gpu
+        .family
+        .ok_or_else(|| anyhow::anyhow!("the picked GPU has no family to draw with"))?;
     Ok(Gpu {
-        physical,
         queue_family,
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        mem_props: unsafe { instance.get_physical_device_memory_properties(physical) },
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        limits: unsafe { instance.get_physical_device_properties(physical) }.limits,
-        timestamp_bits,
-        // SAFETY: `instance` is live, and the physical device is its own.
-        info: unsafe { read_device_info(instance, physical, api) },
+        limits: gpu.properties.limits,
+        timestamp_bits: gpu.timestamp_bits,
+        info: read_device_info(&gpu),
+        features: Features {
+            plan: gpu.plan.clone(),
+        },
+        gpu,
     })
 }
 
-/// The logical device with `features` on, and its one queue.
-///
-/// # Safety
-///
-/// `gpu` must come from [`pick`] on `instance`, `features` from probing it.
+/// The device with the picked features on, and its one queue.
 ///
 /// # Errors
 ///
 /// When `vkCreateDevice` fails.
-pub unsafe fn create(
-    instance: &ash::Instance,
-    gpu: &Gpu,
-    features: &Features,
-) -> anyhow::Result<(ash::Device, vk::Queue)> {
-    let queue_priorities = [1.0f32];
-    let queue_infos = [vk::DeviceQueueCreateInfo::default()
-        .queue_family_index(gpu.queue_family)
-        .queue_priorities(&queue_priorities)];
-    // SAFETY: `device` is live, and the infos name only its own live handles.
-    let device = unsafe { create_with(instance, gpu.physical, &queue_infos, features) }?;
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    let queue = unsafe { device.get_device_queue(gpu.queue_family, 0) };
+pub fn create(instance: &Instance, gpu: &Gpu) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
+    let device = instance.create_device(&gpu.gpu, &[(gpu.queue_family, 1)])?;
+    let queue = device.queue(gpu.queue_family, 0)?;
     Ok((device, queue))
-}
-
-/// `vkCreateDevice` with `features`' extensions and bits: a `pNext` chain
-/// from 1.1 on, the bare 1.0 struct below.
-///
-/// # Safety
-///
-/// `physical` must belong to `instance`, `features` must be probed on it.
-///
-/// # Errors
-///
-/// When `vkCreateDevice` fails.
-pub unsafe fn create_with(
-    instance: &ash::Instance,
-    physical: vk::PhysicalDevice,
-    queues: &[vk::DeviceQueueCreateInfo<'_>],
-    features: &Features,
-) -> anyhow::Result<ash::Device> {
-    let extensions: Vec<_> = features
-        .extensions()
-        .into_iter()
-        .map(CStr::as_ptr)
-        .collect();
-    let mut chain = features.plan.device_chain();
-    let mut info = vk::DeviceCreateInfo::default()
-        .queue_create_infos(queues)
-        .enabled_extension_names(&extensions);
-    if features.plan.api < ApiVersion::V1_1 {
-        info.p_enabled_features = chain.core_features().cast();
-    } else {
-        info.p_next = chain.features2().cast_const();
-    }
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    Ok(unsafe { instance.create_device(physical, &info, None) }?)
 }

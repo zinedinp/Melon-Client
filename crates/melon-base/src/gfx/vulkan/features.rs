@@ -6,10 +6,7 @@
 //! the 1.0 one. Paths that differ in more than an entry point live in their
 //! own files (the terrain's in `renderer/record/scene/terrain.rs`).
 
-use std::ffi::CStr;
-
-use ash::vk;
-use numerobis::vulkan::{self, ApiVersion, Capability as Cap, Memory, Plan, Probe};
+use numerobis::vulkan::{Capability as Cap, Memory, Plan};
 
 /// Everything the game renderer turns on when it can.
 pub const GAME: &[Cap] = &[
@@ -50,6 +47,21 @@ pub const GAME: &[Cap] = &[
     Cap::ExternalSemaphoreWin32,
 ];
 
+/// `wanted` less what the `MELON_NO_*` switches turn off.
+#[must_use]
+pub fn wanted(wanted: &[Cap]) -> Vec<Cap> {
+    let off = |name: &str| std::env::var_os(name).is_some();
+    wanted
+        .iter()
+        .copied()
+        .filter(|op| match op {
+            Cap::MultiDrawIndirect | Cap::DrawIndirectCount => !off("MELON_NO_MULTIDRAW"),
+            Cap::RobustBufferAccess => !off("MELON_NO_ROBUST_BUFFERS"),
+            _ => true,
+        })
+        .collect()
+}
+
 /// What the GPU gives of what was asked: the waterfall's plan.
 #[derive(Clone, Debug)]
 pub struct Features {
@@ -87,103 +99,4 @@ impl Features {
     pub fn memory(&self) -> Option<&Memory> {
         self.plan.memory()
     }
-
-    /// The device extensions to enable: `VK_KHR_swapchain`, then the plan's.
-    #[must_use]
-    pub fn extensions(&self) -> Vec<&'static CStr> {
-        let swapchain = ash::khr::swapchain::NAME;
-        let planned = self.plan.extensions().iter().copied();
-        std::iter::once(swapchain)
-            .chain(planned.filter(|&name| name != swapchain))
-            .collect()
-    }
-}
-
-/// Reads which of `wanted` the device has, by the newest route it allows,
-/// and logs the result. `api` is the instance's `apiVersion`, and
-/// `instance_extensions` its extensions, which some device extensions need
-/// (`VK_EXT_hdr_metadata` needs `VK_KHR_surface`).
-///
-/// # Safety
-///
-/// `physical` must belong to `instance`, made with `api`.
-pub unsafe fn probe(
-    instance: &ash::Instance,
-    physical: vk::PhysicalDevice,
-    api: ApiVersion,
-    instance_extensions: &[&'static CStr],
-    wanted: &[Cap],
-) -> Features {
-    let off = |name: &str| std::env::var_os(name).is_some();
-    let wanted: Vec<Cap> = wanted
-        .iter()
-        .copied()
-        .filter(|op| match op {
-            Cap::MultiDrawIndirect | Cap::DrawIndirectCount => !off("MELON_NO_MULTIDRAW"),
-            Cap::RobustBufferAccess => !off("MELON_NO_ROBUST_BUFFERS"),
-            _ => true,
-        })
-        .collect();
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    let offered =
-        unsafe { instance.enumerate_device_extension_properties(physical) }.unwrap_or_default();
-    // SAFETY: `instance` is live, and the physical device and surface are its own.
-    let device_api = unsafe { instance.get_physical_device_properties(physical) }.api_version;
-    let offer = vulkan::Offer::new(
-        api,
-        super::api::device_version(device_api),
-        offered
-            .iter()
-            // SAFETY: Vulkan's fixed-size name arrays are NUL-terminated.
-            .map(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) }),
-    )
-    .with_instance(instance_extensions.iter().copied());
-    let at_1_0 = offer.api() < ApiVersion::V1_1;
-    let mut probe = Probe::new(offer, &wanted);
-    if at_1_0 {
-        // No `pNext` chains on 1.0: the bare 1.0 struct.
-        // SAFETY: `instance` is live, and the physical device is its own.
-        let features = unsafe { instance.get_physical_device_features(physical) };
-        // SAFETY: the probe's core struct is a `VkPhysicalDeviceFeatures` it owns.
-        unsafe { *probe.core_features().cast::<vk::PhysicalDeviceFeatures>() = features };
-    } else {
-        // The chain is a `VkPhysicalDeviceFeatures2` of the plain C layout.
-        // SAFETY: the probe's chain head is a `VkPhysicalDeviceFeatures2` it owns, alive with it.
-        let features2 = unsafe { &mut *probe.features2().cast::<vk::PhysicalDeviceFeatures2>() };
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        unsafe { instance.get_physical_device_features2(physical, features2) };
-    }
-    if probe.wants_subgroup() {
-        let mut subgroup = vk::PhysicalDeviceSubgroupProperties::default();
-        let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut subgroup);
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        unsafe { instance.get_physical_device_properties2(physical, &mut props) };
-        probe.set_subgroup(vulkan::subgroup::Subgroup {
-            size: subgroup.subgroup_size,
-            stages: subgroup.supported_stages.as_raw(),
-            operations: subgroup.supported_operations.as_raw(),
-        });
-    }
-    if at_1_0 {
-        // SAFETY: `instance` is live, and the physical device is its own.
-        let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
-        // SAFETY: the probe's memory struct is a `VkPhysicalDeviceMemoryProperties` it owns.
-        unsafe {
-            *probe
-                .memory_properties()
-                .cast::<vk::PhysicalDeviceMemoryProperties>() = memory;
-        }
-    } else {
-        // SAFETY: the probe's memory chain is a `VkPhysicalDeviceMemoryProperties2` it owns.
-        let memory2 = unsafe {
-            &mut *probe
-                .memory_properties2()
-                .cast::<vk::PhysicalDeviceMemoryProperties2>()
-        };
-        // SAFETY: `instance` is live, and the physical device and surface are its own.
-        unsafe { instance.get_physical_device_memory_properties2(physical, memory2) };
-    }
-    let plan = probe.plan();
-    crate::info!("vulkan: {plan}");
-    Features { plan }
 }
