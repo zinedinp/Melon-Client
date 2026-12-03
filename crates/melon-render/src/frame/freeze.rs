@@ -12,10 +12,19 @@ use crate::Renderer;
 use crate::SwapchainFlag;
 
 /// The kept frame.
-pub(crate) struct Frozen {
-    image: crate::texture::Texture,
+pub(crate) struct Frozen<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+    image: melon_base::gfx::texture::Texture<B>,
     /// Copied: frames show it now.
     held: Cell<bool>,
+}
+
+impl<P: crate::Platform> Renderer<P> {
+    /// The world is drawn again.
+    pub fn thaw(&mut self) {
+        if let Some(frozen) = self.freeze.take() {
+            frozen.image.retire(&self.device);
+        }
+    }
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -36,7 +45,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         {
             return Ok(false);
         }
-        let device = &self.layer.device;
+        let device = &self.device;
         let texture = device.create_texture(&TextureDesc::d2(
             self.swapchain.format,
             extent.width,
@@ -51,13 +60,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
             held: Cell::new(false),
         });
         Ok(true)
-    }
-
-    /// The world is drawn again.
-    pub fn thaw(&mut self) {
-        if let Some(frozen) = self.freeze.take() {
-            frozen.image.retire(&self.layer.device);
-        }
     }
 
     /// The kept frame's set, once it is copied.

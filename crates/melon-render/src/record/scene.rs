@@ -20,6 +20,7 @@ use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::projection::world_projection;
 use miraculix::cast::Cast;
+use crate::query::Timer as _;
 
 /// Which layers of the scene a pass draws.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -180,12 +181,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 }
             }
             if let Some(label) = layer_label(layer) {
-                self.gpu_timer.mark(pass.in_pass(), label);
+                self.gpu_timer.mark_in(pass.in_pass(), label);
             }
         }
         // A layer that had nothing to draw left its counted pass open: it
         // has to end in this render pass.
-        self.gpu_timer.close_pass(pass.in_pass());
+        self.gpu_timer.close_pass_in(pass.in_pass());
     }
 
     /// The entities, particles or hand of `layer`, with their lines.

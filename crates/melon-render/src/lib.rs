@@ -31,7 +31,7 @@ mod pass;
 mod pipeline;
 pub mod platform;
 pub mod post;
-mod query;
+pub mod query;
 mod record;
 mod setup;
 #[cfg(test)]
@@ -46,15 +46,15 @@ use melon_base::gfx::ui::{GuiUniforms, UiPipelines, UiVertices, VERTEX_CAPACITY}
 use melon_base::gfx::vulkan::{texture, texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
-pub use platform::{OnVulkan, Platform, VulkanStarted};
+pub use platform::{OnVulkan, Platform, Started};
 /// The preludes and sets shader packs are compiled with for this renderer.
 pub use pack::prelude::geometry as pack_geometry;
 /// A shader pack uniform's value, as the world gives them.
 pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
-pub use query::gpu_timer::PassStats;
+pub use query::PassStats;
 use vk_util::{
-    PassStart, choose_surface_format, create_depth_image, create_sampler, find_depth_format,
+    PassStart, create_depth_image, create_sampler,
 };
 
 pub use frame::{
@@ -64,6 +64,7 @@ pub use frame::{
 };
 
 use ash::vk;
+use majestix_core::backend::Backend;
 use majestix_core::desc::{Extent, Format};
 use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::PresentMode;
@@ -108,30 +109,28 @@ pub struct TranslucentId(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndexMeshId(pub usize);
 
-pub struct Renderer<P: OnVulkan> {
-    platform: std::marker::PhantomData<fn() -> P>,
-    /// majestix-vk's device and queue.
-    layer: std::mem::ManuallyDrop<Layer>,
+pub struct Renderer<P: Platform> {
+    /// Dropped by hand in [`Drop`], after the renderer's own handles; the
+    /// instance and the surface go with it.
+    device: std::mem::ManuallyDrop<<P::B as Backend>::Device>,
     /// The frames in flight; lent out while a frame is rendered.
-    ring: Option<majestix_vk::Frames>,
+    ring: Option<<P::B as Backend>::Frames>,
     /// The swapchain; lent out while a frame is rendered.
-    presenter: Option<majestix_vk::Presenter>,
+    presenter: Option<<P::B as Backend>::Presenter>,
     /// Full HDR's light groups.
     light_gains: memory::globals::LightGains,
     /// Post effect chains.
-    post: post::gpu::Post,
+    post: post::gpu::Post<P::B>,
     /// The menu background blur.
-    blur: post::blur::Blur,
-    /// What the pipelines are built with, saved on drop.
-    pipeline_cache: Option<pipeline::cache::PipelineCache>,
+    blur: post::blur::Blur<P::B>,
     device_info: DeviceInfo,
 
-    swapchain: Swapchain,
-    pipelines: Pipelines,
+    swapchain: Swapchain<P::B>,
+    pipelines: Pipelines<P::B>,
     frames: Frames,
-    ui_vertices: UiVertices<majestix_vk::Vulkan>,
+    ui_vertices: UiVertices<P::B>,
     /// What the command buffer being recorded has bound and pushed.
-    recording: record::Recording,
+    recording: record::Recording<P::B>,
     /// `maxImageDimension2D`.
     max_texture_side: u32,
     /// `maxPerStageDescriptorSamplers`, or of sampled images if fewer.
@@ -141,32 +140,27 @@ pub struct Renderer<P: OnVulkan> {
     /// `independentBlend` is on: a shader pack's gbuffers can draw.
     independent_blend: bool,
     /// The shader pack in use.
-    pack: Option<pack::PackGpu>,
+    pack: Option<pack::PackGpu<P::B>>,
     /// The frame kept while a pack loads.
-    freeze: Option<frame::freeze::Frozen>,
+    freeze: Option<frame::freeze::Frozen<P::B>>,
     /// GPU time per pass, for F3.
-    gpu_timer: query::gpu_timer::GpuTimer,
+    gpu_timer: P::Timer,
     /// Vanilla's GUI uniform blocks, for pack shaders, per frame in flight.
-    gui_uniforms: GuiUniforms<majestix_vk::Vulkan>,
+    gui_uniforms: GuiUniforms<P::B>,
     /// Pack `rendertype_outline`, when a pack ships it (Lumiere portals).
-    pack_outline: Option<post::pack_outline::PackOutline>,
+    pack_outline: Option<post::pack_outline::PackOutline<P::B>>,
     /// A frame asked for by [`Renderer::request_capture`].
-    capture: frame::capture::Capture<majestix_vk::Vulkan, output::ShotOf<P>>,
+    capture: frame::capture::Capture<P::B, output::ShotOf<P>>,
     /// Targets of [`PictureDraw`]s.
-    pictures: pass::picture::Pictures,
+    pictures: pass::picture::Pictures<P::B>,
     /// Meshes, the quad table, textures and globals on the GPU.
-    memory: memory::Memory,
+    memory: memory::Memory<P::B>,
     /// Which terrain draws run.
-    cull: cull::Cull,
+    cull: cull::Cull<P::B>,
     /// The way to the window: the HDR output.
     output: P::Output,
-}
-
-/// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
-/// renderer's own handles; the instance and the surface go with it.
-struct Layer {
-    queue: majestix_vk::Queue,
-    device: majestix_vk::Device,
+    /// The platform's own, dropped after the device.
+    kept: P::Kept,
 }
 
 melon_core::bits! {
@@ -182,7 +176,7 @@ melon_core::bits! {
 }
 
 /// What is sized with the presenter's swapchain, rebuilt with it.
-struct Swapchain {
+struct Swapchain<B: Backend = majestix_vk::Vulkan> {
     /// The window's size, which the next swapchain is made for.
     window: Extent,
     extent: Extent,
@@ -193,24 +187,24 @@ struct Swapchain {
     /// What the current swapchain presents with.
     present_mode: PresentMode,
     /// The presenter's images.
-    images: Vec<majestix_vk::Texture>,
+    images: Vec<B::Texture>,
     /// The scene's.
     format: Format,
     depth_format: Format,
     /// One depth buffer shared by every target; none without a swapchain.
-    depth: Option<majestix_vk::Texture>,
+    depth: Option<B::Texture>,
     /// Per image, what the frame draws into: the presenter's own, or the
     /// output's scene layer. A colour target from the frame's first pass on;
     /// the presenter's goes to be shown once everything is recorded.
-    mains: Vec<majestix_vk::Texture>,
+    mains: Vec<B::Texture>,
     /// Per image, what the scene's passes draw into.
-    targets: Vec<majestix_vk::RenderTarget>,
+    targets: Vec<B::Target>,
     /// The output's UI layer, and it with the depth buffer as a target;
     /// `None` without an output pass.
-    ui_layer: Option<(majestix_vk::Texture, majestix_vk::RenderTarget)>,
+    ui_layer: Option<(B::Texture, B::Target)>,
 }
 
-impl Swapchain {
+impl<B: Backend> Swapchain<B> {
     /// What the scene's pipelines draw into.
     fn formats(&self) -> pipeline::Formats {
         pipeline::Formats {
@@ -313,30 +307,30 @@ pub struct FrameWaits {
 }
 
 /// Textures and cube maps with their descriptor sets and samplers.
-struct Textures {
-    list: Vec<texture::Texture>,
-    cubemaps: Vec<texture::Texture>,
+struct Textures<B: Backend = majestix_vk::Vulkan> {
+    list: Vec<melon_base::gfx::texture::Texture<B>>,
+    cubemaps: Vec<melon_base::gfx::texture::Texture<B>>,
     /// New textures' contents, copied in at the start of the next frame,
     /// before the rewrites.
-    pending_inits: Vec<texture_update::PendingInit>,
+    pending_inits: Vec<melon_base::gfx::texture_update::PendingInit<B>>,
     /// Their bytes, for the budget past which they go up at once.
     pending_init_bytes: u64,
     /// Texture regions to rewrite at the start of the next frame.
-    pending_updates: Vec<texture_update::PendingUpdate>,
+    pending_updates: Vec<melon_base::gfx::texture_update::PendingUpdate<B>>,
     /// Per frame slot, the bytes of those inits and rewrites.
-    update_staging: majestix_vk::Staging,
+    update_staging: B::Staging,
     /// A 1x1 white texture, for untextured quads.
     white: TextureId,
     /// Nearest: UI sprites and font (vanilla look).
-    nearest_sampler: majestix_vk::Sampler,
+    nearest_sampler: B::Sampler,
     /// Nearest within a level, blended between levels: the block atlas.
-    mipmap_sampler: majestix_vk::Sampler,
+    mipmap_sampler: B::Sampler,
     /// Linear: cubemap (vanilla `TextureMetadataSection(blur=true)`).
-    linear_sampler: majestix_vk::Sampler,
+    linear_sampler: B::Sampler,
     /// Nearest and wrapping: GUI textures drawn tiled in one quad.
-    repeat_sampler: majestix_vk::Sampler,
+    repeat_sampler: B::Sampler,
     /// Linear and wrapping: the enchanted glint (`blur: true`).
-    linear_repeat_sampler: majestix_vk::Sampler,
+    linear_repeat_sampler: B::Sampler,
     /// Freed slots, handed out again by the next uploads.
     free: Vec<TextureId>,
     /// Slots the next uploads replace, in order.
@@ -402,16 +396,16 @@ pub fn is_device_lost(e: &anyhow::Error) -> bool {
     })
 }
 
-impl<P: OnVulkan> Drop for Renderer<P> {
+impl<P: Platform> Drop for Renderer<P> {
     fn drop(&mut self) {
-        let _ = self.layer.device.wait_idle();
-        if let Some(cache) = self.pipeline_cache.take() {
-            cache.close(&self.layer.device);
-        }
+        use crate::query::Timer as _;
+        use majestix_core::backend::Device as _;
+        let _ = self.device.wait_idle();
+        P::close(&mut self.kept, &self.device);
         self.gpu_timer.destroy();
         self.memory.globals.destroy();
         // The textures, pipelines, passes, set layouts and staging buffers
-        // are the layer's: they go with the device.
+        // are the device's: they go with it.
         // An HDR shot retires its image as it drops.
         drop(self.capture.pending.take());
         self.blur.destroy();
@@ -432,6 +426,6 @@ impl<P: OnVulkan> Drop for Renderer<P> {
         drop(self.presenter.take());
         drop(self.ring.take());
         // SAFETY: taken once, here, and not used after.
-        unsafe { std::mem::ManuallyDrop::drop(&mut self.layer) };
+        unsafe { std::mem::ManuallyDrop::drop(&mut self.device) };
     }
 }

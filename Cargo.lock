@@ -3032,6 +3032,7 @@ name = "melon-render-opengl"
 version = "0.12.3+mc26.3"
 dependencies = [
  "anyhow",
+ "majestix-core",
  "majestix-gl",
  "melon-base",
  "melon-render",

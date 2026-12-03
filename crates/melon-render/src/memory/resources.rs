@@ -153,7 +153,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         let inits = std::mem::take(&mut self.memory.textures.pending_inits);
         self.memory.textures.pending_init_bytes = 0;
-        let result = texture_update::submit_now(&self.layer.device, &self.layer.queue, &inits);
+        let result = P::upload_now(&self.kept, &self.device, &inits);
         if let Err(e) = result {
             melon_base::warn!("Texture upload failed: {e:#}");
         }
@@ -184,7 +184,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let mut white = self.memory.textures.list[self.memory.textures.white.0];
         white.shared = true;
         let old = std::mem::replace(&mut self.memory.textures.list[id.0], white);
-        old.retire(&self.layer.device);
+        old.retire(&self.device);
     }
 
     /// Frees a texture. Its id draws white until an upload takes the slot.
@@ -235,7 +235,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if let Some(tex) = self.memory.textures.cubemaps.get_mut(id.0) {
             let old = *tex;
             tex.shared = true;
-            old.retire(&self.layer.device);
+            old.retire(&self.device);
         }
     }
 
@@ -339,7 +339,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// The largest device-local heap's use and budget, as of the last
     /// read; `None` without `VK_EXT_memory_budget`.
     pub fn vram(&self) -> Option<(u64, u64)> {
-        let heaps = self.layer.device.heaps();
+        let heaps = self.device.heaps();
         let vram = heaps
             .iter()
             .filter(|h| h.device_local)
@@ -366,7 +366,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     pub(crate) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
         texture::Uploader {
-            device: &self.layer.device,
+            device: &self.device,
             sampler,
             usage: majestix_core::desc::TextureUsage::NONE,
         }
@@ -381,7 +381,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     ) -> Vec<(melon_base::gfx::quad::Program, anyhow::Error)> {
         let mut failed = Vec::new();
         // What is replaced retires: frames in flight still draw with it.
-        self.pipelines.ui.clear_pack(&self.layer.device);
+        self.pipelines.ui.clear_pack(&self.device);
         let formats = self.swapchain.formats();
         for shader in shaders {
             let shaders = melon_base::gfx::ui::Shaders {
@@ -392,7 +392,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let set =
                 self.pipelines
                     .ui
-                    .set_pack(&self.layer.device, formats, shader.program, &shaders);
+                    .set_pack(&self.device, formats, shader.program, &shaders);
             if let Err(e) = set {
                 failed.push((shader.program, e));
             }

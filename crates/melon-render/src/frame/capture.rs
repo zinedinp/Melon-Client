@@ -199,7 +199,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let extent = self.swapchain.extent;
         let size = u64::from(extent.width) * u64::from(extent.height) * texel;
         let buffer = self
-            .layer
             .device
             .create_readback_for::<u8>(slot, usize::try_from(size).ok()?, BufferUsage::COPY_DST)
             .ok()?;

@@ -314,7 +314,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             color: self.swapchain.format,
             depth: None,
         };
-        let made = PackOutline::<P::B>::create(&self.layer.device, frames, formats, shader);
+        let made = PackOutline::<P::B>::create(&self.device, frames, formats, shader);
         match made {
             Ok(pack) => {
                 self.pack_outline = Some(pack);

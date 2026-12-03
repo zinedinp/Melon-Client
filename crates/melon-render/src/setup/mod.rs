@@ -3,21 +3,18 @@
 
 mod pipelines;
 
-use melon_base::gfx::vulkan::device;
-use melon_base::gfx::vulkan::features::Features;
 mod resources;
 
-use crate::platform::{OnVulkan, VulkanStarted};
+use crate::platform::OnVulkan;
 use crate::SwapchainFlag;
 use crate::{
-    MAX_FRAMES_IN_FLIGHT, Renderer, choose_surface_format, find_depth_format, memory::mesh_arena,
+    MAX_FRAMES_IN_FLIGHT, Renderer, memory::mesh_arena,
     post::blur,
 };
 use crate::pipeline::Formats;
 use ash::vk;
 use image::RgbaImage;
 use majestix_core::desc::{Extent, Format};
-use melon_base::gfx::vulkan::vk_util::named;
 
 /// The scene's format in full HDR.
 const HDR_SCENE_FORMAT: Format = Format::Rgba16Sfloat;
@@ -45,18 +42,19 @@ impl<P: OnVulkan> Renderer<P> {
     ) -> anyhow::Result<Self> {
         // SAFETY: the window outlives the renderer, which makes every handle itself.
         let mut started = unsafe { P::bring_up(window, enable_validation) }?;
-        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&started.device);
-        let depth_format = named(find_depth_format(&started.device)?)?;
-        let surface_format = named(choose_surface_format(&started.presenter)?.format)?;
-        let (hdr_scene, scene_format) = scene_format(&started.device, hdr_scene, surface_format);
+        let depth_format = started.depth_format;
+        let (hdr_scene, scene_format) =
+            scene_format(&started.device, hdr_scene, started.surface_format);
         let output = P::output(&mut started, window, hdr_scene)?;
-        let VulkanStarted {
-            gpu,
+        let crate::Started {
             device: layer,
-            queue,
             frames: ring,
             mut presenter,
+            info,
+            limits,
             mesh_memory,
+            timer,
+            kept,
             ..
         } = started;
         let formats = Formats {
@@ -65,31 +63,19 @@ impl<P: OnVulkan> Renderer<P> {
         };
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
-        let parts = Parts::new(
-            (&layer, &ring),
-            (formats, depth_format),
-            &gpu,
-            mesh_memory,
-            &white,
-        )?;
+        let parts = Parts::new((&layer, &ring), (formats, depth_format), mesh_memory, &white)?;
         let swapchain = window_swapchain(
             window,
             (&mut presenter, &output),
             (scene_format, depth_format),
         )?;
-        let features = &gpu.features;
         let mut renderer = Self {
-            platform: std::marker::PhantomData,
-            layer: std::mem::ManuallyDrop::new(crate::Layer {
-                queue,
-                device: layer,
-            }),
+            device: std::mem::ManuallyDrop::new(layer),
             ring: Some(ring),
             presenter: Some(presenter),
             post: parts.post,
             blur: parts.blur,
-            pipeline_cache,
-            device_info: gpu.info,
+            device_info: info,
             swapchain,
             pipelines: parts.pipelines,
             frames: resources::create_frames(),
@@ -99,20 +85,18 @@ impl<P: OnVulkan> Renderer<P> {
             capture: crate::frame::capture::Capture::default(),
             pictures: parts.pictures,
             light_gains: crate::memory::globals::LightGains::default(),
-            gpu_timer: parts.gpu_timer,
+            gpu_timer: timer,
             recording: crate::record::Recording::new(),
-            max_texture_side: gpu.limits.max_image_dimension2_d,
-            max_color_attachments: gpu.limits.max_color_attachments,
-            independent_blend: features.independent_blend(),
-            max_stage_samplers: gpu
-                .limits
-                .max_per_stage_descriptor_samplers
-                .min(gpu.limits.max_per_stage_descriptor_sampled_images),
+            max_texture_side: limits.max_texture_side,
+            max_color_attachments: limits.max_color_attachments,
+            independent_blend: limits.independent_blend,
+            max_stage_samplers: limits.max_stage_samplers,
             pack: None,
             freeze: None,
             memory: parts.memory,
             cull: parts.cull,
             output,
+            kept,
         };
         renderer.finish_setup(&white)?;
         Ok(renderer)
@@ -153,7 +137,6 @@ struct Parts {
     blur: blur::Blur,
     ui_vertices: crate::UiVertices<majestix_vk::Vulkan>,
     memory: crate::memory::Memory,
-    gpu_timer: crate::query::gpu_timer::GpuTimer,
 }
 
 impl Parts {
@@ -162,11 +145,13 @@ impl Parts {
     fn new(
         (layer, ring): (&majestix_vk::Device, &majestix_vk::Frames),
         (scene, depth_format): (Formats, Format),
-        gpu: &device::Gpu,
         mesh_memory: majestix_core::desc::Memory,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
-        let features: &Features = &gpu.features;
+        use majestix_core::backend::Features;
+        let features = layer.features();
+        let multi_draw = features.contains(Features::MULTI_DRAW_INDIRECT);
+        let draw_count = multi_draw && features.contains(Features::INDIRECT_COUNT);
         let post = crate::post::gpu::Post::new(layer, scene.color)?;
         let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
@@ -178,14 +163,14 @@ impl Parts {
         let cull = create_cull(
             layer,
             ring,
-            (features.multi_draw(), features.draw_count()),
+            (multi_draw, draw_count),
             depth_format,
         )?;
         let pipelines = pipelines::create(
             layer,
             scene,
             color,
-            features.multi_draw(),
+            multi_draw,
         )?;
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
@@ -211,13 +196,6 @@ impl Parts {
             mesh_memory,
             (compact, textures, quad_sets, globals),
         )?;
-        let gpu_timer = crate::query::gpu_timer::GpuTimer::new(
-            layer,
-            &gpu.limits,
-            gpu.timestamp_bits,
-            MAX_FRAMES_IN_FLIGHT,
-            features.statistics(),
-        );
         Ok(Self {
             post,
             pictures,
@@ -227,7 +205,6 @@ impl Parts {
             blur,
             ui_vertices,
             memory,
-            gpu_timer,
         })
     }
 }

@@ -17,6 +17,7 @@ use crate::pipeline::Formats;
 use crate::{Frame, Renderer, pipeline};
 use melon_base::gfx::quad::DrawCall;
 use miraculix::cast::Cast;
+use crate::query::Timer as _;
 
 /// What blurring needs besides the frame's image.
 pub(crate) struct Blur<B: Backend = Vulkan> {
@@ -238,10 +239,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
             pipeline::push_constant_bytes(&push, pipeline::blur::PUSH_CONSTANT_SIZE),
         );
         ip.draw(3, 1, 0, 0);
-        self.gpu_timer.mark(ip, "blur");
-        self.gpu_timer.pass(ip, "menu");
+        self.gpu_timer.mark_in(ip, "blur");
+        self.gpu_timer.pass_in(ip, "menu");
         self.record_ui(ip, frame, late_calls);
-        self.gpu_timer.mark(scene_pass.in_pass(), "menu");
+        self.gpu_timer.mark_in(scene_pass.in_pass(), "menu");
         scene_pass.end();
     }
 }

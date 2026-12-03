@@ -1,5 +1,6 @@
-//! What one graphics API brings to the renderer: its majestix backend and
-//! how it starts on a window. `melon-render-vulkan` and
+//! What one graphics API brings to the renderer: its majestix backend, how
+//! it starts on a window, and the hooks only it fills (the way to the
+//! window, the timer, uploads at once). `melon-render-vulkan` and
 //! `melon-render-opengl` implement it; the renderer is generic over it.
 //!
 //! The renderer's parts that still call majestix-vk are bounded by
@@ -7,15 +8,20 @@
 //! majestix-core's traits.
 
 use majestix_core::backend::Backend;
-use melon_base::gfx::vulkan::device;
+use majestix_core::desc::{Format, Memory};
+use melon_base::gfx::DeviceInfo;
+use melon_base::gfx::texture_update::PendingInit;
 
 /// One graphics API.
 pub trait Platform: Sized + 'static {
     type B: Backend;
-    /// What [`bring_up`](Self::bring_up) hands the renderer.
-    type Started;
     /// The way from the frame to the window: Vulkan's HDR output.
     type Output: crate::output::Output<Self::B>;
+    /// GPU time and shading per pass: Vulkan's queries.
+    type Timer: crate::query::Timer<Self::B>;
+    /// What the platform keeps until the renderer goes, dropped after the
+    /// device: Vulkan's queue and pipeline cache, GL's window surface.
+    type Kept;
 
     /// The device and presenter for `window`, with the API's validation
     /// or debug output if asked for.
@@ -30,7 +36,7 @@ pub trait Platform: Sized + 'static {
     unsafe fn bring_up(
         window: &winit::window::Window,
         validation: bool,
-    ) -> anyhow::Result<Self::Started>;
+    ) -> anyhow::Result<Started<Self>>;
 
     /// The output for what `started` brought up on `window`; `hdr_scene`:
     /// the scene is drawn in 16-bit float (full HDR).
@@ -39,30 +45,63 @@ pub trait Platform: Sized + 'static {
     ///
     /// When the output's pass can't be made.
     fn output(
-        started: &mut Self::Started,
+        started: &mut Started<Self>,
         window: &winit::window::Window,
         hdr_scene: bool,
     ) -> anyhow::Result<Self::Output>;
+
+    /// Uploads `inits` at once, waiting for just that: a burst too big for
+    /// the frame's staging buffer (the block atlas while loading).
+    ///
+    /// # Errors
+    ///
+    /// Out of memory, or the device is lost.
+    fn upload_now(
+        kept: &Self::Kept,
+        device: &<Self::B as Backend>::Device,
+        inits: &[PendingInit<Self::B>],
+    ) -> anyhow::Result<()>;
+
+    /// Before the device goes, every frame done: Vulkan saves its pipeline
+    /// cache.
+    fn close(_kept: &mut Self::Kept, _device: &<Self::B as Backend>::Device) {}
 }
 
 /// A platform on Vulkan: the bound of the renderer's parts that aren't
 /// universal yet.
-pub trait OnVulkan: Platform<B = majestix_vk::Vulkan, Started = VulkanStarted> {}
+pub trait OnVulkan: Platform<B = majestix_vk::Vulkan> {}
 
-impl<P: Platform<B = majestix_vk::Vulkan, Started = VulkanStarted>> OnVulkan for P {}
+impl<P: Platform<B = majestix_vk::Vulkan>> OnVulkan for P {}
 
-/// What a Vulkan bring-up hands over. The device keeps the instance and
-/// the surface alive until it goes.
-pub struct VulkanStarted {
-    /// The instance lists HDR colour spaces.
-    pub color_spaces: bool,
-    pub gpu: device::Gpu,
-    pub device: majestix_vk::Device,
-    pub queue: majestix_vk::Queue,
+/// What the device can do, as far as the renderer asks.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// The largest 2D texture side.
+    pub max_texture_side: u32,
+    /// The samplers one shader stage reads.
+    pub max_stage_samplers: u32,
+    /// The colour targets one pass draws into.
+    pub max_color_attachments: u32,
+    /// Each colour target blends its own way: a shader pack's gbuffers
+    /// draw.
+    pub independent_blend: bool,
+}
+
+/// What a platform's bring-up hands the renderer.
+pub struct Started<P: Platform> {
+    pub device: <P::B as Backend>::Device,
     /// [`MAX_FRAMES_IN_FLIGHT`](crate::MAX_FRAMES_IN_FLIGHT) of them.
-    pub frames: majestix_vk::Frames,
+    pub frames: <P::B as Backend>::Frames,
     /// With no swapchain before the first acquire.
-    pub presenter: majestix_vk::Presenter,
+    pub presenter: <P::B as Backend>::Presenter,
+    pub info: DeviceInfo,
+    pub limits: Limits,
+    /// The depth buffer's format.
+    pub depth_format: Format,
+    /// The SDR format the window shows.
+    pub surface_format: Format,
     /// Where meshes go: VRAM the CPU maps, or VRAM through staging.
-    pub mesh_memory: majestix_core::desc::Memory,
+    pub mesh_memory: Memory,
+    pub timer: P::Timer,
+    pub kept: P::Kept,
 }

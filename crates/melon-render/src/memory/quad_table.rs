@@ -113,9 +113,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let buffer = self
             .memory
             .quad_table
-            .replace(&self.layer.device, &corners)?;
+            .replace(&self.device, &corners)?;
         if let Some(compact) = &mut self.memory.compact {
-            compact.set_table(&self.layer.device, buffer, vertices)?;
+            compact.set_table(&self.device, buffer, vertices)?;
         }
         Ok(())
     }

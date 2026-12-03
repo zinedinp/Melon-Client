@@ -1281,7 +1281,7 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("no frames to build a pack for"))?;
         let setup = Setup {
-            device: &self.layer.device,
+            device: &*self.device,
             frames,
             depth_format: self.swapchain.depth_format,
             max_samplers: self.max_stage_samplers,

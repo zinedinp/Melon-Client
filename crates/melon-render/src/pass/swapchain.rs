@@ -10,7 +10,7 @@ use majestix_vk::{Presenter, RenderTarget, Texture};
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use numerobis::vulkan::swapchain::PresentMode;
 
-impl crate::Swapchain {
+impl<B: majestix_core::backend::Backend> crate::Swapchain<B> {
     /// How the presenter is to show images.
     pub(crate) fn pacing(&self) -> Pacing {
         Pacing {
@@ -74,7 +74,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let depth = self.create_depth(extent)?;
         self.swapchain.depth = Some(depth);
 
-        let device = &self.layer.device;
+        let device = &self.device;
         // The presenter's own, or the output's scene layer for each.
         let mains = match &layers {
             Some(layers) => vec![layers.scene; images.len()],
@@ -105,7 +105,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// culling reads it.
     fn create_depth(&self, extent: Extent) -> anyhow::Result<Texture> {
         crate::create_depth_image(
-            &self.layer.device,
+            &self.device,
             self.swapchain.depth_format,
             extent,
             self.swapchain.flags.on(SwapchainFlag::DepthSampled),
@@ -122,8 +122,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         result
     }
 
+}
+
+impl<P: crate::Platform> Renderer<P> {
     /// Retires what is sized with the swapchain.
     pub(crate) fn destroy_swapchain_resources(&mut self) {
+        use majestix_core::backend::Device as _;
         self.blur.destroy_targets();
         self.post.release_sized();
         if let Some(pack) = &mut self.pack {
@@ -137,7 +141,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.targets.clear();
         self.swapchain.mains.clear();
         self.swapchain.ui_layer = None;
-        let layer = &self.layer.device;
+        let layer = &self.device;
         self.swapchain.images.clear();
         if let Some(depth) = self.swapchain.depth.take() {
             layer.retire_texture(depth);

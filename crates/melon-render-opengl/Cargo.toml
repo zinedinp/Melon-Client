@@ -12,6 +12,7 @@ license.workspace = true
 melon-base = { path = "../melon-base", default-features = false, features = ["opengl"] }
 melon-render = { path = "../melon-render", default-features = false }
 anyhow.workspace = true
+majestix-core.workspace = true
 majestix-gl.workspace = true
 miraculix.workspace = true
 winit.workspace = true

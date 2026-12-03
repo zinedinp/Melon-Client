@@ -2,7 +2,6 @@
 //! [`compose`].
 
 pub(crate) mod blur;
-pub(crate) mod cache;
 pub(crate) mod compose;
 pub(crate) mod sky;
 pub(crate) mod world;

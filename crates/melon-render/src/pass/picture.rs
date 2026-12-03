@@ -74,7 +74,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     fn make_picture(&self, extent: Extent) -> anyhow::Result<(texture::Texture, Canvas<Vulkan>)> {
-        let layer = &self.layer.device;
+        let layer = &self.device;
         let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.
             priority: Priority::High,
@@ -120,7 +120,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// flight draws into it.
     pub(crate) fn retire_picture(&mut self, id: TextureId) {
         if let Some(canvas) = self.pictures.canvases.remove(&id.0) {
-            canvas.retire(&self.layer.device);
+            canvas.retire(&self.device);
         }
     }
 

@@ -14,6 +14,7 @@ use melon_base::gfx::uploads::{Uploads, record_all};
 use melon_base::gfx::{quad, ui};
 use miraculix::cast::Cast;
 use std::time::Instant;
+use crate::query::Timer as _;
 
 impl<P: crate::OnVulkan> Renderer<P> {
     /// Where the last frame waited.
@@ -47,7 +48,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// The newest counted frame: how much each counted pass shaded, and how
     /// many frames were counted so far. Empty without `pipelineStatisticsQuery`
     /// or [`Self::count_shading`].
-    pub fn gpu_last_stats(&self) -> (u64, &[(&'static str, crate::query::gpu_timer::PassStats)]) {
+    pub fn gpu_last_stats(&self) -> (u64, &[(&'static str, crate::query::PassStats)]) {
         self.gpu_timer.last_stats()
     }
 
@@ -301,7 +302,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let started = Instant::now();
         self.record_ui(scene_pass.in_pass(), frame, early);
         waits.record_ui = started.elapsed();
-        self.gpu_timer.mark(scene_pass.in_pass(), "ui");
+        self.gpu_timer.mark_in(scene_pass.in_pass(), "ui");
 
         scene_pass.end();
         if let Some(blur) = blur {
@@ -406,7 +407,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.memory.textures.pending_init_bytes = 0;
         let updates = std::mem::take(&mut self.memory.textures.pending_updates);
         crate::texture_update::record(
-            &self.layer.device,
+            &*self.device,
             &mut self.memory.textures.update_staging,
             gpu_frame,
             rec,

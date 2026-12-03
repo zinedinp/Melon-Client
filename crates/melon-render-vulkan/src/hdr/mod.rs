@@ -13,7 +13,7 @@ use ash::vk;
 use majestix_core::desc::Extent;
 use majestix_core::desc::Format;
 use majestix_vk::{PresentConfig, Presenter, Texture, Vulkan};
-use melon_render::VulkanStarted;
+use melon_render::platform::Started;
 use melon_render::hdr::output::{
     ActiveOutput, HdrPattern, Output, OutputSettings, SurfaceInfo, ToneCurve,
 };
@@ -39,7 +39,10 @@ pub struct HdrOutput {
 impl HdrOutput {
     /// The output for what `started` brought up; `hdr_scene`: the scene is
     /// drawn in 16-bit float.
-    pub(crate) fn new(started: &VulkanStarted, hdr_scene: bool) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        started: &Started<crate::VulkanPlatform>,
+        hdr_scene: bool,
+    ) -> anyhow::Result<Self> {
         let presenter = &started.presenter;
         Ok(Self {
             pass: pass::OutputPass::new(&started.device)?,
@@ -48,7 +51,7 @@ impl HdrOutput {
                 .then(|| stats::HdrStats::new(&started.device, &started.frames))
                 .transpose()?,
             surface: SurfaceInfo {
-                color_spaces: started.color_spaces,
+                color_spaces: started.kept.color_spaces,
                 hdr_metadata: presenter.hdr_metadata_supported(),
                 offered: surface_formats(presenter),
                 local_dimming: presenter.local_dimming_supported(),

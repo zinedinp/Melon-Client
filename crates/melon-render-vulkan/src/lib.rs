@@ -2,21 +2,27 @@
 //! (numerobis decides, majestix-vk calls) and hands it to
 //! [`melon_render::Renderer`].
 //!
-//! What only Vulkan has moves here as the renderer turns universal: the
-//! HDR output ([`HdrOutput`]); next the pipeline cache, pipeline
-//! statistics, the SPIR-V build.
+//! What only Vulkan has lives here: the HDR output ([`HdrOutput`]), the
+//! timestamp and pipeline statistics queries ([`GpuTimer`]), the pipeline
+//! cache; next the SPIR-V build.
 
+mod cache;
 mod hdr;
+mod timer;
 
 use majestix_core::desc::Memory;
-use melon_base::gfx::vulkan::{device, features, instance, residency};
-use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform, VulkanStarted};
+use melon_base::gfx::texture_update::PendingInit;
+use melon_base::gfx::vulkan::vk_util::{choose_surface_format, find_depth_format, named};
+use melon_base::gfx::vulkan::{device, features, instance, residency, texture_update};
+use melon_render::platform::{Limits, Started};
+use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
 use miraculix::cast::Cast;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 pub use hdr::HdrOutput;
 #[cfg(feature = "hdr")]
 pub use hdr::HdrShot;
+pub use timer::GpuTimer;
 
 /// Vulkan, for [`melon_render::Renderer`].
 pub enum VulkanPlatform {}
@@ -24,15 +30,26 @@ pub enum VulkanPlatform {}
 /// The renderer on Vulkan.
 pub type Renderer = melon_render::Renderer<VulkanPlatform>;
 
+/// What Vulkan keeps beside the renderer.
+pub struct VulkanKept {
+    /// Uploads at once go on it.
+    queue: majestix_vk::Queue,
+    /// The instance lists HDR colour spaces.
+    color_spaces: bool,
+    /// What the pipelines are built with, saved on close.
+    cache: Option<cache::PipelineCache>,
+}
+
 impl Platform for VulkanPlatform {
     type B = majestix_vk::Vulkan;
-    type Started = VulkanStarted;
     type Output = HdrOutput;
+    type Timer = GpuTimer;
+    type Kept = VulkanKept;
 
     unsafe fn bring_up(
         window: &winit::window::Window,
         validation: bool,
-    ) -> anyhow::Result<VulkanStarted> {
+    ) -> anyhow::Result<Started<Self>> {
         residency::warm_up();
         let display = window.display_handle()?.as_raw();
         let instance = instance::create(Some(display), validation)?;
@@ -41,6 +58,7 @@ impl Platform for VulkanPlatform {
         let surface = unsafe { instance.surface(display, window.window_handle()?.as_raw()) }?;
         let gpu = device::pick(&instance, Some(&surface), features::GAME)?;
         let (layer, queue) = device::create(&instance, &gpu)?;
+        let cache = cache::PipelineCache::open(&layer);
         let frames =
             majestix_vk::Frames::new(&layer, &queue, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
         let mesh_memory = match residency::Residency::new(&layer, gpu.info.gpu).mesh_memory() {
@@ -56,19 +74,41 @@ impl Platform for VulkanPlatform {
             &frames,
             majestix_vk::PresentConfig::default(),
         )?;
-        Ok(VulkanStarted {
-            color_spaces: instance.color_spaces(),
-            gpu,
+        let limits = &gpu.limits;
+        let timer = GpuTimer::new(
+            &layer,
+            limits,
+            gpu.timestamp_bits,
+            MAX_FRAMES_IN_FLIGHT,
+            gpu.features.statistics(),
+        );
+        Ok(Started {
+            depth_format: named(find_depth_format(&layer)?)?,
+            surface_format: named(choose_surface_format(&presenter)?.format)?,
+            limits: Limits {
+                max_texture_side: limits.max_image_dimension2_d,
+                max_stage_samplers: limits
+                    .max_per_stage_descriptor_samplers
+                    .min(limits.max_per_stage_descriptor_sampled_images),
+                max_color_attachments: limits.max_color_attachments,
+                independent_blend: gpu.features.independent_blend(),
+            },
+            info: gpu.info,
             device: layer,
-            queue,
             frames,
             presenter,
             mesh_memory,
+            timer,
+            kept: VulkanKept {
+                queue,
+                color_spaces: instance.color_spaces(),
+                cache,
+            },
         })
     }
 
     fn output(
-        started: &mut VulkanStarted,
+        started: &mut Started<Self>,
         window: &winit::window::Window,
         hdr_scene: bool,
     ) -> anyhow::Result<HdrOutput> {
@@ -78,10 +118,28 @@ impl Platform for VulkanPlatform {
             && let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw()
         {
             // SAFETY: the surface's own window, which outlives the renderer.
-            unsafe { started.presenter.set_dxgi_window(win32.hwnd.get(), &started.queue) };
+            unsafe {
+                started
+                    .presenter
+                    .set_dxgi_window(win32.hwnd.get(), &started.kept.queue);
+            };
         }
         #[cfg(not(all(windows, feature = "hdr")))]
         let _ = window;
         HdrOutput::new(started, hdr_scene)
+    }
+
+    fn upload_now(
+        kept: &VulkanKept,
+        device: &majestix_vk::Device,
+        inits: &[PendingInit<majestix_vk::Vulkan>],
+    ) -> anyhow::Result<()> {
+        texture_update::submit_now(device, &kept.queue, inits)
+    }
+
+    fn close(kept: &mut VulkanKept, device: &majestix_vk::Device) {
+        if let Some(cache) = kept.cache.take() {
+            cache.close(device);
+        }
     }
 }

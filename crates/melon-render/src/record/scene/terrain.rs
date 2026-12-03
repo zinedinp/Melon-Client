@@ -29,6 +29,7 @@ use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
 use melon_world::mesh::wide_indices;
 use miraculix::cast::Cast;
+use crate::query::Timer as _;
 
 /// How the terrain's quad meshes are drawn, fixed when the renderer is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +175,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
         }
         if !shadow {
-            self.gpu_timer.mark(ip, label);
+            self.gpu_timer.mark_in(ip, label);
         }
     }
 
@@ -299,7 +300,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// 2's draws against what phase 1 drew (see [`crate::cull::occlusion`]),
     /// and starts the pass again on top of it.
     fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_>) {
-        self.gpu_timer.close_pass(pass.in_pass());
+        self.gpu_timer.close_pass_in(pass.in_pass());
         pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.cull.occlusion, &self.cull.indirect) {
             let draws = (indirect.gathered(), indirect.run_count());

@@ -10,6 +10,7 @@ use super::gpu::{CLEAR, Chain, ChainSource, Clear, DRAW, Dest, Post, Source};
 use crate::SwapchainFlag;
 use crate::{Renderer, SceneFrame};
 use miraculix::cast::Cast;
+use crate::query::Timer as _;
 
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";

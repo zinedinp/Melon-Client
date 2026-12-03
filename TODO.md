@@ -172,6 +172,43 @@ From `notes/code-audit.md` (2026-11-24), not rechecked since:
 - **Reload** runs serially; the Unifont zip loads on the first CJK glyph.
 - **TLS** behind inspecting proxies (`rustls-platform-verifier`).
 
+### Controllers & split screen
+
+Devices come from `automatix` (sibling repo, SDL3 built in). The client
+starts it once (`src/app/pads.rs`, Single mode, own thread, drained each
+frame). Done: pads are found and logged; a new pad's first press asks whose
+it is (`DeviceJoinScreen`, remembered in `melon-controllers.txt`); the
+player's pads steer the menus (d-pad = Tab, confirm = Enter, back = Escape).
+The launcher's Settings → Controllers shows every pad, its input live, and
+rumble/LED tests.
+
+- **Playing with a pad:** `key.gamepad.*` binds in `melon-input`, analogue
+  movement in `MoveInput`, stick look with curve and dead zone (read from
+  `snapshot()` where `MouseMotion` is handled now), hotbar on the bumpers,
+  a virtual cursor in GUIs (stick or touchpad), glyphs in the HUD and
+  tooltips from the user's assets
+  (`<assets>/melon/gui/controller/<glyph_set>/<button>.png`, the family's
+  `fallback` until a set is there).
+- **Extras:** paddles and extra buttons, gyro aim with a bow, touchpad
+  look, trigger rumble; the DualSense speaker over USB only (a 4-channel
+  USB audio device: a second output in `melon-audio`).
+- **Split screen** (the big one, its own phase): several sessions in
+  `RunningState`, reusing what can be shared (level meshes and chunk data
+  of players in one dimension, assets, pipelines). Each player joins
+  directly with a registered account or offline; the join screen's "Add
+  Another Player" is greyed until then. Several viewports per frame,
+  several windows/presenters for several screens, GUI scale per viewport.
+  Dual GPU later. A split-screen profile per user (binds, sensitivity,
+  device, position), tied to an instance or global, used only in split
+  screen. Shared mode needs `DeviceEvents::Always` for raw input without
+  focus, and a cursor per player.
+- **More pads by name:** families beyond SDL's own drivers go by protocol
+  (`Generic`) until they get a table entry.
+- **Wayland:** no device ids, so all keyboards are one and all mice are
+  one; an evdev backend would tell them apart. Precision-touchpad raw data
+  on Windows. Maybe a Melon phone app (phone pads work now as virtual
+  Xbox/DS4 pads).
+
 ### Features
 
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /

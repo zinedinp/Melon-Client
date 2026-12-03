@@ -22,6 +22,7 @@ use crate::pass::scene::{Into, ScenePass};
 use crate::post::record::OUTLINE_CHAIN;
 use crate::record::scene::ScenePart;
 use crate::{Frame, Renderer};
+use crate::query::Timer as _;
 
 melon_core::bits! {
     /// A part of vanilla's world drawing a frame may run; a shader pack does

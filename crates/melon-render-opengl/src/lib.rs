@@ -7,7 +7,12 @@
 //! here: the GLSL build of Melon's shaders, the floor's variants, the
 //! depth fixup, pack shaders compiled as GL's own GLSL.
 
-use melon_base::gfx::opengl::context::{self, Context};
+use majestix_core::backend::Device as _;
+use majestix_core::desc::{Extent, Format, Memory, Region};
+use melon_base::gfx::opengl::context::{self, Context, GlWindow};
+use melon_base::gfx::texture_update::PendingInit;
+use melon_render::platform::{Limits, Started};
+use melon_render::query::Untimed;
 use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
 use miraculix::cast::Cast;
 
@@ -26,14 +31,27 @@ impl melon_render::output::Output<majestix_gl::OpenGl> for SdrOutput {
     fn configure(&self, _: &mut majestix_gl::Presenter, _: melon_render::output::Pacing) {}
 }
 
+/// What every GL 3.3 core context draws into and samples at least.
+const FLOOR: Limits = Limits {
+    max_texture_side: 1024,
+    max_stage_samplers: 16,
+    max_color_attachments: 8,
+    independent_blend: false,
+};
+
 impl Platform for GlPlatform {
     type B = majestix_gl::OpenGl;
-    type Started = Context;
     type Output = SdrOutput;
+    type Timer = Untimed;
+    /// The context's window surface, dropped after the device.
+    type Kept = GlWindow;
 
     /// The context is current on the calling thread from now on, and the
     /// renderer stays on it.
-    unsafe fn bring_up(window: &winit::window::Window, validation: bool) -> anyhow::Result<Context> {
+    unsafe fn bring_up(
+        window: &winit::window::Window,
+        validation: bool,
+    ) -> anyhow::Result<Started<Self>> {
         let made = context::create(window, validation, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
         melon_base::info!(
             "opengl: {} on {}{} ({}, driver {})",
@@ -43,11 +61,60 @@ impl Platform for GlPlatform {
             made.info.vendor,
             made.info.driver
         );
-        Ok(made)
+        let Context {
+            device,
+            frames,
+            presenter,
+            info,
+            window,
+            ..
+        } = made;
+        let limits = Limits {
+            max_texture_side: device.limits().texture_size.max(FLOOR.max_texture_side),
+            ..FLOOR
+        };
+        Ok(Started {
+            depth_format: Format::X8D24Unorm,
+            surface_format: Format::Rgba8Unorm,
+            limits,
+            info,
+            device,
+            frames,
+            presenter,
+            mesh_memory: Memory::Device,
+            timer: Untimed,
+            kept: window,
+        })
     }
 
     /// No HDR on GL: the scene stays SDR.
-    fn output(_: &mut Context, _: &winit::window::Window, _: bool) -> anyhow::Result<SdrOutput> {
+    fn output(
+        _: &mut Started<Self>,
+        _: &winit::window::Window,
+        _: bool,
+    ) -> anyhow::Result<SdrOutput> {
         Ok(SdrOutput)
+    }
+
+    /// GL takes the pixels as they are given.
+    fn upload_now(
+        _: &GlWindow,
+        device: &majestix_gl::Device,
+        inits: &[PendingInit<majestix_gl::OpenGl>],
+    ) -> anyhow::Result<()> {
+        for init in inits.iter().filter(|i| device.is_live_texture(i.texture)) {
+            for (layer, level, image) in &init.parts {
+                let region = Region {
+                    mip: *level,
+                    layer: *layer,
+                    x: 0,
+                    y: 0,
+                    z: 0,
+                    extent: Extent::new(image.width(), image.height()),
+                };
+                device.write_texture(init.texture, region, image.as_raw());
+            }
+        }
+        Ok(())
     }
 }
