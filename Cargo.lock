@@ -2706,14 +2706,14 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "majestix-core"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "numerobis",
 ]
 
 [[package]]
 name = "majestix-gl"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "glow",
  "majestix-core",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "majestix-vk"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "ash",
  "ash-window",

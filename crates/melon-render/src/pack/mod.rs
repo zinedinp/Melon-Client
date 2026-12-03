@@ -53,6 +53,13 @@ const DEPTHS: usize = 3;
 const FINAL_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// Where the colour buffers rest between passes.
 const READABLE: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+/// Level 0, layer 0 of a colour image.
+pub(crate) const COLOR_LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
+    aspect_mask: vk::ImageAspectFlags::COLOR,
+    mip_level: 0,
+    base_array_layer: 0,
+    layer_count: 1,
+};
 /// Where the depth images rest.
 const DEPTH_READABLE: vk::ImageLayout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 

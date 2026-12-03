@@ -265,7 +265,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let Some(scene) = frame.scene else {
             return scene_pass;
         };
-        let main = (target.main.image(), index);
+        let main = (target.main, index);
         let part = if split && chains.outlined {
             ScenePart::World
         } else {

@@ -242,7 +242,7 @@ impl Plain {
             vk::ImageUsageFlags::TRANSFER_DST,
         )?;
         let region = vk::BufferImageCopy::default()
-            .image_subresource(crate::post::gpu::COLOR_LAYER)
+            .image_subresource(super::COLOR_LAYER)
             .image_extent(vk::Extent3D {
                 width,
                 height,

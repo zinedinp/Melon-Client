@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use super::config::Pass;
-use majestix_vk::Spirv;
+use majestix_core::backend::Backend;
+use majestix_vk::{Spirv, Vulkan};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use miraculix::cast::Cast;
 
@@ -14,10 +15,10 @@ pub(crate) const BLOCK_SET: u32 = 2;
 /// `SamplerInfo` is the first block of its set.
 pub(crate) const SAMPLER_INFO_BINDING: u32 = 0;
 
-/// The SPIR-V of a pass's two shaders.
-pub struct Compiled {
-    pub vertex: Spirv<'static>,
-    pub fragment: Spirv<'static>,
+/// A pass's two shaders.
+pub struct Compiled<B: Backend = Vulkan> {
+    pub vertex: Box<B::ShaderCode>,
+    pub fragment: Box<B::ShaderCode>,
 }
 
 /// [`shaders::compile`]'s SPIR-V, for pipelines.
@@ -79,10 +80,10 @@ pub fn compile(assets_root: &Path, pass: &Pass) -> anyhow::Result<Compiled> {
         inputs: &[],
         resources: &resources,
     };
-    let one = |id: &str, stage: Stage| -> anyhow::Result<Spirv<'static>> {
+    let one = |id: &str, stage: Stage| -> anyhow::Result<Box<Spirv<'static>>> {
         let (text, _) = shaders::source(assets_root, id, stage)
             .ok_or_else(|| anyhow::anyhow!("shader {id} not found"))?;
-        compile_spirv(assets_root, id, stage, &text, &[], &interface)
+        Ok(Box::new(compile_spirv(assets_root, id, stage, &text, &[], &interface)?))
     };
     Ok(Compiled {
         vertex: one(&pass.vertex_shader, Stage::Vertex)?,

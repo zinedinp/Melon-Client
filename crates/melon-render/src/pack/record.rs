@@ -470,8 +470,8 @@ impl PackGpu {
                 dst,
                 dst_layout,
                 &[vk::ImageCopy::default()
-                    .src_subresource(crate::post::gpu::COLOR_LAYER)
-                    .dst_subresource(crate::post::gpu::COLOR_LAYER)
+                    .src_subresource(super::COLOR_LAYER)
+                    .dst_subresource(super::COLOR_LAYER)
                     .extent(extent)],
             );
         }
@@ -632,7 +632,7 @@ impl PackGpu {
             dst,
             &[vk::BufferImageCopy::default()
                 .buffer_offset(own.lightmap_texels.offset(slot))
-                .image_subresource(crate::post::gpu::COLOR_LAYER)
+                .image_subresource(super::COLOR_LAYER)
                 .image_extent(vk::Extent3D {
                     width: 16,
                     height: 16,

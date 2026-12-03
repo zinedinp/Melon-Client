@@ -2,17 +2,15 @@
 
 use std::path::Path;
 
-use ash::vk;
 use glam::Mat4;
-use majestix_core::desc::{BindingKind, Format, LayoutEntry};
-use majestix_vk::{
-    Descriptor, DescriptorSet, DescriptorSetLayout, Frames, Mapped, MemoryUse, Spirv,
-    Write,
-};
+use majestix_core::backend::{Backend, Device as _, Frames as _, Mapped as _, Resource, Slot};
+use majestix_core::desc::{BindingKind, BufferUsage, Format, LayoutEntry};
+use majestix_vk::Vulkan;
+use numerobis::elem::as_bytes;
 
 use crate::Renderer;
 use crate::gui_blocks::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
-use crate::pipeline::{Formats, PipelineDesc};
+use melon_base::gfx::pipeline::{Formats, PipelineDesc};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
 use miraculix::cast::Cast;
@@ -44,29 +42,30 @@ const _: () = assert!(GLOBALS_AT as u64 == STRIDE);
 const ENTITIES_AT: u64 = 2 * STRIDE;
 
 /// Compiled pack shaders for the outline pass.
-pub struct Shader {
-    pub vert: Spirv<'static>,
-    pub frag: Spirv<'static>,
+pub struct Shader<B: Backend = Vulkan> {
+    pub vert: Box<B::ShaderCode>,
+    pub frag: Box<B::ShaderCode>,
     pub inputs: Vec<u32>,
 }
 
 /// The pack's outline pipeline and the uniform blocks it reads.
-pub(crate) struct PackOutline {
-    pub pass: majestix_vk::Pipeline,
+pub(crate) struct PackOutline<B: Backend = Vulkan> {
+    pub pass: B::Pipeline,
     /// The scene's entities [`Self::prepare`] wrote, in draw order.
     drawn: Vec<usize>,
     /// Whether a frame had more glowing entities than [`MAX_ENTITIES`].
     warned: bool,
-    /// majestix-vk's part; given up in [`Self::destroy`], before the device goes.
-    own: Option<Own>,
+    /// The device's part; given up in [`Self::destroy`], before the device goes.
+    own: Option<Own<B>>,
 }
 
-struct Own {
-    device: majestix_vk::Device,
+struct Own<B: Backend> {
+    device: B::Device,
     /// Per frame slot: the blocks, as [`PROJECTION_AT`] and the rest say.
-    ring: Mapped<u8>,
-    /// By slot index.
-    sets: Vec<DescriptorSet>,
+    ring: B::Mapped<u8>,
+    /// By slot index: the set, and where the slot's entities start in the
+    /// ring (the dynamic offset's base).
+    sets: Vec<(B::BindSet, u32)>,
 }
 
 /// `core/rendertype_outline` from the active packs, when a pack ships it.
@@ -107,40 +106,34 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
     let vert = compile(Stage::Vertex, &vert)?;
     Ok(Some(Shader {
         inputs: shaders::input_locations(&vert.words()),
-        vert,
-        frag: compile(Stage::Fragment, &frag)?,
+        vert: Box::new(vert),
+        frag: Box::new(compile(Stage::Fragment, &frag)?),
     }))
 }
 
-impl PackOutline {
+impl<B: Backend> PackOutline<B> {
     /// The pipeline for `formats` and a set per slot of `frames`.
     ///
     /// # Errors
     ///
     /// Out of memory, or shaders the driver refuses.
     pub(crate) fn create(
-        layer: &majestix_vk::Device,
-        frames: &Frames,
+        device: &B::Device,
+        frames: &B::Frames,
         formats: Formats,
-        shader: &Shader,
+        shader: &Shader<B>,
     ) -> anyhow::Result<Self> {
-        let layout = layer.set_layout(&LAYOUT)?;
-        let made = Mapped::<u8>::new(
-            layer,
+        let ring = device.create_mapped::<u8>(
             frames,
             (ENTITIES_AT + STRIDE * MAX_ENTITIES as u64).wrapping_as::<usize>(),
-            vk::BufferUsageFlags::UNIFORM_BUFFER,
-            MemoryUse::Upload,
-        )
-        .map_err(anyhow::Error::from)
-        .and_then(|ring| Ok((sets(layer, layout, &ring, frames)?, ring)));
-        let (sets, ring) = made?;
+            BufferUsage::UNIFORM,
+        )?;
         let own = Own {
-            device: layer.clone(),
+            sets: sets::<B>(device, &ring, frames)?,
+            device: device.clone(),
             ring,
-            sets,
         };
-        match create_pass(layer, formats, shader) {
+        match create_pass::<B>(device, formats, shader) {
             Ok(pass) => Ok(Self {
                 pass,
                 drawn: Vec::new(),
@@ -158,14 +151,16 @@ impl PackOutline {
     /// first [`MAX_ENTITIES`] of `entities` (scene index, model-view, colour) in order.
     pub(crate) fn prepare(
         &mut self,
-        frame: &majestix_vk::Frame<'_>,
+        frame: &B::Frame<'_>,
         proj: Mat4,
         globals: &Globals,
         entities: impl Iterator<Item = (usize, Mat4, [f32; 4])>,
     ) {
         let own = self.own.as_mut().expect("pack outline used after destroy");
-        own.ring.write(frame, PROJECTION_AT, &proj.to_cols_array());
-        own.ring.write(frame, GLOBALS_AT, globals);
+        let mut out = own.ring.write(frame);
+        let mut put = |at: usize, bytes: &[u8]| out[at..at + bytes.len()].copy_from_slice(bytes);
+        put(PROJECTION_AT, as_bytes(&proj.to_cols_array()));
+        put(GLOBALS_AT, as_bytes(std::slice::from_ref(globals)));
         self.drawn.clear();
         for (index, model_view, colour) in entities {
             if self.drawn.len() == MAX_ENTITIES {
@@ -184,12 +179,13 @@ impl PackOutline {
             };
             let at = ENTITIES_AT.wrapping_as::<usize>()
                 + self.drawn.len() * STRIDE.wrapping_as::<usize>();
-            own.ring.write(frame, at, &transforms);
+            put(at, as_bytes(std::slice::from_ref(&transforms)));
             self.drawn.push(index);
         }
     }
 
-    /// The scene's entities [`Self::prepare`] wrote, each with its dynamic offset.
+    /// The scene's entities [`Self::prepare`] wrote, each with its dynamic
+    /// offset from the slot's base.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
         self.drawn
             .iter()
@@ -197,62 +193,66 @@ impl PackOutline {
             .map(|(i, &index)| (index, (i as u64 * STRIDE).wrapping_as::<u32>()))
     }
 
-    /// Frame slot `slot`'s set.
-    pub(crate) fn set(&self, slot: usize) -> majestix_vk::DescriptorSet {
-        self.own
+    /// Frame slot `slot`'s set and the base of its dynamic offsets.
+    pub(crate) fn set(&self, slot: usize) -> (&B::BindSet, u32) {
+        let (set, base) = &self
+            .own
             .as_ref()
             .expect("pack outline used after destroy")
-            .sets[slot]
+            .sets[slot];
+        (set, *base)
     }
 
     /// Retires the pipeline, the ring, and the sets: frames in
     /// flight still draw with them.
     pub(crate) fn destroy(mut self) {
         if let Some(own) = self.own.take() {
-            own.device.retire(self.pass);
+            own.device.retire_pipeline(self.pass);
             own.retire();
         }
     }
 }
 
-impl Own {
+impl<B: Backend> Own<B> {
     fn retire(self) {
-        for set in self.sets {
-            self.device.retire(set);
+        for (set, _) in self.sets {
+            self.device.retire_bind_set(set);
         }
     }
 }
 
-/// A set per slot of `frames`: its entity range (dynamic), projection and globals.
-fn sets(
-    layer: &majestix_vk::Device,
-    layout: DescriptorSetLayout,
-    ring: &Mapped<u8>,
-    frames: &Frames,
-) -> anyhow::Result<Vec<DescriptorSet>> {
-    let mut sets = Vec::with_capacity(frames.count() as usize);
-    for slot in frames.slots() {
-        let start = ring.offset(slot);
-        let block = |binding, offset| {
-            Write::new(
-                binding,
-                Descriptor::Buffer {
-                    buffer: ring.buffer(),
-                    offset: start + offset,
-                    range: STRIDE,
-                },
-            )
+/// A set per slot of `frames`: the entities (at a dynamic offset from the
+/// slot's base), projection and globals.
+fn sets<B: Backend>(
+    device: &B::Device,
+    ring: &B::Mapped<u8>,
+    frames: &B::Frames,
+) -> anyhow::Result<Vec<(B::BindSet, u32)>> {
+    let count = frames.count();
+    let mut sets = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let start = ring.offset(Slot { index, count });
+        let block = |offset| Resource::Uniform {
+            buffer: ring.buffer(),
+            offset: start + offset,
+            size: STRIDE,
         };
-        let writes = [
-            block(0, ENTITIES_AT),
-            block(1, PROJECTION_AT as u64),
-            block(2, GLOBALS_AT as u64),
+        let resources = [
+            (
+                0,
+                Resource::UniformDynamic {
+                    buffer: ring.buffer(),
+                    size: STRIDE,
+                },
+            ),
+            (1, block(PROJECTION_AT as u64)),
+            (2, block(GLOBALS_AT as u64)),
         ];
-        match layer.create_descriptor_set(layout, &writes) {
-            Ok(set) => sets.push(set),
+        match device.create_bind_set(&LAYOUT, &resources) {
+            Ok(set) => sets.push((set, (start + ENTITIES_AT).wrapping_as::<u32>())),
             Err(e) => {
-                for set in sets {
-                    layer.retire(set);
+                for (set, _) in sets {
+                    device.retire_bind_set(set);
                 }
                 return Err(e.into());
             }
@@ -261,11 +261,11 @@ fn sets(
     Ok(sets)
 }
 
-fn create_pass(
-    device: &majestix_vk::Device,
+fn create_pass<B: Backend>(
+    device: &B::Device,
     formats: Formats,
-    shader: &Shader,
-) -> anyhow::Result<majestix_vk::Pipeline> {
+    shader: &Shader<B>,
+) -> anyhow::Result<B::Pipeline> {
     let attributes = [
         (Format::Rgb32Sfloat, 0),
         (
@@ -281,13 +281,13 @@ fn create_pass(
             (std::mem::offset_of!(WorldVertex, light)).wrapping_as::<u32>(),
         ),
     ];
-    let desc = PipelineDesc {
+    let desc = PipelineDesc::<B> {
         vertex_stride: (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>(),
         attributes: &attributes,
         used_locations: Some(&shader.inputs),
         ..PipelineDesc::new(
-            &shader.vert,
-            &shader.frag,
+            &*shader.vert,
+            &*shader.frag,
             &[&melon_base::gfx::texture::LAYOUT, &LAYOUT],
         )
     };
@@ -314,7 +314,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             color: self.swapchain.format,
             depth: None,
         };
-        let made = PackOutline::create(&self.layer.device, frames, formats, shader);
+        let made = PackOutline::<P::B>::create(&self.layer.device, frames, formats, shader);
         match made {
             Ok(pack) => {
                 self.pack_outline = Some(pack);

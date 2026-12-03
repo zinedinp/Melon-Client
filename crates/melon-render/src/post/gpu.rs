@@ -1,36 +1,45 @@
-//! The GPU side of post chains, majestix-vk's but for the outline's entity draw and blit.
+//! The GPU side of post chains: their targets, pipelines and sets.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use ash::vk;
 use image::RgbaImage;
-use crate::pipeline::{Formats, PipelineDesc, added};
-use majestix_core::desc::{ColorMask, Factor};
-use melon_base::gfx::vulkan::pass::ATTACHMENT;
-use majestix_vk::{
-    Attachment, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout,
-    Graphics, Image, ImageDesc, ImageView, MemoryUse, Pipeline, PipelineLayout, Queue, Sampler,
-    Shader, Target, ViewDesc, Write,
+use majestix_core::backend::{Backend, Device as _, Resource, View};
+use majestix_core::desc::{
+    Access, BindingKind, BufferDesc, BufferUsage, ColorMask, Extent, Factor, Filter, Format,
+    LayoutEntry, Load, PassDesc, SamplerDesc, Store, TextureDesc, TextureUsage,
 };
+use majestix_vk::Vulkan;
+use melon_base::gfx::texture::{self, Uploader};
+use melon_base::gfx::texture_update::PendingInit;
 
 use super::config::{Config, ENTITY_OUTLINE, Input, MAIN, Pass};
 use super::shader::Compiled;
 use super::uniform::Std140;
+use melon_base::gfx::pipeline::{Formats, PipelineDesc, added};
 use miraculix::cast::Cast;
 
 /// Most inputs a pass may have, and uniform blocks.
-const MAX_INPUTS: u32 = 16;
-const MAX_BLOCKS: u32 = 8;
+const MAX_INPUTS: usize = 16;
+const MAX_BLOCKS: usize = 8;
 /// The room each block has in the blocks' buffer.
 const BLOCK_STRIDE: u64 = 256;
-/// Where the chains' own images sit between passes.
-pub(crate) const READABLE: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+
+/// A pass drawing over what its target holds.
+pub(crate) const DRAW: PassDesc<'static> = PassDesc {
+    colors: &[(Load::Keep, Store::Keep)],
+    depth: None,
+};
+/// A pass clearing its target to black first.
+pub(crate) const CLEAR: PassDesc<'static> = PassDesc {
+    colors: &[(Load::ClearColor([0.0; 4]), Store::Keep)],
+    depth: None,
+};
 
 /// What a pass samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
-    /// A copy of the swapchain image.
+    /// A copy of the frame's image.
     MainColor,
     /// The shared depth buffer.
     MainDepth,
@@ -50,13 +59,14 @@ pub(crate) enum Dest {
     Internal(usize),
 }
 
-pub(crate) struct GpuPass {
-    pub pipeline: Pipeline,
-    pub layout: PipelineLayout,
-    sampler_layout: DescriptorSetLayout,
-    block_layout: DescriptorSetLayout,
+pub(crate) struct GpuPass<B: Backend> {
+    pub pipeline: B::Pipeline,
+    /// Set 0: a texture per input.
+    inputs_layout: Vec<LayoutEntry>,
+    /// Set 2: `SamplerInfo`, then the JSON's blocks.
+    blocks_layout: Vec<LayoutEntry>,
     /// Sets 0 and 2, made for the current targets; none before the first resize.
-    pub sets: Option<[DescriptorSet; 2]>,
+    pub sets: Option<[B::BindSet; 2]>,
     pub inputs: Vec<Source>,
     pub bilinear: Vec<bool>,
     pub output: Dest,
@@ -66,16 +76,18 @@ pub(crate) struct GpuPass {
     block_offset: u64,
 }
 
-/// An image passes draw into, its view and its target.
-pub(crate) struct Drawn {
-    pub image: Image,
-    view: ImageView,
-    pub target: Target,
+/// A texture passes draw into, and its target.
+pub(crate) struct Drawn<B: Backend> {
+    pub texture: B::Texture,
+    pub target: B::Target,
 }
 
-struct Internal {
-    image: Option<Drawn>,
-    extent: vk::Extent2D,
+/// A target to clear: what draws into it, its texture and the colour.
+pub(crate) type Clear<'a, B> = (&'a <B as Backend>::Target, <B as Backend>::Texture, [f32; 4]);
+
+struct Internal<B: Backend> {
+    image: Option<Drawn<B>>,
+    extent: Extent,
     clear: [f32; 4],
     /// Kept between runs of its chain: cleared only when made, resized or its chain stopped.
     persistent: bool,
@@ -84,70 +96,77 @@ struct Internal {
     stale: Cell<bool>,
 }
 
-struct EffectTexture {
-    image: Image,
-    view: ImageView,
+struct EffectTexture<B: Backend> {
+    texture: texture::Texture<B>,
     /// The size the JSON gives it, for `SamplerInfo`.
     width: u32,
     height: u32,
 }
 
-pub(crate) struct Chain {
+pub(crate) struct Chain<B: Backend> {
     pub config: Config,
-    pub passes: Vec<GpuPass>,
-    internal: Vec<Internal>,
-    textures: Vec<EffectTexture>,
+    pub passes: Vec<GpuPass<B>>,
+    internal: Vec<Internal<B>>,
+    textures: Vec<EffectTexture<B>>,
 }
 
 /// A chain to build: its JSON, its shaders and its textures.
-pub struct ChainSource {
+pub struct ChainSource<B: Backend = Vulkan> {
     pub id: String,
     pub config: Config,
-    pub shaders: Vec<Compiled>,
+    pub shaders: Vec<Compiled<B>>,
     /// `textures/effect/<location>.png` by the input's location.
     pub textures: HashMap<String, RgbaImage>,
 }
 
-/// majestix-vk's part; given up in [`Post::destroy`], before the device goes.
-struct Own {
-    device: majestix_vk::Device,
-    /// For the effect textures and the blocks' buffer.
-    queue: Queue,
-    /// One colour attachment, loaded: every chain pass, into its targets and the swapchain.
-    pass: majestix_vk::Pass,
-    nearest: Sampler,
-    linear: Sampler,
-    /// By the number of samplers (set 0) or blocks (set 2).
-    sampler_layouts: Vec<DescriptorSetLayout>,
-    block_layouts: Vec<DescriptorSetLayout>,
+/// The device's part; given up in [`Post::destroy`], before the device goes.
+struct Own<B: Backend> {
+    device: B::Device,
+    nearest: B::Sampler,
+    linear: B::Sampler,
 }
 
 /// What is sized with the swapchain.
-#[derive(Default)]
-struct Screen {
+struct Screen<B: Backend> {
     /// What glowing entities draw into.
-    outline: Option<Drawn>,
-    /// A copy of the swapchain image, for the passes that read `main`.
-    snapshot: Option<(Image, ImageView)>,
-    /// A depth-only view of the shared depth buffer.
-    depth_view: Option<ImageView>,
-    /// The swapchain's views as targets of [`Own::pass`], by image index.
-    main_targets: Vec<Target>,
+    outline: Option<Drawn<B>>,
+    /// A copy of the frame's image, for the passes that read `main`.
+    snapshot: Option<B::Texture>,
+    /// The shared depth buffer, the swapchain's.
+    depth: Option<B::Texture>,
+    /// The frame's images as targets, by image index.
+    main_targets: Vec<B::Target>,
     /// The blit's set: the outline, nearest.
-    blit_set: Option<DescriptorSet>,
+    blit_set: Option<B::BindSet>,
+}
+
+impl<B: Backend> Default for Screen<B> {
+    fn default() -> Self {
+        Self {
+            outline: None,
+            snapshot: None,
+            depth: None,
+            main_targets: Vec::new(),
+            blit_set: None,
+        }
+    }
 }
 
 /// What the chains and the entity outline share.
-pub(crate) struct Post {
-    pub format: vk::Format,
-    own: Option<Own>,
-    pub chains: HashMap<String, Chain>,
-    pub extent: vk::Extent2D,
-    screen: Option<Screen>,
+pub(crate) struct Post<B: Backend = Vulkan> {
+    pub format: Format,
+    own: Option<Own<B>>,
+    pub chains: HashMap<String, Chain<B>>,
+    pub extent: Extent,
+    screen: Option<Screen<B>>,
     /// Every pass's `SamplerInfo` and blocks, rebuilt with the sets.
-    blocks: Option<Buffer>,
-    /// Draws the entity outline onto `main` in the scene's render pass (raw).
-    blit: Option<majestix_vk::Pipeline>,
+    blocks: Option<B::Buffer>,
+    /// Their bytes, which the next frame running a chain writes while
+    /// [`Self::blocks_dirty`].
+    block_bytes: Vec<u8>,
+    blocks_dirty: Cell<bool>,
+    /// Draws the entity outline onto `main` in the scene's pass.
+    blit: Option<B::Pipeline>,
     /// Whether `main` was drawn into since the snapshot was copied.
     pub main_dirty: Cell<bool>,
     /// The chains' own targets still hold nothing defined.
@@ -156,78 +175,48 @@ pub(crate) struct Post {
     last_running: RefCell<Vec<String>>,
 }
 
-impl Chain {
+impl<B: Backend> Chain<B> {
     /// The targets to clear before it runs: each one that isn't persistent (taken
     /// fresh for every run in vanilla), and the persistent ones its stopping left stale.
-    pub(crate) fn run_clears(&self) -> Vec<(Image, [f32; 4])> {
+    pub(crate) fn run_clears(&self) -> Vec<Clear<'_, B>> {
         self.internal
             .iter()
             .filter(|t| !t.persistent || t.stale.replace(false))
-            .filter_map(|t| t.image.as_ref().map(|i| (i.image, t.clear)))
+            .filter_map(|t| t.image.as_ref().map(|i| (&i.target, i.texture, t.clear)))
             .collect()
     }
 }
 
-impl Post {
-    /// The chains' pass, samplers and set layouts on `layer`, effect textures and blocks
-    /// uploaded on `queue`.
-    pub(crate) fn new(
-        layer: &majestix_vk::Device,
-        queue: &Queue,
-        format: vk::Format,
-    ) -> anyhow::Result<Self> {
+impl<B: Backend> Post<B> {
+    /// The chains' samplers on `device`, for frames of `format`.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
+    pub(crate) fn new(device: &B::Device, format: Format) -> anyhow::Result<Self> {
         let sampler = |filter| {
-            let clamp = vk::SamplerAddressMode::CLAMP_TO_EDGE;
-            layer.create_sampler(
-                &vk::SamplerCreateInfo::default()
-                    .mag_filter(filter)
-                    .min_filter(filter)
-                    .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
-                    .address_mode_u(clamp)
-                    .address_mode_v(clamp)
-                    .address_mode_w(clamp)
-                    .max_lod(0.0),
-            )
+            device.create_sampler(&SamplerDesc {
+                mag: filter,
+                min: filter,
+                max_lod: 0.0,
+                ..SamplerDesc::default()
+            })
         };
-        let layouts = |max: u32, ty, stages| -> majestix_vk::Result<Vec<DescriptorSetLayout>> {
-            (0..=max)
-                .map(|count| {
-                    let bindings: Vec<_> = (0..count)
-                        .map(|binding| Binding {
-                            binding,
-                            ty,
-                            count: 1,
-                            stages,
-                        })
-                        .collect();
-                    layer.create_descriptor_set_layout(&bindings)
-                })
-                .collect()
-        };
-        let own = Own {
-            device: layer.clone(),
-            queue: queue.clone(),
-            pass: majestix_vk::Pass::new(layer, &[Attachment::loaded(format)], None)?,
-            nearest: sampler(vk::Filter::NEAREST)?,
-            linear: sampler(vk::Filter::LINEAR)?,
-            sampler_layouts: layouts(
-                MAX_INPUTS,
-                vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-                vk::ShaderStageFlags::FRAGMENT,
-            )?,
-            block_layouts: layouts(
-                MAX_BLOCKS + 1,
-                vk::DescriptorType::UNIFORM_BUFFER,
-                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-            )?,
-        };
+        let nearest = sampler(Filter::Nearest)?;
+        let linear = sampler(Filter::Linear).inspect_err(|_| device.retire_sampler(nearest))?;
         Ok(Self {
             format,
-            own: Some(own),
+            own: Some(Own {
+                device: device.clone(),
+                nearest,
+                linear,
+            }),
             chains: HashMap::new(),
-            extent: vk::Extent2D::default(),
+            extent: Extent::new(0, 0),
             screen: None,
             blocks: None,
+            block_bytes: Vec::new(),
+            blocks_dirty: Cell::new(false),
             blit: None,
             main_dirty: Cell::new(true),
             needs_init: Cell::new(false),
@@ -235,8 +224,8 @@ impl Post {
         })
     }
 
-    /// Builds (or, with `None`, drops) the outline blit, for `render_pass`
-    /// and the passes compatible with it. One it replaces retires.
+    /// Builds (or, with `None`, drops) the outline blit, for the scene's
+    /// `formats`. One it replaces retires.
     ///
     /// # Errors
     ///
@@ -244,31 +233,31 @@ impl Post {
     pub(crate) fn set_blit(
         &mut self,
         formats: Formats,
-        compiled: Option<&Compiled>,
+        compiled: Option<&Compiled<B>>,
     ) -> anyhow::Result<()> {
         let own = self
             .own
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("post effects destroyed"))?;
         if let Some(set) = self.screen.as_mut().and_then(|s| s.blit_set.take()) {
-            own.device.retire(set);
+            own.device.retire_bind_set(set);
         }
         if let Some(pipeline) = self.blit.take() {
-            own.device.retire(pipeline);
+            own.device.retire_pipeline(pipeline);
         }
         let Some(compiled) = compiled else {
             return Ok(());
         };
-        let desc = PipelineDesc {
+        let desc = PipelineDesc::<B> {
             blend: Some(added(
                 (Factor::SrcAlpha, Factor::OneMinusSrcAlpha),
                 (Factor::Zero, Factor::One),
             )),
             mask: ColorMask::R | ColorMask::G | ColorMask::B,
             ..PipelineDesc::new(
-                &compiled.vertex,
-                &compiled.fragment,
-                &[&melon_base::gfx::texture::LAYOUT],
+                &*compiled.vertex,
+                &*compiled.fragment,
+                &[&texture::LAYOUT],
             )
         };
         self.blit = Some(desc.create(&own.device, formats)?);
@@ -283,20 +272,23 @@ impl Post {
         let Some(outline) = &screen.outline else {
             return Ok(());
         };
-        let set = own.device.create_descriptor_set(
-            own.device.set_layout(&melon_base::gfx::texture::LAYOUT)?,
-            &[Write::new(
+        let set = own.device.create_bind_set(
+            &texture::LAYOUT,
+            &[(
                 0,
-                Descriptor::sampled(outline.view, own.nearest),
+                Resource::Sampled {
+                    texture: outline.texture,
+                    sampler: own.nearest,
+                },
             )],
         )?;
         screen.blit_set = Some(set);
         Ok(())
     }
 
-    /// The blit's pipeline and its set (raw: it is drawn in the scene's render pass).
-    pub(crate) fn blit(&self) -> Option<(majestix_vk::Pipeline, majestix_vk::DescriptorSet)> {
-        let set = self.screen.as_ref()?.blit_set?;
+    /// The blit's pipeline and its set.
+    pub(crate) fn blit(&self) -> Option<(B::Pipeline, &B::BindSet)> {
+        let set = self.screen.as_ref()?.blit_set.as_ref()?;
         Some((self.blit?, set))
     }
 
@@ -305,25 +297,28 @@ impl Post {
         !self.chains.is_empty()
     }
 
-    /// Builds the chains of `sources`, uploading their textures; `gui_layout` is set 1.
+    /// Builds the chains of `sources`: those that failed, and the pixels of
+    /// the textures the others sample, for the next frame to copy in.
     pub(crate) fn set_chains(
         &mut self,
-        gui_layout: DescriptorSetLayout,
-        sources: Vec<ChainSource>,
-    ) -> Vec<(String, anyhow::Error)> {
+        sources: Vec<ChainSource<B>>,
+    ) -> (Vec<(String, anyhow::Error)>, Vec<PendingInit<B>>) {
         self.clear_chains();
         let Some(own) = &self.own else {
-            return sources
+            let failed = sources
                 .into_iter()
                 .map(|s| (s.id, anyhow::anyhow!("post effects destroyed")))
                 .collect();
+            return (failed, Vec::new());
         };
         let mut failed = Vec::new();
+        let mut inits = Vec::new();
         for source in sources {
             let id = source.id.clone();
-            match build_chain(own, gui_layout, source) {
-                Ok(chain) => {
+            match build_chain(own, self.format, source) {
+                Ok((chain, pixels)) => {
                     self.chains.insert(id, chain);
+                    inits.extend(pixels);
                 }
                 Err(e) => failed.push((id, e)),
             }
@@ -332,15 +327,20 @@ impl Post {
             melon_base::warn!("Post effects: {e:#}");
         }
         self.needs_init.set(true);
-        failed
+        (failed, inits)
     }
 
-    /// The swapchain's size and views changed (or this is the first time).
+    /// The swapchain's size and images changed (or this is the first time):
+    /// `mains` by image index, `depth` when the chains may sample it.
+    ///
+    /// # Errors
+    ///
+    /// Out of memory.
     pub(crate) fn resize(
         &mut self,
-        extent: vk::Extent2D,
-        views: &[ImageView],
-        depth: Option<Image>,
+        extent: Extent,
+        mains: &[B::Texture],
+        depth: Option<B::Texture>,
     ) -> anyhow::Result<()> {
         self.release_sized();
         self.extent = extent;
@@ -351,40 +351,23 @@ impl Post {
             .own
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("post effects destroyed"))?;
+        let device = &own.device;
         // Kept as it is made, so `release_sized` gives up what a failure leaves.
         let screen = self.screen.insert(Screen::default());
+        screen.depth = depth;
         // Cleared before each outline pass, as `LevelRenderer` starts it from zero.
-        let outline = make_drawn(own, self.format, extent)?;
-        screen.outline = Some(outline);
-        let snapshot = own.device.create_image(&ImageDesc::d2(
+        screen.outline = Some(make_drawn(device, self.format, extent)?);
+        screen.snapshot = Some(device.create_texture(&TextureDesc::d2(
             self.format,
             extent.width,
             extent.height,
-            vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
-        ))?;
-        match own.device.create_image_view(&ViewDesc::d2(snapshot)) {
-            Ok(view) => screen.snapshot = Some((snapshot, view)),
-            Err(e) => {
-                own.device.retire(snapshot);
-                return Err(e.into());
-            }
-        }
-        for &view in views {
-            screen
-                .main_targets
-                .push(Target::new(&own.pass, &[view], None)?);
-        }
-        if let Some(image) = depth {
-            screen.depth_view = Some(own.device.create_image_view(&ViewDesc {
-                range: Some(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::DEPTH,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                }),
-                ..ViewDesc::d2(image)
-            })?);
+            TextureUsage::COPY_DST | TextureUsage::SAMPLED,
+        ))?);
+        for &main in mains {
+            let target = device.create_target(&[View::whole(main)], None)?;
+            let prepared = device.prepare_pass(&target, &DRAW);
+            screen.main_targets.push(target);
+            prepared?;
         }
         self.make_blit_set()?;
         self.bind_all()?;
@@ -401,17 +384,17 @@ impl Post {
         let extent = self.extent;
         for chain in self.chains.values_mut() {
             for (internal, target) in chain.internal.iter_mut().zip(&chain.config.targets) {
-                let size = vk::Extent2D {
-                    width: target.width.unwrap_or(extent.width),
-                    height: target.height.unwrap_or(extent.height),
-                };
+                let size = Extent::new(
+                    target.width.unwrap_or(extent.width),
+                    target.height.unwrap_or(extent.height),
+                );
                 if internal.image.is_some() && internal.extent == size {
                     continue;
                 }
                 if let Some(drawn) = internal.image.take() {
                     retire_drawn(&own.device, drawn);
                 }
-                internal.image = Some(make_drawn(own, self.format, size)?);
+                internal.image = Some(make_drawn(&own.device, self.format, size)?);
                 internal.extent = size;
             }
         }
@@ -420,7 +403,7 @@ impl Post {
             retire_sets(&own.device, pass);
         }
         if let Some(buffer) = self.blocks.take() {
-            own.device.retire(buffer);
+            own.device.retire_buffer(buffer);
         }
         let mut bytes = Vec::new();
         for chain in self.chains.values_mut() {
@@ -438,19 +421,18 @@ impl Post {
                 }
             }
         }
+        self.blocks_dirty.set(false);
         if bytes.is_empty() {
+            self.block_bytes = bytes;
             return Ok(());
         }
-        let buffer = own.device.create_buffer_init(
-            &own.queue,
-            &BufferDesc::new(
-                bytes.len() as u64,
-                vk::BufferUsageFlags::UNIFORM_BUFFER,
-                MemoryUse::Device,
-            ),
-            &bytes,
-        )?;
+        let buffer = own.device.create_buffer(&BufferDesc::new(
+            bytes.len() as u64,
+            BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+        ))?;
         self.blocks = Some(buffer);
+        self.block_bytes = bytes;
+        self.blocks_dirty.set(true);
         for chain in self.chains.values_mut() {
             for i in 0..chain.passes.len() {
                 let sets = make_sets(own, screen, chain, &chain.passes[i], buffer, extent)?;
@@ -460,46 +442,60 @@ impl Post {
         Ok(())
     }
 
-    /// What a pass with output `dest` draws into: its target, its image and the layout the
-    /// image sits in between passes. `main` is the swapchain's image `image_index`.
+    /// The blocks' buffer and its bytes, once after they were rebuilt.
+    pub(crate) fn take_blocks(&self) -> Option<(B::Buffer, &[u8])> {
+        if !self.blocks_dirty.replace(false) {
+            return None;
+        }
+        Some((self.blocks?, &self.block_bytes))
+    }
+
+    /// What a pass with output `dest` draws into: its target, its texture and how the
+    /// texture is used between passes. `main` is the frame's image `image_index`.
     pub(crate) fn target<'a>(
         &'a self,
-        chain: &'a Chain,
+        chain: &'a Chain<B>,
         dest: Dest,
-        main: (Image, usize),
-    ) -> Option<(&'a Target, Image, vk::ImageLayout)> {
+        main: (B::Texture, usize),
+    ) -> Option<(&'a B::Target, B::Texture, Access)> {
         let screen = self.screen.as_ref()?;
         match dest {
-            Dest::Main => Some((screen.main_targets.get(main.1)?, main.0, ATTACHMENT)),
+            Dest::Main => Some((screen.main_targets.get(main.1)?, main.0, Access::COLOR_WRITE)),
             Dest::Outline => {
                 let outline = screen.outline.as_ref()?;
-                Some((&outline.target, outline.image, READABLE))
+                Some((&outline.target, outline.texture, Access::SAMPLED_READ))
             }
             Dest::Internal(i) => {
                 let drawn = chain.internal[i].image.as_ref()?;
-                Some((&drawn.target, drawn.image, READABLE))
+                Some((&drawn.target, drawn.texture, Access::SAMPLED_READ))
             }
         }
     }
 
-    /// The outline image and its target, which the entity draw draws into.
-    pub(crate) fn outline(&self) -> Option<(Image, &Target)> {
+    /// The outline texture and its target, which the entity draw draws into.
+    pub(crate) fn outline(&self) -> Option<(B::Texture, &B::Target)> {
         let outline = self.screen.as_ref()?.outline.as_ref()?;
-        Some((outline.image, &outline.target))
+        Some((outline.texture, &outline.target))
     }
 
-    /// The copy of the swapchain image the passes read `main` from.
-    pub(crate) fn snapshot(&self) -> Option<Image> {
-        Some(self.screen.as_ref()?.snapshot?.0)
+    /// The copy of the frame's image the passes read `main` from.
+    pub(crate) fn snapshot(&self) -> Option<B::Texture> {
+        self.screen.as_ref()?.snapshot
     }
 
-    /// Every own target of every chain with its clear colour, for the clear after they are
-    /// made.
-    pub(crate) fn internal_images(&self) -> Vec<(Image, [f32; 4])> {
+    /// Every own target of every chain and the outline, with their clear
+    /// colours, for the clear after they are made.
+    pub(crate) fn init_clears(&self) -> Vec<Clear<'_, B>> {
+        let outline = self
+            .screen
+            .as_ref()
+            .and_then(|s| s.outline.as_ref())
+            .map(|o| (&o.target, o.texture, [0.0; 4]));
         self.chains
             .values()
             .flat_map(|c| c.internal.iter())
-            .filter_map(|t| t.image.as_ref().map(|i| (i.image, t.clear)))
+            .filter_map(|t| t.image.as_ref().map(|i| (&i.target, i.texture, t.clear)))
+            .chain(outline)
             .collect()
     }
 
@@ -517,48 +513,40 @@ impl Post {
         last.clone_from(&ids.to_vec());
     }
 
-    /// Gives up what is sized with the swapchain, before its views and depth go.
+    /// Gives up what is sized with the swapchain, before its images and depth go.
     pub(crate) fn release_sized(&mut self) {
         let Some(own) = &self.own else {
             return;
         };
+        let device = &own.device;
         for chain in self.chains.values_mut() {
             for pass in &mut chain.passes {
-                retire_sets(&own.device, pass);
+                retire_sets(device, pass);
             }
             for internal in &mut chain.internal {
                 if let Some(drawn) = internal.image.take() {
-                    retire_drawn(&own.device, drawn);
+                    retire_drawn(device, drawn);
                 }
             }
         }
         if let Some(buffer) = self.blocks.take() {
-            own.device.retire(buffer);
+            device.retire_buffer(buffer);
         }
+        self.blocks_dirty.set(false);
         let Some(screen) = self.screen.take() else {
             return;
         };
-        let Screen {
-            outline,
-            snapshot,
-            depth_view,
-            main_targets,
-            blit_set,
-            ..
-        } = screen;
-        drop(main_targets);
-        if let Some(set) = blit_set {
-            own.device.retire(set);
+        for target in screen.main_targets {
+            device.retire_target(target);
         }
-        if let Some(view) = depth_view {
-            own.device.retire(view);
+        if let Some(set) = screen.blit_set {
+            device.retire_bind_set(set);
         }
-        if let Some((image, view)) = snapshot {
-            own.device.retire(view);
-            own.device.retire(image);
+        if let Some(snapshot) = screen.snapshot {
+            device.retire_texture(snapshot);
         }
-        if let Some(drawn) = outline {
-            retire_drawn(&own.device, drawn);
+        if let Some(drawn) = screen.outline {
+            retire_drawn(device, drawn);
         }
     }
 
@@ -579,30 +567,20 @@ impl Post {
             return;
         };
         if let Some(blit) = self.blit.take() {
-            own.device.retire(blit);
+            own.device.retire_pipeline(blit);
         }
-        let Own {
-            device,
-            nearest,
-            linear,
-            sampler_layouts,
-            block_layouts,
-            ..
-        } = own;
-        device.retire(nearest);
-        device.retire(linear);
-        for layout in sampler_layouts.into_iter().chain(block_layouts) {
-            device.retire(layout);
-        }
+        own.device.retire_sampler(own.nearest);
+        own.device.retire_sampler(own.linear);
     }
 }
 
-/// A chain with its textures and pipelines; what it made is retired when it fails.
-fn build_chain(
-    own: &Own,
-    gui_layout: DescriptorSetLayout,
-    source: ChainSource,
-) -> anyhow::Result<Chain> {
+/// A chain with its textures and pipelines, and its textures' pixels;
+/// what it made is retired when it fails.
+fn build_chain<B: Backend>(
+    own: &Own<B>,
+    format: Format,
+    source: ChainSource<B>,
+) -> anyhow::Result<(Chain<B>, Vec<PendingInit<B>>)> {
     let ChainSource {
         config,
         shaders,
@@ -615,7 +593,7 @@ fn build_chain(
             .iter()
             .map(|t| Internal {
                 image: None,
-                extent: vk::Extent2D::default(),
+                extent: Extent::new(0, 0),
                 clear: t.clear,
                 persistent: t.persistent,
                 stale: Cell::new(false),
@@ -625,8 +603,9 @@ fn build_chain(
         passes: Vec::new(),
         config,
     };
-    match build_parts(own, gui_layout, &mut chain, &shaders, &textures) {
-        Ok(()) => Ok(chain),
+    let mut inits = Vec::new();
+    match build_parts(own, format, &mut chain, &mut inits, (&shaders, &textures)) {
+        Ok(()) => Ok((chain, inits)),
         Err(e) => {
             retire_chain(&own.device, chain);
             Err(e)
@@ -635,17 +614,22 @@ fn build_chain(
 }
 
 /// Each texture input of the chain's passes in order, then the passes.
-fn build_parts(
-    own: &Own,
-    gui_layout: DescriptorSetLayout,
-    chain: &mut Chain,
-    shaders: &[Compiled],
-    textures: &HashMap<String, RgbaImage>,
+fn build_parts<B: Backend>(
+    own: &Own<B>,
+    format: Format,
+    chain: &mut Chain<B>,
+    inits: &mut Vec<PendingInit<B>>,
+    (shaders, textures): (&[Compiled<B>], &HashMap<String, RgbaImage>),
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         shaders.len() == chain.config.passes.len(),
         "a shader pair per pass"
     );
+    let uploader = Uploader {
+        device: &own.device,
+        sampler: own.nearest,
+        usage: TextureUsage::NONE,
+    };
     for pass in &chain.config.passes {
         for input in &pass.inputs {
             let Input::Texture {
@@ -664,10 +648,10 @@ fn build_parts(
                 missing = melon_assets::assets::missing_texture();
                 &missing
             };
-            let (image, view) = upload_texture(own, pixels)?;
+            let (texture, init) = uploader.image_2d(pixels)?;
+            inits.push(init);
             chain.textures.push(EffectTexture {
-                image,
-                view,
+                texture,
                 width: *width,
                 height: *height,
             });
@@ -677,7 +661,7 @@ fn build_parts(
     for (index, compiled) in shaders.iter().enumerate() {
         let pass = &chain.config.passes[index];
         anyhow::ensure!(
-            pass.inputs.len() <= MAX_INPUTS as usize && pass.uniforms.len() <= MAX_BLOCKS as usize,
+            pass.inputs.len() <= MAX_INPUTS && pass.uniforms.len() <= MAX_BLOCKS,
             "a pass with too many inputs or blocks"
         );
         let (inputs, bilinear) = resolve_inputs(&chain.config, pass, &mut texture_at)?;
@@ -690,18 +674,16 @@ fn build_parts(
             }),
             "a pass reads the target it draws into"
         );
-        let sampler_layout = own.sampler_layouts[inputs.len()];
-        let block_layout = own.block_layouts[pass.uniforms.len() + 1];
-        let layout = own
-            .device
-            .create_pipeline_layout(&[sampler_layout, gui_layout, block_layout], &[])?;
-        let pipeline = match create_pipeline(own, layout, compiled) {
-            Ok(pipeline) => pipeline,
-            Err(e) => {
-                own.device.retire(layout);
-                return Err(e);
-            }
-        };
+        let inputs_layout = entries(inputs.len(), BindingKind::SampledTexture);
+        let blocks_layout = entries(pass.uniforms.len() + 1, BindingKind::Uniform);
+        let sets: [&[LayoutEntry]; 3] = [
+            &inputs_layout,
+            &melon_base::gfx::ui::uniforms::LAYOUT,
+            &blocks_layout,
+        ];
+        // A full-screen triangle, unblended.
+        let pipeline = PipelineDesc::<B>::new(&*compiled.vertex, &*compiled.fragment, &sets)
+            .create(&own.device, Formats { color: format, depth: None })?;
         let blocks = pass
             .uniforms
             .iter()
@@ -715,9 +697,8 @@ fn build_parts(
             .collect();
         chain.passes.push(GpuPass {
             pipeline,
-            layout,
-            sampler_layout,
-            block_layout,
+            inputs_layout,
+            blocks_layout,
             sets: None,
             inputs,
             bilinear,
@@ -729,97 +710,46 @@ fn build_parts(
     Ok(())
 }
 
-/// A pass's pipeline: a full-screen triangle into [`Own::pass`], unblended.
-fn create_pipeline(
-    own: &Own,
-    layout: PipelineLayout,
-    compiled: &Compiled,
-) -> anyhow::Result<Pipeline> {
-    let device = &own.device;
-    let (vert, frag) = (
-        device.create_shader(&compiled.vertex),
-        device.create_shader(&compiled.fragment),
-    );
-    let (vert, frag) = match (vert, frag) {
-        (Ok(vert), Ok(frag)) => (vert, frag),
-        (Ok(made), Err(e)) | (Err(e), Ok(made)) => {
-            device.retire(made);
-            return Err(e.into());
-        }
-        (Err(e), Err(_)) => return Err(e.into()),
-    };
-    let mut desc = Graphics::new(layout, Shader::main(vert), Some(Shader::main(frag)));
-    desc.blend = &[majestix_vk::render::pipeline::OPAQUE];
-    let pipeline = device.create_graphics_pipeline(&own.pass, &desc);
-    device.retire(vert);
-    device.retire(frag);
-    Ok(pipeline?)
+/// Bindings `0..count`, each of `kind`.
+fn entries(count: usize, kind: BindingKind) -> Vec<LayoutEntry> {
+    (0..count)
+        .map(|binding| LayoutEntry {
+            binding: binding.wrapping_as::<u32>(),
+            kind,
+        })
+        .collect()
 }
 
-/// `pixels` in an image of its own, ready to sample, and its view.
-fn upload_texture(own: &Own, pixels: &RgbaImage) -> anyhow::Result<(Image, ImageView)> {
-    let device = &own.device;
-    let (width, height) = pixels.dimensions();
-    let image = device.create_image(&ImageDesc::d2(
-        vk::Format::R8G8B8A8_UNORM,
-        width,
-        height,
-        vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
-    ))?;
-    let region = vk::BufferImageCopy::default()
-        .image_subresource(COLOR_LAYER)
-        .image_extent(vk::Extent3D {
-            width,
-            height,
-            depth: 1,
-        });
-    let view = device
-        .upload_image(&own.queue, image, pixels.as_raw(), &[region], READABLE)
-        .and_then(|()| device.create_image_view(&ViewDesc::d2(image)));
-    match view {
-        Ok(view) => Ok((image, view)),
-        Err(e) => {
-            device.retire(image);
-            Err(e.into())
-        }
-    }
-}
-
-/// A colour image passes draw into and sample, at `extent`.
-fn make_drawn(own: &Own, format: vk::Format, extent: vk::Extent2D) -> anyhow::Result<Drawn> {
-    let device = &own.device;
-    let image = device.create_image(&ImageDesc::d2(
+/// A colour texture passes draw into and sample, at `extent`, and its target.
+fn make_drawn<B: Backend>(device: &B::Device, format: Format, extent: Extent) -> anyhow::Result<Drawn<B>> {
+    let texture = device.create_texture(&TextureDesc::d2(
         format,
         extent.width,
         extent.height,
-        vk::ImageUsageFlags::COLOR_ATTACHMENT
-            | vk::ImageUsageFlags::SAMPLED
-            | vk::ImageUsageFlags::TRANSFER_DST,
+        TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED,
     ))?;
-    let made = device
-        .create_image_view(&ViewDesc::d2(image))
-        .and_then(|view| {
-            Target::new(&own.pass, &[view], None)
-                .map(|target| (view, target))
-                .inspect_err(|_| {
-                    device.retire(view);
-                })
-        });
-    match made {
-        Ok((view, target)) => Ok(Drawn {
-            image,
-            view,
-            target,
-        }),
+    let target = match device.create_target(&[View::whole(texture)], None) {
+        Ok(target) => target,
         Err(e) => {
-            device.retire(image);
+            device.retire_texture(texture);
+            return Err(e.into());
+        }
+    };
+    let drawn = Drawn { texture, target };
+    match device
+        .prepare_pass(&drawn.target, &DRAW)
+        .and_then(|()| device.prepare_pass(&drawn.target, &CLEAR))
+    {
+        Ok(()) => Ok(drawn),
+        Err(e) => {
+            retire_drawn(device, drawn);
             Err(e.into())
         }
     }
 }
 
 /// The size of `OutSize`, then of each input of `pass`.
-fn pass_sizes(chain: &Chain, pass: &GpuPass, screen: vk::Extent2D) -> Vec<(u32, u32)> {
+fn pass_sizes<B: Backend>(chain: &Chain<B>, pass: &GpuPass<B>, screen: Extent) -> Vec<(u32, u32)> {
     let internal = |i: usize| {
         let extent = chain.internal[i].extent;
         (extent.width, extent.height)
@@ -837,7 +767,7 @@ fn pass_sizes(chain: &Chain, pass: &GpuPass, screen: vk::Extent2D) -> Vec<(u32, 
 }
 
 /// `SamplerInfo` from `sizes`, then the JSON's blocks, each cut to [`BLOCK_STRIDE`].
-fn pass_blocks(pass: &GpuPass, sizes: &[(u32, u32)]) -> Vec<Vec<u8>> {
+fn pass_blocks<B: Backend>(pass: &GpuPass<B>, sizes: &[(u32, u32)]) -> Vec<Vec<u8>> {
     let mut info = Std140::default();
     for &(w, h) in sizes {
         info.vec2(w.nearest_as::<f32>(), h.nearest_as::<f32>());
@@ -852,97 +782,82 @@ fn pass_blocks(pass: &GpuPass, sizes: &[(u32, u32)]) -> Vec<Vec<u8>> {
 }
 
 /// Sets 0 and 2 of `pass`: its inputs, then its blocks in `buffer`.
-fn make_sets(
-    own: &Own,
-    screen: &Screen,
-    chain: &Chain,
-    pass: &GpuPass,
-    buffer: Buffer,
-    extent: vk::Extent2D,
-) -> anyhow::Result<[DescriptorSet; 2]> {
+fn make_sets<B: Backend>(
+    own: &Own<B>,
+    screen: &Screen<B>,
+    chain: &Chain<B>,
+    pass: &GpuPass<B>,
+    buffer: B::Buffer,
+    extent: Extent,
+) -> anyhow::Result<[B::BindSet; 2]> {
     let snapshot = screen
         .snapshot
-        .ok_or_else(|| anyhow::anyhow!("no snapshot of the swapchain image"))?
-        .1;
-    let outline = screen.outline.as_ref().map_or(snapshot, |o| o.view);
-    let samplers: Vec<Write> = pass
+        .ok_or_else(|| anyhow::anyhow!("no snapshot of the frame's image"))?;
+    let outline = screen.outline.as_ref().map_or(snapshot, |o| o.texture);
+    let samplers: Vec<(u32, Resource<B>)> = pass
         .inputs
         .iter()
         .zip(&pass.bilinear)
         .enumerate()
         .map(|(binding, (&source, &bilinear))| {
-            let (view, layout, linear) = match source {
-                Source::MainColor => (snapshot, READABLE, bilinear),
-                Source::MainDepth => screen.depth_view.map_or((snapshot, READABLE, false), |v| {
-                    (v, READABLE, false)
-                }),
-                Source::Outline => (outline, READABLE, bilinear),
+            let (texture, linear) = match source {
+                Source::MainColor => (snapshot, bilinear),
+                Source::MainDepth => screen.depth.map_or((snapshot, false), |d| (d, false)),
+                Source::Outline => (outline, bilinear),
                 Source::Internal(i) => (
                     chain.internal[i]
                         .image
                         .as_ref()
-                        .map_or(snapshot, |d| d.view),
-                    READABLE,
+                        .map_or(snapshot, |d| d.texture),
                     bilinear,
                 ),
-                Source::Texture(i) => (chain.textures[i].view, READABLE, bilinear),
+                Source::Texture(i) => (chain.textures[i].texture.texture, bilinear),
             };
-            Write::new(
+            let sampler = if linear { own.linear } else { own.nearest };
+            (
                 binding.wrapping_as::<u32>(),
-                Descriptor::Sampled {
-                    view,
-                    sampler: if linear { own.linear } else { own.nearest },
-                    layout,
-                },
+                Resource::Sampled { texture, sampler },
             )
         })
         .collect();
     let sizes = pass_sizes(chain, pass, extent);
-    let blocks: Vec<Write> = pass_blocks(pass, &sizes)
+    let blocks: Vec<(u32, Resource<B>)> = pass_blocks(pass, &sizes)
         .iter()
         .enumerate()
         .map(|(binding, bytes)| {
-            Write::new(
+            (
                 binding.wrapping_as::<u32>(),
-                Descriptor::Buffer {
+                Resource::Uniform {
                     buffer,
                     offset: pass.block_offset + binding as u64 * BLOCK_STRIDE,
-                    range: bytes.len() as u64,
+                    size: bytes.len() as u64,
                 },
             )
         })
         .collect();
-    let sampler_set = own
-        .device
-        .create_descriptor_set(pass.sampler_layout, &samplers)?;
-    match own.device.create_descriptor_set(pass.block_layout, &blocks) {
+    let sampler_set = own.device.create_bind_set(&pass.inputs_layout, &samplers)?;
+    match own.device.create_bind_set(&pass.blocks_layout, &blocks) {
         Ok(block_set) => Ok([sampler_set, block_set]),
         Err(e) => {
-            own.device.retire(sampler_set);
+            own.device.retire_bind_set(sampler_set);
             Err(e.into())
         }
     }
 }
 
-fn retire_sets(device: &majestix_vk::Device, pass: &mut GpuPass) {
+fn retire_sets<B: Backend>(device: &B::Device, pass: &mut GpuPass<B>) {
     for set in pass.sets.take().into_iter().flatten() {
-        device.retire(set);
+        device.retire_bind_set(set);
     }
 }
 
-/// Retires a drawn image's target, view and image.
-fn retire_drawn(device: &majestix_vk::Device, drawn: Drawn) {
-    let Drawn {
-        image,
-        view,
-        target,
-    } = drawn;
-    drop(target);
-    device.retire(view);
-    device.retire(image);
+/// Retires a drawn texture and its target.
+fn retire_drawn<B: Backend>(device: &B::Device, drawn: Drawn<B>) {
+    device.retire_target(drawn.target);
+    device.retire_texture(drawn.texture);
 }
 
-fn retire_chain(device: &majestix_vk::Device, chain: Chain) {
+fn retire_chain<B: Backend>(device: &B::Device, chain: Chain<B>) {
     for internal in chain.internal {
         if let Some(drawn) = internal.image {
             retire_drawn(device, drawn);
@@ -950,12 +865,10 @@ fn retire_chain(device: &majestix_vk::Device, chain: Chain) {
     }
     for mut pass in chain.passes {
         retire_sets(device, &mut pass);
-        device.retire(pass.pipeline);
-        device.retire(pass.layout);
+        device.retire_pipeline(pass.pipeline);
     }
     for texture in chain.textures {
-        device.retire(texture.view);
-        device.retire(texture.image);
+        texture.texture.retire(device);
     }
 }
 
@@ -1012,11 +925,3 @@ fn internal_index(config: &Config, name: &str) -> anyhow::Result<usize> {
         .position(|t| t.name == name)
         .ok_or_else(|| anyhow::anyhow!("unknown target {name}"))
 }
-
-/// Level 0, layer 0 of a colour image.
-pub(crate) const COLOR_LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    mip_level: 0,
-    base_array_layer: 0,
-    layer_count: 1,
-};

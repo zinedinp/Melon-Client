@@ -64,7 +64,7 @@ impl<P: OnVulkan> Renderer<P> {
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
         let parts = Parts::new(
-            (&layer, &queue, &ring),
+            (&layer, &ring),
             (formats, depth_format),
             &gpu,
             mesh_memory,
@@ -184,19 +184,14 @@ impl Parts {
     /// Them all for `scene`'s targets, over `depth_format`, as far as
     /// `gpu` and its `features` go; `white` is the glint until a world's.
     fn new(
-        (layer, queue, ring): (
-            &majestix_vk::Device,
-            &majestix_vk::Queue,
-            &majestix_vk::Frames,
-        ),
+        (layer, ring): (&majestix_vk::Device, &majestix_vk::Frames),
         (scene, depth_format): (Formats, Format),
         gpu: &device::Gpu,
         mesh_memory: majestix_core::desc::Memory,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         let features: &Features = &gpu.features;
-        let raw_scene = majestix_vk::format::from_desc(scene.color);
-        let post = crate::post::gpu::Post::new(layer, queue, raw_scene)?;
+        let post = crate::post::gpu::Post::new(layer, scene.color)?;
         let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
         let (gui_uniforms, glint) = crate::GuiUniforms::new(layer, ring, white)?;

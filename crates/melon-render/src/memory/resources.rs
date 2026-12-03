@@ -145,7 +145,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// [`UPLOAD_BUDGET`] (a loading burst: the block atlas) everything
     /// queued goes up at once, waiting for that one submit, so the frame's
     /// staging buffer stays small.
-    fn queue_init(&mut self, init: texture_update::PendingInit) {
+    pub(crate) fn queue_init(&mut self, init: texture_update::PendingInit) {
         self.memory.textures.pending_init_bytes += init.bytes();
         self.memory.textures.pending_inits.push(init);
         if self.memory.textures.pending_init_bytes <= UPLOAD_BUDGET {

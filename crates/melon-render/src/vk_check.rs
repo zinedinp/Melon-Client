@@ -399,34 +399,32 @@ fn post_chains_pass_validation() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let depth = find_depth_format(&layer).expect("depth format");
-    let color = vk::Format::B8G8R8A8_UNORM;
-    let gui_layout = layer
-        .set_layout(&melon_base::gfx::ui::uniforms::LAYOUT)
-        .expect("gui layout");
-    let mut post = Post::new(&layer, &queue, color).expect("post");
+    let scene = pipeline::formats(vk::Format::B8G8R8A8_UNORM, Some(depth)).expect("formats");
+    let mut post = Post::<majestix_vk::Vulkan>::new(&layer, scene.color).expect("post");
 
     let (chains, blit) = load::load(&root);
     assert!(!chains.is_empty(), "no chains in {}", root.display());
-    let failed = post.set_chains(gui_layout, chains);
+    let (failed, pixels) = post.set_chains(chains);
     assert!(failed.is_empty(), "chains failed: {failed:?}");
-    let scene = pipeline::formats(color, Some(depth)).expect("formats");
+    melon_base::gfx::vulkan::texture_update::submit_now(&layer, &queue, &pixels).expect("textures");
     post.set_blit(scene, blit.as_ref()).expect("blit");
-    let (width, height) = (640, 360);
-    let depth_image = layer
-        .create_image(&majestix_vk::ImageDesc::d2(
-            depth,
-            width,
-            height,
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
-        ))
-        .expect("depth");
-    let extent = vk::Extent2D { width, height };
+    let extent = majestix_core::desc::Extent::new(640, 360);
+    let depth_image = majestix_core::backend::Device::create_texture(
+        &layer,
+        &majestix_core::desc::TextureDesc::d2(
+            scene.depth.expect("a depth format"),
+            extent.width,
+            extent.height,
+            TextureUsage::DEPTH_TARGET | TextureUsage::SAMPLED,
+        ),
+    )
+    .expect("depth");
     post.resize(extent, &[], Some(depth_image)).expect("resize");
     post.resize(extent, &[], Some(depth_image))
         .expect("resize again");
 
     post.destroy();
-    layer.retire(depth_image);
+    majestix_core::backend::Device::retire_texture(&layer, depth_image);
     layer.wait_idle().expect("idle");
     drop(queue);
     drop(layer);

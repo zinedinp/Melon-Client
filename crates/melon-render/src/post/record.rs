@@ -1,56 +1,21 @@
 //! Running the chains in a frame, and handing them to the renderer.
 
-use ash::vk;
-use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recording, Scope};
+use majestix_core::backend::{
+    Backend, Barrier, Commands, InPass as InPassOf, Recording as RecordingOf,
+};
+use majestix_core::desc::{Access, IndexType, Load, PassDesc, Region, Store};
+use majestix_vk::{InPass, Recording, Texture};
 
-use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
+use super::gpu::{CLEAR, Chain, ChainSource, Clear, DRAW, Dest, Post, Source};
 use crate::SwapchainFlag;
 use crate::{Renderer, SceneFrame};
 use miraculix::cast::Cast;
 
-/// A colour image's one mip and layer.
-const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    base_mip_level: 0,
-    level_count: 1,
-    base_array_layer: 0,
-    layer_count: 1,
-};
-
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 
-/// Stages and accesses of the barriers around the chains.
-const STAGES_AROUND: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
-    vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-        | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw()
-        | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.as_raw(),
-);
-/// What a pass's output saw last: sampled, cleared, copied or drawn into.
-const BEFORE_PASS: Scope = Scope::new(
-    STAGES_AROUND,
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw()
-            | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
-    ),
-);
-/// A pass's output as its attachment.
-const ATTACHMENT: Scope = Scope::new(
-    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw(),
-    ),
-);
-/// What a pass's output may see next: sampled, copied or drawn into.
-const AFTER_PASS: Scope = Scope::new(
-    STAGES_AROUND,
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
-            | vk::AccessFlags2::TRANSFER_READ.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw(),
-    ),
-);
+/// The most bytes one buffer update writes.
+const UPDATE_MAX: usize = 65536;
 
 impl<P: crate::OnVulkan> Renderer<P> {
     /// Loads these chains in place of the ones there are; those that can't be built are left
@@ -72,17 +37,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
             }
             Vec::new()
         };
-        let gui_layout = match self.layer.device.set_layout(&melon_base::gfx::ui::uniforms::LAYOUT) {
-            Ok(layout) => layout,
-            Err(e) => {
-                melon_base::warn!("Post effects: {e}");
-                return failed;
-            }
-        };
-        failed.extend(
-            self.post
-                .set_chains(gui_layout, sources),
-        );
+        let (not_built, inits) = self.post.set_chains(sources);
+        failed.extend(not_built);
+        for init in inits {
+            self.queue_init(init);
+        }
         if let Err(e) = self.post.set_blit(self.swapchain.formats(), blit) {
             melon_base::warn!("Outline blit: {e:#}");
         }
@@ -107,10 +66,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let depth = self
             .swapchain
             .depth
-            .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
-            .map(|depth| depth.image());
-        let views: Vec<_> = self.swapchain.mains.iter().filter_map(majestix_vk::Texture::view).collect();
-        self.post.resize(self.swapchain.raw_extent(), &views, depth)
+            .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled));
+        self.post
+            .resize(self.swapchain.extent, &self.swapchain.mains, depth)
     }
 
     /// The chains this frame runs, in order: the outline's when an outlined entity is drawn
@@ -129,14 +87,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The outline's pass and chain, between the level and the hand (`LevelRenderer.render`);
-    /// `main` is the swapchain's image `image_index`.
+    /// `main` is the frame's image `image_index`.
     pub(crate) fn record_outline_post(
         &self,
         rec: &mut Recording<'_>,
-        main: (Image, usize),
+        main: (Texture, usize),
         scene: &SceneFrame,
     ) {
-        self.begin_post(rec);
+        begin_post::<P::B>(rec, &self.post);
         self.record_outline_pass(rec, scene);
         self.record_post_chain(rec, main, OUTLINE_CHAIN);
     }
@@ -146,10 +104,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     pub(crate) fn record_effect_chains(
         &self,
         rec: &mut Recording<'_>,
-        main: (Image, usize),
+        main: (Texture, usize),
         chains: &[String],
     ) {
-        self.begin_post(rec);
+        begin_post::<P::B>(rec, &self.post);
         for id in chains.iter().filter(|id| *id != OUTLINE_CHAIN) {
             self.record_post_chain(rec, main, id);
         }
@@ -163,9 +121,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let Some((pipeline, set)) = self.post.blit() else {
             return;
         };
-        ip.bind_pipeline(pipeline);
-        majestix_core::backend::Commands::bind_set(ip, 0, &set, &[]);
-        ip.draw(3, 1, 0, 0);
+        InPassOf::bind_pipeline(ip, pipeline);
+        Commands::bind_set(ip, 0, set, &[]);
+        InPassOf::draw(ip, 3, 1, 0, 0);
     }
 
     /// Whether the chain `id` is loaded.
@@ -173,177 +131,20 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.post.chains.contains_key(id)
     }
 
-    /// Before the chains of a frame.
-    pub(crate) fn begin_post(&self, rec: &mut Recording<'_>) {
-        rec.barrier(&Barriers {
-            memory: &[MemoryBarrier {
-                src: Scope::new(
-                    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
-                        | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                    vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
-                        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                ),
-                dst: Scope::new(
-                    vk::PipelineStageFlags2::FRAGMENT_SHADER
-                        | vk::PipelineStageFlags2::ALL_TRANSFER,
-                    vk::AccessFlags2::SHADER_SAMPLED_READ | vk::AccessFlags2::TRANSFER_READ,
-                ),
-            }],
-            ..Barriers::default()
-        });
-        self.post.main_dirty.set(true);
-        if self.post.needs_init.replace(false) {
-            let mut images = self.post.internal_images();
-            images.extend(self.post.outline().map(|(o, _)| (o, [0.0; 4])));
-            clear_targets(rec, &images, vk::ImageLayout::UNDEFINED);
-        }
-    }
-
-    /// Runs the chain `id`; `main` is the swapchain's image `image_index`.
+    /// Runs the chain `id`; `main` is the frame's image `image_index`.
     pub(crate) fn record_post_chain(
         &self,
         rec: &mut Recording<'_>,
-        main: (Image, usize),
+        main: (Texture, usize),
         id: &str,
     ) {
         let Some(chain) = self.post.chains.get(id) else {
             return;
         };
         self.gpu_timer.pass(rec, "post");
-        clear_targets(rec, &chain.run_clears(), READABLE);
-        let gui = *self.gui_uniforms.set(self.frames.current);
-        for pass in &chain.passes {
-            if pass.inputs.contains(&Source::MainColor) && self.post.main_dirty.get() {
-                self.snapshot_main(rec, main.0);
-            }
-            let Some(sets) = pass.sets else {
-                continue;
-            };
-            let Some((target, image, between)) = self.post.target(chain, pass.output, main) else {
-                continue;
-            };
-            let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
-            rec.barrier(&Barriers {
-                images: &[ImageBarrier::whole(
-                    image,
-                    BEFORE_PASS,
-                    ATTACHMENT,
-                    between,
-                    attachment,
-                )],
-                ..Barriers::default()
-            });
-            let extent = target.extent();
-            {
-                let mut drawing = rec.begin_pass(target, &[]);
-                drawing.set_viewport(
-                    0,
-                    &[vk::Viewport {
-                        x: 0.0,
-                        y: 0.0,
-                        width: extent.width.nearest_as::<f32>(),
-                        height: extent.height.nearest_as::<f32>(),
-                        min_depth: 0.0,
-                        max_depth: 1.0,
-                    }],
-                );
-                drawing.set_scissor(
-                    0,
-                    &[vk::Rect2D {
-                        offset: vk::Offset2D::default(),
-                        extent,
-                    }],
-                );
-                drawing.bind_pipeline(pass.pipeline);
-                drawing.bind_descriptor_sets(
-                    vk::PipelineBindPoint::GRAPHICS,
-                    pass.layout,
-                    0,
-                    &[sets[0], gui, sets[1]],
-                    &[],
-                );
-                drawing.draw(3, 1, 0, 0);
-            }
-            rec.barrier(&Barriers {
-                images: &[ImageBarrier::whole(
-                    image, ATTACHMENT, AFTER_PASS, attachment, between,
-                )],
-                ..Barriers::default()
-            });
-            if pass.output == Dest::Main {
-                self.post.main_dirty.set(true);
-            }
-        }
+        let gui = self.gui_uniforms.set(self.frames.current);
+        run_chain::<P::B>(rec, &self.post, chain, gui, main);
         self.gpu_timer.mark(rec, "post");
-    }
-
-    /// Copies the swapchain's image `main` into the image the passes read `main` from.
-    fn snapshot_main(&self, rec: &mut Recording<'_>, main: Image) {
-        let Some(snapshot) = self.post.snapshot() else {
-            return;
-        };
-        // Drawn into, or sampled by the passes before.
-        let used = Scope::new(
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
-                | vk::PipelineStageFlags2::FRAGMENT_SHADER,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        let read = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_READ,
-        );
-        let written = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_WRITE,
-        );
-        let (rest, src, dst) = (
-            melon_base::gfx::vulkan::pass::ATTACHMENT,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-        );
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(main, used, read, rest, src),
-                ImageBarrier::whole(
-                    snapshot,
-                    Scope::new(used.stages, vk::AccessFlags2::NONE),
-                    written,
-                    vk::ImageLayout::UNDEFINED,
-                    dst,
-                ),
-            ],
-            ..Barriers::default()
-        });
-        rec.copy_image(
-            main,
-            src,
-            snapshot,
-            dst,
-            &[vk::ImageCopy {
-                src_subresource: COLOR_LAYER,
-                src_offset: vk::Offset3D::default(),
-                dst_subresource: COLOR_LAYER,
-                dst_offset: vk::Offset3D::default(),
-                extent: snapshot.extent(),
-            }],
-        );
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(
-                    snapshot,
-                    written,
-                    Scope::new(
-                        vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                        vk::AccessFlags2::SHADER_SAMPLED_READ,
-                    ),
-                    dst,
-                    READABLE,
-                ),
-                ImageBarrier::whole(main, read, ATTACHMENT, src, rest),
-            ],
-            ..Barriers::default()
-        });
-        self.post.main_dirty.set(false);
     }
 }
 
@@ -352,7 +153,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
     pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
         use crate::RenderLayer;
         use crate::pipeline::world::{DrawLight, Mode};
-        use melon_base::gfx::vulkan::pass;
         let Some(world) = &scene.world else {
             return;
         };
@@ -361,12 +161,15 @@ impl<P: crate::OnVulkan> Renderer<P> {
         };
         self.gpu_timer.pass(rec, "outline");
         // `LevelRenderer`'s outline pass starts from `ZERO_CLEAR_COLOR`.
-        clear_targets(rec, &[(outline, [0.0; 4])], READABLE);
-        rec.barrier(&majestix_vk::Barriers {
-            images: &[pass::color_in(outline, READABLE)],
-            ..majestix_vk::Barriers::default()
-        });
-        let mut in_pass = rec.begin_pass(target, &[]);
+        RecordingOf::barrier(
+            rec,
+            &[Barrier::discard(
+                outline,
+                Access::SAMPLED_READ,
+                Access::COLOR_WRITE,
+            )],
+        );
+        let mut in_pass = RecordingOf::begin_pass(rec, target, &CLEAR);
         self.set_full_view(&mut in_pass);
         self.recording.forget_all();
         if self.pack_outline.is_some() {
@@ -394,10 +197,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
             }
         }
         drop(in_pass);
-        rec.barrier(&majestix_vk::Barriers {
-            images: &[pass::color_out(outline, READABLE, pass::AFTER)],
-            ..majestix_vk::Barriers::default()
-        });
+        RecordingOf::barrier(
+            rec,
+            &[Barrier::texture(
+                outline,
+                Access::COLOR_WRITE,
+                Access::SAMPLED_READ,
+            )],
+        );
         self.gpu_timer.mark(rec, "outline");
     }
 
@@ -452,9 +259,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if pack.drawn().next().is_none() {
             return;
         }
-        ip.bind_pipeline(pack.pass);
-        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
-        let blocks = pack.set(self.frames.current);
+        InPassOf::bind_pipeline(ip, pack.pass);
+        InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
+        let (blocks, base) = pack.set(self.frames.current);
         for (index, offset) in pack.drawn() {
             let entity = &scene.entities[index];
             let (Some(texture), Some(mesh)) = (
@@ -463,68 +270,120 @@ impl<P: crate::OnVulkan> Renderer<P> {
             ) else {
                 continue;
             };
-            ip.bind_descriptor_sets(
-                vk::PipelineBindPoint::GRAPHICS,
-                crate::pipeline::layout_of(pack.pass),
-                0,
-                &[texture.set, blocks],
-                &[offset],
-            );
-            let (buffer, base) = self.memory.meshes.location(mesh);
+            Commands::bind_set(ip, 0, &texture.set, &[]);
+            Commands::bind_set(ip, 1, blocks, &[base + offset]);
+            let (buffer, first) = self.memory.meshes.location(mesh);
             self.bind_vertices(ip, buffer);
             let mut quad = 0;
             let end = mesh.count / 4;
             while quad < end {
                 let n = (end - quad).min(mesh_arena::QUADS_PER_DRAW);
-                ip.draw_indexed(n * 6, 1, 0, (base + quad * 4).wrapping_as::<i32>(), 0);
+                InPassOf::draw_indexed(ip, n * 6, 1, 0, (first + quad * 4).wrapping_as::<i32>(), 0);
                 quad += n;
             }
         }
     }
 }
 
-/// Clears `images` to their colours; they come from `from` and are left readable.
-fn clear_targets(rec: &mut Recording<'_>, images: &[(Image, [f32; 4])], from: vk::ImageLayout) {
-    if images.is_empty() {
+/// Before the chains of a frame: what the scene drew made readable, the
+/// blocks written once they were rebuilt, the targets cleared once made.
+fn begin_post<B: Backend>(rec: &mut B::Recording<'_>, post: &Post<B>) {
+    let drawn = Barrier::memory(
+        Access::COLOR_WRITE | Access::DEPTH_WRITE,
+        Access::SAMPLED_READ | Access::COPY_READ,
+    );
+    let blocks = post.take_blocks();
+    match blocks {
+        Some((buffer, _)) => rec.barrier(&[
+            drawn,
+            Barrier::buffer(buffer, Access::UNIFORM_READ, Access::COPY_WRITE),
+        ]),
+        None => rec.barrier(&[drawn]),
+    }
+    if let Some((buffer, bytes)) = blocks {
+        for (i, chunk) in bytes.chunks(UPDATE_MAX).enumerate() {
+            rec.update_buffer(buffer, (i * UPDATE_MAX) as u64, chunk);
+        }
+        rec.barrier(&[Barrier::buffer(buffer, Access::COPY_WRITE, Access::UNIFORM_READ)]);
+    }
+    post.main_dirty.set(true);
+    if post.needs_init.replace(false) {
+        clear_targets::<B>(rec, &post.init_clears(), Access::NONE);
+    }
+}
+
+/// The passes of `chain`, each sampling its inputs and `gui` (set 1).
+fn run_chain<B: Backend>(
+    rec: &mut B::Recording<'_>,
+    post: &Post<B>,
+    chain: &Chain<B>,
+    gui: &B::BindSet,
+    main: (B::Texture, usize),
+) {
+    clear_targets::<B>(rec, &chain.run_clears(), Access::SAMPLED_READ);
+    for pass in &chain.passes {
+        if pass.inputs.contains(&Source::MainColor) && post.main_dirty.get() {
+            snapshot_main::<B>(rec, post, main.0);
+        }
+        let Some(sets) = &pass.sets else {
+            continue;
+        };
+        let Some((target, texture, between)) = post.target(chain, pass.output, main) else {
+            continue;
+        };
+        rec.barrier(&[Barrier::texture(texture, between, Access::COLOR_WRITE)]);
+        let mut drawing = rec.begin_pass(target, &DRAW);
+        drawing.bind_pipeline(pass.pipeline);
+        drawing.bind_sets(0, &[&sets[0], gui, &sets[1]]);
+        drawing.draw(3, 1, 0, 0);
+        drawing.end();
+        rec.barrier(&[Barrier::texture(texture, Access::COLOR_WRITE, between)]);
+        if pass.output == Dest::Main {
+            post.main_dirty.set(true);
+        }
+    }
+}
+
+/// Copies the frame's image `main` into the texture the passes read `main` from.
+fn snapshot_main<B: Backend>(rec: &mut B::Recording<'_>, post: &Post<B>, main: B::Texture) {
+    let Some(snapshot) = post.snapshot() else {
+        return;
+    };
+    rec.barrier(&[
+        Barrier::texture(main, Access::COLOR_WRITE, Access::COPY_READ),
+        Barrier::discard(snapshot, Access::SAMPLED_READ, Access::COPY_WRITE),
+    ]);
+    let whole = Region::whole(post.extent);
+    rec.copy_texture(main, whole, snapshot, whole);
+    rec.barrier(&[
+        Barrier::texture(snapshot, Access::COPY_WRITE, Access::SAMPLED_READ),
+        Barrier::texture(main, Access::COPY_READ, Access::COLOR_WRITE),
+    ]);
+    post.main_dirty.set(false);
+}
+
+/// Clears `targets` to their colours, each in a pass of its own; they were
+/// last used as `from` and are left sampled.
+fn clear_targets<B: Backend>(rec: &mut B::Recording<'_>, targets: &[Clear<'_, B>], from: Access) {
+    if targets.is_empty() {
         return;
     }
-    let src = if from == vk::ImageLayout::UNDEFINED {
-        Scope::NONE
-    } else {
-        Scope::new(
-            vk::PipelineStageFlags2::FRAGMENT_SHADER
-                | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        )
-    };
-    let cleared = Scope::new(
-        vk::PipelineStageFlags2::ALL_TRANSFER,
-        vk::AccessFlags2::TRANSFER_WRITE,
-    );
-    let readable = Scope::new(
-        vk::PipelineStageFlags2::FRAGMENT_SHADER | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-        vk::AccessFlags2::SHADER_SAMPLED_READ
-            | vk::AccessFlags2::COLOR_ATTACHMENT_READ
-            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-    );
-    let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-    let to_clear: Vec<_> = images
+    let to_clear: Vec<_> = targets
         .iter()
-        .map(|&(image, _)| ImageBarrier::whole(image, src, cleared, from, dst))
+        .map(|&(_, texture, _)| Barrier::discard(texture, from, Access::COLOR_WRITE))
         .collect();
-    rec.barrier(&Barriers {
-        images: &to_clear,
-        ..Barriers::default()
-    });
-    for &(image, color) in images {
-        rec.clear_color_image(image, dst, vk::ClearColorValue { float32: color }, &[COLOR]);
+    rec.barrier(&to_clear);
+    for &(target, _, color) in targets {
+        let colors = [(Load::ClearColor(color), Store::Keep)];
+        let desc = PassDesc {
+            colors: &colors,
+            depth: None,
+        };
+        rec.begin_pass(target, &desc).end();
     }
-    let to_read: Vec<_> = images
+    let to_read: Vec<_> = targets
         .iter()
-        .map(|&(image, _)| ImageBarrier::whole(image, cleared, readable, dst, READABLE))
+        .map(|&(_, texture, _)| Barrier::texture(texture, Access::COLOR_WRITE, Access::SAMPLED_READ))
         .collect();
-    rec.barrier(&Barriers {
-        images: &to_read,
-        ..Barriers::default()
-    });
+    rec.barrier(&to_read);
 }
