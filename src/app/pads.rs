@@ -72,7 +72,7 @@ impl Pads {
         let mut keys = read_keys(&self.file);
         if !keys.contains(&key) {
             keys.push(key);
-            let text: String = keys.iter().map(|k| format!("{k}\n")).collect();
+            let text = keys.join("\n") + "\n";
             if let Err(e) = std::fs::write(&self.file, text) {
                 melon_base::warn!("Could not save {}: {e}", self.file.display());
             }
@@ -148,7 +148,10 @@ impl RunningState {
 
     fn pad_event(&mut self, event: Event, event_loop: &ActiveEventLoop) {
         let Some(hub) = &self.pads.hub else { return };
-        let asked = self.screens.top().and_then(|s| s.asks_about_device());
+        let asked = self
+            .screens
+            .top()
+            .and_then(melon_gui::screen::Screen::asks_about_device);
         match event {
             Event::Added(id) => {
                 if let Some(device) = hub.device(id).filter(|d| d.kind == Kind::Gamepad) {
@@ -254,6 +257,6 @@ mod tests {
         std::fs::write(&file, "054c:0ce6:a0b1\n\n  057e:2009:x  \n").unwrap();
         assert_eq!(read_keys(&file), ["054c:0ce6:a0b1", "057e:2009:x"]);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(read_keys(&file).is_empty());
+        assert_eq!(read_keys(&file), Vec::<String>::new());
     }
 }

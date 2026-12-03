@@ -9,7 +9,9 @@ mod pass;
 mod stats;
 
 use ash::vk;
-use majestix_core::desc::{Extent, Format};
+#[cfg(feature = "hdr")]
+use majestix_core::desc::Extent;
+use majestix_core::desc::Format;
 use majestix_vk::{PresentConfig, Presenter, Texture, Vulkan};
 use melon_render::VulkanStarted;
 use melon_render::hdr::output::{
