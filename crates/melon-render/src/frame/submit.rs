@@ -5,6 +5,8 @@ use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
+use majestix_core::backend::{Barrier, Recording as RecordingOf};
+use majestix_core::desc::Access;
 use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::quad;
 use miraculix::cast::Cast;
@@ -180,8 +182,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.record_uploads(&gpu_frame, &mut rec, frame);
         let occluding = self.select_occlusion(&mut rec, frame, features);
 
-        let main = self.main_image(acquired.image);
         let index = acquired.index as usize;
+        let main = self.swapchain.mains[index];
         self.record_scene_and_ui(
             &mut rec,
             frame,
@@ -191,6 +193,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
             &mut waits,
         );
         let readback = self.record_output(&mut rec, &gpu_frame, (index, acquired.image), main);
+        if self.hdr.output.targets.is_none() {
+            // The HDR output leaves the swapchain's image to be shown itself.
+            let shown = Barrier::texture(main, Access::COLOR_WRITE, Access::PRESENT);
+            RecordingOf::barrier(&mut rec, &[shown]);
+        }
         self.gpu_timer.end(&mut rec, self.frames.current);
         let recorded = match rec.finish() {
             Ok(recorded) => recorded,
@@ -314,7 +321,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &mut self,
         rec: &mut majestix_vk::Recording<'_>,
         frame: &Frame<'_>,
-        (main, index): (majestix_vk::Image, usize),
+        (main, index): (majestix_vk::Texture, usize),
         (features, occluding): (crate::frame::world::WorldFeatures, bool),
         calls: &[quad::DrawCall],
         waits: &mut FrameWaits,
@@ -334,12 +341,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let target = WorldTarget {
             main,
             index,
-            depth: self.swapchain.depth.map(|depth| depth.image()),
+            depth: self.swapchain.depth,
         };
         let mut scene_pass = self.record_world(
             rec,
             frame,
-            target,
+            &target,
             (&chains, occluding),
             &mut waits.record_scene,
         );
@@ -372,7 +379,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         rec: &mut majestix_vk::Recording<'_>,
         gpu_frame: &majestix_vk::Frame<'_>,
         image: (usize, majestix_vk::Image),
-        main: majestix_vk::Image,
+        main: majestix_vk::Texture,
     ) -> Option<crate::frame::capture::Readback> {
         let layered = self.hdr.output.targets.is_some();
         let capture = self.capturing();
@@ -530,7 +537,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &mut self,
         rec: &mut majestix_vk::Recording<'_>,
         slot: majestix_vk::Slot,
-        main: majestix_vk::Image,
+        main: majestix_vk::Texture,
     ) -> Option<crate::frame::capture::Readback> {
         #[cfg(feature = "hdr")]
         let hdr_shot = self

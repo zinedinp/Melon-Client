@@ -97,7 +97,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .depth
             .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
             .map(|depth| depth.image());
-        self.post.main_layout = self.swapchain.rest;
         let views = self.main_views();
         self.post.resize(self.swapchain.extent, &views, depth)
     }
@@ -285,14 +284,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
             vk::PipelineStageFlags2::COPY,
             vk::AccessFlags2::TRANSFER_WRITE,
         );
-        let (present, src, dst) = (
-            self.post.main_layout,
+        let (rest, src, dst) = (
+            melon_base::gfx::vulkan::pass::ATTACHMENT,
             vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             vk::ImageLayout::TRANSFER_DST_OPTIMAL,
         );
         rec.barrier(&Barriers {
             images: &[
-                ImageBarrier::whole(main, used, read, present, src),
+                ImageBarrier::whole(main, used, read, rest, src),
                 ImageBarrier::whole(
                     snapshot,
                     Scope::new(used.stages, vk::AccessFlags2::NONE),
@@ -328,7 +327,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                     dst,
                     READABLE,
                 ),
-                ImageBarrier::whole(main, read, ATTACHMENT, src, present),
+                ImageBarrier::whole(main, read, ATTACHMENT, src, rest),
             ],
             ..Barriers::default()
         });

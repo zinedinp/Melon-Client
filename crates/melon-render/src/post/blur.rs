@@ -3,13 +3,16 @@
 //! x into a second through majestix-vk; the y axis is drawn into the
 //! swapchain in the frame's own render pass.
 
+use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf, Resource, View};
+use majestix_core::desc::{
+    Access, Extent, Filter, Load, PassDesc, Region, Store, TextureDesc, TextureUsage,
+};
+use majestix_vk::{RenderTarget, Texture};
 use crate::SwapchainFlag;
 use crate::{Frame, Renderer, pipeline};
 use ash::vk;
 use crate::pipeline::{Formats, formats};
-use majestix_vk::{
-    Attachment, Barriers, Descriptor, DescriptorSet, ImageBarrier, ImageDesc, ImageView, Pass, Sampler, Scope, Target, ViewDesc, Write,
-};
+use majestix_vk::{DescriptorSet, Sampler};
 use melon_base::gfx::quad::DrawCall;
 use miraculix::cast::Cast;
 
@@ -29,8 +32,6 @@ pub(crate) struct Blur {
 /// The x axis's pass and what it draws with.
 struct Own {
     device: majestix_vk::Device,
-    /// One colour attachment: draws into [`Targets::scratch`].
-    pass: Pass,
     horizontal: pipeline::Pass,
     sampler: Sampler,
 }
@@ -41,18 +42,30 @@ struct Targets {
     /// Their own: half of it, or all of it without [`Blur::halve`].
     size: vk::Extent2D,
     /// The frame, shrunk or copied out of the swapchain image.
-    copy: majestix_vk::Image,
+    copy: Texture,
     /// The frame blurred along x.
-    scratch: majestix_vk::Image,
-    /// Draws into `scratch` with [`Blur::pass`].
-    target: Target,
+    scratch: Texture,
+    /// Draws into `scratch`.
+    target: RenderTarget,
     /// Samples `copy` for [`Blur::horizontal`].
     copy_set: DescriptorSet,
     /// Samples `scratch` for [`Blur::vertical`].
     vertical_set: DescriptorSet,
-    /// What the sets and `target` name, retired with them.
-    views: [ImageView; 2],
 }
+
+impl Targets {
+    /// The frames in flight that sample them keep them until they are done.
+    fn retire(self, device: &majestix_vk::Device) {
+        device.retire_target(self.target);
+        device.retire_bind_set(self.copy_set);
+        device.retire_bind_set(self.vertical_set);
+        device.retire_texture(self.copy);
+        device.retire_texture(self.scratch);
+    }
+}
+
+/// What the x axis does with `scratch`, all of which it draws.
+const X_AXIS: (Load, Store) = (Load::DontCare, Store::Keep);
 
 impl Blur {
     /// The physical device tells whether `format` can be blitted down to half size.
@@ -62,7 +75,6 @@ impl Blur {
         frame: Formats,
         sampler: Sampler,
     ) -> anyhow::Result<Self> {
-        let pass = Pass::new(layer, &[Attachment::cleared(format)], None)?;
         let color = formats(format, None)?;
         let horizontal = pipeline::blur::create(layer, color)?;
         let sampler_info = vk::SamplerCreateInfo::default()
@@ -82,7 +94,6 @@ impl Blur {
         Ok(Self {
             own: Some(Own {
                 device: layer.clone(),
-                pass,
                 horizontal,
                 sampler: layer.create_sampler(&sampler_info)?,
             }),
@@ -105,26 +116,8 @@ impl Blur {
     /// Retires the images and what names them: the frames in flight that
     /// sample them keep them until they are done.
     pub(crate) fn destroy_targets(&mut self) {
-        if let Some(targets) = self.targets.take() {
-            let Targets {
-                copy,
-                scratch,
-                target,
-                copy_set,
-                vertical_set,
-                views,
-                ..
-            } = targets;
-            drop(target);
-            if let Some(own) = &self.own {
-                own.device.retire(copy_set);
-                own.device.retire(vertical_set);
-                for view in views {
-                    own.device.retire(view);
-                }
-                own.device.retire(copy);
-                own.device.retire(scratch);
-            }
+        if let (Some(targets), Some(own)) = (self.targets.take(), &self.own) {
+            targets.retire(&own.device);
         }
     }
 
@@ -151,25 +144,32 @@ impl Blur {
         } else {
             extent
         };
-        let image =
-            |usage| device.create_image(&ImageDesc::d2(format, size.width, size.height, usage));
-        let copy = image(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)?;
-        let scratch = image(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED)?;
-        let copy_view = device.create_image_view(&ViewDesc::d2(copy))?;
-        let scratch_view = device.create_image_view(&ViewDesc::d2(scratch))?;
-        let target = Target::new(&own.pass, &[scratch_view], None)?;
-        let set_layout = device.set_layout(&melon_base::gfx::texture::LAYOUT)?;
-        let copy_set = device.create_descriptor_set(
-            set_layout,
-            &[Write::new(0, Descriptor::sampled(copy_view, own.sampler))],
-        )?;
-        let vertical_set = device.create_descriptor_set(
-            set_layout,
-            &[Write::new(
-                0,
-                Descriptor::sampled(scratch_view, self.vertical_sampler),
-            )],
-        )?;
+        let format = majestix_vk::format::to_desc(format)
+            .ok_or_else(|| anyhow::anyhow!("no neutral name for {format:?}"))?;
+        let image = |usage| {
+            device.create_texture(&TextureDesc::d2(
+                format,
+                size.width,
+                size.height,
+                usage | TextureUsage::SAMPLED,
+            ))
+        };
+        let copy = image(TextureUsage::COPY_DST)?;
+        let scratch = image(TextureUsage::COLOR_TARGET)?;
+        let target = device.create_target(&[View::whole(scratch)], None)?;
+        let desc = PassDesc {
+            colors: &[X_AXIS],
+            depth: None,
+        };
+        device.prepare_pass(&target, &desc)?;
+        let set = |texture, sampler| {
+            device.create_bind_set(
+                &melon_base::gfx::texture::LAYOUT,
+                &[(0, Resource::Sampled { texture, sampler })],
+            )
+        };
+        let copy_set = set(copy, own.sampler)?;
+        let vertical_set = set(scratch, self.vertical_sampler)?;
         self.targets = Some(Targets {
             extent,
             size,
@@ -178,7 +178,6 @@ impl Blur {
             target,
             copy_set,
             vertical_set,
-            views: [copy_view, scratch_view],
         });
         Ok(())
     }
@@ -213,7 +212,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     pub(crate) fn record_blur(
         &self,
         scene_pass: &mut crate::pass::scene::ScenePass<'_, '_>,
-        image: majestix_vk::Image,
+        image: Texture,
         radius: f32,
         frame: &Frame<'_>,
         late_calls: &[DrawCall],
@@ -227,7 +226,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let extent = self.swapchain.extent;
         let size = targets.size;
         let halved = size != extent;
-        copy_frame(rec, (image, self.swapchain.rest), targets, extent);
+        copy_frame(rec, image, targets, extent);
         let radius = if halved {
             (radius / 2.0).floor()
         } else {
@@ -284,115 +283,50 @@ fn viewport(extent: vk::Extent2D) -> vk::Viewport {
     }
 }
 
-/// Colour attachment writes.
-fn drawn() -> Scope {
-    Scope::new(
-        vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-        vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-    )
-}
-
-/// Fragment shader samples.
-fn sampled() -> Scope {
-    Scope::new(
-        vk::PipelineStageFlags2::FRAGMENT_SHADER,
-        vk::AccessFlags2::SHADER_SAMPLED_READ,
-    )
-}
-
 /// The frame (`image`, resting in `rest`) shrunk or copied into
 /// `targets.copy`, left sampled; `targets.scratch` made ready to draw into.
 fn copy_frame(
     rec: &mut majestix_vk::Recording<'_>,
-    (image, rest): (majestix_vk::Image, vk::ImageLayout),
+    image: Texture,
     targets: &Targets,
     extent: vk::Extent2D,
 ) {
     let size = targets.size;
-    let read = Scope::new(
-        vk::PipelineStageFlags2::COPY,
-        vk::AccessFlags2::TRANSFER_READ,
-    );
-    let written = Scope::new(
-        vk::PipelineStageFlags2::COPY,
-        vk::AccessFlags2::TRANSFER_WRITE,
-    );
-    let undefined = vk::ImageLayout::UNDEFINED;
-    let (src, dst, shader) = (
-        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-    );
-    rec.barrier(&Barriers {
-        images: &[
-            ImageBarrier::whole(image, drawn(), read, rest, src),
-            ImageBarrier::whole(targets.copy, Scope::NONE, written, undefined, dst),
-        ],
-        ..Barriers::default()
-    });
-    let layer = vk::ImageSubresourceLayers {
-        aspect_mask: vk::ImageAspectFlags::COLOR,
-        mip_level: 0,
-        base_array_layer: 0,
-        layer_count: 1,
-    };
-    let corner = |e: vk::Extent2D| vk::Offset3D {
-        x: e.width.wrapping_as::<i32>(),
-        y: e.height.wrapping_as::<i32>(),
-        z: 1,
-    };
-    if size == extent {
-        rec.copy_image(
-            image,
-            src,
-            targets.copy,
-            dst,
-            &[vk::ImageCopy {
-                src_subresource: layer,
-                src_offset: vk::Offset3D::default(),
-                dst_subresource: layer,
-                dst_offset: vk::Offset3D::default(),
-                extent: targets.copy.extent(),
-            }],
-        );
-    } else {
-        rec.blit_image(
-            image,
-            src,
-            targets.copy,
-            dst,
-            &[vk::ImageBlit {
-                src_subresource: layer,
-                src_offsets: [vk::Offset3D::default(), corner(extent)],
-                dst_subresource: layer,
-                dst_offsets: [vk::Offset3D::default(), corner(size)],
-            }],
-            vk::Filter::LINEAR,
-        );
-    }
-    rec.barrier(&Barriers {
-        images: &[
-            ImageBarrier::whole(targets.copy, written, sampled(), dst, shader),
-            ImageBarrier::whole(
+    RecordingOf::barrier(
+        rec,
+        &[
+            Barrier::texture(image, Access::COLOR_WRITE, Access::COPY_READ),
+            Barrier::discard(
+                targets.copy,
+                Access::COPY_WRITE | Access::SAMPLED_READ,
+                Access::COPY_WRITE,
+            ),
+            Barrier::discard(
                 targets.scratch,
-                Scope::NONE,
-                drawn(),
-                undefined,
-                vk::ImageLayout::ATTACHMENT_OPTIMAL,
+                Access::COLOR_WRITE | Access::SAMPLED_READ,
+                Access::COLOR_WRITE,
             ),
         ],
-        ..Barriers::default()
-    });
+    );
+    let of = |e: vk::Extent2D| Region::whole(Extent::new(e.width, e.height));
+    if size == extent {
+        rec.copy_texture(image, of(extent), targets.copy, of(size));
+    } else {
+        rec.blit_texture(image, of(extent), targets.copy, of(size), Filter::Linear);
+    }
+    let read = Barrier::texture(targets.copy, Access::COPY_WRITE, Access::SAMPLED_READ);
+    RecordingOf::barrier(rec, &[read]);
 }
 
 /// The x axis: `targets.copy` blurred into `targets.scratch`, left sampled.
 fn blur_x(rec: &mut majestix_vk::Recording<'_>, own: &Own, targets: &Targets, radius: f32) {
     let size = targets.size;
     {
-        let clear = vk::ClearValue::default();
-        let mut pass = rec.begin_pass(&targets.target, &[clear]);
-        pass.set_viewport(0, &[viewport(size)]);
-        pass.set_scissor(0, &[whole(size)]);
+        let desc = PassDesc {
+            colors: &[X_AXIS],
+            depth: None,
+        };
+        let mut pass = RecordingOf::begin_pass(rec, &targets.target, &desc);
         pass.bind_pipeline(own.horizontal.pipeline);
         pass.bind_descriptor_sets(
             vk::PipelineBindPoint::GRAPHICS,
@@ -405,14 +339,6 @@ fn blur_x(rec: &mut majestix_vk::Recording<'_>, own: &Own, targets: &Targets, ra
         pass.push_constants(own.horizontal.layout, pipeline::PUSH_STAGES, 0, &push);
         pass.draw(3, 1, 0, 0);
     }
-    rec.barrier(&Barriers {
-        images: &[ImageBarrier::whole(
-            targets.scratch,
-            drawn(),
-            sampled(),
-            vk::ImageLayout::ATTACHMENT_OPTIMAL,
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        )],
-        ..Barriers::default()
-    });
+    let read = Barrier::texture(targets.scratch, Access::COLOR_WRITE, Access::SAMPLED_READ);
+    RecordingOf::barrier(rec, &[read]);
 }

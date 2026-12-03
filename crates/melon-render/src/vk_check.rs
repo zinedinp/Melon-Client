@@ -2664,11 +2664,10 @@ fn draw_pack_quad(
     pack.set_drawing(Some((&pf, OPAQUE)));
     {
         let readable = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-        let mut scene = crate::pass::scene::ScenePass::with_colors(
+        let mut scene = crate::pass::scene::ScenePass::pack(
             &mut rec,
             (colors.to_vec(), readable),
             Some(gdepth),
-            0,
         );
         scene.begin(PassStart::ResumeKeep, crate::pass::scene::Into::Pack(gtarget));
         let ip = scene.in_pass();

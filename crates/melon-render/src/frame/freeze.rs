@@ -2,23 +2,19 @@
 //! copied out of its image once, then laid over the frames that follow
 //! in the world's place (which isn't drawn), the UI on top.
 
+use majestix_core::backend::{Barrier, Recording as RecordingOf};
+use majestix_core::desc::{Access, Extent, Region, TextureDesc, TextureUsage};
 use std::cell::Cell;
 
 use ash::vk;
-use majestix_vk::{
-    Barriers, Descriptor, DescriptorSet, Image, ImageBarrier, ImageDesc, ImageView, InPass,
-    Recording, Scope, ViewDesc, Write,
-};
+use majestix_vk::{DescriptorSet, InPass, Recording};
 
 use crate::Renderer;
 use crate::SwapchainFlag;
-use crate::post::gpu::COLOR_LAYER;
 
 /// The kept frame.
 pub(crate) struct Frozen {
-    image: Image,
-    view: ImageView,
-    set: DescriptorSet,
+    image: crate::texture::Texture,
     /// Copied: frames show it now.
     held: Cell<bool>,
 }
@@ -42,58 +38,34 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return Ok(false);
         }
         let device = &self.layer.device;
-        let image = device.create_image(&ImageDesc::d2(
-            self.swapchain.format,
+        let format = majestix_vk::format::to_desc(self.swapchain.format)
+            .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", self.swapchain.format))?;
+        let texture = device.create_texture(&TextureDesc::d2(
+            format,
             extent.width,
             extent.height,
-            vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
+            TextureUsage::COPY_DST | TextureUsage::SAMPLED,
         ))?;
-        let made = device
-            .create_image_view(&ViewDesc::d2(image))
-            .and_then(|view| {
-                device
-                    .create_descriptor_set(
-                        self.pipelines.layout,
-                        &[Write::new(
-                            0,
-                            Descriptor::sampled(view, self.memory.textures.linear_sampler),
-                        )],
-                    )
-                    .map(|set| (view, set))
-                    .inspect_err(|_| {
-                        device.retire(view);
-                    })
-            });
-        match made {
-            Ok((view, set)) => {
-                self.freeze = Some(Frozen {
-                    image,
-                    view,
-                    set,
-                    held: Cell::new(false),
-                });
-                Ok(true)
-            }
-            Err(e) => {
-                device.retire(image);
-                Err(e.into())
-            }
-        }
+        let sampler = self.memory.textures.linear_sampler;
+        let image = crate::texture::Texture::new(device, texture, sampler, 1)
+            .inspect_err(|_| device.retire_texture(texture))?;
+        self.freeze = Some(Frozen {
+            image,
+            held: Cell::new(false),
+        });
+        Ok(true)
     }
 
     /// The world is drawn again.
     pub fn thaw(&mut self) {
         if let Some(frozen) = self.freeze.take() {
-            let device = &self.layer.device;
-            device.retire(frozen.set);
-            device.retire(frozen.view);
-            device.retire(frozen.image);
+            frozen.image.retire(&self.layer.device);
         }
     }
 
     /// The kept frame's set, once it is copied.
     pub(crate) fn frozen(&self) -> Option<DescriptorSet> {
-        self.freeze.as_ref().filter(|f| f.held.get()).map(|f| f.set)
+        self.freeze.as_ref().filter(|f| f.held.get()).map(|f| f.image.set)
     }
 
     /// Whether this frame's world is to be kept.
@@ -101,80 +73,29 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.freeze.as_ref().is_some_and(|f| !f.held.get())
     }
 
-    /// Copies `main` (resting where the frame's colour does, the world
-    /// drawn) into the kept frame.
-    pub(crate) fn record_freeze(&self, rec: &mut Recording<'_>, main: Image) {
+    /// Copies `main` (a colour target, the world drawn) into the kept frame.
+    pub(crate) fn record_freeze(&self, rec: &mut Recording<'_>, main: majestix_vk::Texture) {
         let Some(frozen) = self.freeze.as_ref() else {
             return;
         };
-        let rest = self.swapchain.rest;
-        let drawn = Scope::new(
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        let read = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_READ,
-        );
-        let written = Scope::new(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_WRITE,
-        );
-        let (src, dst) = (
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-        );
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(main, drawn, read, rest, src),
-                ImageBarrier::whole(
-                    frozen.image,
-                    Scope::new(vk::PipelineStageFlags2::COPY, vk::AccessFlags2::NONE),
-                    written,
-                    vk::ImageLayout::UNDEFINED,
-                    dst,
-                ),
+        let kept = frozen.image.texture;
+        RecordingOf::barrier(
+            rec,
+            &[
+                Barrier::texture(main, Access::COLOR_WRITE, Access::COPY_READ),
+                Barrier::texture(kept, Access::NONE, Access::COPY_WRITE),
             ],
-            ..Barriers::default()
-        });
-        let (a, b) = (main.extent(), frozen.image.extent());
-        rec.copy_image(
-            main,
-            src,
-            frozen.image,
-            dst,
-            &[vk::ImageCopy {
-                src_subresource: COLOR_LAYER,
-                src_offset: vk::Offset3D::default(),
-                dst_subresource: COLOR_LAYER,
-                dst_offset: vk::Offset3D::default(),
-                extent: vk::Extent3D {
-                    width: a.width.min(b.width),
-                    height: a.height.min(b.height),
-                    depth: 1,
-                },
-            }],
         );
-        let attachment = Scope::new(
-            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-            vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        rec.barrier(&Barriers {
-            images: &[
-                ImageBarrier::whole(main, read, attachment, src, rest),
-                ImageBarrier::whole(
-                    frozen.image,
-                    written,
-                    Scope::new(
-                        vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                        vk::AccessFlags2::SHADER_SAMPLED_READ,
-                    ),
-                    dst,
-                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                ),
+        let (a, b) = (main.extent(), kept.extent());
+        let whole = Region::whole(Extent::new(a.width.min(b.width), a.height.min(b.height)));
+        rec.copy_texture(main, whole, kept, whole);
+        RecordingOf::barrier(
+            rec,
+            &[
+                Barrier::texture(main, Access::COPY_READ, Access::COLOR_WRITE),
+                Barrier::texture(kept, Access::COPY_WRITE, Access::SAMPLED_READ),
             ],
-            ..Barriers::default()
-        });
+        );
         frozen.held.set(true);
     }
 

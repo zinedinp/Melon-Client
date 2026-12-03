@@ -1,11 +1,12 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
+use majestix_core::backend::{Barrier, Recording as RecordingOf};
+use majestix_core::desc::{Access, Extent, Region};
+use majestix_vk::Texture;
 use crate::Renderer;
 use crate::SwapchainFlag;
 use ash::vk;
-use majestix_vk::{
-    Barriers, Frame, Image, ImageBarrier, Mapped, MemoryUse, Recording, Scope, Slot,
-};
+use majestix_vk::{Frame, Mapped, MemoryUse, Recording, Slot};
 
 #[derive(Default)]
 pub(crate) struct Capture {
@@ -124,7 +125,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The image a screenshot copies, `main` the frame's own: a full HDR
     /// frame's SDR image, else `main`.
-    fn capture_source(&self, main: Image) -> Image {
+    fn capture_source(&self, main: Texture) -> Option<Texture> {
         match self
             .hdr
             .output
@@ -132,8 +133,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .as_ref()
             .and_then(|t| t.sdr.as_ref())
         {
-            Some(&(image, _, _)) => image,
-            None => main,
+            Some(&(image, view, _)) => Texture::borrowed(image, view),
+            None => Some(main),
         }
     }
 
@@ -151,16 +152,16 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
     }
 
-    /// Records the copy of the frame's image, `main` the frame's own (in
-    /// its resting layout on entry and exit).
+    /// Records the copy of the frame's image, `main` the frame's own (a
+    /// colour target on entry and exit).
     pub(crate) fn record_capture(
         &self,
         rec: &mut Recording<'_>,
         slot: Slot,
-        main: Image,
+        main: Texture,
     ) -> Option<Readback> {
         let format = self.capture_format();
-        let buffer = self.record_copy(rec, slot, self.capture_source(main), 4)?;
+        let buffer = self.record_copy(rec, slot, self.capture_source(main)?, 4)?;
         let bgra = matches!(
             format,
             vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB
@@ -184,8 +185,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         mut readback: Readback,
         hdr_shot: crate::hdr::output::HdrShot,
     ) -> Readback {
-        // The shot rests as an attachment, the frame's resting layout.
-        match self.record_copy(rec, slot, hdr_shot.image, 8) {
+        let image = Texture::borrowed(hdr_shot.image, hdr_shot.view);
+        match image.and_then(|image| self.record_copy(rec, slot, image, 8)) {
             Some(buffer) => readback.hdr = Some((buffer, hdr_shot)),
             None => self.hdr.output.retire_shot(hdr_shot),
         }
@@ -193,13 +194,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Records the copy of `image` (the frame's size, `texel` bytes a
-    /// pixel, in the resting layout on entry and exit) into a host buffer
+    /// pixel, a colour target on entry and exit) into a host buffer
     /// of `slot`'s.
     fn record_copy(
         &self,
         rec: &mut Recording<'_>,
         slot: Slot,
-        image: Image,
+        image: Texture,
         texel: u64,
     ) -> Option<Mapped<u8>> {
         let extent = self.swapchain.extent;
@@ -212,46 +213,22 @@ impl<P: crate::OnVulkan> Renderer<P> {
             MemoryUse::Readback,
         )
         .ok()?;
-        let rest = self.swapchain.rest;
-        let src = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
-        let written = Scope::new(
-            vk::PipelineStageFlags2::ALL_COMMANDS,
-            vk::AccessFlags2::MEMORY_WRITE,
-        );
-        let read = Scope::new(
-            vk::PipelineStageFlags2::ALL_TRANSFER,
-            vk::AccessFlags2::TRANSFER_READ,
-        );
-        rec.barrier(&Barriers {
-            images: &[ImageBarrier::whole(image, written, read, rest, src)],
-            ..Barriers::default()
-        });
-        rec.copy_image_to_buffer(
+        RecordingOf::barrier(rec, &[Barrier::texture(
             image,
-            src,
+            Access::COLOR_WRITE,
+            Access::COPY_READ,
+        )]);
+        rec.copy_texture_to_buffer(
+            image,
+            Region::whole(Extent::new(extent.width, extent.height)),
             buffer.buffer(),
-            &[vk::BufferImageCopy {
-                buffer_offset: buffer.offset(slot),
-                buffer_row_length: 0,
-                buffer_image_height: 0,
-                image_subresource: vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                },
-                image_offset: vk::Offset3D::default(),
-                image_extent: vk::Extent3D {
-                    width: extent.width,
-                    height: extent.height,
-                    depth: 1,
-                },
-            }],
+            buffer.offset(slot),
         );
-        rec.barrier(&Barriers {
-            images: &[ImageBarrier::whole(image, read, Scope::NONE, src, rest)],
-            ..Barriers::default()
-        });
+        RecordingOf::barrier(rec, &[Barrier::texture(
+            image,
+            Access::COPY_READ,
+            Access::COLOR_WRITE,
+        )]);
         Some(buffer)
     }
 

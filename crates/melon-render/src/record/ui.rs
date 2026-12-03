@@ -62,7 +62,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         rec.barrier(&majestix_vk::Barriers {
             images: &[pass::color_out(
                 ui,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                pass::ATTACHMENT,
                 pass::AFTER,
             )],
             ..majestix_vk::Barriers::default()

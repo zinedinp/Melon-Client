@@ -38,15 +38,19 @@ const STARTS: [PassStart; 5] = [
     PassStart::ResumeKeep,
 ];
 
-/// `color` (its image and view) and `depth` as a target, ready for `starts`.
+/// An image made by hand as a texture.
+fn named(image: majestix_vk::Image, view: majestix_vk::ImageView) -> anyhow::Result<Texture> {
+    Texture::borrowed(image, view)
+        .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", image.format()))
+}
+
+/// `color` and `depth` as a target, ready for `starts`.
 fn scene_target(
     device: &majestix_vk::Device,
-    (image, view): (majestix_vk::Image, majestix_vk::ImageView),
+    color: Texture,
     depth: Texture,
     starts: &[PassStart],
 ) -> anyhow::Result<RenderTarget> {
-    let color = Texture::borrowed(image, view)
-        .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", image.format()))?;
     let target = device.create_target(&[View::whole(color)], Some(View::whole(depth)))?;
     crate::pass::scene::prepare(device, &target, starts)?;
     Ok(target)
@@ -76,11 +80,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.destroy_swapchain_resources();
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
-        self.swapchain.rest = if offscreen {
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
-        } else {
-            vk::ImageLayout::PRESENT_SRC_KHR
-        };
         let images = presenter.images().to_vec();
         if offscreen {
             let cache = self
@@ -128,14 +127,19 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.depth = Some(depth);
 
         let device = &self.layer.device;
-        let mut targets = Vec::with_capacity(self.swapchain.images.len());
+        let mut mains = Vec::with_capacity(self.swapchain.images.len());
         for (&image, view) in self.swapchain.images.iter().zip(self.main_views()) {
-            let main = (self.main_image(image), view);
+            let image = self.hdr.output.targets.as_ref().map_or(image, |t| t.scene);
+            mains.push(named(image, view)?);
+        }
+        let mut targets = Vec::with_capacity(mains.len());
+        for &main in &mains {
             targets.push(scene_target(device, main, depth, &STARTS)?);
         }
+        self.swapchain.mains = mains;
         self.swapchain.targets = targets;
         if let Some(t) = &self.hdr.output.targets {
-            let ui = scene_target(device, (t.ui, t.ui_view), depth, &[PassStart::Clear])?;
+            let ui = scene_target(device, named(t.ui, t.ui_view)?, depth, &[PassStart::Clear])?;
             self.swapchain.ui_target = Some(ui);
         }
         self.resize_post()?;
@@ -186,6 +190,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         // Each retires its framebuffer as it drops.
         self.swapchain.targets.clear();
+        self.swapchain.mains.clear();
         self.swapchain.ui_target = None;
         let layer = &self.layer.device;
         for view in self.swapchain.views.drain(..) {
@@ -262,15 +267,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
             Some(t) => vec![t.scene_view; self.swapchain.images.len()],
             None => self.swapchain.views.clone(),
         }
-    }
-
-    /// The image the frame draws into for swapchain image `index`.
-    pub(crate) fn main_image(&self, swapchain_image: majestix_vk::Image) -> majestix_vk::Image {
-        self.hdr
-            .output
-            .targets
-            .as_ref()
-            .map_or(swapchain_image, |t| t.scene)
     }
 
     /// The present mode in use, for F3: `fifo`, `immediate` or `mailbox`.

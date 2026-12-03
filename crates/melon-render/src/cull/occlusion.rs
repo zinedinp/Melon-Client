@@ -344,7 +344,7 @@ impl Occlusion {
         let depth_view = views[count as usize + 1];
         for level in 0..count as usize {
             let (src, layout) = match level {
-                0 => (depth_view, vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL),
+                0 => (depth_view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
                 _ => (views[level - 1], vk::ImageLayout::GENERAL),
             };
             let writes = [
@@ -504,7 +504,7 @@ impl Occlusion {
 
     /// Builds the pyramid from the depth phase 1 left and picks phase 2's
     /// draws. Between the render passes of the two phases; the depth buffer
-    /// in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`.
+    /// in `SHADER_READ_ONLY_OPTIMAL`.
     pub(crate) fn record_cull(
         &self,
         rec: &mut Recording<'_>,
@@ -516,7 +516,7 @@ impl Occlusion {
             return;
         };
         let levels = pyramid.levels.len().wrapping_as::<u32>();
-        let read_only = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+        let read_only = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let before =
             vk::PipelineStageFlags2::ALL_GRAPHICS | vk::PipelineStageFlags2::COMPUTE_SHADER;
         rec.barrier(&Barriers {

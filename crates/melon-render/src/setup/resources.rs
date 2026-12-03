@@ -88,7 +88,7 @@ pub(super) fn swapchain(
         depth_format,
         depth: None,
         targets: Vec::new(),
-        rest: vk::ImageLayout::PRESENT_SRC_KHR,
+        mains: Vec::new(),
         ui_target: None,
         outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
             numerobis::vulkan::swapchain::Encoding::Unorm,

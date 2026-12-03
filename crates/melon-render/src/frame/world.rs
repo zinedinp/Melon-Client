@@ -10,10 +10,11 @@
 //! decided once in [`Renderer::world_features`]. While a pack loads, the
 //! frame kept before it (`freeze.rs`) stands in for the world.
 
+use majestix_vk::Texture;
 use std::time::{Duration, Instant};
 
 use ash::vk;
-use majestix_vk::{Image, Recording};
+use majestix_vk::Recording;
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use melon_core::bits::{Bit, Bits};
 
@@ -62,10 +63,10 @@ pub(crate) struct Chains {
 #[derive(Clone, Copy)]
 pub(crate) struct WorldTarget {
     /// The frame's main image (the swapchain's, or the HDR scene image).
-    pub main: Image,
+    pub main: Texture,
     /// The swapchain image's index, for the targets made per image.
     pub index: usize,
-    pub depth: Option<Image>,
+    pub depth: Option<Texture>,
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -146,7 +147,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             pack.set_drawing(Some((&frame, phase)));
             {
                 let mut pass =
-                    ScenePass::with_colors(rec, (colors.to_vec(), READABLE), Some(depth), 0);
+                    ScenePass::pack(rec, (colors.to_vec(), READABLE), Some(depth));
                 for &part in parts {
                     if part == ScenePart::Hand {
                         // `depthtex2`: the depth without the hand.
@@ -192,7 +193,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         pack.clear_shadow(rec);
         pack.set_drawing(Some((frame, crate::pack::gbuffers::SHADOW)));
         {
-            let mut pass = ScenePass::with_colors(rec, (colors.to_vec(), READABLE), Some(depth), 0);
+            let mut pass = ScenePass::pack(rec, (colors.to_vec(), READABLE), Some(depth));
             for translucent in [false, true] {
                 if translucent {
                     pack.copy_shadow_depth(pass.recording());
@@ -215,7 +216,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &self,
         rec: &'r mut Recording<'a>,
         frame: &Frame<'_>,
-        target: WorldTarget,
+        target: &WorldTarget,
         (chains, occluding): (&Chains, bool),
         recorded: &mut Duration,
     ) -> ScenePass<'r, 'a> {
@@ -233,7 +234,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             _ => None,
         };
         let mut scene_pass =
-            ScenePass::new(rec, (target.main, self.swapchain.rest), target.depth, index);
+            ScenePass::new(rec, target.main, target.depth, index);
         let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {
             scene_pass.begin(PassStart::Clear, into);
@@ -263,7 +264,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let Some(scene) = frame.scene else {
             return scene_pass;
         };
-        let main = (target.main, index);
+        let main = (target.main.image(), index);
         let part = if split && chains.outlined {
             ScenePart::World
         } else {

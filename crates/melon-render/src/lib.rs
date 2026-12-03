@@ -200,13 +200,14 @@ struct Swapchain {
     depth_format: vk::Format,
     /// One depth buffer shared by every target; none without a swapchain.
     depth: Option<majestix_vk::Texture>,
+    /// Per image, what the frame draws into: the presenter's own, or the HDR
+    /// output's scene image. A colour target from the frame's first pass on;
+    /// the presenter's goes to be shown once everything is recorded.
+    mains: Vec<majestix_vk::Texture>,
     /// Per image, what the scene's passes draw into.
     targets: Vec<majestix_vk::RenderTarget>,
     /// The HDR output's UI layer and the depth buffer; `None` without it.
     ui_target: Option<majestix_vk::RenderTarget>,
-    /// Where the frame's colour rests between passes: `PRESENT_SRC_KHR` in
-    /// the swapchain, `COLOR_ATTACHMENT_OPTIMAL` in the HDR output's scene image.
-    rest: vk::ImageLayout,
     /// The outputs asked of the presenter, best first.
     outputs: Vec<numerobis::vulkan::swapchain::Output>,
 }

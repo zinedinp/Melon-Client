@@ -409,7 +409,7 @@ const SHOT_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 #[cfg(feature = "hdr")]
 pub(crate) struct HdrShot {
     pub(crate) image: majestix_vk::Image,
-    view: majestix_vk::ImageView,
+    pub(crate) view: majestix_vk::ImageView,
     target: majestix_vk::Target,
     /// cd/m², for 1.0 in the file.
     pub(crate) paper_white: f64,
@@ -814,7 +814,7 @@ impl OutputPass {
                     vk::PipelineStageFlags2::FRAGMENT_SHADER,
                     vk::AccessFlags2::SHADER_SAMPLED_READ,
                 ),
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                melon_base::gfx::vulkan::pass::ATTACHMENT,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             )
         };
@@ -856,7 +856,7 @@ impl OutputPass {
             (built, target, *image),
             targets.set,
             extent,
-            (&params, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
+            (&params, melon_base::gfx::vulkan::pass::ATTACHMENT),
         );
         true
     }
@@ -900,7 +900,7 @@ impl OutputPass {
             (shot, &target, image),
             targets.set,
             extent,
-            (&params, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
+            (&params, melon_base::gfx::vulkan::pass::ATTACHMENT),
         );
         let settings = &self.settings;
         let mastering = settings.metadata.map_or_else(
@@ -1060,7 +1060,7 @@ impl OutputPass {
                     vk::AccessFlags2::MEMORY_READ,
                 ),
                 vk::ImageLayout::ATTACHMENT_OPTIMAL,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                melon_base::gfx::vulkan::pass::ATTACHMENT,
             )],
             ..Barriers::default()
         });
