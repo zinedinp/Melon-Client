@@ -25,7 +25,6 @@ pub(super) fn create(
         )
     };
     Ok(Pipelines {
-        layout: melon_base::gfx::vulkan::texture::create_set_layout(device)?,
         ui: melon_base::gfx::ui::UiPipelines::new(device, scene)?,
         sky: pipeline::sky::create(device, scene)?,
         compose: pipeline::compose::create(device, scene)?,

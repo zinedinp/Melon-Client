@@ -47,7 +47,7 @@ pub(crate) struct Gbuffers {
     programs: HashMap<usize, ProgramLayouts>,
     /// The pipeline layouts' programs, for the sets a bound pipeline takes.
     by_layout: HashMap<PipelineLayout, usize>,
-    pipelines: HashMap<Key, crate::pipeline::Pass>,
+    pipelines: HashMap<Key, majestix_vk::Pipeline>,
     /// By dimension and [`SLOTS`]' place: what draws it, in the gbuffers
     /// passes and in the shadow pass.
     slots: Vec<Vec<Option<Key>>>,
@@ -312,8 +312,7 @@ impl Gbuffers {
                 program.name, program.fragment_file, key.kind, key.mode, key.phase
             ),
         )?;
-        self.pipelines
-            .insert(key, crate::pipeline::Pass { layout, pipeline });
+        self.pipelines.insert(key, pipeline);
         Ok(true)
     }
 
@@ -333,13 +332,13 @@ impl Gbuffers {
         dimension: usize,
         slot: (RenderLayer, Mode, DrawKind, bool),
         phase: usize,
-    ) -> Option<&crate::pipeline::Pass> {
+    ) -> Option<majestix_vk::Pipeline> {
         let at = SLOTS.iter().position(|&s| s == slot)?;
         let key = (*self.slots_of(phase).get(dimension)?.get(at)?)?;
         if key.phase != phase {
             return None;
         }
-        self.pipelines.get(&key)
+        self.pipelines.get(&key).copied()
     }
 
     /// The program a bound pipeline layout is one of.
@@ -369,8 +368,8 @@ impl Gbuffers {
     }
 
     pub(crate) fn retire(self, device: &Device) {
-        for pass in self.pipelines.into_values() {
-            device.retire(pass.pipeline);
+        for pipeline in self.pipelines.into_values() {
+            device.retire(pipeline);
         }
         for layouts in self.programs.into_values() {
             device.retire(layouts.standard);

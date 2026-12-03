@@ -4,9 +4,11 @@
 //! with the world's pipelines, so they look like the world's entities.
 
 use glam::{Mat4, Vec3};
-use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf, View};
+use majestix_core::backend::{
+    Backend, Barrier, Device as _, Recording as RecordingOf, View,
+};
 use majestix_core::desc::{Access, Extent, Priority, TextureDesc, TextureUsage};
-use majestix_vk::{Recording, RenderTarget, Texture};
+use majestix_vk::{Recording, Texture, Vulkan};
 use rustc_hash::FxHashMap;
 
 use crate::pass::scene;
@@ -29,25 +31,31 @@ pub struct PictureDraw {
 }
 
 /// What a picture's colour texture needs besides itself.
-struct Canvas {
+struct Canvas<B: Backend> {
     extent: Extent,
-    depth: Texture,
+    depth: B::Texture,
     /// The texture and the depth.
-    target: RenderTarget,
+    target: B::Target,
 }
 
-impl Canvas {
-    /// Destroyed once the frames that draw into it are done (the target
-    /// retires its framebuffer as it drops).
-    fn retire(self, device: &majestix_vk::Device) {
-        drop(self.target);
+impl<B: Backend> Canvas<B> {
+    /// Destroyed once the frames that draw into it are done.
+    fn retire(self, device: &B::Device) {
+        device.retire_target(self.target);
         device.retire_texture(self.depth);
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Pictures {
-    canvases: FxHashMap<usize, Canvas>,
+pub(crate) struct Pictures<B: Backend = Vulkan> {
+    canvases: FxHashMap<usize, Canvas<B>>,
+}
+
+impl<B: Backend> Default for Pictures<B> {
+    fn default() -> Self {
+        Self {
+            canvases: FxHashMap::default(),
+        }
+    }
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -65,7 +73,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         Ok(id)
     }
 
-    fn make_picture(&self, extent: Extent) -> anyhow::Result<(texture::Texture, Canvas)> {
+    fn make_picture(&self, extent: Extent) -> anyhow::Result<(texture::Texture, Canvas<Vulkan>)> {
         let layer = &self.layer.device;
         let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.
@@ -133,7 +141,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &self,
         rec: &mut Recording<'_>,
         picture: &PictureDraw,
-        canvas: &Canvas,
+        canvas: &Canvas<Vulkan>,
         image: Texture,
     ) {
         // Drawn into last frame, the colour sampled since.

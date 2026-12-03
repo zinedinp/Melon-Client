@@ -1,6 +1,6 @@
 //! 3D pass: terrain, fluids, entities and the sky bodies, depth-tested.
 
-use super::{Attribute, Formats, Pass, PipelineDesc, added};
+use super::{Attribute, Formats, PipelineDesc, added};
 use crate::memory::compact;
 use majestix_core::desc::{
     Blend, ColorMask, Compare, Cull, DepthTest, Factor, Format, LayoutEntry,
@@ -500,7 +500,7 @@ pub(crate) fn create(
     formats: Formats,
     mode: Mode,
     geometry: Geometry,
-) -> anyhow::Result<Pass> {
+) -> anyhow::Result<majestix_vk::Pipeline> {
     let (cull, depth, blend, mask) = mode_parts(mode);
     let vertex = vertex_attributes();
     let weather = weather_pieces(&vertex);
@@ -562,7 +562,7 @@ pub(crate) fn create(
         mask,
         ..PipelineDesc::new(&vert, &frag, sets)
     };
-    Pass::new(device, formats, &desc)
+    desc.create(device, formats)
 }
 
 #[cfg(test)]

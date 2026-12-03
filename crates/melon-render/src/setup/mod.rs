@@ -222,6 +222,7 @@ impl Parts {
             scene.color,
             scene,
             samplers.linear,
+            (&crate::pipeline::blur::VERT_SPV, &crate::pipeline::blur::FRAG_SPV),
         )?;
         let ui_vertices = crate::UiVertices::new(layer, ring)?;
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())

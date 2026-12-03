@@ -3,7 +3,7 @@
 use majestix_core::desc::Format;
 use majestix_vk::Spirv;
 
-use super::{Formats, Pass, PipelineDesc};
+use super::{Formats, PipelineDesc};
 use melon_base::gfx::texture;
 use miraculix::cast::Cast;
 
@@ -77,12 +77,12 @@ pub(crate) const CUBE_VERTICES: [Vertex; 36] = {
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<Pass> {
+pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<majestix_vk::Pipeline> {
     let desc = PipelineDesc {
         push: PUSH_CONSTANT_SIZE,
         vertex_stride: (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
         attributes: &[(Format::Rgb32Sfloat, 0)],
         ..PipelineDesc::new(&VERT_SPV, &FRAG_SPV, &[&texture::LAYOUT])
     };
-    Pass::new(device, formats, &desc)
+    desc.create(device, formats)
 }

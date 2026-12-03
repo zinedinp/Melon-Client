@@ -228,64 +228,62 @@ impl Swapchain {
     }
 }
 
-/// The pipelines, all sharing one descriptor set layout.
-struct Pipelines {
-    /// The texture set's (set 0).
-    layout: majestix_vk::DescriptorSetLayout,
+/// The built-in pipelines.
+struct Pipelines<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
     /// The UI's, one per blend mode ([`quad::BlendMode`]), and a resource pack's replacements.
-    ui: UiPipelines<majestix_vk::Vulkan>,
-    sky: pipeline::Pass,
+    ui: UiPipelines<B>,
+    sky: B::Pipeline,
     /// A shader pack's last image, or the frame kept while one loads.
-    compose: pipeline::Pass,
+    compose: B::Pipeline,
     /// [`pipeline::world`] without `discard`, for fully opaque terrain.
-    solid: pipeline::Pass,
+    solid: B::Pipeline,
     /// Terrain with holes, and entities.
-    world: pipeline::Pass,
+    world: B::Pipeline,
     /// [`pipeline::world`]'s blended variant, for blob shadows and other overlays.
-    translucent: pipeline::Pass,
+    translucent: B::Pipeline,
     /// The blended variant that writes depth, for translucent terrain.
-    translucent_terrain: pipeline::Pass,
+    translucent_terrain: B::Pipeline,
     /// Its multi-draw variant; `None` without multi-draws.
-    translucent_terrain_indirect: Option<pipeline::Pass>,
+    translucent_terrain_indirect: Option<B::Pipeline>,
     /// The same from compact quads (`translucent.vert`); `None` without
     /// multi-draws, or when turned off.
-    translucent_compact: Option<pipeline::Pass>,
+    translucent_compact: Option<B::Pipeline>,
     /// Added on: lightning bolts.
-    lightning: pipeline::Pass,
+    lightning: B::Pipeline,
     /// Slid and added on: charged creepers, the wither's armor.
-    energy_swirl: pipeline::Pass,
+    energy_swirl: B::Pipeline,
     /// Slid and blended: the breeze's wind.
-    scrolled: pipeline::Pass,
+    scrolled: B::Pipeline,
     /// Text displays: blended, depth written.
-    text: pipeline::Pass,
+    text: B::Pipeline,
     /// See-through models: blended, depth written, not offset.
-    entity_translucent: pipeline::Pass,
+    entity_translucent: B::Pipeline,
     /// Fancy clouds: blended, no back-face cull.
-    clouds: pipeline::Pass,
+    clouds: B::Pipeline,
     /// Rain and snow: blended, no cull.
-    weather: pipeline::Pass,
+    weather: B::Pipeline,
     /// Sun, moon and stars (`RenderPipelines.CELESTIAL`).
-    celestial: pipeline::Pass,
+    celestial: B::Pipeline,
     /// The sky's colour, faded into the fog (`RenderPipelines.SKY`).
-    sky_disc: pipeline::Pass,
+    sky_disc: B::Pipeline,
     /// Dusk's glow and the end's sky: blended, no fog.
-    sky_glow: pipeline::Pass,
+    sky_glow: B::Pipeline,
     /// Block cracks, multiplied onto the block (`RenderPipelines.CRUMBLING`).
-    crumbling: pipeline::Pass,
+    crumbling: B::Pipeline,
     /// The boat's water patch: depth only.
-    water_mask: pipeline::Pass,
+    water_mask: B::Pipeline,
     /// Glowing entities' flat colour, into the entity outline target.
-    outline: pipeline::Pass,
+    outline: B::Pipeline,
     /// Enchantment glint overlay.
-    glint: pipeline::Pass,
+    glint: B::Pipeline,
     /// The block outline and the gizmos: [`LineStyle`]'s pipelines, `LINES`,
     /// `LINES_DEPTH_BIAS`, `LINES_TRANSLUCENT` and
     /// `LINES_TRANSLUCENT_NO_DEPTH_WRITE`.
-    lines: [pipeline::Pass; 4],
+    lines: [B::Pipeline; 4],
     /// Terrain from [`TerrainQuad`](melon_world::mesh::TerrainQuad)s.
-    terrain: [pipeline::Pass; 2],
+    terrain: [B::Pipeline; 2],
     /// [`ParticleQuad`](melon_world::particle::mesh::ParticleQuad)s: cut out, then blended.
-    particles: [pipeline::Pass; 2],
+    particles: [B::Pipeline; 2],
 }
 
 /// The frames in flight.

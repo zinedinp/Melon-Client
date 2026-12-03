@@ -291,11 +291,12 @@ fn screen_pipelines(
     layer: &majestix_vk::Device,
     scene: pipeline::Formats,
     flat: pipeline::Formats,
-) -> Vec<pipeline::Pass> {
+) -> Vec<majestix_vk::Pipeline> {
+    let blur = (&pipeline::blur::VERT_SPV, &pipeline::blur::FRAG_SPV);
     vec![
         pipeline::sky::create(layer, scene).expect("sky"),
-        pipeline::blur::create(layer, flat).expect("blur x"),
-        pipeline::blur::create(layer, scene).expect("blur y"),
+        pipeline::blur::create::<majestix_vk::Vulkan>(layer, flat, blur).expect("blur x"),
+        pipeline::blur::create::<majestix_vk::Vulkan>(layer, scene, blur).expect("blur y"),
     ]
 }
 
@@ -324,7 +325,7 @@ fn world_pipelines(
     layer: &majestix_vk::Device,
     scene: pipeline::Formats,
     flat: pipeline::Formats,
-) -> Vec<pipeline::Pass> {
+) -> Vec<majestix_vk::Pipeline> {
     use pipeline::world::{Geometry, Mode};
     let world = |mode, geometry| pipeline::world::create(layer, scene, mode, geometry);
     let mut built = Vec::new();
@@ -2445,7 +2446,7 @@ fn built_pack(
 /// A frame's image, and the pass composing a pack's last image into it.
 struct ComposeTarget {
     pass: majestix_vk::Pass,
-    compose: pipeline::Pass,
+    compose: majestix_vk::Pipeline,
     image: majestix_vk::Image,
     view: majestix_vk::ImageView,
     target: majestix_vk::Target,
@@ -2513,16 +2514,16 @@ impl ComposeTarget {
             }];
             let mut ip = rec.begin_pass(&self.target, &clear);
             full_view(&mut ip, self.extent);
-            ip.bind_pipeline(self.compose.pipeline);
+            ip.bind_pipeline(self.compose);
             ip.bind_descriptor_sets(
                 vk::PipelineBindPoint::GRAPHICS,
-                self.compose.layout,
+                pipeline::layout_of(self.compose),
                 0,
                 &[set],
                 &[],
             );
             ip.push_constants(
-                self.compose.layout,
+                pipeline::layout_of(self.compose),
                 pipeline::PUSH_STAGES,
                 0,
                 &[1.0f32],
@@ -2543,7 +2544,7 @@ impl ComposeTarget {
 
     /// Retires all but the pass, which the caller drops once the device is idle.
     fn retire(self, layer: &majestix_vk::Device) -> majestix_vk::Pass {
-        self.compose.retire(layer);
+        layer.retire(self.compose);
         drop(self.target);
         layer.retire(self.view);
         layer.retire(self.image);
@@ -2698,19 +2699,20 @@ fn draw_pack_quad(
         let ip = scene.in_pass();
         full_view(ip, out.extent);
         let pipeline = pack.pipeline_for(quad.program).expect(quad.expect);
-        ip.bind_pipeline(pipeline.pipeline);
+        ip.bind_pipeline(pipeline);
         let graphics = vk::PipelineBindPoint::GRAPHICS;
+        let layout = crate::pipeline::layout_of(pipeline);
         if let Some(set) = quad.vertex_set {
-            ip.bind_descriptor_sets(graphics, pipeline.layout, 4, &[set], &[]);
+            ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
         }
-        let sets = pack.sets_for(pipeline.layout).expect("sets 5 and 6");
-        ip.bind_descriptor_sets(graphics, pipeline.layout, 5, &sets, &[]);
+        let sets = pack.sets_for(pipeline).expect("sets 5 and 6");
+        ip.bind_descriptor_sets(graphics, layout, 5, &sets, &[]);
         let mut push = view_proj.to_cols_array().to_vec();
         push.extend([1.0, 1.0, 1.0, 1.0]); // ambient
         push.extend([0.0; 4]); // params
         push.extend([0.0; 4]); // offset
         push.extend([0.0; 4]); // view: the base vertex 0
-        ip.push_constants(pipeline.layout, pipeline::PUSH_STAGES, 0, &push);
+        ip.push_constants(layout, crate::pipeline::PUSH_STAGES, 0, &push);
         let (vertices, binding) = quad.vertices;
         ip.bind_vertex_buffers(binding, &[(vertices, 0)]);
         ip.bind_index_buffer(quad.indices, 0, vk::IndexType::UINT16);

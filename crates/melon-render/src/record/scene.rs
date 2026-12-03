@@ -468,8 +468,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             );
             let view_proj = projection * sky.view;
             let push = view_proj.to_cols_array();
-            let sky_pass = &self.pipelines.sky;
-            ip.bind_pipeline(sky_pass.pipeline);
+            ip.bind_pipeline(self.pipelines.sky);
             ip.push_bytes(
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
@@ -586,7 +585,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 Mode::Opaque,
                 false,
             ));
-        for (translucent, vanilla) in [false, true].into_iter().zip(&self.pipelines.particles) {
+        for (translucent, vanilla) in [false, true].into_iter().zip(self.pipelines.particles) {
             // A pack's `gbuffers_particles` (and `_translucent`), each in
             // its own pass.
             let mode = if translucent {
@@ -672,12 +671,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The pipeline for a draw of `mode` as `kind` in the layer being drawn:
     /// the pack's while one draws (`None`: it doesn't draw this), else `vanilla`.
-    pub(crate) fn pack_pipeline<'a>(
-        &'a self,
+    pub(crate) fn pack_pipeline(
+        &self,
         mode: Mode,
         kind: crate::pack::prelude::DrawKind,
-        vanilla: Option<&'a pipeline::Pass>,
-    ) -> Option<&'a pipeline::Pass> {
+        vanilla: Option<majestix_vk::Pipeline>,
+    ) -> Option<majestix_vk::Pipeline> {
         match self.pack.as_ref().filter(|p| p.drawing()) {
             Some(pack) => {
                 let block_entities = self.recording.block_entities.get();
@@ -698,7 +697,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The pipeline drawing vertex meshes of category `mode`: where a
     /// shader pack's gbuffers programs take vanilla's place.
-    fn world_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+    fn world_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
         use crate::pack::prelude::DrawKind;
         let kind = match self.recording.layer.get() {
             _ if mode == Mode::Weather => DrawKind::Weather,
@@ -710,29 +709,29 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Vanilla's pipeline drawing vertex meshes of category `mode`.
-    fn vanilla_world_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+    fn vanilla_world_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
         Some(match mode {
-            Mode::Solid => &self.pipelines.solid,
-            Mode::Opaque => &self.pipelines.world,
-            Mode::Translucent => &self.pipelines.translucent,
-            Mode::Lightning => &self.pipelines.lightning,
-            Mode::EnergySwirl => &self.pipelines.energy_swirl,
-            Mode::Scrolled => &self.pipelines.scrolled,
-            Mode::TranslucentTerrain => &self.pipelines.translucent_terrain,
-            Mode::Text => &self.pipelines.text,
-            Mode::EntityTranslucent => &self.pipelines.entity_translucent,
-            Mode::Clouds => &self.pipelines.clouds,
-            Mode::Weather => &self.pipelines.weather,
-            Mode::Celestial => &self.pipelines.celestial,
-            Mode::SkyDisc => &self.pipelines.sky_disc,
-            Mode::SkyGlow => &self.pipelines.sky_glow,
-            Mode::Crumbling => &self.pipelines.crumbling,
-            Mode::WaterMask => &self.pipelines.water_mask,
-            Mode::Outline => &self.pipelines.outline,
-            Mode::Lines => &self.pipelines.lines[0],
-            Mode::LinesDepthBias => &self.pipelines.lines[1],
-            Mode::LinesTranslucent => &self.pipelines.lines[2],
-            Mode::LinesNoDepthWrite => &self.pipelines.lines[3],
+            Mode::Solid => self.pipelines.solid,
+            Mode::Opaque => self.pipelines.world,
+            Mode::Translucent => self.pipelines.translucent,
+            Mode::Lightning => self.pipelines.lightning,
+            Mode::EnergySwirl => self.pipelines.energy_swirl,
+            Mode::Scrolled => self.pipelines.scrolled,
+            Mode::TranslucentTerrain => self.pipelines.translucent_terrain,
+            Mode::Text => self.pipelines.text,
+            Mode::EntityTranslucent => self.pipelines.entity_translucent,
+            Mode::Clouds => self.pipelines.clouds,
+            Mode::Weather => self.pipelines.weather,
+            Mode::Celestial => self.pipelines.celestial,
+            Mode::SkyDisc => self.pipelines.sky_disc,
+            Mode::SkyGlow => self.pipelines.sky_glow,
+            Mode::Crumbling => self.pipelines.crumbling,
+            Mode::WaterMask => self.pipelines.water_mask,
+            Mode::Outline => self.pipelines.outline,
+            Mode::Lines => self.pipelines.lines[0],
+            Mode::LinesDepthBias => self.pipelines.lines[1],
+            Mode::LinesTranslucent => self.pipelines.lines[2],
+            Mode::LinesNoDepthWrite => self.pipelines.lines[3],
             Mode::Glint => return None,
         })
     }
@@ -759,12 +758,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &self,
         ip: &mut InPass<'_, '_>,
         atlas: TextureId,
-        pass: &pipeline::Pass,
+        pipeline: majestix_vk::Pipeline,
     ) -> bool {
         let Some(texture) = self.memory.textures.list.get(atlas.0) else {
             return false;
         };
-        self.bind_textured(ip, pass, &[&texture.set]);
+        self.bind_textured(ip, pipeline, &[&texture.set]);
         true
     }
 
@@ -784,25 +783,25 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ) else {
             return false;
         };
-        self.bind_textured(ip, &self.pipelines.glint, &[&item.set, &glint.set]);
+        self.bind_textured(ip, self.pipelines.glint, &[&item.set, &glint.set]);
         true
     }
 
-    /// Binds `pass` with `sets` from set 0, this frame's globals (set 3)
+    /// Binds `pipeline` with `sets` from set 0, this frame's globals (set 3)
     /// and the shared quad indices.
     fn bind_textured(
         &self,
         ip: &mut InPass<'_, '_>,
-        pass: &pipeline::Pass,
+        pipeline: majestix_vk::Pipeline,
         sets: &[&DescriptorSet],
     ) {
-        ip.bind_pipeline(pass.pipeline);
+        ip.bind_pipeline(pipeline);
         self.recording.forget_pushes();
         ip.bind_sets(0, sets);
         let globals = self.memory.globals.set(self.frames.current);
         ip.bind_set(3, &globals, &[]);
         // A pack's pipeline: its program's samplers and the pack's uniforms.
-        if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pass.layout)) {
+        if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pipeline)) {
             ip.bind_sets(5, &[&samplers, &uniforms]);
         }
         InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
@@ -832,7 +831,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The pipeline drawing terrain quads of category `mode`: where a
     /// shader pack's terrain programs take vanilla's place.
-    fn terrain_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+    fn terrain_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
         use crate::pack::prelude::DrawKind;
         // Built as multi-draws when the device has them, as vanilla's; the
         // shadow pass draws its own lists one by one.
@@ -845,10 +844,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Vanilla's pipeline drawing terrain quads of category `mode`.
-    fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<&pipeline::Pass> {
+    fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
         Some(match mode {
-            Mode::Solid => &self.pipelines.terrain[0],
-            Mode::Opaque => &self.pipelines.terrain[1],
+            Mode::Solid => self.pipelines.terrain[0],
+            Mode::Opaque => self.pipelines.terrain[1],
             Mode::Translucent
             | Mode::Lightning
             | Mode::EnergySwirl

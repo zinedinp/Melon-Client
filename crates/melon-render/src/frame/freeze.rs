@@ -2,11 +2,10 @@
 //! copied out of its image once, then laid over the frames that follow
 //! in the world's place (which isn't drawn), the UI on top.
 
-use majestix_core::backend::{Barrier, Recording as RecordingOf};
+use majestix_core::backend::{Barrier, Commands, Recording as RecordingOf};
 use majestix_core::desc::{Access, Extent, Region, TextureDesc, TextureUsage};
 use std::cell::Cell;
 
-use ash::vk;
 use majestix_vk::{DescriptorSet, InPass, Recording};
 
 use crate::Renderer;
@@ -100,21 +99,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Lays the image of `set` over the whole pass; `flip` turns it
     /// upside down (a pack's, which lies as GL's do).
     pub(crate) fn draw_image(&self, ip: &mut InPass<'_, '_>, set: DescriptorSet, flip: bool) {
-        let compose = &self.pipelines.compose;
-        ip.bind_pipeline(compose.pipeline);
-        ip.bind_descriptor_sets(
-            vk::PipelineBindPoint::GRAPHICS,
-            compose.layout,
-            0,
-            &[set],
-            &[],
-        );
-        ip.push_constants(
-            compose.layout,
-            crate::pipeline::PUSH_STAGES,
-            0,
-            &[if flip { 1.0f32 } else { 0.0 }],
-        );
+        ip.bind_pipeline(self.pipelines.compose);
+        ip.bind_set(0, &set, &[]);
+        ip.push(0, &[if flip { 1.0f32 } else { 0.0 }]);
         ip.draw(3, 1, 0, 0);
         self.recording.forget_all();
     }

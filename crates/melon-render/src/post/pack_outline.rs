@@ -12,7 +12,7 @@ use majestix_vk::{
 
 use crate::Renderer;
 use crate::gui_blocks::{BLOCKS, DynamicTransforms, Globals, IDENTITY, STRIDE};
-use crate::pipeline::{Formats, Pass, PipelineDesc};
+use crate::pipeline::{Formats, PipelineDesc};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_world::mesh::WorldVertex;
 use miraculix::cast::Cast;
@@ -52,7 +52,7 @@ pub struct Shader {
 
 /// The pack's outline pipeline and the uniform blocks it reads.
 pub(crate) struct PackOutline {
-    pub pass: Pass,
+    pub pass: majestix_vk::Pipeline,
     /// The scene's entities [`Self::prepare`] wrote, in draw order.
     drawn: Vec<usize>,
     /// Whether a frame had more glowing entities than [`MAX_ENTITIES`].
@@ -209,7 +209,7 @@ impl PackOutline {
     /// flight still draw with them.
     pub(crate) fn destroy(mut self) {
         if let Some(own) = self.own.take() {
-            self.pass.retire(&own.device);
+            own.device.retire(self.pass);
             own.retire();
         }
     }
@@ -265,7 +265,7 @@ fn create_pass(
     device: &majestix_vk::Device,
     formats: Formats,
     shader: &Shader,
-) -> anyhow::Result<Pass> {
+) -> anyhow::Result<majestix_vk::Pipeline> {
     let attributes = [
         (Format::Rgb32Sfloat, 0),
         (
@@ -291,7 +291,7 @@ fn create_pass(
             &[&melon_base::gfx::texture::LAYOUT, &LAYOUT],
         )
     };
-    Pass::new(device, formats, &desc)
+    desc.create(device, formats)
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {

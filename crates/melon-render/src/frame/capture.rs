@@ -1,19 +1,20 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
-use majestix_core::backend::{Barrier, Recording as RecordingOf};
-use majestix_core::desc::{Access, Extent, Format, Region};
-use majestix_vk::Texture;
+use majestix_core::backend::{
+    Backend, Barrier, Device as _, Mapped as _, Recording as RecordingOf, Slot,
+};
+use majestix_core::desc::{Access, BufferUsage, Extent, Format, Region};
+use majestix_vk::{Frame, Recording, Texture, Vulkan};
+
 use crate::Renderer;
 use crate::SwapchainFlag;
-use ash::vk;
-use majestix_vk::{Frame, Mapped, MemoryUse, Recording, Slot};
 
 #[derive(Default)]
 pub(crate) struct Capture {
     requested: bool,
     /// The copy in flight and its frame slot: read once the slot comes
     /// round again, its frame then done, so nothing waits for the GPU.
-    pub(crate) pending: Option<(usize, Readback)>,
+    pub(crate) pending: Option<(usize, Readback<Vulkan>)>,
     image: Option<FrameCapture>,
     /// The same frame as an HDR output showed it.
     #[cfg(feature = "hdr")]
@@ -73,14 +74,14 @@ pub struct HdrCapture {
 
 /// The host buffer one frame was copied to, its slot's only: read in that
 /// slot's next frame, retired as it drops.
-pub(crate) struct Readback {
-    buffer: Mapped<u8>,
+pub(crate) struct Readback<B: Backend = Vulkan> {
+    buffer: B::Mapped<u8>,
     /// The swapchain's size and byte order when it was copied: a resize may come before the read.
     extent: Extent,
     bgra: bool,
     /// The HDR screenshot's copy and its image.
     #[cfg(feature = "hdr")]
-    hdr: Option<(Mapped<u8>, crate::hdr::output::HdrShot)>,
+    hdr: Option<(B::Mapped<u8>, crate::hdr::output::HdrShot)>,
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -201,17 +202,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
         slot: Slot,
         image: Texture,
         texel: u64,
-    ) -> Option<Mapped<u8>> {
+    ) -> Option<majestix_vk::Mapped<u8>> {
         let extent = self.swapchain.extent;
         let size = u64::from(extent.width) * u64::from(extent.height) * texel;
-        let buffer = Mapped::for_slot(
-            &self.layer.device,
-            slot,
-            usize::try_from(size).ok()?,
-            vk::BufferUsageFlags::TRANSFER_DST,
-            MemoryUse::Readback,
-        )
-        .ok()?;
+        let buffer = self
+            .layer
+            .device
+            .create_readback_for::<u8>(slot, usize::try_from(size).ok()?, BufferUsage::COPY_DST)
+            .ok()?;
         RecordingOf::barrier(rec, &[Barrier::texture(
             image,
             Access::COLOR_WRITE,
@@ -221,7 +219,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             image,
             Region::whole(extent),
             buffer.buffer(),
-            buffer.offset(slot),
+            majestix_core::backend::Mapped::offset(&buffer, slot),
         );
         RecordingOf::barrier(rec, &[Barrier::texture(
             image,
@@ -235,7 +233,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// last frame, the copy's, is done.
     pub(crate) fn finish_capture(&mut self, frame: &Frame<'_>, readback: Readback) {
         let Readback {
-            buffer,
+            mut buffer,
             extent,
             bgra,
             #[cfg(feature = "hdr")]
@@ -243,8 +241,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         } = readback;
         #[cfg(feature = "hdr")]
         {
-            self.capture.hdr = hdr.map(|(buffer, shot)| {
-                let scrgb = buffer.get(frame).to_vec();
+            self.capture.hdr = hdr.map(|(mut buffer, shot)| {
+                let scrgb = buffer.read(frame).to_vec();
                 let capture = HdrCapture {
                     width: extent.width,
                     height: extent.height,
@@ -259,7 +257,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.capture.image = Some(FrameCapture {
             width: extent.width,
             height: extent.height,
-            bytes: buffer.get(frame).to_vec(),
+            bytes: buffer.read(frame).to_vec(),
             bgra,
         });
     }

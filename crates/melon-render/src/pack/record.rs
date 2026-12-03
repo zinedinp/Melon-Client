@@ -540,7 +540,7 @@ impl PackGpu {
             prelude::DrawKind,
             bool,
         ),
-    ) -> Option<&crate::pipeline::Pass> {
+    ) -> Option<majestix_vk::Pipeline> {
         let (d, _, phase, _) = self.drawing.get()?;
         self.gbuffers()?.drawing(d, slot, phase)
     }
@@ -557,14 +557,12 @@ impl PackGpu {
             .is_some_and(|(_, _, phase, _)| phase == gbuffers::SHADOW)
     }
 
-    /// Sets 5 and 6 of the bound pipeline of `layout`: its program's
-    /// samplers and the pack's uniforms.
-    pub(crate) fn sets_for(
-        &self,
-        layout: majestix_vk::PipelineLayout,
-    ) -> Option<[DescriptorSet; 2]> {
+    /// Sets 5 and 6 of `pipeline`, bound: its program's samplers and the
+    /// pack's uniforms.
+    pub(crate) fn sets_for(&self, pipeline: majestix_vk::Pipeline) -> Option<[DescriptorSet; 2]> {
         let (d, v, phase, slot) = self.drawing.get()?;
         let own = self.own.as_ref()?;
+        let layout = crate::pipeline::layout_of(pipeline);
         let program = own.gbuffers.as_ref()?.program_of(layout)?;
         let set = *self
             .sized

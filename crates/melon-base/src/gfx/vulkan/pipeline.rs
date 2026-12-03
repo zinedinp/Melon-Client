@@ -6,44 +6,10 @@ use majestix_vk::Vulkan;
 use super::vk_util::named;
 pub use crate::gfx::pipeline::{Attribute, Formats, added};
 /// The stages a neutral pipeline's push constants reach: what every push
-/// through [`Pass::layout`] names.
+/// through its layout names.
 pub use majestix_vk::backend::STAGES as PUSH_STAGES;
 
 pub type PipelineDesc<'a> = crate::gfx::pipeline::PipelineDesc<'a, Vulkan>;
-
-/// A built pipeline and its layout.
-#[derive(Clone, Copy)]
-pub struct Pass {
-    pub layout: majestix_vk::PipelineLayout,
-    pub pipeline: majestix_vk::Pipeline,
-}
-
-impl Pass {
-    /// `desc`'s pipeline, for every target of `formats`; the device keeps
-    /// the layout.
-    ///
-    /// # Errors
-    ///
-    /// Out of memory, or shaders the driver refuses.
-    ///
-    /// # Panics
-    ///
-    /// Never: pipelines made here have a layout.
-    pub fn new(
-        device: &majestix_vk::Device,
-        formats: Formats,
-        desc: &PipelineDesc<'_>,
-    ) -> anyhow::Result<Self> {
-        let pipeline = desc.create(device, formats)?;
-        let layout = pipeline.layout().expect("made with a layout");
-        Ok(Self { layout, pipeline })
-    }
-
-    /// Destroyed once the frames that bound it are done.
-    pub fn retire(&self, device: &majestix_vk::Device) {
-        device.retire(self.pipeline);
-    }
-}
 
 /// `color` and `depth` by their neutral names.
 ///

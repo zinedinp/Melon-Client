@@ -4,7 +4,7 @@
 
 use majestix_vk::Spirv;
 
-use super::{Formats, Pass, PipelineDesc};
+use super::{Formats, PipelineDesc};
 use melon_base::gfx::texture;
 
 pub(crate) static FRAG_SPV: Spirv = melon_base::built_shader!("pack_compose.frag");
@@ -18,10 +18,10 @@ pub(crate) const PUSH_CONSTANT_SIZE: u32 = 4;
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<Pass> {
+pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<majestix_vk::Pipeline> {
     let desc = PipelineDesc {
         push: PUSH_CONSTANT_SIZE,
         ..PipelineDesc::new(&super::blur::VERT_SPV, &FRAG_SPV, &[&texture::LAYOUT])
     };
-    Pass::new(device, formats, &desc)
+    desc.create(device, formats)
 }

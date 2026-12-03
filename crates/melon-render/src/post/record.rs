@@ -5,9 +5,17 @@ use majestix_vk::{Barriers, Image, ImageBarrier, InPass, MemoryBarrier, Recordin
 
 use super::gpu::{COLOR_LAYER, ChainSource, Dest, READABLE, Source};
 use crate::SwapchainFlag;
-use crate::post::blur::COLOR;
 use crate::{Renderer, SceneFrame};
 use miraculix::cast::Cast;
+
+/// A colour image's one mip and layer.
+const COLOR: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
+    aspect_mask: vk::ImageAspectFlags::COLOR,
+    base_mip_level: 0,
+    level_count: 1,
+    base_array_layer: 0,
+    layer_count: 1,
+};
 
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
@@ -152,11 +160,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if !chains.iter().any(|c| c == OUTLINE_CHAIN) {
             return;
         }
-        let Some((pass, set)) = self.post.blit() else {
+        let Some((pipeline, set)) = self.post.blit() else {
             return;
         };
-        ip.bind_pipeline(pass.pipeline);
-        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, pass.layout, 0, &[set], &[]);
+        ip.bind_pipeline(pipeline);
+        majestix_core::backend::Commands::bind_set(ip, 0, &set, &[]);
         ip.draw(3, 1, 0, 0);
     }
 
@@ -444,7 +452,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if pack.drawn().next().is_none() {
             return;
         }
-        ip.bind_pipeline(pack.pass.pipeline);
+        ip.bind_pipeline(pack.pass);
         ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
         let blocks = pack.set(self.frames.current);
         for (index, offset) in pack.drawn() {
@@ -457,7 +465,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             };
             ip.bind_descriptor_sets(
                 vk::PipelineBindPoint::GRAPHICS,
-                pack.pass.layout,
+                crate::pipeline::layout_of(pack.pass),
                 0,
                 &[texture.set, blocks],
                 &[offset],

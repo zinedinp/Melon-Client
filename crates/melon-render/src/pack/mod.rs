@@ -1309,7 +1309,7 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
             queue: &self.layer.queue,
             frames,
             depth_format: majestix_vk::format::from_desc(self.swapchain.depth_format),
-            compose_layout: self.pipelines.layout,
+            compose_layout: melon_base::gfx::vulkan::texture::create_set_layout(&self.layer.device)?,
             max_samplers: self.max_stage_samplers,
             max_attachments: self.max_color_attachments,
             independent_blend: self.independent_blend,

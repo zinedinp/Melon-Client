@@ -191,7 +191,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let pass = self.pack_pipeline(
             Mode::TranslucentTerrain,
             DrawKind::Compact,
-            self.pipelines.translucent_compact.as_ref(),
+            self.pipelines.translucent_compact,
         );
         let (Some(indirect), Some(pass), Some(compact)) =
             (&self.cull.indirect, pass, &self.memory.compact)
@@ -251,7 +251,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let pass = self.pack_pipeline(
             Mode::TranslucentTerrain,
             DrawKind::BlocksMulti,
-            self.pipelines.translucent_terrain_indirect.as_ref(),
+            self.pipelines.translucent_terrain_indirect,
         );
         let (Some(indirect), Some(pass)) = (&self.cull.indirect, pass) else {
             return false;

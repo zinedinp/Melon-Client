@@ -17,7 +17,6 @@ use majestix_vk::{
 use super::config::{Config, ENTITY_OUTLINE, Input, MAIN, Pass};
 use super::shader::Compiled;
 use super::uniform::Std140;
-use crate::pipeline;
 use miraculix::cast::Cast;
 
 /// Most inputs a pass may have, and uniform blocks.
@@ -148,7 +147,7 @@ pub(crate) struct Post {
     /// Every pass's `SamplerInfo` and blocks, rebuilt with the sets.
     blocks: Option<Buffer>,
     /// Draws the entity outline onto `main` in the scene's render pass (raw).
-    blit: Option<pipeline::Pass>,
+    blit: Option<majestix_vk::Pipeline>,
     /// Whether `main` was drawn into since the snapshot was copied.
     pub main_dirty: Cell<bool>,
     /// The chains' own targets still hold nothing defined.
@@ -254,8 +253,8 @@ impl Post {
         if let Some(set) = self.screen.as_mut().and_then(|s| s.blit_set.take()) {
             own.device.retire(set);
         }
-        if let Some(pass) = self.blit.take() {
-            pass.retire(&own.device);
+        if let Some(pipeline) = self.blit.take() {
+            own.device.retire(pipeline);
         }
         let Some(compiled) = compiled else {
             return Ok(());
@@ -272,8 +271,7 @@ impl Post {
                 &[&melon_base::gfx::texture::LAYOUT],
             )
         };
-        let pass = pipeline::Pass::new(&own.device, formats, &desc)?;
-        self.blit = Some(pass);
+        self.blit = Some(desc.create(&own.device, formats)?);
         self.make_blit_set()
     }
 
@@ -297,9 +295,9 @@ impl Post {
     }
 
     /// The blit's pipeline and its set (raw: it is drawn in the scene's render pass).
-    pub(crate) fn blit(&self) -> Option<(&pipeline::Pass, majestix_vk::DescriptorSet)> {
+    pub(crate) fn blit(&self) -> Option<(majestix_vk::Pipeline, majestix_vk::DescriptorSet)> {
         let set = self.screen.as_ref()?.blit_set?;
-        Some((self.blit.as_ref()?, set))
+        Some((self.blit?, set))
     }
 
     /// Whether any chain is loaded, which the depth buffer must allow for.
@@ -581,7 +579,7 @@ impl Post {
             return;
         };
         if let Some(blit) = self.blit.take() {
-            blit.retire(&own.device);
+            own.device.retire(blit);
         }
         let Own {
             device,

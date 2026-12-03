@@ -5,7 +5,7 @@ use crate::memory::globals::Globals;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
 use majestix_core::backend::{
-    Acquired as _, Barrier, Presenter as PresenterOf, Recording as RecordingOf,
+    Acquired as _, Barrier, Frame as FrameOf, Presenter as PresenterOf, Recording as RecordingOf,
 };
 use majestix_core::desc::Access;
 use majestix_vk::{Frames, Presenter};
@@ -373,7 +373,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let layered = self.hdr.output.targets.is_some();
         let capture = self.capturing();
         let readback = if capture && !layered {
-            self.record_capture(rec, gpu_frame.slot(), main)
+            self.record_capture(rec, FrameOf::slot(gpu_frame), main)
         } else {
             None
         };
@@ -400,7 +400,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             );
         }
         if layered && capture {
-            self.record_output_capture(rec, gpu_frame.slot(), main)
+            self.record_output_capture(rec, FrameOf::slot(gpu_frame), main)
         } else {
             readback
         }
@@ -525,7 +525,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     fn record_output_capture(
         &mut self,
         rec: &mut majestix_vk::Recording<'_>,
-        slot: majestix_vk::Slot,
+        slot: majestix_core::backend::Slot,
         main: majestix_vk::Texture,
     ) -> Option<crate::frame::capture::Readback> {
         #[cfg(feature = "hdr")]
