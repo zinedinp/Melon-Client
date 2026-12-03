@@ -392,7 +392,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let set =
                 self.pipelines
                     .ui
-                    .set_pack(&self.layer.device, formats, shader.program, shaders);
+                    .set_pack(&self.layer.device, formats, shader.program, &shaders);
             if let Err(e) = set {
                 failed.push((shader.program, e));
             }

@@ -101,7 +101,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .depth
             .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
             .map(|depth| depth.image());
-        let views: Vec<_> = self.swapchain.mains.iter().filter_map(Texture::view).collect();
+        let views: Vec<_> = self.swapchain.mains.iter().filter_map(majestix_vk::Texture::view).collect();
         self.post.resize(self.swapchain.raw_extent(), &views, depth)
     }
 

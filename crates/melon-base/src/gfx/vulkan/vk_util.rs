@@ -104,7 +104,6 @@ pub fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::For
 }
 
 /// `extent` as Vulkan takes it, for what is still made by hand.
-#[must_use]
 pub fn raw_extent(extent: Extent) -> vk::Extent2D {
     vk::Extent2D {
         width: extent.width,

@@ -312,7 +312,7 @@ fn ui_pipelines(layer: &majestix_vk::Device, scene: pipeline::Formats) {
                 frag: &shader.frag,
                 inputs: Some(&shader.inputs),
             };
-            ui.set_pack(layer, scene, shader.program, shaders)
+            ui.set_pack(layer, scene, shader.program, &shaders)
                 .expect("pack GUI pipeline");
         }
     }

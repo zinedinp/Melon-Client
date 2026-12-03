@@ -25,7 +25,6 @@ pub const SETS: [&[LayoutEntry]; 2] = [&texture::LAYOUT, &uniforms::LAYOUT];
 pub const PUSH_CONSTANT_SIZE: u32 = 8;
 
 /// A vertex and a fragment shader.
-#[derive(Clone, Copy)]
 pub struct Shaders<'a, B: Backend> {
     pub vert: &'a B::ShaderCode,
     pub frag: &'a B::ShaderCode,
@@ -73,9 +72,9 @@ impl<B: UiShaders> UiPipelines<B> {
     /// Out of memory, or shaders the driver refuses.
     pub fn new(device: &B::Device, formats: Formats) -> anyhow::Result<Self> {
         Ok(Self {
-            built_in: create_all(device, formats, Shaders::<B>::built_in(device))?,
+            built_in: create_all(device, formats, &Shaders::<B>::built_in(device))?,
             pack: [None; 3],
-            glint: create(device, formats, BlendMode::Alpha, Shaders::<B>::glint(device))?,
+            glint: create(device, formats, BlendMode::Alpha, &Shaders::<B>::glint(device))?,
         })
     }
 }
@@ -100,7 +99,7 @@ impl<B: Backend> UiPipelines<B> {
         device: &B::Device,
         formats: Formats,
         program: Program,
-        shaders: Shaders<'_, B>,
+        shaders: &Shaders<'_, B>,
     ) -> anyhow::Result<()> {
         let new = create_all(device, formats, shaders)?;
         if let Some(old) = self.pack[program.index()].replace(new) {
@@ -141,7 +140,7 @@ fn retire<D: Device<B>, B: Backend<Device = D>>(
 pub fn create_all<B: Backend>(
     device: &B::Device,
     formats: Formats,
-    shaders: Shaders<'_, B>,
+    shaders: &Shaders<'_, B>,
 ) -> anyhow::Result<[B::Pipeline; 4]> {
     let mut built = Vec::with_capacity(BLENDS.len());
     for blend in BLENDS {
@@ -169,7 +168,7 @@ pub fn create<B: Backend>(
     device: &B::Device,
     formats: Formats,
     blend: BlendMode,
-    shaders: Shaders<'_, B>,
+    shaders: &Shaders<'_, B>,
 ) -> anyhow::Result<B::Pipeline> {
     use Factor as F;
     let blend = match blend {
