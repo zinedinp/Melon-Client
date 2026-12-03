@@ -19,7 +19,7 @@ struct Pipeline {
 const POSITION_TEX_COLOR: &[(&str, u32)] = &[("Position", 0), ("UV0", 1), ("Color", 2)];
 /// `DefaultVertexFormat.POSITION_COLOR`.
 const POSITION_COLOR: &[(&str, u32)] = &[("Position", 0), ("Color", 2)];
-/// The texture's set, then the uniform blocks' (`renderer::gui_uniforms`).
+/// The texture's set, then the uniform blocks' (`melon_base::gfx::ui::uniforms`).
 const TEXTURED: &[(&str, u32, u32)] = &[
     ("Sampler0", 0, 0),
     ("DynamicTransforms", 1, 0),
