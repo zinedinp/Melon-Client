@@ -79,8 +79,7 @@ pub(super) fn swapchain(
         flags: Bits::NONE
             .with(SwapchainFlag::Vsync, true)
             .with(SwapchainFlag::CanCopy, can_copy)
-            .with(SwapchainFlag::DepthSampled, false)
-            .with(SwapchainFlag::DynamicHdr, false),
+            .with(SwapchainFlag::DepthSampled, false),
         requested: None,
         present_mode: numerobis::vulkan::swapchain::PresentMode::Fifo,
         images: Vec::new(),
@@ -89,9 +88,6 @@ pub(super) fn swapchain(
         depth: None,
         targets: Vec::new(),
         mains: Vec::new(),
-        ui_target: None,
-        outputs: vec![numerobis::vulkan::swapchain::Output::Sdr(
-            numerobis::vulkan::swapchain::Encoding::Unorm,
-        )],
+        ui_layer: None,
     }
 }

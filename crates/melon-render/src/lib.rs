@@ -9,7 +9,8 @@
 //! - `pass`: the scene's passes, the swapchain's targets, pictures.
 //! - `pipeline`, `record`: the pipelines and what is drawn with them.
 //! - `post`: post chains, the outline, the menu blur.
-//! - `hdr`: the HDR output.
+//! - `output`: the way to the window, the platform's: Vulkan's HDR output.
+//! - `hdr`: what the HDR output is asked to do and reports.
 //! - `query`: GPU time and shading per pass.
 //! - `frame`: what a frame is, its flow on the GPU, captures.
 //!
@@ -24,6 +25,7 @@ pub mod cull;
 mod frame;
 pub mod hdr;
 mod memory;
+pub mod output;
 mod pack;
 mod pass;
 mod pipeline;
@@ -35,9 +37,7 @@ mod setup;
 #[cfg(test)]
 mod vk_check;
 
-pub use frame::capture::FrameCapture;
-#[cfg(feature = "hdr")]
-pub use frame::capture::HdrCapture;
+pub use frame::capture::{FrameCapture, HdrCapture};
 pub use frame::{PackBiome, PackId, PackPlayer, PackWorld, PlayerState};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
@@ -151,15 +151,15 @@ pub struct Renderer<P: OnVulkan> {
     /// Pack `rendertype_outline`, when a pack ships it (Lumiere portals).
     pack_outline: Option<post::pack_outline::PackOutline>,
     /// A frame asked for by [`Renderer::request_capture`].
-    capture: frame::capture::Capture,
+    capture: frame::capture::Capture<majestix_vk::Vulkan, output::ShotOf<P>>,
     /// Targets of [`PictureDraw`]s.
     pictures: pass::picture::Pictures,
     /// Meshes, the quad table, textures and globals on the GPU.
     memory: memory::Memory,
     /// Which terrain draws run.
     cull: cull::Cull,
-    /// The HDR output.
-    hdr: hdr::Hdr,
+    /// The way to the window: the HDR output.
+    output: P::Output,
 }
 
 /// majestix-vk's device and queue, dropped by hand in [`Drop`]: after the
@@ -178,8 +178,6 @@ melon_core::bits! {
         CanCopy,
         /// Whether the depth buffer can be read by shaders (a post chain is on).
         DepthSampled,
-        /// HDR10 through DXGI, for HDR10+'s metadata (Windows).
-        DynamicHdr,
     }
 }
 
@@ -201,16 +199,15 @@ struct Swapchain {
     depth_format: Format,
     /// One depth buffer shared by every target; none without a swapchain.
     depth: Option<majestix_vk::Texture>,
-    /// Per image, what the frame draws into: the presenter's own, or the HDR
-    /// output's scene image. A colour target from the frame's first pass on;
+    /// Per image, what the frame draws into: the presenter's own, or the
+    /// output's scene layer. A colour target from the frame's first pass on;
     /// the presenter's goes to be shown once everything is recorded.
     mains: Vec<majestix_vk::Texture>,
     /// Per image, what the scene's passes draw into.
     targets: Vec<majestix_vk::RenderTarget>,
-    /// The HDR output's UI layer and the depth buffer; `None` without it.
-    ui_target: Option<majestix_vk::RenderTarget>,
-    /// The outputs asked of the presenter, best first.
-    outputs: Vec<numerobis::vulkan::swapchain::Output>,
+    /// The output's UI layer, and it with the depth buffer as a target;
+    /// `None` without an output pass.
+    ui_layer: Option<(majestix_vk::Texture, majestix_vk::RenderTarget)>,
 }
 
 impl Swapchain {
@@ -220,11 +217,6 @@ impl Swapchain {
             color: self.format,
             depth: Some(self.depth_format),
         }
-    }
-
-    /// [`Self::extent`], for what is still made by hand.
-    fn raw_extent(&self) -> vk::Extent2D {
-        vk_util::raw_extent(self.extent)
     }
 }
 
@@ -420,23 +412,15 @@ impl<P: OnVulkan> Drop for Renderer<P> {
         self.memory.globals.destroy();
         // The textures, pipelines, passes, set layouts and staging buffers
         // are the layer's: they go with the device.
-        let pending = self.capture.pending.take().map(|(_, readback)| readback);
-        #[cfg(feature = "hdr")]
-        self.drop_capture(pending);
-        #[cfg(not(feature = "hdr"))]
-        drop(pending);
+        // An HDR shot retires its image as it drops.
+        drop(self.capture.pending.take());
         self.blur.destroy();
         self.thaw();
         if let Some(mut pack) = self.pack.take() {
             pack.destroy();
         }
         self.destroy_swapchain_resources();
-        self.hdr.output.destroy();
-        // Its ring retires its buffer when dropped, before the frames go.
-        #[cfg(feature = "hdr")]
-        if let Some(mut stats) = self.hdr.stats.take() {
-            stats.destroy();
-        }
+        crate::output::Output::destroy(&mut self.output);
         if let Some(pack) = self.pack_outline.take() {
             pack.destroy();
         }

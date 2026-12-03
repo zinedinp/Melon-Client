@@ -298,7 +298,7 @@ impl RunningState {
     }
 
     /// Escape on a screen that closes on it: its own answer, else close.
-    fn escape_top_screen(&mut self, event_loop: &ActiveEventLoop) {
+    pub(super) fn escape_top_screen(&mut self, event_loop: &ActiveEventLoop) {
         let ctx = self.env.ctx(self.scale());
         match self.screens.top_mut().and_then(|s| s.on_escape(&ctx)) {
             Some(action) => self.apply(action, event_loop),

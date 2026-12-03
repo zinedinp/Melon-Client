@@ -4,6 +4,7 @@ pub mod confirm_delete;
 pub mod confirm_link;
 pub mod connecting;
 pub mod create_world;
+pub mod device_join;
 pub mod direct_connect;
 pub mod edit_server;
 pub mod edit_world;

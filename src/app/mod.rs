@@ -8,6 +8,7 @@ mod frame;
 mod hdr;
 mod heartbeat;
 pub mod input;
+mod pads;
 mod reload;
 pub mod screen_stack;
 mod screenshot;
@@ -164,6 +165,8 @@ struct RunningState {
     shader_packs: shaderpack::ShaderPacks,
     /// The log file's line every few seconds.
     heartbeat: heartbeat::Heartbeat,
+    /// Controllers and the other input devices, by device.
+    pads: pads::Pads,
 }
 
 /// The game's window, 854 × 480 and centred; a benchmark's fullscreen from
@@ -277,6 +280,7 @@ impl App {
             output: None,
             dynamic_hdr_error: None,
         };
+        let pads = pads::Pads::start(assets.game_dir());
         let mut state = RunningState {
             renderer,
             window,
@@ -310,6 +314,7 @@ impl App {
             sound_preview: melon_audio::preview::SoundPreview::default(),
             shader_packs: shaderpack::ShaderPacks::default(),
             heartbeat: heartbeat::Heartbeat::default(),
+            pads,
         };
         state.open_first_screens(&splashes, options)?;
         if state.bench.is_none()
@@ -455,6 +460,7 @@ impl RunningState {
                 }
             }
             ScreenAction::ClearShaderCache => self.clear_shader_cache(),
+            ScreenAction::ClaimDevice { device, remember } => self.claim_device(device, remember),
         }
     }
 
@@ -703,9 +709,10 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
         if let Some(state) = &mut self.state {
             let started = Instant::now();
+            state.pads.feed_device_event(id, &event);
             state.device_event(event);
             state.count_event(started);
         }
@@ -732,6 +739,7 @@ impl ApplicationHandler for App {
             }
             event => {
                 let started = Instant::now();
+                state.pads.feed_window_event(&event);
                 state.input_event(event, event_loop);
                 state.count_event(started);
             }

@@ -25,8 +25,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         });
     }
 
-    /// The HDR output's UI layer: `calls` into an image of their own,
-    /// cleared transparent, which the output pass lays over the scene.
+    /// The output's UI layer: `calls` into an image of their own, cleared
+    /// transparent, which the output pass lays over the scene.
     pub(crate) fn record_ui_layer(
         &self,
         rec: &mut majestix_vk::Recording<'_>,
@@ -34,11 +34,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
         calls: &[DrawCall],
     ) {
         use melon_base::gfx::vulkan::pass;
-        let (Some(target), Some(targets)) = (&self.swapchain.ui_target, &self.hdr.output.targets)
-        else {
+        let Some((ui, target)) = &self.swapchain.ui_layer else {
             return;
         };
-        let ui = targets.ui;
+        let ui = ui.image();
         let depth = self.swapchain.depth.map(|depth| depth.image());
         let undefined = vk::ImageLayout::UNDEFINED;
         let into: Vec<_> = std::iter::once(pass::color_in(ui, undefined))

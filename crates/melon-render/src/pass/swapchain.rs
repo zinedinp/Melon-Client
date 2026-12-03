@@ -3,29 +3,19 @@
 
 use crate::Renderer;
 use crate::SwapchainFlag;
-use ash::vk;
+use crate::output::{Output as _, Pacing};
 use majestix_core::backend::{Device as _, Presenter as PresenterOf, View};
 use majestix_core::desc::{Extent, TextureUsage};
-use majestix_vk::{PresentConfig, Presenter, RenderTarget, Texture};
-use melon_base::gfx::vulkan::vk_util::{PassStart, named};
-use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
+use majestix_vk::{Presenter, RenderTarget, Texture};
+use melon_base::gfx::vulkan::vk_util::PassStart;
+use numerobis::vulkan::swapchain::PresentMode;
 
 impl crate::Swapchain {
-    /// What the presenter makes swapchains with: UNORM, as vanilla's GL
-    /// framebuffer stores colour (an `_SRGB` format would encode it a second
-    /// time), copyable for the blur and screenshots where the surface allows.
-    pub(crate) fn present_config(&self) -> PresentConfig {
-        PresentConfig {
-            pacing: if self.flags.on(SwapchainFlag::Vsync) {
-                Pacing::Vsync
-            } else {
-                Pacing::Uncapped
-            },
+    /// How the presenter is to show images.
+    pub(crate) fn pacing(&self) -> Pacing {
+        Pacing {
+            vsync: self.flags.on(SwapchainFlag::Vsync),
             requested: self.requested,
-            outputs: self.outputs.clone(),
-            usage: vk::ImageUsageFlags::TRANSFER_SRC,
-            local_dimming: true,
-            dynamic_hdr: self.flags.on(SwapchainFlag::DynamicHdr),
         }
     }
 }
@@ -38,12 +28,6 @@ const STARTS: [PassStart; 5] = [
     PassStart::Resume,
     PassStart::ResumeKeep,
 ];
-
-/// An image made by hand as a texture.
-fn borrowed(image: majestix_vk::Image, view: majestix_vk::ImageView) -> anyhow::Result<Texture> {
-    Texture::borrowed(image, view)
-        .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", image.format()))
-}
 
 /// `color` and `depth` as a target, ready for `starts`.
 fn scene_target(
@@ -67,13 +51,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// for `presenter`'s swapchain. The old ones retire: frames in flight
     /// keep drawing into them.
     pub(crate) fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
-        let Some((extent, format, output, mode)) = presenter.current() else {
+        let Some((extent, _, _, mode)) = presenter.current() else {
             return Ok(());
         };
-        let (extent, format) = (Extent::new(extent.width, extent.height), named(format)?);
-        // Anything but the scene's own SDR format goes through the output
-        // pass: the frame draws into a scene image of the renderer's own.
-        let offscreen = format != self.swapchain.format || !matches!(output, Output::Sdr(_));
+        let extent = Extent::new(extent.width, extent.height);
         if let Some(asked) = self.swapchain.requested
             && asked != mode
         {
@@ -83,44 +64,20 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
         let images = PresenterOf::textures(presenter);
-        if offscreen {
-            let cache = self
-                .pipeline_cache
-                .as_ref()
-                .map(crate::pipeline::cache::PipelineCache::handle);
-            self.hdr
-                .output
-                .build(majestix_vk::format::from_desc(self.swapchain.format), presenter, cache)?;
-            #[cfg(feature = "hdr")]
-            if let (Some(stats), Some(targets)) = (&mut self.hdr.stats, &self.hdr.output.targets) {
-                stats.bind(targets.scene_view)?;
-            }
-            // The scene image is the renderer's own: always copyable.
-            self.swapchain.flags.set(SwapchainFlag::CanCopy, true);
-            melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
-            if self.hdr.output.settings.metadata.is_some()
-                && !matches!(
-                    output,
-                    Output::Hdr10(_) | Output::ScRgb | Output::Bt2020Linear
-                )
-            {
-                melon_base::warn!(
-                    "renderer: HDR metadata asked for, but the swapchain fell back to {output:?}"
-                );
-            }
-        } else {
-            let copied = |image: &Texture| image.usage().contains(TextureUsage::COPY_SRC);
-            self.swapchain
-                .flags
-                .set(SwapchainFlag::CanCopy, images.iter().all(copied));
-        }
+        // Anything but the scene's own SDR goes through the output pass:
+        // the frame draws into layers of the output's own.
+        let layers = self.output.rebuild(presenter, self.swapchain.format)?;
+        let copied = |image: &Texture| image.usage().contains(TextureUsage::COPY_SRC);
+        // The layers are copyable.
+        let can_copy = layers.is_some() || images.iter().all(copied);
+        self.swapchain.flags.set(SwapchainFlag::CanCopy, can_copy);
         let depth = self.create_depth(extent)?;
         self.swapchain.depth = Some(depth);
 
         let device = &self.layer.device;
-        // The presenter's own, or the HDR output's scene image for each.
-        let mains = match &self.hdr.output.targets {
-            Some(t) => vec![borrowed(t.scene, t.scene_view)?; images.len()],
+        // The presenter's own, or the output's scene layer for each.
+        let mains = match &layers {
+            Some(layers) => vec![layers.scene; images.len()],
             None => images.clone(),
         };
         let mut targets = Vec::with_capacity(mains.len());
@@ -130,9 +87,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.images = images;
         self.swapchain.mains = mains;
         self.swapchain.targets = targets;
-        if let Some(t) = &self.hdr.output.targets {
-            let ui = scene_target(device, borrowed(t.ui, t.ui_view)?, depth, &[PassStart::Clear])?;
-            self.swapchain.ui_target = Some(ui);
+        if let Some(layers) = layers {
+            let ui = scene_target(device, layers.ui, depth, &[PassStart::Clear])?;
+            self.swapchain.ui_layer = Some((layers.ui, ui));
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.cull.occlusion {
@@ -172,18 +129,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if let Some(pack) = &mut self.pack {
             pack.release_sized();
         }
-        self.hdr.output.release_targets();
-        #[cfg(feature = "hdr")]
-        if let Some(stats) = &mut self.hdr.stats {
-            stats.unbind();
-        }
+        self.output.release();
         if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.release_sized();
         }
         // Each retires its framebuffer as it drops.
         self.swapchain.targets.clear();
         self.swapchain.mains.clear();
-        self.swapchain.ui_target = None;
+        self.swapchain.ui_layer = None;
         let layer = &self.layer.device;
         self.swapchain.images.clear();
         if let Some(depth) = self.swapchain.depth.take() {
@@ -204,9 +157,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         self.swapchain.flags.set(SwapchainFlag::Vsync, vsync);
         self.swapchain.requested = requested;
-        let config = self.swapchain.present_config();
         if let Some(presenter) = &mut self.presenter {
-            presenter.set_config(config);
+            self.output.configure(presenter, self.swapchain.pacing());
         }
     }
 
@@ -217,36 +169,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The block light gain world frames take: full HDR's, else 1.
     pub fn block_gain(&self) -> f32 {
-        if self.hdr.surface_info.hdr_scene {
+        if self.output.surface_info().hdr_scene {
             self.light_gains.block
         } else {
             1.0
         }
-    }
-
-    /// The HDR output: what to ask the presenter for, and how the output
-    /// pass codes it. A new swapchain follows when the outputs change.
-    pub fn set_output(&mut self, settings: crate::hdr::output::OutputSettings) {
-        if settings == self.hdr.output.settings {
-            return;
-        }
-        let dynamic_hdr = matches!(
-            settings.tone,
-            Some(crate::hdr::output::ToneCurve::Hdr10PlusDisplay { .. })
-        );
-        let outputs_changed = settings.wishes != self.swapchain.outputs
-            || dynamic_hdr != self.swapchain.flags.on(SwapchainFlag::DynamicHdr);
-        self.swapchain.outputs.clone_from(&settings.wishes);
-        self.swapchain
-            .flags
-            .set(SwapchainFlag::DynamicHdr, dynamic_hdr);
-        if let Some(presenter) = &mut self.presenter {
-            if outputs_changed {
-                presenter.set_config(self.swapchain.present_config());
-            }
-            presenter.set_hdr_metadata(settings.metadata);
-        }
-        self.hdr.output.settings = settings;
     }
 
     /// The present mode in use, for F3: `fifo`, `immediate` or `mailbox`.

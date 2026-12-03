@@ -17,6 +17,8 @@ hdr = ["vulkan"]
 vulkan = ["dep:ash", "dep:majestix-core", "dep:majestix-vk"]
 # The OpenGL parts of `gfx`: GL 3.3+ or GLES 3.0+ through glutin.
 opengl = ["dep:glutin", "dep:majestix-core", "dep:majestix-gl"]
+# The renderers' headless Vulkan test harness (`gfx::vulkan::check`).
+test-support = ["vulkan"]
 
 [dependencies]
 miraculix.workspace = true

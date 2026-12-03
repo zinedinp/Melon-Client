@@ -8,17 +8,30 @@ use majestix_vk::{Frame, Recording, Texture, Vulkan};
 
 use crate::Renderer;
 use crate::SwapchainFlag;
+use crate::output::{Output as _, Shot as _, ShotOf};
 
-#[derive(Default)]
-pub(crate) struct Capture {
+/// A frame asked for, `S` an HDR screenshot's image.
+pub(crate) struct Capture<B: Backend, S> {
     requested: bool,
     /// The copy in flight and its frame slot: read once the slot comes
     /// round again, its frame then done, so nothing waits for the GPU.
-    pub(crate) pending: Option<(usize, Readback<Vulkan>)>,
+    pub(crate) pending: Option<(usize, Readback<B, S>)>,
     image: Option<FrameCapture>,
     /// The same frame as an HDR output showed it.
     #[cfg(feature = "hdr")]
     hdr: Option<HdrCapture>,
+}
+
+impl<B: Backend, S> Default for Capture<B, S> {
+    fn default() -> Self {
+        Self {
+            requested: false,
+            pending: None,
+            image: None,
+            #[cfg(feature = "hdr")]
+            hdr: None,
+        }
+    }
 }
 
 /// A copied frame as the GPU left it; [`into_rgba`](Self::into_rgba) off
@@ -58,7 +71,6 @@ impl FrameCapture {
 
 /// A frame as an HDR output showed it (tone mapping, UI and all), for the
 /// HDR screenshots.
-#[cfg(feature = "hdr")]
 #[derive(Debug, Clone)]
 pub struct HdrCapture {
     pub width: u32,
@@ -74,15 +86,17 @@ pub struct HdrCapture {
 
 /// The host buffer one frame was copied to, its slot's only: read in that
 /// slot's next frame, retired as it drops.
-pub(crate) struct Readback<B: Backend = Vulkan> {
+pub(crate) struct Readback<B: Backend, S> {
     buffer: B::Mapped<u8>,
     /// The swapchain's size and byte order when it was copied: a resize may come before the read.
     extent: Extent,
     bgra: bool,
     /// The HDR screenshot's copy and its image.
-    #[cfg(feature = "hdr")]
-    hdr: Option<(B::Mapped<u8>, crate::hdr::output::HdrShot)>,
+    hdr: Option<(B::Mapped<u8>, S)>,
 }
+
+/// `P`'s readback.
+pub(crate) type ReadbackOf<P> = Readback<Vulkan, ShotOf<P>>;
 
 impl<P: crate::OnVulkan> Renderer<P> {
     /// Copies the next frame out.
@@ -117,42 +131,21 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.flags.on(SwapchainFlag::CanCopy)
             && matches!(
                 self.capture_format(),
-                Some(
-                    Format::Bgra8Unorm
-                        | Format::Bgra8Srgb
-                        | Format::Rgba8Unorm
-                        | Format::Rgba8Srgb
-                )
+                Format::Bgra8Unorm | Format::Bgra8Srgb | Format::Rgba8Unorm | Format::Rgba8Srgb
             )
     }
 
-    /// The image a screenshot copies, `main` the frame's own: a full HDR
-    /// frame's SDR image, else `main`.
-    fn capture_source(&self, main: Texture) -> Option<Texture> {
-        match self
-            .hdr
-            .output
-            .targets
-            .as_ref()
-            .and_then(|t| t.sdr.as_ref())
-        {
-            Some(&(image, view, _)) => Texture::borrowed(image, view),
-            None => Some(main),
-        }
+    /// The image a screenshot copies, `main` the frame's own: the output's
+    /// (a full HDR frame's SDR image), else `main`.
+    fn capture_source(&self, main: Texture) -> Texture {
+        self.output.screenshot().map_or(main, |(image, _)| image)
     }
 
     /// The format of what [`Self::capture_source`] gives.
-    fn capture_format(&self) -> Option<Format> {
-        match self
-            .hdr
-            .output
-            .targets
-            .as_ref()
-            .and_then(|t| t.sdr.as_ref())
-        {
-            Some(_) => majestix_vk::format::to_desc(crate::hdr::output::SDR_FORMAT),
-            None => Some(self.swapchain.format),
-        }
+    fn capture_format(&self) -> Format {
+        self.output
+            .screenshot()
+            .map_or(self.swapchain.format, |(_, format)| format)
     }
 
     /// Records the copy of the frame's image, `main` the frame's own (a
@@ -162,33 +155,33 @@ impl<P: crate::OnVulkan> Renderer<P> {
         rec: &mut Recording<'_>,
         slot: Slot,
         main: Texture,
-    ) -> Option<Readback> {
-        let format = self.capture_format()?;
-        let buffer = self.record_copy(rec, slot, self.capture_source(main)?, 4)?;
+    ) -> Option<ReadbackOf<P>> {
+        let format = self.capture_format();
+        let buffer = self.record_copy(rec, slot, self.capture_source(main), 4)?;
         let bgra = matches!(format, Format::Bgra8Unorm | Format::Bgra8Srgb);
         Some(Readback {
             buffer,
             extent: self.swapchain.extent,
             bgra,
-            #[cfg(feature = "hdr")]
             hdr: None,
         })
     }
 
     /// Adds the HDR screenshot's copy to `readback`; the shot's image goes
-    /// with the readback.
+    /// with the readback, or retires here.
     #[cfg(feature = "hdr")]
     pub(crate) fn record_hdr_capture(
         &self,
         rec: &mut Recording<'_>,
         slot: Slot,
-        mut readback: Readback,
-        hdr_shot: crate::hdr::output::HdrShot,
-    ) -> Readback {
-        let image = Texture::borrowed(hdr_shot.image, hdr_shot.view);
-        match image.and_then(|image| self.record_copy(rec, slot, image, 8)) {
-            Some(buffer) => readback.hdr = Some((buffer, hdr_shot)),
-            None => self.hdr.output.retire_shot(hdr_shot),
+        mut readback: ReadbackOf<P>,
+        hdr_shot: ShotOf<P>,
+    ) -> ReadbackOf<P> {
+        let copied = hdr_shot
+            .texture()
+            .and_then(|image| self.record_copy(rec, slot, image, 8));
+        if let Some(buffer) = copied {
+            readback.hdr = Some((buffer, hdr_shot));
         }
         readback
     }
@@ -231,47 +224,25 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// Reads the copy in `frame`, the next of the slot that made it: its
     /// last frame, the copy's, is done.
-    pub(crate) fn finish_capture(&mut self, frame: &Frame<'_>, readback: Readback) {
+    pub(crate) fn finish_capture(&mut self, frame: &Frame<'_>, readback: ReadbackOf<P>) {
         let Readback {
             mut buffer,
             extent,
             bgra,
-            #[cfg(feature = "hdr")]
             hdr,
         } = readback;
+        let hdr = hdr.map(|(mut buffer, shot)| shot.capture(buffer.read(frame).to_vec(), extent));
         #[cfg(feature = "hdr")]
         {
-            self.capture.hdr = hdr.map(|(mut buffer, shot)| {
-                let scrgb = buffer.read(frame).to_vec();
-                let capture = HdrCapture {
-                    width: extent.width,
-                    height: extent.height,
-                    scrgb,
-                    paper_white: shot.paper_white,
-                    mastering: shot.mastering,
-                };
-                self.hdr.output.retire_shot(shot);
-                capture
-            });
+            self.capture.hdr = hdr;
         }
+        #[cfg(not(feature = "hdr"))]
+        drop(hdr);
         self.capture.image = Some(FrameCapture {
             width: extent.width,
             height: extent.height,
             bytes: buffer.read(frame).to_vec(),
             bgra,
         });
-    }
-
-    /// Lets the copy go unread: its buffers retire as they drop, the HDR
-    /// shot's image here. Without HDR, dropping it is all.
-    #[cfg(feature = "hdr")]
-    pub(crate) fn drop_capture(&self, readback: Option<Readback>) {
-        if let Some(Readback {
-            hdr: Some((_, shot)),
-            ..
-        }) = readback
-        {
-            self.hdr.output.retire_shot(shot);
-        }
     }
 }

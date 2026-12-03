@@ -8,15 +8,26 @@ description = "The Melon renderer on Vulkan: the bring-up through numerobis and 
 repository.workspace = true
 license.workspace = true
 
+[features]
+default = ["hdr"]
+# Full HDR's frame statistics, HDR10+ through DXGI and HDR screenshots.
+hdr = ["melon-base/hdr", "melon-render/hdr"]
+
 [dependencies]
 melon-base = { path = "../melon-base", default-features = false, features = ["vulkan"] }
 melon-render = { path = "../melon-render", default-features = false }
 anyhow.workspace = true
+ash.workspace = true
+keinbonus.workspace = true
 majestix-core.workspace = true
 majestix-vk.workspace = true
 miraculix.workspace = true
+numerobis.workspace = true
 raw-window-handle.workspace = true
 winit.workspace = true
+
+[dev-dependencies]
+melon-base = { path = "../melon-base", default-features = false, features = ["vulkan", "test-support"] }
 
 [lints.rust]
 unreachable_pub = "warn"

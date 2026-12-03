@@ -71,7 +71,6 @@ fn main() {
     let out_dir = std::env::var("OUT_DIR").unwrap();
     println!("cargo:rerun-if-changed={SHARED_SHADERS}/glint.glsl");
     screen_shaders(&out_dir);
-    hdr_output_shaders(&out_dir);
     world_shaders(&out_dir);
     terrain_shaders(&out_dir);
 }
@@ -86,36 +85,6 @@ fn screen_shaders(out_dir: &str) {
     compile_shader("../../shaders/blur.frag", out_dir, "fragment");
     // A shader pack's last image, and the frame kept while one loads.
     compile_shader("../../shaders/pack_compose.frag", out_dir, "fragment");
-}
-
-/// The HDR output pass, one variant per swapchain encoding, its stages in
-/// `hdr/`. The vertex half is the blur's full-screen triangle.
-fn hdr_output_shaders(out_dir: &str) {
-    for stage in [
-        "params", "decode", "pq", "expand", "tone", "compose", "gamut", "encode", "pattern",
-    ] {
-        println!("cargo:rerun-if-changed=../../shaders/hdr/{stage}.glsl");
-    }
-    for (name, define) in [
-        ("output_pq.frag", "ENCODE_PQ"),
-        ("output_hlg.frag", "ENCODE_HLG"),
-        ("output_scrgb.frag", "ENCODE_SCRGB"),
-        ("output_srgb.frag", "ENCODE_SRGB"),
-        ("output_linear.frag", "ENCODE_LINEAR"),
-        ("output_gamma22.frag", "ENCODE_GAMMA22"),
-    ] {
-        compile_variant(
-            "../../shaders/output.frag",
-            out_dir,
-            "fragment",
-            name,
-            &[define],
-        );
-    }
-    // Full HDR's frame statistics for the HDR10+ curve.
-    compile_shader("../../shaders/hdr_stats.comp", out_dir, "compute");
-    // A screenshot's UI layer laid over the scene image.
-    compile_shader("../../shaders/output_merge.frag", out_dir, "fragment");
 }
 
 /// The world's vertex shaders but the terrain's, and `world.frag`'s variants.

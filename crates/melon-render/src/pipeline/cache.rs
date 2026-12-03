@@ -27,11 +27,6 @@ impl PipelineCache {
         Some(Self { cache, path })
     }
 
-    /// For pipelines majestix-vk builds.
-    pub(crate) fn handle(&self) -> majestix_vk::PipelineCache {
-        self.cache
-    }
-
     /// Writes the cache to disk and retires it.
     pub(crate) fn close(self, layer: &majestix_vk::Device) {
         let Self { cache, path } = self;

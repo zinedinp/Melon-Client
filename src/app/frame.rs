@@ -63,6 +63,7 @@ impl RunningState {
         }
         self.poll_server_packs();
         self.poll_dialogs();
+        self.poll_pads(event_loop);
         self.report_screenshots();
         self.pause_if_inactive();
 

@@ -10,6 +10,8 @@
 //! is recorded by one thread at a time.
 
 pub mod api;
+#[cfg(feature = "test-support")]
+pub mod check;
 pub mod device;
 pub mod device_info;
 pub mod device_pick;

@@ -152,5 +152,12 @@
   "melon.options.hdr.shot.exr": "EXR",
   "melon.options.hdr.shot.hdrPng.tooltip": "HDR10 as the display got it: 16-bit, BT.2020, PQ. Browsers and HDR viewers show it in HDR. Named .png, or .hdr.png beside an SDR PNG.",
   "melon.options.hdr.shot.sdrPng.tooltip": "The SDR image as vanilla writes it, 8-bit sRGB, highlights clipped at white. Written anyway when nothing else is on.",
-  "melon.options.hdr.shot.exr.tooltip": "Linear half floats, 1.0 at the paper white: for editing (exposure, grading) in programs that read OpenEXR."
+  "melon.options.hdr.shot.exr.tooltip": "Linear half floats, 1.0 at the paper white: for editing (exposure, grading) in programs that read OpenEXR.",
+  "melon.controller.join.title": "New controller: %s",
+  "melon.controller.join.question": "Who plays with it?",
+  "melon.controller.join.use": "Use for Me",
+  "melon.controller.join.useAlways": "Always Use for Me",
+  "melon.controller.join.addPlayer": "Add Another Player",
+  "melon.controller.join.addPlayerLater": "More players come with split screen.",
+  "melon.controller.join.ignore": "Ignore"
 }

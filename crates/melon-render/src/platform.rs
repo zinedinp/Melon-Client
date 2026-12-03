@@ -14,6 +14,8 @@ pub trait Platform: Sized + 'static {
     type B: Backend;
     /// What [`bring_up`](Self::bring_up) hands the renderer.
     type Started;
+    /// The way from the frame to the window: Vulkan's HDR output.
+    type Output: crate::output::Output<Self::B>;
 
     /// The device and presenter for `window`, with the API's validation
     /// or debug output if asked for.
@@ -29,6 +31,18 @@ pub trait Platform: Sized + 'static {
         window: &winit::window::Window,
         validation: bool,
     ) -> anyhow::Result<Self::Started>;
+
+    /// The output for what `started` brought up on `window`; `hdr_scene`:
+    /// the scene is drawn in 16-bit float (full HDR).
+    ///
+    /// # Errors
+    ///
+    /// When the output's pass can't be made.
+    fn output(
+        started: &mut Self::Started,
+        window: &winit::window::Window,
+        hdr_scene: bool,
+    ) -> anyhow::Result<Self::Output>;
 }
 
 /// A platform on Vulkan: the bound of the renderer's parts that aren't

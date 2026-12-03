@@ -44,19 +44,21 @@ impl<P: OnVulkan> Renderer<P> {
         hdr_scene: bool,
     ) -> anyhow::Result<Self> {
         // SAFETY: the window outlives the renderer, which makes every handle itself.
+        let mut started = unsafe { P::bring_up(window, enable_validation) }?;
+        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&started.device);
+        let depth_format = named(find_depth_format(&started.device)?)?;
+        let surface_format = named(choose_surface_format(&started.presenter)?.format)?;
+        let (hdr_scene, scene_format) = scene_format(&started.device, hdr_scene, surface_format);
+        let output = P::output(&mut started, window, hdr_scene)?;
         let VulkanStarted {
-            color_spaces,
             gpu,
             device: layer,
             queue,
             frames: ring,
             mut presenter,
             mesh_memory,
-        } = unsafe { P::bring_up(window, enable_validation) }?;
-        let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
-        let depth_format = named(find_depth_format(&layer)?)?;
-        let surface_format = named(choose_surface_format(&presenter)?.format)?;
-        let (hdr_scene, scene_format) = scene_format(&layer, hdr_scene, surface_format);
+            ..
+        } = started;
         let formats = Formats {
             color: scene_format,
             depth: Some(depth_format),
@@ -70,27 +72,11 @@ impl<P: OnVulkan> Renderer<P> {
             mesh_memory,
             &white,
         )?;
-        let swapchain = window_swapchain(window, &mut presenter, (scene_format, depth_format))?;
-        // HDR10+ to the display goes through a DXGI swapchain on the window.
-        #[cfg(all(windows, feature = "hdr"))]
-        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
-            && let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw()
-        {
-            // SAFETY: the surface's own window, which outlives the renderer.
-            unsafe { presenter.set_dxgi_window(win32.hwnd.get(), &queue) };
-        }
-        let hdr = crate::hdr::Hdr {
-            surface_info: crate::hdr::output::SurfaceInfo {
-                color_spaces,
-                hdr_scene,
-                ..Default::default()
-            },
-            output: crate::hdr::output::OutputPass::new(&layer)?,
-            #[cfg(feature = "hdr")]
-            stats: hdr_scene
-                .then(|| crate::hdr::stats::HdrStats::new(&layer, &ring))
-                .transpose()?,
-        };
+        let swapchain = window_swapchain(
+            window,
+            (&mut presenter, &output),
+            (scene_format, depth_format),
+        )?;
         let features = &gpu.features;
         let mut renderer = Self {
             platform: std::marker::PhantomData,
@@ -126,28 +112,18 @@ impl<P: OnVulkan> Renderer<P> {
             freeze: None,
             memory: parts.memory,
             cull: parts.cull,
-            hdr,
+            output,
         };
         renderer.finish_setup(&white)?;
         Ok(renderer)
     }
 
-    /// What is known once the renderer stands: the surface's offers, the
-    /// white texture; the terrain's path logged.
+    /// What is known once the renderer stands: the white texture; the
+    /// terrain's path logged.
     fn finish_setup(&mut self, white: &RgbaImage) -> anyhow::Result<()> {
         self.swapchain
             .flags
             .set(SwapchainFlag::DepthSampled, self.cull.occlusion.is_some());
-        self.hdr.surface_info.hdr_metadata = self
-            .presenter
-            .as_ref()
-            .is_some_and(majestix_vk::Presenter::hdr_metadata_supported);
-        self.hdr.surface_info.offered = self.surface_formats();
-        self.hdr.surface_info.local_dimming = self
-            .presenter
-            .as_ref()
-            .and_then(majestix_vk::Presenter::local_dimming_supported);
-
         self.memory.textures.white = self.load_texture(white)?;
         melon_base::info!(
             "renderer: terrain draws {}{}{}",
@@ -256,10 +232,11 @@ impl Parts {
     }
 }
 
-/// The swapchain state for `window`'s size, `presenter` set up for it.
-fn window_swapchain(
+/// The swapchain state for `window`'s size, `presenter` set up for it
+/// through `output`.
+fn window_swapchain<O: crate::output::Output<majestix_vk::Vulkan>>(
     window: &winit::window::Window,
-    presenter: &mut majestix_vk::Presenter,
+    (presenter, output): (&mut majestix_vk::Presenter, &O),
     (scene_format, depth_format): (Format, Format),
 ) -> anyhow::Result<crate::Swapchain> {
     let size = window.inner_size();
@@ -269,7 +246,7 @@ fn window_swapchain(
     let can_copy = vk::ImageUsageFlags::from_raw(presenter.capabilities()?.supported_usage_flags)
         .contains(vk::ImageUsageFlags::TRANSFER_SRC);
     let swapchain = resources::swapchain(window_extent, scene_format, depth_format, can_copy);
-    presenter.set_config(swapchain.present_config());
+    output.configure(presenter, swapchain.pacing());
     Ok(swapchain)
 }
 

@@ -51,6 +51,8 @@ majestix-gl = "^0.3.0"
 glutin = "0.32.3"
 miraculix = "^0.7.2"
 num-bigint = "0.5.1"
+# Controllers (SDL3, built in), keyboards, mice and touch by device, and who plays with which.
+automatix = { version = "^0.1.0", features = ["controller", "keyboard", "touch", "winit"] }
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
 numerobis = { version = "^0.9.0", default-features = false, features = ["vulkan"] }
 open = "5.4.5"
@@ -102,11 +104,12 @@ melon-net = { path = "crates/melon-net" }
 melon-protocol = { path = "crates/melon-protocol" }
 melon-render = { path = "crates/melon-render", default-features = false }
 # The renderer on Vulkan, until the app picks an API (`ActiveRenderer`).
-melon-render-vulkan = { path = "crates/melon-render-vulkan" }
+melon-render-vulkan = { path = "crates/melon-render-vulkan", default-features = false }
 melon-settings = { path = "crates/melon-settings" }
 melon-shaderpack = { path = "crates/melon-shaderpack" }
 melon-world = { path = "crates/melon-world" }
 anyhow.workspace = true
+automatix.workspace = true
 chrono.workspace = true
 crossbeam-channel.workspace = true
 glam.workspace = true
@@ -141,7 +144,7 @@ default = ["hdr"]
 # HDR output: wide colour spaces, HDR metadata, the display's own values,
 # full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
 # Without it Melon draws SDR only.
-hdr = ["melon-base/hdr", "melon-render/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
+hdr = ["melon-base/hdr", "melon-render/hdr", "melon-render-vulkan/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
 
 [profile.dev]
 opt-level = 1
@@ -196,3 +199,4 @@ majestix-core = { path = "../../majestix/crates/majestix-core" }
 majestix-gl = { path = "../../majestix/crates/majestix-gl" }
 majestix-vk = { path = "../../majestix/crates/majestix-vk" }
 numerobis = { path = "../../numerobis" }
+automatix = { path = "../../automatix" }

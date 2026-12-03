@@ -1,9 +1,10 @@
 //! One frame on the GPU.
 
+use crate::frame::capture::ReadbackOf;
 use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
+use crate::output::Output as _;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
-use ash::vk;
 use majestix_core::backend::{
     Acquired as _, Barrier, Frame as FrameOf, Presenter as PresenterOf, Recording as RecordingOf,
 };
@@ -159,8 +160,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if let Some((_, readback)) = self.capture.pending.take_if(|(slot, _)| *slot == current) {
             self.finish_capture(&gpu_frame, readback);
         }
-        #[cfg(feature = "hdr")]
-        self.read_hdr10_plus(&gpu_frame, presenter);
+        self.output.begin_frame(&gpu_frame, presenter);
 
         // Every allocation the frame needs, before an image is acquired: an
         // image acquired and then dropped costs the presenter a device wait.
@@ -194,29 +194,17 @@ impl<P: crate::OnVulkan> Renderer<P> {
             calls,
             &mut waits,
         );
-        let readback = self.record_output(&mut rec, &gpu_frame, (index, acquired.image), main);
-        if self.hdr.output.targets.is_none() {
-            // The HDR output leaves the swapchain's image to be shown itself.
+        let readback = self.record_output(&mut rec, &gpu_frame, index, main);
+        if self.swapchain.ui_layer.is_none() {
+            // An output pass leaves the swapchain's image to be shown itself.
             let shown = Barrier::texture(main, Access::COLOR_WRITE, Access::PRESENT);
             RecordingOf::barrier(&mut rec, &[shown]);
         }
         self.gpu_timer.end(&mut rec, self.frames.current);
-        let recorded = match rec.finish() {
-            Ok(recorded) => recorded,
-            Err(e) => {
-                #[cfg(feature = "hdr")]
-                self.drop_capture(readback);
-                return Err(e.into());
-            }
-        };
-
+        // A capture cut short retires its HDR shot as it drops.
+        let recorded = rec.finish()?;
         let submitting = Instant::now();
-        let submitted = PresenterOf::submit(presenter, gpu_frame, recorded, &acquired);
-        if let Err(e) = submitted {
-            #[cfg(feature = "hdr")]
-            self.drop_capture(readback);
-            return Err(e.into());
-        }
+        PresenterOf::submit(presenter, gpu_frame, recorded, &acquired)?;
         waits.submit = submitting.elapsed();
         waits.record =
             (submitting - recording).saturating_sub(waits.record_scene + waits.record_ui);
@@ -251,36 +239,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
                     indirect.gather(world, arenas);
                 }
                 None => indirect.clear(),
-            }
-        }
-    }
-
-    /// Whether the tone curve is HDR10+'s, counted from each frame.
-    #[cfg(feature = "hdr")]
-    fn dynamic_tone(&self) -> bool {
-        use crate::hdr::output::ToneCurve;
-        matches!(
-            self.hdr.output.settings.tone,
-            Some(ToneCurve::Hdr10Plus | ToneCurve::Hdr10PlusDisplay { .. })
-        )
-    }
-
-    /// The HDR10+ curve from what this slot's last frame counted.
-    #[cfg(feature = "hdr")]
-    fn read_hdr10_plus(&mut self, gpu_frame: &majestix_vk::Frame<'_>, presenter: &mut Presenter) {
-        use crate::hdr::output::ToneCurve;
-        if self.dynamic_tone()
-            && let Some(stats) = &mut self.hdr.stats
-        {
-            let target = self.hdr.output.settings.peak;
-            if let Some(mut curve) = stats.read(gpu_frame, target) {
-                // HDR10+'s first application version, as its displays take it.
-                curve.application_version = 1;
-                let to_display = matches!(
-                    self.hdr.output.settings.tone,
-                    Some(ToneCurve::Hdr10PlusDisplay { .. })
-                ) && presenter.set_hdr10_plus(&curve.to_t35());
-                self.hdr.output.dynamic = (!to_display).then_some(curve);
             }
         }
     }
@@ -324,7 +282,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .blur
             .filter(|blur| blur.radius > 0.0)
             .filter(|_| self.prepare_blur());
-        let layered = self.hdr.output.targets.is_some();
+        let layered = self.swapchain.ui_layer.is_some();
         let (early, late) = split_ui(calls, blur.map(|blur| blur.ui_split), layered);
 
         let target = WorldTarget {
@@ -361,48 +319,31 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
     }
 
-    /// The HDR output pass into swapchain image `image`, and a screenshot's
+    /// The output pass into swapchain image `index`, and a screenshot's
     /// copy when one is wanted.
     fn record_output(
         &mut self,
         rec: &mut majestix_vk::Recording<'_>,
         gpu_frame: &majestix_vk::Frame<'_>,
-        image: (usize, majestix_vk::Image),
+        index: usize,
         main: majestix_vk::Texture,
-    ) -> Option<crate::frame::capture::Readback> {
-        let layered = self.hdr.output.targets.is_some();
+    ) -> Option<ReadbackOf<P>> {
         let capture = self.capturing();
-        let readback = if capture && !layered {
-            self.record_capture(rec, FrameOf::slot(gpu_frame), main)
+        let slot = FrameOf::slot(gpu_frame);
+        if self.swapchain.ui_layer.is_none() {
+            return if capture {
+                self.record_capture(rec, slot, main)
+            } else {
+                None
+            };
+        }
+        self.gpu_timer.pass(rec, "output");
+        self.output.record(rec, gpu_frame, index);
+        self.gpu_timer.mark(rec, "output");
+        if capture {
+            self.record_output_capture(rec, slot, main)
         } else {
             None
-        };
-        if layered {
-            self.gpu_timer.pass(rec, "output");
-            self.hdr.output.record(
-                rec,
-                image,
-                self.swapchain.raw_extent(),
-                vk::ImageLayout::PRESENT_SRC_KHR,
-            );
-            self.gpu_timer.mark(rec, "output");
-        }
-        #[cfg(feature = "hdr")]
-        if self.dynamic_tone()
-            && let (Some(stats), Some(targets)) = (&self.hdr.stats, &self.hdr.output.targets)
-        {
-            stats.record(
-                rec,
-                gpu_frame,
-                targets.scene,
-                self.swapchain.raw_extent(),
-                self.hdr.output.settings.paper_white.nearest_as::<f32>(),
-            );
-        }
-        if layered && capture {
-            self.record_output_capture(rec, FrameOf::slot(gpu_frame), main)
-        } else {
-            readback
         }
     }
 
@@ -418,7 +359,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             Globals::for_world(world, self.aspect_ratio())
         });
         if features.on(crate::frame::world::WorldFeature::LightGains)
-            && self.hdr.surface_info.hdr_scene
+            && self.output.surface_info().hdr_scene
             && let Some(world) = world
         {
             globals.with_gains(&self.light_gains, &world.lightmap);
@@ -519,38 +460,27 @@ impl<P: crate::OnVulkan> Renderer<P> {
         occluding
     }
 
-    /// A screenshot of the HDR output: the frame as the display gets it (HDR
-    /// outputs), coded while the scene image and UI layer are still sampled;
-    /// then the SDR image, the UI layer laid over the scene image.
+    /// A screenshot through the output pass: the frame as the display gets
+    /// it (HDR outputs), coded while the layers are still sampled; then the
+    /// SDR image, the UI layer laid over the scene layer.
     fn record_output_capture(
         &mut self,
         rec: &mut majestix_vk::Recording<'_>,
         slot: majestix_core::backend::Slot,
         main: majestix_vk::Texture,
-    ) -> Option<crate::frame::capture::Readback> {
-        #[cfg(feature = "hdr")]
-        let hdr_shot = self
-            .hdr
-            .output
-            .record_hdr_shot(rec, self.swapchain.raw_extent())
-            .unwrap_or_else(|e| {
-                melon_base::warn!("renderer: no HDR screenshot: {e:#}");
-                None
-            });
-        if !self.hdr.output.record_sdr(rec, self.swapchain.raw_extent()) {
-            self.hdr.output.record_merge(rec, self.swapchain.raw_extent());
-        }
+    ) -> Option<ReadbackOf<P>> {
+        // A shot not copied retires as it drops.
+        let hdr_shot = self.output.record_shots(rec);
         let readback = self.record_capture(rec, slot, main);
         #[cfg(feature = "hdr")]
         let readback = match (readback, hdr_shot) {
-            (Some(readback), Some(hdr)) => Some(self.record_hdr_capture(rec, slot, readback, hdr)),
-            (readback, hdr) => {
-                if let Some(hdr) = hdr {
-                    self.hdr.output.retire_shot(hdr);
-                }
-                readback
+            (Some(readback), Some(taken)) => {
+                Some(self.record_hdr_capture(rec, slot, readback, taken))
             }
+            (readback, _) => readback,
         };
+        #[cfg(not(feature = "hdr"))]
+        drop(hdr_shot);
         readback
     }
 }

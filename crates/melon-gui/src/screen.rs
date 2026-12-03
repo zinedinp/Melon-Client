@@ -60,6 +60,9 @@ pub enum ScreenAction {
     ReloadShaderPack(String),
     /// The shader pack screen's Clear Cache.
     ClearShaderCache,
+    /// A controller's question answered: the device to the player, kept
+    /// for the next time too if `remember`.
+    ClaimDevice { device: u64, remember: bool },
     /// World Options' Apply Changes, then back.
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
 }
@@ -261,6 +264,10 @@ pub trait Screen {
     /// `KeyBindsScreen.selectedKey != null`: Escape unbinds instead of closing.
     fn capturing_bind(&self) -> bool {
         false
+    }
+    /// The input device this screen asks about: its buttons steer it.
+    fn asks_about_device(&self) -> Option<u64> {
+        None
     }
     /// What a server's dialog showing up makes of this screen: a dialog or
     /// the wait for one is replaced, the warning keeps it behind.

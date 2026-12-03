@@ -35,6 +35,7 @@ winit.workspace = true
 
 [dev-dependencies]
 melon-assets = { path = "../melon-assets", features = ["test-support"] }
+melon-base = { path = "../melon-base", default-features = false, features = ["vulkan", "test-support"] }
 melon-core = { path = "../melon-core", features = ["test-support"] }
 melon-world = { path = "../melon-world", features = ["test-support"] }
 pumpkin-data.workspace = true
