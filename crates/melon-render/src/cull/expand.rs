@@ -11,19 +11,20 @@
 //! bounds the CPU gathers from [`crate::ChunkDraw`]s, without building
 //! ~10k of those every frame. `MELON_NO_EXPAND=1` gathers on the CPU again.
 
-use ash::vk;
-use majestix_vk::{
-    Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Frame,
-    MemoryBarrier, MemoryUse, Pipeline, PipelineLayout, Recording, Scope, Shader, Spirv, Staging,
-    Write,
+use majestix_core::backend::{
+    Backend, Barrier, Buffer as _, Commands, Compute, Device as _, Frame as _, Frames as _,
+    Recording as _, Resource, Shader, Staging as _,
 };
+use majestix_core::desc::{Access, BindingKind, BufferCopy, BufferDesc, BufferUsage, LayoutEntry};
+use majestix_vk::{Spirv, Vulkan};
 use melon_world::terrain::FACINGS;
 
 use crate::memory::mesh_arena::QUADS_PER_DRAW;
 use crate::{QuadMeshId, Renderer, SectionRecord};
 use miraculix::cast::Cast;
 
-const EXPAND_SPV: Spirv = melon_base::built_shader!("expand.comp");
+/// `expand.comp` for Vulkan.
+pub(crate) const EXPAND_SPV: Spirv = melon_base::built_shader!("expand.comp");
 
 /// Words of one record: the origin and bottom, then per layer its first
 /// quad and its groups' ends.
@@ -34,6 +35,18 @@ const GROUP: u32 = 64;
 const PUSH_SIZE: u32 = 32;
 /// Records the buffer has room for at first (2.5 MiB).
 const MIN_SLOTS: usize = 1 << 15;
+
+/// `expand.comp`'s set: the records and the entries it reads, the
+/// commands, offsets and bounds it writes.
+const LAYOUT: [LayoutEntry; 5] = [storage(0), storage(1), storage(2), storage(3), storage(4)];
+
+/// A storage buffer at `binding`.
+const fn storage(binding: u32) -> LayoutEntry {
+    LayoutEntry {
+        binding,
+        kind: BindingKind::Storage,
+    }
+}
 
 /// Whether the draws are expanded on the GPU: unless `MELON_NO_EXPAND=1`.
 pub(crate) fn wanted() -> bool {
@@ -74,16 +87,14 @@ pub fn layer_draws(ends: &[u32; FACINGS], shown: u32) -> (u32, u32) {
 }
 
 /// The GPU's records and the pipeline that expands them.
-pub(crate) struct Expand {
-    device: majestix_vk::Device,
-    set_layout: DescriptorSetLayout,
-    pipeline_layout: PipelineLayout,
-    pipeline: Pipeline,
-    frames: Vec<FrameExpand>,
+pub(crate) struct Expand<B: Backend = Vulkan> {
+    device: B::Device,
+    pipeline: B::Pipeline,
+    frames: Vec<FrameExpand<B>>,
     /// The records on the GPU and how many they hold.
-    records: Option<(Buffer, usize)>,
+    records: Option<(B::Buffer, usize)>,
     /// The bytes copied up to the records.
-    staging: Staging,
+    staging: B::Staging,
     /// Every record as the CPU last set it, by slot.
     mirror: Vec<[u32; RECORD_WORDS]>,
     /// Slots set since the last frame took them.
@@ -94,64 +105,58 @@ pub(crate) struct Expand {
 
 /// One frame slot's set (and the buffers it names) and the records it
 /// copies up.
-#[derive(Default)]
-struct FrameExpand {
-    set: Option<(DescriptorSet, [Buffer; 5])>,
-    copies: Vec<vk::BufferCopy>,
+struct FrameExpand<B: Backend> {
+    set: Option<(B::BindSet, [B::Buffer; 5])>,
+    copies: Vec<BufferCopy>,
     /// Where this frame's staged records are.
-    from: Option<Buffer>,
+    from: Option<B::Buffer>,
+}
+
+impl<B: Backend> Default for FrameExpand<B> {
+    fn default() -> Self {
+        Self {
+            set: None,
+            copies: Vec::new(),
+            from: None,
+        }
+    }
 }
 
 /// The per-frame buffers `expand.comp` reads and writes (`indirect.rs`'s).
 #[derive(Clone, Copy)]
-pub(crate) struct ExpandBuffers {
-    pub entries: Option<Buffer>,
-    pub commands: Option<Buffer>,
-    pub offsets: Option<Buffer>,
-    pub bounds: Option<Buffer>,
+pub(crate) struct ExpandBuffers<B: Backend = Vulkan> {
+    pub entries: Option<B::Buffer>,
+    pub commands: Option<B::Buffer>,
+    pub offsets: Option<B::Buffer>,
+    pub bounds: Option<B::Buffer>,
 }
 
-impl Expand {
-    /// The pipeline and its layouts; the records come with the first set.
+impl<B: Backend> Expand<B> {
+    /// The pipeline from `shader` (`expand.comp`); the records come with
+    /// the first set.
     ///
     /// # Errors
     ///
     /// Out of memory.
     pub(crate) fn new(
-        device: &majestix_vk::Device,
-        frames: &majestix_vk::Frames,
+        device: &B::Device,
+        frames: &B::Frames,
+        shader: &B::ShaderCode,
     ) -> anyhow::Result<Self> {
-        let bindings: Vec<Binding> = (0..5)
-            .map(|binding| Binding {
-                binding,
-                ty: vk::DescriptorType::STORAGE_BUFFER,
-                count: 1,
-                stages: vk::ShaderStageFlags::COMPUTE,
-            })
-            .collect();
-        let set_layout = device.create_descriptor_set_layout(&bindings)?;
-        let pipeline_layout = device.create_pipeline_layout(
-            &[set_layout],
-            &[vk::PushConstantRange {
-                stage_flags: vk::ShaderStageFlags::COMPUTE,
-                offset: 0,
-                size: PUSH_SIZE,
-            }],
-        )?;
-        let module = device.create_shader(&EXPAND_SPV)?;
-        let pipeline = device.create_compute_pipeline(pipeline_layout, Shader::main(module), None);
-        device.retire(module);
+        let pipeline = device.create_compute_pipeline(&Compute {
+            shader: Shader::new(shader),
+            sets: &[&LAYOUT],
+            push: PUSH_SIZE,
+        })?;
         Ok(Self {
             device: device.clone(),
-            set_layout,
-            pipeline_layout,
-            pipeline: pipeline?,
+            pipeline,
             frames: (0..frames.count())
                 .map(|_| FrameExpand::default())
                 .collect(),
             records: None,
             // Records set while a world loads; a few frames of them kept.
-            staging: Staging::new(device, frames, 1 << 20, 64 * 1024),
+            staging: device.create_staging(frames, 1 << 20, 64 * 1024),
             mirror: Vec::new(),
             dirty: Vec::new(),
             all_dirty: false,
@@ -177,8 +182,8 @@ impl Expand {
     /// Out of memory.
     pub(crate) fn prepare(
         &mut self,
-        frame: &Frame<'_>,
-        buffers: ExpandBuffers,
+        frame: &B::Frame<'_>,
+        buffers: ExpandBuffers<B>,
     ) -> anyhow::Result<()> {
         let needed = self.mirror.len().max(1);
         if self.records.is_none_or(|(_, slots)| slots < needed) {
@@ -187,11 +192,10 @@ impl Expand {
             let slots = needed.next_power_of_two().max(MIN_SLOTS);
             let buffer = self.device.create_buffer(&BufferDesc::new(
                 (slots * RECORD_WORDS * 4) as u64,
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-                MemoryUse::Device,
+                BufferUsage::STORAGE | BufferUsage::COPY_DST,
             ))?;
             if let Some((old, _)) = self.records.replace((buffer, slots)) {
-                self.device.retire(old);
+                self.device.retire_buffer(old);
             }
             self.all_dirty = true;
         }
@@ -208,21 +212,22 @@ impl Expand {
             return Ok(());
         };
         let named = [records, entries, commands, offsets, bounds];
-        let slot = &mut self.frames[frame.slot().index() as usize];
+        let slot = &mut self.frames[frame.slot().index as usize];
         let live = slot
             .set
             .as_ref()
-            .is_some_and(|(set, was)| *was == named && self.device.is_live(set));
+            .is_some_and(|(set, was)| *was == named && self.device.is_live_set(set));
         if !live {
-            let writes: Vec<Write> = (0..)
+            let resources: Vec<(u32, Resource<B>)> = (0..)
                 .zip(named)
-                .map(|(binding, buffer)| Write::new(binding, Descriptor::buffer(buffer)))
+                .map(|(binding, buffer)| {
+                    let size = buffer.size();
+                    (binding, Resource::Storage { buffer, offset: 0, size })
+                })
                 .collect();
-            let set = self
-                .device
-                .create_descriptor_set(self.set_layout, &writes)?;
+            let set = self.device.create_bind_set(&LAYOUT, &resources)?;
             if let Some((old, _)) = slot.set.replace((set, named)) {
-                self.device.retire(old);
+                self.device.retire_bind_set(old);
             }
         }
         Ok(())
@@ -230,8 +235,8 @@ impl Expand {
 
     /// Copies the dirty records into `frame`'s staging buffer and lists the
     /// copies, runs of slots in a row as one.
-    fn stage(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
-        let slot = &mut self.frames[frame.slot().index() as usize];
+    fn stage(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()> {
+        let slot = &mut self.frames[frame.slot().index as usize];
         slot.copies.clear();
         slot.from = None;
         if self.all_dirty {
@@ -260,7 +265,7 @@ impl Expand {
                 {
                     copy.size += record as u64;
                 }
-                _ => slot.copies.push(vk::BufferCopy {
+                _ => slot.copies.push(BufferCopy {
                     src_offset: src,
                     dst_offset: dst,
                     size: record as u64,
@@ -276,39 +281,23 @@ impl Expand {
     /// culling's boxes. Outside a render pass, before the draws.
     pub(crate) fn record(
         &self,
-        frame: &Frame<'_>,
-        rec: &mut Recording<'_>,
+        frame: &B::Frame<'_>,
+        rec: &mut B::Recording<'_>,
         (entries, eye, bounds): (u32, glam::IVec3, bool),
     ) {
         let Some((records, _)) = self.records else {
             return;
         };
-        let compute = |access| Scope::new(vk::PipelineStageFlags2::COMPUTE_SHADER, access);
-        let copy = |access| Scope::new(vk::PipelineStageFlags2::COPY, access);
-        let barrier = |rec: &mut Recording<'_>, src, dst| {
-            rec.barrier(&Barriers {
-                memory: &[MemoryBarrier { src, dst }],
-                ..Barriers::default()
-            });
-        };
-        let slot = &self.frames[frame.slot().index() as usize];
+        let slot = &self.frames[frame.slot().index as usize];
         if let Some(from) = slot.from
             && !slot.copies.is_empty()
         {
             // Earlier frames' expansions read the records first.
-            barrier(
-                rec,
-                compute(vk::AccessFlags2::NONE),
-                copy(vk::AccessFlags2::TRANSFER_WRITE),
-            );
+            rec.barrier(&[Barrier::buffer(records, Access::STORAGE_READ, Access::COPY_WRITE)]);
             rec.copy_buffer(from, records, &slot.copies);
-            barrier(
-                rec,
-                copy(vk::AccessFlags2::TRANSFER_WRITE),
-                compute(vk::AccessFlags2::SHADER_READ),
-            );
+            rec.barrier(&[Barrier::buffer(records, Access::COPY_WRITE, Access::STORAGE_READ)]);
         }
-        let Some((set, _)) = slot.set else {
+        let Some((set, _)) = &slot.set else {
             return;
         };
         if entries == 0 {
@@ -319,30 +308,15 @@ impl Expand {
         push[4] = entries;
         push[5] = u32::from(bounds);
         rec.bind_compute_pipeline(self.pipeline);
-        rec.bind_descriptor_sets(
-            vk::PipelineBindPoint::COMPUTE,
-            self.pipeline_layout,
-            0,
-            &[set],
-            &[],
-        );
-        rec.push_constants(
-            self.pipeline_layout,
-            vk::ShaderStageFlags::COMPUTE,
-            0,
-            &push,
-        );
+        rec.bind_set(0, set, &[]);
+        rec.push(0, &push);
         rec.dispatch(entries.div_ceil(GROUP), 1, 1);
-        barrier(
-            rec,
-            compute(vk::AccessFlags2::SHADER_WRITE),
-            Scope::new(
-                vk::PipelineStageFlags2::DRAW_INDIRECT
-                    | vk::PipelineStageFlags2::VERTEX_SHADER
-                    | vk::PipelineStageFlags2::COMPUTE_SHADER,
-                vk::AccessFlags2::INDIRECT_COMMAND_READ | vk::AccessFlags2::SHADER_READ,
-            ),
-        );
+        // The draws read the commands, the vertex shaders the offsets, the
+        // occlusion culling the bounds.
+        rec.barrier(&[Barrier::memory(
+            Access::STORAGE_WRITE,
+            Access::INDIRECT_READ | Access::STORAGE_READ,
+        )]);
     }
 }
 

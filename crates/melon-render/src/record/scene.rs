@@ -10,17 +10,16 @@ use crate::{
     LineStyle, MeshId, RenderLayer, Renderer, SceneFrame, Sky, SkyKind, WeatherDraw, WorldDraw,
     memory::globals, memory::mesh_arena, pipeline,
 };
-use ash::vk;
 use glam::{Mat4, Vec3};
-use majestix_vk::{Buffer, DescriptorSet, InPass, PipelineLayout};
+use majestix_core::backend::{Commands, InPass as InPassOf};
+use majestix_core::desc::{IndexType, Viewport};
+use majestix_vk::{Buffer, DescriptorSet, InPass};
 use melon_base::gfx::TextureId;
 use melon_shaderpack::ir::Switch;
 use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::projection::world_projection;
 use miraculix::cast::Cast;
-
-const GRAPHICS: vk::PipelineBindPoint = vk::PipelineBindPoint::GRAPHICS;
 
 /// Which layers of the scene a pass draws.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,7 +116,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             // A pack's hand keeps the depth: its own is scaled toward the
             // middle (`MC_HAND_DEPTH`).
             if layer.clears_depth() && !self.pack_drawing() {
-                self.clear_depth(pass.in_pass());
+                pass.in_pass().clear_depth(crate::frame::DEPTH_CLEAR);
             }
             match layer {
                 RenderLayer::Sky => {
@@ -454,29 +453,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
     }
 
-    /// Resets the depth buffer inside the render pass, for a layer drawn on top.
-    pub(crate) fn clear_depth(&self, ip: &mut InPass<'_, '_>) {
-        let clear = vk::ClearAttachment {
-            aspect_mask: vk::ImageAspectFlags::DEPTH,
-            color_attachment: 0,
-            clear_value: vk::ClearValue {
-                depth_stencil: vk::ClearDepthStencilValue {
-                    depth: crate::frame::DEPTH_CLEAR,
-                    stencil: 0,
-                },
-            },
-        };
-        let rect = vk::ClearRect {
-            rect: vk::Rect2D {
-                offset: vk::Offset2D::default(),
-                extent: self.swapchain.raw_extent(),
-            },
-            base_array_layer: 0,
-            layer_count: 1,
-        };
-        ip.clear_attachments(&[clear], &[rect]);
-    }
-
     /// The title screen's panorama, or the sky's discs and bodies: after the
     /// opaque terrain, only where its depth is still clear.
     pub(crate) fn record_sky(&self, ip: &mut InPass<'_, '_>, sky: &Sky, world: Option<&WorldDraw>) {
@@ -494,16 +470,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let push = view_proj.to_cols_array();
             let sky_pass = &self.pipelines.sky;
             ip.bind_pipeline(sky_pass.pipeline);
-            ip.push_constants(
-                sky_pass.layout,
-                pipeline::PUSH_STAGES,
+            ip.push_bytes(
                 0,
                 pipeline::push_constant_bytes(&push, pipeline::sky::PUSH_CONSTANT_SIZE),
             );
             let cube = self.memory.sky_cube.buffer();
             ip.bind_vertex_buffers(0, &[(cube, 0)]);
             self.recording.vertex_buffer.set(Some(cube));
-            ip.bind_descriptor_sets(GRAPHICS, sky_pass.layout, 0, &[texture.set], &[]);
+            ip.bind_set(0, &texture.set, &[]);
             ip.draw(
                 pipeline::sky::CUBE_VERTICES.len().wrapping_as::<u32>(),
                 1,
@@ -520,7 +494,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         // At the cleared depth, so the depth test keeps the sky to where
         // the opaque terrain drawn before it left the depth clear.
         let extent = self.swapchain.extent;
-        let viewport = |depth: (f32, f32)| vk::Viewport {
+        let viewport = |depth: (f32, f32)| Viewport {
             x: 0.0,
             y: 0.0,
             width: extent.width.nearest_as::<f32>(),
@@ -529,7 +503,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             max_depth: depth.1,
         };
         let clear = self.depth_clear();
-        ip.set_viewport(0, &[viewport((clear, clear))]);
+        Commands::set_viewport(ip, &viewport((clear, clear)));
         let switches = self.pack_switches_drawing();
         for body in &sky.celestials {
             let shown = switches.is_none_or(|s| match body.part {
@@ -548,7 +522,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 );
             }
         }
-        ip.set_viewport(0, &[viewport((0.0, 1.0))]);
+        Commands::set_viewport(ip, &viewport((0.0, 1.0)));
     }
 
     /// The [`LineDraw`](crate::LineDraw)s of `style`, through
@@ -562,15 +536,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
         (view_proj, fog): (Mat4, FogInput),
         style: LineStyle,
     ) {
-        let (mode, pass) = match style {
-            LineStyle::Opaque | LineStyle::Hud => (Mode::Lines, &self.pipelines.lines[0]),
-            LineStyle::OpaqueDepthBias => (Mode::LinesDepthBias, &self.pipelines.lines[1]),
-            LineStyle::Translucent | LineStyle::TranslucentAfterTerrain => {
-                (Mode::LinesTranslucent, &self.pipelines.lines[2])
-            }
-            LineStyle::TranslucentNoDepthWrite => {
-                (Mode::LinesNoDepthWrite, &self.pipelines.lines[3])
-            }
+        let mode = match style {
+            LineStyle::Opaque | LineStyle::Hud => Mode::Lines,
+            LineStyle::OpaqueDepthBias => Mode::LinesDepthBias,
+            LineStyle::Translucent | LineStyle::TranslucentAfterTerrain => Mode::LinesTranslucent,
+            LineStyle::TranslucentNoDepthWrite => Mode::LinesNoDepthWrite,
         };
         let mut lines = scene
             .lines
@@ -592,7 +562,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let eye = model.inverse().transform_point3(world.eye_fraction());
             let (buffer, base) = self.memory.line_meshes.location(slot);
             let offset = u64::from(base) * std::mem::size_of::<LineSegment>() as u64;
-            self.push_world(ip, pass.layout, view_proj * model, eye, &light);
+            self.push_world(ip, view_proj * model, eye, &light);
             ip.bind_vertex_buffers(1, &[(buffer, offset)]);
             // One quad of the shared index buffer per segment.
             ip.draw_indexed(6, slot.count, 0, 0, 0);
@@ -644,7 +614,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 }
                 let (buffer, base) = self.memory.particle_meshes.location(slot);
                 let mvp = view_proj * world.relative_to(Mat4::IDENTITY, draw.origin);
-                self.push_world(ip, pass.layout, mvp, Vec3::ZERO, &light);
+                self.push_world(ip, mvp, Vec3::ZERO, &light);
                 let offset = u64::from(base) * std::mem::size_of::<ParticleQuad>() as u64;
                 ip.bind_vertex_buffers(1, &[(buffer, offset)]);
                 ip.draw_indexed(6, slot.count, 0, 0, 0);
@@ -794,7 +764,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let Some(texture) = self.memory.textures.list.get(atlas.0) else {
             return false;
         };
-        self.bind_textured(ip, pass, &[texture.set]);
+        self.bind_textured(ip, pass, &[&texture.set]);
         true
     }
 
@@ -814,7 +784,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ) else {
             return false;
         };
-        self.bind_textured(ip, &self.pipelines.glint, &[item.set, glint.set]);
+        self.bind_textured(ip, &self.pipelines.glint, &[&item.set, &glint.set]);
         true
     }
 
@@ -824,19 +794,18 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &self,
         ip: &mut InPass<'_, '_>,
         pass: &pipeline::Pass,
-        sets: &[DescriptorSet],
+        sets: &[&DescriptorSet],
     ) {
         ip.bind_pipeline(pass.pipeline);
         self.recording.forget_pushes();
-        self.recording.layout.set(Some(pass.layout));
-        ip.bind_descriptor_sets(GRAPHICS, pass.layout, 0, sets, &[]);
+        ip.bind_sets(0, sets);
         let globals = self.memory.globals.set(self.frames.current);
-        ip.bind_descriptor_sets(GRAPHICS, pass.layout, 3, &[globals], &[]);
+        ip.bind_set(3, &globals, &[]);
         // A pack's pipeline: its program's samplers and the pack's uniforms.
-        if let Some(sets) = self.pack.as_ref().and_then(|p| p.sets_for(pass.layout)) {
-            ip.bind_descriptor_sets(GRAPHICS, pass.layout, 5, &sets, &[]);
+        if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pass.layout)) {
+            ip.bind_sets(5, &[&samplers, &uniforms]);
         }
-        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+        InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
     }
 
     /// Binds the terrain quad pipeline for `mode` (solid, cutout or translucent).
@@ -856,7 +825,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return false;
         };
         self.set_stage(mode);
-        self.bind_textured(ip, pass, &[texture.set, *table]);
+        self.bind_textured(ip, pass, &[&texture.set, table]);
         self.recording.quads.set(None);
         true
     }
@@ -941,15 +910,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if range.is_empty() {
             return;
         }
-        let layout = self.bound_layout();
         let (buffer, base) = self.memory.meshes.location(slot);
         self.bind_vertices(ip, buffer);
         if self.pack_drawing() {
             // Models read their quads' corners (set 4) from the base.
             self.recording.base.set(base);
-            self.bind_quads(ip, layout, buffer);
+            self.bind_quads(ip, buffer);
         }
-        self.push_world(ip, layout, mvp, offset, light);
+        self.push_world(ip, mvp, offset, light);
         let mut quad = range.start / 4;
         let end = range.end / 4;
         while quad < end {
@@ -984,7 +952,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.bind_vertices(ip, buffer);
         let offset = u64::from(piece_base) * std::mem::size_of::<WorldVertex>() as u64;
         ip.bind_vertex_buffers(1, &[(piece_buffer, offset)]);
-        self.push_world(ip, self.bound_layout(), mvp, Vec3::ZERO, light);
+        self.push_world(ip, mvp, Vec3::ZERO, light);
         let quads = quads.min(mesh_arena::QUADS_PER_DRAW);
         ip.draw_indexed(quads * 6, instances, 0, base.wrapping_as::<i32>(), 0);
     }
@@ -996,29 +964,21 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
     }
 
-    /// Pushes what changed of a world draw's constants.
-    fn push_world(
-        &self,
-        ip: &mut InPass<'_, '_>,
-        layout: PipelineLayout,
-        mvp: Mat4,
-        offset: Vec3,
-        light: &DrawLight,
-    ) {
-        use pipeline::PUSH_STAGES;
+    /// Pushes what changed of a world draw's constants to the bound pipeline.
+    fn push_world(&self, ip: &mut InPass<'_, '_>, mvp: Mat4, offset: Vec3, light: &DrawLight) {
         use pipeline::world::{OFFSET_AT, OFFSET_SIZE, VIEW_AT};
         let push = pipeline::world::PushBlock(pipeline::world::push_bytes(&mvp, light));
         if self.recording.push.get() != Some(push) {
             self.recording.push.set(Some(push));
             let bytes = pipeline::push_constant_bytes(&push.0, OFFSET_AT);
-            ip.push_constants(layout, PUSH_STAGES, 0, bytes);
+            ip.push_bytes(0, bytes);
         }
         let offset = offset.extend(light.overlay);
         if self.recording.offset.get() != Some(offset) {
             self.recording.offset.set(Some(offset));
             let offset = offset.to_array();
             let bytes = pipeline::push_constant_bytes(&offset, OFFSET_SIZE);
-            ip.push_constants(layout, PUSH_STAGES, OFFSET_AT, bytes);
+            ip.push_bytes(OFFSET_AT, bytes);
         }
         let mut view = light.fog.bytes();
         view[3] = light.glint_scale;
@@ -1034,7 +994,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if self.recording.view.get() != Some(view) {
             self.recording.view.set(Some(view));
             let bytes = pipeline::push_constant_bytes(&view.0, OFFSET_SIZE);
-            ip.push_constants(layout, PUSH_STAGES, VIEW_AT, bytes);
+            ip.push_bytes(VIEW_AT, bytes);
         }
     }
 }

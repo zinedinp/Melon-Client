@@ -20,9 +20,10 @@ use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, RenderLayer, Renderer, TerrainMesh, WorldDraw,
 };
-use ash::vk;
 use glam::{Mat4, Vec3};
-use majestix_vk::{Buffer, InPass, PipelineLayout};
+use majestix_core::backend::{Commands, InPass as InPassOf};
+use majestix_core::desc::IndexType;
+use majestix_vk::{Buffer, InPass};
 
 use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
@@ -170,7 +171,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         if own_indices {
             // What follows draws through the shared quad indices again.
-            ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+            InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
         }
         if !shadow {
             self.gpu_timer.mark(ip, label);
@@ -210,12 +211,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return false;
         }
         self.recording.stage.set(17);
-        let layout = pass.layout;
-        let graphics = vk::PipelineBindPoint::GRAPHICS;
-        ip.bind_descriptor_sets(graphics, layout, 1, &[tables, draws], &[]);
+        ip.bind_sets(1, &[&tables, &draws]);
         self.push_world(
             ip,
-            layout,
             view_proj,
             Vec3::ZERO,
             &light.fogged(FogInput::Chunk),
@@ -231,7 +229,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let Some(&set) = compact.pair(quads, orders) else {
                 continue;
             };
-            ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
+            ip.bind_set(4, &set, &[]);
             let offset = u64::from(run.first) * u64::from(stride);
             ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
@@ -272,12 +270,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return false;
         }
         self.recording.stage.set(17);
-        let layout = pass.layout;
         let stride = crate::cull::indirect::COMMAND_SIZE;
-        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
+        ip.bind_set(2, &set, &[]);
         self.push_world(
             ip,
-            layout,
             view_proj,
             Vec3::ZERO,
             &light.fogged(FogInput::Chunk),
@@ -290,12 +286,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 continue;
             };
             self.bind_vertices(ip, vertices);
-            ip.bind_index_buffer(indices, 0, run.kind);
+            InPassOf::bind_index_buffer(ip, indices, 0, run.kind);
             let offset = u64::from(run.first) * u64::from(stride);
             ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
         // What follows draws through the shared quad indices again.
-        ip.bind_index_buffer(self.memory.meshes.index_buffer(), 0, vk::IndexType::UINT16);
+        InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
         true
     }
 
@@ -346,8 +342,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if !self.bind_terrain_pass(ip, world.atlas, mode) {
             return;
         }
-        let layout = self.bound_layout();
-        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 2, &[set], &[]);
+        ip.bind_set(2, &set, &[]);
         // Culled, each phase draws what the GPU packed for it (see `occlusion.rs`).
         let packed = self
             .recording
@@ -356,7 +351,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .then(|| (indirect.run_start(pass), phase));
         for (i, &run) in indirect.runs(pass).iter().enumerate() {
             let packed = packed.map(|(start, phase)| (start + i.wrapping_as::<u32>(), phase));
-            self.flush_run(ip, (layout, commands), (view_proj, light), run, packed);
+            self.flush_run(ip, commands, (view_proj, light), run, packed);
         }
     }
 
@@ -366,7 +361,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     fn flush_run(
         &self,
         ip: &mut InPass<'_, '_>,
-        (layout, commands): (PipelineLayout, Buffer),
+        commands: Buffer,
         (view_proj, light): (Mat4, &DrawLight),
         Run {
             block,
@@ -381,12 +376,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ) else {
             return;
         };
-        self.bind_quads(ip, layout, buffer);
-        self.push_world(ip, layout, view_proj, Vec3::ZERO, light);
+        self.bind_quads(ip, buffer);
+        self.push_world(ip, view_proj, Vec3::ZERO, light);
         let at = [0.0; 4];
-        ip.push_constants(
-            layout,
-            pipeline::PUSH_STAGES,
+        ip.push_bytes(
             pipeline::world::OFFSET_AT,
             pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
         );
@@ -428,9 +421,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return;
         };
         let (buffer, base) = self.memory.quad_meshes.location(slot);
-        let layout = self.bound_layout();
-        self.bind_quads(ip, layout, buffer);
-        self.push_world(ip, layout, mvp, offset, light);
+        self.bind_quads(ip, buffer);
+        self.push_world(ip, mvp, offset, light);
         for (first, n) in quad_draws(quads, slot.count) {
             ip.draw_indexed(n * 6, 1, 0, corner_offset(base + first), 0);
         }
@@ -444,7 +436,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         (vertices, indices): (MeshId, IndexMeshId),
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
-        bound: &mut Option<(Buffer, vk::IndexType)>,
+        bound: &mut Option<(Buffer, IndexType)>,
     ) -> bool {
         let (Some(mesh), Some(list)) = (
             self.memory.meshes.slot(vertices.0),
@@ -455,33 +447,28 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let (vertex_buffer, base) = self.memory.meshes.location(mesh);
         let (index_buffer, words) = self.memory.index_lists.location(list);
         let (kind, first) = if wide_indices(mesh.count) {
-            (vk::IndexType::UINT32, words)
+            (IndexType::U32, words)
         } else {
-            (vk::IndexType::UINT16, words * 2)
+            (IndexType::U16, words * 2)
         };
         self.bind_vertices(ip, vertex_buffer);
         let wanted = (index_buffer, kind);
         if bound.replace(wanted) != Some(wanted) {
-            ip.bind_index_buffer(index_buffer, 0, kind);
+            InPassOf::bind_index_buffer(ip, index_buffer, 0, kind);
         }
-        self.push_world(ip, self.bound_layout(), mvp, offset, light);
+        self.push_world(ip, mvp, offset, light);
         ip.draw_indexed(mesh.count / 4 * 6, 1, first, base.wrapping_as::<i32>(), 0);
         true
     }
 
     /// Binds mesh buffer `buffer` as the terrain shader's quads (set 4).
-    pub(crate) fn bind_quads(
-        &self,
-        ip: &mut InPass<'_, '_>,
-        layout: PipelineLayout,
-        buffer: Buffer,
-    ) {
+    pub(crate) fn bind_quads(&self, ip: &mut InPass<'_, '_>, buffer: Buffer) {
         if self.recording.quads.replace(Some(buffer)) == Some(buffer) {
             return;
         }
         let Some(&set) = self.memory.quad_sets.get(buffer) else {
             return;
         };
-        ip.bind_descriptor_sets(vk::PipelineBindPoint::GRAPHICS, layout, 4, &[set], &[]);
+        ip.bind_set(4, &set, &[]);
     }
 }

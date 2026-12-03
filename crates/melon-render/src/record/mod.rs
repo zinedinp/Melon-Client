@@ -30,9 +30,6 @@ pub(crate) struct Recording {
     pub occluding: Cell<bool>,
     /// What of vanilla's world this frame draws.
     pub features: Cell<crate::frame::world::WorldFeatures>,
-    /// The layout of the pipeline last bound, which draws push and bind
-    /// with: whichever pipeline drew a category, vanilla's or a pack's.
-    pub layout: Cell<Option<majestix_vk::PipelineLayout>>,
     /// The layer being drawn: a shader pack's pipelines go by it.
     pub layer: Cell<crate::RenderLayer>,
     /// The vertex mesh drawn's first vertex, which a pack's model prelude
@@ -54,7 +51,6 @@ impl Recording {
             view: Cell::new(None),
             occluding: Cell::new(false),
             features: Cell::new(crate::frame::world::vanilla_features()),
-            layout: Cell::new(None),
             layer: Cell::new(crate::RenderLayer::Terrain),
             base: Cell::new(0),
             block_entities: Cell::new(false),
@@ -78,14 +74,6 @@ impl Recording {
 }
 
 impl<P: crate::OnVulkan> Renderer<P> {
-    /// The bound pipeline's layout (the world pipeline's before any).
-    pub(crate) fn bound_layout(&self) -> majestix_vk::PipelineLayout {
-        self.recording
-            .layout
-            .get()
-            .unwrap_or(self.pipelines.world.layout)
-    }
-
     /// The viewport and scissor over the whole swapchain image, which every
     /// pass over the scene draws with.
     pub(crate) fn set_full_view(&self, ip: &mut majestix_vk::InPass<'_, '_>) {

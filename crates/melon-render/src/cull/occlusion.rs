@@ -11,20 +11,43 @@
 //! Off unless `MELON_OCCLUSION=1`: so far its overhead (a render pass split
 //! and every draw issued twice) costs more than it saves in open terrain.
 
-use ash::vk;
-use majestix_vk::{
-    Barriers, Binding, Buffer, BufferDesc, Descriptor, DescriptorSet, DescriptorSetLayout, Image,
-    ImageBarrier, ImageDesc, ImageView, MemoryBarrier, MemoryUse, Pipeline, PipelineLayout,
-    Recording, Sampler, Scope, Shader, Spirv, ViewDesc, Write,
+use majestix_core::backend::{
+    Backend, Barrier, Buffer as _, Commands, Compute, Device as _, Recording as _, Resource, Shader,
 };
+use majestix_core::desc::{
+    Access, BindingKind, BufferDesc, BufferUsage, Extent, Format, LayoutEntry, SamplerDesc,
+    TextureDesc, TextureUsage,
+};
+use majestix_vk::{Spirv, Vulkan};
 
-use crate::vk_util::create_sampler;
 use miraculix::cast::Cast;
 
 const HIZ_SPV: Spirv = melon_base::built_shader!("hiz.comp");
+const HIZ_LEVEL_SPV: Spirv = melon_base::built_shader!("hiz_level.comp");
 const SELECT_SPV: Spirv = melon_base::built_shader!("occlusion_select.comp");
 const CULL_SPV: Spirv = melon_base::built_shader!("occlusion.comp");
 const COMPACT_SPV: Spirv = melon_base::built_shader!("compact.comp");
+
+/// The culling's shaders.
+pub(crate) struct Shaders<'a, B: Backend> {
+    /// `hiz.comp`: level 0 from the depth buffer.
+    pub hiz: &'a B::ShaderCode,
+    /// `hiz.comp` with `FROM_LEVEL`: a level from the one before.
+    pub hiz_level: &'a B::ShaderCode,
+    /// `occlusion.comp` with `SELECT`, and without.
+    pub select: &'a B::ShaderCode,
+    pub cull: &'a B::ShaderCode,
+    pub compact: &'a B::ShaderCode,
+}
+
+/// The shaders for Vulkan.
+pub(crate) const SPIRV: Shaders<'static, Vulkan> = Shaders {
+    hiz: &HIZ_SPV,
+    hiz_level: &HIZ_LEVEL_SPV,
+    select: &SELECT_SPV,
+    cull: &CULL_SPV,
+    compact: &COMPACT_SPV,
+};
 
 /// `occlusion.comp`'s threads per group.
 const DRAWS_PER_GROUP: u32 = 64;
@@ -39,56 +62,76 @@ const HIZ_PUSH_SIZE: u32 = 16;
 /// Bytes of `occlusion.comp`'s: a `mat4`, a `vec2` and two `uint`.
 const CULL_PUSH_SIZE: u32 = 80;
 
+const fn entry(binding: u32, kind: BindingKind) -> LayoutEntry {
+    LayoutEntry { binding, kind }
+}
+
+/// `hiz.comp`'s set: the depth buffer sampled, level 0 written.
+const FROM_DEPTH: [LayoutEntry; 2] = [
+    entry(0, BindingKind::SampledTexture),
+    entry(1, BindingKind::StorageTexture),
+];
+/// With `FROM_LEVEL`: the level before read, the level written.
+const FROM_LEVEL: [LayoutEntry; 2] = [
+    entry(0, BindingKind::StorageTexture),
+    entry(1, BindingKind::StorageTexture),
+];
+/// `occlusion.glsl`'s bindings.
+const CULL: [LayoutEntry; 7] = [
+    entry(0, BindingKind::Storage),
+    entry(1, BindingKind::Storage),
+    entry(2, BindingKind::Storage),
+    entry(3, BindingKind::SampledTexture),
+    entry(4, BindingKind::Storage),
+    entry(5, BindingKind::Storage),
+    entry(6, BindingKind::Storage),
+];
+
 /// Whether `MELON_OCCLUSION=1` turns the culling on.
 pub(crate) fn wanted() -> bool {
     std::env::var_os("MELON_OCCLUSION").is_some_and(|v| v == "1")
 }
 
 /// Each section's visibility from the last frame that tested it, by slot.
-struct Visible {
-    buffer: Buffer,
+struct Visible<B: Backend> {
+    buffer: B::Buffer,
     slots: u32,
     /// Whether it was zeroed since it was made.
     cleared: bool,
 }
 
-/// The depth pyramid, the views it is built through and the sets that
-/// build it, sized with the screen.
-struct Pyramid {
-    image: Image,
-    /// One per level, for `hiz.comp` to read and write.
-    levels: Vec<ImageView>,
-    /// Every level, for `occlusion.comp`.
-    whole: ImageView,
-    /// The depth buffer's depth aspect, which level 0 is built from.
-    depth: ImageView,
-    depth_image: Image,
+/// The depth pyramid and the sets that build it, sized with the screen.
+struct Pyramid<B: Backend> {
+    texture: B::Texture,
+    levels: u32,
     /// One per level: the level before it (the depth for level 0) into it.
-    reduce_sets: Vec<DescriptorSet>,
-    screen: vk::Extent2D,
+    reduce_sets: Vec<B::BindSet>,
+    screen: Extent,
 }
 
-impl Pyramid {
-    /// Level `level`'s size, as Vulkan sizes the mip levels.
-    fn size(&self, level: u32) -> vk::Extent2D {
+impl<B: Backend> Pyramid<B> {
+    /// Level `level`'s size, as mip levels are sized.
+    fn size(&self, level: u32) -> Extent {
         let base = base_size(self.screen);
-        vk::Extent2D {
+        Extent {
             width: (base.width >> level).max(1),
             height: (base.height >> level).max(1),
+            depth: 1,
         }
     }
 }
 
 /// Level 0's size: half the screen's, rounded down.
-fn base_size(screen: vk::Extent2D) -> vk::Extent2D {
-    vk::Extent2D {
+fn base_size(screen: Extent) -> Extent {
+    Extent {
         width: (screen.width / 2).max(1),
         height: (screen.height / 2).max(1),
+        depth: 1,
     }
 }
 
 /// Levels from level 0 down to one texel, at most [`MAX_LEVELS`].
-fn level_count(screen: vk::Extent2D) -> u32 {
+fn level_count(screen: Extent) -> u32 {
     let base = base_size(screen);
     let side = base.width.max(base.height);
     side.bit_width().min(MAX_LEVELS)
@@ -96,77 +139,42 @@ fn level_count(screen: vk::Extent2D) -> u32 {
 
 /// What a frame slot's cull set names: the draw buffers with the
 /// visibility buffer, and the pyramid.
-type CullKey = ([Buffer; 6], ImageView);
+type CullKey<B> = ([<B as Backend>::Buffer; 6], <B as Backend>::Texture);
 
-pub(crate) struct Occlusion {
-    device: majestix_vk::Device,
-    reduce_layout: DescriptorSetLayout,
-    cull_layout: DescriptorSetLayout,
-    reduce_pipeline_layout: PipelineLayout,
-    cull_pipeline_layout: PipelineLayout,
-    hiz: Pipeline,
-    select: Pipeline,
-    cull: Pipeline,
-    compact: Pipeline,
-    sampler: Sampler,
+pub(crate) struct Occlusion<B: Backend = Vulkan> {
+    device: B::Device,
+    hiz: B::Pipeline,
+    hiz_level: B::Pipeline,
+    select: B::Pipeline,
+    cull: B::Pipeline,
+    compact: B::Pipeline,
+    sampler: B::Sampler,
     /// One per frame in flight, made again when what it names changes.
-    cull_sets: Vec<Option<(DescriptorSet, CullKey)>>,
-    visible: Visible,
-    pyramid: Option<Pyramid>,
+    cull_sets: Vec<Option<(B::BindSet, CullKey<B>)>>,
+    visible: Visible<B>,
+    pyramid: Option<Pyramid<B>>,
 }
 
-/// A set layout of `types` at bindings 0, 1, …, for the compute stage.
-fn set_layout(
-    device: &majestix_vk::Device,
-    types: &[vk::DescriptorType],
-) -> anyhow::Result<DescriptorSetLayout> {
-    let bindings: Vec<Binding> = (0..)
-        .zip(types)
-        .map(|(binding, &ty)| Binding {
-            binding,
-            ty,
-            count: 1,
-            stages: vk::ShaderStageFlags::COMPUTE,
-        })
-        .collect();
-    Ok(device.create_descriptor_set_layout(&bindings)?)
-}
-
-/// A layout of `set` and `push_size` bytes of compute push constants.
-fn pipeline_layout(
-    device: &majestix_vk::Device,
-    set: DescriptorSetLayout,
-    push_size: u32,
-) -> anyhow::Result<PipelineLayout> {
-    Ok(device.create_pipeline_layout(
-        &[set],
-        &[vk::PushConstantRange {
-            stage_flags: vk::ShaderStageFlags::COMPUTE,
-            offset: 0,
-            size: push_size,
-        }],
-    )?)
-}
-
-/// The compute pipeline of the build script's `spirv`, through the device's cache.
-fn compute_pipeline(
-    device: &majestix_vk::Device,
-    layout: PipelineLayout,
-    spirv: &Spirv,
-) -> anyhow::Result<Pipeline> {
-    let module = device.create_shader(spirv)?;
-    let cache = device.pipeline_cache();
-    let pipeline = device.create_compute_pipeline(layout, Shader::main(module), cache);
-    device.retire(module);
-    Ok(pipeline?)
+/// `code`'s compute pipeline with one set of `set` and `push` bytes of
+/// push constants.
+fn compute_pipeline<B: Backend>(
+    device: &B::Device,
+    code: &B::ShaderCode,
+    set: &[LayoutEntry],
+    push: u32,
+) -> anyhow::Result<B::Pipeline> {
+    Ok(device.create_compute_pipeline(&Compute {
+        shader: Shader::new(code),
+        sets: &[set],
+        push,
+    })?)
 }
 
 /// Room for `slots` sections' visibility, in VRAM.
-fn create_visible(device: &majestix_vk::Device, slots: u32) -> anyhow::Result<Visible> {
+fn create_visible<B: Backend>(device: &B::Device, slots: u32) -> anyhow::Result<Visible<B>> {
     let buffer = device.create_buffer(&BufferDesc::new(
         u64::from(slots) * 4,
-        vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
-        MemoryUse::Device,
+        BufferUsage::STORAGE | BufferUsage::COPY_DST,
     ))?;
     Ok(Visible {
         buffer,
@@ -175,196 +183,126 @@ fn create_visible(device: &majestix_vk::Device, slots: u32) -> anyhow::Result<Vi
     })
 }
 
-/// The compute shaders' `access`.
-fn compute(access: vk::AccessFlags2) -> Scope {
-    Scope::new(vk::PipelineStageFlags2::COMPUTE_SHADER, access)
-}
-
-/// A barrier from `src` to `dst` on every memory.
-fn memory_barrier(rec: &mut Recording<'_>, src: Scope, dst: Scope) {
-    rec.barrier(&Barriers {
-        memory: &[MemoryBarrier { src, dst }],
-        ..Barriers::default()
-    });
-}
-
 /// What one compute dispatch wrote, for the next to read.
-fn compute_to_compute(rec: &mut Recording<'_>) {
-    memory_barrier(
-        rec,
-        compute(vk::AccessFlags2::SHADER_WRITE),
-        compute(vk::AccessFlags2::SHADER_READ),
-    );
+fn compute_to_compute<B: Backend>(rec: &mut B::Recording<'_>) {
+    rec.barrier(&[Barrier::memory(Access::STORAGE_WRITE, Access::STORAGE_READ)]);
 }
 
-/// `aspect` of `count` mip levels from `base`, one layer.
-fn mips(aspect: vk::ImageAspectFlags, base: u32, count: u32) -> vk::ImageSubresourceRange {
-    vk::ImageSubresourceRange {
-        aspect_mask: aspect,
-        base_mip_level: base,
-        level_count: count,
-        base_array_layer: 0,
-        layer_count: 1,
+/// `buffer`, all of it, as a storage buffer.
+fn storage<B: Backend>(buffer: B::Buffer) -> Resource<B> {
+    Resource::Storage {
+        buffer,
+        offset: 0,
+        size: buffer.size(),
     }
 }
 
-/// A 2D view of `range` of `image`.
-fn view_of(image: Image, range: vk::ImageSubresourceRange) -> ViewDesc {
-    ViewDesc {
-        range: Some(range),
-        ..ViewDesc::d2(image)
-    }
-}
-
-impl Occlusion {
-    /// The pipelines, their layouts and the visibility buffer; the pyramid
-    /// comes with [`Self::resize`].
+impl<B: Backend> Occlusion<B> {
+    /// The pipelines and the visibility buffer; the pyramid comes with
+    /// [`Self::resize`].
     ///
     /// # Errors
     ///
     /// Out of memory.
-    pub(crate) fn new(device: &majestix_vk::Device, frames: usize) -> anyhow::Result<Self> {
-        use vk::DescriptorType as Ty;
-        let reduce_layout = set_layout(device, &[Ty::COMBINED_IMAGE_SAMPLER, Ty::STORAGE_IMAGE])?;
-        // `occlusion.glsl`'s bindings.
-        let cull_layout = set_layout(
-            device,
-            &[
-                Ty::STORAGE_BUFFER,
-                Ty::STORAGE_BUFFER,
-                Ty::STORAGE_BUFFER,
-                Ty::COMBINED_IMAGE_SAMPLER,
-                Ty::STORAGE_BUFFER,
-                Ty::STORAGE_BUFFER,
-                Ty::STORAGE_BUFFER,
-            ],
-        )?;
-        let reduce_pipeline_layout = pipeline_layout(device, reduce_layout, HIZ_PUSH_SIZE)?;
-        let cull_pipeline_layout = pipeline_layout(device, cull_layout, CULL_PUSH_SIZE)?;
+    pub(crate) fn new(
+        device: &B::Device,
+        frames: usize,
+        shaders: &Shaders<'_, B>,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             device: device.clone(),
-            reduce_layout,
-            cull_layout,
-            reduce_pipeline_layout,
-            cull_pipeline_layout,
-            hiz: compute_pipeline(device, reduce_pipeline_layout, &HIZ_SPV)?,
-            select: compute_pipeline(device, cull_pipeline_layout, &SELECT_SPV)?,
-            cull: compute_pipeline(device, cull_pipeline_layout, &CULL_SPV)?,
-            compact: compute_pipeline(device, cull_pipeline_layout, &COMPACT_SPV)?,
-            sampler: create_sampler(
-                device,
-                vk::Filter::NEAREST,
-                true,
-                vk::SamplerAddressMode::CLAMP_TO_EDGE,
-            )?,
-            cull_sets: vec![None; frames],
-            visible: create_visible(device, MIN_SLOTS)?,
+            hiz: compute_pipeline::<B>(device, shaders.hiz, &FROM_DEPTH, HIZ_PUSH_SIZE)?,
+            hiz_level: compute_pipeline::<B>(device, shaders.hiz_level, &FROM_LEVEL, HIZ_PUSH_SIZE)?,
+            select: compute_pipeline::<B>(device, shaders.select, &CULL, CULL_PUSH_SIZE)?,
+            cull: compute_pipeline::<B>(device, shaders.cull, &CULL, CULL_PUSH_SIZE)?,
+            compact: compute_pipeline::<B>(device, shaders.compact, &CULL, CULL_PUSH_SIZE)?,
+            sampler: device.create_sampler(&SamplerDesc::default())?,
+            cull_sets: (0..frames).map(|_| None).collect(),
+            visible: create_visible::<B>(device, MIN_SLOTS)?,
             pyramid: None,
         })
     }
 
     /// Whether frame slot `frame` can cull: its set names the pyramid. Not
     /// in a frame whose targets were rebuilt after [`Self::prepare`] (the
-    /// set retired with the old pyramid); that frame draws everything.
+    /// set ended with the old pyramid); that frame draws everything.
     pub(crate) fn ready(&self, frame: usize) -> bool {
         self.pyramid.is_some()
             && self.cull_sets[frame]
                 .as_ref()
-                .is_some_and(|(set, _)| self.device.is_live(set))
+                .is_some_and(|(set, _)| self.device.is_live_set(set))
     }
 
     /// Builds the pyramid for a new depth buffer `depth` of `screen`'s
-    /// size, which must be sampled.
+    /// size, which is sampled after the pass that keeps it.
     ///
     /// # Errors
     ///
     /// Out of memory.
-    pub(crate) fn resize(&mut self, depth: Image, screen: vk::Extent2D) -> anyhow::Result<()> {
+    pub(crate) fn resize(&mut self, depth: B::Texture, screen: Extent) -> anyhow::Result<()> {
         self.release_sized();
         if screen.width == 0 || screen.height == 0 {
             return Ok(());
         }
-        let count = level_count(screen);
+        let levels = level_count(screen);
         let base = base_size(screen);
-        let image = self.device.create_image(&ImageDesc {
-            mips: count,
-            ..ImageDesc::d2(
-                vk::Format::R32_SFLOAT,
+        let texture = self.device.create_texture(&TextureDesc {
+            mips: levels,
+            ..TextureDesc::d2(
+                Format::R32Sfloat,
                 base.width,
                 base.height,
-                vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
+                TextureUsage::STORAGE | TextureUsage::SAMPLED,
             )
         })?;
-        let mut views = Vec::with_capacity(count as usize + 2);
-        let mut sets = Vec::with_capacity(count as usize);
-        if let Err(e) = self.build(image, depth, count, &mut views, &mut sets) {
+        let mut sets = Vec::with_capacity(levels as usize);
+        if let Err(e) = self.build(texture, depth, levels, &mut sets) {
             for set in sets {
-                self.device.retire(set);
+                self.device.retire_bind_set(set);
             }
-            for view in views {
-                self.device.retire(view);
-            }
-            self.device.retire(image);
+            self.device.retire_texture(texture);
             return Err(e);
         }
-        let (Some(depth_view), Some(whole)) = (views.pop(), views.pop()) else {
-            unreachable!("`build` made both views");
-        };
         self.pyramid = Some(Pyramid {
-            image,
-            levels: views,
-            whole,
-            depth: depth_view,
-            depth_image: depth,
+            texture,
+            levels,
             reduce_sets: sets,
             screen,
         });
         Ok(())
     }
 
-    /// The pyramid's views into `views` (one per level of its `count`, all
-    /// levels, the depth's) and one set per level into `sets`; on an error
-    /// what it made is left there.
+    /// One set per level of the pyramid's `levels` into `sets`; on an
+    /// error what it made is left there.
     fn build(
         &self,
-        image: Image,
-        depth: Image,
-        count: u32,
-        views: &mut Vec<ImageView>,
-        sets: &mut Vec<DescriptorSet>,
+        texture: B::Texture,
+        depth: B::Texture,
+        levels: u32,
+        sets: &mut Vec<B::BindSet>,
     ) -> anyhow::Result<()> {
-        let device = &self.device;
-        let color = vk::ImageAspectFlags::COLOR;
-        for level in 0..count {
-            views.push(device.create_image_view(&view_of(image, mips(color, level, 1)))?);
-        }
-        views.push(device.create_image_view(&ViewDesc::d2(image))?);
-        let depth_aspect = vk::ImageAspectFlags::DEPTH;
-        views.push(device.create_image_view(&view_of(depth, mips(depth_aspect, 0, 1)))?);
-        let depth_view = views[count as usize + 1];
-        for level in 0..count as usize {
-            let (src, layout) = match level {
-                0 => (depth_view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
-                _ => (views[level - 1], vk::ImageLayout::GENERAL),
-            };
-            let writes = [
-                Write::new(
-                    0,
-                    Descriptor::Sampled {
-                        view: src,
+        for level in 0..levels {
+            let (layout, src) = match level {
+                0 => (
+                    &FROM_DEPTH,
+                    Resource::Sampled {
+                        texture: depth,
                         sampler: self.sampler,
-                        layout,
                     },
                 ),
-                Write::new(
-                    1,
-                    Descriptor::Image {
-                        view: views[level],
-                        layout: vk::ImageLayout::GENERAL,
+                _ => (
+                    &FROM_LEVEL,
+                    Resource::Image {
+                        texture,
+                        mip: level - 1,
                     },
                 ),
-            ];
-            sets.push(device.create_descriptor_set(self.reduce_layout, &writes)?);
+            };
+            let dst = Resource::Image {
+                texture,
+                mip: level,
+            };
+            sets.push(self.device.create_bind_set(layout, &[(0, src), (1, dst)])?);
         }
         Ok(())
     }
@@ -374,18 +312,10 @@ impl Occlusion {
         let Some(pyramid) = self.pyramid.take() else {
             return;
         };
-        let device = &self.device;
         for set in pyramid.reduce_sets {
-            device.retire(set);
+            self.device.retire_bind_set(set);
         }
-        for view in pyramid
-            .levels
-            .into_iter()
-            .chain([pyramid.whole, pyramid.depth])
-        {
-            device.retire(view);
-        }
-        device.retire(pyramid.image);
+        self.device.retire_texture(pyramid.texture);
     }
 
     /// Points frame slot `frame`'s set at its draw buffers, making room for
@@ -398,14 +328,14 @@ impl Occlusion {
         &mut self,
         frame: usize,
         slots: u32,
-        buffers: crate::cull::indirect::CullingBuffers,
+        buffers: crate::cull::indirect::CullingBuffers<B>,
     ) -> anyhow::Result<()> {
         if slots > self.visible.slots {
             // Only while a world loads, a few times at most; the old one
             // retires, so frames in flight keep writing it.
-            let grown = create_visible(&self.device, slots.next_power_of_two())?;
+            let grown = create_visible::<B>(&self.device, slots.next_power_of_two())?;
             let old = std::mem::replace(&mut self.visible, grown);
-            self.device.retire(old.buffer);
+            self.device.retire_buffer(old.buffer);
         }
         let Some(pyramid) = &self.pyramid else {
             return Ok(());
@@ -419,36 +349,32 @@ impl Occlusion {
             buffers.runs,
             buffers.counts,
         ];
-        let key = (named, pyramid.whole);
+        let key = (named, pyramid.texture);
         let slot = &mut self.cull_sets[frame];
         if slot
             .as_ref()
-            .is_some_and(|(set, was)| *was == key && self.device.is_live(set))
+            .is_some_and(|(set, was)| *was == key && self.device.is_live_set(set))
         {
             return Ok(());
         }
-        let buffer = |binding, buffer| Write::new(binding, Descriptor::buffer(buffer));
-        let writes = [
-            buffer(0, buffers.commands),
-            buffer(1, buffers.bounds),
-            buffer(2, visible),
-            Write::new(
+        let resources = [
+            (0, storage(buffers.commands)),
+            (1, storage(buffers.bounds)),
+            (2, storage(visible)),
+            (
                 3,
-                Descriptor::Sampled {
-                    view: pyramid.whole,
+                Resource::Sampled {
+                    texture: pyramid.texture,
                     sampler: self.sampler,
-                    layout: vk::ImageLayout::GENERAL,
                 },
             ),
-            buffer(4, buffers.keep),
-            buffer(5, buffers.runs),
-            buffer(6, buffers.counts),
+            (4, storage(buffers.keep)),
+            (5, storage(buffers.runs)),
+            (6, storage(buffers.counts)),
         ];
-        let set = self
-            .device
-            .create_descriptor_set(self.cull_layout, &writes)?;
+        let set = self.device.create_bind_set(&CULL, &resources)?;
         if let Some((old, _)) = slot.replace((set, key)) {
-            self.device.retire(old);
+            self.device.retire_bind_set(old);
         }
         Ok(())
     }
@@ -457,57 +383,47 @@ impl Occlusion {
     /// last frame. Outside a render pass, before the frame's first draw.
     pub(crate) fn record_select(
         &mut self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
     ) {
         if !self.visible.cleared {
             self.visible.cleared = true;
-            rec.fill_buffer(self.visible.buffer, 0, vk::WHOLE_SIZE, 0);
-            memory_barrier(
-                rec,
-                Scope::new(
-                    vk::PipelineStageFlags2::ALL_TRANSFER,
-                    vk::AccessFlags2::TRANSFER_WRITE,
-                ),
-                compute(vk::AccessFlags2::SHADER_READ),
-            );
+            let buffer = self.visible.buffer;
+            rec.fill_buffer(buffer, 0, buffer.size(), 0);
+            rec.barrier(&[Barrier::buffer(buffer, Access::COPY_WRITE, Access::STORAGE_READ)]);
         }
         // The last frame's results.
-        compute_to_compute(rec);
+        compute_to_compute::<B>(rec);
         let words = push(glam::Mat4::default(), count, [0.0; 2], 0);
         let groups = count.div_ceil(DRAWS_PER_GROUP);
         self.dispatch(rec, self.select, frame, &words, groups);
         self.record_compact(rec, frame, (count, runs), 0);
-        memory_barrier(
-            rec,
-            compute(vk::AccessFlags2::SHADER_WRITE),
-            Scope::new(
-                vk::PipelineStageFlags2::DRAW_INDIRECT | vk::PipelineStageFlags2::COMPUTE_SHADER,
-                vk::AccessFlags2::INDIRECT_COMMAND_READ | vk::AccessFlags2::SHADER_READ,
-            ),
-        );
+        rec.barrier(&[Barrier::memory(
+            Access::STORAGE_WRITE,
+            Access::INDIRECT_READ | Access::STORAGE_READ,
+        )]);
     }
 
     /// Packs phase `phase`'s kept draws, after a barrier for what picked them.
     fn record_compact(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
         phase: u32,
     ) {
-        compute_to_compute(rec);
+        compute_to_compute::<B>(rec);
         let words = push(glam::Mat4::default(), count, [0.0; 2], phase);
         self.dispatch(rec, self.compact, frame, &words, runs);
     }
 
     /// Builds the pyramid from the depth phase 1 left and picks phase 2's
-    /// draws. Between the render passes of the two phases; the depth buffer
-    /// in `SHADER_READ_ONLY_OPTIMAL`.
+    /// draws. Between the render passes of the two phases, which leave the
+    /// depth buffer to be sampled and take it back.
     pub(crate) fn record_cull(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         frame: usize,
         (count, runs): (u32, u32),
         view_proj: &glam::Mat4,
@@ -515,112 +431,71 @@ impl Occlusion {
         let Some(pyramid) = &self.pyramid else {
             return;
         };
-        let levels = pyramid.levels.len().wrapping_as::<u32>();
-        let read_only = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-        let before =
-            vk::PipelineStageFlags2::ALL_GRAPHICS | vk::PipelineStageFlags2::COMPUTE_SHADER;
-        rec.barrier(&Barriers {
-            images: &[
-                // Phase 1's depth, for level 0.
-                ImageBarrier {
-                    range: Some(mips(vk::ImageAspectFlags::DEPTH, 0, 1)),
-                    ..ImageBarrier::whole(
-                        pyramid.depth_image,
-                        Scope::new(before, vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE),
-                        compute(vk::AccessFlags2::SHADER_READ),
-                        read_only,
-                        read_only,
-                    )
-                },
-                // Last frame's pyramid is rewritten whole.
-                ImageBarrier::whole(
-                    pyramid.image,
-                    Scope::new(before, vk::AccessFlags2::NONE),
-                    compute(vk::AccessFlags2::SHADER_WRITE | vk::AccessFlags2::SHADER_READ),
-                    vk::ImageLayout::UNDEFINED,
-                    vk::ImageLayout::GENERAL,
-                ),
-            ],
-            ..Barriers::default()
-        });
+        // Last frame's pyramid is built again whole; each level reads the
+        // one before as a storage image.
+        rec.barrier(&[Barrier::discard(
+            pyramid.texture,
+            Access::SAMPLED_READ,
+            Access::STORAGE_WRITE | Access::STORAGE_READ,
+        )]);
         rec.bind_compute_pipeline(self.hiz);
-        for level in 0..levels {
+        for level in 0..pyramid.levels {
+            if level == 1 {
+                rec.bind_compute_pipeline(self.hiz_level);
+            }
             let dst = pyramid.size(level);
             let src = if level == 0 {
                 pyramid.screen
             } else {
                 pyramid.size(level - 1)
             };
-            rec.bind_descriptor_sets(
-                vk::PipelineBindPoint::COMPUTE,
-                self.reduce_pipeline_layout,
-                0,
-                &[pyramid.reduce_sets[level as usize]],
-                &[],
-            );
+            rec.bind_set(0, &pyramid.reduce_sets[level as usize], &[]);
             let sizes = [dst.width, dst.height, src.width, src.height]
                 .map(miraculix::cast::Cast::wrapping_as::<i32>);
-            rec.push_constants(
-                self.reduce_pipeline_layout,
-                vk::ShaderStageFlags::COMPUTE,
-                0,
-                &sizes,
-            );
+            rec.push(0, &sizes);
             rec.dispatch(
                 dst.width.div_ceil(HIZ_GROUP),
                 dst.height.div_ceil(HIZ_GROUP),
                 1,
             );
-            compute_to_compute(rec);
+            if level + 1 < pyramid.levels {
+                compute_to_compute::<B>(rec);
+            }
         }
+        // `occlusion.comp` samples every level.
+        rec.barrier(&[Barrier::texture(
+            pyramid.texture,
+            Access::STORAGE_WRITE | Access::STORAGE_READ,
+            Access::SAMPLED_READ,
+        )]);
         let screen = [
             pyramid.screen.width.nearest_as::<f32>(),
             pyramid.screen.height.nearest_as::<f32>(),
         ];
-        let words = push(*view_proj, count, screen, levels);
+        let words = push(*view_proj, count, screen, pyramid.levels);
         let groups = count.div_ceil(DRAWS_PER_GROUP);
         self.dispatch(rec, self.cull, frame, &words, groups);
         self.record_compact(rec, frame, (count, runs), 1);
-        // Phase 2 reads the commands, and writes the depth this read.
-        memory_barrier(
-            rec,
-            compute(vk::AccessFlags2::SHADER_WRITE),
-            Scope::new(
-                vk::PipelineStageFlags2::DRAW_INDIRECT
-                    | vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                vk::AccessFlags2::INDIRECT_COMMAND_READ,
-            ),
-        );
+        // Phase 2 reads the commands.
+        rec.barrier(&[Barrier::memory(Access::STORAGE_WRITE, Access::INDIRECT_READ)]);
     }
 
     /// Runs `pipeline` in `groups` workgroups with the push constants
     /// `push`, on frame slot `frame`'s set; without one, nothing.
     fn dispatch(
         &self,
-        rec: &mut Recording<'_>,
-        pipeline: Pipeline,
+        rec: &mut B::Recording<'_>,
+        pipeline: B::Pipeline,
         frame: usize,
         push: &[u32; 20],
         groups: u32,
     ) {
-        let Some((set, _)) = self.cull_sets[frame] else {
+        let Some((set, _)) = &self.cull_sets[frame] else {
             return;
         };
         rec.bind_compute_pipeline(pipeline);
-        rec.bind_descriptor_sets(
-            vk::PipelineBindPoint::COMPUTE,
-            self.cull_pipeline_layout,
-            0,
-            &[set],
-            &[],
-        );
-        rec.push_constants(
-            self.cull_pipeline_layout,
-            vk::ShaderStageFlags::COMPUTE,
-            0,
-            push,
-        );
+        rec.bind_set(0, set, &[]);
+        rec.push(0, push);
         if groups > 0 {
             rec.dispatch(groups, 1, 1);
         }
@@ -646,7 +521,13 @@ mod tests {
 
     #[test]
     fn levels_reach_one_texel() {
-        let at = |width, height| level_count(vk::Extent2D { width, height });
+        let at = |width, height| {
+            level_count(Extent {
+                width,
+                height,
+                depth: 1,
+            })
+        };
         // 1920x1080 at level 0, down to 1x1 at level 10.
         assert_eq!(at(3840, 2160), 11);
         assert_eq!(at(2, 2), 1);

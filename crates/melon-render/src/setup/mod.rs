@@ -209,7 +209,6 @@ impl Parts {
             ring,
             (features.multi_draw(), features.draw_count()),
             depth_format,
-            crate::cull::indirect::create_layout(layer)?,
         )?;
         let pipelines = pipelines::create(
             layer,
@@ -312,10 +311,9 @@ fn create_cull(
     ring: &majestix_vk::Frames,
     (multi_draw, draw_count): (bool, bool),
     depth_format: Format,
-    draws: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<crate::cull::Cull> {
-    let indirect = multi_draw
-        .then(|| crate::cull::indirect::DrawBuffers::new(layer, MAX_FRAMES_IN_FLIGHT, draws));
+    let indirect =
+        multi_draw.then(|| crate::cull::indirect::DrawBuffers::new(layer, MAX_FRAMES_IN_FLIGHT));
     // Level 0 of its pyramid is read from the depth buffer.
     let depth_readable = layer
         .format_properties(majestix_vk::format::from_desc(depth_format))
@@ -331,12 +329,17 @@ fn create_cull(
         Some(crate::cull::occlusion::Occlusion::new(
             layer,
             MAX_FRAMES_IN_FLIGHT,
+            &crate::cull::occlusion::SPIRV,
         )?)
     } else {
         None
     };
     let expand = if indirect.is_some() && crate::cull::expand::wanted() {
-        Some(crate::cull::expand::Expand::new(layer, ring)?)
+        Some(crate::cull::expand::Expand::new(
+            layer,
+            ring,
+            &crate::cull::expand::EXPAND_SPV,
+        )?)
     } else {
         None
     };

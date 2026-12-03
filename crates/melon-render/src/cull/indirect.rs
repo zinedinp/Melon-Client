@@ -1,9 +1,9 @@
 //! The terrain's quad draws as indirect multi-draws, and the translucent
 //! sections' sorted index lists the same way.
 
-use ash::vk;
-use majestix_core::desc::{BindingKind, LayoutEntry};
-use majestix_vk::{Descriptor, DescriptorSet, DescriptorSetLayout, Frame, MemoryUse, Slot, Write};
+use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Resource, Slot};
+use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
+use majestix_vk::{DescriptorSetLayout, Vulkan};
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
@@ -24,9 +24,6 @@ pub(crate) struct DrawCommand {
 }
 
 const _: () = assert!(std::mem::size_of::<DrawCommand>() == 20);
-const _: () = assert!(
-    std::mem::size_of::<DrawCommand>() == std::mem::size_of::<vk::DrawIndexedIndirectCommand>()
-);
 // SAFETY: `repr(C)`, every field `Pod`, and the size above is the fields' sum: no padding.
 unsafe impl Pod for DrawCommand {}
 
@@ -43,88 +40,101 @@ const MIN_DRAWS: u32 = 4096;
 
 /// A buffer the CPU writes and the GPU reads, of one frame slot, once
 /// [`DrawBuffers::prepare`] made one; retired as it drops.
-#[derive(Default)]
-struct Mapped(Option<majestix_vk::Mapped<u8>>);
+struct Mapped<B: Backend>(Option<B::Mapped<u8>>);
 
-impl Mapped {
-    fn new(
-        device: &majestix_vk::Device,
-        slot: Slot,
-        size: u64,
-        usage: vk::BufferUsageFlags,
-    ) -> anyhow::Result<Self> {
-        let mapped = majestix_vk::Mapped::for_slot(
-            device,
-            slot,
-            usize::try_from(size)?,
-            usage,
-            MemoryUse::Upload,
-        )?;
+impl<B: Backend> Default for Mapped<B> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<B: Backend> Mapped<B> {
+    fn new(device: &B::Device, slot: Slot, size: u64, usage: BufferUsage) -> anyhow::Result<Self> {
+        let mapped = device.create_mapped_for::<u8>(slot, usize::try_from(size)?, usage)?;
         Ok(Self(Some(mapped)))
     }
 
-    /// The layer's handle; `None` before the first [`DrawBuffers::prepare`].
-    fn handle(&self) -> Option<majestix_vk::Buffer> {
-        self.0.as_ref().map(majestix_vk::Mapped::buffer)
+    /// The buffer; `None` before the first [`DrawBuffers::prepare`].
+    fn handle(&self) -> Option<B::Buffer> {
+        self.0.as_ref().map(majestix_core::backend::Mapped::buffer)
     }
 
     /// A set binding all of it at binding 0.
-    fn set(
-        &self,
-        device: &majestix_vk::Device,
-        layout: DescriptorSetLayout,
-    ) -> anyhow::Result<Option<DescriptorSet>> {
+    fn set(&self, device: &B::Device) -> anyhow::Result<Option<B::BindSet>> {
         let Some(mapped) = &self.0 else {
             return Ok(None);
         };
-        Ok(Some(device.create_descriptor_set(
-            layout,
-            &[Write::new(0, Descriptor::buffer(mapped.buffer()))],
-        )?))
+        let storage = Resource::Storage {
+            buffer: mapped.buffer(),
+            offset: 0,
+            size: u64::try_from(mapped.len())?,
+        };
+        Ok(Some(device.create_bind_set(&LAYOUT, &[(0, storage)])?))
     }
 
     /// Writes `values` at byte `offset` in `frame`'s range.
-    fn write<V: Pod>(&mut self, frame: &Frame<'_>, offset: usize, values: &[V]) {
+    fn write<V: Pod>(&mut self, frame: &B::Frame<'_>, offset: usize, values: &[V]) {
         if let Some(mapped) = &mut self.0 {
-            mapped.write_slice(frame, offset, values);
+            let bytes = numerobis::elem::as_bytes(values);
+            let mut range = mapped.write(frame);
+            range[offset..offset + bytes.len()].copy_from_slice(bytes);
         }
     }
 }
 
-/// One frame in flight's buffers and the descriptor set binding them.
-#[derive(Default)]
-struct FrameDraws {
+/// One frame in flight's buffers and the set binding them.
+struct FrameDraws<B: Backend> {
     /// The gathered draws, then room for the occlusion culling to pack
     /// phase 1's and phase 2's (see [`Phase`]).
-    commands: Mapped,
-    offsets: Mapped,
-    bounds: Mapped,
+    commands: Mapped<B>,
+    offsets: Mapped<B>,
+    bounds: Mapped<B>,
     /// For the occlusion culling, per draw and phase: whether it is drawn.
-    keep: Mapped,
+    keep: Mapped<B>,
     /// Each run's first draw and length, solid runs first.
-    run_table: Mapped,
+    run_table: Mapped<B>,
     /// Per run, phase 1's and phase 2's draw counts.
-    counts: Mapped,
+    counts: Mapped<B>,
     /// The layers `expand.comp` expands, and where each one's draws go.
-    entries: Mapped,
+    entries: Mapped<B>,
     capacity: u32,
-    set: Option<DescriptorSet>,
+    set: Option<B::BindSet>,
     /// The translucent sections' commands and offsets, and the set
     /// binding the offsets.
-    sorted: Mapped,
-    sorted_offsets: Mapped,
+    sorted: Mapped<B>,
+    sorted_offsets: Mapped<B>,
     sorted_capacity: u32,
-    sorted_set: Option<DescriptorSet>,
+    sorted_set: Option<B::BindSet>,
+}
+
+impl<B: Backend> Default for FrameDraws<B> {
+    fn default() -> Self {
+        Self {
+            commands: Mapped::default(),
+            offsets: Mapped::default(),
+            bounds: Mapped::default(),
+            keep: Mapped::default(),
+            run_table: Mapped::default(),
+            counts: Mapped::default(),
+            entries: Mapped::default(),
+            capacity: 0,
+            set: None,
+            sorted: Mapped::default(),
+            sorted_offsets: Mapped::default(),
+            sorted_capacity: 0,
+            sorted_set: None,
+        }
+    }
 }
 
 /// The buffers [`DrawBuffers::culling_buffers`] hands out.
 #[derive(Clone, Copy)]
-pub(crate) struct CullingBuffers {
-    pub commands: majestix_vk::Buffer,
-    pub bounds: majestix_vk::Buffer,
-    pub keep: majestix_vk::Buffer,
-    pub runs: majestix_vk::Buffer,
-    pub counts: majestix_vk::Buffer,
+pub(crate) struct CullingBuffers<B: Backend = Vulkan> {
+    pub commands: B::Buffer,
+    pub bounds: B::Buffer,
+    pub keep: B::Buffer,
+    pub runs: B::Buffer,
+    pub counts: B::Buffer,
 }
 
 /// Which of the occlusion culling's packed copies of the commands a
@@ -135,11 +145,9 @@ pub(crate) enum Phase {
     Second,
 }
 
-pub(crate) struct DrawBuffers {
-    device: majestix_vk::Device,
-    /// The offsets' set layout.
-    layout: DescriptorSetLayout,
-    frames: Vec<FrameDraws>,
+pub(crate) struct DrawBuffers<B: Backend = Vulkan> {
+    device: B::Device,
+    frames: Vec<FrameDraws<B>>,
     /// The frame's draws, gathered before its slot is free.
     gathered: Gathered,
 }
@@ -160,7 +168,7 @@ pub(crate) struct Run {
 pub(crate) struct SortedRun {
     pub vertices: u32,
     pub indices: u32,
-    pub kind: vk::IndexType,
+    pub kind: majestix_core::desc::IndexType,
     pub first: u32,
     pub count: u32,
 }
@@ -354,16 +362,11 @@ pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<Desc
     Ok(device.set_layout(&LAYOUT)?)
 }
 
-impl DrawBuffers {
+impl<B: Backend> DrawBuffers<B> {
     /// No buffers yet: [`Self::prepare`] makes them per slot as draws come.
-    pub(crate) fn new(
-        device: &majestix_vk::Device,
-        frames: usize,
-        layout: DescriptorSetLayout,
-    ) -> Self {
+    pub(crate) fn new(device: &B::Device, frames: usize) -> Self {
         Self {
             device: device.clone(),
-            layout,
             gathered: Gathered::default(),
             frames: (0..frames).map(|_| FrameDraws::default()).collect(),
         }
@@ -374,18 +377,18 @@ impl DrawBuffers {
     /// # Errors
     ///
     /// Out of memory.
-    pub(crate) fn prepare(&mut self, frame: &Frame<'_>, draws: u32) -> anyhow::Result<()> {
+    pub(crate) fn prepare(&mut self, frame: &B::Frame<'_>, draws: u32) -> anyhow::Result<()> {
         self.prepare_sorted(frame)?;
         let slot = frame.slot();
         let device = &self.device;
-        let draws_slot = &mut self.frames[slot.index() as usize];
+        let draws_slot = &mut self.frames[slot.index as usize];
         // Made at once, so the set the draws bind is there with no draws too.
         if draws <= draws_slot.capacity && draws_slot.capacity > 0 {
             return Ok(());
         }
         let capacity = draws.next_power_of_two().max(MIN_DRAWS);
-        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
-        let indirect = vk::BufferUsageFlags::INDIRECT_BUFFER | storage;
+        let storage = BufferUsage::STORAGE;
+        let indirect = BufferUsage::INDIRECT | storage;
         let capacity_64 = u64::from(capacity);
         let mapped = |size, usage| Mapped::new(device, slot, size, usage);
         // The old buffers retire as they are replaced, and their set with them.
@@ -402,16 +405,16 @@ impl DrawBuffers {
             set: None,
             ..std::mem::take(draws_slot)
         };
-        draws_slot.set = draws_slot.offsets.set(device, self.layout)?;
+        draws_slot.set = draws_slot.offsets.set(device)?;
         Ok(())
     }
 
     /// Room for the gathered translucent draws in `frame`'s slot.
-    fn prepare_sorted(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+    fn prepare_sorted(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()> {
         let draws = self.gathered.sorted.len().wrapping_as::<u32>();
         let slot = frame.slot();
         let device = &self.device;
-        let draws_slot = &mut self.frames[slot.index() as usize];
+        let draws_slot = &mut self.frames[slot.index as usize];
         if draws <= draws_slot.sorted_capacity && draws_slot.sorted_capacity > 0 {
             return Ok(());
         }
@@ -420,17 +423,17 @@ impl DrawBuffers {
             device,
             slot,
             capacity_64 * u64::from(COMMAND_SIZE),
-            vk::BufferUsageFlags::INDIRECT_BUFFER,
+            BufferUsage::INDIRECT,
         )?;
         // Two per draw for compact quads.
         draws_slot.sorted_offsets = Mapped::new(
             device,
             slot,
             capacity_64 * u64::from(OFFSET_SIZE) * 2,
-            vk::BufferUsageFlags::STORAGE_BUFFER,
+            BufferUsage::STORAGE,
         )?;
         draws_slot.sorted_capacity = capacity_64.wrapping_as::<u32>();
-        draws_slot.sorted_set = draws_slot.sorted_offsets.set(device, self.layout)?;
+        draws_slot.sorted_set = draws_slot.sorted_offsets.set(device)?;
         Ok(())
     }
 
@@ -453,23 +456,23 @@ impl DrawBuffers {
 
     /// Frame `frame`'s translucent commands, and the set binding their
     /// offsets; `None` before [`Self::prepare`] made them.
-    pub(crate) fn sorted(&self, frame: usize) -> Option<(majestix_vk::Buffer, DescriptorSet)> {
+    pub(crate) fn sorted(&self, frame: usize) -> Option<(B::Buffer, B::BindSet)> {
         let slot = &self.frames[frame];
-        slot.sorted.handle().zip(slot.sorted_set)
+        slot.sorted.handle().zip(slot.sorted_set.clone())
     }
 
     /// The set binding frame `frame`'s offsets.
-    pub(crate) fn set(&self, frame: usize) -> Option<DescriptorSet> {
-        self.frames[frame].set
+    pub(crate) fn set(&self, frame: usize) -> Option<B::BindSet> {
+        self.frames[frame].set.clone()
     }
 
-    /// The commands buffer of frame `frame`, for `cmd_draw_indexed_indirect`.
-    pub(crate) fn commands(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+    /// The commands buffer of frame `frame`, for the indirect draws.
+    pub(crate) fn commands(&self, frame: usize) -> Option<B::Buffer> {
         self.frames[frame].commands.handle()
     }
 
     /// Frame `frame`'s buffers the occlusion culling reads and writes.
-    pub(crate) fn culling_buffers(&self, frame: usize) -> Option<CullingBuffers> {
+    pub(crate) fn culling_buffers(&self, frame: usize) -> Option<CullingBuffers<B>> {
         let slot = &self.frames[frame];
         Some(CullingBuffers {
             commands: slot.commands.handle()?,
@@ -505,7 +508,7 @@ impl DrawBuffers {
     }
 
     /// The frame's draw counts, for `cmd_draw_indexed_indirect_count`.
-    pub(crate) fn counts(&self, frame: usize) -> Option<majestix_vk::Buffer> {
+    pub(crate) fn counts(&self, frame: usize) -> Option<B::Buffer> {
         self.frames[frame].counts.handle()
     }
 
@@ -554,7 +557,7 @@ impl DrawBuffers {
     }
 
     /// Frame `frame`'s buffers `expand.comp` reads and writes.
-    pub(crate) fn expand_buffers(&self, frame: usize) -> crate::cull::expand::ExpandBuffers {
+    pub(crate) fn expand_buffers(&self, frame: usize) -> crate::cull::expand::ExpandBuffers<B> {
         let slot = &self.frames[frame];
         crate::cull::expand::ExpandBuffers {
             entries: slot.entries.handle(),
@@ -572,8 +575,8 @@ impl DrawBuffers {
     /// Copies what was gathered into `frame`'s buffers, made big enough
     /// by [`Self::prepare`]. With `culling`, also what the occlusion
     /// culling reads of them.
-    pub(crate) fn upload(&mut self, frame: &Frame<'_>, culling: bool) {
-        let slot = &mut self.frames[frame.slot().index() as usize];
+    pub(crate) fn upload(&mut self, frame: &B::Frame<'_>, culling: bool) {
+        let slot = &mut self.frames[frame.slot().index as usize];
         let gathered = &self.gathered;
         let capacity = slot.capacity as usize;
         if capacity == 0 {
@@ -675,9 +678,9 @@ fn gather_sorted(
         let (vertex_block, base) = mesh.place();
         let (index_block, words) = list.place();
         let (kind, first_index) = if wide_indices(mesh.count) {
-            (vk::IndexType::UINT32, words)
+            (majestix_core::desc::IndexType::U32, words)
         } else {
-            (vk::IndexType::UINT16, words * 2)
+            (majestix_core::desc::IndexType::U16, words * 2)
         };
         let index = gathered.sorted.len().wrapping_as::<u32>();
         gathered.sorted.push(DrawCommand {
@@ -760,7 +763,7 @@ fn gather_compact(
                 _ => gathered.sorted_runs.push(SortedRun {
                     vertices: quad_block,
                     indices: order_block,
-                    kind: vk::IndexType::UINT16,
+                    kind: majestix_core::desc::IndexType::U16,
                     first: index,
                     count: 1,
                 }),

@@ -1032,8 +1032,29 @@ fn occlusion_culls_what_the_depth_hides() {
                 | vk::ImageUsageFlags::TRANSFER_DST,
         ))
         .expect("depth image");
-    let mut occlusion = Occlusion::new(&layer, 1).expect("occlusion");
-    occlusion.resize(depth, extent).expect("pyramid");
+    // The pyramid samples the depth alone.
+    let depth_only = vk::ImageSubresourceRange {
+        aspect_mask: vk::ImageAspectFlags::DEPTH,
+        base_mip_level: 0,
+        level_count: 1,
+        base_array_layer: 0,
+        layer_count: 1,
+    };
+    let view = layer
+        .create_image_view(&majestix_vk::ViewDesc {
+            range: Some(depth_only),
+            ..majestix_vk::ViewDesc::d2(depth)
+        })
+        .expect("depth view");
+    let texture = majestix_vk::Texture::borrowed(depth, view).expect("a named depth format");
+    let mut occlusion =
+        Occlusion::new(&layer, 1, &crate::cull::occlusion::SPIRV).expect("occlusion");
+    let screen = majestix_core::desc::Extent {
+        width: extent.width,
+        height: extent.height,
+        depth: 1,
+    };
+    occlusion.resize(texture, screen).expect("pyramid");
 
     // Draw 0 far behind the wall, 1 in front of it, 2 never culled.
     let wall = 60.0;
@@ -1074,6 +1095,7 @@ fn occlusion_culls_what_the_depth_hides() {
 
     layer.wait_idle().expect("idle");
     drop((occlusion, buffers));
+    layer.retire(view);
     layer.retire(depth);
     drop(frames);
     drop(queue);
@@ -1170,7 +1192,8 @@ fn cull_frame(
     })
 }
 
-/// `depth` cleared to `value`, then left for the compute shaders to read.
+/// `depth` cleared to `value`, then left to be sampled, as a scene pass
+/// that keeps it leaves it.
 fn clear_depth(
     rec: &mut majestix_vk::Recording<'_>,
     (depth, range): (majestix_vk::Image, vk::ImageSubresourceRange),
@@ -1207,7 +1230,7 @@ fn clear_depth(
                 vk::AccessFlags2::SHADER_READ,
             ),
             transfer_dst,
-            vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
         )],
         ..Barriers::default()
     });
@@ -1254,7 +1277,8 @@ fn expanded_draws_match_the_gathered_ones() {
         offsets: Some(offsets.buffer()),
         bounds: Some(bounds.buffer()),
     };
-    let mut expand = Expand::new(&layer, &frames).expect("expand");
+    let mut expand =
+        Expand::new(&layer, &frames, &crate::cull::expand::EXPAND_SPV).expect("expand");
     for (slot, words) in records.iter().enumerate() {
         expand.set(slot.wrapping_as::<u32>(), *words);
     }

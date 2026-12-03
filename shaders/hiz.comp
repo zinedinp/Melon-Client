@@ -2,13 +2,20 @@
 
 // One level of the occlusion culling's depth pyramid: each texel the farthest
 // (smallest, depth is reversed) of the 2x2 below it. Level 0 halves the depth
-// buffer itself. Sizes halve rounding down, as Vulkan's mip levels do. Where
-// the level below is odd, the last row and column take in its last texels
-// too, so every pixel counts.
+// buffer itself; with FROM_LEVEL a level loads the one before, a storage
+// image of the same pyramid. Sizes halve rounding down, as mip levels do.
+// Where the level below is odd, the last row and column take in its last
+// texels too, so every pixel counts.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef FROM_LEVEL
+layout(set = 0, binding = 0, r32f) uniform readonly image2D src;
+#define LOAD(at) imageLoad(src, at).r
+#else
 layout(set = 0, binding = 0) uniform sampler2D src;
+#define LOAD(at) texelFetch(src, at, 0).r
+#endif
 layout(set = 0, binding = 1, r32f) uniform writeonly image2D dst;
 
 layout(push_constant) uniform Push {
@@ -27,7 +34,7 @@ void main() {
     float farthest = 1.0;
     for (int y = 0; y < reach.y; y++) {
         for (int x = 0; x < reach.x; x++) {
-            farthest = min(farthest, texelFetch(src, min(base + ivec2(x, y), last), 0).r);
+            farthest = min(farthest, LOAD(min(base + ivec2(x, y), last)));
         }
     }
     imageStore(dst, at, vec4(farthest));

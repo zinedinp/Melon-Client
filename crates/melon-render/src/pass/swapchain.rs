@@ -136,7 +136,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.cull.occlusion {
-            occlusion.resize(depth.image(), self.swapchain.raw_extent())?;
+            occlusion.resize(depth, self.swapchain.extent)?;
         }
         if let Some(pack) = &mut self.pack {
             pack.resize(self.swapchain.raw_extent())?;

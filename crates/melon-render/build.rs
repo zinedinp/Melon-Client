@@ -178,6 +178,13 @@ fn terrain_shaders(out_dir: &str) {
     // selection and the phase 2 test, and packing what each phase keeps.
     println!("cargo:rerun-if-changed=../../shaders/occlusion.glsl");
     compile_shader("../../shaders/hiz.comp", out_dir, "compute");
+    compile_variant(
+        "../../shaders/hiz.comp",
+        out_dir,
+        "compute",
+        "hiz_level.comp",
+        &["FROM_LEVEL"],
+    );
     compile_shader("../../shaders/compact.comp", out_dir, "compute");
     compile_variant(
         "../../shaders/occlusion.comp",
