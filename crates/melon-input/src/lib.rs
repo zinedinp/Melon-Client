@@ -1,11 +1,13 @@
-//! Vanilla `KeyMapping` / `InputConstants`.
+//! Vanilla `KeyMapping` / `InputConstants`: the actions, the keys and
+//! buttons bound to them, and the input options.
 
 use std::borrow::Cow;
 
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::flags::{Flags, flags};
+use melon_core::flags;
+use melon_core::flags::Flags;
 use melon_assets::i18n::Lang;
 use miraculix::cast::Cast;
 
@@ -13,7 +15,7 @@ use miraculix::cast::Cast;
 pub const UNKNOWN: &str = "key.keyboard.unknown";
 
 /// `Options.mouseSensitivity`'s default (`UnitDouble` 0.5 → 100%).
-pub(crate) const SENSITIVITY_DEFAULT: f64 = 0.5;
+pub const SENSITIVITY_DEFAULT: f64 = 0.5;
 /// Slider steps for sensitivity (`UnitDouble` shown as 0..=200%).
 pub const SENSITIVITY_STEPS: u32 = 200;
 /// `Options.sprintWindow`'s `IntRange(0, 10)` default.
@@ -48,7 +50,8 @@ impl InputBind {
         &self.name
     }
 
-    pub(crate) fn is_unbound(&self) -> bool {
+    #[must_use]
+    pub fn is_unbound(&self) -> bool {
         self.name == UNKNOWN
     }
 
@@ -233,7 +236,8 @@ impl Action {
     }
 
     /// Vanilla `KeyMapping` defaults (`InputConstants` names).
-    pub(crate) fn default_bind(self) -> InputBind {
+    #[must_use]
+    pub fn default_bind(self) -> InputBind {
         InputBind::new(self.default_name())
     }
 
@@ -273,7 +277,8 @@ impl Action {
         }
     }
 
-    pub(crate) fn from_vanilla_name(name: &str) -> Option<Self> {
+    #[must_use]
+    pub fn from_vanilla_name(name: &str) -> Option<Self> {
         Self::ALL
             .iter()
             .copied()

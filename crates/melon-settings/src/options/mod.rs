@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use crate::flags::{Flags, flags};
+use melon_core::flags;
+use melon_core::flags::Flags;
 use crate::input::{self, Action, InputBind, InputSettings};
 use melon_assets::i18n::languages::Language;
 use melon_audio::music::{MusicFrequency, MusicToast};

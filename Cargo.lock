@@ -2926,6 +2926,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "melon-input"
+version = "0.12.3+mc26.3"
+dependencies = [
+ "melon-assets",
+ "melon-core",
+ "miraculix",
+ "winit",
+]
+
+[[package]]
 name = "melon-net"
 version = "0.12.3+mc26.3"
 dependencies = [
@@ -3040,6 +3050,7 @@ dependencies = [
  "melon-audio",
  "melon-base",
  "melon-core",
+ "melon-input",
  "melon-world",
  "miraculix",
  "serde",

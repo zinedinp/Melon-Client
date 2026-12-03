@@ -10,6 +10,7 @@
 
 pub mod bits;
 pub mod cycle;
+pub mod flags;
 pub mod instances;
 pub mod math;
 pub mod probe;

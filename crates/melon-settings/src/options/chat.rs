@@ -1,7 +1,8 @@
 //! `Options`' chat settings, grouped as `ChatScreen` and the chat HUD use them.
 
 use super::ChatVisibility;
-use crate::flags::{Flags, flags};
+use melon_core::flags;
+use melon_core::flags::Flags;
 use miraculix::cast::Cast;
 
 flags! {

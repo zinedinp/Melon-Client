@@ -1,0 +1,26 @@
+[package]
+name = "melon-input"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Melon client's input: actions, the keys and buttons bound to them, the input options"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+miraculix.workspace = true
+melon-assets = { path = "../melon-assets" }
+melon-core = { path = "../melon-core" }
+winit.workspace = true
+
+[dev-dependencies]
+melon-assets = { path = "../melon-assets", features = ["test-support"] }
+
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

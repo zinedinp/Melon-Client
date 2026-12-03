@@ -42,7 +42,7 @@ impl<T: Flag> Flags<T> {
     }
 
     /// Takes an `options.txt` line's value when `key` is one of `T`'s.
-    pub(crate) fn read(&mut self, key: &str, value: &str) -> bool {
+    pub fn read(&mut self, key: &str, value: &str) -> bool {
         let Some(&flag) = T::ALL.iter().find(|flag| flag.key() == key) else {
             return false;
         };
@@ -51,7 +51,7 @@ impl<T: Flag> Flags<T> {
     }
 
     /// Appends a `key:true`/`key:false` line per flag.
-    pub(crate) fn write(self, out: &mut String) {
+    pub fn write(self, out: &mut String) {
         for &flag in T::ALL {
             let _ = writeln!(out, "{}:{}", flag.key(), self.on(flag));
         }
@@ -81,6 +81,7 @@ impl<T: Flag + std::fmt::Debug> std::fmt::Debug for Flags<T> {
 }
 
 /// An enum of [`Flag`]s: `Variant = "optionsKey", on|off;` per option.
+#[macro_export]
 macro_rules! flags {
     (
         $(#[$meta:meta])*
@@ -110,7 +111,7 @@ macro_rules! flags {
 
             fn default_on(self) -> bool {
                 match self {
-                    $(Self::$variant => flags!(@on $default),)*
+                    $(Self::$variant => $crate::flags!(@on $default),)*
                 }
             }
         }
@@ -118,7 +119,6 @@ macro_rules! flags {
     (@on on) => { true };
     (@on off) => { false };
 }
-pub(crate) use flags;
 
 #[cfg(test)]
 mod tests {
