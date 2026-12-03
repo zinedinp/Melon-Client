@@ -190,18 +190,6 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
     kind: BindingKind::Uniform,
 }];
 
-/// The globals' set layout, as the sets are made with, for the pipelines
-/// made by hand: the device keeps it.
-///
-/// # Errors
-///
-/// Out of memory.
-pub(crate) fn create_layout(
-    device: &majestix_vk::Device,
-) -> anyhow::Result<majestix_vk::DescriptorSetLayout> {
-    Ok(device.set_layout(&LAYOUT)?)
-}
-
 /// A range per frame slot and the set binding it.
 pub(crate) struct GlobalBuffers<B: Backend = majestix_vk::Vulkan> {
     /// Given up in [`Self::destroy`], before the device goes.

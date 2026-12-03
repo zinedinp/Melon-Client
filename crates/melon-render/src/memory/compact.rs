@@ -34,24 +34,6 @@ pub(crate) const TABLES_LAYOUT: [LayoutEntry; 3] = [storage(0), storage(1), stor
 /// Set 4: a block of quads and a block of order lists.
 pub(crate) const MESHES_LAYOUT: [LayoutEntry; 2] = [storage(0), storage(1)];
 
-/// Set 1's layout and set 4's, as the sets are made with, for the
-/// pipelines made by hand: the device keeps them.
-///
-/// # Errors
-///
-/// Out of memory.
-pub(crate) fn create_layouts(
-    device: &majestix_vk::Device,
-) -> anyhow::Result<(
-    majestix_vk::DescriptorSetLayout,
-    majestix_vk::DescriptorSetLayout,
-)> {
-    Ok((
-        device.set_layout(&TABLES_LAYOUT)?,
-        device.set_layout(&MESHES_LAYOUT)?,
-    ))
-}
-
 /// `translucent.vert`'s `Tables`: the water sprites and `c / 255` per byte.
 #[repr(C)]
 #[derive(Clone, Copy)]

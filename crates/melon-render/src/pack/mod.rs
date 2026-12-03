@@ -26,11 +26,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ash::vk;
-use majestix_vk::{
-    Descriptor, DescriptorSet, DescriptorSetLayout, Device, Frames, ImageView, PipelineCache,
-    Queue, Sampler, Target, Write,
+use majestix_core::backend::{Backend, Device as _, Frames as _, Resource, View};
+use majestix_core::desc::{
+    AddressMode, BufferUsage, Compare, Extent, Filter, Format, SamplerDesc, TextureUsage,
 };
+use majestix_vk::Vulkan;
+use melon_base::gfx::texture_update::PendingInit;
 use melon_shaderpack::ir::{CompiledPack, Kind};
 use melon_shaderpack::optifine::flip::{Parity, Plan};
 use melon_shaderpack::optifine::programs::Phase;
@@ -38,104 +39,101 @@ use melon_shaderpack::optifine::samplers::{self, Source};
 
 pub(crate) use self::record::PackFrame;
 
-use self::format::Numeric;
 use self::programs::ProgramGpu;
 use self::targets::{Buffer, BufferFormat, Clear, Depth, Placeholders, Plain};
 use self::uniforms::Uniforms;
 use melon_core::bits::Bits;
-use miraculix::cast::Cast;
 
 /// The colour buffers a pack may have.
 const BUFFERS: usize = 16;
 /// The depth copies (`depthtex0`..`2`).
 const DEPTHS: usize = 3;
 /// What `final` draws into: GL's default framebuffer.
-const FINAL_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
-/// Where the colour buffers rest between passes.
-const READABLE: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-/// Level 0, layer 0 of a colour image.
-pub(crate) const COLOR_LAYER: vk::ImageSubresourceLayers = vk::ImageSubresourceLayers {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    mip_level: 0,
-    base_array_layer: 0,
-    layer_count: 1,
-};
-/// Where the depth images rest.
-const DEPTH_READABLE: vk::ImageLayout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+const FINAL_FORMAT: Format = Format::Rgba8Unorm;
+/// The first word of SPIR-V.
+const SPIRV_MAGIC: u32 = 0x0723_0203;
+
+/// What makes a program's stages of its words: the platform's, as packs
+/// compile per API.
+pub(crate) type ShaderCode<B> = fn(&[u32]) -> anyhow::Result<Box<<B as Backend>::ShaderCode>>;
+
+/// A program's stage from its SPIR-V, for Vulkan.
+///
+/// # Errors
+///
+/// When the words aren't SPIR-V.
+pub(crate) fn spirv(words: &[u32]) -> anyhow::Result<Box<majestix_vk::Spirv<'static>>> {
+    anyhow::ensure!(words.first() == Some(&SPIRV_MAGIC), "no SPIR-V");
+    // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
+    // or the cache's copy of it, checked against its hash when read.
+    Ok(Box::new(unsafe { majestix_vk::Spirv::from_vec(words.to_vec()) }))
+}
 
 /// What the renderer gives a pack to build with.
-pub(crate) struct Setup<'a> {
-    pub device: &'a Device,
-    pub queue: &'a Queue,
-    pub frames: &'a Frames,
+pub(crate) struct Setup<'a, B: Backend = Vulkan> {
+    pub device: &'a B::Device,
+    pub frames: &'a B::Frames,
     /// The scene's depth format, which the depth copies take.
-    pub depth_format: vk::Format,
-    /// The texture set's layout, which the compose samples with.
-    pub compose_layout: DescriptorSetLayout,
+    pub depth_format: Format,
     /// `maxPerStageDescriptorSamplers`.
     pub max_samplers: u32,
     /// `maxColorAttachments`.
     pub max_attachments: u32,
     /// `independentBlend`, without which gbuffers can't draw.
     pub independent_blend: bool,
-    pub cache: Option<PipelineCache>,
+    pub code: ShaderCode<B>,
 }
 
 /// The samplers buffers are read with.
-struct Samplers {
-    linear: Sampler,
-    nearest: Sampler,
+struct Samplers<B: Backend> {
+    linear: B::Sampler,
+    nearest: B::Sampler,
     /// Linear between mips too: mipmapped buffers.
-    mipmapped: Sampler,
+    mipmapped: B::Sampler,
     /// Linear and repeating: `noisetex`.
-    repeat: Sampler,
+    repeat: B::Sampler,
     /// Comparing (`sampler2DShadow`), filtered and not.
-    shadow: Sampler,
-    shadow_nearest: Sampler,
+    shadow: B::Sampler,
+    shadow_nearest: B::Sampler,
 }
 
-impl Samplers {
-    fn new(device: &Device) -> anyhow::Result<Self> {
-        let info = |filter, mips: vk::SamplerMipmapMode, address| {
-            vk::SamplerCreateInfo::default()
-                .mag_filter(filter)
-                .min_filter(filter)
-                .mipmap_mode(mips)
-                .address_mode_u(address)
-                .address_mode_v(address)
-                .address_mode_w(address)
-                .max_lod(vk::LOD_CLAMP_NONE)
+impl<B: Backend> Samplers<B> {
+    fn new(device: &B::Device) -> anyhow::Result<Self> {
+        let desc = |filter, mipmap, address| SamplerDesc {
+            mag: filter,
+            min: filter,
+            mipmap,
+            address: [address; 3],
+            ..SamplerDesc::default()
         };
-        let clamp = vk::SamplerAddressMode::CLAMP_TO_EDGE;
-        let (linear, nearest) = (vk::Filter::LINEAR, vk::Filter::NEAREST);
-        let first = vk::SamplerMipmapMode::NEAREST;
-        let compare = |filter| {
-            info(filter, first, clamp)
-                .compare_enable(true)
-                .compare_op(vk::CompareOp::LESS_OR_EQUAL)
+        let clamp = AddressMode::ClampToEdge;
+        let (linear, nearest) = (Filter::Linear, Filter::Nearest);
+        let compare = |filter| SamplerDesc {
+            compare: Some(Compare::LessOrEqual),
+            ..desc(filter, nearest, clamp)
         };
-        let infos = [
-            info(linear, first, clamp),
-            info(nearest, first, clamp),
-            info(linear, vk::SamplerMipmapMode::LINEAR, clamp),
-            info(linear, first, vk::SamplerAddressMode::REPEAT),
+        let descs = [
+            desc(linear, nearest, clamp),
+            desc(nearest, nearest, clamp),
+            desc(linear, linear, clamp),
+            desc(linear, nearest, AddressMode::Repeat),
             compare(linear),
             compare(nearest),
         ];
-        let mut made = Vec::with_capacity(infos.len());
-        for info in &infos {
-            match device.create_sampler(info) {
+        let mut made = Vec::with_capacity(descs.len());
+        for desc in &descs {
+            match device.create_sampler(desc) {
                 Ok(sampler) => made.push(sampler),
                 Err(e) => {
                     for sampler in made {
-                        device.retire(sampler);
+                        device.retire_sampler(sampler);
                     }
                     return Err(e.into());
                 }
             }
         }
         let [linear, nearest, mipmapped, repeat, shadow, shadow_nearest] = made[..] else {
-            unreachable!("one per info");
+            unreachable!("one per description");
         };
         Ok(Self {
             linear,
@@ -147,7 +145,7 @@ impl Samplers {
         })
     }
 
-    fn retire(self, device: &Device) {
+    fn retire(self, device: &B::Device) {
         for sampler in [
             self.linear,
             self.nearest,
@@ -156,7 +154,7 @@ impl Samplers {
             self.shadow,
             self.shadow_nearest,
         ] {
-            device.retire(sampler);
+            device.retire_sampler(sampler);
         }
     }
 }
@@ -180,19 +178,18 @@ melon_core::bits! {
 }
 
 /// What lives as long as the pack.
-struct Own {
-    device: Device,
+struct Own<B: Backend> {
+    device: B::Device,
     /// By buffer, the ones the pack uses.
     formats: Vec<Option<BufferFormat>>,
-    depth_format: vk::Format,
+    depth_format: Format,
     /// By program, the full-screen ones that draw something.
-    programs: Vec<Option<ProgramGpu>>,
-    uniforms: Uniforms,
-    samplers: Samplers,
-    placeholders: Placeholders,
+    programs: Vec<Option<ProgramGpu<B>>>,
+    uniforms: Uniforms<B>,
+    samplers: Samplers<B>,
+    placeholders: Placeholders<B>,
     /// `noisetex` and the textures the pack brings.
-    textures: targets::PackTextures,
-    compose_layout: DescriptorSetLayout,
+    textures: targets::PackTextures<B>,
     /// By dimension: its flips, and the starts its frames take in turn.
     plans: Vec<(Plan, Vec<Parity>)>,
     /// The [`PackOption`]s that are on.
@@ -202,13 +199,15 @@ struct Own {
     hardware_filtering: [bool; 2],
     /// The gbuffers' passes and pipelines; `None` for a pack without
     /// gbuffers programs, whose world draws as vanilla.
-    gbuffers: Option<gbuffers::Gbuffers>,
+    gbuffers: Option<gbuffers::Gbuffers<B>>,
     /// The shadow pass's images, for a pack with shadow programs.
-    shadow_maps: Option<shadow::ShadowMaps>,
+    shadow_maps: Option<shadow::ShadowMaps<B>>,
     /// The lightmap packs sample (`lightmap`), 16 × 16, and its texels
     /// per frame in flight.
-    lightmap: Plain,
-    lightmap_texels: majestix_vk::Mapped<u8>,
+    lightmap: Plain<B>,
+    lightmap_texels: B::Mapped<u8>,
+    /// The frames in flight, the lightmap's ring's slots.
+    slots: u32,
     /// The custom uniforms, and what carries from frame to frame.
     customs: standard::Customs,
     history: standard::History,
@@ -220,37 +219,37 @@ struct Own {
     /// shaders.properties' `sun`, `vignette`, `shadowEntities`, ...
     switches: melon_shaderpack::ir::Switches,
     /// The full-screen programs still to build, a few each frame ([`PackGpu::build`]).
-    pending: VecDeque<(usize, Vec<vk::Format>)>,
+    pending: VecDeque<(usize, Vec<Format>)>,
     /// How many there were.
     jobs: usize,
-    cache: Option<PipelineCache>,
+    code: ShaderCode<B>,
 }
 
 /// A pass's target and samplers for one start.
-struct PassSet {
-    target: Target,
-    set: DescriptorSet,
+struct PassSet<B: Backend> {
+    target: B::Target,
+    set: B::BindSet,
 }
 
 /// What is sized with the swapchain.
-struct Sized {
-    extent: vk::Extent2D,
-    buffers: Vec<Option<Buffer>>,
-    depths: Vec<Depth>,
+struct Sized<B: Backend> {
+    extent: Extent,
+    buffers: Vec<Option<Buffer<B>>>,
+    depths: Vec<Depth<B>>,
     /// What `final` draws into.
-    last: Plain,
+    last: Plain<B>,
     /// By dimension, pass and start; `None` for passes that don't run.
-    passes: Vec<Vec<Vec<Option<PassSet>>>>,
+    passes: Vec<Vec<Vec<Option<PassSet<B>>>>>,
     /// By dimension and start: the compose's set.
-    compose: Vec<Vec<DescriptorSet>>,
-    gbuffers: gbuffers::GbuffersSized,
+    compose: Vec<Vec<B::BindSet>>,
+    gbuffers: gbuffers::GbuffersSized<B>,
 }
 
 /// A loaded pack's GPU side.
-pub(crate) struct PackGpu {
+pub(crate) struct PackGpu<B: Backend = Vulkan> {
     pub pack: Arc<CompiledPack>,
-    own: Option<Own>,
-    sized: Option<Sized>,
+    own: Option<Own<B>>,
+    sized: Option<Sized<B>>,
     /// The dimension frames draw: its id, and its index in the pack's.
     dimension: (String, usize),
     /// Of its starts, the next frame's.
@@ -274,40 +273,30 @@ fn default_clear(index: usize) -> [f32; 4] {
     if index == 1 { [1.0; 4] } else { [0.0; 4] }
 }
 
-/// `color` as a clear value for `numeric` texels.
-fn clear_value(color: [f32; 4], numeric: Numeric) -> vk::ClearColorValue {
-    match numeric {
-        Numeric::Uint => vk::ClearColorValue {
-            uint32: color.map(|c| c.max(0.0).saturating_as::<u32>()),
-        },
-        Numeric::Sint => vk::ClearColorValue {
-            int32: color.map(miraculix::cast::Cast::saturating_as::<i32>),
-        },
-        _ => vk::ClearColorValue { float32: color },
-    }
-}
-
 /// What a pack's [`Own`] makes first, retired together when a later step fails.
-struct Basics {
-    textures: targets::PackTextures,
-    placeholders: Placeholders,
-    samplers: Samplers,
-    uniforms: Uniforms,
-    lightmap: Plain,
-    lightmap_texels: majestix_vk::Mapped<u8>,
+struct Basics<B: Backend> {
+    textures: targets::PackTextures<B>,
+    placeholders: Placeholders<B>,
+    samplers: Samplers<B>,
+    uniforms: Uniforms<B>,
+    lightmap: Plain<B>,
+    lightmap_texels: B::Mapped<u8>,
 }
 
-impl Basics {
-    fn new(setup: &Setup<'_>, pack: &Arc<CompiledPack>) -> anyhow::Result<Self> {
+impl<B: Backend> Basics<B> {
+    /// The basics, and the pixels of the textures among them, for the
+    /// next frame to copy in.
+    fn new(setup: &Setup<'_, B>, pack: &Arc<CompiledPack>) -> anyhow::Result<(Self, Vec<PendingInit<B>>)> {
         let device = setup.device;
-        let textures = targets::PackTextures::new(device, setup.queue, pack)?;
-        let placeholders = match Placeholders::new(device, setup.queue, setup.depth_format) {
+        let (textures, mut inits) = targets::PackTextures::new(device, pack)?;
+        let (placeholders, more) = match Placeholders::new(device, setup.depth_format) {
             Ok(p) => p,
             Err(e) => {
                 textures.retire(device);
                 return Err(e);
             }
         };
+        inits.extend(more);
         let samplers = match Samplers::new(device) {
             Ok(s) => s,
             Err(e) => {
@@ -325,7 +314,7 @@ impl Basics {
                 return Err(e);
             }
         };
-        let (lightmap, lightmap_texels) = match pack_lightmap(device, setup.frames) {
+        let (lightmap, lightmap_texels) = match pack_lightmap::<B>(device, setup.frames) {
             Ok(l) => l,
             Err(e) => {
                 textures.retire(device);
@@ -335,17 +324,18 @@ impl Basics {
                 return Err(e);
             }
         };
-        Ok(Self {
+        let made = Self {
             textures,
             placeholders,
             samplers,
             uniforms,
             lightmap,
             lightmap_texels,
-        })
+        };
+        Ok((made, inits))
     }
 
-    fn retire(self, device: &Device) {
+    fn retire(self, device: &B::Device) {
         self.textures.retire(device);
         self.placeholders.retire(device);
         self.samplers.retire(device);
@@ -355,26 +345,17 @@ impl Basics {
 }
 
 /// The lightmap packs sample, 16 × 16, and its texels per frame in flight.
-fn pack_lightmap(
-    device: &Device,
-    frames: &Frames,
-) -> anyhow::Result<(Plain, majestix_vk::Mapped<u8>)> {
+fn pack_lightmap<B: Backend>(
+    device: &B::Device,
+    frames: &B::Frames,
+) -> anyhow::Result<(Plain<B>, B::Mapped<u8>)> {
     let image = Plain::new(
         device,
-        vk::Format::R8G8B8A8_UNORM,
-        vk::Extent2D {
-            width: 16,
-            height: 16,
-        },
-        vk::ImageUsageFlags::TRANSFER_DST,
+        Format::Rgba8Unorm,
+        Extent::new(16, 16),
+        TextureUsage::COPY_DST,
     )?;
-    match majestix_vk::Mapped::new(
-        device,
-        frames,
-        16 * 16 * 4,
-        vk::BufferUsageFlags::TRANSFER_SRC,
-        majestix_vk::MemoryUse::Upload,
-    ) {
+    match device.create_mapped::<u8>(frames, 16 * 16 * 4, BufferUsage::COPY_SRC) {
         Ok(texels) => Ok((image, texels)),
         Err(e) => {
             image.retire(device);
@@ -421,15 +402,11 @@ fn block_tables(
 }
 
 /// What `shaders.properties` and the depth format turn on.
-fn pack_options(setup: &Setup<'_>, pack: &CompiledPack) -> Bits<PackOption> {
+fn pack_options<B: Backend>(setup: &Setup<'_, B>, pack: &CompiledPack) -> Bits<PackOption> {
     Bits::NONE
         .with(
             PackOption::DepthLinear,
-            setup
-                .device
-                .format_properties(setup.depth_format)
-                .optimal_tiling_features
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
+            setup.device.can_filter(setup.depth_format),
         )
         .with(
             PackOption::Unshaded,
@@ -457,15 +434,19 @@ fn flip_plans(pack: &CompiledPack) -> Vec<(Plan, Vec<Parity>)> {
         .collect()
 }
 
-impl PackGpu {
-    /// What of `pack` doesn't change with the screen; its pipelines
-    /// follow with [`Self::build`].
-    pub(crate) fn new(setup: &Setup<'_>, pack: Arc<CompiledPack>) -> anyhow::Result<Self> {
+impl<B: Backend> PackGpu<B> {
+    /// What of `pack` doesn't change with the screen, and the pixels of
+    /// its textures for the next frame to copy in; its pipelines follow
+    /// with [`Self::build`].
+    pub(crate) fn new(
+        setup: &Setup<'_, B>,
+        pack: Arc<CompiledPack>,
+    ) -> anyhow::Result<(Self, Vec<PendingInit<B>>)> {
         let device = setup.device;
-        let formats = pick_formats(device, &pack)?;
+        let formats = pick_formats::<B>(device, &pack)?;
         let pending = program_jobs(&pack, &formats, setup.max_samplers)?;
-        let shadow_formats = pick_shadow_formats(device, &pack)?;
-        let basics = Basics::new(setup, &pack)?;
+        let shadow_formats = pick_shadow_formats::<B>(device, &pack)?;
+        let (basics, inits) = Basics::new(setup, &pack)?;
         let has_gbuffers = pack.programs.iter().any(|p| p.kind == Kind::Geometry);
         if has_gbuffers && !setup.independent_blend {
             basics.retire(device);
@@ -498,7 +479,6 @@ impl PackGpu {
                         shadowcolor: &shadow_formats,
                         depth: setup.depth_format,
                     },
-                    basics.uniforms.layout,
                     setup.max_attachments,
                 )
             })
@@ -524,7 +504,6 @@ impl PackGpu {
             samplers: basics.samplers,
             placeholders: basics.placeholders,
             textures: basics.textures,
-            compose_layout: setup.compose_layout,
             plans: flip_plans(&pack),
             options: pack_options(setup, &pack),
             hardware_filtering: pack.settings.shadow_hardware_filtering,
@@ -532,6 +511,7 @@ impl PackGpu {
             shadow_maps,
             lightmap: basics.lightmap,
             lightmap_texels: basics.lightmap_texels,
+            slots: setup.frames.count(),
             customs: standard::Customs::new(&pack.custom_uniforms),
             history: standard::History::default(),
             block_table,
@@ -540,10 +520,10 @@ impl PackGpu {
             switches: pack.switches(),
             jobs,
             pending,
-            cache: setup.cache,
+            code: setup.code,
         };
         let now = Instant::now();
-        Ok(Self {
+        let made = Self {
             pack,
             own: Some(own),
             sized: None,
@@ -555,7 +535,8 @@ impl PackGpu {
             loaded: now,
             last: now,
             shadow: None,
-        })
+        };
+        Ok((made, inits))
     }
 
     /// Builds pipelines until `budget` is spent (one at least); whether
@@ -566,7 +547,7 @@ impl PackGpu {
             .own
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("shader pack destroyed"))?;
-        let left = |own: &Own| {
+        let left = |own: &Own<B>| {
             own.pending.len() + own.gbuffers.as_ref().map_or(0, gbuffers::Gbuffers::pending)
         };
         if left(own) == 0 {
@@ -575,21 +556,15 @@ impl PackGpu {
         loop {
             if let Some((at, formats)) = own.pending.pop_front() {
                 let program = &self.pack.programs[at];
-                let built = ProgramGpu::new(
-                    &own.device,
-                    program,
-                    &formats,
-                    own.uniforms.layout,
-                    own.cache,
-                )?;
+                let built = ProgramGpu::new(&own.device, program, &formats, own.code)?;
                 // Named for crash dumps and GPU debuggers.
-                own.device.name(
-                    &built.pipeline,
+                own.device.name_pipeline(
+                    built.pipeline,
                     &format!("pack {} ({})", program.name, program.fragment_file),
-                )?;
+                );
                 own.programs[at] = Some(built);
             } else if let Some(g) = own.gbuffers.as_mut() {
-                g.build_next(&own.device, &self.pack, own.cache)?;
+                g.build_next(&own.device, &self.pack, own.code)?;
             }
             if left(own) == 0 || started.elapsed() >= budget {
                 break;
@@ -642,12 +617,12 @@ impl PackGpu {
     }
 
     /// The gbuffers, while there are.
-    fn gbuffers(&self) -> Option<&gbuffers::Gbuffers> {
+    fn gbuffers(&self) -> Option<&gbuffers::Gbuffers<B>> {
         self.own.as_ref()?.gbuffers.as_ref()
     }
 
     /// The images and sets for the screen's `extent`, made anew.
-    pub(crate) fn resize(&mut self, extent: vk::Extent2D) -> anyhow::Result<()> {
+    pub(crate) fn resize(&mut self, extent: Extent) -> anyhow::Result<()> {
         self.release_sized();
         if extent.width == 0 || extent.height == 0 {
             return Ok(());
@@ -665,7 +640,7 @@ impl PackGpu {
                 device,
                 FINAL_FORMAT,
                 extent,
-                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_DST,
+                TextureUsage::COLOR_TARGET | TextureUsage::COPY_DST,
             )?,
             passes: Vec::new(),
             compose: Vec::new(),
@@ -711,21 +686,24 @@ impl PackGpu {
                 let has_final = dimension.passes.iter().any(|(p, _)| *p == Phase::Final);
                 let mut compose = Vec::new();
                 for &start in starts {
-                    let view = if has_final {
-                        sized.last.view
+                    let texture = if has_final {
+                        sized.last.texture
                     } else {
                         let end = plan.end(start);
                         sized.buffers[0]
                             .as_ref()
-                            .map_or(own.placeholders.white.view, |b| {
-                                b.halves[end.newer(0)].sampled
+                            .map_or(own.placeholders.white.texture, |b| {
+                                b.halves[end.newer(0)].texture
                             })
                     };
-                    compose.push(device.create_descriptor_set(
-                        own.compose_layout,
-                        &[Write::new(
+                    compose.push(device.create_bind_set(
+                        &melon_base::gfx::texture::LAYOUT,
+                        &[(
                             0,
-                            Descriptor::sampled(view, own.samplers.nearest),
+                            Resource::Sampled {
+                                texture,
+                                sampler: own.samplers.nearest,
+                            },
                         )],
                     )?);
                 }
@@ -754,11 +732,11 @@ impl PackGpu {
     /// until a pass draws the buffer).
     fn pass_set(
         &self,
-        own: &Own,
-        sized: &Sized,
+        own: &Own<B>,
+        sized: &Sized<B>,
         (phase, program, written): (Phase, usize, u32),
         before: Parity,
-    ) -> anyhow::Result<Option<PassSet>> {
+    ) -> anyhow::Result<Option<PassSet<B>>> {
         let Some(gpu) = own.programs[program].as_ref() else {
             return Ok(None);
         };
@@ -766,21 +744,21 @@ impl PackGpu {
             return Ok(None);
         }
         let info = &self.pack.programs[program];
-        let views: Vec<ImageView> = if phase == Phase::Final {
-            vec![sized.last.view]
+        let views: Vec<View<B>> = if phase == Phase::Final {
+            vec![View::whole(sized.last.texture)]
         } else {
             info.targets
                 .iter()
                 .map(|&t| {
                     sized.buffers[t as usize]
                         .as_ref()
-                        .map(|b| b.halves[before.older(t)].drawn)
+                        .map(|b| View::whole(b.halves[before.older(t)].texture))
                         .ok_or_else(|| anyhow::anyhow!("{}: colortex{t} not made", info.name))
                 })
                 .collect::<anyhow::Result<_>>()?
         };
         let watershadow = self.pack.watershadow();
-        let mut writes = Vec::new();
+        let mut resources = Vec::new();
         for (binding, name, ty) in &info.samplers {
             let source = samplers::source(name, watershadow);
             let drawn = matches!(source, Source::ColorTex(n) if written >> n & 1 == 1);
@@ -788,21 +766,23 @@ impl PackGpu {
                 .textures
                 .custom(&self.pack, name, |t| t.in_phase(phase))
                 .filter(|_| !drawn);
-            let (view, sampler, layout) =
-                resolve(own, sized, (source, ty, custom), (before, false))
-                    .map_err(|e| anyhow::anyhow!("{}: {name}: {e}", info.name))?;
-            writes.push(Write::new(
-                *binding,
-                Descriptor::Sampled {
-                    view,
-                    sampler,
-                    layout,
-                },
-            ));
+            let (texture, sampler) = resolve(own, sized, (source, ty, custom), (before, false))
+                .map_err(|e| anyhow::anyhow!("{}: {name}: {e}", info.name))?;
+            resources.push((*binding, Resource::Sampled { texture, sampler }));
         }
-        let target = Target::new(&gpu.pass, &views, None)?;
-        let set = own.device.create_descriptor_set(gpu.set_layout, &writes)?;
-        Ok(Some(PassSet { target, set }))
+        let device = &own.device;
+        let target = device.create_target(&views, None)?;
+        let set = device
+            .prepare_pass(&target, &gbuffers::kept(views.len(), false))
+            .map_err(anyhow::Error::from)
+            .and_then(|()| Ok(device.create_bind_set(&gpu.samplers, &resources)?));
+        match set {
+            Ok(set) => Ok(Some(PassSet { target, set })),
+            Err(e) => {
+                device.retire_target(target);
+                Err(e)
+            }
+        }
     }
 
     /// Dimension `d`'s gbuffers targets and its programs' sets, for each
@@ -810,9 +790,9 @@ impl PackGpu {
     /// them, and as those leave them for the translucent gbuffers.
     fn gbuffers_sized(
         &self,
-        own: &Own,
-        g: &gbuffers::Gbuffers,
-        sized: &mut Sized,
+        own: &Own<B>,
+        g: &gbuffers::Gbuffers<B>,
+        sized: &mut Sized<B>,
         d: usize,
     ) -> anyhow::Result<()> {
         let (plan, starts) = &own.plans[d];
@@ -832,7 +812,7 @@ impl PackGpu {
         if sized.gbuffers.shadow.is_none()
             && let (Some(pass), Some(maps)) = (&g.phases[gbuffers::SHADOW], &own.shadow_maps)
         {
-            let halves: Vec<&targets::Half> = pass
+            let halves: Vec<&targets::Half<B>> = pass
                 .attachments
                 .iter()
                 .map(|a| {
@@ -842,9 +822,9 @@ impl PackGpu {
                 })
                 .collect::<anyhow::Result<_>>()?;
             sized.gbuffers.shadow = Some(gbuffers::GbuffersSized::target_over(
-                pass,
+                &own.device,
                 &halves,
-                maps.depths[0].attach,
+                maps.depths[0].texture,
             )?);
         }
         for (v, &start) in starts.iter().enumerate() {
@@ -863,10 +843,11 @@ impl PackGpu {
                     continue;
                 }
                 let target = gbuffers::GbuffersSized::target(
+                    &own.device,
                     pass,
                     &sized.buffers,
                     |b| parity.newer(b),
-                    sized.depths[0].attach,
+                    sized.depths[0].texture,
                 )?;
                 sized.gbuffers.targets.insert((d, v, phase), target);
                 let attached: Vec<u32> = pass.attachments.iter().map(|a| a.buffer).collect();
@@ -883,12 +864,12 @@ impl PackGpu {
                         }
                     }
                 }
-                let copies: Vec<(majestix_vk::Image, majestix_vk::Image)> = attached
+                let copies: Vec<(B::Texture, B::Texture)> = attached
                     .iter()
                     .filter(|&&n| sampled >> n & 1 == 1)
                     .filter_map(|&n| {
                         let halves = &sized.buffers[n as usize].as_ref()?.halves;
-                        Some((halves[parity.newer(n)].image, halves[parity.older(n)].image))
+                        Some((halves[parity.newer(n)].texture, halves[parity.older(n)].texture))
                     })
                     .collect();
                 sized.gbuffers.snapshots.insert((d, v, phase), copies);
@@ -907,35 +888,28 @@ impl PackGpu {
     /// can't read.
     fn program_set(
         &self,
-        own: &Own,
-        sized: &Sized,
-        g: &gbuffers::Gbuffers,
+        own: &Own<B>,
+        sized: &Sized<B>,
+        g: &gbuffers::Gbuffers<B>,
         program: usize,
         (read, shadow): (Parity, bool),
-    ) -> anyhow::Result<DescriptorSet> {
+    ) -> anyhow::Result<B::BindSet> {
         let info = &self.pack.programs[program];
         let watershadow = self.pack.watershadow();
-        let mut writes = Vec::new();
+        let mut resources = Vec::new();
         for (binding, name, ty) in &info.samplers {
             let source = samplers::source(name, watershadow);
             let custom = own
                 .textures
                 .custom(&self.pack, name, |t| t.in_geometry(shadow));
-            let (view, sampler, layout) = resolve(own, sized, (source, ty, custom), (read, shadow))
+            let (texture, sampler) = resolve(own, sized, (source, ty, custom), (read, shadow))
                 .map_err(|e| anyhow::anyhow!("{}: {name}: {e}", info.name))?;
-            writes.push(Write::new(
-                *binding,
-                Descriptor::Sampled {
-                    view,
-                    sampler,
-                    layout,
-                },
-            ));
+            resources.push((*binding, Resource::Sampled { texture, sampler }));
         }
         let layout = g
             .sampler_layout(program)
             .ok_or_else(|| anyhow::anyhow!("{}: no layout", info.name))?;
-        Ok(own.device.create_descriptor_set(layout, &writes)?)
+        Ok(own.device.create_bind_set(layout, &resources)?)
     }
 
     /// Gives up what is sized with the swapchain.
@@ -945,11 +919,11 @@ impl PackGpu {
         };
         let device = &own.device;
         for set in sized.passes.into_iter().flatten().flatten().flatten() {
-            drop(set.target);
-            device.retire(set.set);
+            device.retire_target(set.target);
+            device.retire_bind_set(set.set);
         }
         for set in sized.compose.into_iter().flatten() {
-            device.retire(set);
+            device.retire_bind_set(set);
         }
         for buffer in sized.buffers.into_iter().flatten() {
             buffer.retire(device);
@@ -970,16 +944,16 @@ impl PackGpu {
     }
 }
 
-/// The view, sampler and layout the sampler of GLSL type `ty` reading
+/// The texture and sampler the sampler of GLSL type `ty` reading
 /// `source` takes when the buffers' newer images are `before`'s, or the
 /// pack's own texture `custom` for it; in the shadow pass (`in_shadow`)
 /// the shadow maps read as nothing drawn.
-fn resolve(
-    own: &Own,
-    sized: &Sized,
-    (source, ty, custom): (Source, &str, Option<ImageView>),
+fn resolve<B: Backend>(
+    own: &Own<B>,
+    sized: &Sized<B>,
+    (source, ty, custom): (Source, &str, Option<B::Texture>),
     (before, in_shadow): (Parity, bool),
-) -> anyhow::Result<(ImageView, Sampler, vk::ImageLayout)> {
+) -> anyhow::Result<(B::Texture, B::Sampler)> {
     let s = &own.samplers;
     let compares = ty == "sampler2DShadow";
     let maps = own.shadow_maps.as_ref().filter(|_| !in_shadow);
@@ -991,7 +965,7 @@ fn resolve(
         ),
         "{ty} samplers aren't supported yet"
     );
-    let depth = |view, filtered: bool| {
+    let depth = |texture, filtered: bool| {
         let sampler = match (
             compares,
             own.options.on(PackOption::DepthLinear) && filtered,
@@ -1000,16 +974,16 @@ fn resolve(
             (true, false) => s.shadow_nearest,
             (false, _) => s.nearest,
         };
-        Ok((view, sampler, DEPTH_READABLE))
+        Ok((texture, sampler))
     };
-    let plain = |view| {
+    let plain = |texture| {
         anyhow::ensure!(!compares && !integer, "no {ty} to read here");
-        Ok((view, s.linear, READABLE))
+        Ok((texture, s.linear))
     };
     // Repeating, as noise and dither textures are read.
-    if let Some(view) = custom {
+    if let Some(texture) = custom {
         anyhow::ensure!(!compares && !integer, "the pack's texture is colour");
-        return Ok((view, s.repeat, READABLE));
+        return Ok((texture, s.repeat));
     }
     match source {
         Source::ColorTex(n) => {
@@ -1030,15 +1004,15 @@ fn resolve(
             } else {
                 s.linear
             };
-            Ok((buffer.halves[before.newer(n)].sampled, sampler, READABLE))
+            Ok((buffer.halves[before.newer(n)].texture, sampler))
         }
-        Source::DepthTex(n) => depth(sized.depths[n as usize].view, true),
+        Source::DepthTex(n) => depth(sized.depths[n as usize].texture, true),
         // Filtered where the pack asks (`shadowHardwareFiltering`).
         Source::ShadowTex(n) => {
             let filtered = self_filtering(own, n);
             match maps {
-                Some(maps) => depth(maps.depths[n as usize].view, filtered),
-                None => depth(own.placeholders.depth.view, filtered),
+                Some(maps) => depth(maps.depths[n as usize].texture, filtered),
+                None => depth(own.placeholders.depth.texture, filtered),
             }
         }
         Source::ShadowColor(n) => match maps.and_then(|m| m.color(n)) {
@@ -1054,26 +1028,26 @@ fn resolve(
                 } else {
                     s.linear
                 };
-                Ok((half.sampled, sampler, READABLE))
+                Ok((half.texture, sampler))
             }
-            None => plain(own.placeholders.white.view),
+            None => plain(own.placeholders.white.texture),
         },
         Source::Noise => {
             anyhow::ensure!(!compares && !integer, "noisetex is colour");
-            Ok((own.textures.noise.view, s.repeat, READABLE))
+            Ok((own.textures.noise.texture, s.repeat))
         }
         Source::Lightmap => {
             anyhow::ensure!(!compares && !integer, "the lightmap is colour");
-            Ok((own.lightmap.view, s.linear, READABLE))
+            Ok((own.lightmap.texture, s.linear))
         }
-        Source::Normals => plain(own.placeholders.normal.view),
-        Source::Specular => plain(own.placeholders.black.view),
-        Source::Atlas | Source::Unknown => plain(own.placeholders.white.view),
+        Source::Normals => plain(own.placeholders.normal.texture),
+        Source::Specular => plain(own.placeholders.black.texture),
+        Source::Atlas | Source::Unknown => plain(own.placeholders.white.texture),
     }
 }
 
 /// Whether `shadowtex<n>` filters (`shadowHardwareFiltering<n>`).
-fn self_filtering(own: &Own, n: u32) -> bool {
+fn self_filtering<B: Backend>(own: &Own<B>, n: u32) -> bool {
     own.hardware_filtering
         .get(n as usize)
         .copied()
@@ -1081,7 +1055,7 @@ fn self_filtering(own: &Own, n: u32) -> bool {
 }
 
 /// The colour buffers `pack` uses, in the formats the device can take.
-fn pick_formats(device: &Device, pack: &CompiledPack) -> anyhow::Result<Vec<Option<BufferFormat>>> {
+fn pick_formats<B: Backend>(device: &B::Device, pack: &CompiledPack) -> anyhow::Result<Vec<Option<BufferFormat>>> {
     let watershadow = pack.watershadow();
     let mut used = [false; BUFFERS];
     let mut mipmapped = [false; BUFFERS];
@@ -1124,7 +1098,7 @@ fn pick_formats(device: &Device, pack: &CompiledPack) -> anyhow::Result<Vec<Opti
             }
             let default = if i == 0 { None } else { Some(default_clear(i)) };
             let name = format!("colortex{i}");
-            buffer_format(
+            buffer_format::<B>(
                 device,
                 &name,
                 &pack.settings.colortex[i],
@@ -1138,38 +1112,33 @@ fn pick_formats(device: &Device, pack: &CompiledPack) -> anyhow::Result<Vec<Opti
 /// A buffer's format as the device takes `settings`' (`name` for the log),
 /// with mips when `mips`; its clear, `default` without the pack's colour
 /// (`None`: the fog's).
-fn buffer_format(
-    device: &Device,
+fn buffer_format<B: Backend>(
+    device: &B::Device,
     name: &str,
     settings: &melon_shaderpack::optifine::directives::Buffer,
     (mips, default): (bool, Option<[f32; 4]>),
 ) -> anyhow::Result<BufferFormat> {
+    // Drawn into and sampled; mipmapped ones blit linearly too.
     let supports = |f| {
-        device
-            .format_properties(f)
-            .optimal_tiling_features
-            .contains(format::needs(mips))
+        device.supports(f, TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED)
+            && (!mips || device.can_blit(f, Filter::Linear))
     };
-    let (vk_format, numeric) =
+    let (format, numeric) =
         format::pick(&settings.format, supports).map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
-    let features = device.format_properties(vk_format).optimal_tiling_features;
-    if vk_format != format::pick(&settings.format, |_| true)?.0 {
-        melon_base::info!(
-            "Shader pack: {name} in {vk_format:?} for {}",
-            settings.format
-        );
+    if format != format::pick(&settings.format, |_| true)?.0 {
+        melon_base::info!("Shader pack: {name} in {format:?} for {}", settings.format);
     }
     let clear = settings
         .clear
-        .then(|| match (settings.clear_color, default) {
-            (Some(color), _) | (None, Some(color)) => Clear::Color(clear_value(color, numeric)),
+        .then_some(match (settings.clear_color, default) {
+            (Some(color), _) | (None, Some(color)) => Clear::Color(color),
             (None, None) => Clear::Fog,
         });
     Ok(BufferFormat {
-        format: vk_format,
+        format,
         numeric,
         mipmapped: mips,
-        linear: features.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
+        linear: device.can_filter(format),
         clear,
     })
 }
@@ -1177,8 +1146,8 @@ fn buffer_format(
 /// The shadowcolor buffers the pack draws or reads, in the formats the
 /// device can take; none without shadow programs. Cleared to white unless
 /// the pack says otherwise.
-fn pick_shadow_formats(
-    device: &Device,
+fn pick_shadow_formats<B: Backend>(
+    device: &B::Device,
     pack: &CompiledPack,
 ) -> anyhow::Result<Vec<Option<BufferFormat>>> {
     let count = pack.settings.shadowcolor.len();
@@ -1208,7 +1177,7 @@ fn pick_shadow_formats(
             }
             let name = format!("shadowcolor{i}");
             let settings = &pack.settings.shadowcolor[i];
-            buffer_format(device, &name, settings, (false, Some([1.0; 4]))).map(Some)
+            buffer_format::<B>(device, &name, settings, (false, Some([1.0; 4]))).map(Some)
         })
         .collect()
 }
@@ -1219,7 +1188,7 @@ fn program_jobs(
     pack: &CompiledPack,
     formats: &[Option<BufferFormat>],
     max_samplers: u32,
-) -> anyhow::Result<VecDeque<(usize, Vec<vk::Format>)>> {
+) -> anyhow::Result<VecDeque<(usize, Vec<Format>)>> {
     let mut jobs = VecDeque::new();
     for (at, program) in pack.programs.iter().enumerate() {
         let phase = pack
@@ -1240,7 +1209,7 @@ fn program_jobs(
             program.name,
             program.samplers.len(),
         );
-        let attachments: Vec<vk::Format> = if phase == Phase::Final {
+        let attachments: Vec<Format> = if phase == Phase::Final {
             vec![FINAL_FORMAT]
         } else {
             program
@@ -1258,7 +1227,7 @@ fn program_jobs(
     Ok(jobs)
 }
 
-fn retire_own(own: Own) {
+fn retire_own<B: Backend>(own: Own<B>) {
     let device = &own.device;
     for program in own.programs.into_iter().flatten() {
         program.retire(device);
@@ -1313,22 +1282,20 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
             .ok_or_else(|| anyhow::anyhow!("no frames to build a pack for"))?;
         let setup = Setup {
             device: &self.layer.device,
-            queue: &self.layer.queue,
             frames,
-            depth_format: majestix_vk::format::from_desc(self.swapchain.depth_format),
-            compose_layout: melon_base::gfx::vulkan::texture::create_set_layout(&self.layer.device)?,
+            depth_format: self.swapchain.depth_format,
             max_samplers: self.max_stage_samplers,
             max_attachments: self.max_color_attachments,
             independent_blend: self.independent_blend,
-            cache: self
-                .pipeline_cache
-                .as_ref()
-                .map(crate::pipeline::cache::PipelineCache::handle),
+            code: spirv,
         };
-        let mut gpu = PackGpu::new(&setup, pack)?;
-        if let Err(e) = gpu.resize(self.swapchain.raw_extent()) {
+        let (mut gpu, inits) = PackGpu::new(&setup, pack)?;
+        if let Err(e) = gpu.resize(self.swapchain.extent) {
             gpu.destroy();
             return Err(e);
+        }
+        for init in inits {
+            self.queue_init(init);
         }
         self.pack = Some(gpu);
         Ok(())

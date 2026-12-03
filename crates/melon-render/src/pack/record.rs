@@ -1,11 +1,16 @@
 //! A pack's frame: its uniform block written, its buffers cleared, then
 //! each full-screen pass with the mips it wants; and the set the compose
 //! reads the last image with.
+//!
+//! Between passes every image rests sampled ([`Access::SAMPLED_READ`]),
+//! colour and depth alike.
 
 use std::time::Instant;
 
-use ash::vk;
-use majestix_vk::{Barriers, DescriptorSet, Frame, Image, ImageBarrier, Recording, Scope};
+use majestix_core::backend::{
+    Backend, Barrier, Commands as _, InPass as _, Mapped as _, Recording as _, Slot,
+};
+use majestix_core::desc::{Access, ClearValue, Extent, Region};
 use melon_shaderpack::optifine::programs::Phase;
 
 use melon_shaderpack::optifine::flip::Parity;
@@ -13,7 +18,7 @@ use melon_shaderpack::optifine::flip::Parity;
 use super::shadow::ShadowCamera;
 use super::targets::Clear;
 use super::uniforms::{self, Value};
-use super::{DEPTH_READABLE, PackGpu, READABLE, gbuffers, prelude, standard};
+use super::{PackGpu, gbuffers, standard};
 use crate::WorldDraw;
 use crate::pack::PackOption;
 use miraculix::cast::Cast;
@@ -23,81 +28,94 @@ const FRAME_COUNTER_WRAP: u32 = 720_720;
 /// `frameTimeCounter` too, in seconds.
 const FRAME_TIME_WRAP: f32 = 3600.0;
 
-/// What may have touched a pack image last: sampled, drawn, copied.
-const USED: Scope = Scope::new(
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-            | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.as_raw()
-            | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw(),
-    ),
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw()
-            | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
-    ),
-);
-/// What reads it next: sampled, drawn into, copied.
-const NEXT: Scope = Scope::new(
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-            | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.as_raw()
-            | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw(),
-    ),
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::TRANSFER_READ.as_raw(),
-    ),
-);
-/// An image as a pass's attachment.
-const ATTACHMENT: Scope = Scope::new(
-    vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw(),
-    ),
-);
-const COPY_READ: Scope = Scope::new(
-    vk::PipelineStageFlags2::ALL_TRANSFER,
-    vk::AccessFlags2::TRANSFER_READ,
-);
-const COPY_WRITE: Scope = Scope::new(
-    vk::PipelineStageFlags2::ALL_TRANSFER,
-    vk::AccessFlags2::TRANSFER_WRITE,
-);
-
-fn barrier(rec: &mut Recording<'_>, images: &[ImageBarrier]) {
-    if !images.is_empty() {
-        rec.barrier(&Barriers {
-            images,
-            ..Barriers::default()
-        });
-    }
-}
-
-/// Clears each of `images` (resting in `from`) to its colour, leaving it
-/// readable.
-fn clear_colors(
-    rec: &mut Recording<'_>,
-    images: &[(Image, vk::ClearColorValue)],
-    from: vk::ImageLayout,
+/// Clears each of `textures` (last used as `from`) to its colour, leaving
+/// it sampled.
+fn clear_colors<B: Backend>(
+    rec: &mut B::Recording<'_>,
+    textures: &[(B::Texture, [f32; 4])],
+    from: Access,
 ) {
-    let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-    let to: Vec<_> = images
-        .iter()
-        .map(|&(image, _)| ImageBarrier::whole(image, USED, COPY_WRITE, from, dst))
-        .collect();
-    barrier(rec, &to);
-    for &(image, color) in images {
-        rec.clear_color_image(image, dst, color, &[image.whole()]);
+    if textures.is_empty() {
+        return;
     }
-    let back: Vec<_> = images
+    let to: Vec<Barrier<B>> = textures
         .iter()
-        .map(|&(image, _)| ImageBarrier::whole(image, COPY_WRITE, NEXT, dst, READABLE))
+        .map(|&(texture, _)| Barrier::discard(texture, from, Access::COPY_WRITE))
         .collect();
-    barrier(rec, &back);
+    rec.barrier(&to);
+    for &(texture, color) in textures {
+        rec.clear_texture(texture, ClearValue::Color(color));
+    }
+    let back: Vec<Barrier<B>> = textures
+        .iter()
+        .map(|&(texture, _)| Barrier::texture(texture, Access::COPY_WRITE, Access::SAMPLED_READ))
+        .collect();
+    rec.barrier(&back);
 }
+
+/// Clears each of `textures`, depths last used as `from`, to 1, leaving
+/// it sampled.
+fn clear_depths<B: Backend>(rec: &mut B::Recording<'_>, textures: &[B::Texture], from: Access) {
+    if textures.is_empty() {
+        return;
+    }
+    let to: Vec<Barrier<B>> = textures
+        .iter()
+        .map(|&texture| Barrier::discard(texture, from, Access::COPY_WRITE))
+        .collect();
+    rec.barrier(&to);
+    for &texture in textures {
+        rec.clear_texture(texture, ClearValue::Depth(1.0));
+    }
+    let back: Vec<Barrier<B>> = textures
+        .iter()
+        .map(|&texture| Barrier::texture(texture, Access::COPY_WRITE, Access::SAMPLED_READ))
+        .collect();
+    rec.barrier(&back);
+}
+
+/// Copies each `(src, dst)` of `pairs` whole, at `extent`; both rest
+/// sampled.
+fn copy_images<B: Backend>(
+    rec: &mut B::Recording<'_>,
+    pairs: &[(B::Texture, B::Texture)],
+    extent: Extent,
+) {
+    if pairs.is_empty() {
+        return;
+    }
+    let to: Vec<Barrier<B>> = pairs
+        .iter()
+        .flat_map(|&(src, dst)| {
+            [
+                Barrier::texture(src, Access::SAMPLED_READ, Access::COPY_READ),
+                Barrier::discard(dst, Access::SAMPLED_READ, Access::COPY_WRITE),
+            ]
+        })
+        .collect();
+    rec.barrier(&to);
+    let whole = Region::whole(extent);
+    for &(src, dst) in pairs {
+        rec.copy_texture(src, whole, dst, whole);
+    }
+    let back: Vec<Barrier<B>> = pairs
+        .iter()
+        .flat_map(|&(src, dst)| {
+            [
+                Barrier::texture(src, Access::COPY_READ, Access::SAMPLED_READ),
+                Barrier::texture(dst, Access::COPY_WRITE, Access::SAMPLED_READ),
+            ]
+        })
+        .collect();
+    rec.barrier(&back);
+}
+
+/// A pass's target, the images it draws into and its depth.
+type PassTarget<'a, B> = (
+    &'a <B as Backend>::Target,
+    &'a [<B as Backend>::Texture],
+    <B as Backend>::Texture,
+);
 
 /// A frame of the pack while it records: its dimension and flip start,
 /// where its passes split around the shadow pass and the gbuffers, and
@@ -113,61 +131,14 @@ pub(crate) struct PackFrame {
     slot: usize,
 }
 
-/// The depth images' copy region, whole.
-fn depth_copy(extent: vk::Extent3D) -> vk::ImageCopy {
-    let layers = vk::ImageSubresourceLayers {
-        aspect_mask: vk::ImageAspectFlags::DEPTH,
-        mip_level: 0,
-        base_array_layer: 0,
-        layer_count: 1,
-    };
-    vk::ImageCopy {
-        src_subresource: layers,
-        src_offset: vk::Offset3D::default(),
-        dst_subresource: layers,
-        dst_offset: vk::Offset3D::default(),
-        extent,
-    }
-}
-
-/// Depth images' scopes: drawn into or sampled, and copied.
-const DEPTH_USED: Scope = Scope::new(
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-            | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw(),
-    ),
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
-            | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
-    ),
-);
-const DEPTH_NEXT: Scope = Scope::new(
-    vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-            | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-            | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw(),
-    ),
-    vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
-            | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
-            | vk::AccessFlags2::TRANSFER_READ.as_raw(),
-    ),
-);
-
-impl PackGpu {
+impl<B: Backend> PackGpu<B> {
     /// Writes the frame's uniform blocks and lightmap: the screen and the
     /// frame's counters, the world's uniforms when there is one, and the
     /// pack's own on top; `lightmap` is the frame's (`globals.rs`'s
     /// table: sky down, block across).
     pub(crate) fn prepare(
         &mut self,
-        frame: &Frame<'_>,
+        frame: &B::Frame<'_>,
         world: Option<&WorldDraw>,
         (aspect, lightmap): (f32, &[[u32; 4]; 64]),
     ) {
@@ -221,15 +192,26 @@ impl PackGpu {
         let mut customs = std::collections::HashMap::default();
         own.customs
             .evaluate(&values, &mut customs, (&mut own.history, frame_time));
-        let (pack_block, frame_block) = own.uniforms.blocks(frame);
-        uniforms::fill(&self.pack.interface, pack_block, |name| {
-            customs.get(name).or_else(|| values.get(name)).copied()
+        let frame_bytes = block.map(|mut block| {
+            block.block_ids = own.block_table;
+            block.options[0] = i32::from(own.options.on(PackOption::Unshaded));
+            block.options[1] = i32::from(own.options.on(PackOption::SeparateAo));
+            block.bytes()
+        });
+        let interface = &self.pack.interface;
+        own.uniforms.write(frame, |pack_block, frame_block| {
+            uniforms::fill(interface, pack_block, |name| {
+                customs.get(name).or_else(|| values.get(name)).copied()
+            });
+            if let Some(bytes) = &frame_bytes {
+                frame_block[..bytes.len()].copy_from_slice(bytes);
+            }
         });
         // Once in a world: what the pack reads that Melon doesn't give
         // (or a custom uniform that didn't evaluate) reads zero.
         if world.is_some() && !own.options.on(PackOption::UnfilledLogged) {
             own.options.set(PackOption::UnfilledLogged, true);
-            let unfilled = uniforms::unfilled(&self.pack.interface, |name| {
+            let unfilled = uniforms::unfilled(interface, |name| {
                 customs.contains_key(name) || values.contains_key(name)
             });
             if !unfilled.is_empty() {
@@ -240,14 +222,7 @@ impl PackGpu {
                 );
             }
         }
-        if let Some(mut block) = block {
-            block.block_ids = own.block_table;
-            block.options[0] = i32::from(own.options.on(PackOption::Unshaded));
-            block.options[1] = i32::from(own.options.on(PackOption::SeparateAo));
-            let bytes = block.bytes();
-            frame_block[..bytes.len()].copy_from_slice(&bytes);
-        }
-        let texels = own.lightmap_texels.get_mut(frame);
+        let mut texels = own.lightmap_texels.write(frame);
         for (i, word) in lightmap.iter().flatten().enumerate() {
             texels[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
@@ -259,7 +234,7 @@ impl PackGpu {
     /// before the first resize or every pipeline.
     pub(crate) fn begin_frame(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         slot: usize,
         fog: [f32; 4],
     ) -> Option<PackFrame> {
@@ -292,9 +267,9 @@ impl PackGpu {
         if self.needs_init.replace(false) {
             self.init(rec);
         }
-        self.upload_lightmap(rec);
+        self.upload_lightmap(rec, slot);
         // The buffers cleared each frame: the images the frame draws first.
-        let clears: Vec<(Image, vk::ClearColorValue)> = sized
+        let clears: Vec<(B::Texture, [f32; 4])> = sized
             .buffers
             .iter()
             .enumerate()
@@ -302,25 +277,25 @@ impl PackGpu {
                 let b = b.as_ref()?;
                 let color = match b.format.clear? {
                     Clear::Color(color) => color,
-                    Clear::Fog => vk::ClearColorValue { float32: fog },
+                    Clear::Fog => fog,
                 };
-                Some((b.halves[start.newer(i.wrapping_as::<u32>())].image, color))
+                Some((b.halves[start.newer(i.wrapping_as::<u32>())].texture, color))
             })
             .collect();
-        clear_colors(rec, &clears, READABLE);
-        Self::clear_depth(rec, sized.depths[0].image);
+        clear_colors::<B>(rec, &clears, Access::SAMPLED_READ);
+        clear_depths::<B>(rec, &[sized.depths[0].texture], Access::SAMPLED_READ);
         self.run(rec, &frame, 0..frame.at[0]);
         Some(frame)
     }
 
     /// After the shadow pass: shadowcomp and prepare.
-    pub(crate) fn after_shadow(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
+    pub(crate) fn after_shadow(&self, rec: &mut B::Recording<'_>, frame: &PackFrame) {
         self.run(rec, frame, frame.at[0]..frame.at[1]);
     }
 
     /// After the gbuffers drawn before them: the depth without the
     /// translucent ones copied (`depthtex1`), then the deferred passes.
-    pub(crate) fn after_opaque(&self, rec: &mut Recording<'_>, frame: &PackFrame) {
+    pub(crate) fn after_opaque(&self, rec: &mut B::Recording<'_>, frame: &PackFrame) {
         self.copy_depth(rec, 0, 1);
         self.run(rec, frame, frame.at[1]..frame.at[2]);
     }
@@ -331,7 +306,7 @@ impl PackGpu {
     pub(crate) fn shadow_target(
         &self,
         frame: &PackFrame,
-    ) -> Option<(&majestix_vk::Target, &[Image], Image, vk::Extent2D)> {
+    ) -> Option<(PassTarget<'_, B>, Extent)> {
         self.shadow.as_ref()?;
         let g = self.gbuffers()?;
         if g.programs_in(frame.d, gbuffers::SHADOW).is_empty() {
@@ -340,9 +315,7 @@ impl PackGpu {
         let maps = self.own.as_ref()?.shadow_maps.as_ref()?;
         let target = self.sized.as_ref()?.gbuffers.shadow.as_ref()?;
         Some((
-            &target.target,
-            &target.colors,
-            maps.depths[0].image,
+            (&target.target, &target.colors, maps.depths[0].texture),
             maps.extent,
         ))
     }
@@ -358,28 +331,29 @@ impl PackGpu {
 
     /// Clears the shadow maps for the frame: the depth to 1, the
     /// shadowcolor buffers to their clears.
-    pub(crate) fn clear_shadow(&self, rec: &mut Recording<'_>) {
+    pub(crate) fn clear_shadow(&self, rec: &mut B::Recording<'_>) {
         let Some(maps) = self.own.as_ref().and_then(|o| o.shadow_maps.as_ref()) else {
             return;
         };
-        let colors: Vec<(Image, vk::ClearColorValue)> = maps
+        let colors: Vec<(B::Texture, [f32; 4])> = maps
             .colors
             .iter()
             .flatten()
             .filter_map(|(format, half)| match format.clear? {
-                Clear::Color(color) => Some((half.image, color)),
+                Clear::Color(color) => Some((half.texture, color)),
                 Clear::Fog => None,
             })
             .collect();
-        clear_colors(rec, &colors, READABLE);
-        Self::clear_depth(rec, maps.depths[0].image);
+        clear_colors::<B>(rec, &colors, Access::SAMPLED_READ);
+        clear_depths::<B>(rec, &[maps.depths[0].texture], Access::SAMPLED_READ);
     }
 
     /// `shadowtex0` into `shadowtex1`: the map without the translucent
     /// draws.
-    pub(crate) fn copy_shadow_depth(&self, rec: &mut Recording<'_>) {
+    pub(crate) fn copy_shadow_depth(&self, rec: &mut B::Recording<'_>) {
         if let Some(maps) = self.own.as_ref().and_then(|o| o.shadow_maps.as_ref()) {
-            copy_depth_image(rec, maps.depths[0].image, maps.depths[1].image);
+            let pair = (maps.depths[0].texture, maps.depths[1].texture);
+            copy_images::<B>(rec, &[pair], maps.extent);
         }
     }
 
@@ -387,9 +361,9 @@ impl PackGpu {
     /// start; the compose's set.
     pub(crate) fn end_frame(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         frame: &PackFrame,
-    ) -> Option<DescriptorSet> {
+    ) -> Option<B::BindSet> {
         let (own, sized) = (self.own.as_ref()?, self.sized.as_ref()?);
         self.run(
             rec,
@@ -398,17 +372,17 @@ impl PackGpu {
         );
         let starts = own.plans[frame.d].1.len();
         self.start.set((frame.v + 1) % starts);
-        Some(sized.compose[frame.d][frame.v])
+        Some(sized.compose[frame.d][frame.v].clone())
     }
 
     /// The whole frame with nothing drawn by gbuffers.
     #[cfg(test)]
     pub(crate) fn record(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut B::Recording<'_>,
         slot: usize,
         fog: [f32; 4],
-    ) -> Option<DescriptorSet> {
+    ) -> Option<B::BindSet> {
         let frame = self.begin_frame(rec, slot, fog)?;
         self.after_shadow(rec, &frame);
         self.snapshot(rec, &frame, crate::pack::gbuffers::OPAQUE);
@@ -420,7 +394,7 @@ impl PackGpu {
     /// The copies before gbuffers pass `phase`, of every dimension and
     /// start: (the image drawn into, the copy read).
     #[cfg(test)]
-    pub(crate) fn snapshot_copies(&self, phase: usize) -> Vec<(Image, Image)> {
+    pub(crate) fn snapshot_copies(&self, phase: usize) -> Vec<(B::Texture, B::Texture)> {
         self.sized.as_ref().map_or_default(|s| {
             s.gbuffers
                 .snapshots
@@ -434,57 +408,13 @@ impl PackGpu {
     /// Before gbuffers pass `phase`: the buffers its programs read of
     /// those it draws into, copied to the other image of each pair, which
     /// they read.
-    pub(crate) fn snapshot(&self, rec: &mut Recording<'_>, frame: &PackFrame, phase: usize) {
+    pub(crate) fn snapshot(&self, rec: &mut B::Recording<'_>, frame: &PackFrame, phase: usize) {
         let Some(sized) = self.sized.as_ref() else {
             return;
         };
-        let Some(copies) = sized.gbuffers.snapshots.get(&(frame.d, frame.v, phase)) else {
-            return;
-        };
-        if copies.is_empty() {
-            return;
+        if let Some(copies) = sized.gbuffers.snapshots.get(&(frame.d, frame.v, phase)) {
+            copy_images::<B>(rec, copies, sized.extent);
         }
-        let (src_layout, dst_layout) = (
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-        );
-        let to: Vec<ImageBarrier> = copies
-            .iter()
-            .flat_map(|&(src, dst)| {
-                [
-                    ImageBarrier::whole(src, USED, COPY_READ, READABLE, src_layout),
-                    ImageBarrier::whole(dst, USED, COPY_WRITE, READABLE, dst_layout),
-                ]
-            })
-            .collect();
-        barrier(rec, &to);
-        let extent = vk::Extent3D {
-            width: sized.extent.width,
-            height: sized.extent.height,
-            depth: 1,
-        };
-        for &(src, dst) in copies {
-            rec.copy_image(
-                src,
-                src_layout,
-                dst,
-                dst_layout,
-                &[vk::ImageCopy::default()
-                    .src_subresource(super::COLOR_LAYER)
-                    .dst_subresource(super::COLOR_LAYER)
-                    .extent(extent)],
-            );
-        }
-        let back: Vec<ImageBarrier> = copies
-            .iter()
-            .flat_map(|&(src, dst)| {
-                [
-                    ImageBarrier::whole(src, COPY_READ, NEXT, src_layout, READABLE),
-                    ImageBarrier::whole(dst, COPY_WRITE, NEXT, dst_layout, READABLE),
-                ]
-            })
-            .collect();
-        barrier(rec, &back);
     }
 
     /// The gbuffers pass `phase`'s target for `frame`, the images it draws
@@ -493,10 +423,10 @@ impl PackGpu {
         &self,
         frame: &PackFrame,
         phase: usize,
-    ) -> Option<(&majestix_vk::Target, &[Image], Image)> {
+    ) -> Option<PassTarget<'_, B>> {
         let sized = self.sized.as_ref()?;
         let target = sized.gbuffers.targets.get(&(frame.d, frame.v, phase))?;
-        Some((&target.target, &target.colors, sized.depths[0].image))
+        Some((&target.target, &target.colors, sized.depths[0].texture))
     }
 
     /// From now on the draws go to `frame`'s pass `phase` (`None`: no
@@ -537,10 +467,10 @@ impl PackGpu {
         slot: (
             crate::RenderLayer,
             crate::pipeline::world::Mode,
-            prelude::DrawKind,
+            super::prelude::DrawKind,
             bool,
         ),
-    ) -> Option<majestix_vk::Pipeline> {
+    ) -> Option<B::Pipeline> {
         let (d, _, phase, _) = self.drawing.get()?;
         self.gbuffers()?.drawing(d, slot, phase)
     }
@@ -559,12 +489,11 @@ impl PackGpu {
 
     /// Sets 5 and 6 of `pipeline`, bound: its program's samplers and the
     /// pack's uniforms.
-    pub(crate) fn sets_for(&self, pipeline: majestix_vk::Pipeline) -> Option<[DescriptorSet; 2]> {
+    pub(crate) fn sets_for(&self, pipeline: B::Pipeline) -> Option<[&B::BindSet; 2]> {
         let (d, v, phase, slot) = self.drawing.get()?;
         let own = self.own.as_ref()?;
-        let layout = crate::pipeline::layout_of(pipeline);
-        let program = own.gbuffers.as_ref()?.program_of(layout)?;
-        let set = *self
+        let program = own.gbuffers.as_ref()?.program_of(pipeline)?;
+        let set = self
             .sized
             .as_ref()?
             .gbuffers
@@ -574,86 +503,50 @@ impl PackGpu {
     }
 
     /// Copies depth image `from` into `to` (`depthtex0` to `1` or `2`).
-    pub(crate) fn copy_depth(&self, rec: &mut Recording<'_>, from: usize, to: usize) {
+    pub(crate) fn copy_depth(&self, rec: &mut B::Recording<'_>, from: usize, to: usize) {
         let Some(sized) = self.sized.as_ref() else {
             return;
         };
-        copy_depth_image(rec, sized.depths[from].image, sized.depths[to].image);
+        let pair = (sized.depths[from].texture, sized.depths[to].texture);
+        copy_images::<B>(rec, &[pair], sized.extent);
     }
 
-    /// `image`, a depth resting readable, cleared to 1.
-    fn clear_depth(rec: &mut Recording<'_>, image: Image) {
-        let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        barrier(
-            rec,
-            &[ImageBarrier::whole(
-                image,
-                DEPTH_USED,
-                COPY_WRITE,
-                DEPTH_READABLE,
-                dst,
-            )],
-        );
-        rec.clear_depth_stencil_image(
-            image,
-            dst,
-            vk::ClearDepthStencilValue {
-                depth: 1.0,
-                stencil: 0,
-            },
-            &[image.whole()],
-        );
-        barrier(
-            rec,
-            &[ImageBarrier::whole(
-                image,
-                COPY_WRITE,
-                DEPTH_NEXT,
-                dst,
-                DEPTH_READABLE,
-            )],
-        );
-    }
-
-    /// The frame's lightmap texels into the lightmap.
-    fn upload_lightmap(&self, rec: &mut Recording<'_>) {
-        let (Some(own), Some(slot)) = (self.own.as_ref(), rec.slot()) else {
+    /// The frame's lightmap texels (frame slot `slot`'s) into the lightmap.
+    fn upload_lightmap(&self, rec: &mut B::Recording<'_>, slot: usize) {
+        let Some(own) = self.own.as_ref() else {
             return;
         };
-        let image = own.lightmap.image;
-        let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        barrier(
-            rec,
-            &[ImageBarrier::whole(image, USED, COPY_WRITE, READABLE, dst)],
-        );
-        rec.copy_buffer_to_image(
+        let texture = own.lightmap.texture;
+        let slot = Slot {
+            index: slot.wrapping_as::<u32>(),
+            count: own.slots,
+        };
+        rec.barrier(&[Barrier::discard(
+            texture,
+            Access::SAMPLED_READ,
+            Access::COPY_WRITE,
+        )]);
+        rec.copy_buffer_to_texture(
             own.lightmap_texels.buffer(),
-            image,
-            dst,
-            &[vk::BufferImageCopy::default()
-                .buffer_offset(own.lightmap_texels.offset(slot))
-                .image_subresource(super::COLOR_LAYER)
-                .image_extent(vk::Extent3D {
-                    width: 16,
-                    height: 16,
-                    depth: 1,
-                })],
+            own.lightmap_texels.offset(slot),
+            texture,
+            Region::whole(Extent::new(16, 16)),
         );
-        barrier(
-            rec,
-            &[ImageBarrier::whole(image, COPY_WRITE, NEXT, dst, READABLE)],
-        );
+        rec.barrier(&[Barrier::texture(
+            texture,
+            Access::COPY_WRITE,
+            Access::SAMPLED_READ,
+        )]);
     }
 
     /// Dimension `frame.d`'s full-screen passes `range`.
-    fn run(&self, rec: &mut Recording<'_>, frame: &PackFrame, range: std::ops::Range<usize>) {
+    fn run(&self, rec: &mut B::Recording<'_>, frame: &PackFrame, range: std::ops::Range<usize>) {
         let (Some(own), Some(sized)) = (self.own.as_ref(), self.sized.as_ref()) else {
             return;
         };
         let (d, v) = (frame.d, frame.v);
         let (plan, _) = &own.plans[d];
         let dimension = &self.pack.dimensions[d];
-        let extent = sized.extent;
         for i in range {
             let (phase, program) = dimension.passes[i];
             let (Some(set), Some(gpu)) = (&sized.passes[d][i][v], &own.programs[program]) else {
@@ -665,73 +558,47 @@ impl PackGpu {
                 if let Some(Some(b)) = sized.buffers.get(m as usize)
                     && b.format.mipmapped
                 {
-                    let image = b.halves[before.newer(m)].image;
-                    rec.generate_mips(image, (READABLE, USED), (READABLE, NEXT));
+                    let texture = b.halves[before.newer(m)].texture;
+                    rec.generate_mips(texture, Access::SAMPLED_READ, Access::SAMPLED_READ);
                 }
             }
-            let written: Vec<Image> = if phase == Phase::Final {
-                vec![sized.last.image]
+            let written: Vec<B::Texture> = if phase == Phase::Final {
+                vec![sized.last.texture]
             } else {
                 info.targets
                     .iter()
                     .filter_map(|&t| {
                         let b = sized.buffers[t as usize].as_ref()?;
-                        Some(b.halves[before.older(t)].image)
+                        Some(b.halves[before.older(t)].texture)
                     })
                     .collect()
             };
-            let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
-            let to: Vec<_> = written
+            let to: Vec<Barrier<B>> = written
                 .iter()
-                .map(|&image| ImageBarrier::whole(image, USED, ATTACHMENT, READABLE, attachment))
+                .map(|&t| Barrier::texture(t, Access::SAMPLED_READ, Access::COLOR_WRITE))
                 .collect();
-            barrier(rec, &to);
-            {
-                let mut drawing = rec.begin_pass(&set.target, &[]);
-                drawing.set_viewport(
-                    0,
-                    &[vk::Viewport {
-                        x: 0.0,
-                        y: 0.0,
-                        width: extent.width.nearest_as::<f32>(),
-                        height: extent.height.nearest_as::<f32>(),
-                        min_depth: 0.0,
-                        max_depth: 1.0,
-                    }],
-                );
-                drawing.set_scissor(
-                    0,
-                    &[vk::Rect2D {
-                        offset: vk::Offset2D::default(),
-                        extent,
-                    }],
-                );
-                drawing.bind_pipeline(gpu.pipeline);
-                drawing.bind_descriptor_sets(
-                    vk::PipelineBindPoint::GRAPHICS,
-                    gpu.layout,
-                    0,
-                    &[set.set, own.uniforms.set(frame.slot)],
-                    &[],
-                );
-                drawing.draw(6, 1, 0, 0);
-            }
-            let back: Vec<_> = written
+            rec.barrier(&to);
+            let mut drawing = rec.begin_pass(&set.target, &gbuffers::kept(written.len(), false));
+            drawing.bind_pipeline(gpu.pipeline);
+            drawing.bind_sets(0, &[&set.set, own.uniforms.set(frame.slot)]);
+            drawing.draw(6, 1, 0, 0);
+            drawing.end();
+            let back: Vec<Barrier<B>> = written
                 .iter()
-                .map(|&image| ImageBarrier::whole(image, ATTACHMENT, NEXT, attachment, READABLE))
+                .map(|&t| Barrier::texture(t, Access::COLOR_WRITE, Access::SAMPLED_READ))
                 .collect();
-            barrier(rec, &back);
+            rec.barrier(&back);
         }
     }
 
     /// Every image to a defined start: the buffers to their clears (0
     /// without one), the depths to 1.
-    fn init(&self, rec: &mut Recording<'_>) {
+    fn init(&self, rec: &mut B::Recording<'_>) {
         let (Some(own), Some(sized)) = (self.own.as_ref(), self.sized.as_ref()) else {
             return;
         };
-        let zero = vk::ClearColorValue { float32: [0.0; 4] };
-        let mut colors: Vec<(Image, vk::ClearColorValue)> = sized
+        let zero = [0.0; 4];
+        let mut colors: Vec<(B::Texture, [f32; 4])> = sized
             .buffers
             .iter()
             .flatten()
@@ -740,80 +607,27 @@ impl PackGpu {
                     Some(Clear::Color(color)) => color,
                     _ => zero,
                 };
-                b.halves.iter().map(move |h| (h.image, color))
+                b.halves.iter().map(move |h| (h.texture, color))
             })
             .collect();
-        colors.push((sized.last.image, zero));
-        colors.push((own.lightmap.image, zero));
+        colors.push((sized.last.texture, zero));
+        colors.push((own.lightmap.texture, zero));
         let maps = own.shadow_maps.as_ref();
         colors.extend(
             maps.into_iter()
                 .flat_map(|m| m.colors.iter().flatten())
-                .map(|(_, half)| (half.image, zero)),
+                .map(|(_, half)| (half.texture, zero)),
         );
-        clear_colors(rec, &colors, vk::ImageLayout::UNDEFINED);
-
-        let depths: Vec<Image> = sized
+        clear_colors::<B>(rec, &colors, Access::NONE);
+        let depths: Vec<B::Texture> = sized
             .depths
             .iter()
             .chain(maps.into_iter().flat_map(|m| &m.depths))
-            .map(|d| d.image)
-            .chain([own.placeholders.depth.image])
+            .map(|d| d.texture)
+            .chain([own.placeholders.depth.texture])
             .collect();
-        let dst = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        let to: Vec<_> = depths
-            .iter()
-            .map(|&image| {
-                ImageBarrier::whole(image, USED, COPY_WRITE, vk::ImageLayout::UNDEFINED, dst)
-            })
-            .collect();
-        barrier(rec, &to);
-        for &image in &depths {
-            rec.clear_depth_stencil_image(
-                image,
-                dst,
-                vk::ClearDepthStencilValue {
-                    depth: 1.0,
-                    stencil: 0,
-                },
-                &[image.whole()],
-            );
-        }
-        let back: Vec<_> = depths
-            .iter()
-            .map(|&image| ImageBarrier::whole(image, COPY_WRITE, DEPTH_NEXT, dst, DEPTH_READABLE))
-            .collect();
-        barrier(rec, &back);
+        clear_depths::<B>(rec, &depths, Access::NONE);
     }
-}
-
-/// Copies depth image `src` into `dst`, both resting readable.
-fn copy_depth_image(rec: &mut Recording<'_>, src: Image, dst: Image) {
-    let (src_layout, dst_layout) = (
-        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-    );
-    barrier(
-        rec,
-        &[
-            ImageBarrier::whole(src, DEPTH_USED, COPY_READ, DEPTH_READABLE, src_layout),
-            ImageBarrier::whole(dst, DEPTH_USED, COPY_WRITE, DEPTH_READABLE, dst_layout),
-        ],
-    );
-    rec.copy_image(
-        src,
-        src_layout,
-        dst,
-        dst_layout,
-        &[depth_copy(src.extent())],
-    );
-    barrier(
-        rec,
-        &[
-            ImageBarrier::whole(src, COPY_READ, DEPTH_NEXT, src_layout, DEPTH_READABLE),
-            ImageBarrier::whole(dst, COPY_WRITE, DEPTH_NEXT, dst_layout, DEPTH_READABLE),
-        ],
-    );
 }
 
 /// `heldItemId`, `heldItemId2`, `heldBlockLightValue` and

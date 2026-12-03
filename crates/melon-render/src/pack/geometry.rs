@@ -9,25 +9,22 @@
 
 use std::collections::HashMap;
 
-use ash::vk;
-use majestix_core::desc::{ColorTarget, Format};
-use majestix_vk::{
-    DepthBias, DepthTest, DescriptorSetLayout, Device, Graphics, Pipeline, PipelineCache,
-    PipelineLayout, Shader, Spirv,
+use majestix_core::backend::{Backend, Device as _, Graphics, Shader};
+use majestix_core::desc::{
+    Blend, BlendComponent, BlendOp, ColorMask, ColorTarget, Compare, Constant, Cull, DepthBias,
+    DepthTest, Factor, Format, FrontFace, LayoutEntry, Rate, VertexAttribute, VertexBinding,
 };
 use melon_shaderpack::ir::Program;
 
 use super::format::Numeric;
 use super::prelude::DrawKind;
+use super::ShaderCode;
+use super::gbuffers::PhasePass;
 use crate::RenderLayer;
-use crate::pipeline::PUSH_STAGES;
 use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, mode_bias, mode_parts};
-use majestix_vk::backend::convert;
 use melon_shaderpack::ir::Switch;
 use miraculix::cast::Cast;
 
-/// The first word of SPIR-V.
-const MAGIC: u32 = 0x0723_0203;
 /// The alpha test's reference where a category cuts out (vanilla's 0.1).
 const CUTOUT: f32 = 0.1;
 
@@ -137,12 +134,9 @@ mod tests {
         else {
             panic!("four factors");
         };
-        assert_eq!(set.src_color_blend_factor, vk::BlendFactor::SRC_ALPHA);
-        assert_eq!(
-            set.src_alpha_blend_factor,
-            vk::BlendFactor::ONE_MINUS_DST_ALPHA
-        );
-        assert_eq!(set.dst_alpha_blend_factor, vk::BlendFactor::ONE);
+        assert_eq!(set.color.src, Factor::SrcAlpha);
+        assert_eq!(set.alpha.src, Factor::OneMinusDstAlpha);
+        assert_eq!(set.alpha.dst, Factor::One);
         assert!(matches!(parse_blend("off"), Some(PackBlend::Off)));
         assert!(parse_blend("ONE ONE").is_none());
         assert!(parse_blend("ONE ONE ONE MAYBE").is_none());
@@ -283,12 +277,12 @@ fn alpha_reference(mode: Mode) -> f32 {
 }
 
 /// Vanilla's reversed depth test as the pack's: nearer is smaller.
-fn forward(op: vk::CompareOp) -> vk::CompareOp {
+fn forward(op: Compare) -> Compare {
     match op {
-        vk::CompareOp::GREATER_OR_EQUAL => vk::CompareOp::LESS_OR_EQUAL,
-        vk::CompareOp::GREATER => vk::CompareOp::LESS,
-        vk::CompareOp::LESS_OR_EQUAL => vk::CompareOp::GREATER_OR_EQUAL,
-        vk::CompareOp::LESS => vk::CompareOp::GREATER,
+        Compare::GreaterOrEqual => Compare::LessOrEqual,
+        Compare::Greater => Compare::Less,
+        Compare::LessOrEqual => Compare::GreaterOrEqual,
+        Compare::Less => Compare::Greater,
         other => other,
     }
 }
@@ -300,36 +294,38 @@ pub(crate) struct Attachment {
     pub buffer: u32,
     pub numeric: Numeric,
     pub blends: bool,
+    pub format: Format,
 }
 
 /// What a geometry pipeline is built from.
-pub(crate) struct Build<'a> {
-    pub device: &'a Device,
-    pub pass: &'a majestix_vk::Pass,
-    pub layout: PipelineLayout,
+pub(crate) struct Build<'a, B: Backend> {
+    pub device: &'a B::Device,
+    /// The pass it draws in; the program writes its targets' attachments.
+    pub phase: &'a PhasePass,
+    /// The program's samplers' set layout.
+    pub samplers: &'a [LayoutEntry],
     pub program: &'a Program,
-    /// The pass's attachments; the program writes its targets'.
-    pub attachments: &'a [Attachment],
-    pub cache: Option<PipelineCache>,
+    /// Makes the stages.
+    pub code: ShaderCode<B>,
     /// shaders.properties, for `blend.*`, `alphaTest.*` and `rain.depth`.
     pub pack: &'a melon_shaderpack::ir::CompiledPack,
 }
 
-/// A GL blend factor's name as Vulkan's.
-fn blend_factor(name: &str) -> Option<vk::BlendFactor> {
-    use vk::BlendFactor as F;
+/// A GL blend factor's name as majestix's.
+fn blend_factor(name: &str) -> Option<Factor> {
+    use Factor as F;
     Some(match name {
-        "ZERO" => F::ZERO,
-        "ONE" => F::ONE,
-        "SRC_COLOR" => F::SRC_COLOR,
-        "ONE_MINUS_SRC_COLOR" => F::ONE_MINUS_SRC_COLOR,
-        "DST_COLOR" => F::DST_COLOR,
-        "ONE_MINUS_DST_COLOR" => F::ONE_MINUS_DST_COLOR,
-        "SRC_ALPHA" => F::SRC_ALPHA,
-        "ONE_MINUS_SRC_ALPHA" => F::ONE_MINUS_SRC_ALPHA,
-        "DST_ALPHA" => F::DST_ALPHA,
-        "ONE_MINUS_DST_ALPHA" => F::ONE_MINUS_DST_ALPHA,
-        "SRC_ALPHA_SATURATE" => F::SRC_ALPHA_SATURATE,
+        "ZERO" => F::Zero,
+        "ONE" => F::One,
+        "SRC_COLOR" => F::SrcColor,
+        "ONE_MINUS_SRC_COLOR" => F::OneMinusSrcColor,
+        "DST_COLOR" => F::DstColor,
+        "ONE_MINUS_DST_COLOR" => F::OneMinusDstColor,
+        "SRC_ALPHA" => F::SrcAlpha,
+        "ONE_MINUS_SRC_ALPHA" => F::OneMinusSrcAlpha,
+        "DST_ALPHA" => F::DstAlpha,
+        "ONE_MINUS_DST_ALPHA" => F::OneMinusDstAlpha,
+        "SRC_ALPHA_SATURATE" => F::SrcAlphaSaturate,
         _ => return None,
     })
 }
@@ -340,7 +336,7 @@ pub(crate) enum PackBlend {
     Off,
     /// The four factors (colour source and destination, alpha source and
     /// destination), added.
-    Factors(vk::PipelineColorBlendAttachmentState),
+    Factors(Blend),
 }
 
 /// A `blend.*` value; `None`: not one.
@@ -348,18 +344,18 @@ pub(crate) fn parse_blend(text: &str) -> Option<PackBlend> {
     let words: Vec<&str> = text.split_whitespace().collect();
     match words.as_slice() {
         ["off"] => Some(PackBlend::Off),
-        [src, dst, src_alpha, dst_alpha] => {
-            Some(PackBlend::Factors(vk::PipelineColorBlendAttachmentState {
-                blend_enable: vk::TRUE,
-                src_color_blend_factor: blend_factor(src)?,
-                dst_color_blend_factor: blend_factor(dst)?,
-                color_blend_op: vk::BlendOp::ADD,
-                src_alpha_blend_factor: blend_factor(src_alpha)?,
-                dst_alpha_blend_factor: blend_factor(dst_alpha)?,
-                alpha_blend_op: vk::BlendOp::ADD,
-                color_write_mask: vk::ColorComponentFlags::RGBA,
-            }))
-        }
+        [src, dst, src_alpha, dst_alpha] => Some(PackBlend::Factors(Blend {
+            color: BlendComponent {
+                src: blend_factor(src)?,
+                dst: blend_factor(dst)?,
+                op: BlendOp::Add,
+            },
+            alpha: BlendComponent {
+                src: blend_factor(src_alpha)?,
+                dst: blend_factor(dst_alpha)?,
+                op: BlendOp::Add,
+            },
+        })),
         _ => None,
     }
 }
@@ -380,52 +376,48 @@ fn pack_blend(
     .find_map(|key| parse_blend(pack.property(key)?))
 }
 
+/// A vertex input: its bindings and attributes.
+type Input = (Vec<VertexBinding>, Vec<VertexAttribute>);
+
 /// A `ParticleQuad` an instance at binding 1, as the vanilla particles
 /// take it: the attributes of `read`.
-fn particle_input(
-    read: &[u32],
-) -> (
-    Vec<vk::VertexInputBindingDescription>,
-    Vec<vk::VertexInputAttributeDescription>,
-) {
+fn particle_input(read: &[u32]) -> Input {
     use melon_world::particle::mesh::ParticleQuad;
     let axes = (std::mem::offset_of!(ParticleQuad, axes)).wrapping_as::<u32>();
-    let mut attributes: Vec<vk::VertexInputAttributeDescription> = [
-        (vk::Format::R32G32B32_SFLOAT, 0),
-        (vk::Format::R16G16B16A16_SFLOAT, axes),
-        (vk::Format::R16G16_SFLOAT, axes + 8),
+    let mut attributes: Vec<VertexAttribute> = [
+        (Format::Rgb32Sfloat, 0),
+        (Format::Rgba16Sfloat, axes),
+        (Format::Rg16Sfloat, axes + 8),
         (
-            vk::Format::R16G16B16A16_UNORM,
+            Format::Rgba16Unorm,
             (std::mem::offset_of!(ParticleQuad, uv)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8B8A8_UNORM,
+            Format::Rgba8Unorm,
             (std::mem::offset_of!(ParticleQuad, color)).wrapping_as::<u32>(),
         ),
         (
-            vk::Format::R8G8_UINT,
+            Format::Rg8Uint,
             (std::mem::offset_of!(ParticleQuad, light)).wrapping_as::<u32>(),
         ),
     ]
     .into_iter()
     .zip(0u32..)
-    .map(
-        |((format, offset), location)| vk::VertexInputAttributeDescription {
-            location,
-            binding: 1,
-            format,
-            offset,
-        },
-    )
+    .map(|((format, offset), location)| VertexAttribute {
+        location,
+        binding: 1,
+        format,
+        offset,
+    })
     .collect();
     attributes.retain(|a| read.contains(&a.location));
     if attributes.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let binding = vk::VertexInputBindingDescription {
+    let binding = VertexBinding {
         binding: 1,
         stride: (std::mem::size_of::<ParticleQuad>()).wrapping_as::<u32>(),
-        input_rate: vk::VertexInputRate::INSTANCE,
+        rate: Rate::Instance,
     };
     (vec![binding], attributes)
 }
@@ -435,49 +427,39 @@ fn particle_input(
 /// `WorldVertex`es an instance at binding 1 (place, size, light and fade;
 /// top, offsets, repeat), and the piece's light levels; the attributes
 /// of `read`.
-fn weather_input(
-    read: &[u32],
-) -> (
-    Vec<vk::VertexInputBindingDescription>,
-    Vec<vk::VertexInputAttributeDescription>,
-) {
+fn weather_input(read: &[u32]) -> Input {
     use melon_world::mesh::WorldVertex;
     let size = (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>();
     let uv = (std::mem::offset_of!(WorldVertex, uv)).wrapping_as::<u32>();
     let color = (std::mem::offset_of!(WorldVertex, color)).wrapping_as::<u32>();
     let light = (std::mem::offset_of!(WorldVertex, light)).wrapping_as::<u32>();
-    let attribute = |location, binding, format, offset| vk::VertexInputAttributeDescription {
+    let attribute = |location, binding, format, offset| VertexAttribute {
         location,
         binding,
         format,
         offset,
     };
     let mut attributes = vec![
-        attribute(0, 0, vk::Format::R32G32B32_SFLOAT, 0),
-        attribute(1, 0, vk::Format::R32G32_SFLOAT, uv),
-        attribute(3, 0, vk::Format::R8G8_UINT, light),
-        attribute(4, 1, vk::Format::R32G32B32_SFLOAT, 0),
-        attribute(5, 1, vk::Format::R32G32_SFLOAT, uv),
-        attribute(6, 1, vk::Format::R8G8B8A8_UNORM, color),
-        attribute(7, 1, vk::Format::R32G32B32_SFLOAT, size),
-        attribute(8, 1, vk::Format::R32G32_SFLOAT, size + uv),
-        attribute(9, 1, vk::Format::R8G8_UINT, light),
+        attribute(0, 0, Format::Rgb32Sfloat, 0),
+        attribute(1, 0, Format::Rg32Sfloat, uv),
+        attribute(3, 0, Format::Rg8Uint, light),
+        attribute(4, 1, Format::Rgb32Sfloat, 0),
+        attribute(5, 1, Format::Rg32Sfloat, uv),
+        attribute(6, 1, Format::Rgba8Unorm, color),
+        attribute(7, 1, Format::Rgb32Sfloat, size),
+        attribute(8, 1, Format::Rg32Sfloat, size + uv),
+        attribute(9, 1, Format::Rg8Uint, light),
     ];
     attributes.retain(|a| read.contains(&a.location));
-    let bindings = [
-        (0, size, vk::VertexInputRate::VERTEX),
-        (1, 2 * size, vk::VertexInputRate::INSTANCE),
-    ]
-    .into_iter()
-    .filter(|&(binding, _, _)| attributes.iter().any(|a| a.binding == binding))
-    .map(
-        |(binding, stride, input_rate)| vk::VertexInputBindingDescription {
+    let bindings = [(0, size, Rate::Vertex), (1, 2 * size, Rate::Instance)]
+        .into_iter()
+        .filter(|&(binding, _, _)| attributes.iter().any(|a| a.binding == binding))
+        .map(|(binding, stride, rate)| VertexBinding {
             binding,
             stride,
-            input_rate,
-        },
-    )
-    .collect();
+            rate,
+        })
+        .collect();
     (bindings, attributes)
 }
 
@@ -517,13 +499,7 @@ fn input_locations(words: &[u32]) -> Vec<u32> {
 
 /// The `WorldVertex` attributes `kind` has for a vertex stage reading
 /// `read` of them.
-fn vertex_input(
-    kind: DrawKind,
-    read: &[u32],
-) -> (
-    Vec<vk::VertexInputBindingDescription>,
-    Vec<vk::VertexInputAttributeDescription>,
-) {
+fn vertex_input(kind: DrawKind, read: &[u32]) -> Input {
     use melon_world::mesh::WorldVertex;
     if kind == DrawKind::Particles {
         return particle_input(read);
@@ -534,45 +510,25 @@ fn vertex_input(
     if !kind.vertex_input() {
         return (Vec::new(), Vec::new());
     }
-    let binding = vk::VertexInputBindingDescription {
+    let binding = VertexBinding {
         binding: 0,
         stride: (std::mem::size_of::<WorldVertex>()).wrapping_as::<u32>(),
-        input_rate: vk::VertexInputRate::VERTEX,
+        rate: Rate::Vertex,
     };
-    let attribute = |location, format, offset: usize| vk::VertexInputAttributeDescription {
+    let attribute = |location, format, offset: usize| VertexAttribute {
         location,
         binding: 0,
         format,
         offset: offset.wrapping_as::<u32>(),
     };
     let mut attributes = vec![
-        attribute(0, vk::Format::R32G32B32_SFLOAT, 0),
-        attribute(
-            1,
-            vk::Format::R32G32_SFLOAT,
-            std::mem::offset_of!(WorldVertex, uv),
-        ),
-        attribute(
-            2,
-            vk::Format::R8G8B8A8_UNORM,
-            std::mem::offset_of!(WorldVertex, color),
-        ),
-        attribute(
-            3,
-            vk::Format::R8G8_UINT,
-            std::mem::offset_of!(WorldVertex, light),
-        ),
+        attribute(0, Format::Rgb32Sfloat, 0),
+        attribute(1, Format::Rg32Sfloat, std::mem::offset_of!(WorldVertex, uv)),
+        attribute(2, Format::Rgba8Unorm, std::mem::offset_of!(WorldVertex, color)),
+        attribute(3, Format::Rg8Uint, std::mem::offset_of!(WorldVertex, light)),
+        attribute(4, Format::R8Uint, std::mem::offset_of!(WorldVertex, face)),
+        attribute(5, Format::R8Uint, std::mem::offset_of!(WorldVertex, block_id)),
     ];
-    attributes.push(attribute(
-        4,
-        vk::Format::R8_UINT,
-        std::mem::offset_of!(WorldVertex, face),
-    ));
-    attributes.push(attribute(
-        5,
-        vk::Format::R8_UINT,
-        std::mem::offset_of!(WorldVertex, block_id),
-    ));
     attributes.retain(|a| read.contains(&a.location));
     if attributes.is_empty() {
         return (Vec::new(), Vec::new());
@@ -580,44 +536,47 @@ fn vertex_input(
     (vec![binding], attributes)
 }
 
-/// Each attachment's blend state: `blend` (the category's), unless the
-/// program leaves it alone, its texels don't blend or the pack sets its own.
-fn blends(
-    build: &Build<'_>,
-    blend: vk::PipelineColorBlendAttachmentState,
+/// Each attachment's state: the category's blend (`blend`, writing
+/// `mask`), unless the program leaves the attachment alone, its texels
+/// don't blend or the pack sets its own.
+fn blends<B: Backend>(
+    build: &Build<'_, B>,
+    (blend, mask): (Option<Blend>, ColorMask),
     shadow: bool,
-) -> Vec<vk::PipelineColorBlendAttachmentState> {
+) -> Vec<ColorTarget> {
     let program = build.program;
     let targets = &program.targets;
     build
+        .phase
         .attachments
         .iter()
         .map(|a| {
-            if !targets.contains(&a.buffer) {
-                return vk::PipelineColorBlendAttachmentState::default()
-                    .color_write_mask(vk::ColorComponentFlags::empty());
-            }
-            let off = vk::PipelineColorBlendAttachmentState {
-                blend_enable: vk::FALSE,
-                ..blend
+            let target = |blend, mask| ColorTarget {
+                format: a.format,
+                blend,
+                mask,
             };
+            if !targets.contains(&a.buffer) {
+                return target(None, ColorMask::NONE);
+            }
+            let off = target(None, mask);
             if a.numeric.integer() || !a.blends {
                 return off;
             }
             let prefix = if shadow { "shadowcolor" } else { "colortex" };
             match pack_blend(build.pack, &program.name, (prefix, a.buffer)) {
-                Some(PackBlend::Factors(set)) => set,
+                Some(PackBlend::Factors(set)) => target(Some(set), ColorMask::ALL),
                 Some(PackBlend::Off) => off,
                 // The shadow pass writes, as the format's default has it.
                 None if shadow => off,
-                None => blend,
+                None => target(blend, mask),
             }
         })
         .collect()
 }
 
 /// The pipeline of `key` (`key.program` is `build.program`).
-pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> {
+pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Result<B::Pipeline> {
     let program = build.program;
     let vertex = program
         .vertex_for(key.kind.name())
@@ -629,137 +588,80 @@ pub(crate) fn pipeline(build: &Build<'_>, key: Key) -> anyhow::Result<Pipeline> 
     } else {
         &program.fragment
     };
-    for (stage, words) in [("vertex", vertex), ("fragment", &fragment[..])] {
-        anyhow::ensure!(
-            words.first() == Some(&MAGIC),
-            "{}: no {stage} SPIR-V",
-            program.name
-        );
-    }
+    let vert = (build.code)(vertex).map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?;
+    let frag =
+        (build.code)(fragment).map_err(|e| anyhow::anyhow!("{}: fragment: {e:#}", program.name))?;
     let (cull, depth, blend, mask) = mode_parts(key.mode);
-    let cull = convert::cull(cull);
-    let blend = convert::blend(&ColorTarget {
-        // The blend state doesn't depend on it.
-        format: Format::Rgba8Unorm,
-        blend,
-        mask,
-    });
     // `rain.depth=true`: rain and snow write depth.
     let rain_depth = key.mode == Mode::Weather && build.pack.switches().on(Switch::RainDepth);
     let depth = depth.map(|d| DepthTest {
         write: d.write || rain_depth,
-        compare: forward(convert::compare(d.compare)),
+        compare: forward(d.compare),
     });
-    let blends = blends(build, blend, shadow);
+    let colors = blends(build, (blend, mask), shadow);
     let (bindings, attributes) = vertex_input(key.kind, &input_locations(vertex));
-    // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
-    // or the cache's copy of it, checked against its hash when read.
-    let (vert, frag) = unsafe {
-        (
-            Spirv::from_vec(vertex.to_vec()),
-            Spirv::from_vec(fragment.clone()),
-        )
-    };
-    let device = build.device;
-    let vert = device.create_shader(&vert)?;
-    let frag = match device.create_shader(&frag) {
-        Ok(frag) => frag,
-        Err(e) => {
-            device.retire(vert);
-            return Err(e.into());
-        }
-    };
     // `alphaTest.<program>` over the category's.
     let alpha = build
         .pack
         .alpha_test(&program.name)
         .unwrap_or_else(|| alpha_reference(key.mode));
-    let constants = [(0, alpha.to_bits())];
+    let constants = [(0, Constant::Float(alpha))];
     // The prelude's `_m_shadow`: the shadow camera's matrices.
-    let vertex_constants: &[(u32, u32)] = if shadow { &[(1, 1)] } else { &[] };
-    let mut desc = Graphics::new(
-        build.layout,
-        Shader::main(vert).with_constants(vertex_constants),
-        Some(Shader::main(frag).with_constants(&constants)),
-    );
-    desc.bindings = &bindings;
-    desc.attributes = &attributes;
-    // Both sides cast a shadow.
-    desc.cull = if shadow {
-        vk::CullModeFlags::NONE
+    let vertex_constants: &[(u32, Constant)] = if shadow {
+        &[(1, Constant::Uint(1))]
     } else {
-        cull
+        &[]
     };
-    // The pack's projection keeps GL's y: what Melon's draws wind
-    // counter-clockwise on screen, the pack's wind clockwise.
-    desc.front = vk::FrontFace::CLOCKWISE;
-    desc.depth = depth;
-    desc.depth_bias = mode_bias(key.mode).map(|(constant, slope)| DepthBias {
-        constant: -constant,
-        clamp: 0.0,
-        slope: -slope,
-    });
-    desc.blend = &blends;
-    desc.cache = build.cache;
-    let pipeline = device.create_graphics_pipeline(build.pass, &desc);
-    device.retire(vert);
-    device.retire(frag);
-    Ok(pipeline?)
+    let sets = world_sets(key.kind, build.samplers);
+    let made = build.device.create_graphics_pipeline(&Graphics {
+        sets: &sets,
+        push: PUSH_CONSTANT_SIZE,
+        vertex_bindings: &bindings,
+        vertex_attributes: &attributes,
+        // Both sides cast a shadow.
+        cull: if shadow { Cull::None } else { cull },
+        // The pack's projection keeps GL's y: what Melon's draws wind
+        // counter-clockwise on screen, the pack's wind clockwise.
+        front_face: FrontFace::Clockwise,
+        depth,
+        depth_bias: mode_bias(key.mode).map(|(constant, slope)| DepthBias {
+            constant: -constant,
+            slope: -slope,
+            clamp: 0.0,
+        }),
+        colors: &colors,
+        depth_format: Some(build.phase.depth),
+        ..Graphics::new(
+            Shader::new(&*vert).with_constants(vertex_constants),
+            Some(Shader::new(&*frag).with_constants(&constants)),
+        )
+    })?;
+    Ok(made)
 }
 
 /// The sets a geometry pipeline's layout has: Melon's world sets 0 to 4
-/// (compact quads: their own sets 1 and 4), then the program's samplers
-/// and the pack's uniforms.
-pub(crate) struct WorldLayouts {
-    pub texture: DescriptorSetLayout,
-    pub table: DescriptorSetLayout,
-    pub draws: DescriptorSetLayout,
-    pub globals: DescriptorSetLayout,
-    pub compact: (DescriptorSetLayout, DescriptorSetLayout),
-}
-
-impl WorldLayouts {
-    /// Layouts defined as Melon's are, so Melon's sets bind with them.
-    pub(crate) fn new(device: &Device) -> anyhow::Result<Self> {
-        // The device keeps them.
-        Ok(Self {
-            texture: melon_base::gfx::vulkan::texture::create_set_layout(device)?,
-            table: crate::memory::quad_table::create_layout(device)?,
-            globals: crate::memory::globals::create_layout(device)?,
-            compact: crate::memory::compact::create_layouts(device)?,
-            draws: crate::cull::indirect::create_layout(device)?,
-        })
-    }
-
-    /// A pipeline layout for `kind` with the program's `samplers` and the
-    /// pack's `uniforms`.
-    pub(crate) fn pipeline_layout(
-        &self,
-        device: &Device,
-        kind: DrawKind,
-        (samplers, uniforms): (DescriptorSetLayout, DescriptorSetLayout),
-    ) -> anyhow::Result<PipelineLayout> {
-        let (one, four) = if kind == DrawKind::Compact {
-            self.compact
-        } else {
-            (self.table, self.table)
-        };
-        let sets = [
-            self.texture,
-            one,
-            self.draws,
-            self.globals,
-            four,
-            samplers,
-            uniforms,
-        ];
-        Ok(device.create_pipeline_layout(
-            &sets,
-            &[vk::PushConstantRange {
-                stage_flags: PUSH_STAGES,
-                offset: 0,
-                size: PUSH_CONSTANT_SIZE,
-            }],
-        )?)
-    }
+/// (compact quads: their own sets 1 and 4), then the program's
+/// `samplers` and the pack's uniforms; defined as Melon's are, so Melon's
+/// sets bind with them.
+pub(crate) fn world_sets(kind: DrawKind, samplers: &[LayoutEntry]) -> [&[LayoutEntry]; 7] {
+    let (one, four): (&[LayoutEntry], &[LayoutEntry]) = if kind == DrawKind::Compact {
+        (
+            &crate::memory::compact::TABLES_LAYOUT,
+            &crate::memory::compact::MESHES_LAYOUT,
+        )
+    } else {
+        (
+            &crate::memory::quad_table::LAYOUT,
+            &crate::memory::quad_table::LAYOUT,
+        )
+    };
+    [
+        &melon_base::gfx::texture::LAYOUT,
+        one,
+        &crate::cull::indirect::LAYOUT,
+        &crate::memory::globals::LAYOUT,
+        four,
+        samplers,
+        &super::uniforms::LAYOUT,
+    ]
 }

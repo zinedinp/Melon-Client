@@ -1,7 +1,7 @@
 //! Headless Vulkan check.
 
 use crate::{
-    cull::indirect, memory::globals, memory::quad_table, pipeline, vk_util::find_depth_format,
+    cull::indirect, pipeline, vk_util::find_depth_format,
 };
 use ash::vk;
 use melon_base::gfx::vulkan::{api, device, features};
@@ -660,29 +660,6 @@ fn mesh_frame<T: numerobis::elem::Pod>(
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");
     arena.submitted();
-}
-
-/// Unloading a shader pack leaves the layouts the device keeps: the next
-/// pack's, and Melon's own sets, are made from them.
-#[test]
-fn a_packs_layouts_go_without_the_devices() {
-    use crate::pack::geometry::WorldLayouts;
-
-    let _serial = serial();
-    messages().clear();
-    let gpu = Gpu::new().expect("Vulkan instance with validation");
-    let (layer, _queue) = gpu.device().expect("layer");
-    for _ in 0..2 {
-        WorldLayouts::new(&layer).expect("layouts");
-    }
-    let table = quad_table::create_layout(&layer).expect("table layout");
-    let compact = crate::memory::compact::create_layouts(&layer).expect("compact layouts");
-    let globals = globals::create_layout(&layer).expect("globals layout");
-    for layout in [table, compact.0, compact.1, globals] {
-        assert!(layer.is_live(&layout), "a layout the device keeps was retired");
-    }
-    drop(layer);
-    assert_clean();
 }
 
 /// An arena starts with a small block and doubles: each new block as big
@@ -2404,39 +2381,54 @@ fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::Compil
     compiled
 }
 
+/// `extent` as majestix-core names it.
+fn neutral(extent: vk::Extent2D) -> majestix_core::desc::Extent {
+    majestix_core::desc::Extent::new(extent.width, extent.height)
+}
+
 /// What a pack test makes its [`crate::pack::PackGpu`] with.
 fn pack_setup<'a>(
     layer: &'a majestix_vk::Device,
-    queue: &'a majestix_vk::Queue,
     frames: &'a majestix_vk::Frames,
-    compose_layout: majestix_vk::DescriptorSetLayout,
 ) -> crate::pack::Setup<'a> {
+    let depth = find_depth_format(layer).expect("depth format");
     crate::pack::Setup {
         device: layer,
-        queue,
         frames,
-        depth_format: find_depth_format(layer).expect("depth format"),
-        compose_layout,
+        depth_format: majestix_vk::format::to_desc(depth).expect("a neutral depth format"),
         max_samplers: 16,
         max_attachments: 8,
         independent_blend: true,
-        cache: None,
+        code: crate::pack::spirv,
     }
+}
+
+/// `compiled` on the GPU, its textures uploaded on `queue`.
+fn new_pack(
+    setup: &crate::pack::Setup<'_>,
+    compiled: melon_shaderpack::ir::CompiledPack,
+    queue: &majestix_vk::Queue,
+) -> crate::pack::PackGpu {
+    let (pack, inits) =
+        crate::pack::PackGpu::new(setup, std::sync::Arc::new(compiled)).expect("pack");
+    melon_base::gfx::vulkan::texture_update::submit_now(setup.device, queue, &inits)
+        .expect("the pack's textures");
+    pack
 }
 
 /// `compiled` on the GPU with every pipeline built, sized to `extent`, in
 /// the overworld.
 fn built_pack(
-    setup: &crate::pack::Setup<'_>,
+    (setup, queue): (&crate::pack::Setup<'_>, &majestix_vk::Queue),
     compiled: melon_shaderpack::ir::CompiledPack,
     extent: vk::Extent2D,
 ) -> crate::pack::PackGpu {
-    let mut pack = crate::pack::PackGpu::new(setup, std::sync::Arc::new(compiled)).expect("pack");
+    let mut pack = new_pack(setup, compiled, queue);
     while !pack
         .build(std::time::Duration::from_secs(1))
         .expect("pipelines")
     {}
-    pack.resize(extent).expect("resize");
+    pack.resize(neutral(extent)).expect("resize");
     pack.set_dimension("minecraft:overworld");
     pack
 }
@@ -2513,19 +2505,8 @@ impl ComposeTarget {
             let mut ip = rec.begin_pass(&self.target, &clear);
             full_view(&mut ip, self.extent);
             ip.bind_pipeline(self.compose);
-            ip.bind_descriptor_sets(
-                vk::PipelineBindPoint::GRAPHICS,
-                pipeline::layout_of(self.compose),
-                0,
-                &[set],
-                &[],
-            );
-            ip.push_constants(
-                pipeline::layout_of(self.compose),
-                pipeline::PUSH_STAGES,
-                0,
-                &[1.0f32],
-            );
+            majestix_core::backend::Commands::bind_set(&mut ip, 0, &set, &[]);
+            majestix_core::backend::Commands::push(&mut ip, 0, &[1.0f32]);
             ip.draw(3, 1, 0, 0);
         }
         rec.barrier(&Barriers {
@@ -2675,6 +2656,7 @@ fn draw_pack_quad(
     out: &ComposeTarget,
 ) {
     use crate::pack::gbuffers::OPAQUE;
+    use majestix_core::backend::Commands;
     use melon_base::gfx::vulkan::vk_util::PassStart;
     let aspect = out.extent.width.nearest_as::<f32>() / out.extent.height.nearest_as::<f32>();
     let frame = frames.begin().expect("frame");
@@ -2687,30 +2669,23 @@ fn draw_pack_quad(
     let (gtarget, colors, gdepth) = pack.gbuffers_target(&pf, OPAQUE).expect("a target");
     pack.set_drawing(Some((&pf, OPAQUE)));
     {
-        let readable = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
-        let mut scene = crate::pass::scene::ScenePass::pack(
-            &mut rec,
-            (colors.to_vec(), readable),
-            Some(gdepth),
-        );
+        let mut scene = crate::pass::scene::ScenePass::pack(&mut rec, colors.to_vec(), Some(gdepth));
         scene.begin(PassStart::ResumeKeep, crate::pass::scene::Into::Pack(gtarget));
         let ip = scene.in_pass();
         full_view(ip, out.extent);
         let pipeline = pack.pipeline_for(quad.program).expect(quad.expect);
         ip.bind_pipeline(pipeline);
-        let graphics = vk::PipelineBindPoint::GRAPHICS;
-        let layout = crate::pipeline::layout_of(pipeline);
         if let Some(set) = quad.vertex_set {
-            ip.bind_descriptor_sets(graphics, layout, 4, &[set], &[]);
+            Commands::bind_set(ip, 4, &set, &[]);
         }
         let sets = pack.sets_for(pipeline).expect("sets 5 and 6");
-        ip.bind_descriptor_sets(graphics, layout, 5, &sets, &[]);
+        Commands::bind_sets(ip, 5, &sets);
         let mut push = view_proj.to_cols_array().to_vec();
         push.extend([1.0, 1.0, 1.0, 1.0]); // ambient
         push.extend([0.0; 4]); // params
         push.extend([0.0; 4]); // offset
         push.extend([0.0; 4]); // view: the base vertex 0
-        ip.push_constants(layout, crate::pipeline::PUSH_STAGES, 0, &push);
+        Commands::push(ip, 0, &push);
         let (vertices, binding) = quad.vertices;
         ip.bind_vertex_buffers(binding, &[(vertices, 0)]);
         ip.bind_index_buffer(quad.indices, 0, vk::IndexType::UINT16);
@@ -2793,10 +2768,9 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
-    let setup = pack_setup(&layer, &queue, &frames, texture_layout);
+    let setup = pack_setup(&layer, &frames);
     let mut pack =
-        crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        new_pack(&setup, compiled, &queue);
     let mut steps = 0;
     while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
         steps += 1;
@@ -2807,7 +2781,7 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
         "one pipeline a step at no budget"
     );
     let extent = vk::Extent2D { width, height };
-    pack.resize(extent).expect("resize");
+    pack.resize(neutral(extent)).expect("resize");
 
     // The frame's image, and a pass like the scene's to compose into.
     let out = ComposeTarget::new(&layer, extent);
@@ -2884,22 +2858,10 @@ fn the_local_test_pack_runs_its_passes() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let depth = find_depth_format(&layer).expect("depth format");
-    let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
-    let setup = crate::pack::Setup {
-        device: &layer,
-        queue: &queue,
-        frames: &frames,
-        depth_format: depth,
-        compose_layout: texture_layout,
-        max_samplers: 16,
-        max_attachments: 8,
-        independent_blend: true,
-        cache: None,
-    };
+    let setup = pack_setup(&layer, &frames);
     let started = std::time::Instant::now();
     let mut pack =
-        crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        new_pack(&setup, compiled, &queue);
     let mut steps = 0;
     while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
         steps += 1;
@@ -2909,10 +2871,10 @@ fn the_local_test_pack_runs_its_passes() {
         pack.built().1,
         "one pipeline a step at no budget"
     );
-    pack.resize(vk::Extent2D {
+    pack.resize(neutral(vk::Extent2D {
         width: 1280,
         height: 720,
-    })
+    }))
     .expect("resize");
     eprintln!("built in {:?}", started.elapsed());
     // The vanilla three and one a datapack adds.
@@ -2990,9 +2952,8 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
     let mut pack = built_pack(
-        &pack_setup(&layer, &queue, &frames, texture_layout),
+        (&pack_setup(&layer, &frames), &queue),
         compiled,
         extent,
     );
@@ -3000,7 +2961,7 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
 
     let vertices = model_quad(&layer, &queue);
     let indices = quad_indices(&layer, &queue);
-    let table_layout = crate::memory::quad_table::create_layout(&layer).expect("layout");
+    let table_layout = layer.set_layout(&crate::memory::quad_table::LAYOUT).expect("layout");
     let vertex_set = layer
         .create_descriptor_set(table_layout, &[Write::new(0, Descriptor::buffer(vertices))])
         .expect("set");
@@ -3080,26 +3041,14 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let depth = find_depth_format(&layer).expect("depth format");
-    let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
-    let setup = crate::pack::Setup {
-        device: &layer,
-        queue: &queue,
-        frames: &frames,
-        depth_format: depth,
-        compose_layout: texture_layout,
-        max_samplers: 16,
-        max_attachments: 8,
-        independent_blend: true,
-        cache: None,
-    };
+    let setup = pack_setup(&layer, &frames);
     let mut pack =
-        crate::pack::PackGpu::new(&setup, std::sync::Arc::new(compiled)).expect("pack");
+        new_pack(&setup, compiled, &queue);
     while !pack
         .build(std::time::Duration::from_secs(1))
         .expect("pipelines")
     {}
-    pack.resize(vk::Extent2D { width, height }).expect("resize");
+    pack.resize(neutral(vk::Extent2D { width, height })).expect("resize");
     pack.set_dimension("minecraft:overworld");
     let copies = pack.snapshot_copies(crate::pack::gbuffers::TRANSLUCENT);
     assert!(!copies.is_empty(), "the water's colortex4 is copied");
@@ -3115,7 +3064,7 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
     }
     layer.wait_idle().expect("idle");
     for (_, read) in copies {
-        let pixels = read_back(&layer, (&mut frames, &queue), read, (0, 0), (width, height));
+        let pixels = read_back(&layer, (&mut frames, &queue), read.image(), (0, 0), (width, height));
         assert_eq!(
             pixels.get_pixel(width / 2, height / 2).0,
             [0, 255, 0, 255],
@@ -3172,9 +3121,8 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let texture_layout = melon_base::gfx::vulkan::texture::create_set_layout(&layer).expect("layout");
     let mut pack = built_pack(
-        &pack_setup(&layer, &queue, &frames, texture_layout),
+        (&pack_setup(&layer, &frames), &queue),
         compiled,
         extent,
     );

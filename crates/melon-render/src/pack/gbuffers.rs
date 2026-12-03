@@ -10,44 +10,49 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use ash::vk;
-use majestix_vk::{
-    Attachment as PassAttachment, Binding, DescriptorSet, DescriptorSetLayout, Device, Image,
-    ImageView, PipelineCache, PipelineLayout, Target,
-};
+use majestix_core::backend::{Backend, Device as _, View};
+use majestix_core::desc::{Format, LayoutEntry, Load, PassDesc, Store};
+use majestix_vk::Vulkan;
 use melon_shaderpack::ir::CompiledPack;
 use melon_shaderpack::optifine::programs::{self, translucent};
 
-use super::geometry::{self, Attachment, Build, Key, SLOTS, WorldLayouts};
+use super::ShaderCode;
+use super::geometry::{self, Attachment, Build, Key, SLOTS};
 use super::prelude::DrawKind;
 use super::targets::{Buffer, BufferFormat, Half};
 use crate::RenderLayer;
 use crate::pipeline::world::Mode;
 
+/// Every attachment of a pass kept: what a pass leaves unwritten stays.
+const KEEP: [(Load, Store); 16] = [(Load::Keep, Store::Keep); 16];
+
+/// The loads and stores of a pass over `colors` colour attachments and a
+/// depth: everything kept.
+pub(crate) fn kept(colors: usize, depth: bool) -> PassDesc<'static> {
+    PassDesc {
+        colors: &KEEP[..colors],
+        depth: depth.then_some((Load::Keep, Store::Keep)),
+    }
+}
+
 /// A gbuffers pass: before the deferred passes or after.
 pub(crate) struct PhasePass {
-    pub pass: majestix_vk::Pass,
+    /// The depth's format.
+    pub depth: Format,
+    /// The colour attachments, with their formats.
     pub attachments: Vec<Attachment>,
 }
 
-/// A program's layouts: its samplers, and its pipeline layouts for
-/// Melon's world sets and for the compact quads'.
-struct ProgramLayouts {
-    samplers: DescriptorSetLayout,
-    standard: PipelineLayout,
-    compact: PipelineLayout,
-}
-
 /// What lives as long as the pack.
-pub(crate) struct Gbuffers {
-    layouts: WorldLayouts,
+pub(crate) struct Gbuffers<B: Backend = Vulkan> {
     /// Before the deferred passes, after them, and the shadow pass;
     /// `None` where no program draws.
     pub phases: [Option<PhasePass>; 3],
-    programs: HashMap<usize, ProgramLayouts>,
-    /// The pipeline layouts' programs, for the sets a bound pipeline takes.
-    by_layout: HashMap<PipelineLayout, usize>,
-    pipelines: HashMap<Key, majestix_vk::Pipeline>,
+    /// By program, its samplers' set layout.
+    programs: HashMap<usize, Vec<LayoutEntry>>,
+    /// The pipelines' programs, for the sets a bound pipeline takes.
+    by_pipeline: HashMap<B::Pipeline, usize>,
+    pipelines: HashMap<Key, B::Pipeline>,
     /// By dimension and [`SLOTS`]' place: what draws it, in the gbuffers
     /// passes and in the shadow pass.
     slots: Vec<Vec<Option<Key>>>,
@@ -74,45 +79,36 @@ fn shadow_kind(kind: DrawKind) -> bool {
 pub(crate) struct Formats<'a> {
     pub colortex: &'a [Option<BufferFormat>],
     pub shadowcolor: &'a [Option<BufferFormat>],
-    pub depth: vk::Format,
+    pub depth: Format,
 }
 
-impl Gbuffers {
-    /// The layouts, passes and the pipelines to build for `pack`, whose
-    /// buffers have `formats`; `uniforms` is the pack's block's layout.
+impl<B: Backend> Gbuffers<B> {
+    /// The passes and the pipelines to build for `pack`, whose buffers
+    /// have `formats`.
     pub(crate) fn new(
-        device: &Device,
+        device: &B::Device,
         pack: &CompiledPack,
         formats: &Formats<'_>,
-        uniforms: DescriptorSetLayout,
         max_attachments: u32,
     ) -> anyhow::Result<Self> {
-        let layouts = WorldLayouts::new(device)?;
         let mut made = Self {
-            layouts,
             phases: [None, None, None],
             programs: HashMap::new(),
-            by_layout: HashMap::new(),
+            by_pipeline: HashMap::new(),
             pipelines: HashMap::new(),
             slots: Vec::new(),
             shadow_slots: Vec::new(),
             pending: VecDeque::new(),
         };
-        match made.fill(device, pack, formats, uniforms, max_attachments) {
-            Ok(()) => Ok(made),
-            Err(e) => {
-                made.retire(device);
-                Err(e)
-            }
-        }
+        made.fill(device, pack, formats, max_attachments)?;
+        Ok(made)
     }
 
     fn fill(
         &mut self,
-        device: &Device,
+        device: &B::Device,
         pack: &CompiledPack,
         formats: &Formats<'_>,
-        uniforms: DescriptorSetLayout,
         max_attachments: u32,
     ) -> anyhow::Result<()> {
         let casts = casts_shadows(pack);
@@ -141,11 +137,10 @@ impl Gbuffers {
                 continue;
             }
             anyhow::ensure!(
-                targets.len() <= max_attachments as usize,
+                targets.len() <= max_attachments as usize && targets.len() <= KEEP.len(),
                 "{} buffers drawn at once, the device takes {max_attachments}",
                 targets.len()
             );
-            let mut colors = Vec::new();
             let mut attachments = Vec::new();
             for &t in targets {
                 let format = buffers
@@ -153,23 +148,17 @@ impl Gbuffers {
                     .copied()
                     .flatten()
                     .ok_or_else(|| anyhow::anyhow!("{name}{t} not made"))?;
-                let blends = device
-                    .format_properties(format.format)
-                    .optimal_tiling_features
-                    .contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND);
-                colors.push(PassAttachment::loaded(format.format));
                 attachments.push(Attachment {
                     buffer: t,
                     numeric: format.numeric,
-                    blends,
+                    blends: device.can_blend(format.format),
+                    format: format.format,
                 });
             }
-            let pass = majestix_vk::Pass::new(
-                device,
-                &colors,
-                Some(PassAttachment::loaded(formats.depth)),
-            )?;
-            self.phases[phase] = Some(PhasePass { pass, attachments });
+            self.phases[phase] = Some(PhasePass {
+                depth: formats.depth,
+                attachments,
+            });
         }
         for dimension in &pack.dimensions {
             let mut slots = Vec::with_capacity(SLOTS.len());
@@ -192,9 +181,9 @@ impl Gbuffers {
                         })
                     });
                     if let Some(key) = key {
-                        if !self.programs.contains_key(&key.program) {
-                            self.add_program(device, pack, key.program, uniforms)?;
-                        }
+                        self.programs
+                            .entry(key.program)
+                            .or_insert_with(|| super::programs::sampler_layout(&pack.programs[key.program]));
                         if !self.pending.contains(&key) {
                             self.pending.push_back(key);
                         }
@@ -208,60 +197,6 @@ impl Gbuffers {
         Ok(())
     }
 
-    fn add_program(
-        &mut self,
-        device: &Device,
-        pack: &CompiledPack,
-        program: usize,
-        uniforms: DescriptorSetLayout,
-    ) -> anyhow::Result<()> {
-        let bindings: Vec<Binding> = pack.programs[program]
-            .samplers
-            .iter()
-            .map(|&(binding, _, _)| Binding {
-                binding,
-                ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-                count: 1,
-                stages: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-            })
-            .collect();
-        let samplers = device.create_descriptor_set_layout(&bindings)?;
-        let standard =
-            match self
-                .layouts
-                .pipeline_layout(device, DrawKind::Models, (samplers, uniforms))
-            {
-                Ok(l) => l,
-                Err(e) => {
-                    device.retire(samplers);
-                    return Err(e);
-                }
-            };
-        let compact =
-            match self
-                .layouts
-                .pipeline_layout(device, DrawKind::Compact, (samplers, uniforms))
-            {
-                Ok(l) => l,
-                Err(e) => {
-                    device.retire(standard);
-                    device.retire(samplers);
-                    return Err(e);
-                }
-            };
-        self.by_layout.insert(standard, program);
-        self.by_layout.insert(compact, program);
-        self.programs.insert(
-            program,
-            ProgramLayouts {
-                samplers,
-                standard,
-                compact,
-            },
-        );
-        Ok(())
-    }
-
     /// How many pipelines there are to build.
     pub(crate) fn jobs(&self) -> usize {
         self.pending.len() + self.pipelines.len()
@@ -271,33 +206,28 @@ impl Gbuffers {
         self.pending.len()
     }
 
-    /// Builds the next pipeline; whether one was left.
+    /// Builds the next pipeline, its stages made by `code`; whether one
+    /// was left.
     pub(crate) fn build_next(
         &mut self,
-        device: &Device,
+        device: &B::Device,
         pack: &CompiledPack,
-        cache: Option<PipelineCache>,
+        code: ShaderCode<B>,
     ) -> anyhow::Result<bool> {
         let Some(key) = self.pending.pop_front() else {
             return Ok(false);
         };
-        let layouts = &self.programs[&key.program];
-        let layout = if key.kind == DrawKind::Compact {
-            layouts.compact
-        } else {
-            layouts.standard
-        };
+        let samplers = &self.programs[&key.program];
         let phase = self.phases[key.phase]
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("no pass for {key:?}"))?;
-        let pipeline = geometry::pipeline(
+        let pipeline = geometry::pipeline::<B>(
             &Build {
                 device,
-                pass: &phase.pass,
-                layout,
+                phase,
+                samplers,
                 program: &pack.programs[key.program],
-                attachments: &phase.attachments,
-                cache,
+                code,
                 pack,
             },
             key,
@@ -305,13 +235,14 @@ impl Gbuffers {
         .map_err(|e| anyhow::anyhow!("{}: {e:#}", pack.programs[key.program].name))?;
         let program = &pack.programs[key.program];
         // Named for crash dumps and GPU debuggers.
-        device.name(
-            &pipeline,
+        device.name_pipeline(
+            pipeline,
             &format!(
                 "pack {} ({}) {:?} {:?} pass {}",
                 program.name, program.fragment_file, key.kind, key.mode, key.phase
             ),
-        )?;
+        );
+        self.by_pipeline.insert(pipeline, key.program);
         self.pipelines.insert(key, pipeline);
         Ok(true)
     }
@@ -332,7 +263,7 @@ impl Gbuffers {
         dimension: usize,
         slot: (RenderLayer, Mode, DrawKind, bool),
         phase: usize,
-    ) -> Option<majestix_vk::Pipeline> {
+    ) -> Option<B::Pipeline> {
         let at = SLOTS.iter().position(|&s| s == slot)?;
         let key = (*self.slots_of(phase).get(dimension)?.get(at)?)?;
         if key.phase != phase {
@@ -341,9 +272,9 @@ impl Gbuffers {
         self.pipelines.get(&key).copied()
     }
 
-    /// The program a bound pipeline layout is one of.
-    pub(crate) fn program_of(&self, layout: PipelineLayout) -> Option<usize> {
-        self.by_layout.get(&layout).copied()
+    /// The program a bound pipeline is one of.
+    pub(crate) fn program_of(&self, pipeline: B::Pipeline) -> Option<usize> {
+        self.by_pipeline.get(&pipeline).copied()
     }
 
     /// The programs dimension `dimension` draws in pass `phase`.
@@ -363,18 +294,13 @@ impl Gbuffers {
     }
 
     /// A program's sampler set layout.
-    pub(crate) fn sampler_layout(&self, program: usize) -> Option<DescriptorSetLayout> {
-        self.programs.get(&program).map(|p| p.samplers)
+    pub(crate) fn sampler_layout(&self, program: usize) -> Option<&[LayoutEntry]> {
+        self.programs.get(&program).map(Vec::as_slice)
     }
 
-    pub(crate) fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &B::Device) {
         for pipeline in self.pipelines.into_values() {
-            device.retire(pipeline);
-        }
-        for layouts in self.programs.into_values() {
-            device.retire(layouts.standard);
-            device.retire(layouts.compact);
-            device.retire(layouts.samplers);
+            device.retire_pipeline(pipeline);
         }
     }
 }
@@ -390,38 +316,53 @@ pub(crate) fn casts_shadows(pack: &CompiledPack) -> bool {
 
 /// A gbuffers pass's target for one dimension and flip start, and the
 /// images it draws into.
-pub(crate) struct PhaseTarget {
-    pub target: Target,
-    pub colors: Vec<Image>,
+pub(crate) struct PhaseTarget<B: Backend = Vulkan> {
+    pub target: B::Target,
+    pub colors: Vec<B::Texture>,
 }
 
+/// By dimension, start and phase: the copies before the pass, as (the
+/// image drawn into, the other one).
+type Snapshots<B> = HashMap<(usize, usize, usize), Vec<(<B as Backend>::Texture, <B as Backend>::Texture)>>;
+
 /// What is sized with the swapchain.
-#[derive(Default)]
-pub(crate) struct GbuffersSized {
+pub(crate) struct GbuffersSized<B: Backend = Vulkan> {
     /// By dimension, start and phase (the gbuffers passes).
-    pub targets: HashMap<(usize, usize, usize), PhaseTarget>,
+    pub targets: HashMap<(usize, usize, usize), PhaseTarget<B>>,
     /// The shadow pass's.
-    pub shadow: Option<PhaseTarget>,
+    pub shadow: Option<PhaseTarget<B>>,
     /// By program, dimension, start and phase: the program's samplers.
-    pub sets: HashMap<(usize, usize, usize, usize), DescriptorSet>,
+    pub sets: HashMap<(usize, usize, usize, usize), B::BindSet>,
     /// By dimension, start and phase: the buffers its programs read and
     /// its pass draws into, as (the image drawn into, the other one). The
     /// pass copies the first into the second before it begins, and its
     /// programs read the copy: the buffer as the pass found it (Sildur's
     /// water reflects the lit scene it draws over).
-    pub snapshots: HashMap<(usize, usize, usize), Vec<(Image, Image)>>,
+    pub snapshots: Snapshots<B>,
 }
 
-impl GbuffersSized {
+impl<B: Backend> Default for GbuffersSized<B> {
+    fn default() -> Self {
+        Self {
+            targets: HashMap::new(),
+            shadow: None,
+            sets: HashMap::new(),
+            snapshots: HashMap::new(),
+        }
+    }
+}
+
+impl<B: Backend> GbuffersSized<B> {
     /// The target of `phase`'s pass over `buffers`' images at `newer`
     /// (each buffer's image to draw into), with `depth`.
     pub(crate) fn target(
+        device: &B::Device,
         phase: &PhasePass,
-        buffers: &[Option<Buffer>],
+        buffers: &[Option<Buffer<B>>],
         newer: impl Fn(u32) -> usize,
-        depth: ImageView,
-    ) -> anyhow::Result<PhaseTarget> {
-        let halves: Vec<&Half> = phase
+        depth: B::Texture,
+    ) -> anyhow::Result<PhaseTarget<B>> {
+        let halves: Vec<&Half<B>> = phase
             .attachments
             .iter()
             .map(|a| {
@@ -432,27 +373,34 @@ impl GbuffersSized {
                     .ok_or_else(|| anyhow::anyhow!("colortex{} not made", a.buffer))
             })
             .collect::<anyhow::Result<_>>()?;
-        Self::target_over(phase, &halves, depth)
+        Self::target_over(device, &halves, depth)
     }
 
-    /// The target of `phase`'s pass over `halves`, its attachments' images.
+    /// The target of a pass over `halves`, its attachments' images, and
+    /// `depth`; its passes made.
     pub(crate) fn target_over(
-        phase: &PhasePass,
-        halves: &[&Half],
-        depth: ImageView,
-    ) -> anyhow::Result<PhaseTarget> {
-        let views: Vec<ImageView> = halves.iter().map(|h| h.drawn).collect();
+        device: &B::Device,
+        halves: &[&Half<B>],
+        depth: B::Texture,
+    ) -> anyhow::Result<PhaseTarget<B>> {
+        let views: Vec<View<B>> = halves.iter().map(|h| View::whole(h.texture)).collect();
+        let target = device.create_target(&views, Some(View::whole(depth)))?;
+        if let Err(e) = device.prepare_pass(&target, &kept(views.len(), true)) {
+            device.retire_target(target);
+            return Err(e.into());
+        }
         Ok(PhaseTarget {
-            target: Target::new(&phase.pass, &views, Some(depth))?,
-            colors: halves.iter().map(|h| h.image).collect(),
+            target,
+            colors: halves.iter().map(|h| h.texture).collect(),
         })
     }
 
-    pub(crate) fn retire(self, device: &Device) {
-        drop(self.targets);
-        drop(self.shadow);
+    pub(crate) fn retire(self, device: &B::Device) {
+        for target in self.targets.into_values().chain(self.shadow) {
+            device.retire_target(target.target);
+        }
         for set in self.sets.into_values() {
-            device.retire(set);
+            device.retire_bind_set(set);
         }
     }
 }

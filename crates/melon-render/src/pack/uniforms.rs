@@ -2,12 +2,10 @@
 //! pack declares at its offset ([`Interface`]), from the values the frame
 //! has; one it lacks is its declaration's initializer, or 0.
 
-use ash::vk;
 use glam::Mat4;
-use majestix_vk::{
-    Binding, Descriptor, DescriptorSet, DescriptorSetLayout, Device, Frame, Frames, Mapped,
-    MemoryUse, Write,
-};
+use majestix_core::backend::{Backend, Device as _, Frames as _, Mapped as _, Resource};
+use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
+use majestix_vk::Vulkan;
 use melon_shaderpack::optifine::translate::{Interface, Slot};
 use miraculix::cast::Cast;
 
@@ -139,68 +137,65 @@ pub(crate) fn unfilled(interface: &Interface, known: impl Fn(&str) -> bool) -> V
 /// `minUniformBufferOffsetAlignment` (at most 256).
 const FRAME_ALIGN: usize = 256;
 
+/// The blocks' set: the pack's block, then Melon's frame block.
+pub(crate) const LAYOUT: [LayoutEntry; 2] = [
+    LayoutEntry {
+        binding: 0,
+        kind: BindingKind::Uniform,
+    },
+    LayoutEntry {
+        binding: 1,
+        kind: BindingKind::Uniform,
+    },
+];
+
 /// The blocks' buffer, a range per frame in flight, and their sets:
 /// the pack's block (binding 0), then Melon's frame block for the
 /// gbuffers' preludes (binding 1, [`super::prelude::FrameBlock`]).
-pub(crate) struct Uniforms {
-    pub layout: DescriptorSetLayout,
-    ring: Mapped<u8>,
-    sets: Vec<DescriptorSet>,
+pub(crate) struct Uniforms<B: Backend = Vulkan> {
+    ring: B::Mapped<u8>,
+    sets: Vec<B::BindSet>,
     /// The pack's block's size and where the frame block starts.
     size: usize,
     frame_at: usize,
 }
 
-impl Uniforms {
-    pub(crate) fn new(device: &Device, frames: &Frames, size: u32) -> anyhow::Result<Self> {
-        let binding = |binding| Binding {
-            binding,
-            ty: vk::DescriptorType::UNIFORM_BUFFER,
-            count: 1,
-            stages: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-        };
-        let layout = device.create_descriptor_set_layout(&[binding(0), binding(1)])?;
+impl<B: Backend> Uniforms<B> {
+    pub(crate) fn new(device: &B::Device, frames: &B::Frames, size: u32) -> anyhow::Result<Self> {
         let size = size.max(16) as usize;
         let frame_at = size.div_ceil(FRAME_ALIGN) * FRAME_ALIGN;
-        let ring = match Mapped::new(
-            device,
+        let ring = device.create_mapped::<u8>(
             frames,
             frame_at + super::prelude::FRAME_BLOCK_SIZE,
-            vk::BufferUsageFlags::UNIFORM_BUFFER,
-            MemoryUse::Upload,
-        ) {
-            Ok(ring) => ring,
-            Err(e) => {
-                device.retire(layout);
-                return Err(e.into());
-            }
-        };
+            BufferUsage::UNIFORM,
+        )?;
         let mut made = Self {
-            layout,
             ring,
             sets: Vec::new(),
             size,
             frame_at,
         };
-        for slot in frames.slots() {
+        let count = frames.count();
+        for index in 0..count {
+            let slot = majestix_core::backend::Slot { index, count };
             let (buffer, at) = (made.ring.buffer(), made.ring.offset(slot));
-            let set = device.create_descriptor_set(
-                layout,
+            let set = device.create_bind_set(
+                &LAYOUT,
                 &[
-                    Write::new(
+                    (
                         0,
-                        Descriptor::Buffer {
+                        Resource::Uniform {
                             buffer,
                             offset: at,
-                            range: size as u64,
+                            size: size as u64,
                         },
                     ),
-                    Write::new(
+                    (
                         1,
-                        Descriptor::Buffer {
+                        Resource::Uniform {
                             buffer,
                             offset: at + frame_at as u64,
-                            range: super::prelude::FRAME_BLOCK_SIZE as u64,
+                            size: super::prelude::FRAME_BLOCK_SIZE as u64,
                         },
                     ),
                 ],
@@ -216,24 +211,24 @@ impl Uniforms {
         Ok(made)
     }
 
-    /// The frame's blocks, to fill: the pack's, and Melon's frame block.
-    pub(crate) fn blocks<'f>(&'f mut self, frame: &'f Frame<'_>) -> (&'f mut [u8], &'f mut [u8]) {
+    /// Fills the frame's blocks with `fill`: the pack's, and Melon's frame
+    /// block.
+    pub(crate) fn write(&mut self, frame: &B::Frame<'_>, fill: impl FnOnce(&mut [u8], &mut [u8])) {
         let (size, frame_at) = (self.size, self.frame_at);
-        let all = self.ring.get_mut(frame);
+        let mut all = self.ring.write(frame);
         let (pack, rest) = all.split_at_mut(frame_at);
-        (&mut pack[..size], rest)
+        fill(&mut pack[..size], rest);
     }
 
-    pub(crate) fn set(&self, slot: usize) -> DescriptorSet {
-        self.sets[slot]
+    pub(crate) fn set(&self, slot: usize) -> &B::BindSet {
+        &self.sets[slot]
     }
 
-    /// Retires the sets and the layout; the ring retires its buffer as it drops.
-    pub(crate) fn retire(self, device: &Device) {
+    /// Retires the sets; the ring retires its buffer as it drops.
+    pub(crate) fn retire(self, device: &B::Device) {
         for set in self.sets {
-            device.retire(set);
+            device.retire_bind_set(set);
         }
-        device.retire(self.layout);
     }
 }
 

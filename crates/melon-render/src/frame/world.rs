@@ -13,7 +13,6 @@
 use majestix_vk::Texture;
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use majestix_vk::Recording;
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use melon_core::bits::{Bit, Bits};
@@ -127,7 +126,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         fog: [f32; 4],
     ) -> Option<majestix_vk::DescriptorSet> {
         use crate::pack::gbuffers::{OPAQUE, TRANSLUCENT};
-        const READABLE: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let pack = self.pack.as_ref()?;
         let frame = pack.begin_frame(rec, self.frames.current, fog)?;
         self.record_pack_shadow(rec, pack, &frame, scene);
@@ -146,8 +144,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             pack.snapshot(rec, &frame, phase);
             pack.set_drawing(Some((&frame, phase)));
             {
-                let mut pass =
-                    ScenePass::pack(rec, (colors.to_vec(), READABLE), Some(depth));
+                let mut pass = ScenePass::pack(rec, colors.to_vec(), Some(depth));
                 for &part in parts {
                     if part == ScenePart::Hand {
                         // `depthtex2`: the depth without the hand.
@@ -179,11 +176,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
         frame: &crate::pack::PackFrame,
         scene: &crate::SceneFrame,
     ) {
-        const READABLE: vk::ImageLayout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let (Some(shadow), Some(world)) = (&scene.shadow, &scene.world) else {
             return;
         };
-        let (Some((target, colors, depth, extent)), Some(view)) = (
+        let (Some(((target, colors, depth), extent)), Some(view)) = (
             pack.shadow_target(frame),
             pack.shadow_view(world.eye_fraction()),
         ) else {
@@ -193,13 +189,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         pack.clear_shadow(rec);
         pack.set_drawing(Some((frame, crate::pack::gbuffers::SHADOW)));
         {
-            let mut pass = ScenePass::pack(rec, (colors.to_vec(), READABLE), Some(depth));
+            let mut pass = ScenePass::pack(rec, colors.to_vec(), Some(depth));
             for translucent in [false, true] {
                 if translucent {
                     pack.copy_shadow_depth(pass.recording());
                 }
                 pass.begin(PassStart::ResumeKeep, Into::Pack(target));
-                let extent = majestix_core::desc::Extent::new(extent.width, extent.height);
                 Self::set_view(pass.in_pass(), extent);
                 self.record_shadow(pass.in_pass(), scene, (world, shadow), (view, translucent));
                 pass.end();

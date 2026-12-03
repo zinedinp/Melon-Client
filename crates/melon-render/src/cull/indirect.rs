@@ -3,7 +3,7 @@
 
 use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Resource, Slot};
 use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
-use majestix_vk::{DescriptorSetLayout, Vulkan};
+use majestix_vk::Vulkan;
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
@@ -352,15 +352,6 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
     binding: 0,
     kind: BindingKind::Storage,
 }];
-
-/// [`LAYOUT`] as the pipelines have it: the device keeps it.
-///
-/// # Errors
-///
-/// Out of memory.
-pub(crate) fn create_layout(device: &majestix_vk::Device) -> anyhow::Result<DescriptorSetLayout> {
-    Ok(device.set_layout(&LAYOUT)?)
-}
 
 impl<B: Backend> DrawBuffers<B> {
     /// No buffers yet: [`Self::prepare`] makes them per slot as draws come.

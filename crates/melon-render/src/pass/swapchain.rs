@@ -139,7 +139,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             occlusion.resize(depth, self.swapchain.extent)?;
         }
         if let Some(pack) = &mut self.pack {
-            pack.resize(self.swapchain.raw_extent())?;
+            pack.resize(self.swapchain.extent)?;
         }
         Ok(())
     }

@@ -1,16 +1,11 @@
 //! The scene's passes over a frame's image, begun, ended and begun again
 //! as the post chains, the occlusion culling and the menu blur need, with
-//! the layout moves majestix-vk's passes leave to the host
-//! ([`melon_base::gfx::vulkan::pass`]).
+//! the usage moves between them.
 
-use ash::vk;
 use majestix_core::Small;
 use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf};
 use majestix_core::desc::{Access, Load, PassDesc, Store};
-use majestix_vk::{
-    Barriers, Image, ImageBarrier, InPass, Recording, RenderTarget, Target, Texture, Vulkan,
-};
-use melon_base::gfx::vulkan::pass;
+use majestix_vk::{InPass, Recording, RenderTarget, Texture, Vulkan};
 use melon_base::gfx::vulkan::vk_util::PassStart;
 
 /// Where a scene pass is: between passes, with the recording, or in one.
@@ -42,16 +37,12 @@ struct Images {
 /// What a pass draws into.
 enum Drawn {
     Scene(Box<Images>),
-    /// A shader pack's buffers and where they rest between passes.
+    /// A shader pack's buffers, sampled between passes.
     Pack {
-        colors: Vec<Image>,
-        rest: vk::ImageLayout,
-        depth: Option<Image>,
+        colors: Vec<Texture>,
+        depth: Option<Texture>,
     },
 }
-
-/// Where a pack's depth rests after a pass that keeps it, for what samples it.
-const DEPTH_KEPT: vk::ImageLayout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
 /// What may have touched the frame's image, this frame or the last.
 const COLOR_USES: Access = Access::COLOR_WRITE
@@ -134,7 +125,7 @@ pub(crate) enum Into<'t> {
     /// The scene's target, with the colour a clearing start clears to.
     Scene(&'t RenderTarget, [f32; 4]),
     /// A shader pack's buffers, in its own pass, which loads them.
-    Pack(&'t Target),
+    Pack(&'t RenderTarget),
 }
 
 impl Drawn {
@@ -159,26 +150,20 @@ impl Drawn {
                     Small::collect(std::iter::once(color).chain(depth));
                 RecordingOf::barrier(rec, &barriers);
             }
-            Self::Pack {
-                colors,
-                rest,
-                depth,
-            } => {
-                let undefined = vk::ImageLayout::UNDEFINED;
-                let (color_rest, depth_rest) = if loads {
-                    (*rest, DEPTH_KEPT)
-                } else {
-                    (undefined, undefined)
-                };
-                let barriers: Vec<ImageBarrier> = colors
+            Self::Pack { colors, depth } => {
+                let barriers: Vec<Barrier<Vulkan>> = colors
                     .iter()
-                    .map(|&c| pass::color_in(c, color_rest))
-                    .chain(depth.map(|d| pass::depth_in(d, depth_rest)))
+                    .map(|&c| (c, Access::COLOR_WRITE))
+                    .chain(depth.map(|d| (d, Access::DEPTH_WRITE)))
+                    .map(|(texture, to)| {
+                        if loads {
+                            Barrier::texture(texture, Access::SAMPLED_READ, to)
+                        } else {
+                            Barrier::discard(texture, Access::SAMPLED_READ, to)
+                        }
+                    })
                     .collect();
-                rec.barrier(&Barriers {
-                    images: &barriers,
-                    ..Barriers::default()
-                });
+                RecordingOf::barrier(rec, &barriers);
             }
         }
     }
@@ -193,24 +178,15 @@ impl Drawn {
                     RecordingOf::barrier(rec, &[read]);
                 }
             }
-            Self::Pack {
-                colors,
-                rest,
-                depth,
-            } => {
-                let barriers: Vec<ImageBarrier> = colors
+            Self::Pack { colors, depth } => {
+                let barriers: Vec<Barrier<Vulkan>> = colors
                     .iter()
-                    .map(|&c| pass::color_out(c, *rest, pass::AFTER))
-                    .chain(
-                        depth
-                            .filter(|_| keeps)
-                            .map(|d| pass::depth_out(d, DEPTH_KEPT, pass::AFTER)),
-                    )
+                    .map(|&c| Barrier::texture(c, Access::COLOR_WRITE, Access::SAMPLED_READ))
+                    .chain(depth.filter(|_| keeps).map(|d| {
+                        Barrier::texture(d, Access::DEPTH_WRITE, Access::SAMPLED_READ)
+                    }))
                     .collect();
-                rec.barrier(&Barriers {
-                    images: &barriers,
-                    ..Barriers::default()
-                });
+                RecordingOf::barrier(rec, &barriers);
             }
         }
     }
@@ -232,18 +208,13 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         Self::over(rec, drawn, image_index)
     }
 
-    /// Passes over a shader pack's buffers, resting in `rest`.
+    /// Passes over a shader pack's buffers, sampled between passes.
     pub(crate) fn pack(
         rec: &'r mut Recording<'a>,
-        (colors, rest): (Vec<Image>, vk::ImageLayout),
-        depth: Option<Image>,
+        colors: Vec<Texture>,
+        depth: Option<Texture>,
     ) -> Self {
-        let drawn = Drawn::Pack {
-            colors,
-            rest,
-            depth,
-        };
-        Self::over(rec, drawn, 0)
+        Self::over(rec, Drawn::Pack { colors, depth }, 0)
     }
 
     fn over(rec: &'r mut Recording<'a>, drawn: Drawn, image_index: usize) -> Self {
@@ -291,7 +262,13 @@ impl<'r, 'a> ScenePass<'r, 'a> {
         self.drawn.bring_in(rec, loads(start));
         self.state = State::In(match target {
             Into::Scene(target, clear) => begin(rec, target, start, clear),
-            Into::Pack(target) => Recording::begin_pass(rec, target, &[]),
+            Into::Pack(target) => {
+                let (colors, depth) = match &self.drawn {
+                    Drawn::Pack { colors, depth } => (colors.len(), depth.is_some()),
+                    Drawn::Scene(_) => panic!("a pack's pass over the scene's images"),
+                };
+                RecordingOf::begin_pass(rec, target, &crate::pack::gbuffers::kept(colors, depth))
+            }
         });
         self.open = Some(start);
     }

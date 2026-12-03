@@ -14,18 +14,6 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
     kind: BindingKind::Storage,
 }];
 
-/// [`LAYOUT`] as the sets are made with, for the pipelines made by hand:
-/// the device keeps it.
-///
-/// # Errors
-///
-/// Out of memory.
-pub(crate) fn create_layout(
-    device: &majestix_vk::Device,
-) -> anyhow::Result<majestix_vk::DescriptorSetLayout> {
-    Ok(device.set_layout(&LAYOUT)?)
-}
-
 /// The table (set 1 of the terrain pipelines), filled by the next frame's
 /// copies; a replaced one retires, frames in flight still read it.
 pub(crate) struct QuadTable<B: Backend = majestix_vk::Vulkan> {

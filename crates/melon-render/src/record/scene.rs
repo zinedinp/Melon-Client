@@ -802,7 +802,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ip.bind_set(3, &globals, &[]);
         // A pack's pipeline: its program's samplers and the pack's uniforms.
         if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pipeline)) {
-            ip.bind_sets(5, &[&samplers, &uniforms]);
+            ip.bind_sets(5, &[samplers, uniforms]);
         }
         InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
     }

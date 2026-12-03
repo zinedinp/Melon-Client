@@ -13,10 +13,11 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use ash::vk;
 use glam::camera::rh::proj::opengl;
 use glam::{DVec3, Mat4, Vec3};
-use majestix_vk::Device;
+use majestix_core::backend::Backend;
+use majestix_core::desc::{Extent, Format};
+use majestix_vk::Vulkan;
 use melon_shaderpack::optifine::directives::Settings;
 
 use super::targets::{BufferFormat, Depth, Half, make_half, retire_half};
@@ -27,26 +28,23 @@ const DISTANCE: f32 = 100.0;
 const MAX_SIDE: u32 = 8192;
 
 /// The shadow pass's images, `shadowMapResolution` square.
-pub(crate) struct ShadowMaps {
-    pub extent: vk::Extent2D,
+pub(crate) struct ShadowMaps<B: Backend = Vulkan> {
+    pub extent: Extent,
     /// `shadowtex0` (drawn into), `shadowtex1`.
-    pub depths: [Depth; 2],
+    pub depths: [Depth<B>; 2],
     /// By buffer, the shadowcolor ones the pack uses.
-    pub colors: Vec<Option<(BufferFormat, Half)>>,
+    pub colors: Vec<Option<(BufferFormat, Half<B>)>>,
 }
 
-impl ShadowMaps {
+impl<B: Backend> ShadowMaps<B> {
     pub(crate) fn new(
-        device: &Device,
+        device: &B::Device,
         side: u32,
-        depth_format: vk::Format,
+        depth_format: Format,
         formats: &[Option<BufferFormat>],
     ) -> anyhow::Result<Self> {
         let side = side.clamp(16, MAX_SIDE);
-        let extent = vk::Extent2D {
-            width: side,
-            height: side,
-        };
+        let extent = Extent::new(side, side);
         let first = Depth::new(device, depth_format, extent)?;
         let second = match Depth::new(device, depth_format, extent) {
             Ok(d) => d,
@@ -77,11 +75,11 @@ impl ShadowMaps {
     }
 
     /// Buffer `n`'s image, if made.
-    pub(crate) fn color(&self, n: u32) -> Option<&(BufferFormat, Half)> {
+    pub(crate) fn color(&self, n: u32) -> Option<&(BufferFormat, Half<B>)> {
         self.colors.get(n as usize)?.as_ref()
     }
 
-    pub(crate) fn retire(self, device: &Device) {
+    pub(crate) fn retire(self, device: &B::Device) {
         for depth in self.depths {
             depth.retire(device);
         }

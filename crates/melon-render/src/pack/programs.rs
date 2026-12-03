@@ -3,118 +3,57 @@
 //! buffers it writes, reading its samplers (set 0) and the pack's
 //! uniform block (set 1).
 
-use ash::vk;
-use majestix_vk::{
-    Attachment, Binding, DescriptorSetLayout, Device, Graphics, Pipeline, PipelineCache,
-    PipelineLayout, Shader, Spirv,
-};
+use majestix_core::backend::{Backend, Device as _, Graphics, Shader};
+use majestix_core::desc::{BindingKind, ColorTarget, Format, LayoutEntry};
+use majestix_vk::Vulkan;
 use melon_shaderpack::ir::Program;
 
-/// The first word of SPIR-V.
-const MAGIC: u32 = 0x0723_0203;
+use super::ShaderCode;
 
-pub(crate) struct ProgramGpu {
-    /// Its attachments: loaded, so what a pass leaves unwritten stays.
-    pub pass: majestix_vk::Pass,
-    pub pipeline: Pipeline,
-    pub layout: PipelineLayout,
-    /// Its samplers, at the pack's bindings.
-    pub set_layout: DescriptorSetLayout,
+pub(crate) struct ProgramGpu<B: Backend = Vulkan> {
+    pub pipeline: B::Pipeline,
+    /// Its samplers' set layout, at the pack's bindings.
+    pub samplers: Vec<LayoutEntry>,
 }
 
-impl ProgramGpu {
-    /// `program` drawing into attachments of `formats`; `uniforms` is the
-    /// block's set layout.
+/// The set layout of `program`'s samplers.
+pub(crate) fn sampler_layout(program: &Program) -> Vec<LayoutEntry> {
+    program
+        .samplers
+        .iter()
+        .map(|&(binding, _, _)| LayoutEntry {
+            binding,
+            kind: BindingKind::SampledTexture,
+        })
+        .collect()
+}
+
+impl<B: Backend> ProgramGpu<B> {
+    /// `program` drawing into attachments of `formats`, its stages made
+    /// by `code`.
     pub(super) fn new(
-        device: &Device,
+        device: &B::Device,
         program: &Program,
-        formats: &[vk::Format],
-        uniforms: DescriptorSetLayout,
-        cache: Option<PipelineCache>,
+        formats: &[Format],
+        code: ShaderCode<B>,
     ) -> anyhow::Result<Self> {
-        for (stage, words) in [("vertex", &program.vertex), ("fragment", &program.fragment)] {
-            anyhow::ensure!(
-                words.first() == Some(&MAGIC),
-                "{}: no {stage} SPIR-V",
-                program.name
-            );
-        }
-        let bindings: Vec<Binding> = program
-            .samplers
-            .iter()
-            .map(|&(binding, _, _)| Binding {
-                binding,
-                ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-                count: 1,
-                stages: vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-            })
-            .collect();
-        let set_layout = device.create_descriptor_set_layout(&bindings)?;
-        let layout = match device.create_pipeline_layout(&[set_layout, uniforms], &[]) {
-            Ok(layout) => layout,
-            Err(e) => {
-                device.retire(set_layout);
-                return Err(e.into());
-            }
-        };
-        let colors: Vec<Attachment> = formats.iter().map(|&f| Attachment::loaded(f)).collect();
-        let made = majestix_vk::Pass::new(device, &colors, None)
-            .map_err(anyhow::Error::from)
-            .and_then(|pass| {
-                let pipeline = create_pipeline(device, &pass, layout, program, cache)?;
-                Ok((pass, pipeline))
-            });
-        match made {
-            Ok((pass, pipeline)) => Ok(Self {
-                pass,
-                pipeline,
-                layout,
-                set_layout,
-            }),
-            Err(e) => {
-                device.retire(layout);
-                device.retire(set_layout);
-                Err(e)
-            }
-        }
+        let (vert, frag) = (code(&program.vertex), code(&program.fragment));
+        let (vert, frag) = (
+            vert.map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?,
+            frag.map_err(|e| anyhow::anyhow!("{}: fragment: {e:#}", program.name))?,
+        );
+        let samplers = sampler_layout(program);
+        let colors: Vec<ColorTarget> = formats.iter().map(|&f| ColorTarget::new(f)).collect();
+        let sets: [&[LayoutEntry]; 2] = [&samplers, &super::uniforms::LAYOUT];
+        let pipeline = device.create_graphics_pipeline(&Graphics {
+            sets: &sets,
+            colors: &colors,
+            ..Graphics::new(Shader::new(&*vert), Some(Shader::new(&*frag)))
+        })?;
+        Ok(Self { pipeline, samplers })
     }
 
-    pub(super) fn retire(self, device: &Device) {
-        device.retire(self.pipeline);
-        device.retire(self.layout);
-        device.retire(self.set_layout);
+    pub(super) fn retire(self, device: &B::Device) {
+        device.retire_pipeline(self.pipeline);
     }
-}
-
-fn create_pipeline(
-    device: &Device,
-    pass: &majestix_vk::Pass,
-    layout: PipelineLayout,
-    program: &Program,
-    cache: Option<PipelineCache>,
-) -> anyhow::Result<Pipeline> {
-    // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
-    // or the cache's copy of it, checked against its hash when read.
-    let (vert, frag) = unsafe {
-        (
-            Spirv::from_vec(program.vertex.clone()),
-            Spirv::from_vec(program.fragment.clone()),
-        )
-    };
-    let vert = device.create_shader(&vert)?;
-    let frag = match device.create_shader(&frag) {
-        Ok(frag) => frag,
-        Err(e) => {
-            device.retire(vert);
-            return Err(e.into());
-        }
-    };
-    let blend = vec![majestix_vk::render::pipeline::OPAQUE; pass.colors().len()];
-    let mut desc = Graphics::new(layout, Shader::main(vert), Some(Shader::main(frag)));
-    desc.blend = &blend;
-    desc.cache = cache;
-    let pipeline = device.create_graphics_pipeline(pass, &desc);
-    device.retire(vert);
-    device.retire(frag);
-    Ok(pipeline?)
 }
