@@ -1,16 +1,17 @@
 //! One frame on the GPU.
 
-use crate::memory::mesh_arena::Uploads;
 use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use ash::vk;
-use majestix_core::backend::{Barrier, Recording as RecordingOf};
+use majestix_core::backend::{
+    Acquired as _, Barrier, Presenter as PresenterOf, Recording as RecordingOf,
+};
 use majestix_core::desc::Access;
 use majestix_vk::{Frames, Presenter};
-use melon_base::gfx::quad;
+use melon_base::gfx::uploads::{Uploads, record_all};
+use melon_base::gfx::{quad, ui};
 use miraculix::cast::Cast;
-use numerobis::vulkan::swapchain::Extent;
 use std::time::Instant;
 
 impl<P: crate::OnVulkan> Renderer<P> {
@@ -95,8 +96,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         Ok(())
     }
 
-    /// The mesh arenas, as the frame handles them alike.
-    fn arenas(&mut self) -> [Option<&mut dyn Uploads<majestix_vk::Vulkan>>; 9] {
+    /// The mesh arenas and the UI's indices, as the frame handles them alike.
+    fn arenas(&mut self) -> [Option<&mut dyn Uploads<majestix_vk::Vulkan>>; 10] {
         let memory = &mut self.memory;
         [
             Some(&mut memory.meshes),
@@ -107,6 +108,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             Some(&mut memory.translucent_quads),
             Some(&mut memory.quad_table),
             Some(&mut memory.sky_cube),
+            Some(&mut self.ui_vertices),
             memory.compact.as_mut().map(|c| c as &mut dyn Uploads<_>),
         ]
     }
@@ -182,7 +184,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.record_uploads(&gpu_frame, &mut rec, frame);
         let occluding = self.select_occlusion(&mut rec, frame, features);
 
-        let index = acquired.index as usize;
+        let index = acquired.index() as usize;
         let main = self.swapchain.mains[index];
         self.record_scene_and_ui(
             &mut rec,
@@ -209,12 +211,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         };
 
         let submitting = Instant::now();
-        let waits_on = [(
-            acquired.wait,
-            vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-        )];
-        let submitted =
-            gpu_frame.submit(&self.layer.queue, [recorded], &waits_on, &[acquired.signal]);
+        let submitted = PresenterOf::submit(presenter, gpu_frame, recorded, &acquired);
         if let Err(e) = submitted {
             #[cfg(feature = "hdr")]
             self.drop_capture(readback);
@@ -234,7 +231,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
         let started = Instant::now();
         // Out of date or resized: the next acquire makes a new swapchain.
-        presenter.present(&self.layer.queue, acquired)?;
+        presenter.show(acquired)?;
         waits.present = started.elapsed();
         self.frames.last_waits = waits;
         Ok(())
@@ -297,19 +294,15 @@ impl<P: crate::OnVulkan> Renderer<P> {
         waits: &mut FrameWaits,
     ) -> anyhow::Result<Option<majestix_vk::Acquired>> {
         let started = Instant::now();
-        let window = Extent::new(self.swapchain.window.width, self.swapchain.window.height);
-        let Some(acquired) = presenter.acquire(gpu_frame, window)? else {
+        let window = self.swapchain.window;
+        let Some(acquired) = PresenterOf::acquire(presenter, gpu_frame, window)? else {
             return Ok(None);
         };
         waits.acquire = started.elapsed();
-        let fresh = presenter.images().len() != self.swapchain.images.len()
-            || presenter
-                .images()
-                .iter()
-                .zip(&self.swapchain.images)
-                .any(|(new, old)| new != old);
-        if fresh || self.swapchain.targets.is_empty() {
-            // A new swapchain (or a rebuild that failed half-way).
+        // A new swapchain's images are all new.
+        let known = self.swapchain.images.get(acquired.index() as usize);
+        if known != Some(&acquired.texture()) {
+            // Or a rebuild that failed half-way, which leaves none.
             self.rebuild_targets(presenter)?;
         }
         Ok(Some(acquired))
@@ -327,10 +320,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         waits: &mut FrameWaits,
     ) {
         let chains = self.world_chains(frame, features);
-        let full_scissor = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent: self.swapchain.extent,
-        };
         let blur = frame
             .blur
             .filter(|blur| blur.radius > 0.0)
@@ -352,7 +341,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         );
         self.gpu_timer.counted_pass(scene_pass.in_pass(), "ui");
         let started = Instant::now();
-        self.record_ui(scene_pass.in_pass(), frame, early, full_scissor);
+        self.record_ui(scene_pass.in_pass(), frame, early);
         waits.record_ui = started.elapsed();
         self.gpu_timer.mark(scene_pass.in_pass(), "ui");
 
@@ -393,7 +382,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             self.hdr.output.record(
                 rec,
                 image,
-                self.swapchain.extent,
+                self.swapchain.raw_extent(),
                 vk::ImageLayout::PRESENT_SRC_KHR,
             );
             self.gpu_timer.mark(rec, "output");
@@ -406,7 +395,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 rec,
                 gpu_frame,
                 targets.scene,
-                self.swapchain.extent,
+                self.swapchain.raw_extent(),
                 self.hdr.output.settings.paper_white.nearest_as::<f32>(),
             );
         }
@@ -483,7 +472,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             &inits,
             &updates,
         );
-        crate::memory::mesh_arena::record_all(gpu_frame, rec, &mut self.arenas());
+        record_all(gpu_frame, rec, &mut self.arenas());
 
         self.gpu_timer.mark(rec, "upload");
         self.record_pictures(rec, frame.pictures);
@@ -543,13 +532,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let hdr_shot = self
             .hdr
             .output
-            .record_hdr_shot(rec, self.swapchain.extent)
+            .record_hdr_shot(rec, self.swapchain.raw_extent())
             .unwrap_or_else(|e| {
                 melon_base::warn!("renderer: no HDR screenshot: {e:#}");
                 None
             });
-        if !self.hdr.output.record_sdr(rec, self.swapchain.extent) {
-            self.hdr.output.record_merge(rec, self.swapchain.extent);
+        if !self.hdr.output.record_sdr(rec, self.swapchain.raw_extent()) {
+            self.hdr.output.record_merge(rec, self.swapchain.raw_extent());
         }
         let readback = self.record_capture(rec, slot, main);
         #[cfg(feature = "hdr")]
@@ -578,7 +567,7 @@ fn ui_calls<'f>(frame: &'f Frame<'_>) -> &'f [quad::DrawCall] {
             );
         });
     }
-    fitting(&frame.ui.calls, ui_vertices)
+    ui::fitting(&frame.ui.calls, ui_vertices)
 }
 
 /// The UI drawn in the scene's pass, and the rest. With the menu blur
@@ -600,35 +589,5 @@ fn split_ui(
             calls.split_at(calls.iter().rposition(reads_scene).map_or(0, |i| i + 1))
         }
         None => (calls, &[][..]),
-    }
-}
-
-// The leading calls whose vertices all fit in the first `vertices`.
-fn fitting(calls: &[quad::DrawCall], vertices: usize) -> &[quad::DrawCall] {
-    &calls[..calls.partition_point(|c| (c.first + c.count) as usize / 6 * 4 <= vertices)]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use melon_base::gfx::TextureId;
-
-    fn call(first: u32, count: u32) -> quad::DrawCall {
-        quad::DrawCall {
-            texture: TextureId(0),
-            first,
-            count,
-            scissor: None,
-            blend: quad::BlendMode::Alpha,
-            program: quad::Program::Sprite,
-        }
-    }
-
-    #[test]
-    fn calls_past_the_buffer_are_dropped_whole() {
-        let calls = [call(0, 6), call(6, 6), call(12, 6)];
-        assert_eq!(fitting(&calls, 12).len(), 3);
-        assert_eq!(fitting(&calls, 11).len(), 2);
-        assert_eq!(fitting(&calls, 3).len(), 0);
     }
 }

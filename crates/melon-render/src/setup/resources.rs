@@ -7,6 +7,7 @@ use crate::SwapchainFlag;
 use crate::{
     FrameWaits, Frames, Swapchain, Textures, create_sampler,
 };
+use majestix_core::desc::{Extent, Format};
 use majestix_vk::{Sampler, Staging};
 use melon_base::gfx::TextureId;
 use melon_core::bits::Bits;
@@ -67,9 +68,9 @@ pub(super) fn create_frames() -> Frames {
 
 /// No swapchain yet: the first frame's acquire makes it, for `window`.
 pub(super) fn swapchain(
-    window: vk::Extent2D,
-    format: vk::Format,
-    depth_format: vk::Format,
+    window: Extent,
+    format: Format,
+    depth_format: Format,
     can_copy: bool,
 ) -> Swapchain {
     Swapchain {
@@ -83,7 +84,6 @@ pub(super) fn swapchain(
         requested: None,
         present_mode: numerobis::vulkan::swapchain::PresentMode::Fifo,
         images: Vec::new(),
-        views: Vec::new(),
         format,
         depth_format,
         depth: None,

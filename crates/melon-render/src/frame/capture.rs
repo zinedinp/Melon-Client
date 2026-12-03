@@ -1,7 +1,7 @@
 //! A one-off copy of a finished frame to the CPU: the world's `icon.png`
 
 use majestix_core::backend::{Barrier, Recording as RecordingOf};
-use majestix_core::desc::{Access, Extent, Region};
+use majestix_core::desc::{Access, Extent, Format, Region};
 use majestix_vk::Texture;
 use crate::Renderer;
 use crate::SwapchainFlag;
@@ -76,7 +76,7 @@ pub struct HdrCapture {
 pub(crate) struct Readback {
     buffer: Mapped<u8>,
     /// The swapchain's size and byte order when it was copied: a resize may come before the read.
-    extent: vk::Extent2D,
+    extent: Extent,
     bgra: bool,
     /// The HDR screenshot's copy and its image.
     #[cfg(feature = "hdr")]
@@ -116,10 +116,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.flags.on(SwapchainFlag::CanCopy)
             && matches!(
                 self.capture_format(),
-                vk::Format::B8G8R8A8_UNORM
-                    | vk::Format::B8G8R8A8_SRGB
-                    | vk::Format::R8G8B8A8_UNORM
-                    | vk::Format::R8G8B8A8_SRGB
+                Some(
+                    Format::Bgra8Unorm
+                        | Format::Bgra8Srgb
+                        | Format::Rgba8Unorm
+                        | Format::Rgba8Srgb
+                )
             )
     }
 
@@ -139,7 +141,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The format of what [`Self::capture_source`] gives.
-    fn capture_format(&self) -> vk::Format {
+    fn capture_format(&self) -> Option<Format> {
         match self
             .hdr
             .output
@@ -147,8 +149,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .as_ref()
             .and_then(|t| t.sdr.as_ref())
         {
-            Some(_) => crate::hdr::output::SDR_FORMAT,
-            None => self.swapchain.format,
+            Some(_) => majestix_vk::format::to_desc(crate::hdr::output::SDR_FORMAT),
+            None => Some(self.swapchain.format),
         }
     }
 
@@ -160,12 +162,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
         slot: Slot,
         main: Texture,
     ) -> Option<Readback> {
-        let format = self.capture_format();
+        let format = self.capture_format()?;
         let buffer = self.record_copy(rec, slot, self.capture_source(main)?, 4)?;
-        let bgra = matches!(
-            format,
-            vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB
-        );
+        let bgra = matches!(format, Format::Bgra8Unorm | Format::Bgra8Srgb);
         Some(Readback {
             buffer,
             extent: self.swapchain.extent,
@@ -220,7 +219,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         )]);
         rec.copy_texture_to_buffer(
             image,
-            Region::whole(Extent::new(extent.width, extent.height)),
+            Region::whole(extent),
             buffer.buffer(),
             buffer.offset(slot),
         );

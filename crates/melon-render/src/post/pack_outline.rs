@@ -310,8 +310,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .ring
             .as_ref()
             .expect("the frame ring is back between frames");
-        let made = formats(self.swapchain.format, None)
-            .and_then(|f| PackOutline::create(&self.layer.device, frames, f, shader));
+        let formats = Formats {
+            color: self.swapchain.format,
+            depth: None,
+        };
+        let made = PackOutline::create(&self.layer.device, frames, formats, shader);
         match made {
             Ok(pack) => {
                 self.pack_outline = Some(pack);

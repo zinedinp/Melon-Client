@@ -10,7 +10,7 @@ pub(crate) mod resources;
 /// What the renderer keeps on the GPU across frames.
 pub(crate) struct Memory {
     /// Static cube for the sky pass, uploaded by the first frame.
-    pub(crate) sky_cube: quad_table::Filled<crate::pipeline::sky::Vertex>,
+    pub(crate) sky_cube: melon_base::gfx::uploads::Filled<crate::pipeline::sky::Vertex, majestix_vk::Vulkan>,
     /// Entity, fluid and other vertex meshes, slices of a few device-local buffers.
     pub(crate) meshes: mesh_arena::MeshArena<melon_world::mesh::WorldVertex>,
     /// Terrain [`TerrainQuad`](melon_world::mesh::TerrainQuad) lists, the same way.

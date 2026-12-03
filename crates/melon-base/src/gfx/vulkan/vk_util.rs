@@ -1,7 +1,7 @@
 //! Small Vulkan helpers.
 
 use ash::vk;
-use majestix_core::desc::{Priority, TextureDesc, TextureUsage};
+use majestix_core::desc::{Extent, Format, Priority, TextureDesc, TextureUsage};
 use miraculix::cast::Cast;
 use numerobis::vulkan::format::{self, Depth};
 use numerobis::vulkan::swapchain::{self, Encoding, SurfaceFormat};
@@ -103,6 +103,25 @@ pub fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::For
         .ok_or_else(|| anyhow::anyhow!("no supported depth buffer format"))
 }
 
+/// `extent` as Vulkan takes it, for what is still made by hand.
+#[must_use]
+pub fn raw_extent(extent: Extent) -> vk::Extent2D {
+    vk::Extent2D {
+        width: extent.width,
+        height: extent.height,
+    }
+}
+
+/// `format`'s neutral name.
+///
+/// # Errors
+///
+/// For a format majestix-core doesn't name.
+pub fn named(format: vk::Format) -> anyhow::Result<Format> {
+    majestix_vk::format::to_desc(format)
+        .ok_or_else(|| anyhow::anyhow!("no neutral name for {format:?}"))
+}
+
 /// The aspects of a view of all of `format`: depth, and stencil when it has one.
 #[must_use]
 pub fn aspect_mask(format: vk::Format) -> vk::ImageAspectFlags {
@@ -117,12 +136,10 @@ pub fn aspect_mask(format: vk::Format) -> vk::ImageAspectFlags {
 /// Out of memory.
 pub fn create_depth_image(
     device: &majestix_vk::Device,
-    format: vk::Format,
-    extent: vk::Extent2D,
+    format: Format,
+    extent: Extent,
     sampled: bool,
 ) -> anyhow::Result<majestix_vk::Texture> {
-    let format = majestix_vk::format::to_desc(format)
-        .ok_or_else(|| anyhow::anyhow!("no neutral name for {format:?}"))?;
     let other = if sampled {
         TextureUsage::SAMPLED
     } else {

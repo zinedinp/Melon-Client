@@ -199,6 +199,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                     pack.copy_shadow_depth(pass.recording());
                 }
                 pass.begin(PassStart::ResumeKeep, Into::Pack(target));
+                let extent = Extent::new(extent.width, extent.height);
                 Self::set_view(pass.in_pass(), extent);
                 self.record_shadow(pass.in_pass(), scene, (world, shadow), (view, translucent));
                 pass.end();

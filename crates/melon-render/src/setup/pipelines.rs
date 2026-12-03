@@ -26,16 +26,7 @@ pub(super) fn create(
     };
     Ok(Pipelines {
         layout: melon_base::gfx::vulkan::texture::create_set_layout(device)?,
-        ui: pipeline::ui::UiPipelines {
-            built_in: pipeline::ui::create_all(device, scene, pipeline::ui::BUILT_IN)?,
-            pack: [None, None, None],
-            glint: pipeline::ui::create(
-                device,
-                scene,
-                melon_base::gfx::quad::BlendMode::Alpha,
-                pipeline::ui::GLINT,
-            )?,
-        },
+        ui: melon_base::gfx::ui::UiPipelines::new(device, scene)?,
         sky: pipeline::sky::create(device, scene)?,
         compose: pipeline::compose::create(device, scene)?,
         solid: world(Mode::Solid)?,

@@ -42,7 +42,8 @@ pub use frame::{PackBiome, PackId, PackPlayer, PackWorld, PlayerState};
 use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::gui_blocks;
-use melon_base::gfx::vulkan::{gui_uniforms, texture, texture_update, vk_util};
+use melon_base::gfx::ui::{GuiUniforms, UiPipelines, UiVertices, VERTEX_CAPACITY};
+use melon_base::gfx::vulkan::{texture, texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
 pub use platform::{OnVulkan, Platform, VulkanStarted};
@@ -63,7 +64,7 @@ pub use frame::{
 };
 
 use ash::vk;
-use melon_base::gfx::vulkan::ui_vertices::{UiVertices, VERTEX_CAPACITY};
+use majestix_core::desc::{Extent, Format};
 use miraculix::cast::Cast;
 use numerobis::vulkan::swapchain::PresentMode;
 
@@ -128,7 +129,7 @@ pub struct Renderer<P: OnVulkan> {
     swapchain: Swapchain,
     pipelines: Pipelines,
     frames: Frames,
-    ui_vertices: UiVertices,
+    ui_vertices: UiVertices<majestix_vk::Vulkan>,
     /// What the command buffer being recorded has bound and pushed.
     recording: record::Recording,
     /// `maxImageDimension2D`.
@@ -146,7 +147,7 @@ pub struct Renderer<P: OnVulkan> {
     /// GPU time per pass, for F3.
     gpu_timer: query::gpu_timer::GpuTimer,
     /// Vanilla's GUI uniform blocks, for pack shaders, per frame in flight.
-    gui_uniforms: gui_uniforms::GuiUniforms,
+    gui_uniforms: GuiUniforms<majestix_vk::Vulkan>,
     /// Pack `rendertype_outline`, when a pack ships it (Lumiere portals).
     pack_outline: Option<post::pack_outline::PackOutline>,
     /// A frame asked for by [`Renderer::request_capture`].
@@ -185,19 +186,19 @@ melon_core::bits! {
 /// What is sized with the presenter's swapchain, rebuilt with it.
 struct Swapchain {
     /// The window's size, which the next swapchain is made for.
-    window: vk::Extent2D,
-    extent: vk::Extent2D,
+    window: Extent,
+    extent: Extent,
     /// The [`SwapchainFlag`]s that are on.
     flags: melon_core::bits::Bits<SwapchainFlag>,
     /// A present mode asked for by name, overriding `vsync` when offered.
     requested: Option<PresentMode>,
     /// What the current swapchain presents with.
     present_mode: PresentMode,
-    images: Vec<majestix_vk::Image>,
-    /// The presenter's images as colour attachments, majestix-vk's.
-    views: Vec<majestix_vk::ImageView>,
-    format: vk::Format,
-    depth_format: vk::Format,
+    /// The presenter's images.
+    images: Vec<majestix_vk::Texture>,
+    /// The scene's.
+    format: Format,
+    depth_format: Format,
     /// One depth buffer shared by every target; none without a swapchain.
     depth: Option<majestix_vk::Texture>,
     /// Per image, what the frame draws into: the presenter's own, or the HDR
@@ -212,12 +213,27 @@ struct Swapchain {
     outputs: Vec<numerobis::vulkan::swapchain::Output>,
 }
 
+impl Swapchain {
+    /// What the scene's pipelines draw into.
+    fn formats(&self) -> pipeline::Formats {
+        pipeline::Formats {
+            color: self.format,
+            depth: Some(self.depth_format),
+        }
+    }
+
+    /// [`Self::extent`], for what is still made by hand.
+    fn raw_extent(&self) -> vk::Extent2D {
+        vk_util::raw_extent(self.extent)
+    }
+}
+
 /// The pipelines, all sharing one descriptor set layout.
 struct Pipelines {
     /// The texture set's (set 0).
     layout: majestix_vk::DescriptorSetLayout,
     /// The UI's, one per blend mode ([`quad::BlendMode`]), and a resource pack's replacements.
-    ui: pipeline::ui::UiPipelines,
+    ui: UiPipelines<majestix_vk::Vulkan>,
     sky: pipeline::Pass,
     /// A shader pack's last image, or the frame kept while one loads.
     compose: pipeline::Pass,
@@ -402,10 +418,8 @@ impl<P: OnVulkan> Drop for Renderer<P> {
         if let Some(cache) = self.pipeline_cache.take() {
             cache.close(&self.layer.device);
         }
-        self.ui_vertices.destroy();
         self.gpu_timer.destroy();
         self.memory.globals.destroy();
-        self.gui_uniforms.destroy();
         // The textures, pipelines, passes, set layouts and staging buffers
         // are the layer's: they go with the device.
         let pending = self.capture.pending.take().map(|(_, readback)| readback);

@@ -4,9 +4,10 @@
 use crate::Renderer;
 use crate::SwapchainFlag;
 use ash::vk;
-use majestix_core::backend::{Device as _, View};
-use majestix_vk::{PresentConfig, Presenter, RenderTarget, Texture, ViewDesc};
-use melon_base::gfx::vulkan::vk_util::PassStart;
+use majestix_core::backend::{Device as _, Presenter as PresenterOf, View};
+use majestix_core::desc::{Extent, TextureUsage};
+use majestix_vk::{PresentConfig, Presenter, RenderTarget, Texture};
+use melon_base::gfx::vulkan::vk_util::{PassStart, named};
 use numerobis::vulkan::swapchain::{Output, Pacing, PresentMode};
 
 impl crate::Swapchain {
@@ -39,7 +40,7 @@ const STARTS: [PassStart; 5] = [
 ];
 
 /// An image made by hand as a texture.
-fn named(image: majestix_vk::Image, view: majestix_vk::ImageView) -> anyhow::Result<Texture> {
+fn borrowed(image: majestix_vk::Image, view: majestix_vk::ImageView) -> anyhow::Result<Texture> {
     Texture::borrowed(image, view)
         .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", image.format()))
 }
@@ -69,6 +70,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let Some((extent, format, output, mode)) = presenter.current() else {
             return Ok(());
         };
+        let (extent, format) = (Extent::new(extent.width, extent.height), named(format)?);
         // Anything but the scene's own SDR format goes through the output
         // pass: the frame draws into a scene image of the renderer's own.
         let offscreen = format != self.swapchain.format || !matches!(output, Output::Sdr(_));
@@ -80,7 +82,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.destroy_swapchain_resources();
         self.swapchain.extent = extent;
         self.swapchain.present_mode = mode;
-        let images = presenter.images().to_vec();
+        let images = PresenterOf::textures(presenter);
         if offscreen {
             let cache = self
                 .pipeline_cache
@@ -88,14 +90,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 .map(crate::pipeline::cache::PipelineCache::handle);
             self.hdr
                 .output
-                .build(self.swapchain.format, presenter, cache)?;
+                .build(majestix_vk::format::from_desc(self.swapchain.format), presenter, cache)?;
             #[cfg(feature = "hdr")]
             if let (Some(stats), Some(targets)) = (&mut self.hdr.stats, &self.hdr.output.targets) {
                 stats.bind(targets.scene_view)?;
             }
             // The scene image is the renderer's own: always copyable.
             self.swapchain.flags.set(SwapchainFlag::CanCopy, true);
-            self.swapchain.images = images;
             melon_base::info!("renderer: output {output:?} in {format:?}, through the output pass");
             if self.hdr.output.settings.metadata.is_some()
                 && !matches!(
@@ -108,53 +109,44 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 );
             }
         } else {
-            self.swapchain.flags.set(
-                SwapchainFlag::CanCopy,
-                presenter
-                    .usage()
-                    .contains(vk::ImageUsageFlags::TRANSFER_SRC),
-            );
-            let layer = &self.layer.device;
-            let mut views = Vec::with_capacity(images.len());
-            for &image in presenter.images() {
-                views.push(layer.create_image_view(&ViewDesc::d2(image))?);
-            }
-            // Kept at once, so a failure below leaves them to the next rebuild.
-            self.swapchain.views = views;
-            self.swapchain.images = images;
+            let copied = |image: &Texture| image.usage().contains(TextureUsage::COPY_SRC);
+            self.swapchain
+                .flags
+                .set(SwapchainFlag::CanCopy, images.iter().all(copied));
         }
         let depth = self.create_depth(extent)?;
         self.swapchain.depth = Some(depth);
 
         let device = &self.layer.device;
-        let mut mains = Vec::with_capacity(self.swapchain.images.len());
-        for (&image, view) in self.swapchain.images.iter().zip(self.main_views()) {
-            let image = self.hdr.output.targets.as_ref().map_or(image, |t| t.scene);
-            mains.push(named(image, view)?);
-        }
+        // The presenter's own, or the HDR output's scene image for each.
+        let mains = match &self.hdr.output.targets {
+            Some(t) => vec![borrowed(t.scene, t.scene_view)?; images.len()],
+            None => images.clone(),
+        };
         let mut targets = Vec::with_capacity(mains.len());
         for &main in &mains {
             targets.push(scene_target(device, main, depth, &STARTS)?);
         }
+        self.swapchain.images = images;
         self.swapchain.mains = mains;
         self.swapchain.targets = targets;
         if let Some(t) = &self.hdr.output.targets {
-            let ui = scene_target(device, named(t.ui, t.ui_view)?, depth, &[PassStart::Clear])?;
+            let ui = scene_target(device, borrowed(t.ui, t.ui_view)?, depth, &[PassStart::Clear])?;
             self.swapchain.ui_target = Some(ui);
         }
         self.resize_post()?;
         if let Some(occlusion) = &mut self.cull.occlusion {
-            occlusion.resize(depth.image(), extent)?;
+            occlusion.resize(depth.image(), self.swapchain.raw_extent())?;
         }
         if let Some(pack) = &mut self.pack {
-            pack.resize(extent)?;
+            pack.resize(self.swapchain.raw_extent())?;
         }
         Ok(())
     }
 
     /// The depth buffer for `extent`: transient unless a post chain or
     /// culling reads it.
-    fn create_depth(&self, extent: vk::Extent2D) -> anyhow::Result<Texture> {
+    fn create_depth(&self, extent: Extent) -> anyhow::Result<Texture> {
         crate::create_depth_image(
             &self.layer.device,
             self.swapchain.depth_format,
@@ -193,9 +185,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.swapchain.mains.clear();
         self.swapchain.ui_target = None;
         let layer = &self.layer.device;
-        for view in self.swapchain.views.drain(..) {
-            layer.retire(view);
-        }
         self.swapchain.images.clear();
         if let Some(depth) = self.swapchain.depth.take() {
             layer.retire_texture(depth);
@@ -260,15 +249,6 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.hdr.output.settings = settings;
     }
 
-    /// The frame's colour attachments, one per swapchain image: the
-    /// swapchain's own, or the HDR output's scene image for each.
-    pub(crate) fn main_views(&self) -> Vec<majestix_vk::ImageView> {
-        match &self.hdr.output.targets {
-            Some(t) => vec![t.scene_view; self.swapchain.images.len()],
-            None => self.swapchain.views.clone(),
-        }
-    }
-
     /// The present mode in use, for F3: `fifo`, `immediate` or `mailbox`.
     pub fn present_mode_name(&self) -> &'static str {
         self.swapchain.present_mode.name()
@@ -279,7 +259,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         if width == 0 || height == 0 {
             return;
         }
-        self.swapchain.window = vk::Extent2D { width, height };
+        self.swapchain.window = Extent::new(width, height);
         if let Some(presenter) = &mut self.presenter {
             presenter.invalidate();
         }

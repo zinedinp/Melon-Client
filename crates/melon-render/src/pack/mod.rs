@@ -1308,7 +1308,7 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
             device: &self.layer.device,
             queue: &self.layer.queue,
             frames,
-            depth_format: self.swapchain.depth_format,
+            depth_format: majestix_vk::format::from_desc(self.swapchain.depth_format),
             compose_layout: self.pipelines.layout,
             max_samplers: self.max_stage_samplers,
             max_attachments: self.max_color_attachments,
@@ -1319,7 +1319,7 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
                 .map(crate::pipeline::cache::PipelineCache::handle),
         };
         let mut gpu = PackGpu::new(&setup, pack)?;
-        if let Err(e) = gpu.resize(self.swapchain.extent) {
+        if let Err(e) = gpu.resize(self.swapchain.raw_extent()) {
             gpu.destroy();
             return Err(e);
         }

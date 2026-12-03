@@ -13,7 +13,7 @@ use melon_world::translucent_quad::TranslucentQuad;
 use numerobis::elem::Pod;
 
 use crate::Renderer;
-use crate::memory::mesh_arena::Uploads;
+use melon_base::gfx::uploads::Uploads;
 use miraculix::cast::Cast;
 
 /// Whether the compact quads are wanted: unless `MELON_NO_COMPACT_WATER=1`.

@@ -1,10 +1,9 @@
-//! [`gfx::pipeline`](crate::gfx::pipeline) on Vulkan, and the GUI's [`ui`] pipeline.
-
-pub mod ui;
+//! [`gfx::pipeline`](crate::gfx::pipeline) on Vulkan.
 
 use ash::vk;
 use majestix_vk::Vulkan;
 
+use super::vk_util::named;
 pub use crate::gfx::pipeline::{Attribute, Formats, added};
 /// The stages a neutral pipeline's push constants reach: what every push
 /// through [`Pass::layout`] names.
@@ -52,12 +51,9 @@ impl Pass {
 ///
 /// For a format majestix-core doesn't name.
 pub fn formats(color: vk::Format, depth: Option<vk::Format>) -> anyhow::Result<Formats> {
-    let name = |f| {
-        majestix_vk::format::to_desc(f).ok_or_else(|| anyhow::anyhow!("no neutral name for {f:?}"))
-    };
     Ok(Formats {
-        color: name(color)?,
-        depth: depth.map(name).transpose()?,
+        color: named(color)?,
+        depth: depth.map(named).transpose()?,
     })
 }
 

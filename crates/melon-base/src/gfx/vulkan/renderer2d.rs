@@ -10,7 +10,8 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::{choose_surface_format, device, instance};
 use crate::gfx::DeviceInfo;
-use crate::gfx::renderer2d::{FRAMES_IN_FLIGHT, Ui2d, UiShader, UiShaders};
+use crate::gfx::renderer2d::{FRAMES_IN_FLIGHT, Ui2d};
+use crate::gfx::ui::{UiShader, UiShaders};
 
 static VERT: Spirv = crate::built_shader!("ui.vert");
 static FRAG: Spirv = crate::built_shader!("ui.frag");

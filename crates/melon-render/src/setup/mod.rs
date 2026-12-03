@@ -13,11 +13,14 @@ use crate::{
     MAX_FRAMES_IN_FLIGHT, Renderer, choose_surface_format, find_depth_format, memory::mesh_arena,
     post::blur,
 };
+use crate::pipeline::Formats;
 use ash::vk;
 use image::RgbaImage;
+use majestix_core::desc::{Extent, Format};
+use melon_base::gfx::vulkan::vk_util::named;
 
 /// The scene's format in full HDR.
-const HDR_SCENE_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
+const HDR_SCENE_FORMAT: Format = Format::Rgba16Sfloat;
 
 impl<P: OnVulkan> Renderer<P> {
     /// A renderer for `window`; `hdr_scene` draws the scene in 16-bit
@@ -51,14 +54,18 @@ impl<P: OnVulkan> Renderer<P> {
             mesh_memory,
         } = unsafe { P::bring_up(window, enable_validation) }?;
         let pipeline_cache = crate::pipeline::cache::PipelineCache::open(&layer);
-        let depth_format = find_depth_format(&layer)?;
-        let surface_format = choose_surface_format(&presenter)?.format;
+        let depth_format = named(find_depth_format(&layer)?)?;
+        let surface_format = named(choose_surface_format(&presenter)?.format)?;
         let (hdr_scene, scene_format) = scene_format(&layer, hdr_scene, surface_format);
+        let formats = Formats {
+            color: scene_format,
+            depth: Some(depth_format),
+        };
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
         let parts = Parts::new(
             (&layer, &queue, &ring),
-            (scene_format, depth_format),
+            (formats, depth_format),
             &gpu,
             mesh_memory,
             &white,
@@ -164,17 +171,17 @@ impl<P: OnVulkan> Renderer<P> {
 struct Parts {
     post: crate::post::gpu::Post,
     pictures: crate::pass::picture::Pictures,
-    gui_uniforms: crate::gui_uniforms::GuiUniforms,
+    gui_uniforms: crate::GuiUniforms<majestix_vk::Vulkan>,
     cull: crate::cull::Cull,
     pipelines: crate::Pipelines,
     blur: blur::Blur,
-    ui_vertices: crate::UiVertices,
+    ui_vertices: crate::UiVertices<majestix_vk::Vulkan>,
     memory: crate::memory::Memory,
     gpu_timer: crate::query::gpu_timer::GpuTimer,
 }
 
 impl Parts {
-    /// Them all for a scene of `scene_format` over `depth_format`, as far as
+    /// Them all for `scene`'s targets, over `depth_format`, as far as
     /// `gpu` and its `features` go; `white` is the glint until a world's.
     fn new(
         (layer, queue, ring): (
@@ -182,18 +189,21 @@ impl Parts {
             &majestix_vk::Queue,
             &majestix_vk::Frames,
         ),
-        (scene_format, depth_format): (vk::Format, vk::Format),
+        (scene, depth_format): (Formats, Format),
         gpu: &device::Gpu,
         mesh_memory: majestix_core::desc::Memory,
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         let features: &Features = &gpu.features;
-        let post = crate::post::gpu::Post::new(layer, queue, scene_format)?;
+        let raw_scene = majestix_vk::format::from_desc(scene.color);
+        let post = crate::post::gpu::Post::new(layer, queue, raw_scene)?;
         let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
-        let gui_uniforms = crate::gui_uniforms::GuiUniforms::new(layer, queue, ring, white)?;
-        let scene = crate::pipeline::formats(scene_format, Some(depth_format))?;
-        let color = crate::pipeline::formats(scene_format, None)?;
+        let (gui_uniforms, glint) = crate::GuiUniforms::new(layer, ring, white)?;
+        let color = Formats {
+            depth: None,
+            ..scene
+        };
         let cull = create_cull(
             layer,
             ring,
@@ -210,18 +220,19 @@ impl Parts {
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
             layer,
-            scene_format,
+            scene.color,
             scene,
             samplers.linear,
         )?;
-        let ui_vertices = crate::UiVertices::new(layer, queue, ring)?;
+        let ui_vertices = crate::UiVertices::new(layer, ring)?;
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())
             .then(|| crate::memory::compact::Compact::new(layer, ring));
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
-        let textures = resources::textures(
+        let mut textures = resources::textures(
             &samplers,
             majestix_vk::Staging::new(layer, ring, 1 << 20, 64 * 1024),
         );
+        textures.pending_inits.push(glint);
         let quad_sets = crate::memory::quad_table::QuadSets::new(layer);
         let memory = create_memory(
             layer,
@@ -254,13 +265,10 @@ impl Parts {
 fn window_swapchain(
     window: &winit::window::Window,
     presenter: &mut majestix_vk::Presenter,
-    (scene_format, depth_format): (vk::Format, vk::Format),
+    (scene_format, depth_format): (Format, Format),
 ) -> anyhow::Result<crate::Swapchain> {
     let size = window.inner_size();
-    let window_extent = vk::Extent2D {
-        width: size.width.max(1),
-        height: size.height.max(1),
-    };
+    let window_extent = Extent::new(size.width.max(1), size.height.max(1));
     // What the presenter will grant, known before its first swapchain:
     // the post chains are loaded before the first frame.
     let can_copy = vk::ImageUsageFlags::from_raw(presenter.capabilities()?.supported_usage_flags)
@@ -276,15 +284,15 @@ fn window_swapchain(
 fn scene_format(
     layer: &majestix_vk::Device,
     hdr_scene: bool,
-    surface_format: vk::Format,
-) -> (bool, vk::Format) {
+    surface_format: Format,
+) -> (bool, Format) {
     let hdr_scene = cfg!(feature = "hdr") && hdr_scene && {
         let wanted = vk::FormatFeatureFlags::COLOR_ATTACHMENT
             | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND
             | vk::FormatFeatureFlags::SAMPLED_IMAGE
             | vk::FormatFeatureFlags::TRANSFER_SRC;
         layer
-            .format_properties(HDR_SCENE_FORMAT)
+            .format_properties(majestix_vk::format::from_desc(HDR_SCENE_FORMAT))
             .optimal_tiling_features
             .contains(wanted)
     };
@@ -303,14 +311,14 @@ fn create_cull(
     layer: &majestix_vk::Device,
     ring: &majestix_vk::Frames,
     (multi_draw, draw_count): (bool, bool),
-    depth_format: vk::Format,
+    depth_format: Format,
     draws: majestix_vk::DescriptorSetLayout,
 ) -> anyhow::Result<crate::cull::Cull> {
     let indirect = multi_draw
         .then(|| crate::cull::indirect::DrawBuffers::new(layer, MAX_FRAMES_IN_FLIGHT, draws));
     // Level 0 of its pyramid is read from the depth buffer.
     let depth_readable = layer
-        .format_properties(depth_format)
+        .format_properties(majestix_vk::format::from_desc(depth_format))
         .optimal_tiling_features
         .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE);
     // The culled draws are counted on the GPU.
@@ -353,7 +361,7 @@ fn create_memory(
 ) -> anyhow::Result<crate::memory::Memory> {
     use mesh_arena::{Kind, MeshArena};
     Ok(crate::memory::Memory {
-        sky_cube: crate::memory::quad_table::Filled::new(
+        sky_cube: melon_base::gfx::uploads::Filled::new(
             layer,
             ring,
             &crate::pipeline::sky::CUBE_VERTICES,

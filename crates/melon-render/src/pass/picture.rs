@@ -3,20 +3,16 @@
 //! entity in an inventory's box). They are drawn before the frame's pass,
 //! with the world's pipelines, so they look like the world's entities.
 
-use ash::vk;
 use glam::{Mat4, Vec3};
-use majestix_core::backend::{Device as _, View};
-use majestix_core::desc::{Priority, TextureDesc, TextureUsage};
-use majestix_vk::{
-    Barriers, Image, Recording, RenderTarget, Scope, Texture,
-};
+use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf, View};
+use majestix_core::desc::{Access, Extent, Priority, TextureDesc, TextureUsage};
+use majestix_vk::{Recording, RenderTarget, Texture};
 use rustc_hash::FxHashMap;
 
 use crate::pass::scene;
 use crate::pipeline::world::{DrawLight, Mode};
 use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
 use melon_base::gfx::TextureId;
-use melon_base::gfx::vulkan::pass;
 use miraculix::cast::Cast;
 
 /// One picture for this frame: `entities` drawn into `target`.
@@ -34,7 +30,7 @@ pub struct PictureDraw {
 
 /// What a picture's colour texture needs besides itself.
 struct Canvas {
-    extent: vk::Extent2D,
+    extent: Extent,
     depth: Texture,
     /// The texture and the depth.
     target: RenderTarget,
@@ -62,25 +58,20 @@ impl<P: crate::OnVulkan> Renderer<P> {
     ///
     /// When the image can't be allocated.
     pub fn create_picture(&mut self, width: u32, height: u32) -> anyhow::Result<TextureId> {
-        let extent = vk::Extent2D {
-            width: width.max(1),
-            height: height.max(1),
-        };
+        let extent = Extent::new(width.max(1), height.max(1));
         let (tex, canvas) = self.make_picture(extent)?;
         let id = self.put_texture(tex);
         self.pictures.canvases.insert(id.0, canvas);
         Ok(id)
     }
 
-    fn make_picture(&self, extent: vk::Extent2D) -> anyhow::Result<(texture::Texture, Canvas)> {
+    fn make_picture(&self, extent: Extent) -> anyhow::Result<(texture::Texture, Canvas)> {
         let layer = &self.layer.device;
-        let format = majestix_vk::format::to_desc(self.swapchain.format)
-            .ok_or_else(|| anyhow::anyhow!("no name for {:?}", self.swapchain.format))?;
         let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.
             priority: Priority::High,
             ..TextureDesc::d2(
-                format,
+                self.swapchain.format,
                 extent.width,
                 extent.height,
                 TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED,
@@ -134,7 +125,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             let Some(texture) = self.memory.textures.list.get(picture.target.0) else {
                 continue;
             };
-            self.record_picture(rec, picture, canvas, texture.texture.image());
+            self.record_picture(rec, picture, canvas, texture.texture);
         }
     }
 
@@ -143,33 +134,19 @@ impl<P: crate::OnVulkan> Renderer<P> {
         rec: &mut Recording<'_>,
         picture: &PictureDraw,
         canvas: &Canvas,
-        image: Image,
+        image: Texture,
     ) {
-        let area = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent: canvas.extent,
-        };
-        let undefined = vk::ImageLayout::UNDEFINED;
-        rec.barrier(&Barriers {
-            images: &[
-                pass::color_in(image, undefined),
-                pass::depth_in(canvas.depth.image(), undefined),
+        // Drawn into last frame, the colour sampled since.
+        let color = Access::COLOR_WRITE | Access::SAMPLED_READ;
+        RecordingOf::barrier(
+            rec,
+            &[
+                Barrier::discard(image, color, Access::COLOR_WRITE),
+                Barrier::discard(canvas.depth, Access::DEPTH_WRITE, Access::DEPTH_WRITE),
             ],
-            ..Barriers::default()
-        });
-        let mut in_pass = scene::begin(rec, &canvas.target, PassStart::Picture, [0.0; 4]);
-        in_pass.set_viewport(
-            0,
-            &[vk::Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: canvas.extent.width.nearest_as::<f32>(),
-                height: canvas.extent.height.nearest_as::<f32>(),
-                min_depth: 0.0,
-                max_depth: 1.0,
-            }],
         );
-        in_pass.set_scissor(0, &[area]);
+        let mut in_pass = scene::begin(rec, &canvas.target, PassStart::Picture, [0.0; 4]);
+        Self::set_view(&mut in_pass, canvas.extent);
         self.recording.forget_all();
         // Opaque first, then the blended ones, as the world's entities.
         let mut entities: Vec<&EntityDraw> = picture.entities.iter().collect();
@@ -207,17 +184,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         drop(in_pass);
         // The UI samples it in the frame's pass.
-        rec.barrier(&Barriers {
-            images: &[pass::color_out(
-                image,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                Scope::new(
-                    vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                    vk::AccessFlags2::SHADER_SAMPLED_READ,
-                ),
-            )],
-            ..Barriers::default()
-        });
+        let sampled = Barrier::texture(image, Access::COLOR_WRITE, Access::SAMPLED_READ);
+        RecordingOf::barrier(rec, &[sampled]);
     }
 }
 

@@ -2,10 +2,9 @@
 
 use majestix_core::backend::{Arena, Backend, Device, Resource, Staging};
 use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry, Memory, Priority};
+use melon_base::gfx::uploads::Uploads;
 use melon_world::mesh::WorldVertex;
-use numerobis::elem::Pod;
 
-use crate::memory::mesh_arena::Uploads;
 use crate::{QuadCorner, Renderer};
 use miraculix::cast::Cast;
 
@@ -25,60 +24,6 @@ pub(crate) fn create_layout(
     device: &majestix_vk::Device,
 ) -> anyhow::Result<majestix_vk::DescriptorSetLayout> {
     Ok(device.set_layout(&LAYOUT)?)
-}
-
-/// One buffer of `T`s, filled by the next frame's copies.
-pub(crate) struct Filled<T: Pod, B: Backend = majestix_vk::Vulkan> {
-    staging: B::Staging,
-    arena: B::Arena<T>,
-}
-
-impl<T: Pod, B: Backend> Filled<T, B> {
-    /// A buffer of `data`, usable as `usage`.
-    ///
-    /// # Errors
-    ///
-    /// Out of memory.
-    pub(crate) fn new(
-        device: &B::Device,
-        frames: &B::Frames,
-        data: &[T],
-        usage: BufferUsage,
-    ) -> anyhow::Result<Self> {
-        let mut arena = device.create_arena::<T>(
-            data.len().wrapping_as::<u32>(),
-            usage,
-            Memory::Device,
-            Priority::Normal,
-        )?;
-        arena.alloc(data).expect("a new arena fits its data");
-        Ok(Self {
-            staging: device.create_staging(frames, 0, 4 * 1024),
-            arena,
-        })
-    }
-
-    pub(crate) fn buffer(&self) -> B::Buffer {
-        self.arena.buffer()
-    }
-}
-
-impl<T: Pod, B: Backend> Uploads<B> for Filled<T, B> {
-    fn has_copies(&self) -> bool {
-        self.arena.pending_bytes() > 0
-    }
-
-    fn prepare(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()> {
-        Ok(self.staging.prepare(frame, self.arena.pending_bytes())?)
-    }
-
-    fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool {
-        self.arena.record(frame, rec, &mut self.staging)
-    }
-
-    fn submitted(&mut self) {
-        self.arena.submitted();
-    }
 }
 
 /// The table (set 1 of the terrain pipelines), filled by the next frame's

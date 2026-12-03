@@ -5,13 +5,13 @@
 
 use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf, Resource, View};
 use majestix_core::desc::{
-    Access, Extent, Filter, Load, PassDesc, Region, Store, TextureDesc, TextureUsage,
+    Access, Extent, Filter, Format, Load, PassDesc, Region, Store, TextureDesc, TextureUsage,
 };
 use majestix_vk::{RenderTarget, Texture};
 use crate::SwapchainFlag;
 use crate::{Frame, Renderer, pipeline};
 use ash::vk;
-use crate::pipeline::{Formats, formats};
+use crate::pipeline::Formats;
 use majestix_vk::{DescriptorSet, Sampler};
 use melon_base::gfx::quad::DrawCall;
 use miraculix::cast::Cast;
@@ -38,9 +38,9 @@ struct Own {
 
 struct Targets {
     /// The swapchain's size they were made for.
-    extent: vk::Extent2D,
+    extent: Extent,
     /// Their own: half of it, or all of it without [`Blur::halve`].
-    size: vk::Extent2D,
+    size: Extent,
     /// The frame, shrunk or copied out of the swapchain image.
     copy: Texture,
     /// The frame blurred along x.
@@ -71,11 +71,14 @@ impl Blur {
     /// The physical device tells whether `format` can be blitted down to half size.
     pub(crate) fn new(
         layer: &majestix_vk::Device,
-        format: vk::Format,
+        format: Format,
         frame: Formats,
         sampler: Sampler,
     ) -> anyhow::Result<Self> {
-        let color = formats(format, None)?;
+        let color = Formats {
+            color: format,
+            depth: None,
+        };
         let horizontal = pipeline::blur::create(layer, color)?;
         let sampler_info = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
@@ -85,7 +88,9 @@ impl Blur {
             .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
         let vertical = pipeline::blur::create(layer, frame)?;
-        let features = layer.format_properties(format).optimal_tiling_features;
+        let features = layer
+            .format_properties(majestix_vk::format::from_desc(format))
+            .optimal_tiling_features;
         let halve = features.contains(
             vk::FormatFeatureFlags::BLIT_SRC
                 | vk::FormatFeatureFlags::BLIT_DST
@@ -122,7 +127,7 @@ impl Blur {
     }
 
     /// The images for `extent`, made if the last frame had none or another size.
-    fn ensure_targets(&mut self, format: vk::Format, extent: vk::Extent2D) -> anyhow::Result<()> {
+    fn ensure_targets(&mut self, format: Format, extent: Extent) -> anyhow::Result<()> {
         if self.targets.as_ref().is_some_and(|t| t.extent == extent) {
             return Ok(());
         }
@@ -137,15 +142,10 @@ impl Blur {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("the blur was destroyed"))?;
         let size = if self.halve {
-            vk::Extent2D {
-                width: extent.width.div_ceil(2),
-                height: extent.height.div_ceil(2),
-            }
+            Extent::new(extent.width.div_ceil(2), extent.height.div_ceil(2))
         } else {
             extent
         };
-        let format = majestix_vk::format::to_desc(format)
-            .ok_or_else(|| anyhow::anyhow!("no neutral name for {format:?}"))?;
         let image = |usage| {
             device.create_texture(&TextureDesc::d2(
                 format,
@@ -243,8 +243,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let target = self.scene_target(image_index);
         scene_pass.begin(start, crate::pass::scene::Into::Scene(target, [0.0; 4]));
         let ip = scene_pass.in_pass();
-        ip.set_viewport(0, &[viewport(extent)]);
-        ip.set_scissor(0, &[whole(extent)]);
+        Self::set_view(ip, extent);
         ip.bind_pipeline(vertical.pipeline);
         let graphics = vk::PipelineBindPoint::GRAPHICS;
         ip.bind_descriptor_sets(graphics, vertical.layout, 0, &[targets.vertical_set], &[]);
@@ -257,39 +256,19 @@ impl<P: crate::OnVulkan> Renderer<P> {
         ip.draw(3, 1, 0, 0);
         self.gpu_timer.mark(ip, "blur");
         self.gpu_timer.pass(ip, "menu");
-        self.record_ui(ip, frame, late_calls, whole(extent));
+        self.record_ui(ip, frame, late_calls);
         self.gpu_timer.mark(scene_pass.in_pass(), "menu");
         scene_pass.end();
     }
 }
 
-/// All of an `extent` target.
-fn whole(extent: vk::Extent2D) -> vk::Rect2D {
-    vk::Rect2D {
-        offset: vk::Offset2D::default(),
-        extent,
-    }
-}
-
-/// The viewport over all of an `extent` target.
-fn viewport(extent: vk::Extent2D) -> vk::Viewport {
-    vk::Viewport {
-        x: 0.0,
-        y: 0.0,
-        width: extent.width.nearest_as::<f32>(),
-        height: extent.height.nearest_as::<f32>(),
-        min_depth: 0.0,
-        max_depth: 1.0,
-    }
-}
-
-/// The frame (`image`, resting in `rest`) shrunk or copied into
+/// The frame (`image`) shrunk or copied into
 /// `targets.copy`, left sampled; `targets.scratch` made ready to draw into.
 fn copy_frame(
     rec: &mut majestix_vk::Recording<'_>,
     image: Texture,
     targets: &Targets,
-    extent: vk::Extent2D,
+    extent: Extent,
 ) {
     let size = targets.size;
     RecordingOf::barrier(
@@ -308,11 +287,16 @@ fn copy_frame(
             ),
         ],
     );
-    let of = |e: vk::Extent2D| Region::whole(Extent::new(e.width, e.height));
     if size == extent {
-        rec.copy_texture(image, of(extent), targets.copy, of(size));
+        rec.copy_texture(image, Region::whole(extent), targets.copy, Region::whole(size));
     } else {
-        rec.blit_texture(image, of(extent), targets.copy, of(size), Filter::Linear);
+        rec.blit_texture(
+            image,
+            Region::whole(extent),
+            targets.copy,
+            Region::whole(size),
+            Filter::Linear,
+        );
     }
     let read = Barrier::texture(targets.copy, Access::COPY_WRITE, Access::SAMPLED_READ);
     RecordingOf::barrier(rec, &[read]);

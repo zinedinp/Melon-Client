@@ -5,8 +5,10 @@
 //! - [`quad`], [`ascii8`]: the quads a 2D frame is made of, and the font.
 //! - [`gui_blocks`]: the uniform blocks vanilla's GUI shaders read.
 //! - [`renderer2d`]: the 2D renderer, on whichever API the build has.
-//! - [`vulkan`] (feature `vulkan`): instance, device, the UI pipeline and
-//!   textures on majestix-vk, which the client's renderer is built from.
+//! - [`ui`], [`texture`], [`pipeline`], [`uploads`]: what the 2D renderer
+//!   and the client's are both built from, on any backend.
+//! - [`vulkan`] (feature `vulkan`): instance and device, and what the
+//!   client's Vulkan renderer still makes by hand.
 //! - [`opengl`] (feature `opengl`): the GL context through glutin.
 
 pub mod ascii8;
@@ -22,6 +24,10 @@ pub mod pipeline;
 pub mod texture;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod texture_update;
+#[cfg(any(feature = "vulkan", feature = "opengl"))]
+pub mod ui;
+#[cfg(any(feature = "vulkan", feature = "opengl"))]
+pub mod uploads;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;
 

@@ -2,16 +2,14 @@
 //! draws a [`DrawList`](crate::gfx::quad::DrawList), on whichever graphics
 //! API the build has and the caller picks.
 //!
-//! - `ui`: the renderer, generic over majestix's backend traits.
-//! - `shaders`: the UI shaders each backend takes.
+//! - `ui`: the renderer, generic over majestix's backend traits, made of
+//!   [`gfx::ui`](super::ui)'s parts.
 //!
 //! [`Renderer2d`] picks a backend once, when it is made; each call after
 //! goes to it through one `match`, a handful per frame.
 
-mod shaders;
 mod ui;
 
-pub(crate) use shaders::{UiShader, UiShaders};
 pub(crate) use ui::{FRAMES_IN_FLIGHT, Ui2d};
 
 use image::RgbaImage;

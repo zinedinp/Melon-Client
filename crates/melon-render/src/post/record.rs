@@ -64,14 +64,18 @@ impl<P: crate::OnVulkan> Renderer<P> {
             }
             Vec::new()
         };
+        let gui_layout = match self.layer.device.set_layout(&melon_base::gfx::ui::uniforms::LAYOUT) {
+            Ok(layout) => layout,
+            Err(e) => {
+                melon_base::warn!("Post effects: {e}");
+                return failed;
+            }
+        };
         failed.extend(
             self.post
-                .set_chains(self.gui_uniforms.set_layout(), sources),
+                .set_chains(gui_layout, sources),
         );
-        let (color, depth) = (self.swapchain.format, self.swapchain.depth_format);
-        let set = crate::pipeline::formats(color, Some(depth))
-            .and_then(|formats| self.post.set_blit(formats, blit));
-        if let Err(e) = set {
+        if let Err(e) = self.post.set_blit(self.swapchain.formats(), blit) {
             melon_base::warn!("Outline blit: {e:#}");
         }
         // Occlusion culling reads the depth buffer too.
@@ -97,8 +101,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             .depth
             .filter(|_| self.swapchain.flags.on(SwapchainFlag::DepthSampled))
             .map(|depth| depth.image());
-        let views = self.main_views();
-        self.post.resize(self.swapchain.extent, &views, depth)
+        let views: Vec<_> = self.swapchain.mains.iter().filter_map(Texture::view).collect();
+        self.post.resize(self.swapchain.raw_extent(), &views, depth)
     }
 
     /// The chains this frame runs, in order: the outline's when an outlined entity is drawn
@@ -199,7 +203,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         };
         self.gpu_timer.pass(rec, "post");
         clear_targets(rec, &chain.run_clears(), READABLE);
-        let gui = self.gui_uniforms.set(self.frames.current);
+        let gui = *self.gui_uniforms.set(self.frames.current);
         for pass in &chain.passes {
             if pass.inputs.contains(&Source::MainColor) && self.post.main_dirty.get() {
                 self.snapshot_main(rec, main.0);

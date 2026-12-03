@@ -277,6 +277,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     let flat = pipeline::formats(color, None).expect("formats");
     let mut passes_built = screen_pipelines(&layer, scene, flat);
     passes_built.extend(world_pipelines(&layer, scene, flat));
+    ui_pipelines(&layer, scene);
 
     layer.wait_idle().expect("idle after pipelines");
     drop(passes_built);
@@ -285,37 +286,37 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     assert_clean();
 }
 
-/// The sky's, the UI's (the packs' GUI shaders too, where the assets are)
-/// and the blur's pipelines.
+/// The sky's and the blur's pipelines.
 fn screen_pipelines(
     layer: &majestix_vk::Device,
     scene: pipeline::Formats,
     flat: pipeline::Formats,
 ) -> Vec<pipeline::Pass> {
-    let mut built = vec![pipeline::sky::create(layer, scene).expect("sky")];
-    for mode in pipeline::ui::BLENDS {
-        built.push(
-            pipeline::ui::create(layer, scene, mode, pipeline::ui::BUILT_IN).expect("ui"),
-        );
-    }
+    vec![
+        pipeline::sky::create(layer, scene).expect("sky"),
+        pipeline::blur::create(layer, flat).expect("blur x"),
+        pipeline::blur::create(layer, scene).expect("blur y"),
+    ]
+}
+
+/// The UI's pipelines, with the packs' GUI shaders where the assets are.
+fn ui_pipelines(layer: &majestix_vk::Device, scene: pipeline::Formats) {
+    use melon_base::gfx::ui::{Shaders, UiPipelines};
+    let mut ui = UiPipelines::<majestix_vk::Vulkan>::new(layer, scene).expect("ui");
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     if assets.join("minecraft/shaders/core/text.vsh").is_file() {
         let shaders = crate::post::pack_shaders::compile_all(&assets).expect("GUI shaders");
         for shader in &shaders {
-            let shaders = pipeline::ui::Shaders {
+            let shaders = Shaders {
                 vert: &shader.vert,
                 frag: &shader.frag,
                 inputs: Some(&shader.inputs),
             };
-            built.extend(
-                pipeline::ui::create_all(layer, scene, shaders)
-                    .expect("pack GUI pipeline"),
-            );
+            ui.set_pack(layer, scene, shader.program, shaders)
+                .expect("pack GUI pipeline");
         }
     }
-    built.push(pipeline::blur::create(layer, flat).expect("blur x"));
-    built.push(pipeline::blur::create(layer, scene).expect("blur y"));
-    built
+    ui.retire(layer);
 }
 
 /// The world's pipelines: each mode in the geometries it draws.
@@ -399,7 +400,7 @@ fn post_chains_pass_validation() {
     let depth = find_depth_format(&layer).expect("depth format");
     let color = vk::Format::B8G8R8A8_UNORM;
     let gui_layout = layer
-        .set_layout(&crate::gui_uniforms::LAYOUT)
+        .set_layout(&melon_base::gfx::ui::uniforms::LAYOUT)
         .expect("gui layout");
     let mut post = Post::new(&layer, &queue, color).expect("post");
 
@@ -651,11 +652,11 @@ fn mesh_frame<T: numerobis::elem::Pod>(
     arena: &mut crate::memory::mesh_arena::MeshArena<T>,
     extra: impl FnOnce(&majestix_vk::Frame<'_>, &mut majestix_vk::Recording<'_>),
 ) {
-    use crate::memory::mesh_arena::Uploads;
+    use melon_base::gfx::uploads::{Uploads, record_all};
     let frame = frames.begin().expect("frame");
     arena.prepare(&frame).expect("staging");
     let mut rec = frame.record().expect("record");
-    crate::memory::mesh_arena::record_all(&frame, &mut rec, &mut [Some(arena as &mut dyn Uploads<majestix_vk::Vulkan>)]);
+    record_all(&frame, &mut rec, &mut [Some(arena as &mut dyn Uploads<majestix_vk::Vulkan>)]);
     extra(&frame, &mut rec);
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");

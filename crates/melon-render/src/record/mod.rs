@@ -6,13 +6,13 @@ mod ui;
 
 use std::cell::Cell;
 
-use ash::vk;
 use glam::Vec4;
+use majestix_core::backend::Commands;
+use majestix_core::desc::{Extent, Rect, Viewport};
 use majestix_vk::Buffer;
 
 use crate::Renderer;
 use crate::pipeline::world::PushBlock;
-use miraculix::cast::Cast;
 
 /// What the command buffer being recorded has bound and pushed, so draws
 /// skip what is already there. Forgetting too much only costs a rebind.
@@ -93,24 +93,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The viewport and scissor over all of an `extent` target.
-    pub(crate) fn set_view(ip: &mut majestix_vk::InPass<'_, '_>, extent: vk::Extent2D) {
-        ip.set_viewport(
-            0,
-            &[vk::Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: extent.width.nearest_as::<f32>(),
-                height: extent.height.nearest_as::<f32>(),
-                min_depth: 0.0,
-                max_depth: 1.0,
-            }],
-        );
-        ip.set_scissor(
-            0,
-            &[vk::Rect2D {
-                offset: vk::Offset2D::default(),
-                extent,
-            }],
-        );
+    pub(crate) fn set_view(ip: &mut majestix_vk::InPass<'_, '_>, extent: Extent) {
+        let (width, height) = (extent.width, extent.height);
+        Commands::set_viewport(ip, &Viewport::whole(width, height));
+        Commands::set_scissor(ip, &Rect { x: 0, y: 0, width, height });
     }
 }

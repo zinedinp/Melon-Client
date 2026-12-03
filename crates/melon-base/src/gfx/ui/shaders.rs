@@ -6,7 +6,7 @@ use majestix_core::backend::Backend;
 
 /// One of the UI's shader stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UiShader {
+pub enum UiShader {
     /// `ui.vert`: GUI pixel coordinates to clip space.
     Vertex,
     /// `ui.frag`: texture times vertex colour.
@@ -16,7 +16,7 @@ pub(crate) enum UiShader {
 }
 
 /// A backend with the UI's shaders in its own form.
-pub(crate) trait UiShaders: Backend {
+pub trait UiShaders: Backend {
     /// `shader` for `device` (GL picks desktop or ES GLSL by its context).
     fn ui_shader(device: &Self::Device, shader: UiShader) -> &'static Self::ShaderCode;
 }

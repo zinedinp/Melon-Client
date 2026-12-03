@@ -38,10 +38,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return Ok(false);
         }
         let device = &self.layer.device;
-        let format = majestix_vk::format::to_desc(self.swapchain.format)
-            .ok_or_else(|| anyhow::anyhow!("no neutral name for {:?}", self.swapchain.format))?;
         let texture = device.create_texture(&TextureDesc::d2(
-            format,
+            self.swapchain.format,
             extent.width,
             extent.height,
             TextureUsage::COPY_DST | TextureUsage::SAMPLED,

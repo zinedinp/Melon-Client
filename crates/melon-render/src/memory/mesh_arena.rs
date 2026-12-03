@@ -8,10 +8,11 @@
 //! no write waits.
 
 use majestix_core::arena::Range;
-use majestix_core::backend::{Arena, Backend, Barrier, Device, Recording, Staging};
-use majestix_core::desc::{Access, BufferUsage, Memory, Priority};
+use majestix_core::backend::{Arena, Backend, Device, Staging};
+use majestix_core::desc::{BufferUsage, Memory, Priority};
 use numerobis::elem::Pod;
 
+use melon_base::gfx::uploads::Uploads;
 use melon_world::mesh::QUAD_INDICES;
 use miraculix::cast::Cast;
 
@@ -324,27 +325,6 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
     }
 }
 
-/// What the frame does with every arena alike, whatever its elements.
-pub(crate) trait Uploads<B: Backend> {
-    /// Whether copies are queued.
-    fn has_copies(&self) -> bool;
-
-    /// Room in this frame's staging buffer for the queued copies: done
-    /// before the frame acquires an image, so running out of memory skips
-    /// the frame instead of breaking it halfway.
-    fn prepare(&mut self, frame: &B::Frame<'_>) -> anyhow::Result<()>;
-
-    /// Lets go of empty blocks and records the queued copies; whether
-    /// there were any.
-    fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool;
-
-    /// The frame [`Self::record`] recorded into was submitted: its copies
-    /// are done with. Until then they stay queued, so a frame that fails
-    /// after recording them doesn't leave meshes drawn that were never
-    /// filled (whose garbage quads index past the quad table).
-    fn submitted(&mut self);
-}
-
 impl<T: Pod, B: Backend> Uploads<B> for MeshArena<T, B> {
     fn has_copies(&self) -> bool {
         self.pending_bytes() > 0
@@ -373,31 +353,5 @@ impl<T: Pod, B: Backend> Uploads<B> for MeshArena<T, B> {
         for block in self.blocks.iter_mut().flatten() {
             block.submitted();
         }
-    }
-}
-
-/// Records every arena's copies, between the barriers they share: after
-/// what the last frames read, before what this one reads.
-pub(crate) fn record_all<B: Backend>(
-    frame: &B::Frame<'_>,
-    rec: &mut B::Recording<'_>,
-    arenas: &mut [Option<&mut dyn Uploads<B>>],
-) {
-    const DRAWN: Access = Access::VERTEX_READ
-        .with(Access::INDEX_READ)
-        .with(Access::STORAGE_READ);
-    if !arenas.iter().flatten().any(|a| a.has_copies()) {
-        for arena in arenas.iter_mut().flatten() {
-            arena.record(frame, rec);
-        }
-        return;
-    }
-    rec.barrier(&[Barrier::memory(DRAWN, Access::COPY_WRITE)]);
-    let mut recorded = false;
-    for arena in arenas.iter_mut().flatten() {
-        recorded |= arena.record(frame, rec);
-    }
-    if recorded {
-        rec.barrier(&[Barrier::memory(Access::COPY_WRITE, DRAWN)]);
     }
 }

@@ -7,7 +7,8 @@ use majestix_gl::numerobis::gl::Api;
 
 use super::context::{self, GlWindow};
 use crate::gfx::DeviceInfo;
-use crate::gfx::renderer2d::{FRAMES_IN_FLIGHT, Ui2d, UiShader, UiShaders};
+use crate::gfx::renderer2d::{FRAMES_IN_FLIGHT, Ui2d};
+use crate::gfx::ui::{UiShader, UiShaders};
 
 /// `<name>`'s GLSL from `build.rs`: desktop GL 3.3, then GLES 3.0.
 macro_rules! glsl {

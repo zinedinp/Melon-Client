@@ -469,7 +469,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let rect = vk::ClearRect {
             rect: vk::Rect2D {
                 offset: vk::Offset2D::default(),
-                extent: self.swapchain.extent,
+                extent: self.swapchain.raw_extent(),
             },
             base_array_layer: 0,
             layer_count: 1,
