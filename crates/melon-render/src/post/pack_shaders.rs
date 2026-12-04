@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
+use super::shader::{Build, PackSource};
 use crate::GuiShader;
+use majestix_core::backend::Backend;
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use melon_base::gfx::quad::Program;
 
@@ -64,10 +66,10 @@ const PIPELINES: [Pipeline; 3] = [
 
 /// The GUI shaders the active resource packs replace, compiled.
 #[must_use]
-pub fn compile(assets_root: &Path) -> Vec<GuiShader> {
+pub fn compile<B: Backend>(assets_root: &Path, build: Build<B>) -> Vec<GuiShader<B>> {
     PIPELINES
         .iter()
-        .filter_map(|pipeline| match compile_one(assets_root, pipeline) {
+        .filter_map(|pipeline| match compile_one(assets_root, pipeline, build) {
             Ok(shader) => shader,
             Err(e) => {
                 melon_base::warn!(
@@ -82,7 +84,10 @@ pub fn compile(assets_root: &Path) -> Vec<GuiShader> {
 
 /// Every GUI pipeline's shaders, replaced or not.
 #[cfg(test)]
-pub(crate) fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> {
+pub(crate) fn compile_all<B: Backend>(
+    assets_root: &Path,
+    build: Build<B>,
+) -> anyhow::Result<Vec<GuiShader<B>>> {
     PIPELINES
         .iter()
         .map(|pipeline| {
@@ -91,29 +96,33 @@ pub(crate) fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> 
                     .map(|(text, _)| text)
                     .ok_or_else(|| anyhow::anyhow!("core/{} missing", pipeline.shader))
             };
-            let compile = |stage| -> anyhow::Result<majestix_vk::Spirv<'static>> {
-                crate::post::shader::compile_spirv(
+            let compile = |stage| {
+                build(&PackSource {
                     assets_root,
-                    pipeline.shader,
+                    name: pipeline.shader,
                     stage,
-                    &source(stage)?,
-                    pipeline.defines,
-                    &pipeline.interface,
-                )
+                    source: &source(stage)?,
+                    defines: pipeline.defines,
+                    interface: &pipeline.interface,
+                })
             };
             let vert = compile(Stage::Vertex)?;
             Ok(GuiShader {
                 program: pipeline.program,
-                inputs: shaders::input_locations(&vert.words()),
-                vert: Box::new(vert),
-                frag: Box::new(compile(Stage::Fragment)?),
+                inputs: vert.inputs,
+                vert: vert.code,
+                frag: compile(Stage::Fragment)?.code,
             })
         })
         .collect()
 }
 
 /// `None` when no pack replaces the pipeline's shaders.
-fn compile_one(assets_root: &Path, pipeline: &Pipeline) -> anyhow::Result<Option<GuiShader>> {
+fn compile_one<B: Backend>(
+    assets_root: &Path,
+    pipeline: &Pipeline,
+    build: Build<B>,
+) -> anyhow::Result<Option<GuiShader<B>>> {
     let vert = shaders::core_source(assets_root, pipeline.shader, Stage::Vertex);
     let frag = shaders::core_source(assets_root, pipeline.shader, Stage::Fragment);
     let from_pack =
@@ -128,22 +137,23 @@ fn compile_one(assets_root: &Path, pipeline: &Pipeline) -> anyhow::Result<Option
     };
     let (vert, _) = vert.ok_or_else(|| missing("the vertex shader"))?;
     let (frag, _) = frag.ok_or_else(|| missing("the fragment shader"))?;
+    let name = format!("core/{}", pipeline.shader);
     let compile = |stage, source: &str| {
-        crate::post::shader::compile_spirv(
+        build(&PackSource {
             assets_root,
-            &format!("core/{}", pipeline.shader),
+            name: &name,
             stage,
             source,
-            pipeline.defines,
-            &pipeline.interface,
-        )
+            defines: pipeline.defines,
+            interface: &pipeline.interface,
+        })
     };
     let vert = compile(Stage::Vertex, &vert)?;
     Ok(Some(GuiShader {
         program: pipeline.program,
-        inputs: shaders::input_locations(&vert.words()),
-        vert: Box::new(vert),
-        frag: Box::new(compile(Stage::Fragment, &frag)?),
+        inputs: vert.inputs,
+        vert: vert.code,
+        frag: compile(Stage::Fragment, &frag)?.code,
     }))
 }
 
@@ -159,7 +169,7 @@ mod tests {
             eprintln!("assets/minecraft/shaders missing, test skipped");
             return;
         }
-        compile_all(&root).unwrap_or_else(|e| panic!("{e:#}"));
+        compile_all(&root, crate::post::shader::vulkan_build).unwrap_or_else(|e| panic!("{e:#}"));
     }
 
     /// A real pack's GUI shaders (`MELON_PACK`, a zip or folder) compile.
@@ -178,7 +188,7 @@ mod tests {
             packs: vec![std::sync::Arc::new(pack)],
         });
         for pipeline in &PIPELINES {
-            match compile_one(&root, pipeline) {
+            match compile_one(&root, pipeline, crate::post::shader::vulkan_build) {
                 Ok(Some(_)) => eprintln!("{}: compiled", pipeline.shader),
                 Ok(None) => eprintln!("{}: not replaced", pipeline.shader),
                 Err(e) => panic!("{}: {e:#}", pipeline.shader),

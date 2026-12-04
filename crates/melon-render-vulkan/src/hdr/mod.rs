@@ -80,13 +80,13 @@ impl HdrOutput {
 }
 
 /// The surface's formats and colour spaces.
-fn surface_formats(presenter: &Presenter) -> Vec<(vk::Format, Option<ColorSpace>)> {
+fn surface_formats(presenter: &Presenter) -> Vec<(Option<Format>, Option<ColorSpace>)> {
     let formats = presenter.surface_formats().unwrap_or_default();
     formats
         .iter()
         .map(|f| {
             (
-                f.format,
+                majestix_vk::format::to_desc(f.format),
                 ColorSpace::from_raw(f.color_space.as_raw().cast_unsigned()),
             )
         })
@@ -153,7 +153,7 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
     fn current(&self, presenter: &Presenter) -> Option<ActiveOutput> {
         let (_, format, output, _) = presenter.current()?;
         Some(ActiveOutput {
-            format,
+            format: majestix_vk::format::to_desc(format)?,
             output,
             dynamic_hdr: presenter.dynamic_hdr(),
         })

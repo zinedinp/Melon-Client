@@ -11,21 +11,19 @@ license.workspace = true
 [features]
 default = ["hdr"]
 # Full HDR's 16-bit float scene, its HDR10+ statistics and HDR screenshots.
-hdr = ["melon-base/hdr"]
+hdr = []
 
 [dependencies]
 melon-assets = { path = "../melon-assets" }
-melon-base = { path = "../melon-base", default-features = false, features = ["vulkan"] }
+melon-base = { path = "../melon-base", default-features = false, features = ["gfx"] }
 melon-core = { path = "../melon-core" }
 melon-shaderpack = { path = "../melon-shaderpack" }
 melon-world = { path = "../melon-world" }
 keinbonus.workspace = true
 anyhow.workspace = true
-ash.workspace = true
 glam.workspace = true
 image.workspace = true
 majestix-core.workspace = true
-majestix-vk.workspace = true
 miraculix.workspace = true
 numerobis.workspace = true
 raw-window-handle.workspace = true
@@ -39,6 +37,8 @@ melon-base = { path = "../melon-base", default-features = false, features = ["vu
 melon-core = { path = "../melon-core", features = ["test-support"] }
 melon-world = { path = "../melon-world", features = ["test-support"] }
 pumpkin-data.workspace = true
+ash.workspace = true
+majestix-vk.workspace = true
 
 [lints.rust]
 unreachable_pub = "warn"

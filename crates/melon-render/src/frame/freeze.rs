@@ -12,7 +12,7 @@ use crate::Renderer;
 use crate::SwapchainFlag;
 
 /// The kept frame.
-pub(crate) struct Frozen<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+pub(crate) struct Frozen<B: majestix_core::backend::Backend> {
     image: melon_base::gfx::texture::Texture<B>,
     /// Copied: frames show it now.
     held: Cell<bool>,

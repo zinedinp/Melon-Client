@@ -8,7 +8,7 @@ pub(crate) mod quad_table;
 pub(crate) mod resources;
 
 /// What the renderer keeps on the GPU across frames.
-pub(crate) struct Memory<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+pub(crate) struct Memory<B: majestix_core::backend::Backend> {
     /// Static cube for the sky pass, uploaded by the first frame.
     pub(crate) sky_cube: melon_base::gfx::uploads::Filled<crate::pipeline::sky::Vertex, B>,
     /// Entity, fluid and other vertex meshes, slices of a few device-local buffers.

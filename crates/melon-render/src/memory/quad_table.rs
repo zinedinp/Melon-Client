@@ -16,7 +16,7 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
 
 /// The table (set 1 of the terrain pipelines), filled by the next frame's
 /// copies; a replaced one retires, frames in flight still read it.
-pub(crate) struct QuadTable<B: Backend = majestix_vk::Vulkan> {
+pub(crate) struct QuadTable<B: Backend> {
     staging: B::Staging,
     /// The corners and the set binding them; none before a world's.
     current: Option<(B::Arena<QuadCorner>, B::BindSet)>,
@@ -123,7 +123,7 @@ impl<P: crate::Platform> Renderer<P> {
 
 /// A set per terrain mesh buffer, binding it as storage (set 4). A set
 /// goes stale with its buffer, which retires once no frame draws from it.
-pub(crate) struct QuadSets<B: Backend = majestix_vk::Vulkan> {
+pub(crate) struct QuadSets<B: Backend> {
     device: B::Device,
     sets: Vec<(B::Buffer, B::BindSet)>,
 }

@@ -1,9 +1,9 @@
 //! Headless Vulkan check.
 
-use crate::{
-    cull::indirect, pipeline, vk_util::find_depth_format,
-};
+use crate::{cull::indirect, pipeline};
+use melon_base::gfx::vulkan::find_depth_format;
 use ash::vk;
+use majestix_vk::Vulkan as Vk;
 use melon_base::gfx::vulkan::check::{
     Gpu, assert_clean, assert_clean_at, host_read, messages, serial,
     validated_instance,
@@ -28,7 +28,7 @@ mod spirv {
 
 /// A sampler taking the nearest texel, clamped to the edge.
 fn nearest_sampler(layer: &majestix_vk::Device) -> majestix_vk::Sampler {
-    crate::vk_util::create_sampler(
+    melon_base::gfx::vulkan::create_sampler(
         layer,
         vk::Filter::NEAREST,
         false,
@@ -128,8 +128,8 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     let (layer, queue) = gpu.device().expect("layer");
     let depth = find_depth_format(&layer).expect("depth format");
     let color = vk::Format::B8G8R8A8_UNORM;
-    let scene = pipeline::formats(color, Some(depth)).expect("formats");
-    let flat = pipeline::formats(color, None).expect("formats");
+    let scene = melon_base::gfx::vulkan::pipeline::formats(color, Some(depth)).expect("formats");
+    let flat = melon_base::gfx::vulkan::pipeline::formats(color, None).expect("formats");
     let mut passes_built = screen_pipelines(&layer, scene, flat);
     passes_built.extend(world_pipelines(&layer, scene, flat));
     ui_pipelines(&layer, scene);
@@ -165,7 +165,7 @@ fn ui_pipelines(layer: &majestix_vk::Device, scene: pipeline::Formats) {
     let mut ui = UiPipelines::<majestix_vk::Vulkan>::new(layer, scene).expect("ui");
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     if assets.join("minecraft/shaders/core/text.vsh").is_file() {
-        let shaders = crate::post::pack_shaders::compile_all(&assets).expect("GUI shaders");
+        let shaders = crate::post::pack_shaders::compile_all(&assets, crate::post::shader::vulkan_build).expect("GUI shaders");
         for shader in &shaders {
             let shaders = Shaders {
                 vert: &*shader.vert,
@@ -265,10 +265,10 @@ fn post_chains_pass_validation() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let depth = find_depth_format(&layer).expect("depth format");
-    let scene = pipeline::formats(vk::Format::B8G8R8A8_UNORM, Some(depth)).expect("formats");
+    let scene = melon_base::gfx::vulkan::pipeline::formats(vk::Format::B8G8R8A8_UNORM, Some(depth)).expect("formats");
     let mut post = Post::<majestix_vk::Vulkan>::new(&layer, scene.color).expect("post");
 
-    let (chains, blit) = load::load(&root);
+    let (chains, blit) = load::load(&root, crate::post::shader::vulkan_build);
     assert!(!chains.is_empty(), "no chains in {}", root.display());
     let (failed, pixels) = post.set_chains(chains);
     assert!(failed.is_empty(), "chains failed: {failed:?}");
@@ -363,7 +363,7 @@ fn textures_share_blocks_and_retire() {
     messages().clear();
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("layer");
-    let sampler = crate::vk_util::create_sampler(
+    let sampler = melon_base::gfx::vulkan::create_sampler(
         &layer,
         vk::Filter::NEAREST,
         false,
@@ -380,7 +380,7 @@ fn textures_share_blocks_and_retire() {
     let (textures, inits): (Vec<Texture>, Vec<_>) = (0..600)
         .map(|_| uploader.image_2d(&pixel).expect("upload"))
         .unzip();
-    crate::texture_update::submit_now(&layer, &queue, &inits).expect("pixels up");
+    melon_base::gfx::vulkan::texture_update::submit_now(&layer, &queue, &inits).expect("pixels up");
     let live = layer.allocations().live() - before;
     assert!(live <= 4, "600 textures in {live} allocations");
     for tex in &textures {
@@ -405,7 +405,7 @@ fn textures_share_blocks_and_retire() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use crate::texture_update::{self, PendingUpdate};
+    use melon_base::gfx::vulkan::texture_update::{self, PendingUpdate};
     use melon_base::gfx::vulkan::texture::Uploader;
     use image::{Rgba, RgbaImage};
 
@@ -514,7 +514,7 @@ fn queued_texture_uploads_land_without_waiting() {
 fn mesh_frame<T: numerobis::elem::Pod>(
     frames: &mut majestix_vk::Frames,
     queue: &majestix_vk::Queue,
-    arena: &mut crate::memory::mesh_arena::MeshArena<T>,
+    arena: &mut crate::memory::mesh_arena::MeshArena<T, Vk>,
     extra: impl FnOnce(&majestix_vk::Frame<'_>, &mut majestix_vk::Recording<'_>),
 ) {
     use melon_base::gfx::uploads::{Uploads, record_all};
@@ -539,11 +539,11 @@ fn mesh_arenas_grow_from_a_small_block() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("layer");
     let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let mut arena = MeshArena::<u32>::new(&layer, &frames, Kind::Indices, Memory::DeviceMapped)
+    let mut arena = MeshArena::<u32, Vk>::new(&layer, &frames, Kind::Indices, Memory::DeviceMapped)
         .expect("arena");
     let min = 1usize << 18;
     let words = vec![0u32; 4 * min];
-    let total = |arena: &MeshArena<u32>| arena.usage().0.wrapping_as::<usize>() / 4;
+    let total = |arena: &MeshArena<u32, Vk>| arena.usage().0.wrapping_as::<usize>() / 4;
     arena.upload(&words[..1]).expect("upload");
     assert_eq!(total(&arena), min, "the first block is small");
     arena.upload(&words[..min - 1]).expect("upload");
@@ -588,18 +588,18 @@ fn empty_mesh_blocks_are_released() {
     let (layer, queue) = gpu.device().expect("layer");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
     let mut arena =
-        MeshArena::<TerrainQuad>::new(&layer, &frames, Kind::Quads, Memory::DeviceMapped)
+        MeshArena::<TerrainQuad, Vk>::new(&layer, &frames, Kind::Quads, Memory::DeviceMapped)
             .expect("arena");
     let mut sets = QuadSets::<majestix_vk::Vulkan>::new(&layer);
     let block_bytes = arena.block_bytes();
     let per_block =
         (block_bytes / std::mem::size_of::<TerrainQuad>() as u64).wrapping_as::<usize>();
     let quads = vec![TerrainQuad([0; 5]); per_block + 4];
-    let upload = |arena: &mut MeshArena<TerrainQuad>, n: usize| {
+    let upload = |arena: &mut MeshArena<TerrainQuad, Vk>, n: usize| {
         arena.upload(&quads[..n]).expect("mesh upload")
     };
     let buffer =
-        |arena: &MeshArena<TerrainQuad>, id: usize| arena.location(arena.slot(id).unwrap()).0;
+        |arena: &MeshArena<TerrainQuad, Vk>, id: usize| arena.location(arena.slot(id).unwrap()).0;
 
     let full = upload(&mut arena, per_block);
     let halves = [
@@ -689,7 +689,7 @@ fn written_and_copied_meshes_land() {
             Memory::Device
         };
         let mut arena =
-            MeshArena::<TerrainQuad>::new(&layer, &frames, Kind::Quads, memory).expect("arena");
+            MeshArena::<TerrainQuad, Vk>::new(&layer, &frames, Kind::Quads, memory).expect("arena");
         // Not at the block's start, so the offset counts.
         arena.upload(&quads[..3]).expect("upload");
         let id = arena.upload(&quads).expect("upload");
@@ -981,7 +981,7 @@ impl CullBuffers {
         }
     }
 
-    fn culling(&self) -> indirect::CullingBuffers {
+    fn culling(&self) -> indirect::CullingBuffers<Vk> {
         indirect::CullingBuffers {
             commands: self.commands.buffer(),
             bounds: self.bounds.buffer(),
@@ -996,7 +996,7 @@ impl CullBuffers {
 /// draws phase 1 and phase 2 packed, by their `firstInstance`.
 fn cull_frame(
     (frames, queue): (&mut majestix_vk::Frames, &majestix_vk::Queue),
-    (occlusion, buffers): (&mut crate::cull::occlusion::Occlusion, &mut CullBuffers),
+    (occlusion, buffers): (&mut crate::cull::occlusion::Occlusion<Vk>, &mut CullBuffers),
     (depth, range): (majestix_vk::Image, vk::ImageSubresourceRange),
     (bounds, projection): (&[[f32; 4]], &glam::Mat4),
     depth_value: f32,
@@ -1246,10 +1246,10 @@ fn expand_entries(
 fn expand_frame(
     (frames, queue): (&mut majestix_vk::Frames, &majestix_vk::Queue),
     (expand, entries): (
-        &mut crate::cull::expand::Expand,
+        &mut crate::cull::expand::Expand<Vk>,
         &mut majestix_vk::Mapped<u8>,
     ),
-    buffers: crate::cull::expand::ExpandBuffers,
+    buffers: crate::cull::expand::ExpandBuffers<Vk>,
     list: &[[u32; 2]],
     eye: glam::IVec3,
 ) {
@@ -1695,7 +1695,7 @@ fn neutral(extent: vk::Extent2D) -> majestix_core::desc::Extent {
 fn pack_setup<'a>(
     layer: &'a majestix_vk::Device,
     frames: &'a majestix_vk::Frames,
-) -> crate::pack::Setup<'a> {
+) -> crate::pack::Setup<'a, Vk> {
     let depth = find_depth_format(layer).expect("depth format");
     crate::pack::Setup {
         device: layer,
@@ -1710,10 +1710,10 @@ fn pack_setup<'a>(
 
 /// `compiled` on the GPU, its textures uploaded on `queue`.
 fn new_pack(
-    setup: &crate::pack::Setup<'_>,
+    setup: &crate::pack::Setup<'_, Vk>,
     compiled: melon_shaderpack::ir::CompiledPack,
     queue: &majestix_vk::Queue,
-) -> crate::pack::PackGpu {
+) -> crate::pack::PackGpu<Vk> {
     let (pack, inits) =
         crate::pack::PackGpu::new(setup, std::sync::Arc::new(compiled)).expect("pack");
     melon_base::gfx::vulkan::texture_update::submit_now(setup.device, queue, &inits)
@@ -1724,10 +1724,10 @@ fn new_pack(
 /// `compiled` on the GPU with every pipeline built, sized to `extent`, in
 /// the overworld.
 fn built_pack(
-    (setup, queue): (&crate::pack::Setup<'_>, &majestix_vk::Queue),
+    (setup, queue): (&crate::pack::Setup<'_, Vk>, &majestix_vk::Queue),
     compiled: melon_shaderpack::ir::CompiledPack,
     extent: vk::Extent2D,
-) -> crate::pack::PackGpu {
+) -> crate::pack::PackGpu<Vk> {
     let mut pack = new_pack(setup, compiled, queue);
     while !pack
         .build(std::time::Duration::from_secs(1))
@@ -1760,7 +1760,7 @@ impl ComposeTarget {
         let compose =
             crate::pipeline::compose::create::<majestix_vk::Vulkan>(
                 layer,
-                pipeline::formats(color, None).expect("formats"),
+                melon_base::gfx::vulkan::pipeline::formats(color, None).expect("formats"),
                 spirv::code,
             )
             .expect("compose");
@@ -1959,14 +1959,14 @@ struct PackQuad {
 /// it, and the compose into `out`.
 fn draw_pack_quad(
     (frames, queue): (&mut majestix_vk::Frames, &majestix_vk::Queue),
-    pack: &mut crate::pack::PackGpu,
+    pack: &mut crate::pack::PackGpu<Vk>,
     (world, view_proj): (&crate::WorldDraw, glam::Mat4),
     quad: &PackQuad,
     out: &ComposeTarget,
 ) {
     use crate::pack::gbuffers::OPAQUE;
     use majestix_core::backend::Commands;
-    use melon_base::gfx::vulkan::vk_util::PassStart;
+    use crate::PassStart;
     let aspect = out.extent.width.nearest_as::<f32>() / out.extent.height.nearest_as::<f32>();
     let frame = frames.begin().expect("frame");
     let slot = frame.slot().index() as usize;

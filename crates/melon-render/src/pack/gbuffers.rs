@@ -12,7 +12,6 @@ use std::collections::{HashMap, VecDeque};
 
 use majestix_core::backend::{Backend, Device as _, View};
 use majestix_core::desc::{Format, LayoutEntry, Load, PassDesc, Store};
-use majestix_vk::Vulkan;
 use melon_shaderpack::ir::CompiledPack;
 use melon_shaderpack::optifine::programs::{self, translucent};
 
@@ -44,7 +43,7 @@ pub(crate) struct PhasePass {
 }
 
 /// What lives as long as the pack.
-pub(crate) struct Gbuffers<B: Backend = Vulkan> {
+pub(crate) struct Gbuffers<B: Backend> {
     /// Before the deferred passes, after them, and the shadow pass;
     /// `None` where no program draws.
     pub phases: [Option<PhasePass>; 3],
@@ -316,7 +315,7 @@ pub(crate) fn casts_shadows(pack: &CompiledPack) -> bool {
 
 /// A gbuffers pass's target for one dimension and flip start, and the
 /// images it draws into.
-pub(crate) struct PhaseTarget<B: Backend = Vulkan> {
+pub(crate) struct PhaseTarget<B: Backend> {
     pub target: B::Target,
     pub colors: Vec<B::Texture>,
 }
@@ -326,7 +325,7 @@ pub(crate) struct PhaseTarget<B: Backend = Vulkan> {
 type Snapshots<B> = HashMap<(usize, usize, usize), Vec<(<B as Backend>::Texture, <B as Backend>::Texture)>>;
 
 /// What is sized with the swapchain.
-pub(crate) struct GbuffersSized<B: Backend = Vulkan> {
+pub(crate) struct GbuffersSized<B: Backend> {
     /// By dimension, start and phase (the gbuffers passes).
     pub targets: HashMap<(usize, usize, usize), PhaseTarget<B>>,
     /// The shadow pass's.

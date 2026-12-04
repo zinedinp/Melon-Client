@@ -191,7 +191,7 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
 }];
 
 /// A range per frame slot and the set binding it.
-pub(crate) struct GlobalBuffers<B: Backend = majestix_vk::Vulkan> {
+pub(crate) struct GlobalBuffers<B: Backend> {
     /// Given up in [`Self::destroy`], before the device goes.
     own: Option<Own<B>>,
 }

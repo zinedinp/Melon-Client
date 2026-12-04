@@ -103,14 +103,14 @@ fn describe_packs() {
 /// The active packs' replacements for vanilla's GUI shaders, compiled and handed to the
 /// renderer.
 pub(super) fn apply_gui_shaders(renderer: &mut Renderer, assets: &Assets) {
-    let shaders = melon_render::post::pack_shaders::compile(assets.root());
+    let shaders = Renderer::pack_gui_shaders(assets.root());
     for shader in &shaders {
         melon_base::info!("GUI shader from a resource pack: {:?}", shader.program);
     }
     for (program, e) in renderer.set_gui_shaders(&shaders) {
         melon_base::warn!("GUI shader {program:?} unusable: {e:#}");
     }
-    match melon_render::post::pack_outline::compile(assets.root()) {
+    match Renderer::pack_outline_shader(assets.root()) {
         Ok(Some(shader)) => {
             melon_base::info!("World shader from a resource pack: rendertype_outline");
             if let Some(e) = renderer.set_outline_pack_shader(Some(&shader)) {
@@ -129,7 +129,7 @@ pub(super) fn apply_gui_shaders(renderer: &mut Renderer, assets: &Assets) {
 
 /// The post effect chains the packs have (vanilla's entity outline, and any others).
 pub(super) fn apply_post_chains(renderer: &mut Renderer, assets: &Assets) {
-    let (chains, blit) = melon_render::post::load::load(assets.root());
+    let (chains, blit) = Renderer::pack_post_chains(assets.root());
     for chain in &chains {
         melon_base::info!("Post effect: {}", chain.id);
     }

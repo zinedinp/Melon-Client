@@ -4,7 +4,6 @@ use std::path::Path;
 
 use super::config::Pass;
 use majestix_core::backend::Backend;
-use majestix_vk::{Spirv, Vulkan};
 use melon_assets::assets::shaders::{self, Interface, Stage};
 use miraculix::cast::Cast;
 
@@ -16,28 +15,48 @@ pub(crate) const BLOCK_SET: u32 = 2;
 pub(crate) const SAMPLER_INFO_BINDING: u32 = 0;
 
 /// A pass's two shaders.
-pub struct Compiled<B: Backend = Vulkan> {
+pub struct Compiled<B: Backend> {
     pub vertex: Box<B::ShaderCode>,
     pub fragment: Box<B::ShaderCode>,
 }
 
-/// [`shaders::compile`]'s SPIR-V, for pipelines.
-///
-/// # Errors
-///
-/// The shader doesn't compile or doesn't fit `interface`.
-pub(crate) fn compile_spirv(
-    assets_root: &Path,
-    name: &str,
-    stage: Stage,
-    source: &str,
-    defines: &[&str],
-    interface: &Interface,
-) -> anyhow::Result<Spirv<'static>> {
-    let words = shaders::compile(assets_root, name, stage, source, defines, interface)?;
+/// A resource pack's shader (vanilla's GLSL) and what its pipeline offers it.
+pub struct PackSource<'a> {
+    pub assets_root: &'a Path,
+    pub name: &'a str,
+    pub stage: Stage,
+    pub source: &'a str,
+    pub defines: &'a [&'a str],
+    pub interface: &'a Interface<'a>,
+}
+
+/// A pack shader built for `B`, with the vertex attribute locations it reads.
+pub struct PackShader<B: Backend> {
+    pub code: Box<B::ShaderCode>,
+    pub inputs: Vec<u32>,
+}
+
+/// How a platform builds pack shaders: [`crate::Platform::pack_source`].
+pub type Build<B> = fn(&PackSource<'_>) -> anyhow::Result<PackShader<B>>;
+
+/// Vulkan's build, for the tests here: shaderc's SPIR-V.
+#[cfg(test)]
+pub(crate) fn vulkan_build(
+    src: &PackSource<'_>,
+) -> anyhow::Result<PackShader<majestix_vk::Vulkan>> {
+    let words = shaders::compile(
+        src.assets_root,
+        src.name,
+        src.stage,
+        src.source,
+        src.defines,
+        src.interface,
+    )?;
+    let inputs = shaders::input_locations(&words);
     // SAFETY: shaderc's output for Vulkan 1.0, its bindings and locations
     // renumbered by `shaders::rebind` and nothing else changed.
-    Ok(unsafe { Spirv::from_vec(words) })
+    let code = Box::new(unsafe { majestix_vk::Spirv::from_vec(words) });
+    Ok(PackShader { code, inputs })
 }
 
 /// The names and places a pass offers.
@@ -70,7 +89,11 @@ pub fn resources(pass: &Pass) -> Vec<(String, u32, u32)> {
 /// # Errors
 ///
 /// When a shader is missing or doesn't compile.
-pub fn compile(assets_root: &Path, pass: &Pass) -> anyhow::Result<Compiled> {
+pub fn compile<B: Backend>(
+    assets_root: &Path,
+    pass: &Pass,
+    build: Build<B>,
+) -> anyhow::Result<Compiled<B>> {
     let resources = resources(pass);
     let resources: Vec<(&str, u32, u32)> = resources
         .iter()
@@ -80,10 +103,18 @@ pub fn compile(assets_root: &Path, pass: &Pass) -> anyhow::Result<Compiled> {
         inputs: &[],
         resources: &resources,
     };
-    let one = |id: &str, stage: Stage| -> anyhow::Result<Box<Spirv<'static>>> {
+    let one = |id: &str, stage: Stage| -> anyhow::Result<Box<B::ShaderCode>> {
         let (text, _) = shaders::source(assets_root, id, stage)
             .ok_or_else(|| anyhow::anyhow!("shader {id} not found"))?;
-        Ok(Box::new(compile_spirv(assets_root, id, stage, &text, &[], &interface)?))
+        let src = PackSource {
+            assets_root,
+            name: id,
+            stage,
+            source: &text,
+            defines: &[],
+            interface: &interface,
+        };
+        Ok(build(&src)?.code)
     };
     Ok(Compiled {
         vertex: one(&pass.vertex_shader, Stage::Vertex)?,
@@ -135,7 +166,7 @@ mod tests {
             let config = Config::parse(&json).unwrap_or_else(|e| panic!("{name}: {e:#}"));
             config.validate(&[MAIN, ENTITY_OUTLINE]).unwrap();
             for pass in &config.passes {
-                compile(&root, pass)
+                compile(&root, pass, vulkan_build)
                     .unwrap_or_else(|e| panic!("{name}, {}: {e:#}", pass.fragment_shader));
             }
         }

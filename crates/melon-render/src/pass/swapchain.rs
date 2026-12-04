@@ -8,7 +8,7 @@ use majestix_core::backend::{
     Backend, Device as _, Presenter as PresenterOf, Texture as _, View,
 };
 use majestix_core::desc::{Extent, TextureUsage};
-use melon_base::gfx::vulkan::vk_util::PassStart;
+use super::PassStart;
 use numerobis::vulkan::swapchain::PresentMode;
 
 impl<B: majestix_core::backend::Backend> crate::Swapchain<B> {

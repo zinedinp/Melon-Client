@@ -60,8 +60,8 @@ impl Slot {
     }
 }
 
-/// The arena's buffers are `B`'s; Vulkan's until every user is generic.
-pub(crate) struct MeshArena<T: Pod, B: Backend = majestix_vk::Vulkan> {
+/// The arena's buffers are `B`'s.
+pub(crate) struct MeshArena<T: Pod, B: Backend> {
     device: B::Device,
     /// How blocks are bound.
     usage: BufferUsage,

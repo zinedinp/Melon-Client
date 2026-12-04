@@ -33,6 +33,18 @@ pub const fn added(color: (Factor, Factor), alpha: (Factor, Factor)) -> Blend {
     }
 }
 
+/// `data` as push-constant bytes.
+///
+/// # Panics
+///
+/// When `data` isn't `size` bytes.
+#[must_use]
+pub fn push_constant_bytes(data: &[f32], size: u32) -> &[u8] {
+    let bytes = numerobis::elem::as_bytes(data);
+    assert_eq!(bytes.len(), size as usize);
+    bytes
+}
+
 /// A pipeline of one colour attachment; triangles, counter-clockwise in front.
 pub struct PipelineDesc<'a, B: Backend> {
     pub vert: &'a B::ShaderCode,

@@ -5,7 +5,6 @@ use std::path::Path;
 use glam::Mat4;
 use majestix_core::backend::{Backend, Device as _, Frames as _, Mapped as _, Resource, Slot};
 use majestix_core::desc::{BindingKind, BufferUsage, Format, LayoutEntry};
-use majestix_vk::Vulkan;
 use numerobis::elem::as_bytes;
 
 use crate::Renderer;
@@ -42,14 +41,14 @@ const _: () = assert!(GLOBALS_AT as u64 == STRIDE);
 const ENTITIES_AT: u64 = 2 * STRIDE;
 
 /// Compiled pack shaders for the outline pass.
-pub struct Shader<B: Backend = Vulkan> {
+pub struct Shader<B: Backend> {
     pub vert: Box<B::ShaderCode>,
     pub frag: Box<B::ShaderCode>,
     pub inputs: Vec<u32>,
 }
 
 /// The pack's outline pipeline and the uniform blocks it reads.
-pub(crate) struct PackOutline<B: Backend = Vulkan> {
+pub(crate) struct PackOutline<B: Backend> {
     pub pass: B::Pipeline,
     /// The scene's entities [`Self::prepare`] wrote, in draw order.
     drawn: Vec<usize>,
@@ -73,7 +72,10 @@ struct Own<B: Backend> {
 /// # Errors
 ///
 /// When the pack's shader doesn't compile.
-pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
+pub fn compile<B: Backend>(
+    assets_root: &Path,
+    build: super::shader::Build<B>,
+) -> anyhow::Result<Option<Shader<B>>> {
     let vert = shaders::core_source(assets_root, "rendertype_outline", Stage::Vertex);
     let frag = shaders::core_source(assets_root, "rendertype_outline", Stage::Fragment);
     let from_pack =
@@ -94,20 +96,20 @@ pub fn compile(assets_root: &Path) -> anyhow::Result<Option<Shader>> {
         ],
     };
     let compile = |stage, source: &str| {
-        crate::post::shader::compile_spirv(
+        build(&super::shader::PackSource {
             assets_root,
-            "core/rendertype_outline",
+            name: "core/rendertype_outline",
             stage,
             source,
-            &[],
-            &interface,
-        )
+            defines: &[],
+            interface: &interface,
+        })
     };
     let vert = compile(Stage::Vertex, &vert)?;
     Ok(Some(Shader {
-        inputs: shaders::input_locations(&vert.words()),
-        vert: Box::new(vert),
-        frag: Box::new(compile(Stage::Fragment, &frag)?),
+        inputs: vert.inputs,
+        vert: vert.code,
+        frag: compile(Stage::Fragment, &frag)?.code,
     }))
 }
 

@@ -5,7 +5,11 @@ use std::path::Path;
 
 use super::config::{Config, ENTITY_OUTLINE, Input, MAIN, Pass};
 use super::gpu::ChainSource;
-use super::shader::{self, Compiled};
+use super::shader::{self, Build, Compiled};
+use majestix_core::backend::Backend;
+
+/// The chains, and the outline blit's shaders.
+pub type Loaded<B> = (Vec<ChainSource<B>>, Option<Compiled<B>>);
 
 /// The chain `GameRenderer` asks for every frame with a player.
 pub const END_OF_FRAME: &str = "minecraft:end_of_frame";
@@ -13,7 +17,7 @@ pub const END_OF_FRAME: &str = "minecraft:end_of_frame";
 /// Every chain the packs have (`post_effect/*.json` in any namespace) that can be used, and
 /// the outline blit's shaders. Servers name the ones to run (`ClientboundPostEffectsPacket`),
 /// so none is left out.
-pub fn load(assets_root: &Path) -> (Vec<ChainSource>, Option<Compiled>) {
+pub fn load<B: Backend>(assets_root: &Path, build: Build<B>) -> Loaded<B> {
     let stack = melon_assets::assets::packs::active();
     let mut chains = Vec::new();
     for namespace in stack.namespaces(assets_root) {
@@ -25,17 +29,21 @@ pub fn load(assets_root: &Path) -> (Vec<ChainSource>, Option<Compiled>) {
                 continue;
             };
             let id = format!("{namespace}:{name}");
-            match load_one(assets_root, &id) {
+            match load_one(assets_root, &id, build) {
                 Ok(Some(chain)) => chains.push(chain),
                 Ok(None) => {}
                 Err(e) => melon_base::warn!("Post effect {id}: {e:#}"),
             }
         }
     }
-    (chains, blit(assets_root))
+    (chains, blit(assets_root, build))
 }
 
-fn load_one(assets_root: &Path, id: &str) -> anyhow::Result<Option<ChainSource>> {
+fn load_one<B: Backend>(
+    assets_root: &Path,
+    id: &str,
+    build: Build<B>,
+) -> anyhow::Result<Option<ChainSource<B>>> {
     let Some(bytes) = melon_assets::assets::resource(assets_root, "post_effect", id, "json") else {
         return Ok(None);
     };
@@ -53,7 +61,7 @@ fn load_one(assets_root: &Path, id: &str) -> anyhow::Result<Option<ChainSource>>
     let mut shaders = Vec::new();
     let mut textures = HashMap::new();
     for pass in &config.passes {
-        shaders.push(shader::compile(assets_root, pass)?);
+        shaders.push(shader::compile(assets_root, pass, build)?);
         for input in &pass.inputs {
             if let Input::Texture { location, .. } = input
                 && !textures.contains_key(location)
@@ -78,7 +86,7 @@ fn load_one(assets_root: &Path, id: &str) -> anyhow::Result<Option<ChainSource>>
 const ENTITY_OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 
 /// `ENTITY_OUTLINE_BLIT`'s shaders: `core/screenquad` and `core/blit_screen`.
-fn blit(assets_root: &Path) -> Option<Compiled> {
+fn blit<B: Backend>(assets_root: &Path, build: Build<B>) -> Option<Compiled<B>> {
     let pass = Pass {
         vertex_shader: "minecraft:core/screenquad".to_owned(),
         fragment_shader: "minecraft:core/blit_screen".to_owned(),
@@ -91,7 +99,7 @@ fn blit(assets_root: &Path) -> Option<Compiled> {
         output: MAIN.to_owned(),
         uniforms: Vec::new(),
     };
-    match shader::compile(assets_root, &pass) {
+    match shader::compile(assets_root, &pass, build) {
         Ok(compiled) => Some(compiled),
         Err(e) => {
             melon_base::warn!("Outline blit: {e:#}");

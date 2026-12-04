@@ -5,7 +5,6 @@
 use glam::Mat4;
 use majestix_core::backend::{Backend, Device as _, Frames as _, Mapped as _, Resource};
 use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
-use majestix_vk::Vulkan;
 use melon_shaderpack::optifine::translate::{Interface, Slot};
 use miraculix::cast::Cast;
 
@@ -152,7 +151,7 @@ pub(crate) const LAYOUT: [LayoutEntry; 2] = [
 /// The blocks' buffer, a range per frame in flight, and their sets:
 /// the pack's block (binding 0), then Melon's frame block for the
 /// gbuffers' preludes (binding 1, [`super::prelude::FrameBlock`]).
-pub(crate) struct Uniforms<B: Backend = Vulkan> {
+pub(crate) struct Uniforms<B: Backend> {
     ring: B::Mapped<u8>,
     sets: Vec<B::BindSet>,
     /// The pack's block's size and where the frame block starts.

@@ -60,25 +60,6 @@ pub fn choose_surface_format(
     })
 }
 
-/// How a frame's render pass starts.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum PassStart {
-    /// Clears colour and depth: the scene.
-    Clear,
-    /// Paints over every pixel itself (the blur's last draw), so nothing is cleared.
-    Overwrite,
-    /// The scene's pass when a post chain follows.
-    SceneSplit,
-    /// What follows a post chain.
-    Resume,
-    /// terrain's occlusion culling: loads the scene and keeps
-    /// its depth for a post chain to read, as [`Self::SceneSplit`] does.
-    ResumeKeep,
-    /// A [`super::PictureDraw`]'s own target: clears, and leaves the colour
-    /// as an attachment for the barrier that hands it to the UI.
-    Picture,
-}
-
 /// The depth format: numerobis's first candidate shaders can also sample,
 /// else the first the device can attach at all.
 ///

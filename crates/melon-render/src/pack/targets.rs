@@ -5,7 +5,6 @@
 use image::RgbaImage;
 use majestix_core::backend::{Backend, Device as _};
 use majestix_core::desc::{Extent, Format, TextureDesc, TextureUsage};
-use majestix_vk::Vulkan;
 use melon_base::gfx::texture_update::PendingInit;
 
 use melon_shaderpack::ir::{CompiledPack, CustomTexture};
@@ -14,7 +13,7 @@ use super::format::Numeric;
 
 /// One of a buffer's two images: passes sample every mip and draw into
 /// the first.
-pub(crate) struct Half<B: Backend = Vulkan> {
+pub(crate) struct Half<B: Backend> {
     pub texture: B::Texture,
 }
 
@@ -40,7 +39,7 @@ pub(crate) enum Clear {
     Fog,
 }
 
-pub(crate) struct Buffer<B: Backend = Vulkan> {
+pub(crate) struct Buffer<B: Backend> {
     pub format: BufferFormat,
     pub halves: [Half<B>; 2],
 }
@@ -100,7 +99,7 @@ impl<B: Backend> Buffer<B> {
 }
 
 /// A depth image packs sample (`depthtex*`) and passes draw into.
-pub(crate) struct Depth<B: Backend = Vulkan> {
+pub(crate) struct Depth<B: Backend> {
     pub texture: B::Texture,
 }
 
@@ -124,7 +123,7 @@ impl<B: Backend> Depth<B> {
 }
 
 /// A colour image a pass draws into and the compose samples.
-pub(crate) struct Plain<B: Backend = Vulkan> {
+pub(crate) struct Plain<B: Backend> {
     pub texture: B::Texture,
 }
 
@@ -169,7 +168,7 @@ impl<B: Backend> Plain<B> {
 /// `noisetex` (the pack's `texture.noise`, else random colours) and the
 /// other textures the pack brings, by their index in
 /// [`CompiledPack::textures`].
-pub(crate) struct PackTextures<B: Backend = Vulkan> {
+pub(crate) struct PackTextures<B: Backend> {
     pub noise: Plain<B>,
     pub custom: Vec<(usize, Plain<B>)>,
 }
@@ -275,7 +274,7 @@ fn noise_texels(side: u32) -> Vec<u8> {
 /// What samplers of resources not drawn read: white, a flat normal map
 /// (`normals`), black (`specular`), and a depth of 1 (nothing in front:
 /// shadow maps lit everywhere), cleared with the pack's first frame.
-pub(crate) struct Placeholders<B: Backend = Vulkan> {
+pub(crate) struct Placeholders<B: Backend> {
     pub white: Plain<B>,
     pub normal: Plain<B>,
     pub black: Plain<B>,

@@ -8,6 +8,25 @@ pub(crate) mod swapchain;
 use majestix_core::backend::{Backend, Device as _};
 use majestix_core::desc::{Extent, Format, Priority, TextureDesc, TextureUsage};
 
+/// How a frame's render pass starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PassStart {
+    /// Clears colour and depth: the scene.
+    Clear,
+    /// Paints over every pixel itself (the blur's last draw), so nothing is cleared.
+    Overwrite,
+    /// The scene's pass when a post chain follows.
+    SceneSplit,
+    /// What follows a post chain.
+    Resume,
+    /// terrain's occlusion culling: loads the scene and keeps
+    /// its depth for a post chain to read, as [`Self::SceneSplit`] does.
+    ResumeKeep,
+    /// A [`crate::PictureDraw`]'s own target: clears, and leaves the colour
+    /// as an attachment for the barrier that hands it to the UI.
+    Picture,
+}
+
 /// A depth buffer of `format` and `extent`: transient unless shaders read
 /// it (`sampled`).
 ///

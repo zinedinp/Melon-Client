@@ -3,7 +3,6 @@
 
 use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Resource, Slot};
 use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
-use majestix_vk::Vulkan;
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
@@ -129,7 +128,7 @@ impl<B: Backend> Default for FrameDraws<B> {
 
 /// The buffers [`DrawBuffers::culling_buffers`] hands out.
 #[derive(Clone, Copy)]
-pub(crate) struct CullingBuffers<B: Backend = Vulkan> {
+pub(crate) struct CullingBuffers<B: Backend> {
     pub commands: B::Buffer,
     pub bounds: B::Buffer,
     pub keep: B::Buffer,
@@ -145,7 +144,7 @@ pub(crate) enum Phase {
     Second,
 }
 
-pub(crate) struct DrawBuffers<B: Backend = Vulkan> {
+pub(crate) struct DrawBuffers<B: Backend> {
     device: B::Device,
     frames: Vec<FrameDraws<B>>,
     /// The frame's draws, gathered before its slot is free.
@@ -175,7 +174,7 @@ pub(crate) struct SortedRun {
 
 /// The arenas the gathered draws are found in: quads, vertices, index
 /// lists, compact translucent quads.
-pub(crate) type Arenas<'a, B = Vulkan> = (
+pub(crate) type Arenas<'a, B> = (
     &'a MeshArena<TerrainQuad, B>,
     &'a MeshArena<WorldVertex, B>,
     &'a MeshArena<u32, B>,

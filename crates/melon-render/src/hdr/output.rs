@@ -3,19 +3,20 @@
 //! surface offers (read at start and on a re-query, not per frame), and
 //! what the swapchain uses now.
 
-use ash::vk;
+use majestix_core::desc::Format;
 use numerobis::vulkan::color_space::ColorSpace;
 pub use numerobis::vulkan::swapchain::{Output, Precision};
 
-/// The Vulkan side of HDR.
+/// What the platform's surface and device offer for HDR.
 #[derive(Debug, Clone, Default)]
 pub struct SurfaceInfo {
     /// `VK_EXT_swapchain_colorspace` is on.
     pub color_spaces: bool,
     /// `VK_EXT_hdr_metadata` is on.
     pub hdr_metadata: bool,
-    /// The surface's formats, each with its colour space.
-    pub offered: Vec<(vk::Format, Option<ColorSpace>)>,
+    /// The surface's formats, each with its colour space; `None` where
+    /// majestix-core has no name for the format.
+    pub offered: Vec<(Option<Format>, Option<ColorSpace>)>,
     /// AMD `FreeSync` 2 is on, and whether the display dims locally.
     pub local_dimming: Option<bool>,
     /// The scene is drawn in 16-bit float (full HDR, chosen at start).
@@ -41,14 +42,14 @@ impl SurfaceInfo {
 /// The swapchain's format and colour space now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveOutput {
-    pub format: vk::Format,
+    pub format: Format,
     pub output: Output,
     /// Presented through DXGI, HDR10+ reaching the display.
     pub dynamic_hdr: bool,
 }
 
 impl ActiveOutput {
-    /// The format's Vulkan name.
+    /// The format's name.
     #[must_use]
     pub fn format_name(self) -> String {
         format!("{:?}", self.format)
@@ -58,8 +59,8 @@ impl ActiveOutput {
     #[must_use]
     pub fn bits(self) -> u32 {
         match self.format {
-            vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2R10G10B10_UNORM_PACK32 => 10,
-            vk::Format::R16G16B16A16_SFLOAT => 16,
+            Format::A2b10g10r10Unorm | Format::A2r10g10b10Unorm => 10,
+            Format::Rgba16Sfloat => 16,
             _ => 8,
         }
     }

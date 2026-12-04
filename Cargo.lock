@@ -3049,6 +3049,7 @@ dependencies = [
  "keinbonus",
  "majestix-core",
  "majestix-vk",
+ "melon-assets",
  "melon-base",
  "melon-render",
  "miraculix",

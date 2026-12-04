@@ -9,7 +9,6 @@ use majestix_core::desc::{
     Access, BindingKind, BufferDesc, BufferUsage, ColorMask, Extent, Factor, Filter, Format,
     LayoutEntry, Load, PassDesc, SamplerDesc, Store, TextureDesc, TextureUsage,
 };
-use majestix_vk::Vulkan;
 use melon_base::gfx::texture::{self, Uploader};
 use melon_base::gfx::texture_update::PendingInit;
 
@@ -111,7 +110,7 @@ pub(crate) struct Chain<B: Backend> {
 }
 
 /// A chain to build: its JSON, its shaders and its textures.
-pub struct ChainSource<B: Backend = Vulkan> {
+pub struct ChainSource<B: Backend> {
     pub id: String,
     pub config: Config,
     pub shaders: Vec<Compiled<B>>,
@@ -153,7 +152,7 @@ impl<B: Backend> Default for Screen<B> {
 }
 
 /// What the chains and the entity outline share.
-pub(crate) struct Post<B: Backend = Vulkan> {
+pub(crate) struct Post<B: Backend> {
     pub format: Format,
     own: Option<Own<B>>,
     pub chains: HashMap<String, Chain<B>>,

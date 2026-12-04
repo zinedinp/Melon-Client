@@ -15,7 +15,7 @@ use crate::pipeline::world::PushBlock;
 
 /// What the command buffer being recorded has bound and pushed, so draws
 /// skip what is already there. Forgetting too much only costs a rebind.
-pub(crate) struct Recording<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+pub(crate) struct Recording<B: majestix_core::backend::Backend> {
     /// The vertex buffer at binding 0.
     pub vertex_buffer: Cell<Option<B::Buffer>>,
     /// The terrain shader's quad buffer (set 4).

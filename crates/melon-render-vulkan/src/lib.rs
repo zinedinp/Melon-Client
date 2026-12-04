@@ -11,11 +11,14 @@ mod hdr;
 mod spirv;
 mod timer;
 
+use ash::vk;
 use majestix_core::desc::Memory;
 use melon_base::gfx::texture_update::PendingInit;
 use melon_base::gfx::vulkan::vk_util::{choose_surface_format, find_depth_format, named};
 use melon_base::gfx::vulkan::{device, features, instance, residency, texture_update};
+use melon_assets::assets::shaders;
 use melon_render::platform::{Limits, Started};
+use melon_render::post::shader::{PackShader, PackSource};
 use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
 use miraculix::cast::Cast;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -156,6 +159,23 @@ impl Platform for VulkanPlatform {
         Ok(Box::new(unsafe { majestix_vk::Spirv::from_vec(words.to_vec()) }))
     }
 
+    /// shaderc's SPIR-V, its bindings renumbered for the pipeline.
+    fn pack_source(src: &PackSource<'_>) -> anyhow::Result<PackShader<majestix_vk::Vulkan>> {
+        let words = shaders::compile(
+            src.assets_root,
+            src.name,
+            src.stage,
+            src.source,
+            src.defines,
+            src.interface,
+        )?;
+        let inputs = shaders::input_locations(&words);
+        // SAFETY: shaderc's output for Vulkan 1.0, its bindings and locations
+        // renumbered by `shaders::rebind` and nothing else changed.
+        let code = Box::new(unsafe { majestix_vk::Spirv::from_vec(words) });
+        Ok(PackShader { code, inputs })
+    }
+
     /// `None` without `VK_EXT_memory_budget`.
     fn vram(device: &majestix_vk::Device) -> Option<(u64, u64)> {
         let heaps = device.heaps();
@@ -170,5 +190,17 @@ impl Platform for VulkanPlatform {
         if let Some(cache) = kept.cache.take() {
             cache.close(device);
         }
+    }
+
+    /// `VK_ERROR_DEVICE_LOST`, raw or through majestix-vk.
+    fn device_lost(e: &anyhow::Error) -> bool {
+        const LOST: vk::Result = vk::Result::ERROR_DEVICE_LOST;
+        e.chain().any(|cause| {
+            cause.downcast_ref::<vk::Result>() == Some(&LOST)
+                || matches!(
+                    cause.downcast_ref::<majestix_vk::Error>(),
+                    Some(majestix_vk::Error::Vulkan(LOST))
+                )
+        })
     }
 }

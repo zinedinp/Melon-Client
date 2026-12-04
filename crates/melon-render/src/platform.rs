@@ -71,6 +71,16 @@ pub trait Platform: Sized + 'static {
     /// When the API takes no SPIR-V or the words aren't any.
     fn pack_shader(words: &[u32]) -> anyhow::Result<Box<<Self::B as Backend>::ShaderCode>>;
 
+    /// A resource pack's shader (vanilla's GLSL: post chains, GUI and core
+    /// shaders) built for this API.
+    ///
+    /// # Errors
+    ///
+    /// When it doesn't compile or doesn't fit its pipeline.
+    fn pack_source(
+        src: &crate::post::shader::PackSource<'_>,
+    ) -> anyhow::Result<crate::post::shader::PackShader<Self::B>>;
+
     /// The largest device-local heap's use and budget, as of the last read;
     /// `None` where the driver doesn't tell.
     fn vram(_device: &<Self::B as Backend>::Device) -> Option<(u64, u64)> {
@@ -80,6 +90,13 @@ pub trait Platform: Sized + 'static {
     /// Before the device goes, every frame done: Vulkan saves its pipeline
     /// cache.
     fn close(_kept: &mut Self::Kept, _device: &<Self::B as Backend>::Device) {}
+
+    /// Whether `e` says the driver gave the device up (a GPU fault or
+    /// reset), so nothing on it works again.
+    #[must_use]
+    fn device_lost(_e: &anyhow::Error) -> bool {
+        false
+    }
 }
 
 /// What the device can do, as far as the renderer asks.

@@ -61,7 +61,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// draws copied in; once the frame slot is free.
     fn prepare_frame(&mut self, gpu_frame: &crate::GpuFrameOf<'_, P>) -> anyhow::Result<()> {
         let current = self.frames.current;
-        crate::texture_update::prepare(
+        melon_base::gfx::texture_update::prepare(
             &mut self.memory.textures.update_staging,
             gpu_frame,
             &self.memory.textures.pending_inits,
@@ -406,7 +406,7 @@ impl<P: crate::Platform> Renderer<P> {
         let inits = std::mem::take(&mut self.memory.textures.pending_inits);
         self.memory.textures.pending_init_bytes = 0;
         let updates = std::mem::take(&mut self.memory.textures.pending_updates);
-        crate::texture_update::record(
+        melon_base::gfx::texture_update::record(
             &*self.device,
             &mut self.memory.textures.update_staging,
             gpu_frame,

@@ -45,7 +45,6 @@ use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::gui_blocks;
 use melon_base::gfx::ui::{GuiUniforms, UiPipelines, UiVertices, VERTEX_CAPACITY};
-use melon_base::gfx::vulkan::{texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
 pub use platform::{Platform, Started};
@@ -55,7 +54,7 @@ pub use pack::prelude::geometry as pack_geometry;
 pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
 pub use query::PassStats;
-use vk_util::PassStart;
+use pass::PassStart;
 
 pub use frame::{
     Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, LineDraw,
@@ -63,7 +62,6 @@ pub use frame::{
     SectionRecord, ShadowDraw, Sky, SkyKind, SkyPart, TerrainMesh, WeatherDraw, WorldDraw,
 };
 
-use ash::vk;
 use majestix_core::backend::Backend;
 use majestix_core::desc::{Extent, Format};
 use miraculix::cast::Cast;
@@ -85,7 +83,7 @@ type PipeOf<P> = <Be<P> as Backend>::Pipeline;
 
 /// A resource pack's replacement for one of vanilla's GUI shaders, compiled
 /// for the platform.
-pub struct GuiShader<B: Backend = majestix_vk::Vulkan> {
+pub struct GuiShader<B: Backend> {
     pub program: quad::Program,
     pub vert: Box<B::ShaderCode>,
     pub frag: Box<B::ShaderCode>,
@@ -188,7 +186,7 @@ melon_core::bits! {
 }
 
 /// What is sized with the presenter's swapchain, rebuilt with it.
-struct Swapchain<B: Backend = majestix_vk::Vulkan> {
+struct Swapchain<B: Backend> {
     /// The window's size, which the next swapchain is made for.
     window: Extent,
     extent: Extent,
@@ -227,7 +225,7 @@ impl<B: Backend> Swapchain<B> {
 }
 
 /// The built-in pipelines.
-struct Pipelines<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+struct Pipelines<B: majestix_core::backend::Backend> {
     /// The UI's, one per blend mode ([`quad::BlendMode`]), and a resource pack's replacements.
     ui: UiPipelines<B>,
     sky: B::Pipeline,
@@ -319,7 +317,7 @@ pub struct FrameWaits {
 }
 
 /// Textures and cube maps with their descriptor sets and samplers.
-struct Textures<B: Backend = majestix_vk::Vulkan> {
+struct Textures<B: Backend> {
     list: Vec<melon_base::gfx::texture::Texture<B>>,
     cubemaps: Vec<melon_base::gfx::texture::Texture<B>>,
     /// New textures' contents, copied in at the start of the next frame,
@@ -392,21 +390,14 @@ impl<P: crate::Platform> Renderer<P> {
     pub fn max_texture_side(&self) -> u32 {
         self.max_texture_side
     }
+
+    /// Whether a renderer error says the device is lost for good.
+    #[must_use]
+    pub fn is_device_lost(e: &anyhow::Error) -> bool {
+        P::device_lost(e)
+    }
 }
 
-/// Whether a renderer error is `VK_ERROR_DEVICE_LOST`: the driver gave the
-/// device up (a GPU fault or reset), and nothing on it works again.
-#[must_use]
-pub fn is_device_lost(e: &anyhow::Error) -> bool {
-    const LOST: vk::Result = vk::Result::ERROR_DEVICE_LOST;
-    e.chain().any(|cause| {
-        cause.downcast_ref::<vk::Result>() == Some(&LOST)
-            || matches!(
-                cause.downcast_ref::<majestix_vk::Error>(),
-                Some(majestix_vk::Error::Vulkan(LOST))
-            )
-    })
-}
 
 impl<P: Platform> Drop for Renderer<P> {
     fn drop(&mut self) {

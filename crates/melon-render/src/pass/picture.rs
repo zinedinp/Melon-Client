@@ -8,7 +8,6 @@ use majestix_core::backend::{
     Backend, Barrier, Device as _, Recording as RecordingOf, View,
 };
 use majestix_core::desc::{Access, Extent, Priority, TextureDesc, TextureUsage};
-use majestix_vk::Vulkan;
 use rustc_hash::FxHashMap;
 
 use crate::pass::scene;
@@ -47,7 +46,7 @@ impl<B: Backend> Canvas<B> {
     }
 }
 
-pub(crate) struct Pictures<B: Backend = Vulkan> {
+pub(crate) struct Pictures<B: Backend> {
     canvases: FxHashMap<usize, Canvas<B>>,
 }
 

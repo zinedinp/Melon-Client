@@ -18,15 +18,15 @@ pub mod opengl;
 pub mod quad;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod renderer2d;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(feature = "gfx")]
 pub mod pipeline;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(feature = "gfx")]
 pub mod texture;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(feature = "gfx")]
 pub mod texture_update;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(feature = "gfx")]
 pub mod ui;
-#[cfg(any(feature = "vulkan", feature = "opengl"))]
+#[cfg(feature = "gfx")]
 pub mod uploads;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;

@@ -30,7 +30,6 @@ use majestix_core::backend::{Backend, Device as _, Frames as _, Resource, View};
 use majestix_core::desc::{
     AddressMode, BufferUsage, Compare, Extent, Filter, Format, SamplerDesc, TextureUsage,
 };
-use majestix_vk::Vulkan;
 use melon_base::gfx::texture_update::PendingInit;
 use melon_shaderpack::ir::{CompiledPack, Kind};
 use melon_shaderpack::optifine::flip::{Parity, Plan};
@@ -72,7 +71,7 @@ pub(crate) fn spirv(words: &[u32]) -> anyhow::Result<Box<majestix_vk::Spirv<'sta
 }
 
 /// What the renderer gives a pack to build with.
-pub(crate) struct Setup<'a, B: Backend = Vulkan> {
+pub(crate) struct Setup<'a, B: Backend> {
     pub device: &'a B::Device,
     pub frames: &'a B::Frames,
     /// The scene's depth format, which the depth copies take.
@@ -248,7 +247,7 @@ struct Sized<B: Backend> {
 }
 
 /// A loaded pack's GPU side.
-pub(crate) struct PackGpu<B: Backend = Vulkan> {
+pub(crate) struct PackGpu<B: Backend> {
     pub pack: Arc<CompiledPack>,
     own: Option<Own<B>>,
     sized: Option<Sized<B>>,

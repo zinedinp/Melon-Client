@@ -13,10 +13,13 @@ default = ["hdr", "opengl", "vulkan"]
 # Wide colour spaces and HDR metadata on the instance and device, and the
 # display's HDR values from the OS.
 hdr = ["vulkan"]
+# The API-neutral parts of `gfx` (pipelines, textures, uploads, the UI's
+# pipelines) over majestix-core, for code generic over the backend.
+gfx = ["dep:majestix-core"]
 # The Vulkan parts of `gfx`, and `display` (majestix-vk reads it).
-vulkan = ["dep:ash", "dep:majestix-core", "dep:majestix-vk"]
+vulkan = ["gfx", "dep:ash", "dep:majestix-vk"]
 # The OpenGL parts of `gfx`: GL 3.3+ or GLES 3.0+ through glutin.
-opengl = ["dep:glutin", "dep:majestix-core", "dep:majestix-gl"]
+opengl = ["gfx", "dep:glutin", "dep:majestix-gl"]
 # The renderers' headless Vulkan test harness (`gfx::vulkan::check`).
 test-support = ["vulkan"]
 

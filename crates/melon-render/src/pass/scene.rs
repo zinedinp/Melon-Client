@@ -5,8 +5,7 @@
 use majestix_core::Small;
 use majestix_core::backend::{Backend, Barrier, Device as _, InPass as _, Recording as RecordingOf};
 use majestix_core::desc::{Access, Load, PassDesc, Store};
-use majestix_vk::Vulkan;
-use melon_base::gfx::vulkan::vk_util::PassStart;
+use super::PassStart;
 
 /// Where a scene pass is: between passes, with the recording, or in one.
 enum State<'r, 'a: 'r, B: Backend> {
@@ -17,7 +16,7 @@ enum State<'r, 'a: 'r, B: Backend> {
 }
 
 /// A frame's recording while the scene's passes come and go.
-pub(crate) struct ScenePass<'r, 'a: 'r, B: Backend = Vulkan> {
+pub(crate) struct ScenePass<'r, 'a: 'r, B: Backend> {
     state: State<'r, 'a, B>,
     /// The open pass's start, for the layouts it leaves.
     open: Option<PassStart>,
@@ -120,7 +119,7 @@ pub(crate) fn prepare<B: Backend>(
 }
 
 /// What a scene pass begins on.
-pub(crate) enum Into<'t, B: Backend = Vulkan> {
+pub(crate) enum Into<'t, B: Backend> {
     /// The scene's target, with the colour a clearing start clears to.
     Scene(&'t B::Target, [f32; 4]),
     /// A shader pack's buffers, in its own pass, which loads them.

@@ -5,12 +5,11 @@
 
 use majestix_core::backend::{Backend, Device as _, Graphics, Shader};
 use majestix_core::desc::{BindingKind, ColorTarget, Format, LayoutEntry};
-use majestix_vk::Vulkan;
 use melon_shaderpack::ir::Program;
 
 use super::ShaderCode;
 
-pub(crate) struct ProgramGpu<B: Backend = Vulkan> {
+pub(crate) struct ProgramGpu<B: Backend> {
     pub pipeline: B::Pipeline,
     /// Its samplers' set layout, at the pack's bindings.
     pub samplers: Vec<LayoutEntry>,

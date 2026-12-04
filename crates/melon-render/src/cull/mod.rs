@@ -5,7 +5,7 @@ pub(crate) mod indirect;
 pub(crate) mod occlusion;
 
 /// The terrain's multi-draws, their expansion and occlusion culling.
-pub(crate) struct Cull<B: majestix_core::backend::Backend = majestix_vk::Vulkan> {
+pub(crate) struct Cull<B: majestix_core::backend::Backend> {
     /// The buffers of the terrain's multi-draws; `None` when the device can't draw indirect.
     pub(crate) indirect: Option<indirect::DrawBuffers<B>>,
     /// Occlusion culling of those multi-draws; `None` without them, or when turned off.

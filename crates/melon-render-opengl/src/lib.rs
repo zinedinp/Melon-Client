@@ -12,6 +12,7 @@ use majestix_core::desc::{Extent, Format, Memory, Region};
 use melon_base::gfx::opengl::context::{self, Context, GlWindow};
 use melon_base::gfx::texture_update::PendingInit;
 use melon_render::platform::{Limits, Started};
+use melon_render::post::shader::{PackShader, PackSource};
 use melon_render::query::Untimed;
 use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
 use miraculix::cast::Cast;
@@ -105,6 +106,11 @@ impl Platform for GlPlatform {
     /// Shader packs on GL are GL's own GLSL, compiled as such (step 9).
     fn pack_shader(_: &[u32]) -> anyhow::Result<Box<str>> {
         anyhow::bail!("shader packs don't draw on OpenGL yet")
+    }
+
+    /// Packs' shaders on GL are vanilla's GLSL, compiled as such (step 9).
+    fn pack_source(_: &PackSource<'_>) -> anyhow::Result<PackShader<majestix_gl::OpenGl>> {
+        anyhow::bail!("resource pack shaders don't draw on OpenGL yet")
     }
 
     /// GL takes the pixels as they are given.

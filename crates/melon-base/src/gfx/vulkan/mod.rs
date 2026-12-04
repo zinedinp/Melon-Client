@@ -28,6 +28,4 @@ pub mod vk_util;
 
 pub use device_info::read_device_info;
 pub(crate) use renderer2d::Vulkan2d;
-pub use vk_util::{
-    PassStart, choose_surface_format, create_depth_image, create_sampler, find_depth_format,
-};
+pub use vk_util::{choose_surface_format, create_depth_image, create_sampler, find_depth_format};

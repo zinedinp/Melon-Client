@@ -307,7 +307,7 @@ impl<P: crate::Platform> Renderer<P> {
             occlusion.record_cull(pass.recording(), self.frames.current, draws, &view_proj);
             self.gpu_timer.mark(pass.recording(), "occlusion");
         }
-        let start = melon_base::gfx::vulkan::vk_util::PassStart::ResumeKeep;
+        let start = crate::PassStart::ResumeKeep;
         let target = self.scene_target(pass.image_index);
         pass.begin(start, &Into::Scene(target, [0.0; 4]));
         self.set_full_view(pass.in_pass());

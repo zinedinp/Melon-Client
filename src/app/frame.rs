@@ -506,7 +506,7 @@ fn refresh_rate(
 
 /// Reports a frame that failed; whether the device is lost for good.
 fn render_failed(e: &anyhow::Error) -> bool {
-    if melon_render::is_device_lost(e) {
+    if Renderer::is_device_lost(e) {
         melon_base::warn!(
             "Render error: the GPU lost the Vulkan device ({e:#}). \
              Melon leaves the world and quits; `journalctl -k` (Xid) has the cause."

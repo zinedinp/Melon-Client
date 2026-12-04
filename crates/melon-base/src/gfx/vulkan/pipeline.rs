@@ -39,15 +39,3 @@ macro_rules! built_shader {
         }
     };
 }
-
-/// `data` as push-constant bytes.
-///
-/// # Panics
-///
-/// When `data` isn't `size` bytes.
-#[must_use]
-pub fn push_constant_bytes(data: &[f32], size: u32) -> &[u8] {
-    let bytes = numerobis::elem::as_bytes(data);
-    assert_eq!(bytes.len(), size as usize);
-    bytes
-}

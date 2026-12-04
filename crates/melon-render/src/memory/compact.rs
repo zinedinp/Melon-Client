@@ -84,7 +84,7 @@ fn whole<B: Backend>(buffer: B::Buffer) -> Resource<B> {
 type Pair<B> = (<B as Backend>::Buffer, <B as Backend>::Buffer);
 
 /// What the compact quads' draws bind besides the arena.
-pub(crate) struct Compact<B: Backend = majestix_vk::Vulkan> {
+pub(crate) struct Compact<B: Backend> {
     device: B::Device,
     staging: B::Staging,
     /// The quad table's buffer, set with it.

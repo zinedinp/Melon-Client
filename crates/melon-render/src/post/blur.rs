@@ -10,7 +10,6 @@ use majestix_core::desc::{
     Access, Extent, Filter, Format, Load, PassDesc, Region, SamplerDesc, Store, TextureDesc,
     TextureUsage,
 };
-use majestix_vk::Vulkan;
 
 use crate::SwapchainFlag;
 use crate::pipeline::Formats;
@@ -20,7 +19,7 @@ use miraculix::cast::Cast;
 use crate::query::Timer as _;
 
 /// What blurring needs besides the frame's image.
-pub(crate) struct Blur<B: Backend = Vulkan> {
+pub(crate) struct Blur<B: Backend> {
     /// Given up in [`Self::destroy`], before the device goes.
     own: Option<Own<B>>,
     /// Built for the frame's own pass, which draws the y axis.
@@ -227,7 +226,7 @@ impl<P: crate::Platform> Renderer<P> {
         let push = [0.0, 1.0 / size.height.nearest_as::<f32>(), radius, 0.0];
         // The label opened outside the pass closes outside it.
         self.gpu_timer.close_pass(scene_pass.recording());
-        let start = melon_base::gfx::vulkan::vk_util::PassStart::Overwrite;
+        let start = crate::PassStart::Overwrite;
         let target = self.scene_target(image_index);
         scene_pass.begin(start, &crate::pass::scene::Into::Scene(target, [0.0; 4]));
         let ip = scene_pass.in_pass();

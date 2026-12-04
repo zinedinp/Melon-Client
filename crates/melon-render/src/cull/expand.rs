@@ -16,7 +16,6 @@ use majestix_core::backend::{
     Recording as _, Resource, Shader, Staging as _,
 };
 use majestix_core::desc::{Access, BindingKind, BufferCopy, BufferDesc, BufferUsage, LayoutEntry};
-use majestix_vk::Vulkan;
 use melon_world::terrain::FACINGS;
 
 use crate::memory::mesh_arena::QUADS_PER_DRAW;
@@ -84,7 +83,7 @@ pub fn layer_draws(ends: &[u32; FACINGS], shown: u32) -> (u32, u32) {
 }
 
 /// The GPU's records and the pipeline that expands them.
-pub(crate) struct Expand<B: Backend = Vulkan> {
+pub(crate) struct Expand<B: Backend> {
     device: B::Device,
     pipeline: B::Pipeline,
     frames: Vec<FrameExpand<B>>,
@@ -121,7 +120,7 @@ impl<B: Backend> Default for FrameExpand<B> {
 
 /// The per-frame buffers `expand.comp` reads and writes (`indirect.rs`'s).
 #[derive(Clone, Copy)]
-pub(crate) struct ExpandBuffers<B: Backend = Vulkan> {
+pub(crate) struct ExpandBuffers<B: Backend> {
     pub entries: Option<B::Buffer>,
     pub commands: Option<B::Buffer>,
     pub offsets: Option<B::Buffer>,

@@ -13,7 +13,7 @@
 use majestix_core::backend::Backend;
 use std::time::{Duration, Instant};
 
-use melon_base::gfx::vulkan::vk_util::PassStart;
+use crate::pass::PassStart;
 use melon_core::bits::{Bit, Bits};
 
 use crate::SwapchainFlag;

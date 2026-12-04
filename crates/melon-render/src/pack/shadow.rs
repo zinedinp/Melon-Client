@@ -17,7 +17,6 @@ use glam::camera::rh::proj::opengl;
 use glam::{DVec3, Mat4, Vec3};
 use majestix_core::backend::Backend;
 use majestix_core::desc::{Extent, Format};
-use majestix_vk::Vulkan;
 use melon_shaderpack::optifine::directives::Settings;
 
 use super::targets::{BufferFormat, Depth, Half, make_half, retire_half};
@@ -28,7 +27,7 @@ const DISTANCE: f32 = 100.0;
 const MAX_SIDE: u32 = 8192;
 
 /// The shadow pass's images, `shadowMapResolution` square.
-pub(crate) struct ShadowMaps<B: Backend = Vulkan> {
+pub(crate) struct ShadowMaps<B: Backend> {
     pub extent: Extent,
     /// `shadowtex0` (drawn into), `shadowtex1`.
     pub depths: [Depth<B>; 2],

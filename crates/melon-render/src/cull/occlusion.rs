@@ -18,7 +18,6 @@ use majestix_core::desc::{
     Access, BindingKind, BufferDesc, BufferUsage, Extent, Format, LayoutEntry, SamplerDesc,
     TextureDesc, TextureUsage,
 };
-use majestix_vk::Vulkan;
 
 use miraculix::cast::Cast;
 
@@ -140,7 +139,7 @@ fn level_count(screen: Extent) -> u32 {
 /// visibility buffer, and the pyramid.
 type CullKey<B> = ([<B as Backend>::Buffer; 6], <B as Backend>::Texture);
 
-pub(crate) struct Occlusion<B: Backend = Vulkan> {
+pub(crate) struct Occlusion<B: Backend> {
     device: B::Device,
     hiz: B::Pipeline,
     hiz_level: B::Pipeline,

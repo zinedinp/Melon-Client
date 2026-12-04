@@ -19,6 +19,7 @@ melon-render = { path = "../melon-render", default-features = false }
 anyhow.workspace = true
 ash.workspace = true
 keinbonus.workspace = true
+melon-assets = { path = "../melon-assets" }
 majestix-core.workspace = true
 majestix-vk.workspace = true
 miraculix.workspace = true
