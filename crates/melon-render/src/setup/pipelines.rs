@@ -2,17 +2,21 @@
 
 use crate::pipeline::Formats;
 use crate::pipeline::world::{Geometry, Mode};
+use crate::shaders::Code;
 use crate::{Pipelines, pipeline};
+use melon_base::gfx::ui::UiShaders;
 
-/// Every built-in pipeline, for `scene`'s targets; the outline for `outline`'s.
-pub(super) fn create(
-    device: &majestix_vk::Device,
-    scene: Formats,
-    outline: Formats,
+/// Every built-in pipeline, for `scene`'s targets; the outline for
+/// `outline`'s; Melon's shaders from `code`.
+pub(super) fn create<B: UiShaders>(
+    device: &B::Device,
+    (scene, outline): (Formats, Formats),
     multi_draw: bool,
-) -> anyhow::Result<Pipelines> {
-    let in_pass =
-        |formats, mode, geometry| pipeline::world::create(device, formats, mode, geometry);
+    code: Code<B>,
+) -> anyhow::Result<Pipelines<B>> {
+    let in_pass = |formats, mode, geometry| {
+        pipeline::world::create::<B>(device, formats, (mode, geometry), code)
+    };
     let world = |mode| in_pass(scene, mode, Geometry::Vertices);
     let lines = |mode| in_pass(scene, mode, Geometry::Lines);
     let terrain = |mode| {
@@ -26,8 +30,8 @@ pub(super) fn create(
     };
     Ok(Pipelines {
         ui: melon_base::gfx::ui::UiPipelines::new(device, scene)?,
-        sky: pipeline::sky::create(device, scene)?,
-        compose: pipeline::compose::create(device, scene)?,
+        sky: pipeline::sky::create::<B>(device, scene, code)?,
+        compose: pipeline::compose::create::<B>(device, scene, code)?,
         solid: world(Mode::Solid)?,
         world: world(Mode::Opaque)?,
         translucent: world(Mode::Translucent)?,

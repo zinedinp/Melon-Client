@@ -8,6 +8,7 @@
 
 mod cache;
 mod hdr;
+mod spirv;
 mod timer;
 
 use majestix_core::desc::Memory;
@@ -138,6 +139,13 @@ impl Platform for VulkanPlatform {
         inits: &[PendingInit<majestix_vk::Vulkan>],
     ) -> anyhow::Result<()> {
         texture_update::submit_now(device, &kept.queue, inits)
+    }
+
+    fn shader(
+        device: &majestix_vk::Device,
+        shader: melon_render::shaders::Shader,
+    ) -> &'static majestix_vk::Spirv<'static> {
+        spirv::code(device, shader)
     }
 
     /// The pack's SPIR-V as it is.

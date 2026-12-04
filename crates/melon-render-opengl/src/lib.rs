@@ -96,6 +96,12 @@ impl Platform for GlPlatform {
         Ok(SdrOutput)
     }
 
+    /// None yet: Melon's shaders as GLSL come with the client on GL (step 7);
+    /// a pipeline of this fails to link.
+    fn shader(_: &majestix_gl::Device, _: melon_render::shaders::Shader) -> &'static str {
+        ""
+    }
+
     /// Shader packs on GL are GL's own GLSL, compiled as such (step 9).
     fn pack_shader(_: &[u32]) -> anyhow::Result<Box<str>> {
         anyhow::bail!("shader packs don't draw on OpenGL yet")

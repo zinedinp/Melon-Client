@@ -18,15 +18,9 @@ use majestix_core::desc::{
     Access, BindingKind, BufferDesc, BufferUsage, Extent, Format, LayoutEntry, SamplerDesc,
     TextureDesc, TextureUsage,
 };
-use majestix_vk::{Spirv, Vulkan};
+use majestix_vk::Vulkan;
 
 use miraculix::cast::Cast;
-
-const HIZ_SPV: Spirv = melon_base::built_shader!("hiz.comp");
-const HIZ_LEVEL_SPV: Spirv = melon_base::built_shader!("hiz_level.comp");
-const SELECT_SPV: Spirv = melon_base::built_shader!("occlusion_select.comp");
-const CULL_SPV: Spirv = melon_base::built_shader!("occlusion.comp");
-const COMPACT_SPV: Spirv = melon_base::built_shader!("compact.comp");
 
 /// The culling's shaders.
 pub(crate) struct Shaders<'a, B: Backend> {
@@ -40,14 +34,19 @@ pub(crate) struct Shaders<'a, B: Backend> {
     pub compact: &'a B::ShaderCode,
 }
 
-/// The shaders for Vulkan.
-pub(crate) const SPIRV: Shaders<'static, Vulkan> = Shaders {
-    hiz: &HIZ_SPV,
-    hiz_level: &HIZ_LEVEL_SPV,
-    select: &SELECT_SPV,
-    cull: &CULL_SPV,
-    compact: &COMPACT_SPV,
-};
+impl<B: Backend> Shaders<'static, B> {
+    /// Melon's, from `code` for `device`.
+    pub(crate) fn of(device: &B::Device, code: crate::shaders::Code<B>) -> Self {
+        use crate::shaders::Shader as Name;
+        Self {
+            hiz: code(device, Name::HizComp),
+            hiz_level: code(device, Name::HizLevelComp),
+            select: code(device, Name::OcclusionSelectComp),
+            cull: code(device, Name::OcclusionComp),
+            compact: code(device, Name::CompactComp),
+        }
+    }
+}
 
 /// `occlusion.comp`'s threads per group.
 const DRAWS_PER_GROUP: u32 = 64;

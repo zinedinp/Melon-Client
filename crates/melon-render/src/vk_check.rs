@@ -13,6 +13,19 @@ use miraculix::cast::Cast;
 use majestix_core::desc::{Memory, TextureUsage};
 use numerobis::vulkan::ApiVersion;
 
+/// Melon's shaders as SPIR-V, as this crate's build compiled them for the
+/// tests.
+mod spirv {
+    use crate::shaders::Shader;
+
+    include!("../../../shaders/spirv_table.rs");
+
+    /// `shader`'s SPIR-V.
+    pub(super) fn code(_: &majestix_vk::Device, shader: Shader) -> &'static majestix_vk::Spirv<'static> {
+        spirv_of(shader)
+    }
+}
+
 /// A sampler taking the nearest texel, clamped to the edge.
 fn nearest_sampler(layer: &majestix_vk::Device) -> majestix_vk::Sampler {
     crate::vk_util::create_sampler(
@@ -134,9 +147,13 @@ fn screen_pipelines(
     scene: pipeline::Formats,
     flat: pipeline::Formats,
 ) -> Vec<majestix_vk::Pipeline> {
-    let blur = (&pipeline::blur::VERT_SPV, &pipeline::blur::FRAG_SPV);
+    use crate::shaders::Shader;
+    let blur = (
+        spirv::code(layer, Shader::BlurVert),
+        spirv::code(layer, Shader::BlurFrag),
+    );
     vec![
-        pipeline::sky::create(layer, scene).expect("sky"),
+        pipeline::sky::create::<majestix_vk::Vulkan>(layer, scene, spirv::code).expect("sky"),
         pipeline::blur::create::<majestix_vk::Vulkan>(layer, flat, blur).expect("blur x"),
         pipeline::blur::create::<majestix_vk::Vulkan>(layer, scene, blur).expect("blur y"),
     ]
@@ -169,7 +186,9 @@ fn world_pipelines(
     flat: pipeline::Formats,
 ) -> Vec<majestix_vk::Pipeline> {
     use pipeline::world::{Geometry, Mode};
-    let world = |mode, geometry| pipeline::world::create(layer, scene, mode, geometry);
+    let world = |mode, geometry| {
+        pipeline::world::create::<majestix_vk::Vulkan>(layer, scene, (mode, geometry), spirv::code)
+    };
     let mut built = Vec::new();
     for mode in [
         Mode::Solid,
@@ -200,7 +219,12 @@ fn world_pipelines(
         built.push(world(mode, Geometry::Lines).expect("lines"));
     }
     built.push(
-        pipeline::world::create(layer, flat, Mode::Outline, Geometry::Vertices)
+        pipeline::world::create::<majestix_vk::Vulkan>(
+            layer,
+            flat,
+            (Mode::Outline, Geometry::Vertices),
+            spirv::code,
+        )
         .expect("outline"),
     );
     for mode in [Mode::Solid, Mode::Opaque] {
@@ -866,7 +890,8 @@ fn occlusion_culls_what_the_depth_hides() {
         .expect("depth view");
     let texture = majestix_vk::Texture::borrowed(depth, view).expect("a named depth format");
     let mut occlusion =
-        Occlusion::new(&layer, 1, &crate::cull::occlusion::SPIRV).expect("occlusion");
+        Occlusion::new(&layer, 1, &crate::cull::occlusion::Shaders::of(&layer, spirv::code))
+            .expect("occlusion");
     let screen = majestix_core::desc::Extent {
         width: extent.width,
         height: extent.height,
@@ -1096,7 +1121,8 @@ fn expanded_draws_match_the_gathered_ones() {
         bounds: Some(bounds.buffer()),
     };
     let mut expand =
-        Expand::new(&layer, &frames, &crate::cull::expand::EXPAND_SPV).expect("expand");
+        Expand::new(&layer, &frames, spirv::code(&layer, crate::shaders::Shader::ExpandComp))
+            .expect("expand");
     for (slot, words) in records.iter().enumerate() {
         expand.set(slot.wrapping_as::<u32>(), *words);
     }
@@ -1732,8 +1758,12 @@ impl ComposeTarget {
         let pass =
             majestix_vk::Pass::new(layer, &[Attachment::cleared(color)], None).expect("pass");
         let compose =
-            crate::pipeline::compose::create(layer, pipeline::formats(color, None).expect("formats"))
-                .expect("compose");
+            crate::pipeline::compose::create::<majestix_vk::Vulkan>(
+                layer,
+                pipeline::formats(color, None).expect("formats"),
+                spirv::code,
+            )
+            .expect("compose");
         let image = layer
             .create_image(&ImageDesc::d2(
                 color,

@@ -138,6 +138,14 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
         });
     }
 
+    /// Where the surface offers copies out of its images.
+    fn copyable(&self, presenter: &Presenter) -> bool {
+        presenter.capabilities().is_ok_and(|c| {
+            vk::ImageUsageFlags::from_raw(c.supported_usage_flags)
+                .contains(vk::ImageUsageFlags::TRANSFER_SRC)
+        })
+    }
+
     fn surface_info(&self) -> &SurfaceInfo {
         &self.surface
     }

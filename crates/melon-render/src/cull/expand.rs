@@ -16,15 +16,12 @@ use majestix_core::backend::{
     Recording as _, Resource, Shader, Staging as _,
 };
 use majestix_core::desc::{Access, BindingKind, BufferCopy, BufferDesc, BufferUsage, LayoutEntry};
-use majestix_vk::{Spirv, Vulkan};
+use majestix_vk::Vulkan;
 use melon_world::terrain::FACINGS;
 
 use crate::memory::mesh_arena::QUADS_PER_DRAW;
 use crate::{QuadMeshId, Renderer, SectionRecord};
 use miraculix::cast::Cast;
-
-/// `expand.comp` for Vulkan.
-pub(crate) const EXPAND_SPV: Spirv = melon_base::built_shader!("expand.comp");
 
 /// Words of one record: the origin and bottom, then per layer its first
 /// quad and its groups' ends.

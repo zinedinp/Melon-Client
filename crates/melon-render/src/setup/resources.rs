@@ -1,43 +1,58 @@
 //! The long-lived pools and buffers: samplers, per-frame sync, UI vertices,
 //! the sky cube and the empty texture and swapchain state.
 
-use ash::vk;
-
 use crate::SwapchainFlag;
-use crate::{
-    FrameWaits, Frames, Swapchain, Textures, create_sampler,
-};
-use majestix_core::desc::{Extent, Format};
-use majestix_vk::{Sampler, Staging};
+use crate::{FrameWaits, Frames, Swapchain, Textures};
+use majestix_core::backend::{Backend, Device as _};
+use majestix_core::desc::{AddressMode, Extent, Filter, Format, SamplerDesc};
 use melon_base::gfx::TextureId;
 use melon_core::bits::Bits;
 
 /// The samplers every texture picks from.
-pub(super) struct Samplers {
-    pub nearest: Sampler,
-    pub mipmap: Sampler,
-    pub linear: Sampler,
-    pub repeat: Sampler,
-    pub linear_repeat: Sampler,
+pub(super) struct Samplers<B: Backend> {
+    pub nearest: B::Sampler,
+    pub mipmap: B::Sampler,
+    pub linear: B::Sampler,
+    pub repeat: B::Sampler,
+    pub linear_repeat: B::Sampler,
 }
 
-pub(super) fn create_samplers(device: &majestix_vk::Device) -> anyhow::Result<Samplers> {
-    const NEAREST: vk::Filter = vk::Filter::NEAREST;
-    const LINEAR: vk::Filter = vk::Filter::LINEAR;
-    use vk::SamplerAddressMode as Address;
-    let clamp = Address::CLAMP_TO_EDGE;
+/// A sampler filtering with `filter`, addressing with `address`; between
+/// levels linearly when `mipmapped`, else only level 0.
+fn sampler(filter: Filter, mipmapped: bool, address: AddressMode) -> SamplerDesc {
+    let (mipmap, max_lod) = if mipmapped {
+        (Filter::Linear, 1000.0)
+    } else {
+        (Filter::Nearest, 0.0)
+    };
+    SamplerDesc {
+        mag: filter,
+        min: filter,
+        mipmap,
+        address: [address; 3],
+        min_lod: 0.0,
+        max_lod,
+        anisotropy: None,
+        compare: None,
+    }
+}
+
+pub(super) fn create_samplers<B: Backend>(device: &B::Device) -> anyhow::Result<Samplers<B>> {
+    use AddressMode::{ClampToEdge as Clamp, Repeat};
+    use Filter::{Linear, Nearest};
+    let made = |desc: SamplerDesc| device.create_sampler(&desc);
     Ok(Samplers {
-        nearest: create_sampler(device, NEAREST, false, clamp)?,
-        mipmap: create_sampler(device, NEAREST, true, clamp)?,
-        linear: create_sampler(device, LINEAR, false, clamp)?,
-        repeat: create_sampler(device, NEAREST, false, Address::REPEAT)?,
-        linear_repeat: create_sampler(device, LINEAR, false, Address::REPEAT)?,
+        nearest: made(sampler(Nearest, false, Clamp))?,
+        mipmap: made(sampler(Nearest, true, Clamp))?,
+        linear: made(sampler(Linear, false, Clamp))?,
+        repeat: made(sampler(Nearest, false, Repeat))?,
+        linear_repeat: made(sampler(Linear, false, Repeat))?,
     })
 }
 
 /// No textures yet; [`Textures::white`] is set once the renderer exists.
 /// Rewrites stage through `update_staging`.
-pub(super) fn textures(samplers: &Samplers, update_staging: Staging) -> Textures {
+pub(super) fn textures<B: Backend>(samplers: &Samplers<B>, update_staging: B::Staging) -> Textures<B> {
     Textures {
         list: Vec::new(),
         cubemaps: Vec::new(),
@@ -67,12 +82,12 @@ pub(super) fn create_frames() -> Frames {
 }
 
 /// No swapchain yet: the first frame's acquire makes it, for `window`.
-pub(super) fn swapchain(
+pub(super) fn swapchain<B: Backend>(
     window: Extent,
     format: Format,
     depth_format: Format,
     can_copy: bool,
-) -> Swapchain {
+) -> Swapchain<B> {
     Swapchain {
         window,
         extent: window,

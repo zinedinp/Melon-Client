@@ -2,12 +2,12 @@
 //! last image, turned upright (GL's images lie bottom row first), or the
 //! frame kept while a pack loads. The blur's full-screen triangle.
 
-use majestix_vk::Spirv;
+use majestix_core::backend::Backend;
 
-use super::{Formats, PipelineDesc};
+use super::Formats;
+use crate::shaders::{Code, Shader};
+use melon_base::gfx::pipeline::PipelineDesc;
 use melon_base::gfx::texture;
-
-pub(crate) static FRAG_SPV: Spirv = melon_base::built_shader!("pack_compose.frag");
 
 /// `float flip`.
 pub(crate) const PUSH_CONSTANT_SIZE: u32 = 4;
@@ -18,10 +18,15 @@ pub(crate) const PUSH_CONSTANT_SIZE: u32 = 4;
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<majestix_vk::Pipeline> {
-    let desc = PipelineDesc {
+pub(crate) fn create<B: Backend>(
+    device: &B::Device,
+    formats: Formats,
+    code: Code<B>,
+) -> anyhow::Result<B::Pipeline> {
+    let (vert, frag) = (code(device, Shader::BlurVert), code(device, Shader::PackComposeFrag));
+    let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
-        ..PipelineDesc::new(&super::blur::VERT_SPV, &FRAG_SPV, &[&texture::LAYOUT])
+        ..PipelineDesc::new(vert, frag, &[&texture::LAYOUT])
     };
     desc.create(device, formats)
 }

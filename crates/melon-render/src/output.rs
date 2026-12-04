@@ -74,6 +74,12 @@ pub trait Output<B: Backend> {
         &PLAIN
     }
 
+    /// Whether `presenter`'s images can be copied from (screenshots, the
+    /// blur), known before its first swapchain.
+    fn copyable(&self, _presenter: &B::Presenter) -> bool {
+        true
+    }
+
     /// `presenter`'s format and output now.
     fn current(&self, _presenter: &B::Presenter) -> Option<ActiveOutput> {
         None

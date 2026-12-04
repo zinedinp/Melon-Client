@@ -1,8 +1,9 @@
-//! The renderer, generic over the graphics API ([`Platform`]); its parts
-//! bounded by [`OnVulkan`] still call majestix-vk.
+//! The renderer, generic over the graphics API ([`Platform`]): it records
+//! through majestix-core's traits; what only one API has is the platform's.
 //!
 //! - `platform`: what an API brings, implemented by `melon-render-vulkan`
 //!   and `melon-render-opengl`.
+//! - `shaders`: Melon's shaders by name; the platform gives their code.
 //! - `setup`: bringing the device, passes and pipelines up.
 //! - `memory`: meshes, quad table, textures, globals on the GPU.
 //! - `cull`: which draws run, gathered, expanded and culled.
@@ -34,6 +35,7 @@ pub mod post;
 pub mod query;
 mod record;
 mod setup;
+pub mod shaders;
 #[cfg(test)]
 mod vk_check;
 
@@ -46,14 +48,14 @@ use melon_base::gfx::ui::{GuiUniforms, UiPipelines, UiVertices, VERTEX_CAPACITY}
 use melon_base::gfx::vulkan::{texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
-pub use platform::{OnVulkan, Platform, Started};
+pub use platform::{Platform, Started};
 /// The preludes and sets shader packs are compiled with for this renderer.
 pub use pack::prelude::geometry as pack_geometry;
 /// A shader pack uniform's value, as the world gives them.
 pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
 pub use query::PassStats;
-use vk_util::{PassStart, create_sampler};
+use vk_util::PassStart;
 
 pub use frame::{
     Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, LineDraw,

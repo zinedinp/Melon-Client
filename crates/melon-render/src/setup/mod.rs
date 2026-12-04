@@ -5,21 +5,19 @@ mod pipelines;
 
 mod resources;
 
-use crate::platform::OnVulkan;
 use crate::SwapchainFlag;
-use crate::{
-    MAX_FRAMES_IN_FLIGHT, Renderer, memory::mesh_arena,
-    post::blur,
-};
 use crate::pipeline::Formats;
-use ash::vk;
+use crate::shaders::{Code, Shader};
+use crate::{MAX_FRAMES_IN_FLIGHT, Platform, Renderer, memory::mesh_arena, post::blur};
 use image::RgbaImage;
-use majestix_core::desc::{Extent, Format};
+use majestix_core::backend::{Backend, Device as _};
+use majestix_core::desc::{Extent, Format, TextureUsage};
+use melon_base::gfx::ui::UiShaders;
 
 /// The scene's format in full HDR.
 const HDR_SCENE_FORMAT: Format = Format::Rgba16Sfloat;
 
-impl<P: OnVulkan> Renderer<P> {
+impl<P: Platform> Renderer<P> {
     /// A renderer for `window`; `hdr_scene` draws the scene in 16-bit
     /// float for full HDR, every pipeline built for it (so only at start).
     ///
@@ -44,7 +42,7 @@ impl<P: OnVulkan> Renderer<P> {
         let mut started = unsafe { P::bring_up(window, enable_validation) }?;
         let depth_format = started.depth_format;
         let (hdr_scene, scene_format) =
-            scene_format(&started.device, hdr_scene, started.surface_format);
+            scene_format::<P::B>(&started.device, hdr_scene, started.surface_format);
         let output = P::output(&mut started, window, hdr_scene)?;
         let crate::Started {
             device: layer,
@@ -63,12 +61,17 @@ impl<P: OnVulkan> Renderer<P> {
         };
         // The glint is white until a world's resources bind theirs.
         let white = RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255]));
-        let parts = Parts::new((&layer, &ring), (formats, depth_format), mesh_memory, &white)?;
-        let swapchain = window_swapchain(
+        let parts = Parts::<P::B>::new(
+            (&layer, &ring),
+            (formats, depth_format),
+            (mesh_memory, P::shader),
+            &white,
+        )?;
+        let swapchain = window_swapchain::<P::B, _>(
             window,
             (&mut presenter, &output),
             (scene_format, depth_format),
-        )?;
+        );
         let mut renderer = Self {
             device: std::mem::ManuallyDrop::new(layer),
             ring: Some(ring),
@@ -128,24 +131,25 @@ impl<P: OnVulkan> Renderer<P> {
 }
 
 /// What the renderer draws with: its passes, pipelines, buffers and memory.
-struct Parts {
-    post: crate::post::gpu::Post,
-    pictures: crate::pass::picture::Pictures,
-    gui_uniforms: crate::GuiUniforms<majestix_vk::Vulkan>,
-    cull: crate::cull::Cull,
-    pipelines: crate::Pipelines,
-    blur: blur::Blur,
-    ui_vertices: crate::UiVertices<majestix_vk::Vulkan>,
-    memory: crate::memory::Memory,
+struct Parts<B: Backend> {
+    post: crate::post::gpu::Post<B>,
+    pictures: crate::pass::picture::Pictures<B>,
+    gui_uniforms: crate::GuiUniforms<B>,
+    cull: crate::cull::Cull<B>,
+    pipelines: crate::Pipelines<B>,
+    blur: blur::Blur<B>,
+    ui_vertices: crate::UiVertices<B>,
+    memory: crate::memory::Memory<B>,
 }
 
-impl Parts {
-    /// Them all for `scene`'s targets, over `depth_format`, as far as
-    /// `gpu` and its `features` go; `white` is the glint until a world's.
+impl<B: UiShaders> Parts<B> {
+    /// Them all for `scene`'s targets, over `depth_format`, as far as the
+    /// device's features go, Melon's shaders from `code`; `white` is the
+    /// glint until a world's.
     fn new(
-        (layer, ring): (&majestix_vk::Device, &majestix_vk::Frames),
+        (layer, ring): (&B::Device, &B::Frames),
         (scene, depth_format): (Formats, Format),
-        mesh_memory: majestix_core::desc::Memory,
+        (mesh_memory, code): (majestix_core::desc::Memory, Code<B>),
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         use majestix_core::backend::Features;
@@ -160,25 +164,15 @@ impl Parts {
             depth: None,
             ..scene
         };
-        let cull = create_cull(
-            layer,
-            ring,
-            (multi_draw, draw_count),
-            depth_format,
-        )?;
-        let pipelines = pipelines::create(
-            layer,
-            scene,
-            color,
-            multi_draw,
-        )?;
+        let cull = create_cull::<B>((layer, ring), (multi_draw, draw_count), depth_format, code)?;
+        let pipelines = pipelines::create::<B>(layer, (scene, color), multi_draw, code)?;
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
             layer,
             scene.color,
             scene,
             samplers.linear,
-            (&crate::pipeline::blur::VERT_SPV, &crate::pipeline::blur::FRAG_SPV),
+            (code(layer, Shader::BlurVert), code(layer, Shader::BlurFrag)),
         )?;
         let ui_vertices = crate::UiVertices::new(layer, ring)?;
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())
@@ -186,7 +180,7 @@ impl Parts {
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
         let mut textures = resources::textures(
             &samplers,
-            majestix_vk::Staging::new(layer, ring, 1 << 20, 64 * 1024),
+            layer.create_staging(ring, 1 << 20, 64 * 1024),
         );
         textures.pending_inits.push(glint);
         let quad_sets = crate::memory::quad_table::QuadSets::new(layer);
@@ -211,40 +205,36 @@ impl Parts {
 
 /// The swapchain state for `window`'s size, `presenter` set up for it
 /// through `output`.
-fn window_swapchain<O: crate::output::Output<majestix_vk::Vulkan>>(
+fn window_swapchain<B: Backend, O: crate::output::Output<B>>(
     window: &winit::window::Window,
-    (presenter, output): (&mut majestix_vk::Presenter, &O),
+    (presenter, output): (&mut B::Presenter, &O),
     (scene_format, depth_format): (Format, Format),
-) -> anyhow::Result<crate::Swapchain> {
+) -> crate::Swapchain<B> {
     let size = window.inner_size();
     let window_extent = Extent::new(size.width.max(1), size.height.max(1));
     // What the presenter will grant, known before its first swapchain:
     // the post chains are loaded before the first frame.
-    let can_copy = vk::ImageUsageFlags::from_raw(presenter.capabilities()?.supported_usage_flags)
-        .contains(vk::ImageUsageFlags::TRANSFER_SRC);
+    let can_copy = output.copyable(presenter);
     let swapchain = resources::swapchain(window_extent, scene_format, depth_format, can_copy);
     output.configure(presenter, swapchain.pacing());
-    Ok(swapchain)
+    swapchain
 }
 
 /// The scene's format: 16-bit float for full HDR (`hdr_scene`) where
 /// every device draws, blends and samples it, else the surface's; and
 /// whether it is HDR's.
-fn scene_format(
-    layer: &majestix_vk::Device,
+fn scene_format<B: Backend>(
+    layer: &B::Device,
     hdr_scene: bool,
     surface_format: Format,
 ) -> (bool, Format) {
-    let hdr_scene = cfg!(feature = "hdr") && hdr_scene && {
-        let wanted = vk::FormatFeatureFlags::COLOR_ATTACHMENT
-            | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND
-            | vk::FormatFeatureFlags::SAMPLED_IMAGE
-            | vk::FormatFeatureFlags::TRANSFER_SRC;
-        layer
-            .format_properties(majestix_vk::format::from_desc(HDR_SCENE_FORMAT))
-            .optimal_tiling_features
-            .contains(wanted)
-    };
+    let hdr_scene = cfg!(feature = "hdr")
+        && hdr_scene
+        && layer.supports(
+            HDR_SCENE_FORMAT,
+            TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED | TextureUsage::COPY_SRC,
+        )
+        && layer.can_blend(HDR_SCENE_FORMAT);
     if hdr_scene {
         melon_base::info!("renderer: full HDR, the scene in {HDR_SCENE_FORMAT:?}");
         (true, HDR_SCENE_FORMAT)
@@ -256,22 +246,18 @@ fn scene_format(
 /// The terrain's multi-draw buffers, their occlusion culling and their
 /// expansion, as far as the device (`multi_draw`, `draw_count`) and the
 /// depth format allow.
-fn create_cull(
-    layer: &majestix_vk::Device,
-    ring: &majestix_vk::Frames,
+fn create_cull<B: Backend>(
+    (layer, ring): (&B::Device, &B::Frames),
     (multi_draw, draw_count): (bool, bool),
     depth_format: Format,
-) -> anyhow::Result<crate::cull::Cull> {
+    code: Code<B>,
+) -> anyhow::Result<crate::cull::Cull<B>> {
     let indirect =
         multi_draw.then(|| crate::cull::indirect::DrawBuffers::new(layer, MAX_FRAMES_IN_FLIGHT));
     // Level 0 of its pyramid is read from the depth buffer.
-    let depth_readable = layer
-        .format_properties(majestix_vk::format::from_desc(depth_format))
-        .optimal_tiling_features
-        .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE);
+    let depth_readable = layer.supports(depth_format, TextureUsage::SAMPLED);
     // The culled draws are counted on the GPU.
     let occlusion = if draw_count
-        && layer.has_draw_indirect_count()
         && indirect.is_some()
         && depth_readable
         && crate::cull::occlusion::wanted()
@@ -279,7 +265,7 @@ fn create_cull(
         Some(crate::cull::occlusion::Occlusion::new(
             layer,
             MAX_FRAMES_IN_FLIGHT,
-            &crate::cull::occlusion::SPIRV,
+            &crate::cull::occlusion::Shaders::of(layer, code),
         )?)
     } else {
         None
@@ -288,7 +274,7 @@ fn create_cull(
         Some(crate::cull::expand::Expand::new(
             layer,
             ring,
-            &crate::cull::expand::EXPAND_SPV,
+            code(layer, Shader::ExpandComp),
         )?)
     } else {
         None
@@ -301,17 +287,17 @@ fn create_cull(
 }
 
 /// The sky cube, the meshes' arenas, and the rest of the memory made before.
-fn create_memory(
-    layer: &majestix_vk::Device,
-    ring: &majestix_vk::Frames,
+fn create_memory<B: Backend>(
+    layer: &B::Device,
+    ring: &B::Frames,
     mesh_memory: majestix_core::desc::Memory,
     (compact, textures, quad_sets, globals): (
-        Option<crate::memory::compact::Compact>,
-        crate::Textures,
-        crate::memory::quad_table::QuadSets,
-        crate::memory::globals::GlobalBuffers,
+        Option<crate::memory::compact::Compact<B>>,
+        crate::Textures<B>,
+        crate::memory::quad_table::QuadSets<B>,
+        crate::memory::globals::GlobalBuffers<B>,
     ),
-) -> anyhow::Result<crate::memory::Memory> {
+) -> anyhow::Result<crate::memory::Memory<B>> {
     use mesh_arena::{Kind, MeshArena};
     Ok(crate::memory::Memory {
         sky_cube: melon_base::gfx::uploads::Filled::new(

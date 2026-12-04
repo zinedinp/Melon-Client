@@ -1,0 +1,113 @@
+//! Melon's own shaders, by the file each is built from; the platform gives
+//! their code ([`crate::Platform::shader`]): SPIR-V on Vulkan.
+
+use majestix_core::backend::Backend;
+
+/// One of Melon's shaders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shader {
+    /// The sky cube.
+    ///
+    /// `sky.vert`.
+    SkyVert,
+    /// `sky.frag`.
+    SkyFrag,
+    /// The full-screen triangle: the menu blur's, the compose's.
+    ///
+    /// `blur.vert`.
+    BlurVert,
+    /// The menu blur, one axis per run.
+    ///
+    /// `blur.frag`.
+    BlurFrag,
+    /// A shader pack's last image, or the frame kept while one loads.
+    ///
+    /// `pack_compose.frag`.
+    PackComposeFrag,
+    /// The sky's flat colour, faded into the fog.
+    ///
+    /// `skydisc.vert`.
+    SkyDiscVert,
+    /// `skydisc.frag`.
+    SkyDiscFrag,
+    /// Vertex meshes: entities, fluids, the sky's parts.
+    ///
+    /// `world.vert`.
+    WorldVert,
+    /// The same, each draw's offset per instance: the translucent terrain's multi-draws.
+    ///
+    /// `world_indirect.vert`.
+    WorldIndirectVert,
+    /// Rain and snow.
+    ///
+    /// `weather.vert`.
+    WeatherVert,
+    /// A quad per particle.
+    ///
+    /// `particle.vert`.
+    ParticleVert,
+    /// Lines and points of a width in pixels.
+    ///
+    /// `lines.vert`.
+    LinesVert,
+    /// The world's fragments, and its variants.
+    ///
+    /// `world.frag`.
+    WorldFrag,
+    /// `world_celestial.frag`.
+    WorldCelestialFrag,
+    /// `world_lightning.frag`.
+    WorldLightningFrag,
+    /// `world_sky_glow.frag`.
+    WorldSkyGlowFrag,
+    /// `world_glint.frag`.
+    WorldGlintFrag,
+    /// `world_solid.frag`.
+    WorldSolidFrag,
+    /// `world_cutout_terrain.frag`.
+    WorldCutoutTerrainFrag,
+    /// `world_weather.frag`.
+    WorldWeatherFrag,
+    /// `world_crumbling.frag`.
+    WorldCrumblingFrag,
+    /// `world_clouds.frag`.
+    WorldCloudsFrag,
+    /// `world_water_mask.frag`.
+    WorldWaterMaskFrag,
+    /// `world_scroll.frag`.
+    WorldScrollFrag,
+    /// `world_outline.frag`.
+    WorldOutlineFrag,
+    /// Terrain quads.
+    ///
+    /// `terrain.vert`.
+    TerrainVert,
+    /// The same, as multi-draws.
+    ///
+    /// `terrain_indirect.vert`.
+    TerrainIndirectVert,
+    /// The translucent terrain from compact quads.
+    ///
+    /// `translucent.vert`.
+    TranslucentVert,
+    /// The terrain's multi-draws expanded per section.
+    ///
+    /// `expand.comp`.
+    ExpandComp,
+    /// Occlusion culling: the depth pyramid, its levels, the phases, the packing.
+    ///
+    /// `hiz.comp`.
+    HizComp,
+    /// `hiz_level.comp`.
+    HizLevelComp,
+    /// `occlusion_select.comp`.
+    OcclusionSelectComp,
+    /// `occlusion.comp`.
+    OcclusionComp,
+    /// `compact.comp`.
+    CompactComp,
+}
+
+/// What gives a shader's code for a device: the platform's.
+pub type Code<B> =
+    fn(&<B as Backend>::Device, Shader) -> &'static <B as Backend>::ShaderCode;

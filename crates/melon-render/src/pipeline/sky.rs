@@ -1,14 +1,13 @@
 //! 3D pass: world skybox as a cubemap cube around the camera.
 
+use majestix_core::backend::Backend;
 use majestix_core::desc::Format;
-use majestix_vk::Spirv;
 
-use super::{Formats, PipelineDesc};
+use super::Formats;
+use crate::shaders::{Code, Shader};
+use melon_base::gfx::pipeline::PipelineDesc;
 use melon_base::gfx::texture;
 use miraculix::cast::Cast;
-
-static VERT_SPV: Spirv = melon_base::built_shader!("sky.vert");
-static FRAG_SPV: Spirv = melon_base::built_shader!("sky.frag");
 
 /// `mat4 view_proj`.
 pub(crate) const PUSH_CONSTANT_SIZE: u32 = 64;
@@ -77,12 +76,17 @@ pub(crate) const CUBE_VERTICES: [Vertex; 36] = {
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(device: &majestix_vk::Device, formats: Formats) -> anyhow::Result<majestix_vk::Pipeline> {
-    let desc = PipelineDesc {
+pub(crate) fn create<B: Backend>(
+    device: &B::Device,
+    formats: Formats,
+    code: Code<B>,
+) -> anyhow::Result<B::Pipeline> {
+    let (vert, frag) = (code(device, Shader::SkyVert), code(device, Shader::SkyFrag));
+    let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
         vertex_stride: (std::mem::size_of::<Vertex>()).wrapping_as::<u32>(),
         attributes: &[(Format::Rgb32Sfloat, 0)],
-        ..PipelineDesc::new(&VERT_SPV, &FRAG_SPV, &[&texture::LAYOUT])
+        ..PipelineDesc::new(vert, frag, &[&texture::LAYOUT])
     };
     desc.create(device, formats)
 }

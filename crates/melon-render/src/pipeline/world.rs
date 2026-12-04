@@ -1,40 +1,17 @@
 //! 3D pass: terrain, fluids, entities and the sky bodies, depth-tested.
 
-use super::{Attribute, Formats, PipelineDesc, added};
+use super::{Attribute, Formats, added};
+use crate::shaders::{Code, Shader};
+use majestix_core::backend::Backend;
+use melon_base::gfx::pipeline::PipelineDesc;
 use crate::memory::compact;
 use majestix_core::desc::{
     Blend, ColorMask, Compare, Cull, DepthTest, Factor, Format, LayoutEntry,
 };
-use majestix_vk::Spirv;
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
 use miraculix::cast::Cast;
-
-const VERT_SPV: Spirv = melon_base::built_shader!("world.vert");
-const INDIRECT_VERT_SPV: Spirv = melon_base::built_shader!("world_indirect.vert");
-const WEATHER_VERT_SPV: Spirv = melon_base::built_shader!("weather.vert");
-const LINES_VERT_SPV: Spirv = melon_base::built_shader!("lines.vert");
-const PARTICLE_VERT_SPV: Spirv = melon_base::built_shader!("particle.vert");
-const TERRAIN_VERT_SPV: Spirv = melon_base::built_shader!("terrain.vert");
-const TRANSLUCENT_VERT_SPV: Spirv = melon_base::built_shader!("translucent.vert");
-const TERRAIN_INDIRECT_VERT_SPV: Spirv = melon_base::built_shader!("terrain_indirect.vert");
-const FRAG_SPV: Spirv = melon_base::built_shader!("world.frag");
-const SCROLL_FRAG_SPV: Spirv = melon_base::built_shader!("world_scroll.frag");
-const SKY_DISC_VERT_SPV: Spirv = melon_base::built_shader!("skydisc.vert");
-const SKY_DISC_FRAG_SPV: Spirv = melon_base::built_shader!("skydisc.frag");
-const CELESTIAL_FRAG_SPV: Spirv = melon_base::built_shader!("world_celestial.frag");
-const LIGHTNING_FRAG_SPV: Spirv = melon_base::built_shader!("world_lightning.frag");
-const SKY_GLOW_FRAG_SPV: Spirv = melon_base::built_shader!("world_sky_glow.frag");
-/// `world.frag` without `discard`.
-const SOLID_FRAG_SPV: Spirv = melon_base::built_shader!("world_solid.frag");
-const CUTOUT_TERRAIN_FRAG_SPV: Spirv = melon_base::built_shader!("world_cutout_terrain.frag");
-const CRUMBLING_FRAG_SPV: Spirv = melon_base::built_shader!("world_crumbling.frag");
-const WEATHER_FRAG_SPV: Spirv = melon_base::built_shader!("world_weather.frag");
-const CLOUDS_FRAG_SPV: Spirv = melon_base::built_shader!("world_clouds.frag");
-const OUTLINE_FRAG_SPV: Spirv = melon_base::built_shader!("world_outline.frag");
-const WATER_MASK_FRAG_SPV: Spirv = melon_base::built_shader!("world_water_mask.frag");
-const GLINT_FRAG_SPV: Spirv = melon_base::built_shader!("world_glint.frag");
 
 /// `mat4 view_proj`, `vec4 ambient`, `vec4 params` (sky light RGB, gamma), and the rest of the
 /// push block.
@@ -443,70 +420,72 @@ fn line_segments() -> [Attribute; 5] {
 }
 
 /// The vertex shader for `mode` drawing `geometry`, and the vertex stride.
-fn vertex_shader(mode: Mode, geometry: Geometry) -> (Spirv<'static>, usize) {
+fn vertex_shader(mode: Mode, geometry: Geometry) -> (Shader, usize) {
     match geometry {
         Geometry::Vertices => (
             if mode == Mode::SkyDisc {
-                SKY_DISC_VERT_SPV
+                Shader::SkyDiscVert
             } else if mode == Mode::Weather {
-                WEATHER_VERT_SPV
+                Shader::WeatherVert
             } else {
-                VERT_SPV
+                Shader::WorldVert
             },
             std::mem::size_of::<Vertex>(),
         ),
-        Geometry::IndirectVertices => (INDIRECT_VERT_SPV, std::mem::size_of::<Vertex>()),
+        Geometry::IndirectVertices => (Shader::WorldIndirectVert, std::mem::size_of::<Vertex>()),
         Geometry::Quads { indirect } => (
             if indirect {
-                TERRAIN_INDIRECT_VERT_SPV
+                Shader::TerrainIndirectVert
             } else {
-                TERRAIN_VERT_SPV
+                Shader::TerrainVert
             },
             std::mem::size_of::<TerrainQuad>(),
         ),
-        Geometry::Particles => (PARTICLE_VERT_SPV, 0),
-        Geometry::Lines => (LINES_VERT_SPV, 0),
-        Geometry::Compact => (TRANSLUCENT_VERT_SPV, 0),
+        Geometry::Particles => (Shader::ParticleVert, 0),
+        Geometry::Lines => (Shader::LinesVert, 0),
+        Geometry::Compact => (Shader::TranslucentVert, 0),
     }
 }
 
 /// The fragment shader for `mode` drawing `geometry`.
-fn fragment_shader(mode: Mode, geometry: Geometry) -> Spirv<'static> {
+fn fragment_shader(mode: Mode, geometry: Geometry) -> Shader {
     match mode {
-        Mode::Solid => SOLID_FRAG_SPV,
-        Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => CUTOUT_TERRAIN_FRAG_SPV,
-        Mode::Clouds => CLOUDS_FRAG_SPV,
-        Mode::Weather => WEATHER_FRAG_SPV,
-        Mode::SkyDisc => SKY_DISC_FRAG_SPV,
-        Mode::Celestial => CELESTIAL_FRAG_SPV,
-        Mode::Lightning => LIGHTNING_FRAG_SPV,
-        Mode::SkyGlow => SKY_GLOW_FRAG_SPV,
-        Mode::Crumbling => CRUMBLING_FRAG_SPV,
-        Mode::Outline => OUTLINE_FRAG_SPV,
-        Mode::WaterMask => WATER_MASK_FRAG_SPV,
-        Mode::Glint => GLINT_FRAG_SPV,
-        Mode::EnergySwirl | Mode::Scrolled => SCROLL_FRAG_SPV,
-        _ => FRAG_SPV,
+        Mode::Solid => Shader::WorldSolidFrag,
+        Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => Shader::WorldCutoutTerrainFrag,
+        Mode::Clouds => Shader::WorldCloudsFrag,
+        Mode::Weather => Shader::WorldWeatherFrag,
+        Mode::SkyDisc => Shader::SkyDiscFrag,
+        Mode::Celestial => Shader::WorldCelestialFrag,
+        Mode::Lightning => Shader::WorldLightningFrag,
+        Mode::SkyGlow => Shader::WorldSkyGlowFrag,
+        Mode::Crumbling => Shader::WorldCrumblingFrag,
+        Mode::Outline => Shader::WorldOutlineFrag,
+        Mode::WaterMask => Shader::WorldWaterMaskFrag,
+        Mode::Glint => Shader::WorldGlintFrag,
+        Mode::EnergySwirl | Mode::Scrolled => Shader::WorldScrollFrag,
+        _ => Shader::WorldFrag,
     }
 }
 
-/// The world pipeline, for every target of `formats`.
+/// The world pipeline, for every target of `formats`, its shaders from
+/// `code`.
 ///
 /// # Errors
 ///
 /// Out of memory, or shaders the driver refuses.
-pub(crate) fn create(
-    device: &majestix_vk::Device,
+pub(crate) fn create<B: Backend>(
+    device: &B::Device,
     formats: Formats,
-    mode: Mode,
-    geometry: Geometry,
-) -> anyhow::Result<majestix_vk::Pipeline> {
+    (mode, geometry): (Mode, Geometry),
+    code: Code<B>,
+) -> anyhow::Result<B::Pipeline> {
     let (cull, depth, blend, mask) = mode_parts(mode);
     let vertex = vertex_attributes();
     let weather = weather_pieces(&vertex);
     let particles = particle_quads();
     let lines = line_segments();
     let (vert, vertex_stride) = vertex_shader(mode, geometry);
+    let vert = code(device, vert);
     let attributes: &[Attribute] = match geometry {
         Geometry::Vertices if mode == Mode::SkyDisc => &vertex[..1],
         Geometry::Vertices | Geometry::IndirectVertices => &vertex,
@@ -547,8 +526,8 @@ pub(crate) fn create(
             &compact::MESHES_LAYOUT,
         ],
     };
-    let frag = fragment_shader(mode, geometry);
-    let desc = PipelineDesc {
+    let frag = code(device, fragment_shader(mode, geometry));
+    let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
         vertex_stride: vertex_stride.wrapping_as::<u32>(),
         attributes,
@@ -560,7 +539,7 @@ pub(crate) fn create(
         depth_bias: mode_bias(mode),
         blend,
         mask,
-        ..PipelineDesc::new(&vert, &frag, sets)
+        ..PipelineDesc::new(vert, frag, sets)
     };
     desc.create(device, formats)
 }

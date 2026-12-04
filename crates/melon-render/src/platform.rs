@@ -2,10 +2,6 @@
 //! it starts on a window, and the hooks only it fills (the way to the
 //! window, the timer, uploads at once). `melon-render-vulkan` and
 //! `melon-render-opengl` implement it; the renderer is generic over it.
-//!
-//! The renderer's parts that still call majestix-vk are bounded by
-//! [`OnVulkan`]; each turns to [`Platform`] once it records through
-//! majestix-core's traits.
 
 use majestix_core::backend::Backend;
 use majestix_core::desc::{Format, Memory};
@@ -14,7 +10,7 @@ use melon_base::gfx::texture_update::PendingInit;
 
 /// One graphics API.
 pub trait Platform: Sized + 'static {
-    type B: Backend;
+    type B: Backend + melon_base::gfx::ui::UiShaders;
     /// The way from the frame to the window: Vulkan's HDR output.
     type Output: crate::output::Output<Self::B>;
     /// GPU time and shading per pass: Vulkan's queries.
@@ -62,6 +58,12 @@ pub trait Platform: Sized + 'static {
         inits: &[PendingInit<Self::B>],
     ) -> anyhow::Result<()>;
 
+    /// Melon's `shader` for `device`.
+    fn shader(
+        device: &<Self::B as Backend>::Device,
+        shader: crate::shaders::Shader,
+    ) -> &'static <Self::B as Backend>::ShaderCode;
+
     /// A shader pack program's stage from the SPIR-V the pack compiled to.
     ///
     /// # Errors
@@ -79,12 +81,6 @@ pub trait Platform: Sized + 'static {
     /// cache.
     fn close(_kept: &mut Self::Kept, _device: &<Self::B as Backend>::Device) {}
 }
-
-/// A platform on Vulkan: the bound of the renderer's parts that aren't
-/// universal yet.
-pub trait OnVulkan: Platform<B = majestix_vk::Vulkan> {}
-
-impl<P: Platform<B = majestix_vk::Vulkan>> OnVulkan for P {}
 
 /// What the device can do, as far as the renderer asks.
 #[derive(Debug, Clone, Copy)]
