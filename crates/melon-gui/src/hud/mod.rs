@@ -21,7 +21,7 @@ use melon_assets::assets::Assets;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::bits::Bits;
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_settings::options::AttackIndicator;
 use melon_world::entity::player::Arm;
 use melon_world::game_mode::GameMode;
@@ -75,7 +75,7 @@ impl HudTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let boss = boss::BossSprites::load(renderer, assets)?;
         let mut load = |name: &str| {
             GuiSprite::load(

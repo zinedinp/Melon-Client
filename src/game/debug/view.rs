@@ -12,7 +12,7 @@ use crate::game::scene::OverlayInput;
 use melon_core::math::argb;
 use melon_gui::hud::debug_entries::Category;
 use melon_render::EntityDraw;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::physics::Aabb;
 use miraculix::cast::Cast;
 
@@ -75,7 +75,7 @@ impl DebugView {
         }
     }
 
-    pub(crate) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(crate) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.mesh.release(renderer);
         self.crosshair.release(renderer);
     }
@@ -101,7 +101,7 @@ impl InWorld {
     /// switched on, in view this frame, into `out`.
     pub(in crate::game) fn draw_debug_view(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         input: &OverlayInput<'_>,
         out: &mut Vec<EntityDraw>,
         lines: &mut Vec<melon_render::LineDraw>,

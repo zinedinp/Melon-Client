@@ -14,7 +14,7 @@ use image::RgbaImage;
 
 use melon_base::gfx::TextureId;
 use melon_render::MeshId;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_models::BlockModels;
 use melon_world::head_profile::HeadProfile;
 use melon_world::item_model::{
@@ -101,7 +101,7 @@ impl HeldItems {
     /// Makes sure `stack` can be drawn in hand, in use or not, building it the first time.
     pub fn prepare(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         stack: &impl StackKey,
         using: impl Into<HeldUse>,
     ) {
@@ -135,7 +135,7 @@ impl HeldItems {
     /// Makes sure a player head with `profile` can be drawn in hand with its skin.
     pub fn prepare_head(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         stack: &ItemStack,
         profile: &HeadProfile,
         (skin, own_skin): (&RgbaImage, bool),
@@ -164,7 +164,7 @@ impl HeldItems {
     }
 
     /// Makes sure the block model `model` can be drawn by [`Self::block`].
-    pub fn prepare_block(&mut self, renderer: &mut Renderer, model: &'static str) {
+    pub fn prepare_block(&mut self, renderer: &mut ActiveRenderer, model: &'static str) {
         if self.blocks.contains_key(model) {
             return;
         }
@@ -187,7 +187,7 @@ impl HeldItems {
     }
 
     /// Moves the animated items' textures to the frame showing at `tick`
-    pub fn animate(&mut self, renderer: &mut Renderer, tick: u64) {
+    pub fn animate(&mut self, renderer: &mut ActiveRenderer, tick: u64) {
         let uploaded = self
             .items
             .values_mut()
@@ -207,7 +207,7 @@ impl HeldItems {
     }
 
     /// Frees every uploaded item.
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut ActiveRenderer) {
         item_model::forget_count_cuts();
         let blocks = self.blocks.drain().filter_map(|(_, u)| u);
         let heads = self.heads.drain().filter_map(|(_, (_, u))| u);
@@ -298,7 +298,7 @@ fn draws(
         .map(move |part| (part.meshes[pose as usize], part.texture, part.translucent))
 }
 
-fn free(renderer: &mut Renderer, uploaded: Uploaded) {
+fn free(renderer: &mut ActiveRenderer, uploaded: Uploaded) {
     if let Some(own) = uploaded.own {
         renderer.free_texture(own);
     }
@@ -309,7 +309,7 @@ fn free(renderer: &mut Renderer, uploaded: Uploaded) {
     }
 }
 
-fn upload(renderer: &mut Renderer, sheets: &Sheets, held: HeldItem) -> anyhow::Result<Uploaded> {
+fn upload(renderer: &mut ActiveRenderer, sheets: &Sheets, held: HeldItem) -> anyhow::Result<Uploaded> {
     let own = match &held.texture {
         Some(texture) => Some(renderer.load_texture(texture)?),
         None => None,

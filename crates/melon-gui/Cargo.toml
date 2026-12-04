@@ -21,8 +21,6 @@ melon-core = { path = "../melon-core" }
 melon-net = { path = "../melon-net" }
 melon-protocol = { path = "../melon-protocol" }
 melon-render = { path = "../melon-render", default-features = false }
-# `Renderer` on Vulkan, until the GUI reaches the renderer through `Resources`.
-melon-render-vulkan = { path = "../melon-render-vulkan", default-features = false }
 melon-settings = { path = "../melon-settings" }
 melon-shaderpack = { path = "../melon-shaderpack" }
 melon-world = { path = "../melon-world" }

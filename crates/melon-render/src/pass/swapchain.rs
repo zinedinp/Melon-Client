@@ -9,7 +9,7 @@ use majestix_core::backend::{
 };
 use majestix_core::desc::{Extent, TextureUsage};
 use super::PassStart;
-use numerobis::vulkan::swapchain::PresentMode;
+use crate::output::PresentMode;
 
 impl<B: majestix_core::backend::Backend> crate::Swapchain<B> {
     /// How the presenter is to show images.

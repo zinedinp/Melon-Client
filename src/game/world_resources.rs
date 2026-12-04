@@ -16,7 +16,7 @@ use melon_gui::overlay::game_mode_switcher::SwitcherTextures;
 use melon_gui::overlay::inventory::InventoryTextures;
 use melon_gui::overlay::spectator_menu::SpectatorTextures;
 use melon_render::MeshId;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_entity;
 use melon_world::block_models::{BakedAtlas, BlockModels, ExtraTexture, SpriteSheet};
 use melon_world::clouds::CloudTexture;
@@ -192,7 +192,7 @@ pub struct SkyResources {
 }
 
 impl SkyResources {
-    fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    fn load(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<Self> {
         use melon_world::sky;
         let mut moon = [TextureId(0); 8];
         for (texture, phase) in moon.iter_mut().zip(MOON_PHASES) {
@@ -230,7 +230,7 @@ pub struct WeatherResources {
 }
 
 impl WeatherResources {
-    fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    fn load(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<Self> {
         let rain = assets.image("minecraft:environment/rain.png")?;
         let snow = assets.image("minecraft:environment/snow.png")?;
         Ok(Self {
@@ -254,7 +254,7 @@ pub struct GlintTextures {
 }
 
 impl GlintTextures {
-    fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    fn load(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<Self> {
         let item = assets.image("minecraft:misc/enchanted_glint_item.png")?;
         let armor_image = assets.image("minecraft:misc/enchanted_glint_armor.png")?;
         Ok(Self {
@@ -273,7 +273,7 @@ impl WorldResources {
     ///
     /// When a texture or mesh can't be uploaded.
     pub fn load(
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &Assets,
         baked: Option<Baked>,
     ) -> anyhow::Result<Self> {
@@ -306,7 +306,7 @@ impl WorldResources {
     /// When a texture or mesh can't be uploaded.
     pub fn reload(
         mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &Assets,
     ) -> Result<Self, Box<(Self, anyhow::Error)>> {
         renderer.begin_texture_reuse(self.textures.clone());
@@ -338,7 +338,7 @@ impl WorldResources {
     /// texture descriptor pools that overflowed meanwhile (many custom
     /// held items) back into one. A reload ends here too, with the new
     /// textures already in place.
-    pub fn release(mut self, renderer: &mut Renderer) {
+    pub fn release(mut self, renderer: &mut ActiveRenderer) {
         self.icons.release(renderer);
         self.held.release(renderer);
         self.blocks.release(renderer);
@@ -353,7 +353,7 @@ impl WorldResources {
     }
 
     fn build(
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &Assets,
         baked: Option<Baked>,
     ) -> anyhow::Result<Self> {
@@ -438,7 +438,7 @@ impl WorldResources {
     }
 
     /// Runs `ticks` client ticks of the atlas animations and uploads the changed frames.
-    pub fn animate(&mut self, renderer: &mut Renderer, ticks: u32) {
+    pub fn animate(&mut self, renderer: &mut ActiveRenderer, ticks: u32) {
         for (x, y, levels) in self.animator.advance(ticks) {
             for (level, image) in (0..).zip(levels) {
                 renderer.update_texture(self.atlas, level, x >> level, y >> level, image);
@@ -454,7 +454,7 @@ impl WorldResources {
     /// Makes sure `stack` can be drawn in hand.
     pub fn prepare_held(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         stack: &impl StackKey,
         using: impl Into<HeldUse>,
     ) {
@@ -481,7 +481,7 @@ impl WorldResources {
     /// Bakes the icons of the stacks about to be drawn.
     pub fn prepare_icons(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         stacks: impl FnOnce(&mut dyn FnMut(&dyn StackKey) -> bool),
     ) {
         let mut heads = Vec::new();
@@ -508,7 +508,7 @@ impl WorldResources {
 }
 
 /// A weather texture's drop streaks as the template `weather.vert` places.
-fn upload_template(renderer: &mut Renderer, image: &image::RgbaImage) -> anyhow::Result<MeshId> {
+fn upload_template(renderer: &mut ActiveRenderer, image: &image::RgbaImage) -> anyhow::Result<MeshId> {
     use melon_world::weather;
     let (width, height) = image.dimensions();
     renderer.upload_mesh(&weather::template(&weather::streaks(image), width, height))

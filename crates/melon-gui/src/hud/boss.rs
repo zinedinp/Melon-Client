@@ -10,7 +10,7 @@ use crate::text::{self, StyledText, TextPaint, colors};
 use melon_assets::assets::Assets;
 use melon_base::gfx::quad::DrawList;
 use melon_net::play::game::boss::{BossEvent, COLORS, OVERLAYS};
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 
 const BAR_WIDTH: f32 = 182.0;
 const BAR_HEIGHT: f32 = 5.0;
@@ -34,7 +34,7 @@ impl BossSprites {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str, kind: &str| {
             GuiSprite::load(
                 renderer,

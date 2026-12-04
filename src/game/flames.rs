@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 
 use super::world_resources::WorldResources;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, PackId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::flame;
 
 #[derive(Default)]
@@ -30,7 +30,7 @@ impl FlameMeshes {
     /// The fire of `burning`, cut out on the block atlas.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         burning: &Burning,
         out: &mut Vec<EntityDraw>,
@@ -74,7 +74,7 @@ impl FlameMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for (_, mesh) in self.by_layers.drain() {
             renderer.free_mesh(mesh);
         }

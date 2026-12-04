@@ -10,7 +10,7 @@ use super::entity_models::DrawStyle;
 use super::world_resources::WorldResources;
 use melon_core::math::ChunkHash;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::culling::Culler;
 use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::kind::EntityKind;
@@ -37,7 +37,7 @@ pub(super) struct LeadMeshes {
 impl LeadMeshes {
     fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         entity: i32,
         lead: Lead,
         white: melon_base::gfx::TextureId,
@@ -80,7 +80,7 @@ impl LeadMeshes {
     }
 
     /// Frees the leads not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.by_entity.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep && let Some(mesh) = kept.mesh.take() {
@@ -90,7 +90,7 @@ impl LeadMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for kept in self.by_entity.drain().map(|(_, k)| k) {
             if let Some(mesh) = kept.mesh {
                 renderer.free_mesh(mesh);
@@ -103,7 +103,7 @@ impl InWorld {
     /// The knots in `visible` and the leads from [`visible_leads`].
     pub(super) fn lead_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         visible: &[i32],
         leads: Vec<(i32, Lead)>,

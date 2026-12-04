@@ -6,7 +6,7 @@
 use image::RgbaImage;
 
 use melon_base::gfx::TextureId;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use miraculix::cast::Cast;
 
 /// Edge length of a page, at most the device's limit.
@@ -47,7 +47,7 @@ impl IconAtlas {
     /// page could not be made.
     pub(crate) fn place(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut dyn Resources,
         image: &RgbaImage,
     ) -> Option<(TextureId, Slot, [f32; 4])> {
         let (w, h) = image.dimensions();
@@ -119,7 +119,7 @@ impl IconAtlas {
     }
 
     /// Frees every page.
-    pub(crate) fn release(&mut self, renderer: &mut Renderer) {
+    pub(crate) fn release(&mut self, renderer: &mut dyn Resources) {
         for page in self.pages.drain(..) {
             renderer.free_texture(page.texture);
         }

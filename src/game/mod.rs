@@ -74,7 +74,7 @@ use melon_gui::overlay::chat::Chat;
 use melon_gui::text::font::Font;
 use melon_net::join::Joined;
 use melon_render::EntityDraw;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_tint::TintSettings;
 use melon_world::clock::ClientClocks;
@@ -704,7 +704,7 @@ impl InWorld {
 
     /// Builds the sections the Chunk Builder wants for this frame and takes the finished
     /// meshes.
-    pub fn mesh(&mut self, renderer: &mut Renderer, assets: &WorldResources) {
+    pub fn mesh(&mut self, renderer: &mut ActiveRenderer, assets: &WorldResources) {
         let eye = self.player.tick_eye();
         let finished = self.level.mesh_pending(&assets.models, assets.fluids, eye);
         self.meshes.upload(renderer, finished);
@@ -718,7 +718,7 @@ impl InWorld {
     /// a new `ClientLevel`, with the packet's `BiomeManager` seed.
     pub(super) fn respawn_in(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         dimension_id: i32,
         dimension_name: String,
         hashed_seed: i64,
@@ -754,7 +754,7 @@ impl InWorld {
     /// Frees what the world uploaded. Call when leaving it.
     pub fn reload_resources(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         colormaps: &std::sync::Arc<melon_world::colormap::ColorMaps>,
         biome_blend: u8,
     ) {
@@ -771,7 +771,7 @@ impl InWorld {
     /// The same connection in a new world (`WorldEvent::Rejoined`).
     pub fn rejoin(
         mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         info: melon_net::JoinInfo,
         events: Vec<melon_net::WorldEvent>,
     ) -> Joined {
@@ -781,7 +781,7 @@ impl InWorld {
         joined
     }
 
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut ActiveRenderer) {
         self.level.clear();
         self.meshes.clear(renderer);
         self.block_entity_meshes.clear(renderer);

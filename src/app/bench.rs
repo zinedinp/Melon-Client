@@ -13,7 +13,7 @@ use melon_net::join::Target;
 use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldSettings, rules, rules::Value,
 };
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config};
 
@@ -51,7 +51,7 @@ impl BenchRun {
     }
 
     /// The world was entered: recording starts.
-    pub(super) fn start(&mut self, renderer: &mut Renderer, config: &Config) {
+    pub(super) fn start(&mut self, renderer: &mut ActiveRenderer, config: &Config) {
         renderer.count_shading(SHADING_EVERY);
         let device = renderer.device_info();
         // NVML only knows NVIDIA's GPUs.
@@ -98,7 +98,7 @@ impl BenchRun {
     pub(super) fn frame(
         &mut self,
         world: &InWorld,
-        renderer: &Renderer,
+        renderer: &ActiveRenderer,
         audio: &AudioStats,
         dt_ms: f32,
         render: RenderStats,

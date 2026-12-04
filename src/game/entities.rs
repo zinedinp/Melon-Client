@@ -15,7 +15,7 @@ use melon_base::gfx::TextureId;
 use melon_core::math::angle::Rotation;
 use melon_net::play::game::EntityPacket;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_tint::TintKind;
 use melon_world::culling::Culler;
 use melon_world::culling::occlusion::SectionPos;
@@ -74,7 +74,7 @@ pub(super) struct EntityMeshes {
 
 impl EntityMeshes {
     /// Frees the meshes not drawn this frame.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.shadows.end_frame(renderer);
         self.leads.end_frame(renderer);
         self.fishing.end_frame(renderer);
@@ -85,7 +85,7 @@ impl EntityMeshes {
     }
 
     /// Frees every mesh: the world is left or changes dimension.
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.shadows.clear(renderer);
         self.leads.clear(renderer);
         self.fishing.clear(renderer);
@@ -233,7 +233,7 @@ impl InWorld {
     /// and held-item lookups whose answer only changes with equipment, kind
     /// or display. Cache per entity behind a generation counter, or run per
     /// tick.
-    pub fn prepare_entities(&self, renderer: &mut Renderer, assets: &mut WorldResources) {
+    pub fn prepare_entities(&self, renderer: &mut ActiveRenderer, assets: &mut WorldResources) {
         assets.held.animate(
             renderer,
             self.clocks.game_time().max(0).wrapping_as::<u64>(),
@@ -260,7 +260,7 @@ impl InWorld {
     /// `entity`'s skins and its layers' textures; `layers` is scratch.
     fn prepare_entity_textures(
         &self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &mut WorldResources,
         entity: &ClientEntity,
         layers: &mut Vec<LayerSpec>,
@@ -295,7 +295,7 @@ impl InWorld {
     /// The items and blocks `entity` holds or shows.
     fn prepare_entity_models(
         &self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &mut WorldResources,
         entity: &ClientEntity,
     ) {
@@ -392,7 +392,7 @@ impl InWorld {
     /// Block state `state`'s mesh, tinted where `entity` is.
     fn prepare_block(
         &self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &mut WorldResources,
         entity: &ClientEntity,
         state: u16,
@@ -477,7 +477,7 @@ impl InWorld {
     /// A mob, sprite, block, item or minecart, with what it carries.
     fn submit_other(
         (meshes, level): (&mut EntityMeshes, &melon_world::level::Level),
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         (entity, beam): (&ClientEntity, Option<Beam>),
         (placed, frame): (Placed, EntityFrame<'_>),
@@ -550,7 +550,7 @@ impl InWorld {
     /// glowing; whether entity `id` is one.
     fn submit_fixture(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         (id, frame): (i32, EntityFrame<'_>),
         out: &mut Vec<EntityDraw>,
@@ -611,7 +611,7 @@ impl InWorld {
     /// The draws and shadows of the entities in `visible`.
     pub(super) fn entity_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         visible: &[i32],
         frame: EntityFrame<'_>,
@@ -969,7 +969,7 @@ impl InWorld {
     /// The own player in third person: its body, armor, items and shadow.
     pub(super) fn own_avatar_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         state: AvatarRenderState,
         main_arm: Arm,

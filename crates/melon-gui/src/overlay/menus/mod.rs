@@ -24,7 +24,7 @@ use crate::text::font::Font;
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{ContainerKind, OpenContainer};
 use miraculix::cast::Cast;
@@ -312,7 +312,7 @@ pub(crate) struct Galactic {
 }
 
 impl Galactic {
-    fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut font = Font::load(assets, "minecraft:alt")?;
         font.white = renderer.white_texture();
         let pages = font
@@ -347,7 +347,7 @@ impl MenuSprites {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = Loader { renderer, assets };
         Ok(Self {
             furnace: furnace::Sprites::load(&mut load)?,
@@ -369,7 +369,7 @@ impl MenuSprites {
 
 /// Loads `gui/sprites/container/<name>.png`.
 struct Loader<'a> {
-    renderer: &'a mut Renderer,
+    renderer: &'a mut dyn Resources,
     assets: &'a Assets,
 }
 

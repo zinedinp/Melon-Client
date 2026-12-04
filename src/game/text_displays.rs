@@ -13,7 +13,7 @@ use melon_core::math::argb;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::text::{self, StyledText};
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::display::{
     self, FLAG_ALIGN_LEFT, FLAG_ALIGN_RIGHT, FLAG_DEFAULT_BACKGROUND, FLAG_SEE_THROUGH, FLAG_SHADOW,
 };
@@ -60,13 +60,13 @@ pub(super) struct TextDisplayMeshes {
 }
 
 impl TextDisplayMeshes {
-    fn free(renderer: &mut Renderer, kept: Kept) {
+    fn free(renderer: &mut ActiveRenderer, kept: Kept) {
         for part in kept.parts {
             renderer.free_mesh(part.mesh);
         }
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for (_, kept) in self.kept.drain() {
             Self::free(renderer, kept);
         }
@@ -231,7 +231,7 @@ impl InWorld {
     /// Builds again the meshes of the text displays whose text changed.
     pub fn prepare_text_displays(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         painter: ItemPainter,
         lang: &Lang,
     ) {

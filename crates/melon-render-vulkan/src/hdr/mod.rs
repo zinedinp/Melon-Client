@@ -17,9 +17,10 @@ use melon_render::platform::Started;
 use melon_render::hdr::output::{
     ActiveOutput, HdrPattern, Output, OutputSettings, SurfaceInfo, ToneCurve,
 };
-use melon_render::output::{Layers, Pacing};
+use melon_render::output::{Layers, Pacing, PresentMode};
 use numerobis::vulkan::color_space::ColorSpace;
 use numerobis::vulkan::swapchain::Pacing as Shown;
+use numerobis::vulkan::swapchain::PresentMode as VkPresentMode;
 
 #[cfg(feature = "hdr")]
 pub use pass::HdrShot;
@@ -130,7 +131,7 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
             } else {
                 Shown::Uncapped
             },
-            requested: pacing.requested,
+            requested: pacing.requested.map(to_vulkan),
             outputs: settings.wishes.clone(),
             usage: vk::ImageUsageFlags::TRANSFER_SRC,
             local_dimming: true,
@@ -159,8 +160,8 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
         })
     }
 
-    fn present_mode(&self, presenter: &Presenter) -> Option<numerobis::vulkan::swapchain::PresentMode> {
-        presenter.current().map(|(_, _, _, mode)| mode)
+    fn present_mode(&self, presenter: &Presenter) -> Option<PresentMode> {
+        presenter.current().map(|(_, _, _, mode)| from_vulkan(mode))
     }
 
     fn dynamic_hdr_error<'p>(&self, presenter: &'p Presenter) -> Option<&'p str> {
@@ -310,6 +311,28 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
         if let Some(mut stats) = self.stats.take() {
             stats.destroy();
         }
+    }
+}
+
+/// Melon's present mode as Vulkan's.
+const fn to_vulkan(mode: PresentMode) -> VkPresentMode {
+    match mode {
+        PresentMode::Immediate => VkPresentMode::Immediate,
+        PresentMode::Mailbox => VkPresentMode::Mailbox,
+        PresentMode::Fifo => VkPresentMode::Fifo,
+        PresentMode::FifoRelaxed => VkPresentMode::FifoRelaxed,
+        PresentMode::FifoLatestReady => VkPresentMode::FifoLatestReady,
+    }
+}
+
+/// Vulkan's present mode as Melon's.
+const fn from_vulkan(mode: VkPresentMode) -> PresentMode {
+    match mode {
+        VkPresentMode::Immediate => PresentMode::Immediate,
+        VkPresentMode::Mailbox => PresentMode::Mailbox,
+        VkPresentMode::Fifo => PresentMode::Fifo,
+        VkPresentMode::FifoRelaxed => PresentMode::FifoRelaxed,
+        VkPresentMode::FifoLatestReady => PresentMode::FifoLatestReady,
     }
 }
 

@@ -20,7 +20,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{self, Inventory};
 use miraculix::cast::Cast;
@@ -44,7 +44,7 @@ impl InventoryTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let background = renderer.asset_texture(assets, "minecraft:gui/container/inventory.png")?;
         let mut load = |id: &str| GuiSprite::load(renderer, assets, id);
         Ok(Self {

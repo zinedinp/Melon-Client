@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_models::BlockModels;
 use melon_world::level::Level;
 use melon_world::mesh::WorldVertex;
@@ -61,7 +61,7 @@ impl BlockCracks {
     }
 
     /// Forgets everything, for a new level.
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.cracks.clear();
         for overlay in self.overlays.drain(..) {
             renderer.free_mesh(overlay.mesh);
@@ -71,7 +71,7 @@ impl BlockCracks {
     /// The overlays to draw.
     pub(super) fn draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         level: &Level,
         models: &BlockModels,
         stages: &[TextureId; 10],

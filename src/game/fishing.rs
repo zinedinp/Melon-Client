@@ -9,7 +9,7 @@ use super::entities::EntityFrame;
 use super::world_resources::WorldResources;
 use melon_core::math::ChunkHash;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::display;
 use melon_world::entity::fishing::{self, NearPlane};
 use melon_world::entity::kind::EntityKind;
@@ -52,7 +52,7 @@ fn sprite_quads() -> Vec<WorldVertex> {
 }
 
 impl FishingMeshes {
-    fn sprite(&mut self, renderer: &mut Renderer) -> Option<MeshId> {
+    fn sprite(&mut self, renderer: &mut ActiveRenderer) -> Option<MeshId> {
         if self.sprite.is_none() {
             match renderer.upload_mesh(&sprite_quads()) {
                 Ok(mesh) => self.sprite = Some(mesh),
@@ -64,7 +64,7 @@ impl FishingMeshes {
 
     fn line(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         id: i32,
         from: (Vec3, Vec3, Vec3, [u8; 2]),
         white: melon_base::gfx::TextureId,
@@ -108,7 +108,7 @@ impl FishingMeshes {
     }
 
     /// Frees the lines not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.lines.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep && let Some(mesh) = kept.mesh.take() {
@@ -118,7 +118,7 @@ impl FishingMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for kept in self.lines.drain().map(|(_, k)| k) {
             if let Some(mesh) = kept.mesh {
                 renderer.free_mesh(mesh);
@@ -138,7 +138,7 @@ pub(super) struct View<'a> {
 
 impl InWorld {
     /// Makes sure the sprite's texture is there when a bobber is.
-    pub(super) fn prepare_fishing(&self, renderer: &mut Renderer, assets: &mut WorldResources) {
+    pub(super) fn prepare_fishing(&self, renderer: &mut ActiveRenderer, assets: &mut WorldResources) {
         if self
             .entities
             .iter()
@@ -166,7 +166,7 @@ impl InWorld {
     /// The bobbers in `visible` with their lines.
     pub(super) fn fishing_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         visible: &[i32],
         view: &View,

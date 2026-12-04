@@ -9,7 +9,7 @@ use melon_render::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, SectionCull, SectionDraw, SectionRecord,
     ShadowDraw, TerrainMesh, TranslucentId,
 };
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block::direction::Direction;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_models::BlockModels;
@@ -37,18 +37,18 @@ trait MeshSink {
     fn quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId>;
     fn vertices(&mut self, vertices: &[WorldVertex]) -> anyhow::Result<MeshId>;
     fn indices(&mut self, list: &[u32]) -> anyhow::Result<IndexMeshId>;
-    /// Compact translucent quads ([`Renderer::upload_translucent`]).
+    /// Compact translucent quads ([`ActiveRenderer::upload_translucent`]).
     fn translucent(&mut self, quads: &[TranslucentQuad]) -> anyhow::Result<TranslucentId>;
     /// Frees a mesh, both lists of a sorted one.
     fn free(&mut self, mesh: TerrainMesh);
     fn free_indices(&mut self, list: IndexMeshId);
-    /// The quad block `quads` lies in ([`Renderer::quad_block`]).
+    /// The quad block `quads` lies in ([`ActiveRenderer::quad_block`]).
     fn quad_block(&self, quads: QuadMeshId) -> u16;
-    /// Keeps a section's record for the GPU's expansion ([`Renderer::set_section_record`]).
+    /// Keeps a section's record for the GPU's expansion ([`ActiveRenderer::set_section_record`]).
     fn record(&mut self, slot: u32, record: &SectionRecord);
 }
 
-impl MeshSink for Renderer {
+impl MeshSink for ActiveRenderer {
     fn quads(&mut self, quads: &[TerrainQuad]) -> anyhow::Result<QuadMeshId> {
         self.upload_quads(quads)
     }
@@ -81,11 +81,11 @@ impl MeshSink for Renderer {
     }
 
     fn free_indices(&mut self, list: IndexMeshId) {
-        Renderer::free_indices(self, list);
+        ActiveRenderer::free_indices(self, list);
     }
 
     fn quad_block(&self, quads: QuadMeshId) -> u16 {
-        Renderer::quad_block(self, quads).unwrap_or(0)
+        ActiveRenderer::quad_block(self, quads).unwrap_or(0)
     }
 
     fn record(&mut self, slot: u32, record: &SectionRecord) {
@@ -144,7 +144,7 @@ impl QuadLayer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TranslucentGpu {
     Vertices(MeshId),
-    /// Compact quads ([`Renderer::compact_translucent`]), their list an order.
+    /// Compact quads ([`ActiveRenderer::compact_translucent`]), their list an order.
     Compact(TranslucentId),
 }
 
@@ -580,7 +580,7 @@ impl LevelMeshes {
     }
 
     /// Uploads finished meshes in place of the sections' old ones.
-    pub fn upload(&mut self, renderer: &mut Renderer, finished: Vec<FinishedMesh>) {
+    pub fn upload(&mut self, renderer: &mut ActiveRenderer, finished: Vec<FinishedMesh>) {
         self.upload_to(renderer, finished);
     }
 
@@ -705,7 +705,7 @@ impl LevelMeshes {
     }
 
     /// A chunk was unloaded or replaced: its meshes go.
-    pub fn remove(&mut self, renderer: &mut Renderer, key: (i32, i32)) {
+    pub fn remove(&mut self, renderer: &mut ActiveRenderer, key: (i32, i32)) {
         self.waiting
             .retain(|waiting| (waiting.pos.0, waiting.pos.2) != key);
         if let Some(column) = self.columns.remove(key) {
@@ -719,7 +719,7 @@ impl LevelMeshes {
     }
 
     /// Frees every mesh. Call when leaving the world.
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.waiting.clear();
         self.seen_translucent.clear();
         self.slots = Slots::default();
@@ -731,7 +731,7 @@ impl LevelMeshes {
     }
 
     /// Sorts the translucent faces of sections the camera now sees from elsewhere.
-    pub fn resort(&mut self, renderer: &mut Renderer, eye: DVec3) {
+    pub fn resort(&mut self, renderer: &mut ActiveRenderer, eye: DVec3) {
         self.resort_with(renderer, eye);
     }
 
@@ -864,7 +864,7 @@ impl LevelMeshes {
     /// [`CullPool`]'s threads and merged in the order one thread finds them.
     /// With `expand`, the solid and cutout quads go to
     /// [`VisibleChunks::sections`] for the GPU to expand
-    /// ([`Renderer::expands_terrain`]).
+    /// ([`ActiveRenderer::expands_terrain`]).
     pub fn visible_sections(&mut self, culler: &Culler, expand: bool) -> VisibleChunks {
         let eye = culler.eye();
         let mut visible = VisibleChunks {
@@ -1460,7 +1460,7 @@ impl ChangingMesh {
     /// Builds the vertices with `build` and uploads them if they differ from the last.
     fn update(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         build: impl FnOnce(&mut Vec<WorldVertex>),
     ) -> Option<MeshId> {
         self.building.clear();
@@ -1483,7 +1483,7 @@ impl ChangingMesh {
         self.mesh
     }
 
-    fn clear(&mut self, renderer: &mut Renderer) {
+    fn clear(&mut self, renderer: &mut ActiveRenderer) {
         if let Some(mesh) = self.mesh.take() {
             renderer.free_mesh(mesh);
         }
@@ -1522,7 +1522,7 @@ impl BlockEntityMeshes {
     /// to.
     pub fn update(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         block_entities: &BlockEntities,
         level: &Level,
         models: &BlockModels,
@@ -1570,7 +1570,7 @@ impl BlockEntityMeshes {
     }
 
     /// Frees the meshes. Call when leaving the world.
-    pub fn clear(&mut self, renderer: &mut Renderer) {
+    pub fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.still.clear(renderer);
         self.still_for = None;
         self.moving.clear(renderer);

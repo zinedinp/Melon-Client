@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use numerobis::vulkan::swapchain::PresentMode as Mode;
+use melon_render::output::PresentMode as Mode;
 use winit::window::Fullscreen;
 
 use super::RunningState;

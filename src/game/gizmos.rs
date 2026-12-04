@@ -6,7 +6,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{DrawList, Vertex};
 use melon_gui::text::font::Font;
 use melon_render::{Blending, EntityDraw, LineDraw, LineMeshId, LineStyle, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block::direction::Direction;
 use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::physics::Aabb;
@@ -231,18 +231,18 @@ pub(super) struct TextView<'a> {
 /// What a [`Slot`] uploads: vertices or line segments.
 trait Upload: Copy + PartialEq {
     type Id: Copy;
-    fn upload(renderer: &mut Renderer, elements: &[Self]) -> anyhow::Result<Self::Id>;
-    fn free(renderer: &mut Renderer, id: Self::Id);
+    fn upload(renderer: &mut ActiveRenderer, elements: &[Self]) -> anyhow::Result<Self::Id>;
+    fn free(renderer: &mut ActiveRenderer, id: Self::Id);
 }
 
 impl Upload for WorldVertex {
     type Id = MeshId;
 
-    fn upload(renderer: &mut Renderer, elements: &[Self]) -> anyhow::Result<MeshId> {
+    fn upload(renderer: &mut ActiveRenderer, elements: &[Self]) -> anyhow::Result<MeshId> {
         renderer.upload_mesh(elements)
     }
 
-    fn free(renderer: &mut Renderer, id: MeshId) {
+    fn free(renderer: &mut ActiveRenderer, id: MeshId) {
         renderer.free_mesh(id);
     }
 }
@@ -250,11 +250,11 @@ impl Upload for WorldVertex {
 impl Upload for LineSegment {
     type Id = LineMeshId;
 
-    fn upload(renderer: &mut Renderer, elements: &[Self]) -> anyhow::Result<LineMeshId> {
+    fn upload(renderer: &mut ActiveRenderer, elements: &[Self]) -> anyhow::Result<LineMeshId> {
         renderer.upload_lines(elements)
     }
 
-    fn free(renderer: &mut Renderer, id: LineMeshId) {
+    fn free(renderer: &mut ActiveRenderer, id: LineMeshId) {
         renderer.free_lines(id);
     }
 }
@@ -280,7 +280,7 @@ impl<T: Upload> Default for Slot<T> {
 }
 
 impl<T: Upload> Slot<T> {
-    fn update(&mut self, renderer: &mut Renderer, vertices: Vec<T>, origin: IVec3) {
+    fn update(&mut self, renderer: &mut ActiveRenderer, vertices: Vec<T>, origin: IVec3) {
         if vertices.is_empty() {
             self.release(renderer);
             return;
@@ -300,7 +300,7 @@ impl<T: Upload> Slot<T> {
     }
 
     /// [`Self::update`] with the vertices in `scratch`.
-    fn update_from_scratch(&mut self, renderer: &mut Renderer, origin: IVec3) {
+    fn update_from_scratch(&mut self, renderer: &mut ActiveRenderer, origin: IVec3) {
         if self.scratch.is_empty() {
             self.release(renderer);
             return;
@@ -319,7 +319,7 @@ impl<T: Upload> Slot<T> {
         }
     }
 
-    fn release(&mut self, renderer: &mut Renderer) {
+    fn release(&mut self, renderer: &mut ActiveRenderer) {
         if let Some(mesh) = self.mesh.take() {
             T::free(renderer, mesh);
         }
@@ -363,7 +363,7 @@ impl GizmoMesh {
     /// it, none is drawn.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         gizmos: &Gizmos,
         (camera, forward): (DVec3, Vec3),
         text: Option<TextView<'_>>,
@@ -421,7 +421,7 @@ impl GizmoMesh {
     /// the hand ([`LineStyle::Hud`]).
     pub(super) fn draw_hud(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         gizmos: &Gizmos,
         (camera, forward): (DVec3, Vec3),
         lines: &mut Vec<LineDraw>,
@@ -439,7 +439,7 @@ impl GizmoMesh {
         lines.extend(opaque.lines(LineStyle::Hud));
     }
 
-    pub(super) fn release(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release(&mut self, renderer: &mut ActiveRenderer) {
         for slot in &mut self.lines {
             slot.release(renderer);
         }

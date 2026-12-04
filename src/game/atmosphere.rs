@@ -5,7 +5,7 @@ use super::scene::FrameView;
 use super::world_resources::WorldResources;
 use glam::Mat4;
 use melon_render::{CloudDraw, EntityDraw, MeshId, WeatherDraw};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_shaderpack::ir::Clouds;
 use melon_world::clouds::{self, CloudFrame, CloudStatus};
@@ -28,7 +28,7 @@ pub(super) struct SkyMeshes {
 
 impl SkyMeshes {
     /// Frees the meshes; the next frame builds them again.
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for mesh in [
             &mut self.cloud_mesh,
             &mut self.rain_mesh,
@@ -46,7 +46,7 @@ impl InWorld {
     /// Cloud boxes, then rain, then snow, matching vanilla's atmosphere pass.
     pub(super) fn atmosphere_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         view: &FrameView,
         config: &Config,
@@ -60,7 +60,7 @@ impl InWorld {
     /// The clouds' boxes, built again when what they show changed.
     fn cloud_draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         view: &FrameView,
         config: &Config,
@@ -123,7 +123,7 @@ impl InWorld {
     /// The rain's and the snow's pieces around the camera.
     fn weather_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         view: &FrameView,
         (config, aspect): (&Config, f32),
@@ -224,7 +224,7 @@ impl InWorld {
 }
 
 fn replace_mesh(
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     slot: &mut Option<MeshId>,
     verts: &[WorldVertex],
 ) -> Option<MeshId> {

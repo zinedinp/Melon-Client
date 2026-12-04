@@ -7,7 +7,7 @@ use glam::{DVec3, Mat4};
 
 use super::world_resources::WorldResources;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::crystal_beam;
 
 /// A crystal beam: where it starts, toward where (in blocks) and the time it
@@ -30,7 +30,7 @@ impl BeamMeshes {
     /// The beam `entity` casts, lit with the caster's light.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         entity: i32,
         beam: Beam,
@@ -75,7 +75,7 @@ impl BeamMeshes {
     }
 
     /// Frees the beams not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.by_entity.retain(|_, (mesh, seen)| {
             let keep = std::mem::take(seen);
             if !keep && let Some(mesh) = mesh.take() {
@@ -85,7 +85,7 @@ impl BeamMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for (mesh, _) in self.by_entity.drain().map(|(_, v)| v) {
             if let Some(mesh) = mesh {
                 renderer.free_mesh(mesh);

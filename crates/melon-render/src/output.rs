@@ -8,7 +8,43 @@ use crate::hdr::output::{ActiveOutput, HdrPattern, OutputSettings, SurfaceInfo};
 use crate::Renderer;
 use majestix_core::backend::{Backend, Presenter as _};
 use majestix_core::desc::{Extent, Format};
-use numerobis::vulkan::swapchain::PresentMode;
+
+/// How the presenter hands frames to the window, by Vulkan's present modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PresentMode {
+    /// No wait for vertical blank: tears.
+    Immediate,
+    /// The newest frame at vertical blank, older ones dropped; no wait.
+    Mailbox,
+    /// A queue shown one per vertical blank.
+    Fifo,
+    /// FIFO, but a late frame is shown at once (and may tear).
+    FifoRelaxed,
+    /// FIFO, but at vertical blank the newest ready frame is shown and the
+    /// older ones in the queue dropped.
+    FifoLatestReady,
+}
+
+impl PresentMode {
+    /// The mode's name, for F3: `fifo`, `mailbox`, `immediate`, ...
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Immediate => "immediate",
+            Self::Mailbox => "mailbox",
+            Self::Fifo => "fifo",
+            Self::FifoRelaxed => "fifo_relaxed",
+            Self::FifoLatestReady => "fifo_latest_ready",
+        }
+    }
+}
+
+/// Its [`PresentMode::name`], for log lines.
+impl std::fmt::Display for PresentMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
 
 /// How the presenter shows images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

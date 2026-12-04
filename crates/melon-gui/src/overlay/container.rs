@@ -18,7 +18,7 @@ use crate::text::{self, StyledText};
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_settings::input::InputBind;
 use melon_world::inventory::{self, ContainerKind, OpenContainer};
 
@@ -56,7 +56,7 @@ impl ContainerTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         Ok(Self {
             generic_54: renderer.asset_texture(assets, "minecraft:gui/container/generic_54.png")?,
             hopper: renderer.asset_texture(assets, "minecraft:gui/container/hopper.png")?,

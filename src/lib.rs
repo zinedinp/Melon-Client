@@ -4,9 +4,9 @@
 //! Each crate uses only ones below it in this list:
 //!
 //! ```text
-//! melon (game, app)
+//! melon (game, app, render: the renderer on the API picked)
 //! melon-gui         widgets, screens, HUD, fonts
-//! melon-render      the Vulkan renderer
+//! melon-render      the renderer, over majestix (-vulkan, -opengl: the APIs)
 //! melon-net         login, play session, dialogs, the integrated server
 //! melon-settings    options.txt, key binds, server list
 //! melon-world       chunks, models, entities, particles, their meshes
@@ -19,3 +19,4 @@
 
 pub mod app;
 pub mod game;
+pub mod render;

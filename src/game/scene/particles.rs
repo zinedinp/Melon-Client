@@ -4,7 +4,7 @@ use crate::game::InWorld;
 use crate::game::camera::Camera;
 use crate::game::world_resources::WorldResources;
 use melon_render::ParticleDraw;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 
 /// What the particle layer draws from.
 pub(super) struct ParticleInput<'a> {
@@ -19,7 +19,7 @@ impl InWorld {
     /// (drawn, hidden) counts.
     pub(super) fn particle_layer(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         input: &ParticleInput<'_>,
         out: &mut Vec<ParticleDraw>,

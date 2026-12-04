@@ -11,7 +11,7 @@ use crate::game::keys::KeyFlag;
 use melon_net::play::game::EquipmentSlot;
 use melon_net::play::game::sound::{Explosion, LevelEvent};
 use melon_render::ParticleDraw;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::tracker::Entities;
 use melon_world::inventory::Inventory;
 use melon_world::particle::client::{self, entity as own};
@@ -328,7 +328,7 @@ impl InWorld {
     /// This frame's particle draws.
     pub(super) fn particle_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         camera: &Camera,
         frustum: &melon_world::culling::frustum::Frustum,
@@ -365,7 +365,7 @@ impl InWorld {
     }
 
     /// Everything gone: a new level, a respawn, a dimension.
-    pub(super) fn clear_particles(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear_particles(&mut self, renderer: &mut ActiveRenderer) {
         self.particles.engine.clear();
         self.particles.meshes.clear(renderer);
         self.particles.own_breaks.clear();

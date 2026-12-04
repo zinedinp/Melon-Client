@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use melon_render::MeshId;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_models::BlockModels;
 use melon_world::block_tint::TintKind;
 use melon_world::mesh::WorldVertex;
@@ -61,7 +61,7 @@ impl BlockMeshes {
     /// Makes sure `state` can be drawn by [`Self::mesh`].
     pub fn prepare(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         models: &BlockModels,
         state: u16,
         tint: impl FnOnce(TintKind) -> [u8; 3],
@@ -105,7 +105,7 @@ impl BlockMeshes {
             .and_then(|(_, mesh)| *mesh)
     }
 
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut ActiveRenderer) {
         for (_, entry) in self.by_state.drain() {
             for (_, mesh) in entry.meshes {
                 if let Some(mesh) = mesh {

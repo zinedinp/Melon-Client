@@ -9,7 +9,7 @@ use crate::game::world_resources::WorldResources;
 use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -348,7 +348,7 @@ impl RunningState {
 /// UI left out), else the tester's screenshot, else a player's screenshot.
 /// The tester's path, when it is its turn.
 fn request_captures(
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     (draw_list, screenshots): (
         &mut melon_base::gfx::quad::DrawList,
         &mut super::screenshot::Screenshots,
@@ -431,7 +431,7 @@ fn play_world_sounds(world: &mut InWorld, env: &super::Env) {
 fn prepare_world(
     world: &mut InWorld,
     world_resources: &mut WorldResources,
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     (env, screens): (&super::Env, &super::screen_stack::ScreenStack),
     scale: melon_gui::screen::GuiScale,
 ) {
@@ -477,7 +477,7 @@ fn window_size(window: &winit::window::Window) -> (u32, u32, f64) {
 }
 
 /// F3's GUI scale: `option` (-1: the GUI's, 0: half the automatic one).
-fn debug_scale(option: i32, scale: melon_gui::screen::GuiScale, renderer: &Renderer) -> u32 {
+fn debug_scale(option: i32, scale: melon_gui::screen::GuiScale, renderer: &ActiveRenderer) -> u32 {
     let (w, h) = renderer.framebuffer_size();
     match option {
         -1 => scale.scale(),
@@ -506,7 +506,7 @@ fn refresh_rate(
 
 /// Reports a frame that failed; whether the device is lost for good.
 fn render_failed(e: &anyhow::Error) -> bool {
-    if Renderer::is_device_lost(e) {
+    if ActiveRenderer::is_device_lost(e) {
         melon_base::warn!(
             "Render error: the GPU lost the Vulkan device ({e:#}). \
              Melon leaves the world and quits; `journalctl -k` (Xid) has the cause."
@@ -565,7 +565,7 @@ impl CaptureFor {
 /// the tester (`capture_for`), else to the screenshot waiting for it.
 fn collect_captures(
     capture_for: &mut Option<CaptureFor>,
-    renderer: &mut melon_render_vulkan::Renderer,
+    renderer: &mut crate::render::ActiveRenderer,
     screenshots: &mut super::screenshot::Screenshots,
     (game_dir, files): (&std::path::Path, melon_settings::options::ScreenshotFiles),
 ) {

@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3, Mat4};
 use super::world_resources::WorldResources;
 use melon_core::math::ChunkHash;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::painting;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::level::Level;
@@ -35,7 +35,7 @@ pub(super) struct PaintingMeshes {
     by_entity: HashMap<i32, Kept, ChunkHash>,
 }
 
-fn upload(renderer: &mut Renderer, vertices: &[melon_world::mesh::WorldVertex]) -> Option<MeshId> {
+fn upload(renderer: &mut ActiveRenderer, vertices: &[melon_world::mesh::WorldVertex]) -> Option<MeshId> {
     if vertices.is_empty() {
         return None;
     }
@@ -45,7 +45,7 @@ fn upload(renderer: &mut Renderer, vertices: &[melon_world::mesh::WorldVertex]) 
         .ok()
 }
 
-fn free(renderer: &mut Renderer, kept: &mut Kept) {
+fn free(renderer: &mut ActiveRenderer, kept: &mut Kept) {
     for mesh in [kept.front.take(), kept.back.take()].into_iter().flatten() {
         renderer.free_mesh(mesh);
     }
@@ -55,7 +55,7 @@ impl PaintingMeshes {
     /// The draws of `entity`, a painting.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         level: &Level,
         entity: &ClientEntity,
@@ -127,7 +127,7 @@ impl PaintingMeshes {
     }
 
     /// Frees the meshes of paintings not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.by_entity.retain(|_, kept| {
             let keep = std::mem::take(&mut kept.seen);
             if !keep {
@@ -137,7 +137,7 @@ impl PaintingMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for (_, mut kept) in self.by_entity.drain() {
             free(renderer, &mut kept);
         }

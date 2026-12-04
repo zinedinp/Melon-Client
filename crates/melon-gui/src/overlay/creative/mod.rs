@@ -15,7 +15,7 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_core::bits::Bits;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_settings::input::InputBind;
 use melon_world::creative_tabs::{CreativeTab, TabType, tabs};
 use melon_world::hotbars::{HOTBARS, Hotbars};
@@ -58,7 +58,7 @@ impl CreativeTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let background = "minecraft:gui/container/creative_inventory";
         let sprites = "minecraft:gui/sprites/container/creative_inventory";
         let mut tabs = |row: &str, selected: &str| -> anyhow::Result<[GuiSprite; 7]> {

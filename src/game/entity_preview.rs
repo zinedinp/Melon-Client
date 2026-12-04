@@ -15,7 +15,7 @@ use super::world_resources::WorldResources;
 use melon_base::gfx::TextureId;
 use melon_gui::entity_preview::{self, EntityPreview, PreviewLayer};
 use melon_render::{EntityDraw, Glint, PictureDraw, RenderLayer, pixel_projection};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_world::block_entity::models::SkullType;
 use melon_world::entity::humanoid::HumanoidFlag;
@@ -62,7 +62,7 @@ impl PreviewTextures {
     }
 
     /// Frees the textures, on leaving the world.
-    pub(super) fn release(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release(&mut self, renderer: &mut ActiveRenderer) {
         for texture in self
             .picture
             .into_iter()
@@ -95,7 +95,7 @@ impl InWorld {
     /// Draws the player for the open overlay's box, if it has one.
     pub fn prepare_entity_preview(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         config: &Config,
         gui_scale: u32,
@@ -116,7 +116,7 @@ impl InWorld {
     /// The preview as a GPU picture. `false` when no picture can be made.
     fn prepare_picture(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         config: &Config,
         preview: &EntityPreview,
@@ -171,7 +171,7 @@ impl InWorld {
     /// The preview drawn on the CPU, uploaded when it changed.
     fn prepare_cpu_preview(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         config: &Config,
         preview: &EntityPreview,

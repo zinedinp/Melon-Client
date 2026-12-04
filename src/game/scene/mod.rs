@@ -16,7 +16,7 @@ use super::InWorld;
 use super::world_resources::WorldResources;
 use melon_gui::hud::debug::RenderStats;
 use melon_render::{SceneFrame, Sky, WorldDraw};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::lightmap;
@@ -93,7 +93,7 @@ impl InWorld {
     /// This frame's 3D scene: the chunks and entities the camera can see.
     pub fn scene(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         aspect: f32,
         now: Instant,

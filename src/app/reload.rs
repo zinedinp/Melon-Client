@@ -11,7 +11,8 @@ use melon_assets::i18n::Lang;
 use melon_gui::assets::GuiAssets;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_gui::screens::packs::PackConfirmScreen;
-use melon_render_vulkan::Renderer;
+use crate::render::{ActiveRenderer, each};
+use melon_render::{Platform, Renderer};
 use melon_settings::options::Config;
 use std::fmt::Write as _;
 
@@ -102,15 +103,20 @@ fn describe_packs() {
 
 /// The active packs' replacements for vanilla's GUI shaders, compiled and handed to the
 /// renderer.
-pub(super) fn apply_gui_shaders(renderer: &mut Renderer, assets: &Assets) {
-    let shaders = Renderer::pack_gui_shaders(assets.root());
+pub(super) fn apply_gui_shaders(renderer: &mut ActiveRenderer, assets: &Assets) {
+    each!(renderer, r => gui_shaders(r, assets));
+}
+
+/// [`apply_gui_shaders`] on `P`.
+fn gui_shaders<P: Platform>(renderer: &mut Renderer<P>, assets: &Assets) {
+    let shaders = Renderer::<P>::pack_gui_shaders(assets.root());
     for shader in &shaders {
         melon_base::info!("GUI shader from a resource pack: {:?}", shader.program);
     }
     for (program, e) in renderer.set_gui_shaders(&shaders) {
         melon_base::warn!("GUI shader {program:?} unusable: {e:#}");
     }
-    match Renderer::pack_outline_shader(assets.root()) {
+    match Renderer::<P>::pack_outline_shader(assets.root()) {
         Ok(Some(shader)) => {
             melon_base::info!("World shader from a resource pack: rendertype_outline");
             if let Some(e) = renderer.set_outline_pack_shader(Some(&shader)) {
@@ -128,8 +134,13 @@ pub(super) fn apply_gui_shaders(renderer: &mut Renderer, assets: &Assets) {
 }
 
 /// The post effect chains the packs have (vanilla's entity outline, and any others).
-pub(super) fn apply_post_chains(renderer: &mut Renderer, assets: &Assets) {
-    let (chains, blit) = Renderer::pack_post_chains(assets.root());
+pub(super) fn apply_post_chains(renderer: &mut ActiveRenderer, assets: &Assets) {
+    each!(renderer, r => post_chains(r, assets));
+}
+
+/// [`apply_post_chains`] on `P`.
+fn post_chains<P: Platform>(renderer: &mut Renderer<P>, assets: &Assets) {
+    let (chains, blit) = Renderer::<P>::pack_post_chains(assets.root());
     for chain in &chains {
         melon_base::info!("Post effect: {}", chain.id);
     }

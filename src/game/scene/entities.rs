@@ -10,7 +10,7 @@ use crate::game::entity_models::DrawStyle;
 use crate::game::hand_render::HandDraw;
 use crate::game::world_resources::WorldResources;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_world::entity::leash::Lead;
 use melon_world::item_model::HandPose;
@@ -83,7 +83,7 @@ fn block_entity_draw(
 impl InWorld {
     pub(super) fn entity_layer(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         input: EntityInput<'_>,
     ) -> EntityLayer {
@@ -254,7 +254,7 @@ impl InWorld {
     /// Third person: the own body.
     fn own_body_draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         view: &FrameView,
         config: &Config,

@@ -14,7 +14,7 @@ use super::entities::{EntityFrame, Placed, from_block, submit_item, submit_item_
 use super::world_resources::WorldResources;
 use melon_core::math::angle::{self, Rotation};
 use melon_render::{Blending, EntityDraw, Glint, MeshId};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::display;
 use melon_world::entity::kind::EntityKind;
@@ -86,7 +86,7 @@ pub(super) fn orb_tint(age_in_ticks: f32) -> [f32; 3] {
 }
 
 impl SpriteMeshes {
-    fn upload(slot: &mut Option<MeshId>, renderer: &mut Renderer, quads: &[WorldVertex]) {
+    fn upload(slot: &mut Option<MeshId>, renderer: &mut ActiveRenderer, quads: &[WorldVertex]) {
         if slot.is_none() {
             match renderer.upload_mesh(quads) {
                 Ok(mesh) => *slot = Some(mesh),
@@ -95,7 +95,7 @@ impl SpriteMeshes {
         }
     }
 
-    fn orb(&mut self, renderer: &mut Renderer, icon: usize) -> Option<MeshId> {
+    fn orb(&mut self, renderer: &mut ActiveRenderer, icon: usize) -> Option<MeshId> {
         let icon = icon.min(10);
         Self::upload(
             &mut self.orbs[icon],
@@ -105,7 +105,7 @@ impl SpriteMeshes {
         self.orbs[icon]
     }
 
-    fn fireball(&mut self, renderer: &mut Renderer) -> Option<MeshId> {
+    fn fireball(&mut self, renderer: &mut ActiveRenderer) -> Option<MeshId> {
         Self::upload(
             &mut self.fireball,
             renderer,
@@ -116,7 +116,7 @@ impl SpriteMeshes {
 
     /// A bolt's mesh: its shape comes from a seed of its own (vanilla's
     /// is the client's random too), here its UUID.
-    fn bolt(&mut self, renderer: &mut Renderer, entity: &ClientEntity) -> Option<MeshId> {
+    fn bolt(&mut self, renderer: &mut ActiveRenderer, entity: &ClientEntity) -> Option<MeshId> {
         let (mesh, seen) = self.bolts.entry(entity.id).or_insert_with(|| {
             let seed = entity.uuid.as_u64_pair().1.wrapping_as::<i64>();
             let quads = melon_world::entity::lightning::quads(seed);
@@ -131,7 +131,7 @@ impl SpriteMeshes {
     }
 
     /// Frees the bolts not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.bolts.retain(|_, (mesh, seen)| {
             let keep = std::mem::take(seen);
             if !keep && let Some(mesh) = mesh.take() {
@@ -141,7 +141,7 @@ impl SpriteMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for mesh in self.orbs.iter_mut().chain([&mut self.fireball]) {
             if let Some(mesh) = mesh.take() {
                 renderer.free_mesh(mesh);
@@ -222,7 +222,7 @@ fn sprite_draw(
 /// block): `view` is the camera's yaw and pitch.
 pub(super) fn submit(
     sprites: &mut SpriteMeshes,
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     assets: &WorldResources,
     entity: &ClientEntity,
     placed: Placed,

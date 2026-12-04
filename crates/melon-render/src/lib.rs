@@ -34,6 +34,7 @@ pub mod platform;
 pub mod post;
 pub mod query;
 mod record;
+mod resources;
 mod setup;
 pub mod shaders;
 #[cfg(test)]
@@ -54,6 +55,7 @@ pub use pack::prelude::geometry as pack_geometry;
 pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
 pub use query::PassStats;
+pub use resources::Resources;
 use pass::PassStart;
 
 pub use frame::{
@@ -65,7 +67,7 @@ pub use frame::{
 use majestix_core::backend::Backend;
 use majestix_core::desc::{Extent, Format};
 use miraculix::cast::Cast;
-use numerobis::vulkan::swapchain::PresentMode;
+use output::PresentMode;
 
 /// The frames recorded ahead of the GPU.
 pub const MAX_FRAMES_IN_FLIGHT: usize = 2;

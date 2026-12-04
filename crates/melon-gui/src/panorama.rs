@@ -8,7 +8,7 @@ use image::RgbaImage;
 use melon_assets::assets::Assets;
 use melon_core::math::angle::{PI, Rotation};
 use melon_render::{CubeMapId, SceneFrame, Sky};
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 
 /// `CubeMap.PROJECTION_FOV`.
 const FOV_Y_DEGREES: f32 = 85.0;
@@ -33,7 +33,7 @@ impl Panorama {
     /// # Errors
     ///
     /// When a face can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Option<Self>> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Option<Self>> {
         let mut faces: Vec<RgbaImage> = Vec::with_capacity(6);
         for &file in &FACE_FILES {
             let Ok(image) = assets.image(&format!("{BASE_PATH}_{file}.png")) else {
@@ -54,7 +54,7 @@ impl Panorama {
     }
 
     /// Frees the cube map.
-    pub fn release(self, renderer: &mut Renderer) {
+    pub fn release(self, renderer: &mut dyn Resources) {
         renderer.free_cubemap(self.cubemap);
     }
 

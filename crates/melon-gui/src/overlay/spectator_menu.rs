@@ -9,7 +9,7 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use miraculix::cast::Cast;
 
 const FADE_DELAY: Duration = Duration::from_millis(5000);
@@ -29,7 +29,7 @@ impl SpectatorTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str| {
             GuiSprite::load(
                 renderer,

@@ -42,7 +42,7 @@ use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::{ConnectingScreen, disconnected_screen};
 use melon_gui::screens::menu::title::TitleScreen;
 use melon_net::join::{Joined, Target};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;
@@ -125,7 +125,7 @@ impl Env {
 }
 
 struct RunningState {
-    renderer: Renderer,
+    renderer: ActiveRenderer,
     window: Window,
     env: Env,
     screens: ScreenStack,
@@ -188,7 +188,7 @@ fn create_window(event_loop: &ActiveEventLoop, bench: bool) -> anyhow::Result<Wi
 
 /// The GUI's sprites and font from the packs; when they fail, from the
 /// defaults alone.
-fn load_gui_assets(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<GuiAssets> {
+fn load_gui_assets(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<GuiAssets> {
     match GuiAssets::load(renderer, assets) {
         Ok(gui_assets) => Ok(gui_assets),
         Err(e) => {
@@ -253,8 +253,12 @@ impl App {
         for line in display.lines() {
             melon_base::info!("{line}");
         }
-        let mut renderer =
-            Renderer::new(&window, options.validation, config.hdr.wants_hdr_scene())?;
+        let mut renderer = ActiveRenderer::new(
+            &window,
+            melon_base::gfx::renderer2d::Api::Vulkan,
+            options.validation,
+            config.hdr.wants_hdr_scene(),
+        )?;
         reload::activate_packs(&assets, &config);
         reload::apply_gui_shaders(&mut renderer, &assets);
         reload::apply_post_chains(&mut renderer, &assets);
@@ -333,7 +337,7 @@ impl App {
 }
 
 /// The title screen's panorama, or `None` for the gradient.
-fn load_panorama(renderer: &mut Renderer, assets: &Assets) -> Option<Panorama> {
+fn load_panorama(renderer: &mut ActiveRenderer, assets: &Assets) -> Option<Panorama> {
     match Panorama::load(renderer, assets) {
         Ok(Some(panorama)) => Some(panorama),
         Ok(None) => {

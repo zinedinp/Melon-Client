@@ -9,7 +9,7 @@ use super::entity_models::DrawStyle;
 use super::world_resources::WorldResources;
 use melon_core::math::angle::Rotation;
 use melon_render::{EntityDraw, Glint, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_entity::models::SkullType;
 use melon_world::block_entity::{self, Kind, VIEW_DISTANCE, kind_of};
 use melon_world::culling::Culler;
@@ -44,7 +44,7 @@ pub(super) fn visible_heads(level: &Level, culler: &Culler) -> Vec<[i32; 3]> {
 
 impl InWorld {
     /// Asks for the skins of the heads near the player, and uploads those that arrived.
-    pub(super) fn prepare_heads(&self, renderer: &mut Renderer, assets: &mut WorldResources) {
+    pub(super) fn prepare_heads(&self, renderer: &mut ActiveRenderer, assets: &mut WorldResources) {
         let eye = self.player.tick_eye().as_vec3();
         for (pos, profile) in self.level.heads() {
             let center = IVec3::from(pos).as_vec3() + Vec3::splat(0.5);
@@ -212,7 +212,7 @@ fn worn_as_armor(stack: &ItemStack) -> bool {
 
 /// Gets ready what [`submit_worn_head`] draws for `stack`.
 pub(super) fn prepare_worn_head(
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     assets: &mut WorldResources,
     stack: &ItemStack,
 ) {

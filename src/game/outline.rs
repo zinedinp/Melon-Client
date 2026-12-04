@@ -4,7 +4,7 @@
 use glam::{DVec3, IVec3, Mat4};
 
 use melon_render::{LineDraw, LineMeshId, LineStyle};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::level::Level;
 use melon_world::mesh::LineSegment;
 use melon_world::physics::Aabb;
@@ -45,7 +45,7 @@ impl BlockOutline {
     /// `Options.highContrastBlockOutline`.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         level: &Level,
         hit: Option<BlockHit>,
         (translucent, high_contrast): (impl Fn(u16) -> bool, bool),
@@ -113,14 +113,14 @@ impl BlockOutline {
         }));
     }
 
-    fn release(&mut self, renderer: &mut Renderer) {
+    fn release(&mut self, renderer: &mut ActiveRenderer) {
         for (mesh, _) in self.meshes.drain(..) {
             renderer.free_lines(mesh);
         }
         self.key = None;
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         self.release(renderer);
     }
 }

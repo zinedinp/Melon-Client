@@ -4,7 +4,7 @@ use glam::{DVec3, Mat4};
 
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::border::WorldBorder;
 use miraculix::cast::Cast;
 
@@ -22,7 +22,7 @@ impl BorderMesh {
     /// The wall as seen from `camera`, `range` blocks around it, into `out`.
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         border: &WorldBorder,
         camera: DVec3,
         range: f64,
@@ -60,7 +60,7 @@ impl BorderMesh {
         }
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         if let Some(mesh) = self.mesh.take() {
             renderer.free_mesh(mesh);
         }

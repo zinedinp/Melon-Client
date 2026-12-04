@@ -6,7 +6,7 @@ use glam::{IVec3, Mat4, Vec3};
 
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::level::Level;
 use melon_world::mesh::WorldVertex;
 use melon_world::shadow;
@@ -46,7 +46,7 @@ impl ShadowMeshes {
     /// `strength` as dark as a full one (`getShadowStrength`).
     pub(super) fn draw(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         scene: ShadowScene<'_>,
         caster: i32,
         feet: Vec3,
@@ -119,7 +119,7 @@ impl ShadowMeshes {
     }
 
     /// Frees the shadows of casters not drawn since the last call.
-    pub(super) fn end_frame(&mut self, renderer: &mut Renderer) {
+    pub(super) fn end_frame(&mut self, renderer: &mut ActiveRenderer) {
         self.by_caster.retain(|_, shadow| {
             let keep = std::mem::take(&mut shadow.seen);
             if !keep && let Some(mesh) = shadow.mesh.take() {
@@ -129,7 +129,7 @@ impl ShadowMeshes {
         });
     }
 
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for shadow in self.by_caster.drain().map(|(_, s)| s) {
             if let Some(mesh) = shadow.mesh {
                 renderer.free_mesh(mesh);

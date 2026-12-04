@@ -10,7 +10,7 @@ use melon_assets::assets::Assets;
 use melon_base::auth::skin::DownloadedSkin;
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::block_entity::models::SkullType;
 use melon_world::entity::mobs::villager::Hat;
 use melon_world::entity::mobs::{MobModel, ModelId};
@@ -32,7 +32,7 @@ impl ModelMeshes {
     /// # Errors
     ///
     /// When a mesh can't be uploaded.
-    pub fn upload(renderer: &mut Renderer, model: &Model) -> anyhow::Result<Self> {
+    pub fn upload(renderer: &mut ActiveRenderer, model: &Model) -> anyhow::Result<Self> {
         Self::upload_sided(renderer, model, false)
     }
 
@@ -42,7 +42,7 @@ impl ModelMeshes {
     ///
     /// When a mesh can't be uploaded.
     pub fn upload_sided(
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         model: &Model,
         two_sided: bool,
     ) -> anyhow::Result<Self> {
@@ -183,7 +183,7 @@ pub struct PlayerModelMeshes {
 }
 
 impl PlayerModelMeshes {
-    fn load(renderer: &mut Renderer, kind: PlayerModelType) -> anyhow::Result<Self> {
+    fn load(renderer: &mut ActiveRenderer, kind: PlayerModelType) -> anyhow::Result<Self> {
         let model = PlayerModel::new(kind);
         let meshes = ModelMeshes::upload(renderer, &model.model)?;
         Ok(Self { model, meshes })
@@ -224,7 +224,7 @@ impl PlayerModels {
     /// # Errors
     ///
     /// When a skin is missing from the packs or a mesh can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<Self> {
         let skins = (0..DEFAULT_SKINS.len())
             .map(|i| {
                 let image = assets.image(&default_skin_texture(i))?;
@@ -250,7 +250,7 @@ impl PlayerModels {
     }
 
     /// Frees the fetched skins (the default ones are the caller's).
-    pub fn release_fetched(&mut self, renderer: &mut Renderer) {
+    pub fn release_fetched(&mut self, renderer: &mut ActiveRenderer) {
         for skin in self.fetched.drain().filter_map(|(_, s)| s) {
             renderer.free_texture(skin.texture);
         }
@@ -284,7 +284,7 @@ impl PlayerModels {
     }
 
     /// Uploads the skins that arrived since the last call.
-    pub fn poll(&mut self, renderer: &mut Renderer) {
+    pub fn poll(&mut self, renderer: &mut ActiveRenderer) {
         while let Ok((uuid, skin)) = self.arrived.try_recv() {
             let Some(skin) = skin else {
                 continue;
@@ -425,7 +425,7 @@ pub struct HeadMeshes {
 }
 
 impl HeadMeshes {
-    fn load(renderer: &mut Renderer) -> anyhow::Result<Self> {
+    fn load(renderer: &mut ActiveRenderer) -> anyhow::Result<Self> {
         let skulls = SkullType::ALL
             .into_iter()
             .map(|kind| {
@@ -487,7 +487,7 @@ impl MobModels {
     /// # Errors
     ///
     /// When a texture is missing from the packs or a mesh can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Result<Self> {
         let models = ModelId::ALL
             .into_iter()
             .map(|id| {
@@ -511,7 +511,7 @@ impl MobModels {
     }
 
     /// Loads the texture `id` (an asset id without `.png`) if it hasn't been yet.
-    pub fn prepare_texture(&mut self, renderer: &mut Renderer, id: &str) {
+    pub fn prepare_texture(&mut self, renderer: &mut ActiveRenderer, id: &str) {
         if self.textures.contains_key(id) {
             return;
         }
@@ -555,7 +555,7 @@ impl MobModels {
     }
 
     /// Frees the textures loaded so far (the meshes are the caller's).
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut ActiveRenderer) {
         self.hats.clear();
         for texture in self.textures.drain().filter_map(|(_, t)| t) {
             renderer.free_texture(texture);

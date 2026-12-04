@@ -5,7 +5,7 @@ use crate::game::InWorld;
 use crate::game::camera::Camera;
 use crate::game::world_resources::WorldResources;
 use melon_render::{EntityDraw, LineDraw};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use miraculix::cast::Cast;
 
 /// What the overlay layer draws from.
@@ -26,7 +26,7 @@ impl InWorld {
     /// view's lines and its labels (to `out`).
     pub(super) fn overlay_layer(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         input: &OverlayInput<'_>,
         out: &mut Vec<EntityDraw>,

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use glam::Vec3;
-use numerobis::vulkan::swapchain::PresentMode;
+use melon_render::output::PresentMode;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
@@ -18,7 +18,7 @@ use melon::game::level_meshes::{LevelMeshes, VisibleChunks};
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::euler::{Look, Orientation};
 use melon_render::{EntityDraw, Frame, RenderLayer, SceneFrame, WorldDraw};
-use melon_render_vulkan::Renderer;
+use melon::render::ActiveRenderer;
 use melon_world::block_models::BlockModels;
 use melon_world::culling::frustum::Frustum;
 use melon_world::culling::{CullSettings, Culler};
@@ -190,9 +190,10 @@ fn bench_window(event_loop: &ActiveEventLoop) -> anyhow::Result<Window> {
 }
 
 /// The renderer on `window`, presenting as `MELON_BENCH_PRESENT` asks.
-fn bench_renderer(window: &Window) -> anyhow::Result<Renderer> {
-    let mut renderer = Renderer::new(
+fn bench_renderer(window: &Window) -> anyhow::Result<ActiveRenderer> {
+    let mut renderer = ActiveRenderer::new(
         window,
+        melon_base::gfx::renderer2d::Api::Vulkan,
         std::env::var_os("MELON_VALIDATION").is_some(),
         false,
     )?;
@@ -215,7 +216,7 @@ fn bench_renderer(window: &Window) -> anyhow::Result<Renderer> {
 /// and the fluids' sprites.
 fn bake_blocks(
     assets: &melon_assets::assets::Assets,
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
 ) -> anyhow::Result<(Arc<BlockModels>, melon_base::gfx::TextureId, FluidSprites)> {
     let extras = FluidSprites::TEXTURES
         .iter()
@@ -244,7 +245,7 @@ fn mesh_level(
     models: &Arc<BlockModels>,
     fluids: FluidSprites,
     spawn: Vec3,
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
 ) -> anyhow::Result<LevelMeshes> {
     let mut finished = Vec::new();
     let t = Instant::now();
@@ -317,7 +318,7 @@ struct RainAssets {
 impl RainAssets {
     fn load(
         assets: &melon_assets::assets::Assets,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
     ) -> anyhow::Result<Self> {
         let rain_image = assets.image("minecraft:environment/rain.png")?;
         let texture = renderer.load_texture_tiled(&rain_image)?;
@@ -335,7 +336,7 @@ impl RainAssets {
         &self,
         level: &Level,
         eye: glam::DVec3,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
     ) -> anyhow::Result<(melon_render::MeshId, melon_render::WeatherDraw)> {
         let height = |x, z| level.motion_blocking_height(x, z);
         let precipitation = |_, _, _| melon_world::weather::Precipitation::Rain;
@@ -391,7 +392,7 @@ fn cloud_draw(
     cloud_texture: &melon_world::clouds::CloudTexture,
     eye: glam::DVec3,
     white: melon_base::gfx::TextureId,
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
 ) -> anyhow::Result<Option<(melon_render::MeshId, EntityDraw)>> {
     let frame = melon_world::clouds::CloudFrame {
         status: melon_world::clouds::CloudStatus::Fancy,
@@ -448,7 +449,7 @@ struct ViewLook {
 
 /// The median of [`ROUNDS`] rounds of [`FRAMES`] frames (after [`WARMUP`]) of `look`.
 fn measure(
-    renderer: &mut Renderer,
+    renderer: &mut ActiveRenderer,
     meshes: &mut LevelMeshes,
     culler: &Culler,
     shared: &Shared,

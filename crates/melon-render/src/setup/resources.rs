@@ -96,7 +96,7 @@ pub(super) fn swapchain<B: Backend>(
             .with(SwapchainFlag::CanCopy, can_copy)
             .with(SwapchainFlag::DepthSampled, false),
         requested: None,
-        present_mode: numerobis::vulkan::swapchain::PresentMode::Fifo,
+        present_mode: crate::output::PresentMode::Fifo,
         images: Vec::new(),
         format,
         depth_format,

@@ -12,7 +12,7 @@ use melon_assets::i18n::Lang;
 use melon_gui::text::{StyledText, font::Font};
 use melon_net::WorldEvent;
 use melon_net::play::game::GameEvent;
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::empty;
 
@@ -33,7 +33,7 @@ fn loading_reason(died: bool, new: &str, old: &str) -> LoadingReason {
 
 impl InWorld {
     /// Applies what the server sent since last frame.
-    pub fn receive(&mut self, renderer: &mut Renderer, lang: &Lang, font: &Font) -> Received {
+    pub fn receive(&mut self, renderer: &mut ActiveRenderer, lang: &Lang, font: &Font) -> Received {
         let mut received = Received::default();
         let mut loading = None;
         let mut events = self.joined.session.poll().into_iter();

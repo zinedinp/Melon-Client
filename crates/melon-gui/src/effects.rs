@@ -5,7 +5,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::math::angle::{self, PI};
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 
 /// The field of view the hand and these overlays are drawn with.
 const HUD_FOV_DEGREES: f32 = 70.0;
@@ -30,7 +30,7 @@ impl EffectTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         Ok(Self {
             vignette: renderer
                 .load_texture_linear(&assets.image("minecraft:misc/vignette.png")?)?,

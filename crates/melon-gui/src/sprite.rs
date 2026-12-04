@@ -8,7 +8,7 @@ use serde_json::Value;
 use melon_assets::assets::{Assets, decode_png, packs, split_id};
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_world::texture_animation;
 use miraculix::cast::Cast;
 
@@ -108,7 +108,7 @@ impl GuiSprite {
     /// # Errors
     ///
     /// When no pack has it, it doesn't decode, or the upload fails.
-    pub fn load(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<Self> {
         let (namespace, path) = split_id(id);
         let path = format!("textures/{path}");
         let stack = packs::active();

@@ -4,7 +4,7 @@ use super::view::FrameView;
 use crate::game::InWorld;
 use crate::game::world_resources::WorldResources;
 use melon_render::{CelestialDraw, CloudDraw, WeatherDraw};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 
 /// The sky layer's draws.
@@ -17,7 +17,7 @@ pub(super) struct SkyLayer {
 impl InWorld {
     pub(super) fn sky_layer(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         assets: &WorldResources,
         view: &FrameView,
         config: &Config,

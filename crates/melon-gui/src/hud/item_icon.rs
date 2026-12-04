@@ -14,7 +14,7 @@ use crate::sprite::GuiSprite;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::angle::Rotation;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_world::block_entity::models::SkullType;
 use melon_world::glint::GlintUv;
 use melon_world::head_profile::HeadProfile;
@@ -102,7 +102,7 @@ impl ItemIcons {
 
     /// Makes sure `stack`'s icon exists, making it on first sight. Whether
     /// it had to.
-    pub fn prepare(&mut self, renderer: &mut Renderer, stack: &ItemStack) -> bool {
+    pub fn prepare(&mut self, renderer: &mut dyn Resources, stack: &ItemStack) -> bool {
         let Some((key, name)) = self.missing(stack) else {
             return false;
         };
@@ -133,7 +133,7 @@ impl ItemIcons {
     /// When a baking thread panics.
     pub fn prepare_batch(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut dyn Resources,
         stacks: impl FnOnce(&mut dyn FnMut(&dyn StackKey)),
     ) {
         let mut jobs = Vec::new();
@@ -182,7 +182,7 @@ impl ItemIcons {
     /// owner's when `own_skin`, else a default one to replace later).
     pub fn prepare_head(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut dyn Resources,
         stack: &ItemStack,
         profile: &HeadProfile,
         skin: &RgbaImage,
@@ -204,7 +204,7 @@ impl ItemIcons {
     }
 
     /// Frees every icon and the atlas pages.
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut dyn Resources) {
         item_model::forget_count_cuts();
         let heads: Vec<_> = self.heads.drain().filter_map(|(_, (_, i))| i).collect();
         let icons: Vec<_> = self.icons.drain().filter_map(|(_, i)| i).collect();
@@ -228,7 +228,7 @@ impl ItemIcons {
             .and_then(Option::as_ref)
     }
 
-    fn free(&mut self, renderer: &mut Renderer, icon: &Icon) {
+    fn free(&mut self, renderer: &mut dyn Resources, icon: &Icon) {
         match &icon.home {
             Home::Sheet => {}
             Home::Atlas(slot) => self.atlas.free(*slot),
@@ -238,7 +238,7 @@ impl ItemIcons {
 
     /// Puts a made icon on the GPU: layers need nothing, a baked image
     /// takes an atlas slot (a texture of its own only when too big).
-    fn upload(&mut self, renderer: &mut Renderer, name: &str, made: Made) -> Option<Icon> {
+    fn upload(&mut self, renderer: &mut dyn Resources, name: &str, made: Made) -> Option<Icon> {
         let mut icon = match made {
             Made::Layers(layers) => {
                 return Some(Icon {

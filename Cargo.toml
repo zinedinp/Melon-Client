@@ -103,8 +103,9 @@ melon-gui = { path = "crates/melon-gui", default-features = false }
 melon-net = { path = "crates/melon-net" }
 melon-protocol = { path = "crates/melon-protocol" }
 melon-render = { path = "crates/melon-render", default-features = false }
-# The renderer on Vulkan, until the app picks an API (`ActiveRenderer`).
+# The renderer's platforms; `ActiveRenderer` holds the one the client picked.
 melon-render-vulkan = { path = "crates/melon-render-vulkan", default-features = false }
+melon-render-opengl = { path = "crates/melon-render-opengl", optional = true }
 melon-settings = { path = "crates/melon-settings" }
 melon-shaderpack = { path = "crates/melon-shaderpack" }
 melon-world = { path = "crates/melon-world" }
@@ -145,6 +146,8 @@ default = ["hdr"]
 # full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
 # Without it Melon draws SDR only.
 hdr = ["melon-base/hdr", "melon-render/hdr", "melon-render-vulkan/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
+# The renderer on OpenGL beside Vulkan (it draws no world yet).
+opengl = ["melon-base/opengl", "dep:melon-render-opengl"]
 
 [profile.dev]
 opt-level = 1

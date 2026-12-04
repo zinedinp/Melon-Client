@@ -8,7 +8,7 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_world::player::status_effects::{ActiveEffect, ActiveEffects, format_duration};
 
 use super::item_slot::ItemPainter;
@@ -38,7 +38,7 @@ impl EffectTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut icons = HashMap::new();
         for id in 0..=u16::from(u8::MAX) {
             let Some(effect) = <pumpkin_data::effect::StatusEffect as pumpkin_data::data_component_impl::IDSetContent>::from_id(id) else {

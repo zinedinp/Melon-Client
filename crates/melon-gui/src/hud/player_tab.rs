@@ -12,7 +12,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_protocol::component::Component;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_world::scoreboard::{NumberFormat, Objective, RenderType, Score};
 use miraculix::cast::Cast;
 
@@ -38,7 +38,7 @@ impl TabTextures {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str| {
             GuiSprite::load(
                 renderer,

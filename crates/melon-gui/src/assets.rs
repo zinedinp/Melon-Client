@@ -7,7 +7,7 @@ use crate::widgets::row_icon::{Arrow, RowIconSprites};
 use crate::widgets::slider::SliderTextures;
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 
 /// `ServerSelectionList`'s sprites: the status bars and the icon overlays.
 pub struct ServerListSprites {
@@ -32,7 +32,7 @@ pub struct TooltipSprites {
 
 impl TooltipSprites {
     /// Both sprites, or `None` if either is missing.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> Option<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> Option<Self> {
         let background = load(
             renderer,
             assets,
@@ -106,7 +106,7 @@ impl GuiAssets {
     }
 
     /// Before a frame is drawn.
-    pub fn sync_font(&mut self, renderer: &mut Renderer) {
+    pub fn sync_font(&mut self, renderer: &mut dyn Resources) {
         self.sync_objects(renderer);
         let work = self.font.bake_pending();
         if work.is_empty() {
@@ -130,7 +130,7 @@ impl GuiAssets {
     }
 
     /// The atlas sprites `object` components in the last frame's text asked for.
-    fn sync_objects(&mut self, renderer: &mut Renderer) {
+    fn sync_objects(&mut self, renderer: &mut dyn Resources) {
         use crate::text::objects::{ObjectQuads, sprite_image};
         use melon_protocol::component::ObjectInfo;
         for info in self.font.take_wanted_objects() {
@@ -152,14 +152,14 @@ impl GuiAssets {
     /// # Errors
     ///
     /// When a sprite or the font is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut font = Font::load(assets, "minecraft:default")?;
         font.white = renderer.white_texture();
 
         let logo = standalone(renderer, assets, "minecraft:gui/title/minecraft.png")?;
         let edition = standalone(renderer, assets, "minecraft:gui/title/edition.png")?;
         // `gui/sprites/<name>.png`.
-        let sprite = |renderer: &mut Renderer, name: &str| {
+        let sprite = |renderer: &mut dyn Resources, name: &str| {
             GuiSprite::load(
                 renderer,
                 assets,
@@ -172,7 +172,7 @@ impl GuiAssets {
             lock(button_states(renderer, assets, "widget/unlocked_button")?),
         ];
         let tiled =
-            |renderer: &mut Renderer, id: &str| renderer.load_texture_tiled(&assets.image(id)?);
+            |renderer: &mut dyn Resources, id: &str| renderer.load_texture_tiled(&assets.image(id)?);
         let pack_row = load_row_icons(renderer, assets, "transferable_list", "select", true)?;
         let font_textures = font
             .pages
@@ -222,7 +222,7 @@ impl GuiAssets {
 
 /// A button's `gui/sprites/<name>.png`, and its `_highlighted` and `_disabled`.
 fn button_states(
-    renderer: &mut Renderer,
+    renderer: &mut dyn Resources,
     assets: &Assets,
     name: &str,
 ) -> anyhow::Result<ButtonTextures> {
@@ -240,12 +240,12 @@ fn button_states(
     })
 }
 
-fn load(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Result<GuiSprite> {
+fn load(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<GuiSprite> {
     GuiSprite::load(renderer, assets, id)
 }
 
 /// A texture of its own rather than a sprite (`gui/title/*`).
-fn standalone(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Result<TextureId> {
+fn standalone(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<TextureId> {
     let image = assets.image(id)?;
     let (namespace, path) = melon_assets::assets::split_id(id);
     let blur = melon_assets::assets::texture_with_meta(
@@ -263,7 +263,7 @@ fn standalone(renderer: &mut Renderer, assets: &Assets, id: &str) -> anyhow::Res
 }
 
 /// `MenuTabBar.MenuTabButton.SPRITES`, in `WidgetSprites` order.
-fn load_tabs(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<TabTextures> {
+fn load_tabs(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<TabTextures> {
     let mut tab = |name: &str| {
         load(
             renderer,
@@ -280,7 +280,7 @@ fn load_tabs(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<TabText
 }
 
 /// `Checkbox`'s four sprites.
-fn load_checkbox(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<TabTextures> {
+fn load_checkbox(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<TabTextures> {
     let mut sprite = |name: &str| {
         load(
             renderer,
@@ -296,7 +296,7 @@ fn load_checkbox(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Tab
     })
 }
 
-fn load_sliders(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<SliderTextures> {
+fn load_sliders(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<SliderTextures> {
     let mut slider = |name: &str| {
         load(
             renderer,
@@ -314,7 +314,7 @@ fn load_sliders(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Slid
 
 /// A normal and a highlighted arrow, `<folder>/<name>[_highlighted]`.
 fn load_arrow(
-    renderer: &mut Renderer,
+    renderer: &mut dyn Resources,
     assets: &Assets,
     folder: &str,
     name: &str,
@@ -328,7 +328,7 @@ fn load_arrow(
 
 /// The arrows of a list row.
 fn load_row_icons(
-    renderer: &mut Renderer,
+    renderer: &mut dyn Resources,
     assets: &Assets,
     folder: &str,
     primary: &str,
@@ -350,15 +350,15 @@ fn load_row_icons(
     })
 }
 
-fn load_server_list(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<ServerListSprites> {
-    let sprite = |renderer: &mut Renderer, name: &str| {
+fn load_server_list(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<ServerListSprites> {
+    let sprite = |renderer: &mut dyn Resources, name: &str| {
         load(
             renderer,
             assets,
             &format!("minecraft:gui/sprites/server_list/{name}.png"),
         )
     };
-    let frames = |renderer: &mut Renderer, prefix: &str| -> anyhow::Result<[GuiSprite; 5]> {
+    let frames = |renderer: &mut dyn Resources, prefix: &str| -> anyhow::Result<[GuiSprite; 5]> {
         let mut frame = |n: u32| sprite(renderer, &format!("{prefix}_{n}"));
         Ok([frame(1)?, frame(2)?, frame(3)?, frame(4)?, frame(5)?])
     };

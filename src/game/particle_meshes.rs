@@ -6,7 +6,7 @@ use std::path::Path;
 
 use melon_base::gfx::TextureId;
 use melon_render::{ParticleDraw, ParticleMeshId};
-use melon_render_vulkan::Renderer;
+use crate::render::ActiveRenderer;
 use melon_world::level::Level;
 use melon_world::particle::Particle;
 use melon_world::particle::base::Atlas;
@@ -30,7 +30,7 @@ impl ParticleMeshes {
     /// load from `assets_root`; block particles use the `blocks` atlas.
     pub(super) fn draws(
         &mut self,
-        renderer: &mut Renderer,
+        renderer: &mut ActiveRenderer,
         (assets_root, blocks): (&Path, TextureId),
         particles: &[Particle],
         level: &Level,
@@ -78,7 +78,7 @@ impl ParticleMeshes {
     }
 
     /// Frees everything, for new resources or a new level.
-    pub(super) fn clear(&mut self, renderer: &mut Renderer) {
+    pub(super) fn clear(&mut self, renderer: &mut ActiveRenderer) {
         for mesh in self.meshes.drain(..) {
             renderer.free_particles(mesh);
         }
@@ -90,7 +90,7 @@ impl ParticleMeshes {
 }
 
 /// An item's particle texture (its model's `particle`, else `layer0`).
-fn item_texture(renderer: &mut Renderer, assets_root: &Path, item: u16) -> Option<TextureId> {
+fn item_texture(renderer: &mut ActiveRenderer, assets_root: &Path, item: u16) -> Option<TextureId> {
     let key = pumpkin_data::item::Item::from_id(item)?.registry_key;
     let model = melon_world::item_model::ItemModel::resolve(assets_root, key, None)?;
     let id = model

@@ -15,7 +15,7 @@ use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_core::math::angle::PI;
 use melon_core::math::argb;
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use melon_world::recipes::{BookType, Category, RecipeBook, RecipeDisplay, RecipeId, Stock, Tab};
 use miraculix::cast::Cast;
 
@@ -182,7 +182,7 @@ impl RecipeBookSprites {
     /// # Errors
     ///
     /// When one is missing from the packs or can't be uploaded.
-    pub fn load(renderer: &mut Renderer, assets: &Assets) -> anyhow::Result<Self> {
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut sprite = |name: &str| {
             GuiSprite::load(
                 renderer,

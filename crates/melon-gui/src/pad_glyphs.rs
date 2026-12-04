@@ -11,7 +11,7 @@ use melon_assets::assets::{Assets, packs};
 use melon_base::gfx::TextureId;
 pub use melon_base::glyphs::Size;
 use melon_base::glyphs::{Atlas, Catalog, KEYBOARD};
-use melon_render_vulkan::Renderer;
+use melon_render::Resources;
 use miraculix::cast::Cast;
 
 use crate::sprite::GuiSprite;
@@ -39,7 +39,7 @@ pub struct PadGlyphs {
 impl PadGlyphs {
     /// Packs the atlas for `sets` and the keyboard, unless it holds just
     /// them already; the old atlas is freed.
-    pub fn load(&mut self, renderer: &mut Renderer, assets: &Assets, sets: &[String]) {
+    pub fn load(&mut self, renderer: &mut dyn Resources, assets: &Assets, sets: &[String]) {
         let mut wanted: Vec<String> = sets.to_vec();
         wanted.push(KEYBOARD.to_owned());
         wanted.sort();
@@ -77,7 +77,7 @@ impl PadGlyphs {
     }
 
     /// Frees the atlas; nothing draws until the next [`Self::load`].
-    pub fn release(&mut self, renderer: &mut Renderer) {
+    pub fn release(&mut self, renderer: &mut dyn Resources) {
         if let Some(texture) = self.texture.take() {
             renderer.free_texture(texture);
         }
