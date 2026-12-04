@@ -57,12 +57,12 @@ impl GpuTimer {
     /// `valid_bits` is the queue family's `timestampValidBits`; 0 means no timer.
     pub(crate) fn new(
         layer: &majestix_vk::Device,
-        limits: &vk::PhysicalDeviceLimits,
+        limits: &majestix_vk::GpuLimits,
         valid_bits: u32,
         frames: usize,
         statistics: bool,
     ) -> Self {
-        let supported = valid_bits > 0 && limits.timestamp_compute_and_graphics == vk::TRUE;
+        let supported = valid_bits > 0 && limits.timestamps;
         let pools = if supported {
             (0..frames)
                 .map_while(|_| {

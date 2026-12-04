@@ -2,7 +2,6 @@
 //! with Melon's choices: the [`features`](super::features) it wants and
 //! [`device_pick`](super::device_pick)'s rule.
 
-use ash::vk;
 use majestix_vk::{Instance, Surface};
 use numerobis::vulkan::Capability;
 
@@ -15,7 +14,6 @@ pub struct Gpu {
     pub gpu: majestix_vk::Gpu,
     /// The one family Melon draws, computes and presents with.
     pub queue_family: u32,
-    pub limits: vk::PhysicalDeviceLimits,
     pub timestamp_bits: u32,
     pub info: DeviceInfo,
     pub features: Features,
@@ -39,7 +37,6 @@ pub fn pick(instance: &Instance, surface: Option<&Surface>, wanted: &[Capability
         .ok_or_else(|| anyhow::anyhow!("the picked GPU has no family to draw with"))?;
     Ok(Gpu {
         queue_family,
-        limits: gpu.properties.limits,
         timestamp_bits: gpu.timestamp_bits,
         info: read_device_info(&gpu),
         features: Features {

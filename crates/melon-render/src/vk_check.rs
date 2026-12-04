@@ -1,7 +1,6 @@
 //! Headless Vulkan check.
 
 use crate::{cull::indirect, pipeline};
-use melon_base::gfx::vulkan::find_depth_format;
 use ash::vk;
 use majestix_vk::Vulkan as Vk;
 use melon_base::gfx::vulkan::check::{
@@ -12,6 +11,24 @@ use melon_base::gfx::vulkan::api;
 use miraculix::cast::Cast;
 use majestix_core::desc::{Memory, TextureUsage};
 use numerobis::vulkan::ApiVersion;
+
+/// The depth format by Vulkan's name: numerobis's first candidate shaders
+/// can also sample, else the first the device attaches.
+fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::Format> {
+    use numerobis::vulkan::format::{self, Depth};
+    let optimal = |raw: u32| {
+        let format = vk::Format::from_raw(raw.wrapping_as::<i32>());
+        device.format_properties(format).optimal_tiling_features.as_raw()
+    };
+    let sampled = Depth {
+        stencil: false,
+        sampled: true,
+    };
+    format::depth(sampled, optimal)
+        .or_else(|| format::depth(Depth::default(), optimal))
+        .map(|raw| vk::Format::from_raw(raw.wrapping_as::<i32>()))
+        .ok_or_else(|| anyhow::anyhow!("no supported depth buffer format"))
+}
 
 /// Melon's shaders as SPIR-V, as this crate's build compiled them for the
 /// tests.

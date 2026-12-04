@@ -34,7 +34,7 @@ pub fn driver_defaults() {
 
 /// Whether [`driver_defaults`] set turnip to render untiled.
 #[must_use]
-pub(crate) fn turnip_untiled() -> bool {
+pub fn turnip_untiled() -> bool {
     TURNIP_UNTILED.load(Ordering::Relaxed)
 }
 

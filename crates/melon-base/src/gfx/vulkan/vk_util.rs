@@ -4,7 +4,6 @@ use ash::vk;
 use majestix_core::desc::{Extent, Format, Priority, TextureDesc, TextureUsage};
 use miraculix::cast::Cast;
 use numerobis::vulkan::format::{self, Depth};
-use numerobis::vulkan::swapchain::{self, Encoding, SurfaceFormat};
 
 /// A sampler filtering with `filter`, between levels too when
 /// `mipmapped`, addressing with `address`.
@@ -35,52 +34,20 @@ pub fn create_sampler(
     )?)
 }
 
-/// A UNORM format, as vanilla's GL framebuffer stores colour (an `_SRGB` one
-/// would encode it a second time), by numerobis's order.
-///
-/// # Errors
-///
-/// When the surface's formats can't be read or there are none.
-pub fn choose_surface_format(
-    presenter: &majestix_vk::Presenter,
-) -> anyhow::Result<vk::SurfaceFormatKHR> {
-    let formats = presenter.surface_formats()?;
-    let offered: Vec<SurfaceFormat> = formats
-        .iter()
-        .map(|f| SurfaceFormat {
-            format: f.format.as_raw().wrapping_as::<u32>(),
-            color_space: f.color_space.as_raw().wrapping_as::<u32>(),
-        })
-        .collect();
-    let chosen = swapchain::surface_format(&offered, Encoding::Unorm)
-        .ok_or_else(|| anyhow::anyhow!("the surface offers no format"))?;
-    Ok(vk::SurfaceFormatKHR {
-        format: vk::Format::from_raw(chosen.format.wrapping_as::<i32>()),
-        color_space: vk::ColorSpaceKHR::from_raw(chosen.color_space.wrapping_as::<i32>()),
-    })
-}
-
 /// The depth format: numerobis's first candidate shaders can also sample,
 /// else the first the device can attach at all.
 ///
 /// # Errors
 ///
 /// When the device can attach none of the depth formats.
-pub fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::Format> {
-    let optimal = |raw: u32| {
-        let format = vk::Format::from_raw(raw.wrapping_as::<i32>());
-        device
-            .format_properties(format)
-            .optimal_tiling_features
-            .as_raw()
-    };
+pub fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<Format> {
     let sampled = Depth {
         stencil: false,
         sampled: true,
     };
-    format::depth(sampled, optimal)
-        .or_else(|| format::depth(Depth::default(), optimal))
-        .map(|raw| vk::Format::from_raw(raw.wrapping_as::<i32>()))
+    device
+        .depth_format(sampled)
+        .or_else(|| device.depth_format(Depth::default()))
         .ok_or_else(|| anyhow::anyhow!("no supported depth buffer format"))
 }
 

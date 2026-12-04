@@ -8,7 +8,7 @@ use numerobis::vulkan::swapchain::{Encoding, Output, Pacing};
 use numerobis::vulkan::{ApiVersion, Capability};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use super::{choose_surface_format, device, instance};
+use super::{device, instance};
 use crate::gfx::DeviceInfo;
 use crate::gfx::renderer2d::{FRAMES_IN_FLIGHT, Ui2d};
 use crate::gfx::ui::{UiShader, UiShaders};
@@ -71,9 +71,9 @@ impl Vulkan2d {
         let (layer, queue) = device::create(&instance, &gpu)?;
         let frames = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT)?;
         let presenter = Presenter::on_surface(&layer, &instance, &surface, &frames, present_config())?;
-        let surface_format = choose_surface_format(&presenter)?.format;
-        let format = majestix_vk::format::to_desc(surface_format)
-            .ok_or_else(|| anyhow::anyhow!("surface format {surface_format:?} has no neutral name"))?;
+        let format = presenter
+            .surface_format(Encoding::Unorm)?
+            .ok_or_else(|| anyhow::anyhow!("the surface offers no format majestix-core names"))?;
         let size = window.inner_size();
         let ui = Ui2d::new(layer, frames, presenter, format, (size.width, size.height))?;
         Ok(Self {

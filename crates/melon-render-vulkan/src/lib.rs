@@ -8,14 +8,14 @@
 
 mod cache;
 mod hdr;
+mod residency;
 mod spirv;
 mod timer;
 
 use ash::vk;
 use majestix_core::desc::Memory;
 use melon_base::gfx::texture_update::PendingInit;
-use melon_base::gfx::vulkan::vk_util::{choose_surface_format, find_depth_format, named};
-use melon_base::gfx::vulkan::{device, features, instance, residency, texture_update};
+use melon_base::gfx::vulkan::{device, features, find_depth_format, instance, texture_update};
 use melon_assets::assets::shaders;
 use melon_render::platform::{Limits, Started};
 use melon_render::post::shader::{PackShader, PackSource};
@@ -81,22 +81,22 @@ impl Platform for VulkanPlatform {
             &frames,
             majestix_vk::PresentConfig::default(),
         )?;
-        let limits = &gpu.limits;
+        let limits = gpu.gpu.limits();
         let timer = GpuTimer::new(
             &layer,
-            limits,
+            &limits,
             gpu.timestamp_bits,
             MAX_FRAMES_IN_FLIGHT,
             gpu.features.statistics(),
         );
         Ok(Started {
-            depth_format: named(find_depth_format(&layer)?)?,
-            surface_format: named(choose_surface_format(&presenter)?.format)?,
+            depth_format: find_depth_format(&layer)?,
+            surface_format: presenter
+                .surface_format(numerobis::vulkan::swapchain::Encoding::Unorm)?
+                .ok_or_else(|| anyhow::anyhow!("the surface offers no format majestix-core names"))?,
             limits: Limits {
-                max_texture_side: limits.max_image_dimension2_d,
-                max_stage_samplers: limits
-                    .max_per_stage_descriptor_samplers
-                    .min(limits.max_per_stage_descriptor_sampled_images),
+                max_texture_side: limits.max_texture_side,
+                max_stage_samplers: limits.max_stage_samplers,
                 max_color_attachments: limits.max_color_attachments,
                 independent_blend: gpu.features.independent_blend(),
             },

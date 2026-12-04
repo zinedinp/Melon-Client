@@ -8,41 +8,50 @@ use crate::gfx::DeviceInfo;
 /// `gpu`'s facts mapped onto the fields blaze3d's `GpuDevice` reports.
 #[must_use]
 pub fn read_device_info(gpu: &Gpu) -> DeviceInfo {
-    let props = &gpu.properties;
-    let info = gpu.info();
-    let name = info.map_or_else(String::new, |i| i.name.clone());
-    let type_suffix = match info.map(|i| i.device_type) {
-        Some(DeviceType::IntegratedGpu) => " (iGPU)",
-        Some(DeviceType::DiscreteGpu) => " (dGPU)",
-        Some(DeviceType::VirtualGpu) => " (vGPU)",
-        Some(DeviceType::Cpu) => " (software)",
-        _ => "",
+    let Some(info) = gpu.info() else {
+        return DeviceInfo {
+            driver_detail: String::new(),
+            name: String::new(),
+            type_suffix: "",
+            vendor: String::new(),
+            backend: "Vulkan".to_owned(),
+            driver: String::new(),
+            gpu: numerobis::pci::Gpu::from_pci(0, 0),
+        };
     };
-    let pci = numerobis::pci::Gpu::from_pci(props.vendor_id, props.device_id).or_named(&name);
+    let type_suffix = match info.device_type {
+        DeviceType::IntegratedGpu => " (iGPU)",
+        DeviceType::DiscreteGpu => " (dGPU)",
+        DeviceType::VirtualGpu => " (vGPU)",
+        DeviceType::Cpu => " (software)",
+        DeviceType::Other => "",
+    };
+    let pci = info.gpu();
     let vendor = pci
         .vendor
         .name()
-        .map_or_else(|| format!("0x{:04X}", props.vendor_id), str::to_owned);
-    let unpack = |v: u32| format!("{}.{}.{}", (v >> 22) & 0x7F, (v >> 12) & 0x3FF, v & 0xFFF);
+        .map_or_else(|| format!("0x{:04X}", info.vendor_id), str::to_owned);
     // Mesa's info already starts with "Mesa"; NVIDIA's is just the version.
-    let driver_detail = info.map_or_else(String::new, |i| {
-        [i.driver_name.as_deref(), i.driver_info.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
-    });
+    let driver_detail = [info.driver_name.as_deref(), info.driver_info.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let backend = info.api.map_or_else(
+        || "Vulkan".to_owned(),
+        |v| format!("Vulkan {}.{}.{}", v.major, v.minor, v.patch),
+    );
     DeviceInfo {
         driver_detail,
-        name,
+        name: info.name.clone(),
         type_suffix,
         vendor,
-        backend: format!("Vulkan {}", unpack(props.api_version)),
+        backend,
         driver: numerobis::pci::driver_version(
             pci.vendor,
-            props.driver_version,
+            info.driver_version,
             numerobis::pci::DriverOs::host(),
         )
         .to_string(),
