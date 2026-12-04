@@ -4,6 +4,8 @@ pub mod auth;
 #[cfg(feature = "vulkan")]
 pub mod display;
 pub mod gfx;
+#[cfg(feature = "glyphs")]
+pub mod glyphs;
 pub mod home;
 pub mod i18n;
 pub mod json_file;

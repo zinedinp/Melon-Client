@@ -1,0 +1,10 @@
+{
+  "parent": "switch_pro",
+  "preview": "joycons_neon",
+  "buttons": {
+    "dpad_up": "dpad_arm_up",
+    "dpad_down": "dpad_arm_down",
+    "dpad_left": "dpad_arm_left",
+    "dpad_right": "dpad_arm_right"
+  }
+}

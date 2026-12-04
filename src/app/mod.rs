@@ -280,7 +280,7 @@ impl App {
             output: None,
             dynamic_hdr_error: None,
         };
-        let pads = pads::Pads::start(assets.game_dir());
+        let pads = pads::Pads::start(assets.game_dir(), &config.input.pad);
         let mut state = RunningState {
             renderer,
             window,
@@ -316,6 +316,7 @@ impl App {
             heartbeat: heartbeat::Heartbeat::default(),
             pads,
         };
+        state.load_pad_glyphs();
         state.open_first_screens(&splashes, options)?;
         if state.bench.is_none()
             && let Some(name) = state.env.config.shader_pack.pack.clone()

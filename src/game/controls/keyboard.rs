@@ -121,7 +121,7 @@ impl InWorld {
     }
 
     /// A matching bind pressed while playing, no overlay.
-    fn play_action(&mut self, action: Action, ui: &WorldContext) {
+    pub(super) fn play_action(&mut self, action: Action, ui: &WorldContext) {
         let mode = self.game_mode.current;
         match action {
             Action::TogglePerspective => self.camera_mode = self.camera_mode.next(),

@@ -7,6 +7,7 @@ use melon_settings::options::Config;
 mod chat;
 mod keyboard;
 mod mouse;
+mod pad;
 
 /// What input handling reads from the rest of the client.
 pub struct WorldContext<'a> {

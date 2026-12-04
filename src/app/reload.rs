@@ -155,8 +155,13 @@ impl RunningState {
         match gui {
             Ok(gui) => {
                 self.renderer.end_texture_reuse(true);
+                let active = self.env.gui_assets.pad_glyphs.active.take();
+                self.env.gui_assets.pad_glyphs.release(&mut self.renderer);
                 self.env.gui_assets = gui;
+                self.env.gui_assets.pad_glyphs.active = active;
                 self.env.gui_textures = textures;
+                // A pack may bring its own glyphs.
+                self.load_pad_glyphs();
             }
             Err(e) => {
                 melon_base::warn!("GUI textures not reloaded: {e:#}");

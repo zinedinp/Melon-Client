@@ -354,7 +354,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automatix"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crossbeam-queue",
  "miraculix",
@@ -2940,6 +2940,7 @@ dependencies = [
 name = "melon-input"
 version = "0.12.3+mc26.3"
 dependencies = [
+ "automatix",
  "melon-assets",
  "melon-core",
  "miraculix",

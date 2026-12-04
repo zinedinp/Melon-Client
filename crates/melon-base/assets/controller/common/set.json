@@ -1,0 +1,15 @@
+{
+  "buttons": {
+    "left_stick": "stick_l_click",
+    "right_stick": "stick_r_click",
+    "dpad_up": "dpad_up",
+    "dpad_down": "dpad_down",
+    "dpad_left": "dpad_left",
+    "dpad_right": "dpad_right",
+    "right_paddle1": "p1",
+    "right_paddle2": "p2",
+    "left_paddle1": "p3",
+    "left_paddle2": "p4",
+    "touchpad": "touchpad"
+  }
+}

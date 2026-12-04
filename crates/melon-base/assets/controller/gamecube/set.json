@@ -1,0 +1,14 @@
+{
+  "parent": "switch_pro",
+  "preview": "gamecube",
+  "buttons": {
+    "south": "a",
+    "west": "b",
+    "east": "x",
+    "north": "y",
+    "start": "start",
+    "right_shoulder": "z",
+    "left_trigger": "l",
+    "right_trigger": "r"
+  }
+}

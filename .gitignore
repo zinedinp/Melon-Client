@@ -30,3 +30,6 @@ instances.json
 melon
 /imgui.ini
 /ucode.elf
+# The controller source art (sheets, .aseprite): tools/make_glyphs.py cuts it into
+# crates/melon-base/assets/controller/, which is committed.
+/art/

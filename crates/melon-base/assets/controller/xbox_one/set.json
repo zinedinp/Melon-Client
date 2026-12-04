@@ -1,0 +1,17 @@
+{
+  "preview": "xbox_one_white",
+  "buttons": {
+    "south": "a",
+    "east": "b",
+    "west": "x",
+    "north": "y",
+    "back": "view",
+    "start": "menu",
+    "guide": "home",
+    "misc1": "share",
+    "left_shoulder": "lb",
+    "right_shoulder": "rb",
+    "left_trigger": "lt",
+    "right_trigger": "rt"
+  }
+}

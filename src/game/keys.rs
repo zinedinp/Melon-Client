@@ -41,18 +41,33 @@ pub struct Keys {
     pub attack_clicks: u32,
     pub use_clicks: u32,
     pub pick_clicks: u32,
+    /// The pads' left stick: strafe (right positive) and forward, `-1..=1`.
+    pub pad_move: [f32; 2],
+    /// When a pad's drop went down, while it is held.
+    pub pad_drop: Option<std::time::Instant>,
+    /// The sprint is a pad's, and ends when its stick lets go.
+    pub pad_sprint: bool,
 }
 
 impl Keys {
-    /// `KeyboardInput.tick`: the held keys as this tick's movement input.
+    /// `KeyboardInput.tick`: the held keys as this tick's movement input;
+    /// on an axis no key holds, the pads' stick, as far as it is pushed.
     #[must_use]
     pub fn movement(&self) -> MoveInput {
+        let or_pad = |keys: f32, pad: f32| if keys == 0.0 { pad } else { keys };
+        let [strafe, forward] = self.pad_move;
         MoveInput {
-            forward: impulse(
-                self.flags.on(KeyFlag::Forward),
-                self.flags.on(KeyFlag::Back),
+            forward: or_pad(
+                impulse(
+                    self.flags.on(KeyFlag::Forward),
+                    self.flags.on(KeyFlag::Back),
+                ),
+                forward,
             ),
-            strafe: impulse(self.flags.on(KeyFlag::Right), self.flags.on(KeyFlag::Left)),
+            strafe: or_pad(
+                impulse(self.flags.on(KeyFlag::Right), self.flags.on(KeyFlag::Left)),
+                strafe,
+            ),
             jump: self.flags.on(KeyFlag::Jump),
             sprint: self.flags.on(KeyFlag::Sprint),
             sneak: self.flags.on(KeyFlag::Sneak),
@@ -83,6 +98,11 @@ impl Keys {
             }
             return;
         }
+        self.hold(action, pressed);
+    }
+
+    /// An action held or let go as it is, with no toggling: `KeyMapping.set`.
+    pub fn hold(&mut self, action: Action, pressed: bool) {
         let flag = match action {
             Action::Forward => KeyFlag::Forward,
             Action::Back => KeyFlag::Back,
@@ -178,6 +198,23 @@ pub use melon_gui::overlay::container_input::hotbar_key;
 mod tests {
     use super::*;
     use melon_settings::input::InputBind;
+
+    #[test]
+    fn the_stick_moves_where_no_key_does() {
+        let mut keys = Keys {
+            pad_move: [0.5, -0.25],
+            ..Keys::default()
+        };
+        let input = keys.movement();
+        assert!((input.strafe - 0.5).abs() < f32::EPSILON);
+        assert!((input.forward + 0.25).abs() < f32::EPSILON);
+        keys.flags.set(KeyFlag::Forward, true);
+        assert!(
+            (keys.movement().forward - 1.0).abs() < f32::EPSILON,
+            "keys win"
+        );
+        assert!((keys.movement().strafe - 0.5).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn clear_clicks_drops_leftover_attack() {

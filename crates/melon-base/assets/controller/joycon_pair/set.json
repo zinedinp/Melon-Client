@@ -1,0 +1,10 @@
+{
+  "parent": "joycon_left",
+  "preview": "joycon_grip_neon",
+  "buttons": {
+    "right_paddle1": "sr",
+    "left_paddle1": "sl",
+    "right_paddle2": "sl",
+    "left_paddle2": "sr"
+  }
+}

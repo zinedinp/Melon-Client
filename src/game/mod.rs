@@ -632,6 +632,12 @@ impl InWorld {
         self.player.look(dx * scale, dy * scale);
     }
 
+    /// The player's health, for a pad's rumble on damage.
+    #[must_use]
+    pub fn health(&self) -> f32 {
+        self.status.health
+    }
+
     /// The chat options changed.
     pub fn set_chat_settings(
         &mut self,

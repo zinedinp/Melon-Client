@@ -1,0 +1,16 @@
+{
+  "preview": "dualshock4_black",
+  "buttons": {
+    "south": "cross",
+    "east": "circle",
+    "west": "square",
+    "north": "triangle",
+    "back": "share",
+    "start": "options",
+    "guide": "home",
+    "left_shoulder": "l1",
+    "right_shoulder": "r1",
+    "left_trigger": "l2",
+    "right_trigger": "r2"
+  }
+}

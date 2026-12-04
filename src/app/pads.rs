@@ -1,19 +1,25 @@
-//! Input devices through automatix: pads found and logged, a new pad's
-//! first press asks whose it is, and the player's pads steer the menus.
-//! Playing with a pad comes next (TODO.md, Controllers & split screen).
+//! Input devices through automatix: a new pad's first press asks whose it
+//! is, the player's pads steer the menus and play: buttons by their binds
+//! (`melon_input::pad`), sticks once a frame.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use automatix::{
-    Automatix, Button, Claim, Delivery, Device, DeviceId, Event, Family, Kind, Mode, Requirement,
-    SeatId, VirtualPolicy,
+    Automatix, Button, ButtonLayout, Claim, Delivery, Device, DeviceId, Event, Family, Kind, Mode,
+    Requirement, SeatId, Side, VirtualPolicy,
 };
-use melon_gui::screen::TextEvent;
+use melon_gui::screen::{ScreenAction, TextEvent};
 use melon_gui::screens::menu::device_join::DeviceJoinScreen;
+use melon_settings::input::pad::{PAUSE, PadBind, PadContext, PadSettings, PadToggle};
 use winit::event::{DeviceEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 
 use super::RunningState;
+
+/// How long a pad rumbles when the player is hurt.
+const HURT_RUMBLE: Duration = Duration::from_millis(180);
 
 /// The devices that are the player's without asking, one key per line.
 const REMEMBERED: &str = "melon-controllers.txt";
@@ -24,17 +30,29 @@ pub(super) struct Pads {
     file: PathBuf,
     /// The frame's events, kept to reuse the buffer.
     events: Vec<Event>,
+    /// The settings the hub has, to notice changes.
+    applied: PadSettings,
+    last_frame: Instant,
+    /// Pads that have played: losing one pauses the game.
+    played: HashSet<DeviceId>,
+    /// The player's health last frame, to rumble on damage.
+    health: Option<f32>,
 }
 
 impl Pads {
-    /// Starts the hub once for the game: its own thread reads the pads, the
-    /// frame takes their events.
-    pub(super) fn start(game_dir: &Path) -> Self {
+    /// Starts the hub once for the game with the player's settings: its own
+    /// thread reads the pads, the frame takes their events.
+    pub(super) fn start(game_dir: &Path, settings: &PadSettings) -> Self {
         let file = game_dir.join(REMEMBERED);
         let mut builder = Automatix::builder()
             .mode(Mode::Single)
             .delivery(Delivery::Thread { waker: None })
-            .virtual_policy(VirtualPolicy::Allow);
+            .virtual_policy(VirtualPolicy::Allow)
+            .button_layout(settings.button_layout())
+            .stick_curve(settings.stick_curve())
+            .deadzone(settings.deadzone(Side::Left))
+            .trigger_threshold(settings.trigger_threshold)
+            .rumble_scale(settings.rumble_scale());
         for key in read_keys(&file) {
             builder = builder.remember(key, SeatId::FIRST);
         }
@@ -42,10 +60,28 @@ impl Pads {
             .build()
             .inspect_err(|e| melon_base::warn!("No controllers: {e}"))
             .ok();
-        Self {
+        let mut pads = Self {
             hub,
             file,
             events: Vec::new(),
+            applied: settings.clone(),
+            last_frame: Instant::now(),
+            played: HashSet::new(),
+            health: None,
+        };
+        pads.apply(settings);
+        pads
+    }
+
+    /// Hands changed settings to the hub, for every pad.
+    fn apply(&mut self, settings: &PadSettings) {
+        self.applied = settings.clone();
+        let Some(hub) = &self.hub else { return };
+        hub.set_button_layout(settings.button_layout());
+        hub.set_trigger_threshold(settings.trigger_threshold);
+        hub.set_rumble_scale(settings.rumble_scale());
+        for device in hub.devices().iter().filter(|d| d.kind == Kind::Gamepad) {
+            configure(hub, device.id, settings);
         }
     }
 
@@ -80,6 +116,21 @@ impl Pads {
     }
 }
 
+/// The glyph set of `device`'s controller.
+fn glyph_set(device: &Device) -> &'static str {
+    device.family.unwrap_or(Family::Generic).glyph_set()
+}
+
+/// One pad's sticks as the settings want them.
+fn configure(hub: &Automatix, device: DeviceId, settings: &PadSettings) {
+    for side in [Side::Left, Side::Right] {
+        // A pad gone in between is no error worth a word.
+        let _ = hub.set_deadzone(device, side, settings.deadzone(side));
+    }
+    // Only the look stick curves: walking stays as far as it is pushed.
+    let _ = hub.set_stick_curve(device, Side::Right, settings.stick_curve());
+}
+
 fn read_keys(file: &Path) -> Vec<String> {
     std::fs::read_to_string(file)
         .unwrap_or_default()
@@ -111,15 +162,18 @@ fn describe(device: &Device) -> String {
 }
 
 /// The menu key a pad button stands for: the d-pad moves the focus, the
-/// face buttons press and go back (Nintendo's A sits east).
+/// face buttons press and go back.
 enum Nav {
     Text(TextEvent),
     Back,
 }
 
-fn nav(button: Button, family: Option<Family>) -> Option<Nav> {
-    let nintendo = family.is_some_and(Family::nintendo_layout);
-    let (confirm, back) = if nintendo {
+/// With buttons by label, A confirms on every pad as `South`; by position,
+/// Nintendo's A sits `East`.
+fn nav(button: Button, family: Option<Family>, layout: ButtonLayout) -> Option<Nav> {
+    let by_position =
+        layout == ButtonLayout::ByPosition && family.is_some_and(Family::nintendo_layout);
+    let (confirm, back) = if by_position {
         (Button::East, Button::South)
     } else {
         (Button::South, Button::East)
@@ -128,14 +182,23 @@ fn nav(button: Button, family: Option<Family>) -> Option<Nav> {
         Button::DpadDown | Button::DpadRight => Some(Nav::Text(TextEvent::Tab { shift: false })),
         Button::DpadUp | Button::DpadLeft => Some(Nav::Text(TextEvent::Tab { shift: true })),
         b if b == confirm => Some(Nav::Text(TextEvent::Enter)),
-        b if b == back => Some(Nav::Back),
+        b if b == back || b == PAUSE => Some(Nav::Back),
         _ => None,
     }
 }
 
 impl RunningState {
-    /// Once a frame: the devices' news, and pads steering the menus.
+    /// Once a frame: the devices' news, buttons to menus and the world, and
+    /// the sticks to the player.
     pub(super) fn poll_pads(&mut self, event_loop: &ActiveEventLoop) {
+        if self.pads.applied != self.env.config.input.pad {
+            let settings = self.env.config.input.pad.clone();
+            let glyphs_changed = settings.glyphs != self.pads.applied.glyphs;
+            self.pads.apply(&settings);
+            if glyphs_changed {
+                self.load_pad_glyphs();
+            }
+        }
         let Pads { hub, events, .. } = &mut self.pads;
         let Some(hub) = hub else { return };
         events.extend(hub.drain());
@@ -144,6 +207,57 @@ impl RunningState {
             self.pad_event(event, event_loop);
         }
         self.pads.events = events;
+        self.pad_frame();
+    }
+
+    /// Loads the glyphs of the controllers connected, and of the set the
+    /// player chose to see instead.
+    pub(super) fn load_pad_glyphs(&mut self) {
+        let mut sets: Vec<String> = self.pads.hub.as_ref().map_or_else(Vec::new, |hub| {
+            hub.devices()
+                .iter()
+                .filter(|d| d.kind == Kind::Gamepad && d.mirror_of.is_none())
+                .map(|d| glyph_set(d).to_owned())
+                .collect()
+        });
+        let chosen = &self.env.config.input.pad.glyphs;
+        if !chosen.is_empty() {
+            sets.push(chosen.clone());
+        }
+        self.env
+            .gui_assets
+            .pad_glyphs
+            .load(&mut self.renderer, &self.env.assets, &sets);
+    }
+
+    /// The sticks: walking and looking while playing.
+    fn pad_frame(&mut self) {
+        let now = Instant::now();
+        let dt = now
+            .duration_since(self.pads.last_frame)
+            .as_secs_f32()
+            .min(0.1);
+        self.pads.last_frame = now;
+        let playing = self.playing() && !self.overlay_open();
+        let Some(hub) = &self.pads.hub else { return };
+        let state = hub.snapshot(SeatId::FIRST);
+        let settings = &self.env.config.input.pad;
+        let Some(world) = &mut self.world else {
+            self.pads.health = None;
+            return;
+        };
+        world.pad_frame(&state, playing, dt, now, settings);
+        let health = world.health();
+        let hurt = self.pads.health.map_or(0.0, |before| before - health);
+        self.pads.health = Some(health);
+        if hurt > 0.0 && settings.toggles.on(PadToggle::RumbleDamage) {
+            // Half a heart is a tap, three hearts and more the full motor.
+            let strength = (hurt / 6.0).clamp(0.25, 1.0);
+            for device in hub.seat_devices(SeatId::FIRST) {
+                // Pads without motors say so; nothing to tell the player.
+                let _ = hub.rumble(device, strength, strength * 0.6, HURT_RUMBLE);
+            }
+        }
     }
 
     fn pad_event(&mut self, event: Event, event_loop: &ActiveEventLoop) {
@@ -156,6 +270,8 @@ impl RunningState {
             Event::Added(id) => {
                 if let Some(device) = hub.device(id).filter(|d| d.kind == Kind::Gamepad) {
                     melon_base::info!("Controller connected: {}", describe(&device));
+                    configure(hub, id, &self.env.config.input.pad);
+                    self.load_pad_glyphs();
                 }
             }
             Event::Changed(id) => {
@@ -165,8 +281,13 @@ impl RunningState {
             }
             Event::Removed(id) => {
                 melon_base::info!("Input device {} disconnected", id.get());
+                self.load_pad_glyphs();
                 if asked == Some(id.get()) {
                     self.close_top_screen();
+                }
+                // As on consoles: a pad lost mid-game pauses it.
+                if self.pads.played.remove(&id) && self.playing() {
+                    self.open_pause_menu();
                 }
             }
             Event::UnclaimedActivity(id) => {
@@ -174,7 +295,8 @@ impl RunningState {
                     return;
                 };
                 if asked.is_none() {
-                    let screen = DeviceJoinScreen::new(id.get(), device.name);
+                    let set = glyph_set(&device).to_owned();
+                    let screen = DeviceJoinScreen::new(id.get(), device.name, set);
                     let ctx = self.env.ctx(self.scale());
                     self.screens.push(Box::new(screen), &ctx);
                 }
@@ -183,13 +305,85 @@ impl RunningState {
                 device,
                 seat,
                 button,
-                down: true,
+                down,
                 ..
             } if seat.is_some() || asked == Some(device.get()) => {
-                let family = hub.device(device).and_then(|d| d.family);
-                self.menu_nav(nav(button, family), event_loop);
+                if seat.is_some() {
+                    self.pads.played.insert(device);
+                    // The glyphs follow the controller in hand.
+                    let chosen = &self.env.config.input.pad.glyphs;
+                    let set = if chosen.is_empty() {
+                        hub.device(device).map(|d| glyph_set(&d).to_owned())
+                    } else {
+                        Some(chosen.clone())
+                    };
+                    self.env.gui_assets.pad_glyphs.active = set;
+                }
+                if self.screens.top().is_some() {
+                    if down {
+                        let family = hub.device(device).and_then(|d| d.family);
+                        let layout = hub.button_layout();
+                        self.menu_nav(nav(button, family, layout), event_loop);
+                    }
+                } else {
+                    self.world_button(PadBind::Button(button), down, event_loop);
+                }
+            }
+            Event::ExtraButton {
+                seat: Some(_),
+                index,
+                down,
+                ..
+            } if self.screens.top().is_none() => {
+                self.world_button(PadBind::Extra(index), down, event_loop);
             }
             _ => {}
+        }
+    }
+
+    /// A pad control while no screen is open: pause, the open overlay, or
+    /// the player's actions.
+    fn world_button(&mut self, bind: PadBind, down: bool, event_loop: &ActiveEventLoop) {
+        if self.world.is_none() {
+            return;
+        }
+        if down && bind == PadBind::Button(PAUSE) {
+            self.world_escape(event_loop);
+            return;
+        }
+        if self.overlay_open() {
+            // Inventories steer by pad later; until then a pad closes them.
+            let closes = self
+                .env
+                .config
+                .input
+                .pad
+                .binds
+                .actions_for(bind, PadContext::Inventory)
+                .any(|a| a == melon_settings::input::pad::PadAction::Close);
+            if down && closes {
+                self.world_escape(event_loop);
+            }
+            return;
+        }
+        let now = Instant::now();
+        let ui = self.env.world_context(self.gui_size());
+        let Some(world) = &mut self.world else { return };
+        let actions: Vec<_> = ui
+            .config
+            .input
+            .pad
+            .binds
+            .actions_for(bind, PadContext::World)
+            .collect();
+        let mut results = Vec::new();
+        for action in actions {
+            results.push(world.pad_action(action, down, now, &ui));
+        }
+        for result in results {
+            if !matches!(result, ScreenAction::None) {
+                self.apply(result, event_loop);
+            }
         }
     }
 
@@ -204,9 +398,7 @@ impl RunningState {
                 let action = self
                     .screens
                     .top_mut()
-                    .map_or(melon_gui::screen::ScreenAction::None, |s| {
-                        s.on_text_event(text, &ctx)
-                    });
+                    .map_or(ScreenAction::None, |s| s.on_text_event(text, &ctx));
                 self.apply(action, event_loop);
             }
             Some(Nav::Back) if self.screens.top_closes_on_escape() => {
@@ -219,7 +411,9 @@ impl RunningState {
     /// The controller question's answer: the pad is the player's.
     pub(super) fn claim_device(&mut self, device: u64, remember: bool) {
         self.close_top_screen();
-        let Some(hub) = &mut self.pads.hub else { return };
+        let Some(hub) = &mut self.pads.hub else {
+            return;
+        };
         let id = DeviceId::from_raw(device);
         if hub.claim(id, SeatId::FIRST, true) != Claim::Claimed {
             return;
@@ -236,17 +430,21 @@ mod tests {
 
     #[test]
     fn the_confirm_button_follows_the_layout() {
-        let enter = |b, f| matches!(nav(b, f), Some(Nav::Text(TextEvent::Enter)));
-        let back = |b, f| matches!(nav(b, f), Some(Nav::Back));
-        assert!(enter(Button::South, Some(Family::Ps5)));
-        assert!(back(Button::East, Some(Family::XboxOne)));
-        assert!(enter(Button::East, Some(Family::SwitchPro)));
-        assert!(back(Button::South, Some(Family::SwitchPro)));
+        let enter = |b, f, l| matches!(nav(b, f, l), Some(Nav::Text(TextEvent::Enter)));
+        let back = |b, f, l| matches!(nav(b, f, l), Some(Nav::Back));
+        let (label, position) = (ButtonLayout::ByLabel, ButtonLayout::ByPosition);
+        assert!(enter(Button::South, Some(Family::Ps5), position));
+        assert!(back(Button::East, Some(Family::XboxOne), position));
+        // By label automatix already reports Nintendo's A as South.
+        assert!(enter(Button::South, Some(Family::SwitchPro), label));
+        assert!(enter(Button::East, Some(Family::SwitchPro), position));
+        assert!(back(Button::South, Some(Family::SwitchPro), position));
+        assert!(back(PAUSE, None, label));
         assert!(matches!(
-            nav(Button::DpadUp, None),
+            nav(Button::DpadUp, None, label),
             Some(Nav::Text(TextEvent::Tab { shift: true }))
         ));
-        assert!(nav(Button::Guide, None).is_none());
+        assert!(nav(Button::Guide, None, label).is_none());
     }
 
     #[test]

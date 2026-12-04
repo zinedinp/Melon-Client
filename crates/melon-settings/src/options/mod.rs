@@ -4,13 +4,13 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use melon_core::flags;
-use melon_core::flags::Flags;
 use crate::input::{self, Action, InputBind, InputSettings};
 use melon_assets::i18n::languages::Language;
 use melon_audio::music::{MusicFrequency, MusicToast};
 use melon_audio::source::{SoundSource, Volumes};
 use melon_core::cycle::Cycle;
+use melon_core::flags;
+use melon_core::flags::Flags;
 use melon_world::clouds::CloudStatus;
 use melon_world::culling::CullSettings;
 use melon_world::entity::player::{Arm, PlayerModelPart, ShownParts};
@@ -238,6 +238,7 @@ impl Config {
             if config.toggles.read(name, value)
                 || config.chat.toggles.read(name, value)
                 || config.input.toggles.read(name, value)
+                || config.input.pad.read(name, value)
             {
             } else if let Some(key) = KEYS.iter().find(|key| key.name == name) {
                 (key.read)(&mut config, value);
@@ -271,6 +272,7 @@ impl Config {
         self.toggles.write(&mut out);
         self.chat.toggles.write(&mut out);
         self.input.toggles.write(&mut out);
+        self.input.pad.write(&mut out);
         for source in SoundSource::ALL {
             let volume = self.sound_volumes.get(source);
             let _ = writeln!(out, "soundCategory_{}:{volume:?}", source.name());

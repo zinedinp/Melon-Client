@@ -1,0 +1,10 @@
+{
+  "parent": "xbox_one",
+  "preview": "dualshock_grey",
+  "buttons": {
+    "south": "south",
+    "east": "east",
+    "west": "west",
+    "north": "north"
+  }
+}

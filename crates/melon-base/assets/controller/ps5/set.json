@@ -1,0 +1,8 @@
+{
+  "parent": "ps4",
+  "preview": "dualsense",
+  "buttons": {
+    "back": "create",
+    "misc1": "mute"
+  }
+}

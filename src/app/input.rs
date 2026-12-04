@@ -174,7 +174,7 @@ pub fn text_events(event: &KeyEvent, shift: bool, control: bool) -> Vec<TextEven
 
 impl RunningState {
     /// In a world with no screen over it, input goes to the world.
-    fn playing(&self) -> bool {
+    pub(super) fn playing(&self) -> bool {
         self.world.is_some() && !self.paused()
     }
 
@@ -249,6 +249,8 @@ impl RunningState {
                 | WindowEvent::CursorMoved { .. }
         ) {
             self.input.last_input = Instant::now();
+            // Keyboard and mouse in hand: their glyphs, not a pad's.
+            self.env.gui_assets.pad_glyphs.active = None;
         }
         match event {
             WindowEvent::Focused(focused) => self.input.flags.set(InputFlag::Focused, focused),
@@ -511,7 +513,7 @@ impl RunningState {
 
     /// Escape in a world: to the paused screens, else to the world (closing
     /// what it has open), else the pause menu.
-    fn world_escape(&mut self, event_loop: &ActiveEventLoop) {
+    pub(super) fn world_escape(&mut self, event_loop: &ActiveEventLoop) {
         if self.paused() {
             if self.screens.capturing_bind() {
                 self.bind_captured(InputBind::unknown(), event_loop);

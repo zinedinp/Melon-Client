@@ -1,0 +1,17 @@
+{
+  "preview": "switch_pro",
+  "buttons": {
+    "south": "b",
+    "east": "a",
+    "west": "y",
+    "north": "x",
+    "back": "minus",
+    "start": "plus",
+    "guide": "home",
+    "misc1": "capture",
+    "left_shoulder": "l",
+    "right_shoulder": "r",
+    "left_trigger": "zl",
+    "right_trigger": "zr"
+  }
+}

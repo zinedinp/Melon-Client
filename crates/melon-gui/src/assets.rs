@@ -89,6 +89,9 @@ pub struct GuiAssets {
     pub pack_selected_row: RowIconSprites,
     pub font: Font,
     pub font_textures: Vec<TextureId>,
+    /// Controller and keyboard glyphs; empty until the client loads the
+    /// sets of the controllers connected.
+    pub pad_glyphs: crate::pad_glyphs::PadGlyphs,
     /// Where the textures of `object` sprites are looked up.
     assets_root: Option<std::path::PathBuf>,
 }
@@ -211,6 +214,7 @@ impl GuiAssets {
             pack_row,
             font,
             font_textures,
+            pad_glyphs: crate::pad_glyphs::PadGlyphs::default(),
             assets_root: Some(assets.root().to_path_buf()),
         })
     }

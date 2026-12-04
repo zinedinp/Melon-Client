@@ -62,7 +62,10 @@ pub enum ScreenAction {
     ClearShaderCache,
     /// A controller's question answered: the device to the player, kept
     /// for the next time too if `remember`.
-    ClaimDevice { device: u64, remember: bool },
+    ClaimDevice {
+        device: u64,
+        remember: bool,
+    },
     /// World Options' Apply Changes, then back.
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
 }

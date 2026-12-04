@@ -134,6 +134,7 @@ fn sample_input() -> InputSettings {
             binds.set(Action::Forward, InputBind::parse("key.keyboard.up"));
             binds
         },
+        pad: crate::input::pad::PadSettings::default(),
     }
 }
 

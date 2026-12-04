@@ -1,0 +1,7 @@
+{
+  "parent": "switch_pro",
+  "preview": "switch2_pro",
+  "buttons": {
+    "misc2": "c"
+  }
+}

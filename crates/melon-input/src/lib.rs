@@ -1,14 +1,16 @@
 //! Vanilla `KeyMapping` / `InputConstants`: the actions, the keys and
 //! buttons bound to them, and the input options.
 
+pub mod pad;
+
 use std::borrow::Cow;
 
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use melon_assets::i18n::Lang;
 use melon_core::flags;
 use melon_core::flags::Flags;
-use melon_assets::i18n::Lang;
 use miraculix::cast::Cast;
 
 /// `InputConstants.UNKNOWN.getName`.
@@ -411,6 +413,8 @@ pub struct InputSettings {
     /// `Options.sprintWindow`, ticks, `0` off.
     pub sprint_window: u8,
     pub binds: KeyBinds,
+    /// Gamepad options and binds.
+    pub pad: pad::PadSettings,
 }
 
 impl Default for InputSettings {
@@ -420,6 +424,7 @@ impl Default for InputSettings {
             sensitivity: SENSITIVITY_DEFAULT,
             sprint_window: SPRINT_WINDOW_DEFAULT,
             binds: KeyBinds::default(),
+            pad: pad::PadSettings::default(),
         }
     }
 }

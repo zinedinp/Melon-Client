@@ -1,0 +1,7 @@
+{
+  "parent": "joycon_pair",
+  "preview": "joycon2_pair",
+  "buttons": {
+    "misc2": "c"
+  }
+}

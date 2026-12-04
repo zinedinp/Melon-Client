@@ -1,0 +1,12 @@
+{
+  "parent": "xbox_one",
+  "preview": "steam_deck",
+  "buttons": {
+    "guide": "steam",
+    "misc1": "quick_access",
+    "right_paddle1": "r4",
+    "left_paddle1": "l4",
+    "right_paddle2": "r5",
+    "left_paddle2": "l5"
+  }
+}

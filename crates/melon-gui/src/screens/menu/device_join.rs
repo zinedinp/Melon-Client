@@ -1,15 +1,17 @@
-//! A controller no player owns pressed a button: whose it is. The d-pad
-//! moves the focus and the bottom face button presses, so the controller
-//! itself can answer.
+//! A controller no player owns pressed a button: whose it is, with its
+//! picture. The d-pad moves the focus and the bottom face button presses,
+//! so the controller itself can answer.
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::font::LINE_HEIGHT;
-use crate::widgets::Ui;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, SPACING, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
+use crate::widgets::{Rect, Ui};
 
 const GREY: [f32; 4] = [0.63, 0.63, 0.63, 1.0];
+/// The controller's picture at twice its pixels, above the title.
+const PICTURE_SCALE: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
@@ -19,12 +21,19 @@ enum Choice {
     Ignore,
 }
 
-const CHOICES: [Choice; 4] = [Choice::Use, Choice::UseAlways, Choice::AddPlayer, Choice::Ignore];
+const CHOICES: [Choice; 4] = [
+    Choice::Use,
+    Choice::UseAlways,
+    Choice::AddPlayer,
+    Choice::Ignore,
+];
 
 pub struct DeviceJoinScreen {
     /// The device's id in the input hub.
     device: u64,
     name: String,
+    /// Its glyph set, for its picture.
+    set: String,
     widgets: WidgetSet<Choice>,
     width: f32,
     /// Where the title and the note under the buttons go.
@@ -34,9 +43,12 @@ pub struct DeviceJoinScreen {
 
 impl DeviceJoinScreen {
     #[must_use]
-    pub fn new(device: u64, name: String) -> Self {
+    pub fn new(device: u64, name: String, set: String) -> Self {
         let mut widgets = WidgetSet::new()
-            .with_button(Choice::Use, Button::sized("melon.controller.join.use", WIDE_BUTTON_W, BUTTON_H))
+            .with_button(
+                Choice::Use,
+                Button::sized("melon.controller.join.use", WIDE_BUTTON_W, BUTTON_H),
+            )
             .with_button(
                 Choice::UseAlways,
                 Button::sized("melon.controller.join.useAlways", WIDE_BUTTON_W, BUTTON_H),
@@ -55,6 +67,7 @@ impl DeviceJoinScreen {
         Self {
             device,
             name,
+            set,
             widgets,
             width: 0.0,
             title_y: 0.0,
@@ -121,7 +134,20 @@ impl Screen for DeviceJoinScreen {
     fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         ui.menu_background();
         let center = self.width / 2.0;
-        let title = ctx.lang.format("melon.controller.join.title", &[&self.name]);
+        if let Some(picture) = ctx.assets.pad_glyphs.preview(&self.set) {
+            let (w, h) = (
+                picture.width * PICTURE_SCALE,
+                picture.height * PICTURE_SCALE,
+            );
+            let top = (self.title_y - h - SPACING).max(SPACING);
+            ui.sprite(
+                picture.sprite,
+                Rect::new((center - w / 2.0).floor(), top, w, h),
+            );
+        }
+        let title = ctx
+            .lang
+            .format("melon.controller.join.title", &[&self.name]);
         ui.centered(&title, center, self.title_y, [1.0; 4]);
         let question = ctx.lang.get("melon.controller.join.question");
         ui.centered(question, center, self.title_y + LINE_HEIGHT, GREY);
@@ -137,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_first_choice_has_the_focus_and_more_players_wait() {
-        let screen = DeviceJoinScreen::new(7, "DualSense".into());
+        let screen = DeviceJoinScreen::new(7, "DualSense".into(), "ps5".into());
         assert_eq!(screen.widgets.focused(), Some(Choice::Use));
         assert!(!screen.widgets.button(Choice::AddPlayer).enabled);
         assert_eq!(screen.asks_about_device(), Some(7));
