@@ -105,8 +105,8 @@ pub(crate) fn compile_all(assets_root: &Path) -> anyhow::Result<Vec<GuiShader>> 
             Ok(GuiShader {
                 program: pipeline.program,
                 inputs: shaders::input_locations(&vert.words()),
-                vert,
-                frag: compile(Stage::Fragment)?,
+                vert: Box::new(vert),
+                frag: Box::new(compile(Stage::Fragment)?),
             })
         })
         .collect()
@@ -142,8 +142,8 @@ fn compile_one(assets_root: &Path, pipeline: &Pipeline) -> anyhow::Result<Option
     Ok(Some(GuiShader {
         program: pipeline.program,
         inputs: shaders::input_locations(&vert.words()),
-        vert,
-        frag: compile(Stage::Fragment, &frag)?,
+        vert: Box::new(vert),
+        frag: Box::new(compile(Stage::Fragment, &frag)?),
     }))
 }
 

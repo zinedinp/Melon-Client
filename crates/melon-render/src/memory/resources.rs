@@ -1,12 +1,9 @@
 //! Textures, cube maps and meshes: uploading, updating and freeing them.
 
-use crate::{
-    CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId, Renderer, texture,
-    texture_update,
-};
+use crate::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId, Renderer};
 use image::RgbaImage;
-use majestix_vk::Sampler;
-use melon_base::gfx::TextureId;
+use majestix_core::backend::Backend;
+use melon_base::gfx::{TextureId, texture, texture_update};
 use melon_world::mesh::LineSegment;
 use melon_world::mesh::TerrainQuad;
 use melon_world::mesh::WorldVertex;
@@ -16,7 +13,7 @@ use melon_world::particle::mesh::ParticleQuad;
 /// uploaded at once instead.
 const UPLOAD_BUDGET: u64 = 64 << 20;
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     pub fn white_texture(&self) -> TextureId {
         self.memory.textures.white
     }
@@ -122,7 +119,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             self.memory
                 .textures
                 .pending_updates
-                .push(texture_update::PendingUpdate {
+                .push(texture_update::PendingUpdate::<P::B> {
                     texture: target.texture,
                     level,
                     x,
@@ -135,7 +132,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Queues `made`'s pixels and stores its texture.
     fn put_new(
         &mut self,
-        (tex, init): (texture::Texture, texture_update::PendingInit),
+        (tex, init): (texture::Texture<P::B>, texture_update::PendingInit<P::B>),
     ) -> TextureId {
         self.queue_init(init);
         self.put_texture(tex)
@@ -145,7 +142,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// [`UPLOAD_BUDGET`] (a loading burst: the block atlas) everything
     /// queued goes up at once, waiting for that one submit, so the frame's
     /// staging buffer stays small.
-    pub(crate) fn queue_init(&mut self, init: texture_update::PendingInit) {
+    pub(crate) fn queue_init(&mut self, init: melon_base::gfx::texture_update::PendingInit<P::B>) {
         self.memory.textures.pending_init_bytes += init.bytes();
         self.memory.textures.pending_inits.push(init);
         if self.memory.textures.pending_init_bytes <= UPLOAD_BUDGET {
@@ -160,17 +157,18 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Stores a new texture.
-    pub(crate) fn put_texture(&mut self, tex: texture::Texture) -> TextureId {
+    pub(crate) fn put_texture(&mut self, tex: texture::Texture<P::B>) -> TextureId {
         let id = if let Some(id) = self.memory.textures.reuse.pop_front() {
             self.retire(id);
+            self.memory.textures.list[id.0] = tex;
             id
         } else if let Some(id) = self.memory.textures.free.pop() {
+            self.memory.textures.list[id.0] = tex;
             id
         } else {
             self.memory.textures.list.push(tex);
             TextureId(self.memory.textures.list.len() - 1)
         };
-        self.memory.textures.list[id.0] = tex;
         if let Some(tracked) = &mut self.memory.textures.tracked {
             tracked.push(id);
         }
@@ -181,7 +179,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// destroyed once the frames that drew it are done.
     fn retire(&mut self, id: TextureId) {
         self.retire_picture(id);
-        let mut white = self.memory.textures.list[self.memory.textures.white.0];
+        let mut white = self.memory.textures.list[self.memory.textures.white.0].clone();
         white.shared = true;
         let old = std::mem::replace(&mut self.memory.textures.list[id.0], white);
         old.retire(&self.device);
@@ -233,7 +231,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Frees a cube map. Its id must not be drawn again.
     pub fn free_cubemap(&mut self, id: CubeMapId) {
         if let Some(tex) = self.memory.textures.cubemaps.get_mut(id.0) {
-            let old = *tex;
+            let old = tex.clone();
             tex.shared = true;
             old.retire(&self.device);
         }
@@ -337,14 +335,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The largest device-local heap's use and budget, as of the last
-    /// read; `None` without `VK_EXT_memory_budget`.
+    /// read; `None` where the driver doesn't tell.
     pub fn vram(&self) -> Option<(u64, u64)> {
-        let heaps = self.device.heaps();
-        let vram = heaps
-            .iter()
-            .filter(|h| h.device_local)
-            .max_by_key(|h| h.size)?;
-        Some((vram.usage?, vram.budget?))
+        P::vram(&self.device)
     }
 
     /// Bytes of mesh memory allocated and in use.
@@ -364,20 +357,23 @@ impl<P: crate::OnVulkan> Renderer<P> {
         })
     }
 
-    pub(crate) fn uploader(&self, sampler: Sampler) -> texture::Uploader<'_> {
+    pub(crate) fn uploader(
+        &self,
+        sampler: <P::B as Backend>::Sampler,
+    ) -> texture::Uploader<'_, P::B> {
         texture::Uploader {
-            device: &self.device,
+            device: &*self.device,
             sampler,
             usage: majestix_core::desc::TextureUsage::NONE,
         }
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Draws each program's quads with its shader in `shaders` from now on.
     pub fn set_gui_shaders(
         &mut self,
-        shaders: &[crate::GuiShader],
+        shaders: &[crate::GuiShader<P::B>],
     ) -> Vec<(melon_base::gfx::quad::Program, anyhow::Error)> {
         let mut failed = Vec::new();
         // What is replaced retires: frames in flight still draw with it.
@@ -385,8 +381,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let formats = self.swapchain.formats();
         for shader in shaders {
             let shaders = melon_base::gfx::ui::Shaders {
-                vert: &shader.vert,
-                frag: &shader.frag,
+                vert: &*shader.vert,
+                frag: &*shader.frag,
                 inputs: Some(&shader.inputs),
             };
             let set =

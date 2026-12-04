@@ -151,8 +151,8 @@ fn ui_pipelines(layer: &majestix_vk::Device, scene: pipeline::Formats) {
         let shaders = crate::post::pack_shaders::compile_all(&assets).expect("GUI shaders");
         for shader in &shaders {
             let shaders = Shaders {
-                vert: &shader.vert,
-                frag: &shader.frag,
+                vert: &*shader.vert,
+                frag: &*shader.frag,
                 inputs: Some(&shader.inputs),
             };
             ui.set_pack(layer, scene, shader.program, &shaders)
@@ -333,7 +333,7 @@ fn synchronization_validation_sees_a_missing_barrier() {
 /// the device idle, their memory and sets are gone again, with validation on.
 #[test]
 fn textures_share_blocks_and_retire() {
-    use crate::texture::{Texture, Uploader};
+    use melon_base::gfx::vulkan::texture::{Texture, Uploader};
 
     let _serial = serial();
     messages().clear();
@@ -381,8 +381,8 @@ fn textures_share_blocks_and_retire() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use crate::texture::Uploader;
     use crate::texture_update::{self, PendingUpdate};
+    use melon_base::gfx::vulkan::texture::Uploader;
     use image::{Rgba, RgbaImage};
 
     let _serial = serial();
@@ -1948,8 +1948,8 @@ fn draw_pack_quad(
     let (gtarget, colors, gdepth) = pack.gbuffers_target(&pf, OPAQUE).expect("a target");
     pack.set_drawing(Some((&pf, OPAQUE)));
     {
-        let mut scene = crate::pass::scene::ScenePass::pack(&mut rec, colors.to_vec(), Some(gdepth));
-        scene.begin(PassStart::ResumeKeep, crate::pass::scene::Into::Pack(gtarget));
+        let mut scene = crate::pass::scene::ScenePass::<majestix_vk::Vulkan>::pack(&mut rec, colors.to_vec(), Some(gdepth));
+        scene.begin(PassStart::ResumeKeep, &crate::pass::scene::Into::Pack(gtarget));
         let ip = scene.in_pass();
         full_view(ip, out.extent);
         let pipeline = pack.pipeline_for(quad.program).expect(quad.expect);

@@ -2,11 +2,11 @@
 //! copied out of its image once, then laid over the frames that follow
 //! in the world's place (which isn't drawn), the UI on top.
 
-use majestix_core::backend::{Barrier, Commands, Recording as RecordingOf};
+use majestix_core::backend::{
+    Barrier, Commands as _, Device as _, InPass as _, Recording as RecordingOf, Texture as _,
+};
 use majestix_core::desc::{Access, Extent, Region, TextureDesc, TextureUsage};
 use std::cell::Cell;
-
-use majestix_vk::{DescriptorSet, InPass, Recording};
 
 use crate::Renderer;
 use crate::SwapchainFlag;
@@ -27,7 +27,7 @@ impl<P: crate::Platform> Renderer<P> {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Keeps the next frame's world and shows it in its place until
     /// [`Self::thaw`]; `false` when the frame's image can't be copied.
     ///
@@ -53,7 +53,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             TextureUsage::COPY_DST | TextureUsage::SAMPLED,
         ))?;
         let sampler = self.memory.textures.linear_sampler;
-        let image = crate::texture::Texture::new(device, texture, sampler, 1)
+        let image = melon_base::gfx::texture::Texture::new(&**device, texture, sampler, 1)
             .inspect_err(|_| device.retire_texture(texture))?;
         self.freeze = Some(Frozen {
             image,
@@ -63,8 +63,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The kept frame's set, once it is copied.
-    pub(crate) fn frozen(&self) -> Option<DescriptorSet> {
-        self.freeze.as_ref().filter(|f| f.held.get()).map(|f| f.image.set)
+    pub(crate) fn frozen(&self) -> Option<crate::SetOf<P>> {
+        self.freeze
+            .as_ref()
+            .filter(|f| f.held.get())
+            .map(|f| f.image.set.clone())
     }
 
     /// Whether this frame's world is to be kept.
@@ -73,7 +76,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Copies `main` (a colour target, the world drawn) into the kept frame.
-    pub(crate) fn record_freeze(&self, rec: &mut Recording<'_>, main: majestix_vk::Texture) {
+    pub(crate) fn record_freeze(&self, rec: &mut crate::RecOf<'_, P>, main: crate::TexOf<P>) {
         let Some(frozen) = self.freeze.as_ref() else {
             return;
         };
@@ -100,9 +103,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// Lays the image of `set` over the whole pass; `flip` turns it
     /// upside down (a pack's, which lies as GL's do).
-    pub(crate) fn draw_image(&self, ip: &mut InPass<'_, '_>, set: DescriptorSet, flip: bool) {
+    pub(crate) fn draw_image(&self, ip: &mut crate::PassOf<'_, '_, P>, set: &crate::SetOf<P>, flip: bool) {
         ip.bind_pipeline(self.pipelines.compose);
-        ip.bind_set(0, &set, &[]);
+        ip.bind_set(0, set, &[]);
         ip.push(0, &[if flip { 1.0f32 } else { 0.0 }]);
         ip.draw(3, 1, 0, 0);
         self.recording.forget_all();

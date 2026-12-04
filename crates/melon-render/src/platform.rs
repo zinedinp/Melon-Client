@@ -62,6 +62,19 @@ pub trait Platform: Sized + 'static {
         inits: &[PendingInit<Self::B>],
     ) -> anyhow::Result<()>;
 
+    /// A shader pack program's stage from the SPIR-V the pack compiled to.
+    ///
+    /// # Errors
+    ///
+    /// When the API takes no SPIR-V or the words aren't any.
+    fn pack_shader(words: &[u32]) -> anyhow::Result<Box<<Self::B as Backend>::ShaderCode>>;
+
+    /// The largest device-local heap's use and budget, as of the last read;
+    /// `None` where the driver doesn't tell.
+    fn vram(_device: &<Self::B as Backend>::Device) -> Option<(u64, u64)> {
+        None
+    }
+
     /// Before the device goes, every frame done: Vulkan saves its pipeline
     /// cache.
     fn close(_kept: &mut Self::Kept, _device: &<Self::B as Backend>::Device) {}

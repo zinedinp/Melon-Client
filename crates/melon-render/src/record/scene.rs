@@ -13,7 +13,6 @@ use crate::{
 use glam::{Mat4, Vec3};
 use majestix_core::backend::{Commands, InPass as InPassOf};
 use majestix_core::desc::{IndexType, Viewport};
-use majestix_vk::{Buffer, DescriptorSet, InPass};
 use melon_base::gfx::TextureId;
 use melon_shaderpack::ir::Switch;
 use melon_world::mesh::{LineSegment, WorldVertex};
@@ -93,13 +92,13 @@ impl ScenePart {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Pass 1.
     pub(crate) fn record_scene(
         &self,
         scene: &SceneFrame,
         part: ScenePart,
-        pass: &mut ScenePass<'_, '_>,
+        pass: &mut ScenePass<'_, '_, P::B>,
     ) {
         self.recording.forget_all();
         let features = self.recording.features.get();
@@ -192,7 +191,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// The entities, particles or hand of `layer`, with their lines.
     fn record_models(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
         world: &WorldDraw,
         layer: RenderLayer,
@@ -322,7 +321,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// shadow.
     pub(crate) fn record_shadow(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
         (world, shadow): (&WorldDraw, &crate::ShadowDraw),
         (view, translucent): (Mat4, bool),
@@ -391,7 +390,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// entities, each through one pipeline.
     fn record_overlays(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
         world: &WorldDraw,
         layer: RenderLayer,
@@ -456,7 +455,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The title screen's panorama, or the sky's discs and bodies: after the
     /// opaque terrain, only where its depth is still clear.
-    pub(crate) fn record_sky(&self, ip: &mut InPass<'_, '_>, sky: &Sky, world: Option<&WorldDraw>) {
+    pub(crate) fn record_sky(&self, ip: &mut crate::PassOf<'_, '_, P>, sky: &Sky, world: Option<&WorldDraw>) {
         if let Some(cubemap) = sky.cubemap
             && !self.pack_drawing()
             && let Some(texture) = self.memory.textures.cubemaps.get(cubemap.0)
@@ -530,7 +529,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// space: the point the shader pulls its lines toward.
     fn draw_lines(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
         world: &WorldDraw,
         (view_proj, fog): (Mat4, FogInput),
@@ -573,7 +572,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// blended, through `shaders/particle.vert`.
     fn draw_particles(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
         world: &WorldDraw,
         (view_proj, fog): (Mat4, FogInput),
@@ -625,7 +624,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Binds the world pipeline with `atlas`. `false` if the texture is gone.
     pub(crate) fn bind_world_pass(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         atlas: TextureId,
         mode: Mode,
     ) -> bool {
@@ -676,8 +675,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
         &self,
         mode: Mode,
         kind: crate::pack::prelude::DrawKind,
-        vanilla: Option<majestix_vk::Pipeline>,
-    ) -> Option<majestix_vk::Pipeline> {
+        vanilla: Option<crate::PipeOf<P>>,
+    ) -> Option<crate::PipeOf<P>> {
         match self.pack.as_ref().filter(|p| p.drawing()) {
             Some(pack) => {
                 let block_entities = self.recording.block_entities.get();
@@ -698,7 +697,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The pipeline drawing vertex meshes of category `mode`: where a
     /// shader pack's gbuffers programs take vanilla's place.
-    fn world_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
+    fn world_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         use crate::pack::prelude::DrawKind;
         let kind = match self.recording.layer.get() {
             _ if mode == Mode::Weather => DrawKind::Weather,
@@ -710,7 +709,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Vanilla's pipeline drawing vertex meshes of category `mode`.
-    fn vanilla_world_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
+    fn vanilla_world_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         Some(match mode {
             Mode::Solid => self.pipelines.solid,
             Mode::Opaque => self.pipelines.world,
@@ -741,7 +740,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// bound already: consecutive draws of one kind bind once.
     fn bind_world_pass_once(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         atlas: TextureId,
         mode: Mode,
         bound: &mut Option<(Mode, TextureId)>,
@@ -757,9 +756,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// the texture is gone.
     fn bind_world_pipeline(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         atlas: TextureId,
-        pipeline: majestix_vk::Pipeline,
+        pipeline: crate::PipeOf<P>,
     ) -> bool {
         let Some(texture) = self.memory.textures.list.get(atlas.0) else {
             return false;
@@ -771,7 +770,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Glint overlay.
     pub(crate) fn bind_glint_pass(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         item: TextureId,
         glint: TextureId,
     ) -> bool {
@@ -792,9 +791,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// and the shared quad indices.
     fn bind_textured(
         &self,
-        ip: &mut InPass<'_, '_>,
-        pipeline: majestix_vk::Pipeline,
-        sets: &[&DescriptorSet],
+        ip: &mut crate::PassOf<'_, '_, P>,
+        pipeline: crate::PipeOf<P>,
+        sets: &[&crate::SetOf<P>],
     ) {
         ip.bind_pipeline(pipeline);
         self.recording.forget_pushes();
@@ -811,7 +810,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Binds the terrain quad pipeline for `mode` (solid, cutout or translucent).
     pub(crate) fn bind_terrain_pass(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         atlas: TextureId,
         mode: Mode,
     ) -> bool {
@@ -832,7 +831,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The pipeline drawing terrain quads of category `mode`: where a
     /// shader pack's terrain programs take vanilla's place.
-    fn terrain_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
+    fn terrain_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         use crate::pack::prelude::DrawKind;
         // Built as multi-draws when the device has them, as vanilla's; the
         // shadow pass draws its own lists one by one.
@@ -845,7 +844,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Vanilla's pipeline drawing terrain quads of category `mode`.
-    fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<majestix_vk::Pipeline> {
+    fn vanilla_terrain_pipeline(&self, mode: Mode) -> Option<crate::PipeOf<P>> {
         Some(match mode {
             Mode::Solid => self.pipelines.terrain[0],
             Mode::Opaque => self.pipelines.terrain[1],
@@ -876,7 +875,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// while one draws).
     pub(crate) fn bind_sky_pass(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         atlas: TextureId,
         (kind, part): (SkyKind, crate::SkyPart),
     ) -> bool {
@@ -896,7 +895,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// pipeline, through its layout (a shader pack's while one draws).
     pub(crate) fn draw_world_mesh(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         mesh: MeshId,
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
@@ -931,7 +930,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// per instance from binding 1 (see `weather.vert`).
     fn draw_weather(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         weather: &WeatherDraw,
         mvp: Mat4,
         light: &DrawLight,
@@ -958,14 +957,14 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Binds `buffer` as the vertex buffer unless it already is.
-    pub(crate) fn bind_vertices(&self, ip: &mut InPass<'_, '_>, buffer: Buffer) {
+    pub(crate) fn bind_vertices(&self, ip: &mut crate::PassOf<'_, '_, P>, buffer: crate::BufOf<P>) {
         if self.recording.vertex_buffer.replace(Some(buffer)) != Some(buffer) {
             ip.bind_vertex_buffers(0, &[(buffer, 0)]);
         }
     }
 
     /// Pushes what changed of a world draw's constants to the bound pipeline.
-    fn push_world(&self, ip: &mut InPass<'_, '_>, mvp: Mat4, offset: Vec3, light: &DrawLight) {
+    fn push_world(&self, ip: &mut crate::PassOf<'_, '_, P>, mvp: Mat4, offset: Vec3, light: &DrawLight) {
         use pipeline::world::{OFFSET_AT, OFFSET_SIZE, VIEW_AT};
         let push = pipeline::world::PushBlock(pipeline::world::push_bytes(&mvp, light));
         if self.recording.push.get() != Some(push) {

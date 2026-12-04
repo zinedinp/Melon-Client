@@ -23,7 +23,6 @@ use crate::{
 use glam::{Mat4, Vec3};
 use majestix_core::backend::{Commands, InPass as InPassOf};
 use majestix_core::desc::IndexType;
-use majestix_vk::{Buffer, InPass};
 
 use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
@@ -49,7 +48,7 @@ impl TerrainPath {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// The path [`Self::record_terrain`] takes.
     pub(crate) fn terrain_path(&self) -> TerrainPath {
         match (&self.cull.indirect, &self.cull.occlusion) {
@@ -66,7 +65,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         world: &WorldDraw,
         layer: RenderLayer,
         view_proj: Mat4,
-        pass: &mut ScenePass<'_, '_>,
+        pass: &mut ScenePass<'_, '_, P::B>,
     ) {
         let passes: &[(Mode, &[ChunkDraw])] = if layer == RenderLayer::Translucent {
             &[(Mode::TranslucentTerrain, &world.translucent)]
@@ -97,7 +96,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// pass, its lists one draw per run, untimed (the pass is timed whole).
     pub(super) fn draw_terrain_layer(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         world: &WorldDraw,
         (mode, chunks): (Mode, &[ChunkDraw]),
         (view_proj, light): (Mat4, &DrawLight),
@@ -183,7 +182,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// (see [`crate::memory::compact`]), far to near; whether it drew them.
     fn draw_compact_multi(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         world: &WorldDraw,
         view_proj: Mat4,
         light: &DrawLight,
@@ -204,7 +203,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         let runs = indirect.sorted_runs();
         let (Some((commands, draws)), Some(tables)) =
-            (indirect.sorted(self.frames.current), compact.set)
+            (indirect.sorted(self.frames.current), compact.set.as_ref())
         else {
             return false;
         };
@@ -212,7 +211,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
             return false;
         }
         self.recording.stage.set(17);
-        ip.bind_sets(1, &[&tables, &draws]);
+        ip.bind_sets(1, &[tables, &draws]);
         self.push_world(
             ip,
             view_proj,
@@ -227,10 +226,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
             ) else {
                 continue;
             };
-            let Some(&set) = compact.pair(quads, orders) else {
+            let Some(set) = compact.pair(quads, orders) else {
                 continue;
             };
-            ip.bind_set(4, &set, &[]);
+            ip.bind_set(4, set, &[]);
             let offset = u64::from(run.first) * u64::from(stride);
             ip.draw_indexed_indirect(commands, offset, run.count, stride);
         }
@@ -243,7 +242,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// [`crate::cull::indirect`]), far to near; whether it drew them.
     fn draw_sorted_multi(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         world: &WorldDraw,
         view_proj: Mat4,
         light: &DrawLight,
@@ -299,7 +298,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Between the culling's two phases: ends the render pass, picks phase
     /// 2's draws against what phase 1 drew (see [`crate::cull::occlusion`]),
     /// and starts the pass again on top of it.
-    fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_>) {
+    fn cull_terrain(&self, view_proj: Mat4, pass: &mut ScenePass<'_, '_, P::B>) {
         self.gpu_timer.close_pass_in(pass.in_pass());
         pass.end();
         if let (Some(occlusion), Some(indirect)) = (&self.cull.occlusion, &self.cull.indirect) {
@@ -310,7 +309,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
         let start = melon_base::gfx::vulkan::vk_util::PassStart::ResumeKeep;
         let target = self.scene_target(pass.image_index);
-        pass.begin(start, Into::Scene(target, [0.0; 4]));
+        pass.begin(start, &Into::Scene(target, [0.0; 4]));
         self.set_full_view(pass.in_pass());
         self.recording.forget_all();
     }
@@ -319,7 +318,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// frame (see [`crate::cull::indirect`]), from `phase`'s commands.
     fn draw_terrain_multi(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         world: &WorldDraw,
         mode: Mode,
         view_proj: Mat4,
@@ -361,8 +360,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// among all and the phase.
     fn flush_run(
         &self,
-        ip: &mut InPass<'_, '_>,
-        commands: Buffer,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        commands: crate::BufOf<P>,
         (view_proj, light): (Mat4, &DrawLight),
         Run {
             block,
@@ -412,7 +411,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Draws `quads` of a terrain quad mesh with the bound terrain pass.
     pub(crate) fn draw_terrain_quads(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         mesh: QuadMeshId,
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
@@ -433,11 +432,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// pass; whether it bound that list.
     fn draw_sorted_mesh(
         &self,
-        ip: &mut InPass<'_, '_>,
+        ip: &mut crate::PassOf<'_, '_, P>,
         (vertices, indices): (MeshId, IndexMeshId),
         (mvp, offset): (Mat4, Vec3),
         light: &DrawLight,
-        bound: &mut Option<(Buffer, IndexType)>,
+        bound: &mut Option<(crate::BufOf<P>, IndexType)>,
     ) -> bool {
         let (Some(mesh), Some(list)) = (
             self.memory.meshes.slot(vertices.0),
@@ -463,13 +462,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Binds mesh buffer `buffer` as the terrain shader's quads (set 4).
-    pub(crate) fn bind_quads(&self, ip: &mut InPass<'_, '_>, buffer: Buffer) {
+    pub(crate) fn bind_quads(&self, ip: &mut crate::PassOf<'_, '_, P>, buffer: crate::BufOf<P>) {
         if self.recording.quads.replace(Some(buffer)) == Some(buffer) {
             return;
         }
-        let Some(&set) = self.memory.quad_sets.get(buffer) else {
+        let Some(set) = self.memory.quad_sets.get(buffer) else {
             return;
         };
-        ip.bind_set(4, &set, &[]);
+        ip.bind_set(4, set, &[]);
     }
 }

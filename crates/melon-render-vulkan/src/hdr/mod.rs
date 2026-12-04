@@ -151,6 +151,10 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
         })
     }
 
+    fn present_mode(&self, presenter: &Presenter) -> Option<numerobis::vulkan::swapchain::PresentMode> {
+        presenter.current().map(|(_, _, _, mode)| mode)
+    }
+
     fn dynamic_hdr_error<'p>(&self, presenter: &'p Presenter) -> Option<&'p str> {
         presenter.dynamic_hdr_error()
     }

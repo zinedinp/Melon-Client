@@ -96,6 +96,11 @@ impl Platform for GlPlatform {
         Ok(SdrOutput)
     }
 
+    /// Shader packs on GL are GL's own GLSL, compiled as such (step 9).
+    fn pack_shader(_: &[u32]) -> anyhow::Result<Box<str>> {
+        anyhow::bail!("shader packs don't draw on OpenGL yet")
+    }
+
     /// GL takes the pixels as they are given.
     fn upload_now(
         _: &GlWindow,

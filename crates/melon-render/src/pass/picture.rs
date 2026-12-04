@@ -8,12 +8,13 @@ use majestix_core::backend::{
     Backend, Barrier, Device as _, Recording as RecordingOf, View,
 };
 use majestix_core::desc::{Access, Extent, Priority, TextureDesc, TextureUsage};
-use majestix_vk::{Recording, Texture, Vulkan};
+use majestix_vk::Vulkan;
 use rustc_hash::FxHashMap;
 
 use crate::pass::scene;
 use crate::pipeline::world::{DrawLight, Mode};
-use crate::{Blending, EntityDraw, PassStart, Renderer, create_depth_image, texture};
+use crate::{Blending, EntityDraw, PassStart, Renderer};
+use melon_base::gfx::texture;
 use melon_base::gfx::TextureId;
 use miraculix::cast::Cast;
 
@@ -58,7 +59,10 @@ impl<B: Backend> Default for Pictures<B> {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+/// A picture's texture and what draws into it.
+type Made<B> = (texture::Texture<B>, Canvas<B>);
+
+impl<P: crate::Platform> Renderer<P> {
     /// A `width`x`height` texture that [`PictureDraw`]s draw into. It shows
     /// nothing until drawn into: the UI only draws it in a frame that does.
     ///
@@ -73,8 +77,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
         Ok(id)
     }
 
-    fn make_picture(&self, extent: Extent) -> anyhow::Result<(texture::Texture, Canvas<Vulkan>)> {
-        let layer = &self.device;
+    fn make_picture(
+        &self,
+        extent: Extent,
+    ) -> anyhow::Result<Made<P::B>> {
+        let layer = &*self.device;
         let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.
             priority: Priority::High,
@@ -87,18 +94,18 @@ impl<P: crate::OnVulkan> Renderer<P> {
         })?;
         let tex = texture::Texture::new(layer, color, self.memory.textures.nearest_sampler, 1)
             .inspect_err(|_| layer.retire_texture(color))?;
-        let depth = create_depth_image(layer, self.swapchain.depth_format, extent, false)
-            .inspect_err(|_| tex.retire(layer))?;
+        let depth = super::depth_texture::<P::B>(layer, self.swapchain.depth_format, extent, false)
+            .inspect_err(|_| tex.clone().retire(layer))?;
         let target = layer
             .create_target(&[View::whole(color)], Some(View::whole(depth)))
             .map_err(anyhow::Error::from)
             .and_then(|target| {
-                scene::prepare(layer, &target, &[PassStart::Picture])?;
+                scene::prepare::<P::B>(layer, &target, &[PassStart::Picture])?;
                 Ok(target)
             })
             .inspect_err(|_| {
                 layer.retire_texture(depth);
-                tex.retire(layer);
+                tex.clone().retire(layer);
             })?;
         Ok((
             tex,
@@ -125,7 +132,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// Draws every picture of the frame, before its main pass.
-    pub(crate) fn record_pictures(&self, rec: &mut Recording<'_>, pictures: &[PictureDraw]) {
+    pub(crate) fn record_pictures(&self, rec: &mut crate::RecOf<'_, P>, pictures: &[PictureDraw]) {
         for picture in pictures {
             let Some(canvas) = self.pictures.canvases.get(&picture.target.0) else {
                 continue;
@@ -139,10 +146,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     fn record_picture(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         picture: &PictureDraw,
-        canvas: &Canvas<Vulkan>,
-        image: Texture,
+        canvas: &Canvas<crate::Be<P>>,
+        image: crate::TexOf<P>,
     ) {
         // Drawn into last frame, the colour sampled since.
         let color = Access::COLOR_WRITE | Access::SAMPLED_READ;
@@ -153,7 +160,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
                 Barrier::discard(canvas.depth, Access::DEPTH_WRITE, Access::DEPTH_WRITE),
             ],
         );
-        let mut in_pass = scene::begin(rec, &canvas.target, PassStart::Picture, [0.0; 4]);
+        let mut in_pass = scene::begin::<P::B>(rec, &canvas.target, PassStart::Picture, [0.0; 4]);
         Self::set_view(&mut in_pass, canvas.extent);
         self.recording.forget_all();
         // Opaque first, then the blended ones, as the world's entities.

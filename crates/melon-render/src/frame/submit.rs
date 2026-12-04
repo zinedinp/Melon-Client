@@ -6,17 +6,17 @@ use crate::memory::globals::Globals;
 use crate::output::Output as _;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use majestix_core::backend::{
-    Acquired as _, Barrier, Frame as FrameOf, Presenter as PresenterOf, Recording as RecordingOf,
+    Acquired as _, Backend, Barrier, Frame as FrameOf, Frames as _, Presenter as PresenterOf,
+    Recording as RecordingOf,
 };
 use majestix_core::desc::Access;
-use majestix_vk::{Frames, Presenter};
 use melon_base::gfx::uploads::{Uploads, record_all};
 use melon_base::gfx::{quad, ui};
 use miraculix::cast::Cast;
 use std::time::Instant;
 use crate::query::Timer as _;
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Where the last frame waited.
     pub fn last_waits(&self) -> FrameWaits {
         self.frames.last_waits
@@ -59,7 +59,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The staging and draw buffers this frame grows into, and the gathered
     /// draws copied in; once the frame slot is free.
-    fn prepare_frame(&mut self, gpu_frame: &majestix_vk::Frame<'_>) -> anyhow::Result<()> {
+    fn prepare_frame(&mut self, gpu_frame: &crate::GpuFrameOf<'_, P>) -> anyhow::Result<()> {
         let current = self.frames.current;
         crate::texture_update::prepare(
             &mut self.memory.textures.update_staging,
@@ -99,7 +99,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The mesh arenas and the UI's indices, as the frame handles them alike.
-    fn arenas(&mut self) -> [Option<&mut dyn Uploads<majestix_vk::Vulkan>>; 10] {
+    fn arenas(&mut self) -> [Option<&mut dyn Uploads<crate::Be<P>>>; 10] {
         let memory = &mut self.memory;
         [
             Some(&mut memory.meshes),
@@ -141,8 +141,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     fn render_frame(
         &mut self,
-        ring: &mut Frames,
-        presenter: &mut Presenter,
+        ring: &mut <crate::Be<P> as majestix_core::backend::Backend>::Frames,
+        presenter: &mut <crate::Be<P> as majestix_core::backend::Backend>::Presenter,
         frame: &Frame<'_>,
     ) -> anyhow::Result<()> {
         let calls = ui_calls(frame);
@@ -154,7 +154,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         let started = Instant::now();
         // Waits for the slot's last frame and destroys what finished frames retired.
         let gpu_frame = ring.begin()?;
-        let current = gpu_frame.slot().index() as usize;
+        let current = gpu_frame.slot().index as usize;
         self.frames.current = current;
         waits.gpu = started.elapsed();
         // A capture this slot copied: its frame is done now.
@@ -248,10 +248,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// new; `None` while minimized.
     fn acquire(
         &mut self,
-        presenter: &mut Presenter,
-        gpu_frame: &majestix_vk::Frame<'_>,
+        presenter: &mut <crate::Be<P> as majestix_core::backend::Backend>::Presenter,
+        gpu_frame: &crate::GpuFrameOf<'_, P>,
         waits: &mut FrameWaits,
-    ) -> anyhow::Result<Option<majestix_vk::Acquired>> {
+    ) -> anyhow::Result<Option<<P::B as Backend>::Acquired>> {
         let started = Instant::now();
         let window = self.swapchain.window;
         let Some(acquired) = PresenterOf::acquire(presenter, gpu_frame, window)? else {
@@ -271,9 +271,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// the menu blur and the UI's own layer.
     fn record_scene_and_ui(
         &mut self,
-        rec: &mut majestix_vk::Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         frame: &Frame<'_>,
-        (main, index): (majestix_vk::Texture, usize),
+        (main, index): (crate::TexOf<P>, usize),
         (features, occluding): (crate::frame::world::WorldFeatures, bool),
         calls: &[quad::DrawCall],
         waits: &mut FrameWaits,
@@ -324,10 +324,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// copy when one is wanted.
     fn record_output(
         &mut self,
-        rec: &mut majestix_vk::Recording<'_>,
-        gpu_frame: &majestix_vk::Frame<'_>,
+        rec: &mut crate::RecOf<'_, P>,
+        gpu_frame: &crate::GpuFrameOf<'_, P>,
         index: usize,
-        main: majestix_vk::Texture,
+        main: crate::TexOf<P>,
     ) -> Option<ReadbackOf<P>> {
         let capture = self.capturing();
         let slot = FrameOf::slot(gpu_frame);
@@ -351,7 +351,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// The globals, the UI's uniforms and what a shader pack reads this frame.
     fn write_uniforms(
         &mut self,
-        gpu_frame: &majestix_vk::Frame<'_>,
+        gpu_frame: &crate::GpuFrameOf<'_, P>,
         frame: &Frame<'_>,
         features: crate::frame::world::WorldFeatures,
     ) {
@@ -397,8 +397,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// The frame's uploads, pictures and the terrain's expansion, first in `rec`.
     fn record_uploads(
         &mut self,
-        gpu_frame: &majestix_vk::Frame<'_>,
-        rec: &mut majestix_vk::Recording<'_>,
+        gpu_frame: &crate::GpuFrameOf<'_, P>,
+        rec: &mut crate::RecOf<'_, P>,
         frame: &Frame<'_>,
     ) {
         self.gpu_timer.begin(rec, self.frames.current);
@@ -435,7 +435,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// pass; whether it culls this frame.
     fn select_occlusion(
         &mut self,
-        rec: &mut majestix_vk::Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         frame: &Frame<'_>,
         features: crate::frame::world::WorldFeatures,
     ) -> bool {
@@ -466,9 +466,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// SDR image, the UI layer laid over the scene layer.
     fn record_output_capture(
         &mut self,
-        rec: &mut majestix_vk::Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         slot: majestix_core::backend::Slot,
-        main: majestix_vk::Texture,
+        main: crate::TexOf<P>,
     ) -> Option<ReadbackOf<P>> {
         // A shot not copied retires as it drops.
         let hdr_shot = self.output.record_shots(rec);

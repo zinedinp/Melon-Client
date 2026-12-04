@@ -180,7 +180,7 @@ impl<B: Backend> Blur<B> {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Whether this frame can be blurred.
     pub(crate) fn prepare_blur(&mut self) -> bool {
         if !self.swapchain.flags.on(SwapchainFlag::CanCopy) {
@@ -200,8 +200,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// into itself, then the UI drawn over it.
     pub(crate) fn record_blur(
         &self,
-        scene_pass: &mut crate::pass::scene::ScenePass<'_, '_>,
-        image: majestix_vk::Texture,
+        scene_pass: &mut crate::pass::scene::ScenePass<'_, '_, P::B>,
+        image: crate::TexOf<P>,
         radius: f32,
         frame: &Frame<'_>,
         late_calls: &[DrawCall],
@@ -229,7 +229,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         self.gpu_timer.close_pass(scene_pass.recording());
         let start = melon_base::gfx::vulkan::vk_util::PassStart::Overwrite;
         let target = self.scene_target(image_index);
-        scene_pass.begin(start, crate::pass::scene::Into::Scene(target, [0.0; 4]));
+        scene_pass.begin(start, &crate::pass::scene::Into::Scene(target, [0.0; 4]));
         let ip = scene_pass.in_pass();
         Self::set_view(ip, extent);
         ip.bind_pipeline(self.blur.vertical);

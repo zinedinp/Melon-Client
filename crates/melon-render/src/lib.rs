@@ -43,7 +43,7 @@ use melon_base::gfx::quad;
 use melon_base::gfx::{DeviceInfo, TextureId};
 use melon_base::gfx::gui_blocks;
 use melon_base::gfx::ui::{GuiUniforms, UiPipelines, UiVertices, VERTEX_CAPACITY};
-use melon_base::gfx::vulkan::{texture, texture_update, vk_util};
+use melon_base::gfx::vulkan::{texture_update, vk_util};
 pub use memory::globals::LightGains;
 pub use pack::PackBuild;
 pub use platform::{OnVulkan, Platform, Started};
@@ -53,9 +53,7 @@ pub use pack::prelude::geometry as pack_geometry;
 pub use pack::uniforms::Value as PackValue;
 pub use pass::picture::{PictureDraw, pixel_projection};
 pub use query::PassStats;
-use vk_util::{
-    PassStart, create_depth_image, create_sampler,
-};
+use vk_util::{PassStart, create_sampler};
 
 pub use frame::{
     Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, LineDraw,
@@ -72,11 +70,23 @@ use numerobis::vulkan::swapchain::PresentMode;
 /// The frames recorded ahead of the GPU.
 pub const MAX_FRAMES_IN_FLIGHT: usize = 2;
 
-/// A resource pack's replacement for one of vanilla's GUI shaders, compiled to SPIR-V.
-pub struct GuiShader {
+/// `P`'s backend types, as the renderer's methods name them.
+type Be<P> = <P as Platform>::B;
+type RecOf<'a, P> = <Be<P> as Backend>::Recording<'a>;
+type PassOf<'r, 'a, P> = <Be<P> as Backend>::InPass<'r, 'a>;
+type GpuFrameOf<'a, P> = <Be<P> as Backend>::Frame<'a>;
+type TexOf<P> = <Be<P> as Backend>::Texture;
+type SetOf<P> = <Be<P> as Backend>::BindSet;
+type BufOf<P> = <Be<P> as Backend>::Buffer;
+type TargetOf<P> = <Be<P> as Backend>::Target;
+type PipeOf<P> = <Be<P> as Backend>::Pipeline;
+
+/// A resource pack's replacement for one of vanilla's GUI shaders, compiled
+/// for the platform.
+pub struct GuiShader<B: Backend = majestix_vk::Vulkan> {
     pub program: quad::Program,
-    pub vert: majestix_vk::Spirv<'static>,
-    pub frag: majestix_vk::Spirv<'static>,
+    pub vert: Box<B::ShaderCode>,
+    pub frag: Box<B::ShaderCode>,
     /// The vertex attribute locations `vert` reads.
     pub inputs: Vec<u32>,
 }
@@ -339,7 +349,7 @@ struct Textures<B: Backend = majestix_vk::Vulkan> {
     tracked: Option<Vec<TextureId>>,
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Drawable aspect ratio.
     /// What the GUI's blocks say this frame: the world's clock and camera when there is one.
     pub(crate) fn gui_frame(

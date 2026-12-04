@@ -96,7 +96,7 @@ impl<B: Backend> Uploads<B> for QuadTable<B> {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Uploads the baked quads' corners, four per quad in index order, with
     /// the next frame. A table it replaces retires: frames in flight still
     /// read it.

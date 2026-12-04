@@ -294,13 +294,16 @@ fn create_pass<B: Backend>(
     desc.create(device, formats)
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// The pack's outline shaders from now on, or Melon's flat colour when `None`.
     ///
     /// # Panics
     ///
     /// When called while a frame is recording (the ring is out).
-    pub fn set_outline_pack_shader(&mut self, shader: Option<&Shader>) -> Option<anyhow::Error> {
+    pub fn set_outline_pack_shader(
+        &mut self,
+        shader: Option<&Shader<P::B>>,
+    ) -> Option<anyhow::Error> {
         // What is replaced retires: frames in flight still draw with it.
         if let Some(pack) = self.pack_outline.take() {
             pack.destroy();

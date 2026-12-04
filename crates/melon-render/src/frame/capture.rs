@@ -4,7 +4,6 @@ use majestix_core::backend::{
     Backend, Barrier, Device as _, Mapped as _, Recording as RecordingOf, Slot,
 };
 use majestix_core::desc::{Access, BufferUsage, Extent, Format, Region};
-use majestix_vk::{Frame, Recording, Texture, Vulkan};
 
 use crate::Renderer;
 use crate::SwapchainFlag;
@@ -96,9 +95,9 @@ pub(crate) struct Readback<B: Backend, S> {
 }
 
 /// `P`'s readback.
-pub(crate) type ReadbackOf<P> = Readback<Vulkan, ShotOf<P>>;
+pub(crate) type ReadbackOf<P> = Readback<crate::Be<P>, ShotOf<P>>;
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Copies the next frame out.
     pub fn request_capture(&mut self) {
         self.capture.requested = true;
@@ -137,7 +136,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The image a screenshot copies, `main` the frame's own: the output's
     /// (a full HDR frame's SDR image), else `main`.
-    fn capture_source(&self, main: Texture) -> Texture {
+    fn capture_source(&self, main: crate::TexOf<P>) -> crate::TexOf<P> {
         self.output.screenshot().map_or(main, |(image, _)| image)
     }
 
@@ -152,9 +151,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// colour target on entry and exit).
     pub(crate) fn record_capture(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         slot: Slot,
-        main: Texture,
+        main: crate::TexOf<P>,
     ) -> Option<ReadbackOf<P>> {
         let format = self.capture_format();
         let buffer = self.record_copy(rec, slot, self.capture_source(main), 4)?;
@@ -172,7 +171,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     #[cfg(feature = "hdr")]
     pub(crate) fn record_hdr_capture(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         slot: Slot,
         mut readback: ReadbackOf<P>,
         hdr_shot: ShotOf<P>,
@@ -191,11 +190,11 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// of `slot`'s.
     fn record_copy(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         slot: Slot,
-        image: Texture,
+        image: crate::TexOf<P>,
         texel: u64,
-    ) -> Option<majestix_vk::Mapped<u8>> {
+    ) -> Option<<crate::Be<P> as Backend>::Mapped<u8>> {
         let extent = self.swapchain.extent;
         let size = u64::from(extent.width) * u64::from(extent.height) * texel;
         let buffer = self
@@ -223,7 +222,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// Reads the copy in `frame`, the next of the slot that made it: its
     /// last frame, the copy's, is done.
-    pub(crate) fn finish_capture(&mut self, frame: &Frame<'_>, readback: ReadbackOf<P>) {
+    pub(crate) fn finish_capture(&mut self, frame: &crate::GpuFrameOf<'_, P>, readback: ReadbackOf<P>) {
         let Readback {
             mut buffer,
             extent,

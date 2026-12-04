@@ -4,9 +4,10 @@
 use crate::Renderer;
 use crate::SwapchainFlag;
 use crate::output::{Output as _, Pacing};
-use majestix_core::backend::{Device as _, Presenter as PresenterOf, View};
+use majestix_core::backend::{
+    Backend, Device as _, Presenter as PresenterOf, Texture as _, View,
+};
 use majestix_core::desc::{Extent, TextureUsage};
-use majestix_vk::{Presenter, RenderTarget, Texture};
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use numerobis::vulkan::swapchain::PresentMode;
 
@@ -30,51 +31,56 @@ const STARTS: [PassStart; 5] = [
 ];
 
 /// `color` and `depth` as a target, ready for `starts`.
-fn scene_target(
-    device: &majestix_vk::Device,
-    color: Texture,
-    depth: Texture,
+fn scene_target<B: Backend>(
+    device: &B::Device,
+    color: B::Texture,
+    depth: B::Texture,
     starts: &[PassStart],
-) -> anyhow::Result<RenderTarget> {
+) -> anyhow::Result<B::Target> {
     let target = device.create_target(&[View::whole(color)], Some(View::whole(depth)))?;
-    crate::pass::scene::prepare(device, &target, starts)?;
+    crate::pass::scene::prepare::<B>(device, &target, starts)?;
     Ok(target)
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// The target the scene's passes begin on, for image `image_index`.
-    pub(crate) fn scene_target(&self, image_index: usize) -> &RenderTarget {
+    pub(crate) fn scene_target(&self, image_index: usize) -> &crate::TargetOf<P> {
         &self.swapchain.targets[image_index]
     }
 
     /// The views, depth buffer, targets and what is sized with them,
     /// for `presenter`'s swapchain. The old ones retire: frames in flight
     /// keep drawing into them.
-    pub(crate) fn rebuild_targets(&mut self, presenter: &Presenter) -> anyhow::Result<()> {
-        let Some((extent, _, _, mode)) = presenter.current() else {
+    pub(crate) fn rebuild_targets(
+        &mut self,
+        presenter: &<P::B as Backend>::Presenter,
+    ) -> anyhow::Result<()> {
+        let images = PresenterOf::textures(presenter);
+        // None yet: the first acquire makes them.
+        let Some(extent) = images.first().map(majestix_core::backend::Texture::extent) else {
             return Ok(());
         };
-        let extent = Extent::new(extent.width, extent.height);
-        if let Some(asked) = self.swapchain.requested
-            && asked != mode
-        {
-            melon_base::warn!("vulkan: present mode {asked} unavailable, presenting with {mode}");
+        if let Some(mode) = self.output.present_mode(presenter) {
+            if let Some(asked) = self.swapchain.requested
+                && asked != mode
+            {
+                melon_base::warn!("renderer: present mode {asked} unavailable, presenting with {mode}");
+            }
+            self.swapchain.present_mode = mode;
         }
         self.destroy_swapchain_resources();
         self.swapchain.extent = extent;
-        self.swapchain.present_mode = mode;
-        let images = PresenterOf::textures(presenter);
         // Anything but the scene's own SDR goes through the output pass:
         // the frame draws into layers of the output's own.
         let layers = self.output.rebuild(presenter, self.swapchain.format)?;
-        let copied = |image: &Texture| image.usage().contains(TextureUsage::COPY_SRC);
+        let copied = |image: &crate::TexOf<P>| image.usage().contains(TextureUsage::COPY_SRC);
         // The layers are copyable.
         let can_copy = layers.is_some() || images.iter().all(copied);
         self.swapchain.flags.set(SwapchainFlag::CanCopy, can_copy);
         let depth = self.create_depth(extent)?;
         self.swapchain.depth = Some(depth);
 
-        let device = &self.device;
+        let device = &*self.device;
         // The presenter's own, or the output's scene layer for each.
         let mains = match &layers {
             Some(layers) => vec![layers.scene; images.len()],
@@ -82,13 +88,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
         };
         let mut targets = Vec::with_capacity(mains.len());
         for &main in &mains {
-            targets.push(scene_target(device, main, depth, &STARTS)?);
+            targets.push(scene_target::<P::B>(device, main, depth, &STARTS)?);
         }
         self.swapchain.images = images;
         self.swapchain.mains = mains;
         self.swapchain.targets = targets;
         if let Some(layers) = layers {
-            let ui = scene_target(device, layers.ui, depth, &[PassStart::Clear])?;
+            let ui = scene_target::<P::B>(device, layers.ui, depth, &[PassStart::Clear])?;
             self.swapchain.ui_layer = Some((layers.ui, ui));
         }
         self.resize_post()?;
@@ -103,8 +109,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
 
     /// The depth buffer for `extent`: transient unless a post chain or
     /// culling reads it.
-    fn create_depth(&self, extent: Extent) -> anyhow::Result<Texture> {
-        crate::create_depth_image(
+    fn create_depth(&self, extent: Extent) -> anyhow::Result<crate::TexOf<P>> {
+        super::depth_texture::<P::B>(
             &self.device,
             self.swapchain.depth_format,
             extent,

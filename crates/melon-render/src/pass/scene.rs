@@ -3,44 +3,44 @@
 //! the usage moves between them.
 
 use majestix_core::Small;
-use majestix_core::backend::{Barrier, Device as _, Recording as RecordingOf};
+use majestix_core::backend::{Backend, Barrier, Device as _, InPass as _, Recording as RecordingOf};
 use majestix_core::desc::{Access, Load, PassDesc, Store};
-use majestix_vk::{InPass, Recording, RenderTarget, Texture, Vulkan};
+use majestix_vk::Vulkan;
 use melon_base::gfx::vulkan::vk_util::PassStart;
 
 /// Where a scene pass is: between passes, with the recording, or in one.
-enum State<'r, 'a> {
-    Out(&'r mut Recording<'a>),
-    In(InPass<'r, 'a>),
+enum State<'r, 'a: 'r, B: Backend> {
+    Out(&'r mut B::Recording<'a>),
+    In(B::InPass<'r, 'a>),
     /// Only while moving from one to the other.
     Moving,
 }
 
 /// A frame's recording while the scene's passes come and go.
-pub(crate) struct ScenePass<'r, 'a> {
-    state: State<'r, 'a>,
+pub(crate) struct ScenePass<'r, 'a: 'r, B: Backend = Vulkan> {
+    state: State<'r, 'a, B>,
     /// The open pass's start, for the layouts it leaves.
     open: Option<PassStart>,
-    drawn: Drawn,
+    drawn: Drawn<B>,
     /// The swapchain image's index, for the targets.
     pub image_index: usize,
 }
 
 /// The frame's image, a colour target between passes too, and its depth
 /// buffer; `kept` once a pass left that sampled.
-struct Images {
-    color: Texture,
-    depth: Option<Texture>,
+struct Images<B: Backend> {
+    color: B::Texture,
+    depth: Option<B::Texture>,
     kept: bool,
 }
 
 /// What a pass draws into.
-enum Drawn {
-    Scene(Box<Images>),
+enum Drawn<B: Backend> {
+    Scene(Box<Images<B>>),
     /// A shader pack's buffers, sampled between passes.
     Pack {
-        colors: Vec<Texture>,
-        depth: Option<Texture>,
+        colors: Vec<B::Texture>,
+        depth: Option<B::Texture>,
     },
 }
 
@@ -81,12 +81,12 @@ pub(crate) fn ops(start: PassStart, clear: [f32; 4]) -> ((Load, Store), (Load, S
 }
 
 /// Begins `start`'s pass on `target`, one colour and depth.
-pub(crate) fn begin<'r, 'a>(
-    rec: &'r mut Recording<'a>,
-    target: &RenderTarget,
+pub(crate) fn begin<'r, 'a: 'r, B: Backend>(
+    rec: &'r mut B::Recording<'a>,
+    target: &B::Target,
     start: PassStart,
     clear: [f32; 4],
-) -> InPass<'r, 'a> {
+) -> B::InPass<'r, 'a> {
     let (color, depth) = ops(start, clear);
     let desc = PassDesc {
         colors: &[color],
@@ -101,9 +101,9 @@ pub(crate) fn begin<'r, 'a>(
 /// # Errors
 ///
 /// Out of memory.
-pub(crate) fn prepare(
-    device: &majestix_vk::Device,
-    target: &RenderTarget,
+pub(crate) fn prepare<B: Backend>(
+    device: &B::Device,
+    target: &B::Target,
     starts: &[PassStart],
 ) -> anyhow::Result<()> {
     for &start in starts {
@@ -120,17 +120,16 @@ pub(crate) fn prepare(
 }
 
 /// What a scene pass begins on.
-#[derive(Clone, Copy)]
-pub(crate) enum Into<'t> {
+pub(crate) enum Into<'t, B: Backend = Vulkan> {
     /// The scene's target, with the colour a clearing start clears to.
-    Scene(&'t RenderTarget, [f32; 4]),
+    Scene(&'t B::Target, [f32; 4]),
     /// A shader pack's buffers, in its own pass, which loads them.
-    Pack(&'t RenderTarget),
+    Pack(&'t B::Target),
 }
 
-impl Drawn {
+impl<B: Backend> Drawn<B> {
     /// Into a pass, which `loads` what they hold or not.
-    fn bring_in(&self, rec: &mut Recording<'_>, loads: bool) {
+    fn bring_in(&self, rec: &mut B::Recording<'_>, loads: bool) {
         match self {
             Self::Scene(images) => {
                 let &Images { color, depth, kept } = &**images;
@@ -146,12 +145,12 @@ impl Drawn {
                         Barrier::discard(d, DEPTH_USES, Access::DEPTH_WRITE)
                     }
                 });
-                let barriers: Small<Barrier<Vulkan>, 2> =
+                let barriers: Small<Barrier<B>, 2> =
                     Small::collect(std::iter::once(color).chain(depth));
                 RecordingOf::barrier(rec, &barriers);
             }
             Self::Pack { colors, depth } => {
-                let barriers: Vec<Barrier<Vulkan>> = colors
+                let barriers: Vec<Barrier<B>> = colors
                     .iter()
                     .map(|&c| (c, Access::COLOR_WRITE))
                     .chain(depth.map(|d| (d, Access::DEPTH_WRITE)))
@@ -169,7 +168,7 @@ impl Drawn {
     }
 
     /// Out of a pass, which `keeps` the depth for what samples it or not.
-    fn hand_back(&mut self, rec: &mut Recording<'_>, keeps: bool) {
+    fn hand_back(&mut self, rec: &mut B::Recording<'_>, keeps: bool) {
         match self {
             Self::Scene(images) => {
                 images.kept = keeps;
@@ -179,7 +178,7 @@ impl Drawn {
                 }
             }
             Self::Pack { colors, depth } => {
-                let barriers: Vec<Barrier<Vulkan>> = colors
+                let barriers: Vec<Barrier<B>> = colors
                     .iter()
                     .map(|&c| Barrier::texture(c, Access::COLOR_WRITE, Access::SAMPLED_READ))
                     .chain(depth.filter(|_| keeps).map(|d| {
@@ -192,12 +191,12 @@ impl Drawn {
     }
 }
 
-impl<'r, 'a> ScenePass<'r, 'a> {
+impl<'r, 'a: 'r, B: Backend> ScenePass<'r, 'a, B> {
     /// The frame's passes over `color` and `depth`.
     pub(crate) fn new(
-        rec: &'r mut Recording<'a>,
-        color: Texture,
-        depth: Option<Texture>,
+        rec: &'r mut B::Recording<'a>,
+        color: B::Texture,
+        depth: Option<B::Texture>,
         image_index: usize,
     ) -> Self {
         let drawn = Drawn::Scene(Box::new(Images {
@@ -210,14 +209,14 @@ impl<'r, 'a> ScenePass<'r, 'a> {
 
     /// Passes over a shader pack's buffers, sampled between passes.
     pub(crate) fn pack(
-        rec: &'r mut Recording<'a>,
-        colors: Vec<Texture>,
-        depth: Option<Texture>,
+        rec: &'r mut B::Recording<'a>,
+        colors: Vec<B::Texture>,
+        depth: Option<B::Texture>,
     ) -> Self {
         Self::over(rec, Drawn::Pack { colors, depth }, 0)
     }
 
-    fn over(rec: &'r mut Recording<'a>, drawn: Drawn, image_index: usize) -> Self {
+    fn over(rec: &'r mut B::Recording<'a>, drawn: Drawn<B>, image_index: usize) -> Self {
         Self {
             state: State::Out(rec),
             open: None,
@@ -231,7 +230,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// While a pass is open.
-    pub(crate) fn recording(&mut self) -> &mut Recording<'a> {
+    pub(crate) fn recording(&mut self) -> &mut B::Recording<'a> {
         match &mut self.state {
             State::Out(rec) => rec,
             State::In(_) | State::Moving => panic!("the recording asked for inside a pass"),
@@ -243,7 +242,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// Between passes.
-    pub(crate) fn in_pass(&mut self) -> &mut InPass<'r, 'a> {
+    pub(crate) fn in_pass(&mut self) -> &mut B::InPass<'r, 'a> {
         match &mut self.state {
             State::In(in_pass) => in_pass,
             State::Out(_) | State::Moving => panic!("a draw recorded between passes"),
@@ -255,13 +254,13 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     /// # Panics
     ///
     /// While a pass is open.
-    pub(crate) fn begin(&mut self, start: PassStart, target: Into<'_>) {
+    pub(crate) fn begin(&mut self, start: PassStart, target: &Into<'_, B>) {
         let State::Out(rec) = std::mem::replace(&mut self.state, State::Moving) else {
             panic!("a pass begun inside a pass");
         };
         self.drawn.bring_in(rec, loads(start));
         self.state = State::In(match target {
-            Into::Scene(target, clear) => begin(rec, target, start, clear),
+            Into::Scene(target, clear) => begin::<B>(rec, target, start, *clear),
             Into::Pack(target) => {
                 let (colors, depth) = match &self.drawn {
                     Drawn::Pack { colors, depth } => (colors.len(), depth.is_some()),
@@ -288,7 +287,7 @@ impl<'r, 'a> ScenePass<'r, 'a> {
     }
 
     /// Ends the open pass, if any, and gives the recording back.
-    pub(crate) fn finish(mut self) -> &'r mut Recording<'a> {
+    pub(crate) fn finish(mut self) -> &'r mut B::Recording<'a> {
         self.end();
         match std::mem::replace(&mut self.state, State::Moving) {
             State::Out(rec) => rec,

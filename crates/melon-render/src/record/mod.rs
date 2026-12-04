@@ -40,7 +40,7 @@ pub(crate) struct Recording<B: majestix_core::backend::Backend = majestix_vk::Vu
     pub stage: Cell<i32>,
 }
 
-impl Recording {
+impl<B: majestix_core::backend::Backend> Recording<B> {
     pub(crate) fn new() -> Self {
         Self {
             vertex_buffer: Cell::new(None),
@@ -72,15 +72,15 @@ impl Recording {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// The viewport and scissor over the whole swapchain image, which every
     /// pass over the scene draws with.
-    pub(crate) fn set_full_view(&self, ip: &mut majestix_vk::InPass<'_, '_>) {
+    pub(crate) fn set_full_view(&self, ip: &mut crate::PassOf<'_, '_, P>) {
         Self::set_view(ip, self.swapchain.extent);
     }
 
     /// The viewport and scissor over all of an `extent` target.
-    pub(crate) fn set_view(ip: &mut majestix_vk::InPass<'_, '_>, extent: Extent) {
+    pub(crate) fn set_view(ip: &mut crate::PassOf<'_, '_, P>, extent: Extent) {
         let (width, height) = (extent.width, extent.height);
         Commands::set_viewport(ip, &Viewport::whole(width, height));
         Commands::set_scissor(ip, &Rect { x: 0, y: 0, width, height });

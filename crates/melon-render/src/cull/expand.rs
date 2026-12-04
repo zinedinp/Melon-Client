@@ -341,7 +341,7 @@ fn record_words(
     words
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Whether the terrain's solid and cutout draws are expanded on the
     /// GPU: then [`crate::WorldDraw::sections`] holds them, from the
     /// records [`Self::set_section_record`] keeps.

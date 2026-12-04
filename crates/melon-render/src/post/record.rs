@@ -4,7 +4,6 @@ use majestix_core::backend::{
     Backend, Barrier, Commands, InPass as InPassOf, Recording as RecordingOf,
 };
 use majestix_core::desc::{Access, IndexType, Load, PassDesc, Region, Store};
-use majestix_vk::{InPass, Recording, Texture};
 
 use super::gpu::{CLEAR, Chain, ChainSource, Clear, DRAW, Dest, Post, Source};
 use crate::SwapchainFlag;
@@ -18,13 +17,13 @@ pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 /// The most bytes one buffer update writes.
 const UPDATE_MAX: usize = 65536;
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Loads these chains in place of the ones there are; those that can't be built are left
     /// out.
     pub fn set_post_chains(
         &mut self,
-        sources: Vec<ChainSource>,
-        blit: Option<&super::shader::Compiled>,
+        sources: Vec<ChainSource<P::B>>,
+        blit: Option<&super::shader::Compiled<P::B>>,
     ) -> Vec<(String, anyhow::Error)> {
         let mut failed = Vec::new();
         let sources = if self.swapchain.flags.on(SwapchainFlag::CanCopy) {
@@ -91,8 +90,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// `main` is the frame's image `image_index`.
     pub(crate) fn record_outline_post(
         &self,
-        rec: &mut Recording<'_>,
-        main: (Texture, usize),
+        rec: &mut crate::RecOf<'_, P>,
+        main: (crate::TexOf<P>, usize),
         scene: &SceneFrame,
     ) {
         begin_post::<P::B>(rec, &self.post);
@@ -104,8 +103,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// (`GameRenderer.applyPostEffects`).
     pub(crate) fn record_effect_chains(
         &self,
-        rec: &mut Recording<'_>,
-        main: (Texture, usize),
+        rec: &mut crate::RecOf<'_, P>,
+        main: (crate::TexOf<P>, usize),
         chains: &[String],
     ) {
         begin_post::<P::B>(rec, &self.post);
@@ -115,7 +114,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// `blitEntityOutline`.
-    pub(crate) fn record_outline_blit(&self, ip: &mut InPass<'_, '_>, chains: &[String]) {
+    pub(crate) fn record_outline_blit(&self, ip: &mut crate::PassOf<'_, '_, P>, chains: &[String]) {
         if !chains.iter().any(|c| c == OUTLINE_CHAIN) {
             return;
         }
@@ -135,8 +134,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Runs the chain `id`; `main` is the frame's image `image_index`.
     pub(crate) fn record_post_chain(
         &self,
-        rec: &mut Recording<'_>,
-        main: (Texture, usize),
+        rec: &mut crate::RecOf<'_, P>,
+        main: (crate::TexOf<P>, usize),
         id: &str,
     ) {
         let Some(chain) = self.post.chains.get(id) else {
@@ -149,9 +148,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// Draws the glowing entities flat into the outline target.
-    pub(crate) fn record_outline_pass(&self, rec: &mut Recording<'_>, scene: &SceneFrame) {
+    pub(crate) fn record_outline_pass(&self, rec: &mut crate::RecOf<'_, P>, scene: &SceneFrame) {
         use crate::RenderLayer;
         use crate::pipeline::world::{DrawLight, Mode};
         let Some(world) = &scene.world else {
@@ -213,7 +212,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// Writes the pack outline's blocks for this frame's glowing entities, before recording.
     pub(crate) fn prepare_pack_outline(
         &mut self,
-        frame: &majestix_vk::Frame<'_>,
+        frame: &crate::GpuFrameOf<'_, P>,
         scene: &SceneFrame,
     ) {
         use crate::RenderLayer;
@@ -252,7 +251,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
         }
     }
 
-    fn record_pack_outline(&self, ip: &mut InPass<'_, '_>, scene: &SceneFrame) {
+    fn record_pack_outline(&self, ip: &mut crate::PassOf<'_, '_, P>, scene: &SceneFrame) {
         use crate::memory::mesh_arena;
         let Some(pack) = self.pack_outline.as_ref() else {
             return;

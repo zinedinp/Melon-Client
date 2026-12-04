@@ -51,17 +51,19 @@ const DEPTHS: usize = 3;
 /// What `final` draws into: GL's default framebuffer.
 const FINAL_FORMAT: Format = Format::Rgba8Unorm;
 /// The first word of SPIR-V.
+#[cfg(test)]
 const SPIRV_MAGIC: u32 = 0x0723_0203;
 
 /// What makes a program's stages of its words: the platform's, as packs
 /// compile per API.
 pub(crate) type ShaderCode<B> = fn(&[u32]) -> anyhow::Result<Box<<B as Backend>::ShaderCode>>;
 
-/// A program's stage from its SPIR-V, for Vulkan.
+/// A program's stage from its SPIR-V, for Vulkan (`vk_check`'s packs).
 ///
 /// # Errors
 ///
 /// When the words aren't SPIR-V.
+#[cfg(test)]
 pub(crate) fn spirv(words: &[u32]) -> anyhow::Result<Box<majestix_vk::Spirv<'static>>> {
     anyhow::ensure!(words.first() == Some(&SPIRV_MAGIC), "no SPIR-V");
     // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
@@ -1259,7 +1261,7 @@ impl PackBuild {
     }
 }
 
-impl<P: crate::OnVulkan> crate::Renderer<P> {
+impl<P: crate::Platform> crate::Renderer<P> {
     /// Takes `pack` in place of the one there is (`None`: vanilla again).
     /// What doesn't change is made now, its images with the swapchain;
     /// its pipelines follow over the next frames ([`Self::build_shader_pack`]),
@@ -1287,9 +1289,9 @@ impl<P: crate::OnVulkan> crate::Renderer<P> {
             max_samplers: self.max_stage_samplers,
             max_attachments: self.max_color_attachments,
             independent_blend: self.independent_blend,
-            code: spirv,
+            code: P::pack_shader,
         };
-        let (mut gpu, inits) = PackGpu::new(&setup, pack)?;
+        let (mut gpu, inits) = PackGpu::<P::B>::new(&setup, pack)?;
         if let Err(e) = gpu.resize(self.swapchain.extent) {
             gpu.destroy();
             return Err(e);

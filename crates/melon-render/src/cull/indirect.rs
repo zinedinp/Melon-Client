@@ -175,11 +175,11 @@ pub(crate) struct SortedRun {
 
 /// The arenas the gathered draws are found in: quads, vertices, index
 /// lists, compact translucent quads.
-pub(crate) type Arenas<'a> = (
-    &'a MeshArena<TerrainQuad>,
-    &'a MeshArena<WorldVertex>,
-    &'a MeshArena<u32>,
-    &'a MeshArena<TranslucentQuad>,
+pub(crate) type Arenas<'a, B = Vulkan> = (
+    &'a MeshArena<TerrainQuad, B>,
+    &'a MeshArena<WorldVertex, B>,
+    &'a MeshArena<u32, B>,
+    &'a MeshArena<TranslucentQuad, B>,
 );
 
 /// The terrain passes that draw indirect.
@@ -514,7 +514,7 @@ impl<B: Backend> DrawBuffers<B> {
     pub(crate) fn gather(
         &mut self,
         world: &WorldDraw,
-        (meshes, vertices, indices, compact): Arenas<'_>,
+        (meshes, vertices, indices, compact): Arenas<'_, B>,
     ) {
         let gathered = &mut self.gathered;
         gathered.clear();
@@ -642,11 +642,11 @@ fn gather_sections(gathered: &mut Gathered, sections: &[SectionDraw]) {
 /// `world`'s translucent sections as multi-draws in their order (far to
 /// near), each through its own sorted index list; a run per stretch that
 /// shares its buffers. Only a list of sorted meshes alone is gathered.
-fn gather_sorted(
+fn gather_sorted<B: Backend>(
     gathered: &mut Gathered,
     world: &WorldDraw,
-    vertices: &MeshArena<WorldVertex>,
-    indices: &MeshArena<u32>,
+    vertices: &MeshArena<WorldVertex, B>,
+    indices: &MeshArena<u32, B>,
 ) {
     let all_sorted = world
         .translucent
@@ -707,11 +707,11 @@ fn gather_sorted(
 /// near), each through its own order list and the shared quad indices, in
 /// draws of [`mesh_arena::QUADS_PER_DRAW`] quads at most; a run per stretch
 /// that shares its blocks. Only a list of compact meshes alone is gathered.
-fn gather_compact(
+fn gather_compact<B: Backend>(
     gathered: &mut Gathered,
     world: &WorldDraw,
-    quads: &MeshArena<TranslucentQuad>,
-    orders: &MeshArena<u32>,
+    quads: &MeshArena<TranslucentQuad, B>,
+    orders: &MeshArena<u32, B>,
 ) {
     let all_compact = world
         .translucent
@@ -766,12 +766,12 @@ fn gather_compact(
 }
 
 /// One pass's draws, in the order of `chunks`.
-fn gather_pass(
+fn gather_pass<B: Backend>(
     gathered: &mut Gathered,
     pass: Pass,
     world: &WorldDraw,
     chunks: &[ChunkDraw],
-    meshes: &MeshArena<TerrainQuad>,
+    meshes: &MeshArena<TerrainQuad, B>,
 ) {
     for chunk in chunks {
         let TerrainMesh::Quads(id) = chunk.mesh else {

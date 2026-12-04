@@ -10,10 +10,9 @@
 //! decided once in [`Renderer::world_features`]. While a pack loads, the
 //! frame kept before it (`freeze.rs`) stands in for the world.
 
-use majestix_vk::Texture;
+use majestix_core::backend::Backend;
 use std::time::{Duration, Instant};
 
-use majestix_vk::Recording;
 use melon_base::gfx::vulkan::vk_util::PassStart;
 use melon_core::bits::{Bit, Bits};
 
@@ -61,15 +60,15 @@ pub(crate) struct Chains {
 
 /// What the world stage draws into.
 #[derive(Clone, Copy)]
-pub(crate) struct WorldTarget {
+pub(crate) struct WorldTarget<B: Backend> {
     /// The frame's main image (the swapchain's, or the HDR scene image).
-    pub main: Texture,
+    pub main: B::Texture,
     /// The swapchain image's index, for the targets made per image.
     pub index: usize,
-    pub depth: Option<Texture>,
+    pub depth: Option<B::Texture>,
 }
 
-impl<P: crate::OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// What of vanilla's world this frame draws. A shader pack's world has
     /// none: its own light and shadows, no vanilla chains (the glow outline
     /// comes with the entities' programs), and no occlusion yet (its pyramid
@@ -83,7 +82,7 @@ impl<P: crate::OnVulkan> Renderer<P> {
     }
 
     /// The shader pack drawing the world, if one does.
-    pub(crate) fn pack_world(&self) -> Option<&crate::pack::PackGpu> {
+    pub(crate) fn pack_world(&self) -> Option<&crate::pack::PackGpu<P::B>> {
         self.pack.as_ref().filter(|p| p.draws_world())
     }
 
@@ -122,10 +121,10 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// them, composite and final. The compose's set for its last image.
     fn record_pack_world(
         &self,
-        rec: &mut Recording<'_>,
+        rec: &mut crate::RecOf<'_, P>,
         scene: &crate::SceneFrame,
         fog: [f32; 4],
-    ) -> Option<majestix_vk::DescriptorSet> {
+    ) -> Option<crate::SetOf<P>> {
         use crate::pack::gbuffers::{OPAQUE, TRANSLUCENT};
         let pack = self.pack.as_ref()?;
         let frame = pack.begin_frame(rec, self.frames.current, fog)?;
@@ -145,13 +144,13 @@ impl<P: crate::OnVulkan> Renderer<P> {
             pack.snapshot(rec, &frame, phase);
             pack.set_drawing(Some((&frame, phase)));
             {
-                let mut pass = ScenePass::pack(rec, colors.to_vec(), Some(depth));
+                let mut pass = ScenePass::<P::B>::pack(rec, colors.to_vec(), Some(depth));
                 for &part in parts {
                     if part == ScenePart::Hand {
                         // `depthtex2`: the depth without the hand.
                         pack.copy_depth(pass.recording(), 0, 2);
                     }
-                    pass.begin(PassStart::ResumeKeep, Into::Pack(target));
+                    pass.begin(PassStart::ResumeKeep, &Into::Pack(target));
                     self.set_full_view(pass.in_pass());
                     self.record_scene(scene, part, &mut pass);
                     pass.end();
@@ -172,8 +171,8 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// from the shadow camera. Nothing without shadow programs.
     fn record_pack_shadow(
         &self,
-        rec: &mut Recording<'_>,
-        pack: &crate::pack::PackGpu,
+        rec: &mut crate::RecOf<'_, P>,
+        pack: &crate::pack::PackGpu<P::B>,
         frame: &crate::pack::PackFrame,
         scene: &crate::SceneFrame,
     ) {
@@ -190,12 +189,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
         pack.clear_shadow(rec);
         pack.set_drawing(Some((frame, crate::pack::gbuffers::SHADOW)));
         {
-            let mut pass = ScenePass::pack(rec, colors.to_vec(), Some(depth));
+            let mut pass = ScenePass::<P::B>::pack(rec, colors.to_vec(), Some(depth));
             for translucent in [false, true] {
                 if translucent {
                     pack.copy_shadow_depth(pass.recording());
                 }
-                pass.begin(PassStart::ResumeKeep, Into::Pack(target));
+                pass.begin(PassStart::ResumeKeep, &Into::Pack(target));
                 Self::set_view(pass.in_pass(), extent);
                 self.record_shadow(pass.in_pass(), scene, (world, shadow), (view, translucent));
                 pass.end();
@@ -211,12 +210,12 @@ impl<P: crate::OnVulkan> Renderer<P> {
     /// leaves. `recorded` gets the time the level's draws took.
     pub(crate) fn record_world<'r, 'a>(
         &self,
-        rec: &'r mut Recording<'a>,
+        rec: &'r mut crate::RecOf<'a, P>,
         frame: &Frame<'_>,
-        target: &WorldTarget,
+        target: &WorldTarget<P::B>,
         (chains, occluding): (&Chains, bool),
         recorded: &mut Duration,
-    ) -> ScenePass<'r, 'a> {
+    ) -> ScenePass<'r, 'a, P::B> {
         let index = target.index;
         let world = frame.scene.is_some_and(|scene| scene.world.is_some());
         // The kept frame, or the pack's last image, laid over a cleared pass.
@@ -234,9 +233,9 @@ impl<P: crate::OnVulkan> Renderer<P> {
             ScenePass::new(rec, target.main, target.depth, index);
         let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {
-            scene_pass.begin(PassStart::Clear, into);
+            scene_pass.begin(PassStart::Clear, &into);
             self.set_full_view(scene_pass.in_pass());
-            self.draw_image(scene_pass.in_pass(), set, flip);
+            self.draw_image(scene_pass.in_pass(), &set, flip);
             return scene_pass;
         }
         let split =
@@ -247,15 +246,15 @@ impl<P: crate::OnVulkan> Renderer<P> {
         } else {
             PassStart::Clear
         };
-        scene_pass.begin(start, into);
+        scene_pass.begin(start, &into);
         self.set_full_view(scene_pass.in_pass());
 
         // `GameRenderer.render`: the level (the outline's chain in it), the hand, the outline's
         // blit, then the requested chains. The hand clears the depth those chains read.
         // TODO(parity): vanilla draws the hand into a depth of its own when chains follow and
         // merges it in (`integrate3DHudDepth`), so they see the level's depth too.
-        let resume = |scene_pass: &mut ScenePass<'_, '_>, start| {
-            scene_pass.begin(start, Into::Scene(self.scene_target(index), [0.0; 4]));
+        let resume = |scene_pass: &mut ScenePass<'_, '_, P::B>, start| {
+            scene_pass.begin(start, &Into::Scene(self.scene_target(index), [0.0; 4]));
             self.set_full_view(scene_pass.in_pass());
         };
         let Some(scene) = frame.scene else {

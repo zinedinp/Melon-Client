@@ -27,6 +27,9 @@ pub use timer::GpuTimer;
 /// Vulkan, for [`melon_render::Renderer`].
 pub enum VulkanPlatform {}
 
+/// The first word of SPIR-V.
+const SPIRV_MAGIC: u32 = 0x0723_0203;
+
 /// The renderer on Vulkan.
 pub type Renderer = melon_render::Renderer<VulkanPlatform>;
 
@@ -135,6 +138,24 @@ impl Platform for VulkanPlatform {
         inits: &[PendingInit<majestix_vk::Vulkan>],
     ) -> anyhow::Result<()> {
         texture_update::submit_now(device, &kept.queue, inits)
+    }
+
+    /// The pack's SPIR-V as it is.
+    fn pack_shader(words: &[u32]) -> anyhow::Result<Box<majestix_vk::Spirv<'static>>> {
+        anyhow::ensure!(words.first() == Some(&SPIRV_MAGIC), "no SPIR-V");
+        // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
+        // or the cache's copy of it, checked against its hash when read.
+        Ok(Box::new(unsafe { majestix_vk::Spirv::from_vec(words.to_vec()) }))
+    }
+
+    /// `None` without `VK_EXT_memory_budget`.
+    fn vram(device: &majestix_vk::Device) -> Option<(u64, u64)> {
+        let heaps = device.heaps();
+        let vram = heaps
+            .iter()
+            .filter(|h| h.device_local)
+            .max_by_key(|h| h.size)?;
+        Some((vram.usage?, vram.budget?))
     }
 
     fn close(kept: &mut VulkanKept, device: &majestix_vk::Device) {

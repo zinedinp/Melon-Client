@@ -5,7 +5,7 @@
 
 use crate::frame::capture::HdrCapture;
 use crate::hdr::output::{ActiveOutput, HdrPattern, OutputSettings, SurfaceInfo};
-use crate::{OnVulkan, Renderer};
+use crate::Renderer;
 use majestix_core::backend::{Backend, Presenter as _};
 use majestix_core::desc::{Extent, Format};
 use numerobis::vulkan::swapchain::PresentMode;
@@ -79,6 +79,12 @@ pub trait Output<B: Backend> {
         None
     }
 
+    /// What `presenter`'s swapchain presents with; `None` where it doesn't
+    /// say.
+    fn present_mode(&self, _presenter: &B::Presenter) -> Option<PresentMode> {
+        None
+    }
+
     /// Why HDR10+ doesn't reach the display though asked to.
     fn dynamic_hdr_error<'p>(&self, _presenter: &'p B::Presenter) -> Option<&'p str> {
         None
@@ -149,7 +155,7 @@ pub(crate) type ShotOf<P> = <<P as crate::Platform>::Output as Output<
     <P as crate::Platform>::B,
 >>::Shot;
 
-impl<P: OnVulkan> Renderer<P> {
+impl<P: crate::Platform> Renderer<P> {
     /// What the surface and device offered when last asked.
     #[must_use]
     pub fn surface_info(&self) -> &SurfaceInfo {
