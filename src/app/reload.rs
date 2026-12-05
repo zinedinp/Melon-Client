@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 /// Reads through the packs `config` selects, with the server's on top.
 pub(super) fn activate_packs(assets: &Assets, config: &Config) {
-    let available = repository::discover(assets.game_dir());
+    let available = repository::available(assets.root(), assets.game_dir());
     let mut stack = repository::stack(&available, &config.resource_packs, &server::active_packs());
     stack
         .packs

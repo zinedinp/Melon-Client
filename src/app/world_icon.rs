@@ -3,41 +3,50 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use melon_world::level::MeshStats;
+
 use crate::game::InWorld;
 
 /// `GameRenderer.lastScreenshotAttempt`: at most one attempt a second.
 const RETRY: Duration = Duration::from_secs(1);
-/// Chunks that must be loaded, and have stopped arriving, before the view is taken.
-const MIN_CHUNKS: usize = 25;
+/// `takeAutoScreenshot`: more drawn sections than this (`countRenderedSections() > 10`).
+const MIN_SECTIONS: usize = 10;
 /// `FaviconTexture`'s size.
 const SIZE: u32 = 64;
 
 pub(super) struct WorldIcon {
     next_attempt: Instant,
-    /// The chunk count at the last attempt.
-    chunks: usize,
 }
 
 impl WorldIcon {
     pub(super) fn new() -> Self {
         Self {
             next_attempt: Instant::now(),
-            chunks: 0,
         }
     }
 
-    /// Where the icon goes, if this frame is the one to copy out.
-    pub(super) fn due(&mut self, world: &InWorld, now: Instant) -> Option<PathBuf> {
+    /// `tryTakeScreenshotIfNeeded`: where the icon goes, if this frame is the one to copy out.
+    pub(super) fn due(
+        &mut self,
+        world: &InWorld,
+        now: Instant,
+        sections_drawn: usize,
+    ) -> Option<PathBuf> {
         if now < self.next_attempt {
             return None;
         }
         self.next_attempt = now + RETRY;
         let path = world.missing_icon()?;
-        let chunks = world.chunk_count();
-        let settled = chunks >= MIN_CHUNKS && chunks == self.chunks;
-        self.chunks = chunks;
-        settled.then_some(path)
+        view_ready(sections_drawn, world.mesh_stats()).then_some(path)
     }
+}
+
+/// `takeAutoScreenshot`'s check: enough sections drawn and `hasRenderedAllSections`.
+///
+/// Vanilla only asks for an empty compile queue; Melon also waits for the jobs on the
+/// workers, so the icon has no holes where a section was still being built.
+fn view_ready(sections_drawn: usize, mesh: MeshStats) -> bool {
+    sections_drawn > MIN_SECTIONS && mesh.waiting == 0 && mesh.in_flight == 0
 }
 
 /// `takeAutoScreenshot`: the middle square of `frame`, scaled to 64x64.
@@ -55,6 +64,16 @@ pub(super) fn save(path: &Path, frame: &image::RgbaImage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_waits_for_a_drawn_and_meshed_view() {
+        let idle = MeshStats::default();
+        let busy = |waiting, in_flight| MeshStats { waiting, in_flight };
+        assert!(view_ready(11, idle));
+        assert!(!view_ready(10, idle));
+        assert!(!view_ready(500, busy(1, 0)));
+        assert!(!view_ready(500, busy(0, 1)));
+    }
 
     #[test]
     fn the_icon_is_the_middle_square_at_64_pixels() {

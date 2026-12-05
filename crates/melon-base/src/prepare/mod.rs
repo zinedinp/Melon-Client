@@ -160,7 +160,9 @@ fn extract(found: &Found, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<(
         fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     }
     fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    unzip_minecraft_assets(&found.jar, &dest, log)?;
+    let icon = home::vanilla_icon(assets_dir);
+    let _ = fs::remove_file(&icon);
+    unzip_minecraft_assets(&found.jar, &dest, Some(&icon), log)?;
     if let Some(index) = &found.asset_index {
         overlay_index_objects(index, &found.objects, &dest, log)?;
     }
@@ -179,7 +181,7 @@ fn extract(found: &Found, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<(
 ///
 /// When the jar can't be read or a file can't be written.
 pub fn extract_jar_assets(jar: &Path, dest: &Path, log: &dyn Fn(Progress)) -> Result<(), String> {
-    unzip_minecraft_assets(jar, dest, log)
+    unzip_minecraft_assets(jar, dest, None, log)
 }
 
 /// `rel` as a path that stays inside the folder it is joined to: plain names only, no root,
@@ -192,8 +194,14 @@ fn contained(rel: &str) -> Option<&Path> {
 
 /// Each folder is made once, and entries outside `assets/minecraft/` are skipped by name,
 /// unopened. Creating the files is what takes the time (on Windows, mostly the virus
-/// scanner's; more threads don't help, it checks one file after another).
-fn unzip_minecraft_assets(jar: &Path, dest: &Path, log: &dyn Fn(Progress)) -> Result<(), String> {
+/// scanner's; more threads don't help, it checks one file after another). The jar's root
+/// `pack.png` (the vanilla pack's icon) goes to `icon`, if given.
+fn unzip_minecraft_assets(
+    jar: &Path,
+    dest: &Path,
+    icon: Option<&Path>,
+    log: &dyn Fn(Progress),
+) -> Result<(), String> {
     let bytes = fs::read(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
     let mut zip = zip::ZipArchive::new(io::Cursor::new(bytes.as_slice()))
         .map_err(|e| format!("{}: {e}", jar.display()))?;
@@ -202,6 +210,12 @@ fn unzip_minecraft_assets(jar: &Path, dest: &Path, log: &dyn Fn(Progress)) -> Re
         let name = name
             .map_err(|e| format!("jar entry {i}: {e}"))?
             .replace('\\', "/");
+        if name == "pack.png" {
+            if let Some(icon) = icon {
+                jobs.push((i, icon.to_path_buf()));
+            }
+            continue;
+        }
         let Some(rel) = name.strip_prefix("assets/minecraft/") else {
             continue;
         };
@@ -301,7 +315,8 @@ fn write_marker(assets_dir: &Path, found: &Found) -> Result<(), String> {
     fs::write(&marker, body.to_string()).map_err(|e| format!("{}: {e}", marker.display()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// `bytes` as lowercase hex.
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for &b in bytes {
@@ -402,6 +417,8 @@ mod tests {
             zip.start_file("assets/minecraft/textures/block/stone.png", opt)
                 .unwrap();
             zip.write_all(&[0u8; 8]).unwrap();
+            zip.start_file("pack.png", opt).unwrap();
+            zip.write_all(b"icon").unwrap();
             zip.finish().unwrap();
         }
         let home = scratch("home");
@@ -418,6 +435,12 @@ mod tests {
             "lang missing"
         );
         assert!(home::is_prepared_at(&assets));
+        assert_eq!(
+            fs::read(home::vanilla_icon(&assets)).unwrap(),
+            b"icon",
+            "the jar's root pack.png beside the tree"
+        );
+        assert!(!assets.join("minecraft/pack.png").exists());
         extract(&found, &assets, &|_| {}).unwrap();
         assert!(home::is_prepared_at(&assets));
         let _ = fs::remove_dir_all(dir);

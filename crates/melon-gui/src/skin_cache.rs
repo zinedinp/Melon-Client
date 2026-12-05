@@ -1,90 +1,75 @@
 //! Players' skins by profile id for the menus (vanilla's `SkinManager` behind
-//! `ResolvableProfile.createUnresolved`): fetched once each, in the background;
-//! the default skin until one arrives.
+//! `ResolvableProfile.createUnresolved`): asked for once each from the shared disk cache
+//! ([`melon_base::auth::skin::cache`]); the default skin until one arrives.
 
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use image::RgbaImage;
+use melon_base::auth::skin::{self, cache::SkinCache};
 use melon_base::gfx::TextureId;
 use uuid::Uuid;
 
 use crate::assets::GuiAssets;
 
-/// Where a player's skin is.
-enum Slot {
-    /// Asked for, not here yet.
-    Fetching,
-    Loaded(TextureId),
-    /// The player has none of their own, or it failed: the default one.
-    Default,
+struct Skins {
+    /// The decoded skins, kept to upload them again.
+    cache: SkinCache<Uuid>,
+    /// The uploaded skins; a player missing here shows the default one.
+    textures: HashMap<Uuid, TextureId>,
 }
 
-struct Cache {
-    slots: HashMap<Uuid, Slot>,
-    send: Sender<(Uuid, Option<RgbaImage>)>,
-    arrived: Receiver<(Uuid, Option<RgbaImage>)>,
-}
+static SKINS: Mutex<Option<Skins>> = Mutex::new(None);
 
-static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
-
-fn cache() -> MutexGuard<'static, Option<Cache>> {
-    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
-    let mut guard = cache();
-    let cache = guard.get_or_insert_with(|| {
-        let (send, arrived) = mpsc::channel();
-        Cache {
-            slots: HashMap::new(),
-            send,
-            arrived,
-        }
-    });
-    f(cache)
+fn skins() -> MutexGuard<'static, Option<Skins>> {
+    SKINS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The skin of `id`, asking for it the first time; the default skin until it is in.
 pub(crate) fn skin(id: Uuid, assets: &GuiAssets) -> TextureId {
-    let loaded = with_cache(|cache| match cache.slots.get(&id) {
-        Some(Slot::Loaded(texture)) => Some(*texture),
-        Some(Slot::Fetching | Slot::Default) => None,
-        None => {
-            cache.slots.insert(id, Slot::Fetching);
-            fetch(id, cache.send.clone());
-            None
-        }
-    });
-    loaded.unwrap_or_else(|| assets.friends.default_skin(id))
-}
-
-/// Fetches the skin of `id` on a thread of its own.
-fn fetch(id: Uuid, send: Sender<(Uuid, Option<RgbaImage>)>) {
-    let spawned = std::thread::Builder::new()
-        .name("Skin fetch".into())
-        .spawn(move || {
-            let skin = melon_base::auth::skin::fetch_skin(&id.simple().to_string())
-                .map_err(|e| melon_base::warn!("Skin of {id} not loaded: {e:#}"))
-                .ok();
-            let _ = send.send((id, skin.map(|skin| skin.image)));
+    let loaded = {
+        let mut guard = skins();
+        let skins = guard.get_or_insert_with(|| Skins {
+            cache: SkinCache::new(
+                skin::cache::dir(&melon_base::home::dir()),
+                skin::cache::CLIENT_FRESH,
+            ),
+            textures: HashMap::new(),
         });
-    if let Err(error) = spawned {
-        melon_base::warn!("Skin of {id} not fetched: {error}");
-    }
+        let loaded = skins.textures.get(&id).copied();
+        if loaded.is_none() && !skins.cache.contains(&id) {
+            skins
+                .cache
+                .request(id, &skin::source(), &id.simple().to_string());
+        }
+        loaded
+    };
+    loaded.unwrap_or_else(|| assets.friends.default_skin(id))
 }
 
 /// Uploads the skins that came since the last call; once a frame.
 pub fn upload(load: &mut dyn FnMut(&RgbaImage) -> Option<TextureId>) {
-    let mut guard = cache();
-    let Some(cache) = guard.as_mut() else {
+    let mut guard = skins();
+    let Some(Skins { cache, textures }) = guard.as_mut() else {
         return;
     };
-    while let Ok((id, image)) = cache.arrived.try_recv() {
-        let slot = image
-            .and_then(|image| load(&image))
-            .map_or(Slot::Default, Slot::Loaded);
-        cache.slots.insert(id, slot);
+    cache.poll(|id, skin| {
+        if let Some(texture) = skin.and_then(|skin| load(&skin.image)) {
+            textures.insert(*id, texture);
+        }
+    });
+}
+
+/// Uploads every skin again, for when the textures went with the device.
+pub fn reupload(load: &mut dyn FnMut(&RgbaImage) -> Option<TextureId>) {
+    let mut guard = skins();
+    let Some(Skins { cache, textures }) = guard.as_mut() else {
+        return;
+    };
+    textures.clear();
+    for (id, skin) in cache.skins() {
+        if let Some(texture) = load(&skin.image) {
+            textures.insert(*id, texture);
+        }
     }
 }

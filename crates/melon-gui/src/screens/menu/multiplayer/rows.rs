@@ -2,7 +2,7 @@
 
 use super::{
     Component, Font, HashMap, Mutex, OnceCell, OnceLock, RgbaImage, ServerStatus, StyledText,
-    TextStyle, TextureId, Ui, colors, sprite_index,
+    TextStyle, TextureId, Ui, colors, row_icon, sprite_index,
 };
 use melon_assets::text::Format;
 
@@ -39,9 +39,10 @@ pub(super) struct Row {
     /// Tells a late answer which row it is for, whatever order the rows are in by then.
     pub(super) id: u64,
     pub(super) ping: Ping,
+    /// `OnlineServerEntry.icon`; `None` draws `unknown_server`.
     pub(super) icon: Option<TextureId>,
-    /// A favicon that came in and still has to go to the GPU.
-    pub(super) pending_icon: Option<RgbaImage>,
+    /// The server's icon bytes changed since `icon` was made (`lastIconBytes`).
+    pub(super) icon_stale: bool,
     /// The MOTD's inline sprites, once loaded (`None` where a texture is missing).
     pub(super) sprites: Option<Vec<Option<TextureId>>>,
 }
@@ -87,6 +88,24 @@ pub(super) fn sprite_slots(font: &Font, line: &StyledText) -> Vec<(f32, usize)> 
     slots
 }
 
+/// `ServerStatusPinger.handleStatusResponse`'s favicon: one unlike `icon` replaces it,
+/// validated. Whether `icon` changed.
+pub(super) fn replace_icon(icon: &mut Option<Vec<u8>>, favicon: Vec<u8>) -> bool {
+    if icon.as_ref() == Some(&favicon) {
+        return false;
+    }
+    *icon = melon_settings::server_list::validate_icon(favicon);
+    true
+}
+
+/// `NativeImage.read` for `uploadServerIcon`: a 64x64 PNG (`FaviconTexture.upload`), else `None`.
+pub(super) fn decode_icon(png: &[u8]) -> Option<RgbaImage> {
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    row_icon::is_favicon(&image).then_some(image)
+}
+
 /// The server's version as the list shows it; a server that names none is old.
 pub(super) fn version_label<'a>(ui: &Ui<'a>, status: &'a ServerStatus) -> &'a str {
     if status.version_name.is_empty() {
@@ -127,6 +146,33 @@ mod tests {
             .map(ping_level)
             .to_vec();
         assert_eq!(levels, [4, 4, 3, 3, 2, 2, 1, 1, 0]);
+    }
+
+    fn png(size: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        RgbaImage::new(size, size)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    }
+
+    #[test]
+    fn a_changed_favicon_replaces_the_saved_icon() {
+        let (old, new) = (png(64), png(32));
+        let mut icon = Some(old.clone());
+        assert!(!replace_icon(&mut icon, old.clone()));
+        assert_eq!(icon.as_ref(), Some(&old));
+        assert!(replace_icon(&mut icon, new.clone()));
+        assert_eq!(icon.as_ref(), Some(&new));
+        assert!(replace_icon(&mut icon, b"not a png".to_vec()));
+        assert_eq!(icon, None);
+    }
+
+    #[test]
+    fn only_64_square_pngs_become_textures() {
+        assert!(decode_icon(&png(64)).is_some());
+        assert!(decode_icon(&png(32)).is_none());
+        assert!(decode_icon(b"not a png").is_none());
     }
 
     #[test]

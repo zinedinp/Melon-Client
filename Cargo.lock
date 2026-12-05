@@ -2963,7 +2963,6 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "chrono",
- "image",
  "melon-assets",
  "melon-audio",
  "melon-base",

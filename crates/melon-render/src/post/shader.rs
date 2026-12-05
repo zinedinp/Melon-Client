@@ -158,6 +158,7 @@ mod tests {
             let pack = Pack::open("test".into(), "test".into(), Path::new(&path)).expect("opens");
             packs::activate(ResourceStack {
                 packs: vec![std::sync::Arc::new(pack)],
+                vanilla_at: 0,
             });
         });
         let chains = melon_assets::assets::test_post_chains(Some(&root));

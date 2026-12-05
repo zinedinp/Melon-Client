@@ -186,6 +186,7 @@ mod tests {
         let pack = Pack::open("test".into(), "test".into(), Path::new(&path)).expect("opens");
         packs::activate(ResourceStack {
             packs: vec![std::sync::Arc::new(pack)],
+            vanilla_at: 0,
         });
         for pipeline in &PIPELINES {
             match compile_one(&root, pipeline, crate::post::shader::vulkan_build) {

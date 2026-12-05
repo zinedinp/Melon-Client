@@ -92,14 +92,24 @@ fn join(base: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// Vanilla `PackSource`: where a pack came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackSource {
+    /// `PackSource.DEFAULT`: the `resourcepacks` folder.
+    Default,
+    /// `PackSource.BUILT_IN`: shipped with the game (`ClientPackSource`).
+    BuiltIn,
+}
+
 /// One pack ready to read from.
 pub struct Pack {
-    /// `file/<name>` for a pack from the `resourcepacks` folder.
+    /// `file/<name>` for a pack from the `resourcepacks` folder, the bare name for a built-in one.
     pub id: String,
-    /// The file or folder name, shown as the pack's title.
+    /// The file or folder name, shown as the pack's title (built-in packs: [`repository::title_key`]).
     pub title: String,
     pub meta: PackMeta,
-    source: Source,
+    pub source: PackSource,
+    files: Source,
     /// The overlay folders that apply, lowest first.
     overlays: Vec<String>,
 }
@@ -111,12 +121,12 @@ impl Pack {
     ///
     /// When the path is neither a folder nor a readable zip.
     pub fn open(id: String, title: String, path: &Path) -> anyhow::Result<Self> {
-        let source = if path.is_dir() {
+        let files = if path.is_dir() {
             Source::Folder(path.to_path_buf())
         } else {
             Source::Zip(ZipPack::open(path)?)
         };
-        let meta = source
+        let meta = files
             .read("pack.mcmeta")
             .and_then(|bytes| PackMeta::parse(&bytes))
             .ok_or_else(|| anyhow::anyhow!("{title}: pack.mcmeta missing or broken"))?;
@@ -125,7 +135,8 @@ impl Pack {
             title,
             overlays: meta.active_overlays(),
             meta,
-            source,
+            source: PackSource::Default,
+            files,
         })
     }
 
@@ -137,14 +148,15 @@ impl Pack {
             title,
             overlays: Vec::new(),
             meta: PackMeta::for_mod(),
-            source: Source::Folder(extracted.to_path_buf()),
+            source: PackSource::Default,
+            files: Source::Folder(extracted.to_path_buf()),
         }
     }
 
     /// `pack.png`, if there is one.
     #[must_use]
     pub fn icon(&self) -> Option<Vec<u8>> {
-        self.source.read("pack.png")
+        self.files.read("pack.png")
     }
 
     /// `assets/<namespace>/<path>`, from the newest overlay that has it, else the pack's root.
@@ -152,11 +164,11 @@ impl Pack {
         let name = format!("assets/{namespace}/{path}");
         for overlay in self.overlays.iter().rev() {
             let overlaid = format!("{overlay}/{name}");
-            if self.source.contains(&overlaid) {
-                return self.source.read(&overlaid);
+            if self.files.contains(&overlaid) {
+                return self.files.read(&overlaid);
             }
         }
-        self.source.read(&name)
+        self.files.read(&name)
     }
 
     /// The paths (relative to the namespace) of every file under `dir/`.
@@ -167,7 +179,7 @@ impl Pack {
             std::iter::once(String::new()).chain(self.overlays.iter().map(|o| format!("{o}/")))
         {
             names.clear();
-            self.source.list(&format!("{root}{base}{dir}/"), &mut names);
+            self.files.list(&format!("{root}{base}{dir}/"), &mut names);
             out.extend(
                 names
                     .iter()
@@ -186,7 +198,7 @@ impl Pack {
             std::iter::once(String::new()).chain(self.overlays.iter().map(|o| format!("{o}/")))
         {
             names.clear();
-            self.source.list(&format!("{root}assets/"), &mut names);
+            self.files.list(&format!("{root}assets/"), &mut names);
             for name in &names {
                 let Some(rest) = name
                     .strip_prefix(&root)
@@ -212,7 +224,7 @@ impl Pack {
             std::iter::once(String::new()).chain(self.overlays.iter().map(|o| format!("{o}/")))
         {
             names.clear();
-            self.source.list(&format!("{root}assets/"), &mut names);
+            self.files.list(&format!("{root}assets/"), &mut names);
             for name in &names {
                 if let Some(namespace) = name
                     .strip_prefix(&root)
@@ -228,33 +240,53 @@ impl Pack {
     }
 }
 
-/// The packs in use above vanilla, lowest first.
+/// The packs in use, lowest first, with vanilla among them.
 #[derive(Default)]
 pub struct ResourceStack {
     pub packs: Vec<Arc<Pack>>,
+    /// How many of `packs` lie below vanilla: `0` unless the Default pack was moved up.
+    pub vanilla_at: usize,
 }
 
 /// Which layer a file came from: `0` is vanilla, `n` is `packs[n - 1]`.
 pub type Layer = usize;
 
 impl ResourceStack {
+    /// Every layer, top first, with vanilla as `None` (`FallbackResourceManager`'s order).
+    fn top_down(&self) -> impl Iterator<Item = (Layer, Option<&Pack>)> {
+        let below = self.vanilla_at.min(self.packs.len());
+        let pack = |i: usize| (i + 1, Some(&*self.packs[i]));
+        (below..self.packs.len())
+            .rev()
+            .map(pack)
+            .chain(std::iter::once((0, None)))
+            .chain((0..below).rev().map(pack))
+    }
+
     /// The top file at `namespace:path` and its layer. A pack's `filter`
     #[must_use]
     pub fn find(&self, root: &Path, namespace: &str, path: &str) -> Option<(Vec<u8>, Layer)> {
         if !valid_namespace(namespace) || !valid_path(path) {
             return None;
         }
-        for (i, pack) in self.packs.iter().enumerate().rev() {
-            if let Some(bytes) = pack.read(namespace, path) {
-                return Some((bytes, i + 1));
-            }
-            if pack.meta.filters(namespace, path) {
-                return None;
+        for (layer, pack) in self.top_down() {
+            match pack {
+                Some(pack) => {
+                    if let Some(bytes) = pack.read(namespace, path) {
+                        return Some((bytes, layer));
+                    }
+                    if pack.meta.filters(namespace, path) {
+                        return None;
+                    }
+                }
+                None => {
+                    if let Ok(bytes) = std::fs::read(join(&root.join(namespace), path)) {
+                        return Some((bytes, layer));
+                    }
+                }
             }
         }
-        std::fs::read(join(&root.join(namespace), path))
-            .ok()
-            .map(|b| (b, 0))
+        None
     }
 
     /// Whether some layer has `namespace:path`, without reading it.
@@ -263,21 +295,30 @@ impl ResourceStack {
         if !valid_namespace(namespace) || !valid_path(path) {
             return false;
         }
-        for pack in self.packs.iter().rev() {
-            let name = format!("assets/{namespace}/{path}");
-            if pack.source.contains(&name)
-                || pack
-                    .overlays
-                    .iter()
-                    .any(|o| pack.source.contains(&format!("{o}/{name}")))
-            {
-                return true;
-            }
-            if pack.meta.filters(namespace, path) {
-                return false;
+        let name = format!("assets/{namespace}/{path}");
+        for (_, pack) in self.top_down() {
+            match pack {
+                Some(pack) => {
+                    if pack.files.contains(&name)
+                        || pack
+                            .overlays
+                            .iter()
+                            .any(|o| pack.files.contains(&format!("{o}/{name}")))
+                    {
+                        return true;
+                    }
+                    if pack.meta.filters(namespace, path) {
+                        return false;
+                    }
+                }
+                None => {
+                    if join(&root.join(namespace), path).is_file() {
+                        return true;
+                    }
+                }
             }
         }
-        join(&root.join(namespace), path).is_file()
+        false
     }
 
     /// `path.mcmeta` for a file from `layer`.
@@ -293,21 +334,27 @@ impl ResourceStack {
         if !valid_namespace(namespace) || !valid_path(&meta) {
             return None;
         }
-        for (i, pack) in self.packs.iter().enumerate().rev() {
-            if i + 1 < layer {
-                return None;
+        for (at, pack) in self.top_down() {
+            match pack {
+                Some(pack) => {
+                    if let Some(bytes) = pack.read(namespace, &meta) {
+                        return Some(bytes);
+                    }
+                    if pack.meta.filters(namespace, &meta) {
+                        return None;
+                    }
+                }
+                None => {
+                    if let Ok(bytes) = std::fs::read(join(&root.join(namespace), &meta)) {
+                        return Some(bytes);
+                    }
+                }
             }
-            if let Some(bytes) = pack.read(namespace, &meta) {
-                return Some(bytes);
-            }
-            if pack.meta.filters(namespace, &meta) {
+            if at == layer {
                 return None;
             }
         }
-        if layer > 0 {
-            return None;
-        }
-        std::fs::read(join(&root.join(namespace), &meta)).ok()
+        None
     }
 
     /// Every copy of `namespace:path`, vanilla's first, for files the packs merge.
@@ -316,18 +363,22 @@ impl ResourceStack {
             return Vec::new();
         }
         let mut found = Vec::new();
-        let mut reached_vanilla = true;
-        for pack in self.packs.iter().rev() {
-            if let Some(bytes) = pack.read(namespace, path) {
-                found.push(bytes);
+        for (_, pack) in self.top_down() {
+            match pack {
+                Some(pack) => {
+                    if let Some(bytes) = pack.read(namespace, path) {
+                        found.push(bytes);
+                    }
+                    if pack.meta.filters(namespace, path) {
+                        break;
+                    }
+                }
+                None => {
+                    if let Ok(bytes) = std::fs::read(join(&root.join(namespace), path)) {
+                        found.push(bytes);
+                    }
+                }
             }
-            if pack.meta.filters(namespace, path) {
-                reached_vanilla = false;
-                break;
-            }
-        }
-        if reached_vanilla && let Ok(bytes) = std::fs::read(join(&root.join(namespace), path)) {
-            found.push(bytes);
         }
         found.reverse();
         found
@@ -340,12 +391,17 @@ impl ResourceStack {
         if !valid_namespace(namespace) || !valid_path(dir) {
             return out;
         }
-        Source::Folder(root.join(namespace)).list(&format!("{dir}/"), &mut out);
-        for pack in &self.packs {
-            if pack.meta.filters_namespace(namespace) {
-                out.retain(|path| !pack.meta.filters(namespace, path));
+        let layers: Vec<_> = self.top_down().collect();
+        for (_, pack) in layers.into_iter().rev() {
+            match pack {
+                Some(pack) => {
+                    if pack.meta.filters_namespace(namespace) {
+                        out.retain(|path| !pack.meta.filters(namespace, path));
+                    }
+                    pack.list(namespace, dir, &mut out);
+                }
+                None => Source::Folder(root.join(namespace)).list(&format!("{dir}/"), &mut out),
             }
-            pack.list(namespace, dir, &mut out);
         }
         out
     }
@@ -565,6 +621,7 @@ mod tests {
         );
         let stack = ResourceStack {
             packs: vec![low, high],
+            vanilla_at: 0,
         };
         let read = |p: &str| {
             stack
@@ -599,5 +656,148 @@ mod tests {
             .collect();
         assert_eq!(listed, ["texts/a.txt", "texts/a.txt.mcmeta", "texts/c.txt"]);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The Default pack moved above a pack hides that pack's copies, not the ones above it.
+    #[test]
+    fn vanilla_moved_up_sits_between_packs() {
+        let dir = std::env::temp_dir().join(format!("melon-packs-mid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let vanilla = dir.join("vanilla");
+        for (name, body) in [
+            ("minecraft/texts/a.txt", "vanilla a"),
+            ("minecraft/texts/b.txt", "vanilla b"),
+        ] {
+            let path = join(&vanilla, name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        let mcmeta = r#"{"pack":{"description":"","pack_format":97}}"#;
+        let low = folder_pack(
+            &dir,
+            "low",
+            mcmeta,
+            &[
+                ("assets/minecraft/texts/a.txt", "low a"),
+                ("assets/minecraft/texts/a.txt.mcmeta", "low meta"),
+                ("assets/minecraft/texts/d.txt", "low d"),
+            ],
+        );
+        let high = folder_pack(
+            &dir,
+            "high",
+            mcmeta,
+            &[("assets/minecraft/texts/b.txt", "high b")],
+        );
+        let stack = ResourceStack {
+            packs: vec![low, high],
+            vanilla_at: 1,
+        };
+        let read = |p: &str| {
+            stack
+                .find(&vanilla, "minecraft", p)
+                .map(|(b, layer)| (String::from_utf8(b).unwrap(), layer))
+        };
+        assert_eq!(read("texts/a.txt"), Some(("vanilla a".into(), 0)));
+        assert_eq!(read("texts/b.txt"), Some(("high b".into(), 2)));
+        assert_eq!(read("texts/d.txt"), Some(("low d".into(), 1)));
+        assert!(stack.contains(&vanilla, "minecraft", "texts/d.txt"));
+        assert_eq!(
+            stack.find_metadata(&vanilla, "minecraft", "texts/a.txt", 0),
+            None,
+            "the pack below vanilla's file has no say"
+        );
+        assert_eq!(
+            stack.find_all(&vanilla, "minecraft", "texts/a.txt"),
+            [b"low a".to_vec(), b"vanilla a".to_vec()]
+        );
+        let listed: Vec<_> = stack
+            .list(&vanilla, "minecraft", "texts")
+            .into_iter()
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "texts/a.txt",
+                "texts/a.txt.mcmeta",
+                "texts/b.txt",
+                "texts/d.txt"
+            ]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Programmer Art and High Contrast come from `minecraft/resourcepacks`, by bare id, beside
+    /// the folder's packs; `options.txt`'s order places vanilla.
+    #[test]
+    fn builtin_packs_are_listed_and_stacked() {
+        use std::io::Write;
+        let game = std::env::temp_dir().join(format!("melon-builtin-packs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        let root = game.join("assets").join("26.3");
+        let builtin = root.join("minecraft").join("resourcepacks");
+        std::fs::create_dir_all(&builtin).unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(builtin.join("programmer_art.zip")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, body) in [
+            (
+                "pack.mcmeta",
+                &br#"{"pack":{"description":"The classic look of Minecraft","min_format":97,"max_format":98}}"#[..],
+            ),
+            ("pack.png", &b"icon"[..]),
+            ("assets/minecraft/texts/a.txt", &b"programmer a"[..]),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(body).unwrap();
+        }
+        zip.finish().unwrap();
+        let contrast = builtin.join("high_contrast");
+        std::fs::create_dir_all(&contrast).unwrap();
+        std::fs::write(
+            contrast.join("pack.mcmeta"),
+            r#"{"pack":{"description":"Enhances the UI contrast of Minecraft","min_format":29,"max_format":98}}"#,
+        )
+        .unwrap();
+        std::fs::write(builtin.join("notes.txt"), "not a pack").unwrap();
+        folder_pack(
+            &repository::folder(&game),
+            "Mine",
+            r#"{"pack":{"description":"","pack_format":97}}"#,
+            &[],
+        );
+
+        let available = repository::available(&root, &game);
+        let ids: Vec<&str> = available.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["file/Mine", "high_contrast", "programmer_art"]);
+        let programmer = &available[2];
+        assert_eq!(programmer.source, PackSource::BuiltIn);
+        assert_eq!(programmer.meta.compatibility(), Compatibility::Compatible);
+        assert_eq!(programmer.icon().as_deref(), Some(&b"icon"[..]));
+        assert_eq!(available[0].source, PackSource::Default);
+        assert_eq!(
+            repository::title_key("programmer_art"),
+            Some("resourcePack.programmer_art.name")
+        );
+        assert_eq!(repository::title_key("file/Mine"), None);
+
+        let stack = repository::stack(
+            &available,
+            &[
+                "programmer_art".into(),
+                repository::VANILLA_ID.into(),
+                "file/Mine".into(),
+            ],
+            &[],
+        );
+        assert_eq!(stack.ids(), ["programmer_art", "file/Mine"]);
+        assert_eq!(stack.vanilla_at, 1);
+        let bottom = repository::stack(&available, &["programmer_art".into()], &[]);
+        assert_eq!(bottom.vanilla_at, 0, "vanilla not listed: at the bottom");
+        assert_eq!(
+            bottom.find(&root, "minecraft", "texts/a.txt"),
+            Some((b"programmer a".to_vec(), 1))
+        );
+        std::fs::remove_dir_all(&game).ok();
     }
 }

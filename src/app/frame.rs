@@ -261,7 +261,7 @@ impl RunningState {
         let icon_path = if blocked || !capture_free {
             None
         } else {
-            self.world_icon.due(world, now)
+            self.world_icon.due(world, now, render.sections_drawn)
         };
         self.draw_list.clear();
         world.draw_ui(

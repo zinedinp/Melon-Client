@@ -132,6 +132,12 @@ pub(crate) fn prepared_marker(assets: &Path) -> PathBuf {
     assets.join(".melon-prepared")
 }
 
+/// The vanilla pack's `pack.png` (the client jar's root) in a prepared assets folder.
+#[must_use]
+pub fn vanilla_icon(assets: &Path) -> PathBuf {
+    assets.join("pack.png")
+}
+
 /// Whether `home/assets` is a playable `assets/minecraft` tree.
 #[must_use]
 pub fn is_prepared(home: &Path) -> bool {

@@ -543,6 +543,11 @@ impl InWorld {
         (!path.exists()).then_some(path)
     }
 
+    /// The section meshing's queue (`SectionRenderDispatcher`).
+    pub fn mesh_stats(&self) -> melon_world::level::MeshStats {
+        self.level.mesh_stats()
+    }
+
     /// Entities the client tracks, for the benchmark.
     pub fn entity_count(&self) -> usize {
         self.entities.len()

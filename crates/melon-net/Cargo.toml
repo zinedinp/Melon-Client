@@ -22,7 +22,6 @@ anyhow.workspace = true
 # Pumpkin's game profile holds its properties in one.
 arc-swap.workspace = true
 chrono.workspace = true
-image.workspace = true
 # The integrated server: Pumpkin, from the `mod-zip` branch of our fork.
 pumpkin.workspace = true
 pumpkin-config.workspace = true

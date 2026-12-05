@@ -5,7 +5,6 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use image::RgbaImage;
 use serde_json::Value;
 
 use melon_assets::text::{SPRITE_COUNT, sprite_char};
@@ -41,8 +40,8 @@ pub struct ServerStatus {
     pub latency_ms: u128,
     /// The textures (`textures/<id>.png`) of the sprites in the description.
     pub sprites: Vec<String>,
-    /// `favicon`: the server's 64x64 icon.
-    pub favicon: Option<RgbaImage>,
+    /// `favicon`: the server's icon, the PNG bytes as sent.
+    pub favicon: Option<Vec<u8>>,
 }
 
 /// `ServerStatusPinger`: the server list entry of `addr`, by the modern ping, else the legacy one.
@@ -220,14 +219,10 @@ fn parse_legacy(body: &[u8], latency_ms: u128) -> Result<ServerStatus> {
     })
 }
 
-/// `ServerData.validateIcon`.
-fn decode_favicon(url: &str) -> Option<RgbaImage> {
+/// `ServerStatus.Favicon.CODEC`, lenient: a malformed favicon counts as none.
+fn decode_favicon(url: &str) -> Option<Vec<u8>> {
     let data = url.strip_prefix("data:image/png;base64,")?;
-    let png = melon_core::util::base64::decode(&data.replace('\n', ""))?;
-    let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-        .ok()?
-        .to_rgba8();
-    (image.dimensions() == (64, 64)).then_some(image)
+    melon_core::util::base64::decode(&data.replace('\n', ""))
 }
 
 #[cfg(test)]
@@ -241,10 +236,7 @@ mod tests {
         let addr = std::env::var("MELON_TEST_SERVER").expect("MELON_TEST_SERVER");
         let status = ping(&addr).expect("the server should answer");
         eprintln!("{status:?}");
-        eprintln!(
-            "FAVICON: {:?}",
-            status.favicon.as_ref().map(RgbaImage::dimensions)
-        );
+        eprintln!("FAVICON: {:?} bytes", status.favicon.as_ref().map(Vec::len));
         assert_eq!(status.protocol, crate::PROTOCOL_VERSION);
         assert!(status.max > 0);
         assert!(!status.description.is_null());
@@ -308,30 +300,17 @@ mod tests {
     }
 
     #[test]
-    fn favicons_must_be_64_square_pngs() {
-        let encode = |size: u32| {
-            let mut png = Vec::new();
-            RgbaImage::new(size, size)
-                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                .unwrap();
-            let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut text = String::from("data:image/png;base64,");
-            for chunk in png.chunks(3) {
-                let n = chunk
-                    .iter()
-                    .enumerate()
-                    .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-                for i in 0..=chunk.len() {
-                    text.push(table[(n >> (18 - 6 * i) & 63) as usize] as char);
-                }
-            }
-            text
-        };
-        assert!(decode_favicon(&encode(64)).is_some());
-        let mut wrapped = encode(64);
-        wrapped.insert(40, '\n');
-        assert!(decode_favicon(&wrapped).is_some());
-        assert!(decode_favicon(&encode(32)).is_none());
+    fn favicons_are_base64_png_data_urls() {
+        let png = b"\x89PNG any bytes, the list checks them".to_vec();
+        let url = format!(
+            "data:image/png;base64,{}",
+            melon_core::util::base64::encode(&png)
+        );
+        assert_eq!(decode_favicon(&url).as_ref(), Some(&png));
+        let mut wrapped = url.clone();
+        wrapped.insert(30, '\n');
+        assert_eq!(decode_favicon(&wrapped).as_ref(), Some(&png));
         assert!(decode_favicon("data:image/jpeg;base64,AAAA").is_none());
+        assert!(decode_favicon("data:image/png;base64,not base64!").is_none());
     }
 }

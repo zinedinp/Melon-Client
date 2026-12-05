@@ -57,11 +57,13 @@ mod draw;
 mod rows;
 
 use rows::{
-    Answer, MotdLine, Ping, PingResult, Row, load_sprite, ping_level, player_count, sprite_slots,
-    uploaded_sprites, version_label,
+    Answer, MotdLine, Ping, PingResult, Row, decode_icon, load_sprite, ping_level, player_count,
+    replace_icon, sprite_slots, uploaded_sprites, version_label,
 };
 
 pub(crate) struct MultiplayerScreen {
+    /// `servers.json`'s folder, where icon changes are saved.
+    game_dir: PathBuf,
     servers: Vec<ServerEntry>,
     rows: Vec<Row>,
     next_id: u64,
@@ -105,6 +107,7 @@ impl MultiplayerScreen {
         let (ping_tx, ping_rx) = channel();
         let button = |label, w| Button::sized(label, w, BUTTON_H);
         let mut screen = Self {
+            game_dir: ctx.game_dir.to_path_buf(),
             servers: Vec::new(),
             rows: Vec::new(),
             next_id: 0,
@@ -130,14 +133,8 @@ impl MultiplayerScreen {
         screen
     }
 
-    /// Re-reads `servers.json` and pings every server again.
+    /// Re-reads `servers.json` and pings every server again; the saved icons show at once.
     fn reload(&mut self, ctx: &ScreenContext) {
-        let known_icons: HashMap<String, TextureId> = self
-            .servers
-            .iter()
-            .zip(&self.rows)
-            .filter_map(|(server, row)| Some((server.ip.clone(), row.icon?)))
-            .collect();
         self.servers = server_list::load(ctx.game_dir);
         self.update_len();
         self.generation += 1;
@@ -148,8 +145,8 @@ impl MultiplayerScreen {
             self.rows.push(Row {
                 id,
                 ping: Ping::Pinging,
-                icon: known_icons.get(&server.ip).copied(),
-                pending_icon: None,
+                icon: None,
+                icon_stale: server.icon.is_some(),
                 sprites: None,
             });
             let (tx, generation, ip) = (self.ping_tx.clone(), self.generation, server.ip.clone());
@@ -206,6 +203,22 @@ impl MultiplayerScreen {
             Some(index) => self.join_server(index, ctx),
             None => ScreenAction::None,
         }
+    }
+
+    /// Row `index`'s status reply brought `favicon`. Whether the list has to be saved.
+    fn take_favicon(&mut self, index: usize, favicon: Vec<u8>) -> bool {
+        let (Some(server), Some(row)) = (self.servers.get_mut(index), self.rows.get_mut(index))
+        else {
+            return false;
+        };
+        let changed = replace_icon(&mut server.icon, favicon);
+        row.icon_stale |= changed;
+        changed
+    }
+
+    /// `OnlineServerEntry.updateServerList`.
+    fn save_servers(&self) {
+        server_list::save(&self.game_dir, &self.servers);
     }
 
     /// `ServerList.swap` for the two rows, which carry their answers along.
@@ -310,17 +323,18 @@ impl Screen for MultiplayerScreen {
             }
             self.update_buttons();
         }
+        let mut icons_changed = false;
         while let Ok((generation, id, result)) = self.ping_rx.try_recv() {
             if generation != self.generation {
                 continue;
             }
-            let Some(row) = self.rows.iter_mut().find(|row| row.id == id) else {
+            let Some(index) = self.rows.iter().position(|row| row.id == id) else {
                 continue;
             };
-            row.ping = match result {
+            let ping = match result {
                 Ok(mut status) => {
                     if let Some(favicon) = status.favicon.take() {
-                        row.pending_icon = Some(favicon);
+                        icons_changed |= self.take_favicon(index, favicon);
                     }
                     Ping::Done(Box::new(Answer {
                         motd: (!status.description.is_null()).then(|| {
@@ -334,11 +348,16 @@ impl Screen for MultiplayerScreen {
                 }
                 Err(resolve) => Ping::Failed { resolve },
             };
+            self.rows[index].ping = ping;
+        }
+        if icons_changed {
+            self.save_servers();
         }
     }
 
     fn upload_images(&mut self, upload: &mut dyn FnMut(&RgbaImage) -> Option<TextureId>) {
-        for row in &mut self.rows {
+        let mut icons_cleared = false;
+        for (row, server) in self.rows.iter_mut().zip(&mut self.servers) {
             if let (Ping::Done(answer), None) = (&row.ping, &row.sprites)
                 && let Ok(mut cache) = uploaded_sprites().lock()
             {
@@ -355,12 +374,23 @@ impl Screen for MultiplayerScreen {
                         .collect(),
                 );
             }
-            let Some(image) = row.pending_icon.take() else {
+            // `extractContent`: `uploadServerIcon` when the bytes changed; bad ones are dropped.
+            if !std::mem::take(&mut row.icon_stale) {
                 continue;
-            };
-            if row_icon::is_favicon(&image) {
-                row.icon = row_icon::upload_cached(&image, upload);
             }
+            row.icon = match server.icon.as_deref().map(decode_icon) {
+                None => None,
+                Some(Some(image)) => row_icon::upload_cached(&image, upload),
+                Some(None) => {
+                    melon_base::warn!("Invalid icon for server {} ({})", server.name, server.ip);
+                    server.icon = None;
+                    icons_cleared = true;
+                    None
+                }
+            };
+        }
+        if icons_cleared {
+            self.save_servers();
         }
     }
 

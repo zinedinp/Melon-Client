@@ -284,6 +284,7 @@ fn post_chains_pass_validation() {
         let pack = Pack::open("test".into(), "test".into(), Path::new(&pack)).expect("pack");
         packs::activate(ResourceStack {
             packs: vec![std::sync::Arc::new(pack)],
+            vanilla_at: 0,
         });
     }
     let gpu = Gpu::new().expect("Vulkan instance with validation");

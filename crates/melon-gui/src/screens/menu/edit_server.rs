@@ -43,6 +43,7 @@ impl EditServerScreen {
             name: String::new(),
             ip: String::new(),
             accept_textures: None,
+            icon: None,
         };
         Self::build(None, "manageServer.add.title", &entry)
     }
@@ -110,6 +111,8 @@ impl EditServerScreen {
                 name,
                 ip: self.value(Id::Address),
                 accept_textures: self.pack_policy.accept(),
+                // `upsert` keeps an edited server's icon.
+                icon: None,
             },
         );
         ScreenAction::Back

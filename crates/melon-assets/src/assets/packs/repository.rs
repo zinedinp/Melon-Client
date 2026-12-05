@@ -1,12 +1,80 @@
-//! The `resourcepacks` folder (vanilla `FolderRepositorySource`).
+//! The packs to pick from: the built-in ones (`ClientPackSource`) and the `resourcepacks`
+//! folder (`FolderRepositorySource`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{Pack, ResourceStack};
+use super::{Pack, PackSource, ResourceStack};
 
-/// The id `options.txt` lists for the default resources; always at the bottom.
+/// `BuiltInPackSource.VANILLA_ID`: the default resources, at the bottom unless moved up.
 pub const VANILLA_ID: &str = "vanilla";
+/// `ClientPackSource.HIGH_CONTRAST_PACK`.
+pub const HIGH_CONTRAST_ID: &str = "high_contrast";
+/// The vanilla pack's description (`ClientPackSource.VERSION_METADATA_SECTION`).
+pub const VANILLA_DESCRIPTION: &str = "resourcePack.vanilla.description";
+
+/// `ClientPackSource.SPECIAL_PACK_NAMES` plus the vanilla pack's name: id and title key.
+pub const TITLES: [(&str, &str); 3] = [
+    (VANILLA_ID, "resourcePack.vanilla.name"),
+    ("programmer_art", "resourcePack.programmer_art.name"),
+    (HIGH_CONTRAST_ID, "resourcePack.high_contrast.name"),
+];
+
+/// `ClientPackSource.getPackTitle`: a built-in pack's title key; others show their id.
+#[must_use]
+pub fn title_key(id: &str) -> Option<&'static str> {
+    TITLES.iter().find(|(i, _)| *i == id).map(|(_, key)| *key)
+}
+
+/// The vanilla pack's `pack.png`, as prepare put it beside the assets tree.
+#[must_use]
+pub fn vanilla_icon(assets_root: &Path) -> Option<Vec<u8>> {
+    std::fs::read(melon_base::home::vanilla_icon(assets_root)).ok()
+}
+
+/// `BuiltInPackSource.listBundledPacks`: the zips and folders in `minecraft/resourcepacks`
+/// (Programmer Art, High Contrast), by id: the name without `.zip`.
+#[must_use]
+pub fn builtin(assets_root: &Path) -> Vec<Arc<Pack>> {
+    let Ok(entries) = std::fs::read_dir(assets_root.join("minecraft").join("resourcepacks")) else {
+        return Vec::new();
+    };
+    let mut packs: Vec<Arc<Pack>> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name().into_string().ok()?;
+            let id = if path.is_dir() {
+                name
+            } else if path.is_file() {
+                name.strip_suffix(".zip")?.to_owned()
+            } else {
+                return None;
+            };
+            match Pack::open(id.clone(), id.clone(), &path) {
+                Ok(mut pack) => {
+                    pack.source = PackSource::BuiltIn;
+                    Some(Arc::new(pack))
+                }
+                Err(e) => {
+                    melon_base::warn!("Built-in pack {id} skipped: {e:#}");
+                    None
+                }
+            }
+        })
+        .collect();
+    packs.sort_by(|a, b| a.id.cmp(&b.id));
+    packs
+}
+
+/// `PackRepository.discoverAvailable`: the built-in packs and the folder's, by id.
+#[must_use]
+pub fn available(assets_root: &Path, game_dir: &Path) -> Vec<Arc<Pack>> {
+    let mut packs = builtin(assets_root);
+    packs.extend(discover(game_dir));
+    packs.sort_by(|a, b| a.id.cmp(&b.id));
+    packs
+}
 
 /// `<game dir>/resourcepacks`.
 #[must_use]
@@ -60,13 +128,18 @@ pub fn discover_mods(game_dir: &Path) -> Vec<Arc<Pack>> {
 }
 
 /// The packs of `selected` (ids, lowest first, as `options.txt` keeps them), with the server's
-/// on top.
+/// on top. Vanilla goes where `selected` lists it, else at the bottom.
 #[must_use]
 pub fn stack(available: &[Arc<Pack>], selected: &[String], server: &[Arc<Pack>]) -> ResourceStack {
-    let mut packs: Vec<Arc<Pack>> = selected
-        .iter()
-        .filter_map(|id| available.iter().find(|p| &p.id == id).cloned())
-        .collect();
+    let mut packs = Vec::new();
+    let mut vanilla_at = 0;
+    for id in selected {
+        if id == VANILLA_ID {
+            vanilla_at = packs.len();
+        } else if let Some(pack) = available.iter().find(|p| &p.id == id) {
+            packs.push(pack.clone());
+        }
+    }
     packs.extend(server.iter().cloned());
-    ResourceStack { packs }
+    ResourceStack { packs, vanilla_at }
 }

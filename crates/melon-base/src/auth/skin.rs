@@ -1,5 +1,7 @@
 //! A player's skin from Mojang's session server, or from the sign-in service the player uses.
 
+pub mod cache;
+
 use super::alt_sessions::Provider;
 use super::http;
 use anyhow::Context;
@@ -9,7 +11,7 @@ use serde::Deserialize;
 use std::sync::RwLock;
 
 /// Where skins come from: Mojang, or another sign-in service.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SkinSource {
     /// The base of `session/minecraft/profile/<uuid>`.
     session: String,
@@ -50,7 +52,9 @@ pub fn set_source(source: SkinSource) {
     }
 }
 
-fn source() -> SkinSource {
+/// Where skins without a source of their own come from: the one [`set_source`] made, or Mojang.
+#[must_use]
+pub fn source() -> SkinSource {
     SOURCE
         .read()
         .ok()
@@ -147,17 +151,33 @@ pub fn fetch_skin(uuid: &str) -> anyhow::Result<DownloadedSkin> {
 
 /// [`fetch_skin`] from a given service.
 pub(crate) fn fetch_skin_from(source: &SkinSource, uuid: &str) -> anyhow::Result<DownloadedSkin> {
+    let value =
+        fetch_textures_property(source, uuid)?.context("profile without a textures property")?;
+    skin_from_textures_of(source, &value)
+}
+
+/// The `textures` property of the profile `uuid` (`session/minecraft/profile/<uuid>`), if it has one.
+fn fetch_textures_property(source: &SkinSource, uuid: &str) -> anyhow::Result<Option<String>> {
     let uuid = uuid.replace('-', "");
     let url = format!("{}/session/minecraft/profile/{uuid}", source.session);
     let profile: Profile = http::json("Profile", http::get(&url).call())?;
-    let value = profile
+    Ok(profile
         .properties
-        .iter()
+        .into_iter()
         .find(|p| p.name == "textures")
-        .context("profile without a textures property")?
-        .value
-        .as_str();
-    skin_from_textures_of(source, value)
+        .map(|p| p.value))
+}
+
+/// `MinecraftSessionService.fetchProfile` plus `unpackTextures`: the skin texture of the profile
+/// `uuid`; `None` when it has none of its own.
+fn fetch_skin_texture(
+    source: &SkinSource,
+    uuid: &str,
+) -> anyhow::Result<Option<cache::SkinTexture>> {
+    match fetch_textures_property(source, uuid)? {
+        Some(value) => skin_texture_of(source, &value),
+        None => Ok(None),
+    }
 }
 
 /// The skin of the account called `name`.
@@ -207,12 +227,25 @@ fn download(url: &str) -> anyhow::Result<Vec<u8>> {
 
 /// [`skin_from_textures`], with the texture hosts `source` allows.
 fn skin_from_textures_of(source: &SkinSource, value: &str) -> anyhow::Result<DownloadedSkin> {
+    let texture = skin_texture_of(source, value)?.context("no custom skin")?;
+    let image = decode_skin(&download(&texture.url)?)?;
+    Ok(DownloadedSkin {
+        image,
+        slim: texture.slim,
+    })
+}
+
+/// The skin a `textures` property names, its URL checked against the hosts `source` allows;
+/// `None` when it names no skin.
+fn skin_texture_of(source: &SkinSource, value: &str) -> anyhow::Result<Option<cache::SkinTexture>> {
     let decoded = crate::util::base64::decode(value).context("textures property is not base64")?;
     let textures: Textures = serde_json::from_slice(&decoded).with_context(|| {
         let start: String = String::from_utf8_lossy(&decoded).chars().take(60).collect();
         format!("textures property unreadable, starts with {start:?}")
     })?;
-    let skin = textures.textures.skin.context("no custom skin")?;
+    let Some(skin) = textures.textures.skin else {
+        return Ok(None);
+    };
     let slim = skin
         .metadata
         .and_then(|m| m.model)
@@ -229,10 +262,14 @@ fn skin_from_textures_of(source: &SkinSource, value: &str) -> anyhow::Result<Dow
         "skin from a host that is not allowed: {}",
         skin.url
     );
-    let bytes = download(&url)?;
-    let image = process_legacy_skin(image::load_from_memory(&bytes)?.to_rgba8())
-        .context("the skin has a wrong size")?;
-    Ok(DownloadedSkin { image, slim })
+    Ok(Some(cache::SkinTexture { url, slim }))
+}
+
+/// A downloaded skin file as `SkinTextureDownloader` reads it: decoded, then
+/// [`process_legacy_skin`].
+fn decode_skin(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
+    process_legacy_skin(image::load_from_memory(bytes)?.to_rgba8())
+        .context("the skin has a wrong size")
 }
 
 /// authlib's `TextureUrlChecker`: Mojang's hosts over https, plus the hosts the sign-in
@@ -369,7 +406,8 @@ fn notch_transparency_hack(image: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1:
 }
 
 /// The face (8,8) of a 64-wide skin with the hat layer (40,8) over it.
-pub(crate) fn head_from_skin(skin: &RgbaImage) -> Option<RgbaImage> {
+#[must_use]
+pub fn head_from_skin(skin: &RgbaImage) -> Option<RgbaImage> {
     if skin.width() < 64 || skin.height() < 16 {
         return None;
     }

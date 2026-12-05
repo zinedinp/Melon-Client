@@ -19,6 +19,7 @@ use melon_base::gfx::TextureId;
 use melon_net::join::Target;
 use melon_net::singleplayer::{self, WorldCreationMode, WorldEntry};
 use std::collections::HashMap;
+use std::path::Path;
 
 const ROW_W: f32 = 270.0;
 const ROW_H: f32 = 36.0;
@@ -91,19 +92,12 @@ impl SingleplayerScreen {
         screen
     }
 
-    /// Re-scans `saves/`.
+    /// Re-scans `saves/`, icons included.
     fn reload(&mut self, ctx: &ScreenContext) {
         self.entries = singleplayer::list_worlds(ctx.game_dir);
         self.icons.clear();
-        self.pending_icons = self
-            .entries
-            .iter()
-            .filter_map(|entry| {
-                let path = singleplayer::world_dir(ctx.game_dir, &entry.folder).join("icon.png");
-                let image = image::open(path).ok()?.to_rgba8();
-                row_icon::is_favicon(&image).then(|| (entry.folder.clone(), image))
-            })
-            .collect();
+        let folders = self.entries.iter().map(|entry| entry.folder.as_str());
+        self.pending_icons = read_icons(ctx.game_dir, folders);
         self.apply_filter();
     }
 
@@ -186,6 +180,29 @@ impl SingleplayerScreen {
             Id::Search | Id::Create | Id::Back => ScreenAction::None,
         }
     }
+}
+
+/// `WorldListEntry.loadIcon` for each world in `folders`: its `icon.png` as on disk now.
+fn read_icons<'a>(
+    game_dir: &Path,
+    folders: impl Iterator<Item = &'a str>,
+) -> Vec<(String, RgbaImage)> {
+    folders
+        .filter_map(|folder| {
+            let path = singleplayer::icon_path(game_dir, folder);
+            if !path.is_file() {
+                return None;
+            }
+            let image = image::open(&path)
+                .ok()
+                .map(image::DynamicImage::into_rgba8)
+                .filter(row_icon::is_favicon);
+            if image.is_none() {
+                melon_base::warn!("Invalid icon for world {folder}");
+            }
+            Some((folder.to_owned(), image?))
+        })
+        .collect()
 }
 
 /// `StringWidget.setMaxWidth`'s clip.
@@ -385,5 +402,47 @@ impl Screen for SingleplayerScreen {
 
     fn on_resume(&mut self, ctx: &ScreenContext) {
         self.reload(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reload_reads_the_icon_written_since() {
+        let game_dir =
+            std::env::temp_dir().join(format!("melon-world-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game_dir);
+        std::fs::create_dir_all(singleplayer::world_dir(&game_dir, "New World")).unwrap();
+        std::fs::create_dir_all(singleplayer::world_dir(&game_dir, "Small")).unwrap();
+        let folders = || ["New World", "Small", "Missing"].into_iter();
+        assert_eq!(read_icons(&game_dir, folders()).len(), 0);
+
+        let icon = |shade| RgbaImage::from_pixel(64, 64, image::Rgba([shade, shade, shade, 255]));
+        let path = singleplayer::icon_path(&game_dir, "New World");
+        icon(10).save(&path).unwrap();
+        RgbaImage::new(32, 32)
+            .save(singleplayer::icon_path(&game_dir, "Small"))
+            .unwrap();
+        let first = read_icons(&game_dir, folders());
+        assert_eq!(first.len(), 1);
+        assert_eq!(
+            (first[0].0.as_str(), first[0].1.get_pixel(0, 0)[0]),
+            ("New World", 10)
+        );
+
+        icon(200).save(&path).unwrap();
+        let second = read_icons(&game_dir, folders());
+        assert_eq!(second[0].1.get_pixel(0, 0)[0], 200);
+        let mut uploads = 0;
+        let mut upload = |_: &RgbaImage| {
+            uploads += 1;
+            Some(TextureId(uploads))
+        };
+        let old = row_icon::upload_cached(&first[0].1, &mut upload);
+        let new = row_icon::upload_cached(&second[0].1, &mut upload);
+        assert_ne!(old, new);
+        let _ = std::fs::remove_dir_all(&game_dir);
     }
 }

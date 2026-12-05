@@ -20,9 +20,10 @@ use crate::widgets::scroll_list::{ListClick, ScrollList};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Rect, Ui};
 use melon_assets::assets::packs::server::PromptRequest;
-use melon_assets::assets::packs::{Compatibility, repository};
+use melon_assets::assets::packs::{Compatibility, Pack, PackSource, repository};
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
+use melon_core::bits::Bits;
 use miraculix::cast::Cast;
 
 /// `LIST_WIDTH`.
@@ -44,6 +45,9 @@ const INCOMPATIBLE_FRAME: [f32; 4] = [119.0 / 255.0, 0.0, 0.0, 1.0];
 /// How often (in frames) the folder is checked for new or removed packs.
 const RESCAN_TICKS: u32 = 40;
 
+/// `ServerPacksSource`'s vanilla data pack title.
+const DATA_VANILLA_TITLE: &str = "dataPack.vanilla.name";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
     Search,
@@ -51,27 +55,104 @@ enum Id {
     Done,
 }
 
+melon_core::bits! {
+    /// An [`Entry`]'s `PackSelectionConfig` and `PackSource` bits.
+    enum EntryFlag {
+        /// `PackSelectionConfig.required`: can't be unselected.
+        Required,
+        /// `PackSelectionConfig.fixedPosition`: no pack swaps places with it.
+        FixedPosition,
+        /// `PackSource.BUILT_IN`: the description ends in "(built-in)".
+        BuiltIn,
+    }
+}
+
 /// One pack row.
 struct Entry {
-    /// `vanilla` or `file/<name>`.
+    /// `vanilla`, a built-in pack's name or `file/<name>`.
     id: String,
-    /// The file name; `vanilla`'s is translated when drawn.
+    /// The shown title: the file name, or the translated [`Entry::title_key`].
     title: String,
+    /// `ClientPackSource.getPackTitle` for the built-in packs.
+    title_key: Option<&'static str>,
     /// `pack.mcmeta`'s text component.
     description: serde_json::Value,
     /// [`description_lines`], made when first drawn; cleared on resize and language change.
     lines: OnceCell<Vec<StyledText>>,
     compatibility: Compatibility,
-    /// `vanilla`: always selected, always at the bottom.
-    required: bool,
+    flags: Bits<EntryFlag>,
     /// `pack.png`, to upload; `None` once uploaded or when missing.
     icon_image: Option<RgbaImage>,
     icon: Option<TextureId>,
 }
 
 impl Entry {
+    /// A pack from the repository, its icon cached under `key`.
+    fn of_pack(pack: &Pack, key: &str) -> Self {
+        let cached = cached_icon(key);
+        Self {
+            id: pack.id.clone(),
+            title: pack.title.clone(),
+            title_key: repository::title_key(&pack.id)
+                .filter(|_| pack.source == PackSource::BuiltIn),
+            description: pack.meta.description.clone(),
+            lines: OnceCell::new(),
+            compatibility: pack.meta.compatibility(),
+            flags: Bits::default().with(EntryFlag::BuiltIn, pack.source == PackSource::BuiltIn),
+            icon_image: cached
+                .is_none()
+                .then(|| {
+                    pack.icon()
+                        .and_then(|png| melon_assets::assets::decode_png(&png))
+                })
+                .flatten(),
+            icon: cached,
+        }
+    }
+
+    /// The vanilla pack (`ClientPackSource.createVanillaPack`), its icon the jar's `pack.png`.
+    fn vanilla(
+        id: &str,
+        title_key: &'static str,
+        description: &str,
+        icon: (&str, &Path),
+        flags: &[EntryFlag],
+    ) -> Self {
+        let (key, assets_root) = icon;
+        let cached = cached_icon(key);
+        Self {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            title_key: Some(title_key),
+            description: serde_json::json!({ "translate": description }),
+            lines: OnceCell::new(),
+            compatibility: Compatibility::Compatible,
+            flags: Bits::of(flags),
+            icon_image: cached
+                .is_none()
+                .then(|| {
+                    repository::vanilla_icon(assets_root)
+                        .and_then(|png| melon_assets::assets::decode_png(&png))
+                })
+                .flatten(),
+            icon: cached,
+        }
+    }
+
+    fn required(&self) -> bool {
+        self.flags.on(EntryFlag::Required)
+    }
+
+    /// `TransferableSelectionList.PackEntry.showHoverOverlay`.
+    fn shows_overlay(&self) -> bool {
+        !self.flags.on(EntryFlag::FixedPosition) || !self.required()
+    }
+
+    /// `PackSelectionScreen.filterEntries`, without the description.
     fn matches(&self, needle: &str) -> bool {
-        needle.is_empty() || self.title.to_lowercase().contains(needle)
+        needle.is_empty()
+            || self.id.to_lowercase().contains(needle)
+            || self.title.to_lowercase().contains(needle)
     }
 }
 
@@ -84,6 +165,10 @@ enum Side {
 
 pub(crate) struct PackSelectionScreen {
     pack_dir: PathBuf,
+    /// The prepared assets: the built-in packs and the vanilla icon.
+    assets_root: PathBuf,
+    /// The built-in packs' titles by key, in the current language.
+    titles: HashMap<&'static str, String>,
     /// Set for a world's data packs (the Create World screen's Data Packs)
     data: Option<Rc<RefCell<Vec<String>>>>,
     available: Vec<Entry>,
@@ -120,6 +205,8 @@ impl PackSelectionScreen {
         widgets.focus(Id::Search);
         let mut screen = Self {
             pack_dir: repository::folder(ctx.game_dir),
+            assets_root: ctx.assets_root.to_path_buf(),
+            titles: titles(ctx.lang),
             data: None,
             available: Vec::new(),
             selected: Vec::new(),
@@ -163,7 +250,7 @@ impl PackSelectionScreen {
         }
     }
 
-    /// Data packs: the folder's packs in the lists' entries.
+    /// Data packs: the folder's packs in the lists' entries, and vanilla's.
     fn data_entries(&self) -> (HashMap<String, Entry>, Entry) {
         let entries = melon_net::singleplayer::data_packs::discover(&self.pack_dir)
             .into_iter()
@@ -173,10 +260,11 @@ impl PackSelectionScreen {
                 let entry = Entry {
                     id: pack.id.clone(),
                     title: pack.name,
+                    title_key: None,
                     description: pack.description,
                     lines: OnceCell::new(),
                     compatibility: Compatibility::Compatible,
-                    required: false,
+                    flags: Bits::default(),
                     icon_image: cached
                         .is_none()
                         .then(|| {
@@ -189,75 +277,68 @@ impl PackSelectionScreen {
                 (pack.id, entry)
             })
             .collect();
-        let vanilla = Entry {
-            id: melon_net::singleplayer::data_packs::VANILLA.to_owned(),
-            title: String::new(),
-            description: serde_json::json!({"translate": "dataPack.vanilla.description"}),
-            lines: OnceCell::new(),
-            compatibility: Compatibility::Compatible,
-            required: true,
-            icon_image: None,
-            icon: None,
-        };
+        let id = melon_net::singleplayer::data_packs::VANILLA;
+        // Deviation: `ServerPacksSource`'s vanilla is neither required nor fixed, but Melon's
+        // world creation always loads it at the bottom.
+        let vanilla = Entry::vanilla(
+            id,
+            DATA_VANILLA_TITLE,
+            "dataPack.vanilla.description",
+            (&self.icon_key(id), &self.assets_root),
+            &[
+                EntryFlag::Required,
+                EntryFlag::FixedPosition,
+                EntryFlag::BuiltIn,
+            ],
+        );
+        (entries, vanilla)
+    }
+
+    /// Resource packs: the built-in and the folder's packs, and vanilla's
+    /// (`ClientPackSource.VANILLA_SELECTION_CONFIG`: required, at the bottom, movable).
+    fn resource_entries(&self) -> (HashMap<String, Entry>, Entry) {
+        let game_dir = self.pack_dir.parent().unwrap_or(Path::new("."));
+        let entries = repository::available(&self.assets_root, game_dir)
+            .iter()
+            .map(|pack| (pack.id.clone(), Entry::of_pack(pack, &pack.id)))
+            .collect();
+        let vanilla = Entry::vanilla(
+            repository::VANILLA_ID,
+            "resourcePack.vanilla.name",
+            repository::VANILLA_DESCRIPTION,
+            (repository::VANILLA_ID, &self.assets_root),
+            &[EntryFlag::Required, EntryFlag::BuiltIn],
+        );
         (entries, vanilla)
     }
 
     /// Reads the folder again; `selected` (ids, lowest first) stay selected.
     fn rescan(&mut self, selected: &[String]) {
         self.fingerprint = fingerprint(&self.pack_dir);
-        if self.data.is_some() {
-            let (mut entries, vanilla) = self.data_entries();
-            self.selected = selected
-                .iter()
-                .rev()
-                .filter_map(|id| entries.remove(id))
-                .collect();
-            self.selected.push(vanilla);
-            let mut available: Vec<Entry> = entries.into_values().collect();
-            available.sort_by(|a, b| a.id.cmp(&b.id));
-            self.available = available;
-            self.apply_filter();
-            return;
-        }
-        let packs = repository::discover(self.pack_dir.parent().unwrap_or(Path::new(".")));
-        let mut entries: HashMap<String, Entry> = packs
-            .iter()
-            .map(|pack| {
-                let entry = Entry {
-                    id: pack.id.clone(),
-                    title: pack.title.clone(),
-                    description: pack.meta.description.clone(),
-                    lines: OnceCell::new(),
-                    compatibility: pack.meta.compatibility(),
-                    required: false,
-                    icon_image: cached_icon(&pack.id)
-                        .is_none()
-                        .then(|| {
-                            pack.icon()
-                                .and_then(|png| melon_assets::assets::decode_png(&png))
-                        })
-                        .flatten(),
-                    icon: cached_icon(&pack.id),
-                };
-                (pack.id.clone(), entry)
-            })
-            .collect();
-        let vanilla = Entry {
-            id: repository::VANILLA_ID.to_owned(),
-            title: String::new(),
-            description: serde_json::json!({"translate": "resourcePack.vanilla.description"}),
-            lines: OnceCell::new(),
-            compatibility: Compatibility::Compatible,
-            required: true,
-            icon_image: None,
-            icon: None,
+        let (mut entries, vanilla) = if self.data.is_some() {
+            self.data_entries()
+        } else {
+            self.resource_entries()
         };
+        entries.insert(vanilla.id.clone(), vanilla);
+        for entry in entries.values_mut() {
+            if let Some(title) = entry.title_key.and_then(|key| self.titles.get(key)) {
+                entry.title.clone_from(title);
+            }
+        }
         self.selected = selected
             .iter()
             .rev()
             .filter_map(|id| entries.remove(id))
             .collect();
-        self.selected.push(vanilla);
+        // `PackRepository.rebuildSelected`: a required pack not listed goes to the bottom.
+        let required: Vec<String> = entries
+            .values()
+            .filter(|e| e.required())
+            .map(|e| e.id.clone())
+            .collect();
+        self.selected
+            .extend(required.iter().filter_map(|id| entries.remove(id)));
         let mut available: Vec<Entry> = entries.into_values().collect();
         available.sort_by(|a, b| a.id.cmp(&b.id));
         self.available = available;
@@ -341,6 +422,7 @@ impl PackSelectionScreen {
         }
     }
 
+    /// `PackSelectionModel.EntryBase.canMoveUp` and `canMoveDown`.
     fn icon_moves(&self, side: Side, row: usize) -> Moves {
         match side {
             Side::Available => Moves::NONE,
@@ -354,25 +436,28 @@ impl PackSelectionScreen {
         }
     }
 
-    /// What clicking the icon at the mouse would do.
+    /// What clicking the icon at the mouse would do (`PackEntry.mouseClicked`).
     fn icon_action(&self, side: Side, row: usize) -> Option<IconAction> {
-        if side == Side::Selected && self.entry(side, row).required {
+        let entry = self.entry(side, row);
+        if !entry.shows_overlay() {
             return None;
         }
-        Some(match (side, self.icon_zone(side, row)?) {
-            (Side::Available, _) => IconAction::Select,
-            (Side::Selected, row_icon::Zone::Primary) => IconAction::Unselect,
-            (Side::Selected, row_icon::Zone::MoveUp) => IconAction::MoveUp,
-            (Side::Selected, row_icon::Zone::MoveDown) => IconAction::MoveDown,
-        })
+        match (side, self.icon_zone(side, row)?) {
+            (Side::Available, _) => Some(IconAction::Select),
+            (Side::Selected, row_icon::Zone::Primary) => {
+                (!entry.required()).then_some(IconAction::Unselect)
+            }
+            (Side::Selected, row_icon::Zone::MoveUp) => Some(IconAction::MoveUp),
+            (Side::Selected, row_icon::Zone::MoveDown) => Some(IconAction::MoveDown),
+        }
     }
 
-    /// Whether selected pack `index` can swap with its neighbour `by`
+    /// Whether selected pack `index` can swap with its neighbour `by`: one not at a fixed position.
     fn can_move(&self, index: usize, by: isize) -> bool {
         index
             .checked_add_signed(by)
             .and_then(|other| self.selected.get(other))
-            .is_some_and(|other| !other.required)
+            .is_some_and(|other| !other.flags.on(EntryFlag::FixedPosition))
     }
 
     fn act(&mut self, side: Side, row: usize, action: IconAction) {
@@ -382,12 +467,9 @@ impl PackSelectionScreen {
                 self.selected.insert(0, entry);
             }
             (Side::Selected, IconAction::Unselect) => {
+                // `Pack.Position.TOP.insert(.., true)`: to the top of the other list.
                 let entry = self.selected.remove(self.shown_selected[row]);
-                let at = self
-                    .available
-                    .binary_search_by(|e| e.id.cmp(&entry.id))
-                    .unwrap_or_else(|i| i);
-                self.available.insert(at, entry);
+                self.available.insert(0, entry);
             }
             (Side::Selected, IconAction::MoveUp) => {
                 let i = self.shown_selected[row];
@@ -418,7 +500,7 @@ impl PackSelectionScreen {
         let incompatible = self
             .selected
             .iter()
-            .filter(|e| e.compatibility != Compatibility::Compatible && !e.required)
+            .filter(|e| e.compatibility != Compatibility::Compatible && !e.required())
             .map(|e| e.id.clone())
             .collect();
         ScreenAction::SetResourcePacks {
@@ -470,8 +552,15 @@ impl Screen for PackSelectionScreen {
             .centered_row(&[Id::OpenFolder, Id::Done], width, y, SPACING);
     }
 
-    fn refresh_lang(&mut self, _lang: &Lang) {
+    fn refresh_lang(&mut self, lang: &Lang) {
         self.forget_lines();
+        self.titles = titles(lang);
+        for entry in self.available.iter_mut().chain(&mut self.selected) {
+            if let Some(title) = entry.title_key.and_then(|key| self.titles.get(key)) {
+                entry.title.clone_from(title);
+            }
+        }
+        self.apply_filter();
     }
 
     fn tick(&mut self) {
@@ -547,7 +636,7 @@ impl Screen for PackSelectionScreen {
             return ScreenAction::None;
         };
         let on_icon = self.icon_action(side, row);
-        let required = self.entry(side, row).required;
+        let required = self.entry(side, row).required();
         let list = match side {
             Side::Available => &mut self.available_list,
             Side::Selected => &mut self.selected_list,
@@ -605,7 +694,7 @@ impl Screen for PackSelectionScreen {
                 let entry = self.entry(side, row);
                 let action = match side {
                     Side::Available => Some(IconAction::Select),
-                    Side::Selected => (!entry.required).then_some(IconAction::Unselect),
+                    Side::Selected => (!entry.required()).then_some(IconAction::Unselect),
                 };
                 if let Some(action) = action {
                     ctx.click();
@@ -721,21 +810,14 @@ impl PackSelectionScreen {
             ui.sprite(texture, icon);
         }
         let text_x = icon.x + row_icon::SIZE + 2.0;
+        let hovered = hovered && entry.shows_overlay();
         let title = if hovered && incompatible {
             StyledText::colored(ui.tr("pack.incompatible"), colors::RED)
-        } else if entry.required {
-            StyledText::plain(ui.tr(if self.data.is_some() {
-                "dataPack.vanilla.name"
-            } else {
-                "resourcePack.vanilla.name"
-            }))
         } else {
             StyledText::plain(&entry.title)
         };
         ui.styled(&title, text_x, icon.y + 1.0, colors::WHITE);
-        let lines = entry
-            .lines
-            .get_or_init(|| description_lines(ui, &entry.description, entry.compatibility));
+        let lines = entry.lines.get_or_init(|| description_lines(ui, entry));
         for (i, line) in lines.iter().enumerate() {
             ui.styled(
                 line,
@@ -745,35 +827,75 @@ impl PackSelectionScreen {
             );
         }
         if hovered {
-            if side == Side::Selected && entry.required {
-                row_icon::veil(ui, icon);
-            } else {
-                let sprites = match side {
-                    Side::Available => &ui.assets.pack_row,
-                    Side::Selected => &ui.assets.pack_selected_row,
-                };
-                let moves = self.icon_moves(side, row);
-                row_icon::draw(ui, icon, sprites, self.icon_zone(side, row), moves);
+            let zone = self.icon_zone(side, row);
+            let moves = self.icon_moves(side, row);
+            let assets = ui.assets;
+            match side {
+                Side::Available => row_icon::draw(ui, icon, &assets.pack_row, zone, moves),
+                Side::Selected if entry.required() => {
+                    // No unselect arrow, only the moves (`canUnselect` is false).
+                    row_icon::veil(ui, icon);
+                    let sprites = &assets.pack_selected_row;
+                    for (arrow, this) in [
+                        (sprites.up.filter(|_| moves.up), row_icon::Zone::MoveUp),
+                        (
+                            sprites.down.filter(|_| moves.down),
+                            row_icon::Zone::MoveDown,
+                        ),
+                    ] {
+                        if let Some(arrow) = arrow {
+                            let look = if zone == Some(this) {
+                                arrow.highlighted
+                            } else {
+                                arrow.normal
+                            };
+                            ui.sprite(look, icon);
+                        }
+                    }
+                }
+                Side::Selected => {
+                    row_icon::draw(ui, icon, &assets.pack_selected_row, zone, moves);
+                }
             }
         }
     }
 }
 
+/// The built-in packs' titles by key in `lang`.
+fn titles(lang: &Lang) -> HashMap<&'static str, String> {
+    repository::TITLES
+        .iter()
+        .map(|(_, key)| *key)
+        .chain([DATA_VANILLA_TITLE])
+        .map(|key| (key, lang.get(key).to_owned()))
+        .collect()
+}
+
+/// `PackSelectionModel.Entry.getExtendedDescription`: `PackSource.BUILT_IN` adds "(built-in)".
+fn extended_description(entry: &Entry) -> serde_json::Value {
+    if entry.flags.on(EntryFlag::BuiltIn) {
+        serde_json::json!({
+            "translate": "pack.nameAndSource",
+            "with": [entry.description, {"translate": "pack.source.builtin"}],
+            "color": "gray",
+        })
+    } else {
+        entry.description.clone()
+    }
+}
+
 /// A pack's description as at most two lines of [`DESCRIPTION_W`].
-fn description_lines(
-    ui: &Ui,
-    description: &serde_json::Value,
-    compatibility: Compatibility,
-) -> Vec<StyledText> {
+fn description_lines(ui: &Ui, entry: &Entry) -> Vec<StyledText> {
     let lang = ui.lang;
-    let text = match description {
-        serde_json::Value::String(s) => StyledText::formatted(s),
+    let text = match extended_description(entry) {
+        serde_json::Value::String(s) => StyledText::formatted(&s),
         other => {
-            StyledText::from_component(&melon_protocol::component::decode::component(other), lang)
+            StyledText::from_component(&melon_protocol::component::decode::component(&other), lang)
         }
     };
     let text = text.with_default_color(DESCRIPTION_COLOR);
     let mut lines = ui.wrap_styled(&text, DESCRIPTION_W);
+    let compatibility = entry.compatibility;
     if compatibility != Compatibility::Compatible {
         lines.truncate(1);
         let key = format!("pack.incompatible.{}", compatibility.key());
@@ -947,5 +1069,56 @@ impl Screen for PackConfirmScreen {
 
     fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         self.dialog.draw(ui, ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vanilla(flags: &[EntryFlag]) -> Entry {
+        Entry::vanilla(
+            repository::VANILLA_ID,
+            "resourcePack.vanilla.name",
+            repository::VANILLA_DESCRIPTION,
+            ("test/vanilla", Path::new("no-such-assets")),
+            flags,
+        )
+    }
+
+    /// The Default pack: required, yet movable, so it shows the overlay; "(built-in)" in grey.
+    #[test]
+    fn vanilla_entry_matches_client_pack_source() {
+        let entry = vanilla(&[EntryFlag::Required, EntryFlag::BuiltIn]);
+        assert!(entry.required() && entry.shows_overlay());
+        assert_eq!(entry.title_key, Some("resourcePack.vanilla.name"));
+        assert!(entry.icon_image.is_none(), "no pack.png prepared");
+        assert_eq!(
+            extended_description(&entry),
+            serde_json::json!({
+                "translate": "pack.nameAndSource",
+                "with": [
+                    {"translate": "resourcePack.vanilla.description"},
+                    {"translate": "pack.source.builtin"},
+                ],
+                "color": "gray",
+            })
+        );
+        let fixed = vanilla(&[EntryFlag::Required, EntryFlag::FixedPosition]);
+        assert!(!fixed.shows_overlay());
+        assert_eq!(
+            extended_description(&fixed),
+            serde_json::json!({"translate": "resourcePack.vanilla.description"})
+        );
+    }
+
+    /// The search looks at the id as well as the shown title.
+    #[test]
+    fn search_matches_id_or_title() {
+        let mut entry = vanilla(&[]);
+        entry.title = "Default".into();
+        assert!(entry.matches("default"));
+        assert!(entry.matches("vanil"));
+        assert!(!entry.matches("programmer"));
     }
 }

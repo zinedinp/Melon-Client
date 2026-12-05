@@ -232,9 +232,6 @@ rumble/LED tests.
   - Check layout and pixel positions in game against vanilla.
   - The skin report shows the skin flat; vanilla's is the rotating 3D model.
   - Players known only from chat get their UUID's default skin; fetch theirs.
-  - The menus' skin cache is memory only and isn't re-uploaded after a device
-    loss. A disk cache in `melon_base::auth::skin` could also serve the
-    launcher's account heads.
   - Keyboard focus: the row buttons, the attestation checkbox, the chat
     selection list and the friends overlay's rows can't be reached.
   - The friends overlay clips long status text where vanilla scrolls it.
@@ -242,6 +239,18 @@ rumble/LED tests.
     arrive depends only on the chat visibility setting.
 - **Mod recipe books** can only open beside a vanilla menu: `ContainerKind` is
   a closed enum.
+- **High Contrast option:** the pack is on the pack screen, but vanilla's
+  `Options.highContrast` (Accessibility toggle that adds/removes the pack, and
+  is flipped when the pack is picked) doesn't exist yet. Also missing there:
+  the incompatible-pack confirm dialog and Shift+Up/Down to move packs.
+- **World icon while paused:** vanilla copies the level before the GUI and
+  blur, so it takes `icon.png` under any screen; Melon can only copy the
+  finished frame and waits until no screen covers the world. Needs a
+  pre-UI capture in melon-render (Vulkan and GL).
+- **Server skins** (`skin_from_textures`) still download without the disk
+  skin cache; `Store::texture` could serve them.
+- `skin_cache::reupload` is unused until the client recovers from a device
+  loss instead of exiting.
 
 ### Lints, tests, CI
 
