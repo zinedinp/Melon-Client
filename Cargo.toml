@@ -194,10 +194,3 @@ unreachable_pub = "warn"
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
 pedantic = { level = "warn", priority = -1 }
-
-# Until majestix-gl 0.4.1 is published (eight sets tracked); core and vk
-# from the same checkout, so one majestix-core is in the graph.
-[patch.crates-io]
-majestix-core = { path = "../../majestix/crates/majestix-core" }
-majestix-gl = { path = "../../majestix/crates/majestix-gl" }
-majestix-vk = { path = "../../majestix/crates/majestix-vk" }
