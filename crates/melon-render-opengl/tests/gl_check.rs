@@ -1,5 +1,5 @@
 //! The renderer on GL in hidden windows: GL 4.6 as the client asks for it,
-//! then GL 3.3 alone (`MELON_GL=3.3`). Every pipeline links, the driver's
+//! then GL 3.3 alone (the floor switch). Every pipeline links, the driver's
 //! debug output warns of nothing, and a frame of UI quads over a terrain
 //! face (read from buffer textures, its depth mapped where there is no
 //! clip control) reads back as Vulkan's does. Without a driver for an API:
@@ -87,15 +87,11 @@ impl Check {
         {
             self.failed.push("Vulkan drew no terrain face at the centre".into());
         }
-        for (name, floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
-            // SAFETY: the event loop's thread is the only one so far.
-            unsafe {
-                if floor {
-                    std::env::set_var("MELON_GL", "3.3");
-                } else {
-                    std::env::remove_var("MELON_GL");
-                }
-            }
+        for (name, gl_floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
+            melon_base::gfx::switches::set(melon_base::gfx::switches::Switches {
+                gl_floor,
+                ..melon_base::gfx::switches::Switches::from_env()
+            });
             let image = match draw::<GlPlatform>(&window(), true) {
                 Ok(image) => image,
                 Err(e) => {

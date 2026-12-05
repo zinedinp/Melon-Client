@@ -16,9 +16,9 @@ use crate::Renderer;
 use melon_base::gfx::uploads::Uploads;
 use miraculix::cast::Cast;
 
-/// Whether the compact quads are wanted: unless `MELON_NO_COMPACT_WATER=1`.
+/// Whether the compact quads are wanted: unless switched off.
 pub(crate) fn wanted() -> bool {
-    std::env::var_os("MELON_NO_COMPACT_WATER").is_none_or(|v| v != "1")
+    !melon_base::gfx::switches::get().is_off(melon_base::gfx::switches::Off::CompactWater)
 }
 
 /// A storage buffer at `binding`.

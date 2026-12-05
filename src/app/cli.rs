@@ -8,13 +8,22 @@ pub enum Command {
     Connect(String),
     /// `--packets <file>`.
     Packets(String),
+    /// `--apis`: the graphics APIs of this build, one per line, for the
+    /// launcher.
+    Apis,
 }
 
 pub struct LaunchOptions {
-    /// `--api vulkan|opengl`: the graphics API, Vulkan unless asked.
-    pub api: melon_base::gfx::renderer2d::Api,
-    /// `--vulkan-validation`: the Vulkan validation layers.
+    /// `--api vulkan|opengl`: the graphics API; without it Vulkan, and
+    /// OpenGL where Vulkan doesn't come up.
+    pub api: Option<melon_base::gfx::renderer2d::Api>,
+    /// `--validation` (or `--vulkan-validation`): Vulkan's validation
+    /// layers, GL's debug output.
     pub validation: bool,
+    /// The driver switches: `--gpu <index|name>`, `--vulkan-version 1.x`,
+    /// `--gl-floor`, `--occlusion`, `--disable <path,...>`, over the
+    /// `MELON_*` variables.
+    pub switches: melon_base::gfx::switches::Switches,
     /// `--vulkan-crash-diagnostic`: the SDK's crash diagnostic layer,
     /// dumping into `logs/crash-diagnostic`.
     pub crash_diagnostic: bool,
@@ -22,6 +31,15 @@ pub struct LaunchOptions {
     pub join: Option<String>,
     /// `--bench`: the benchmark instead of playing.
     pub bench: Option<crate::game::bench::BenchOptions>,
+}
+
+/// `api` as `--api` and `--apis` name it.
+#[must_use]
+pub const fn api_flag(api: melon_base::gfx::renderer2d::Api) -> &'static str {
+    match api {
+        melon_base::gfx::renderer2d::Api::Vulkan => "vulkan",
+        melon_base::gfx::renderer2d::Api::OpenGl => "opengl",
+    }
 }
 
 /// `--instance <name>`: the instance to play in, if given.
@@ -57,21 +75,67 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             .map(Command::Packets)
             .ok_or_else(|| "--packets needs a file".to_owned());
     }
+    if args.iter().any(|a| a == "--apis") {
+        return Ok(Command::Apis);
+    }
     let api = match args.iter().position(|a| a == "--api") {
-        None => melon_base::gfx::renderer2d::Api::Vulkan,
-        Some(pos) => match args.get(pos + 1).map(String::as_str) {
+        None => None,
+        Some(pos) => Some(match args.get(pos + 1).map(String::as_str) {
             Some("vulkan") => melon_base::gfx::renderer2d::Api::Vulkan,
             Some("opengl") => melon_base::gfx::renderer2d::Api::OpenGl,
             other => return Err(format!("--api needs vulkan or opengl, not {}", other.unwrap_or("nothing"))),
-        },
+        }),
     };
     Ok(Command::Play(LaunchOptions {
         api,
-        validation: args.iter().any(|a| a == "--vulkan-validation"),
+        validation: args.iter().any(|a| a == "--validation" || a == "--vulkan-validation"),
+        switches: switches(args)?,
         crash_diagnostic: args.iter().any(|a| a == "--vulkan-crash-diagnostic"),
         join: value_of("--join")?,
         bench: bench_options(args)?,
     }))
+}
+
+/// The driver switches the flags set, over the variables'.
+fn switches(args: &[String]) -> Result<melon_base::gfx::switches::Switches, String> {
+    use melon_base::gfx::switches::{Off, Switches};
+    let mut switches = Switches::from_env();
+    let mut flags = args.iter().enumerate();
+    while let Some((at, flag)) = flags.next() {
+        let value = || {
+            args.get(at + 1)
+                .cloned()
+                .ok_or_else(|| format!("{flag} needs a value"))
+        };
+        match flag.as_str() {
+            "--gpu" => switches.gpu = Some(value()?),
+            "--vulkan-version" => {
+                let version = value()?;
+                if !melon_base::gfx::vulkan::api::is_version(&version) {
+                    return Err(format!("--vulkan-version needs a version like 1.0, not {version}"));
+                }
+                switches.vulkan = Some(version);
+            }
+            "--gl-floor" => switches.gl_floor = true,
+            "--occlusion" => switches.occlusion = true,
+            "--disable" => {
+                for name in value()?.split(',') {
+                    let off = Off::parse(name).ok_or_else(|| {
+                        let names: Vec<_> = Off::ALL.iter().map(|o| o.name()).collect();
+                        format!("--disable takes {}, not {name}", names.join(", "))
+                    })?;
+                    if !switches.is_off(off) {
+                        switches.off.push(off);
+                    }
+                }
+            }
+            _ => continue,
+        }
+        if !matches!(flag.as_str(), "--gl-floor" | "--occlusion") {
+            flags.next();
+        }
+    }
+    Ok(switches)
 }
 
 /// `--bench` and the flags that go with it.
@@ -160,17 +224,47 @@ mod tests {
         };
         assert_eq!(options.join.as_deref(), Some("a:1"));
         assert!(!options.validation);
-        assert_eq!(options.api, melon_base::gfx::renderer2d::Api::Vulkan);
+        assert_eq!(options.api, None);
         let Ok(Command::Play(gl)) = parse(&args(&["melon", "--api", "opengl"])) else {
             panic!("expected Play");
         };
-        assert_eq!(gl.api, melon_base::gfx::renderer2d::Api::OpenGl);
+        assert_eq!(gl.api, Some(melon_base::gfx::renderer2d::Api::OpenGl));
+        assert!(matches!(parse(&args(&["melon", "--apis"])), Ok(Command::Apis)));
         assert!(parse(&args(&["melon", "--api", "metal"])).is_err());
         assert!(matches!(
             parse(&args(&["melon", "--connect", "b"])),
             Ok(Command::Connect(a)) if a == "b"
         ));
         assert!(parse(&args(&["melon", "--join"])).is_err());
+    }
+
+    #[test]
+    fn reads_the_driver_switches() {
+        use melon_base::gfx::switches::Off;
+        let Ok(Command::Play(options)) = parse(&args(&[
+            "melon",
+            "--gpu",
+            "1",
+            "--gl-floor",
+            "--disable",
+            "multi-draw,expand",
+            "--vulkan-version",
+            "1.0",
+            "--disable",
+            "expand",
+            "--validation",
+        ])) else {
+            panic!("expected Play");
+        };
+        let switches = options.switches;
+        assert_eq!(switches.gpu.as_deref(), Some("1"));
+        assert_eq!(switches.vulkan.as_deref(), Some("1.0"));
+        assert!(switches.gl_floor && options.validation);
+        assert!(switches.is_off(Off::MultiDraw) && switches.is_off(Off::Expand));
+        assert_eq!(switches.off.iter().filter(|&&o| o == Off::Expand).count(), 1);
+        assert!(parse(&args(&["melon", "--disable", "compute"])).is_err());
+        assert!(parse(&args(&["melon", "--vulkan-version", "one"])).is_err());
+        assert!(parse(&args(&["melon", "--gpu"])).is_err());
     }
 
     #[test]

@@ -85,9 +85,9 @@ const CULL: [LayoutEntry; 7] = [
     entry(6, BindingKind::Storage),
 ];
 
-/// Whether `MELON_OCCLUSION=1` turns the culling on.
+/// Whether the switches turn the culling on.
 pub(crate) fn wanted() -> bool {
-    std::env::var_os("MELON_OCCLUSION").is_some_and(|v| v == "1")
+    melon_base::gfx::switches::get().occlusion
 }
 
 /// Each section's visibility from the last frame that tested it, by slot.

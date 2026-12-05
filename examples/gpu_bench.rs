@@ -193,7 +193,7 @@ fn bench_window(event_loop: &ActiveEventLoop) -> anyhow::Result<Window> {
 fn bench_renderer(window: &Window) -> anyhow::Result<ActiveRenderer> {
     let mut renderer = ActiveRenderer::new(
         window,
-        melon_base::gfx::renderer2d::Api::Vulkan,
+        Some(melon_base::gfx::renderer2d::Api::Vulkan),
         std::env::var_os("MELON_VALIDATION").is_some(),
         false,
     )?;

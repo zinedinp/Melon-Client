@@ -1,6 +1,6 @@
 //! Which GPU renders: numerobis's ranking (discrete before integrated,
-//! layered and software drivers last, then more VRAM), unless `MELON_GPU`
-//! names one by index or name.
+//! layered and software drivers last, then more VRAM), unless the GPU
+//! switch (`--gpu`, `MELON_GPU`) names one by index or name.
 
 use majestix_vk::Gpu;
 use numerobis::vulkan::rank;
@@ -25,10 +25,10 @@ pub fn pick(gpus: &[Gpu]) -> anyhow::Result<usize> {
     }
     let usable: Vec<usize> = (0..gpus.len()).filter(|&i| gpus[i].usable()).collect();
     let names: Vec<String> = usable.iter().map(|&i| name(&gpus[i])).collect();
-    let forced = std::env::var("MELON_GPU").ok().and_then(|setting| {
+    let forced = crate::gfx::switches::get().gpu.and_then(|setting| {
         let found = forced(&names, &setting);
         if found.is_none() {
-            crate::warn!("vulkan: MELON_GPU={setting} matches no GPU, choosing one");
+            crate::warn!("vulkan: GPU {setting} matches none, choosing one");
         }
         found
     });
@@ -41,7 +41,7 @@ pub fn pick(gpus: &[Gpu]) -> anyhow::Result<usize> {
     Ok(choice)
 }
 
-/// `MELON_GPU`: an index into `names`, or a part of one.
+/// The GPU switch: an index into `names`, or a part of one.
 fn forced(names: &[String], setting: &str) -> Option<usize> {
     let setting = setting.trim();
     if let Ok(index) = setting.parse::<usize>() {

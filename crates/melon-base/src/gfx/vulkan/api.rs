@@ -7,8 +7,9 @@
 //! both know (numerobis caps it by the loader); each device then works at the
 //! lower of that and its own.
 //!
-//! `MELON_VULKAN` (`1.0` ... `1.4`) caps it, so a new GPU runs the paths of
-//! an older one, as `MELON_SIMD` does for the CPU's vector unit.
+//! The Vulkan version switch (`--vulkan-version`, `MELON_VULKAN`: `1.0` ...
+//! `1.4`) caps it, so a new GPU runs the paths of an older one, as
+//! `MELON_SIMD` does for the CPU's vector unit.
 
 use numerobis::vulkan::ApiVersion;
 
@@ -18,14 +19,20 @@ pub fn ceiling() -> ApiVersion {
     cap().map_or(ApiVersion::NEWEST, |cap| cap.min(ApiVersion::NEWEST))
 }
 
-/// The version `MELON_VULKAN` names, if it names one.
+/// The version the switch names, if it names one.
 fn cap() -> Option<ApiVersion> {
-    let text = std::env::var("MELON_VULKAN").ok()?;
+    let text = crate::gfx::switches::get().vulkan?;
     let cap = parse(&text);
     if cap.is_none() {
-        crate::warn!("vulkan: MELON_VULKAN={text} is no version like 1.0, ignored");
+        crate::warn!("vulkan: version {text} is no version like 1.0, ignored");
     }
     cap
+}
+
+/// Whether `text` names a version like `1.0`.
+#[must_use]
+pub fn is_version(text: &str) -> bool {
+    parse(text).is_some()
 }
 
 /// `"1.2"` as a version.

@@ -169,6 +169,10 @@ impl<P: crate::Platform> Renderer<P> {
         self.swapchain.requested = requested;
         if let Some(presenter) = &mut self.presenter {
             self.output.configure(presenter, self.swapchain.pacing());
+            // GL's swap interval holds at once, with no new swapchain.
+            if let Some(mode) = self.output.present_mode(presenter) {
+                self.swapchain.present_mode = mode;
+            }
         }
     }
 

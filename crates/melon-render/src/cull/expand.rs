@@ -44,9 +44,9 @@ const fn storage(binding: u32) -> LayoutEntry {
     }
 }
 
-/// Whether the draws are expanded on the GPU: unless `MELON_NO_EXPAND=1`.
+/// Whether the draws are expanded on the GPU: unless switched off.
 pub(crate) fn wanted() -> bool {
-    std::env::var_os("MELON_NO_EXPAND").is_none_or(|v| v != "1")
+    !melon_base::gfx::switches::get().is_off(melon_base::gfx::switches::Off::Expand)
 }
 
 /// The runs `shown` draws of a layer whose facing groups end at `ends`, in

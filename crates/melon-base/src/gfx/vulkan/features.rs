@@ -47,16 +47,17 @@ pub const GAME: &[Cap] = &[
     Cap::ExternalSemaphoreWin32,
 ];
 
-/// `wanted` less what the `MELON_NO_*` switches turn off.
+/// `wanted` less what the switches turn off.
 #[must_use]
 pub fn wanted(wanted: &[Cap]) -> Vec<Cap> {
-    let off = |name: &str| std::env::var_os(name).is_some();
+    use crate::gfx::switches::Off;
+    let switches = crate::gfx::switches::get();
     wanted
         .iter()
         .copied()
         .filter(|op| match op {
-            Cap::MultiDrawIndirect | Cap::DrawIndirectCount => !off("MELON_NO_MULTIDRAW"),
-            Cap::RobustBufferAccess => !off("MELON_NO_ROBUST_BUFFERS"),
+            Cap::MultiDrawIndirect | Cap::DrawIndirectCount => !switches.is_off(Off::MultiDraw),
+            Cap::RobustBufferAccess => !switches.is_off(Off::RobustBuffers),
             _ => true,
         })
         .collect()

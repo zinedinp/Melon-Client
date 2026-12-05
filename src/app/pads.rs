@@ -241,6 +241,14 @@ impl RunningState {
         let playing = self.playing() && !self.overlay_open();
         let Some(hub) = &self.pads.hub else { return };
         let state = hub.snapshot(SeatId::FIRST);
+        // A stick past its dead zone is input, as keys and the mouse are:
+        // no AFK framerate limit while it moves.
+        if [Side::Left, Side::Right]
+            .into_iter()
+            .any(|side| state.stick(side).iter().any(|&v| v != 0.0))
+        {
+            self.input.last_input = now;
+        }
         let settings = &self.env.config.input.pad;
         let Some(world) = &mut self.world else {
             self.pads.health = None;
@@ -308,6 +316,7 @@ impl RunningState {
                 down,
                 ..
             } if seat.is_some() || asked == Some(device.get()) => {
+                self.input.last_input = Instant::now();
                 if seat.is_some() {
                     self.pads.played.insert(device);
                     // The glyphs follow the controller in hand.
@@ -335,6 +344,7 @@ impl RunningState {
                 down,
                 ..
             } if self.screens.top().is_none() => {
+                self.input.last_input = Instant::now();
                 self.world_button(PadBind::Extra(index), down, event_loop);
             }
             _ => {}

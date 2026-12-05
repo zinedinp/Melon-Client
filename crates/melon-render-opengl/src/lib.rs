@@ -77,13 +77,13 @@ const FAST: [Capability; 6] = [
 ];
 
 /// The versions and capabilities to ask for: GL 4.6 or 3.3 core with what
-/// the context offers but the fast path's; `MELON_GL=3.3`: 3.3 core with
-/// what GL 3.3 has alone (no extension), whatever the driver has more.
+/// the context offers but the fast path's; the GL floor switch: 3.3 core
+/// with what GL 3.3 has alone (no extension), whatever the driver has more.
 fn wanted() -> (&'static [GlVersion], Vec<Capability>) {
     const BEST: [GlVersion; 2] = [GlVersion::gl(4, 6), GlVersion::gl(3, 3)];
     const FLOOR_ONLY: [GlVersion; 1] = [GlVersion::gl(3, 3)];
-    if std::env::var_os("MELON_GL").is_some_and(|v| v == "3.3") {
-        melon_base::info!("opengl: GL 3.3 alone (MELON_GL=3.3)");
+    if melon_base::gfx::switches::get().gl_floor {
+        melon_base::info!("opengl: GL 3.3 alone (the floor switch)");
         let floor = GlVersion::gl(3, 3);
         let core = |c: &Capability| {
             c.routes()

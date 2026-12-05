@@ -42,12 +42,50 @@ macro_rules! each {
 pub(crate) use each;
 
 impl ActiveRenderer {
-    /// The renderer for `window` on `api`.
+    /// The APIs of this build, in the order a start without `--api` tries
+    /// them.
+    pub const APIS: &'static [Api] = &[
+        Api::Vulkan,
+        #[cfg(feature = "opengl")]
+        Api::OpenGl,
+    ];
+
+    /// The renderer for `window` on `api`; without one, on the first of
+    /// [`APIS`](Self::APIS) that comes up.
     ///
     /// # Errors
     ///
-    /// When `api` isn't in this build, or no device on it can draw into the window.
+    /// When `api` isn't in this build, or no device on it (on any, unasked)
+    /// can draw into the window.
     pub fn new(
+        window: &winit::window::Window,
+        api: Option<Api>,
+        enable_validation: bool,
+        hdr_scene: bool,
+    ) -> anyhow::Result<Self> {
+        if let Some(api) = api {
+            return Self::on(window, api, enable_validation, hdr_scene);
+        }
+        let mut failed = Vec::new();
+        for &api in Self::APIS {
+            match Self::on(window, api, enable_validation, hdr_scene) {
+                Ok(renderer) => {
+                    if !failed.is_empty() {
+                        melon_base::warn!("renderer: {} instead ({})", api.name(), failed.join("; "));
+                    }
+                    return Ok(renderer);
+                }
+                Err(e) => {
+                    melon_base::warn!("renderer: {} doesn't come up: {e:#}", api.name());
+                    failed.push(format!("{}: {e:#}", api.name()));
+                }
+            }
+        }
+        anyhow::bail!("no graphics API comes up ({})", failed.join("; "))
+    }
+
+    /// The renderer for `window` on `api`.
+    fn on(
         window: &winit::window::Window,
         api: Api,
         enable_validation: bool,

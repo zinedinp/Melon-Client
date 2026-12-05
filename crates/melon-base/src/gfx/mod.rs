@@ -18,6 +18,7 @@ pub mod opengl;
 pub mod quad;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod renderer2d;
+pub mod switches;
 #[cfg(feature = "gfx")]
 pub mod pipeline;
 #[cfg(feature = "gfx")]

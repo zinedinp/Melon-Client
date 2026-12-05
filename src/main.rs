@@ -21,6 +21,12 @@ fn main() -> anyhow::Result<()> {
         eprintln!("{message}");
         std::process::exit(1);
     });
+    if let cli::Command::Apis = command {
+        for &api in melon::render::ActiveRenderer::APIS {
+            println!("{}", cli::api_flag(api));
+        }
+        return Ok(());
+    }
     run_game(command)
 }
 
@@ -46,9 +52,10 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
             connect(&address, &assets);
             return Ok(());
         }
-        cli::Command::Packets(_) => unreachable!("handled above"),
+        cli::Command::Packets(_) | cli::Command::Apis => unreachable!("handled above"),
         cli::Command::Play(options) => options,
     };
+    melon_base::gfx::switches::set(options.switches.clone());
     if options.crash_diagnostic {
         melon_base::gfx::vulkan::instance::crash_diagnostic_to(&logs.join("crash-diagnostic"));
     }
