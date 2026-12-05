@@ -57,6 +57,8 @@ pub struct JoinInfo {
     pub biomes: Biomes,
     /// The damage types' `effects`, by the id a damage event names.
     pub damage_effects: Arc<[String]>,
+    /// The server's dimensions (`ClientPacketListener.levels`), for completing commands.
+    pub levels: Vec<String>,
 }
 
 impl std::fmt::Debug for JoinInfo {
@@ -545,10 +547,10 @@ pub fn play(
 pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
     let entity_id = r.i32_be()?;
     let hardcore = r.bool()?;
-    let dimension_count = r.var_int()?;
-    for _ in 0..dimension_count {
-        let _level_name = r.string()?;
-    }
+    let level_count = r.list_count()?;
+    let levels = (0..level_count)
+        .map(|_| r.string())
+        .collect::<Result<Vec<_>>>()?;
     let _max_players = r.var_int()?;
     let _view_distance = r.var_int()?;
     let _simulated_distance = r.var_int()?;
@@ -575,6 +577,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         dimension_types: DimensionTypes::default(),
         biomes: Biomes::default(),
         damage_effects: Arc::default(),
+        levels,
     })
 }
 

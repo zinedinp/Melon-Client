@@ -14,7 +14,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
 use melon_net::play::chat::Suggestions;
-use melon_net::play::chat::command_suggestions::{self, SELECTOR_LEVEL, Source};
+use melon_net::play::chat::command_suggestions::{self, Known, SELECTOR_LEVEL, Source};
 use melon_net::play::chat::commands::{CommandTree, SpanKind};
 use melon_settings::input::InputBind;
 use melon_settings::options::{ChatSettings, ChatVisibility};
@@ -157,7 +157,7 @@ impl ChatInput {
                 if self.value().starts_with('/') {
                     return self.request(settings, true, completer);
                 }
-                self.suggest_names(completer.source.players);
+                self.suggest_names(completer.source.known);
             }
             TextEvent::Enter => {
                 let message = normalize(&self.value());
@@ -381,8 +381,8 @@ impl Overlay for ChatInput {
         if !pressed || button != MouseButtonKind::Left {
             return OverlayAction::None;
         }
-        let players = (ctx.players)();
-        let completer = Completer::new(ctx, &players);
+        let known = Completer::known(ctx);
+        let completer = Completer::new(ctx, &known);
         self.on_click(
             ctx.chat,
             ctx.font,
@@ -399,8 +399,8 @@ impl Overlay for ChatInput {
 
     /// `ChatScreen.init`'s `updateCommandInfo`.
     fn opened(&mut self, ctx: &mut OverlayContext) {
-        let players = (ctx.players)();
-        let completer = Completer::new(ctx, &players);
+        let known = Completer::known(ctx);
+        let completer = Completer::new(ctx, &known);
         self.update_command_info(&completer, false);
     }
 
@@ -410,10 +410,10 @@ impl Overlay for ChatInput {
         text: &[TextEvent],
         ctx: &mut OverlayContext,
     ) -> Vec<OverlayAction> {
-        let players = (ctx.players)();
+        let known = Completer::known(ctx);
         let mut actions = Vec::new();
         for event in text {
-            let completer = Completer::new(ctx, &players);
+            let completer = Completer::new(ctx, &known);
             let action = self.on_text(event, ctx.chat, ctx.chat_settings, &completer);
             let sent = matches!(action, OverlayAction::Send(_));
             if !matches!(action, OverlayAction::None) {
@@ -511,12 +511,16 @@ mod tests {
             ),
             ("command.context.parse_error", "%s at position %s: %s"),
         ]);
-        let players = ["Steve".to_owned(), "alex".to_owned()];
+        let known = Known {
+            players: vec!["Steve".to_owned(), "alex".to_owned()],
+            custom: vec!["melon".to_owned()],
+            ..Known::default()
+        };
         f(&Completer {
             tree: &tree,
             source: Source {
                 registries: &registries,
-                players: &players,
+                known: &known,
                 selectors: false,
             },
             lang: &lang,
@@ -600,6 +604,10 @@ mod tests {
             tab(&mut screen, &mut chat, completer);
             tab(&mut screen, &mut chat, completer);
             assert_eq!(screen.value(), "hi Steve");
+            let mut screen = ChatInput::new("hi mel", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "hi melon", "the server's custom words");
             let mut screen = ChatInput::new("", false, 0);
             tab(&mut screen, &mut chat, completer);
             assert!(

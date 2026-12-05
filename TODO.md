@@ -136,8 +136,8 @@ Left on the main thread (bench CSV, `melon --bench`):
 
 ### Vulkan
 
-- **Paths not taken yet.** `features::GAME` asks for six capabilities;
-  each of these would add a path beside the 1.0 one:
+- **Paths not taken yet.** Each of these would add a path beside the 1.0
+  one; `features::GAME` asks for none of them:
   - dynamic rendering (majestix-vk's passes take it when the plan has it;
     `GAME` doesn't ask for it);
   - host image copy (`VK_EXT_host_image_copy`): texture uploads without
@@ -223,11 +223,14 @@ rumble/LED tests.
   - `ChatAbilities` restrictions: the restricted prompt, the red
     `chat_screen.commands_not_allowed` / `messages_not_allowed` lines and
     `hasAllowedInput` (messages through `/say`, `/msg`).
-  - `CUSTOM_CHAT_COMPLETIONS` is ignored. The looked-at entity's UUID and
-    block coordinates aren't suggested either.
-  - Command values are only checked for bool, the number types and gamemode.
-    Other parsers (entities, coordinates, resource ids, NBT, ...) never turn
-    red and get no error line.
+  - Arguments vanilla completes on the client but Melon asks the server for:
+    `block_state`, `block_predicate`, `item_stack`, `item_predicate`,
+    `particle`, `objective_criteria`, selector options after `@e[`, and
+    `slot_source`. Same list, one round trip later.
+  - Values never checked on the client (never red, no error line): entity
+    selectors and names, block/item states and predicates, NBT, components,
+    resource ids, `dimension`, `uuid`, `angle`, `rotation`, `swizzle`, the
+    ranges.
   - On macOS vanilla uses Cmd for the edit shortcuts and word jumps; Melon
     uses Ctrl everywhere.
 

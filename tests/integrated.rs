@@ -195,7 +195,7 @@ fn check_completions(
 
     let source = melon_net::play::chat::command_suggestions::Source {
         registries: &session.info.registries,
-        players: &[],
+        known: &melon_net::play::chat::command_suggestions::Known::default(),
         selectors: true,
     };
     let enchant = tree.complete("enchant @a eff");

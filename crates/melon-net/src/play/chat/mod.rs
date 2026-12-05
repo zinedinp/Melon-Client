@@ -1,5 +1,6 @@
 //! Chat on the wire (vanilla `ClientPacketListener`'s chat handlers).
 
+mod arguments;
 pub mod command_suggestions;
 pub mod commands;
 
@@ -18,6 +19,7 @@ pub mod id {
     use pumpkin_data::packet::{clientbound::play as cb, serverbound::play as sb};
 
     pub(crate) const CB_COMMAND_SUGGESTIONS: i32 = cb::COMMAND_SUGGESTIONS.0;
+    pub(crate) const CB_CUSTOM_CHAT_COMPLETIONS: i32 = cb::CUSTOM_CHAT_COMPLETIONS.0;
     pub(crate) const CB_DELETE_CHAT: i32 = cb::DELETE_CHAT.0;
     pub(crate) const CB_DISGUISED_CHAT: i32 = cb::DISGUISED_CHAT.0;
     pub(crate) const CB_PLAYER_CHAT: i32 = cb::PLAYER_CHAT.0;
@@ -166,6 +168,19 @@ pub enum ChatEvent {
     Delete(Box<[u8; 256]>),
     /// `ClientboundCommandSuggestionsPacket`.
     Suggestions(Suggestions),
+    /// `ClientboundCustomChatCompletionsPacket`: words Tab completes in chat.
+    CustomCompletions {
+        action: CompletionAction,
+        entries: Vec<String>,
+    },
+}
+
+/// `ClientboundCustomChatCompletionsPacket.Action`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompletionAction {
+    Add,
+    Remove,
+    Set,
 }
 
 /// Tab completions for the text the client asked about.
@@ -289,6 +304,17 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
                 length,
                 matches,
             })
+        }
+        id::CB_CUSTOM_CHAT_COMPLETIONS => {
+            // `ByIdMap.continuous` with `ZERO`: an unknown id is `ADD`.
+            let action = match r.var_int()? {
+                1 => CompletionAction::Remove,
+                2 => CompletionAction::Set,
+                _ => CompletionAction::Add,
+            };
+            let count = r.list_count()?;
+            let entries = (0..count).map(|_| r.string()).collect::<Result<_>>()?;
+            ChatEvent::CustomCompletions { action, entries }
         }
         _ => return Ok(None),
     }))

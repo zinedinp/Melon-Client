@@ -6,6 +6,8 @@ use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
 use miraculix::cast::Cast;
 
+pub use super::arguments::{Choice, Coordinates, ParseError};
+
 pub(crate) const CB_COMMANDS: i32 = pumpkin_data::packet::clientbound::play::COMMANDS.0;
 
 const KIND_MASK: u8 = 3;
@@ -28,6 +30,19 @@ pub enum Parser {
     GameProfile,
     /// `gamemode`.
     GameMode,
+    /// `block_pos`, `column_pos`, `vec3` and `vec2`.
+    Coordinates(Coordinates),
+    /// An argument with a fixed set of names (`team_color`, `operation`, ...).
+    Choice(Choice),
+    /// `dimension`: one of the server's levels.
+    Dimension,
+    /// `team`: one of the scoreboard's teams.
+    Team,
+    /// `time`, with its least tick count.
+    Time { min: i32 },
+    /// A parser vanilla suggests nothing for (`brigadier:string`, `message`,
+    /// `nbt_path`, ...): no completions, and no asking the server.
+    Silent,
     /// `resource_or_tag`, `resource_or_tag_key`, `resource` and the other registry parsers.
     Registry { registry: Box<str>, tags: bool },
     /// Anything else, by its id.
@@ -72,16 +87,6 @@ pub struct Span {
     pub kind: SpanKind,
 }
 
-/// A value an argument's parser rejects (`CommandSyntaxException`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParseError {
-    /// The message's translation key.
-    pub key: &'static str,
-    pub args: Vec<String>,
-    /// Where `getContext` points, in bytes into the command (no slash).
-    pub cursor: usize,
-}
-
 /// What may complete the last word of a command.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Completion {
@@ -116,250 +121,103 @@ pub struct CommandTree {
     pub root: usize,
 }
 
+/// Reads a number parser's bounds; the flags say which follow.
+fn read_number_parser(r: &mut Reader, parser: i32) -> Result<Parser> {
+    let flags = r.u8()?;
+    let (has_min, has_max) = (flags & 1 != 0, flags & 2 != 0);
+    Ok(match parser {
+        1 => Parser::Float {
+            min: if has_min {
+                f64::from(r.f32_be()?)
+            } else {
+                f64::from(-f32::MAX)
+            },
+            max: if has_max {
+                f64::from(r.f32_be()?)
+            } else {
+                f64::from(f32::MAX)
+            },
+            double: false,
+        },
+        2 => Parser::Float {
+            min: if has_min { r.f64_be()? } else { -f64::MAX },
+            max: if has_max { r.f64_be()? } else { f64::MAX },
+            double: true,
+        },
+        3 => Parser::Integer {
+            min: i64::from(if has_min { r.i32_be()? } else { i32::MIN }),
+            max: i64::from(if has_max { r.i32_be()? } else { i32::MAX }),
+            long: false,
+        },
+        _ => Parser::Integer {
+            min: if has_min { r.i64_be()? } else { i64::MIN },
+            max: if has_max { r.i64_be()? } else { i64::MAX },
+            long: true,
+        },
+    })
+}
+
+/// A parser whose properties hold nothing Melon reads, by its id.
+fn plain_parser(parser: i32) -> Parser {
+    match parser {
+        7 => Parser::GameProfile,
+        8 => Parser::Coordinates(Coordinates::BlockPos),
+        9 => Parser::Coordinates(Coordinates::ColumnPos),
+        10 => Parser::Coordinates(Coordinates::Vec3),
+        11 => Parser::Coordinates(Coordinates::Vec2),
+        16 => Parser::Choice(Choice::TeamColor),
+        17 => Parser::Choice(Choice::HexColor),
+        26 => Parser::Choice(Choice::Operation),
+        30 => Parser::Choice(Choice::ScoreboardSlot),
+        33 => Parser::Team,
+        34 => Parser::Choice(Choice::ItemSlot),
+        35 => Parser::Choice(Choice::ItemSlots),
+        38 => Parser::Choice(Choice::EntityAnchor),
+        41 => Parser::Dimension,
+        42 => Parser::GameMode,
+        49 => Parser::Choice(Choice::TemplateMirror),
+        50 => Parser::Choice(Choice::TemplateRotation),
+        51 => Parser::Choice(Choice::Heightmap),
+        60 => Parser::Choice(Choice::SwingAnimation),
+        // `component`, `style`, the NBT ones, `angle`, `rotation`, `swizzle`,
+        // `resource_location`, `function`, the ranges and `uuid`.
+        18 | 19 | 21..=23 | 28 | 29 | 32 | 36 | 37 | 39 | 40 | 61 => Parser::Silent,
+        _ => Parser::Other(parser),
+    }
+}
+
 /// Reads an argument's properties (`ArgumentTypeInfo.serializeToNetwork`).
 fn read_parser(r: &mut Reader, parser: i32) -> Result<(Parser, bool)> {
     let mut greedy = false;
-    let mut kind = Parser::Other(parser);
-    match parser {
-        0 => kind = Parser::Bool,
-        // Float, double, integer and long; the flags say which bounds follow.
-        1..=4 => {
-            let flags = r.u8()?;
-            let mut bound = |present: bool, default: f64| -> Result<f64> {
-                if !present {
-                    return Ok(default);
-                }
-                Ok(match parser {
-                    1 => f64::from(r.f32_be()?),
-                    _ => r.f64_be()?,
-                })
-            };
-            kind = match parser {
-                1 | 2 => {
-                    let limit = if parser == 1 {
-                        f64::from(f32::MAX)
-                    } else {
-                        f64::MAX
-                    };
-                    Parser::Float {
-                        min: bound(flags & 1 != 0, -limit)?,
-                        max: bound(flags & 2 != 0, limit)?,
-                        double: parser == 2,
-                    }
-                }
-                3 => {
-                    let min = if flags & 1 != 0 {
-                        r.i32_be()?
-                    } else {
-                        i32::MIN
-                    };
-                    let max = if flags & 2 != 0 {
-                        r.i32_be()?
-                    } else {
-                        i32::MAX
-                    };
-                    Parser::Integer {
-                        min: i64::from(min),
-                        max: i64::from(max),
-                        long: false,
-                    }
-                }
-                _ => {
-                    let min = if flags & 1 != 0 {
-                        r.i64_be()?
-                    } else {
-                        i64::MIN
-                    };
-                    let max = if flags & 2 != 0 {
-                        r.i64_be()?
-                    } else {
-                        i64::MAX
-                    };
-                    Parser::Integer {
-                        min,
-                        max,
-                        long: true,
-                    }
-                }
-            };
+    let kind = match parser {
+        0 => Parser::Bool,
+        1..=4 => read_number_parser(r, parser)?,
+        // `brigadier:string`, greedy as `GREEDY_PHRASE`.
+        5 => {
+            greedy = r.var_int()? == 2;
+            Parser::Silent
         }
-        5 => greedy = r.var_int()? == 2,
-        6 => {
-            let flags = r.u8()?;
-            kind = Parser::Entity {
-                players_only: flags & 2 != 0,
-            };
+        6 => Parser::Entity {
+            players_only: r.u8()? & 2 != 0,
+        },
+        // `message`.
+        20 => {
+            greedy = true;
+            Parser::Silent
         }
-        7 => kind = Parser::GameProfile,
-        42 => kind = Parser::GameMode,
-        31 => r.skip(1)?,
-        43 => r.skip(4)?,
-        44..=48 => {
-            kind = Parser::Registry {
-                registry: r.string()?.into(),
-                tags: matches!(parser, 44 | 45),
-            };
+        // `score_holder`'s flags; its node brings the suggestions.
+        31 => {
+            r.skip(1)?;
+            Parser::Silent
         }
-        20 => greedy = true,
-        _ => {}
-    }
+        43 => Parser::Time { min: r.i32_be()? },
+        44..=48 => Parser::Registry {
+            registry: r.string()?.into(),
+            tags: matches!(parser, 44 | 45),
+        },
+        _ => plain_parser(parser),
+    };
     Ok((kind, greedy))
-}
-
-/// `StringReader.isAllowedInUnquotedString`.
-fn unquoted_len(text: &str) -> usize {
-    text.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+')))
-        .unwrap_or(text.len())
-}
-
-/// `StringReader.isAllowedNumber`.
-fn number_len(text: &str) -> usize {
-    text.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-')))
-        .unwrap_or(text.len())
-}
-
-/// Java's `Float.toString` / `Double.toString` for a value in a message.
-fn java_float(value: f64, double: bool) -> String {
-    let text = if double {
-        format!("{value:?}")
-    } else {
-        format!("{:?}", value.nearest_as::<f32>())
-    };
-    let magnitude = value.abs();
-    if magnitude == 0.0 || (1.0e-3..1.0e7).contains(&magnitude) {
-        return text;
-    }
-    let scientific = if double {
-        format!("{value:e}")
-    } else {
-        format!("{:e}", value.nearest_as::<f32>())
-    };
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let dot = if mantissa.contains('.') { "" } else { ".0" };
-    format!("{mantissa}{dot}E{exponent}")
-}
-
-/// `readInt`/`readFloat` and the bound checks of a number argument: the bytes read,
-/// or the rejecting key (of expected, invalid, too low, too big) with its arguments.
-fn check_number<T: PartialOrd>(
-    text: &str,
-    [expected, invalid, low, big]: [&'static str; 4],
-    parse: impl Fn(&str) -> Option<T>,
-    (min, max): (T, T),
-    show: impl Fn(&T) -> String,
-) -> Result<usize, (&'static str, Vec<String>)> {
-    let len = number_len(text);
-    let number = &text[..len];
-    if number.is_empty() {
-        return Err((expected, Vec::new()));
-    }
-    let value = parse(number).ok_or_else(|| (invalid, vec![number.to_owned()]))?;
-    if value < min {
-        return Err((low, vec![show(&min), show(&value)]));
-    }
-    if value > max {
-        return Err((big, vec![show(&max), show(&value)]));
-    }
-    Ok(len)
-}
-
-impl Argument {
-    /// `ArgumentType.parse` and the dispatcher's separator check, for the parsers
-    /// the client can judge alone. `text` starts at byte `start` of the command.
-    ///
-    /// # Errors
-    ///
-    /// The exception vanilla throws for a value it rejects.
-    pub fn check(&self, start: usize, text: &str) -> Result<(), ParseError> {
-        let error = |key, args: Vec<String>, at: usize| ParseError {
-            key,
-            args,
-            cursor: start + at,
-        };
-        if text.starts_with(['"', '\'']) {
-            return Ok(());
-        }
-        let read = match &self.parser {
-            Parser::Bool => {
-                let len = unquoted_len(text);
-                let value = &text[..len];
-                if value.is_empty() {
-                    return Err(error("parsing.bool.expected", Vec::new(), 0));
-                }
-                if value != "true" && value != "false" {
-                    return Err(error("parsing.bool.invalid", vec![value.into()], 0));
-                }
-                len
-            }
-            // `GameModeArgument.parse`: the cursor stays after the name.
-            Parser::GameMode => {
-                let len = unquoted_len(text);
-                let value = &text[..len];
-                if !["survival", "creative", "adventure", "spectator"].contains(&value) {
-                    return Err(error("argument.gamemode.invalid", vec![value.into()], len));
-                }
-                len
-            }
-            &Parser::Integer { min, max, long } => {
-                let keys = if long {
-                    [
-                        "parsing.long.expected",
-                        "parsing.long.invalid",
-                        "argument.long.low",
-                        "argument.long.big",
-                    ]
-                } else {
-                    [
-                        "parsing.int.expected",
-                        "parsing.int.invalid",
-                        "argument.integer.low",
-                        "argument.integer.big",
-                    ]
-                };
-                let parse = |number: &str| {
-                    if long {
-                        number.parse::<i64>().ok()
-                    } else {
-                        number.parse::<i32>().ok().map(i64::from)
-                    }
-                };
-                check_number(text, keys, parse, (min, max), i64::to_string)
-                    .map_err(|(key, args)| error(key, args, 0))?
-            }
-            &Parser::Float { min, max, double } => {
-                let keys = if double {
-                    [
-                        "parsing.double.expected",
-                        "parsing.double.invalid",
-                        "argument.double.low",
-                        "argument.double.big",
-                    ]
-                } else {
-                    [
-                        "parsing.float.expected",
-                        "parsing.float.invalid",
-                        "argument.float.low",
-                        "argument.float.big",
-                    ]
-                };
-                let parse = |number: &str| {
-                    if double {
-                        number.parse::<f64>().ok()
-                    } else {
-                        number.parse::<f32>().ok().map(f64::from)
-                    }
-                };
-                let show = |value: &f64| java_float(*value, double);
-                check_number(text, keys, parse, (min, max), show)
-                    .map_err(|(key, args)| error(key, args, 0))?
-            }
-            _ => return Ok(()),
-        };
-        if read < text.len() {
-            return Err(error("command.expected.separator", Vec::new(), read));
-        }
-        Ok(())
-    }
 }
 
 /// The command's words with their byte offsets.
@@ -458,9 +316,9 @@ impl CommandTree {
                     } else {
                         None
                     };
-                    let words = match parser {
-                        Parser::Other(8 | 10) => 3,
-                        Parser::Other(9 | 11 | 29) => 2,
+                    let words = match parser_id {
+                        8 | 10 => 3,
+                        9 | 11 | 29 => 2,
                         _ => 1,
                     };
                     NodeKind::Argument(Argument {
@@ -872,7 +730,7 @@ mod tests {
         let low = ParseError {
             key: "argument.integer.low",
             args: vec!["0".into(), "-1".into()],
-            cursor: 5,
+            cursor: Some(5),
         };
         assert_eq!(error("give -1"), [low]);
         assert_eq!(error("give x 2")[0].key, "parsing.int.expected");
@@ -880,7 +738,7 @@ mod tests {
         let separator = &error("give 5x")[0];
         assert_eq!(
             (separator.key, separator.cursor),
-            ("command.expected.separator", 6)
+            ("command.expected.separator", Some(6))
         );
         assert_eq!(tree.complete("give 5").errors, [] as [ParseError; 0]);
     }
@@ -907,7 +765,7 @@ mod tests {
         let invalid = mode.check(4, "fly").unwrap_err();
         assert_eq!(
             (invalid.key, invalid.cursor),
-            ("argument.gamemode.invalid", 7)
+            ("argument.gamemode.invalid", Some(7))
         );
         let float = argument(Parser::Float {
             min: 0.0,

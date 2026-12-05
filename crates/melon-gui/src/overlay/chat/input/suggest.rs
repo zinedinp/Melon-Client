@@ -1,9 +1,9 @@
 //! `CommandSuggestions`.
 
 use super::{
-    ARGUMENT_COLORS, ChatInput, ChatSettings, CommandTree, Lang, OverlayAction, OverlayContext,
-    SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText, Suggestions, TextStyle, colors,
-    command_suggestions,
+    ARGUMENT_COLORS, ChatInput, ChatSettings, CommandTree, Known, Lang, OverlayAction,
+    OverlayContext, SELECTOR_LEVEL, SUGGESTION_LINES, Source, SpanKind, StyledText, Suggestions,
+    TextStyle, colors, command_suggestions,
 };
 use melon_settings::options::ChatToggle;
 use miraculix::cast::Cast;
@@ -19,13 +19,20 @@ pub(super) struct Completer<'a> {
 }
 
 impl<'a> Completer<'a> {
+    /// What the world knows for completing, with the chat's custom words.
+    pub(super) fn known(ctx: &OverlayContext) -> Known {
+        let mut known = (ctx.known)();
+        known.custom = ctx.chat.custom_completions().cloned().collect();
+        known
+    }
+
     /// Copies the shared parts out of `ctx`, leaving it free to change.
-    pub(super) fn new(ctx: &OverlayContext<'a>, players: &'a [String]) -> Self {
+    pub(super) fn new(ctx: &OverlayContext<'a>, known: &'a Known) -> Self {
         Self {
             tree: ctx.commands,
             source: Source {
                 registries: ctx.registries,
-                players,
+                known,
                 selectors: ctx.permission_level >= SELECTOR_LEVEL,
             },
             lang: ctx.lang,
@@ -64,9 +71,23 @@ impl SuggestionList {
 
 /// Local completions waiting for the server's, to be merged with them.
 pub(super) struct Pending {
-    start: usize,
-    length: usize,
-    matches: Vec<Match>,
+    /// Each with the character it starts at.
+    matches: Vec<(usize, Match)>,
+}
+
+/// `Suggestions.merge`: every match widened to start where the first starts.
+fn merge(value: &str, found: Vec<(usize, Match)>) -> Option<(usize, Vec<Match>)> {
+    let start = found.iter().map(|(at, _)| *at).min()?;
+    let chars: Vec<char> = value.chars().collect();
+    let matches = found
+        .into_iter()
+        .map(|(at, (text, tooltip))| {
+            let mut widened: String = chars[start..at.min(chars.len())].iter().collect();
+            widened.push_str(&text);
+            (widened, tooltip)
+        })
+        .collect();
+    Some((start, matches))
 }
 
 /// The character index `units` UTF-16 units into `text`.
@@ -157,8 +178,13 @@ impl ChatInput {
         let word = &before[at.start..];
         let nothing_to_suggest = at.literals.is_empty()
             && at.arguments.iter().all(|argument| {
-                command_suggestions::suggest(argument, word, &completer.source)
-                    .is_some_and(|found| found.iter().all(|s| s.text == word))
+                command_suggestions::suggest(argument, word, &completer.source).is_some_and(
+                    |found| {
+                        found
+                            .iter()
+                            .all(|s| word.get(s.offset..) == Some(s.text.as_str()))
+                    },
+                )
             });
         if at_end && at.unparsed && nothing_to_suggest {
             let lang = completer.lang;
@@ -171,8 +197,11 @@ impl ChatInput {
             for error in &parse.errors {
                 let args: Vec<&str> = error.args.iter().map(String::as_str).collect();
                 let message = lang.format(error.key, &args);
-                self.usage
-                    .push(parse_error(lang, &value, &message, 1 + error.cursor));
+                // `getExceptionMessage`: without a context, only the message.
+                self.usage.push(match error.cursor {
+                    Some(cursor) => parse_error(lang, &value, &message, 1 + cursor),
+                    None => StyledText::plain(&message),
+                });
             }
             return;
         }
@@ -212,36 +241,45 @@ impl ChatInput {
             return OverlayAction::None;
         }
         let completion = completer.tree.complete(&text[1..]);
-        let word = &text[1 + completion.start..];
-        let start = text[..=completion.start].chars().count();
-        let mut matches: Vec<Match> = completion.literals.into_iter().map(|m| (m, None)).collect();
+        let word_start = 1 + completion.start;
+        let word = &text[word_start..];
+        let start = text[..word_start].chars().count();
+        // `SuggestionsBuilder.suggest` drops what is typed already.
+        let mut found: Vec<(usize, Match)> = completion
+            .literals
+            .into_iter()
+            .filter(|m| m != word)
+            .map(|m| (start, (m, None)))
+            .collect();
         let mut ask_server = false;
         for argument in &completion.arguments {
-            match command_suggestions::suggest(argument, word, &completer.source) {
-                Some(found) => matches.extend(found.into_iter().map(|s| {
-                    let tooltip = s
-                        .tooltip
-                        .map(|key| StyledText::plain(completer.lang.get_dynamic(key)));
-                    (s.text, tooltip)
-                })),
-                None => ask_server = true,
+            let Some(suggestions) = command_suggestions::suggest(argument, word, &completer.source)
+            else {
+                ask_server = true;
+                continue;
+            };
+            for s in suggestions {
+                let at = word_start + s.offset;
+                if text.get(at..) == Some(s.text.as_str()) {
+                    continue;
+                }
+                let tooltip = s
+                    .tooltip
+                    .map(|key| StyledText::plain(completer.lang.get_dynamic(key)));
+                found.push((text[..at].chars().count(), (s.text, tooltip)));
             }
         }
-        // `SuggestionsBuilder.suggest` drops what is typed already.
-        matches.retain(|(m, _)| m != word);
-        let length = word.chars().count();
         if ask_server {
-            self.pending = Some(Pending {
-                start,
-                length,
-                matches,
-            });
+            self.pending = Some(Pending { matches: found });
             return OverlayAction::RequestSuggestions {
                 transaction: self.transaction,
                 text,
             };
         }
-        self.open_list(start, length, matches);
+        let end = text.chars().count();
+        if let Some((start, matches)) = merge(&text, found) {
+            self.open_list(start, end - start, matches);
+        }
         OverlayAction::None
     }
 
@@ -254,22 +292,21 @@ impl ChatInput {
         let value = self.value();
         let start = char_index(&value, suggestions.start);
         let end = char_index(&value, suggestions.start + suggestions.length);
-        let mut matches: Vec<Match> = suggestions
+        let mut found: Vec<(usize, Match)> = suggestions
             .matches
             .into_iter()
-            .map(|(text, tooltip)| (text, tooltip.map(|t| StyledText::from_component(&t, lang))))
+            .map(|(text, tooltip)| {
+                let tooltip = tooltip.map(|t| StyledText::from_component(&t, lang));
+                (start, (text, tooltip))
+            })
             .collect();
-        // `Suggestions.merge`: the tree's own completions of the same word join them.
-        if let Some(pending) = self.pending.take()
-            && pending.start == start
-            && pending.length == end - start
-            && !pending.matches.is_empty()
-        {
-            matches.extend(pending.matches);
-            matches.sort_by_cached_key(|(m, _)| m.to_lowercase());
-            matches.dedup_by(|a, b| a.0 == b.0);
+        // `Suggestions.merge`: the tree's own completions join them.
+        if let Some(pending) = self.pending.take() {
+            found.extend(pending.matches);
         }
-        self.open_list(start, end - start, matches);
+        if let Some((start, matches)) = merge(&value, found) {
+            self.open_list(start, end.max(start) - start, matches);
+        }
     }
 
     /// `showSuggestions` with `sortSuggestions`: the list opens on its first entry.
@@ -300,8 +337,9 @@ impl ChatInput {
         self.select(0);
     }
 
-    /// Tab outside a command: `getCustomTabSuggestions` (the players) for the last word.
-    pub(super) fn suggest_names(&mut self, players: &[String]) {
+    /// Tab outside a command: `getCustomTabSuggestions` (the players and the
+    /// server's words) for the last word.
+    pub(super) fn suggest_names(&mut self, known: &Known) {
         let value = self.value();
         if value.trim().is_empty() {
             return;
@@ -310,8 +348,10 @@ impl ChatInput {
         let start = last_word_index(&before);
         let word = &before[start..];
         let lower = word.to_lowercase();
-        let matches: Vec<Match> = players
+        let matches: Vec<Match> = known
+            .players
             .iter()
+            .chain(&known.custom)
             .filter(|name| {
                 *name != word && command_suggestions::matches_sub_str(&lower, &name.to_lowercase())
             })
@@ -390,5 +430,14 @@ mod tests {
         assert_eq!(char_index("/tp", 9), 3);
         assert_eq!(last_word_index("/give  @s st"), 10);
         assert_eq!(last_word_index("hi"), 0);
+    }
+
+    #[test]
+    fn merging_widens_to_the_first_start() {
+        let found = vec![(12, ("d".to_owned(), None)), (10, ("5".to_owned(), None))];
+        let (start, matches) = merge("/time add 10", found).unwrap();
+        let texts: Vec<&str> = matches.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!((start, texts), (10, vec!["10d", "5"]));
+        assert!(merge("/x", Vec::new()).is_none());
     }
 }

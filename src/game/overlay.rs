@@ -11,7 +11,9 @@ use melon_gui::overlay::inventory::InventoryOverlay;
 use melon_gui::overlay::recipe_book::RecipeAction;
 use melon_gui::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayKind};
 use melon_gui::screen::ScreenAction;
+use melon_net::play::chat::command_suggestions::Known;
 use melon_settings::options::ChatToggle;
+use melon_world::pick::Hit;
 
 /// The menus the server opens and what the overlays keep of them.
 #[derive(Default)]
@@ -46,8 +48,23 @@ impl InWorld {
         f: impl FnOnce(&mut dyn Overlay, &mut OverlayContext) -> R,
     ) -> Option<R> {
         let overlay = self.overlay.as_deref_mut()?;
-        let players = &self.players;
-        let names = || players.values().map(|p| p.name.clone()).collect();
+        let (players, scoreboard, entities) = (&self.players, &self.scoreboard, &self.entities);
+        let (levels, hit) = (&self.joined.session.info.levels, self.hit_result);
+        // `ClientSuggestionProvider`: the names, teams and levels, and what the player looks at.
+        let known = || Known {
+            players: players.values().map(|p| p.name.clone()).collect(),
+            custom: Vec::new(),
+            teams: scoreboard.team_names().map(str::to_owned).collect(),
+            levels: levels.clone(),
+            selected_entity: match hit {
+                Some(Hit::Entity(entity)) => entities.get(entity.id).map(|e| e.uuid.to_string()),
+                _ => None,
+            },
+            target_block: match hit {
+                Some(Hit::Block(block)) => Some((block.pos, block.location.to_array())),
+                _ => None,
+            },
+        };
         let mut ctx = OverlayContext {
             inventory: &mut self.inventory,
             container: self.menus.open_container.as_mut(),
@@ -58,7 +75,7 @@ impl InWorld {
             commands: &self.commands,
             registries: &self.registries,
             permission_level: self.permission_level,
-            players: &names,
+            known: &known,
             creative_tab: &mut self.menus.creative_tab,
             game_mode: self.game_mode.current,
             experience_level: self.status.experience_level,

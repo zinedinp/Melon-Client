@@ -132,8 +132,8 @@ pub struct OverlayContext<'a> {
     pub registries: &'a melon_net::play::chat::command_suggestions::Registries,
     /// `EntityEvent.PERMISSION_LEVEL_*`: whether `@` selectors complete.
     pub permission_level: u8,
-    /// The listed players' names, for completing chat; only built when asked.
-    pub players: &'a dyn Fn() -> Vec<String>,
+    /// What the world adds to completing chat; only gathered when asked.
+    pub known: &'a dyn Fn() -> melon_net::play::chat::command_suggestions::Known,
     /// `CreativeModeInventoryScreen.selectedTab`, static in vanilla.
     pub creative_tab: &'a mut usize,
     pub game_mode: GameMode,

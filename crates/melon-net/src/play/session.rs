@@ -1236,10 +1236,9 @@ fn write_use_item_on(
 }
 
 /// Packets Melon knows and has no use for.
-const IGNORED: [i32; 5] = [
+const IGNORED: [i32; 4] = [
     cb::BUNDLE_DELIMITER.0,
     cb::STOP_SOUND.0,
-    cb::CUSTOM_CHAT_COMPLETIONS.0,
     cb::OPEN_SIGN_EDITOR.0,
     cb::SERVER_DATA.0,
 ];

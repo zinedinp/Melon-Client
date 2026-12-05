@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 
+use super::arguments::{self, two_decimals};
 use super::commands::{Argument, Parser};
 use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
@@ -138,11 +139,28 @@ fn built_in(registry: &str) -> Option<&'static [String]> {
     Some(ids)
 }
 
+/// What the world adds to completions (`ClientSuggestionProvider`), gathered when asked.
+#[derive(Clone, Debug, Default)]
+pub struct Known {
+    /// The listed players' names (`getOnlinePlayerNames`).
+    pub players: Vec<String>,
+    /// The server's words for Tab outside commands (`customCompletionSuggestions`).
+    pub custom: Vec<String>,
+    /// `getAllTeams`.
+    pub teams: Vec<String>,
+    /// `levels`: the dimensions the server named at login.
+    pub levels: Vec<String>,
+    /// `getSelectedEntities`: the looked-at entity's UUID.
+    pub selected_entity: Option<String>,
+    /// The looked-at block and the hit point on it (`getRelevantCoordinates`,
+    /// `getAbsoluteCoordinates`).
+    pub target_block: Option<([i32; 3], [f64; 3])>,
+}
+
 /// What completing on the client may draw on.
 pub struct Source<'a> {
     pub registries: &'a Registries,
-    /// The listed players' names (`getOnlinePlayerNames`).
-    pub players: &'a [String],
+    pub known: &'a Known,
     /// Whether `@` selectors are allowed (permission level 2).
     pub selectors: bool,
 }
@@ -152,6 +170,8 @@ pub struct Source<'a> {
 pub struct Suggestion {
     pub text: String,
     pub tooltip: Option<&'static str>,
+    /// Where it starts, in bytes into the word (`SuggestionsBuilder.createOffset`).
+    pub offset: usize,
 }
 
 impl Suggestion {
@@ -159,8 +179,19 @@ impl Suggestion {
         Self {
             text: text.into(),
             tooltip: None,
+            offset: 0,
         }
     }
+}
+
+/// `SharedSuggestionProvider.suggest`: the values whose part matches `word`.
+fn suggest_values<'v>(values: impl IntoIterator<Item = &'v str>, word: &str) -> Vec<Suggestion> {
+    let lower = word.to_lowercase();
+    values
+        .into_iter()
+        .filter(|v| matches_sub_str(&lower, &v.to_lowercase()))
+        .map(Suggestion::plain)
+        .collect()
 }
 
 /// `SharedSuggestionProvider.matchesSubStr`.
@@ -197,24 +228,30 @@ const SELECTORS: [(&str, &str); 6] = [
     ("@n", "argument.entity.selector.nearestEntity"),
 ];
 
-/// `EntityArgument`/`GameProfileArgument.listSuggestions`.
-fn entity(word: &str, source: &Source) -> Option<Vec<Suggestion>> {
-    let lower = word.to_lowercase();
+/// `EntityArgument`/`GameProfileArgument.listSuggestions`; entities also complete
+/// the looked-at one's UUID.
+fn entity(word: &str, source: &Source, entities: bool) -> Option<Vec<Suggestion>> {
+    let known = source.known;
+    let selected = known.selected_entity.iter().filter(|_| entities);
     let names = || {
-        source
-            .players
-            .iter()
-            .filter(|name| matches_sub_str(&lower, &name.to_lowercase()))
-            .map(|name| Suggestion::plain(name.clone()))
+        suggest_values(
+            known
+                .players
+                .iter()
+                .chain(selected.clone())
+                .map(String::as_str),
+            word,
+        )
     };
     let selectors = || {
         SELECTORS.iter().map(|&(text, tooltip)| Suggestion {
             text: text.to_owned(),
             tooltip: Some(tooltip),
+            offset: 0,
         })
     };
     if word.is_empty() {
-        let mut out: Vec<_> = names().collect();
+        let mut out = names();
         if source.selectors {
             out.extend(selectors());
         }
@@ -233,7 +270,22 @@ fn entity(word: &str, source: &Source) -> Option<Vec<Suggestion>> {
             _ => None,
         };
     }
-    Some(names().collect())
+    Some(names())
+}
+
+/// The coordinates `BlockPosArgument` and the others suggest.
+fn coordinates(kind: arguments::Coordinates, word: &str, known: &Known) -> Vec<Suggestion> {
+    let all = if word.starts_with('^') {
+        ["^", "^", "^"].map(str::to_owned)
+    } else {
+        match known.target_block {
+            Some((pos, _)) if kind.relevant() => pos.map(|v| v.to_string()),
+            Some((_, point)) if !kind.relevant() => point.map(two_decimals),
+            _ => ["~", "~", "~"].map(str::to_owned),
+        }
+    };
+    let found = kind.suggest(word, &[all]);
+    suggest_values(found.iter().map(String::as_str), word)
 }
 
 /// Completes `word` as `argument` on the client.
@@ -268,7 +320,33 @@ pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<S
                 .map(Suggestion::plain)
                 .collect(),
         ),
-        Parser::Entity { .. } | Parser::GameProfile => entity(word, source),
+        Parser::Entity { players_only } => entity(word, source, !players_only),
+        Parser::GameProfile => entity(word, source, false),
+        &Parser::Coordinates(kind) => Some(coordinates(kind, word, source.known)),
+        Parser::Choice(choice) => Some(suggest_values(choice.values(), word)),
+        Parser::Team => Some(suggest_values(
+            source.known.teams.iter().map(String::as_str),
+            word,
+        )),
+        Parser::Dimension => Some(
+            source
+                .known
+                .levels
+                .iter()
+                .filter(|id| matches_resource(&lower, id))
+                .map(|id| Suggestion::plain(id.clone()))
+                .collect(),
+        ),
+        Parser::Time { .. } => {
+            let Some((offset, units)) = arguments::time_units(word) else {
+                return Some(Vec::new());
+            };
+            let mut found = suggest_values(units, &word[offset..]);
+            for unit in &mut found {
+                unit.offset = offset;
+            }
+            Some(found)
+        }
         Parser::Registry { registry, tags } => {
             if lower.starts_with('#') {
                 return if *tags { None } else { Some(Vec::new()) };
@@ -282,7 +360,7 @@ pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<S
             )
         }
         // Brigadier's number types suggest nothing (`ArgumentType.listSuggestions`).
-        Parser::Integer { .. } | Parser::Float { .. } => Some(Vec::new()),
+        Parser::Integer { .. } | Parser::Float { .. } | Parser::Silent => Some(Vec::new()),
         Parser::Other(_) => None,
     }
 }
@@ -323,7 +401,7 @@ mod tests {
         let registries = Registries::default();
         let source = Source {
             registries: &registries,
-            players: &[],
+            known: &Known::default(),
             selectors: true,
         };
         let enchantment = argument(Parser::Registry {
@@ -352,7 +430,7 @@ mod tests {
         );
         let source = Source {
             registries: &registries,
-            players: &[],
+            known: &Known::default(),
             selectors: true,
         };
         let enchantment = argument(Parser::Registry {
@@ -366,23 +444,34 @@ mod tests {
     #[test]
     fn entities_complete_names_and_selectors() {
         let registries = Registries::default();
-        let players = ["Steve".to_owned(), "Alex".to_owned()];
+        let known = Known {
+            players: vec!["Steve".to_owned(), "Alex".to_owned()],
+            selected_entity: Some("dd12be42-52a9-4a91-a8a1-11c01849e498".to_owned()),
+            ..Known::default()
+        };
         let mut source = Source {
             registries: &registries,
-            players: &players,
+            known: &known,
             selectors: true,
         };
         let target = argument(Parser::Entity {
             players_only: false,
         });
         let all = suggest(&target, "", &source).unwrap();
-        assert_eq!(all.len(), 2 + 6);
+        assert_eq!(
+            all.len(),
+            3 + 6,
+            "the players, the looked-at entity and the selectors"
+        );
+        assert_eq!(texts(suggest(&target, "dd1", &source)).len(), 1);
+        let player = argument(Parser::Entity { players_only: true });
+        assert_eq!(suggest(&player, "", &source).unwrap().len(), 2 + 6);
         assert_eq!(texts(suggest(&target, "st", &source)), ["Steve"]);
         assert_eq!(texts(suggest(&target, "@", &source)).len(), 6);
         assert_eq!(texts(suggest(&target, "@a", &source)), ["@a["]);
         assert_eq!(suggest(&target, "@a[l", &source), None);
         source.selectors = false;
-        assert_eq!(texts(suggest(&target, "", &source)), ["Steve", "Alex"]);
+        assert_eq!(texts(suggest(&player, "", &source)), ["Steve", "Alex"]);
         assert_eq!(
             texts(suggest(&target, "@", &source)),
             [] as [std::string::String; 0]
@@ -394,7 +483,7 @@ mod tests {
         let registries = Registries::default();
         let source = Source {
             registries: &registries,
-            players: &[],
+            known: &Known::default(),
             selectors: true,
         };
         let mut asked = argument(Parser::Bool);
@@ -408,7 +497,11 @@ mod tests {
             texts(suggest(&argument(Parser::GameMode), "c", &source)),
             ["creative"]
         );
-        assert_eq!(suggest(&argument(Parser::Other(8)), "", &source), None);
+        assert_eq!(suggest(&argument(Parser::Other(14)), "", &source), None);
+        assert_eq!(
+            suggest(&argument(Parser::Silent), "", &source),
+            Some(Vec::new())
+        );
         let mut summon = argument(Parser::Registry {
             registry: "minecraft:entity_type".into(),
             tags: false,
@@ -417,5 +510,46 @@ mod tests {
         let found = texts(suggest(&summon, "zomb", &source));
         assert!(found.contains(&"minecraft:zombie".to_owned()), "{found:?}");
         assert!(!found.iter().any(|id| id.contains("player")));
+    }
+
+    #[test]
+    fn the_looked_at_block_fills_coordinates() {
+        let registries = Registries::default();
+        let known = Known {
+            target_block: Some(([12, 64, -3], [12.5, 64.0, -2.125])),
+            levels: vec![
+                "minecraft:overworld".to_owned(),
+                "minecraft:the_nether".to_owned(),
+            ],
+            ..Known::default()
+        };
+        let source = Source {
+            registries: &registries,
+            known: &known,
+            selectors: true,
+        };
+        let pos = argument(Parser::Coordinates(arguments::Coordinates::BlockPos));
+        assert_eq!(
+            texts(suggest(&pos, "", &source)),
+            ["12", "12 64", "12 64 -3"]
+        );
+        let vec = argument(Parser::Coordinates(arguments::Coordinates::Vec3));
+        assert_eq!(
+            texts(suggest(&vec, "1 ", &source)),
+            ["1 64.00", "1 64.00 -2.13"]
+        );
+        assert_eq!(texts(suggest(&vec, "^", &source)), ["^ ^", "^ ^ ^"]);
+        let dimension = argument(Parser::Dimension);
+        assert_eq!(
+            texts(suggest(&dimension, "neth", &source)),
+            ["minecraft:the_nether"]
+        );
+        let time = suggest(&argument(Parser::Time { min: 0 }), "10", &source).unwrap();
+        assert_eq!(
+            time.iter()
+                .map(|s| (s.text.as_str(), s.offset))
+                .collect::<Vec<_>>(),
+            [("d", 2), ("s", 2), ("t", 2), ("", 2)]
+        );
     }
 }

@@ -460,6 +460,11 @@ impl Scoreboard {
         self.scores.get(holder)?.get(objective)
     }
 
+    /// `getTeamNames`.
+    pub fn team_names(&self) -> impl Iterator<Item = &str> {
+        self.teams.keys().map(|name| &**name)
+    }
+
     /// `getPlayersTeam`: the team `holder` is in, by name.
     #[must_use]
     pub fn team_of(&self, holder: &str) -> Option<(&str, &Team)> {

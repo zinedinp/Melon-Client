@@ -4,7 +4,7 @@ mod draw;
 pub mod history;
 pub mod input;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 
 use melon_protocol::component::{Component, Contents};
@@ -13,7 +13,7 @@ use crate::text::font::Font;
 use crate::text::{self, StyledText, TextStyle, colors};
 use history::CommandHistory;
 use melon_assets::i18n::Lang;
-use melon_net::play::chat::{BoundChatType, ChatEvent, ChatTypes};
+use melon_net::play::chat::{BoundChatType, ChatEvent, ChatTypes, CompletionAction};
 use melon_settings::options::ChatToggle;
 use melon_settings::options::{ChatSettings, ChatVisibility};
 use miraculix::cast::Cast;
@@ -160,6 +160,8 @@ pub struct Chat {
     deletions: Vec<Deletion>,
     /// `LastSeenMessagesTracker.offset`.
     pending_acks: i32,
+    /// `ClientSuggestionProvider.customCompletionSuggestions`.
+    custom_completions: HashSet<String>,
     /// `Hud.getGuiTicks`.
     ticks: u32,
     types: ChatTypes,
@@ -187,6 +189,7 @@ impl Chat {
             previous_message_ms: 0,
             deletions: Vec::new(),
             pending_acks: 0,
+            custom_completions: HashSet::new(),
             ticks: 0,
             types,
             local_player,
@@ -330,6 +333,20 @@ impl Chat {
                 self.queue(content, signature, Source::Player, tag, font);
             }
             ChatEvent::Delete(signature) => self.handle_delete(signature, lang, font),
+            ChatEvent::CustomCompletions { action, entries } => {
+                // `modifyCustomCompletions`.
+                match action {
+                    CompletionAction::Add => self.custom_completions.extend(entries),
+                    CompletionAction::Remove => {
+                        for entry in &entries {
+                            self.custom_completions.remove(entry);
+                        }
+                    }
+                    CompletionAction::Set => {
+                        self.custom_completions = entries.into_iter().collect();
+                    }
+                }
+            }
             ChatEvent::Suggestions(_)
             | ChatEvent::Title(_)
             | ChatEvent::Subtitle(_)
@@ -549,6 +566,11 @@ impl Chat {
         message.tag = Some(Tag::system());
         self.rewrap(font);
         None
+    }
+
+    /// The server's words for Tab outside commands.
+    pub(crate) fn custom_completions(&self) -> impl Iterator<Item = &String> {
+        self.custom_completions.iter()
     }
 
     /// `addRecentChat`.
