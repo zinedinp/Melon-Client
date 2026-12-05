@@ -37,13 +37,15 @@ pub struct SdrOutput {
 impl melon_render::output::Output<majestix_gl::OpenGl> for SdrOutput {
     type Shot = std::convert::Infallible;
 
-    /// FIFO waits for vertical blank; immediate and mailbox don't (GL has
-    /// no mailbox).
+    /// FIFO waits for vertical blank, immediate doesn't; a mode GL lacks
+    /// (mailbox, the FIFO variants) leaves it to vsync, as Vulkan does
+    /// with one the surface doesn't offer.
     fn configure(&self, _: &mut majestix_gl::Presenter, pacing: Pacing) {
         let vsync = match pacing.requested {
-            Some(PresentMode::Immediate | PresentMode::Mailbox) => false,
-            Some(PresentMode::Fifo | PresentMode::FifoRelaxed | PresentMode::FifoLatestReady) => true,
-            None => pacing.vsync,
+            Some(PresentMode::Immediate) => false,
+            Some(PresentMode::Fifo) => true,
+            Some(PresentMode::Mailbox | PresentMode::FifoRelaxed | PresentMode::FifoLatestReady)
+            | None => pacing.vsync,
         };
         self.window.set_vsync(vsync);
         self.mode.set(if vsync {

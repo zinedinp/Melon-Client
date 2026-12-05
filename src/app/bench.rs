@@ -221,6 +221,8 @@ pub(super) fn override_config(
         config.simulation_distance = chunks;
     }
     config.toggles.set(Toggle::Vsync, false);
+    // A present mode asked for by name would win over vsync off.
+    config.present_mode = options::PresentMode::Auto;
     config.toggles.set(Toggle::Fullscreen, true);
     config.max_fps = options::MAX_FPS_RANGE.1;
     if let Some(run) = hdr {
