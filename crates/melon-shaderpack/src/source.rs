@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use melon_assets::assets::packs::archive::ZipPack;
+use melon_base::shaderpack::walk;
 
 /// Where the files are.
 enum Files {
@@ -109,35 +110,6 @@ fn join(base: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// Every file below `dir` as `/`-separated names; links aren't followed.
-fn walk(dir: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(at) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&at) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_dir() {
-                stack.push(path);
-            } else if kind.is_file()
-                && let Ok(rel) = path.strip_prefix(dir)
-                && let Some(parts) = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_str())
-                    .collect::<Option<Vec<_>>>()
-            {
-                out.push(parts.join("/"));
-            }
-        }
-    }
-    out
-}
-
 /// The folder holding `shaders/`: the root, or the one folder a zip of
 /// the pack's folder puts around it.
 fn find_root(files: &Files) -> Option<String> {
@@ -150,20 +122,7 @@ fn find_root(files: &Files) -> Option<String> {
         }
         Files::Zip(zip) => zip.names().map(str::to_owned).collect(),
     };
-    let mut best: Option<String> = None;
-    for name in &names {
-        if let Some(at) = name.find("shaders/") {
-            let root = &name[..at];
-            let depth = root.matches('/').count();
-            if (root.is_empty() || root.ends_with('/'))
-                && depth <= 1
-                && best.as_ref().is_none_or(|b| root.len() < b.len())
-            {
-                best = Some(root.to_owned());
-            }
-        }
-    }
-    best
+    melon_base::shaderpack::root_of(&names)
 }
 
 #[cfg(test)]

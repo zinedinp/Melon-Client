@@ -264,6 +264,31 @@ rumble/LED tests.
   tests that need a device and the Khronos validation layer; with lavapipe
   or SwiftShader they could run on a runner, as majestix-vk's could.
 
+## The launcher (Melon-Launcher)
+
+### Content menu (mods, plugins, shader packs)
+
+- **Mod configs.** The settings button opens `config/<mod id>/`, a
+  convention the game doesn't use yet: mods have no config of their own.
+- **Plugin data lands outside the instance.** Pumpkin puts it in
+  `plugins/data/<name>` relative to the working directory, and the launcher
+  starts Melon in its own. Setting the game's working directory to the
+  instance would fix it, but `melon_base::home::dir()` finds a source
+  checkout's home through the working directory (and `lang/`, `assets/`
+  are looked for there too): pass `MELON_HOME` along first.
+- **Market downloads are not verified.** Each download is signed anew
+  (Ed25519, `/api/v1/rest/public-key`), so its hash differs every time;
+  check the signature instead.
+- **Updates.** Neither the market's `check-update` nor newer Modrinth
+  versions are looked at.
+- **Modpack import** as a new instance, reading `melon-pack.json`.
+- **An official mod source** for the Browse tab of mods.
+- **pumpkin-mod leaves a disabled mod's plugin copy** (`plugins/<id>.wasm`)
+  loading; the launcher renames it to `.deactivated` along with the mod.
+  The fix belongs in pumpkin-mod's `prepare` (Pumpkin-mod-zip hotfix).
+- Not tried in the window yet: the layout at the smallest window size, the
+  tabs, the browse lists and an export.
+
 ## melon-base
 
 - **OpenGL and DirectX backends** beside Vulkan, for systems without a

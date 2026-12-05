@@ -3106,6 +3106,7 @@ version = "0.13.0+mc26.3"
 dependencies = [
  "anyhow",
  "melon-assets",
+ "melon-base",
  "miraculix",
  "pumpkin-data",
  "rustc-hash",

@@ -11,6 +11,7 @@ license.workspace = true
 [dependencies]
 miraculix.workspace = true
 melon-assets = { path = "../melon-assets" }
+melon-base = { path = "../melon-base", default-features = false }
 anyhow.workspace = true
 pumpkin-data.workspace = true
 rustc-hash.workspace = true

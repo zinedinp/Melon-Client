@@ -4,15 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::source::PackSource;
 
-/// Which loader reads a pack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    /// `shaders/` with `gbuffers_*`, `composite*` and `shaders.properties`.
-    OptiFine,
-    /// Iris's Aperture (`shaders/pack.js` or `pack.ts`, Slang shaders);
-    /// experimental.
-    Aperture,
-}
+pub use melon_base::shaderpack::Format;
 
 /// One pack found on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,22 +18,7 @@ pub struct Found {
 /// The format of the pack in `source`, `None` if it has neither kind.
 #[must_use]
 pub fn format_of(source: &PackSource) -> Option<Format> {
-    let names = source.names();
-    let program = names.iter().any(|name| {
-        name.strip_prefix("shaders/").is_some_and(|rest| {
-            rest == "shaders.properties"
-                || [".fsh", ".vsh", ".csh", ".gsh"]
-                    .iter()
-                    .any(|ext| rest.ends_with(ext))
-        })
-    });
-    if program {
-        return Some(Format::OptiFine);
-    }
-    let aperture = names
-        .iter()
-        .any(|name| name == "shaders/pack.js" || name == "shaders/pack.ts");
-    aperture.then_some(Format::Aperture)
+    melon_base::shaderpack::format_of_names(&source.names())
 }
 
 /// Every pack in `folder` (zips and folders), by name.
