@@ -220,6 +220,12 @@ fn draw_lines(
 
 /// `StringSplitter.splitLines`.
 pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
+    wrap_marked(font, text, max_width).into_iter().map(|(line, _)| line).collect()
+}
+
+/// [`wrap`], each line with whether it continues the one before
+/// (`StringSplitter.splitLines`' `isWrapped`: broken at a space or mid-word, not at a newline).
+pub fn wrap_marked(font: &Font, text: &StyledText, max_width: f32) -> Vec<(StyledText, bool)> {
     let chars: Vec<(char, usize)> = text
         .spans
         .iter()
@@ -232,6 +238,7 @@ pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
     };
     let mut lines = Vec::new();
     let mut start = 0;
+    let mut wrapped = false;
     while start <= chars.len() {
         let mut width = 0.0;
         let mut end = start;
@@ -264,7 +271,8 @@ pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
         for &(c, i) in &chars[start..cut] {
             line.push(c.encode_utf8(&mut [0; 4]), &text.spans[i].style);
         }
-        lines.push(line);
+        lines.push((line, wrapped));
+        wrapped = !newline;
         if next > chars.len() {
             break;
         }
@@ -274,7 +282,7 @@ pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
         }
     }
     if lines.is_empty() {
-        lines.push(StyledText::default());
+        lines.push((StyledText::default(), false));
     }
     lines
 }

@@ -185,6 +185,9 @@ pub struct OverlayDraw<'a> {
 pub trait Overlay {
     fn kind(&self) -> OverlayKind;
 
+    /// It just opened (`Screen.init`).
+    fn opened(&mut self, _ctx: &mut OverlayContext) {}
+
     /// The GUI was resized.
     fn resize(&mut self, _width: f32, _height: f32) {}
 

@@ -170,7 +170,7 @@ impl Widget for EditBox {
                 ui.draw_list,
                 assets.glyphs(),
                 (text_x, text_y),
-                self.w,
+                self.w - 8.0,
                 self.text_color.unwrap_or(TEXT_COLOR),
                 self.focused,
             );

@@ -38,7 +38,7 @@ impl Chat {
     ) {
         let white = glyphs.white;
         let scale = self.scale();
-        if scale <= 0.0 {
+        if scale <= 0.0 || self.lines.is_empty() {
             return;
         }
         let max_width = (self.width() / scale).ceil();
@@ -101,7 +101,7 @@ impl Chat {
             );
         }
         if queue > 0 {
-            let text = StyledText::plain(&lang.format("chat.queue", &[&queue.to_string()]));
+            let text = self.queue_text(lang);
             self.draw_line(
                 draw_list,
                 glyphs,
@@ -110,7 +110,7 @@ impl Chat {
                 0.5 * text_opacity,
             );
         }
-        if focused && !self.lines.is_empty() {
+        if focused {
             self.draw_scrollbar(draw_list, canvas, (max_width, chat_bottom), lines.len());
         }
     }
@@ -126,12 +126,15 @@ impl Chat {
         if shown == self.lines.len() {
             return;
         }
-        let entry_height = self.line_height();
-        let total = self.lines.len().nearest_as::<f32>();
-        let chat_height = shown.nearest_as::<f32>() * entry_height;
+        // Vanilla's int math.
+        let entry_height = self.line_height().saturating_as::<i64>();
+        let total = self.lines.len().wrapping_as::<i64>();
+        let chat_height = shown.wrapping_as::<i64>() * entry_height;
         let virtual_height = total * entry_height;
-        let y = self.scroll.nearest_as::<f32>() * chat_height / total - chat_bottom;
-        let height = chat_height * chat_height / virtual_height;
+        let y = self.scroll.wrapping_as::<i64>() * chat_height / total
+            - chat_bottom.saturating_as::<i64>();
+        let height = chat_height * chat_height / virtual_height.max(1);
+        let (y, height) = (y.nearest_as::<f32>(), height.nearest_as::<f32>());
         let alpha = if y > 0.0 { 170.0 } else { 96.0 } / 255.0;
         let color = if self.new_since_scroll {
             0xCC_3333
@@ -183,7 +186,7 @@ impl Chat {
         if scale <= 0.0 {
             return None;
         }
-        let local_x = x / scale - 4.0 - 4.0;
+        let local_x = x / scale - 4.0;
         let local_y = y / scale;
         let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();
         let spacing = self.settings.line_spacing;
@@ -224,18 +227,28 @@ impl Chat {
             })
     }
 
-    /// Whether the mouse is over the queue line, which shows the next delayed message.
-    pub(crate) fn is_over_queue(&self, screen_height: f32, x: f32, y: f32) -> bool {
+    /// `chat.queue` in `QUEUE_EXPAND_TEXT_STYLE`.
+    fn queue_text(&self, lang: &Lang) -> StyledText {
+        StyledText::plain(&lang.format("chat.queue", &[&self.queue_size().to_string()]))
+    }
+
+    /// Whether the mouse is over the queue line's text, whose click shows the
+    /// next delayed message and whose hover explains it (`chat.queue.tooltip`).
+    pub(crate) fn is_over_queue(
+        &self,
+        font: &Font,
+        lang: &Lang,
+        screen_height: f32,
+        (x, y): (f32, f32),
+    ) -> bool {
         let scale = self.scale();
-        if self.delayed.is_empty() || scale <= 0.0 {
+        if self.delayed.is_empty() || self.lines.is_empty() || scale <= 0.0 {
             return false;
         }
         let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();
         let (lx, ly) = (x / scale - 4.0, y / scale);
-        lx >= -2.0
-            && lx < (self.width() / scale).ceil() + 4.0
-            && ly >= chat_bottom
-            && ly < chat_bottom + 9.0
+        let width = text::width(font, &self.queue_text(lang));
+        (0.0..width).contains(&lx) && (chat_bottom + 1.0..chat_bottom + 10.0).contains(&ly)
     }
 }
 

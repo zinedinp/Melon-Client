@@ -353,7 +353,8 @@ impl Entered {
             flags: Bits::NONE.with(StatusFlag::Hardcore, info.hardcore),
             ..Default::default()
         };
-        let chat = Chat::new(chat_types, info.uuid, Some(game_dir.to_path_buf()));
+        let local_player = joined.is_integrated().then_some(info.uuid);
+        let chat = Chat::new(chat_types, local_player, Some(game_dir.to_path_buf()));
         joined.session.send_register(&[
             pumpkin_protocol::java::melon_movement::CHANNEL,
             melon_net::play::SWAP_CHANNEL,

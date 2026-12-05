@@ -43,7 +43,7 @@ mod suggest;
 
 use melon_settings::options::ChatToggle;
 use miraculix::cast::Cast;
-use suggest::{Completer, SuggestionList};
+use suggest::{Completer, Pending, SuggestionList};
 
 pub struct ChatInput {
     input: TextInput,
@@ -52,6 +52,8 @@ pub struct ChatInput {
     /// Restored from a draft: grey and italic until edited.
     is_draft: bool,
     suggestions: Option<SuggestionList>,
+    /// The tree's completions while the server's are asked for.
+    pending: Option<Pending>,
     transaction: i32,
     /// Whether the server's answer may open the list (`allowSuggestions`).
     allow_suggestions: bool,
@@ -78,6 +80,7 @@ impl ChatInput {
             history_buffer: String::new(),
             is_draft,
             suggestions: None,
+            pending: None,
             transaction: 0,
             allow_suggestions: false,
             mouse: (0.0, 0.0),
@@ -108,22 +111,19 @@ impl ChatInput {
         settings: &ChatSettings,
         completer: &Completer,
     ) -> OverlayAction {
-        self.input.restart_blink();
-        if self.suggestions.is_some() {
+        // `SuggestionsList.keyPressed`.
+        if let Some(list) = &mut self.suggestions {
             match event {
-                TextEvent::Up => {
-                    self.cycle(-1);
-                    return OverlayAction::None;
-                }
-                TextEvent::Down => {
-                    self.cycle(1);
+                TextEvent::Up | TextEvent::Down => {
+                    list.cycled = false;
+                    self.cycle(if matches!(event, TextEvent::Up) { -1 } else { 1 });
                     return OverlayAction::None;
                 }
                 TextEvent::Tab { shift } => {
-                    if self.suggestions.as_ref().is_some_and(|l| l.cycled) {
+                    if list.cycled {
                         self.cycle(if *shift { -1 } else { 1 });
                     }
-                    self.use_suggestion();
+                    self.use_suggestion(completer);
                     return OverlayAction::None;
                 }
                 _ => {}
@@ -131,8 +131,7 @@ impl ChatInput {
         }
         if self.is_draft && matches!(event, TextEvent::Backspace { .. }) {
             self.set_value("");
-            self.is_draft = false;
-            return OverlayAction::None;
+            return self.edited(settings, completer);
         }
         match self.input.handle(event) {
             Edit::Changed => return self.edited(settings, completer),
@@ -140,21 +139,21 @@ impl ChatInput {
             Edit::Ignored => {}
         }
         match event {
-            TextEvent::Up => self.move_in_history(-1, chat),
-            TextEvent::Down => self.move_in_history(1, chat),
+            TextEvent::Up => return self.move_in_history(-1, chat, settings, completer),
+            TextEvent::Down => return self.move_in_history(1, chat, settings, completer),
             TextEvent::PageUp => {
                 chat.scroll_by(chat.lines_per_page(true).wrapping_as::<i32>() - 1);
             }
             TextEvent::PageDown => {
                 chat.scroll_by(-(chat.lines_per_page(true).wrapping_as::<i32>()) + 1);
             }
+            // `CommandSuggestions.keyPressed`: Tab opens the list (`showSuggestions`).
             TextEvent::Tab { .. } => {
                 self.allow_suggestions = true;
                 if self.value().starts_with('/') {
                     return self.request(settings, true, completer);
                 }
                 self.suggest_names(completer.source.players);
-                self.use_suggestion();
             }
             TextEvent::Enter => {
                 let message = normalize(&self.value());
@@ -171,36 +170,50 @@ impl ChatInput {
         OverlayAction::None
     }
 
-    /// `moveInHistory`.
-    fn move_in_history(&mut self, step: i32, chat: &Chat) {
+    /// `moveInHistory`: each `setValue` is an edit (`onEdited`).
+    fn move_in_history(
+        &mut self,
+        step: i32,
+        chat: &Chat,
+        settings: &ChatSettings,
+        completer: &Completer,
+    ) -> OverlayAction {
         let max = chat.history.len();
         let pos = (self.history_pos.wrapping_as::<i32>() + step)
             .clamp(0, max.wrapping_as::<i32>())
             .wrapping_as::<usize>();
         if pos == self.history_pos {
-            return;
+            return OverlayAction::None;
         }
         if pos == max {
             self.history_pos = max;
             let buffer = self.history_buffer.clone();
             self.set_value(&buffer);
-        } else {
-            if self.history_pos == max {
-                self.history_buffer = self.value();
-            }
-            let entry = chat.history.get(pos).unwrap_or_default().to_owned();
-            self.set_value(&entry);
-            self.allow_suggestions = false;
-            self.suggestions = None;
-            self.history_pos = pos;
+            return self.edited(settings, completer);
         }
+        if self.history_pos == max {
+            self.history_buffer = self.value();
+        }
+        let entry = chat.history.get(pos).unwrap_or_default().to_owned();
+        self.set_value(&entry);
+        let _ = self.edited(settings, completer);
+        // `setAllowSuggestions(false)`.
+        self.allow_suggestions = false;
+        self.suggestions = None;
+        self.input.set_suggestion(None);
+        self.history_pos = pos;
+        OverlayAction::None
     }
 
-    /// `mouseScrolled`.
-    fn on_scroll(&mut self, lines: f32, shift: bool, chat: &mut Chat) {
+    /// `mouseScrolled`: the list under the mouse scrolls, else the chat.
+    fn on_scroll(&mut self, lines: f32, shift: bool, chat: &mut Chat, font: &Font, size: (f32, f32)) {
         let step = lines.clamp(-1.0, 1.0);
-        if self.suggestions.is_some() {
-            self.cycle(if step > 0.0 { -1 } else { 1 });
+        if self.over_suggestions(font, size)
+            && let Some(list) = &mut self.suggestions
+        {
+            let max = list.matches.len().saturating_sub(SUGGESTION_LINES);
+            let offset = (list.offset.nearest_as::<f32>() - step).saturating_as::<i64>();
+            list.offset = offset.clamp(0, max.wrapping_as::<i64>()).wrapping_as::<usize>();
             return;
         }
         let amount = if shift { step } else { step * 7.0 };
@@ -218,11 +231,12 @@ impl ChatInput {
         completer: &Completer,
     ) -> OverlayAction {
         let (mx, my) = self.mouse;
-        if let Some(index) = self.suggestion_at(font, size) {
-            if let Some(list) = &mut self.suggestions {
-                list.selected = index;
+        // `SuggestionsList.mouseClicked`: the list takes the click even past its entries.
+        if self.over_suggestions(font, size) {
+            if let Some(index) = self.suggestion_at(font, size) {
+                self.select(index);
+                self.use_suggestion(completer);
             }
-            self.use_suggestion();
             return OverlayAction::None;
         }
         if mx >= 4.0 && my >= size.1 - 12.0 && my < size.1 {
@@ -230,7 +244,7 @@ impl ChatInput {
             self.selecting = true;
             return OverlayAction::None;
         }
-        if chat.is_over_queue(size.1, mx, my) {
+        if chat.is_over_queue(font, completer.lang, size.1, (mx, my)) {
             chat.accept_next_delayed(font);
             return OverlayAction::None;
         }
@@ -280,18 +294,47 @@ impl ChatInput {
         let _ = self.edited(settings, completer);
     }
 
-    /// The unsent text, for the next opening (`removed`'s draft).
+    /// The unsent text, for the next opening (`removed`'s draft). A restored draft
+    /// left untouched is kept as it was.
     pub fn draft(&self) -> Option<String> {
         let value = self.value();
-        (!value.trim().is_empty() && !self.is_draft).then_some(value)
+        (!value.trim().is_empty()).then_some(value)
     }
 }
 
-/// `normalizeChatMessage`.
+/// Java's `Character.isWhitespace`: no non-breaking spaces, but the separators U+001C to U+001F.
+fn java_whitespace(c: char) -> bool {
+    (c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{85}' | '\u{2007}' | '\u{202f}'))
+        || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// `normalizeChatMessage`: commons' `normalizeSpace` of the trimmed text (each
+/// U+00A0 becomes a space, runs of other whitespace one space), cut to 256
+/// UTF-16 units (`trimChatMessage`).
 #[must_use]
 pub fn normalize(message: &str) -> String {
-    let joined = message.split_whitespace().collect::<Vec<_>>().join(" ");
-    joined.chars().take(MAX_LENGTH).collect()
+    let java_trim = |s: &str| s.trim_matches(|c: char| c <= ' ').to_owned();
+    let mut out = String::new();
+    let mut spaces = 0;
+    for c in java_trim(message).chars() {
+        if java_whitespace(c) {
+            if spaces == 0 && !out.is_empty() {
+                out.push(' ');
+            }
+            spaces += 1;
+        } else {
+            out.push(if c == '\u{a0}' { ' ' } else { c });
+            spaces = 0;
+        }
+    }
+    let mut units = 0;
+    java_trim(&out)
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= MAX_LENGTH
+        })
+        .collect()
 }
 
 /// `ChatAbilities` for the chat visibility.
@@ -327,20 +370,25 @@ impl Overlay for ChatInput {
         }
         let players = (ctx.players)();
         let completer = Completer::new(ctx, &players);
-        let action = self.on_click(
+        self.on_click(
             ctx.chat,
             ctx.font,
             ctx.size,
             ctx.shift,
             ctx.chat_settings,
             &completer,
-        );
-        self.update_command_info(&completer);
-        action
+        )
     }
 
     fn scroll(&mut self, lines: f32, ctx: &mut OverlayContext) {
-        self.on_scroll(lines, ctx.shift, ctx.chat);
+        self.on_scroll(lines, ctx.shift, ctx.chat, ctx.font, ctx.size);
+    }
+
+    /// `ChatScreen.init`'s `updateCommandInfo`.
+    fn opened(&mut self, ctx: &mut OverlayContext) {
+        let players = (ctx.players)();
+        let completer = Completer::new(ctx, &players);
+        self.update_command_info(&completer, false);
     }
 
     fn key(
@@ -354,7 +402,6 @@ impl Overlay for ChatInput {
         for event in text {
             let completer = Completer::new(ctx, &players);
             let action = self.on_text(event, ctx.chat, ctx.chat_settings, &completer);
-            self.update_command_info(&completer);
             let sent = matches!(action, OverlayAction::Send(_));
             if !matches!(action, OverlayAction::None) {
                 actions.push(action);
@@ -404,28 +451,139 @@ impl Overlay for ChatInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melon_net::play::chat::command_suggestions::Registries;
+    use melon_net::play::chat::commands::{Node, NodeKind};
+
+    /// Runs `f` with a command tree of `/gamemode` and `/give`, and players Steve and alex.
+    fn with_completer(f: impl FnOnce(&Completer)) {
+        let node = |kind, children: &[usize]| Node {
+            kind,
+            executable: true,
+            children: children.to_vec(),
+            redirect: None,
+        };
+        let literal = |name: &str, children: &[usize]| node(NodeKind::Literal(name.into()), children);
+        let tree = CommandTree {
+            nodes: vec![
+                node(NodeKind::Root, &[1, 4]),
+                literal("gamemode", &[2, 3]),
+                literal("survival", &[]),
+                literal("creative", &[]),
+                literal("give", &[]),
+            ],
+            root: 0,
+        };
+        let registries = Registries::default();
+        let lang = Lang::empty();
+        let players = ["Steve".to_owned(), "alex".to_owned()];
+        f(&Completer {
+            tree: &tree,
+            source: Source {
+                registries: &registries,
+                players: &players,
+                selectors: false,
+            },
+            lang: &lang,
+        });
+    }
+
+    fn tab(screen: &mut ChatInput, chat: &mut Chat, completer: &Completer) {
+        let settings = ChatSettings::default();
+        screen.on_text(&TextEvent::Tab { shift: false }, chat, &settings, completer);
+    }
 
     #[test]
     fn messages_are_normalized() {
         assert_eq!(normalize("  hallo   welt  "), "hallo welt");
         assert_eq!(normalize(&"x".repeat(300)).len(), 256);
+        assert_eq!(normalize("a\u{a0}\u{a0}b"), "a  b");
+        assert_eq!(normalize(&"\u{1f600}".repeat(200)).chars().count(), 128);
     }
 
     #[test]
     fn a_suggestion_replaces_its_range() {
-        let mut screen = ChatInput::new("/gamemode cr", false, 0);
-        screen.allow_suggestions = true;
-        screen.transaction = 1;
-        screen.receive_suggestions(
-            Suggestions {
-                transaction: 1,
-                start: 10,
-                length: 2,
-                matches: vec![("creative".into(), None)],
-            },
-            &Lang::empty(),
-        );
-        screen.use_suggestion();
-        assert_eq!(screen.value(), "/gamemode creative");
+        with_completer(|completer| {
+            let mut screen = ChatInput::new("/gamemode cr", false, 0);
+            screen.allow_suggestions = true;
+            screen.transaction = 1;
+            screen.receive_suggestions(
+                Suggestions {
+                    transaction: 1,
+                    start: 10,
+                    length: 2,
+                    matches: vec![("creative".into(), None)],
+                },
+                &Lang::empty(),
+            );
+            assert_eq!(screen.input.suggestion(), Some("eative"));
+            screen.use_suggestion(completer);
+            assert_eq!(screen.value(), "/gamemode creative");
+            screen.transaction = 2;
+            screen.suggestions = None;
+            screen.receive_suggestions(
+                Suggestions {
+                    transaction: 1,
+                    start: 10,
+                    length: 0,
+                    matches: vec![("x".into(), None)],
+                },
+                &Lang::empty(),
+            );
+            assert!(screen.suggestions.is_none(), "a stale answer is dropped");
+        });
+    }
+
+    #[test]
+    fn tab_opens_the_list_then_takes_and_cycles() {
+        with_completer(|completer| {
+            let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
+            let mut screen = ChatInput::new("/gamemode ", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "/gamemode ", "the first Tab only opens the list");
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "/gamemode creative");
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "/gamemode survival");
+
+            let mut screen = ChatInput::new("/GI", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "/give");
+            let mut screen = ChatInput::new("/give", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            assert!(screen.suggestions.is_none(), "what is typed is no suggestion");
+
+            let mut screen = ChatInput::new("hi st", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            tab(&mut screen, &mut chat, completer);
+            assert_eq!(screen.value(), "hi Steve");
+            let mut screen = ChatInput::new("", false, 0);
+            tab(&mut screen, &mut chat, completer);
+            assert!(screen.suggestions.is_none(), "a blank line suggests nothing");
+        });
+    }
+
+    #[test]
+    fn history_and_suggestions_end_a_draft() {
+        with_completer(|completer| {
+            let settings = ChatSettings::default();
+            let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
+            chat.add_recent("/give");
+            let mut screen = ChatInput::new("hello", true, chat.history.len());
+            assert_eq!(screen.draft().as_deref(), Some("hello"), "an untouched draft stays");
+            screen.on_text(&TextEvent::Up, &mut chat, &settings, completer);
+            assert_eq!(screen.value(), "/give");
+            assert!(!screen.is_draft);
+        });
+    }
+
+    #[test]
+    fn a_cursor_before_the_slash_asks_for_nothing() {
+        with_completer(|completer| {
+            let mut screen = ChatInput::new("/sh recreate", false, 0);
+            screen.input.set_cursor(0);
+            screen.update_command_info(completer, false);
+            assert_eq!(screen.usage, [] as [StyledText; 0]);
+        });
     }
 }

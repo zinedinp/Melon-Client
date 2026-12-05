@@ -749,6 +749,9 @@ impl RecipeBookPanel {
         // The box, or the magnifier left of it (`magnifierIconPlacement`).
         let search_right = SEARCH.0 + SEARCH.2;
         if inside((xo + 8.0, yo + SEARCH.1, search_right - 8.0, SEARCH.3)) {
+            if !self.focused {
+                self.search.restart_blink();
+            }
             self.focused = true;
             self.search.click(mx - (xo + SEARCH_TEXT.0), shift);
             return Some(Vec::new());
@@ -1107,7 +1110,7 @@ impl RecipeBookPanel {
             ui.draw_list,
             ui.painter.glyphs(),
             at,
-            bw,
+            bw - 8.0,
             argb(0xFFFF_FFFF),
             self.focused,
         );

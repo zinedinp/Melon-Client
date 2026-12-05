@@ -97,7 +97,7 @@ impl InWorld {
             self.apply_overlay_actions(actions, ui);
         }
         self.interaction.miss_time = super::interaction::SCREEN_MISS_TIME;
-        self.chat.tick(ui.font);
+        self.chat.tick(ui.font, true);
     }
 
     /// `DeltaTracker.getGameTimeDeltaPartialTick(true)`: how far into the
@@ -271,7 +271,7 @@ impl InWorld {
         self.hud.tick(selected, &self.status, || {
             item_slot::styled_hover_name(lang, selected)
         });
-        self.chat.tick(ui.font);
+        self.chat.tick(ui.font, false);
         if let Some(offset) = self.chat.take_ack() {
             self.joined.session.send_chat_ack(offset);
         }

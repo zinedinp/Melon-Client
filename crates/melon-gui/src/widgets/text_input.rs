@@ -15,6 +15,28 @@ pub(crate) fn cursor_visible(since: Instant) -> bool {
 /// `MouseHandler.DOUBLE_CLICK_THRESHOLD_MS`.
 const DOUBLE_CLICK: Duration = Duration::from_millis(250);
 
+/// `StringUtil.isAllowedChatCharacter`: no `§`, controls or DEL.
+pub(crate) fn allowed(c: char) -> bool {
+    c != '§' && c >= ' ' && c != '\u{7f}'
+}
+
+/// The length Java counts (`String.length`): UTF-16 units.
+pub(crate) fn java_len(chars: &[char]) -> usize {
+    chars.iter().map(|c| c.len_utf16()).sum()
+}
+
+/// How many of `chars` fit in `max` UTF-16 units, never splitting a pair.
+fn fitting(chars: impl IntoIterator<Item = char>, max: usize) -> Vec<char> {
+    let mut used = 0;
+    chars
+        .into_iter()
+        .take_while(|c| {
+            used += c.len_utf16();
+            used <= max
+        })
+        .collect()
+}
+
 /// What one [`TextEvent`] did to a [`TextInput`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Edit {
@@ -32,18 +54,22 @@ pub struct TextInput {
     cursor: usize,
     /// `EditBox.highlightPos`.
     highlight: usize,
-    /// `EditBox.setMaxLength`, in characters.
+    /// `EditBox.setMaxLength`, in UTF-16 units as Java counts.
     max_len: usize,
-    /// When the cursor last restarted its blink: the last edit or focus.
+    /// `EditBox.focusedTime`: the cursor blinks from here.
     blink_start: Instant,
     /// `EditBox.displayPos`.
     display_start: Cell<usize>,
+    /// The positions `EditBox.scrollTo` was called with since the last draw.
+    scroll_to: RefCell<Vec<usize>>,
     /// The text an input method is composing at the cursor.
     preedit: String,
     /// The advance of each character shown, from `display_start`, as last drawn.
     advances: RefCell<Vec<f32>>,
     /// Insert was pressed: typing replaces the character after the cursor.
     overwrite: bool,
+    /// `EditBox.suggestion`: grey text after the cursor when it is at the end.
+    suggestion: Option<String>,
     /// The last click, for double clicks.
     last_click: Option<Instant>,
 }
@@ -61,9 +87,11 @@ impl TextInput {
             max_len,
             blink_start: Instant::now(),
             display_start: Cell::new(0),
+            scroll_to: RefCell::new(Vec::new()),
             preedit: String::new(),
             advances: RefCell::new(Vec::new()),
             overwrite: false,
+            suggestion: None,
             last_click: None,
         }
     }
@@ -96,9 +124,16 @@ impl TextInput {
     /// `EditBox.moveCursorTo`: with `extend` the selection grows to it.
     fn move_to(&mut self, cursor: usize, extend: bool) {
         self.cursor = cursor.min(self.chars.len());
+        self.scroll_to.get_mut().push(self.cursor);
         if !extend {
-            self.highlight = self.cursor;
+            self.set_highlight(self.cursor);
         }
+    }
+
+    /// `EditBox.setHighlightPos`.
+    fn set_highlight(&mut self, highlight: usize) {
+        self.highlight = highlight.min(self.chars.len());
+        self.scroll_to.get_mut().push(self.highlight);
     }
 
     /// The selection, as a character range; empty when nothing is selected.
@@ -115,53 +150,59 @@ impl TextInput {
     /// `EditBox.setMaxLength`: the text is cut to fit.
     pub(crate) fn set_max_len(&mut self, max_len: usize) {
         self.max_len = max_len;
-        if self.chars.len() > max_len {
-            self.chars.truncate(max_len);
-            self.cursor = self.cursor.min(max_len);
-            self.highlight = self.highlight.min(max_len);
+        if java_len(&self.chars) > max_len {
+            self.chars = fitting(self.chars.iter().copied(), max_len);
+            self.cursor = self.cursor.min(self.chars.len());
+            self.highlight = self.highlight.min(self.chars.len());
         }
     }
 
-    /// Replaces the text, cursor at the end. Cut to the maximum length.
+    /// `EditBox.setValue`: cut to the maximum length, cursor at the end.
     pub(crate) fn set_value(&mut self, value: &str) {
-        self.chars = value.chars().take(self.max_len).collect();
-        self.cursor = self.chars.len();
-        self.highlight = self.cursor;
-        self.display_start.set(0);
+        self.chars = fitting(value.chars(), self.max_len);
+        self.move_to(self.chars.len(), false);
     }
 
     pub fn clear(&mut self) {
-        self.chars.clear();
-        self.cursor = 0;
-        self.highlight = 0;
-        self.display_start.set(0);
+        self.set_value("");
     }
 
-    /// The first character shown (see [`Self::window`]).
-    pub(crate) fn display_start(&self) -> usize {
-        self.display_start.get()
-    }
-
-    /// `EditBox.scrollTo`.
+    /// The characters shown from `display_start` in `width` pixels
+    /// (`EditBox.getInnerWidth`), after the queued `EditBox.scrollTo` calls.
     pub fn window(&self, font: &Font, width: f32) -> (usize, usize) {
-        let cursor = self.cursor;
-        let mut start = self.display_start.get().min(cursor);
-        let mut before: f32 = self.chars[start..cursor]
-            .iter()
-            .map(|&c| font.advance(c))
-            .sum();
-        while start < cursor && before > width - 8.0 {
-            before -= font.advance(self.chars[start]);
-            start += 1;
+        // `Font.plainSubstrByWidth`: how many characters fit.
+        let fit = |chars: &mut dyn Iterator<Item = &char>| {
+            let mut used = 0.0;
+            chars
+                .take_while(|&&c| {
+                    used += font.advance(c);
+                    used <= width
+                })
+                .count()
+        };
+        let len = self.chars.len();
+        let mut start = self.display_start.get().min(len);
+        for pos in self.scroll_to.borrow_mut().drain(..) {
+            let pos = pos.min(len);
+            let last = start + fit(&mut self.chars[start..].iter());
+            if pos == start {
+                start = start.saturating_sub(fit(&mut self.chars.iter().rev()));
+            }
+            if pos > last {
+                start += pos - last;
+            } else if pos <= start {
+                start = pos;
+            }
+            start = start.min(len);
         }
         self.display_start.set(start);
         let mut advances = self.advances.borrow_mut();
         advances.clear();
         let mut end = start;
         let mut used = 0.0;
-        while end < self.chars.len() {
+        while end < len {
             let w = font.advance(self.chars[end]);
-            if used + w > width - 4.0 {
+            if used + w > width {
                 break;
             }
             advances.push(w);
@@ -171,31 +212,58 @@ impl TextInput {
         (start, end)
     }
 
-    /// `TextCursorUtils`.
+    /// Whether the cursor is a bar between characters rather than `_` after the text.
+    fn inserting(&self) -> bool {
+        self.cursor < self.chars.len() || java_len(&self.chars) >= self.max_len
+    }
+
+    /// `EditBox.extractWidgetRenderState`'s `cursorX` for the window `(start, end)`.
+    fn cursor_x(&self, font: &Font, (start, end): (usize, usize), x: f32, width: f32) -> f32 {
+        if self.cursor < start || self.cursor > end {
+            return if self.cursor > start { x + width } else { x };
+        }
+        if start == end {
+            return x;
+        }
+        let after = x + font.text_width(&self.slice(start, self.cursor)).ceil() + 1.0;
+        if self.inserting() { after - 1.0 } else { after }
+    }
+
+    /// The selection, then the cursor (`TextCursorUtils`), over text drawn at `(x, y)`
+    /// in `width` pixels.
     pub(crate) fn draw_cursor(
         &self,
         draw_list: &mut DrawList,
         glyphs: Glyphs<'_>,
-        start: usize,
-        (x, y): (f32, f32),
+        window: (usize, usize),
+        (x, y, width): (f32, f32, f32),
         color: [f32; 4],
+        focused: bool,
     ) {
         let Glyphs { font, pages, white } = glyphs;
-        let before = self.slice(start, self.cursor.max(start));
-        let cursor_x = (x + font.text_width(&before)).round();
+        let cursor_x = self.cursor_x(font, window, x, width);
+        if let Some(suggestion) = self.suggestion.as_deref().filter(|_| !self.inserting()) {
+            let grey = [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, color[3]];
+            font.push_text(draw_list, pages, suggestion, cursor_x - 1.0, y, grey);
+        }
+        self.draw_selection(draw_list, glyphs, window, (x, y), (cursor_x, x + width));
+        if !focused {
+            return;
+        }
         crate::ime::note_cursor(cursor_x, y, 9.0);
         if !self.preedit.is_empty() {
             self.draw_preedit(draw_list, glyphs, (cursor_x, y), color);
             return;
         }
-        if !self.cursor_visible() {
+        let (start, end) = window;
+        if !self.cursor_visible() || self.cursor < start || self.cursor > end {
             return;
         }
         if self.overwrite && self.cursor < self.chars.len() {
             let width = font.advance(self.chars[self.cursor]) - 1.0;
             draw_list.push_fill(white, cursor_x, y + 8.0, width.max(1.0), 1.0, color);
-        } else if self.cursor < self.chars.len() || self.chars.len() >= self.max_len {
-            draw_list.push_fill(white, cursor_x, y - 1.0, 1.0, 10.0, color);
+        } else if self.inserting() {
+            draw_list.push_fill(white, cursor_x, y - 1.0, 1.0, 11.0, color);
         } else {
             font.push_text(draw_list, pages, "_", cursor_x, y, color);
         }
@@ -219,13 +287,19 @@ impl TextInput {
         }
     }
 
+    /// The grey suggestion after the cursor.
+    #[cfg(test)]
+    pub(crate) fn suggestion(&self) -> Option<&str> {
+        self.suggestion.as_deref()
+    }
+
     /// The text being composed (empty when none).
     #[cfg(test)]
     pub(crate) fn preedit(&self) -> &str {
         &self.preedit
     }
 
-    /// The text in a box `width` wide at `(x, y)`, scrolled to the cursor.
+    /// The text at `(x, y)` in `width` pixels (`EditBox.getInnerWidth`), scrolled to the cursor.
     pub fn draw(
         &self,
         draw_list: &mut DrawList,
@@ -236,31 +310,28 @@ impl TextInput {
         focused: bool,
     ) {
         let Glyphs { font, pages, .. } = glyphs;
-        let (start, end) = self.window(font, width);
-        font.push_text(draw_list, pages, &self.slice(start, end), x, y, color);
-        if focused {
-            self.draw_cursor(draw_list, glyphs, start, (x, y), color);
-        }
-        self.draw_selection(draw_list, glyphs, (start, end), (x, y));
+        let window = self.window(font, width);
+        font.push_text(draw_list, pages, &self.slice(window.0, window.1), x, y, color);
+        self.draw_cursor(draw_list, glyphs, window, (x, y, width), color, focused);
     }
 
-    /// `GuiGraphicsExtractor.textHighlight` over the selected part of the text.
-    pub(crate) fn draw_selection(
+    /// `GuiGraphicsExtractor.textHighlight` from the cursor to the highlight, kept left of `right`.
+    fn draw_selection(
         &self,
         draw_list: &mut DrawList,
         glyphs: Glyphs<'_>,
         (start, end): (usize, usize),
         (x, y): (f32, f32),
+        (cursor_x, right): (f32, f32),
     ) {
         let Glyphs { font, white, .. } = glyphs;
-        let range = self.selection();
-        let (from, to) = (range.start.clamp(start, end), range.end.clamp(start, end));
-        if from == to {
+        let highlight = self.highlight.clamp(start, end);
+        if highlight == self.cursor {
             return;
         }
-        let left = x + font.text_width(&self.slice(start, from));
-        let right = x + font.text_width(&self.slice(start, to));
-        let (x0, x1) = (left - 1.0, right - 1.0);
+        let highlight_x = x + font.text_width(&self.slice(start, highlight)).ceil();
+        let (a, b) = (cursor_x.min(right), (highlight_x - 1.0).min(right));
+        let (x0, x1) = (a.min(b), a.max(b));
         let (top, bottom) = (y - 1.0, y + 10.0);
         draw_list.set_blend(BlendMode::Invert);
         draw_list.push_fill(white, x0, top, x1 - x0, bottom - top, [1.0; 4]);
@@ -303,12 +374,16 @@ impl TextInput {
         } else {
             self.move_to(at, shift);
         }
-        self.restart_blink();
     }
 
     /// `EditBox.onDrag`: the selection follows the mouse.
     pub fn drag(&mut self, x: f32) {
         self.move_to(self.position_at(x), true);
+    }
+
+    /// `EditBox.setSuggestion`.
+    pub(crate) fn set_suggestion(&mut self, suggestion: Option<String>) {
+        self.suggestion = suggestion;
     }
 
     /// Insert is on: typing replaces what follows the cursor.
@@ -334,24 +409,32 @@ impl TextInput {
     pub fn insert(&mut self, text: &str) -> bool {
         self.preedit.clear();
         let range = self.selection();
-        let mut changed = !range.is_empty();
         let mut overwrite = self.overwrite && range.is_empty();
+        let selected = java_len(&self.chars[range.clone()]);
+        let mut room = self.max_len.saturating_add(selected).saturating_sub(java_len(&self.chars));
+        if room == 0 && !overwrite {
+            return false;
+        }
+        let mut changed = !range.is_empty();
         self.chars.drain(range.clone());
         self.cursor = range.start;
-        for c in text.chars().filter(|c| !c.is_control()) {
+        for c in text.chars().filter(|&c| allowed(c)) {
             overwrite &= self.cursor < self.chars.len();
-            if overwrite {
-                changed |= self.chars[self.cursor] != c;
-                self.chars[self.cursor] = c;
-            } else if self.chars.len() >= self.max_len {
+            let freed = if overwrite { self.chars[self.cursor].len_utf16() } else { 0 };
+            if c.len_utf16() > room.saturating_add(freed) {
                 break;
+            } else if overwrite {
+                changed |= self.chars[self.cursor] != c;
+                room = room.saturating_add(freed) - c.len_utf16();
+                self.chars[self.cursor] = c;
             } else {
+                room -= c.len_utf16();
                 self.chars.insert(self.cursor, c);
                 changed = true;
             }
             self.cursor += 1;
         }
-        self.highlight = self.cursor;
+        self.move_to(self.cursor, false);
         changed
     }
 
@@ -403,14 +486,13 @@ impl TextInput {
 
     /// One key or typed character: the editing and cursor keys.
     pub fn handle(&mut self, event: &TextEvent) -> Edit {
-        self.restart_blink();
         let changed = |changed: bool| if changed { Edit::Changed } else { Edit::Moved };
         match *event {
             TextEvent::Preedit(ref text) => {
-                self.preedit = text.chars().filter(|c| !c.is_control()).collect();
+                self.preedit = text.chars().filter(|&c| allowed(c)).collect();
                 Edit::Moved
             }
-            TextEvent::Char(c) if !c.is_control() => {
+            TextEvent::Char(c) if allowed(c) => {
                 let mut buffer = [0; 4];
                 changed(self.insert(c.encode_utf8(&mut buffer)))
             }
@@ -459,7 +541,7 @@ impl TextInput {
             }
             TextEvent::SelectAll => {
                 self.move_to(self.chars.len(), false);
-                self.highlight = 0;
+                self.set_highlight(0);
                 Edit::Moved
             }
             TextEvent::Copy => {
@@ -507,6 +589,16 @@ mod tests {
         assert_eq!(input.value(), "abcd");
         assert_eq!(input.before_cursor(), "a");
         assert_eq!(input.handle(&TextEvent::Enter), Edit::Ignored);
+    }
+
+    #[test]
+    fn filters_like_vanilla_and_counts_java_length() {
+        let mut input = TextInput::new(4);
+        input.handle(&TextEvent::Paste("\u{a7}a\u{7f}b\u{1f600}\u{1f600}".into()));
+        assert_eq!(input.value(), "ab\u{1f600}");
+        assert_eq!(input.handle(&TextEvent::Char('\u{a7}')), Edit::Ignored);
+        input.set_value("\u{1f600}\u{1f600}\u{1f600}");
+        assert_eq!(input.value(), "\u{1f600}\u{1f600}");
     }
 
     #[test]

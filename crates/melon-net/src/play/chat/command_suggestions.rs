@@ -164,7 +164,8 @@ impl Suggestion {
 }
 
 /// `SharedSuggestionProvider.matchesSubStr`.
-pub(crate) fn matches_sub_str(pattern: &str, input: &str) -> bool {
+#[must_use]
+pub fn matches_sub_str(pattern: &str, input: &str) -> bool {
     let mut index = 0;
     loop {
         if input[index..].starts_with(pattern) {

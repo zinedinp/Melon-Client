@@ -116,7 +116,7 @@ impl MenuScreen for AnvilScreen {
                 draw.ui.draw_list,
                 painter.glyphs(),
                 (left + FIELD.0, top + FIELD.1),
-                FIELD.2 + 8.0,
+                FIELD.2,
                 argb(0xFFFF_FFFF),
                 true,
             );

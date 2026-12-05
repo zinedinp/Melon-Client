@@ -213,6 +213,24 @@ rumble/LED tests.
 
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
+- **Chat gaps against vanilla** (found 2026-12-05):
+  - `ChatTrustLevel.MODIFIED`: indicator `0x606060`, the `icon/chat_modified`
+    icon, a tooltip with the original text, and 15 px less wrap width.
+    Expired signatures (`hasExpiredClient`) aren't checked either.
+  - A partial `FilterMask` shows the raw text (vanilla puts `#` there).
+  - Deletes by packed signature id (`ClientboundDeleteChatPacket` with an id
+    into the signature cache) are ignored.
+  - `ChatAbilities` restrictions: the restricted prompt, the red
+    `chat_screen.commands_not_allowed` / `messages_not_allowed` lines and
+    `hasAllowedInput` (messages through `/say`, `/msg`).
+  - `CUSTOM_CHAT_COMPLETIONS` is ignored. The looked-at entity's UUID and
+    block coordinates aren't suggested either.
+  - Command colours run across redirects (vanilla colours only the last
+    context). Invalid argument values aren't red and get no error line: the
+    command tree doesn't parse values.
+  - `chatColors` off doesn't strip `§` codes (`ComponentRenderUtils.stripColor`).
+  - On macOS vanilla uses Cmd for the edit shortcuts and word jumps; Melon
+    uses Ctrl everywhere.
 
 ### Lints, tests, CI
 

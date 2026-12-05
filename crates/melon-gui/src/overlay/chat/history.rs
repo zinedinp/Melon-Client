@@ -59,20 +59,22 @@ impl CommandHistory {
         if !message.starts_with('/') {
             return;
         }
-        if self.persisted.back().map(String::as_str) != Some(message) {
-            self.persisted.push_back(message.to_owned());
-            while self.persisted.len() > MAX_PERSISTED_COMMANDS {
-                self.persisted.pop_front();
-            }
+        // `CommandHistory.addCommand`: one entry makes room, and only a change is saved.
+        if self.persisted.back().map(String::as_str) == Some(message) {
+            return;
         }
+        if self.persisted.len() >= MAX_PERSISTED_COMMANDS {
+            self.persisted.pop_front();
+        }
+        self.persisted.push_back(message.to_owned());
         if let Some(path) = &self.file {
-            let mut text = self
+            // `BufferedWriter.newLine`: the platform's line separator.
+            let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+            let text: String = self
                 .persisted
                 .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join("\n");
-            text.push('\n');
+                .flat_map(|command| [command.as_str(), newline])
+                .collect();
             let _ = std::fs::write(path, text);
         }
     }

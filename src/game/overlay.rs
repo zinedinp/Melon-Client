@@ -93,7 +93,10 @@ impl InWorld {
             self.keys.mouse = (ui.size.0 / 2.0, ui.size.1 / 2.0);
         }
         let (x, y) = self.keys.mouse;
-        self.with_overlay(ui, |overlay, ctx| overlay.mouse_moved(x, y, false, ctx));
+        self.with_overlay(ui, |overlay, ctx| {
+            overlay.opened(ctx);
+            overlay.mouse_moved(x, y, false, ctx);
+        });
     }
 
     /// Closes whatever overlay is open, as if something else interrupted it.

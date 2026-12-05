@@ -352,10 +352,14 @@ impl CommandTree {
         let exact = children
             .iter()
             .any(|&c| matches!(&self.nodes[c].kind, NodeKind::Literal(name) if **name == *word));
+        // `LiteralCommandNode.listSuggestions` ignores case.
+        let lower = word.to_lowercase();
         let mut literals: Vec<String> = children
             .iter()
             .filter_map(|&c| match &self.nodes[c].kind {
-                NodeKind::Literal(name) if name.starts_with(word) => Some(name.to_string()),
+                NodeKind::Literal(name) if name.to_lowercase().starts_with(&lower) => {
+                    Some(name.to_string())
+                }
                 _ => None,
             })
             .collect();

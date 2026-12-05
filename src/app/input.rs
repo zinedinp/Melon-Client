@@ -124,8 +124,8 @@ fn grab_cursor(window: &Window) -> bool {
     grabbed
 }
 
-/// What a key typed, as text events.
-pub fn text_events(event: &KeyEvent, shift: bool, control: bool) -> Vec<TextEvent> {
+/// What a key typed, as text events; shortcuts want Ctrl alone (`InputWithModifiers`).
+pub fn text_events(event: &KeyEvent, shift: bool, control: bool, alt: bool) -> Vec<TextEvent> {
     let word = control;
     let shortcut = match (&event.logical_key, event.physical_key) {
         (Key::Character(c), _) if c.len() == 1 && c.is_ascii() => {
@@ -151,7 +151,7 @@ pub fn text_events(event: &KeyEvent, shift: bool, control: bool) -> Vec<TextEven
         Key::Named(NamedKey::Enter) => Some(TextEvent::Enter),
         Key::Named(NamedKey::Tab) => Some(TextEvent::Tab { shift }),
         Key::Named(NamedKey::Insert) if !control && !shift => Some(TextEvent::Insert),
-        _ if control && !shift => match shortcut {
+        _ if control && !shift && !alt => match shortcut {
             Some('a') => Some(TextEvent::SelectAll),
             Some('c') => Some(TextEvent::Copy),
             Some('x') => Some(TextEvent::Cut),
@@ -557,6 +557,7 @@ impl RunningState {
                 event,
                 self.input.modifiers.shift_key(),
                 self.input.modifiers.control_key(),
+                self.input.modifiers.alt_key(),
             )
         } else {
             Vec::new()

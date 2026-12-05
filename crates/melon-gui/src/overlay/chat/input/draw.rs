@@ -13,34 +13,60 @@ impl ChatInput {
         4.0
     }
 
-    /// Where the completion list's lines are: x, top of the first, width.
+    /// The completion list's `rect`: x, top of the first line, width, lines shown.
+    /// `getScreenX` measures from the text's start, not from where it is scrolled to.
     fn suggestion_box(&self, font: &Font, size: (f32, f32)) -> Option<(f32, f32, f32, usize)> {
         let list = self.suggestions.as_ref()?;
         let shown = list.matches.len().min(SUGGESTION_LINES);
-        let width = list
+        let widest = list
             .matches
             .iter()
-            .map(|(m, _)| font.text_width(m))
-            .fold(0.0, f32::max)
-            + 1.0;
-        let prefix = self
-            .input
-            .slice(self.input.display_start().min(list.start), list.start);
-        let x = (Self::text_x() + font.text_width(&prefix))
-            .min(size.0 - width - 1.0)
-            .max(0.0);
-        let top = size.1 - 12.0 - 1.0 - shown.nearest_as::<f32>() * 12.0;
-        Some((x, top, width, shown))
+            .map(|(m, _)| font.text_width(m).ceil())
+            .fold(0.0, f32::max);
+        let prefix: String = list.original.chars().take(list.start).collect();
+        let screen_x = Self::text_x() + font.text_width(&prefix).ceil();
+        let x = screen_x.min(size.0 - widest).max(0.0) - 1.0;
+        let top = size.1 - 12.0 - 3.0 - shown.nearest_as::<f32>() * 12.0;
+        Some((x, top, widest + 1.0, shown))
     }
 
-    pub(super) fn suggestion_at(&self, font: &Font, size: (f32, f32)) -> Option<usize> {
-        let (x, top, width, shown) = self.suggestion_box(font, size)?;
+    /// Whether the mouse is in the completion list (`Rect2i.contains`).
+    pub(super) fn over_suggestions(&self, font: &Font, size: (f32, f32)) -> bool {
+        let Some((x, top, width, shown)) = self.suggestion_box(font, size) else {
+            return false;
+        };
         let (mx, my) = self.mouse;
-        if mx < x || mx >= x + width || my < top || my >= top + shown.nearest_as::<f32>() * 12.0 {
-            return None;
+        (x..x + width).contains(&mx) && (top..top + shown.nearest_as::<f32>() * 12.0).contains(&my)
+    }
+
+    /// The entry under the mouse, if it is one.
+    pub(super) fn suggestion_at(&self, font: &Font, size: (f32, f32)) -> Option<usize> {
+        let (_, top, _, _) = self.suggestion_box(font, size)?;
+        let list = self.suggestions.as_ref()?;
+        let index = list.offset + ((self.mouse.1 - top) / 12.0).saturating_as::<usize>();
+        (self.over_suggestions(font, size) && index < list.matches.len()).then_some(index)
+    }
+
+    /// `SuggestionsList.extractRenderState`'s hover: the line under a moved mouse is selected.
+    fn hover_suggestions(&mut self, font: &Font, size: (f32, f32)) {
+        let Some((x, top, width, shown)) = self.suggestion_box(font, size) else {
+            return;
+        };
+        let (mx, my) = self.mouse;
+        let Some(list) = &mut self.suggestions else {
+            return;
+        };
+        if list.last_mouse == (mx, my) {
+            return;
         }
-        let offset = self.suggestions.as_ref()?.offset;
-        Some(offset + ((my - top) / 12.0).saturating_as::<usize>())
+        list.last_mouse = (mx, my);
+        let offset = list.offset;
+        for row in 0..shown {
+            let y = top + row.nearest_as::<f32>() * 12.0;
+            if mx > x && mx < x + width && my > y && my < y + 12.0 {
+                self.select(offset + row);
+            }
+        }
     }
 
     /// `extractRenderState`.
@@ -92,25 +118,26 @@ impl ChatInput {
         self.input.draw_cursor(
             draw_list,
             painter.glyphs(),
-            start,
-            (Self::text_x(), text_y),
-            [TEXT_COLOR[0], TEXT_COLOR[1], TEXT_COLOR[2], 1.0],
-        );
-        self.input.draw_selection(
-            draw_list,
-            painter.glyphs(),
             (start, end),
-            (Self::text_x(), text_y),
+            (Self::text_x(), text_y, width - 4.0),
+            [TEXT_COLOR[0], TEXT_COLOR[1], TEXT_COLOR[2], 1.0],
+            true,
         );
 
         self.draw_usage(draw_list, painter, size);
+        self.hover_suggestions(font, size);
         if self.draw_suggestions(draw_list, painter, size) {
             return;
         }
 
         let (mx, my) = self.mouse;
         if let Some(tag) = chat.tag_at(height, mx, my) {
-            painter.tooltip(draw_list, lang.get_dynamic(tag.text), self.mouse, size);
+            // `font.split(tag.text(), 210)`.
+            let tooltip = StyledText::plain(lang.get_dynamic(tag.text));
+            painter.tooltip_lines(draw_list, &text::wrap(font, &tooltip, 210.0), self.mouse, size);
+        } else if chat.is_over_queue(font, lang, height, self.mouse) {
+            let tooltip = StyledText::plain(lang.get("chat.queue.tooltip"));
+            painter.tooltip_lines(draw_list, &[tooltip], self.mouse, size);
         } else if let Some(style) = chat.style_at(font, height, mx, my)
             && let Some(hover) = style.hover.as_deref()
         {
@@ -175,25 +202,22 @@ impl ChatInput {
         };
         let more_above = list.offset > 0;
         let more_below = list.matches.len() > list.offset + shown;
+        let bottom = top + shown.nearest_as::<f32>() * 12.0;
         if more_above || more_below {
-            draw_list.push_fill(
-                painter.white,
-                x,
-                top - 1.0,
-                list_width,
-                1.0,
-                argb(0xD000_0000),
-            );
-            draw_list.push_fill(
-                painter.white,
-                x,
-                top + shown.nearest_as::<f32>() * 12.0,
-                list_width,
-                1.0,
-                argb(0xD000_0000),
-            );
+            draw_list.push_fill(painter.white, x, top - 1.0, list_width, 1.0, argb(0xD000_0000));
+            draw_list.push_fill(painter.white, x, bottom, list_width, 1.0, argb(0xD000_0000));
+            // White dots on every other pixel where more entries are.
+            let dots = (list_width.saturating_as::<usize>()).div_ceil(2);
+            for (more, y) in [(more_above, top - 1.0), (more_below, bottom)] {
+                if more {
+                    for i in 0..dots {
+                        let dot_x = x + (2 * i).nearest_as::<f32>();
+                        draw_list.push_fill(painter.white, dot_x, y, 1.0, 1.0, [1.0; 4]);
+                    }
+                }
+            }
         }
-        let mut hovered_tooltip = None;
+        let mut hovered = false;
         for row in 0..shown {
             let index = list.offset + row;
             let y = top + row.nearest_as::<f32>() * 12.0;
@@ -204,7 +228,7 @@ impl ChatInput {
             } else {
                 SUGGESTION_COLOR
             };
-            let (text, tooltip) = &list.matches[index];
+            let (text, _) = &list.matches[index];
             font.push_text(
                 draw_list,
                 painter.font_textures,
@@ -214,14 +238,13 @@ impl ChatInput {
                 [color[0], color[1], color[2], 1.0],
             );
             let (mx, my) = self.mouse;
-            if mx >= x && mx < x + list_width && my >= y && my < y + 12.0 {
-                hovered_tooltip.clone_from(tooltip);
-            }
+            hovered |= mx > x && mx < x + list_width && my > y && my < y + 12.0;
         }
-        let Some(tooltip) = hovered_tooltip else {
+        // The selected entry's tooltip while the mouse is over the list.
+        let Some(tooltip) = list.matches[list.selected].1.as_ref().filter(|_| hovered) else {
             return false;
         };
-        painter.tooltip_lines(draw_list, &[tooltip], self.mouse, size);
+        painter.tooltip_lines(draw_list, std::slice::from_ref(tooltip), self.mouse, size);
         true
     }
 }

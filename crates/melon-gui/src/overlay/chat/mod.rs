@@ -35,19 +35,35 @@ pub enum Source {
     SystemClient,
 }
 
+/// `ChatComponent.deleteMessageOrDelay`: a message can be deleted this many ticks after it came.
+const DELETE_AFTER: u32 = 60;
+
 /// `GuiMessageTag`: the bar left of a message and its tooltip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tag {
     pub indicator: [f32; 3],
     /// Translation key of the tooltip.
     pub text: &'static str,
+    /// `logTag`.
+    log: &'static str,
 }
 
 impl Tag {
+    /// `GuiMessageTag.system`.
     fn system() -> Self {
         Self {
             indicator: SYSTEM_INDICATOR,
+            text: "chat.tag.system",
+            log: "System",
+        }
+    }
+
+    /// `GuiMessageTag.systemSinglePlayer`.
+    fn system_single_player() -> Self {
+        Self {
+            indicator: SYSTEM_INDICATOR,
             text: "chat.tag.system_single_player",
+            log: "System",
         }
     }
 
@@ -55,6 +71,7 @@ impl Tag {
         Self {
             indicator: SYSTEM_INDICATOR,
             text: "chat.tag.not_secure",
+            log: "Not Secure",
         }
     }
 }
@@ -78,6 +95,13 @@ pub struct Line {
     pub end_of_entry: bool,
 }
 
+/// `ChatComponent.DelayedMessageDeletion`, with the marker's text in the language of the time.
+struct Deletion {
+    signature: Box<[u8; 256]>,
+    after: u32,
+    marker: String,
+}
+
 /// A message held back by the chat delay (`ChatListener.Message`).
 struct Delayed {
     content: StyledText,
@@ -97,19 +121,26 @@ pub struct Chat {
     pub draft: Option<String>,
     delayed: VecDeque<Delayed>,
     previous_message_ms: u128,
+    /// `messageDeletionQueue`: signatures to delete once their message is old enough.
+    deletions: Vec<Deletion>,
     /// `LastSeenMessagesTracker.offset`.
     pending_acks: i32,
     /// `Hud.getGuiTicks`.
     ticks: u32,
     types: ChatTypes,
-    /// This player, whose own messages are trusted.
-    local_player: uuid::Uuid,
+    /// This player on its own integrated server, whose messages are trusted
+    /// (`ChatListener.isSenderLocalPlayer`).
+    local_player: Option<uuid::Uuid>,
     settings: ChatSettings,
 }
 
 impl Chat {
     #[must_use]
-    pub fn new(types: ChatTypes, local_player: uuid::Uuid, game_dir: Option<PathBuf>) -> Self {
+    pub fn new(
+        types: ChatTypes,
+        local_player: Option<uuid::Uuid>,
+        game_dir: Option<PathBuf>,
+    ) -> Self {
         Self {
             messages: VecDeque::new(),
             lines: VecDeque::new(),
@@ -119,6 +150,7 @@ impl Chat {
             draft: None,
             delayed: VecDeque::new(),
             previous_message_ms: 0,
+            deletions: Vec::new(),
             pending_acks: 0,
             ticks: 0,
             types,
@@ -144,34 +176,47 @@ impl Chat {
         }
     }
 
-    /// `Hud.tick` and `ChatListener.tick`: once a game tick.
-    pub fn tick(&mut self, font: &Font) {
-        self.ticks = self.ticks.wrapping_add(1);
+    /// `ChatListener.tick` and `Hud.tick`: once a game tick, `paused` in a paused singleplayer game.
+    pub fn tick(&mut self, font: &Font, paused: bool) {
         let delay_ms = (self.settings.delay * 1000.0).saturating_as::<u128>();
+        if paused {
+            if delay_ms > 0 {
+                self.previous_message_ms += 50;
+            }
+            return;
+        }
         if delay_ms == 0 {
-            self.flush_delayed(font);
-        } else if now_ms() >= self.previous_message_ms + delay_ms
-            && let Some(message) = self.delayed.pop_front()
-        {
-            self.show(
-                message.content,
-                message.signature,
-                message.source,
-                message.tag,
-                font,
-            );
+            if !self.delayed.is_empty() {
+                self.flush_delayed(font);
+            }
+        } else if now_ms() >= self.previous_message_ms + delay_ms {
+            while let Some(message) = self.delayed.pop_front() {
+                if self.show_delayed(message, font) {
+                    break;
+                }
+            }
+        }
+        self.ticks = self.ticks.wrapping_add(1);
+        if !self.deletions.is_empty() {
+            self.process_deletions(font);
         }
     }
 
+    /// `ChatListener.Message.accept`: whether it was shown.
+    fn show_delayed(&mut self, message: Delayed, font: &Font) -> bool {
+        self.show(
+            message.content,
+            message.signature,
+            message.source,
+            message.tag,
+            font,
+        )
+    }
+
+    /// `ChatListener.flushQueue`.
     fn flush_delayed(&mut self, font: &Font) {
         while let Some(message) = self.delayed.pop_front() {
-            self.show(
-                message.content,
-                message.signature,
-                message.source,
-                message.tag,
-                font,
-            );
+            self.show_delayed(message, font);
         }
         self.previous_message_ms = 0;
     }
@@ -184,13 +229,7 @@ impl Chat {
     /// `ChatScreen`'s queue line: shows the next delayed message now.
     pub(crate) fn accept_next_delayed(&mut self, font: &Font) {
         if let Some(message) = self.delayed.pop_front() {
-            self.show(
-                message.content,
-                message.signature,
-                message.source,
-                message.tag,
-                font,
-            );
+            self.show_delayed(message, font);
         }
     }
 
@@ -212,11 +251,12 @@ impl Chat {
                 if overlay {
                     return Some(content);
                 }
-                self.queue(
+                // `handleSystemMessage` → `addServerSystemMessage`: never delayed.
+                self.show(
                     content,
                     None,
                     Source::SystemServer,
-                    Some(Tag::system()),
+                    Some(Tag::system_single_player()),
                     font,
                 );
             }
@@ -241,7 +281,7 @@ impl Chat {
                 if fully_filtered {
                     return None;
                 }
-                let secure = sender == self.local_player || signature.is_some();
+                let secure = self.local_player == Some(sender) || signature.is_some();
                 if self.settings.toggles.on(ChatToggle::OnlyShowSecureChat) && !secure {
                     return None;
                 }
@@ -255,7 +295,7 @@ impl Chat {
                 let tag = (!secure).then(Tag::not_secure);
                 self.queue(content, signature, Source::Player, tag, font);
             }
-            ChatEvent::Delete(signature) => self.delete(&signature, lang, font),
+            ChatEvent::Delete(signature) => self.handle_delete(signature, lang, font),
             ChatEvent::Suggestions(_)
             | ChatEvent::Title(_)
             | ChatEvent::Subtitle(_)
@@ -295,7 +335,7 @@ impl Chat {
             content,
             None,
             Source::SystemClient,
-            Some(Tag::system()),
+            Some(Tag::system_single_player()),
             font,
         );
     }
@@ -321,7 +361,8 @@ impl Chat {
         }
     }
 
-    /// `ChatComponent.addMessage`.
+    /// `ChatComponent.addMessage`: whether it was shown. A player message restarts
+    /// the chat delay (`ChatListener.previousMessageTime`).
     fn show(
         &mut self,
         content: StyledText,
@@ -329,12 +370,19 @@ impl Chat {
         source: Source,
         tag: Option<Tag>,
         font: &Font,
-    ) {
+    ) -> bool {
         if !self.visible(source) {
-            return;
+            return false;
         }
-        self.previous_message_ms = now_ms();
-        println!("[CHAT] {}", content.to_plain());
+        if source == Source::Player {
+            self.previous_message_ms = now_ms();
+        }
+        // `logChatMessage`.
+        let plain = content.to_plain().replace('\r', "\\r").replace('\n', "\\n");
+        match &tag {
+            Some(tag) => println!("[{}] [CHAT] {plain}", tag.log),
+            None => println!("[CHAT] {plain}"),
+        }
         let message = Message {
             added: self.ticks,
             content,
@@ -342,9 +390,10 @@ impl Chat {
             source,
             tag,
         };
-        self.add_lines(&message, font, true);
+        self.add_lines(&message, font);
         self.messages.push_front(message);
         self.messages.truncate(MAX_MESSAGES);
+        true
     }
 
     /// `ChatAbilities.selectVisibleMessages` for the visibility option.
@@ -356,16 +405,25 @@ impl Chat {
         }
     }
 
-    /// `ChatComponent.addMessageToDisplayQueue`.
-    fn add_lines(&mut self, message: &Message, font: &Font, live: bool) {
+    /// `ChatComponent.addMessageToDisplayQueue`. The chat only scrolls while it is
+    /// open (`isChatFocused`), and closing it resets the scroll.
+    fn add_lines(&mut self, message: &Message, font: &Font) {
         let max_width = self.max_line_width();
-        let lines = text::wrap(font, &message.content, max_width);
+        let lines = text::wrap_marked(font, &message.content, max_width);
         let count = lines.len();
-        for (i, content) in lines.into_iter().enumerate() {
-            if live && self.scroll > 0 {
+        for (i, (line, wrapped)) in lines.into_iter().enumerate() {
+            if self.scroll > 0 {
                 self.new_since_scroll = true;
                 self.scroll_by(1);
             }
+            // `ComponentRenderUtils.wrapComponents`: a continued line starts with a space.
+            let content = if wrapped {
+                let mut indented = StyledText::plain(" ");
+                indented.spans.extend(line.spans);
+                indented
+            } else {
+                line
+            };
             self.lines.push_front(Line {
                 content,
                 added: message.added,
@@ -378,6 +436,10 @@ impl Chat {
 
     /// `ChatComponent.clearMessages(false)` (F3+D).
     pub fn clear_messages(&mut self) {
+        // `flushQueue` shows the delayed messages, which the clear then drops.
+        self.delayed.clear();
+        self.previous_message_ms = 0;
+        self.deletions.clear();
         self.messages.clear();
         self.lines.clear();
     }
@@ -388,37 +450,62 @@ impl Chat {
         let messages = std::mem::take(&mut self.messages);
         for message in messages.iter().rev() {
             if self.visible(message.source) {
-                self.add_lines(message, font, false);
+                self.add_lines(message, font);
             }
         }
         self.messages = messages;
     }
 
-    /// `ChatComponent.deleteMessage`.
-    fn delete(&mut self, signature: &[u8; 256], lang: &Lang, font: &Font) {
+    /// `ClientPacketListener.handleDeleteChat`: from the delay queue, or from the chat.
+    fn handle_delete(&mut self, signature: Box<[u8; 256]>, lang: &Lang, font: &Font) {
+        let queued = self.delayed.len();
         self.delayed
-            .retain(|m| m.signature.as_deref() != Some(signature));
-        let marker = TextStyle {
+            .retain(|m| m.signature.as_deref() != Some(&*signature));
+        let marker = lang.get("chat.deleted_marker");
+        if self.delayed.len() == queued
+            && let Some(after) = self.delete_or_delay(&signature, marker, font)
+        {
+            self.deletions.push(Deletion {
+                signature,
+                after,
+                marker: marker.to_owned(),
+            });
+        }
+    }
+
+    /// `processMessageDeletionQueue`.
+    fn process_deletions(&mut self, font: &Font) {
+        let mut deletions = std::mem::take(&mut self.deletions);
+        deletions.retain(|d| {
+            self.ticks < d.after || self.delete_or_delay(&d.signature, &d.marker, font).is_some()
+        });
+        self.deletions = deletions;
+    }
+
+    /// `ChatComponent.deleteMessageOrDelay`: the tick it may be deleted at, while too young.
+    fn delete_or_delay(&mut self, signature: &[u8; 256], marker: &str, font: &Font) -> Option<u32> {
+        let message = self
+            .messages
+            .iter_mut()
+            .find(|m| m.signature.as_deref() == Some(signature))?;
+        let after = message.added.wrapping_add(DELETE_AFTER);
+        if self.ticks < after {
+            return Some(after);
+        }
+        // `createDeletedMarker`.
+        let style = TextStyle {
             color: Some(colors::GRAY),
             formats: melon_assets::text::Formats::default()
                 .with(melon_assets::text::Format::Italic),
             ..TextStyle::default()
         };
-        let mut changed = false;
-        for message in &mut self.messages {
-            if message.signature.as_deref() == Some(signature) {
-                message.content = StyledText::default();
-                message
-                    .content
-                    .push(lang.get("chat.deleted_marker"), &marker);
-                message.signature = None;
-                message.tag = Some(Tag::system());
-                changed = true;
-            }
-        }
-        if changed {
-            self.rewrap(font);
-        }
+        message.content = StyledText::default();
+        message.content.push(marker, &style);
+        message.signature = None;
+        message.source = Source::SystemServer;
+        message.tag = Some(Tag::system());
+        self.rewrap(font);
+        None
     }
 
     /// `addRecentChat`.
@@ -487,4 +574,75 @@ fn now_ms() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use melon_net::play::chat::BoundChatType;
+
+    fn font() -> Font {
+        Font::from_bitmaps(crate::text::font::GlyphMap::default(), Vec::new())
+    }
+
+    fn player(signature: u8) -> ChatEvent {
+        ChatEvent::Player {
+            sender: uuid::Uuid::nil(),
+            signature: Some(Box::new([signature; 256])),
+            message: "hi".into(),
+            unsigned_content: None,
+            fully_filtered: false,
+            bound: BoundChatType {
+                chat_type: 0,
+                sender_name: Component::text("Steve"),
+                target_name: None,
+            },
+        }
+    }
+
+    #[test]
+    fn only_player_messages_wait_for_the_delay() {
+        let (font, lang) = (font(), Lang::empty());
+        let mut chat = Chat::new(ChatTypes::default(), None, None);
+        let settings = ChatSettings {
+            delay: 2.0,
+            ..ChatSettings::default()
+        };
+        chat.set_settings(&settings, &font);
+        let system = ChatEvent::System {
+            content: Component::text("done"),
+            overlay: false,
+        };
+        chat.receive(system, &lang, &font);
+        assert_eq!((chat.messages.len(), chat.queue_size()), (1, 0));
+        chat.receive(player(1), &lang, &font);
+        assert_eq!((chat.messages.len(), chat.queue_size()), (1, 1));
+        chat.clear_messages();
+        assert_eq!((chat.messages.len(), chat.queue_size()), (0, 0));
+    }
+
+    #[test]
+    fn a_young_message_is_deleted_after_sixty_ticks() {
+        let (font, lang) = (font(), Lang::empty());
+        let mut chat = Chat::new(ChatTypes::default(), None, None);
+        chat.receive(player(7), &lang, &font);
+        chat.receive(ChatEvent::Delete(Box::new([7; 256])), &lang, &font);
+        assert!(chat.messages[0].signature.is_some(), "too young to delete");
+        for _ in 0..DELETE_AFTER {
+            chat.tick(&font, false);
+        }
+        let marker = &chat.messages[0];
+        assert!(marker.signature.is_none());
+        assert_eq!(marker.source, Source::SystemServer);
+        assert_eq!(marker.tag.as_ref().map(|t| t.text), Some("chat.tag.system"));
+    }
+
+    #[test]
+    fn a_wrapped_line_starts_with_a_space() {
+        let font = font();
+        let mut chat = Chat::new(ChatTypes::default(), None, None);
+        chat.add_client_message(StyledText::plain("one\ntwo"), &font);
+        let lines: Vec<String> = chat.lines.iter().map(|l| l.content.to_plain()).collect();
+        assert_eq!(lines, ["two", "one"], "a newline is no wrap");
+    }
 }
