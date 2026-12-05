@@ -90,7 +90,7 @@ pub fn fitting(calls: &[DrawCall], vertices: usize) -> &[DrawCall] {
 fn scissor_pixels([x, y, w, h]: [f32; 4], scale: (f32, f32), size: (u32, u32)) -> Rect {
     let span = |start: f32, len: f32, scale: f32, max: u32| {
         let from = (start * scale).round().saturating_as::<i64>();
-        let to = from + (len * scale).round().max(0.0).saturating_as::<i64>();
+        let to = from.saturating_add((len * scale).round().max(0.0).saturating_as::<i64>());
         let (from, to) = (from.clamp(0, max.into()), to.clamp(0, max.into()));
         (from.wrapping_as::<i32>(), (to - from).wrapping_as::<u32>())
     };
@@ -108,6 +108,20 @@ fn scissor_pixels([x, y, w, h]: [f32; 4], scale: (f32, f32), size: (u32, u32)) -
 mod tests {
     use super::*;
     use crate::gfx::quad::{BlendMode, Program};
+
+    #[test]
+    fn unbounded_scissors_fill_the_screen() {
+        let full = Rect {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        };
+        assert_eq!(
+            scissor_pixels([0.0, 0.0, f32::INFINITY, f32::MAX], (2.0, 2.0), (800, 600)),
+            full
+        );
+    }
 
     #[test]
     fn scissors_off_the_edge_keep_their_pixels_on_screen() {
