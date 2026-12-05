@@ -1,0 +1,112 @@
+//! The chat input as an [`Overlay`] over the world.
+
+use super::{ChatInput, Completer};
+use crate::overlay::container_input::MouseButtonKind;
+use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
+use crate::screen::TextEvent;
+use melon_assets::i18n::Lang;
+use melon_net::play::chat::Suggestions;
+use melon_settings::input::InputBind;
+use melon_settings::options::ChatToggle;
+
+impl Overlay for ChatInput {
+    fn kind(&self) -> OverlayKind {
+        OverlayKind::Chat
+    }
+
+    fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, _ctx: &mut OverlayContext) {
+        self.on_mouse_move(x, y);
+        self.selecting &= dragging;
+        if self.selecting {
+            self.input.drag(x - Self::text_x());
+        }
+    }
+
+    fn mouse_button(
+        &mut self,
+        button: MouseButtonKind,
+        pressed: bool,
+        ctx: &mut OverlayContext,
+    ) -> OverlayAction {
+        if !pressed || button != MouseButtonKind::Left {
+            return OverlayAction::None;
+        }
+        let known = Completer::known(ctx);
+        let completer = Completer::new(ctx, &known);
+        self.on_click(
+            ctx.chat,
+            ctx.font,
+            ctx.size,
+            ctx.shift,
+            ctx.chat_settings,
+            &completer,
+        )
+    }
+
+    fn scroll(&mut self, lines: f32, ctx: &mut OverlayContext) {
+        self.on_scroll(lines, ctx.shift, ctx.chat, ctx.font, ctx.size);
+    }
+
+    /// `ChatScreen.init`'s `updateCommandInfo`.
+    fn opened(&mut self, ctx: &mut OverlayContext) {
+        let known = Completer::known(ctx);
+        let completer = Completer::new(ctx, &known);
+        self.update_command_info(&completer, false);
+    }
+
+    fn key(
+        &mut self,
+        _bind: Option<&InputBind>,
+        text: &[TextEvent],
+        ctx: &mut OverlayContext,
+    ) -> Vec<OverlayAction> {
+        let known = Completer::known(ctx);
+        let mut actions = Vec::new();
+        for event in text {
+            let completer = Completer::new(ctx, &known);
+            let action = self.on_text(event, ctx.chat, ctx.chat_settings, &completer);
+            let sent = matches!(action, OverlayAction::Send(_));
+            if !matches!(action, OverlayAction::None) {
+                actions.push(action);
+            }
+            if sent {
+                break;
+            }
+        }
+        actions
+    }
+
+    fn escape(&mut self) -> OverlayAction {
+        if self.close_suggestions() {
+            OverlayAction::None
+        } else {
+            OverlayAction::Close(ChatExit::Intentional)
+        }
+    }
+
+    /// `ChatScreen.removed`.
+    fn closed(&mut self, exit: ChatExit, ctx: &mut OverlayContext) {
+        ctx.chat.reset_scroll();
+        let keep = match exit {
+            ChatExit::Interrupted => true,
+            ChatExit::Intentional => ctx.chat_settings.toggles.on(ChatToggle::SaveDrafts),
+            ChatExit::Done => false,
+        };
+        ctx.chat.draft = if keep { self.draft() } else { None };
+    }
+
+    fn receive_suggestions(&mut self, suggestions: Suggestions, lang: &Lang) {
+        ChatInput::receive_suggestions(self, suggestions, lang);
+    }
+
+    fn draw(&mut self, ui: &mut OverlayDraw) {
+        self.draw_screen(
+            ui.draw_list,
+            (ui.painter, ui.textures.chat),
+            ui.chat,
+            ui.chat_settings,
+            ui.lang,
+            ui.size,
+        );
+    }
+}

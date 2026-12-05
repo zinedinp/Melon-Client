@@ -41,8 +41,11 @@ impl<P: Platform> Renderer<P> {
         // SAFETY: the window outlives the renderer, which makes every handle itself.
         let mut started = unsafe { P::bring_up(window, enable_validation) }?;
         let depth_format = started.depth_format;
-        let (hdr_scene, scene_format) =
-            scene_format::<P::B>(&started.device, hdr_scene && P::HDR_SCENE, started.surface_format);
+        let (hdr_scene, scene_format) = scene_format::<P::B>(
+            &started.device,
+            hdr_scene && P::HDR_SCENE,
+            started.surface_format,
+        );
         let output = P::output(&mut started, window, hdr_scene)?;
         let crate::Started {
             device: layer,
@@ -178,10 +181,8 @@ impl<B: UiShaders> Parts<B> {
         let compact = (pipelines.translucent_compact.is_some() && cull.indirect.is_some())
             .then(|| crate::memory::compact::Compact::new(layer, ring));
         // Rewrites up to 1 MiB keep their buffer; none is under 64 KiB.
-        let mut textures = resources::textures(
-            &samplers,
-            layer.create_staging(ring, 1 << 20, 64 * 1024),
-        );
+        let mut textures =
+            resources::textures(&samplers, layer.create_staging(ring, 1 << 20, 64 * 1024));
         textures.pending_inits.push(glint);
         let quad_sets = crate::memory::quad_table::QuadSets::new(layer);
         let memory = create_memory(
@@ -257,19 +258,16 @@ fn create_cull<B: Backend>(
     // Level 0 of its pyramid is read from the depth buffer.
     let depth_readable = layer.supports(depth_format, TextureUsage::SAMPLED);
     // The culled draws are counted on the GPU.
-    let occlusion = if draw_count
-        && indirect.is_some()
-        && depth_readable
-        && crate::cull::occlusion::wanted()
-    {
-        Some(crate::cull::occlusion::Occlusion::new(
-            layer,
-            MAX_FRAMES_IN_FLIGHT,
-            &crate::cull::occlusion::Shaders::of(layer, code),
-        )?)
-    } else {
-        None
-    };
+    let occlusion =
+        if draw_count && indirect.is_some() && depth_readable && crate::cull::occlusion::wanted() {
+            Some(crate::cull::occlusion::Occlusion::new(
+                layer,
+                MAX_FRAMES_IN_FLIGHT,
+                &crate::cull::occlusion::Shaders::of(layer, code),
+            )?)
+        } else {
+            None
+        };
     let expand = if indirect.is_some() && crate::cull::expand::wanted() {
         Some(crate::cull::expand::Expand::new(
             layer,

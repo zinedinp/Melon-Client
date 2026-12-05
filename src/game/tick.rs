@@ -272,10 +272,20 @@ impl InWorld {
             item_slot::styled_hover_name(lang, selected)
         });
         self.chat.tick(ui.font, false);
-        if let Some(offset) = self.chat.take_ack() {
-            self.joined.session.send_chat_ack(offset);
+        self.flush_processed();
+        self.signing.set_enabled(
+            ui.config
+                .toggles
+                .on(melon_settings::options::Toggle::ChatSigning),
+        );
+        if let Some(packet) = self.signing.tick() {
+            self.joined.session.send_prepared(packet);
         }
+        self.chat.set_lock(self.signing.lock());
+        self.signing
+            .warn_insecure(&mut self.joined.session.seen_insecure_chat_warning, ui.lang);
         self.follow_game_mode(ui);
+        self.tick_tutorial(input, ui);
         self.joined.session.send_client_tick_end();
     }
 

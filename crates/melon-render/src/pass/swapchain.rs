@@ -1,15 +1,13 @@
 //! What is sized with the presenter's swapchain (views, depth buffer,
 //! framebuffers), and the settings the presenter makes it with.
 
+use super::PassStart;
 use crate::Renderer;
 use crate::SwapchainFlag;
-use crate::output::{Output as _, Pacing};
-use majestix_core::backend::{
-    Backend, Device as _, Presenter as PresenterOf, Texture as _, View,
-};
-use majestix_core::desc::{Extent, TextureUsage};
-use super::PassStart;
 use crate::output::PresentMode;
+use crate::output::{Output as _, Pacing};
+use majestix_core::backend::{Backend, Device as _, Presenter as PresenterOf, Texture as _, View};
+use majestix_core::desc::{Extent, TextureUsage};
 
 impl<B: majestix_core::backend::Backend> crate::Swapchain<B> {
     /// How the presenter is to show images.
@@ -64,7 +62,9 @@ impl<P: crate::Platform> Renderer<P> {
             if let Some(asked) = self.swapchain.requested
                 && asked != mode
             {
-                melon_base::warn!("renderer: present mode {asked} unavailable, presenting with {mode}");
+                melon_base::warn!(
+                    "renderer: present mode {asked} unavailable, presenting with {mode}"
+                );
             }
             self.swapchain.present_mode = mode;
         }
@@ -127,7 +127,6 @@ impl<P: crate::Platform> Renderer<P> {
         self.presenter = Some(presenter);
         result
     }
-
 }
 
 impl<P: crate::Platform> Renderer<P> {

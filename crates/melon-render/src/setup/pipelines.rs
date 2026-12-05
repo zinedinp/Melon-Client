@@ -46,11 +46,7 @@ pub(super) fn create<B: UiShaders>(
             None
         },
         translucent_compact: if multi_draw && crate::memory::compact::wanted() {
-            Some(in_pass(
-                scene,
-                Mode::TranslucentTerrain,
-                Geometry::Compact,
-            )?)
+            Some(in_pass(scene, Mode::TranslucentTerrain, Geometry::Compact)?)
         } else {
             None
         },

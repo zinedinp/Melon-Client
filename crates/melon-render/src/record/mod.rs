@@ -83,6 +83,14 @@ impl<P: crate::Platform> Renderer<P> {
     pub(crate) fn set_view(ip: &mut crate::PassOf<'_, '_, P>, extent: Extent) {
         let (width, height) = (extent.width, extent.height);
         Commands::set_viewport(ip, &Viewport::whole(width, height));
-        Commands::set_scissor(ip, &Rect { x: 0, y: 0, width, height });
+        Commands::set_scissor(
+            ip,
+            &Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+        );
     }
 }

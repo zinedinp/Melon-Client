@@ -4,6 +4,7 @@ mod bench;
 pub mod cli;
 mod dialogs;
 mod frame;
+mod friends;
 #[cfg(feature = "hdr")]
 mod hdr;
 mod heartbeat;
@@ -14,6 +15,7 @@ pub mod screen_stack;
 mod screenshot;
 mod settings;
 mod shaderpack;
+mod toasts;
 mod world_icon;
 
 use std::time::Instant;
@@ -26,6 +28,7 @@ use winit::window::{Window, WindowId};
 
 use crate::game::InWorld;
 use crate::game::world_resources::{PendingBake, WorldResources};
+use crate::render::ActiveRenderer;
 use cli::LaunchOptions;
 use input::InputState;
 use melon_assets::assets::Assets;
@@ -42,7 +45,6 @@ use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::{ConnectingScreen, disconnected_screen};
 use melon_gui::screens::menu::title::TitleScreen;
 use melon_net::join::{Joined, Target};
-use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use screen_stack::ScreenStack;
@@ -55,6 +57,8 @@ use screen_stack::ScreenStack;
 pub fn run(options: LaunchOptions, assets: Assets, mut config: Config) -> anyhow::Result<()> {
     if let Some(bench) = &options.bench {
         bench::override_config(&mut config, bench.render_distance, bench.hdr);
+    } else {
+        melon_net::friends::start(assets.launcher_dir());
     }
     let event_loop = EventLoop::new()?;
     let mut app = App {
@@ -65,7 +69,10 @@ pub fn run(options: LaunchOptions, assets: Assets, mut config: Config) -> anyhow
             options,
         }),
     };
-    event_loop.run_app(&mut app)?;
+    let ran = event_loop.run_app(&mut app);
+    // `Minecraft.destroy`: the friends see the player go offline.
+    melon_net::friends::shutdown();
+    ran?;
     Ok(())
 }
 
@@ -466,6 +473,13 @@ impl RunningState {
             }
             ScreenAction::ClearShaderCache => self.clear_shader_cache(),
             ScreenAction::ClaimDevice { device, remember } => self.claim_device(device, remember),
+            ScreenAction::CloseAll => {
+                if self.world.is_some() {
+                    self.screens.clear();
+                } else {
+                    self.close_top_screen();
+                }
+            }
         }
     }
 
@@ -652,6 +666,8 @@ impl RunningState {
         melon_assets::assets::packs::server::end();
         melon_net::dialog::connection::end();
         self.lasting = world.lasting();
+        // `Hud.onDisconnected`.
+        melon_gui::toast::manager().clear();
         // `Minecraft.disconnect` -> `updateLevelInEngines(null)`: silence.
         self.env.audio.stop_all();
         self.game_paused = false;
@@ -687,7 +703,10 @@ impl RunningState {
         let local_server = self.world.as_ref().is_some_and(InWorld::is_integrated);
         let scale = self.scale();
         let addition = melon_net::dialog::connection::pause_screen_addition();
-        let pause = PauseScreen::new(local_server, addition, &self.env.lang);
+        let mut pause = PauseScreen::new(local_server, addition, &self.env.lang);
+        if let Some(world) = &mut self.world {
+            pause = pause.with_social(world.social_feed(&self.env.config), local_server);
+        }
         self.screens.push(Box::new(pause), &self.env.ctx(scale));
     }
 }

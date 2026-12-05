@@ -74,7 +74,12 @@ impl<B: UiShaders> UiPipelines<B> {
         Ok(Self {
             built_in: create_all(device, formats, &Shaders::<B>::built_in(device))?,
             pack: [None; 3],
-            glint: create(device, formats, BlendMode::Alpha, &Shaders::<B>::glint(device))?,
+            glint: create(
+                device,
+                formats,
+                BlendMode::Alpha,
+                &Shaders::<B>::glint(device),
+            )?,
         })
     }
 }
@@ -86,7 +91,9 @@ impl<B: Backend> UiPipelines<B> {
         if program == Program::Glint {
             return self.glint;
         }
-        self.pack[program.index()].as_ref().unwrap_or(&self.built_in)[blend as usize]
+        self.pack[program.index()]
+            .as_ref()
+            .unwrap_or(&self.built_in)[blend as usize]
     }
 
     /// Draws `program`'s quads with a resource pack's `shaders`.

@@ -77,7 +77,11 @@ pub(crate) fn make_half<B: Backend>(
 }
 
 impl<B: Backend> Buffer<B> {
-    pub(crate) fn new(device: &B::Device, format: BufferFormat, extent: Extent) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        device: &B::Device,
+        format: BufferFormat,
+        extent: Extent,
+    ) -> anyhow::Result<Self> {
         let first = make_half(device, &format, extent)?;
         match make_half(device, &format, extent) {
             Ok(second) => Ok(Self {
@@ -146,7 +150,10 @@ impl<B: Backend> Plain<B> {
     /// `pixels` (RGBA8, the first row first), copied in by the next frame
     /// (its [`PendingInit`]) before anything samples it. The first row is
     /// row 0, as GL's loaders upload a PNG.
-    pub(super) fn upload(device: &B::Device, pixels: RgbaImage) -> anyhow::Result<(Self, PendingInit<B>)> {
+    pub(super) fn upload(
+        device: &B::Device,
+        pixels: RgbaImage,
+    ) -> anyhow::Result<(Self, PendingInit<B>)> {
         let made = Self::new(
             device,
             Format::Rgba8Unorm,

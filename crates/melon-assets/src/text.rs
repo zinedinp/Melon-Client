@@ -518,6 +518,7 @@ fn keybind_name(keybind: &str, lang: &Lang) -> String {
         "key.drop" => "Q",
         "key.chat" => "T",
         "key.command" => "/",
+        "key.socialInteractions" => "P",
         "key.swapOffhand" => "F",
         "key.jump" => "key.keyboard.space",
         "key.sneak" => "key.keyboard.left.shift",

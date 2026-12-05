@@ -27,6 +27,8 @@ fn reads_back_what_it_writes() {
             (Toggle::BobView, false),
             (Toggle::HighContrastBlockOutline, true),
             (Toggle::EntityShadows, false),
+            (Toggle::ChatSigning, true),
+            (Toggle::InGameNotification, true),
         ]),
         lang: Language::from_code("de_de").unwrap_or(Language::EnUs),
         fov: 95,
@@ -76,6 +78,10 @@ fn reads_back_what_it_writes() {
         },
         music_frequency: MusicFrequency::Constant,
         music_toast: MusicToast::PauseAndToast,
+        toasts: ToastSetting::All,
+        notification_display_time: 2.5,
+        tutorial_step: TutorialStep::PunchTree,
+        share_presence: PresenceSharing::Limited,
         input: sample_input(),
         model_parts: {
             let mut parts = ShownParts::default();
@@ -297,4 +303,21 @@ fn the_screen_options_read_and_write() {
     assert_eq!(clouds.cloud_range, 40);
     assert_eq!(clouds.weather_radius, 4);
     assert!(text.contains("vignette:false\n"));
+}
+
+#[test]
+fn melon_toast_and_chat_defaults() {
+    let config = Config::default();
+    assert!(!config.toggles.on(Toggle::ChatSigning));
+    assert_eq!(config.toasts, ToastSetting::Restricted);
+    assert_eq!(config.tutorial_step, TutorialStep::Movement);
+    let parsed = Config::parse(
+        "melon.chatSigning:true
+melon.toasts:off
+tutorialStep:none
+",
+    );
+    assert!(parsed.toggles.on(Toggle::ChatSigning));
+    assert_eq!(parsed.toasts, ToastSetting::Off);
+    assert_eq!(parsed.tutorial_step, TutorialStep::None);
 }

@@ -61,7 +61,10 @@ impl Vulkan2d {
     /// # Errors
     ///
     /// When Vulkan, a GPU or the swapchain can't be set up.
-    pub(crate) fn new(window: &winit::window::Window, enable_validation: bool) -> anyhow::Result<Self> {
+    pub(crate) fn new(
+        window: &winit::window::Window,
+        enable_validation: bool,
+    ) -> anyhow::Result<Self> {
         let display = window.display_handle()?.as_raw();
         let instance = instance::create(Some(display), enable_validation)?;
         // SAFETY: the window outlives the renderer, which holds the only
@@ -70,7 +73,8 @@ impl Vulkan2d {
         let gpu = device::pick(&instance, Some(&surface), WANTED)?;
         let (layer, queue) = device::create(&instance, &gpu)?;
         let frames = Frames::new(&layer, &queue, FRAMES_IN_FLIGHT)?;
-        let presenter = Presenter::on_surface(&layer, &instance, &surface, &frames, present_config())?;
+        let presenter =
+            Presenter::on_surface(&layer, &instance, &surface, &frames, present_config())?;
         let format = presenter
             .surface_format(Encoding::Unorm)?
             .ok_or_else(|| anyhow::anyhow!("the surface offers no format majestix-core names"))?;

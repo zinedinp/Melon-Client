@@ -4,17 +4,15 @@
 //! with the world's pipelines, so they look like the world's entities.
 
 use glam::{Mat4, Vec3};
-use majestix_core::backend::{
-    Backend, Barrier, Device as _, Recording as RecordingOf, View,
-};
+use majestix_core::backend::{Backend, Barrier, Device as _, Recording as RecordingOf, View};
 use majestix_core::desc::{Access, Extent, Priority, TextureDesc, TextureUsage};
 use rustc_hash::FxHashMap;
 
 use crate::pass::scene;
 use crate::pipeline::world::{DrawLight, Mode};
 use crate::{Blending, EntityDraw, PassStart, Renderer};
-use melon_base::gfx::texture;
 use melon_base::gfx::TextureId;
+use melon_base::gfx::texture;
 use miraculix::cast::Cast;
 
 /// One picture for this frame: `entities` drawn into `target`.
@@ -76,10 +74,7 @@ impl<P: crate::Platform> Renderer<P> {
         Ok(id)
     }
 
-    fn make_picture(
-        &self,
-        extent: Extent,
-    ) -> anyhow::Result<Made<P::B>> {
+    fn make_picture(&self, extent: Extent) -> anyhow::Result<Made<P::B>> {
         let layer = &*self.device;
         let color = layer.create_texture(&TextureDesc {
             // Drawn into and sampled the same frame.

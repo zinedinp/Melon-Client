@@ -7,4 +7,3 @@ pub(crate) mod sky;
 pub(crate) mod world;
 
 pub(crate) use melon_base::gfx::pipeline::{Attribute, Formats, added, push_constant_bytes};
-

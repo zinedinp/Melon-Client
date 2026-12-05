@@ -103,7 +103,12 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// Lays the image of `set` over the whole pass; `flip` turns it
     /// upside down (a pack's, which lies as GL's do).
-    pub(crate) fn draw_image(&self, ip: &mut crate::PassOf<'_, '_, P>, set: &crate::SetOf<P>, flip: bool) {
+    pub(crate) fn draw_image(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        set: &crate::SetOf<P>,
+        flip: bool,
+    ) {
         ip.bind_pipeline(self.pipelines.compose);
         ip.bind_set(0, set, &[]);
         ip.push(0, &[if flip { 1.0f32 } else { 0.0 }]);

@@ -245,6 +245,7 @@ impl InWorld {
 
     pub(super) fn abort_destroy(&mut self) {
         if let Some(target) = self.interaction.destroying.take() {
+            self.tutorial_destroy(target.pos, -1.0);
             self.joined.session.send_player_action_at(
                 PlayerAction::AbortDestroyBlock,
                 target.pos,
@@ -385,6 +386,7 @@ impl InWorld {
 
     fn start_destroy(&mut self, pos: [i32; 3], face: u8) {
         if self.game_mode.current.has_infinite_materials() {
+            self.tutorial_destroy(pos, 1.0);
             let sequence = self.next_sequence();
             self.destroy_block_in_creative(pos);
             self.joined.session.send_player_action_at(
@@ -407,6 +409,7 @@ impl InWorld {
                 0,
             );
         }
+        self.tutorial_destroy(pos, 0.0);
         let progress = self.miner().destroy_progress(self.block_at(pos));
         let sequence = self.next_sequence();
         if progress >= 1.0 {
@@ -435,6 +438,7 @@ impl InWorld {
         }
         if self.game_mode.current.has_infinite_materials() {
             self.interaction.destroy_delay = DESTROY_DELAY;
+            self.tutorial_destroy(pos, 1.0);
             let sequence = self.next_sequence();
             self.destroy_block_in_creative(pos);
             self.joined.session.send_player_action_at(
@@ -466,6 +470,12 @@ impl InWorld {
             }
             (face_changed, target.progress >= 1.0, target.ticks % 4 == 0)
         };
+        let total = self
+            .interaction
+            .destroying
+            .as_ref()
+            .map_or(1.0, |t| t.progress);
+        self.tutorial_destroy(pos, total.clamp(0.0, 1.0));
         if hit && !finished {
             let state = self.block_at(pos);
             self.queue_block_sound(state, BlockSound::Hit, sounds::block_center(pos));

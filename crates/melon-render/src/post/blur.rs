@@ -13,10 +13,10 @@ use majestix_core::desc::{
 
 use crate::SwapchainFlag;
 use crate::pipeline::Formats;
+use crate::query::Timer as _;
 use crate::{Frame, Renderer, pipeline};
 use melon_base::gfx::quad::DrawCall;
 use miraculix::cast::Cast;
-use crate::query::Timer as _;
 
 /// What blurring needs besides the frame's image.
 pub(crate) struct Blur<B: Backend> {
@@ -269,7 +269,12 @@ fn copy_frame<B: Backend>(
         ),
     ]);
     if size == extent {
-        rec.copy_texture(image, Region::whole(extent), targets.copy, Region::whole(size));
+        rec.copy_texture(
+            image,
+            Region::whole(extent),
+            targets.copy,
+            Region::whole(size),
+        );
     } else {
         rec.blit_texture(
             image,
@@ -287,12 +292,7 @@ fn copy_frame<B: Backend>(
 }
 
 /// The x axis: `targets.copy` blurred into `targets.scratch`, left sampled.
-fn blur_x<B: Backend>(
-    rec: &mut B::Recording<'_>,
-    own: &Own<B>,
-    targets: &Targets<B>,
-    radius: f32,
-) {
+fn blur_x<B: Backend>(rec: &mut B::Recording<'_>, own: &Own<B>, targets: &Targets<B>, radius: f32) {
     let size = targets.size;
     {
         let desc = PassDesc {

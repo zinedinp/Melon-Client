@@ -13,6 +13,7 @@ pub mod keybinds;
 pub mod language;
 pub mod melon;
 pub mod mouse;
+pub mod online;
 pub mod shaderpack_options;
 pub mod shaderpacks;
 pub mod skin;
@@ -200,7 +201,7 @@ impl OptionsScreen {
     fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         ctx.click();
         match id {
-            Id::Online => Self::open(SubMenu::Placeholder, "options.online", ctx),
+            Id::Online => ScreenAction::open(online::OnlineOptionsScreen::new()),
             Id::SubMenu(i) => {
                 let (key, menu) = SUB_MENUS[i];
                 Self::open(menu, key, ctx)

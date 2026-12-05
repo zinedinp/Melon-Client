@@ -124,6 +124,8 @@ pub struct Session {
     /// Why a [`send`](Self::send) cut the stream off, for [`poll`](Self::poll) to end on.
     send_failed: std::sync::OnceLock<String>,
     stats: Arc<NetStats>,
+    /// `seenInsecureChatWarning`: kept over reconfigurations, like vanilla's cookie.
+    pub seen_insecure_chat_warning: bool,
 }
 
 impl Session {
@@ -170,6 +172,7 @@ impl Session {
             close: Some(close),
             send_failed: std::sync::OnceLock::new(),
             stats,
+            seen_insecure_chat_warning: false,
         })
     }
 
@@ -614,10 +617,11 @@ impl Session {
         });
     }
 
-    /// `ServerboundChatPacket`: a message, unsigned.
-    pub fn send_chat(&self, message: &str, offset: i32) {
-        self.send(chat::id::SB_CHAT, |buf| {
-            chat::write_chat(buf, message, offset)
+    /// A chat packet [`crate::play::chat::secure::SecureChat`] built.
+    pub fn send_prepared(&self, (id, body): crate::play::chat::secure::Outgoing) {
+        self.send(id, |buf| {
+            buf.extend_from_slice(&body);
+            Ok(())
         });
     }
 
@@ -626,11 +630,6 @@ impl Session {
         self.send(chat::id::SB_CHAT_COMMAND, |buf| {
             chat::write_command(buf, command)
         });
-    }
-
-    /// `ServerboundChatAckPacket`.
-    pub fn send_chat_ack(&self, offset: i32) {
-        self.send(chat::id::SB_CHAT_ACK, |buf| chat::write_ack(buf, offset));
     }
 
     /// `ServerboundCommandSuggestionPacket`.
@@ -699,7 +698,9 @@ impl Session {
     }
 
     /// A new world on the same connection ([`WorldEvent::Rejoined`]).
-    pub fn rejoined(&mut self, info: JoinInfo, events: Vec<WorldEvent>) {
+    pub fn rejoined(&mut self, mut info: JoinInfo, events: Vec<WorldEvent>) {
+        // The account stays the same over a reconfiguration.
+        info.mojang_token = self.info.mojang_token.take();
         self.info = info;
         self.joining = events;
     }

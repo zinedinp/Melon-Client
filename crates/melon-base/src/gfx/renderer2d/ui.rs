@@ -17,9 +17,7 @@ use crate::gfx::pipeline::Formats;
 use crate::gfx::quad::DrawList;
 use crate::gfx::texture::{Texture, Uploader};
 use crate::gfx::texture_update::{self, PendingInit};
-use crate::gfx::ui::{
-    self, GuiUniforms, UiPipelines, UiShaders, UiVertices, VERTEX_CAPACITY,
-};
+use crate::gfx::ui::{self, GuiUniforms, UiPipelines, UiShaders, UiVertices, VERTEX_CAPACITY};
 use crate::gfx::uploads::{Uploads, record_all};
 
 /// Frames in flight.
@@ -137,7 +135,10 @@ impl<B: UiShaders> Ui2d<B> {
         ui_size: (f32, f32),
         clear_color: [f32; 4],
     ) -> anyhow::Result<()> {
-        let mut frames = self.frames.take().expect("the frames are back after each frame");
+        let mut frames = self
+            .frames
+            .take()
+            .expect("the frames are back after each frame");
         let result = self.render_with(&mut frames, ui, ui_size, clear_color);
         self.frames = Some(frames);
         result
@@ -166,12 +167,23 @@ impl<B: UiShaders> Ui2d<B> {
         let at = acquired.index() as usize;
         self.target_for(at, image)?;
         self.vertices.write(&frame, &list.vertices);
-        let size = (extent.width.nearest_as::<f32>(), extent.height.nearest_as::<f32>());
-        self.uniforms.write(&frame, &GuiFrame::without_level(ui_size, size));
+        let size = (
+            extent.width.nearest_as::<f32>(),
+            extent.height.nearest_as::<f32>(),
+        );
+        self.uniforms
+            .write(&frame, &GuiFrame::without_level(ui_size, size));
 
         let mut rec = frame.record()?;
         let inits = std::mem::take(&mut self.pending);
-        texture_update::record(&self.device, &mut self.staging, &frame, &mut rec, &inits, &[]);
+        texture_update::record(
+            &self.device,
+            &mut self.staging,
+            &frame,
+            &mut rec,
+            &inits,
+            &[],
+        );
         record_all::<B>(&frame, &mut rec, &mut [Some(&mut self.vertices)]);
         rec.barrier(&[Barrier::texture(image, Access::NONE, Access::COLOR_WRITE)]);
         {
@@ -182,15 +194,24 @@ impl<B: UiShaders> Ui2d<B> {
             };
             let mut pass = rec.begin_pass(into, &desc);
             let target = ui::Target {
-                pipelines: self.pipelines.as_ref().expect("there until the renderer drops"),
+                pipelines: self
+                    .pipelines
+                    .as_ref()
+                    .expect("there until the renderer drops"),
                 gui_set: self.uniforms.set(slot),
                 vertices: self.vertices.bound(slot),
                 extent,
             };
             let calls = ui::fitting(&list.calls, list.vertices.len().min(VERTEX_CAPACITY));
-            ui::record(&mut pass, &target, ui_size, calls, |t| &self.textures[t.0].set);
+            ui::record(&mut pass, &target, ui_size, calls, |t| {
+                &self.textures[t.0].set
+            });
         }
-        rec.barrier(&[Barrier::texture(image, Access::COLOR_WRITE, Access::PRESENT)]);
+        rec.barrier(&[Barrier::texture(
+            image,
+            Access::COLOR_WRITE,
+            Access::PRESENT,
+        )]);
         let done = rec.finish()?;
         self.presenter.submit(frame, done, &acquired)?;
         self.vertices.submitted();

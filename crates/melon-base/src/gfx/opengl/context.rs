@@ -75,7 +75,11 @@ pub struct Context {
 }
 
 /// The contexts tried, best first: the GL floor is 3.3 core, GLES 3.0.
-pub const VERSIONS: [GlVersion; 3] = [GlVersion::gl(4, 6), GlVersion::gl(3, 3), GlVersion::es(3, 0)];
+pub const VERSIONS: [GlVersion; 3] = [
+    GlVersion::gl(4, 6),
+    GlVersion::gl(3, 3),
+    GlVersion::es(3, 0),
+];
 
 /// How [`create_with`] makes the context.
 #[derive(Debug, Clone, Copy)]
@@ -126,7 +130,13 @@ fn pick_config(display: &Display, window: RawWindowHandle) -> anyhow::Result<Con
     // SAFETY: the template names the live window.
     let configs = unsafe { display.find_configs(template) }?;
     configs
-        .reduce(|a, b| if b.num_samples() < a.num_samples() { b } else { a })
+        .reduce(|a, b| {
+            if b.num_samples() < a.num_samples() {
+                b
+            } else {
+                a
+            }
+        })
         .ok_or_else(|| anyhow::anyhow!("no GL config fits the window"))
 }
 
@@ -136,7 +146,11 @@ fn pick_config(display: &Display, window: RawWindowHandle) -> anyhow::Result<Con
 /// # Errors
 ///
 /// When no GL 3.3 or GLES 3.0 context comes up on the window.
-pub fn create(window: &winit::window::Window, debug: bool, frames_in_flight: u32) -> anyhow::Result<Context> {
+pub fn create(
+    window: &winit::window::Window,
+    debug: bool,
+    frames_in_flight: u32,
+) -> anyhow::Result<Context> {
     create_with(
         window,
         Options {
@@ -153,7 +167,10 @@ pub fn create(window: &winit::window::Window, debug: bool, frames_in_flight: u32
 /// # Errors
 ///
 /// When none of the versions comes up on the window.
-pub fn create_with(window: &winit::window::Window, options: Options<'_>) -> anyhow::Result<Context> {
+pub fn create_with(
+    window: &winit::window::Window,
+    options: Options<'_>,
+) -> anyhow::Result<Context> {
     let Options {
         debug,
         frames_in_flight,

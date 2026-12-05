@@ -1,0 +1,45 @@
+//! Mojang's Minecraft services as authlib 10.0.77 (Minecraft 26.3) calls them: discovery,
+//! the profile key pair, the services' public keys, user attributes, the block list, abuse
+//! reports, friends and presence.
+//!
+//! Every call blocks (5 s connect and read timeouts); callers run them on their own threads.
+
+mod client;
+mod discovery;
+mod error;
+mod friends;
+mod json;
+mod keys;
+mod report;
+mod time;
+mod user;
+
+pub use client::{
+    CONNECT_TIMEOUT, MinecraftClient, READ_TIMEOUT, ServiceResponse, parse_retry_after,
+};
+pub use discovery::{
+    Discovery, DiscoveryResponse, Endpoint, Endpoints, PROD_DISCOVERY_URL, STAGING_DISCOVERY_URL,
+    Service, Services,
+};
+pub use error::{AuthenticationError, ClientError, ErrorResponse, ErrorType, HttpError};
+pub use friends::{
+    FriendActionRequest, FriendData, FriendDto, FriendsService, PresenceResponse, PresenceStatus,
+    PresenceStatusDto, ResultCode, UpdateType,
+};
+pub use keys::{
+    KeyPairBody, KeyPairError, KeyPairResponse, PEM_RSA_PRIVATE_KEY_FOOTER,
+    PEM_RSA_PRIVATE_KEY_HEADER, PemError, ProfileKeyPair, RSA_PUBLIC_KEY_FOOTER,
+    RSA_PUBLIC_KEY_HEADER, ServicesKeySet, fetch_key_pair, fetch_services_key_set, pem_to_der,
+    private_key_der, public_key_der,
+};
+pub use report::{
+    AbuseReport, AbuseReportLimits, AbuseReportRequest, ClientInfo, RealmInfo, ReportChatMessage,
+    ReportEnvironment, ReportEvidence, ReportSendError, ReportServer, ReportType, ReportedEntity,
+    ThirdPartyServerInfo,
+};
+pub use time::{format_instant, parse_instant};
+pub use user::{
+    BanDetails, BanStatus, BlockList, ChatPreferences, ChatToggleValue, FriendsPreferences,
+    Privilege, Privileges, ProfanityFilterPreferences, ToggleValue, UserApi, UserAttributesRequest,
+    UserAttributesResponse, UserFlags, UserProperties,
+};

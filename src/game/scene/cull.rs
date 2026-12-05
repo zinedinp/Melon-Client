@@ -6,8 +6,8 @@ use super::view::FrameView;
 use crate::game::InWorld;
 use crate::game::level_meshes::VisibleChunks;
 use crate::game::world_resources::WorldResources;
-use melon_render::MeshId;
 use crate::render::ActiveRenderer;
+use melon_render::MeshId;
 use melon_settings::options::Config;
 use melon_shaderpack::ir::Switch;
 use melon_world::culling::{Culler, occlusion};
@@ -40,7 +40,11 @@ impl InWorld {
     /// A shader pack's shadow camera as a culler: no fog, no cave culling
     /// (a shadow falls from what the eye can't see). `None` without a
     /// shadow pass.
-    fn shadow_culler(&self, renderer: &ActiveRenderer, view: &FrameView) -> Option<Culler<'static>> {
+    fn shadow_culler(
+        &self,
+        renderer: &ActiveRenderer,
+        view: &FrameView,
+    ) -> Option<Culler<'static>> {
         let eye = view.camera.position;
         let sun_angle = view.look.atmosphere.day.sun_angle;
         let culling = renderer.pack_shadow_culling(eye, sun_angle)?;
@@ -70,7 +74,12 @@ impl InWorld {
     /// The entities the shadow camera sees and the camera's `seen` lacks,
     /// while the shadow pass draws entities (`shadowEntities`, or players
     /// for `shadowPlayer`).
-    fn shadow_entities(&self, renderer: &ActiveRenderer, view: &FrameView, seen: &[i32]) -> Vec<i32> {
+    fn shadow_entities(
+        &self,
+        renderer: &ActiveRenderer,
+        view: &FrameView,
+        seen: &[i32],
+    ) -> Vec<i32> {
         let Some(switches) = renderer.pack_switches() else {
             return Vec::new();
         };

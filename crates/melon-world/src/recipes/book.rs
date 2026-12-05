@@ -7,29 +7,7 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::display::{ItemSet, RecipeDisplay};
 use super::layers::Layer;
-
-/// `RecipeBookType`, in the order the protocol numbers it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BookType {
-    Crafting,
-    Furnace,
-    BlastFurnace,
-    Smoker,
-}
-
-impl BookType {
-    pub const ALL: [Self; 4] = [
-        Self::Crafting,
-        Self::Furnace,
-        Self::BlastFurnace,
-        Self::Smoker,
-    ];
-
-    #[must_use]
-    pub fn index(self) -> usize {
-        self as usize
-    }
-}
+use super::tabs::{BOOK_TYPES, BookType, Category, Tab};
 
 /// Whether a book is open and whether it lists only what can be crafted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,129 +16,33 @@ pub struct TypeSettings {
     pub filtering: bool,
 }
 
-/// `RecipeBookSettings`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BookSettings([TypeSettings; 4]);
+/// `RecipeBookSettings`, by book.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookSettings(Vec<TypeSettings>);
 
 impl BookSettings {
+    /// The settings packet's, in `RecipeBookType` order.
     #[must_use]
-    pub fn new(settings: [TypeSettings; 4]) -> Self {
-        Self(settings)
+    pub fn from_wire(settings: &[TypeSettings]) -> Self {
+        let mut out = Self::default();
+        for (wire, s) in settings.iter().enumerate() {
+            if let Some(book) = u8::try_from(wire).ok().and_then(BookType::from_wire) {
+                out.set(book, *s);
+            }
+        }
+        out
     }
 
     #[must_use]
     pub fn get(&self, book: BookType) -> TypeSettings {
-        self.0[book.index()]
+        self.0.get(book.index()).copied().unwrap_or_default()
     }
 
     pub fn set(&mut self, book: BookType, settings: TypeSettings) {
+        if self.0.len() <= book.index() {
+            self.0.resize(book.index() + 1, TypeSettings::default());
+        }
         self.0[book.index()] = settings;
-    }
-}
-
-/// `RecipeBookCategories`, in registry order (what the packet numbers).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Category {
-    CraftingBuildingBlocks,
-    CraftingRedstone,
-    CraftingEquipment,
-    CraftingMisc,
-    FurnaceFood,
-    FurnaceBlocks,
-    FurnaceMisc,
-    BlastFurnaceBlocks,
-    BlastFurnaceMisc,
-    SmokerFood,
-    Stonecutter,
-    Smithing,
-    Campfire,
-}
-
-impl Category {
-    const ALL: [Self; 13] = [
-        Self::CraftingBuildingBlocks,
-        Self::CraftingRedstone,
-        Self::CraftingEquipment,
-        Self::CraftingMisc,
-        Self::FurnaceFood,
-        Self::FurnaceBlocks,
-        Self::FurnaceMisc,
-        Self::BlastFurnaceBlocks,
-        Self::BlastFurnaceMisc,
-        Self::SmokerFood,
-        Self::Stonecutter,
-        Self::Smithing,
-        Self::Campfire,
-    ];
-
-    #[must_use]
-    pub fn from_wire(id: i32) -> Option<Self> {
-        usize::try_from(id)
-            .ok()
-            .and_then(|i| Self::ALL.get(i).copied())
-    }
-
-    /// The book that lists this category, if one does.
-    #[must_use]
-    pub fn book(self) -> Option<BookType> {
-        Some(match self {
-            Self::CraftingBuildingBlocks
-            | Self::CraftingRedstone
-            | Self::CraftingEquipment
-            | Self::CraftingMisc => BookType::Crafting,
-            Self::FurnaceFood | Self::FurnaceBlocks | Self::FurnaceMisc => BookType::Furnace,
-            Self::BlastFurnaceBlocks | Self::BlastFurnaceMisc => BookType::BlastFurnace,
-            Self::SmokerFood => BookType::Smoker,
-            Self::Stonecutter | Self::Smithing | Self::Campfire => return None,
-        })
-    }
-
-    /// The tab's icon sprite, `recipe_book/<name>` in the GUI atlas.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::CraftingBuildingBlocks => "crafting_building_blocks",
-            Self::CraftingRedstone => "crafting_redstone",
-            Self::CraftingEquipment => "crafting_equipment",
-            Self::CraftingMisc => "crafting_misc",
-            Self::FurnaceFood => "furnace_food",
-            Self::FurnaceBlocks => "furnace_blocks",
-            Self::FurnaceMisc => "furnace_misc",
-            Self::BlastFurnaceBlocks => "blast_furnace_blocks",
-            Self::BlastFurnaceMisc => "blast_furnace_misc",
-            Self::SmokerFood => "smoker_food",
-            Self::Stonecutter => "stonecutter",
-            Self::Smithing => "smithing",
-            Self::Campfire => "campfire",
-        }
-    }
-}
-
-/// A tab of a book.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab {
-    Search(BookType),
-    Category(Category),
-}
-
-impl Tab {
-    /// The tabs a book shows, search first.
-    pub fn of(book: BookType) -> Vec<Self> {
-        std::iter::once(Self::Search(book))
-            .chain(
-                Category::ALL
-                    .into_iter()
-                    .filter(|c| c.book() == Some(book))
-                    .map(Self::Category),
-            )
-            .collect()
-    }
-
-    fn includes(self, category: Category) -> bool {
-        match self {
-            Self::Search(book) => category.book() == Some(book),
-            Self::Category(c) => c == category,
-        }
     }
 }
 
@@ -264,6 +146,8 @@ impl Stock {
 #[derive(Clone, Debug)]
 pub struct Collection {
     pub category: Category,
+    /// The book whose search tab lists the category.
+    pub search: Option<BookType>,
     pub entries: Vec<RecipeId>,
 }
 
@@ -341,9 +225,16 @@ impl RecipeBook {
         &self.settings
     }
 
-    pub fn set_settings(&mut self, settings: BookSettings) {
+    /// `replaceFrom`: the books the server numbers take `settings`'; a
+    /// client-only book keeps its own.
+    pub fn set_settings(&mut self, settings: &BookSettings) {
         self.revision += 1;
-        self.settings = settings;
+        for (id, info) in BOOK_TYPES.entries().into_iter().enumerate() {
+            let Ok(id) = u16::try_from(id) else { break };
+            if info.wire.is_some() {
+                self.settings.set(BookType(id), settings.get(BookType(id)));
+            }
+        }
     }
 
     pub fn set_book(&mut self, book: BookType, open: bool, filtering: bool) {
@@ -388,32 +279,46 @@ impl RecipeBook {
             if hidden.contains(&entry.id) {
                 continue;
             }
+            let new = |entry: &Entry| Collection {
+                category: entry.category,
+                search: entry.category.book(),
+                entries: vec![entry.id],
+            };
             match entry.group {
                 Some(group) => {
                     if let Some(&at) = by_group.get(&(entry.category, group)) {
                         collections[at].entries.push(entry.id);
                     } else {
                         by_group.insert((entry.category, group), collections.len());
-                        collections.push(Collection {
-                            category: entry.category,
-                            entries: vec![entry.id],
-                        });
+                        collections.push(new(entry));
                     }
                 }
-                None => collections.push(Collection {
-                    category: entry.category,
-                    entries: vec![entry.id],
-                }),
+                None => collections.push(new(entry)),
             }
         }
         self.collections = collections;
     }
 
-    /// The collections of a tab.
+    /// `ClientRecipeBook.getCollection`: a search tab lists its book's categories
+    /// in the order of the book's tabs (`SearchRecipeBookCategory.includedCategories`).
     pub fn collections(&self, tab: Tab) -> impl Iterator<Item = &Collection> {
-        self.collections
+        let order = match tab {
+            Tab::Search(book) => Tab::of(book),
+            Tab::Category(_) => Vec::new(),
+        };
+        let rank = |c: &Collection| {
+            order
+                .iter()
+                .position(|t| *t == Tab::Category(c.category))
+                .unwrap_or(order.len())
+        };
+        let mut listed: Vec<&Collection> = self
+            .collections
             .iter()
-            .filter(move |c| tab.includes(c.category))
+            .filter(|c| tab.includes(c.category, c.search))
+            .collect();
+        listed.sort_by_key(|c| rank(c));
+        listed.into_iter()
     }
 
     #[must_use]
@@ -455,16 +360,17 @@ fn result_key(entry: &Entry) -> (Category, Vec<u16>) {
 mod tests {
     use super::*;
     use crate::recipes::display::SlotDisplay;
+    use crate::recipes::vanilla_display::Stonecutter;
     use pumpkin_data::item::Item;
 
     fn entry(id: i32, category: Category, group: Option<i32>, result: &'static Item) -> Entry {
         Entry {
             id: RecipeId(id),
-            display: RecipeDisplay::Stonecutter {
-                input: SlotDisplay::Empty,
-                result: SlotDisplay::Item(result),
-                station: SlotDisplay::Empty,
-            },
+            display: RecipeDisplay::new(Stonecutter {
+                input: SlotDisplay::empty(),
+                result: SlotDisplay::item(result),
+                station: SlotDisplay::empty(),
+            }),
             group,
             category,
             requirements: Some(vec![ItemSet::Items(vec![&Item::OAK_PLANKS])]),
@@ -474,30 +380,68 @@ mod tests {
     #[test]
     fn recipes_of_one_group_share_a_collection_and_tabs_filter() {
         let mut book = RecipeBook::default();
-        book.add(entry(0, Category::CraftingMisc, Some(1), &Item::OAK_BUTTON));
+        book.add(entry(
+            0,
+            Category::CRAFTING_MISC,
+            Some(1),
+            &Item::OAK_BUTTON,
+        ));
         book.add(entry(
             1,
-            Category::CraftingMisc,
+            Category::CRAFTING_MISC,
             Some(1),
             &Item::BIRCH_BUTTON,
         ));
-        book.add(entry(2, Category::CraftingMisc, None, &Item::STICK));
-        book.add(entry(3, Category::FurnaceFood, None, &Item::COOKED_BEEF));
+        book.add(entry(2, Category::CRAFTING_MISC, None, &Item::STICK));
+        book.add(entry(3, Category::FURNACE_FOOD, None, &Item::COOKED_BEEF));
         book.rebuild();
-        assert_eq!(book.collections(Tab::Search(BookType::Crafting)).count(), 2);
-        assert_eq!(book.collections(Tab::Search(BookType::Furnace)).count(), 1);
+        assert_eq!(book.collections(Tab::Search(BookType::CRAFTING)).count(), 2);
+        assert_eq!(book.collections(Tab::Search(BookType::FURNACE)).count(), 1);
         let grouped = book
-            .collections(Tab::Category(Category::CraftingMisc))
+            .collections(Tab::Category(Category::CRAFTING_MISC))
             .next()
             .unwrap();
         assert_eq!(grouped.entries, [RecipeId(0), RecipeId(1)]);
         book.remove(RecipeId(0));
         book.rebuild();
         let grouped = book
-            .collections(Tab::Category(Category::CraftingMisc))
+            .collections(Tab::Category(Category::CRAFTING_MISC))
             .next()
             .unwrap();
         assert_eq!(grouped.entries, [RecipeId(1)]);
+    }
+
+    #[test]
+    fn the_search_tab_lists_categories_in_tab_order() {
+        let mut book = RecipeBook::default();
+        book.add(entry(
+            0,
+            Category::CRAFTING_BUILDING_BLOCKS,
+            None,
+            &Item::STONE_SLAB,
+        ));
+        book.add(entry(1, Category::CRAFTING_REDSTONE, None, &Item::LEVER));
+        book.add(entry(2, Category::CRAFTING_MISC, None, &Item::STICK));
+        book.add(entry(
+            3,
+            Category::CRAFTING_EQUIPMENT,
+            None,
+            &Item::WOODEN_SWORD,
+        ));
+        book.rebuild();
+        let order: Vec<_> = book
+            .collections(Tab::Search(BookType::CRAFTING))
+            .map(|c| c.category)
+            .collect();
+        assert_eq!(
+            order,
+            [
+                Category::CRAFTING_EQUIPMENT,
+                Category::CRAFTING_BUILDING_BLOCKS,
+                Category::CRAFTING_MISC,
+                Category::CRAFTING_REDSTONE,
+            ]
+        );
     }
 
     #[test]
@@ -522,17 +466,5 @@ mod tests {
             ItemStack::new(1, &Item::BIRCH_PLANKS),
         ]);
         assert!(stock.can_craft(&[either, oak]));
-    }
-
-    #[test]
-    fn the_wire_numbers_name_the_categories() {
-        assert_eq!(
-            Category::from_wire(0),
-            Some(Category::CraftingBuildingBlocks)
-        );
-        assert_eq!(Category::from_wire(12), Some(Category::Campfire));
-        assert_eq!(Category::from_wire(13), None);
-        assert_eq!(Category::FurnaceFood.book(), Some(BookType::Furnace));
-        assert_eq!(Tab::of(BookType::Smoker).len(), 2);
     }
 }

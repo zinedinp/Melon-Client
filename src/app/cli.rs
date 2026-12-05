@@ -83,12 +83,19 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         Some(pos) => Some(match args.get(pos + 1).map(String::as_str) {
             Some("vulkan") => melon_base::gfx::renderer2d::Api::Vulkan,
             Some("opengl") => melon_base::gfx::renderer2d::Api::OpenGl,
-            other => return Err(format!("--api needs vulkan or opengl, not {}", other.unwrap_or("nothing"))),
+            other => {
+                return Err(format!(
+                    "--api needs vulkan or opengl, not {}",
+                    other.unwrap_or("nothing")
+                ));
+            }
         }),
     };
     Ok(Command::Play(LaunchOptions {
         api,
-        validation: args.iter().any(|a| a == "--validation" || a == "--vulkan-validation"),
+        validation: args
+            .iter()
+            .any(|a| a == "--validation" || a == "--vulkan-validation"),
         switches: switches(args)?,
         crash_diagnostic: args.iter().any(|a| a == "--vulkan-crash-diagnostic"),
         join: value_of("--join")?,
@@ -112,7 +119,9 @@ fn switches(args: &[String]) -> Result<melon_base::gfx::switches::Switches, Stri
             "--vulkan-version" => {
                 let version = value()?;
                 if !melon_base::gfx::vulkan::api::is_version(&version) {
-                    return Err(format!("--vulkan-version needs a version like 1.0, not {version}"));
+                    return Err(format!(
+                        "--vulkan-version needs a version like 1.0, not {version}"
+                    ));
                 }
                 switches.vulkan = Some(version);
             }
@@ -229,7 +238,10 @@ mod tests {
             panic!("expected Play");
         };
         assert_eq!(gl.api, Some(melon_base::gfx::renderer2d::Api::OpenGl));
-        assert!(matches!(parse(&args(&["melon", "--apis"])), Ok(Command::Apis)));
+        assert!(matches!(
+            parse(&args(&["melon", "--apis"])),
+            Ok(Command::Apis)
+        ));
         assert!(parse(&args(&["melon", "--api", "metal"])).is_err());
         assert!(matches!(
             parse(&args(&["melon", "--connect", "b"])),
@@ -261,7 +273,10 @@ mod tests {
         assert_eq!(switches.vulkan.as_deref(), Some("1.0"));
         assert!(switches.gl_floor && options.validation);
         assert!(switches.is_off(Off::MultiDraw) && switches.is_off(Off::Expand));
-        assert_eq!(switches.off.iter().filter(|&&o| o == Off::Expand).count(), 1);
+        assert_eq!(
+            switches.off.iter().filter(|&&o| o == Off::Expand).count(),
+            1
+        );
         assert!(parse(&args(&["melon", "--disable", "compute"])).is_err());
         assert!(parse(&args(&["melon", "--vulkan-version", "one"])).is_err());
         assert!(parse(&args(&["melon", "--gpu"])).is_err());

@@ -1,11 +1,12 @@
 //! Vanilla `EditWorldScreen`.
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::text::StyledText;
+use crate::toast::{self, SystemToast, SystemToastId};
 use crate::widgets::Ui;
 use crate::widgets::button::Button;
-use crate::widgets::dialog::DialogScreen;
 use crate::widgets::edit_box::EditBox;
-use crate::widgets::layout::{BUTTON_H, BUTTON_W};
+use crate::widgets::layout::BUTTON_H;
 use crate::widgets::set::{KeyResult, WidgetSet};
 use melon_net::singleplayer::{self, WorldEntry};
 
@@ -80,36 +81,39 @@ impl EditWorldScreen {
         }
         if let Err(e) = singleplayer::rename_world(ctx.game_dir, &self.folder, &name) {
             melon_base::warn!("World not renamed ({}): {e:#}", self.folder);
+            // `SystemToast.onWorldAccessFailure`.
+            toast::manager().add(SystemToast::new(
+                SystemToastId::WorldAccessFailure,
+                StyledText::plain(ctx.lang.get("selectWorld.access_failure")),
+                Some(StyledText::plain(&self.folder)),
+            ));
         }
         ScreenAction::Back
     }
 
-    /// `makeWorldBackup`.
+    /// `makeBackupAndShowToast`, then back to the list (`callback.accept(!success)`).
     fn backup(&self, ctx: &ScreenContext) -> ScreenAction {
-        let dialog = DialogScreen::new();
-        let dialog = match singleplayer::backup_world(ctx.game_dir, &self.folder) {
+        let (title, message) = match singleplayer::backup_world(ctx.game_dir, &self.folder) {
             Ok((_, bytes)) => {
                 let megabytes = bytes.div_ceil(1_048_576).to_string();
-                dialog
-                    .line(
-                        ctx.lang
-                            .format("selectWorld.edit.backupCreated", &[&self.folder]),
-                        [1.0; 4],
-                    )
-                    .line(
-                        ctx.lang
-                            .format("selectWorld.edit.backupSize", &[&megabytes]),
-                        GRAY,
-                    )
+                (
+                    ctx.lang
+                        .format("selectWorld.edit.backupCreated", &[&self.folder]),
+                    ctx.lang
+                        .format("selectWorld.edit.backupSize", &[&megabytes]),
+                )
             }
-            Err(e) => dialog
-                .line("selectWorld.edit.backupFailed", [1.0, 0.33, 0.33, 1.0])
-                .line(e.to_string(), GRAY)
-                .copyable(e.to_string()),
+            Err(e) => (
+                ctx.lang.get("selectWorld.edit.backupFailed").to_owned(),
+                e.to_string(),
+            ),
         };
-        ScreenAction::Replace(Box::new(
-            dialog.button("gui.done", BUTTON_W, |_| ScreenAction::Back),
-        ))
+        toast::manager().add(SystemToast::new(
+            SystemToastId::WorldBackup,
+            StyledText::plain(&title),
+            Some(StyledText::plain(&message)),
+        ));
+        ScreenAction::Back
     }
 
     fn press(&mut self, id: Id, ctx: &ScreenContext) -> ScreenAction {

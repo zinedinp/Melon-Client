@@ -52,7 +52,10 @@ pub(super) fn create_samplers<B: Backend>(device: &B::Device) -> anyhow::Result<
 
 /// No textures yet; [`Textures::white`] is set once the renderer exists.
 /// Rewrites stage through `update_staging`.
-pub(super) fn textures<B: Backend>(samplers: &Samplers<B>, update_staging: B::Staging) -> Textures<B> {
+pub(super) fn textures<B: Backend>(
+    samplers: &Samplers<B>,
+    update_staging: B::Staging,
+) -> Textures<B> {
     Textures {
         list: Vec::new(),
         cubemaps: Vec::new(),

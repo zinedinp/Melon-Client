@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use super::{RunningState, load_panorama};
+use crate::render::{ActiveRenderer, each};
 use melon_assets::assets::Assets;
 use melon_assets::assets::packs::server::{self, Action};
 use melon_assets::assets::packs::{self, repository};
@@ -11,7 +12,6 @@ use melon_assets::i18n::Lang;
 use melon_gui::assets::GuiAssets;
 use melon_gui::screens::menu::connecting::disconnected_screen;
 use melon_gui::screens::packs::PackConfirmScreen;
-use crate::render::{ActiveRenderer, each};
 use melon_render::{Platform, Renderer};
 use melon_settings::options::Config;
 use std::fmt::Write as _;
@@ -229,6 +229,16 @@ impl RunningState {
             world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
         }
         self.resize_gui();
+        if !ok {
+            // `Minecraft.addResourcePackLoadFailToast`.
+            let title = self.env.lang.get("resourcePack.load_fail");
+            melon_gui::toast::SystemToast::add_or_update(
+                &mut melon_gui::toast::manager(),
+                melon_gui::toast::SystemToastId::PackLoadFailure,
+                melon_gui::text::StyledText::plain(title),
+                None,
+            );
+        }
         server::reload_finished(ok);
         melon_base::info!("Resources reloaded in {:.2?}", started.elapsed());
     }

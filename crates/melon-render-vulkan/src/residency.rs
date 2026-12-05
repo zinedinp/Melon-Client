@@ -45,7 +45,8 @@ impl Residency {
             }
         }
         log_bar(path, gpu);
-        let off = melon_base::gfx::switches::get().is_off(melon_base::gfx::switches::Off::DirectUpload);
+        let off =
+            melon_base::gfx::switches::get().is_off(melon_base::gfx::switches::Off::DirectUpload);
         Self {
             direct: !off && path != UploadPath::Staging,
         }

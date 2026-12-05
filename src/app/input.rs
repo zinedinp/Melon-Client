@@ -15,8 +15,7 @@ use melon_base::platform::clipboard_text;
 use melon_core::bits::Bits;
 use melon_gui::overlay::container_input::MouseButtonKind;
 use melon_gui::screen::{CursorKind, TextEvent};
-use melon_settings::input::InputBind;
-use melon_settings::input::InputToggle;
+use melon_settings::input::{Action, InputBind, InputToggle};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
 
@@ -491,12 +490,17 @@ impl RunningState {
 
     /// Whether `bind` takes a screenshot.
     fn is_screenshot_key(&self, bind: &InputBind) -> bool {
+        self.is_action_key(bind, Action::Screenshot)
+    }
+
+    /// Whether `bind` is one of `action`'s keys.
+    fn is_action_key(&self, bind: &InputBind, action: Action) -> bool {
         self.env
             .config
             .input
             .binds
             .actions_for(bind)
-            .any(|action| action == melon_settings::input::Action::Screenshot)
+            .any(|bound| bound == action)
     }
 
     /// Gives `bind` to the screen binding a key.
@@ -552,6 +556,17 @@ impl RunningState {
             self.screenshots.request();
             return;
         }
+        // Its friends key, unless a screen captures what is typed.
+        if pressed
+            && !event.repeat
+            && !self.screens.capturing_bind()
+            && bind
+                .as_ref()
+                .is_some_and(|bind| self.is_action_key(bind, Action::Friends))
+            && self.toggle_friends(event_loop)
+        {
+            return;
+        }
         let text = if pressed {
             text_events(
                 event,
@@ -598,6 +613,17 @@ impl RunningState {
             return;
         }
         let scale = self.scale();
+        if let Some(bind) = &bind {
+            let ctx = self.env.ctx(scale);
+            let taken = self
+                .screens
+                .top_mut()
+                .and_then(|screen| screen.on_key(bind, &ctx));
+            if let Some(action) = taken {
+                self.apply(action, event_loop);
+                return;
+            }
+        }
         for text_event in text {
             let Some(screen) = self.screens.top_mut() else {
                 return;

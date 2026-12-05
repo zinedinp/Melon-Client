@@ -67,7 +67,9 @@ pub(crate) fn spirv(words: &[u32]) -> anyhow::Result<Box<majestix_vk::Spirv<'sta
     anyhow::ensure!(words.first() == Some(&SPIRV_MAGIC), "no SPIR-V");
     // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
     // or the cache's copy of it, checked against its hash when read.
-    Ok(Box::new(unsafe { majestix_vk::Spirv::from_vec(words.to_vec()) }))
+    Ok(Box::new(unsafe {
+        majestix_vk::Spirv::from_vec(words.to_vec())
+    }))
 }
 
 /// What the renderer gives a pack to build with.
@@ -287,7 +289,10 @@ struct Basics<B: Backend> {
 impl<B: Backend> Basics<B> {
     /// The basics, and the pixels of the textures among them, for the
     /// next frame to copy in.
-    fn new(setup: &Setup<'_, B>, pack: &Arc<CompiledPack>) -> anyhow::Result<(Self, Vec<PendingInit<B>>)> {
+    fn new(
+        setup: &Setup<'_, B>,
+        pack: &Arc<CompiledPack>,
+    ) -> anyhow::Result<(Self, Vec<PendingInit<B>>)> {
         let device = setup.device;
         let (textures, mut inits) = targets::PackTextures::new(device, pack)?;
         let (placeholders, more) = match Placeholders::new(device, setup.depth_format) {
@@ -870,7 +875,10 @@ impl<B: Backend> PackGpu<B> {
                     .filter(|&&n| sampled >> n & 1 == 1)
                     .filter_map(|&n| {
                         let halves = &sized.buffers[n as usize].as_ref()?.halves;
-                        Some((halves[parity.newer(n)].texture, halves[parity.older(n)].texture))
+                        Some((
+                            halves[parity.newer(n)].texture,
+                            halves[parity.older(n)].texture,
+                        ))
                     })
                     .collect();
                 sized.gbuffers.snapshots.insert((d, v, phase), copies);
@@ -1056,7 +1064,10 @@ fn self_filtering<B: Backend>(own: &Own<B>, n: u32) -> bool {
 }
 
 /// The colour buffers `pack` uses, in the formats the device can take.
-fn pick_formats<B: Backend>(device: &B::Device, pack: &CompiledPack) -> anyhow::Result<Vec<Option<BufferFormat>>> {
+fn pick_formats<B: Backend>(
+    device: &B::Device,
+    pack: &CompiledPack,
+) -> anyhow::Result<Vec<Option<BufferFormat>>> {
     let watershadow = pack.watershadow();
     let mut used = [false; BUFFERS];
     let mut mipmapped = [false; BUFFERS];

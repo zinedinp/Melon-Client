@@ -8,6 +8,7 @@ pub mod id;
 pub mod item;
 pub mod packet;
 pub mod reader;
+pub mod signing;
 pub mod varint;
 
 pub mod component;

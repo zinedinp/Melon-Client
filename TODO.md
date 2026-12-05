@@ -214,12 +214,6 @@ rumble/LED tests.
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
 - **Chat gaps against vanilla** (found 2026-12-05):
-  - `ChatTrustLevel.MODIFIED`: indicator `0x606060`, the `icon/chat_modified`
-    icon, a tooltip with the original text, and 15 px less wrap width.
-    Expired signatures (`hasExpiredClient`) aren't checked either.
-  - A partial `FilterMask` shows the raw text (vanilla puts `#` there).
-  - Deletes by packed signature id (`ClientboundDeleteChatPacket` with an id
-    into the signature cache) are ignored.
   - `ChatAbilities` restrictions: the restricted prompt, the red
     `chat_screen.commands_not_allowed` / `messages_not_allowed` lines and
     `hasAllowedInput` (messages through `/say`, `/msg`).
@@ -233,6 +227,21 @@ rumble/LED tests.
     ranges.
   - On macOS vanilla uses Cmd for the edit shortcuts and word jumps; Melon
     uses Ctrl everywhere.
+- **Social, reporting and friends screens** (built 2026-12-05, never seen on
+  screen):
+  - Check layout and pixel positions in game against vanilla.
+  - The skin report shows the skin flat; vanilla's is the rotating 3D model.
+  - Players known only from chat get their UUID's default skin; fetch theirs.
+  - The menus' skin cache is memory only and isn't re-uploaded after a device
+    loss. A disk cache in `melon_base::auth::skin` could also serve the
+    launcher's account heads.
+  - Keyboard focus: the row buttons, the attestation checkbox, the chat
+    selection list and the friends overlay's rows can't be reached.
+  - The friends overlay clips long status text where vanilla scrolls it.
+  - The account's user properties aren't fetched, so whether player messages
+    arrive depends only on the chat visibility setting.
+- **Mod recipe books** can only open beside a vanilla menu: `ContainerKind` is
+  a closed enum.
 
 ### Lints, tests, CI
 

@@ -80,6 +80,12 @@ pub struct GuiAssets {
     pub checkbox: TabTextures,
     /// `DialogScreen.WARNING_BUTTON_SPRITES`: `dialog/warning_button*`.
     pub dialog_warning: ButtonTextures,
+    /// The toasts' `toast/*` sprites.
+    pub toasts: crate::toast::ToastSprites,
+    /// The social interactions and report screens' sprites.
+    pub social: crate::screens::reporting::ui::SocialSprites,
+    /// The friends screens' sprites.
+    pub friends: crate::screens::friends::FriendsSprites,
     pub server_list: ServerListSprites,
     /// The arrows over a hovered world (`world_list/join`).
     pub world_row: RowIconSprites,
@@ -205,6 +211,9 @@ impl GuiAssets {
             slider_textures: load_sliders(renderer, assets)?,
             checkbox: load_checkbox(renderer, assets)?,
             dialog_warning: button_states(renderer, assets, "dialog/warning_button")?,
+            toasts: crate::toast::ToastSprites::load(renderer, assets)?,
+            social: crate::screens::reporting::ui::SocialSprites::load(renderer, assets)?,
+            friends: crate::screens::friends::FriendsSprites::load(renderer, assets)?,
             server_list: load_server_list(renderer, assets)?,
             world_row: load_row_icons(renderer, assets, "world_list", "join", false)?,
             pack_selected_row: RowIconSprites {

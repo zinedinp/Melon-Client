@@ -4,6 +4,7 @@ use crate::frame::capture::ReadbackOf;
 use crate::frame::world::WorldTarget;
 use crate::memory::globals::Globals;
 use crate::output::Output as _;
+use crate::query::Timer as _;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
 use majestix_core::backend::{
     Acquired as _, Backend, Barrier, Frame as FrameOf, Frames as _, Presenter as PresenterOf,
@@ -14,7 +15,6 @@ use melon_base::gfx::uploads::{Uploads, record_all};
 use melon_base::gfx::{quad, ui};
 use miraculix::cast::Cast;
 use std::time::Instant;
-use crate::query::Timer as _;
 
 impl<P: crate::Platform> Renderer<P> {
     /// Where the last frame waited.

@@ -26,7 +26,11 @@ pub struct Gpu {
 /// # Errors
 ///
 /// When the GPUs can't be listed or none can draw (to `surface`).
-pub fn pick(instance: &Instance, surface: Option<&Surface>, wanted: &[Capability]) -> anyhow::Result<Gpu> {
+pub fn pick(
+    instance: &Instance,
+    surface: Option<&Surface>,
+    wanted: &[Capability],
+) -> anyhow::Result<Gpu> {
     let wanted = features::wanted(wanted);
     let mut gpus = instance.gpus(&wanted, &[], surface)?;
     let at = super::device_pick::pick(&gpus)?;
@@ -51,7 +55,10 @@ pub fn pick(instance: &Instance, surface: Option<&Surface>, wanted: &[Capability
 /// # Errors
 ///
 /// When `vkCreateDevice` fails.
-pub fn create(instance: &Instance, gpu: &Gpu) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
+pub fn create(
+    instance: &Instance,
+    gpu: &Gpu,
+) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
     let device = instance.create_device(&gpu.gpu, &[(gpu.queue_family, 1)])?;
     let queue = device.queue(gpu.queue_family, 0)?;
     Ok((device, queue))

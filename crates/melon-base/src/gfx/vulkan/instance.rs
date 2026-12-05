@@ -34,7 +34,10 @@ pub fn crash_diagnostic_to(dir: &Path) {
 /// # Errors
 ///
 /// Without a Vulkan loader, or when `vkCreateInstance` fails.
-pub fn create(display: Option<RawDisplayHandle>, enable_validation: bool) -> anyhow::Result<Instance> {
+pub fn create(
+    display: Option<RawDisplayHandle>,
+    enable_validation: bool,
+) -> anyhow::Result<Instance> {
     super::loader::prepare();
     let crash = CRASH_DIAGNOSTIC.get();
     let instance = Instance::new(InstanceDesc {
@@ -54,7 +57,9 @@ pub fn create(display: Option<RawDisplayHandle>, enable_validation: bool) -> any
         crate::warn!("vulkan: VK_LAYER_KHRONOS_validation not found, going on without validation");
     }
     if instance.validated() {
-        crate::info!("vulkan: validation on, with synchronization validation where the layer takes settings");
+        crate::info!(
+            "vulkan: validation on, with synchronization validation where the layer takes settings"
+        );
     }
     if let Some(dir) = crash {
         crate::info!(

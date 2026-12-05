@@ -118,7 +118,10 @@ impl<'a, B: Backend> PipelineDesc<'a, B> {
         };
         let mut attributes: Vec<_> = (0u32..)
             .zip(self.attributes)
-            .filter(|(location, _)| self.used_locations.is_none_or(|used| used.contains(location)))
+            .filter(|(location, _)| {
+                self.used_locations
+                    .is_none_or(|used| used.contains(location))
+            })
             .map(|(location, a)| attribute(0, location, a))
             .collect();
         if let Some((stride, instanced)) = self.instance {

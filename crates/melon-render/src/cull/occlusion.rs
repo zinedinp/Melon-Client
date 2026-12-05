@@ -210,7 +210,12 @@ impl<B: Backend> Occlusion<B> {
         Ok(Self {
             device: device.clone(),
             hiz: compute_pipeline::<B>(device, shaders.hiz, &FROM_DEPTH, HIZ_PUSH_SIZE)?,
-            hiz_level: compute_pipeline::<B>(device, shaders.hiz_level, &FROM_LEVEL, HIZ_PUSH_SIZE)?,
+            hiz_level: compute_pipeline::<B>(
+                device,
+                shaders.hiz_level,
+                &FROM_LEVEL,
+                HIZ_PUSH_SIZE,
+            )?,
             select: compute_pipeline::<B>(device, shaders.select, &CULL, CULL_PUSH_SIZE)?,
             cull: compute_pipeline::<B>(device, shaders.cull, &CULL, CULL_PUSH_SIZE)?,
             compact: compute_pipeline::<B>(device, shaders.compact, &CULL, CULL_PUSH_SIZE)?,
@@ -389,7 +394,11 @@ impl<B: Backend> Occlusion<B> {
             self.visible.cleared = true;
             let buffer = self.visible.buffer;
             rec.fill_buffer(buffer, 0, buffer.size(), 0);
-            rec.barrier(&[Barrier::buffer(buffer, Access::COPY_WRITE, Access::STORAGE_READ)]);
+            rec.barrier(&[Barrier::buffer(
+                buffer,
+                Access::COPY_WRITE,
+                Access::STORAGE_READ,
+            )]);
         }
         // The last frame's results.
         compute_to_compute::<B>(rec);
@@ -475,7 +484,10 @@ impl<B: Backend> Occlusion<B> {
         self.dispatch(rec, self.cull, frame, &words, groups);
         self.record_compact(rec, frame, (count, runs), 1);
         // Phase 2 reads the commands.
-        rec.barrier(&[Barrier::memory(Access::STORAGE_WRITE, Access::INDIRECT_READ)]);
+        rec.barrier(&[Barrier::memory(
+            Access::STORAGE_WRITE,
+            Access::INDIRECT_READ,
+        )]);
     }
 
     /// Runs `pipeline` in `groups` workgroups with the push constants

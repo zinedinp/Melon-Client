@@ -31,13 +31,7 @@ struct Entry {
     channels: u8,
 }
 
-const fn e(
-    name: &'static str,
-    format: Format,
-    numeric: Numeric,
-    bits: u8,
-    channels: u8,
-) -> Entry {
+const fn e(name: &'static str, format: Format, numeric: Numeric, bits: u8, channels: u8) -> Entry {
     Entry {
         name,
         format,
@@ -47,8 +41,8 @@ const fn e(
     }
 }
 
-use Numeric::{Float, Sint, Snorm, Uint, Unorm};
 use Format as F;
+use Numeric::{Float, Sint, Snorm, Uint, Unorm};
 
 /// The names packs give (GL's internal formats).
 const FORMATS: [Entry; 51] = [
@@ -149,10 +143,7 @@ mod tests {
 
     #[test]
     fn exact_when_supported() {
-        assert_eq!(
-            pick("RGBA16F", |_| true).unwrap(),
-            (F::Rgba16Sfloat, Float)
-        );
+        assert_eq!(pick("RGBA16F", |_| true).unwrap(), (F::Rgba16Sfloat, Float));
         assert_eq!(pick("rgb8", |_| true).unwrap().0, F::Rgb8Unorm);
     }
 

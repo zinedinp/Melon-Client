@@ -1,9 +1,18 @@
-//! `SlotDisplay` and `RecipeDisplay`.
+//! `SlotDisplay` and `RecipeDisplay`, and the registries of their types.
 
+use std::any::Any;
+use std::fmt::Debug;
+use std::sync::{Arc, LazyLock};
+
+use anyhow::{Result, bail};
+use melon_protocol::packet::Reader;
 use miraculix::cast::Cast;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::{RegistryKey, get_tag_ids};
+
+use super::registry::{Registered, Registry};
+use super::vanilla_display as vanilla;
 
 /// An item stack with the comparison and printing a recipe display needs.
 #[derive(Clone)]
@@ -66,65 +75,97 @@ impl ItemSet {
     }
 }
 
-/// One slot of a recipe.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SlotDisplay {
-    Empty,
-    /// TODO(fuel): the client has no fuel list (`minecraft:cooking_fuel`).
-    AnyFuel,
-    /// TODO(potions): list one stack per potion (`WithAnyPotion`).
-    WithAnyPotion(Box<SlotDisplay>),
-    /// TODO(components): filter by the component once stacks carry theirs.
-    OnlyWithComponent(Box<SlotDisplay>, i32),
-    Item(&'static Item),
-    Stack(Shown),
-    Set(ItemSet),
-    /// A dye over a target; shown as the target.
-    Dyed {
-        dye: Box<SlotDisplay>,
-        target: Box<SlotDisplay>,
-    },
-    /// An armor trim demo; shown as the base.
-    SmithingTrim {
-        base: Box<SlotDisplay>,
-        material: Box<SlotDisplay>,
-        pattern: i32,
-    },
-    /// `input`, which leaves `remainder` behind (a bucket, a bottle).
-    WithRemainder {
-        input: Box<SlotDisplay>,
-        remainder: Box<SlotDisplay>,
-    },
-    Composite(Vec<SlotDisplay>),
+/// Equality across display types, for the shared handles.
+pub trait DynEq: Any {
+    fn as_any(&self) -> &dyn Any;
+
+    fn dyn_eq(&self, other: &dyn Any) -> bool;
+}
+
+impl<T: Any + PartialEq> DynEq for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn dyn_eq(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<T>().is_some_and(|other| self == other)
+    }
+}
+
+/// What a slot display of one registered type shows (a `SlotDisplay` implementation).
+pub trait SlotDisplayImpl: DynEq + Debug + Send + Sync {
+    /// Pushes the stacks the slot cycles through (`resolve` into stacks).
+    fn collect(&self, out: &mut Vec<ItemStack>);
+
+    /// Whether this is `SlotDisplay.Empty`, which fills no slot.
+    fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+/// One slot of a recipe (`SlotDisplay`), of any registered type.
+#[derive(Clone, Debug)]
+pub struct SlotDisplay(Arc<dyn SlotDisplayImpl>);
+
+impl PartialEq for SlotDisplay {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || (*self.0).dyn_eq((*other.0).as_any())
+    }
 }
 
 impl SlotDisplay {
+    pub fn new(display: impl SlotDisplayImpl) -> Self {
+        Self(Arc::new(display))
+    }
+
+    /// `SlotDisplay.Empty.INSTANCE`.
+    #[must_use]
+    pub fn empty() -> Self {
+        static EMPTY: LazyLock<SlotDisplay> = LazyLock::new(|| SlotDisplay::new(vanilla::Empty));
+        EMPTY.clone()
+    }
+
+    /// `SlotDisplay.ItemSlotDisplay`.
+    #[must_use]
+    pub fn item(item: &'static Item) -> Self {
+        Self::new(vanilla::ItemSlot(item))
+    }
+
+    /// `SlotDisplay.ItemStackSlotDisplay`.
+    #[must_use]
+    pub fn stack(stack: ItemStack) -> Self {
+        Self::new(vanilla::StackSlot(Shown(stack)))
+    }
+
+    /// `SlotDisplay.TagSlotDisplay`.
+    #[must_use]
+    pub fn set(set: ItemSet) -> Self {
+        Self::new(vanilla::TagSlot(set))
+    }
+
+    /// The display as its type, if it is one.
+    #[must_use]
+    pub fn downcast<T: SlotDisplayImpl>(&self) -> Option<&T> {
+        (*self.0).as_any().downcast_ref()
+    }
+
     /// The stacks the slot cycles through (`resolveForStacks`).
     #[must_use]
     pub fn stacks(&self) -> Vec<ItemStack> {
         let mut out = Vec::new();
-        self.collect(&mut out);
+        self.0.collect(&mut out);
         out
+    }
+
+    /// Pushes [`Self::stacks`] onto `out`.
+    pub fn collect(&self, out: &mut Vec<ItemStack>) {
+        self.0.collect(out);
     }
 
     /// The first of them, if any (`resolveForFirstStack`).
     #[must_use]
     pub fn first(&self) -> Option<ItemStack> {
         self.stacks().into_iter().next()
-    }
-
-    fn collect(&self, out: &mut Vec<ItemStack>) {
-        match self {
-            Self::Empty | Self::AnyFuel => {}
-            Self::WithAnyPotion(inner) | Self::OnlyWithComponent(inner, _) => inner.collect(out),
-            Self::Item(item) => out.push(ItemStack::new(1, item)),
-            Self::Stack(stack) => out.push(stack.0.clone()),
-            Self::Set(set) => out.extend(set.items().into_iter().map(|i| ItemStack::new(1, i))),
-            Self::Dyed { target, .. } => target.collect(out),
-            Self::SmithingTrim { base, .. } => base.collect(out),
-            Self::WithRemainder { input, .. } => input.collect(out),
-            Self::Composite(parts) => parts.iter().for_each(|p| p.collect(out)),
-        }
     }
 
     /// Whether `item` is one of the stacks shown.
@@ -135,148 +176,251 @@ impl SlotDisplay {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        matches!(self, Self::Empty)
+        self.0.is_empty()
     }
 }
 
-/// How a whole recipe is drawn (`RecipeDisplay`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum RecipeDisplay {
-    Shapeless {
-        ingredients: Vec<SlotDisplay>,
-        result: SlotDisplay,
-        station: SlotDisplay,
-    },
-    /// `ingredients` is `width * height` slots, row by row.
-    Shaped {
-        width: usize,
-        height: usize,
-        ingredients: Vec<SlotDisplay>,
-        result: SlotDisplay,
-        station: SlotDisplay,
-    },
-    Furnace {
-        ingredient: SlotDisplay,
-        fuel: SlotDisplay,
-        result: SlotDisplay,
-        station: SlotDisplay,
-        duration: i32,
-        experience: f32,
-    },
-    Stonecutter {
-        input: SlotDisplay,
-        result: SlotDisplay,
-        station: SlotDisplay,
-    },
-    Smithing {
-        template: SlotDisplay,
-        base: SlotDisplay,
-        addition: SlotDisplay,
-        result: SlotDisplay,
-        station: SlotDisplay,
-    },
+/// What a recipe display of one registered type shows and how a book places
+/// it (a `RecipeDisplay` implementation).
+pub trait RecipeDisplayImpl: DynEq + Debug + Send + Sync {
+    /// `RecipeDisplay.result`.
+    fn result(&self) -> &SlotDisplay;
+
+    /// The block the recipe is made at (`craftingStation`).
+    fn station(&self) -> &SlotDisplay;
+
+    /// The [`placement`](super::BookTypeInfo::placement) of the books that
+    /// list it; `None` lists it in none (`canDisplay`).
+    fn placement(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Whether it fits a `size` x `size` grid (`canDisplay`).
+    fn fits(&self, size: usize) -> bool {
+        let _ = size;
+        true
+    }
+
+    /// The inputs by the menu's input index, for a `grid_width` square grid
+    /// (`fillGhostRecipe`).
+    fn ghost_slots(&self, grid_width: usize) -> Vec<(usize, &SlotDisplay)> {
+        let _ = grid_width;
+        Vec::new()
+    }
+
+    /// The inputs on the recipe book popup's 3x3 mini grid, `(x, y)` and what
+    /// goes there (`OverlayRecipeButton`).
+    fn mini_grid(&self) -> Vec<((usize, usize), &SlotDisplay)> {
+        Vec::new()
+    }
+}
+
+/// How a whole recipe is drawn (`RecipeDisplay`), of any registered type.
+#[derive(Clone, Debug)]
+pub struct RecipeDisplay(Arc<dyn RecipeDisplayImpl>);
+
+impl PartialEq for RecipeDisplay {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || (*self.0).dyn_eq((*other.0).as_any())
+    }
 }
 
 impl RecipeDisplay {
+    pub fn new(display: impl RecipeDisplayImpl) -> Self {
+        Self(Arc::new(display))
+    }
+
+    /// The display as its type, if it is one.
+    #[must_use]
+    pub fn downcast<T: RecipeDisplayImpl>(&self) -> Option<&T> {
+        (*self.0).as_any().downcast_ref()
+    }
+
     #[must_use]
     pub fn result(&self) -> &SlotDisplay {
-        match self {
-            Self::Shapeless { result, .. }
-            | Self::Shaped { result, .. }
-            | Self::Furnace { result, .. }
-            | Self::Stonecutter { result, .. }
-            | Self::Smithing { result, .. } => result,
-        }
+        self.0.result()
     }
 
     /// The block the recipe is made at (`craftingStation`).
     #[must_use]
     pub fn station(&self) -> &SlotDisplay {
-        match self {
-            Self::Shapeless { station, .. }
-            | Self::Shaped { station, .. }
-            | Self::Furnace { station, .. }
-            | Self::Stonecutter { station, .. }
-            | Self::Smithing { station, .. } => station,
-        }
+        self.0.station()
     }
 
-    /// The input slots as the crafting grid (`grid_width` square) or the
-    /// machine lays them out (`fillGhostRecipe`).
+    /// See [`RecipeDisplayImpl::placement`].
     #[must_use]
-    pub fn ghost_slots(&self, grid_width: usize) -> Vec<(usize, &SlotDisplay)> {
-        match self {
-            Self::Shapeless { ingredients, .. } => ingredients
-                .iter()
-                .take(grid_width * grid_width)
-                .enumerate()
-                .filter(|(_, s)| !s.is_empty())
-                .collect(),
-            Self::Shaped {
-                width,
-                height,
-                ingredients,
-                ..
-            } => place_recipe(grid_width, grid_width, *width, *height, ingredients.len())
-                .into_iter()
-                .zip(ingredients)
-                .filter(|(_, s)| !s.is_empty())
-                .map(|((index, ..), s)| (index, s))
-                .collect(),
-            Self::Furnace { ingredient, .. } => vec![(0, ingredient)],
-            Self::Stonecutter { input, .. } => vec![(0, input)],
-            Self::Smithing {
-                template,
-                base,
-                addition,
-                ..
-            } => vec![(0, template), (1, base), (2, addition)],
-        }
+    pub fn placement(&self) -> Option<&'static str> {
+        self.0.placement()
     }
 
-    /// Each input of a crafting recipe on the recipe book's 3x3 mini grid
-    /// (`OverlayCraftingRecipeButton.calculateIngredientsPositions`): `(x, y)`
-    /// and what goes there; a furnace's one input in the middle.
-    #[must_use]
-    pub fn mini_grid(&self) -> Vec<((usize, usize), &SlotDisplay)> {
-        let cells: Vec<((usize, usize), &SlotDisplay)> = match self {
-            Self::Shaped {
-                width,
-                height,
-                ingredients,
-                ..
-            } => place_recipe(3, 3, *width, *height, ingredients.len())
-                .into_iter()
-                .zip(ingredients)
-                .map(|((_, x, y), s)| ((x, y), s))
-                .collect(),
-            Self::Shapeless { ingredients, .. } => ingredients
-                .iter()
-                .enumerate()
-                .map(|(i, s)| ((i % 3, i / 3), s))
-                .collect(),
-            Self::Furnace { ingredient, .. } => vec![((1, 1), ingredient)],
-            _ => Vec::new(),
-        };
-        cells.into_iter().filter(|(_, s)| !s.is_empty()).collect()
-    }
-
-    /// Whether the recipe needs more than `size` x `size` slots.
+    /// See [`RecipeDisplayImpl::fits`].
     #[must_use]
     pub fn fits(&self, size: usize) -> bool {
-        match self {
-            Self::Shaped { width, height, .. } => *width <= size && *height <= size,
-            Self::Shapeless { ingredients, .. } => ingredients.len() <= size * size,
-            _ => true,
-        }
+        self.0.fits(size)
+    }
+
+    /// See [`RecipeDisplayImpl::ghost_slots`].
+    #[must_use]
+    pub fn ghost_slots(&self, grid_width: usize) -> Vec<(usize, &SlotDisplay)> {
+        self.0.ghost_slots(grid_width)
+    }
+
+    /// See [`RecipeDisplayImpl::mini_grid`]; empty slots left out.
+    #[must_use]
+    pub fn mini_grid(&self) -> Vec<((usize, usize), &SlotDisplay)> {
+        let mut cells = self.0.mini_grid();
+        cells.retain(|(_, s)| !s.is_empty());
+        cells
     }
 }
+
+/// Deepest nesting of slot displays read (a malformed packet's recursion).
+const MAX_DEPTH: u32 = 16;
+
+/// Reads displays off a packet, each by its registered type's decoder.
+pub struct DisplayReader<'r, 'a> {
+    r: &'r mut Reader<'a>,
+    depth: u32,
+}
+
+impl<'r, 'a> DisplayReader<'r, 'a> {
+    pub fn new(r: &'r mut Reader<'a>) -> Self {
+        Self { r, depth: 0 }
+    }
+
+    /// The packet, for a decoder's own fields.
+    pub fn reader(&mut self) -> &mut Reader<'a> {
+        self.r
+    }
+
+    /// `SlotDisplay.STREAM_CODEC`: the type's id, then what its decoder reads.
+    ///
+    /// # Errors
+    ///
+    /// When the body is malformed, the type unknown or nested too deep.
+    pub fn slot(&mut self) -> Result<SlotDisplay> {
+        if self.depth > MAX_DEPTH {
+            bail!("slot display nested too deep");
+        }
+        let id = self.r.var_int()?;
+        let Some(kind) = usize::try_from(id).ok().and_then(|i| SLOT_TYPES.get(i)) else {
+            bail!("unknown slot display type {id}");
+        };
+        self.depth += 1;
+        let slot = (kind.decode)(self);
+        self.depth -= 1;
+        slot
+    }
+
+    /// A list of slot displays (`SlotDisplay.STREAM_CODEC.apply(list())`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::slot`].
+    pub fn slots(&mut self) -> Result<Vec<SlotDisplay>> {
+        let count = self.r.list_count()?;
+        let mut list = Vec::with_capacity(count.min(64));
+        for _ in 0..count {
+            list.push(self.slot()?);
+        }
+        Ok(list)
+    }
+
+    /// `RecipeDisplay.STREAM_CODEC`.
+    ///
+    /// # Errors
+    ///
+    /// When the body is malformed or the type unknown.
+    pub fn recipe(&mut self) -> Result<RecipeDisplay> {
+        let id = self.r.var_int()?;
+        let Some(kind) = usize::try_from(id).ok().and_then(|i| RECIPE_TYPES.get(i)) else {
+            bail!("unknown recipe display type {id}");
+        };
+        (kind.decode)(self)
+    }
+
+    /// `ByteBufCodecs.holderSet(ITEM)`.
+    ///
+    /// # Errors
+    ///
+    /// When the body is malformed.
+    pub fn item_set(&mut self) -> Result<ItemSet> {
+        read_item_set(self.r)
+    }
+}
+
+/// `ByteBufCodecs.holderSet(ITEM)`.
+///
+/// # Errors
+///
+/// When the body is malformed.
+pub fn read_item_set(r: &mut Reader<'_>) -> Result<ItemSet> {
+    let n = r.var_int()?;
+    if n == 0 {
+        return Ok(ItemSet::Tag(r.string()?));
+    }
+    let Ok(count) = usize::try_from(n.wrapping_sub(1)) else {
+        bail!("negative holder set size {}", n.wrapping_sub(1));
+    };
+    let mut items = Vec::with_capacity(count.min(1024));
+    for _ in 0..count {
+        items.push(r.item_by_id()?);
+    }
+    Ok(ItemSet::Items(items))
+}
+
+/// A registered slot display type (`SlotDisplay.Type`).
+#[derive(Debug)]
+pub struct SlotType {
+    /// The registry name, `namespace:path`.
+    pub name: &'static str,
+    /// Reads the type's fields (its `streamCodec`).
+    pub decode: fn(&mut DisplayReader<'_, '_>) -> Result<SlotDisplay>,
+}
+
+impl Registered for SlotType {
+    type Key = &'static str;
+
+    fn key(&self) -> &'static str {
+        self.name
+    }
+}
+
+/// A registered recipe display type (`RecipeDisplay.Type`).
+#[derive(Debug)]
+pub struct RecipeType {
+    /// The registry name, `namespace:path`.
+    pub name: &'static str,
+    /// Reads the type's fields (its `streamCodec`).
+    pub decode: fn(&mut DisplayReader<'_, '_>) -> Result<RecipeDisplay>,
+}
+
+impl Registered for RecipeType {
+    type Key = &'static str;
+
+    fn key(&self) -> &'static str {
+        self.name
+    }
+}
+
+/// `minecraft:slot_display` (`SlotDisplays.bootstrap`). A mod registers its
+/// type with `SLOT_TYPES.register(SlotType { name, decode })` before
+/// connecting; its decoder returns a [`SlotDisplay::new`] of its own
+/// [`SlotDisplayImpl`].
+pub static SLOT_TYPES: Registry<SlotType> = Registry::new(vanilla::slot_types);
+
+/// `minecraft:recipe_display` (`RecipeDisplays.bootstrap`). A mod registers
+/// its type with `RECIPE_TYPES.register(RecipeType { name, decode })` before
+/// connecting; its decoder returns a [`RecipeDisplay::new`] of its own
+/// [`RecipeDisplayImpl`], whose `placement` names the books that list it.
+pub static RECIPE_TYPES: Registry<RecipeType> = Registry::new(vanilla::recipe_types);
 
 /// `PlaceRecipeHelper.placeRecipe`: `(grid index, x, y)` for each of the
 /// first `entries` cells of a `recipe_w x recipe_h` recipe, row by row, in a
 /// `grid_w x grid_h` grid. A recipe under half the grid wide or high is
 /// centred; the row skip and its index jumps are vanilla's, kept as they are.
-pub(crate) fn place_recipe(
+#[must_use]
+pub fn place_recipe(
     grid_w: usize,
     grid_h: usize,
     recipe_w: usize,
@@ -323,20 +467,32 @@ pub(crate) fn place_recipe(
 
 #[cfg(test)]
 mod tests {
+    use super::vanilla::{Composite, Shaped, Shapeless};
     use super::*;
 
     #[test]
     fn a_composite_lists_every_part_and_a_tag_lists_its_items() {
-        let slot = SlotDisplay::Composite(vec![
-            SlotDisplay::Item(&Item::STICK),
-            SlotDisplay::Empty,
-            SlotDisplay::Set(ItemSet::Tag("minecraft:planks".into())),
-        ]);
+        let slot = SlotDisplay::new(Composite(vec![
+            SlotDisplay::item(&Item::STICK),
+            SlotDisplay::empty(),
+            SlotDisplay::set(ItemSet::Tag("minecraft:planks".into())),
+        ]));
         let stacks = slot.stacks();
         assert!(stacks.len() > 2, "planks are many items");
         assert_eq!(stacks[0].item.id, Item::STICK.id);
         assert!(slot.shows(&Item::OAK_PLANKS));
         assert!(!slot.shows(&Item::DIAMOND));
+    }
+
+    #[test]
+    fn displays_compare_by_type_and_contents() {
+        assert_eq!(SlotDisplay::empty(), SlotDisplay::new(vanilla::Empty));
+        assert_eq!(
+            SlotDisplay::item(&Item::STICK),
+            SlotDisplay::item(&Item::STICK)
+        );
+        assert_ne!(SlotDisplay::item(&Item::STICK), SlotDisplay::empty());
+        assert!(SlotDisplay::empty().is_empty());
     }
 
     #[test]
@@ -363,14 +519,14 @@ mod tests {
 
     #[test]
     fn a_shaped_recipe_keeps_its_shape_in_a_wider_grid() {
-        let stick = SlotDisplay::Item(&Item::STICK);
-        let display = RecipeDisplay::Shaped {
+        let stick = SlotDisplay::item(&Item::STICK);
+        let display = RecipeDisplay::new(Shaped {
             width: 1,
             height: 2,
             ingredients: vec![stick.clone(), stick],
-            result: SlotDisplay::Item(&Item::LADDER),
-            station: SlotDisplay::Empty,
-        };
+            result: SlotDisplay::item(&Item::LADDER),
+            station: SlotDisplay::empty(),
+        });
         // One wide: the middle column, as vanilla's `placeRecipe` centres it.
         let slots: Vec<usize> = display.ghost_slots(3).iter().map(|s| s.0).collect();
         assert_eq!(slots, [1, 4]);
@@ -378,11 +534,11 @@ mod tests {
         assert_eq!(slots, [0, 2]);
         assert!(
             display.fits(2)
-                && !RecipeDisplay::Shapeless {
-                    ingredients: vec![SlotDisplay::Empty; 5],
-                    result: SlotDisplay::Empty,
-                    station: SlotDisplay::Empty
-                }
+                && !RecipeDisplay::new(Shapeless {
+                    ingredients: vec![SlotDisplay::empty(); 5],
+                    result: SlotDisplay::empty(),
+                    station: SlotDisplay::empty()
+                })
                 .fits(2)
         );
     }

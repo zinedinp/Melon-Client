@@ -127,7 +127,7 @@ mod tests {
     fn the_stonecutter_lists_options_in_the_servers_order() {
         let option = |item: &'static Item| StonecutterOption {
             input: ItemSet::Items(vec![&Item::STONE]),
-            display: SlotDisplay::Item(item),
+            display: SlotDisplay::item(item),
         };
         let sets = RecipeSets::new(
             HashMap::new(),

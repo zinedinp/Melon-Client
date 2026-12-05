@@ -109,5 +109,4 @@ pub enum Shader {
 }
 
 /// What gives a shader's code for a device: the platform's.
-pub type Code<B> =
-    fn(&<B as Backend>::Device, Shader) -> &'static <B as Backend>::ShaderCode;
+pub type Code<B> = fn(&<B as Backend>::Device, Shader) -> &'static <B as Backend>::ShaderCode;

@@ -44,7 +44,9 @@ impl melon_render::output::Output<majestix_gl::OpenGl> for SdrOutput {
         let vsync = match pacing.requested {
             Some(PresentMode::Immediate) => false,
             Some(PresentMode::Fifo) => true,
-            Some(PresentMode::Mailbox | PresentMode::FifoRelaxed | PresentMode::FifoLatestReady)
+            Some(
+                PresentMode::Mailbox | PresentMode::FifoRelaxed | PresentMode::FifoLatestReady,
+            )
             | None => pacing.vsync,
         };
         self.window.set_vsync(vsync);
@@ -92,9 +94,15 @@ fn wanted() -> (&'static [GlVersion], Vec<Capability>) {
                 .iter()
                 .any(|r| matches!(r, Route::Core(v) if v.api == Api::Gl && floor.at_least(*v)))
         };
-        (&FLOOR_ONLY, Capability::ALL.iter().copied().filter(core).collect())
+        (
+            &FLOOR_ONLY,
+            Capability::ALL.iter().copied().filter(core).collect(),
+        )
     } else {
-        let only = Capability::ALL.iter().copied().filter(|c| !FAST.contains(c));
+        let only = Capability::ALL
+            .iter()
+            .copied()
+            .filter(|c| !FAST.contains(c));
         (&BEST, only.collect())
     }
 }

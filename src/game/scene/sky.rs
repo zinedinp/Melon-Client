@@ -3,8 +3,8 @@
 use super::view::FrameView;
 use crate::game::InWorld;
 use crate::game::world_resources::WorldResources;
-use melon_render::{CelestialDraw, CloudDraw, WeatherDraw};
 use crate::render::ActiveRenderer;
+use melon_render::{CelestialDraw, CloudDraw, WeatherDraw};
 use melon_settings::options::Config;
 
 /// The sky layer's draws.

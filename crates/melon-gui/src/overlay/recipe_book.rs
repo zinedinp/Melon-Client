@@ -16,7 +16,9 @@ use melon_base::gfx::TextureId;
 use melon_core::math::angle::PI;
 use melon_core::math::argb;
 use melon_render::Resources;
-use melon_world::recipes::{BookType, Category, RecipeBook, RecipeDisplay, RecipeId, Stock, Tab};
+use melon_world::recipes::{
+    BOOK_TYPES, BookType, BookTypeInfo, RecipeBook, RecipeDisplay, RecipeId, Stock, Tab,
+};
 use miraculix::cast::Cast;
 
 const WIDTH: f32 = 147.0;
@@ -84,85 +86,96 @@ fn click(mut actions: Vec<OverlayAction>) -> Vec<OverlayAction> {
     actions
 }
 
-/// Which menu the book belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// A crafting grid `grid` wide and high.
-    Crafting {
-        grid: usize,
-    },
-    Furnace(BookType),
+/// Which book the panel shows, by the registry ([`BOOK_TYPES`]), and its
+/// menu's grid.
+#[derive(Clone, Copy, Debug)]
+pub struct Mode {
+    book: BookType,
+    info: &'static BookTypeInfo,
+    grid: usize,
 }
 
+impl PartialEq for Mode {
+    fn eq(&self, other: &Self) -> bool {
+        self.book == other.book && self.grid == other.grid
+    }
+}
+
+impl Eq for Mode {}
+
 impl Mode {
-    pub(crate) fn for_kind(kind: melon_world::inventory::ContainerKind) -> Option<Self> {
-        use melon_world::inventory::ContainerKind as K;
-        Some(match kind {
-            K::Crafting => Self::Crafting { grid: 3 },
-            K::Furnace => Self::Furnace(BookType::Furnace),
-            K::BlastFurnace => Self::Furnace(BookType::BlastFurnace),
-            K::Smoker => Self::Furnace(BookType::Smoker),
-            _ => return None,
+    /// `book` beside its menu; `None` if it isn't registered.
+    #[must_use]
+    pub fn new(book: BookType) -> Option<Self> {
+        let info = book.info()?;
+        Some(Self {
+            book,
+            info,
+            grid: info.grid,
         })
     }
 
-    fn book(self) -> BookType {
-        match self {
-            Self::Crafting { .. } => BookType::Crafting,
-            Self::Furnace(book) => book,
-        }
+    /// The inventory's crafting book, on its 2x2 grid (`InventoryMenu`).
+    pub(crate) fn inventory() -> Self {
+        let book = Self::new(BookType::CRAFTING).expect("vanilla's books are always registered");
+        Self { grid: 2, ..book }
     }
 
-    /// The menu slots the ghost recipe fills: result and the grid's first.
+    pub(crate) fn for_kind(kind: melon_world::inventory::ContainerKind) -> Option<Self> {
+        Self::new(BookType::for_menu(kind)?)
+    }
+
+    fn book(self) -> BookType {
+        self.book
+    }
+
+    /// The menu slot the ghost recipe's result goes into.
     fn result_slot(self) -> usize {
-        match self {
-            Self::Crafting { .. } => 0,
-            Self::Furnace(_) => 2,
-        }
+        self.info.result_slot
     }
 
     /// The menu slot of a recipe's input `index` (as [`RecipeDisplay::ghost_slots`] counts).
     fn input_slot(self, index: usize) -> usize {
-        match self {
-            Self::Crafting { .. } => 1 + index,
-            Self::Furnace(_) => index,
-        }
+        self.info.first_input + index
     }
 
     /// The button that opens the book, `x` relative to the menu panel
     /// (`getRecipeBookButtonPosition`: `this.height / 2` in whole pixels).
     pub(crate) fn toggle_at(self, inventory: bool, height: f32) -> (f32, f32) {
         let middle = (height / 2.0).floor();
-        match (self, inventory) {
-            (_, true) => (104.0, middle - 22.0),
-            (Self::Crafting { .. }, false) => (5.0, middle - 49.0),
-            (Self::Furnace(_), false) => (20.0, middle - 49.0),
+        if inventory {
+            (104.0, middle - 22.0)
+        } else {
+            (self.info.toggle_x, middle - 49.0)
         }
     }
 
+    /// `canDisplay`: the book lists the display's placement and it fits the grid.
     fn can_display(self, display: &RecipeDisplay) -> bool {
-        match self {
-            Self::Crafting { grid } => {
-                matches!(
-                    display,
-                    RecipeDisplay::Shaped { .. } | RecipeDisplay::Shapeless { .. }
-                ) && display.fits(grid)
-            }
-            Self::Furnace(_) => matches!(display, RecipeDisplay::Furnace { .. }),
-        }
+        display.placement() == Some(self.info.placement) && display.fits(self.grid)
+    }
+
+    /// `ServerboundRecipeBookChangeSettingsPacket`, for a book the server knows.
+    fn settings(self, open: bool, filtering: bool) -> Option<OverlayAction> {
+        let book = i32::from(self.info.wire?);
+        Some(OverlayAction::Recipe(RecipeAction::Settings {
+            book,
+            open,
+            filtering,
+        }))
     }
 }
 
 /// The sprites of the book.
-#[derive(Clone, Copy)]
 pub struct RecipeBookSprites {
     background: TextureId,
     button: GuiSprite,
     button_highlighted: GuiSprite,
     tab: GuiSprite,
     tab_selected: GuiSprite,
-    /// Enabled, disabled, enabled highlighted, disabled highlighted.
-    filter: [[GuiSprite; 4]; 2],
+    /// Each book's filter button ([`BookTypeInfo::filter_sprites`]): enabled,
+    /// disabled, enabled highlighted, disabled highlighted.
+    filter: Vec<(&'static str, [GuiSprite; 4])>,
     page_forward: [GuiSprite; 2],
     page_backward: [GuiSprite; 2],
     /// Craftable, many craftable, uncraftable, many uncraftable.
@@ -171,35 +184,67 @@ pub struct RecipeBookSprites {
     text_field: [GuiSprite; 2],
     /// The alternatives' popup (`OverlayRecipeComponent`).
     overlay: GuiSprite,
-    /// Its buttons, crafting then furnace: enabled, enabled highlighted,
-    /// disabled, disabled highlighted.
-    overlay_button: [[GuiSprite; 4]; 2],
+    /// Its buttons by [`BookTypeInfo::overlay_sprites`]: enabled, enabled
+    /// highlighted, disabled, disabled highlighted.
+    overlay_button: Vec<(&'static str, [GuiSprite; 4])>,
 }
 
 impl RecipeBookSprites {
-    /// The recipe book's sprites, uploaded.
+    /// The recipe book's sprites, uploaded; a filter and popup button set for
+    /// every registered book.
     ///
     /// # Errors
     ///
-    /// When one is missing from the packs or can't be uploaded.
+    /// When one is missing from the packs or can't be uploaded; a missing
+    /// set of a book the server doesn't know is left out instead.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
-        let mut sprite = |name: &str| {
-            GuiSprite::load(
-                renderer,
-                assets,
-                &format!("minecraft:gui/sprites/recipe_book/{name}.png"),
-            )
-        };
-        let mut filter = |prefix: &str| -> anyhow::Result<[GuiSprite; 4]> {
-            Ok([
-                sprite(&format!("{prefix}filter_enabled"))?,
-                sprite(&format!("{prefix}filter_disabled"))?,
-                sprite(&format!("{prefix}filter_enabled_highlighted"))?,
-                sprite(&format!("{prefix}filter_disabled_highlighted"))?,
-            ])
-        };
-        let crafting = filter("")?;
-        let furnace = filter("furnace_")?;
+        let mut filter = Vec::new();
+        let mut overlay_button = Vec::new();
+        for book in BOOK_TYPES.entries() {
+            let mut set = |names: [String; 4]| -> anyhow::Result<[GuiSprite; 4]> {
+                let mut sprite = |name: &str| {
+                    GuiSprite::load(
+                        renderer,
+                        assets,
+                        &format!("minecraft:gui/sprites/recipe_book/{name}.png"),
+                    )
+                };
+                Ok([
+                    sprite(&names[0])?,
+                    sprite(&names[1])?,
+                    sprite(&names[2])?,
+                    sprite(&names[3])?,
+                ])
+            };
+            let prefix = book.filter_sprites;
+            if !filter.iter().any(|(p, _)| *p == prefix) {
+                let loaded = set([
+                    format!("{prefix}filter_enabled"),
+                    format!("{prefix}filter_disabled"),
+                    format!("{prefix}filter_enabled_highlighted"),
+                    format!("{prefix}filter_disabled_highlighted"),
+                ]);
+                match loaded {
+                    Ok(sprites) => filter.push((prefix, sprites)),
+                    Err(e) if book.wire.is_some() => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            let name = book.overlay_sprites;
+            if !overlay_button.iter().any(|(n, _)| *n == name) {
+                let loaded = set([
+                    format!("{name}_overlay"),
+                    format!("{name}_overlay_highlighted"),
+                    format!("{name}_overlay_disabled"),
+                    format!("{name}_overlay_disabled_highlighted"),
+                ]);
+                match loaded {
+                    Ok(sprites) => overlay_button.push((name, sprites)),
+                    Err(e) if book.wire.is_some() => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
         let background = renderer.asset_texture(assets, "minecraft:gui/recipe_book.png")?;
         let mut widget = |name: &str| {
             GuiSprite::load(
@@ -222,7 +267,7 @@ impl RecipeBookSprites {
             button_highlighted: sprite("button_highlighted")?,
             tab: sprite("tab")?,
             tab_selected: sprite("tab_selected")?,
-            filter: [crafting, furnace],
+            filter,
             page_forward: [sprite("page_forward")?, sprite("page_forward_highlighted")?],
             page_backward: [
                 sprite("page_backward")?,
@@ -236,21 +281,23 @@ impl RecipeBookSprites {
             ],
             text_field,
             overlay: sprite("overlay_recipe")?,
-            overlay_button: [
-                [
-                    sprite("crafting_overlay")?,
-                    sprite("crafting_overlay_highlighted")?,
-                    sprite("crafting_overlay_disabled")?,
-                    sprite("crafting_overlay_disabled_highlighted")?,
-                ],
-                [
-                    sprite("furnace_overlay")?,
-                    sprite("furnace_overlay_highlighted")?,
-                    sprite("furnace_overlay_disabled")?,
-                    sprite("furnace_overlay_disabled_highlighted")?,
-                ],
-            ],
+            overlay_button,
         })
+    }
+
+    /// A book's filter button sprites; the first book's when its own are missing.
+    fn filter(&self, book: &BookTypeInfo) -> Option<&[GuiSprite; 4]> {
+        let found = self.filter.iter().find(|(p, _)| *p == book.filter_sprites);
+        found.or(self.filter.first()).map(|(_, s)| s)
+    }
+
+    /// A book's popup button sprites; the first book's when its own are missing.
+    fn overlay_button(&self, book: &BookTypeInfo) -> Option<&[GuiSprite; 4]> {
+        let found = self
+            .overlay_button
+            .iter()
+            .find(|(n, _)| *n == book.overlay_sprites);
+        found.or(self.overlay_button.first()).map(|(_, s)| s)
     }
 }
 
@@ -384,37 +431,25 @@ impl RecipeBookPanel {
         self.mode
     }
 
-    /// The tabs and their icons (`RecipeBookComponent.TabInfo`).
+    /// The tabs and their icons (`RecipeBookComponent.TabInfo`), as
+    /// registered; a book without any gets its search tab.
     fn tabs_of(mode: Mode) -> Vec<(Tab, Vec<ItemStack>)> {
-        let one = |item: &'static Item| ItemStack::new(1, item);
-        let search = (Tab::Search(mode.book()), vec![one(&Item::COMPASS)]);
-        let category = |c: Category, icons: &[&'static Item]| {
-            (Tab::Category(c), icons.iter().map(|i| one(i)).collect())
-        };
-        let mut tabs = vec![search];
-        match mode {
-            Mode::Crafting { .. } => tabs.extend([
-                category(
-                    Category::CraftingEquipment,
-                    &[&Item::IRON_AXE, &Item::GOLDEN_SWORD],
-                ),
-                category(Category::CraftingBuildingBlocks, &[&Item::BRICKS]),
-                category(Category::CraftingMisc, &[&Item::LAVA_BUCKET, &Item::APPLE]),
-                category(Category::CraftingRedstone, &[&Item::REDSTONE]),
-            ]),
-            Mode::Furnace(BookType::Furnace) => tabs.extend([
-                category(Category::FurnaceFood, &[&Item::PORKCHOP]),
-                category(Category::FurnaceBlocks, &[&Item::STONE]),
-                category(Category::FurnaceMisc, &[&Item::LAVA_BUCKET, &Item::EMERALD]),
-            ]),
-            Mode::Furnace(BookType::BlastFurnace) => tabs.extend([
-                category(Category::BlastFurnaceBlocks, &[&Item::REDSTONE_BLOCK]),
-                category(
-                    Category::BlastFurnaceMisc,
-                    &[&Item::IRON_SHOVEL, &Item::GOLDEN_LEGGINGS],
-                ),
-            ]),
-            Mode::Furnace(_) => tabs.push(category(Category::SmokerFood, &[&Item::PORKCHOP])),
+        let mut tabs: Vec<(Tab, Vec<ItemStack>)> = mode
+            .book()
+            .tabs()
+            .into_iter()
+            .map(|t| {
+                (
+                    t.tab,
+                    t.icons.iter().map(|i| ItemStack::new(1, i)).collect(),
+                )
+            })
+            .collect();
+        if tabs.is_empty() {
+            tabs.push((
+                Tab::Search(mode.book()),
+                vec![ItemStack::new(1, &Item::COMPASS)],
+            ));
         }
         tabs
     }
@@ -713,7 +748,8 @@ impl RecipeBookPanel {
             if button != MouseButtonKind::Left {
                 return Some(Vec::new());
             }
-            return Some(click(vec![self.set_open(book, !self.visible)]));
+            let action = self.set_open(book, !self.visible);
+            return Some(click(action.into_iter().collect()));
         }
         if !self.visible {
             return None;
@@ -762,11 +798,9 @@ impl RecipeBookPanel {
             let open = self.visible;
             book.set_book(self.mode.book(), open, filtering);
             self.built = None;
-            return Some(click(vec![OverlayAction::Recipe(RecipeAction::Settings {
-                book: self.mode.book().index().wrapping_as::<i32>(),
-                open,
-                filtering,
-            })]));
+            return Some(click(
+                self.mode.settings(open, filtering).into_iter().collect(),
+            ));
         }
         let pages = self.pages();
         if self.page + 1 < pages && inside((xo + 93.0, yo + 137.0, 12.0, 17.0)) {
@@ -803,7 +837,7 @@ impl RecipeBookPanel {
         Some(Vec::new())
     }
 
-    fn set_open(&mut self, book: &mut RecipeBook, open: bool) -> OverlayAction {
+    fn set_open(&mut self, book: &mut RecipeBook, open: bool) -> Option<OverlayAction> {
         let filtering = self.filtering(book);
         book.set_book(self.mode.book(), open, filtering);
         self.visible = open;
@@ -812,11 +846,7 @@ impl RecipeBookPanel {
             self.popup = None;
             self.focused = false;
         }
-        OverlayAction::Recipe(RecipeAction::Settings {
-            book: self.mode.book().index().wrapping_as::<i32>(),
-            open,
-            filtering,
-        })
+        self.mode.settings(open, filtering)
     }
 
     /// `tryPlaceRecipe`: not the same uncraftable recipe twice in a row.
@@ -1019,10 +1049,11 @@ impl RecipeBookPanel {
         );
         self.draw_search(ui, sprites, xo, yo);
         let filtering = self.filtering(book);
-        let kind = usize::from(matches!(self.mode, Mode::Furnace(_)));
         let filter_hover = hovered((xo + 110.0, yo + 12.0, 26.0, 16.0));
-        let filter = &sprites.filter[kind][usize::from(!filtering) + 2 * usize::from(filter_hover)];
-        filter.draw(ui.draw_list, xo + 110.0, yo + 12.0, 26.0, 16.0);
+        if let Some(filter) = sprites.filter(self.mode.info) {
+            let frame = usize::from(!filtering) + 2 * usize::from(filter_hover);
+            filter[frame].draw(ui.draw_list, xo + 110.0, yo + 12.0, 26.0, 16.0);
+        }
         self.draw_tabs(ui, sprites);
         self.draw_cells(ui, sprites);
         let pages = self.pages();
@@ -1061,18 +1092,14 @@ impl RecipeBookPanel {
         let (x, y, w, h) = layout.rect();
         sprites.overlay.draw(ui.draw_list, x, y, w, h);
         let hovered = self.popup_button_at(cell);
-        let kind = usize::from(matches!(self.mode, Mode::Furnace(_)));
+        let buttons = sprites.overlay_button(self.mode.info);
         let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
         for (i, alternative) in cell_data.alternatives.iter().enumerate() {
             let (bx, by) = layout.button(i);
             let frame = 2 * usize::from(!alternative.craftable) + usize::from(hovered == Some(i));
-            sprites.overlay_button[kind][frame].draw(
-                ui.draw_list,
-                bx,
-                by,
-                POPUP_BUTTON,
-                POPUP_BUTTON,
-            );
+            if let Some(buttons) = buttons {
+                buttons[frame].draw(ui.draw_list, bx, by, POPUP_BUTTON, POPUP_BUTTON);
+            }
             // Each input 0.375 of an item (6 pixels), on a 7 pixel pitch
             // from 2 pixels in: `translate(+2 + 3 + 7n)`, `scale`, `translate(-8)`.
             for ((gx, gy), stacks) in &alternative.grid {
@@ -1149,14 +1176,7 @@ impl RecipeBookPanel {
         let (xo, yo) = self.origin();
         if mx >= xo + 110.0 && my >= yo + 12.0 && mx < xo + 136.0 && my < yo + 28.0 {
             let key = if self.built.as_ref().is_some_and(|b| b.2 % 2 == 1) {
-                match self.mode {
-                    Mode::Crafting { .. } => "gui.recipebook.toggleRecipes.craftable",
-                    Mode::Furnace(BookType::BlastFurnace) => {
-                        "gui.recipebook.toggleRecipes.blastable"
-                    }
-                    Mode::Furnace(BookType::Smoker) => "gui.recipebook.toggleRecipes.smokable",
-                    Mode::Furnace(_) => "gui.recipebook.toggleRecipes.smeltable",
-                }
+                self.mode.info.filter_name
             } else {
                 "gui.recipebook.toggleRecipes.all"
             };
@@ -1176,10 +1196,7 @@ impl RecipeBookPanel {
         layout: &MenuLayout,
         display: &RecipeDisplay,
     ) {
-        let grid = match self.mode {
-            Mode::Crafting { grid } => grid,
-            Mode::Furnace(_) => 1,
-        };
+        let grid = self.mode.grid;
         let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
         let mut ghost = |slot: usize, stacks: Vec<ItemStack>, big: bool| {
             let Some((x, y)) = layout.slot_origin(slot) else {
@@ -1208,10 +1225,16 @@ pub(crate) fn stock_of(
     mode: Mode,
 ) -> Stock {
     let player = inventory.slots().get(9..45).unwrap_or(&[]);
-    let grid: &[melon_world::item_model::KeyedStack] = match (menu, mode) {
-        (Some(menu), Mode::Crafting { grid }) => menu.slots.get(1..1 + grid * grid).unwrap_or(&[]),
-        (None, Mode::Crafting { .. }) => inventory.slots().get(1..5).unwrap_or(&[]),
-        _ => &[],
+    let grid: &[melon_world::item_model::KeyedStack] = if mode.info.grid_in_stock {
+        let first = mode.info.first_input;
+        let slots = first..first + mode.grid * mode.grid;
+        match menu {
+            Some(menu) => menu.slots.get(slots),
+            None => inventory.slots().get(slots),
+        }
+        .unwrap_or(&[])
+    } else {
+        &[]
     };
     Stock::from_stacks(player.iter().chain(grid).map(|s| &**s))
 }
@@ -1220,18 +1243,25 @@ pub(crate) fn stock_of(
 mod tests {
     use super::*;
     use melon_assets::i18n::Lang;
-    use melon_world::recipes::{Entry, ItemSet, SlotDisplay};
+    use melon_world::recipes::vanilla_display::Shapeless;
+    use melon_world::recipes::{
+        Category, Entry, ItemSet, RecipeDisplayImpl, SlotDisplay, SlotDisplayImpl,
+    };
+
+    fn crafting() -> Mode {
+        Mode::for_kind(melon_world::inventory::ContainerKind::Crafting).expect("registered")
+    }
 
     fn recipe(id: i32, result: &'static Item, needs: &'static Item) -> Entry {
         Entry {
             id: RecipeId(id),
-            display: RecipeDisplay::Shapeless {
-                ingredients: vec![SlotDisplay::Item(needs)],
-                result: SlotDisplay::Item(result),
-                station: SlotDisplay::Empty,
-            },
+            display: RecipeDisplay::new(Shapeless {
+                ingredients: vec![SlotDisplay::item(needs)],
+                result: SlotDisplay::item(result),
+                station: SlotDisplay::empty(),
+            }),
             group: None,
-            category: Category::CraftingMisc,
+            category: Category::CRAFTING_MISC,
             requirements: Some(vec![ItemSet::Items(vec![needs])]),
         }
     }
@@ -1241,13 +1271,13 @@ mod tests {
         book.add(recipe(0, &Item::STICK, &Item::OAK_PLANKS));
         book.add(recipe(1, &Item::LADDER, &Item::STICK));
         book.rebuild();
-        book.set_book(BookType::Crafting, true, false);
+        book.set_book(BookType::CRAFTING, true, false);
         book
     }
 
     #[test]
     fn an_open_book_shifts_the_menu_right_unless_the_screen_is_narrow() {
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         assert_eq!(panel.menu_left(427.0, 176.0), 125.0);
         panel.visible = true;
         assert_eq!(panel.menu_left(427.0, 176.0), 177.0 + 25.0);
@@ -1258,7 +1288,7 @@ mod tests {
     fn the_buttons_follow_the_settings_and_the_stock() {
         let lang = Lang::empty();
         let mut book = open_book();
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         let planks = Stock::from_stacks(&[ItemStack::new(4, &Item::OAK_PLANKS)]);
         panel.tick(&mut book, planks.clone(), (427.0, 240.0), &lang);
         assert!(panel.visible());
@@ -1268,10 +1298,10 @@ mod tests {
             1,
             "only the sticks can be made"
         );
-        book.set_book(BookType::Crafting, true, true);
+        book.set_book(BookType::CRAFTING, true, true);
         panel.tick(&mut book, planks, (427.0, 240.0), &lang);
         assert_eq!(panel.cells.len(), 1);
-        book.set_book(BookType::Crafting, false, true);
+        book.set_book(BookType::CRAFTING, false, true);
         panel.tick(&mut book, Stock::default(), (427.0, 240.0), &lang);
         assert!(!panel.visible());
     }
@@ -1281,7 +1311,7 @@ mod tests {
         let lang = Lang::empty();
         let mut book = open_book();
         book.add_highlight(RecipeId(0));
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         let planks = Stock::from_stacks(&[ItemStack::new(4, &Item::OAK_PLANKS)]);
         let seen = panel.tick(&mut book, planks, (427.0, 240.0), &lang);
         assert!(matches!(
@@ -1334,7 +1364,7 @@ mod tests {
         let lang = Lang::empty();
         let mut book = open_book();
         book.add_highlight(RecipeId(1));
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         panel.tick(&mut book, Stock::default(), (427.0, 240.0), &lang);
         let squeezing: Vec<bool> = panel
             .tabs
@@ -1364,15 +1394,15 @@ mod tests {
 
     #[test]
     fn the_toggle_stays_on_whole_pixels_of_an_odd_height() {
-        let (_, y) = Mode::Crafting { grid: 3 }.toggle_at(false, 241.0);
+        let (_, y) = crafting().toggle_at(false, 241.0);
         assert_eq!(y, 120.0 - 49.0);
-        let (x, y) = Mode::Crafting { grid: 2 }.toggle_at(true, 241.0);
+        let (x, y) = Mode::inventory().toggle_at(true, 241.0);
         assert_eq!((x, y), (104.0, 98.0));
     }
 
     #[test]
     fn an_open_book_covers_the_menu_only_when_narrow() {
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         assert!(!panel.covers_menu(300.0), "closed");
         panel.visible = true;
         assert!(panel.covers_menu(378.0));
@@ -1381,7 +1411,7 @@ mod tests {
 
     /// A page of 20 buttons with `n` alternatives each.
     fn panel_with_alternatives(n: usize) -> RecipeBookPanel {
-        let mut panel = RecipeBookPanel::new(Mode::Crafting { grid: 3 }, false);
+        let mut panel = RecipeBookPanel::new(crafting(), false);
         panel.visible = true;
         panel.size = (427.0, 240.0);
         panel.cells = (0..PER_PAGE)
@@ -1418,5 +1448,193 @@ mod tests {
         assert_eq!(popup.per_row, 5, "over 16: rows of five");
         assert_eq!((popup.x, popup.y), (xo + 11.0, yo + 31.0));
         assert_eq!(popup.rect().3, 4.0 * BUTTON + 8.0);
+    }
+
+    /// A mod's slot type, shown as its item.
+    #[derive(Debug, PartialEq)]
+    struct Glowing(&'static Item);
+
+    impl SlotDisplayImpl for Glowing {
+        fn collect(&self, out: &mut Vec<ItemStack>) {
+            out.push(ItemStack::new(1, self.0));
+        }
+    }
+
+    /// A mod's recipe type for its own machine.
+    #[derive(Debug, PartialEq)]
+    struct Press {
+        input: SlotDisplay,
+        result: SlotDisplay,
+        station: SlotDisplay,
+    }
+
+    impl RecipeDisplayImpl for Press {
+        fn result(&self) -> &SlotDisplay {
+            &self.result
+        }
+
+        fn station(&self) -> &SlotDisplay {
+            &self.station
+        }
+
+        fn placement(&self) -> Option<&'static str> {
+            Some("testmod:press")
+        }
+
+        fn ghost_slots(&self, _: usize) -> Vec<(usize, &SlotDisplay)> {
+            vec![(0, &self.input)]
+        }
+
+        fn mini_grid(&self) -> Vec<((usize, usize), &SlotDisplay)> {
+            vec![((1, 1), &self.input)]
+        }
+    }
+
+    /// Registers the press mod's types, book, category and tabs, as a mod
+    /// would: the slot and recipe type ids, the book and the category.
+    fn register_press_mod() -> (usize, usize, BookType, Category) {
+        use melon_world::recipes::{
+            CATEGORIES, CategoryInfo, RECIPE_TYPES, RecipeType, SLOT_TYPES, SlotType, TABS, TabInfo,
+        };
+        let slot = SLOT_TYPES
+            .register(SlotType {
+                name: "testmod:glowing",
+                decode: |r| Ok(SlotDisplay::new(Glowing(r.reader().item_by_id()?))),
+            })
+            .expect("free");
+        let recipe = RECIPE_TYPES
+            .register(RecipeType {
+                name: "testmod:press",
+                decode: |r| {
+                    Ok(RecipeDisplay::new(Press {
+                        input: r.slot()?,
+                        result: r.slot()?,
+                        station: SlotDisplay::item(&Item::PISTON),
+                    }))
+                },
+            })
+            .expect("free");
+        let book = BOOK_TYPES
+            .register(BookTypeInfo {
+                name: "testmod:press",
+                wire: None,
+                menu: None,
+                placement: "testmod:press",
+                grid: 1,
+                grid_in_stock: false,
+                result_slot: 1,
+                first_input: 0,
+                filter_name: "gui.recipebook.toggleRecipes.craftable",
+                filter_sprites: "testmod_",
+                overlay_sprites: "testmod",
+                toggle_x: 20.0,
+            })
+            .expect("free");
+        let book = BookType(u16::try_from(book).unwrap());
+        let category = CATEGORIES
+            .register(CategoryInfo {
+                name: "testmod:press_plates",
+                search: Some(book),
+            })
+            .expect("free");
+        let category = Category(u16::try_from(category).unwrap());
+        for (tab, icon) in [
+            (Tab::Search(book), &Item::COMPASS),
+            (Tab::Category(category), &Item::PISTON),
+        ] {
+            TABS.register(TabInfo {
+                book,
+                tab,
+                icons: vec![icon],
+            })
+            .expect("free");
+        }
+        (slot, recipe, book, category)
+    }
+
+    /// `ClientboundRecipeBookAddPacket`: recipe 9 of the press, glowing iron
+    /// ingots into iron bars.
+    fn press_packet(slot: usize, recipe: usize, category: Category) -> Vec<u8> {
+        let mut body = Vec::new();
+        let mut var = |v: i32| melon_protocol::varint::write_var_int(&mut body, v).unwrap();
+        var(1);
+        var(9);
+        var(recipe.wrapping_as::<i32>());
+        var(slot.wrapping_as::<i32>());
+        var(i32::from(Item::IRON_INGOT.id));
+        var(4);
+        var(i32::from(Item::IRON_BARS.id));
+        var(0);
+        var(i32::from(category.0));
+        var(1);
+        var(1);
+        var(2);
+        var(i32::from(Item::IRON_INGOT.id));
+        body.extend([0, 0]);
+        body
+    }
+
+    #[test]
+    fn a_mods_recipe_type_decodes_and_shows_in_its_own_book_and_tabs() {
+        use melon_net::play::game::recipes::{RecipeEvent, decode};
+        use melon_protocol::packet::Reader;
+
+        let (slot, recipe, book, category) = register_press_mod();
+        let body = press_packet(slot, recipe, category);
+        let event = decode(
+            pumpkin_data::packet::clientbound::play::RECIPE_BOOK_ADD.0,
+            &mut Reader::new(&body),
+        );
+        let Ok(Some(RecipeEvent::BookAdd { entries, .. })) = event else {
+            panic!("not decoded");
+        };
+        let (entry, _) = entries.into_iter().next().expect("one entry");
+        assert_eq!(entry.category, category);
+        assert!(entry.display.downcast::<Press>().is_some());
+        assert!(entry.display.station().shows(&Item::PISTON));
+
+        let mut recipes = RecipeBook::default();
+        recipes.add(entry);
+        recipes.rebuild();
+        recipes.set_book(book, true, false);
+        recipes.set_book(BookType::CRAFTING, true, false);
+        let mode = Mode::new(book).expect("registered");
+        assert!(
+            mode.settings(true, false).is_none(),
+            "the server can't know it"
+        );
+        let mut panel = RecipeBookPanel::new(mode, false);
+        let ingots = Stock::from_stacks(&[ItemStack::new(1, &Item::IRON_INGOT)]);
+        let lang = Lang::empty();
+        panel.tick(&mut recipes, ingots, (427.0, 240.0), &lang);
+        assert!(panel.visible());
+        let tabs: Vec<Tab> = panel.tabs.iter().map(|t| t.tab).collect();
+        assert_eq!(tabs, [Tab::Search(book), Tab::Category(category)]);
+        assert!(panel.tabs.iter().all(|t| t.visible));
+        assert_eq!(panel.tabs[1].icons[0].item.id, Item::PISTON.id);
+        assert_eq!(panel.cells.len(), 1);
+        let cell = &panel.cells[0];
+        assert!(cell.craftable);
+        assert_eq!(cell.recipes[0].1[0].item.id, Item::IRON_BARS.id);
+        assert_eq!(cell.alternatives[0].grid[0].0, (1, 1));
+        assert_eq!(
+            cell.alternatives[0].grid[0].1[0].item.id,
+            Item::IRON_INGOT.id
+        );
+
+        // The ghost recipe fills the mod's menu slots.
+        let display = &recipes.get(RecipeId(9)).expect("known").display;
+        let ghost: Vec<(usize, u16)> = display
+            .ghost_slots(mode.grid)
+            .into_iter()
+            .map(|(i, s)| (mode.input_slot(i), s.stacks()[0].item.id))
+            .collect();
+        assert_eq!(ghost, [(0, Item::IRON_INGOT.id)]);
+        assert_eq!(mode.result_slot(), 1);
+
+        // The crafting book doesn't list it.
+        let mut crafting_panel = RecipeBookPanel::new(crafting(), false);
+        crafting_panel.tick(&mut recipes, Stock::default(), (427.0, 240.0), &lang);
+        assert!(crafting_panel.cells.is_empty());
     }
 }

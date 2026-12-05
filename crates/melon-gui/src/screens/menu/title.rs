@@ -1,6 +1,7 @@
 //! Vanilla `TitleScreen.init()` / `extractRenderState`.
 
-use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::screen::{CursorKind, FriendsRole, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::screens::friends::{self, FriendsButton};
 use crate::screens::menu::create_world::CreateWorldScreen;
 use crate::screens::menu::multiplayer::MultiplayerScreen;
 use crate::screens::menu::placeholder::placeholder_screen;
@@ -40,6 +41,8 @@ pub struct TitleScreen {
     splash_start: Instant,
     /// `"Melon <version> <suffix>"`, built once per language.
     version: String,
+    /// The friends button's badge.
+    friends: FriendsButton,
 }
 
 fn version_text(suffix: &str) -> String {
@@ -84,6 +87,7 @@ impl TitleScreen {
             splash_text: splash::pick_splash(splashes, None),
             splash_start: Instant::now(),
             version: version_text(ctx.lang.get("melon.version_suffix")),
+            friends: FriendsButton::default(),
         }
     }
 }
@@ -122,6 +126,12 @@ impl Screen for TitleScreen {
 
         self.widgets.set_position(Id::Options, left, top);
         self.widgets.set_position(Id::Quit, center + 2.0, top);
+    }
+
+    /// `TitleScreen.tick`: the friends button follows the friends state.
+    fn tick(&mut self) {
+        let available = self.friends.refresh();
+        self.widgets.set_enabled(Id::Friends, available);
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
@@ -198,6 +208,8 @@ impl Screen for TitleScreen {
             [0.7, 0.7, 0.7, 1.0],
         );
 
+        self.friends
+            .draw(ui, self.widgets.button(Id::Friends), self.mouse);
         for (id, key) in [
             (Id::Language, "options.language.tooltip"),
             (Id::Accessibility, "options.accessibility.tooltip"),
@@ -217,6 +229,10 @@ impl Screen for TitleScreen {
     fn cursor(&self) -> CursorKind {
         self.widgets.cursor().unwrap_or_default()
     }
+
+    fn friends_role(&self) -> FriendsRole {
+        FriendsRole::Host
+    }
 }
 
 /// What each button opens.
@@ -230,7 +246,7 @@ fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         Id::Realms => ScreenAction::open(placeholder_screen("menu.online")),
         Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
         Id::Quit => ScreenAction::Quit,
-        Id::Friends => ScreenAction::open(placeholder_screen("gui.friends.open")),
+        Id::Friends => friends::open(true).unwrap_or(ScreenAction::None),
         Id::Language => ScreenAction::open(LanguageScreen::new(ctx)),
         Id::Accessibility => ScreenAction::open(placeholder_screen("options.accessibility.title")),
     }

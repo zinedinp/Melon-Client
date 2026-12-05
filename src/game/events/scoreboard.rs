@@ -11,6 +11,14 @@ impl InWorld {
     /// added are dropped.
     pub(super) fn update_player_info(&mut self, updates: Vec<PlayerInfoUpdate>) {
         for update in updates {
+            if let Some(name) = &update.name {
+                self.signing.secure.add_player(update.uuid);
+                melon_net::social::manager().add_player(name, update.uuid);
+            }
+            if let Some(session) = update.chat_session {
+                // `initializeChatSession`.
+                self.signing.secure.init_session(update.uuid, session);
+            }
             if let Some(name) = update.name {
                 self.players
                     .entry(update.uuid)
@@ -56,7 +64,9 @@ impl InWorld {
     /// `handlePlayerInfoRemove`.
     pub(super) fn remove_player_info(&mut self, removed: Vec<uuid::Uuid>) {
         for uuid in removed {
+            self.player_left(uuid);
             self.players.remove(&uuid);
+            self.signing.secure.remove_player(uuid);
         }
     }
 

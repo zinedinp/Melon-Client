@@ -184,6 +184,7 @@ impl InWorld {
         if mode.is_spectator() {
             return;
         }
+        self.tutorial_open_inventory();
         let overlay: Box<dyn Overlay> = if mode.has_infinite_materials() {
             Box::new(self.creative_overlay(ui))
         } else {
@@ -275,7 +276,7 @@ impl InWorld {
             }
             OverlayAction::Send(message) => {
                 self.close_overlay_with(ChatExit::Done, ui);
-                self.send_chat(&message);
+                self.send_chat(&message, ui);
             }
             OverlayAction::RequestSuggestions { transaction, text } => {
                 self.joined

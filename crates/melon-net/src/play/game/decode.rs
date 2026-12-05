@@ -239,6 +239,8 @@ pub struct PlayerInfoUpdate {
     pub show_hat: Option<bool>,
     /// The profile's `textures` property (Base64), which names its skin.
     pub textures: Option<Box<str>>,
+    /// `INITIALIZE_CHAT`: the chat session id and key, `Some(None)` when cleared.
+    pub chat_session: Option<Option<(uuid::Uuid, melon_protocol::signing::PublicKeyData)>>,
 }
 
 /// `ClientboundPlayerInfoUpdatePacket.Action`, in wire order.
@@ -279,13 +281,13 @@ fn read_player_info(r: &mut Reader) -> Result<Vec<PlayerInfoUpdate>> {
                 }
             }
         }
-        if actions & INITIALIZE_CHAT != 0 && r.bool()? {
-            let _session = r.uuid()?;
-            let _expires = r.i64_be()?;
-            let key = r.count(512)?;
-            r.skip(key)?;
-            let signature = r.count(4096)?;
-            r.skip(signature)?;
+        if actions & INITIALIZE_CHAT != 0 {
+            update.chat_session = Some(if r.bool()? {
+                let session = r.uuid()?;
+                Some((session, melon_protocol::signing::PublicKeyData::read(r)?))
+            } else {
+                None
+            });
         }
         if actions & UPDATE_GAME_MODE != 0 {
             update.game_mode = Some(GameMode::from_id(r.var_int()?));

@@ -252,6 +252,30 @@ impl<'a> Ui<'a> {
         );
     }
 
+    /// [`Self::widget_tooltip`] for styled text, wrapped at `Tooltip.MAX_WIDTH`.
+    pub(crate) fn widget_tooltip_styled(
+        &mut self,
+        text: &crate::text::StyledText,
+        mouse: (f32, f32),
+        widget: Rect,
+    ) {
+        let lines = self.wrap_styled(text, tooltip::MAX_WIDTH);
+        let paint = self.paint(crate::text::colors::WHITE);
+        let at = tooltip::by_widget(
+            mouse,
+            widget,
+            tooltip::size(&paint, &lines),
+            (self.width, self.height),
+        );
+        tooltip::draw(
+            self.draw_list,
+            self.assets.tooltip.as_ref(),
+            &paint,
+            &lines,
+            at,
+        );
+    }
+
     fn paint(&self, color: [f32; 3]) -> crate::text::TextPaint<'a> {
         crate::text::TextPaint {
             color,

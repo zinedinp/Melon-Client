@@ -1,13 +1,13 @@
 //! 3D pass: terrain, fluids, entities and the sky bodies, depth-tested.
 
 use super::{Attribute, Formats, added};
+use crate::memory::compact;
 use crate::shaders::{Code, Shader};
 use majestix_core::backend::Backend;
-use melon_base::gfx::pipeline::PipelineDesc;
-use crate::memory::compact;
 use majestix_core::desc::{
     Blend, ColorMask, Compare, Cull, DepthTest, Factor, Format, LayoutEntry,
 };
+use melon_base::gfx::pipeline::PipelineDesc;
 use melon_world::mesh::WorldVertex as Vertex;
 use melon_world::mesh::{LineSegment, TerrainQuad};
 use melon_world::particle::mesh::ParticleQuad;
@@ -449,7 +449,9 @@ fn vertex_shader(mode: Mode, geometry: Geometry) -> (Shader, usize) {
 fn fragment_shader(mode: Mode, geometry: Geometry) -> Shader {
     match mode {
         Mode::Solid => Shader::WorldSolidFrag,
-        Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => Shader::WorldCutoutTerrainFrag,
+        Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => {
+            Shader::WorldCutoutTerrainFrag
+        }
         Mode::Clouds => Shader::WorldCloudsFrag,
         Mode::Weather => Shader::WorldWeatherFrag,
         Mode::SkyDisc => Shader::SkyDiscFrag,

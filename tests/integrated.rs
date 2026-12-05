@@ -289,9 +289,14 @@ fn game_mode_switching_and_chat_round_trip() {
     session.send_creative_slot(37, &book);
     session.send_creative_slot(-1, &ItemStack::new(1, &Item::STONE));
 
-    session.send_chat("hallo welt", 0);
+    let mut secure = melon_net::play::chat::secure::SecureChat::new(
+        session.info.uuid,
+        false,
+        std::sync::Arc::default(),
+    );
+    session.send_prepared(secure.chat("hallo welt").expect("chat packet"));
     let chat = wait_for(session, &mut events, "the chat message", &|e| {
-        matches!(e, GameEvent::Chat(ChatEvent::Player { message, .. }) if message == "hallo welt")
+        matches!(e, GameEvent::Chat(ChatEvent::Player(chat)) if chat.content == "hallo welt")
             || matches!(e, GameEvent::Chat(ChatEvent::Disguised { .. }))
             || matches!(e, GameEvent::Chat(ChatEvent::System { content, .. })
                 if format!("{content:?}").contains("hallo welt"))

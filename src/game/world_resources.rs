@@ -5,6 +5,7 @@ use melon_world::item_model::StackKey;
 
 use super::entity_models::{MobModels, PlayerModels};
 use super::held_items::HeldItems;
+use crate::render::ActiveRenderer;
 use image::RgbaImage;
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
@@ -16,7 +17,6 @@ use melon_gui::overlay::game_mode_switcher::SwitcherTextures;
 use melon_gui::overlay::inventory::InventoryTextures;
 use melon_gui::overlay::spectator_menu::SpectatorTextures;
 use melon_render::MeshId;
-use crate::render::ActiveRenderer;
 use melon_world::block_entity;
 use melon_world::block_models::{BakedAtlas, BlockModels, ExtraTexture, SpriteSheet};
 use melon_world::clouds::CloudTexture;
@@ -51,6 +51,7 @@ pub struct WorldResources {
     pub inventory: InventoryTextures,
     pub creative: CreativeTextures,
     pub switcher: SwitcherTextures,
+    pub chat: melon_gui::overlay::chat::sprites::ChatTextures,
     pub container: ContainerTextures,
     pub spectator: SpectatorTextures,
     /// The tab list's ping bars.
@@ -402,6 +403,7 @@ impl WorldResources {
             inventory: InventoryTextures::load(renderer, assets)?,
             creative: CreativeTextures::load(renderer, assets)?,
             switcher: SwitcherTextures::load(renderer, assets)?,
+            chat: melon_gui::overlay::chat::sprites::ChatTextures::load(renderer, assets)?,
             container: ContainerTextures::load(renderer, assets)?,
             spectator: SpectatorTextures::load(renderer, assets)?,
             tab: melon_gui::hud::player_tab::TabTextures::load(renderer, assets)?,
@@ -508,7 +510,10 @@ impl WorldResources {
 }
 
 /// A weather texture's drop streaks as the template `weather.vert` places.
-fn upload_template(renderer: &mut ActiveRenderer, image: &image::RgbaImage) -> anyhow::Result<MeshId> {
+fn upload_template(
+    renderer: &mut ActiveRenderer,
+    image: &image::RgbaImage,
+) -> anyhow::Result<MeshId> {
     use melon_world::weather;
     let (width, height) = image.dimensions();
     renderer.upload_mesh(&weather::template(&weather::streaks(image), width, height))

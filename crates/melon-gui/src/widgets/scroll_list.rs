@@ -150,6 +150,17 @@ impl ScrollList {
         self.len.nearest_as::<f32>() * self.row_h + 4.0
     }
 
+    /// `scrollAmount`.
+    pub(crate) fn scroll(&self) -> f32 {
+        self.scroll
+    }
+
+    /// `setScrollAmount`, clamped.
+    pub(crate) fn set_scroll(&mut self, scroll: f32) {
+        self.scroll = scroll;
+        self.clamp_scroll();
+    }
+
     pub(crate) fn max_scroll(&self) -> f32 {
         (self.content_height() - self.viewport_height()).max(0.0)
     }
@@ -330,7 +341,7 @@ impl ScrollList {
     }
 
     /// Only while scrollable (vanilla; no disabled sprite).
-    fn draw_scrollbar(&self, ui: &mut Ui) {
+    pub(crate) fn draw_scrollbar(&self, ui: &mut Ui) {
         if self.max_scroll() <= 0.0 {
             return;
         }

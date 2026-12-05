@@ -169,7 +169,12 @@ fn record_updates<B: Backend>(
         src = Some(buffer);
         textures[at].1.push((
             offset,
-            region(update.level, 0, (update.x, update.y), update.pixels.dimensions()),
+            region(
+                update.level,
+                0,
+                (update.x, update.y),
+                update.pixels.dimensions(),
+            ),
         ));
     }
     let all = || textures.iter().map(|&(texture, _)| texture);

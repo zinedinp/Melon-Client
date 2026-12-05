@@ -157,6 +157,7 @@ pub struct OverlayTextures<'a> {
     pub creative: &'a CreativeTextures,
     pub switcher: &'a SwitcherTextures,
     pub container: &'a ContainerTextures,
+    pub chat: &'a chat::sprites::ChatTextures,
 }
 
 /// What an overlay draws with and shows.

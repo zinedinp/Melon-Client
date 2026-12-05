@@ -123,6 +123,10 @@ pub enum Action {
     Chat,
     PlayerList,
     Command,
+    /// `keyFriends`: the friends overlay.
+    Friends,
+    /// `keySocialInteractions`: the social interactions screen.
+    SocialInteractions,
     ToggleGui,
     Screenshot,
     TogglePerspective,
@@ -159,6 +163,8 @@ impl Action {
         Self::Chat,
         Self::PlayerList,
         Self::Command,
+        Self::Friends,
+        Self::SocialInteractions,
         Self::ToggleGui,
         Self::Screenshot,
         Self::TogglePerspective,
@@ -196,6 +202,8 @@ impl Action {
             Self::Chat => "key.chat",
             Self::PlayerList => "key.playerlist",
             Self::Command => "key.command",
+            Self::Friends => "key.friends",
+            Self::SocialInteractions => "key.socialInteractions",
             Self::ToggleGui => "key.toggleGui",
             Self::Screenshot => "key.screenshot",
             Self::TogglePerspective => "key.togglePerspective",
@@ -219,7 +227,11 @@ impl Action {
             Self::ToggleGui | Self::Screenshot | Self::TogglePerspective | Self::QuickActions => {
                 "key.category.misc"
             }
-            Self::Chat | Self::PlayerList | Self::Command => "key.category.multiplayer",
+            Self::Chat
+            | Self::PlayerList
+            | Self::Command
+            | Self::Friends
+            | Self::SocialInteractions => "key.category.multiplayer",
             Self::Attack | Self::Use | Self::PickItem => "key.category.gameplay",
             Self::Inventory
             | Self::SwapOffhand
@@ -270,6 +282,8 @@ impl Action {
             Self::Chat => "key.keyboard.t",
             Self::PlayerList => "key.keyboard.tab",
             Self::Command => "key.keyboard.slash",
+            Self::Friends => "key.keyboard.o",
+            Self::SocialInteractions => "key.keyboard.p",
             Self::ToggleGui => "key.keyboard.f1",
             Self::Screenshot => "key.keyboard.f2",
             Self::TogglePerspective => "key.keyboard.f5",

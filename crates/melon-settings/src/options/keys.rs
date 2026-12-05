@@ -6,9 +6,10 @@ use super::{
     Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE, ChatVisibility, ChunkBuilder,
     CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOV_RANGE, FromStr, GAIN_RANGE, Gamut,
     GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language, MAX_FPS_RANGE,
-    MusicFrequency, MusicToast, OutputDepth, PAPER_WHITE_RANGE, ParticleStatus, PresentMode,
-    RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToneMapping,
-    UI_BRIGHTNESS_RANGE, WEATHER_RADIUS_RANGE, input,
+    MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE, OutputDepth, PAPER_WHITE_RANGE,
+    ParticleStatus, PresenceSharing, PresentMode, RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE,
+    SpeakerLayout, ToastSetting, ToneMapping, TutorialStep, UI_BRIGHTNESS_RANGE,
+    WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -143,6 +144,29 @@ pub(super) const KEYS: &[OptionKey] = &[
             }
         },
         write: |c| format!("\"{}\"", c.music_toast.id()),
+    },
+    OptionKey {
+        name: "notificationDisplayTime",
+        read: |c, v| {
+            let (min, max) = NOTIFICATION_TIME_RANGE;
+            c.notification_display_time =
+                clamped(v, min, max).unwrap_or(c.notification_display_time);
+        },
+        write: |c| c.notification_display_time.to_string(),
+    },
+    OptionKey {
+        name: "tutorialStep",
+        read: |c, v| c.tutorial_step = TutorialStep::from_id(v),
+        write: |c| c.tutorial_step.id().to_owned(),
+    },
+    OptionKey {
+        name: "sharePresence",
+        read: |c, v| {
+            if let Some(sharing) = PresenceSharing::from_id(v.trim_matches('"')) {
+                c.share_presence = sharing;
+            }
+        },
+        write: |c| format!("\"{}\"", c.share_presence.id()),
     },
     OptionKey {
         name: "graphicsPreset",
@@ -451,6 +475,15 @@ pub(super) const KEYS: &[OptionKey] = &[
         name: "melon.caveCulling",
         read: |c, v| c.cull.occlusion = v != "false",
         write: |c| c.cull.occlusion.to_string(),
+    },
+    OptionKey {
+        name: "melon.toasts",
+        read: |c, v| {
+            if let Some(toasts) = ToastSetting::from_id(v.trim_matches('"')) {
+                c.toasts = toasts;
+            }
+        },
+        write: |c| c.toasts.id().to_owned(),
     },
     OptionKey {
         name: "melon.shaderPack",

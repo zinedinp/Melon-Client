@@ -45,8 +45,8 @@ pub struct JoinInfo {
     /// The mode before the current one, if any.
     pub previous_game_mode: Option<GameMode>,
     pub is_flat: bool,
-    /// The server checks accounts with Mojang (`onlineMode`).
-    pub online_mode: bool,
+    /// What the login packet says about accounts and chat.
+    pub server: melon_core::bits::Bits<ServerFlag>,
     /// `minecraft:chat_type`, from the configuration phase.
     pub chat_types: chat::ChatTypes,
     /// Every registry's ids, from the configuration phase.
@@ -59,6 +59,18 @@ pub struct JoinInfo {
     pub damage_effects: Arc<[String]>,
     /// The server's dimensions (`ClientPacketListener.levels`), for completing commands.
     pub levels: Vec<String>,
+    /// [`Identity::mojang_token`], for the chat key pair. Never logged.
+    pub mojang_token: Option<String>,
+}
+
+melon_core::bits! {
+    /// The login packet's server switches.
+    pub enum ServerFlag {
+        /// `onlineMode`: the server checks accounts with Mojang.
+        OnlineMode,
+        /// `enforcesSecureChat`: unsigned chat is refused.
+        EnforcesSecureChat,
+    }
 }
 
 impl std::fmt::Debug for JoinInfo {
@@ -186,6 +198,7 @@ pub(super) fn join_over(
     info.damage_effects = world.damage_effects;
     info.biomes = world.biomes;
     info.uuid = identity.uuid();
+    info.mojang_token = identity.mojang_token().map(str::to_owned);
     Ok((reader, writer, listener, info, events))
 }
 
@@ -559,7 +572,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
     let _limited_crafting = r.bool()?;
     let spawn = read_spawn_info(r)?;
     let online_mode = r.bool()?;
-    let _enforce_secure_chat = r.bool()?;
+    let enforces_secure_chat = r.bool()?;
 
     Ok(JoinInfo {
         entity_id,
@@ -571,13 +584,16 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         game_mode: spawn.game_mode,
         previous_game_mode: spawn.previous_game_mode,
         is_flat: spawn.is_flat,
-        online_mode,
+        server: melon_core::bits::Bits::NONE
+            .with(ServerFlag::OnlineMode, online_mode)
+            .with(ServerFlag::EnforcesSecureChat, enforces_secure_chat),
         chat_types: chat::ChatTypes::default(),
         registries: command_suggestions::Registries::default(),
         dimension_types: DimensionTypes::default(),
         biomes: Biomes::default(),
         damage_effects: Arc::default(),
         levels,
+        mojang_token: None,
     })
 }
 

@@ -47,11 +47,14 @@ pub mod profiler;
 mod riding;
 mod scene;
 mod shadows;
+mod signing;
+mod social;
 mod sounds;
 pub mod subsystems;
 mod text_displays;
 pub mod thread_cpu;
 mod tick;
+mod toasts;
 mod ui;
 mod vitals;
 pub mod world_resources;
@@ -63,6 +66,7 @@ use std::path::Path;
 
 use glam::DVec3;
 
+use crate::render::ActiveRenderer;
 use camera::CameraMode;
 use keys::Keys;
 use level_meshes::{BlockEntityMeshes, LevelMeshes};
@@ -74,7 +78,6 @@ use melon_gui::overlay::chat::Chat;
 use melon_gui::text::font::Font;
 use melon_net::join::Joined;
 use melon_render::EntityDraw;
-use crate::render::ActiveRenderer;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_tint::TintSettings;
 use melon_world::clock::ClientClocks;
@@ -168,6 +171,10 @@ pub struct InWorld {
     /// The player drawn for the inventory's box.
     preview: entity_preview::PreviewTextures,
     chat: Chat,
+    /// Secure chat: sessions, keys and acknowledgements.
+    signing: signing::Signing,
+    /// What the social interactions and report screens see.
+    social: social::Social,
     /// The server's commands, for completing them in the chat.
     commands: melon_net::play::chat::commands::CommandTree,
     /// The registries' ids, for completing command arguments.
@@ -249,6 +256,8 @@ pub struct InWorld {
     server_channels: Vec<String>,
     /// `Minecraft.hitResult`.
     hit_result: Option<melon_world::pick::Hit>,
+    /// `Minecraft.tutorial`: the hints for a new player.
+    tutorial: melon_gui::tutorial::Tutorial,
     /// Haste, Conduit Power and Mining Fatigue on the player.
     mining_effects: melon_world::player::mining::MiningEffects,
     /// Every status effect on the player, for the HUD, the inventory and the movement.
@@ -399,9 +408,11 @@ impl InWorld {
             end_flashes,
         } = Entered::from_join(&mut joined, game_dir);
         let info = &joined.session.info;
-        let online_mode = info.online_mode;
+        let signing = signing::Signing::new(info, joined.is_integrated());
         Self {
             uuid: info.uuid,
+            social: social::Social::joined(info),
+            online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
             preview: entity_preview::PreviewTextures::default(),
             joined,
             level,
@@ -427,8 +438,8 @@ impl InWorld {
             players: HashMap::new(),
             scoreboard: melon_world::scoreboard::Scoreboard::default(),
             tab_list: melon_gui::hud::player_tab::PlayerTabOverlay::default(),
-            online_mode,
             chat,
+            signing,
             commands: melon_net::play::chat::commands::CommandTree::default(),
             registries,
             hotbars: Hotbars::load(game_dir),
@@ -474,6 +485,7 @@ impl InWorld {
             hud_hidden: false,
             server_channels: Vec::new(),
             hit_result: None,
+            tutorial: melon_gui::tutorial::Tutorial::default(),
             mining_effects: melon_world::player::mining::MiningEffects::default(),
             status_effects: melon_world::player::status_effects::ActiveEffects::default(),
             hands: melon_world::player::hands::Hands::default(),
@@ -631,6 +643,7 @@ impl InWorld {
         let scale = melon_settings::input::look_scale(sensitivity);
         let dy = if invert_y { -dy } else { dy };
         self.player.look(dx * scale, dy * scale);
+        self.tutorial_look(dx * scale, dy * scale);
     }
 
     /// The player's health, for a pad's rumble on damage.

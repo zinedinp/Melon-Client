@@ -10,6 +10,12 @@ fn main() {
     build_shaders(&out_dir, false, &[]);
     // The GPU tests of the compact quads' vertices and the UNORM table.
     for test in ["translucent_check.comp", "unorm_check.comp"] {
-        compile_variant(&format!("../../shaders/{test}"), &out_dir, "compute", test, &[]);
+        compile_variant(
+            &format!("../../shaders/{test}"),
+            &out_dir,
+            "compute",
+            test,
+            &[],
+        );
     }
 }

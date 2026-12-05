@@ -1,6 +1,6 @@
 //! `ChatComponent.extractRenderState` and its hit tests.
 
-use super::{BOTTOM_MARGIN, Chat, Line, Tag};
+use super::{BOTTOM_MARGIN, Chat, Line, Tag, TagIcon};
 use crate::text::font::{Font, Glyphs};
 use crate::text::{self, StyledText, TextPaint, TextStyle};
 use melon_assets::i18n::Lang;
@@ -204,8 +204,15 @@ impl Chat {
         None
     }
 
-    /// The tag under the mouse, for its tooltip.
-    pub(crate) fn tag_at(&self, screen_height: f32, x: f32, y: f32) -> Option<&Tag> {
+    /// The tag under the mouse, for its tooltip: its bar's or its icon's.
+    pub(crate) fn tag_at(&self, font: &Font, screen_height: f32, x: f32, y: f32) -> Option<&Tag> {
+        if let Some(spot) = self
+            .tag_icons(font, screen_height, (x, y))
+            .into_iter()
+            .find(|spot| spot.hovered)
+        {
+            return Some(spot.tag);
+        }
         let scale = self.scale();
         if scale <= 0.0 {
             return None;
@@ -225,6 +232,58 @@ impl Chat {
                     .then_some(line.tag.as_ref())
                     .flatten()
             })
+    }
+
+    /// `DrawingFocusedGraphicsAccess.handleTagIcon` for every visible line with an
+    /// icon, top to bottom as `forEachLine` goes. A message's last line shows its
+    /// icon while the mouse is over any of its text.
+    pub(crate) fn tag_icons(
+        &self,
+        font: &Font,
+        screen_height: f32,
+        (x, y): (f32, f32),
+    ) -> Vec<IconSpot<'_>> {
+        let scale = self.scale();
+        if scale <= 0.0 {
+            return Vec::new();
+        }
+        let (local_x, local_y) = (x / scale - 4.0, y / scale);
+        let chat_bottom = ((screen_height - BOTTOM_MARGIN) / scale).floor();
+        let spacing = self.settings.line_spacing;
+        let entry_height = self.line_height();
+        let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing)
+            .round()
+            .nearest_as::<f32>();
+        let mut over_message = false;
+        let mut spots = Vec::new();
+        for (i, line, _) in self.visible_lines(true).into_iter().rev() {
+            let text_top =
+                chat_bottom - i.nearest_as::<f32>() * entry_height - entry_bottom_to_text;
+            // `handleMessage`: the mouse is over a character of the line.
+            over_message |= (text_top..text_top + 9.0).contains(&local_y)
+                && text::style_at(font, &line.content, local_x).is_some();
+            let forced = line.end_of_entry && std::mem::take(&mut over_message);
+            let Some(tag) = line.tag.as_ref().filter(|tag| tag.icon.is_some()) else {
+                continue;
+            };
+            // `getTagIconLeft`, and `top = bottom - icon.height - 1` with `bottom = textTop + 9`.
+            let left = text::width(font, &line.content) + 4.0;
+            let top = text_top + 9.0 - TagIcon::SIZE - 1.0;
+            let hovered = (left..left + TagIcon::SIZE).contains(&local_x)
+                && (top..top + TagIcon::SIZE + 1.0).contains(&local_y);
+            spots.push(IconSpot {
+                tag,
+                rect: [
+                    (left + 4.0) * scale,
+                    top * scale,
+                    TagIcon::SIZE * scale,
+                    TagIcon::SIZE * scale,
+                ],
+                hovered,
+                shown: hovered || forced,
+            });
+        }
+        spots
     }
 
     /// `chat.queue` in `QUEUE_EXPAND_TEXT_STYLE`.
@@ -250,6 +309,17 @@ impl Chat {
         let width = text::width(font, &self.queue_text(lang));
         (0.0..width).contains(&lx) && (chat_bottom + 1.0..chat_bottom + 10.0).contains(&ly)
     }
+}
+
+/// A tag icon on a visible line, in screen pixels.
+pub(crate) struct IconSpot<'a> {
+    pub tag: &'a Tag,
+    /// x, y, width and height of the icon.
+    pub rect: [f32; 4],
+    /// The mouse is over the icon.
+    pub hovered: bool,
+    /// `forceVisible || isMouseOver`.
+    pub shown: bool,
 }
 
 /// Where the chat's fills go: its own coordinates, scaled, four pixels in.

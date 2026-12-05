@@ -4,12 +4,12 @@ use std::collections::{HashSet, VecDeque};
 
 use glam::{DVec3, IVec3, Vec3};
 
+use crate::render::ActiveRenderer;
 use melon_core::math::{ChunkMap, SECTION_SIZE, radix, section_coord};
 use melon_render::{
     ChunkDraw, IndexMeshId, MeshId, QuadMeshId, SectionCull, SectionDraw, SectionRecord,
     ShadowDraw, TerrainMesh, TranslucentId,
 };
-use crate::render::ActiveRenderer;
 use melon_world::block::direction::Direction;
 use melon_world::block_entity::BlockEntities;
 use melon_world::block_models::BlockModels;

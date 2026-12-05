@@ -68,7 +68,7 @@ pub fn join(
                         info.entity_id,
                         info.dimension_name,
                         info.game_mode,
-                        info.online_mode,
+                        info.server.on(crate::login::ServerFlag::OnlineMode),
                         info.hardcore,
                         info.is_flat
                     ),

@@ -98,9 +98,15 @@ impl Renderer2d {
     ) -> anyhow::Result<Self> {
         let inner = match api {
             #[cfg(feature = "vulkan")]
-            Api::Vulkan => Inner::Vulkan(Box::new(super::vulkan::Vulkan2d::new(window, enable_validation)?)),
+            Api::Vulkan => Inner::Vulkan(Box::new(super::vulkan::Vulkan2d::new(
+                window,
+                enable_validation,
+            )?)),
             #[cfg(feature = "opengl")]
-            Api::OpenGl => Inner::OpenGl(Box::new(super::opengl::OpenGl2d::new(window, enable_validation)?)),
+            Api::OpenGl => Inner::OpenGl(Box::new(super::opengl::OpenGl2d::new(
+                window,
+                enable_validation,
+            )?)),
             #[cfg(not(feature = "vulkan"))]
             Api::Vulkan => anyhow::bail!("Vulkan isn't in this build"),
             #[cfg(not(feature = "opengl"))]

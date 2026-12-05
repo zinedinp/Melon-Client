@@ -7,9 +7,9 @@ use majestix_core::desc::{Access, IndexType, Load, PassDesc, Region, Store};
 
 use super::gpu::{CLEAR, Chain, ChainSource, Clear, DRAW, Dest, Post, Source};
 use crate::SwapchainFlag;
+use crate::query::Timer as _;
 use crate::{Renderer, SceneFrame};
 use miraculix::cast::Cast;
-use crate::query::Timer as _;
 
 /// The chain glowing entities feed (`entity_outline.json`).
 pub(crate) const OUTLINE_CHAIN: &str = "minecraft:entity_outline";
@@ -304,7 +304,11 @@ fn begin_post<B: Backend>(rec: &mut B::Recording<'_>, post: &Post<B>) {
         for (i, chunk) in bytes.chunks(UPDATE_MAX).enumerate() {
             rec.update_buffer(buffer, (i * UPDATE_MAX) as u64, chunk);
         }
-        rec.barrier(&[Barrier::buffer(buffer, Access::COPY_WRITE, Access::UNIFORM_READ)]);
+        rec.barrier(&[Barrier::buffer(
+            buffer,
+            Access::COPY_WRITE,
+            Access::UNIFORM_READ,
+        )]);
     }
     post.main_dirty.set(true);
     if post.needs_init.replace(false) {
@@ -383,7 +387,9 @@ fn clear_targets<B: Backend>(rec: &mut B::Recording<'_>, targets: &[Clear<'_, B>
     }
     let to_read: Vec<_> = targets
         .iter()
-        .map(|&(_, texture, _)| Barrier::texture(texture, Access::COLOR_WRITE, Access::SAMPLED_READ))
+        .map(|&(_, texture, _)| {
+            Barrier::texture(texture, Access::COLOR_WRITE, Access::SAMPLED_READ)
+        })
         .collect();
     rec.barrier(&to_read);
 }

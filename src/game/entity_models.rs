@@ -6,11 +6,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use glam::Mat4;
 use image::RgbaImage;
 
+use crate::render::ActiveRenderer;
 use melon_assets::assets::Assets;
 use melon_base::auth::skin::DownloadedSkin;
 use melon_base::gfx::TextureId;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use crate::render::ActiveRenderer;
 use melon_world::block_entity::models::SkullType;
 use melon_world::entity::mobs::villager::Hat;
 use melon_world::entity::mobs::{MobModel, ModelId};

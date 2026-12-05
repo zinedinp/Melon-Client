@@ -14,9 +14,9 @@ mod timer;
 
 use ash::vk;
 use majestix_core::desc::Memory;
+use melon_assets::assets::shaders;
 use melon_base::gfx::texture_update::PendingInit;
 use melon_base::gfx::vulkan::{device, features, find_depth_format, instance, texture_update};
-use melon_assets::assets::shaders;
 use melon_render::platform::{Limits, Started};
 use melon_render::post::shader::{PackShader, PackSource};
 use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
@@ -95,7 +95,9 @@ impl Platform for VulkanPlatform {
             depth_format: find_depth_format(&layer)?,
             surface_format: presenter
                 .surface_format(numerobis::vulkan::swapchain::Encoding::Unorm)?
-                .ok_or_else(|| anyhow::anyhow!("the surface offers no format majestix-core names"))?,
+                .ok_or_else(|| {
+                    anyhow::anyhow!("the surface offers no format majestix-core names")
+                })?,
             limits: Limits {
                 max_texture_side: limits.max_texture_side,
                 max_stage_samplers: limits.max_stage_samplers,
@@ -158,7 +160,9 @@ impl Platform for VulkanPlatform {
         anyhow::ensure!(words.first() == Some(&SPIRV_MAGIC), "no SPIR-V");
         // SAFETY: shaderc's output for Vulkan 1.0 (`melon_shaderpack::compile`),
         // or the cache's copy of it, checked against its hash when read.
-        Ok(Box::new(unsafe { majestix_vk::Spirv::from_vec(words.to_vec()) }))
+        Ok(Box::new(unsafe {
+            majestix_vk::Spirv::from_vec(words.to_vec())
+        }))
     }
 
     /// shaderc's SPIR-V, its bindings renumbered for the pipeline.

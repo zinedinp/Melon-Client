@@ -121,7 +121,10 @@ impl Times {
 /// One frame's pipeline statistics, `[vertex, primitive, fragment]` per
 /// query in `results`, summed per pass name in the order first seen.
 #[must_use]
-pub fn sum_by_pass(labels: &[&'static str], results: &[[u64; 3]]) -> Vec<(&'static str, PassStats)> {
+pub fn sum_by_pass(
+    labels: &[&'static str],
+    results: &[[u64; 3]],
+) -> Vec<(&'static str, PassStats)> {
     let mut frame: Vec<(&'static str, PassStats)> = Vec::new();
     for (&label, &[vertices, primitives, fragments]) in labels.iter().zip(results) {
         let stats = PassStats {

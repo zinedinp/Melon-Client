@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use melon_render::MeshId;
 use crate::render::ActiveRenderer;
+use melon_render::MeshId;
 use melon_world::block_models::BlockModels;
 use melon_world::block_tint::TintKind;
 use melon_world::mesh::WorldVertex;

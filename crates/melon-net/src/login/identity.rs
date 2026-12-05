@@ -64,6 +64,20 @@ impl Identity {
         Identity::Offline { username }
     }
 
+    /// The access token of a Microsoft account, which Mojang's services take; `None`
+    /// offline and for other sign-in services.
+    #[must_use]
+    pub fn mojang_token(&self) -> Option<&str> {
+        match self {
+            Identity::Online {
+                access_token,
+                session,
+                ..
+            } if session == melon_base::auth::minecraft::MOJANG_SESSION => Some(access_token),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn username(&self) -> &str {
         match self {

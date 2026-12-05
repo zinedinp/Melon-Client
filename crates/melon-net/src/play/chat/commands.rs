@@ -14,6 +14,8 @@ const KIND_MASK: u8 = 3;
 const EXECUTABLE: u8 = 4;
 const HAS_REDIRECT: u8 = 8;
 const HAS_SUGGESTION_TYPE: u8 = 16;
+/// `ArgumentTypeInfos` id of `message`, vanilla's only `SignedArgument`.
+const MESSAGE_PARSER: i32 = 20;
 
 /// What an argument's parser (`ArgumentTypeInfos`) means for completing it.
 #[derive(Clone, Debug, PartialEq)]
@@ -438,6 +440,28 @@ impl CommandTree {
             node = c;
             i += count;
         }
+    }
+
+    /// `SignableCommand.of`: the `message` arguments `command` fills, and their text.
+    #[must_use]
+    pub fn signable_arguments(&self, command: &str) -> Vec<(Box<str>, String)> {
+        let completion = self.complete(command);
+        if completion.unparsed {
+            return Vec::new();
+        }
+        // A `message` reads the rest of the line, so it is always the last argument.
+        completion
+            .arguments
+            .iter()
+            .find(|argument| argument.parser_id == MESSAGE_PARSER)
+            .map(|argument| {
+                (
+                    argument.name.clone(),
+                    command[completion.start..].to_owned(),
+                )
+            })
+            .into_iter()
+            .collect()
     }
 
     /// Whether `node` hands on to another's children (`redirect` without its own).

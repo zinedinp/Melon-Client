@@ -218,7 +218,14 @@ impl<B: Backend> Expand<B> {
                 .zip(named)
                 .map(|(binding, buffer)| {
                     let size = buffer.size();
-                    (binding, Resource::Storage { buffer, offset: 0, size })
+                    (
+                        binding,
+                        Resource::Storage {
+                            buffer,
+                            offset: 0,
+                            size,
+                        },
+                    )
                 })
                 .collect();
             let set = self.device.create_bind_set(&LAYOUT, &resources)?;
@@ -289,9 +296,17 @@ impl<B: Backend> Expand<B> {
             && !slot.copies.is_empty()
         {
             // Earlier frames' expansions read the records first.
-            rec.barrier(&[Barrier::buffer(records, Access::STORAGE_READ, Access::COPY_WRITE)]);
+            rec.barrier(&[Barrier::buffer(
+                records,
+                Access::STORAGE_READ,
+                Access::COPY_WRITE,
+            )]);
             rec.copy_buffer(from, records, &slot.copies);
-            rec.barrier(&[Barrier::buffer(records, Access::COPY_WRITE, Access::STORAGE_READ)]);
+            rec.barrier(&[Barrier::buffer(
+                records,
+                Access::COPY_WRITE,
+                Access::STORAGE_READ,
+            )]);
         }
         let Some((set, _)) = &slot.set else {
             return;

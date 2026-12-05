@@ -7,13 +7,13 @@ use crate::game::bench::nvml::GpuMonitor;
 use crate::game::bench::report::{self, FrameSample, Recorder, Setup};
 use crate::game::bench::{BenchOptions, Phase, Scene, WORLD_SEED};
 use crate::game::subsystems::Snapshot;
+use crate::render::ActiveRenderer;
 use melon_audio::stats::AudioStats;
 use melon_gui::hud::debug::RenderStats;
 use melon_net::join::Target;
 use melon_net::singleplayer::{
     self, Difficulty, WorldCreationMode, WorldSettings, rules, rules::Value,
 };
-use crate::render::ActiveRenderer;
 use melon_settings::options::Toggle;
 use melon_settings::options::{self, Config};
 

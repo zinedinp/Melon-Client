@@ -1,0 +1,25 @@
+[package]
+name = "melon-services"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Mojang's Minecraft services for the Melon client: key pairs, attributes, block list, reports, friends (authlib's client)"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+melon-base = { path = "../melon-base", default-features = false }
+miraculix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+
+# The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

@@ -147,6 +147,14 @@ impl IntegratedServer {
         }
     }
 
+    /// `MinecraftServer.getMotd`: `"<host> - <level name>"`, while the server runs.
+    #[must_use]
+    pub fn motd(&self) -> Option<String> {
+        self.pumpkin
+            .upgrade()
+            .map(|server| server.advanced_config.networking.java.motd.clone())
+    }
+
     /// How the world is open to others, while it is.
     #[must_use]
     pub fn published(&self) -> Option<Publish> {

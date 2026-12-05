@@ -3,12 +3,12 @@
 use super::camera::CameraMode;
 use super::world_resources::WorldResources;
 use super::{DebugFrame, InWorld};
+use crate::render::ActiveRenderer;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_gui::hud::debug_entries::Entry;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::overlay::{OverlayDraw, OverlayKind, OverlayTextures};
-use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -146,6 +146,7 @@ impl InWorld {
                     creative: &assets.creative,
                     switcher: &assets.switcher,
                     container: &assets.container,
+                    chat: &assets.chat,
                 },
                 painter,
                 inventory: &self.inventory,

@@ -180,9 +180,9 @@ impl<B: Backend> Gbuffers<B> {
                         })
                     });
                     if let Some(key) = key {
-                        self.programs
-                            .entry(key.program)
-                            .or_insert_with(|| super::programs::sampler_layout(&pack.programs[key.program]));
+                        self.programs.entry(key.program).or_insert_with(|| {
+                            super::programs::sampler_layout(&pack.programs[key.program])
+                        });
                         if !self.pending.contains(&key) {
                             self.pending.push_back(key);
                         }
@@ -322,7 +322,8 @@ pub(crate) struct PhaseTarget<B: Backend> {
 
 /// By dimension, start and phase: the copies before the pass, as (the
 /// image drawn into, the other one).
-type Snapshots<B> = HashMap<(usize, usize, usize), Vec<(<B as Backend>::Texture, <B as Backend>::Texture)>>;
+type Snapshots<B> =
+    HashMap<(usize, usize, usize), Vec<(<B as Backend>::Texture, <B as Backend>::Texture)>>;
 
 /// What is sized with the swapchain.
 pub(crate) struct GbuffersSized<B: Backend> {

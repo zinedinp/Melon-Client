@@ -8,7 +8,7 @@ use crate::screens::options::chat::ChatOption;
 use crate::screens::options::controls::controls_screen;
 use crate::screens::options::sounds::SoundOption;
 use crate::screens::options::video::VideoOption;
-use crate::screens::options::{on_off_label, percent_label};
+use crate::screens::options::{on_off_label, percent_label, value_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_settings::options::Config;
@@ -26,10 +26,14 @@ pub(crate) enum AccessibilityOption {
     DarknessPulsing,
     /// `hideLightningFlash`.
     HideSkyFlashes,
+    /// `notificationDisplayTime`: how long toasts stay.
+    NotificationTime,
 }
 
 /// Steps of the Darkness Pulsing slider.
 const DARKNESS_STEPS: u32 = 100;
+/// `notificationDisplayTime`'s `IntRange(5, 100)`, tenths: step 0 is 0.5x.
+const NOTIFICATION_TENTHS: (u32, u32) = (5, 100);
 
 use AccessibilityOption as A;
 use melon_settings::options::Toggle;
@@ -37,7 +41,7 @@ use miraculix::cast::Cast;
 
 // TODO(accessibility): vanilla's options Melon doesn't have yet, in its order:
 // `highContrast` (the resource pack), `menuBackgroundBlurriness`,
-// `notificationDisplayTime`, `glintSpeed`, `glintStrength`,
+// `glintSpeed`, `glintStrength`,
 // `darkMojangStudiosBackground`,
 // `panoramaSpeed`, `hideSplashTexts`, `narratorHotkey`,
 // `rotateWithMinecart`; and the footer's "Accessibility Guide" link
@@ -53,6 +57,7 @@ static SECTIONS: [Section<AccessibilityOption>; 1] = [Section {
         A::Chat(ChatOption::Opacity),
         A::Chat(ChatOption::LineSpacing),
         A::Chat(ChatOption::Delay),
+        A::NotificationTime,
         A::BobView,
         A::Video(VideoOption::DistortionEffects),
         A::Video(VideoOption::FovEffects),
@@ -75,6 +80,13 @@ impl OptionEntry for AccessibilityOption {
                     .round()
                     .saturating_as::<u32>(),
             )),
+            A::NotificationTime => {
+                let (min, max) = NOTIFICATION_TENTHS;
+                let tenths = (config.notification_display_time * 10.0)
+                    .round()
+                    .saturating_as::<u32>();
+                Some((max - min, tenths.clamp(min, max) - min))
+            }
             _ => None,
         }
     }
@@ -87,6 +99,10 @@ impl OptionEntry for AccessibilityOption {
             A::DarknessPulsing => Box::new(move |config| {
                 config.darkness_effect_scale = f64::from(step) / f64::from(DARKNESS_STEPS);
             }),
+            A::NotificationTime => Box::new(move |config| {
+                let (min, max) = NOTIFICATION_TENTHS;
+                config.notification_display_time = f64::from((step + min).min(max)) / 10.0;
+            }),
             _ => Box::new(|_| {}),
         }
     }
@@ -96,7 +112,7 @@ impl OptionEntry for AccessibilityOption {
             A::Chat(o) => o.press(ctx),
             A::Sound(o) => o.press(ctx),
             A::Video(o) => o.press(ctx),
-            A::Controls | A::DarknessPulsing => Box::new(|_| {}),
+            A::Controls | A::DarknessPulsing | A::NotificationTime => Box::new(|_| {}),
             A::HideSkyFlashes => Box::new(|config| {
                 config.toggles.flip(Toggle::HideLightningFlash);
             }),
@@ -122,6 +138,14 @@ impl OptionEntry for AccessibilityOption {
                 lang,
                 "options.darknessEffectScale",
                 config.darkness_effect_scale,
+            ),
+            A::NotificationTime => value_label(
+                lang,
+                "options.notifications.display_time",
+                &lang.format(
+                    "options.multiplier",
+                    &[&format!("{:.1}", config.notification_display_time)],
+                ),
             ),
             A::HideSkyFlashes => on_off_label(
                 lang,
@@ -165,6 +189,7 @@ impl OptionEntry for AccessibilityOption {
             }
             A::DarknessPulsing => Some("options.darknessEffectScale.tooltip"),
             A::HideSkyFlashes => Some("options.hideLightningFlashes.tooltip"),
+            A::NotificationTime => Some("options.notifications.display_time.tooltip"),
             _ => None,
         }
     }

@@ -303,10 +303,7 @@ impl<B: Backend> PackGpu<B> {
     /// The shadow pass's target, the images it draws into, its depth
     /// (`shadowtex0`) and size; `None` without shadow programs in the
     /// frame's dimension or a world's camera.
-    pub(crate) fn shadow_target(
-        &self,
-        frame: &PackFrame,
-    ) -> Option<(PassTarget<'_, B>, Extent)> {
+    pub(crate) fn shadow_target(&self, frame: &PackFrame) -> Option<(PassTarget<'_, B>, Extent)> {
         self.shadow.as_ref()?;
         let g = self.gbuffers()?;
         if g.programs_in(frame.d, gbuffers::SHADOW).is_empty() {

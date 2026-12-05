@@ -5,7 +5,11 @@ use super::{
     SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText, TEXT_COLOR, TextStyle, USAGE_OFFSET, argb,
     colors, text,
 };
+use crate::overlay::chat::sprites::{ChatTextures, LOCK_SIZE};
 use miraculix::cast::Cast;
+
+/// Room right of the input for Melon's signing lock: the lock and 2 pixels on each side.
+const LOCK_ROOM: f32 = 2.0 + LOCK_SIZE[0];
 
 impl ChatInput {
     /// The input's text left of the box's edge and its x.
@@ -69,11 +73,26 @@ impl ChatInput {
         }
     }
 
+    /// The input's width; narrower by the lock's room while it shows (Melon only).
+    fn input_width(chat: &Chat, width: f32) -> f32 {
+        width - 4.0 - chat.lock().map_or(0.0, |_| LOCK_ROOM)
+    }
+
+    /// Where the lock's body starts, and whether the mouse is over it.
+    fn lock_spot(&self, size: (f32, f32)) -> ((f32, f32), bool) {
+        let (width, height) = size;
+        let [lock_width, lock_height] = LOCK_SIZE;
+        let (x, y) = (width - 2.0 - lock_width, height - 1.0 - lock_height);
+        let (mx, my) = self.mouse;
+        let hovered = (x..x + lock_width).contains(&mx) && (y..y + lock_height).contains(&my);
+        ((x, y), hovered)
+    }
+
     /// `extractRenderState`.
     pub(super) fn draw_screen(
         &mut self,
         draw_list: &mut DrawList,
-        painter: ItemPainter,
+        (painter, textures): (ItemPainter, &ChatTextures),
         chat: &Chat,
         settings: &ChatSettings,
         lang: &Lang,
@@ -82,15 +101,21 @@ impl ChatInput {
         let (width, height) = size;
         let font = painter.font;
         let alpha = settings.background_opacity.nearest_as::<f32>();
+        let input_width = Self::input_width(chat, width);
         draw_list.push_fill(
             painter.white,
             2.0,
             height - 14.0,
-            width - 4.0,
+            input_width,
             12.0,
             [0.0, 0.0, 0.0, alpha],
         );
-        let (start, end) = self.input.window(font, width - 4.0);
+        let lock_spot = self.lock_spot(size);
+        if let Some(lock) = chat.lock() {
+            let ((x, y), _) = lock_spot;
+            textures.draw_lock(draw_list, lock, x, y);
+        }
+        let (start, end) = self.input.window(font, input_width);
         let shown = self.input.slice(start, end);
         let style = if self.is_draft {
             TextStyle {
@@ -119,21 +144,34 @@ impl ChatInput {
             draw_list,
             painter.glyphs(),
             (start, end),
-            (Self::text_x(), text_y, width - 4.0),
+            (Self::text_x(), text_y, input_width),
             [TEXT_COLOR[0], TEXT_COLOR[1], TEXT_COLOR[2], 1.0],
             true,
         );
 
-        self.draw_usage(draw_list, painter, size);
+        let icons = chat.tag_icons(font, height, self.mouse);
+        for spot in icons.iter().filter(|spot| spot.shown) {
+            let [x, y, w, h] = spot.rect;
+            textures.modified.draw(draw_list, x, y, w, h);
+        }
+
+        self.draw_usage(draw_list, painter, (input_width + 4.0, height));
         self.hover_suggestions(font, size);
         if self.draw_suggestions(draw_list, painter, size) {
             return;
         }
 
         let (mx, my) = self.mouse;
-        if let Some(tag) = chat.tag_at(height, mx, my) {
+        if let Some(tag) = chat.tag_at(font, height, mx, my) {
             // `font.split(tag.text(), 210)`.
-            let tooltip = StyledText::plain(lang.get_dynamic(tag.text));
+            painter.tooltip_lines(
+                draw_list,
+                &text::wrap(font, &tag.tooltip(lang), 210.0),
+                self.mouse,
+                size,
+            );
+        } else if let Some(lock) = chat.lock().filter(|_| lock_spot.1) {
+            let tooltip = StyledText::plain(lang.get(lock.tooltip_key()));
             painter.tooltip_lines(
                 draw_list,
                 &text::wrap(font, &tooltip, 210.0),

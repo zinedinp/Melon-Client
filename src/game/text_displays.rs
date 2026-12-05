@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use glam::{IVec3, Mat4, Vec3};
 
 use super::InWorld;
+use crate::render::ActiveRenderer;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{DrawList, Vertex};
@@ -13,7 +14,6 @@ use melon_core::math::argb;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::text::{self, StyledText};
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use crate::render::ActiveRenderer;
 use melon_world::entity::display::{
     self, FLAG_ALIGN_LEFT, FLAG_ALIGN_RIGHT, FLAG_DEFAULT_BACKGROUND, FLAG_SEE_THROUGH, FLAG_SHADOW,
 };

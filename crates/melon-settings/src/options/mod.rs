@@ -17,19 +17,23 @@ use melon_world::entity::player::{Arm, PlayerModelPart, ShownParts};
 
 mod chat;
 mod choices;
+mod friends;
 mod hdr;
 mod keys;
 mod shaderpack;
 #[cfg(test)]
 mod tests;
+mod toasts;
 
 pub use chat::*;
 pub use choices::*;
+pub use friends::*;
 pub use hdr::*;
 use keys::{KEYS, flag, unit};
 pub use melon_world::level::ChunkBuilder;
 pub use melon_world::particle::ParticleStatus;
 pub use shaderpack::*;
+pub use toasts::*;
 
 flags! {
     /// `Options`' on/off video, sound and accessibility options.
@@ -60,6 +64,10 @@ flags! {
         HighContrastBlockOutline = "highContrastBlockOutline", off;
         /// `Options.entityShadows`.
         EntityShadows = "entityShadows", on;
+        /// Chat messages signed with the account's chat key (Melon's own).
+        ChatSigning = "melon.chatSigning", off;
+        /// `Options.inGameNotification`: friend toasts while in a world.
+        InGameNotification = "inGameNotification", off;
     }
 }
 
@@ -150,6 +158,14 @@ pub struct Config {
     pub shader_pack: ShaderPackSettings,
     pub music_frequency: MusicFrequency,
     pub music_toast: MusicToast,
+    /// Which toasts show (Melon's own).
+    pub toasts: ToastSetting,
+    /// `Options.notificationDisplayTime`: how long toasts stay, as a multiplier.
+    pub notification_display_time: f64,
+    /// `Options.tutorialStep`.
+    pub tutorial_step: TutorialStep,
+    /// `Options.sharePresence`.
+    pub share_presence: PresenceSharing,
     /// Mouse, toggles, sprint window and key binds.
     pub input: InputSettings,
     /// `Options.modelParts` (Skin Customization).
@@ -208,6 +224,10 @@ impl Default for Config {
             shader_pack: ShaderPackSettings::default(),
             music_frequency: MusicFrequency::Default,
             music_toast: MusicToast::Never,
+            toasts: ToastSetting::Restricted,
+            notification_display_time: NOTIFICATION_TIME_DEFAULT,
+            tutorial_step: TutorialStep::Movement,
+            share_presence: PresenceSharing::All,
             input: InputSettings::default(),
             model_parts: ShownParts::default(),
             main_hand: Arm::Right,

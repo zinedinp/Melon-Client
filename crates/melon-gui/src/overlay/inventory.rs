@@ -173,7 +173,7 @@ impl InventoryOverlay {
             },
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
-            book: RecipeBookPanel::new(Mode::Crafting { grid: 2 }, true),
+            book: RecipeBookPanel::new(Mode::inventory(), true),
             size: (width, height),
         };
         screen.resize(width, height);

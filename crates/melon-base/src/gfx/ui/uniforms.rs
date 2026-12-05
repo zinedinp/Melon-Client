@@ -102,7 +102,10 @@ impl<B: Backend> GuiUniforms<B> {
         let mut out = self.ring.write(frame);
         let mut put = |at: usize, bytes: &[u8]| out[at..at + bytes.len()].copy_from_slice(bytes);
         put(0, as_bytes(std::slice::from_ref(&transforms)));
-        put(stride, as_bytes(&projection(gui.gui_size.0, gui.gui_size.1)));
+        put(
+            stride,
+            as_bytes(&projection(gui.gui_size.0, gui.gui_size.1)),
+        );
         put(2 * stride, as_bytes(std::slice::from_ref(&globals)));
     }
 
@@ -114,8 +117,13 @@ impl<B: Backend> GuiUniforms<B> {
     ///
     /// When the glint or its sets can't be made; the old one stays then.
     pub fn bind_glint(&mut self, glint: &RgbaImage) -> anyhow::Result<PendingInit<B>> {
-        let (texture, sets) =
-            bind::<B>(&self.device, self.ring.buffer(), &self.offsets, self.sampler, glint)?;
+        let (texture, sets) = bind::<B>(
+            &self.device,
+            self.ring.buffer(),
+            &self.offsets,
+            self.sampler,
+            glint,
+        )?;
         for set in std::mem::replace(&mut self.sets, sets) {
             self.device.retire_bind_set(set);
         }

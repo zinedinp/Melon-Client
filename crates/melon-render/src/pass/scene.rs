@@ -2,10 +2,12 @@
 //! as the post chains, the occlusion culling and the menu blur need, with
 //! the usage moves between them.
 
-use majestix_core::Small;
-use majestix_core::backend::{Backend, Barrier, Device as _, InPass as _, Recording as RecordingOf};
-use majestix_core::desc::{Access, Load, PassDesc, Store};
 use super::PassStart;
+use majestix_core::Small;
+use majestix_core::backend::{
+    Backend, Barrier, Device as _, InPass as _, Recording as RecordingOf,
+};
+use majestix_core::desc::{Access, Load, PassDesc, Store};
 
 /// Where a scene pass is: between passes, with the recording, or in one.
 enum State<'r, 'a: 'r, B: Backend> {
@@ -177,13 +179,14 @@ impl<B: Backend> Drawn<B> {
                 }
             }
             Self::Pack { colors, depth } => {
-                let barriers: Vec<Barrier<B>> = colors
-                    .iter()
-                    .map(|&c| Barrier::texture(c, Access::COLOR_WRITE, Access::SAMPLED_READ))
-                    .chain(depth.filter(|_| keeps).map(|d| {
-                        Barrier::texture(d, Access::DEPTH_WRITE, Access::SAMPLED_READ)
-                    }))
-                    .collect();
+                let barriers: Vec<Barrier<B>> =
+                    colors
+                        .iter()
+                        .map(|&c| Barrier::texture(c, Access::COLOR_WRITE, Access::SAMPLED_READ))
+                        .chain(depth.filter(|_| keeps).map(|d| {
+                            Barrier::texture(d, Access::DEPTH_WRITE, Access::SAMPLED_READ)
+                        }))
+                        .collect();
                 RecordingOf::barrier(rec, &barriers);
             }
         }

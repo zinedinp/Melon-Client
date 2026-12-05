@@ -28,6 +28,12 @@ impl ScreenStack {
     /// Opens a screen on top, laid out for the GUI's size.
     pub fn push(&mut self, mut screen: Box<dyn Screen>, ctx: &ScreenContext) {
         screen.resize(ctx);
+        // A screen drawn below another one shows no hover (`extractRenderState(-1, -1)`).
+        if screen.draws_screen_below()
+            && let Some(below) = self.screens.last_mut()
+        {
+            below.on_mouse_move(-1.0, -1.0);
+        }
         self.screens.push(screen);
     }
 
@@ -51,6 +57,16 @@ impl ScreenStack {
             .iter()
             .rposition(|screen| screen.dialog_layer().is_none())?;
         (under != top).then(|| self.screens[under].poll())
+    }
+
+    /// The top screen and the ones it shows below it, bottom first.
+    #[must_use]
+    pub fn shown(&self) -> &[Box<dyn Screen>] {
+        let mut from = self.screens.len().saturating_sub(1);
+        while from > 0 && self.screens[from].draws_screen_below() {
+            from -= 1;
+        }
+        &self.screens[from..]
     }
 
     /// The screen under the top one, if any.

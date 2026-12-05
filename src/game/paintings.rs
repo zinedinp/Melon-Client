@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use glam::{DVec3, IVec3, Mat4};
 
 use super::world_resources::WorldResources;
+use crate::render::ActiveRenderer;
 use melon_core::math::ChunkHash;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
-use crate::render::ActiveRenderer;
 use melon_world::entity::painting;
 use melon_world::entity::tracker::ClientEntity;
 use melon_world::level::Level;
@@ -35,7 +35,10 @@ pub(super) struct PaintingMeshes {
     by_entity: HashMap<i32, Kept, ChunkHash>,
 }
 
-fn upload(renderer: &mut ActiveRenderer, vertices: &[melon_world::mesh::WorldVertex]) -> Option<MeshId> {
+fn upload(
+    renderer: &mut ActiveRenderer,
+    vertices: &[melon_world::mesh::WorldVertex],
+) -> Option<MeshId> {
     if vertices.is_empty() {
         return None;
     }

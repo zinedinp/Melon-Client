@@ -4,11 +4,14 @@
 //! ([`singleplayer`]); and [`join`]ing either.
 
 pub mod dialog;
+pub mod friends;
 pub mod join;
 pub mod lan;
 pub mod login;
 pub mod play;
+pub mod services;
 pub mod singleplayer;
+pub mod social;
 pub mod status;
 
 pub use login::{ClientInfo, Identity, JoinInfo, connect_and_join, join_server, join_stream};

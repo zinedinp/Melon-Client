@@ -81,7 +81,11 @@ impl Switches {
             vulkan: var("MELON_VULKAN"),
             gl_floor: std::env::var_os("MELON_GL").is_some_and(|v| v == "3.3"),
             occlusion: one("MELON_OCCLUSION"),
-            off: off.into_iter().filter(|&(_, on)| on).map(|(off, _)| off).collect(),
+            off: off
+                .into_iter()
+                .filter(|&(_, on)| on)
+                .map(|(off, _)| off)
+                .collect(),
         }
     }
 
@@ -96,7 +100,9 @@ static SWITCHES: Mutex<Option<Switches>> = Mutex::new(None);
 
 /// Makes `switches` the process's, for every device made from now on.
 pub fn set(switches: Switches) {
-    *SWITCHES.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(switches);
+    *SWITCHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(switches);
 }
 
 /// The process's switches: those [`set`], else the variables'.

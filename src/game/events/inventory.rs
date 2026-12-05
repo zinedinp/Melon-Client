@@ -9,7 +9,7 @@ use crate::game::InWorld;
 use melon_assets::i18n::Lang;
 use melon_gui::overlay::OverlayKind;
 use melon_gui::text::StyledText;
-use melon_net::play::game::recipes::{FLAG_HIGHLIGHT, RecipeEvent};
+use melon_net::play::game::recipes::{FLAG_HIGHLIGHT, FLAG_NOTIFICATION, RecipeEvent};
 use melon_protocol::component::Component;
 use melon_world::entity::kind::EntityKind;
 use melon_world::inventory::merchant::Offers;
@@ -56,6 +56,7 @@ impl InWorld {
         slot: i16,
         item: ItemStack,
     ) {
+        self.tutorial_get_item(&item);
         match container {
             0 => {
                 self.inventory.set_slot(state_id, slot, item);
@@ -92,6 +93,7 @@ impl InWorld {
     /// `handleSetCursorItem`: not while the creative inventory, which holds
     /// its own cursor, is open.
     pub(super) fn set_cursor_item(&mut self, item: ItemStack) {
+        self.tutorial_get_item(&item);
         if self.overlay_kind() != Some(OverlayKind::Creative) {
             self.inventory.set_carried(item);
         }
@@ -99,6 +101,7 @@ impl InWorld {
 
     /// `handleSetPlayerInventory`, by `Inventory` index.
     pub(super) fn set_player_inventory_slot(&mut self, slot: i32, item: ItemStack) {
+        self.tutorial_get_item(&item);
         self.inventory.set_inventory_slot(slot, item);
         self.sync_open_menu();
     }
@@ -198,6 +201,9 @@ impl InWorld {
                     if flags & FLAG_HIGHLIGHT != 0 {
                         self.recipes.add_highlight(entry.id);
                     }
+                    if flags & FLAG_NOTIFICATION != 0 {
+                        Self::show_recipe_toast(&entry);
+                    }
                     self.recipes.add(entry);
                 }
                 self.recipes.rebuild();
@@ -208,7 +214,7 @@ impl InWorld {
                 }
                 self.recipes.rebuild();
             }
-            RecipeEvent::BookSettings(settings) => self.recipes.set_settings(settings),
+            RecipeEvent::BookSettings(settings) => self.recipes.set_settings(&settings),
             RecipeEvent::Ghost { container, display } => {
                 self.menus.ghost_recipe = Some((container, display));
             }

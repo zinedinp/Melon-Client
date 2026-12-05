@@ -31,6 +31,8 @@ impl TextColor {
         ("white", Self([255, 255, 255])),
     ];
 
+    pub const GRAY: Self = Self::NAMED[7].1;
+    pub const DARK_GRAY: Self = Self::NAMED[8].1;
     pub const YELLOW: Self = Self::NAMED[14].1;
     pub const RED: Self = Self::NAMED[12].1;
 

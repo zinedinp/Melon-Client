@@ -15,12 +15,12 @@ pub mod ascii8;
 pub mod gui_blocks;
 #[cfg(feature = "opengl")]
 pub mod opengl;
+#[cfg(feature = "gfx")]
+pub mod pipeline;
 pub mod quad;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod renderer2d;
 pub mod switches;
-#[cfg(feature = "gfx")]
-pub mod pipeline;
 #[cfg(feature = "gfx")]
 pub mod texture;
 #[cfg(feature = "gfx")]

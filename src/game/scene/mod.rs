@@ -14,9 +14,9 @@ pub(super) use view::FrameView;
 
 use super::InWorld;
 use super::world_resources::WorldResources;
+use crate::render::ActiveRenderer;
 use melon_gui::hud::debug::RenderStats;
 use melon_render::{SceneFrame, Sky, WorldDraw};
-use crate::render::ActiveRenderer;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::lightmap;

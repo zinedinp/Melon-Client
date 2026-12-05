@@ -13,11 +13,11 @@ use ash::vk;
 use majestix_core::desc::Extent;
 use majestix_core::desc::Format;
 use majestix_vk::{PresentConfig, Presenter, Texture, Vulkan};
-use melon_render::platform::Started;
 use melon_render::hdr::output::{
     ActiveOutput, HdrPattern, Output, OutputSettings, SurfaceInfo, ToneCurve,
 };
 use melon_render::output::{Layers, Pacing, PresentMode};
+use melon_render::platform::Started;
 use numerobis::vulkan::color_space::ColorSpace;
 use numerobis::vulkan::swapchain::Pacing as Shown;
 use numerobis::vulkan::swapchain::PresentMode as VkPresentMode;

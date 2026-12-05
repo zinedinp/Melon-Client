@@ -30,7 +30,13 @@ fn hdr_output_shaders(out_dir: &str) {
         );
     }
     // Full HDR's frame statistics for the HDR10+ curve.
-    compile_variant("../../shaders/hdr_stats.comp", out_dir, "compute", "hdr_stats.comp", &[]);
+    compile_variant(
+        "../../shaders/hdr_stats.comp",
+        out_dir,
+        "compute",
+        "hdr_stats.comp",
+        &[],
+    );
     // A screenshot's UI layer laid over the scene image.
     compile_variant(
         "../../shaders/output_merge.frag",

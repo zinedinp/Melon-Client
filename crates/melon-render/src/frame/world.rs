@@ -19,9 +19,9 @@ use melon_core::bits::{Bit, Bits};
 use crate::SwapchainFlag;
 use crate::pass::scene::{Into, ScenePass};
 use crate::post::record::OUTLINE_CHAIN;
+use crate::query::Timer as _;
 use crate::record::scene::ScenePart;
 use crate::{Frame, Renderer};
-use crate::query::Timer as _;
 
 melon_core::bits! {
     /// A part of vanilla's world drawing a frame may run; a shader pack does
@@ -229,8 +229,7 @@ impl<P: crate::Platform> Renderer<P> {
             }
             _ => None,
         };
-        let mut scene_pass =
-            ScenePass::new(rec, target.main, target.depth, index);
+        let mut scene_pass = ScenePass::new(rec, target.main, target.depth, index);
         let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {
             scene_pass.begin(PassStart::Clear, &into);

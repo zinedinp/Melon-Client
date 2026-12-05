@@ -7,9 +7,9 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use super::{RunningState, heartbeat};
 use crate::game::world_resources::WorldResources;
 use crate::game::{DebugFrame, InWorld};
+use crate::render::ActiveRenderer;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::widgets::Ui;
-use crate::render::ActiveRenderer;
 use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
@@ -50,6 +50,7 @@ impl RunningState {
         }
 
         self.poll_shader_pack();
+        self.friends_frame();
         if let Some(action) = self.screens.poll() {
             self.apply(action, event_loop);
         }
@@ -142,13 +143,9 @@ impl RunningState {
                 size.1,
             );
         }
-        let mut blur = None;
-        if let Some(screen) = self.screens.top() {
-            let env = &self.env;
-            blur = menu_blur(screen, &mut self.draw_list, scene.is_some());
-            let mut ui = Ui::new(&mut self.draw_list, &env.gui_assets, &env.lang, size);
-            screen.draw(&mut ui, &env.ctx(scale));
-        }
+        let (shown, list) = (self.screens.shown(), &mut self.draw_list);
+        let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None);
+        super::toasts::update_and_draw(&mut self.draw_list, &self.env, None, size.0, false);
 
         let capture_free = self.capture_for.is_none() && !self.renderer.capture_pending();
         if self.screenshots.begin_frame(capture_free) {
@@ -243,6 +240,7 @@ impl RunningState {
 
     fn draw_world(&mut self, now: Instant, dt: f32) -> bool {
         self.update_pause();
+        self.save_tutorial_step();
         let blocked = self.paused() || self.overlay_open();
         let framerate_limit = self.framerate_limit();
         let Some((scene, render)) = self.update_world(now, dt, blocked) else {
@@ -292,12 +290,10 @@ impl RunningState {
             debug_scale: debug_scale(env.config.debug_gui_scale, scale, &self.renderer),
         };
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size.0);
-        let mut blur = None;
-        if let Some(screen) = self.screens.top() {
-            blur = menu_blur(screen, &mut self.draw_list, true);
-            let mut ui = Ui::new(&mut self.draw_list, gui, &env.lang, size).with_items(painter);
-            screen.draw(&mut ui, &env.ctx(scale));
-        }
+        let (shown, list) = (self.screens.shown(), &mut self.draw_list);
+        let blur = draw_screens(shown, list, (env, scale), true, Some(painter));
+        let hidden = world.toasts_hidden();
+        super::toasts::update_and_draw(&mut self.draw_list, env, Some(painter), size.0, hidden);
         world.profiler.mark("ui");
         let probe_shot = request_captures(
             &mut self.renderer,
@@ -439,6 +435,7 @@ fn prepare_world(
     world.profiler.mark("mesh");
     world_resources.prepare_icons(renderer, |visit| {
         world.visit_shown_stacks(visit);
+        melon_gui::toast::manager().visit_stacks(visit);
         if let Some(screen) = screens.top() {
             screen.visit_stacks(visit);
         }
@@ -453,6 +450,11 @@ fn prepare_world(
         .players
         .request(own, world.profile_textures(own));
     world_resources.players.poll(renderer);
+    world.refresh_social(
+        &mut world_resources.players,
+        &env.config,
+        (&env.lang, &env.gui_assets.font),
+    );
     world.prepare_entity_preview(renderer, world_resources, &env.config, scale.scale());
     world.profiler.mark("icons");
     {
@@ -515,6 +517,33 @@ fn render_failed(e: &anyhow::Error) -> bool {
     }
     melon_base::warn!("Render error, frame skipped: {e:#}");
     false
+}
+
+/// The screens shown, bottom first; the blur goes under the topmost one that
+/// blurs. Vanilla blurs again for each such screen, Melon once.
+fn draw_screens(
+    shown: &[Box<dyn melon_gui::screen::Screen>],
+    draw_list: &mut melon_base::gfx::quad::DrawList,
+    (env, scale): (&super::Env, melon_gui::screen::GuiScale),
+    has_background: bool,
+    items: Option<ItemPainter>,
+) -> Option<Blur> {
+    let blurred = shown
+        .iter()
+        .rposition(|screen| has_background && screen.blurs_background());
+    let mut blur = None;
+    for (index, screen) in shown.iter().enumerate() {
+        if Some(index) == blurred {
+            blur = menu_blur(screen.as_ref(), draw_list, has_background);
+        }
+        let size = scale.virtual_size();
+        let mut ui = Ui::new(draw_list, &env.gui_assets, &env.lang, size);
+        if let Some(items) = items {
+            ui = ui.with_items(items);
+        }
+        screen.draw(&mut ui, &env.ctx(scale));
+    }
+    blur
 }
 
 /// The blur behind `screen`, if it has one.

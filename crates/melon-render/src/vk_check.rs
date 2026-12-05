@@ -2,14 +2,13 @@
 
 use crate::{cull::indirect, pipeline};
 use ash::vk;
-use majestix_vk::Vulkan as Vk;
-use melon_base::gfx::vulkan::check::{
-    Gpu, assert_clean, assert_clean_at, host_read, messages, serial,
-    validated_instance,
-};
-use melon_base::gfx::vulkan::api;
-use miraculix::cast::Cast;
 use majestix_core::desc::{Memory, TextureUsage};
+use majestix_vk::Vulkan as Vk;
+use melon_base::gfx::vulkan::api;
+use melon_base::gfx::vulkan::check::{
+    Gpu, assert_clean, assert_clean_at, host_read, messages, serial, validated_instance,
+};
+use miraculix::cast::Cast;
 use numerobis::vulkan::ApiVersion;
 
 /// The depth format by Vulkan's name: numerobis's first candidate shaders
@@ -18,7 +17,10 @@ fn find_depth_format(device: &majestix_vk::Device) -> anyhow::Result<vk::Format>
     use numerobis::vulkan::format::{self, Depth};
     let optimal = |raw: u32| {
         let format = vk::Format::from_raw(raw.wrapping_as::<i32>());
-        device.format_properties(format).optimal_tiling_features.as_raw()
+        device
+            .format_properties(format)
+            .optimal_tiling_features
+            .as_raw()
     };
     let sampled = Depth {
         stencil: false,
@@ -38,7 +40,10 @@ mod spirv {
     include!("../../../shaders/spirv_table.rs");
 
     /// `shader`'s SPIR-V.
-    pub(super) fn code(_: &majestix_vk::Device, shader: Shader) -> &'static majestix_vk::Spirv<'static> {
+    pub(super) fn code(
+        _: &majestix_vk::Device,
+        shader: Shader,
+    ) -> &'static majestix_vk::Spirv<'static> {
         spirv_of(shader)
     }
 }
@@ -182,7 +187,9 @@ fn ui_pipelines(layer: &majestix_vk::Device, scene: pipeline::Formats) {
     let mut ui = UiPipelines::<majestix_vk::Vulkan>::new(layer, scene).expect("ui");
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     if assets.join("minecraft/shaders/core/text.vsh").is_file() {
-        let shaders = crate::post::pack_shaders::compile_all(&assets, crate::post::shader::vulkan_build).expect("GUI shaders");
+        let shaders =
+            crate::post::pack_shaders::compile_all(&assets, crate::post::shader::vulkan_build)
+                .expect("GUI shaders");
         for shader in &shaders {
             let shaders = Shaders {
                 vert: &*shader.vert,
@@ -282,7 +289,8 @@ fn post_chains_pass_validation() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let depth = find_depth_format(&layer).expect("depth format");
-    let scene = melon_base::gfx::vulkan::pipeline::formats(vk::Format::B8G8R8A8_UNORM, Some(depth)).expect("formats");
+    let scene = melon_base::gfx::vulkan::pipeline::formats(vk::Format::B8G8R8A8_UNORM, Some(depth))
+        .expect("formats");
     let mut post = Post::<majestix_vk::Vulkan>::new(&layer, scene.color).expect("post");
 
     let (chains, blit) = load::load(&root, crate::post::shader::vulkan_build);
@@ -422,9 +430,9 @@ fn textures_share_blocks_and_retire() {
 /// budget, read back texel for texel, with validation on.
 #[test]
 fn queued_texture_uploads_land_without_waiting() {
-    use melon_base::gfx::vulkan::texture_update::{self, PendingUpdate};
-    use melon_base::gfx::vulkan::texture::Uploader;
     use image::{Rgba, RgbaImage};
+    use melon_base::gfx::vulkan::texture::Uploader;
+    use melon_base::gfx::vulkan::texture_update::{self, PendingUpdate};
 
     let _serial = serial();
     messages().clear();
@@ -538,7 +546,11 @@ fn mesh_frame<T: numerobis::elem::Pod>(
     let frame = frames.begin().expect("frame");
     arena.prepare(&frame).expect("staging");
     let mut rec = frame.record().expect("record");
-    record_all(&frame, &mut rec, &mut [Some(arena as &mut dyn Uploads<majestix_vk::Vulkan>)]);
+    record_all(
+        &frame,
+        &mut rec,
+        &mut [Some(arena as &mut dyn Uploads<majestix_vk::Vulkan>)],
+    );
     extra(&frame, &mut rec);
     let recorded = rec.finish().expect("finish");
     frame.submit(queue, [recorded], &[], &[]).expect("submit");
@@ -628,7 +640,8 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(arena.slot(empty).map(|s| s.count), None, "nothing to draw");
     assert_eq!(arena.handles().count(), 3);
     assert_eq!(buffer(&arena, halves[0]), buffer(&arena, halves[1]));
-    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles())
+        .expect("sets");
     let spare = buffer(&arena, full);
 
     for id in [full, halves[0], halves[1], oversized, empty] {
@@ -646,7 +659,8 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(arena.handles().collect::<Vec<_>>(), vec![spare]);
     assert_eq!(arena.usage(), (block_bytes, 0));
     assert_eq!(sets.len(), 3);
-    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles())
+        .expect("sets");
     assert_eq!(sets.len(), 1, "the gone blocks' sets went stale with them");
     assert!(sets.get(spare).is_some());
 
@@ -654,7 +668,8 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(buffer(&arena, again), spare, "the spare is filled first");
     let more = upload(&mut arena, 4);
     assert_ne!(buffer(&arena, more), spare);
-    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles())
+        .expect("sets");
     assert!(sets.get(buffer(&arena, more)).is_some());
     assert_eq!(arena.handles().count(), 2);
 
@@ -906,9 +921,12 @@ fn occlusion_culls_what_the_depth_hides() {
         })
         .expect("depth view");
     let texture = majestix_vk::Texture::borrowed(depth, view).expect("a named depth format");
-    let mut occlusion =
-        Occlusion::new(&layer, 1, &crate::cull::occlusion::Shaders::of(&layer, spirv::code))
-            .expect("occlusion");
+    let mut occlusion = Occlusion::new(
+        &layer,
+        1,
+        &crate::cull::occlusion::Shaders::of(&layer, spirv::code),
+    )
+    .expect("occlusion");
     let screen = majestix_core::desc::Extent {
         width: extent.width,
         height: extent.height,
@@ -1137,9 +1155,12 @@ fn expanded_draws_match_the_gathered_ones() {
         offsets: Some(offsets.buffer()),
         bounds: Some(bounds.buffer()),
     };
-    let mut expand =
-        Expand::new(&layer, &frames, spirv::code(&layer, crate::shaders::Shader::ExpandComp))
-            .expect("expand");
+    let mut expand = Expand::new(
+        &layer,
+        &frames,
+        spirv::code(&layer, crate::shaders::Shader::ExpandComp),
+    )
+    .expect("expand");
     for (slot, words) in records.iter().enumerate() {
         expand.set(slot.wrapping_as::<u32>(), *words);
     }
@@ -1766,21 +1787,17 @@ struct ComposeTarget {
 }
 
 impl ComposeTarget {
-    fn new(
-        layer: &majestix_vk::Device,
-        extent: vk::Extent2D,
-    ) -> Self {
+    fn new(layer: &majestix_vk::Device, extent: vk::Extent2D) -> Self {
         use majestix_vk::{Attachment, ImageDesc, Target, ViewDesc};
         let color = vk::Format::R8G8B8A8_UNORM;
         let pass =
             majestix_vk::Pass::new(layer, &[Attachment::cleared(color)], None).expect("pass");
-        let compose =
-            crate::pipeline::compose::create::<majestix_vk::Vulkan>(
-                layer,
-                melon_base::gfx::vulkan::pipeline::formats(color, None).expect("formats"),
-                spirv::code,
-            )
-            .expect("compose");
+        let compose = crate::pipeline::compose::create::<majestix_vk::Vulkan>(
+            layer,
+            melon_base::gfx::vulkan::pipeline::formats(color, None).expect("formats"),
+            spirv::code,
+        )
+        .expect("compose");
         let image = layer
             .create_image(&ImageDesc::d2(
                 color,
@@ -1981,9 +1998,9 @@ fn draw_pack_quad(
     quad: &PackQuad,
     out: &ComposeTarget,
 ) {
+    use crate::PassStart;
     use crate::pack::gbuffers::OPAQUE;
     use majestix_core::backend::Commands;
-    use crate::PassStart;
     let aspect = out.extent.width.nearest_as::<f32>() / out.extent.height.nearest_as::<f32>();
     let frame = frames.begin().expect("frame");
     let slot = frame.slot().index() as usize;
@@ -1995,8 +2012,15 @@ fn draw_pack_quad(
     let (gtarget, colors, gdepth) = pack.gbuffers_target(&pf, OPAQUE).expect("a target");
     pack.set_drawing(Some((&pf, OPAQUE)));
     {
-        let mut scene = crate::pass::scene::ScenePass::<majestix_vk::Vulkan>::pack(&mut rec, colors.to_vec(), Some(gdepth));
-        scene.begin(PassStart::ResumeKeep, &crate::pass::scene::Into::Pack(gtarget));
+        let mut scene = crate::pass::scene::ScenePass::<majestix_vk::Vulkan>::pack(
+            &mut rec,
+            colors.to_vec(),
+            Some(gdepth),
+        );
+        scene.begin(
+            PassStart::ResumeKeep,
+            &crate::pass::scene::Into::Pack(gtarget),
+        );
         let ip = scene.in_pass();
         full_view(ip, out.extent);
         let pipeline = pack.pipeline_for(quad.program).expect(quad.expect);
@@ -2095,8 +2119,7 @@ fn a_pack_runs_as_gl_lays_its_images_out() {
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
     let setup = pack_setup(&layer, &frames);
-    let mut pack =
-        new_pack(&setup, compiled, &queue);
+    let mut pack = new_pack(&setup, compiled, &queue);
     let mut steps = 0;
     while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
         steps += 1;
@@ -2186,8 +2209,7 @@ fn the_local_test_pack_runs_its_passes() {
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
     let setup = pack_setup(&layer, &frames);
     let started = std::time::Instant::now();
-    let mut pack =
-        new_pack(&setup, compiled, &queue);
+    let mut pack = new_pack(&setup, compiled, &queue);
     let mut steps = 0;
     while !pack.build(std::time::Duration::ZERO).expect("pipelines") {
         steps += 1;
@@ -2278,16 +2300,14 @@ fn a_model_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let mut pack = built_pack(
-        (&pack_setup(&layer, &frames), &queue),
-        compiled,
-        extent,
-    );
+    let mut pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
     assert!(pack.draws_world());
 
     let vertices = model_quad(&layer, &queue);
     let indices = quad_indices(&layer, &queue);
-    let table_layout = layer.set_layout(&crate::memory::quad_table::LAYOUT).expect("layout");
+    let table_layout = layer
+        .set_layout(&crate::memory::quad_table::LAYOUT)
+        .expect("layout");
     let vertex_set = layer
         .create_descriptor_set(table_layout, &[Write::new(0, Descriptor::buffer(vertices))])
         .expect("set");
@@ -2368,13 +2388,13 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
     let setup = pack_setup(&layer, &frames);
-    let mut pack =
-        new_pack(&setup, compiled, &queue);
+    let mut pack = new_pack(&setup, compiled, &queue);
     while !pack
         .build(std::time::Duration::from_secs(1))
         .expect("pipelines")
     {}
-    pack.resize(neutral(vk::Extent2D { width, height })).expect("resize");
+    pack.resize(neutral(vk::Extent2D { width, height }))
+        .expect("resize");
     pack.set_dimension("minecraft:overworld");
     let copies = pack.snapshot_copies(crate::pack::gbuffers::TRANSLUCENT);
     assert!(!copies.is_empty(), "the water's colortex4 is copied");
@@ -2390,7 +2410,13 @@ fn the_water_reads_what_deferred_left_in_the_buffer_it_draws_over() {
     }
     layer.wait_idle().expect("idle");
     for (_, read) in copies {
-        let pixels = read_back(&layer, (&mut frames, &queue), read.image(), (0, 0), (width, height));
+        let pixels = read_back(
+            &layer,
+            (&mut frames, &queue),
+            read.image(),
+            (0, 0),
+            (width, height),
+        );
         assert_eq!(
             pixels.get_pixel(width / 2, height / 2).0,
             [0, 255, 0, 255],
@@ -2447,11 +2473,7 @@ fn a_particle_draws_through_a_packs_gbuffers_where_vanilla_puts_it() {
     let gpu = Gpu::new().expect("Vulkan instance with validation");
     let (layer, queue) = gpu.device().expect("majestix-vk device");
     let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
-    let mut pack = built_pack(
-        (&pack_setup(&layer, &frames), &queue),
-        compiled,
-        extent,
-    );
+    let mut pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
     assert!(pack.draws_world());
 
     let vertices = particle_quad(&layer, &queue);

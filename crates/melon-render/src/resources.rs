@@ -77,7 +77,14 @@ impl<P: Platform> Resources for Renderer<P> {
         Self::load_texture_tiled(self, rgba)
     }
 
-    fn update_texture(&mut self, texture: TextureId, level: u32, x: u32, y: u32, pixels: RgbaImage) {
+    fn update_texture(
+        &mut self,
+        texture: TextureId,
+        level: u32,
+        x: u32,
+        y: u32,
+        pixels: RgbaImage,
+    ) {
         Self::update_texture(self, texture, level, x, y, pixels);
     }
 

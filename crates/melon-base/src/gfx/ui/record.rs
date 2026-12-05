@@ -96,7 +96,12 @@ fn scissor_pixels([x, y, w, h]: [f32; 4], scale: (f32, f32), size: (u32, u32)) -
     };
     let (x, width) = span(x, w, scale.0, size.0);
     let (y, height) = span(y, h, scale.1, size.1);
-    Rect { x, y, width, height }
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 #[cfg(test)]
@@ -107,11 +112,28 @@ mod tests {
     #[test]
     fn scissors_off_the_edge_keep_their_pixels_on_screen() {
         let size = (800, 600);
-        let rect = |x, y, width, height| Rect { x, y, width, height };
-        assert_eq!(scissor_pixels([10.0, 20.0, 30.0, 40.0], (2.0, 2.0), size), rect(20, 40, 60, 80));
-        assert_eq!(scissor_pixels([-10.0, -5.0, 30.0, 40.0], (2.0, 2.0), size), rect(0, 0, 40, 70));
-        assert_eq!(scissor_pixels([390.0, 290.0, 30.0, 40.0], (2.0, 2.0), size), rect(780, 580, 20, 20));
-        assert_eq!(scissor_pixels([-50.0, 0.0, 20.0, -3.0], (2.0, 2.0), size), rect(0, 0, 0, 0));
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        assert_eq!(
+            scissor_pixels([10.0, 20.0, 30.0, 40.0], (2.0, 2.0), size),
+            rect(20, 40, 60, 80)
+        );
+        assert_eq!(
+            scissor_pixels([-10.0, -5.0, 30.0, 40.0], (2.0, 2.0), size),
+            rect(0, 0, 40, 70)
+        );
+        assert_eq!(
+            scissor_pixels([390.0, 290.0, 30.0, 40.0], (2.0, 2.0), size),
+            rect(780, 580, 20, 20)
+        );
+        assert_eq!(
+            scissor_pixels([-50.0, 0.0, 20.0, -3.0], (2.0, 2.0), size),
+            rect(0, 0, 0, 0)
+        );
     }
 
     fn call(first: u32, count: u32) -> DrawCall {

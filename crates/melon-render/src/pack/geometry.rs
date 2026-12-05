@@ -16,10 +16,10 @@ use majestix_core::desc::{
 };
 use melon_shaderpack::ir::Program;
 
-use super::format::Numeric;
-use super::prelude::DrawKind;
 use super::ShaderCode;
+use super::format::Numeric;
 use super::gbuffers::PhasePass;
+use super::prelude::DrawKind;
 use crate::RenderLayer;
 use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, mode_bias, mode_parts};
 use melon_shaderpack::ir::Switch;
@@ -524,10 +524,18 @@ fn vertex_input(kind: DrawKind, read: &[u32]) -> Input {
     let mut attributes = vec![
         attribute(0, Format::Rgb32Sfloat, 0),
         attribute(1, Format::Rg32Sfloat, std::mem::offset_of!(WorldVertex, uv)),
-        attribute(2, Format::Rgba8Unorm, std::mem::offset_of!(WorldVertex, color)),
+        attribute(
+            2,
+            Format::Rgba8Unorm,
+            std::mem::offset_of!(WorldVertex, color),
+        ),
         attribute(3, Format::Rg8Uint, std::mem::offset_of!(WorldVertex, light)),
         attribute(4, Format::R8Uint, std::mem::offset_of!(WorldVertex, face)),
-        attribute(5, Format::R8Uint, std::mem::offset_of!(WorldVertex, block_id)),
+        attribute(
+            5,
+            Format::R8Uint,
+            std::mem::offset_of!(WorldVertex, block_id),
+        ),
     ];
     attributes.retain(|a| read.contains(&a.location));
     if attributes.is_empty() {
@@ -588,7 +596,8 @@ pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Re
     } else {
         &program.fragment
     };
-    let vert = (build.code)(vertex).map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?;
+    let vert =
+        (build.code)(vertex).map_err(|e| anyhow::anyhow!("{}: vertex: {e:#}", program.name))?;
     let frag =
         (build.code)(fragment).map_err(|e| anyhow::anyhow!("{}: fragment: {e:#}", program.name))?;
     let (cull, depth, blend, mask) = mode_parts(key.mode);

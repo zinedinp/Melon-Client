@@ -12,9 +12,9 @@ use pumpkin_data::item_stack::ItemStack;
 
 use image::RgbaImage;
 
+use crate::render::ActiveRenderer;
 use melon_base::gfx::TextureId;
 use melon_render::MeshId;
-use crate::render::ActiveRenderer;
 use melon_world::block_models::BlockModels;
 use melon_world::head_profile::HeadProfile;
 use melon_world::item_model::{
@@ -309,7 +309,11 @@ fn free(renderer: &mut ActiveRenderer, uploaded: Uploaded) {
     }
 }
 
-fn upload(renderer: &mut ActiveRenderer, sheets: &Sheets, held: HeldItem) -> anyhow::Result<Uploaded> {
+fn upload(
+    renderer: &mut ActiveRenderer,
+    sheets: &Sheets,
+    held: HeldItem,
+) -> anyhow::Result<Uploaded> {
     let own = match &held.texture {
         Some(texture) => Some(renderer.load_texture(texture)?),
         None => None,

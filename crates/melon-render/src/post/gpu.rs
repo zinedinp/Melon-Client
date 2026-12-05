@@ -82,7 +82,11 @@ pub(crate) struct Drawn<B: Backend> {
 }
 
 /// A target to clear: what draws into it, its texture and the colour.
-pub(crate) type Clear<'a, B> = (&'a <B as Backend>::Target, <B as Backend>::Texture, [f32; 4]);
+pub(crate) type Clear<'a, B> = (
+    &'a <B as Backend>::Target,
+    <B as Backend>::Texture,
+    [f32; 4],
+);
 
 struct Internal<B: Backend> {
     image: Option<Drawn<B>>,
@@ -253,11 +257,7 @@ impl<B: Backend> Post<B> {
                 (Factor::Zero, Factor::One),
             )),
             mask: ColorMask::R | ColorMask::G | ColorMask::B,
-            ..PipelineDesc::new(
-                &*compiled.vertex,
-                &*compiled.fragment,
-                &[&texture::LAYOUT],
-            )
+            ..PipelineDesc::new(&*compiled.vertex, &*compiled.fragment, &[&texture::LAYOUT])
         };
         self.blit = Some(desc.create(&own.device, formats)?);
         self.make_blit_set()
@@ -459,7 +459,11 @@ impl<B: Backend> Post<B> {
     ) -> Option<(&'a B::Target, B::Texture, Access)> {
         let screen = self.screen.as_ref()?;
         match dest {
-            Dest::Main => Some((screen.main_targets.get(main.1)?, main.0, Access::COLOR_WRITE)),
+            Dest::Main => Some((
+                screen.main_targets.get(main.1)?,
+                main.0,
+                Access::COLOR_WRITE,
+            )),
             Dest::Outline => {
                 let outline = screen.outline.as_ref()?;
                 Some((&outline.target, outline.texture, Access::SAMPLED_READ))
@@ -682,7 +686,13 @@ fn build_parts<B: Backend>(
         ];
         // A full-screen triangle, unblended.
         let pipeline = PipelineDesc::<B>::new(&*compiled.vertex, &*compiled.fragment, &sets)
-            .create(&own.device, Formats { color: format, depth: None })?;
+            .create(
+                &own.device,
+                Formats {
+                    color: format,
+                    depth: None,
+                },
+            )?;
         let blocks = pass
             .uniforms
             .iter()
@@ -720,7 +730,11 @@ fn entries(count: usize, kind: BindingKind) -> Vec<LayoutEntry> {
 }
 
 /// A colour texture passes draw into and sample, at `extent`, and its target.
-fn make_drawn<B: Backend>(device: &B::Device, format: Format, extent: Extent) -> anyhow::Result<Drawn<B>> {
+fn make_drawn<B: Backend>(
+    device: &B::Device,
+    format: Format,
+    extent: Extent,
+) -> anyhow::Result<Drawn<B>> {
     let texture = device.create_texture(&TextureDesc::d2(
         format,
         extent.width,

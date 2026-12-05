@@ -3,6 +3,7 @@
 mod arguments;
 pub mod command_suggestions;
 pub mod commands;
+pub mod secure;
 
 use anyhow::{Result, bail};
 use pumpkin_protocol::ser::NetworkReadSliceExt;
@@ -12,6 +13,7 @@ use std::io::Write;
 
 use melon_protocol::component::{self, Component, Style};
 use melon_protocol::packet::{self, Reader};
+use melon_protocol::signing::{LastSeenUpdate, MessageSignature, PackedSignature, PublicKeyData};
 use melon_protocol::varint::write_var_int;
 use miraculix::cast::Cast;
 
@@ -33,6 +35,8 @@ pub mod id {
     pub(crate) const SB_CHAT: i32 = sb::CHAT.0;
     pub(crate) const SB_CHAT_ACK: i32 = sb::CHAT_ACK.0;
     pub(crate) const SB_CHAT_COMMAND: i32 = sb::CHAT_COMMAND.0;
+    pub(crate) const SB_CHAT_COMMAND_SIGNED: i32 = sb::CHAT_COMMAND_SIGNED.0;
+    pub(crate) const SB_CHAT_SESSION_UPDATE: i32 = sb::CHAT_SESSION_UPDATE.0;
     pub(crate) const SB_COMMAND_SUGGESTION: i32 = sb::COMMAND_SUGGESTION.0;
 }
 
@@ -135,16 +139,8 @@ pub struct BoundChatType {
 pub enum ChatEvent {
     /// `ClientboundSystemChatPacket`: `overlay` puts it above the hotbar.
     System { content: Component, overlay: bool },
-    /// `ClientboundPlayerChatPacket`: a player's message.
-    Player {
-        sender: uuid::Uuid,
-        signature: Option<Box<[u8; 256]>>,
-        message: String,
-        unsigned_content: Option<Component>,
-        /// `FilterMask.FULLY_FILTERED`.
-        fully_filtered: bool,
-        bound: BoundChatType,
-    },
+    /// `ClientboundPlayerChatPacket`: a player's message, not yet checked.
+    Player(Box<PlayerChat>),
     /// `ClientboundDisguisedChatPacket`.
     Disguised {
         message: Component,
@@ -164,8 +160,8 @@ pub enum ChatEvent {
     },
     /// `ClientboundClearTitlesPacket`: `reset` also restores the times.
     ClearTitles { reset: bool },
-    /// `ClientboundDeleteChatPacket` with a full signature.
-    Delete(Box<[u8; 256]>),
+    /// `ClientboundDeleteChatPacket`.
+    Delete(PackedSignature),
     /// `ClientboundCommandSuggestionsPacket`.
     Suggestions(Suggestions),
     /// `ClientboundCustomChatCompletionsPacket`: words Tab completes in chat.
@@ -173,6 +169,82 @@ pub enum ChatEvent {
         action: CompletionAction,
         entries: Vec<String>,
     },
+}
+
+/// `FilterMask`: which characters the server's filter hid.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FilterMask {
+    #[default]
+    PassThrough,
+    FullyFiltered,
+    /// `PARTIALLY_FILTERED`: a `BitSet` of hidden characters, as longs.
+    Partial(Vec<i64>),
+}
+
+impl FilterMask {
+    /// `isEmpty`: nothing was filtered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::PassThrough
+    }
+
+    /// `applyWithFormatting`: hidden characters as dark gray `#`s, `None` when all is.
+    /// Indices count UTF-16 units, as Java's do.
+    #[must_use]
+    pub fn apply_with_formatting(&self, message: &str) -> Option<Component> {
+        use melon_protocol::component::{HoverEvent, Style, TextColor};
+        let mask = match self {
+            Self::PassThrough => return Some(Component::text(message)),
+            Self::FullyFiltered => return None,
+            Self::Partial(mask) => mask,
+        };
+        let hidden = |i: usize| {
+            mask.get(i / 64)
+                .is_some_and(|word| word.cast_unsigned() >> (i % 64) & 1 == 1)
+        };
+        let units: Vec<u16> = message.encode_utf16().collect();
+        let filtered_style = Style {
+            color: Some(TextColor::DARK_GRAY),
+            hover_event: Some(HoverEvent::ShowText(Box::new(Component::translatable(
+                "chat.filtered",
+                Vec::new(),
+            )))),
+            ..Style::default()
+        };
+        let mut result = Component::empty();
+        let mut start = 0;
+        while start < units.len() {
+            let filtered = hidden(start);
+            let end = (start..units.len())
+                .find(|&i| hidden(i) != filtered)
+                .unwrap_or(units.len());
+            result = result.append(if filtered {
+                Component::text("#".repeat(end - start)).with_style(filtered_style.clone())
+            } else {
+                Component::text(String::from_utf16_lossy(&units[start..end]))
+            });
+            start = end;
+        }
+        Some(result)
+    }
+}
+
+/// `ClientboundPlayerChatPacket` as it came, before the signature cache and the
+/// sender's session are applied.
+#[derive(Clone, Debug)]
+pub struct PlayerChat {
+    pub global_index: i32,
+    pub sender: uuid::Uuid,
+    /// The sender's chain index.
+    pub index: i32,
+    pub signature: Option<MessageSignature>,
+    pub content: String,
+    pub timestamp_millis: i64,
+    pub salt: i64,
+    pub last_seen: Vec<PackedSignature>,
+    pub unsigned_content: Option<Component>,
+    pub filter: FilterMask,
+    pub bound: BoundChatType,
 }
 
 /// `ClientboundCustomChatCompletionsPacket.Action`.
@@ -192,11 +264,54 @@ pub struct Suggestions {
     pub matches: Vec<(String, Option<Component>)>,
 }
 
-fn signature(r: &mut Reader<'_>) -> Result<Box<[u8; 256]>> {
+fn signature(r: &mut Reader<'_>) -> Result<MessageSignature> {
     let bytes = r.bytes(256)?;
     Ok(Box::new(
         bytes.try_into().map_err(|_| anyhow::anyhow!("signature"))?,
     ))
+}
+
+/// `ClientboundPlayerChatPacket`.
+fn player_chat(r: &mut Reader<'_>) -> Result<PlayerChat> {
+    let global_index = r.var_int()?;
+    let sender = r.uuid()?;
+    let index = r.var_int()?;
+    let signature = if r.bool()? { Some(signature(r)?) } else { None };
+    let content = r.string_max(256)?;
+    let timestamp_millis = r.i64_be()?;
+    let salt = r.i64_be()?;
+    let count = r.count(20)?;
+    let last_seen = (0..count)
+        .map(|_| PackedSignature::read(r))
+        .collect::<Result<_>>()?;
+    let unsigned_content = if r.bool()? {
+        Some(r.component()?)
+    } else {
+        None
+    };
+    let filter = match r.var_int()? {
+        0 => FilterMask::PassThrough,
+        1 => FilterMask::FullyFiltered,
+        2 => {
+            let max = r.remaining().len() / 8;
+            let longs = r.count(max)?;
+            FilterMask::Partial((0..longs).map(|_| r.i64_be()).collect::<Result<_>>()?)
+        }
+        other => bail!("filter mask type {other}"),
+    };
+    Ok(PlayerChat {
+        global_index,
+        sender,
+        index,
+        signature,
+        content,
+        timestamp_millis,
+        salt,
+        last_seen,
+        unsigned_content,
+        filter,
+        bound: bound_chat_type(r)?,
+    })
 }
 
 fn bound_chat_type(r: &mut Reader<'_>) -> Result<BoundChatType> {
@@ -239,50 +354,8 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
             message: r.component()?,
             bound: bound_chat_type(&mut r)?,
         },
-        id::CB_PLAYER_CHAT => {
-            let _global_index = r.var_int()?;
-            let sender = r.uuid()?;
-            let _index = r.var_int()?;
-            let signature = if r.bool()? {
-                Some(signature(&mut r)?)
-            } else {
-                None
-            };
-            let message = r.string()?;
-            let _timestamp = r.i64_be()?;
-            let _salt = r.i64_be()?;
-            let previous = r.var_int()?.max(0);
-            for _ in 0..previous {
-                if r.var_int()? == 0 {
-                    r.skip(256)?;
-                }
-            }
-            let unsigned_content = if r.bool()? {
-                Some(r.component()?)
-            } else {
-                None
-            };
-            let filter = r.var_int()?;
-            if filter == 2 {
-                let max = r.remaining().len() / 8;
-                let longs = r.count(max)?;
-                r.skip(longs * 8)?;
-            }
-            ChatEvent::Player {
-                sender,
-                signature,
-                message,
-                unsigned_content,
-                fully_filtered: filter == 1,
-                bound: bound_chat_type(&mut r)?,
-            }
-        }
-        id::CB_DELETE_CHAT => {
-            if r.var_int()? != 0 {
-                return Ok(None);
-            }
-            ChatEvent::Delete(signature(&mut r)?)
-        }
+        id::CB_PLAYER_CHAT => ChatEvent::Player(Box::new(player_chat(&mut r)?)),
+        id::CB_DELETE_CHAT => ChatEvent::Delete(PackedSignature::read(&mut r)?),
         id::CB_COMMAND_SUGGESTIONS => {
             let transaction = r.var_int()?;
             let start = r.var_int()?.max(0).wrapping_as::<usize>();
@@ -320,24 +393,56 @@ pub fn decode(pid: i32, body: &[u8]) -> Result<Option<ChatEvent>> {
     }))
 }
 
-/// `ServerboundChatPacket`, unsigned.
-pub(crate) fn write_chat(buf: &mut Vec<u8>, message: &str, offset: i32) -> Result<()> {
+/// `ServerboundChatPacket`.
+pub(crate) fn write_chat(
+    buf: &mut Vec<u8>,
+    message: &str,
+    timestamp_millis: i64,
+    salt: i64,
+    signature: Option<&MessageSignature>,
+    last_seen: &LastSeenUpdate,
+) -> Result<()> {
     if message.encode_utf16().count() > 256 {
         bail!("chat message longer than 256");
     }
     packet::write_string(buf, message)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .wrapping_as::<i64>();
-    buf.write_all(&now.to_be_bytes())?;
-    buf.write_all(&rand::random::<i64>().to_be_bytes())?;
-    packet::write_bool(buf, false)?;
-    write_var_int(buf, offset)?;
-    buf.write_all(&[0; 3])?; // `LastSeenMessages.Update`'s 20-bit set
-    buf.write_all(&[0])?;
-    Ok(())
+    buf.write_all(&timestamp_millis.to_be_bytes())?;
+    buf.write_all(&salt.to_be_bytes())?;
+    packet::write_bool(buf, signature.is_some())?;
+    if let Some(signature) = signature {
+        buf.write_all(&signature[..])?;
+    }
+    last_seen.write(buf)
+}
+
+/// `ServerboundChatCommandSignedPacket`: `arguments` are `(name, signature)`.
+pub(crate) fn write_signed_command(
+    buf: &mut Vec<u8>,
+    command: &str,
+    timestamp_millis: i64,
+    salt: i64,
+    arguments: &[(Box<str>, MessageSignature)],
+    last_seen: &LastSeenUpdate,
+) -> Result<()> {
+    packet::write_string(buf, command)?;
+    buf.write_all(&timestamp_millis.to_be_bytes())?;
+    buf.write_all(&salt.to_be_bytes())?;
+    write_var_int(buf, arguments.len().wrapping_as::<i32>())?;
+    for (name, signature) in arguments {
+        packet::write_string(buf, name)?;
+        buf.write_all(&signature[..])?;
+    }
+    last_seen.write(buf)
+}
+
+/// `ServerboundChatSessionUpdatePacket`.
+pub(crate) fn write_session_update(
+    buf: &mut Vec<u8>,
+    session: uuid::Uuid,
+    key: &PublicKeyData,
+) -> Result<()> {
+    buf.write_all(session.as_bytes())?;
+    key.write(buf)
 }
 
 /// `ServerboundChatCommandPacket`: a command without the slash.

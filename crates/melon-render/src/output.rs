@@ -3,9 +3,9 @@
 //! draws in front of (Vulkan's HDR output). Without one the frame draws
 //! straight into the window's images, as SDR.
 
+use crate::Renderer;
 use crate::frame::capture::HdrCapture;
 use crate::hdr::output::{ActiveOutput, HdrPattern, OutputSettings, SurfaceInfo};
-use crate::Renderer;
 use majestix_core::backend::{Backend, Presenter as _};
 use majestix_core::desc::{Extent, Format};
 
@@ -193,9 +193,8 @@ pub trait Output<B: Backend> {
 }
 
 /// The output of `P`'s HDR screenshots.
-pub(crate) type ShotOf<P> = <<P as crate::Platform>::Output as Output<
-    <P as crate::Platform>::B,
->>::Shot;
+pub(crate) type ShotOf<P> =
+    <<P as crate::Platform>::Output as Output<<P as crate::Platform>::B>>::Shot;
 
 impl<P: crate::Platform> Renderer<P> {
     /// What the surface and device offered when last asked.

@@ -201,28 +201,38 @@ impl<P: crate::Platform> Renderer<P> {
             .device
             .create_readback_for::<u8>(slot, usize::try_from(size).ok()?, BufferUsage::COPY_DST)
             .ok()?;
-        RecordingOf::barrier(rec, &[Barrier::texture(
-            image,
-            Access::COLOR_WRITE,
-            Access::COPY_READ,
-        )]);
+        RecordingOf::barrier(
+            rec,
+            &[Barrier::texture(
+                image,
+                Access::COLOR_WRITE,
+                Access::COPY_READ,
+            )],
+        );
         rec.copy_texture_to_buffer(
             image,
             Region::whole(extent),
             buffer.buffer(),
             majestix_core::backend::Mapped::offset(&buffer, slot),
         );
-        RecordingOf::barrier(rec, &[Barrier::texture(
-            image,
-            Access::COPY_READ,
-            Access::COLOR_WRITE,
-        )]);
+        RecordingOf::barrier(
+            rec,
+            &[Barrier::texture(
+                image,
+                Access::COPY_READ,
+                Access::COLOR_WRITE,
+            )],
+        );
         Some(buffer)
     }
 
     /// Reads the copy in `frame`, the next of the slot that made it: its
     /// last frame, the copy's, is done.
-    pub(crate) fn finish_capture(&mut self, frame: &crate::GpuFrameOf<'_, P>, readback: ReadbackOf<P>) {
+    pub(crate) fn finish_capture(
+        &mut self,
+        frame: &crate::GpuFrameOf<'_, P>,
+        readback: ReadbackOf<P>,
+    ) {
         let Readback {
             mut buffer,
             extent,

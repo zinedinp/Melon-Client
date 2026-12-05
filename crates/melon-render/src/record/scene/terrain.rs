@@ -26,9 +26,9 @@ use majestix_core::desc::IndexType;
 
 use crate::cull::indirect::{Pass, Phase, Run, corner_offset, quad_draws};
 use crate::pipeline;
+use crate::query::Timer as _;
 use melon_world::mesh::wide_indices;
 use miraculix::cast::Cast;
-use crate::query::Timer as _;
 
 /// How the terrain's quad meshes are drawn, fixed when the renderer is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,12 +212,7 @@ impl<P: crate::Platform> Renderer<P> {
         }
         self.recording.stage.set(17);
         ip.bind_sets(1, &[tables, &draws]);
-        self.push_world(
-            ip,
-            view_proj,
-            Vec3::ZERO,
-            &light.fogged(FogInput::Chunk),
-        );
+        self.push_world(ip, view_proj, Vec3::ZERO, &light.fogged(FogInput::Chunk));
         let stride = crate::cull::indirect::COMMAND_SIZE;
         for run in runs {
             let (Some(quads), Some(orders)) = (
@@ -272,12 +267,7 @@ impl<P: crate::Platform> Renderer<P> {
         self.recording.stage.set(17);
         let stride = crate::cull::indirect::COMMAND_SIZE;
         ip.bind_set(2, &set, &[]);
-        self.push_world(
-            ip,
-            view_proj,
-            Vec3::ZERO,
-            &light.fogged(FogInput::Chunk),
-        );
+        self.push_world(ip, view_proj, Vec3::ZERO, &light.fogged(FogInput::Chunk));
         for run in runs {
             let (Some(vertices), Some(indices)) = (
                 self.memory.meshes.block_buffer(run.vertices),

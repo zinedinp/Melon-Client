@@ -8,8 +8,10 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use serde_json::Value;
 
-use super::book::{Category, Entry, RecipeId};
-use super::display::{ItemSet, RecipeDisplay, Shown, SlotDisplay};
+use super::book::{Entry, RecipeId};
+use super::display::{ItemSet, RecipeDisplay, SlotDisplay};
+use super::tabs::Category;
+use super::vanilla_display::{AnyFuel, Furnace, Shaped, Shapeless, Smithing, Stonecutter};
 use miraculix::cast::Cast;
 
 /// The recipes added and removed by mods.
@@ -133,11 +135,11 @@ impl Layer {
                 let (Some(sets), Some(result)) = (sets, result(&json["result"])) else {
                     return false;
                 };
-                let display = RecipeDisplay::Shapeless {
-                    ingredients: sets.iter().cloned().map(SlotDisplay::Set).collect(),
+                let display = RecipeDisplay::new(Shapeless {
+                    ingredients: sets.iter().cloned().map(SlotDisplay::set).collect(),
                     result,
-                    station: SlotDisplay::Item(&Item::CRAFTING_TABLE),
-                };
+                    station: SlotDisplay::item(&Item::CRAFTING_TABLE),
+                });
                 self.add(display, crafting_category(category), group, Some(sets));
                 true
             }
@@ -149,11 +151,11 @@ impl Layer {
                     return false;
                 };
                 let (station, default_time, category) = cooking(kind, category);
-                let display = RecipeDisplay::Furnace {
-                    ingredient: SlotDisplay::Set(set.clone()),
-                    fuel: SlotDisplay::AnyFuel,
+                let display = RecipeDisplay::new(Furnace {
+                    ingredient: SlotDisplay::set(set.clone()),
+                    fuel: SlotDisplay::new(AnyFuel),
                     result,
-                    station: SlotDisplay::Item(station),
+                    station: SlotDisplay::item(station),
                     duration: json["cookingtime"]
                         .as_i64()
                         .unwrap_or(default_time)
@@ -162,7 +164,7 @@ impl Layer {
                         .as_f64()
                         .unwrap_or(0.0)
                         .nearest_as::<f32>(),
-                };
+                });
                 self.add(display, category, group, Some(vec![set]));
                 true
             }
@@ -172,12 +174,12 @@ impl Layer {
                 else {
                     return false;
                 };
-                let display = RecipeDisplay::Stonecutter {
-                    input: SlotDisplay::Set(set.clone()),
+                let display = RecipeDisplay::new(Stonecutter {
+                    input: SlotDisplay::set(set.clone()),
                     result,
-                    station: SlotDisplay::Item(&Item::STONECUTTER),
-                };
-                self.add(display, Category::Stonecutter, group, Some(vec![set]));
+                    station: SlotDisplay::item(&Item::STONECUTTER),
+                });
+                self.add(display, Category::STONECUTTER, group, Some(vec![set]));
                 true
             }
             "smithing_transform" => {
@@ -187,14 +189,14 @@ impl Layer {
                 else {
                     return false;
                 };
-                let display = RecipeDisplay::Smithing {
-                    template: SlotDisplay::Set(template),
-                    base: SlotDisplay::Set(base),
-                    addition: SlotDisplay::Set(addition),
+                let display = RecipeDisplay::new(Smithing {
+                    template: SlotDisplay::set(template),
+                    base: SlotDisplay::set(base),
+                    addition: SlotDisplay::set(addition),
                     result,
-                    station: SlotDisplay::Item(&Item::SMITHING_TABLE),
-                };
-                self.add(display, Category::Smithing, group, None);
+                    station: SlotDisplay::item(&Item::SMITHING_TABLE),
+                });
+                self.add(display, Category::SMITHING, group, None);
                 true
             }
             _ => false,
@@ -221,23 +223,23 @@ impl Layer {
             cells.resize(width, ' ');
             for c in cells {
                 if c == ' ' {
-                    slots.push(SlotDisplay::Empty);
+                    slots.push(SlotDisplay::empty());
                     continue;
                 }
                 let Some(set) = key.get(&c.to_string()).and_then(ingredient) else {
                     return false;
                 };
                 needs.push(set.clone());
-                slots.push(SlotDisplay::Set(set));
+                slots.push(SlotDisplay::set(set));
             }
         }
-        let display = RecipeDisplay::Shaped {
+        let display = RecipeDisplay::new(Shaped {
             width,
             height: rows.len(),
             ingredients: slots,
             result,
-            station: SlotDisplay::Item(&Item::CRAFTING_TABLE),
-        };
+            station: SlotDisplay::item(&Item::CRAFTING_TABLE),
+        });
         self.add(display, category, group, Some(needs));
         true
     }
@@ -276,33 +278,33 @@ fn cooking(kind: &str, category: &str) -> (&'static Item, i64, Category) {
             &Item::FURNACE,
             200,
             if category == "food" {
-                Category::FurnaceFood
+                Category::FURNACE_FOOD
             } else if category == "blocks" {
-                Category::FurnaceBlocks
+                Category::FURNACE_BLOCKS
             } else {
-                Category::FurnaceMisc
+                Category::FURNACE_MISC
             },
         ),
         "blasting" => (
             &Item::BLAST_FURNACE,
             100,
             if category == "blocks" {
-                Category::BlastFurnaceBlocks
+                Category::BLAST_FURNACE_BLOCKS
             } else {
-                Category::BlastFurnaceMisc
+                Category::BLAST_FURNACE_MISC
             },
         ),
-        "smoking" => (&Item::SMOKER, 100, Category::SmokerFood),
-        _ => (&Item::CAMPFIRE, 600, Category::Campfire),
+        "smoking" => (&Item::SMOKER, 100, Category::SMOKER_FOOD),
+        _ => (&Item::CAMPFIRE, 600, Category::CAMPFIRE),
     }
 }
 
 fn crafting_category(name: &str) -> Category {
     match name {
-        "building" => Category::CraftingBuildingBlocks,
-        "redstone" => Category::CraftingRedstone,
-        "equipment" => Category::CraftingEquipment,
-        _ => Category::CraftingMisc,
+        "building" => Category::CRAFTING_BUILDING_BLOCKS,
+        "redstone" => Category::CRAFTING_REDSTONE,
+        "equipment" => Category::CRAFTING_EQUIPMENT,
+        _ => Category::CRAFTING_MISC,
     }
 }
 
@@ -334,10 +336,10 @@ fn result(json: &Value) -> Option<SlotDisplay> {
         Value::String(name) => (name.as_str(), 1),
         other => (other["id"].as_str()?, other["count"].as_u64().unwrap_or(1)),
     };
-    Some(SlotDisplay::Stack(Shown(ItemStack::new(
-        count.clamp(1, 99) as u8,
+    Some(SlotDisplay::stack(ItemStack::new(
+        count.clamp(1, 99).wrapping_as::<u8>(),
         item(name)?,
-    ))))
+    )))
 }
 
 #[cfg(test)]
@@ -358,10 +360,8 @@ mod tests {
         })));
         let entry = &layer.entries()[0];
         assert!(entry.id.is_local());
-        let RecipeDisplay::Shaped { width, height, .. } = &entry.display else {
-            panic!("not shaped");
-        };
-        assert_eq!((*width, *height), (1, 2));
+        let shaped = entry.display.downcast::<Shaped>().expect("shaped");
+        assert_eq!((shaped.width, shaped.height), (1, 2));
         assert_eq!(entry.requirements.as_ref().unwrap().len(), 2);
         assert_eq!(entry.display.result().first().unwrap().item_count, 3);
     }
@@ -379,8 +379,8 @@ mod tests {
             "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_slab", "count": 2}
         })));
         assert!(!layer.read(&json!({"type": "minecraft:crafting_special_firework_star"})));
-        assert_eq!(layer.entries()[0].category, Category::FurnaceFood);
-        assert_eq!(layer.entries()[1].category, Category::Stonecutter);
+        assert_eq!(layer.entries()[0].category, Category::FURNACE_FOOD);
+        assert_eq!(layer.entries()[1].category, Category::STONECUTTER);
         assert_eq!(layer.entries()[1].id, RecipeId(-2));
     }
 
@@ -400,17 +400,17 @@ mod tests {
         assert_eq!(book.entries().count(), 1, "only the ladder is left");
         book.add(Entry {
             id: RecipeId(7),
-            display: RecipeDisplay::Shapeless {
+            display: RecipeDisplay::new(Shapeless {
                 ingredients: vec![],
-                result: SlotDisplay::Item(&Item::STICK),
-                station: SlotDisplay::Empty,
-            },
+                result: SlotDisplay::item(&Item::STICK),
+                station: SlotDisplay::empty(),
+            }),
             group: None,
-            category: Category::CraftingMisc,
+            category: Category::CRAFTING_MISC,
             requirements: None,
         });
         book.rebuild();
-        let tab = crate::recipes::book::Tab::Search(crate::recipes::BookType::Crafting);
+        let tab = crate::recipes::Tab::Search(crate::recipes::BookType::CRAFTING);
         assert_eq!(
             book.collections(tab).count(),
             1,
@@ -429,13 +429,13 @@ mod tests {
         assert_eq!(book.entries().count(), 1);
         book.add(Entry {
             id: RecipeId(0),
-            display: RecipeDisplay::Shapeless {
+            display: RecipeDisplay::new(Shapeless {
                 ingredients: vec![],
-                result: SlotDisplay::Item(&Item::STICK),
-                station: SlotDisplay::Empty,
-            },
+                result: SlotDisplay::item(&Item::STICK),
+                station: SlotDisplay::empty(),
+            }),
             group: None,
-            category: Category::CraftingMisc,
+            category: Category::CRAFTING_MISC,
             requirements: None,
         });
         book.rebuild();

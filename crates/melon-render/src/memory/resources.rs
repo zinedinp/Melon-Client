@@ -386,10 +386,10 @@ impl<P: crate::Platform> Renderer<P> {
                 frag: &*shader.frag,
                 inputs: Some(&shader.inputs),
             };
-            let set =
-                self.pipelines
-                    .ui
-                    .set_pack(&self.device, formats, shader.program, &shaders);
+            let set = self
+                .pipelines
+                .ui
+                .set_pack(&self.device, formats, shader.program, &shaders);
             if let Err(e) = set {
                 failed.push((shader.program, e));
             }

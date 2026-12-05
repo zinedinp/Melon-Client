@@ -7,9 +7,9 @@ use glam::{IVec3, Mat4, Vec3};
 use super::InWorld;
 use super::entities::EntityFrame;
 use super::world_resources::WorldResources;
+use crate::render::ActiveRenderer;
 use melon_core::math::ChunkHash;
 use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
-use crate::render::ActiveRenderer;
 use melon_world::entity::display;
 use melon_world::entity::fishing::{self, NearPlane};
 use melon_world::entity::kind::EntityKind;
@@ -138,7 +138,11 @@ pub(super) struct View<'a> {
 
 impl InWorld {
     /// Makes sure the sprite's texture is there when a bobber is.
-    pub(super) fn prepare_fishing(&self, renderer: &mut ActiveRenderer, assets: &mut WorldResources) {
+    pub(super) fn prepare_fishing(
+        &self,
+        renderer: &mut ActiveRenderer,
+        assets: &mut WorldResources,
+    ) {
         if self
             .entities
             .iter()

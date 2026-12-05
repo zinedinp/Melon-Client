@@ -2,14 +2,19 @@
 
 use std::sync::Arc;
 
-use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::screen::{CursorKind, FriendsRole, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::dialog::DialogRequest;
+use crate::screens::friends::{self, FriendsButton};
 use crate::screens::options::OptionsScreen;
+use crate::screens::reporting::context::context;
+use crate::screens::reporting::draft::draft_report_handled;
+use crate::screens::social::SocialInteractionsScreen;
+use crate::screens::social::feed::Feed;
 use crate::text::StyledText;
-use crate::widgets::Ui;
 use crate::widgets::Widget;
 use crate::widgets::button::{Button, IconSprite};
 use crate::widgets::set::{KeyResult, WidgetSet};
+use crate::widgets::{Rect, Ui};
 use melon_assets::i18n::Lang;
 use melon_net::dialog::Dialog;
 
@@ -47,11 +52,19 @@ enum Id {
 }
 
 const ICONS: [Id; 4] = [Id::Icon(0), Id::Icon(1), Id::Icon(2), Id::Icon(3)];
+/// The Player Reporting icon.
+const PLAYER_REPORTING: Id = Id::Icon(3);
+/// The Friends icon.
+const FRIENDS: Id = Id::Icon(2);
 
 pub struct PauseScreen {
     widgets: WidgetSet<Id>,
     /// `getCustomAdditions`: the dialog the custom button opens.
     custom: Option<Arc<Dialog>>,
+    /// The world's players, for Player Reporting and a draft report on Disconnect.
+    social: Option<Feed>,
+    /// The friends button's badge.
+    friends: FriendsButton,
     mouse: (f32, f32),
 }
 
@@ -118,8 +131,21 @@ impl PauseScreen {
         Self {
             widgets,
             custom,
+            social: None,
+            friends: FriendsButton::default(),
             mouse: (0.0, 0.0),
         }
+    }
+
+    /// Player Reporting opens the social interactions of `feed`; in singleplayer it is
+    /// off while nobody else was ever here.
+    #[must_use]
+    pub fn with_social(mut self, feed: Feed, local_server: bool) -> Self {
+        if local_server && !feed.borrow().anyone_to_report() {
+            self.widgets.set_enabled(PLAYER_REPORTING, false);
+        }
+        self.social = Some(feed);
+        self
     }
 
     /// The grid's height: one row more with the custom button.
@@ -142,7 +168,15 @@ impl PauseScreen {
             },
             Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
             Id::WorldOptions => ScreenAction::OpenWorldOptions,
-            Id::Disconnect => ScreenAction::LeaveWorld,
+            Id::Disconnect => match &self.social {
+                Some(feed) => draft_report_handled(feed, true, ctx, |_| ScreenAction::LeaveWorld),
+                None => ScreenAction::LeaveWorld,
+            },
+            Id::Icon(3) => match &self.social {
+                Some(feed) => ScreenAction::open(SocialInteractionsScreen::new(feed.clone())),
+                None => ScreenAction::None,
+            },
+            Id::Icon(2) => friends::open(true).unwrap_or(ScreenAction::None),
             Id::Advancements | Id::Statistics | Id::Icon(_) => ScreenAction::None,
         }
     }
@@ -181,6 +215,16 @@ impl Screen for PauseScreen {
         w.set_position(Id::Disconnect, left, row_y + BUTTON_H + PADDING);
     }
 
+    /// `PauseScreen.tick`: the friends button follows the friends state.
+    fn tick(&mut self) {
+        let available = self.friends.refresh();
+        self.widgets.set_enabled(FRIENDS, available);
+    }
+
+    fn friends_role(&self) -> FriendsRole {
+        FriendsRole::Host
+    }
+
     fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.mouse = (x, y);
         self.widgets.hover(x, y);
@@ -216,6 +260,25 @@ impl Screen for PauseScreen {
         let title = ui.tr("menu.game");
         ui.title(title, 40.0);
         self.widgets.draw(ui);
+        if context().has_draft() {
+            // `DRAFT_REPORT_SPRITE` on Disconnect.
+            let button = self.widgets.button(Id::Disconnect);
+            let at = Rect::new(button.x + button.w - 17.0, button.y + 3.0, 15.0, 15.0);
+            let sprite = ui.assets.social.draft_report;
+            ui.sprite(sprite, at);
+        }
+        self.friends
+            .draw(ui, self.widgets.button(FRIENDS), self.mouse);
+        let reporting = self.widgets.button(PLAYER_REPORTING);
+        if reporting.hovered {
+            let key = if reporting.enabled {
+                "menu.playerReporting"
+            } else {
+                "menu.playerReporting.no_players"
+            };
+            let text = ui.tr(key);
+            ui.widget_tooltip(text, self.mouse, reporting.rect());
+        }
         // `CUSTOM_OPTIONS_TOOLTIP`.
         if self.custom.is_some() {
             let button = self.widgets.button(Id::Custom);

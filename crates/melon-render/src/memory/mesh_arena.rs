@@ -141,7 +141,10 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
     ///
     /// For an arena made without one.
     pub(crate) fn index_buffer(&self) -> B::Buffer {
-        self.index.as_ref().expect("an arena with quad indices").buffer()
+        self.index
+            .as_ref()
+            .expect("an arena with quad indices")
+            .buffer()
     }
 
     /// The mesh's slot; `None` for a free id or an empty mesh, which has
@@ -230,9 +233,12 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
                 found
             } else {
                 let capacity = count.max(self.next_capacity());
-                let mut arena =
-                    self.device
-                        .create_arena::<T>(capacity, self.usage, self.memory, Priority::Normal)?;
+                let mut arena = self.device.create_arena::<T>(
+                    capacity,
+                    self.usage,
+                    self.memory,
+                    Priority::Normal,
+                )?;
                 let range = arena.alloc(elements).expect("a new block fits its mesh");
                 let index = if let Some(index) = self.blocks.iter().position(Option::is_none) {
                     self.blocks[index] = Some(arena);
@@ -289,7 +295,11 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
 
     /// Bytes the queued copies take in staging.
     fn pending_bytes(&self) -> usize {
-        self.blocks.iter().flatten().map(Arena::pending_bytes).sum::<usize>()
+        self.blocks
+            .iter()
+            .flatten()
+            .map(Arena::pending_bytes)
+            .sum::<usize>()
             + self.index.as_ref().map_or(0, Arena::pending_bytes)
     }
 

@@ -85,7 +85,8 @@ impl Check {
         if let Some(image) = &vulkan
             && image.get_pixel(WIDTH / 2, HEIGHT / 2).0[..3] == to_bytes(CLEAR)[..3]
         {
-            self.failed.push("Vulkan drew no terrain face at the centre".into());
+            self.failed
+                .push("Vulkan drew no terrain face at the centre".into());
         }
         for (name, gl_floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
             melon_base::gfx::switches::set(melon_base::gfx::switches::Switches {
@@ -103,7 +104,9 @@ impl Check {
                 let (past, max) = compare(reference, &image);
                 println!("{name}: {past} pixels past {TOLERANCE}, at most {max} off Vulkan's");
                 if past > 0 {
-                    self.failed.push(format!("{name}: {past} pixels differ from Vulkan's, by up to {max}"));
+                    self.failed.push(format!(
+                        "{name}: {past} pixels differ from Vulkan's, by up to {max}"
+                    ));
                 }
             } else {
                 println!("{name}: every pipeline linked, a frame captured");
@@ -111,7 +114,9 @@ impl Check {
         }
         let warnings = melon_base::gfx::opengl::context::debug_warnings();
         if warnings > 0 {
-            self.failed.push(format!("the GL driver's debug output warned {warnings} times"));
+            self.failed.push(format!(
+                "the GL driver's debug output warned {warnings} times"
+            ));
         }
     }
 }
@@ -140,7 +145,12 @@ fn to_bytes(color: [f32; 4]) -> [u8; 4] {
 fn checker() -> RgbaImage {
     RgbaImage::from_fn(16, 16, |x, y| {
         let on = (x / 4 + y / 4) % 2 == 0;
-        Rgba([(x * 16).wrapping_as::<u8>(), (y * 16).wrapping_as::<u8>(), if on { 255 } else { 40 }, 255])
+        Rgba([
+            (x * 16).wrapping_as::<u8>(),
+            (y * 16).wrapping_as::<u8>(),
+            if on { 255 } else { 40 },
+            255,
+        ])
     })
 }
 
@@ -203,9 +213,14 @@ fn draw<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<RgbaIm
     };
     let mut ui = DrawList::new();
     ui.push_sprite(atlas, 8.0, 8.0, 48.0, 48.0);
-    for (i, blend) in [BlendMode::Alpha, BlendMode::Invert, BlendMode::Additive, BlendMode::Vignette]
-        .into_iter()
-        .enumerate()
+    for (i, blend) in [
+        BlendMode::Alpha,
+        BlendMode::Invert,
+        BlendMode::Additive,
+        BlendMode::Vignette,
+    ]
+    .into_iter()
+    .enumerate()
     {
         ui.set_blend(blend);
         let x = 8.0 + 52.0 * i.nearest_as::<f32>();

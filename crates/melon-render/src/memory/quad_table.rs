@@ -142,9 +142,9 @@ impl<B: Backend> QuadTable<B> {
         )?;
         arena.alloc(corners).expect("a new arena fits its corners");
         let buffer = arena.buffer();
-        let (set, view) = self
-            .pull
-            .bind::<B>(device, buffer, std::mem::size_of_val(corners) as u64)?;
+        let (set, view) =
+            self.pull
+                .bind::<B>(device, buffer, std::mem::size_of_val(corners) as u64)?;
         // The old arena retires its buffer, and its set with it; a view
         // goes by hand.
         let new = Table { arena, set, view };

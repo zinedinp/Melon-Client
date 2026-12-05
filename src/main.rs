@@ -67,6 +67,8 @@ fn run_game(command: cli::Command) -> anyhow::Result<()> {
     {
         config.lang = language;
     }
+    // `Minecraft.services()`: the keys that vouch for chat sessions, fetched early.
+    melon_net::services::prefetch();
     app::run(options, assets, config)
 }
 

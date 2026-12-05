@@ -39,7 +39,8 @@ impl<B: Backend> Texture<B> {
         sampler: B::Sampler,
         mip_levels: u32,
     ) -> anyhow::Result<Self> {
-        let set = device.create_bind_set(&LAYOUT, &[(0, Resource::Sampled { texture, sampler })])?;
+        let set =
+            device.create_bind_set(&LAYOUT, &[(0, Resource::Sampled { texture, sampler })])?;
         Ok(Self {
             texture,
             set,

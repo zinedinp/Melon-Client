@@ -68,6 +68,8 @@ pub enum ScreenAction {
     },
     /// World Options' Apply Changes, then back.
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
+    /// `setScreen(null)`: every screen closed, back to the game (in a world).
+    CloseAll,
 }
 
 impl ScreenAction {
@@ -100,6 +102,18 @@ pub enum CursorKind {
     ResizeNs,
     /// `AbstractSliderButton.handleCursor`: `RESIZE_EW` while dragging.
     ResizeEw,
+}
+
+/// What the friends key does over a screen (`Minecraft.toggleFriendsScreen`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FriendsRole {
+    /// Nothing: a screen the friends overlay doesn't open over.
+    #[default]
+    Other,
+    /// The title screen or the pause menu: the key opens the overlay over it.
+    Host,
+    /// The friends overlay: the key closes it unless its text box takes the key.
+    Overlay { typing: bool },
 }
 
 /// Keyboard input for the focused screen. Subset of `EditBox.keyPressed` / `charTyped`.
@@ -280,6 +294,24 @@ pub trait Screen {
     /// The item stacks this screen draws, so their icons are made before the
     /// frame (in a world; see [`crate::widgets::Ui::items`]).
     fn visit_stacks(&self, _visit: &mut dyn FnMut(&dyn melon_world::item_model::StackKey) -> bool) {
+    }
+    /// A pressed key's bind, before its text: `Some` takes it (`Screen.keyPressed`
+    /// matching a key mapping, such as the social interactions key closing its screen).
+    fn on_key(
+        &mut self,
+        _bind: &melon_settings::input::InputBind,
+        _ctx: &ScreenContext,
+    ) -> Option<ScreenAction> {
+        None
+    }
+    /// What the friends key does over this screen.
+    fn friends_role(&self) -> FriendsRole {
+        FriendsRole::Other
+    }
+    /// Draws the screen under it first (vanilla's `backgroundScreen`: the
+    /// friends overlay and the popups over it).
+    fn draws_screen_below(&self) -> bool {
+        false
     }
     /// A physical key or mouse button while [`Self::capturing_bind`].
     fn on_bind(

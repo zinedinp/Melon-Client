@@ -6,6 +6,7 @@ mod terrain;
 use crate::Blending;
 use crate::pass::scene::ScenePass;
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
+use crate::query::Timer as _;
 use crate::{
     LineStyle, MeshId, RenderLayer, Renderer, SceneFrame, Sky, SkyKind, WeatherDraw, WorldDraw,
     memory::globals, memory::mesh_arena, pipeline,
@@ -19,7 +20,6 @@ use melon_world::mesh::{LineSegment, WorldVertex};
 use melon_world::particle::mesh::ParticleQuad;
 use melon_world::projection::world_projection;
 use miraculix::cast::Cast;
-use crate::query::Timer as _;
 
 /// Which layers of the scene a pass draws.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -455,7 +455,12 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// The title screen's panorama, or the sky's discs and bodies: after the
     /// opaque terrain, only where its depth is still clear.
-    pub(crate) fn record_sky(&self, ip: &mut crate::PassOf<'_, '_, P>, sky: &Sky, world: Option<&WorldDraw>) {
+    pub(crate) fn record_sky(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        sky: &Sky,
+        world: Option<&WorldDraw>,
+    ) {
         if let Some(cubemap) = sky.cubemap
             && !self.pack_drawing()
             && let Some(texture) = self.memory.textures.cubemaps.get(cubemap.0)
@@ -964,7 +969,13 @@ impl<P: crate::Platform> Renderer<P> {
     }
 
     /// Pushes what changed of a world draw's constants to the bound pipeline.
-    fn push_world(&self, ip: &mut crate::PassOf<'_, '_, P>, mvp: Mat4, offset: Vec3, light: &DrawLight) {
+    fn push_world(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        mvp: Mat4,
+        offset: Vec3,
+        light: &DrawLight,
+    ) {
         use pipeline::world::{OFFSET_AT, OFFSET_SIZE, VIEW_AT};
         let push = pipeline::world::PushBlock(pipeline::world::push_bytes(&mvp, light));
         if self.recording.push.get() != Some(push) {

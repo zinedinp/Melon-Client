@@ -23,7 +23,10 @@ pub(crate) fn create<B: Backend>(
     formats: Formats,
     code: Code<B>,
 ) -> anyhow::Result<B::Pipeline> {
-    let (vert, frag) = (code(device, Shader::BlurVert), code(device, Shader::PackComposeFrag));
+    let (vert, frag) = (
+        code(device, Shader::BlurVert),
+        code(device, Shader::PackComposeFrag),
+    );
     let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
         ..PipelineDesc::new(vert, frag, &[&texture::LAYOUT])

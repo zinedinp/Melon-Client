@@ -54,6 +54,18 @@ impl ConnectingScreen {
             Target::Server(address) => melon_settings::server_list::find(ctx.game_dir, address),
             Target::World { .. } => None,
         };
+        // `updateReportEnvironment`, and the name the social screen shows.
+        crate::screens::reporting::context::connecting(
+            match &target {
+                Target::Server(address) => Some(address.as_str()),
+                Target::World { .. } => None,
+            },
+            saved.as_ref().map_or_else(
+                || ctx.lang.get("selectServer.defaultName").to_owned(),
+                |server| server.name.clone(),
+            ),
+            ctx.config.lang.code(),
+        );
         melon_assets::assets::packs::server::begin(
             ctx.game_dir,
             saved.as_ref().map(|s| s.ip.clone()),

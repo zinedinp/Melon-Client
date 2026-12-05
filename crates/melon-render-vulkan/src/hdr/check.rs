@@ -83,8 +83,8 @@ fn the_output_pass_codes_as_keinbonus_does() {
 /// The output test's settings: plain, expanded, rolled off, clipped, HDR10+,
 /// and HDR10+ to the display.
 fn output_settings() -> [melon_render::hdr::output::OutputSettings; 6] {
-    use melon_render::hdr::output::{OutputSettings, SCENE_HEADROOM, ToneCurve};
     use keinbonus::hdr::itm::MethodC;
+    use melon_render::hdr::output::{OutputSettings, SCENE_HEADROOM, ToneCurve};
     let plain = OutputSettings {
         paper_white: 203.0,
         peak: 1000.0,
@@ -134,8 +134,8 @@ fn expected_code(
     enc: f64,
     ui: f64,
 ) -> f64 {
-    use melon_render::hdr::output::ToneCurve;
     use keinbonus::transfer::Curve;
+    use melon_render::hdr::output::ToneCurve;
     use numerobis::vulkan::swapchain::Output;
     // The sRGB curve, beyond 1 as the shader extends it.
     let mut lin = if enc > 0.040_45 {

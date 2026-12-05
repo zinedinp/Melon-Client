@@ -12,9 +12,9 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::entities::{EntityFrame, Placed, from_block, submit_item, submit_item_cluster};
 use super::world_resources::WorldResources;
+use crate::render::ActiveRenderer;
 use melon_core::math::angle::{self, Rotation};
 use melon_render::{Blending, EntityDraw, Glint, MeshId};
-use crate::render::ActiveRenderer;
 use melon_world::entity::appearance::ThingFlag;
 use melon_world::entity::display;
 use melon_world::entity::kind::EntityKind;

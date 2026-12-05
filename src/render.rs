@@ -7,10 +7,10 @@ use std::time::Duration;
 use image::RgbaImage;
 use melon_base::gfx::renderer2d::Api;
 use melon_base::gfx::{DeviceInfo, TextureId};
-use melon_render::hdr::output::{ActiveOutput, HdrPattern, OutputSettings, SurfaceInfo};
-use melon_render::output::PresentMode;
 #[cfg(feature = "hdr")]
 use melon_render::HdrCapture;
+use melon_render::hdr::output::{ActiveOutput, HdrPattern, OutputSettings, SurfaceInfo};
+use melon_render::output::PresentMode;
 use melon_render::{
     Frame, FrameCapture, FrameWaits, IndexMeshId, LineMeshId, MeshId, PackBuild, ParticleMeshId,
     QuadMeshId, Resources, SectionRecord,
@@ -71,7 +71,11 @@ impl ActiveRenderer {
             match Self::on(window, api, enable_validation, hdr_scene) {
                 Ok(renderer) => {
                     if !failed.is_empty() {
-                        melon_base::warn!("renderer: {} instead ({})", api.name(), failed.join("; "));
+                        melon_base::warn!(
+                            "renderer: {} instead ({})",
+                            api.name(),
+                            failed.join("; ")
+                        );
                     }
                     return Ok(renderer);
                 }
@@ -123,8 +127,8 @@ impl ActiveRenderer {
     pub fn is_device_lost(e: &anyhow::Error) -> bool {
         let vulkan = melon_render::Renderer::<VulkanPlatform>::is_device_lost(e);
         #[cfg(feature = "opengl")]
-        let vulkan = vulkan
-            || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_device_lost(e);
+        let vulkan =
+            vulkan || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_device_lost(e);
         vulkan
     }
 }
@@ -327,7 +331,14 @@ impl Resources for ActiveRenderer {
         each!(self, r => r.load_texture_tiled(rgba))
     }
 
-    fn update_texture(&mut self, texture: TextureId, level: u32, x: u32, y: u32, pixels: RgbaImage) {
+    fn update_texture(
+        &mut self,
+        texture: TextureId,
+        level: u32,
+        x: u32,
+        y: u32,
+        pixels: RgbaImage,
+    ) {
         each!(self, r => r.update_texture(texture, level, x, y, pixels));
     }
 

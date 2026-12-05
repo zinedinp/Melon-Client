@@ -1,11 +1,11 @@
 //! Melon's own settings, the ones vanilla has no screen for.
 
 use crate::screen::{ConfigChange, ScreenAction, ScreenContext};
-use crate::screens::options::value_label;
+use crate::screens::options::{on_off_label, value_label};
 use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_core::cycle::Cycle;
-use melon_settings::options::Config;
+use melon_settings::options::{Config, Toggle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MelonOption {
@@ -14,9 +14,12 @@ pub(crate) enum MelonOption {
     #[cfg(feature = "hdr")]
     Hdr,
     SpeakerLayout,
+    /// Which toasts show: off, all but recipes and tutorial hints, or all.
+    Toasts,
+    ChatSigning,
 }
 
-static SECTIONS: [Section<MelonOption>; 2] = [
+static SECTIONS: [Section<MelonOption>; 4] = [
     Section {
         header: Some("melon.options.presentation.header"),
         options: &[
@@ -30,6 +33,14 @@ static SECTIONS: [Section<MelonOption>; 2] = [
         header: Some("melon.options.audio.header"),
         options: &[MelonOption::SpeakerLayout],
     },
+    Section {
+        header: Some("melon.options.notifications.header"),
+        options: &[MelonOption::Toasts],
+    },
+    Section {
+        header: Some("melon.options.chat.header"),
+        options: &[MelonOption::ChatSigning],
+    },
 ];
 
 impl OptionEntry for MelonOption {
@@ -37,6 +48,8 @@ impl OptionEntry for MelonOption {
         Box::new(move |config| match self {
             Self::PresentMode => config.present_mode = config.present_mode.next(),
             Self::SpeakerLayout => config.speaker_layout = config.speaker_layout.next(),
+            Self::Toasts => config.toasts = config.toasts.next(),
+            Self::ChatSigning => config.toggles.flip(Toggle::ChatSigning),
             #[cfg(feature = "hdr")]
             Self::Hdr => {}
             Self::ShaderPacks => {}
@@ -73,6 +86,14 @@ impl OptionEntry for MelonOption {
                 "melon.options.speakerLayout",
                 lang.get(config.speaker_layout.key()),
             ),
+            Self::Toasts => {
+                value_label(lang, "melon.options.toasts", lang.get(config.toasts.key()))
+            }
+            Self::ChatSigning => on_off_label(
+                lang,
+                "melon.options.chatSigning",
+                config.toggles.on(Toggle::ChatSigning),
+            ),
         }
     }
 
@@ -80,6 +101,8 @@ impl OptionEntry for MelonOption {
         match self {
             Self::PresentMode => Some(config.present_mode.tooltip_key()),
             Self::SpeakerLayout => Some("melon.options.speakerLayout.tooltip"),
+            Self::Toasts => Some("melon.options.toasts.tooltip"),
+            Self::ChatSigning => Some("melon.options.chatSigning.tooltip"),
             Self::ShaderPacks => Some("melon.shaderPacks.tooltip"),
             #[cfg(feature = "hdr")]
             Self::Hdr => Some("melon.options.hdr.tooltip"),

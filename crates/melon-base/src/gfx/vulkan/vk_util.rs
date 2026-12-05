@@ -103,4 +103,3 @@ pub fn create_depth_image(
         )
     })?)
 }
-
