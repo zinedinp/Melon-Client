@@ -132,9 +132,13 @@ pub fn needs_extract(home: &Path, assets_dir: &Path) -> bool {
 }
 
 fn is_stale(assets_dir: &Path, found: Option<&Found>) -> bool {
-    let Some(found) = found else {
-        return false;
-    };
+    found.is_some_and(|found| is_stale_for(assets_dir, sha1_file(&found.jar).as_deref()))
+}
+
+/// Whether `assets_dir` was extracted by another version or from a jar other than the one
+/// hashing to `jar_sha1`.
+#[must_use]
+pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
     let Ok(text) = fs::read_to_string(home::prepared_marker(assets_dir)) else {
         return home::is_prepared_at(assets_dir);
     };
@@ -142,10 +146,9 @@ fn is_stale(assets_dir: &Path, found: Option<&Found>) -> bool {
         return true;
     };
     let version_ok = marker["version"].as_str() == Some(VERSION);
-    let sha_ok = match (marker["sha1"].as_str(), sha1_file(&found.jar)) {
-        (Some(saved), Some(now)) => saved == now,
-        _ => false,
-    };
+    let sha_ok = marker["sha1"]
+        .as_str()
+        .is_some_and(|saved| Some(saved) == jar_sha1);
     !version_ok || !sha_ok
 }
 

@@ -128,7 +128,8 @@ pub fn minecraft_cache(home: &Path) -> PathBuf {
 }
 
 /// Marker written after a successful prepare of this assets folder.
-pub(crate) fn prepared_marker(assets: &Path) -> PathBuf {
+#[must_use]
+pub fn prepared_marker(assets: &Path) -> PathBuf {
     assets.join(".melon-prepared")
 }
 

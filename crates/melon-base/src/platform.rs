@@ -25,6 +25,11 @@ fn powershell() -> std::process::Command {
 #[cfg(windows)]
 const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ";
 
+/// A topmost owner for a dialog, so it opens in front of the window that asked for it.
+#[cfg(windows)]
+const OWNER: &str =
+    "(New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false})";
+
 /// A single-quoted PowerShell string: every quote doubled, the typographic ones too.
 #[cfg(any(windows, test))]
 fn powershell_string(text: &str) -> String {
@@ -92,7 +97,7 @@ pub fn pick_file(title: &str, extension: &str) -> Option<std::path::PathBuf> {
         #[cfg(windows)]
         {
             let script = format!(
-                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = {filter}; $f.Title = {title}; if ($f.ShowDialog() -eq 'OK') {{ $f.FileName }}",
+                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = {filter}; $f.Title = {title}; if ($f.ShowDialog({OWNER}) -eq 'OK') {{ $f.FileName }}",
                 filter = powershell_string(&format!("{extension} (*.{extension})|*.{extension}")),
                 title = powershell_string(title),
             );
@@ -142,7 +147,7 @@ pub fn pick_folder(title: &str) -> Option<std::path::PathBuf> {
         #[cfg(windows)]
         {
             let script = format!(
-                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = {title}; if ($f.ShowDialog() -eq 'OK') {{ $f.SelectedPath }}",
+                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = {title}; if ($f.ShowDialog({OWNER}) -eq 'OK') {{ $f.SelectedPath }}",
                 title = powershell_string(title),
             );
             powershell()
