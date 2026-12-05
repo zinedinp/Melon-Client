@@ -6,12 +6,13 @@
 // frame, here `g.lightmap` (filled by the CPU, `globals.rs`), and the
 // vertex takes it bilinearly between the four levels around its own.
 #include "globals.glsl"
+#include "unpack.glsl"
 
 // The lightmap's colour at whole levels, full HDR's block light gain on it.
 vec3 lightmap_entry(uint block, uint sky) {
     uint i = sky * 16u + block;
-    float gain = unpackHalf2x16(g.block_gain[i >> 3][(i >> 1) & 3u])[i & 1u];
-    return unpackUnorm4x8(g.lightmap[i >> 2][i & 3u]).rgb * gain;
+    float gain = melon_unpack_half2x16(g.block_gain[i >> 3][(i >> 1) & 3u])[i & 1u];
+    return melon_unpack_unorm4x8(g.lightmap[i >> 2][i & 3u]).rgb * gain;
 }
 
 // `sample_lightmap` at block and sky levels `0..=15` (vanilla's `UV2 / 16`):

@@ -1,0 +1,68 @@
+//! Melon's shaders as the GLSL 330 this crate's build wrote
+//! (`shaders/glsl.rs`): the GL floor's variants.
+
+use melon_render::shaders::Shader;
+
+/// A vertex shader's two builds: depth zero to one (`glClipControl`), and
+/// mapped to GL's -1 to 1.
+type Vertex = (&'static str, &'static str);
+
+/// `<name>.glsl` and `<name>.fixup.glsl` from `OUT_DIR`.
+macro_rules! vertex {
+    ($name:literal) => {
+        (
+            include_str!(concat!(env!("OUT_DIR"), "/", $name, ".glsl")),
+            include_str!(concat!(env!("OUT_DIR"), "/", $name, ".fixup.glsl")),
+        )
+    };
+}
+
+/// `<name>.glsl` from `OUT_DIR`.
+macro_rules! fragment {
+    ($name:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/", $name, ".glsl"))
+    };
+}
+
+/// `shader`'s GLSL, `zero_to_one`: the device has clip control. Empty for
+/// the multi-draws' and the compute shaders: the floor makes none of their
+/// pipelines.
+pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
+    let vertex = |(own, fixup): Vertex| if zero_to_one { own } else { fixup };
+    match shader {
+        Shader::SkyVert => vertex(vertex!("sky.vert")),
+        Shader::SkyFrag => fragment!("sky.frag"),
+        Shader::BlurVert => vertex(vertex!("blur.vert")),
+        Shader::BlurFrag => fragment!("blur.frag"),
+        Shader::PackComposeFrag => fragment!("pack_compose.frag"),
+        Shader::SkyDiscVert => vertex(vertex!("skydisc.vert")),
+        Shader::SkyDiscFrag => fragment!("skydisc.frag"),
+        Shader::WorldVert => vertex(vertex!("world.vert")),
+        Shader::WeatherVert => vertex(vertex!("weather.vert")),
+        Shader::ParticleVert => vertex(vertex!("particle.vert")),
+        Shader::LinesVert => vertex(vertex!("lines.vert")),
+        Shader::WorldFrag => fragment!("world.frag"),
+        Shader::WorldCelestialFrag => fragment!("world_celestial.frag"),
+        Shader::WorldLightningFrag => fragment!("world_lightning.frag"),
+        Shader::WorldSkyGlowFrag => fragment!("world_sky_glow.frag"),
+        Shader::WorldGlintFrag => fragment!("world_glint.frag"),
+        Shader::WorldSolidFrag => fragment!("world_solid.frag"),
+        Shader::WorldCutoutTerrainFrag => fragment!("world_cutout_terrain.frag"),
+        Shader::WorldWeatherFrag => fragment!("world_weather.frag"),
+        Shader::WorldCrumblingFrag => fragment!("world_crumbling.frag"),
+        Shader::WorldCloudsFrag => fragment!("world_clouds.frag"),
+        Shader::WorldWaterMaskFrag => fragment!("world_water_mask.frag"),
+        Shader::WorldScrollFrag => fragment!("world_scroll.frag"),
+        Shader::WorldOutlineFrag => fragment!("world_outline.frag"),
+        Shader::TerrainVert => vertex(vertex!("terrain.vert")),
+        Shader::WorldIndirectVert
+        | Shader::TerrainIndirectVert
+        | Shader::TranslucentVert
+        | Shader::ExpandComp
+        | Shader::HizComp
+        | Shader::HizLevelComp
+        | Shader::OcclusionSelectComp
+        | Shader::OcclusionComp
+        | Shader::CompactComp => "",
+    }
+}

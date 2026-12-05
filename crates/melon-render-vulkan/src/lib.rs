@@ -52,6 +52,8 @@ impl Platform for VulkanPlatform {
     type Output = HdrOutput;
     type Timer = GpuTimer;
     type Kept = VulkanKept;
+    /// The HDR output pass codes it for the window.
+    const HDR_SCENE: bool = true;
 
     unsafe fn bring_up(
         window: &winit::window::Window,

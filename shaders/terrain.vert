@@ -18,15 +18,24 @@
 #include "fog.glsl"
 #include "lightmap.glsl"
 #include "world_push.glsl"
+#include "unpack.glsl"
 
 // [0]: quad index (0-20), offset kind (21-23). [1]: x (0-3), z (4-7),
 // y (8-19), offset nibbles (20-31). [2], [3]: two corners' light each, 12
 // bits apiece (block 0-5, sky 6-11, quarter levels). The top bytes of
 // [0], [2], [3]: 6-bit AO per corner, in sixtieths. [4]: biome tint
 // (unorm8 RGB) multiplied onto the baked shade.
+#ifdef MELON_GL_FLOOR
+// GL 3.3 reads no storage buffer in a vertex shader: the same words
+// through a buffer texture (`R32Uint`).
+layout(set = 4, binding = 0) uniform usamplerBuffer quad_words;
+#define QUAD_WORD(i) texelFetch(quad_words, int(i)).r
+#else
 layout(std430, set = 4, binding = 0) readonly buffer Quads {
     uint words[];
 } quads;
+#define QUAD_WORD(i) quads.words[i]
+#endif
 
 layout(location = 0) out vec2 frag_uv;
 layout(location = 1) out vec4 frag_color;
@@ -46,9 +55,28 @@ struct Corner {
     uint face;
 };
 
+#ifdef MELON_GL_FLOOR
+// The table's words through a buffer texture (`R32Uint`), six a corner.
+layout(set = 1, binding = 0) uniform usamplerBuffer corner_words;
+
+Corner table_corner(uint index) {
+    int at = int(index * 6u);
+    Corner c;
+    c.x = uintBitsToFloat(texelFetch(corner_words, at).r);
+    c.y = uintBitsToFloat(texelFetch(corner_words, at + 1).r);
+    c.z = uintBitsToFloat(texelFetch(corner_words, at + 2).r);
+    c.uv = texelFetch(corner_words, at + 3).r;
+    c.color = texelFetch(corner_words, at + 4).r;
+    c.face = texelFetch(corner_words, at + 5).r;
+    return c;
+}
+#define TABLE_CORNER(i) table_corner(i)
+#else
 layout(std430, set = 1, binding = 0) readonly buffer QuadTable {
     Corner corners[];
 } table;
+#define TABLE_CORNER(i) table.corners[i]
+#endif
 
 // The 16-byte corner, left off (see `QuadCorner` in `renderer/frame.rs`):
 // [0] x and y, [1] z and the direction, each a 16-bit field, the position
@@ -90,10 +118,10 @@ void main() {
     uint q = uint(gl_VertexIndex) >> 2;
     uint vertex = uint(gl_VertexIndex) & 3u;
     uint word = q * 5u;
-    uvec4 in_quad = uvec4(quads.words[word], quads.words[word + 1u],
-        quads.words[word + 2u], quads.words[word + 3u]);
+    uvec4 in_quad = uvec4(QUAD_WORD(word), QUAD_WORD(word + 1u),
+        QUAD_WORD(word + 2u), QUAD_WORD(word + 3u));
     // Biome tint, unorm8 RGB.
-    vec4 in_tint = unpackUnorm4x8(quads.words[word + 4u]);
+    vec4 in_tint = melon_unpack_unorm4x8(QUAD_WORD(word + 4u));
     uint index = in_quad.x & 0x1FFFFFu;
     // 16-byte corner:
     // uvec4 corner = table.corners[index * 4u + vertex];
@@ -102,7 +130,7 @@ void main() {
     //     bitfieldExtract(int(corner.x), 0, 16),
     //     bitfieldExtract(int(corner.x), 16, 16),
     //     bitfieldExtract(int(corner.y), 0, 16)) * CORNER_POS_STEP;
-    Corner corner = table.corners[index * 4u + vertex];
+    Corner corner = TABLE_CORNER(index * 4u + vertex);
     uint face = corner.face;
     vec3 corner_pos = vec3(corner.x, corner.y, corner.z);
     uint at = in_quad.y;
@@ -119,7 +147,7 @@ void main() {
     vec3 relative = pos + chunk_offset();
     gl_Position = pc.view_proj * vec4(relative, 1.0);
     frag_fog = fog_distances(relative);
-    frag_uv = unpackUnorm2x16(corner.uv); // 16-byte: corner.z
+    frag_uv = melon_unpack_unorm2x16(corner.uv); // 16-byte: corner.z
 
     uint light = (vertex < 2u ? in_quad.z : in_quad.w) >> (12u * (vertex & 1u));
     // Quarter levels to levels: vanilla's smooth light coordinate / 16.
@@ -127,7 +155,7 @@ void main() {
     uint ao_field = (in_quad.x >> 24) | ((in_quad.z >> 24) << 8) | ((in_quad.w >> 24) << 16);
     // `ARGB.gray(ao)`: floor(ao * 255), with ao in sixtieths.
     uint gray = (((ao_field >> (6u * vertex)) & 63u) * 255u) / 60u;
-    vec4 color = unpackUnorm4x8(corner.color); // 16-byte: corner.w
+    vec4 color = melon_unpack_unorm4x8(corner.color); // 16-byte: corner.w
     // The dimension's own cardinal lighting (the nether's lit undersides),
     // as a factor on the default one the colour was baked with, then the
     // biome tint (`ClientLevel.calculateBlockTint`), then the lightmap

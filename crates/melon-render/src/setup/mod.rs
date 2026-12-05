@@ -42,7 +42,7 @@ impl<P: Platform> Renderer<P> {
         let mut started = unsafe { P::bring_up(window, enable_validation) }?;
         let depth_format = started.depth_format;
         let (hdr_scene, scene_format) =
-            scene_format::<P::B>(&started.device, hdr_scene, started.surface_format);
+            scene_format::<P::B>(&started.device, hdr_scene && P::HDR_SCENE, started.surface_format);
         let output = P::output(&mut started, window, hdr_scene)?;
         let crate::Started {
             device: layer,

@@ -4,6 +4,7 @@
 use std::ffi::CString;
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glutin::config::{Config, ConfigTemplateBuilder, GlConfig};
 use glutin::context::{
@@ -13,11 +14,21 @@ use glutin::context::{
 use glutin::display::{Display, DisplayApiPreference, GlDisplay};
 use glutin::surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
 use majestix_core::desc::Format;
-use majestix_gl::numerobis::gl::Kind;
-use majestix_gl::{Frames, Presenter};
+use majestix_gl::numerobis::gl::{Api, Capability, GlVersion, Kind};
+use majestix_gl::{Frames, Presenter, Severity};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 
 use crate::gfx::DeviceInfo;
+
+/// The driver's debug warnings (high and medium severity) so far.
+static DEBUG_WARNINGS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many warnings the driver's debug output gave, in every context with
+/// debug on: the GPU tests want none.
+#[must_use]
+pub fn debug_warnings() -> usize {
+    DEBUG_WARNINGS.load(Ordering::Relaxed)
+}
 
 /// The window's surface and context, shared with the presenter's swap.
 struct Surfaces {
@@ -26,6 +37,7 @@ struct Surfaces {
 }
 
 /// The window's side of the context: resized with the window.
+#[derive(Clone)]
 pub struct GlWindow(Rc<Surfaces>);
 
 impl GlWindow {
@@ -34,6 +46,17 @@ impl GlWindow {
         if let (Some(w), Some(h)) = (NonZeroU32::new(width), NonZeroU32::new(height)) {
             self.0.surface.resize(&self.0.context, w, h);
         }
+    }
+
+    /// Swaps wait for vertical blank, or not; a driver that refuses keeps
+    /// its own.
+    pub fn set_vsync(&self, vsync: bool) {
+        let interval = if vsync {
+            SwapInterval::Wait(NonZeroU32::MIN)
+        } else {
+            SwapInterval::DontWait
+        };
+        let _ = self.0.surface.set_swap_interval(&self.0.context, interval);
     }
 }
 
@@ -52,11 +75,29 @@ pub struct Context {
 }
 
 /// The contexts tried, best first: the GL floor is 3.3 core, GLES 3.0.
-const CONTEXTS: [ContextApi; 3] = [
-    ContextApi::OpenGl(Some(Version::new(4, 6))),
-    ContextApi::OpenGl(Some(Version::new(3, 3))),
-    ContextApi::Gles(Some(Version::new(3, 0))),
-];
+pub const VERSIONS: [GlVersion; 3] = [GlVersion::gl(4, 6), GlVersion::gl(3, 3), GlVersion::es(3, 0)];
+
+/// How [`create_with`] makes the context.
+#[derive(Debug, Clone, Copy)]
+pub struct Options<'a> {
+    /// The driver's debug output.
+    pub debug: bool,
+    pub frames_in_flight: u32,
+    /// The versions tried, best first.
+    pub versions: &'a [GlVersion],
+    /// No capability beyond these, even where the context offers more
+    /// (`&[]`: the floor's alone).
+    pub only: &'a [Capability],
+}
+
+/// glutin's name of `version`.
+const fn context_api(version: GlVersion) -> ContextApi {
+    let v = Some(Version::new(version.major, version.minor));
+    match version.api {
+        Api::Gl => ContextApi::OpenGl(v),
+        Api::Es => ContextApi::Gles(v),
+    }
+}
 
 /// Where GL comes from on this platform.
 fn preference(window: RawWindowHandle) -> DisplayApiPreference {
@@ -96,6 +137,29 @@ fn pick_config(display: &Display, window: RawWindowHandle) -> anyhow::Result<Con
 ///
 /// When no GL 3.3 or GLES 3.0 context comes up on the window.
 pub fn create(window: &winit::window::Window, debug: bool, frames_in_flight: u32) -> anyhow::Result<Context> {
+    create_with(
+        window,
+        Options {
+            debug,
+            frames_in_flight,
+            versions: &VERSIONS,
+            only: Capability::ALL,
+        },
+    )
+}
+
+/// GL on `window` as `options` say, vsynced.
+///
+/// # Errors
+///
+/// When none of the versions comes up on the window.
+pub fn create_with(window: &winit::window::Window, options: Options<'_>) -> anyhow::Result<Context> {
+    let Options {
+        debug,
+        frames_in_flight,
+        versions,
+        only,
+    } = options;
     let raw_display = window.display_handle()?.as_raw();
     let raw_window = window.window_handle()?.as_raw();
     // SAFETY: the window's own display, which outlives the context.
@@ -110,7 +174,8 @@ pub fn create(window: &winit::window::Window, debug: bool, frames_in_flight: u32
     // SAFETY: the window outlives the surface (the context goes first).
     let surface = unsafe { display.create_window_surface(&config, &surface_attrs) }?;
     let mut errors = Vec::new();
-    let context = CONTEXTS.iter().find_map(|&api| {
+    let context = versions.iter().find_map(|&version| {
+        let api = context_api(version);
         let attrs = ContextAttributesBuilder::new()
             .with_profile(GlProfile::Core)
             .with_debug(debug)
@@ -132,12 +197,25 @@ pub fn create(window: &winit::window::Window, debug: bool, frames_in_flight: u32
     let _ = surface.set_swap_interval(&context, SwapInterval::Wait(NonZeroU32::MIN));
     // SAFETY: the context was just made current on this thread and stays
     // so while the device (and every clone of it) lives.
-    let device = unsafe {
-        majestix_gl::Device::new(|name| {
-            let name = CString::from(name);
-            display.get_proc_address(&name)
-        })
+    let mut device = unsafe {
+        majestix_gl::Device::with_capabilities(
+            |name| {
+                let name = CString::from(name);
+                display.get_proc_address(&name)
+            },
+            only,
+        )
     }?;
+    if debug {
+        device.set_debug_callback(|severity, text| match severity {
+            Severity::High | Severity::Medium => {
+                DEBUG_WARNINGS.fetch_add(1, Ordering::Relaxed);
+                crate::warn!("opengl: {text}");
+            }
+            Severity::Low => crate::info!("opengl: {text}"),
+            Severity::Notification => {}
+        });
+    }
     let info = device_info(&device);
     let version = device.plan().offer.info.version.to_string();
     let surfaces = Rc::new(Surfaces { surface, context });

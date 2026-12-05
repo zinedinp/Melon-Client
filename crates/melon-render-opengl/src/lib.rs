@@ -1,35 +1,61 @@
 //! The Melon renderer on OpenGL: [`GlPlatform`] makes the context on the
 //! window (WGL then EGL on Windows, EGL elsewhere, CGL on macOS; GL 4.6,
-//! 3.3 core, then GLES 3.0) and majestix-gl's device in it.
+//! then 3.3 core) and majestix-gl's device in it.
 //!
-//! The renderer draws on GL once its parts are universal; until then
-//! `melon_render::Renderer` takes Vulkan only. What only GL needs lands
-//! here: the GLSL build of Melon's shaders, the floor's variants, the
-//! depth fixup, pack shaders compiled as GL's own GLSL.
+//! The renderer draws the GL floor's paths: Melon's shaders as GLSL 330
+//! (`build.rs`), the terrain read from buffer textures, one draw per
+//! section, no compute. The fast path (storage buffers, multi-draws,
+//! compute from GL 4.3), GLES and the packs' shaders come later.
+
+mod glsl;
+
+use std::cell::Cell;
 
 use majestix_core::backend::Device as _;
 use majestix_core::desc::{Extent, Format, Memory, Region};
-use melon_base::gfx::opengl::context::{self, Context, GlWindow};
+use majestix_gl::numerobis::gl::{Api, Capability, GlVersion, Route};
+use melon_base::gfx::opengl::context::{self, Context, GlWindow, Options};
 use melon_base::gfx::texture_update::PendingInit;
+use melon_render::output::{Pacing, PresentMode};
 use melon_render::platform::{Limits, Started};
 use melon_render::post::shader::{PackShader, PackSource};
 use melon_render::query::Untimed;
-use melon_render::{MAX_FRAMES_IN_FLIGHT, Platform};
+use melon_render::{MAX_FRAMES_IN_FLIGHT, MESH_BLOCK_BYTES, Platform};
 use miraculix::cast::Cast;
 
 /// OpenGL, for [`melon_render::Renderer`].
 pub enum GlPlatform {}
 
 /// GL's way to the window: plain SDR, the frame drawn straight into the
-/// default framebuffer.
-pub struct SdrOutput;
+/// default framebuffer; vsync is the swap interval.
+pub struct SdrOutput {
+    window: GlWindow,
+    /// What the swaps do now, for F3.
+    mode: Cell<PresentMode>,
+}
 
 impl melon_render::output::Output<majestix_gl::OpenGl> for SdrOutput {
     type Shot = std::convert::Infallible;
 
-    /// Nothing yet: the context swaps vsynced (the interval follows with the
-    /// client on GL).
-    fn configure(&self, _: &mut majestix_gl::Presenter, _: melon_render::output::Pacing) {}
+    /// FIFO waits for vertical blank; immediate and mailbox don't (GL has
+    /// no mailbox).
+    fn configure(&self, _: &mut majestix_gl::Presenter, pacing: Pacing) {
+        let vsync = match pacing.requested {
+            Some(PresentMode::Immediate | PresentMode::Mailbox) => false,
+            Some(PresentMode::Fifo | PresentMode::FifoRelaxed | PresentMode::FifoLatestReady) => true,
+            None => pacing.vsync,
+        };
+        self.window.set_vsync(vsync);
+        self.mode.set(if vsync {
+            PresentMode::Fifo
+        } else {
+            PresentMode::Immediate
+        });
+    }
+
+    fn present_mode(&self, _: &majestix_gl::Presenter) -> Option<PresentMode> {
+        Some(self.mode.get())
+    }
 }
 
 /// What every GL 3.3 core context draws into and samples at least.
@@ -39,6 +65,37 @@ const FLOOR: Limits = Limits {
     max_color_attachments: 8,
     independent_blend: false,
 };
+
+/// What the fast path draws with: storage buffers, compute, multi-draws.
+const FAST: [Capability; 6] = [
+    Capability::StorageBuffer,
+    Capability::StorageInVertex,
+    Capability::ComputeShader,
+    Capability::ImageLoadStore,
+    Capability::MultiDrawIndirect,
+    Capability::IndirectCount,
+];
+
+/// The versions and capabilities to ask for: GL 4.6 or 3.3 core with what
+/// the context offers but the fast path's; `MELON_GL=3.3`: 3.3 core with
+/// what GL 3.3 has alone (no extension), whatever the driver has more.
+fn wanted() -> (&'static [GlVersion], Vec<Capability>) {
+    const BEST: [GlVersion; 2] = [GlVersion::gl(4, 6), GlVersion::gl(3, 3)];
+    const FLOOR_ONLY: [GlVersion; 1] = [GlVersion::gl(3, 3)];
+    if std::env::var_os("MELON_GL").is_some_and(|v| v == "3.3") {
+        melon_base::info!("opengl: GL 3.3 alone (MELON_GL=3.3)");
+        let floor = GlVersion::gl(3, 3);
+        let core = |c: &Capability| {
+            c.routes()
+                .iter()
+                .any(|r| matches!(r, Route::Core(v) if v.api == Api::Gl && floor.at_least(*v)))
+        };
+        (&FLOOR_ONLY, Capability::ALL.iter().copied().filter(core).collect())
+    } else {
+        let only = Capability::ALL.iter().copied().filter(|c| !FAST.contains(c));
+        (&BEST, only.collect())
+    }
+}
 
 impl Platform for GlPlatform {
     type B = majestix_gl::OpenGl;
@@ -53,7 +110,14 @@ impl Platform for GlPlatform {
         window: &winit::window::Window,
         validation: bool,
     ) -> anyhow::Result<Started<Self>> {
-        let made = context::create(window, validation, MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>())?;
+        let (versions, only) = wanted();
+        let options = Options {
+            debug: validation,
+            frames_in_flight: MAX_FRAMES_IN_FLIGHT.wrapping_as::<u32>(),
+            versions,
+            only: &only,
+        };
+        let made = context::create_with(window, options)?;
         melon_base::info!(
             "opengl: {} on {}{} ({}, driver {})",
             made.version,
@@ -70,12 +134,22 @@ impl Platform for GlPlatform {
             window,
             ..
         } = made;
+        let gl_limits = device.limits();
+        // The terrain reads a mesh block as `R32Uint` texels.
+        let texels = MESH_BLOCK_BYTES / 4;
+        anyhow::ensure!(
+            u64::from(gl_limits.texture_buffer_texels) >= texels,
+            "buffer textures hold {} texels, the terrain's blocks {texels}",
+            gl_limits.texture_buffer_texels
+        );
         let limits = Limits {
-            max_texture_side: device.limits().texture_size.max(FLOOR.max_texture_side),
+            max_texture_side: gl_limits.texture_size.max(FLOOR.max_texture_side),
             ..FLOOR
         };
         Ok(Started {
-            depth_format: Format::X8D24Unorm,
+            // Float depth (core since GL 3.0), for the reversed depth's
+            // precision as on Vulkan.
+            depth_format: Format::D32Sfloat,
             surface_format: Format::Rgba8Unorm,
             limits,
             info,
@@ -90,17 +164,19 @@ impl Platform for GlPlatform {
 
     /// No HDR on GL: the scene stays SDR.
     fn output(
-        _: &mut Started<Self>,
+        started: &mut Started<Self>,
         _: &winit::window::Window,
         _: bool,
     ) -> anyhow::Result<SdrOutput> {
-        Ok(SdrOutput)
+        Ok(SdrOutput {
+            window: started.kept.clone(),
+            mode: Cell::new(PresentMode::Fifo),
+        })
     }
 
-    /// None yet: Melon's shaders as GLSL come with the client on GL (step 7);
-    /// a pipeline of this fails to link.
-    fn shader(_: &majestix_gl::Device, _: melon_render::shaders::Shader) -> &'static str {
-        ""
+    /// The floor's GLSL, its depth as the device clips it.
+    fn shader(device: &majestix_gl::Device, shader: melon_render::shaders::Shader) -> &'static str {
+        glsl::code(shader, device.depth_zero_to_one())
     }
 
     /// Shader packs on GL are GL's own GLSL, compiled as such (step 9).
@@ -111,6 +187,10 @@ impl Platform for GlPlatform {
     /// Packs' shaders on GL are vanilla's GLSL, compiled as such (step 9).
     fn pack_source(_: &PackSource<'_>) -> anyhow::Result<PackShader<majestix_gl::OpenGl>> {
         anyhow::bail!("resource pack shaders don't draw on OpenGL yet")
+    }
+
+    fn resized(kept: &GlWindow, width: u32, height: u32) {
+        kept.resize(width, height);
     }
 
     /// GL takes the pixels as they are given.

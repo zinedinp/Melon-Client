@@ -385,7 +385,8 @@ impl<P: crate::Platform> Renderer<P> {
         {
             // A pack's model prelude reads the vertex meshes through set 4.
             let meshes = self.memory.meshes.handles();
-            if let Err(e) = self.memory.quad_sets.sync(meshes) {
+            let owner = crate::memory::quad_table::Owner::Vertices;
+            if let Err(e) = self.memory.quad_sets.sync(owner, meshes) {
                 melon_base::warn!("Shader pack: vertex mesh sets: {e:#}");
             }
         }

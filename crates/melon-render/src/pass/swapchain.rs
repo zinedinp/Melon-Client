@@ -197,6 +197,7 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         }
         self.swapchain.window = Extent::new(width, height);
+        P::resized(&self.kept, width, height);
         if let Some(presenter) = &mut self.presenter {
             presenter.invalidate();
         }

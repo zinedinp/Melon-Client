@@ -17,7 +17,7 @@ use melon_world::mesh::QUAD_INDICES;
 use miraculix::cast::Cast;
 
 /// Bytes of the largest arena block (a mesh past it gets one its size).
-const BLOCK_BYTES: u64 = 64 << 20;
+const BLOCK_BYTES: u64 = crate::MESH_BLOCK_BYTES;
 /// Bytes of the first block; each next one is as big as the live ones
 /// together, up to [`BLOCK_BYTES`]: an arena that holds little (lines,
 /// particles, the index lists) keeps little.
@@ -34,7 +34,8 @@ pub(crate) const QUADS_PER_DRAW: u32 = 1 << 14;
 pub(crate) enum Kind {
     /// Vertices, read as vertex input.
     Vertices,
-    /// Terrain quads, read by the shader as a storage buffer.
+    /// Terrain quads, read by the shader as a storage buffer (a buffer
+    /// texture on the GL floor).
     Quads,
     /// Read as vertex input per instance.
     Instances,
@@ -117,7 +118,7 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
                 // A shader pack's model prelude reads a quad's corners.
                 Kind::Vertices => BufferUsage::VERTEX | BufferUsage::STORAGE,
                 Kind::Instances => BufferUsage::VERTEX,
-                Kind::Quads => BufferUsage::STORAGE,
+                Kind::Quads => crate::memory::quad_table::Pull::of::<B>(device).usage(),
                 // The compact translucent quads' shader reads their orders.
                 Kind::Indices => BufferUsage::INDEX | BufferUsage::STORAGE,
             },
@@ -154,7 +155,7 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
     }
 
     /// Every block's buffer.
-    pub(crate) fn handles(&self) -> impl Iterator<Item = B::Buffer> + '_ {
+    pub(crate) fn handles(&self) -> impl Iterator<Item = B::Buffer> + Clone + '_ {
         self.blocks.iter().flatten().map(Arena::buffer)
     }
 

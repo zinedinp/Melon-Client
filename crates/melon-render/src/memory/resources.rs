@@ -1,5 +1,6 @@
 //! Textures, cube maps and meshes: uploading, updating and freeing them.
 
+use crate::memory::quad_table::Owner;
 use crate::{CubeMapId, IndexMeshId, LineMeshId, MeshId, ParticleMeshId, QuadMeshId, Renderer};
 use image::RgbaImage;
 use majestix_core::backend::Backend;
@@ -279,7 +280,7 @@ impl<P: crate::Platform> Renderer<P> {
         if let Err(e) = self
             .memory
             .quad_sets
-            .sync(self.memory.quad_meshes.handles())
+            .sync(Owner::Quads, self.memory.quad_meshes.handles())
         {
             self.memory.quad_meshes.free(id);
             return Err(e);

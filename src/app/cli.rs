@@ -11,6 +11,8 @@ pub enum Command {
 }
 
 pub struct LaunchOptions {
+    /// `--api vulkan|opengl`: the graphics API, Vulkan unless asked.
+    pub api: melon_base::gfx::renderer2d::Api,
     /// `--vulkan-validation`: the Vulkan validation layers.
     pub validation: bool,
     /// `--vulkan-crash-diagnostic`: the SDK's crash diagnostic layer,
@@ -55,7 +57,16 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             .map(Command::Packets)
             .ok_or_else(|| "--packets needs a file".to_owned());
     }
+    let api = match args.iter().position(|a| a == "--api") {
+        None => melon_base::gfx::renderer2d::Api::Vulkan,
+        Some(pos) => match args.get(pos + 1).map(String::as_str) {
+            Some("vulkan") => melon_base::gfx::renderer2d::Api::Vulkan,
+            Some("opengl") => melon_base::gfx::renderer2d::Api::OpenGl,
+            other => return Err(format!("--api needs vulkan or opengl, not {}", other.unwrap_or("nothing"))),
+        },
+    };
     Ok(Command::Play(LaunchOptions {
+        api,
         validation: args.iter().any(|a| a == "--vulkan-validation"),
         crash_diagnostic: args.iter().any(|a| a == "--vulkan-crash-diagnostic"),
         join: value_of("--join")?,
@@ -149,6 +160,12 @@ mod tests {
         };
         assert_eq!(options.join.as_deref(), Some("a:1"));
         assert!(!options.validation);
+        assert_eq!(options.api, melon_base::gfx::renderer2d::Api::Vulkan);
+        let Ok(Command::Play(gl)) = parse(&args(&["melon", "--api", "opengl"])) else {
+            panic!("expected Play");
+        };
+        assert_eq!(gl.api, melon_base::gfx::renderer2d::Api::OpenGl);
+        assert!(parse(&args(&["melon", "--api", "metal"])).is_err());
         assert!(matches!(
             parse(&args(&["melon", "--connect", "b"])),
             Ok(Command::Connect(a)) if a == "b"

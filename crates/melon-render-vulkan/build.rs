@@ -1,7 +1,6 @@
 //! Melon's shaders and the HDR output's, compiled to SPIR-V into
 //! `OUT_DIR` by `glslc` and checked by `spirv-val`.
 
-use std::path::Path;
 use std::process::Command;
 
 include!("../../shaders/spirv.rs");
@@ -31,13 +30,19 @@ fn hdr_output_shaders(out_dir: &str) {
         );
     }
     // Full HDR's frame statistics for the HDR10+ curve.
-    compile_shader("../../shaders/hdr_stats.comp", out_dir, "compute");
+    compile_variant("../../shaders/hdr_stats.comp", out_dir, "compute", "hdr_stats.comp", &[]);
     // A screenshot's UI layer laid over the scene image.
-    compile_shader("../../shaders/output_merge.frag", out_dir, "fragment");
+    compile_variant(
+        "../../shaders/output_merge.frag",
+        out_dir,
+        "fragment",
+        "output_merge.frag",
+        &[],
+    );
 }
 
 fn main() {
     let out_dir = std::env::var("OUT_DIR").unwrap();
-    melon_shaders(&out_dir);
+    build_shaders(&out_dir, false, &[]);
     hdr_output_shaders(&out_dir);
 }

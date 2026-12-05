@@ -17,6 +17,21 @@ majestix-gl.workspace = true
 miraculix.workspace = true
 winit.workspace = true
 
+[dev-dependencies]
+melon-base = { path = "../melon-base", default-features = false, features = ["opengl", "vulkan"] }
+melon-render-vulkan = { path = "../melon-render-vulkan" }
+melon-world = { path = "../melon-world" }
+glam.workspace = true
+image.workspace = true
+
+# One event loop on the main thread: no test harness.
+[[test]]
+name = "gl_check"
+harness = false
+
+[build-dependencies]
+majestix-core.workspace = true
+
 [lints.rust]
 unreachable_pub = "warn"
 

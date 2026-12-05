@@ -628,7 +628,7 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(arena.slot(empty).map(|s| s.count), None, "nothing to draw");
     assert_eq!(arena.handles().count(), 3);
     assert_eq!(buffer(&arena, halves[0]), buffer(&arena, halves[1]));
-    sets.sync(arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
     let spare = buffer(&arena, full);
 
     for id in [full, halves[0], halves[1], oversized, empty] {
@@ -646,7 +646,7 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(arena.handles().collect::<Vec<_>>(), vec![spare]);
     assert_eq!(arena.usage(), (block_bytes, 0));
     assert_eq!(sets.len(), 3);
-    sets.sync(arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
     assert_eq!(sets.len(), 1, "the gone blocks' sets went stale with them");
     assert!(sets.get(spare).is_some());
 
@@ -654,7 +654,7 @@ fn empty_mesh_blocks_are_released() {
     assert_eq!(buffer(&arena, again), spare, "the spare is filled first");
     let more = upload(&mut arena, 4);
     assert_ne!(buffer(&arena, more), spare);
-    sets.sync(arena.handles()).expect("sets");
+    sets.sync(crate::memory::quad_table::Owner::Quads, arena.handles()).expect("sets");
     assert!(sets.get(buffer(&arena, more)).is_some());
     assert_eq!(arena.handles().count(), 2);
 

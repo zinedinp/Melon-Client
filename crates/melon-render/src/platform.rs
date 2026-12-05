@@ -19,6 +19,10 @@ pub trait Platform: Sized + 'static {
     /// device: Vulkan's queue and pipeline cache, GL's window surface.
     type Kept;
 
+    /// The output takes a 16-bit float scene (full HDR): Vulkan's output
+    /// pass; without one the scene is drawn in the window's format.
+    const HDR_SCENE: bool = false;
+
     /// The device and presenter for `window`, with the API's validation
     /// or debug output if asked for.
     ///
@@ -86,6 +90,9 @@ pub trait Platform: Sized + 'static {
     fn vram(_device: &<Self::B as Backend>::Device) -> Option<(u64, u64)> {
         None
     }
+
+    /// The window is `width` by `height` now: GL's surface follows it.
+    fn resized(_kept: &Self::Kept, _width: u32, _height: u32) {}
 
     /// Before the device goes, every frame done: Vulkan saves its pipeline
     /// cache.

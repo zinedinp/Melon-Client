@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.12.4+mc26.3"
+version = "0.12.5+mc26.3"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.0"
@@ -46,7 +46,7 @@ majestix-vk = "^0.8.0"
 # What the majestix backends share: neutral descriptions, the backend traits.
 majestix-core = "^0.4.0"
 # The safe OpenGL 3.3+ / GLES 3.0+ call layer.
-majestix-gl = "^0.4.0"
+majestix-gl = "^0.4.1"
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.7.2"
@@ -146,7 +146,7 @@ default = ["hdr"]
 # full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
 # Without it Melon draws SDR only.
 hdr = ["melon-base/hdr", "melon-render/hdr", "melon-render-vulkan/hdr", "melon-gui/hdr", "dep:exr", "dep:png"]
-# The renderer on OpenGL beside Vulkan (it draws no world yet).
+# The renderer on OpenGL beside Vulkan (`--api opengl`): the GL floor.
 opengl = ["melon-base/opengl", "dep:melon-render-opengl"]
 
 [profile.dev]
@@ -194,3 +194,10 @@ unreachable_pub = "warn"
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
 pedantic = { level = "warn", priority = -1 }
+
+# Until majestix-gl 0.4.1 is published (eight sets tracked); core and vk
+# from the same checkout, so one majestix-core is in the graph.
+[patch.crates-io]
+majestix-core = { path = "../../majestix/crates/majestix-core" }
+majestix-gl = { path = "../../majestix/crates/majestix-gl" }
+majestix-vk = { path = "../../majestix/crates/majestix-vk" }

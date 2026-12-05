@@ -72,6 +72,10 @@ use output::PresentMode;
 /// The frames recorded ahead of the GPU.
 pub const MAX_FRAMES_IN_FLIGHT: usize = 2;
 
+/// Bytes of the largest mesh block: one buffer the terrain shader reads
+/// (a mesh past it gets one its size).
+pub const MESH_BLOCK_BYTES: u64 = 64 << 20;
+
 /// `P`'s backend types, as the renderer's methods name them.
 type Be<P> = <P as Platform>::B;
 type RecOf<'a, P> = <Be<P> as Backend>::Recording<'a>;

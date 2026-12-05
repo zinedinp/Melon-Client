@@ -206,10 +206,8 @@ pub(crate) enum Geometry {
     Compact,
 }
 
-/// Set 1 to 3 after the texture's: the quad table, the multi-draws'
-/// offsets, the frame's globals.
-const TABLE: &[LayoutEntry] = &crate::memory::quad_table::LAYOUT;
-const DRAWS: &[LayoutEntry] = &crate::cull::indirect::LAYOUT;
+/// Set 3 after the texture's, the quad table's and the multi-draws':
+/// the frame's globals.
 const GLOBALS: &[LayoutEntry] = &crate::memory::globals::LAYOUT;
 
 /// `BlendFunction.TRANSLUCENT`: src α, dst 1-α.
@@ -510,18 +508,22 @@ pub(crate) fn create<B: Backend>(
         | Geometry::Compact => None,
     };
     let texture: &[LayoutEntry] = &melon_base::gfx::texture::LAYOUT;
+    // Sets 1 and 2: the quad table and the multi-draws' offsets, in every
+    // world pipeline so the sets bound stay compatible.
+    let pull = crate::memory::quad_table::Pull::of::<B>(device);
+    let (table, draws) = (pull.layout(), pull.draws_layout());
     let sets: &[&[LayoutEntry]] = match (mode, geometry) {
         // The glint's texture in the table's place.
-        (Mode::Glint, Geometry::Vertices) => &[texture, texture, DRAWS, GLOBALS],
+        (Mode::Glint, Geometry::Vertices) => &[texture, texture, draws, GLOBALS],
         (
             _,
             Geometry::Vertices | Geometry::IndirectVertices | Geometry::Particles | Geometry::Lines,
-        ) => &[texture, TABLE, DRAWS, GLOBALS],
-        (_, Geometry::Quads { .. }) => &[texture, TABLE, DRAWS, GLOBALS, TABLE],
+        ) => &[texture, table, draws, GLOBALS],
+        (_, Geometry::Quads { .. }) => &[texture, table, draws, GLOBALS, table],
         (_, Geometry::Compact) => &[
             texture,
             &compact::TABLES_LAYOUT,
-            DRAWS,
+            draws,
             GLOBALS,
             &compact::MESHES_LAYOUT,
         ],

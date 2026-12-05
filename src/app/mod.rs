@@ -255,7 +255,7 @@ impl App {
         }
         let mut renderer = ActiveRenderer::new(
             &window,
-            melon_base::gfx::renderer2d::Api::Vulkan,
+            options.api,
             options.validation,
             config.hdr.wants_hdr_scene(),
         )?;
