@@ -1509,7 +1509,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
 ]
 
@@ -3967,7 +3967,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -4321,7 +4321,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-auth"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "base64 0.23.1",
  "crypto-bigint",
@@ -4333,7 +4333,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "uuid",
  "webpki-root-certs",
@@ -4342,7 +4342,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-codecs"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "serde_json",
  "tracing",
@@ -4351,7 +4351,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-command"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "pumpkin-codecs",
  "pumpkin-data",
@@ -4367,12 +4367,13 @@ dependencies = [
 [[package]]
 name = "pumpkin-config"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "pumpkin-util",
  "rand 0.10.4",
  "serde",
  "toml",
+ "toml-spanner",
  "tracing",
  "uuid",
 ]
@@ -4380,7 +4381,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-core"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "aes 0.9.4",
  "arc-swap",
@@ -4426,7 +4427,7 @@ dependencies = [
  "serde_json",
  "serde_repr",
  "sha1 0.11.0",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
  "sysinfo",
  "thiserror 2.0.21",
@@ -4443,7 +4444,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-data"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "crc32c",
  "flate2",
@@ -4462,7 +4463,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-gametest"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "async-trait",
  "pumpkin-data",
@@ -4478,7 +4479,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-inventory"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4493,7 +4494,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-macros"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "heck",
  "proc-macro-error2",
@@ -4504,16 +4505,17 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-mod"
-version = "0.2.2+26.3-26.60"
-source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#19ef3a800afa11b1eb0e3b309dcdf75ef9c5b381"
+version = "0.3.0+26.3-26.60"
+source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#ceb82ea2b7755461af5277a1c6c81339e4e1ba0d"
 dependencies = [
  "flate2",
  "hex",
  "libloading 0.9.1",
  "pumpkin-data",
+ "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "toml",
  "tracing",
@@ -4523,7 +4525,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-nbt"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "bytes",
  "flate2",
@@ -4536,7 +4538,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-plugin-runtime"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -4548,7 +4550,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-protocol"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
@@ -4570,7 +4572,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-util"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "bytes",
  "colored",
@@ -4588,7 +4590,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-wasm-host"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "pumpkin-core",
  "pumpkin-plugin-runtime",
@@ -4604,7 +4606,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-wasm-host-common"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -4633,7 +4635,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-wasm-host-v0_1"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "bytes",
  "pumpkin-config",
@@ -4659,7 +4661,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-world"
 version = "0.2.2+26.3-26.63"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#d9ed15e42b0a4eb363dbbc45a0e2381946f40f14"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#91b84a88c7d16105270539d3218834b6bafd124e"
 dependencies = [
  "arc-swap",
  "bitflags 2.13.2",
@@ -4679,7 +4681,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "slotmap",
  "thiserror 2.0.21",
  "tokio",
@@ -5092,7 +5094,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "signature",
  "spki",
  "zeroize",
@@ -5752,9 +5754,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -6317,9 +6319,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.1+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -6329,6 +6331,23 @@ dependencies = [
  "toml_writer",
  "winnow",
 ]
+
+[[package]]
+name = "toml-spanner"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0454309849e01bb15a8591a5032d706694445b393f0b1ac84b5e3b0b07ca8d69"
+dependencies = [
+ "foldhash 0.2.0",
+ "serde",
+ "toml-spanner-macros",
+]
+
+[[package]]
+name = "toml-spanner-macros"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e31f017b6327c4d14f8a90240489076bdb23ea7d1c514ed1a45f72739c717ec"
 
 [[package]]
 name = "toml_datetime"
@@ -6353,9 +6372,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]

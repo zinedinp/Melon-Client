@@ -613,6 +613,12 @@ impl InWorld {
             return;
         }
         for hand in Hand::ALL {
+            // A two-handed mod item leaves the off hand unusable, as the server holds it.
+            if hand == Hand::Off
+                && pumpkin_data::mod_item::traits(self.hand_stack(Hand::Main).item).two_handed
+            {
+                break;
+            }
             if let Some(entity) = entity {
                 match self.interact(entity, hand) {
                     EntityUse::Pass => {}
