@@ -281,6 +281,8 @@ pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<S
                     .collect(),
             )
         }
+        // Brigadier's number types suggest nothing (`ArgumentType.listSuggestions`).
+        Parser::Integer { .. } | Parser::Float { .. } => Some(Vec::new()),
         Parser::Other(_) => None,
     }
 }

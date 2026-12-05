@@ -171,8 +171,9 @@ impl GuiAssets {
             lock(button_states(renderer, assets, "widget/locked_button")?),
             lock(button_states(renderer, assets, "widget/unlocked_button")?),
         ];
-        let tiled =
-            |renderer: &mut dyn Resources, id: &str| renderer.load_texture_tiled(&assets.image(id)?);
+        let tiled = |renderer: &mut dyn Resources, id: &str| {
+            renderer.load_texture_tiled(&assets.image(id)?)
+        };
         let pack_row = load_row_icons(renderer, assets, "transferable_list", "select", true)?;
         let font_textures = font
             .pages
@@ -245,7 +246,11 @@ fn load(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Resu
 }
 
 /// A texture of its own rather than a sprite (`gui/title/*`).
-fn standalone(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<TextureId> {
+fn standalone(
+    renderer: &mut dyn Resources,
+    assets: &Assets,
+    id: &str,
+) -> anyhow::Result<TextureId> {
     let image = assets.image(id)?;
     let (namespace, path) = melon_assets::assets::split_id(id);
     let blur = melon_assets::assets::texture_with_meta(
@@ -350,7 +355,10 @@ fn load_row_icons(
     })
 }
 
-fn load_server_list(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<ServerListSprites> {
+fn load_server_list(
+    renderer: &mut dyn Resources,
+    assets: &Assets,
+) -> anyhow::Result<ServerListSprites> {
     let sprite = |renderer: &mut dyn Resources, name: &str| {
         load(
             renderer,

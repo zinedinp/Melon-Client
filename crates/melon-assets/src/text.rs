@@ -367,27 +367,46 @@ impl StyledText {
     #[must_use]
     pub fn from_component(component: &Component, lang: &Lang) -> Self {
         let mut out = Self::default();
-        out.push_base(component, &TextStyle::default(), lang);
+        out.push_base(component, &TextStyle::default(), lang, Codes::Read);
+        out
+    }
+
+    /// [`Self::from_component`] with the `§` codes taken out of every string first
+    /// (`ComponentRenderUtils.stripColor`, chat colours off).
+    #[must_use]
+    pub fn from_component_stripped(component: &Component, lang: &Lang) -> Self {
+        let mut out = Self::default();
+        out.push_base(component, &TextStyle::default(), lang, Codes::Strip);
         out
     }
 
     /// Appends `component` with `parent` as the style it inherits.
     pub fn push_component(&mut self, component: &Component, parent: &TextStyle, lang: &Lang) {
-        self.push_base(component, parent, lang);
+        self.push_base(component, parent, lang, Codes::Read);
+    }
+
+    /// One string of a component, with its `§` codes read or stripped.
+    fn push_contents(&mut self, text: &str, style: &TextStyle, codes: Codes) {
+        match codes {
+            Codes::Read => self.push_formatted(text, style),
+            Codes::Strip => self.push_formatted(&strip_formatting(text), style),
+        }
     }
 
     /// `Component.visit`.
-    fn push_base(&mut self, base: &Component, parent: &TextStyle, lang: &Lang) {
+    fn push_base(&mut self, base: &Component, parent: &TextStyle, lang: &Lang, codes: Codes) {
         let style = parent.apply(&base.style, lang);
         match &*base.contents {
-            Contents::Text(text) => self.push_formatted(text, &style),
+            Contents::Text(text) => self.push_contents(text, &style, codes),
             Contents::Translatable {
                 key,
                 fallback,
                 args,
-            } => self.push_translation(key, fallback.as_deref(), args, &style, lang),
-            Contents::Keybind(keybind) => self.push_formatted(&keybind_name(keybind, lang), &style),
-            Contents::Selector { selector, .. } => self.push_formatted(selector, &style),
+            } => self.push_translation(key, fallback.as_deref(), args, (&style, codes), lang),
+            Contents::Keybind(keybind) => {
+                self.push_contents(&keybind_name(keybind, lang), &style, codes);
+            }
+            Contents::Selector { selector, .. } => self.push_contents(selector, &style, codes),
             Contents::Score { .. } | Contents::Nbt { .. } => {
                 if melon_core::probe::enabled() {
                     let kind = if matches!(&*base.contents, Contents::Score { .. }) {
@@ -409,7 +428,7 @@ impl StyledText {
             }
         }
         for child in &base.extra {
-            self.push_base(child, &style, lang);
+            self.push_base(child, &style, lang, codes);
         }
     }
 
@@ -419,7 +438,7 @@ impl StyledText {
         key: &str,
         fallback: Option<&str>,
         with: &[Component],
-        style: &TextStyle,
+        (style, codes): (&TextStyle, Codes),
         lang: &Lang,
     ) {
         let pattern = lang.raw_dynamic(key).or(fallback).unwrap_or(key);
@@ -431,7 +450,7 @@ impl StyledText {
         let mut next = 0;
         let mut rest = pattern;
         while let Some(at) = rest.find('%') {
-            self.push_formatted(&rest[..at], style);
+            self.push_contents(&rest[..at], style, codes);
             rest = &rest[at + 1..];
             let index = if let Some(after) = rest.strip_prefix('%') {
                 self.push("%", style);
@@ -452,11 +471,40 @@ impl StyledText {
                 continue;
             };
             if let Some(arg) = with.get(index) {
-                self.push_base(arg, style, lang);
+                self.push_base(arg, style, lang, codes);
             }
         }
-        self.push_formatted(rest, style);
+        self.push_contents(rest, style, codes);
     }
+}
+
+/// What a component's strings do with their `§` codes.
+#[derive(Clone, Copy)]
+enum Codes {
+    Read,
+    Strip,
+}
+
+/// `ChatFormatting.stripFormatting`: `text` without its valid `§` codes (`(?i)§[0-9A-FK-OR]`).
+#[must_use]
+pub fn strip_formatting(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('§') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '§'
+            && chars.peek().is_some_and(
+                |code| matches!(code.to_ascii_lowercase(), '0'..='9' | 'a'..='f' | 'k'..='o' | 'r'),
+            )
+        {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// `KeybindContents`: the key a binding is on, by Melon's fixed defaults.
@@ -494,6 +542,17 @@ fn keybind_name(keybind: &str, lang: &Lang) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stripping_drops_only_valid_codes() {
+        assert_eq!(strip_formatting("§cred§Lbold§xkept"), "redbold§xkept");
+        assert_eq!(strip_formatting("§§c"), "§");
+        let component = Component::text("§cred §lbold");
+        let text = StyledText::from_component_stripped(&component, &Lang::empty());
+        assert_eq!(text.spans.len(), 1);
+        assert_eq!(text.to_plain(), "red bold");
+        assert_eq!(text.spans[0].style, TextStyle::default());
+    }
 
     #[test]
     fn formatting_codes_split_runs() {

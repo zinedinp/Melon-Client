@@ -76,11 +76,46 @@ impl Tag {
     }
 }
 
+/// A message's text, and the same without its `§` codes for chat colours off.
+#[derive(Clone, Debug)]
+struct Text {
+    colored: StyledText,
+    /// `None` when stripping changes nothing.
+    stripped: Option<StyledText>,
+}
+
+impl Text {
+    fn from_component(component: &Component, lang: &Lang) -> Self {
+        let colored = StyledText::from_component(component, lang);
+        let stripped = StyledText::from_component_stripped(component, lang);
+        Self {
+            stripped: (stripped != colored).then_some(stripped),
+            colored,
+        }
+    }
+
+    /// Text that has no `§` codes left to strip.
+    fn styled(colored: StyledText) -> Self {
+        Self {
+            colored,
+            stripped: None,
+        }
+    }
+
+    /// `ComponentRenderUtils.stripColor`.
+    fn shown(&self, colors: bool) -> &StyledText {
+        match &self.stripped {
+            Some(stripped) if !colors => stripped,
+            _ => &self.colored,
+        }
+    }
+}
+
 /// `GuiMessage`.
 #[derive(Clone, Debug)]
 struct Message {
     added: u32,
-    content: StyledText,
+    content: Text,
     signature: Option<Box<[u8; 256]>>,
     source: Source,
     tag: Option<Tag>,
@@ -104,7 +139,7 @@ struct Deletion {
 
 /// A message held back by the chat delay (`ChatListener.Message`).
 struct Delayed {
-    content: StyledText,
+    content: Text,
     signature: Option<Box<[u8; 256]>>,
     source: Source,
     tag: Option<Tag>,
@@ -247,13 +282,12 @@ impl Chat {
     pub fn receive(&mut self, event: ChatEvent, lang: &Lang, font: &Font) -> Option<StyledText> {
         match event {
             ChatEvent::System { content, overlay } => {
-                let content = StyledText::from_component(&content, lang);
                 if overlay {
-                    return Some(content);
+                    return Some(StyledText::from_component(&content, lang));
                 }
                 // `handleSystemMessage` → `addServerSystemMessage`: never delayed.
                 self.show(
-                    content,
+                    Text::from_component(&content, lang),
                     None,
                     Source::SystemServer,
                     Some(Tag::system_single_player()),
@@ -306,7 +340,7 @@ impl Chat {
     }
 
     /// `ChatType.Bound.decorate`.
-    fn decorate(&self, bound: &BoundChatType, content: &Component, lang: &Lang) -> StyledText {
+    fn decorate(&self, bound: &BoundChatType, content: &Component, lang: &Lang) -> Text {
         let decoration = self.types.get(bound.chat_type);
         let args: Vec<Component> = decoration
             .parameters
@@ -326,13 +360,13 @@ impl Chat {
             args,
         })
         .with_style(decoration.style.clone().unwrap_or_default());
-        StyledText::from_component(&component, lang)
+        Text::from_component(&component, lang)
     }
 
     /// `ChatComponent.addClientSystemMessage`.
     pub fn add_client_message(&mut self, content: StyledText, font: &Font) {
         self.show(
-            content,
+            Text::styled(content),
             None,
             Source::SystemClient,
             Some(Tag::system_single_player()),
@@ -343,7 +377,7 @@ impl Chat {
     /// `ChatListener.handleMessage`: straight in, or behind the delay.
     fn queue(
         &mut self,
-        content: StyledText,
+        content: Text,
         signature: Option<Box<[u8; 256]>>,
         source: Source,
         tag: Option<Tag>,
@@ -365,7 +399,7 @@ impl Chat {
     /// the chat delay (`ChatListener.previousMessageTime`).
     fn show(
         &mut self,
-        content: StyledText,
+        content: Text,
         signature: Option<Box<[u8; 256]>>,
         source: Source,
         tag: Option<Tag>,
@@ -378,7 +412,11 @@ impl Chat {
             self.previous_message_ms = now_ms();
         }
         // `logChatMessage`.
-        let plain = content.to_plain().replace('\r', "\\r").replace('\n', "\\n");
+        let plain = content
+            .colored
+            .to_plain()
+            .replace('\r', "\\r")
+            .replace('\n', "\\n");
         match &tag {
             Some(tag) => println!("[{}] [CHAT] {plain}", tag.log),
             None => println!("[CHAT] {plain}"),
@@ -409,7 +447,8 @@ impl Chat {
     /// open (`isChatFocused`), and closing it resets the scroll.
     fn add_lines(&mut self, message: &Message, font: &Font) {
         let max_width = self.max_line_width();
-        let lines = text::wrap_marked(font, &message.content, max_width);
+        let colors = self.settings.toggles.on(ChatToggle::Colors);
+        let lines = text::wrap_marked(font, message.content.shown(colors), max_width);
         let count = lines.len();
         for (i, (line, wrapped)) in lines.into_iter().enumerate() {
             if self.scroll > 0 {
@@ -477,7 +516,10 @@ impl Chat {
     fn process_deletions(&mut self, font: &Font) {
         let mut deletions = std::mem::take(&mut self.deletions);
         deletions.retain(|d| {
-            self.ticks < d.after || self.delete_or_delay(&d.signature, &d.marker, font).is_some()
+            self.ticks < d.after
+                || self
+                    .delete_or_delay(&d.signature, &d.marker, font)
+                    .is_some()
         });
         self.deletions = deletions;
     }
@@ -499,8 +541,9 @@ impl Chat {
                 .with(melon_assets::text::Format::Italic),
             ..TextStyle::default()
         };
-        message.content = StyledText::default();
-        message.content.push(marker, &style);
+        let mut content = StyledText::default();
+        content.push(marker, &style);
+        message.content = Text::styled(content);
         message.signature = None;
         message.source = Source::SystemServer;
         message.tag = Some(Tag::system());
@@ -644,5 +687,25 @@ mod tests {
         chat.add_client_message(StyledText::plain("one\ntwo"), &font);
         let lines: Vec<String> = chat.lines.iter().map(|l| l.content.to_plain()).collect();
         assert_eq!(lines, ["two", "one"], "a newline is no wrap");
+    }
+
+    #[test]
+    fn chat_colors_off_strips_the_codes() {
+        let (font, lang) = (font(), Lang::empty());
+        let mut chat = Chat::new(ChatTypes::default(), None, None);
+        let system = ChatEvent::System {
+            content: Component::text("§cred"),
+            overlay: false,
+        };
+        chat.receive(system, &lang, &font);
+        assert!(chat.lines[0].content.spans[0].style.color.is_some());
+        let mut settings = ChatSettings::default();
+        settings.toggles.set(ChatToggle::Colors, false);
+        chat.set_settings(&settings, &font);
+        let line = &chat.lines[0].content;
+        assert_eq!(
+            (line.to_plain().as_str(), line.spans[0].style.color),
+            ("red", None)
+        );
     }
 }

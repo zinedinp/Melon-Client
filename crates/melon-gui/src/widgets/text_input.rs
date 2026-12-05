@@ -311,7 +311,14 @@ impl TextInput {
     ) {
         let Glyphs { font, pages, .. } = glyphs;
         let window = self.window(font, width);
-        font.push_text(draw_list, pages, &self.slice(window.0, window.1), x, y, color);
+        font.push_text(
+            draw_list,
+            pages,
+            &self.slice(window.0, window.1),
+            x,
+            y,
+            color,
+        );
         self.draw_cursor(draw_list, glyphs, window, (x, y, width), color, focused);
     }
 
@@ -411,7 +418,10 @@ impl TextInput {
         let range = self.selection();
         let mut overwrite = self.overwrite && range.is_empty();
         let selected = java_len(&self.chars[range.clone()]);
-        let mut room = self.max_len.saturating_add(selected).saturating_sub(java_len(&self.chars));
+        let mut room = self
+            .max_len
+            .saturating_add(selected)
+            .saturating_sub(java_len(&self.chars));
         if room == 0 && !overwrite {
             return false;
         }
@@ -420,7 +430,11 @@ impl TextInput {
         self.cursor = range.start;
         for c in text.chars().filter(|&c| allowed(c)) {
             overwrite &= self.cursor < self.chars.len();
-            let freed = if overwrite { self.chars[self.cursor].len_utf16() } else { 0 };
+            let freed = if overwrite {
+                self.chars[self.cursor].len_utf16()
+            } else {
+                0
+            };
             if c.len_utf16() > room.saturating_add(freed) {
                 break;
             } else if overwrite {

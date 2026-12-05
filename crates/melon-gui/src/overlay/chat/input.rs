@@ -116,7 +116,11 @@ impl ChatInput {
             match event {
                 TextEvent::Up | TextEvent::Down => {
                     list.cycled = false;
-                    self.cycle(if matches!(event, TextEvent::Up) { -1 } else { 1 });
+                    self.cycle(if matches!(event, TextEvent::Up) {
+                        -1
+                    } else {
+                        1
+                    });
                     return OverlayAction::None;
                 }
                 TextEvent::Tab { shift } => {
@@ -206,14 +210,23 @@ impl ChatInput {
     }
 
     /// `mouseScrolled`: the list under the mouse scrolls, else the chat.
-    fn on_scroll(&mut self, lines: f32, shift: bool, chat: &mut Chat, font: &Font, size: (f32, f32)) {
+    fn on_scroll(
+        &mut self,
+        lines: f32,
+        shift: bool,
+        chat: &mut Chat,
+        font: &Font,
+        size: (f32, f32),
+    ) {
         let step = lines.clamp(-1.0, 1.0);
         if self.over_suggestions(font, size)
             && let Some(list) = &mut self.suggestions
         {
             let max = list.matches.len().saturating_sub(SUGGESTION_LINES);
             let offset = (list.offset.nearest_as::<f32>() - step).saturating_as::<i64>();
-            list.offset = offset.clamp(0, max.wrapping_as::<i64>()).wrapping_as::<usize>();
+            list.offset = offset
+                .clamp(0, max.wrapping_as::<i64>())
+                .wrapping_as::<usize>();
             return;
         }
         let amount = if shift { step } else { step * 7.0 };
@@ -452,9 +465,10 @@ impl Overlay for ChatInput {
 mod tests {
     use super::*;
     use melon_net::play::chat::command_suggestions::Registries;
-    use melon_net::play::chat::commands::{Node, NodeKind};
+    use melon_net::play::chat::commands::{Argument, Node, NodeKind, Parser};
 
-    /// Runs `f` with a command tree of `/gamemode` and `/give`, and players Steve and alex.
+    /// Runs `f` with a command tree of `/gamemode` and `/give <count>` (at least 0),
+    /// and players Steve and alex.
     fn with_completer(f: impl FnOnce(&Completer)) {
         let node = |kind, children: &[usize]| Node {
             kind,
@@ -462,19 +476,41 @@ mod tests {
             children: children.to_vec(),
             redirect: None,
         };
-        let literal = |name: &str, children: &[usize]| node(NodeKind::Literal(name.into()), children);
+        let literal =
+            |name: &str, children: &[usize]| node(NodeKind::Literal(name.into()), children);
         let tree = CommandTree {
             nodes: vec![
                 node(NodeKind::Root, &[1, 4]),
                 literal("gamemode", &[2, 3]),
                 literal("survival", &[]),
                 literal("creative", &[]),
-                literal("give", &[]),
+                literal("give", &[5]),
+                node(
+                    NodeKind::Argument(Argument {
+                        name: "count".into(),
+                        parser: Parser::Integer {
+                            min: 0,
+                            max: i64::from(i32::MAX),
+                            long: false,
+                        },
+                        parser_id: 3,
+                        greedy: false,
+                        words: 1,
+                        suggestions: None,
+                    }),
+                    &[],
+                ),
             ],
             root: 0,
         };
         let registries = Registries::default();
-        let lang = Lang::empty();
+        let lang = Lang::from_pairs(&[
+            (
+                "argument.integer.low",
+                "Integer must not be less than %s, found %s",
+            ),
+            ("command.context.parse_error", "%s at position %s: %s"),
+        ]);
         let players = ["Steve".to_owned(), "alex".to_owned()];
         f(&Completer {
             tree: &tree,
@@ -539,7 +575,11 @@ mod tests {
             let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
             let mut screen = ChatInput::new("/gamemode ", false, 0);
             tab(&mut screen, &mut chat, completer);
-            assert_eq!(screen.value(), "/gamemode ", "the first Tab only opens the list");
+            assert_eq!(
+                screen.value(),
+                "/gamemode ",
+                "the first Tab only opens the list"
+            );
             tab(&mut screen, &mut chat, completer);
             assert_eq!(screen.value(), "/gamemode creative");
             tab(&mut screen, &mut chat, completer);
@@ -551,7 +591,10 @@ mod tests {
             assert_eq!(screen.value(), "/give");
             let mut screen = ChatInput::new("/give", false, 0);
             tab(&mut screen, &mut chat, completer);
-            assert!(screen.suggestions.is_none(), "what is typed is no suggestion");
+            assert!(
+                screen.suggestions.is_none(),
+                "what is typed is no suggestion"
+            );
 
             let mut screen = ChatInput::new("hi st", false, 0);
             tab(&mut screen, &mut chat, completer);
@@ -559,7 +602,10 @@ mod tests {
             assert_eq!(screen.value(), "hi Steve");
             let mut screen = ChatInput::new("", false, 0);
             tab(&mut screen, &mut chat, completer);
-            assert!(screen.suggestions.is_none(), "a blank line suggests nothing");
+            assert!(
+                screen.suggestions.is_none(),
+                "a blank line suggests nothing"
+            );
         });
     }
 
@@ -570,10 +616,30 @@ mod tests {
             let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
             chat.add_recent("/give");
             let mut screen = ChatInput::new("hello", true, chat.history.len());
-            assert_eq!(screen.draft().as_deref(), Some("hello"), "an untouched draft stays");
+            assert_eq!(
+                screen.draft().as_deref(),
+                Some("hello"),
+                "an untouched draft stays"
+            );
             screen.on_text(&TextEvent::Up, &mut chat, &settings, completer);
             assert_eq!(screen.value(), "/give");
             assert!(!screen.is_draft);
+        });
+    }
+
+    #[test]
+    fn a_rejected_value_is_red_with_its_error() {
+        with_completer(|completer| {
+            let mut screen = ChatInput::new("/give -1", false, 0);
+            screen.update_command_info(completer, false);
+            let (_, colors) = screen.colors.clone().unwrap();
+            assert_eq!(colors[6..], [colors::RED; 2]);
+            assert_ne!(colors[1], colors::RED);
+            let usage: Vec<String> = screen.usage.iter().map(StyledText::to_plain).collect();
+            assert_eq!(
+                usage,
+                ["Integer must not be less than 0, found -1 at position 6: /give <--[HERE]"]
+            );
         });
     }
 

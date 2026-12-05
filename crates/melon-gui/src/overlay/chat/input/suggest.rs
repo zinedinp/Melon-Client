@@ -80,6 +80,26 @@ fn char_index(text: &str, units: usize) -> usize {
         .count()
 }
 
+/// `CommandSuggestions.getExceptionMessage`: `message` with where in `value` it
+/// happened, `position` bytes in (`CommandSyntaxException.getContext`).
+fn parse_error(lang: &Lang, value: &str, message: &str, position: usize) -> StyledText {
+    let position = position.min(value.len());
+    let chars: Vec<char> = value[..position].chars().collect();
+    let mut context = String::new();
+    if chars.len() > 10 {
+        context.push_str("...");
+    }
+    context.extend(&chars[chars.len().saturating_sub(10)..]);
+    context.push_str("<--[HERE]");
+    // `StringReader.getCursor` counts UTF-16 units.
+    let java_position = value[..position].encode_utf16().count();
+    let line = lang.format(
+        "command.context.parse_error",
+        &[message, &java_position.to_string(), &context],
+    );
+    StyledText::plain(&line)
+}
+
 /// `CommandSuggestions.getLastWordIndex`: the byte after the last run of whitespace.
 fn last_word_index(text: &str) -> usize {
     text.char_indices()
@@ -133,28 +153,27 @@ impl ChatInput {
         let at = tree.complete(before);
         self.usage_start = char_at(at.start);
         let at_end = self.input.cursor() == self.input.len();
-        if at_end && at.unparsed && at.literals.is_empty() && at.arguments.is_empty() {
+        // `updateUsageInfo`: at the end, with nothing to suggest, the parse errors.
+        let word = &before[at.start..];
+        let nothing_to_suggest = at.literals.is_empty()
+            && at.arguments.iter().all(|argument| {
+                command_suggestions::suggest(argument, word, &completer.source)
+                    .is_some_and(|found| found.iter().all(|s| s.text == word))
+            });
+        if at_end && at.unparsed && nothing_to_suggest {
             let lang = completer.lang;
-            let position = 1 + parse.spans.last().map_or(0, |s| s.range.start);
-            let chars: Vec<char> = value.chars().collect();
-            let cursor = char_at(position - 1).min(chars.len());
-            let mut context = String::new();
-            if cursor > 10 {
-                context.push_str("...");
+            if parse.errors.is_empty() {
+                let position = 1 + parse.spans.last().map_or(0, |s| s.range.start);
+                let message = lang.get("command.unknown.argument");
+                self.usage
+                    .push(parse_error(lang, &value, message, position));
             }
-            context.extend(&chars[cursor.saturating_sub(10)..cursor]);
-            context.push_str("<--[HERE]");
-            // `StringReader.getCursor` counts UTF-16 units.
-            let java_position = value[..position].encode_utf16().count();
-            let message = lang.format(
-                "command.context.parse_error",
-                &[
-                    lang.get("command.unknown.argument"),
-                    &java_position.to_string(),
-                    &context,
-                ],
-            );
-            self.usage.push(StyledText::plain(&message));
+            for error in &parse.errors {
+                let args: Vec<&str> = error.args.iter().map(String::as_str).collect();
+                let message = lang.format(error.key, &args);
+                self.usage
+                    .push(parse_error(lang, &value, &message, 1 + error.cursor));
+            }
             return;
         }
         let gray = TextStyle::colored(colors::GRAY);
@@ -298,7 +317,11 @@ impl ChatInput {
             })
             .map(|name| (name.clone(), None))
             .collect();
-        self.open_list(before[..start].chars().count(), word.chars().count(), matches);
+        self.open_list(
+            before[..start].chars().count(),
+            word.chars().count(),
+            matches,
+        );
     }
 
     /// `SuggestionsList.select`: the grey rest of the pick after the cursor.

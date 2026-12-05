@@ -134,7 +134,12 @@ impl ChatInput {
         if let Some(tag) = chat.tag_at(height, mx, my) {
             // `font.split(tag.text(), 210)`.
             let tooltip = StyledText::plain(lang.get_dynamic(tag.text));
-            painter.tooltip_lines(draw_list, &text::wrap(font, &tooltip, 210.0), self.mouse, size);
+            painter.tooltip_lines(
+                draw_list,
+                &text::wrap(font, &tooltip, 210.0),
+                self.mouse,
+                size,
+            );
         } else if chat.is_over_queue(font, lang, height, self.mouse) {
             let tooltip = StyledText::plain(lang.get("chat.queue.tooltip"));
             painter.tooltip_lines(draw_list, &[tooltip], self.mouse, size);
@@ -204,7 +209,14 @@ impl ChatInput {
         let more_below = list.matches.len() > list.offset + shown;
         let bottom = top + shown.nearest_as::<f32>() * 12.0;
         if more_above || more_below {
-            draw_list.push_fill(painter.white, x, top - 1.0, list_width, 1.0, argb(0xD000_0000));
+            draw_list.push_fill(
+                painter.white,
+                x,
+                top - 1.0,
+                list_width,
+                1.0,
+                argb(0xD000_0000),
+            );
             draw_list.push_fill(painter.white, x, bottom, list_width, 1.0, argb(0xD000_0000));
             // White dots on every other pixel where more entries are.
             let dots = (list_width.saturating_as::<usize>()).div_ceil(2);

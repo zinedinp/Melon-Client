@@ -220,7 +220,10 @@ fn draw_lines(
 
 /// `StringSplitter.splitLines`.
 pub fn wrap(font: &Font, text: &StyledText, max_width: f32) -> Vec<StyledText> {
-    wrap_marked(font, text, max_width).into_iter().map(|(line, _)| line).collect()
+    wrap_marked(font, text, max_width)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
 }
 
 /// [`wrap`], each line with whether it continues the one before

@@ -225,10 +225,9 @@ rumble/LED tests.
     `hasAllowedInput` (messages through `/say`, `/msg`).
   - `CUSTOM_CHAT_COMPLETIONS` is ignored. The looked-at entity's UUID and
     block coordinates aren't suggested either.
-  - Command colours run across redirects (vanilla colours only the last
-    context). Invalid argument values aren't red and get no error line: the
-    command tree doesn't parse values.
-  - `chatColors` off doesn't strip `§` codes (`ComponentRenderUtils.stripColor`).
+  - Command values are only checked for bool, the number types and gamemode.
+    Other parsers (entities, coordinates, resource ids, NBT, ...) never turn
+    red and get no error line.
   - On macOS vanilla uses Cmd for the edit shortcuts and word jumps; Melon
     uses Ctrl everywhere.
 
