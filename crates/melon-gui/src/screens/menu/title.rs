@@ -6,6 +6,7 @@ use crate::screens::menu::create_world::CreateWorldScreen;
 use crate::screens::menu::multiplayer::MultiplayerScreen;
 use crate::screens::menu::placeholder::placeholder_screen;
 use crate::screens::menu::singleplayer::SingleplayerScreen;
+use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
 use crate::screens::options::language::LanguageScreen;
 use crate::text::splash;
@@ -26,6 +27,8 @@ enum Id {
     Singleplayer,
     Multiplayer,
     Realms,
+    /// Beside Realms while zip mods are on (Mod Menu's shrunk Realms button).
+    Mods,
     Options,
     Quit,
     Friends,
@@ -43,6 +46,8 @@ pub struct TitleScreen {
     version: String,
     /// The friends button's badge.
     friends: FriendsButton,
+    /// `mods/` holds a mod that is on.
+    mods: bool,
 }
 
 fn version_text(suffix: &str) -> String {
@@ -66,6 +71,10 @@ impl TitleScreen {
                     Id::Realms,
                     Button::sized("menu.online", WIDE_BUTTON_W, BUTTON_H),
                 )
+                .with_button(
+                    Id::Mods,
+                    Button::sized("melon.mods.title", HALF_BUTTON_W, BUTTON_H),
+                )
                 .with_button(Id::Friends, Button::icon("", |a| a.friends_icon, ICON_SIZE))
                 .with_button(
                     Id::Language,
@@ -88,6 +97,7 @@ impl TitleScreen {
             splash_start: Instant::now(),
             version: version_text(ctx.lang.get("melon.version_suffix")),
             friends: FriendsButton::default(),
+            mods: mods::any_enabled(ctx.game_dir),
         }
     }
 }
@@ -113,6 +123,14 @@ impl Screen for TitleScreen {
             top,
             SPACING,
         );
+        self.widgets.set_visible(Id::Mods, self.mods);
+        if self.mods {
+            let realms_y = top + SPACING * 2.0;
+            self.widgets.button_mut(Id::Realms).w = HALF_BUTTON_W;
+            self.widgets.set_position(Id::Mods, center + 2.0, realms_y);
+        } else {
+            self.widgets.button_mut(Id::Realms).w = WIDE_BUTTON_W;
+        }
         top += SPACING * 3.0;
 
         let icons_w = ICON_SIZE * 3.0 + ICON_GAP * 2.0;
@@ -126,6 +144,15 @@ impl Screen for TitleScreen {
 
         self.widgets.set_position(Id::Options, left, top);
         self.widgets.set_position(Id::Quit, center + 2.0, top);
+    }
+
+    /// Mods may have been switched on or off meanwhile (the launcher writes `mods.json`).
+    fn on_resume(&mut self, ctx: &ScreenContext) {
+        let mods = mods::any_enabled(ctx.game_dir);
+        if mods != self.mods {
+            self.mods = mods;
+            self.resize(ctx);
+        }
     }
 
     /// `TitleScreen.tick`: the friends button follows the friends state.
@@ -244,6 +271,7 @@ fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         Id::Singleplayer => ScreenAction::open(SingleplayerScreen::new(ctx)),
         Id::Multiplayer => ScreenAction::open(MultiplayerScreen::new(ctx)),
         Id::Realms => ScreenAction::open(placeholder_screen("menu.online")),
+        Id::Mods => ScreenAction::open(ModsScreen::new(ctx)),
         Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
         Id::Quit => ScreenAction::Quit,
         Id::Friends => friends::open(true).unwrap_or(ScreenAction::None),

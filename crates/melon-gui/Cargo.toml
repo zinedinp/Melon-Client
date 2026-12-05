@@ -32,6 +32,7 @@ image.workspace = true
 miraculix.workspace = true
 open.workspace = true
 pumpkin-data.workspace = true
+pumpkin-mod.workspace = true
 pumpkin-nbt.workspace = true
 pumpkin-protocol.workspace = true
 rand.workspace = true

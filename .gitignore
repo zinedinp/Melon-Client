@@ -7,7 +7,7 @@ saves/
 data/
 servers.json
 plugins/
-mods/
+/mods/
 mods.json
 account.json
 accounts.json

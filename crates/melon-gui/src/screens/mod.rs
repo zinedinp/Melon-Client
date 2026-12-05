@@ -4,6 +4,7 @@ pub mod dialog;
 pub mod friends;
 pub mod ingame;
 pub mod menu;
+pub mod mods;
 pub mod options;
 pub mod packs;
 pub mod reporting;

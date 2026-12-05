@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::screen::{CursorKind, FriendsRole, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::dialog::DialogRequest;
 use crate::screens::friends::{self, FriendsButton};
+use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
 use crate::screens::reporting::context::context;
 use crate::screens::reporting::draft::draft_report_handled;
@@ -17,6 +18,7 @@ use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Rect, Ui};
 use melon_assets::i18n::Lang;
 use melon_net::dialog::Dialog;
+use miraculix::cast::Cast;
 
 /// `PauseScreen.BUTTON_WIDTH_FULL` / `BUTTON_WIDTH_HALF`, and the 20px button height.
 const BUTTON_W: f32 = 204.0;
@@ -45,6 +47,8 @@ enum Id {
     Icon(usize),
     /// `addCustomDialogButtons`: the server's links or options.
     Custom,
+    /// The Mods screen, while zip mods are on.
+    Mods,
     Options,
     /// 26.3's `WorldOptionsScreen`, in a singleplayer world here.
     WorldOptions,
@@ -66,6 +70,8 @@ pub struct PauseScreen {
     /// The friends button's badge.
     friends: FriendsButton,
     mouse: (f32, f32),
+    /// `mods/` holds a mod that is on; read at the first layout.
+    mods: Option<bool>,
 }
 
 impl PauseScreen {
@@ -101,6 +107,10 @@ impl PauseScreen {
             ));
             widgets = widgets.with_button(Id::Custom, button);
         }
+        widgets = widgets.with_button(
+            Id::Mods,
+            Button::sized("melon.mods.title", BUTTON_W, BUTTON_H),
+        );
         let options_w = if local_server {
             HALF_BUTTON_W
         } else {
@@ -134,6 +144,7 @@ impl PauseScreen {
             social: None,
             friends: FriendsButton::default(),
             mouse: (0.0, 0.0),
+            mods: None,
         }
     }
 
@@ -148,14 +159,13 @@ impl PauseScreen {
         self
     }
 
-    /// The grid's height: one row more with the custom button.
+    /// The grid's height: one row more each with the custom and the Mods button.
     fn grid_h(&self) -> f32 {
-        GRID_H
-            + if self.custom.is_some() {
-                BUTTON_H + PADDING
-            } else {
-                0.0
-            }
+        let rows = [self.custom.is_some(), self.mods == Some(true)]
+            .into_iter()
+            .filter(|&row| row)
+            .count();
+        GRID_H + rows.nearest_as::<f32>() * (BUTTON_H + PADDING)
     }
 
     /// What a button does; the inert ones do nothing.
@@ -167,6 +177,7 @@ impl PauseScreen {
                 None => ScreenAction::None,
             },
             Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
+            Id::Mods => ScreenAction::open(ModsScreen::new(ctx)),
             Id::WorldOptions => ScreenAction::OpenWorldOptions,
             Id::Disconnect => match &self.social {
                 Some(feed) => draft_report_handled(feed, true, ctx, |_| ScreenAction::LeaveWorld),
@@ -184,6 +195,8 @@ impl PauseScreen {
 
 impl Screen for PauseScreen {
     fn resize(&mut self, ctx: &ScreenContext) {
+        let mods = *self.mods.get_or_insert_with(|| mods::any_enabled(ctx.game_dir));
+        self.widgets.set_visible(Id::Mods, mods);
         let (width, height) = ctx.size();
         let grid_x = ((width - GRID_W) * 0.5).round();
         let grid_y = ((height - self.grid_h()) * 0.25).round();
@@ -204,6 +217,10 @@ impl Screen for PauseScreen {
         row_y += BUTTON_H + PADDING;
         if self.custom.is_some() {
             w.set_position(Id::Custom, left, row_y);
+            row_y += BUTTON_H + PADDING;
+        }
+        if mods {
+            w.set_position(Id::Mods, left, row_y);
             row_y += BUTTON_H + PADDING;
         }
         w.set_position(Id::Options, left, row_y);
