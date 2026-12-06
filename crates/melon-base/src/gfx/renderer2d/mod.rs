@@ -154,6 +154,12 @@ impl Renderer2d {
         each!(&mut self.inner, r => r.ui_mut().load_texture(rgba))
     }
 
+    /// Frees a texture of [`Self::load_texture`] once the frames that drew
+    /// it are done; its id draws white until a new texture takes it.
+    pub fn free_texture(&mut self, id: TextureId) {
+        each!(&mut self.inner, r => r.ui_mut().free_texture(id));
+    }
+
     /// The window's new size; the next frame makes images for it.
     ///
     /// # Errors

@@ -7,6 +7,7 @@
 //! - [`renderer2d`]: the 2D renderer, on whichever API the build has.
 //! - [`ui`], [`texture`], [`pipeline`], [`uploads`]: what the 2D renderer
 //!   and the client's are both built from, on any backend.
+//! - [`pressure`]: GPU memory ran short, so the renderer gives some back.
 //! - [`vulkan`] (feature `vulkan`): instance and device, and what the
 //!   client's Vulkan renderer still makes by hand.
 //! - [`opengl`] (feature `opengl`): the GL context through glutin.
@@ -17,6 +18,8 @@ pub mod gui_blocks;
 pub mod opengl;
 #[cfg(feature = "gfx")]
 pub mod pipeline;
+#[cfg(feature = "gfx")]
+pub mod pressure;
 pub mod quad;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub mod renderer2d;

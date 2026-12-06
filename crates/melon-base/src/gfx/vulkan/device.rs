@@ -50,7 +50,9 @@ pub fn pick(
     })
 }
 
-/// The device with the picked features on, and its one queue.
+/// The device with the picked features on, and its one queue. Its memory
+/// warnings go to the log; a heap past its budget reports
+/// [`pressure`](crate::gfx::pressure).
 ///
 /// # Errors
 ///
@@ -60,6 +62,12 @@ pub fn create(
     gpu: &Gpu,
 ) -> anyhow::Result<(majestix_vk::Device, majestix_vk::Queue)> {
     let device = instance.create_device(&gpu.gpu, &[(gpu.queue_family, 1)])?;
+    device.on_warning(|warning| {
+        crate::warn!("gpu: {warning}");
+        if matches!(warning, majestix_vk::Warning::OverBudget { .. }) {
+            crate::gfx::pressure::report();
+        }
+    });
     let queue = device.queue(gpu.queue_family, 0)?;
     Ok((device, queue))
 }

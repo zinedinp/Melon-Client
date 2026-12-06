@@ -209,4 +209,21 @@ impl Platform for VulkanPlatform {
                 )
         })
     }
+
+    /// Device or host memory out, raw or through majestix-vk, or the
+    /// allocation count at its limit.
+    fn out_of_memory(e: &anyhow::Error) -> bool {
+        const OUT: [vk::Result; 2] = [
+            vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+        ];
+        e.chain().any(|cause| {
+            cause.downcast_ref::<vk::Result>().is_some_and(|r| OUT.contains(r))
+                || match cause.downcast_ref::<majestix_vk::Error>() {
+                    Some(majestix_vk::Error::Vulkan(r)) => OUT.contains(r),
+                    Some(majestix_vk::Error::AllocationLimit) => true,
+                    _ => false,
+                }
+        })
+    }
 }

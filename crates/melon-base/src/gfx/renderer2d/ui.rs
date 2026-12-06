@@ -40,6 +40,8 @@ pub(crate) struct Ui2d<B: Backend> {
     uniforms: GuiUniforms<B>,
     vertices: UiVertices<B>,
     textures: Vec<Texture<B>>,
+    /// Slots [`Self::free_texture`] emptied, for the next uploads.
+    free: Vec<TextureId>,
     /// Textures whose pixels the next frame copies in.
     pending: Vec<PendingInit<B>>,
     staging: B::Staging,
@@ -85,6 +87,7 @@ impl<B: UiShaders> Ui2d<B> {
             uniforms,
             vertices,
             textures: Vec::new(),
+            free: Vec::new(),
             pending: vec![glint],
             staging,
             white: TextureId(0),
@@ -111,8 +114,31 @@ impl<B: UiShaders> Ui2d<B> {
         };
         let (texture, init) = uploader.image_2d(rgba)?;
         self.pending.push(init);
+        if let Some(id) = self.free.pop() {
+            // The slot shows the white texture, whose handles aren't its own.
+            self.textures[id.0] = texture;
+            return Ok(id);
+        }
         self.textures.push(texture);
         Ok(TextureId(self.textures.len() - 1))
+    }
+
+    /// Frees a texture once the frames that drew it are done; its id draws
+    /// white until an upload takes the slot.
+    pub(crate) fn free_texture(&mut self, id: TextureId) {
+        if id == self.white
+            || self.textures.get(id.0).is_none_or(|t| t.shared)
+            || self.free.contains(&id)
+        {
+            return;
+        }
+        let mut white = self.textures[self.white.0].clone();
+        white.shared = true;
+        let old = std::mem::replace(&mut self.textures[id.0], white);
+        // Its pixels, if not copied yet, no longer go anywhere.
+        self.pending.retain(|init| init.texture != old.texture);
+        old.retire(&self.device);
+        self.free.push(id);
     }
 
     /// The window's new size; the next frame makes images for it.

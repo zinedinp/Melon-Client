@@ -1,11 +1,13 @@
 //! What lives on the GPU across frames: mesh arenas, the quad table, the
-//! compact translucent tables, textures and the per-frame globals.
+//! compact translucent tables, textures and the per-frame globals; and
+//! giving memory back when it runs short (`trim`).
 
 pub(crate) mod compact;
 pub(crate) mod globals;
 pub(crate) mod mesh_arena;
 pub(crate) mod quad_table;
 pub(crate) mod resources;
+pub(crate) mod trim;
 
 /// What the renderer keeps on the GPU across frames.
 pub(crate) struct Memory<B: majestix_core::backend::Backend> {

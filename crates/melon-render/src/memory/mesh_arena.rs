@@ -303,12 +303,22 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
             + self.index.as_ref().map_or(0, Arena::pending_bytes)
     }
 
-    /// Lets go of the blocks left empty, all but the largest one up to the
-    /// usual size: a spare, so meshes that come and go (entities, a column
-    /// at the edge of the render distance) don't allocate and free a block
-    /// over and over. A block is empty once the frames that drew from it
-    /// are done.
-    fn release_empty(&mut self) {
+    /// Lets go of every empty block, the spare too, and of the staging
+    /// buffers; they are made again as uploads need them.
+    pub(crate) fn trim(&mut self, frames: &B::Frames) {
+        self.release_empty(false);
+        // The old buffers retire as they drop.
+        self.staging = self
+            .device
+            .create_staging(frames, STAGING_KEPT, STAGING_MIN);
+    }
+
+    /// Lets go of the blocks left empty; with `keep_spare`, all but the largest
+    /// one up to the usual size, so meshes that come and go (entities, a
+    /// column at the edge of the render distance) don't allocate and free a
+    /// block over and over. A block is empty once the frames that drew from
+    /// it are done.
+    fn release_empty(&mut self, keep_spare: bool) {
         let unused: Vec<(usize, u32)> = self
             .blocks
             .iter_mut()
@@ -320,6 +330,7 @@ impl<T: Pod, B: Backend> MeshArena<T, B> {
             .collect();
         let spare = unused
             .iter()
+            .filter(|_| keep_spare)
             .filter(|&&(_, capacity)| capacity <= self.block_elements)
             .max_by_key(|&&(i, capacity)| (capacity, std::cmp::Reverse(i)))
             .map(|&(i, _)| i);
@@ -346,7 +357,7 @@ impl<T: Pod, B: Backend> Uploads<B> for MeshArena<T, B> {
     }
 
     fn record(&mut self, frame: &B::Frame<'_>, rec: &mut B::Recording<'_>) -> bool {
-        self.release_empty();
+        self.release_empty(true);
         let mut recorded = false;
         if let Some(index) = &mut self.index {
             recorded |= index.record(frame, rec, &mut self.staging);

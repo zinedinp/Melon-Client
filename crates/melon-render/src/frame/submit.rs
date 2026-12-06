@@ -6,6 +6,7 @@ use crate::memory::globals::Globals;
 use crate::output::Output as _;
 use crate::query::Timer as _;
 use crate::{Frame, FrameWaits, Renderer, VERTEX_CAPACITY};
+use anyhow::Context as _;
 use majestix_core::backend::{
     Acquired as _, Backend, Barrier, Frame as FrameOf, Frames as _, Presenter as PresenterOf,
     Recording as RecordingOf,
@@ -66,23 +67,30 @@ impl<P: crate::Platform> Renderer<P> {
             gpu_frame,
             &self.memory.textures.pending_inits,
             &self.memory.textures.pending_updates,
-        )?;
+        )
+        .context("texture uploads")?;
         for arena in self.arenas().into_iter().flatten() {
-            arena.prepare(gpu_frame)?;
+            arena.prepare(gpu_frame).context("mesh uploads")?;
         }
         if let Some(indirect) = &mut self.cull.indirect {
             let draws = indirect.gathered();
-            indirect.prepare(gpu_frame, draws)?;
+            indirect
+                .prepare(gpu_frame, draws)
+                .context("terrain draw lists")?;
             indirect.upload(gpu_frame, self.cull.occlusion.is_some());
             if let Some(expand) = &mut self.cull.expand {
                 let buffers = indirect.expand_buffers(current);
-                expand.prepare(gpu_frame, buffers)?;
+                expand
+                    .prepare(gpu_frame, buffers)
+                    .context("terrain expansion")?;
             }
             if let Some(occlusion) = &mut self.cull.occlusion
                 && draws > 0
                 && let Some(buffers) = indirect.culling_buffers(current)
             {
-                occlusion.prepare(current, indirect.slots(), buffers)?;
+                occlusion
+                    .prepare(current, indirect.slots(), buffers)
+                    .context("occlusion culling")?;
             }
             if let Some(compact) = &mut self.memory.compact
                 && indirect.sorted_compact()
@@ -92,7 +100,8 @@ impl<P: crate::Platform> Renderer<P> {
                     quads
                         .block_buffer(run.vertices)
                         .zip(orders.block_buffer(run.indices))
-                }))?;
+                }))
+                .context("translucent tables")?;
             }
         }
         Ok(())
@@ -125,6 +134,7 @@ impl<P: crate::Platform> Renderer<P> {
     ///
     /// When called while a frame is recording (the ring and presenter are out).
     pub fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        self.trim_if_short();
         let mut ring = self
             .ring
             .take()
@@ -136,6 +146,9 @@ impl<P: crate::Platform> Renderer<P> {
         let result = self.render_frame(&mut ring, &mut presenter, frame);
         self.ring = Some(ring);
         self.presenter = Some(presenter);
+        if result.as_ref().is_err_and(|e| P::out_of_memory(e)) {
+            melon_base::gfx::pressure::report();
+        }
         result
     }
 
@@ -172,8 +185,10 @@ impl<P: crate::Platform> Renderer<P> {
 
         // Minimized: nothing to draw into, the frame is skipped.
         let Some(acquired) = self.acquire(presenter, &gpu_frame, &mut waits)? else {
+            self.frames.hidden = self.frames.hidden.saturating_add(1);
             return Ok(());
         };
+        self.frames.hidden = 0;
         let recording = Instant::now();
 
         self.ui_vertices.write(&gpu_frame, &frame.ui.vertices);
@@ -262,7 +277,8 @@ impl<P: crate::Platform> Renderer<P> {
         let known = self.swapchain.images.get(acquired.index() as usize);
         if known != Some(&acquired.texture()) {
             // Or a rebuild that failed half-way, which leaves none.
-            self.rebuild_targets(presenter)?;
+            self.rebuild_targets(presenter)
+                .context("the window's render targets")?;
         }
         Ok(Some(acquired))
     }

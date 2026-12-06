@@ -81,6 +81,8 @@ pub(super) fn create_frames() -> Frames {
         current: 0,
         last_waits: FrameWaits::default(),
         applied_post_effects: Vec::new(),
+        hidden: 0,
+        trimmed: None,
     }
 }
 

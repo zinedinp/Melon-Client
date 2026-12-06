@@ -297,6 +297,10 @@ struct Frames {
     /// The post chains the last world frame ran, the entity outline's left
     /// out (`GameRenderer.getAppliedPostEffects`).
     applied_post_effects: Vec<String>,
+    /// Frames in a row without an image to draw into (minimized).
+    hidden: u32,
+    /// When memory was last given back.
+    trimmed: Option<std::time::Instant>,
 }
 
 /// What one [`Renderer::render`] spent blocked, for the F3 profiler.

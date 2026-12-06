@@ -104,6 +104,12 @@ pub trait Platform: Sized + 'static {
     fn device_lost(_e: &anyhow::Error) -> bool {
         false
     }
+
+    /// Whether `e` says GPU memory ran out, so giving some back may help.
+    #[must_use]
+    fn out_of_memory(_e: &anyhow::Error) -> bool {
+        false
+    }
 }
 
 /// What the device can do, as far as the renderer asks.
