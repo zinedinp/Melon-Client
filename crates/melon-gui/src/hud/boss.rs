@@ -154,6 +154,21 @@ impl BossBars {
             .any(|bar| bar.flags & FLAG_CREATE_WORLD_FOG != 0)
     }
 
+    /// The lowest pixel the bars drawn on a `height` screen cover; 0 without bars.
+    #[must_use]
+    pub fn bottom(&self, height: f32) -> f32 {
+        let mut y = 12.0;
+        let mut bottom = 0.0;
+        for _ in &self.0 {
+            bottom = y + BAR_HEIGHT;
+            y += 19.0;
+            if y >= (height / 3.0).floor() {
+                break;
+            }
+        }
+        bottom
+    }
+
     /// `BossHealthOverlay.extractRenderState`.
     pub fn draw(
         &self,

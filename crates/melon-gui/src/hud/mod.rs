@@ -8,6 +8,7 @@ pub mod effects;
 pub mod icon_atlas;
 pub mod item_icon;
 pub mod item_slot;
+pub mod look;
 pub mod player_tab;
 pub mod sidebar;
 pub mod subtitles;
