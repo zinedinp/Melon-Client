@@ -148,6 +148,7 @@ pub(crate) fn apply_extracted_mods(extracted: impl IntoIterator<Item = impl AsRe
 /// Scan instance `mods/.cache` and apply enabled mods' creative tabs.
 pub fn apply_from_game_dir(game_dir: &Path) {
     let extracted = pumpkin_mod::extracted_mods(&game_dir.join("mods").join(".cache"));
+    pumpkin_mod::live::load_all(game_dir, &extracted);
     pumpkin_mod::register_data(&extracted);
     super::recipes::layers::install(super::recipes::layers::load_extracted(&extracted));
     apply_extracted_mods(extracted);
@@ -261,8 +262,13 @@ fn collect_mod_tabs(extracted: &Path) -> Vec<CreativeTab> {
     paths
         .into_iter()
         .filter_map(|path| {
-            let text = std::fs::read_to_string(path).ok()?;
-            serde_json::from_str::<ModTabFile>(&text)
+            let text = std::fs::read_to_string(&path).ok()?;
+            let mut json = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+            if let Err(e) = pumpkin_mod::live::resolve_file(&path, &mut json) {
+                melon_base::warn!("{}: {e}", path.display());
+                return None;
+            }
+            serde_json::from_value::<ModTabFile>(json)
                 .ok()
                 .map(tab_from_mod)
         })

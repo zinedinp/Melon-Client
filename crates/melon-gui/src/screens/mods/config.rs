@@ -487,10 +487,12 @@ impl ModConfigScreen {
                 ScreenAction::None
             }
             Id::Done => {
-                if self.work != self.saved
-                    && let Err(e) = self.schema.save(&self.game_dir, &self.mod_id, &self.work)
-                {
-                    melon_base::warn!("config/{}.toml not saved: {e}", self.mod_id);
+                if self.work != self.saved {
+                    if let Err(e) = self.schema.save(&self.game_dir, &self.mod_id, &self.work) {
+                        melon_base::warn!("config/{}.toml not saved: {e}", self.mod_id);
+                    }
+                    // Mod code in this process reads the new values at once.
+                    pumpkin_mod::live::publish(&self.mod_id, self.work.clone());
                 }
                 ScreenAction::Back
             }

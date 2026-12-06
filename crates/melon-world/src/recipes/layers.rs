@@ -102,6 +102,9 @@ impl Layer {
                     .map_err(|e| e.to_string())
                     .and_then(|text| {
                         serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
+                    })
+                    .and_then(|mut json| {
+                        pumpkin_mod::live::resolve_file(&file, &mut json).map(|()| json)
                     }) {
                     Ok(json) => {
                         self.read(&json);
