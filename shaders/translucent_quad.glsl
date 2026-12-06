@@ -18,8 +18,10 @@ struct TranslucentVertex {
     uvec2 light;
 };
 
-// `fluid::OFFSET` (0.001) and `geometry::UV_INSET` (1/512), as their bits.
-const float FLUID_OFFSET = uintBitsToFloat(0x3A83126Fu);
+// `fluid::OFFSET` (0.001) and `geometry::UV_INSET` (1/512). The literal
+// 0.001 is the same f32 (0x3A83126F); `uintBitsToFloat` is no constant
+// to the glslang of the `shaderc` crate that compiles shader packs.
+const float FLUID_OFFSET = 0.001;
 const float UV_INSET = 1.0 / 512.0;
 
 // `geometry::atlas_uv`.
