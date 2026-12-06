@@ -1,12 +1,14 @@
 //! A mod's config screen, drawn from its `config.toml` (after YetAnotherConfigLib):
 //! categories as tabs, groups that fold, a control per option type.
-//! Deviation: `dropdown` choices cycle like `cycle` ones, and option images are not shown yet.
+//! An option's image shows in its tooltip, above the description.
 
 use std::path::PathBuf;
 
-use pumpkin_mod::Manifest;
+use image::RgbaImage;
+use pumpkin_mod::{InstalledMod, Manifest};
 use pumpkin_mod::config::{
-    Apply, BoolControl, ConfigSchema, Kind, ListEntry, NumberControl, OptionSpec, Value, Values,
+    Apply, BoolControl, ChoiceControl, ConfigSchema, Kind, ListEntry, NumberControl, OptionSpec,
+    Value, Values,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -17,8 +19,11 @@ use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, HeaderFooter, SPACING};
 use crate::widgets::scroll_list::ScrollList;
 use crate::widgets::set::{KeyResult, WidgetSet};
+use crate::widgets::row_icon;
 use crate::widgets::slider::Slider;
+use crate::widgets::tooltip::TooltipImage;
 use crate::widgets::{Rect, Ui};
+use melon_base::gfx::TextureId;
 use melon_assets::i18n::Lang;
 use melon_settings::input::InputBind;
 use miraculix::cast::Cast;
@@ -38,6 +43,14 @@ const MAX_STEPS: u32 = 10_000;
 const SWATCH: f32 = 20.0;
 const INVALID: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 const GRAY: [f32; 4] = [colors::GRAY[0], colors::GRAY[1], colors::GRAY[2], 1.0];
+const YELLOW: [f32; 4] = [colors::YELLOW[0], colors::YELLOW[1], colors::YELLOW[2], 1.0];
+/// An option image's box in the tooltip, and the most pixels kept of it.
+const IMAGE_W: f32 = TOOLTIP_W;
+const IMAGE_H: f32 = 112.0;
+const IMAGE_KEEP: u32 = 512;
+/// A dropdown's rows, and how many show before it scrolls.
+const DROP_ROW_H: f32 = 12.0;
+const DROP_ROWS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
@@ -69,6 +82,21 @@ struct Place {
     group: Option<usize>,
 }
 
+/// An option's picture: decoded until uploaded, then a texture.
+struct OptionImage {
+    pending: Option<RgbaImage>,
+    texture: Option<TextureId>,
+    w: f32,
+    h: f32,
+}
+
+/// An open `dropdown` choice: the option and its first shown value.
+#[derive(Clone, Copy)]
+struct Dropdown {
+    index: usize,
+    scroll: usize,
+}
+
 pub struct ModConfigScreen {
     game_dir: PathBuf,
     mod_id: String,
@@ -93,15 +121,23 @@ pub struct ModConfigScreen {
     dragging: Option<usize>,
     /// The key option waiting for a key.
     capturing: Option<usize>,
+    dropdown: Option<Dropdown>,
+    images: FxHashMap<usize, OptionImage>,
     tabs: Vec<Button>,
     widgets: WidgetSet<Id>,
     mouse: (f32, f32),
     width: f32,
+    height: f32,
 }
 
 impl ModConfigScreen {
     #[must_use]
-    pub fn new(ctx: &ScreenContext, manifest: &Manifest, schema: ConfigSchema) -> Self {
+    pub fn new(
+        ctx: &ScreenContext,
+        installed: &InstalledMod,
+        manifest: &Manifest,
+        schema: ConfigSchema,
+    ) -> Self {
         let mut options = Vec::new();
         let mut places = Vec::new();
         let mut groups = Vec::new();
@@ -134,6 +170,18 @@ impl ModConfigScreen {
         for problem in problems {
             melon_base::warn!("config/{}.toml: {problem}", manifest.id());
         }
+        let images = options
+            .iter()
+            .enumerate()
+            .filter_map(|(index, option)| {
+                let name = option.image.as_deref()?;
+                let image = option_image(installed, name);
+                if image.is_none() {
+                    melon_base::warn!("{}: option image {name} does not read", manifest.id());
+                }
+                Some((index, image?))
+            })
+            .collect();
         let categories = schema.categories.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
         let tabs = categories
             .iter()
@@ -163,10 +211,13 @@ impl ModConfigScreen {
             typing: None,
             dragging: None,
             capturing: None,
+            dropdown: None,
+            images,
             tabs,
             widgets,
             mouse: (-1.0, -1.0),
             width: 0.0,
+            height: 0.0,
         };
         screen.make_controls();
         screen.sync_tabs();
@@ -222,6 +273,7 @@ impl ModConfigScreen {
         self.typing = None;
         self.dragging = None;
         self.capturing = None;
+        self.dropdown = None;
     }
 
     /// The rows of the shown category: its loose options, then each group.
@@ -251,6 +303,7 @@ impl ModConfigScreen {
         }
         self.list.set_len(0);
         self.list.set_len(self.rows.len());
+        self.dropdown = None;
         self.layout_controls();
     }
 
@@ -337,6 +390,14 @@ impl ModConfigScreen {
         let current = self.work.get(&option.id).cloned();
         let next = match (&option.kind, current) {
             (Kind::Bool { .. }, Some(Value::Bool(on))) => Some(Value::Bool(!on)),
+            (Kind::Choice { values, control: ChoiceControl::Dropdown, .. }, Some(Value::Text(now))) => {
+                let at = values.iter().position(|v| *v == now).unwrap_or(0);
+                self.dropdown = Some(Dropdown {
+                    index,
+                    scroll: at.saturating_sub(DROP_ROWS / 2).min(values.len().saturating_sub(DROP_ROWS)),
+                });
+                None
+            }
             (Kind::Choice { values, .. }, Some(Value::Text(now))) => {
                 let at = values.iter().position(|v| *v == now).unwrap_or(0);
                 let len = values.len();
@@ -352,6 +413,50 @@ impl ModConfigScreen {
         if let Some(next) = next {
             self.set(index, &next);
         }
+    }
+
+    /// The open dropdown's box below its control (above it near the bottom), its values and state.
+    fn dropdown_box(&self) -> Option<(Rect, &[String], Dropdown)> {
+        let open = self.dropdown?;
+        let Kind::Choice { values, .. } = &self.options[open.index].kind else {
+            return None;
+        };
+        let row = self.rows.iter().position(|r| *r == Row::Option(open.index))?;
+        let control = self.control_rect(row);
+        let h = values.len().min(DROP_ROWS).nearest_as::<f32>() * DROP_ROW_H + 2.0;
+        let y = if control.bottom() + h <= self.height {
+            control.bottom()
+        } else {
+            control.y - h
+        };
+        Some((Rect::new(control.x, y, VALUE_W, h), values, open))
+    }
+
+    /// The position in the values of the dropdown entry at `(x, y)`.
+    fn dropdown_entry_at(&self, x: f32, y: f32) -> Option<usize> {
+        let (rect, values, open) = self.dropdown_box()?;
+        if !rect.contains(x, y) {
+            return None;
+        }
+        let at = open.scroll + ((y - rect.y - 1.0) / DROP_ROW_H).max(0.0).floor().saturating_as::<usize>();
+        (at < values.len()).then_some(at)
+    }
+
+    /// The option and value a click at `(x, y)` picks from the dropdown.
+    fn dropdown_pick(&self, x: f32, y: f32) -> Option<(usize, Value)> {
+        let at = self.dropdown_entry_at(x, y)?;
+        let (_, values, open) = self.dropdown_box()?;
+        Some((open.index, Value::Text(values[at].clone())))
+    }
+
+    /// The hovered option's image, once uploaded.
+    fn tooltip_image(&self, index: usize) -> Option<TooltipImage> {
+        let image = self.images.get(&index)?;
+        Some(TooltipImage {
+            texture: image.texture?,
+            w: image.w,
+            h: image.h,
+        })
     }
 
     fn focus_box(&mut self, target: Option<usize>) {
@@ -558,6 +663,41 @@ fn snap_int(v: i64, kind: &Kind) -> i64 {
     }
 }
 
+/// An option's PNG from the zip, kept at most [`IMAGE_KEEP`] pixels on its long side.
+fn option_image(installed: &InstalledMod, name: &str) -> Option<OptionImage> {
+    let bytes = installed.read(name)?;
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    reader.limits(limits);
+    let mut image = reader.decode().ok()?.into_rgba8();
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let long = w.max(h);
+    if long > IMAGE_KEEP {
+        let scaled = |side: u32| (u64::from(side) * u64::from(IMAGE_KEEP) / u64::from(long)).saturating_as::<u32>().max(1);
+        image = image::imageops::resize(&image, scaled(w), scaled(h), image::imageops::FilterType::Triangle);
+    }
+    let (w, h) = image_box(w, h);
+    Some(OptionImage {
+        pending: Some(image),
+        texture: None,
+        w,
+        h,
+    })
+}
+
+/// `w` x `h` fit into [`IMAGE_W`] x [`IMAGE_H`]; small images grow by whole steps.
+fn image_box(w: u32, h: u32) -> (f32, f32) {
+    let (w, h) = (w.nearest_as::<f32>(), h.nearest_as::<f32>());
+    let fit = (IMAGE_W / w).min(IMAGE_H / h);
+    let scale = if fit >= 1.0 { fit.floor() } else { fit };
+    ((w * scale).floor().max(1.0), (h * scale).floor().max(1.0))
+}
+
 /// `#rrggbb` / `#aarrggbb` as a colour to fill with.
 fn swatch_color(text: &str) -> Option<[f32; 4]> {
     let hex = text.strip_prefix('#')?;
@@ -574,6 +714,7 @@ impl Screen for ModConfigScreen {
     fn resize(&mut self, ctx: &ScreenContext) {
         let (width, height) = ctx.size();
         self.width = width;
+        self.height = height;
         let layout = self.layout();
         self.list
             .set_bounds(layout.top(), layout.bottom(height), width);
@@ -626,11 +767,29 @@ impl Screen for ModConfigScreen {
     }
 
     fn on_scroll(&mut self, delta: f32) {
+        let open = self
+            .dropdown_box()
+            .map(|(rect, values, open)| (rect.contains(self.mouse.0, self.mouse.1), values.len(), open));
+        if let Some((inside, len, open)) = open {
+            if inside {
+                let scroll = if delta > 0.0 {
+                    open.scroll.saturating_sub(1)
+                } else {
+                    (open.scroll + 1).min(len.saturating_sub(DROP_ROWS))
+                };
+                self.dropdown = Some(Dropdown { scroll, ..open });
+                return;
+            }
+            self.dropdown = None;
+        }
         self.list.on_scroll(delta);
         self.layout_controls();
     }
 
     fn cursor(&self) -> CursorKind {
+        if self.dropdown_entry_at(self.mouse.0, self.mouse.1).is_some() {
+            return CursorKind::Pointer;
+        }
         if let Some((row, index)) = self.option_row_at(self.mouse.0, self.mouse.1)
             && self.control_rect(row).contains(self.mouse.0, self.mouse.1)
             && self.editable(index)
@@ -647,6 +806,18 @@ impl Screen for ModConfigScreen {
             .unwrap_or_default()
     }
 
+    fn on_escape(&mut self, _ctx: &ScreenContext) -> Option<ScreenAction> {
+        self.dropdown.take().map(|_| ScreenAction::None)
+    }
+
+    fn upload_images(&mut self, upload: &mut dyn FnMut(&RgbaImage) -> Option<TextureId>) {
+        for image in self.images.values_mut() {
+            if let Some(pending) = image.pending.take() {
+                image.texture = row_icon::upload_cached(&pending, upload);
+            }
+        }
+    }
+
     fn capturing_bind(&self) -> bool {
         self.capturing.is_some()
     }
@@ -661,6 +832,14 @@ impl Screen for ModConfigScreen {
 
     fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
         self.capturing = None;
+        if self.dropdown.is_some() {
+            if let Some((index, value)) = self.dropdown_pick(x, y) {
+                ctx.click();
+                self.set(index, &value);
+            }
+            self.dropdown = None;
+            return ScreenAction::None;
+        }
         if let Some(id) = self.widgets.click(x, y) {
             ctx.click();
             return self.press(id);
@@ -749,29 +928,33 @@ impl Screen for ModConfigScreen {
                 let text = format!("{arrow}{}", tr(lang, &group.name));
                 let text = ui.ellipsize(&text, rect.w - 8.0);
                 let x = (rect.x + rect.w / 2.0 - ui.text_width(&text) / 2.0).floor();
-                let color = [colors::YELLOW[0], colors::YELLOW[1], colors::YELLOW[2], 1.0];
-                ui.text(&text, x, rect.y + 8.0, color);
+                ui.text(&text, x, rect.y + 8.0, YELLOW);
             }
             Row::Option(index) => self.draw_option(ui, row, index, rect),
         });
         self.widgets.draw(ui);
 
-        if let Some(row) = self.list.row_at(self.mouse.0, self.mouse.1) {
-            let lines = match self.rows[row] {
+        if self.dropdown.is_some() {
+            self.draw_dropdown(ui);
+        } else if let Some(row) = self.list.row_at(self.mouse.0, self.mouse.1) {
+            let (lines, image) = match self.rows[row] {
                 Row::Option(index) if !self.control_rect(row).contains(self.mouse.0, self.mouse.1) => {
-                    Some(self.tooltip(index, ui))
+                    (Some(self.tooltip(index, ui)), self.tooltip_image(index))
                 }
-                Row::Group(g) => self.groups[g].description.as_ref().map(|d| {
-                    ui.font()
-                        .wrap(&tr(lang, d), TOOLTIP_W)
-                        .iter()
-                        .map(|l| StyledText::plain(l))
-                        .collect()
-                }),
-                Row::Option(_) => None,
+                Row::Group(g) => (
+                    self.groups[g].description.as_ref().map(|d| {
+                        ui.font()
+                            .wrap(&tr(lang, d), TOOLTIP_W)
+                            .iter()
+                            .map(|l| StyledText::plain(l))
+                            .collect()
+                    }),
+                    None,
+                ),
+                Row::Option(_) => (None, None),
             };
             if let Some(lines) = lines {
-                ui.mouse_tooltip(&lines, self.mouse);
+                ui.mouse_tooltip_image(&lines, image, self.mouse);
             }
         }
     }
@@ -816,13 +999,58 @@ impl ModConfigScreen {
         button.y = control.y;
         button.enabled = editable;
         button.hovered = editable && control.contains(self.mouse.0, self.mouse.1);
+        let dropdown = matches!(option.kind, Kind::Choice { control: ChoiceControl::Dropdown, .. });
         let label = self.control_label(index, lang);
-        let label = ui.ellipsize(&label, VALUE_W - 8.0);
+        let label = ui.ellipsize(&label, VALUE_W - if dropdown { 24.0 } else { 8.0 });
         if self.capturing == Some(index) {
-            let yellow = [colors::YELLOW[0], colors::YELLOW[1], colors::YELLOW[2], 1.0];
-            button.draw_labeled_colored(ui, &label, yellow);
+            button.draw_labeled_colored(ui, &label, YELLOW);
         } else {
             button.draw_labeled(ui, &label);
+        }
+        if dropdown {
+            let color = if editable { [1.0; 4] } else { GRAY };
+            let (x, y) = (control.right() - 11.0, control.y + 9.0);
+            for (i, w) in [5.0, 3.0, 1.0].into_iter().enumerate() {
+                let i = i.nearest_as::<f32>();
+                ui.fill(Rect::new(x + i, y + i, w, 1.0), color);
+            }
+        }
+    }
+
+    /// The open dropdown's list over the rows below its control.
+    fn draw_dropdown(&self, ui: &mut Ui) {
+        let Some((rect, values, open)) = self.dropdown_box() else {
+            return;
+        };
+        let lang = ui.lang;
+        let current = self.work.get(&self.options[open.index].id);
+        let hovered = self.dropdown_entry_at(self.mouse.0, self.mouse.1);
+        ui.fill(rect, [0.63, 0.63, 0.63, 1.0]);
+        ui.fill(Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0), [0.0, 0.0, 0.0, 1.0]);
+        for (i, value) in values.iter().enumerate().skip(open.scroll).take(DROP_ROWS) {
+            let y = rect.y + 1.0 + (i - open.scroll).nearest_as::<f32>() * DROP_ROW_H;
+            let entry = Rect::new(rect.x + 1.0, y, rect.w - 2.0, DROP_ROW_H);
+            if hovered == Some(i) {
+                ui.fill(entry, [1.0, 1.0, 1.0, 0.25]);
+            }
+            let color = if matches!(current, Some(Value::Text(now)) if now == value) {
+                YELLOW
+            } else {
+                [1.0; 4]
+            };
+            let label = ui.ellipsize(&tr(lang, value), entry.w - 10.0);
+            ui.text(&label, entry.x + 3.0, y + 2.0, color);
+        }
+        if values.len() > DROP_ROWS {
+            let len = values.len().nearest_as::<f32>();
+            let track = rect.h - 2.0;
+            let thumb = Rect::new(
+                rect.right() - 3.0,
+                rect.y + 1.0 + track * open.scroll.nearest_as::<f32>() / len,
+                2.0,
+                track * DROP_ROWS.nearest_as::<f32>() / len,
+            );
+            ui.fill(thumb, GRAY);
         }
     }
 }
@@ -871,6 +1099,13 @@ mod tests {
         assert_eq!(parse(&float, "NaN"), None);
         assert_eq!(float_text(2.5), "2.5");
         assert_eq!(float_text(3.0), "3");
+    }
+
+    #[test]
+    fn option_images_fit_the_tooltip() {
+        assert_eq!(image_box(16, 16), (112.0, 112.0));
+        assert_eq!(image_box(40, 20), (200.0, 100.0));
+        assert_eq!(image_box(400, 100), (200.0, 50.0));
     }
 
     #[test]

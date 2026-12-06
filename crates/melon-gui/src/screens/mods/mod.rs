@@ -189,7 +189,7 @@ impl ModsScreen {
                 };
                 match (&entry.schema, entry.manifest()) {
                     (Some(Ok(schema)), Some(manifest)) => ScreenAction::open(
-                        config::ModConfigScreen::new(ctx, manifest, schema.clone()),
+                        config::ModConfigScreen::new(ctx, &entry.installed, manifest, schema.clone()),
                     ),
                     _ => ScreenAction::None,
                 }

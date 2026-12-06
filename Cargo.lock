@@ -3333,18 +3333,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nix"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4507,7 +4495,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-mod"
 version = "0.3.0+26.3-26.60"
-source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#4d0b89f1803f8eaa431f2b1a1038a77a997acbbf"
+source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#c1c1dcfa43609581a6d75301852ae311b6095348"
 dependencies = [
  "flate2",
  "hex",
@@ -5307,7 +5295,7 @@ checksum = "1250e81796ac6d3d67bd04ecdb891b8371ff97c8a2ce0a5a1c1321f2e12b657b"
 dependencies = [
  "bitflags 1.3.2",
  "bytes",
- "nix 0.31.3",
+ "nix",
  "rand 0.10.4",
  "serde",
  "substring",
@@ -5518,7 +5506,7 @@ dependencies = [
  "libc",
  "log",
  "memchr",
- "nix 0.31.3",
+ "nix",
  "unicode-segmentation",
  "unicode-width",
  "utf8parse",
@@ -7864,7 +7852,7 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
- "nix 0.32.0",
+ "nix",
  "typed-path",
  "windows-sys 0.61.2",
  "zeroize",

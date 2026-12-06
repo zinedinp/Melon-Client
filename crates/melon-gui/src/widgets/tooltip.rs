@@ -1,6 +1,7 @@
 //! Tooltips: `TooltipRenderUtil`'s box (the `tooltip/*` sprites) around the text.
 
 use crate::assets::TooltipSprites;
+use crate::sprite::GuiSprite;
 use crate::text::{self, StyledText, TextPaint};
 use crate::widgets::Rect;
 use melon_base::gfx::TextureId;
@@ -64,29 +65,70 @@ pub(crate) fn by_widget(
     (x, y)
 }
 
+/// A picture drawn above a tooltip's text, at `w` x `h`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TooltipImage {
+    pub texture: TextureId,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Space between a tooltip's image and its text.
+const IMAGE_GAP: f32 = 4.0;
+
+/// [`size`] with `image` above the text.
+pub(crate) fn size_with_image(
+    paint: &TextPaint,
+    lines: &[StyledText],
+    image: Option<TooltipImage>,
+) -> (f32, f32) {
+    let (width, height) = size(paint, lines);
+    match image {
+        Some(image) if lines.is_empty() => (image.w, image.h),
+        Some(image) => (width.max(image.w), image.h + IMAGE_GAP + height),
+        None => (width, height),
+    }
+}
+
 /// `TooltipRenderUtil.extractTooltipBackground` around the text at `text`.
 pub fn draw(
     draw_list: &mut DrawList,
     sprites: Option<&TooltipSprites>,
     paint: &TextPaint,
     lines: &[StyledText],
+    at: (f32, f32),
+) {
+    draw_with_image(draw_list, sprites, paint, lines, None, at);
+}
+
+/// [`draw`] with `image` above the text.
+pub(crate) fn draw_with_image(
+    draw_list: &mut DrawList,
+    sprites: Option<&TooltipSprites>,
+    paint: &TextPaint,
+    lines: &[StyledText],
+    image: Option<TooltipImage>,
     (x, y): (f32, f32),
 ) {
-    if lines.is_empty() {
+    if lines.is_empty() && image.is_none() {
         return;
     }
-    let (text_width, text_height) = size(paint, lines);
-    let gap = if lines.len() > 1 { 2.0 } else { 0.0 };
+    let (block_width, block_height) = size_with_image(paint, lines, image);
     match sprites {
         Some(sprites) => {
             let (left, top) = (x - 3.0 - 9.0, y - 3.0 - 9.0);
-            let (w, h) = (text_width + 6.0 + 18.0, text_height + 6.0 + 18.0);
+            let (w, h) = (block_width + 6.0 + 18.0, block_height + 6.0 + 18.0);
             sprites.background.draw(draw_list, left, top, w, h);
             sprites.frame.draw(draw_list, left, top, w, h);
         }
-        None => draw_plain_box(draw_list, paint.white, [x, y, text_width, text_height]),
+        None => draw_plain_box(draw_list, paint.white, [x, y, block_width, block_height]),
     }
     let mut line_y = y;
+    if let Some(image) = image {
+        GuiSprite::from(image.texture).draw(draw_list, x, y, image.w, image.h);
+        line_y += image.h + IMAGE_GAP;
+    }
+    let gap = if lines.len() > 1 { 2.0 } else { 0.0 };
     for (i, line) in lines.iter().enumerate() {
         text::draw(draw_list, paint, line, x, line_y);
         line_y += 10.0 + if i == 0 { gap } else { 0.0 };

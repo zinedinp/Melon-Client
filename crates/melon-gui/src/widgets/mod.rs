@@ -325,6 +325,29 @@ impl<'a> Ui<'a> {
         );
     }
 
+    /// [`Self::mouse_tooltip`] with a picture above the lines.
+    pub(crate) fn mouse_tooltip_image(
+        &mut self,
+        lines: &[crate::text::StyledText],
+        image: Option<tooltip::TooltipImage>,
+        mouse: (f32, f32),
+    ) {
+        let paint = self.paint(crate::text::colors::WHITE);
+        let at = tooltip::beside_mouse(
+            mouse,
+            tooltip::size_with_image(&paint, lines, image),
+            (self.width, self.height),
+        );
+        tooltip::draw_with_image(
+            self.draw_list,
+            self.assets.tooltip.as_ref(),
+            &paint,
+            lines,
+            image,
+            at,
+        );
+    }
+
     /// A sprite over a rectangle, scaled as its `.mcmeta` says.
     pub fn sprite(&mut self, sprite: impl Into<crate::sprite::GuiSprite>, rect: Rect) {
         sprite
