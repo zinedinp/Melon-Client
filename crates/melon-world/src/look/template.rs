@@ -20,11 +20,10 @@ pub fn fill_line(template: &Value, sources: &Sources) -> Line {
 
 fn fill_element(template: &Value, sources: &Sources) -> Option<Element> {
     let mut object = template.as_object()?.clone();
-    if let Some(condition) = object.remove("if") {
-        if !sources.check(condition.as_str()?) {
+    if let Some(condition) = object.remove("if")
+        && !sources.check(condition.as_str()?) {
             return None;
         }
-    }
     let mut parts = Vec::new();
     let filled = fill(&Value::Object(object), sources, &mut parts)?;
     let mut element = parse_element(&filled)?;
@@ -92,9 +91,13 @@ fn put_parts(text: &mut Component, parts: &[Component]) {
         text.extra.extend(extra);
     }
     if let Contents::Translatable { args, .. } = text.contents.as_mut() {
-        args.iter_mut().for_each(|arg| put_parts(arg, parts));
+        for arg in args.iter_mut() {
+            put_parts(arg, parts);
+        }
     }
-    text.extra.iter_mut().for_each(|sibling| put_parts(sibling, parts));
+    for sibling in &mut text.extra {
+        put_parts(sibling, parts);
+    }
 }
 
 #[cfg(test)]

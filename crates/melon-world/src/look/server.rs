@@ -83,13 +83,13 @@ impl Session {
     /// One tick looking at `target`; the request to send, if any. With
     /// `ask` off nothing is sent and old answers go.
     pub fn tick(&mut self, target: Option<Target>, ask: bool) -> Option<Vec<u8>> {
-        if target != self.target {
+        if target == self.target {
+            self.since += 1;
+        } else {
             self.target = target;
             self.answers.clear();
             self.since = 0;
             self.asked = false;
-        } else {
-            self.since += 1;
         }
         if !ask {
             self.answers.clear();

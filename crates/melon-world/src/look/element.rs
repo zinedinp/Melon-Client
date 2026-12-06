@@ -41,8 +41,7 @@ pub type Line = Vec<Element>;
 pub fn parse_lines(value: &Value) -> Vec<Line> {
     value
         .as_array()
-        .map(|lines| lines.iter().map(parse_line).filter(|line| !line.is_empty()).collect())
-        .unwrap_or_default()
+        .map_or_default(|lines| lines.iter().map(parse_line).filter(|line| !line.is_empty()).collect())
 }
 
 /// `[element, ...]`; unreadable elements are left out.
@@ -50,8 +49,7 @@ pub fn parse_lines(value: &Value) -> Vec<Line> {
 pub fn parse_line(value: &Value) -> Line {
     value
         .as_array()
-        .map(|elements| elements.iter().filter_map(parse_element).collect())
-        .unwrap_or_default()
+        .map_or_default(|elements| elements.iter().filter_map(parse_element).collect())
 }
 
 /// One element, by the key it has.
@@ -69,7 +67,7 @@ pub fn parse_element(value: &Value) -> Option<Element> {
     }
     if let Some(items) = object.get("items") {
         let items: Vec<ItemRef> = items.as_array()?.iter().filter_map(item_ref).take(MAX_ITEMS).collect();
-        let columns = number(object.get("columns")).map_or(9, |c| c.clamp(1.0, 64.0).nearest_as::<u32>());
+        let columns = number(object.get("columns")).map_or(9, |c| c.clamp(1.0, 64.0).saturating_as::<u32>());
         return (!items.is_empty()).then_some(Element::Items { items, columns });
     }
     if object.contains_key("progress") {
@@ -82,7 +80,7 @@ pub fn parse_element(value: &Value) -> Option<Element> {
             max: max.nearest_as::<f32>(),
         });
     }
-    number(object.get("space")).map(|w| Element::Space(w.clamp(0.0, f64::from(MAX_SPACE)).nearest_as::<u32>()))
+    number(object.get("space")).map(|w| Element::Space(w.clamp(0.0, f64::from(MAX_SPACE)).saturating_as::<u32>()))
 }
 
 fn progress(value: &Value) -> Option<Element> {
@@ -96,7 +94,7 @@ fn progress(value: &Value) -> Option<Element> {
 
 fn item_ref(value: &Value) -> Option<ItemRef> {
     let id = value.get("item")?.as_str()?.to_owned();
-    let count = number(value.get("count")).map_or(1, |c| c.clamp(1.0, 1e9).nearest_as::<u32>());
+    let count = number(value.get("count")).map_or(1, |c| c.clamp(1.0, 1e9).saturating_as::<u32>());
     Some(ItemRef { id, count })
 }
 

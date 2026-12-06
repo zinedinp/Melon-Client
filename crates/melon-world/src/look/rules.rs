@@ -62,8 +62,7 @@ impl Rule {
         let patterns = |key: &str| -> Vec<Pattern> {
             json.get(key)
                 .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(Value::as_str).map(Pattern::parse).collect())
-                .unwrap_or_default()
+                .map_or_default(|list| list.iter().filter_map(Value::as_str).map(Pattern::parse).collect())
         };
         let (blocks, entities) = (patterns("blocks"), patterns("entities"));
         let lines = json.get("lines")?.as_array()?.clone();
@@ -166,8 +165,8 @@ mod tests {
             &json!({"blocks": ["wheat", "#minecraft:logs"], "if": "block.age", "lines": [[{"text": "x"}]]}),
         )
         .unwrap();
-        let wheat = Subject::Block { id: "minecraft:wheat", block: pumpkin_data::Block::WHEAT.id };
-        let log = Subject::Block { id: "minecraft:oak_log", block: pumpkin_data::Block::OAK_LOG.id };
+        let wheat = Subject::Block { id: "minecraft:wheat", block: pumpkin_data::Block::WHEAT.id.as_u16() };
+        let log = Subject::Block { id: "minecraft:oak_log", block: pumpkin_data::Block::OAK_LOG.id.as_u16() };
         let mut sources = Sources::default();
         assert!(!rule.applies(wheat, &sources));
         sources.set("block.age", 2);

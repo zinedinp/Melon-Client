@@ -145,7 +145,7 @@ impl Sources {
         let needed = state_id.to_state().tool_required();
         self.set("harvest.needed", needed);
         self.set("harvest.ok", !needed || held.is_correct_for_drops(block));
-        let tagged = |tag: &str| get_tag_ids(RegistryKey::Block, tag).is_some_and(|ids| ids.contains(&block.id));
+        let tagged = |tag: &str| get_tag_ids(RegistryKey::Block, tag).is_some_and(|ids| ids.contains(&block.id.as_u16()));
         let Some(tool) = TOOLS.iter().find(|tool| tagged(&format!("minecraft:mineable/{tool}"))) else {
             return;
         };
@@ -193,7 +193,7 @@ fn property_max(block: &'static Block, key: &str) -> Option<i64> {
     block
         .states
         .iter()
-        .filter_map(|state| BlockStateId::new(state.id))
+        .map(|state| state.id)
         .filter_map(|id| block.properties(id))
         .filter_map(|props| {
             props
@@ -221,8 +221,8 @@ mod tests {
 
     #[test]
     fn wheat_has_age_and_its_max() {
-        let wheat = Block::WHEAT.default_state.id;
-        let sources = Sources::for_block(wheat, &ItemStack::EMPTY, &ModNames::default());
+        let wheat = Block::WHEAT.default_state.id.as_u16();
+        let sources = Sources::for_block(wheat, ItemStack::EMPTY, &ModNames::default());
         assert_eq!(sources.get("target.id"), Some(&SourceValue::Json(json!("minecraft:wheat"))));
         assert_eq!(sources.get("block.age"), Some(&SourceValue::Json(json!(0))));
         assert_eq!(sources.get("block.age.max"), Some(&SourceValue::Json(json!(7))));
@@ -233,8 +233,8 @@ mod tests {
 
     #[test]
     fn iron_ore_needs_a_stone_pickaxe() {
-        let ore = Block::IRON_ORE.default_state.id;
-        let sources = Sources::for_block(ore, &ItemStack::EMPTY, &ModNames::default());
+        let ore = Block::IRON_ORE.default_state.id.as_u16();
+        let sources = Sources::for_block(ore, ItemStack::EMPTY, &ModNames::default());
         assert_eq!(sources.get("harvest.tool"), Some(&SourceValue::Json(json!("minecraft:stone_pickaxe"))));
         assert!(sources.check("harvest.needed"));
         assert!(sources.check("!harvest.ok"));
