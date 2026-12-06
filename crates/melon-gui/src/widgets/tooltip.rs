@@ -114,7 +114,12 @@ pub(crate) fn draw_with_image(
         return;
     }
     let (block_width, block_height) = size_with_image(paint, lines, image);
-    draw_box(draw_list, sprites, paint.white, [x, y, block_width, block_height]);
+    draw_box(
+        draw_list,
+        sprites,
+        paint.white,
+        [x, y, block_width, block_height],
+    );
     let mut line_y = y;
     if let Some(image) = image {
         GuiSprite::from(image.texture).draw(draw_list, x, y, image.w, image.h);

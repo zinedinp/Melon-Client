@@ -34,6 +34,7 @@ mod level_info;
 pub mod level_meshes;
 mod light_effects;
 mod loading;
+mod look;
 mod nametags;
 mod outline;
 mod overlay;
@@ -258,6 +259,8 @@ pub struct InWorld {
     hit_result: Option<melon_world::pick::Hit>,
     /// `Minecraft.tutorial`: the hints for a new player.
     tutorial: melon_gui::tutorial::Tutorial,
+    /// The look panel: the target's lines and the server's answers.
+    look: look::LookPanel,
     /// Haste, Conduit Power and Mining Fatigue on the player.
     mining_effects: melon_world::player::mining::MiningEffects,
     /// Every status effect on the player, for the HUD, the inventory and the movement.
@@ -392,10 +395,7 @@ impl InWorld {
     /// `game_dir` holds `hotbar.nbt` and `command_history.txt`.
     /// `lasting` is what the last world left.
     pub fn enter(mut joined: Joined, game_dir: &Path, lasting: Lasting) -> Self {
-        let (debug_view, debug_visible) = debug::view::DebugView::load(game_dir);
-        let mut debug =
-            DebugOverlay::new(melon_gui::hud::debug_entries::DebugEntries::load(game_dir));
-        debug.set_visible(debug_visible);
+        let (debug, debug_view) = load_debug(game_dir);
         let Entered {
             level,
             meshes,
@@ -486,6 +486,7 @@ impl InWorld {
             server_channels: Vec::new(),
             hit_result: None,
             tutorial: melon_gui::tutorial::Tutorial::default(),
+            look: look::LookPanel::default(),
             mining_effects: melon_world::player::mining::MiningEffects::default(),
             status_effects: melon_world::player::status_effects::ActiveEffects::default(),
             hands: melon_world::player::hands::Hands::default(),
@@ -830,6 +831,14 @@ impl InWorld {
             .is_some_and(melon_net::singleplayer::server::IntegratedServer::is_finished)
             .then(|| "The integrated server stopped.".to_owned())
     }
+}
+
+/// The F3 overlay and its view, as last saved in `game_dir`.
+fn load_debug(game_dir: &Path) -> (DebugOverlay, debug::view::DebugView) {
+    let (view, visible) = debug::view::DebugView::load(game_dir);
+    let mut debug = DebugOverlay::new(melon_gui::hud::debug_entries::DebugEntries::load(game_dir));
+    debug.set_visible(visible);
+    (debug, view)
 }
 
 /// Melon's yaw faces north (-Z) at 0, vanilla's faces south (+Z).

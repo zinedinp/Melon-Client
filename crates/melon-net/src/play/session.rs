@@ -37,6 +37,8 @@ pub enum WorldEvent {
     Movement(pumpkin_protocol::java::melon_movement::MovementPayload),
     /// `minecraft:register` from the server: the plugin channels it takes.
     ServerChannels(Vec<String>),
+    /// `melon:look` from the server: an answer for the look panel.
+    Look(Vec<u8>),
     /// `ClientboundPingPacket` in play.
     Ping(i32),
     /// `ClientboundPostEffectsPacket`: the chains the player's frames run.
@@ -1189,6 +1191,7 @@ fn read_custom_payload(r: &mut Reader) -> Result<Play> {
         CHANNEL => MovementPayload::decode(r.remaining()).map_or(Play::Nothing, |payload| {
             Play::Event(WorldEvent::Movement(payload))
         }),
+        melon_world::look::server::CHANNEL => Play::Event(WorldEvent::Look(r.remaining().to_vec())),
         "minecraft:register" => Play::Event(WorldEvent::ServerChannels(
             String::from_utf8_lossy(r.remaining())
                 .split('\0')

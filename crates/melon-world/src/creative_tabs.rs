@@ -151,6 +151,7 @@ pub fn apply_from_game_dir(game_dir: &Path) {
     pumpkin_mod::live::load_all(game_dir, &extracted);
     pumpkin_mod::register_data(&extracted);
     super::recipes::layers::install(super::recipes::layers::load_extracted(&extracted));
+    super::look::install(&extracted);
     apply_extracted_mods(extracted);
 }
 

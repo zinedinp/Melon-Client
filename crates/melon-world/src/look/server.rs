@@ -32,14 +32,20 @@ impl Target {
             let coord = |i: usize| pos.get(i)?.as_i64().and_then(|v| i32::try_from(v).ok());
             return Some(Self::Block([coord(0)?, coord(1)?, coord(2)?]));
         }
-        json.get("entity")?.as_i64().and_then(|id| i32::try_from(id).ok()).map(Self::Entity)
+        json.get("entity")?
+            .as_i64()
+            .and_then(|id| i32::try_from(id).ok())
+            .map(Self::Entity)
     }
 }
 
 /// The request body for `target`; `{}` for nothing.
 #[must_use]
 pub fn request(target: Option<Target>) -> Vec<u8> {
-    target.map_or_else(|| json!({}), Target::to_json).to_string().into_bytes()
+    target
+        .map_or_else(|| json!({}), Target::to_json)
+        .to_string()
+        .into_bytes()
 }
 
 /// One server answer.
@@ -112,13 +118,16 @@ impl Session {
         if answer.lines.is_empty() {
             self.answers.remove(&answer.source);
         } else {
-            self.answers.insert(answer.source, (answer.order, answer.lines));
+            self.answers
+                .insert(answer.source, (answer.order, answer.lines));
         }
     }
 
     /// The answers' lines with their order.
     pub fn lines(&self) -> impl Iterator<Item = (i32, &Line)> {
-        self.answers.values().flat_map(|(order, lines)| lines.iter().map(move |line| (*order, line)))
+        self.answers
+            .values()
+            .flat_map(|(order, lines)| lines.iter().map(move |line| (*order, line)))
     }
 }
 
@@ -130,7 +139,10 @@ mod tests {
     fn asks_on_change_then_every_ten_ticks() {
         let mut session = Session::default();
         let chest = Some(Target::Block([1, 2, 3]));
-        assert_eq!(session.tick(chest, true), Some(br#"{"block":[1,2,3]}"#.to_vec()));
+        assert_eq!(
+            session.tick(chest, true),
+            Some(br#"{"block":[1,2,3]}"#.to_vec())
+        );
         for _ in 0..9 {
             assert_eq!(session.tick(chest, true), None);
         }
@@ -144,12 +156,19 @@ mod tests {
         let mut session = Session::default();
         session.tick(Some(Target::Entity(7)), true);
         let answer = |target: &str| {
-            parse_answer(format!(r#"{{{target}, "source": "glance", "lines": [[{{"text": "x"}}]]}}"#).as_bytes()).unwrap()
+            parse_answer(
+                format!(r#"{{{target}, "source": "glance", "lines": [[{{"text": "x"}}]]}}"#)
+                    .as_bytes(),
+            )
+            .unwrap()
         };
         session.accept(answer(r#""block": [0, 0, 0]"#));
         assert_eq!(session.lines().count(), 0);
         session.accept(answer(r#""entity": 7"#));
-        assert_eq!(session.lines().map(|(order, _)| order).collect::<Vec<_>>(), [500]);
+        assert_eq!(
+            session.lines().map(|(order, _)| order).collect::<Vec<_>>(),
+            [500]
+        );
         session.tick(Some(Target::Entity(8)), true);
         assert_eq!(session.lines().count(), 0);
     }

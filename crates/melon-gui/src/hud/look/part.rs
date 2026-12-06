@@ -1,7 +1,6 @@
 //! One element of a line, ready to draw.
 
-use super::{hearts, items, progress};
-use crate::hud::bars::hearts::Sprites as HeartSprites;
+use super::{LookSprites, hearts, items, progress};
 use crate::hud::item_slot::ItemPainter;
 use crate::text::font::Font;
 use crate::text::{self, StyledText, colors};
@@ -34,9 +33,17 @@ impl Part {
             }
             Element::Item(item) => Self::Items(items::Grid::new(std::slice::from_ref(item), 1)?),
             Element::Items { items, columns } => Self::Items(items::Grid::new(items, *columns)?),
-            Element::Progress { fraction, text, color } => {
-                Self::Progress(progress::Bar::new(*fraction, text.as_ref(), *color, lang, font))
-            }
+            Element::Progress {
+                fraction,
+                text,
+                color,
+            } => Self::Progress(progress::Bar::new(
+                *fraction,
+                text.as_ref(),
+                *color,
+                lang,
+                font,
+            )),
             Element::Hearts { value, max } => Self::Hearts(hearts::Hearts::new(*value, *max, font)),
             Element::Space(width) => Self::Space(width.nearest_as()),
         })
@@ -68,14 +75,20 @@ impl Part {
         }
     }
 
-    pub(super) fn draw(&self, draw_list: &mut DrawList, painter: ItemPainter, hearts: &HeartSprites, at: (f32, f32)) {
+    pub(super) fn draw(
+        &self,
+        draw_list: &mut DrawList,
+        painter: ItemPainter,
+        sprites: LookSprites,
+        at: (f32, f32),
+    ) {
         match self {
             Self::Text { text, .. } => {
                 text::draw(draw_list, &painter.paint(colors::WHITE), text, at.0, at.1);
             }
             Self::Items(grid) => grid.draw(draw_list, painter, at),
-            Self::Progress(bar) => bar.draw(draw_list, painter, at),
-            Self::Hearts(row) => row.draw(draw_list, painter, hearts, at),
+            Self::Progress(bar) => bar.draw(draw_list, painter, sprites.bundle, at),
+            Self::Hearts(row) => row.draw(draw_list, painter, sprites.hearts, at),
             Self::Space(_) => {}
         }
     }

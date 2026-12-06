@@ -66,6 +66,7 @@ impl InWorld {
         self.hud
             .bosses
             .draw(draw_list, &assets.hud.boss, painter, size, self.hud.ticks());
+        self.draw_look(draw_list, assets, painter, size);
         self.hud.draw_title(draw_list, painter, size, partial);
     }
 
@@ -221,6 +222,9 @@ impl InWorld {
         }
         if fixed && let Some(overlay) = &self.overlay {
             overlay.visit_stacks(inventory, visit);
+        }
+        if fixed {
+            self.visit_look_stacks(visit);
         }
     }
 

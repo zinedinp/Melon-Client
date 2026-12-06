@@ -282,7 +282,10 @@ rumble/LED tests.
 - **Updates.** Neither the market's `check-update` nor newer Modrinth
   versions are looked at.
 - **Modpack import** as a new instance, reading `melon-pack.json`.
-- **An official mod source** for the Browse tab of mods.
+- **Mod portal follow-ups.** Browse lists the MelonMC portal and installs only zips its
+  minisign key signed for that mod, version and SHA-256. Missing: a startup check for newer
+  portal versions, the website's "Install in launcher" button (a link the launcher takes),
+  and a first real download tried in the window.
 - **pumpkin-mod leaves a disabled mod's plugin copy** (`plugins/<id>.wasm`)
   loading; the launcher renames it to `.deactivated` along with the mod.
   The fix belongs in pumpkin-mod's `prepare` (Pumpkin-mod-zip hotfix).

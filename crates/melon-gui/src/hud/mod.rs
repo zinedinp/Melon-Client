@@ -56,6 +56,7 @@ pub struct HudTextures {
     jump_background: GuiSprite,
     jump_progress: GuiSprite,
     pub effects: effects::EffectTextures,
+    bundle: crate::widgets::bundle::BundleSprites,
 }
 
 impl HudTextures {
@@ -71,6 +72,15 @@ impl HudTextures {
         &self.bars.hearts
     }
 
+    /// The look panel's sprites.
+    #[must_use]
+    pub fn look_sprites(&self) -> look::LookSprites<'_> {
+        look::LookSprites {
+            hearts: &self.bars.hearts,
+            bundle: &self.bundle,
+        }
+    }
+
     /// The HUD's sprites, uploaded.
     ///
     /// # Errors
@@ -78,6 +88,7 @@ impl HudTextures {
     /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let boss = boss::BossSprites::load(renderer, assets)?;
+        let bundle = crate::widgets::bundle::BundleSprites::load(renderer, assets)?;
         let mut load = |name: &str| {
             GuiSprite::load(
                 renderer,
@@ -103,6 +114,7 @@ impl HudTextures {
             jump_background: load("jump_bar_background")?,
             jump_progress: load("jump_bar_progress")?,
             effects: effects::EffectTextures::load(renderer, assets)?,
+            bundle,
         })
     }
 }

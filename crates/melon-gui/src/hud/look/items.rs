@@ -29,7 +29,10 @@ impl Grid {
                 Some((KeyedStack::new(ItemStack::new(1, kind)), count))
             })
             .collect();
-        (!stacks.is_empty()).then(|| Self { stacks, columns: columns.max(1).saturating_as() })
+        (!stacks.is_empty()).then(|| Self {
+            stacks,
+            columns: columns.max(1).saturating_as(),
+        })
     }
 
     fn shape(&self) -> (usize, usize) {

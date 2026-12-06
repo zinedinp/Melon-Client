@@ -286,6 +286,7 @@ impl InWorld {
             .warn_insecure(&mut self.joined.session.seen_insecure_chat_warning, ui.lang);
         self.follow_game_mode(ui);
         self.tick_tutorial(input, ui);
+        self.tick_look(ui);
         self.joined.session.send_client_tick_end();
     }
 

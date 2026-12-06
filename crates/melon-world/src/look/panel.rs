@@ -40,7 +40,14 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { visible: true, anchor: Anchor::Top, x: 0.0, y: 4.0, scale: 1.0, server: true }
+        Self {
+            visible: true,
+            anchor: Anchor::Top,
+            x: 0.0,
+            y: 4.0,
+            scale: 1.0,
+            server: true,
+        }
     }
 }
 
@@ -61,15 +68,26 @@ impl PanelSpec {
     #[must_use]
     pub fn parse(owner: &str, json: &Value) -> Self {
         let number = |key: &str, default: f32| {
-            json.get(key).and_then(Value::as_f64).map_or(default, |n| n.clamp(-1000.0, 1000.0).nearest_as::<f32>())
+            json.get(key)
+                .and_then(Value::as_f64)
+                .map_or(default, |n| n.clamp(-1000.0, 1000.0).nearest_as::<f32>())
         };
         let options = json.get("options");
-        let option = |key: &str| options.and_then(|o| o.get(key)).and_then(Value::as_str).map(str::to_owned);
+        let option = |key: &str| {
+            options
+                .and_then(|o| o.get(key))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
         let defaults = Panel::default();
         Self {
             base: Panel {
                 visible: true,
-                anchor: json.get("anchor").and_then(Value::as_str).and_then(Anchor::parse).unwrap_or_default(),
+                anchor: json
+                    .get("anchor")
+                    .and_then(Value::as_str)
+                    .and_then(Anchor::parse)
+                    .unwrap_or_default(),
                 x: number("x", defaults.x),
                 y: number("y", defaults.y),
                 scale: number("scale", 1.0).clamp(0.5, 2.0),
@@ -90,7 +108,11 @@ impl PanelSpec {
         let Some(owner) = &self.owner else {
             return panel;
         };
-        let read = |option: &Option<String>| option.as_deref().and_then(|id| pumpkin_mod::live::value(owner, id));
+        let read = |option: &Option<String>| {
+            option
+                .as_deref()
+                .and_then(|id| pumpkin_mod::live::value(owner, id))
+        };
         if let Some(OptionValue::Bool(on)) = read(&self.visible) {
             panel.visible = on;
         }

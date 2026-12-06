@@ -22,14 +22,20 @@ pub struct ItemRef {
 pub enum Element {
     Text(Component),
     Item(ItemRef),
-    Items { items: Vec<ItemRef>, columns: u32 },
+    Items {
+        items: Vec<ItemRef>,
+        columns: u32,
+    },
     Progress {
         fraction: f32,
         text: Option<Component>,
         /// ARGB.
         color: Option<u32>,
     },
-    Hearts { value: f32, max: f32 },
+    Hearts {
+        value: f32,
+        max: f32,
+    },
     Space(u32),
 }
 
@@ -39,9 +45,13 @@ pub type Line = Vec<Element>;
 /// `[[element, ...], ...]`; lines without a readable element are left out.
 #[must_use]
 pub fn parse_lines(value: &Value) -> Vec<Line> {
-    value
-        .as_array()
-        .map_or_default(|lines| lines.iter().map(parse_line).filter(|line| !line.is_empty()).collect())
+    value.as_array().map_or_default(|lines| {
+        lines
+            .iter()
+            .map(parse_line)
+            .filter(|line| !line.is_empty())
+            .collect()
+    })
 }
 
 /// `[element, ...]`; unreadable elements are left out.
@@ -66,8 +76,14 @@ pub fn parse_element(value: &Value) -> Option<Element> {
         return item_ref(value).map(Element::Item);
     }
     if let Some(items) = object.get("items") {
-        let items: Vec<ItemRef> = items.as_array()?.iter().filter_map(item_ref).take(MAX_ITEMS).collect();
-        let columns = number(object.get("columns")).map_or(9, |c| c.clamp(1.0, 64.0).saturating_as::<u32>());
+        let items: Vec<ItemRef> = items
+            .as_array()?
+            .iter()
+            .filter_map(item_ref)
+            .take(MAX_ITEMS)
+            .collect();
+        let columns =
+            number(object.get("columns")).map_or(9, |c| c.clamp(1.0, 64.0).saturating_as::<u32>());
         return (!items.is_empty()).then_some(Element::Items { items, columns });
     }
     if object.contains_key("progress") {
@@ -80,15 +96,21 @@ pub fn parse_element(value: &Value) -> Option<Element> {
             max: max.nearest_as::<f32>(),
         });
     }
-    number(object.get("space")).map(|w| Element::Space(w.clamp(0.0, f64::from(MAX_SPACE)).saturating_as::<u32>()))
+    number(object.get("space"))
+        .map(|w| Element::Space(w.clamp(0.0, f64::from(MAX_SPACE)).saturating_as::<u32>()))
 }
 
 fn progress(value: &Value) -> Option<Element> {
-    let fraction = number(value.get("progress"))?.clamp(0.0, 1.0).nearest_as::<f32>();
+    let fraction = number(value.get("progress"))?
+        .clamp(0.0, 1.0)
+        .nearest_as::<f32>();
     Some(Element::Progress {
         fraction,
         text: value.get("text").map(decode::component),
-        color: value.get("color").and_then(Value::as_str).and_then(parse_color),
+        color: value
+            .get("color")
+            .and_then(Value::as_str)
+            .and_then(parse_color),
     })
 }
 
@@ -106,7 +128,10 @@ fn number(value: Option<&Value>) -> Option<f64> {
 /// `#rrggbb` as opaque ARGB.
 fn parse_color(text: &str) -> Option<u32> {
     let hex = text.strip_prefix('#')?;
-    (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten().map(|rgb| 0xFF00_0000 | rgb)
+    (hex.len() == 6)
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+        .map(|rgb| 0xFF00_0000 | rgb)
 }
 
 #[cfg(test)]
@@ -123,10 +148,20 @@ mod tests {
             [{"nonsense": 1}],
         ]));
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0][1], Element::Item(ItemRef { id: "minecraft:diamond".into(), count: 3 }));
+        assert_eq!(
+            lines[0][1],
+            Element::Item(ItemRef {
+                id: "minecraft:diamond".into(),
+                count: 3
+            })
+        );
         assert_eq!(lines[0][2], Element::Space(4));
-        assert!(matches!(lines[1][0], Element::Progress { fraction, color: Some(0xFFFF_0000), .. } if (fraction - 1.0).abs() < f32::EPSILON));
-        assert!(matches!(&lines[2][0], Element::Items { columns: 1, items } if items[0].count == 1));
+        assert!(
+            matches!(lines[1][0], Element::Progress { fraction, color: Some(0xFFFF_0000), .. } if (fraction - 1.0).abs() < f32::EPSILON)
+        );
+        assert!(
+            matches!(&lines[2][0], Element::Items { columns: 1, items } if items[0].count == 1)
+        );
         assert!(matches!(lines[2][1], Element::Hearts { value, max } if value > 6.9 && max > 19.9));
     }
 }

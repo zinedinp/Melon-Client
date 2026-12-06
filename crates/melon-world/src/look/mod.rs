@@ -9,13 +9,28 @@ pub mod server;
 pub mod sources;
 pub mod template;
 
+use crate::entity::tracker::ClientEntity;
 use element::Line;
+use melon_protocol::component::Component;
 use panel::{Panel, PanelSpec};
+use pumpkin_data::item_stack::ItemStack;
 use rules::{Rule, Subject};
+use serde_json::Value;
 use sources::{ModNames, Sources};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
+
+/// What the player looks at.
+pub enum Looked<'a> {
+    /// A block state, mined with `held`.
+    Block { state: u16, held: &'a ItemStack },
+    /// An entity; `name` replaces the type's name (players).
+    Entity {
+        entity: &'a ClientEntity,
+        name: Option<Component>,
+    },
+}
 
 /// Every mod's rules and the panel file.
 #[derive(Debug, Default)]
@@ -47,7 +62,10 @@ pub fn install(extracted: &[PathBuf]) {
             if let Some(json) = file.is_file().then(|| rules::read_json(&file)).flatten() {
                 match &panel {
                     Some((first, _)) if first.as_str() <= id.as_str() => {
-                        melon_base::warn!("{}: the panel of {first} counts, this one not", file.display());
+                        melon_base::warn!(
+                            "{}: the panel of {first} counts, this one not",
+                            file.display()
+                        );
                     }
                     _ => panel = Some((id.clone(), PanelSpec::parse(&id, &json))),
                 }
@@ -89,6 +107,44 @@ impl Look {
         (!remote || self.remote.contains(&rule.owner)) && enabled(rule)
     }
 
+    /// The lines for `looked`: the rules' and `server`'s, by order.
+    #[must_use]
+    pub fn lines_for<'a>(
+        &self,
+        looked: Looked,
+        remote: bool,
+        server: impl Iterator<Item = (i32, &'a Line)>,
+    ) -> Vec<Line> {
+        // The number a rule's tags test: the block's id or the entity type's.
+        let (sources, number, block) = match looked {
+            Looked::Block { state, held } => {
+                let Some(state) = pumpkin_data::BlockStateId::new(state) else {
+                    return server.map(|(_, line)| line.clone()).collect();
+                };
+                let block = pumpkin_data::Block::from_state_id(state).id.as_u16();
+                (
+                    Sources::for_block(state.as_u16(), held, &self.mods),
+                    block,
+                    true,
+                )
+            }
+            Looked::Entity { entity, name } => (
+                Sources::for_entity(entity, name, &self.mods),
+                entity.ty.id,
+                false,
+            ),
+        };
+        let Some(sources::SourceValue::Json(Value::String(id))) = sources.get("target.id") else {
+            return server.map(|(_, line)| line.clone()).collect();
+        };
+        let subject = if block {
+            Subject::Block { id, block: number }
+        } else {
+            Subject::Entity { id, ty: number }
+        };
+        self.lines(subject, &sources, remote, server)
+    }
+
     /// The lines for `subject`: the rules' and `server`'s, by order.
     #[must_use]
     pub fn lines<'a>(
@@ -102,7 +158,11 @@ impl Look {
             .rules
             .iter()
             .filter(|rule| self.counts(rule, remote) && rule.applies(subject, sources))
-            .flat_map(|rule| rule.lines(sources).into_iter().map(|line| (rule.order, line)))
+            .flat_map(|rule| {
+                rule.lines(sources)
+                    .into_iter()
+                    .map(|line| (rule.order, line))
+            })
             .collect();
         ordered.extend(server.map(|(order, line)| (order, line.clone())));
         ordered.sort_by_key(|(order, _)| *order);
@@ -113,7 +173,10 @@ impl Look {
 /// `enabled_if` holds, or names no bool option that is off.
 fn enabled(rule: &Rule) -> bool {
     rule.enabled_if.as_deref().is_none_or(|option| {
-        !matches!(pumpkin_mod::live::value(&rule.owner, option), Some(pumpkin_mod::config::Value::Bool(false)))
+        !matches!(
+            pumpkin_mod::live::value(&rule.owner, option),
+            Some(pumpkin_mod::config::Value::Bool(false))
+        )
     })
 }
 
@@ -123,7 +186,11 @@ fn mod_name(dir: &Path) -> Option<(String, String, bool)> {
     let manifest = pumpkin_mod::Manifest::parse(&text).ok()?;
     let id = manifest.id().to_owned();
     let name = manifest.info.name.clone().unwrap_or_else(|| id.clone());
-    let remote = manifest.info.permissions.iter().any(|p| p.as_str() == "server.remote");
+    let remote = manifest
+        .info
+        .permissions
+        .iter()
+        .any(|p| p.as_str() == "server.remote");
     Some((id, name, remote))
 }
 
@@ -155,22 +222,35 @@ mod tests {
             "[mod]\nid = \"look_t\"\nversion = \"1.0.0\"\nname = \"Look Test\"\napi = 1\n[provides]\ndatapack = true\n[origin]\nai = \"none\"\nkind = \"original\"\n",
         )
         .unwrap();
-        let rule = json!({"blocks": ["*"], "order": 300, "lines": [[{"text": {"value": "target.mod"}}]]});
+        let rule =
+            json!({"blocks": ["*"], "order": 300, "lines": [[{"text": {"value": "target.mod"}}]]});
         std::fs::write(root.join("data/look_t/look/a.json"), rule.to_string()).unwrap();
         install(std::slice::from_ref(&root));
         let look = current().unwrap();
         assert_eq!(look.mods().name("look_t"), "Look Test");
-        let sources = Sources::for_block(pumpkin_data::Block::STONE.default_state.id.as_u16(), pumpkin_data::item_stack::ItemStack::EMPTY, look.mods());
+        let sources = Sources::for_block(
+            pumpkin_data::Block::STONE.default_state.id.as_u16(),
+            pumpkin_data::item_stack::ItemStack::EMPTY,
+            look.mods(),
+        );
         let server = vec![element::Element::Space(1)];
         let lines = look.lines(
-            Subject::Block { id: "minecraft:stone", block: pumpkin_data::Block::STONE.id.as_u16() },
+            Subject::Block {
+                id: "minecraft:stone",
+                block: pumpkin_data::Block::STONE.id.as_u16(),
+            },
             &sources,
             false,
             [(200, &server)].into_iter(),
         );
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], server);
-        assert_eq!(lines[1], [element::Element::Text(melon_protocol::component::Component::text("Minecraft"))]);
+        assert_eq!(
+            lines[1],
+            [element::Element::Text(
+                melon_protocol::component::Component::text("Minecraft")
+            )]
+        );
         assert!(look.active(false) && !look.active(true));
     }
 }

@@ -15,21 +15,28 @@ pub fn fill_line(template: &Value, sources: &Sources) -> Line {
     let Some(elements) = template.as_array() else {
         return Line::new();
     };
-    elements.iter().filter_map(|element| fill_element(element, sources)).collect()
+    elements
+        .iter()
+        .filter_map(|element| fill_element(element, sources))
+        .collect()
 }
 
 fn fill_element(template: &Value, sources: &Sources) -> Option<Element> {
     let mut object = template.as_object()?.clone();
     if let Some(condition) = object.remove("if")
-        && !sources.check(condition.as_str()?) {
-            return None;
-        }
+        && !sources.check(condition.as_str()?)
+    {
+        return None;
+    }
     let mut parts = Vec::new();
     let filled = fill(&Value::Object(object), sources, &mut parts)?;
     let mut element = parse_element(&filled)?;
     if !parts.is_empty() {
         match &mut element {
-            Element::Text(text) | Element::Progress { text: Some(text), .. } => put_parts(text, &parts),
+            Element::Text(text)
+            | Element::Progress {
+                text: Some(text), ..
+            } => put_parts(text, &parts),
             _ => {}
         }
     }
@@ -48,13 +55,21 @@ fn fill(value: &Value, sources: &Sources, parts: &mut Vec<Component>) -> Option<
             }
             Some(Value::Object(out))
         }
-        Value::Array(items) => items.iter().map(|item| fill(item, sources, parts)).collect::<Option<_>>().map(Value::Array),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| fill(item, sources, parts))
+            .collect::<Option<_>>()
+            .map(Value::Array),
         other => Some(other.clone()),
     }
 }
 
 /// One `{"value": "<source>", "of": "<source>", "format": "percent"}`.
-fn resolve(object: &Map<String, Value>, sources: &Sources, parts: &mut Vec<Component>) -> Option<Value> {
+fn resolve(
+    object: &Map<String, Value>,
+    sources: &Sources,
+    parts: &mut Vec<Component>,
+) -> Option<Value> {
     let source = sources.get(object.get("value")?.as_str()?)?;
     let value = match object.get("of").and_then(Value::as_str) {
         Some(of) => {
@@ -127,15 +142,29 @@ mod tests {
             &sources(),
         );
         assert_eq!(line.len(), 3);
-        assert!(matches!(line[0], Element::Progress { fraction, .. } if (fraction - 0.5).abs() < 1e-6));
-        assert_eq!(line[1], Element::Text(Component::translatable("g", vec![Component::text("50%")])));
+        assert!(
+            matches!(line[0], Element::Progress { fraction, .. } if (fraction - 0.5).abs() < 1e-6)
+        );
+        assert_eq!(
+            line[1],
+            Element::Text(Component::translatable("g", vec![Component::text("50%")]))
+        );
         assert_eq!(line[2], Element::Text(Component::text("yes")));
     }
 
     #[test]
     fn a_component_source_keeps_its_component() {
-        let line = fill_line(&json!([{"text": {"translate": "hi", "with": [{"value": "target.name"}]}}]), &sources());
-        assert_eq!(line, [Element::Text(Component::translatable("hi", vec![Component::text("Bob")]))]);
+        let line = fill_line(
+            &json!([{"text": {"translate": "hi", "with": [{"value": "target.name"}]}}]),
+            &sources(),
+        );
+        assert_eq!(
+            line,
+            [Element::Text(Component::translatable(
+                "hi",
+                vec![Component::text("Bob")]
+            ))]
+        );
         let line = fill_line(&json!([{"text": {"value": "target.name"}}]), &sources());
         assert_eq!(line, [Element::Text(Component::text("Bob"))]);
     }

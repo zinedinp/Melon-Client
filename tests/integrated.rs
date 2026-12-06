@@ -789,6 +789,7 @@ fn event_kind(event: &WorldEvent) -> &'static str {
         WorldEvent::PostEffects(_) => "post effects",
         WorldEvent::Movement(_) => "movement",
         WorldEvent::ServerChannels(_) => "channels",
+        WorldEvent::Look(_) => "look",
         WorldEvent::Game(_) => "game",
         WorldEvent::Reconfiguring => "reconfiguring",
         WorldEvent::Rejoined(..) => "rejoined",

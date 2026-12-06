@@ -1,5 +1,6 @@
 //! What every widget shares.
 
+pub mod bundle;
 pub mod button;
 pub mod checkbox;
 pub mod dialog;

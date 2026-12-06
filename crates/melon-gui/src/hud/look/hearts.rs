@@ -3,8 +3,8 @@
 
 use crate::hud::bars::hearts::{HeartKind, Sprites};
 use crate::hud::item_slot::ItemPainter;
-use crate::text::{self, StyledText, colors};
 use crate::text::font::Font;
+use crate::text::{self, StyledText, colors};
 use melon_base::gfx::quad::DrawList;
 use miraculix::cast::Cast;
 
@@ -28,7 +28,10 @@ impl Hearts {
         let max = max.max(value).max(0.0);
         let containers = (max / 2.0).ceil().saturating_as::<u32>();
         if containers <= MAX_ROW {
-            return Self::Row { halves: value.max(0.0).ceil().saturating_as(), containers };
+            return Self::Row {
+                halves: value.max(0.0).ceil().saturating_as(),
+                containers,
+            };
         }
         let text = StyledText::plain(&format!("{} / {}", number(value), number(max)));
         let width = text::width(font, &text);
@@ -42,23 +45,43 @@ impl Hearts {
         }
     }
 
-    pub(super) fn draw(&self, draw_list: &mut DrawList, painter: ItemPainter, sprites: &Sprites, (x, y): (f32, f32)) {
+    pub(super) fn draw(
+        &self,
+        draw_list: &mut DrawList,
+        painter: ItemPainter,
+        sprites: &Sprites,
+        (x, y): (f32, f32),
+    ) {
         match self {
             Self::Row { halves, containers } => {
                 for index in 0..*containers {
                     let heart_x = x + index.nearest_as::<f32>() * STEP;
-                    sprites.container(false, false).draw(draw_list, heart_x, y, ICON, ICON);
+                    sprites
+                        .container(false, false)
+                        .draw(draw_list, heart_x, y, ICON, ICON);
                     let filled = index * 2;
                     if filled < *halves {
                         let half = filled + 1 == *halves;
-                        sprites.heart(HeartKind::Normal, false, half, false).draw(draw_list, heart_x, y, ICON, ICON);
+                        sprites
+                            .heart(HeartKind::Normal, false, half, false)
+                            .draw(draw_list, heart_x, y, ICON, ICON);
                     }
                 }
             }
             Self::Number { text, .. } => {
-                sprites.container(false, false).draw(draw_list, x, y, ICON, ICON);
-                sprites.heart(HeartKind::Normal, false, false, false).draw(draw_list, x, y, ICON, ICON);
-                text::draw(draw_list, &painter.paint(colors::WHITE), text, x + ICON + 2.0, y + 1.0);
+                sprites
+                    .container(false, false)
+                    .draw(draw_list, x, y, ICON, ICON);
+                sprites
+                    .heart(HeartKind::Normal, false, false, false)
+                    .draw(draw_list, x, y, ICON, ICON);
+                text::draw(
+                    draw_list,
+                    &painter.paint(colors::WHITE),
+                    text,
+                    x + ICON + 2.0,
+                    y + 1.0,
+                );
             }
         }
     }

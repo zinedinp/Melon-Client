@@ -66,6 +66,7 @@ impl InWorld {
                 WorldEvent::Ping(id) => self.joined.session.send_pong(id),
                 WorldEvent::Movement(payload) => self.apply_movement_payload(payload),
                 WorldEvent::ServerChannels(channels) => self.server_channels.extend(channels),
+                WorldEvent::Look(body) => self.accept_look_answer(&body),
                 WorldEvent::PostEffects(ids) => self.post_effects = ids,
                 WorldEvent::Teleport(teleport) => self.teleport(&teleport),
                 WorldEvent::Game(GameEvent::Respawn {
