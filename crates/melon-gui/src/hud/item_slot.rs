@@ -30,7 +30,12 @@ pub struct ItemPainter<'a> {
     pub font_textures: &'a [TextureId],
     pub white: TextureId,
     pub tooltip: Option<crate::assets::TooltipSprites>,
+    /// Tooltips wait here to be drawn last (`setTooltipForNextFrame`).
+    pub deferred: Option<&'a DeferredTooltips>,
 }
+
+/// Tooltips drawn at the end of the frame, over side panels.
+pub type DeferredTooltips = std::cell::RefCell<Vec<(Vec<StyledText>, (f32, f32))>>;
 
 impl<'a> ItemPainter<'a> {
     #[must_use]
@@ -91,12 +96,22 @@ impl<'a> ItemPainter<'a> {
         y: f32,
         count: Option<StyledText>,
     ) {
-        let stack = keyed.stack();
-        if stack.is_empty() {
+        if keyed.stack().is_empty() {
             return;
         }
         self.icon(draw_list, keyed, x, y);
+        self.decorations(draw_list, keyed.stack(), x, y, count);
+    }
 
+    /// `itemDecorations`: the durability bar and the count (or `count`).
+    pub(crate) fn decorations(
+        &self,
+        draw_list: &mut DrawList,
+        stack: &ItemStack,
+        x: f32,
+        y: f32,
+        count: Option<StyledText>,
+    ) {
         if let Some(max) = stack.get_max_damage().filter(|&max| max > 0) {
             let damage = stack.get_damage();
             if damage > 0 {
@@ -160,6 +175,10 @@ impl<'a> ItemPainter<'a> {
         mouse: (f32, f32),
         size: (f32, f32),
     ) {
+        if let Some(deferred) = self.deferred {
+            deferred.borrow_mut().push((lines.to_vec(), mouse));
+            return;
+        }
         let paint = self.paint(colors::WHITE);
         let at = tooltip::beside_mouse(mouse, tooltip::size(&paint, lines), size);
         tooltip::draw(draw_list, self.tooltip.as_ref(), &paint, lines, at);

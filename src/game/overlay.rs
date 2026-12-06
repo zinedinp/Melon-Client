@@ -1,8 +1,8 @@
 //! The open in-world overlay (inventory, creative inventory, chat, game mode switcher...).
 
 use super::InWorld;
+use crate::game::ModHooks;
 use crate::game::controls::WorldContext;
-use crate::game::keys::KeyFlag;
 use melon_assets::i18n::Lang;
 use melon_gui::overlay::chat::input::ChatInput;
 use melon_gui::overlay::creative::CreativeOverlay;
@@ -25,8 +25,8 @@ pub(super) struct Menus {
     /// Close the container/inventory overlay on the next tick without telling
     /// the server.
     pub(super) pending_container_close: bool,
-    /// The recipe the server asked the open menu to show (ghost items).
-    pub(super) ghost_recipe: Option<(i32, melon_world::recipes::RecipeDisplay)>,
+    /// The ghost items of the open menu: a recipe the server asked for, or a client mod's.
+    pub(super) ghost_recipe: Option<(i32, melon_gui::overlay::recipe_book::Ghost)>,
     /// The creative inventory's last tab, to reopen on.
     pub(super) creative_tab: usize,
 }
@@ -84,8 +84,9 @@ impl InWorld {
             chat_settings: &ui.config.chat,
             config: ui.config,
             size: ui.size,
-            shift: self.keys.flags.on(KeyFlag::Sneak),
-            control: self.keys.flags.on(KeyFlag::Sprint),
+            // Held keys, not the sneak and sprint binds (`hasShiftDown`).
+            shift: melon_gui::input_state::shift_down(),
+            control: melon_gui::input_state::control_down(),
         };
         Some(f(overlay, &mut ctx))
     }
@@ -155,6 +156,9 @@ impl InWorld {
 
     /// Escape over an overlay.
     pub fn escape(&mut self, ui: &WorldContext) -> bool {
+        if self.mods_escape() {
+            return true;
+        }
         let Some(action) = self.overlay.as_mut().map(|overlay| overlay.escape()) else {
             return false;
         };
@@ -169,6 +173,7 @@ impl InWorld {
     }
 
     pub fn refresh_lang(&mut self, lang: &Lang) {
+        melon_gui::item_index::rebuild(lang);
         if let Some(overlay) = &mut self.overlay {
             overlay.refresh_lang(lang);
         }
@@ -195,13 +200,7 @@ impl InWorld {
 
     pub(super) fn creative_overlay(&self, ui: &WorldContext) -> CreativeOverlay {
         let (width, height) = ui.size;
-        CreativeOverlay::new(
-            width,
-            height,
-            &self.hotbars,
-            ui.lang,
-            self.menus.creative_tab,
-        )
+        CreativeOverlay::new(width, height, &self.hotbars, self.menus.creative_tab)
     }
 
     /// `Gui.openChatScreen`: a restorable draft, or the prefix.
@@ -262,6 +261,13 @@ impl InWorld {
                     .session
                     .send_recipe_book_settings(book, open, filtering),
                 RecipeAction::Seen(recipe) => self.joined.session.send_recipe_seen(recipe),
+                RecipeAction::ClearGhost => self.menus.ghost_recipe = None,
+                RecipeAction::ShowGhost { container, display } => {
+                    self.menus.ghost_recipe = Some((
+                        container,
+                        melon_gui::overlay::recipe_book::Ghost::Recipe(display),
+                    ));
+                }
             },
             OverlayAction::Sound(event) => self.audio.push(melon_audio::SoundInstance::of(event)),
             OverlayAction::RenameItem(name) => self.joined.session.send_rename_item(&name),

@@ -18,7 +18,7 @@ melon-assets = { path = "../melon-assets" }
 melon-audio = { path = "../melon-audio" }
 melon-base = { path = "../melon-base", default-features = false, features = ["glyphs", "vulkan"] }
 melon-core = { path = "../melon-core" }
-melon-net = { path = "../melon-net" }
+melon-net = { path = "../melon-net", default-features = false }
 melon-protocol = { path = "../melon-protocol" }
 melon-render = { path = "../melon-render", default-features = false }
 melon-services = { path = "../melon-services" }
@@ -36,6 +36,7 @@ pumpkin-mod.workspace = true
 pumpkin-nbt.workspace = true
 pumpkin-protocol.workspace = true
 rand.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

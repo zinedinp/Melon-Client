@@ -98,6 +98,9 @@ impl InWorld {
             return action;
         }
 
+        if let Some(action) = self.mods_took_key(bind, text) {
+            return action;
+        }
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.key(bind, text, ctx)) {
             return self.apply_overlay_actions(actions, ui);
         }

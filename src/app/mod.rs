@@ -43,6 +43,7 @@ use melon_gui::screens::ingame::death::DeathScreen;
 use melon_gui::screens::ingame::loading::LevelLoadingScreen;
 use melon_gui::screens::ingame::pause::PauseScreen;
 use melon_gui::screens::menu::connecting::{ConnectingScreen, disconnected_screen};
+use melon_gui::screens::menu::mods_preparing::{ModsPreparingScreen, prepare_mods};
 use melon_gui::screens::menu::title::TitleScreen;
 use melon_net::join::{Joined, Target};
 use melon_settings::options::Config;
@@ -201,13 +202,17 @@ fn load_gui_assets(renderer: &mut ActiveRenderer, assets: &Assets) -> anyhow::Re
         Err(e) => {
             melon_base::warn!("Resource packs not loaded, using the defaults: {e:#}");
             let mut stack = melon_assets::assets::packs::ResourceStack::default();
-            stack
-                .packs
-                .extend(melon_assets::assets::packs::repository::discover_mods(
-                    assets.game_dir(),
-                ));
+            if cfg!(feature = "mods") {
+                stack
+                    .packs
+                    .extend(melon_assets::assets::packs::repository::discover_mods(
+                        assets.game_dir(),
+                    ));
+            }
             melon_assets::assets::packs::activate(stack);
-            melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
+            if cfg!(feature = "mods") {
+                melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
+            }
             reload::apply_gui_shaders(renderer, assets);
             reload::apply_post_chains(renderer, assets);
             let (failed, _) = renderer.take_tracked();
@@ -227,10 +232,28 @@ impl RunningState {
         splashes: &[String],
         options: LaunchOptions,
     ) -> anyhow::Result<()> {
+        let game_dir = self.env.assets.game_dir().to_path_buf();
+        let starts_at_once = options.join.is_some() || options.bench.is_some();
+        // Without `mods` there is nothing to prepare, whatever the launcher passes.
+        let prepare = cfg!(feature = "mods") && !options.mods_prepared;
+        if prepare && starts_at_once {
+            // A join or benchmark starts at once: the mods first, without a bar.
+            match prepare_mods(&game_dir, |id, message| {
+                melon_base::info!("{id}: {message}");
+            }) {
+                Ok(true) => self.reload_resources(),
+                Ok(false) => {}
+                Err(e) => melon_base::warn!("Zip mods not prepared: {e}"),
+            }
+        }
         let scale = self.scale();
         let ctx = self.env.ctx(scale);
         let title = TitleScreen::new(splashes, &ctx);
         self.screens.push(Box::new(title), &ctx);
+        if prepare && !starts_at_once {
+            self.screens
+                .push(Box::new(ModsPreparingScreen::new(&game_dir)), &ctx);
+        }
         if let Some(address) = options.join {
             let connecting = ConnectingScreen::new(Target::Server(address), &ctx);
             self.screens.push(Box::new(connecting), &ctx);
@@ -638,6 +661,7 @@ impl RunningState {
             }
         }
         let mut world = InWorld::enter(joined, self.env.assets.game_dir(), self.lasting);
+        melon_gui::item_index::rebuild(&self.env.lang);
         world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
         world.set_smooth_lighting(self.env.config.toggles.on(Toggle::SmoothLighting));
         world.set_cutout_leaves(self.env.config.toggles.on(Toggle::CutoutLeaves));

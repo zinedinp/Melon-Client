@@ -2,6 +2,7 @@
 
 use super::position_report::Report;
 use super::{InWorld, controls, keys, minecraft_yaw};
+use crate::game::ModHooks;
 use crate::game::keys::KeyFlag;
 use melon_gui::hud::item_slot::{self};
 use melon_gui::overlay::inventory::InventoryOverlay;
@@ -93,6 +94,7 @@ impl InWorld {
 
     /// `Minecraft.tick` while paused: the open screen and the chat only.
     fn tick_paused(&mut self, ui: &controls::WorldContext) {
+        self.tick_mods(ui);
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
             self.apply_overlay_actions(actions, ui);
         }
@@ -201,6 +203,7 @@ impl InWorld {
         }
 
         self.apply_pending_container_overlay(ui);
+        self.tick_mods(ui);
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
             self.apply_overlay_actions(actions, ui);
         }

@@ -1,0 +1,52 @@
+package mod-client:loot@0.2.0;
+
+/// What blocks, entities and chests drop, from their loot tables, with
+/// chances and amounts worked out.
+interface loot-tables {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    enum source-kind {
+        block,
+        entity,
+        chest,
+    }
+
+    variant note {
+        player-kill,
+        silk-touch,
+        shears,
+        looting,
+        fortune,
+        smelts-on-fire,
+        /// Needs a certain tool.
+        tool,
+        /// Only under conditions not listed here.
+        conditional,
+        enchanted,
+        random-dyes,
+        suspicious-stew,
+    }
+
+    record drop {
+        stack: item-stack,
+        /// The chance it drops at all, 0 to 1.
+        chance: f32,
+        min: f32,
+        max: f32,
+        notes: list<note>,
+    }
+
+    record table {
+        /// The loot table (`minecraft:blocks/stone`).
+        id: string,
+        kind: source-kind,
+        /// The block, entity type or structure it belongs to.
+        source: string,
+        drops: list<drop>,
+    }
+
+    tables: func() -> list<table>;
+}
+
+// GENERATED from pumpkin-mod wit/client/loot/loot.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

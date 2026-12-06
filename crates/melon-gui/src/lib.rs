@@ -8,6 +8,7 @@ pub mod face;
 pub mod hud;
 pub mod ime;
 pub mod input_state;
+pub mod item_index;
 pub mod overlay;
 pub mod pad_glyphs;
 pub mod panorama;

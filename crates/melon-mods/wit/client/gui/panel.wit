@@ -1,0 +1,158 @@
+package mod-client:gui@0.2.0;
+
+/// Panels beside and over menus, as a held list of draw ops: the module
+/// sets it when something changes, the host draws it every frame.
+/// Animation (progress, cycling items) and item tooltips run in the host.
+interface panel {
+    use types.{rect, align, direction};
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    enum layer {
+        /// Beside the menu: after the menu, before its tooltips.
+        beside-menu,
+        /// Over the menu, like a screen of its own.
+        over-menu,
+    }
+
+    /// An item; hovering shows its tooltip, plus `extra` lines.
+    record item-op {
+        stack: item-stack,
+        x: f32,
+        y: f32,
+        /// Count and durability bar.
+        decorations: bool,
+        tooltip: bool,
+        extra: list<string>,
+    }
+
+    /// Items shown one after another, a new one every `period` ticks;
+    /// Shift held stops the cycle.
+    record cycle-op {
+        stacks: list<item-stack>,
+        x: f32,
+        y: f32,
+        period: u32,
+        tooltip: bool,
+        extra: list<string>,
+    }
+
+    /// A GUI sprite (`minecraft:container/slot`), stretched, tiled or
+    /// nine-sliced as its `.mcmeta` says.
+    record sprite-op {
+        sprite: string,
+        rect: rect,
+    }
+
+    /// A part of a texture (`minecraft:gui/container/furnace.png`), as
+    /// `GuiGraphics.blit`.
+    record texture-op {
+        texture: string,
+        rect: rect,
+        /// The part, in texture pixels.
+        uv: rect,
+        texture-width: f32,
+        texture-height: f32,
+    }
+
+    record text-op {
+        text: string,
+        x: f32,
+        y: f32,
+        /// ARGB.
+        color: u32,
+        shadow: bool,
+        align: align,
+        /// Cut with an ellipsis past this width.
+        max-width: option<f32>,
+    }
+
+    record fill-op {
+        rect: rect,
+        /// ARGB.
+        color: u32,
+    }
+
+    /// A sprite that fills over `ticks`, then starts over.
+    record progress-op {
+        sprite: string,
+        rect: rect,
+        direction: direction,
+        ticks: u32,
+    }
+
+    /// Lines shown while the mouse is over `rect`. Texts in ops take `§`
+    /// formatting codes (`§7` grey).
+    record tooltip-op {
+        rect: rect,
+        lines: list<string>,
+    }
+
+    /// An entity of a type, turning toward the mouse like the inventory's
+    /// player.
+    record entity-op {
+        /// `minecraft:zombie`.
+        entity: string,
+        rect: rect,
+    }
+
+    /// A text field of `text-field`, placed over `rect`.
+    record field-op {
+        field: u32,
+        rect: rect,
+    }
+
+    variant op {
+        item(item-op),
+        cycle(cycle-op),
+        sprite(sprite-op),
+        texture(texture-op),
+        text(text-op),
+        fill(fill-op),
+        progress(progress-op),
+        tooltip(tooltip-op),
+        entity(entity-op),
+        field(field-op),
+    }
+
+    /// Clicks and wheel turns inside `rect` belong to the module. Where
+    /// regions overlap, the later one in the list wins.
+    record region {
+        id: u32,
+        rect: rect,
+        /// Whether it takes the wheel too.
+        scroll: bool,
+        /// Drawn over `rect` while the mouse is over it (ARGB), like a
+        /// slot's highlight; no event needed.
+        hover: option<u32>,
+    }
+
+    enum key-when {
+        always,
+        /// Only while an item is under the mouse: the panel's or the menu's.
+        over-item,
+        /// Only while this layer is modal.
+        modal,
+    }
+
+    /// A key the module takes, as vanilla names keys (`key.keyboard.r`).
+    record key-binding {
+        key: string,
+        control: bool,
+        when: key-when,
+    }
+
+    record content {
+        ops: list<op>,
+        regions: list<region>,
+        keys: list<key-binding>,
+        /// Takes every click and key while set (a screen over the menu).
+        modal: bool,
+    }
+
+    /// Replaces what the module shows on `layer`.
+    set: func(layer: layer, content: content);
+    clear: func(layer: layer);
+}
+
+// GENERATED from pumpkin-mod wit/client/gui/panel.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

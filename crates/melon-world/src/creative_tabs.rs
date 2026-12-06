@@ -210,9 +210,16 @@ fn tab_from_entry(entry: TabEntry) -> CreativeTab {
 
 fn fill_search(tabs: &mut [CreativeTab]) {
     let mut all: Vec<ItemStack> = Vec::new();
+    // Stacks so far by item: only those can be equal.
+    let mut by_item: rustc_hash::FxHashMap<u16, Vec<usize>> = rustc_hash::FxHashMap::default();
     for tab in tabs.iter().filter(|t| t.kind != TabType::Search) {
         for stack in &tab.search_items {
-            if !all.iter().any(|s| s.are_items_and_components_equal(stack)) {
+            let same = by_item.entry(stack.item.id).or_default();
+            if !same
+                .iter()
+                .any(|&i| all[i].are_items_and_components_equal(stack))
+            {
+                same.push(all.len());
                 all.push(stack.clone());
             }
         }
@@ -296,7 +303,7 @@ fn stack(name: &str) -> Option<ItemStack> {
 }
 
 /// Vanilla [`Item::from_registry_key`], else a leaked runtime item for a mod's name.
-pub(crate) fn intern_item(name: &str) -> Option<&'static Item> {
+pub fn intern_item(name: &str) -> Option<&'static Item> {
     if name.is_empty() {
         return None;
     }
@@ -347,19 +354,26 @@ fn stack_with(name: &str, f: &dyn Fn(&mut ItemStack)) -> Option<ItemStack> {
 
 /// Every potion as `item` (a potion, splash, lingering or tipped arrow).
 fn potions(item: &str) -> Vec<ItemStack> {
+    let Some(item) = intern_item(item) else {
+        return Vec::new();
+    };
     (0..=u8::MAX)
         .filter_map(pumpkin_data::potion::Potion::from_id)
-        .filter_map(|potion| {
-            stack_with(item, &|s| {
-                s.set_data_component(PotionContentsImpl {
-                    potion_id: Some(i32::from(potion.id)),
-                    custom_color: None,
-                    custom_effects: Vec::new(),
-                    custom_name: None,
-                });
-            })
-        })
+        .map(|potion| potion_stack(item, potion))
         .collect()
+}
+
+/// `PotionContents.createItemStack`: `item` holding `potion`.
+#[must_use]
+pub fn potion_stack(item: &'static Item, potion: &pumpkin_data::potion::Potion) -> ItemStack {
+    let mut stack = ItemStack::new(1, item);
+    stack.set_data_component(PotionContentsImpl {
+        potion_id: Some(i32::from(potion.id)),
+        custom_color: None,
+        custom_effects: Vec::new(),
+        custom_name: None,
+    });
+    stack
 }
 
 /// Every enchantment's book, at each level when `all_levels`, else at its highest.

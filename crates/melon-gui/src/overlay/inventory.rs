@@ -21,7 +21,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::argb;
 use melon_render::Resources;
-use melon_settings::input::InputBind;
+use melon_settings::input::{Action, InputBind};
 use melon_world::inventory::{self, Inventory};
 use miraculix::cast::Cast;
 
@@ -207,6 +207,21 @@ impl InventoryOverlay {
         }
     }
 
+    /// `slotClicked` for the recipe book: `action`, after dropping the
+    /// ghost recipe when it clicks a crafting slot.
+    fn book_saw(&mut self, action: OverlayAction) -> OverlayAction {
+        let OverlayAction::Clicks { clicks, .. } = &action else {
+            return action;
+        };
+        match self
+            .book
+            .slot_clicked(clicks.iter().filter_map(|click| click.slot))
+        {
+            Some(clear) => OverlayAction::Sequence(vec![clear, action]),
+            None => action,
+        }
+    }
+
     /// Draws the screen over the world, the player in its box.
     fn draw_screen(
         &self,
@@ -360,7 +375,8 @@ impl Overlay for InventoryOverlay {
         } else {
             self.mouse.release(&view, button, self.cursor, ctx.shift)
         };
-        Self::clicks(clicks, ctx.inventory)
+        let action = Self::clicks(clicks, ctx.inventory);
+        self.book_saw(action)
     }
 
     fn key(
@@ -371,6 +387,10 @@ impl Overlay for InventoryOverlay {
     ) -> Vec<OverlayAction> {
         if self.book.text(text) {
             return Vec::new();
+        }
+        let chat = ctx.config.input.binds.get(Action::Chat);
+        if let Some(actions) = self.book.key(ctx.recipes, bind, chat, 0, ctx.shift) {
+            return actions;
         }
         let Some(bind) = bind else {
             return Vec::new();
@@ -384,6 +404,7 @@ impl Overlay for InventoryOverlay {
                 container_input::slot_bind(bind, ctx.config, slot, carried_empty, ctx.control)
             })
             .map(|click| Self::clicks(vec![click], ctx.inventory))
+            .map(|action| self.book_saw(action))
             .into_iter()
             .collect()
     }
@@ -433,6 +454,23 @@ impl Overlay for InventoryOverlay {
             mouse: self.cursor,
             entity: None,
         })
+    }
+
+    fn menu_rect(&self) -> Option<[f32; 4]> {
+        Some(self.book.with_menu(self.layout.menu.rect()))
+    }
+
+    fn hovered_stack(
+        &self,
+        inventory: &Inventory,
+        _container: Option<&melon_world::inventory::OpenContainer>,
+    ) -> Option<pumpkin_data::item_stack::ItemStack> {
+        let stack = inventory.slots().get(self.hovered_slot()?)?;
+        (!stack.is_empty()).then(|| (**stack).clone())
+    }
+
+    fn typing(&self) -> bool {
+        self.book.typing()
     }
 
     fn effects_panel(&self) -> Option<crate::hud::effects::EffectsPanel> {

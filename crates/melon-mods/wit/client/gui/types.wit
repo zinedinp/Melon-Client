@@ -1,0 +1,32 @@
+package mod-client:gui@0.2.0;
+
+/// Shared GUI types; units are GUI pixels.
+interface types {
+    record rect {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    }
+
+    record size {
+        width: f32,
+        height: f32,
+    }
+
+    enum align {
+        left,
+        center,
+        right,
+    }
+
+    enum direction {
+        right,
+        up,
+        left,
+        down,
+    }
+}
+
+// GENERATED from pumpkin-mod wit/client/gui/types.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

@@ -31,6 +31,9 @@ pub struct LaunchOptions {
     pub join: Option<String>,
     /// `--bench`: the benchmark instead of playing.
     pub bench: Option<crate::game::bench::BenchOptions>,
+    /// `--mods-prepared`: the launcher extracted and built the zip mods;
+    /// without it the game does before the title screen.
+    pub mods_prepared: bool,
 }
 
 /// `api` as `--api` and `--apis` name it.
@@ -100,6 +103,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         crash_diagnostic: args.iter().any(|a| a == "--vulkan-crash-diagnostic"),
         join: value_of("--join")?,
         bench: bench_options(args)?,
+        mods_prepared: args.iter().any(|a| a == "--mods-prepared"),
     }))
 }
 

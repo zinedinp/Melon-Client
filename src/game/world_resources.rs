@@ -53,6 +53,10 @@ pub struct WorldResources {
     pub switcher: SwitcherTextures,
     pub chat: melon_gui::overlay::chat::sprites::ChatTextures,
     pub container: ContainerTextures,
+    /// What the recipe categories draw.
+    /// The sprites and textures client mods' panels name, loaded on first use.
+    #[cfg(feature = "mods")]
+    pub mod_textures: melon_mods::PanelTextures,
     pub spectator: SpectatorTextures,
     /// The tab list's ping bars.
     pub tab: melon_gui::hud::player_tab::TabTextures,
@@ -405,9 +409,16 @@ impl WorldResources {
             switcher: SwitcherTextures::load(renderer, assets)?,
             chat: melon_gui::overlay::chat::sprites::ChatTextures::load(renderer, assets)?,
             container: ContainerTextures::load(renderer, assets)?,
+            #[cfg(feature = "mods")]
+            mod_textures: melon_mods::PanelTextures::default(),
             spectator: SpectatorTextures::load(renderer, assets)?,
             tab: melon_gui::hud::player_tab::TabTextures::load(renderer, assets)?,
-            icons: ItemIcons::new(assets.root(), item_sheet, renderer.max_texture_side()),
+            icons: {
+                let mut icons =
+                    ItemIcons::new(assets.root(), item_sheet, renderer.max_texture_side());
+                icons.warm(creative_stacks);
+                icons
+            },
             held: HeldItems::new(assets.root(), sheets),
             blocks: super::block_meshes::BlockMeshes::default(),
             sky: SkyResources::load(renderer, assets)?,
@@ -507,6 +518,18 @@ impl WorldResources {
                 .prepare_head(renderer, &stack, &profile, skin, own);
         }
     }
+}
+
+/// Every creative tab's icon and the search tab's items: what menus show
+/// first, made ahead so the first open does not wait for them.
+fn creative_stacks() -> Vec<pumpkin_data::item_stack::ItemStack> {
+    let tabs = melon_world::creative_tabs::tabs();
+    let icons = tabs.iter().map(|tab| tab.icon.clone());
+    let search = tabs
+        .iter()
+        .filter(|tab| tab.kind == melon_world::creative_tabs::TabType::Search)
+        .flat_map(|tab| tab.items.iter().cloned());
+    icons.chain(search).collect()
 }
 
 /// A weather texture's drop streaks as the template `weather.vert` places.

@@ -1,0 +1,64 @@
+//! What one module's store holds: its mod, its rights, WASI and the shared state.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use wasmtime::StoreLimits;
+use wasmtime::component::ResourceTable;
+use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
+
+use crate::shared::Shared;
+
+/// A client module to load, as the main thread found it.
+#[derive(Clone, Debug)]
+pub(crate) struct ModuleSpec {
+    /// The mod's id.
+    pub id: String,
+    /// The module's name in `[provides.wasm] client`.
+    pub name: String,
+    pub wasm: PathBuf,
+    pub permissions: Vec<String>,
+    /// `config/<id>/`, the module's `data` directory.
+    pub data_dir: PathBuf,
+}
+
+pub(crate) struct HostState {
+    /// The module's index, which owns its panels and fields.
+    pub module: usize,
+    pub id: String,
+    pub permissions: Vec<String>,
+    pub shared: Arc<Shared>,
+    /// The extracted mods, for `mods.data`.
+    pub extracted: Arc<[PathBuf]>,
+    pub wasi: WasiCtx,
+    pub table: ResourceTable,
+    pub limits: StoreLimits,
+}
+
+impl HostState {
+    /// Whether the manifest grants `permission`.
+    pub(crate) fn may(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|p| p == permission)
+    }
+
+    /// `Err` naming the missing permission, unless granted.
+    pub(crate) fn require(&self, permission: &str) -> Result<(), String> {
+        if self.may(permission) {
+            Ok(())
+        } else {
+            Err(format!(
+                "mod '{}' lacks the `{permission}` permission in melon-mod.toml",
+                self.id
+            ))
+        }
+    }
+}
+
+impl WasiView for HostState {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}

@@ -3,6 +3,7 @@
 use super::camera::CameraMode;
 use super::world_resources::WorldResources;
 use super::{DebugFrame, InWorld};
+use crate::game::ModHooks;
 use crate::render::ActiveRenderer;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
@@ -139,6 +140,12 @@ impl InWorld {
         if shown {
             self.draw_tab_list(draw_list, assets, painter, lang, size.0);
         }
+        // With mod panels shown, the menu's tooltips wait until they are drawn.
+        let deferred = melon_gui::hud::item_slot::DeferredTooltips::default();
+        let overlay_painter = ItemPainter {
+            deferred: self.mods_shown().then_some(&deferred),
+            ..painter
+        };
         if let Some(overlay) = &mut self.overlay {
             overlay.draw(&mut OverlayDraw {
                 draw_list,
@@ -149,7 +156,7 @@ impl InWorld {
                     container: &assets.container,
                     chat: &assets.chat,
                 },
-                painter,
+                painter: overlay_painter,
                 inventory: &self.inventory,
                 container: self.menus.open_container.as_ref(),
                 chat: &self.chat,
@@ -163,6 +170,10 @@ impl InWorld {
                 infinite_materials: self.game_mode.current.has_infinite_materials(),
                 entity_preview: self.preview.current,
             });
+        }
+        self.draw_mods(draw_list, assets, painter, lang, size);
+        for (lines, mouse) in deferred.take() {
+            painter.tooltip_lines(draw_list, &lines, mouse, size);
         }
         let effects_tooltip = panel.and_then(|panel| {
             melon_gui::hud::effects::draw_inventory(
@@ -221,7 +232,12 @@ impl InWorld {
             }
         }
         if fixed && let Some(overlay) = &self.overlay {
-            overlay.visit_stacks(inventory, visit);
+            if !overlay.visit_stacks(inventory, visit) {
+                return;
+            }
+            if !self.visit_mod_stacks(visit) {
+                return;
+            }
         }
         if fixed {
             self.visit_look_stacks(visit);

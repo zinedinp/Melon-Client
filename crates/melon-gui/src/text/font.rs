@@ -466,6 +466,11 @@ impl Font {
         c
     }
 
+    /// Advance and bold offset of every glyph the default font's bitmaps have.
+    pub(crate) fn bitmap_advances(&self) -> impl Iterator<Item = (char, (f32, f32))> + '_ {
+        self.glyphs.iter().map(|(&c, g)| (c, (g.advance, g.bold)))
+    }
+
     pub fn advance(&self, c: char) -> f32 {
         self.advance_in(None, c)
     }

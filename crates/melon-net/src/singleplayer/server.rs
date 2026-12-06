@@ -24,7 +24,6 @@ use pumpkin_util::text::TextComponent;
 use pumpkin_util::threads::{self, ThreadRole};
 use pumpkin_util::world_seed::Seed;
 use pumpkin_util::{Difficulty, GameMode, PermissionLvl};
-use pumpkin_wasm_host::WasmPluginLoader;
 use tokio::io::{ReadHalf, SimplexStream, WriteHalf};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio_util::io::SyncIoBridge;
@@ -733,9 +732,16 @@ fn motd(options: &Options) -> String {
 }
 
 /// The standalone server's loaders: WASM plugins only.
+#[cfg(feature = "mods")]
 fn plugin_loaders() -> Vec<Arc<dyn PluginLoader>> {
     let verify = AdvancedConfiguration::default().plugins.verify_signatures;
-    vec![Arc::new(WasmPluginLoader::new(verify))]
+    vec![Arc::new(pumpkin_wasm_host::WasmPluginLoader::new(verify))]
+}
+
+/// Without `mods` the integrated server loads no plugins.
+#[cfg(not(feature = "mods"))]
+fn plugin_loaders() -> Vec<Arc<dyn PluginLoader>> {
+    Vec::new()
 }
 
 /// Pumpkin's ban, whitelist and operator lists, kept in memory.

@@ -1,0 +1,37 @@
+package mod-client:gui@0.2.0;
+
+/// The open menu, for panels beside it.
+interface menu {
+    use types.{rect, size};
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    record menu-info {
+        /// The menu type (`minecraft:crafting`), `minecraft:inventory` for
+        /// the player's own, `minecraft:creative` for the creative screen.
+        kind: string,
+        /// The title as shown.
+        title: string,
+        /// The container id for packets; 0 for the player's inventory.
+        container: u32,
+        /// How many slots the menu has.
+        slot-count: u32,
+        /// The menu's box, with the recipe book when it is open.
+        rect: rect,
+        /// The GUI size.
+        screen: size,
+        /// Free space left of the menu.
+        left: rect,
+        /// Free space right of the menu, after vanilla's effect column.
+        right: rect,
+        /// A text field of the menu has focus (creative search, anvil).
+        typing: bool,
+    }
+
+    /// The open menu; none while no menu is open.
+    current: func() -> option<menu-info>;
+    /// What the open menu's slots hold, by slot index; empty without a menu.
+    slots: func() -> list<item-stack>;
+}
+
+// GENERATED from pumpkin-mod wit/client/gui/menu.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

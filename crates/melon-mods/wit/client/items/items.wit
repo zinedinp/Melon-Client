@@ -1,0 +1,58 @@
+package mod-client:items@0.2.0;
+
+/// Item stacks as the client knows them.
+interface stack {
+    record item-stack {
+        /// `namespace:path`.
+        id: string,
+        count: u32,
+        /// The data component patch in vanilla's network encoding
+        /// (`DataComponentPatch.STREAM_CODEC`); empty for the item's
+        /// defaults. Opaque: compare it, hand it back.
+        components: list<u8>,
+    }
+}
+
+/// Every item the client knows, with its search texts: the base of all item
+/// searches. Vanilla's creative and recipe book searches use a part of it.
+interface catalog {
+    use stack.{item-stack};
+
+    /// One listed stack. Search texts are lower case, in the current language.
+    record entry {
+        stack: item-stack,
+        /// The display name, lower case.
+        name: string,
+        /// Tooltip lines after the name, lower case.
+        tooltip: list<string>,
+        namespace: string,
+        path: string,
+        /// The name of the mod (or `Minecraft`) as shown, not lower case.
+        mod-name: string,
+        /// The most the stack holds (`max_stack_size`).
+        max-stack: u32,
+        tags: list<string>,
+        /// The creative tabs it is in, by title.
+        tabs: list<string>,
+        /// Whether the creative search tab lists it.
+        creative: bool,
+    }
+
+    /// Changes when the language or the item set changes.
+    revision: func() -> u64;
+    /// All entries, in creative tab order, then the rest.
+    entries: func() -> list<entry>;
+    /// The display name of `stack` as shown (not lower case).
+    display-name: func(stack: item-stack) -> string;
+}
+
+/// Item icons made ahead, so the first frame that shows them doesn't wait.
+interface icons {
+    use stack.{item-stack};
+
+    /// Makes the icons of `stacks` on low priority threads.
+    warm: func(stacks: list<item-stack>);
+}
+
+// GENERATED from pumpkin-mod wit/client/items/items.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

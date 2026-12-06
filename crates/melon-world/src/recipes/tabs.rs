@@ -207,33 +207,46 @@ pub static CATEGORIES: Registry<CategoryInfo> = Registry::new(vanilla_categories
 pub static TABS: Registry<TabInfo> = Registry::new(vanilla_tabs);
 
 fn vanilla_books() -> Vec<BookTypeInfo> {
+    // The grid, result and first input come from the embedded layouts.
+    let slots = |menu: &str| {
+        let layout = super::layouts::vanilla(menu).expect("vanilla's menus have layouts");
+        (
+            layout.grid.map_or(1, |(width, _)| width),
+            layout.result.unwrap_or_default(),
+            layout.inputs.first().copied().unwrap_or_default(),
+        )
+    };
+    let (grid, result_slot, first_input) = slots("minecraft:crafting");
     let crafting = BookTypeInfo {
         name: "minecraft:crafting",
         wire: Some(0),
         menu: Some(ContainerKind::Crafting),
         placement: CRAFTING,
-        grid: 3,
+        grid,
         grid_in_stock: true,
-        result_slot: 0,
-        first_input: 1,
+        result_slot,
+        first_input,
         filter_name: "gui.recipebook.toggleRecipes.craftable",
         filter_sprites: "",
         overlay_sprites: "crafting",
         toggle_x: 5.0,
     };
-    let furnace = |name, wire, menu, filter_name| BookTypeInfo {
-        name,
-        wire: Some(wire),
-        menu: Some(menu),
-        placement: FURNACE,
-        grid: 1,
-        grid_in_stock: false,
-        result_slot: 2,
-        first_input: 0,
-        filter_name,
-        filter_sprites: "furnace_",
-        overlay_sprites: "furnace",
-        toggle_x: 20.0,
+    let furnace = |name, wire, menu: ContainerKind, filter_name| {
+        let (grid, result_slot, first_input) = slots(menu.menu_id().unwrap_or_default());
+        BookTypeInfo {
+            name,
+            wire: Some(wire),
+            menu: Some(menu),
+            placement: FURNACE,
+            grid,
+            grid_in_stock: false,
+            result_slot,
+            first_input,
+            filter_name,
+            filter_sprites: "furnace_",
+            overlay_sprites: "furnace",
+            toggle_x: 20.0,
+        }
     };
     vec![
         crafting,

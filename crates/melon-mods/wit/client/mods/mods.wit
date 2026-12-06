@@ -1,0 +1,20 @@
+package mod-client:mods@0.2.0;
+
+/// Data files of every loaded mod, so mods can extend each other with data:
+/// one mod reads what all mods ship under `data/<namespace>/<kind>/`.
+interface data {
+    record data-file {
+        /// The mod that ships it.
+        owner: string,
+        /// `namespace:path`, the path without `.json`.
+        id: string,
+        /// The file, with `{"$config": ...}` values of its mod resolved.
+        json: string,
+    }
+
+    /// Every `data/*/<kind>/**.json` of the loaded mods, by mod then path.
+    files: func(kind: string) -> list<data-file>;
+}
+
+// GENERATED from pumpkin-mod wit/client/mods/mods.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

@@ -10,6 +10,7 @@ pub mod edit_server;
 pub mod edit_world;
 pub mod experiments;
 pub mod game_rules;
+pub mod mods_preparing;
 pub mod multiplayer;
 pub mod placeholder;
 pub mod shaderpack_loading;

@@ -115,7 +115,8 @@ impl GuiSprite {
         let (bytes, layer) = stack
             .find(assets.root(), namespace, &path)
             .ok_or_else(|| anyhow::anyhow!("texture missing: {id}"))?;
-        let image = decode_png(&bytes).ok_or_else(|| anyhow::anyhow!("Textur kaputt: {id}"))?;
+        let image =
+            decode_png(&bytes).ok_or_else(|| anyhow::anyhow!("texture does not decode: {id}"))?;
         let meta = stack
             .find_metadata(assets.root(), namespace, &path, layer)
             .and_then(|m| serde_json::from_slice(packs::meta::strip_bom(&m)).ok())

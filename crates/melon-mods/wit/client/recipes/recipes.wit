@@ -1,0 +1,37 @@
+package mod-client:recipes@0.2.0;
+
+/// Every recipe the client knows: vanilla's, the mods', and those the
+/// server's recipe book sent.
+///
+/// Server counterpart: the plugin API's `recipe` (registers recipes).
+interface registry {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    /// One input or output: any of `stacks`.
+    record recipe-slot {
+        stacks: list<item-stack>,
+    }
+
+    record recipe {
+        /// The recipe's id when it has one.
+        id: option<string>,
+        /// `minecraft:crafting`, `minecraft:smelting`, `minecraft:brewing` ...
+        recipe-type: string,
+        inputs: list<recipe-slot>,
+        outputs: list<recipe-slot>,
+        /// Width and height of a shaped recipe.
+        shape: option<tuple<u32, u32>>,
+        /// Numbers it carries: `cooking_time` (ticks), `experience`.
+        values: list<tuple<string, f32>>,
+        /// Its id in the server's recipe book, for `place-recipe`; none
+        /// when the server didn't send it.
+        book-id: option<u32>,
+    }
+
+    /// Changes when the recipe book or the mods' recipes change.
+    revision: func() -> u64;
+    all: func() -> list<recipe>;
+}
+
+// GENERATED from pumpkin-mod wit/client/recipes/recipes.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

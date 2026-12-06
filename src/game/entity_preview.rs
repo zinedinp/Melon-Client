@@ -33,16 +33,19 @@ use miraculix::cast::Cast;
 const STANDING_HEIGHT: f32 = 1.8;
 const CROUCHING_HEIGHT: f32 = 1.5;
 /// How far before and behind the box's middle a picture reaches, in blocks.
-const PICTURE_DEPTH: f32 = 4.0;
+pub(super) const PICTURE_DEPTH: f32 = 4.0;
 
 #[derive(Default)]
 pub(super) struct PreviewTextures {
     /// The GPU picture the preview is drawn into.
     picture: Option<TextureId>,
-    /// This frame's draws into it, for the renderer.
-    picture_draw: Option<PictureDraw>,
+    /// This frame's draws into the pictures, for the renderer.
+    pub(super) picture_draws: Vec<PictureDraw>,
+    /// The entity a mod's panel shows, by type.
+    #[cfg(feature = "mods")]
+    pub(super) panel: super::panel_preview::PanelPreview,
     /// No picture could be made: drawn on the CPU from then on.
-    cpu_only: bool,
+    pub(super) cpu_only: bool,
     /// The CPU pictures' textures, by size.
     by_size: HashMap<(u32, u32), TextureId>,
     /// The CPU picture last written, and where.
@@ -58,7 +61,7 @@ pub(super) struct PreviewTextures {
 impl PreviewTextures {
     /// The pictures the renderer draws this frame.
     pub(super) fn pictures(&self) -> &[PictureDraw] {
-        self.picture_draw.as_slice()
+        &self.picture_draws
     }
 
     /// Frees the textures, on leaving the world.
@@ -70,6 +73,8 @@ impl PreviewTextures {
         {
             renderer.free_texture(texture);
         }
+        #[cfg(feature = "mods")]
+        self.panel.release(renderer);
         *self = Self::default();
     }
 }
@@ -100,7 +105,9 @@ impl InWorld {
         config: &Config,
         gui_scale: u32,
     ) {
-        self.preview.picture_draw = None;
+        self.preview.picture_draws.clear();
+        #[cfg(feature = "mods")]
+        self.prepare_panel_preview(renderer, assets, gui_scale);
         let Some(preview) = self.overlay.as_ref().and_then(|o| o.entity_preview()) else {
             self.preview.current = None;
             return;
@@ -132,32 +139,16 @@ impl InWorld {
             return true;
         };
         let (width, height) = preview.pixels(scale);
-        let kept = self
-            .preview
-            .picture
-            .filter(|&t| renderer.picture_size(t) == Some((width, height)));
-        let target = if let Some(target) = kept {
-            target
-        } else {
-            if let Some(old) = self.preview.picture.take() {
-                renderer.free_texture(old);
-            }
-            match renderer.create_picture(width, height) {
-                Ok(target) => {
-                    self.preview.picture = Some(target);
-                    target
-                }
-                Err(e) => {
-                    melon_base::warn!(
-                        "Player preview not on the GPU, drawing it on the CPU: {e:#}"
-                    );
-                    self.preview.cpu_only = true;
-                    return false;
-                }
+        let target = match sized_picture(renderer, &mut self.preview.picture, (width, height)) {
+            Ok(target) => target,
+            Err(e) => {
+                melon_base::warn!("Player preview not on the GPU, drawing it on the CPU: {e:#}");
+                self.preview.cpu_only = true;
+                return false;
             }
         };
         let depth = scale * preview.size * PICTURE_DEPTH;
-        self.preview.picture_draw = Some(PictureDraw {
+        self.preview.picture_draws.push(PictureDraw {
             target,
             view_proj: pixel_projection(width, height, depth) * view,
             entities,
@@ -306,35 +297,64 @@ impl InWorld {
         out: &mut Vec<EntityDraw>,
     ) -> Option<Mat4> {
         let entity = self.entities.get(id)?;
-        let (specs, input) = mob_specs(assets, entity, preview, true);
-        let root = mobs::root(entity, &input, 1.0);
-        for (layer, pose) in specs.iter().zip(pose_layers(assets, &specs, &input)) {
-            let (mob, meshes) = assets.mobs.get(layer.model);
-            let Some(texture) = assets.mobs.texture(&layer.texture) else {
-                continue;
-            };
-            let matrices = mob.model.part_matrices(&pose, root);
-            let first = out.len();
-            meshes.draws(
-                &matrices,
-                IVec3::ZERO,
-                DrawStyle {
-                    texture,
-                    layer: RenderLayer::Entities,
-                    light: Some(layer.tint),
-                    overlay: 0.0,
-                    glint: Glint::armor(layer.flags.on(LayerFlag::Foil)),
-                },
-                out,
-            );
-            if layer.flags.on(LayerFlag::Translucent) {
-                for draw in &mut out[first..] {
-                    draw.blend = melon_render::Blending::Translucent;
-                }
+        Some(entity_draws(assets, entity, preview, scale, out))
+    }
+}
+
+/// The picture in `slot`, made anew unless it has `size`.
+pub(super) fn sized_picture(
+    renderer: &mut ActiveRenderer,
+    slot: &mut Option<TextureId>,
+    (width, height): (u32, u32),
+) -> anyhow::Result<TextureId> {
+    if let Some(kept) = slot.filter(|&t| renderer.picture_size(t) == Some((width, height))) {
+        return Ok(kept);
+    }
+    if let Some(old) = slot.take() {
+        renderer.free_texture(old);
+    }
+    let target = renderer.create_picture(width, height)?;
+    *slot = Some(target);
+    Ok(target)
+}
+
+/// `entity`'s draws, layer by layer as [`InWorld::mob_preview`] has them,
+/// and the preview's view.
+pub(super) fn entity_draws(
+    assets: &WorldResources,
+    entity: &melon_world::entity::tracker::ClientEntity,
+    preview: &EntityPreview,
+    scale: f32,
+    out: &mut Vec<EntityDraw>,
+) -> Mat4 {
+    let (specs, input) = mob_specs(assets, entity, preview, true);
+    let root = mobs::root(entity, &input, 1.0);
+    for (layer, pose) in specs.iter().zip(pose_layers(assets, &specs, &input)) {
+        let (mob, meshes) = assets.mobs.get(layer.model);
+        let Some(texture) = assets.mobs.texture(&layer.texture) else {
+            continue;
+        };
+        let matrices = mob.model.part_matrices(&pose, root);
+        let first = out.len();
+        meshes.draws(
+            &matrices,
+            IVec3::ZERO,
+            DrawStyle {
+                texture,
+                layer: RenderLayer::Entities,
+                light: Some(layer.tint),
+                overlay: 0.0,
+                glint: Glint::armor(layer.flags.on(LayerFlag::Foil)),
+            },
+            out,
+        );
+        if layer.flags.on(LayerFlag::Translucent) {
+            for draw in &mut out[first..] {
+                draw.blend = melon_render::Blending::Translucent;
             }
         }
-        Some(preview.view(scale, entity.size().1))
     }
+    preview.view(scale, entity.size().1)
 }
 
 /// A layer of `model` drawn over the ones before (their depth kept), whole,

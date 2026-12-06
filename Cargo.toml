@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.13.1+mc26.3"
+version = "0.14.0+mc26.3"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.0"
@@ -82,6 +82,9 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "io-util", "macros"
 tokio-util = { version = "0.7.20", features = ["rt", "io-util"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "json"] }
 uuid = { version = "1.29.3", features = ["v3", "v4", "v5"] }
+# Client mods' WASM modules (`melon-mods`), with Pumpkin's engine features.
+wasmtime = { version = "51.0.1", default-features = false, features = ["runtime", "component-model", "component-model-async", "async", "cache", "cranelift", "gc", "gc-drc", "threads", "std"] }
+wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2", "p3"] }
 windows-sys = "0.61.2"
 winit = "0.30.13"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
@@ -100,7 +103,9 @@ melon-audio = { path = "crates/melon-audio" }
 melon-base = { path = "crates/melon-base", default-features = false, features = ["vulkan"] }
 melon-core = { path = "crates/melon-core" }
 melon-gui = { path = "crates/melon-gui", default-features = false }
-melon-net = { path = "crates/melon-net" }
+# Client mods' WASM modules (`mods`).
+melon-mods = { path = "crates/melon-mods", optional = true }
+melon-net = { path = "crates/melon-net", default-features = false }
 melon-protocol = { path = "crates/melon-protocol" }
 melon-render = { path = "crates/melon-render", default-features = false }
 # The renderer's platforms; `ActiveRenderer` holds the one the client picked.
@@ -141,7 +146,10 @@ melon-core = { path = "crates/melon-core", features = ["test-support"] }
 melon-world = { path = "crates/melon-world", features = ["test-support"] }
 
 [features]
-default = ["hdr"]
+default = ["hdr", "mods"]
+# Zip mods: their data, assets and creative tabs, client WASM modules and the
+# integrated server's plugins. Without it Melon is a plain vanilla client.
+mods = ["dep:melon-mods", "melon-net/mods"]
 # HDR output: wide colour spaces, HDR metadata, the display's own values,
 # full HDR's 16-bit float scene, the HDR settings and EXR screenshots.
 # Without it Melon draws SDR only.

@@ -216,7 +216,10 @@ impl InWorld {
             }
             RecipeEvent::BookSettings(settings) => self.recipes.set_settings(&settings),
             RecipeEvent::Ghost { container, display } => {
-                self.menus.ghost_recipe = Some((container, display));
+                self.menus.ghost_recipe = Some((
+                    container,
+                    melon_gui::overlay::recipe_book::Ghost::Recipe(display),
+                ));
             }
         }
     }

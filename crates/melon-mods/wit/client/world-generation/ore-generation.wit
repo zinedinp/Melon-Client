@@ -1,0 +1,29 @@
+package mod-client:world-generation@0.2.0;
+
+/// Where ores generate, from the placed features of the world generation.
+/// The client knows vanilla's; datapacks of the server stay unseen.
+interface ore-generation {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    record ore {
+        /// The block (`minecraft:diamond_ore`).
+        block: string,
+        /// Its item, to show.
+        item: item-stack,
+        /// The dimension (`minecraft:overworld`).
+        dimension: string,
+        /// The y of `per-y`'s first value.
+        min-y: s32,
+        /// Expected blocks per chunk at each y.
+        per-y: list<f32>,
+        /// Only in these biomes; empty for all.
+        only-in: list<string>,
+        /// More in these biomes.
+        more-in: list<string>,
+    }
+
+    ores: func() -> list<ore>;
+}
+
+// GENERATED from pumpkin-mod wit/client/world-generation/ore-generation.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

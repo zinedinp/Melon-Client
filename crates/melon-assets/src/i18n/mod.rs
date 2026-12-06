@@ -25,6 +25,7 @@ pub fn available_languages(assets: &Assets) -> Vec<Language> {
 /// Key to translation.
 type Strings = HashMap<Box<str>, Box<str>>;
 
+#[derive(Clone)]
 pub struct Lang {
     /// Selected language (`LanguageSelectScreen` / `languageManager.getSelected()`).
     pub language: Language,

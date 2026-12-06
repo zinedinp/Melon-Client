@@ -27,10 +27,10 @@ pub(super) struct LookPanel {
 }
 
 impl InWorld {
-    /// `melon:look` from the server.
+    /// `melon:look` from the server: its hello or an answer.
     pub(super) fn accept_look_answer(&mut self, body: &[u8]) {
-        if let Some(answer) = server::parse_answer(body) {
-            self.look.session.accept(answer);
+        if let Some(message) = server::parse_message(body) {
+            self.look.session.accept(message);
         }
     }
 

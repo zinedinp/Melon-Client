@@ -1,0 +1,40 @@
+[package]
+name = "melon-mods"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Melon client's host for zip mods' WASM client modules (mod API 0.2)"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+melon-assets = { path = "../melon-assets" }
+melon-audio = { path = "../melon-audio" }
+melon-base = { path = "../melon-base", default-features = false, features = ["glyphs", "vulkan"] }
+melon-core = { path = "../melon-core" }
+melon-gui = { path = "../melon-gui", default-features = false }
+melon-render = { path = "../melon-render", default-features = false }
+melon-world = { path = "../melon-world" }
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+miraculix.workspace = true
+pumpkin-data.workspace = true
+pumpkin-mod.workspace = true
+pumpkin-protocol.workspace = true
+pumpkin-util.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+
+[dev-dependencies]
+melon-assets = { path = "../melon-assets", features = ["test-support"] }
+
+[lints.rust]
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+pedantic = { level = "warn", priority = -1 }

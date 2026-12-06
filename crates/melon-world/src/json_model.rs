@@ -43,6 +43,15 @@ impl Model {
         })
     }
 
+    /// [`Self::resolve`], each file read once until the packs change
+    /// ([`crate::resource_cache`]).
+    #[must_use]
+    pub fn resolve_cached(assets_root: &Path, id: &str) -> Option<Self> {
+        Self::resolve_with(id, &|id| {
+            crate::resource_cache::json(assets_root, "models", id)
+        })
+    }
+
     /// [`Self::resolve`], each `models/<id>.json` read through `load`.
     pub(crate) fn resolve_with(
         id: &str,
@@ -167,7 +176,7 @@ pub struct TextureCache<'a> {
     assets_root: &'a Path,
     images: HashMap<String, Option<RgbaImage>>,
     /// The animated textures loaded so far, by ID.
-    animations: HashMap<String, crate::texture_animation::Frames>,
+    animations: HashMap<String, Arc<crate::texture_animation::Frames>>,
     tick: u64,
     /// The IDs given an image by [`Self::insert`] (a skin, a composed
     /// banner): not the file an atlas holds under that name.
@@ -211,27 +220,16 @@ impl<'a> TextureCache<'a> {
         self.images.get(id)?.as_ref()
     }
 
+    /// Texture `id`, decoded once for every cache ([`crate::resource_cache`]).
     fn load(&mut self, id: &str) -> Option<RgbaImage> {
-        let Some((png, meta)) = melon_assets::assets::texture_with_meta(self.assets_root, id)
-        else {
-            return melon_assets::assets::palette::resolve(self.assets_root, id);
-        };
-        let img = melon_assets::assets::decode_png(&png)?;
-        if let Some(frames) = meta
-            .as_ref()
-            .and_then(|meta| meta.get("animation"))
-            .and_then(|animation| crate::texture_animation::frames_of(&img, animation))
-        {
-            let frame = frames.at(self.tick).clone();
-            self.animations.insert(id.to_owned(), frames);
-            return Some(frame);
+        let root = self.assets_root;
+        let decoded = crate::resource_cache::texture(root, id, || decode(root, id));
+        let (still, frames) = &*decoded;
+        if let Some(frames) = frames {
+            self.animations.insert(id.to_owned(), Arc::clone(frames));
+            return Some(frames.at(self.tick).clone());
         }
-        let side = img.width();
-        if img.height() > side {
-            Some(image::imageops::crop_imm(&img, 0, 0, side, side).to_image())
-        } else {
-            Some(img)
-        }
+        still.clone()
     }
 
     /// The texels' transparency of texture `id`: an animated one's over
@@ -261,7 +259,36 @@ impl<'a> TextureCache<'a> {
 
     /// The animated textures loaded so far.
     pub fn animations(&self) -> impl Iterator<Item = &crate::texture_animation::Frames> {
-        self.animations.values()
+        self.animations.values().map(|frames| &**frames)
+    }
+}
+
+/// Texture `id` read and decoded: the first frame, and the frames when animated.
+fn decode(assets_root: &Path, id: &str) -> crate::resource_cache::Decoded {
+    let Some((png, meta)) = melon_assets::assets::texture_with_meta(assets_root, id) else {
+        return (
+            melon_assets::assets::palette::resolve(assets_root, id),
+            None,
+        );
+    };
+    let Some(img) = melon_assets::assets::decode_png(&png) else {
+        return (None, None);
+    };
+    if let Some(frames) = meta
+        .as_ref()
+        .and_then(|meta| meta.get("animation"))
+        .and_then(|animation| crate::texture_animation::frames_of(&img, animation))
+    {
+        return (None, Some(Arc::new(frames)));
+    }
+    let side = img.width();
+    if img.height() > side {
+        (
+            Some(image::imageops::crop_imm(&img, 0, 0, side, side).to_image()),
+            None,
+        )
+    } else {
+        (Some(img), None)
     }
 }
 

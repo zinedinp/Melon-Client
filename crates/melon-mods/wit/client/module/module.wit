@@ -1,0 +1,122 @@
+package mod-client:module@0.2.0;
+
+/// What happens to a client module.
+interface events {
+    use mod-client:gui/types@0.2.0.{size};
+    use mod-client:gui/menu@0.2.0.{menu-info};
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    flags modifiers {
+        shift,
+        control,
+        alt,
+    }
+
+    enum mouse-button {
+        left,
+        right,
+        middle,
+    }
+
+    record click {
+        /// The panel region it hit.
+        region: u32,
+        x: f32,
+        y: f32,
+        button: mouse-button,
+        modifiers: modifiers,
+        /// The item under the mouse: the panel's, else the menu's.
+        hovered: option<item-stack>,
+    }
+
+    record release {
+        region: option<u32>,
+        x: f32,
+        y: f32,
+        button: mouse-button,
+    }
+
+    record scroll {
+        region: u32,
+        x: f32,
+        y: f32,
+        /// Positive away from the player.
+        lines: f32,
+    }
+
+    record key {
+        /// As vanilla names keys (`key.keyboard.r`).
+        key: string,
+        modifiers: modifiers,
+        hovered: option<item-stack>,
+    }
+
+    /// A key a focused text field doesn't use (Enter, Up, Down).
+    record field-key {
+        field: u32,
+        key: string,
+        modifiers: modifiers,
+    }
+
+    record field-changed {
+        field: u32,
+        value: string,
+    }
+
+    variant event {
+        /// A menu opened, or the open one moved (the recipe book toggled).
+        menu(menu-info),
+        menu-closed,
+        click(click),
+        /// A button let go after a click on the module's region, wherever
+        /// the mouse is now (dragging); `region` is the one under it, if any.
+        release(release),
+        scroll(scroll),
+        key(key),
+        /// Escape while a layer is modal.
+        escape,
+        field-changed(field-changed),
+        field-key(field-key),
+        /// 20 times a second while in a world.
+        tick,
+        resized(size),
+        /// The language changed; the catalog's texts follow.
+        language,
+        /// The recipe registry changed.
+        recipes,
+        /// The mod's config changed.
+        config,
+    }
+}
+
+/// What a client module exports.
+interface lifecycle {
+    use events.{event};
+
+    /// Once, after loading.
+    init: async func() -> result<_, string>;
+    /// What happened since the last call, in order.
+    handle: async func(events: list<event>);
+}
+
+/// A zip mod's client module, run by Melon.
+world module {
+    import mod-client:config/config@0.2.0;
+    import mod-client:mods/data@0.2.0;
+    import mod-client:items/catalog@0.2.0;
+    import mod-client:items/icons@0.2.0;
+    import mod-client:gui/text@0.2.0;
+    import mod-client:gui/text-field@0.2.0;
+    import mod-client:gui/menu@0.2.0;
+    import mod-client:gui/panel@0.2.0;
+    import mod-client:player/inventory@0.2.0;
+    import mod-client:player/actions@0.2.0;
+    import mod-client:recipes/registry@0.2.0;
+    import mod-client:world-generation/ore-generation@0.2.0;
+    import mod-client:loot/loot-tables@0.2.0;
+    import mod-client:trading/trades@0.2.0;
+    export lifecycle;
+}
+
+// GENERATED from pumpkin-mod wit/client/module/module.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

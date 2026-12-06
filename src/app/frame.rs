@@ -1,5 +1,6 @@
 //! One frame.
 
+use crate::game::ModHooks;
 use std::time::{Duration, Instant};
 
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
@@ -382,6 +383,7 @@ fn item_painter<'a>(
         font_textures: &gui.font_textures,
         white: gui.white,
         tooltip: gui.tooltip,
+        deferred: None,
     }
 }
 
@@ -433,6 +435,7 @@ fn prepare_world(
 ) {
     world.mesh(renderer, world_resources);
     world.profiler.mark("mesh");
+    world.prepare_mods(renderer, &env.assets, world_resources);
     world_resources.prepare_icons(renderer, |visit| {
         world.visit_shown_stacks(visit);
         melon_gui::toast::manager().visit_stacks(visit);

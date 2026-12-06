@@ -2,6 +2,7 @@
 
 use super::WorldContext;
 use crate::game::InWorld;
+use crate::game::ModHooks;
 use melon_gui::overlay::container_input::MouseButtonKind;
 use melon_gui::screen::ScreenAction;
 
@@ -27,6 +28,9 @@ impl InWorld {
         } else if !pressed && let Some(bind) = bind {
             self.keys.apply_bind(bind, false, &ui.config.input);
         }
+        if self.mods_mouse_button(button, pressed) {
+            return ScreenAction::None;
+        }
         if let Some(action) = self.with_overlay(ui, |overlay, ctx| {
             overlay.mouse_button(button, pressed, ctx)
         }) {
@@ -43,12 +47,19 @@ impl InWorld {
     /// The mouse moved to `(x, y)` GUI pixels.
     pub fn mouse_moved(&mut self, x: f32, y: f32, ui: &WorldContext) {
         self.keys.mouse = (x, y);
+        self.mods_mouse_moved(x, y);
+        if self.mods_modal() {
+            return;
+        }
         let dragging = self.keys.buttons.iter().any(|&b| b);
         self.with_overlay(ui, |overlay, ctx| overlay.mouse_moved(x, y, dragging, ctx));
     }
 
     /// The wheel: the open overlay, else the hotbar.
     pub fn scroll(&mut self, lines: f32, ui: &WorldContext) {
+        if self.mods_scroll(lines) {
+            return;
+        }
         if self
             .with_overlay(ui, |overlay, ctx| overlay.scroll(lines, ctx))
             .is_none()

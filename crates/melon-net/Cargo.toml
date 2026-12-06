@@ -29,7 +29,7 @@ pumpkin-data.workspace = true
 pumpkin-nbt.workspace = true
 pumpkin-protocol.workspace = true
 pumpkin-util.workspace = true
-pumpkin-wasm-host.workspace = true
+pumpkin-wasm-host = { workspace = true, optional = true }
 pumpkin-world.workspace = true
 rand.workspace = true
 # The integrated server's global pool, built with its threads ranked.
@@ -49,6 +49,11 @@ windows-sys = { workspace = true, features = ["Win32_NetworkManagement_Dns"] }
 
 [dev-dependencies]
 melon-assets = { path = "../melon-assets", features = ["test-support"] }
+
+[features]
+default = ["mods"]
+# The integrated server's WASM plugins.
+mods = ["dep:pumpkin-wasm-host"]
 
 [lints.rust]
 unreachable_pub = "warn"

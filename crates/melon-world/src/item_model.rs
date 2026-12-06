@@ -54,6 +54,7 @@ pub fn forget_count_cuts() {
     *COUNT_CUTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    crate::resource_cache::clear();
     key::resources_changed();
 }
 
@@ -218,7 +219,7 @@ impl ItemModel {
         variant: Option<&Variant>,
     ) -> Option<Self> {
         let first = layers.first()?.source.model();
-        let Some(model) = Model::resolve(assets_root, first) else {
+        let Some(model) = Model::resolve_cached(assets_root, first) else {
             if melon_core::probe::enabled() {
                 melon_core::probe::note("item.model_missing", first, || format!("from {id}"));
             }
@@ -1188,8 +1189,8 @@ pub struct ItemQuad {
 
 /// `layer`'s faces through its transform into `out`.
 /// The item definition `id` (`items/<id>.json`).
-fn definition(assets_root: &Path, id: &str) -> Option<Value> {
-    let definition = melon_assets::assets::json_resource(assets_root, "items", id);
+fn definition(assets_root: &Path, id: &str) -> Option<std::sync::Arc<Value>> {
+    let definition = crate::resource_cache::json(assets_root, "items", id);
     if definition.is_none() && melon_core::probe::enabled() {
         melon_core::probe::count("item.definition_missing", id);
     }
@@ -1241,7 +1242,7 @@ fn layer_quads(
     let mirrors = normal_matrix.determinant() < 0.0;
     match &layer.source {
         Source::Model { model, tints, .. } => {
-            let Some(model) = Model::resolve(assets_root, model) else {
+            let Some(model) = Model::resolve_cached(assets_root, model) else {
                 return;
             };
             let generated;

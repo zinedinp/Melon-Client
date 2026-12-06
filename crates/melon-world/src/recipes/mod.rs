@@ -4,9 +4,13 @@
 //! ([`SLOT_TYPES`], [`RECIPE_TYPES`], [`BOOK_TYPES`], [`CATEGORIES`],
 //! [`TABS`]): vanilla's entries first, in vanilla's order, then a mod's.
 
+pub mod all;
 pub mod book;
+mod brewing;
 pub mod display;
 pub mod layers;
+pub mod layouts;
+pub mod lookup;
 pub mod registry;
 pub mod sets;
 pub mod tabs;

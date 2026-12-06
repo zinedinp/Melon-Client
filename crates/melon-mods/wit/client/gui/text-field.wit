@@ -1,0 +1,26 @@
+package mod-client:gui@0.2.0;
+
+/// Text fields the host keeps: vanilla's `EditBox`, with cursor, selection,
+/// clipboard and scrolling. Place one with a `field` op of the panel. A
+/// click focuses it, a right click empties it, Escape leaves it.
+interface text-field {
+    record field-spec {
+        /// Shown in grey while empty and unfocused.
+        hint: string,
+        max-length: u32,
+    }
+
+    /// A new field; its id.
+    create: func(spec: field-spec) -> u32;
+    remove: func(field: u32);
+    value: func(field: u32) -> string;
+    set-value: func(field: u32, value: string);
+    focus: func(field: u32, focused: bool);
+    /// The text colour, ARGB.
+    set-color: func(field: u32, color: u32);
+    /// The grey text shown while empty and unfocused.
+    set-hint: func(field: u32, hint: string);
+}
+
+// GENERATED from pumpkin-mod wit/client/gui/text-field.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

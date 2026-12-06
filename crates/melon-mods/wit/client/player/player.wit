@@ -1,0 +1,48 @@
+package mod-client:player@0.2.0;
+
+/// The player's own state.
+interface inventory {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    enum game-mode {
+        survival,
+        creative,
+        adventure,
+        spectator,
+    }
+
+    /// The 36 main slots: hotbar first, then the rows.
+    main: func() -> list<item-stack>;
+    mode: func() -> game-mode;
+    /// Whether the server's command tree offers `/name` to the player.
+    has-command: func(name: string) -> bool;
+}
+
+/// What a module may do for the player. Each call needs a permission in
+/// `melon-mod.toml`; without it the call fails.
+interface actions {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    /// One menu slot of a ghost recipe, cycling through `stacks`.
+    record ghost-slot {
+        slot: u32,
+        stacks: list<item-stack>,
+    }
+
+    /// `client.inventory`: vanilla's `PlaceRecipe` for recipe `recipe` of
+    /// the server's recipe book; `max` as with Shift.
+    place-recipe: func(container: u32, recipe: u32, max: bool) -> result<_, string>;
+    /// Shows a recipe in the menu's grid as a ghost, like vanilla's recipe
+    /// book does when items are missing. Needs no permission.
+    ghost: func(container: u32, slots: list<ghost-slot>);
+    /// `client.inventory`: puts `stack` into inventory slot `slot` in
+    /// creative mode (vanilla's `SetCreativeModeSlot`).
+    creative-slot: func(slot: u32, stack: item-stack) -> result<_, string>;
+    /// `client.command`: sends `/command` (without the slash).
+    command: func(command: string) -> result<_, string>;
+    /// A UI sound (`minecraft:ui.button.click`).
+    sound: func(id: string);
+}
+
+// GENERATED from pumpkin-mod wit/client/player/player.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

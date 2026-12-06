@@ -43,6 +43,18 @@ pub struct Look {
 }
 
 static LOOK: RwLock<Option<Arc<Look>>> = RwLock::new(None);
+/// Every extracted mod's name by namespace, rules or not.
+static MOD_NAMES: RwLock<Option<Arc<ModNames>>> = RwLock::new(None);
+
+/// The extracted mods' names by namespace.
+#[must_use]
+pub fn mod_names() -> Arc<ModNames> {
+    MOD_NAMES
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
+}
 
 /// Reads the rules and panel file of the extracted mods; nothing shows
 /// when no mod has rules.
@@ -74,6 +86,7 @@ pub fn install(extracted: &[PathBuf]) {
         look.rules.extend(rules::load_dir(&id, dir));
     }
     look.panel = panel.map_or_default(|(_, spec)| spec);
+    *MOD_NAMES.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(look.mods.clone()));
     let installed = (!look.rules.is_empty()).then(|| Arc::new(look));
     *LOOK.write().unwrap_or_else(PoisonError::into_inner) = installed;
 }
@@ -181,7 +194,7 @@ fn enabled(rule: &Rule) -> bool {
 }
 
 /// The id, shown name and `server.remote` of the extracted mod in `dir`.
-fn mod_name(dir: &Path) -> Option<(String, String, bool)> {
+pub(crate) fn mod_name(dir: &Path) -> Option<(String, String, bool)> {
     let text = std::fs::read_to_string(dir.join("melon-mod.toml")).ok()?;
     let manifest = pumpkin_mod::Manifest::parse(&text).ok()?;
     let id = manifest.id().to_owned();
@@ -195,7 +208,7 @@ fn mod_name(dir: &Path) -> Option<(String, String, bool)> {
 }
 
 /// The namespaces under `dir/data`.
-fn namespaces(dir: &Path) -> Vec<String> {
+pub(crate) fn namespaces(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir.join("data"))
         .into_iter()
         .flatten()

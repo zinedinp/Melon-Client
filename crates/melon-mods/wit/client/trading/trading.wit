@@ -1,0 +1,24 @@
+package mod-client:trading@0.2.0;
+
+/// Villager and wandering trader trades.
+interface trades {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    record offer {
+        /// `minecraft:farmer`, `minecraft:wandering_trader`.
+        profession: string,
+        /// 1 to 5; 0 for the wandering trader.
+        level: u32,
+        wants: list<item-stack>,
+        gives: item-stack,
+        max-uses: u32,
+        xp: u32,
+        /// Only villagers of these types; empty for all.
+        villager-types: list<string>,
+    }
+
+    offers: func() -> list<offer>;
+}
+
+// GENERATED from pumpkin-mod wit/client/trading/trading.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

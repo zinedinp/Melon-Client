@@ -145,7 +145,7 @@ pub struct OverlayContext<'a> {
     pub config: &'a Config,
     /// The GUI's size in GUI pixels.
     pub size: (f32, f32),
-    /// Shift (sneak) and Control (sprint) as held.
+    /// Shift and Control as held (`hasShiftDown`, `hasControlDown`).
     pub shift: bool,
     pub control: bool,
 }
@@ -174,7 +174,7 @@ pub struct OverlayDraw<'a> {
     pub recipes: &'a melon_world::recipes::RecipeBook,
     pub recipe_sets: &'a melon_world::recipes::RecipeSets,
     /// The recipe the server asked the menu to show as ghost items.
-    pub ghost: Option<&'a (i32, melon_world::recipes::RecipeDisplay)>,
+    pub ghost: Option<&'a (i32, recipe_book::Ghost)>,
     /// The player's experience level and whether materials are free (creative).
     pub experience_level: i32,
     pub infinite_materials: bool,
@@ -249,6 +249,26 @@ pub trait Overlay {
     /// Where to show the player turned toward the mouse, if anywhere.
     fn entity_preview(&self) -> Option<crate::entity_preview::EntityPreview> {
         None
+    }
+
+    /// `[left, top, right, bottom]` of the menu and its recipe book, for
+    /// the panels beside it.
+    fn menu_rect(&self) -> Option<[f32; 4]> {
+        None
+    }
+
+    /// The stack under the mouse, for R, U and A.
+    fn hovered_stack(
+        &self,
+        _inventory: &Inventory,
+        _container: Option<&OpenContainer>,
+    ) -> Option<ItemStack> {
+        None
+    }
+
+    /// A text field of the overlay has the keys.
+    fn typing(&self) -> bool {
+        false
     }
 
     /// Where the panel is, for the list of status effects beside it.

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pumpkin_data::item_stack::ItemStack;
 
@@ -73,10 +74,25 @@ pub struct Entry {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stock(HashMap<u16, u32>);
 
+/// `Inventory.isUsableForCrafting`: not damaged, enchanted or renamed.
+#[must_use]
+pub fn usable_for_crafting(stack: &ItemStack) -> bool {
+    use pumpkin_data::data_component_impl::{CustomNameImpl, EnchantmentsImpl};
+    stack.get_damage() <= 0
+        && stack
+            .get_data_component::<EnchantmentsImpl>()
+            .is_none_or(|e| e.enchantment.is_empty())
+        && stack.get_data_component::<CustomNameImpl>().is_none()
+}
+
 impl Stock {
+    /// `StackedItemContents.accountSimpleStack` over `stacks`.
     pub fn from_stacks<'a>(stacks: impl IntoIterator<Item = &'a ItemStack>) -> Self {
         let mut counts = HashMap::new();
-        for stack in stacks.into_iter().filter(|s| !s.is_empty()) {
+        for stack in stacks
+            .into_iter()
+            .filter(|s| !s.is_empty() && usable_for_crafting(s))
+        {
             *counts.entry(stack.item.id).or_insert(0) += u32::from(stack.item_count);
         }
         Self(counts)
@@ -164,6 +180,12 @@ pub struct RecipeBook {
     revision: u64,
 }
 
+/// A revision no book had before.
+fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Default for RecipeBook {
     fn default() -> Self {
         Self::with_layer(Arc::default())
@@ -205,7 +227,7 @@ impl RecipeBook {
     }
 
     pub fn remove_highlight(&mut self, id: RecipeId) {
-        self.revision += 1;
+        self.revision = next_revision();
         self.highlight.remove(&id);
     }
 
@@ -214,7 +236,8 @@ impl RecipeBook {
         self.highlight.contains(&id)
     }
 
-    /// Changes whenever the recipes or the settings do, for whoever caches what they show.
+    /// Changes whenever the recipes or the settings do, for whoever caches
+    /// what they show; no two books share one.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
@@ -228,7 +251,7 @@ impl RecipeBook {
     /// `replaceFrom`: the books the server numbers take `settings`'; a
     /// client-only book keeps its own.
     pub fn set_settings(&mut self, settings: &BookSettings) {
-        self.revision += 1;
+        self.revision = next_revision();
         for (id, info) in BOOK_TYPES.entries().into_iter().enumerate() {
             let Ok(id) = u16::try_from(id) else { break };
             if info.wire.is_some() {
@@ -238,7 +261,7 @@ impl RecipeBook {
     }
 
     pub fn set_book(&mut self, book: BookType, open: bool, filtering: bool) {
-        self.revision += 1;
+        self.revision = next_revision();
         self.settings.set(book, TypeSettings { open, filtering });
     }
 
@@ -256,7 +279,7 @@ impl RecipeBook {
 
     /// Regroups after a change (`rebuildCollections`).
     pub fn rebuild(&mut self) {
-        self.revision += 1;
+        self.revision = next_revision();
         let server_results: HashSet<(Category, Vec<u16>)> =
             self.known.values().map(result_key).collect();
         self.local = self

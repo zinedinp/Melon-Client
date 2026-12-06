@@ -132,6 +132,16 @@ impl MenuLayout {
         self.top = ((height - self.height) / 2.0).floor();
     }
 
+    /// `[left, top, right, bottom]` of the panel.
+    pub(crate) fn rect(&self) -> [f32; 4] {
+        [
+            self.left,
+            self.top,
+            self.left + self.width,
+            self.top + self.height,
+        ]
+    }
+
     pub(crate) fn left(&self) -> f32 {
         self.left
     }

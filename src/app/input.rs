@@ -257,6 +257,12 @@ impl RunningState {
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.input.modifiers = modifiers.state();
                 melon_gui::input_state::set_shift(self.input.modifiers.shift_key());
+                melon_gui::input_state::set_alt(self.input.modifiers.alt_key());
+                melon_gui::input_state::set_control(if cfg!(target_os = "macos") {
+                    self.input.modifiers.super_key()
+                } else {
+                    self.input.modifiers.control_key()
+                });
                 self.env.modifiers = melon_gui::screen::Modifiers {
                     shift: self.input.modifiers.shift_key(),
                     alt: self.input.modifiers.alt_key(),

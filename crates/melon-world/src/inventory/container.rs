@@ -86,6 +86,37 @@ impl ContainerKind {
         }
     }
 
+    /// The `MenuType` name of the menu (`minecraft:crafting`...); `None`
+    /// for a mount's inventory, which has none.
+    #[must_use]
+    pub const fn menu_id(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Generic { rows: 1 } => "minecraft:generic_9x1",
+            Self::Generic { rows: 2 } => "minecraft:generic_9x2",
+            Self::Generic { rows: 3 } => "minecraft:generic_9x3",
+            Self::Generic { rows: 4 } => "minecraft:generic_9x4",
+            Self::Generic { rows: 5 } => "minecraft:generic_9x5",
+            Self::Generic { .. } => "minecraft:generic_9x6",
+            Self::Hopper => "minecraft:hopper",
+            Self::Dispenser => "minecraft:generic_3x3",
+            Self::Crafting => "minecraft:crafting",
+            Self::Furnace => "minecraft:furnace",
+            Self::BlastFurnace => "minecraft:blast_furnace",
+            Self::Smoker => "minecraft:smoker",
+            Self::Anvil => "minecraft:anvil",
+            Self::Grindstone => "minecraft:grindstone",
+            Self::Smithing => "minecraft:smithing",
+            Self::Cartography => "minecraft:cartography_table",
+            Self::Loom => "minecraft:loom",
+            Self::Stonecutter => "minecraft:stonecutter",
+            Self::Brewing => "minecraft:brewing_stand",
+            Self::Beacon => "minecraft:beacon",
+            Self::Enchantment => "minecraft:enchantment",
+            Self::Merchant => "minecraft:merchant",
+            Self::Mount { .. } | Self::Unsupported => return None,
+        })
+    }
+
     /// The slots of the menu's own container, before the player's 36.
     #[must_use]
     pub fn container_slots(self) -> usize {

@@ -158,7 +158,7 @@ impl TextInput {
     }
 
     /// `EditBox.setValue`: cut to the maximum length, cursor at the end.
-    pub(crate) fn set_value(&mut self, value: &str) {
+    pub fn set_value(&mut self, value: &str) {
         self.chars = fitting(value.chars(), self.max_len);
         self.move_to(self.chars.len(), false);
     }

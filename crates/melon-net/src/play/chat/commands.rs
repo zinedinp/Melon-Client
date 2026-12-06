@@ -349,6 +349,32 @@ impl CommandTree {
         Ok(Self { nodes, root })
     }
 
+    /// Whether the server lets the player run the command `name` at all:
+    /// the tree it sends holds only those (`Commands.sendCommands`).
+    #[must_use]
+    pub fn has_command(&self, name: &str) -> bool {
+        self.nodes.get(self.root).is_some_and(|root| {
+            root.children.iter().any(|&child| {
+                matches!(&self.nodes.get(child).map(|n| &n.kind), Some(NodeKind::Literal(l)) if &**l == name)
+            })
+        })
+    }
+
+    /// The commands the player may run, by name.
+    #[must_use]
+    pub fn root_names(&self) -> Vec<String> {
+        let Some(root) = self.nodes.get(self.root) else {
+            return Vec::new();
+        };
+        root.children
+            .iter()
+            .filter_map(|&child| match &self.nodes.get(child)?.kind {
+                NodeKind::Literal(name) => Some(name.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Walks `command` (no slash) down the tree as Brigadier parses it.
     #[must_use]
     pub fn complete(&self, command: &str) -> Completion {

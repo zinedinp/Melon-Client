@@ -20,16 +20,21 @@ use std::fmt::Write as _;
 pub(super) fn activate_packs(assets: &Assets, config: &Config) {
     let available = repository::available(assets.root(), assets.game_dir());
     let mut stack = repository::stack(&available, &config.resource_packs, &server::active_packs());
-    stack
-        .packs
-        .extend(repository::discover_mods(assets.game_dir()));
+    if cfg!(feature = "mods") {
+        stack
+            .packs
+            .extend(repository::discover_mods(assets.game_dir()));
+    }
     if !stack.packs.is_empty() {
         let ids: Vec<&str> = stack.packs.iter().map(|p| p.id.as_str()).collect();
         melon_base::info!("Resource packs: {}", ids.join(", "));
     }
     packs::activate(stack);
+    melon_world::resource_cache::clear();
     melon_world::entity::equipment_asset::install(assets.root());
-    melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
+    if cfg!(feature = "mods") {
+        melon_world::creative_tabs::apply_from_game_dir(assets.game_dir());
+    }
     describe_packs();
 }
 

@@ -5,14 +5,12 @@ use melon_world::item_model::StackKey;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 
-use crate::hud::item_slot::{self};
 use crate::overlay::container_input::{self, ContainerMouse, MouseButtonKind, SlotClick};
 use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
 use crate::screen::TextEvent;
 use crate::sprite::GuiSprite;
 use crate::widgets::text_input::{Edit, TextInput};
 use melon_assets::assets::Assets;
-use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_core::bits::Bits;
 use melon_render::Resources;
@@ -145,13 +143,7 @@ pub struct CreativeOverlay {
 impl CreativeOverlay {
     /// Opens on `remembered_tab` (an index into [`tabs`]).
     #[must_use]
-    pub fn new(
-        width: f32,
-        height: f32,
-        hotbars: &Hotbars,
-        lang: &Lang,
-        remembered_tab: usize,
-    ) -> Self {
+    pub fn new(width: f32, height: f32, hotbars: &Hotbars, remembered_tab: usize) -> Self {
         let shown: Vec<usize> = tabs()
             .iter()
             .enumerate()
@@ -174,7 +166,7 @@ impl CreativeOverlay {
             empty: KeyedStack::default(),
         };
         screen.resize(width, height);
-        screen.select_tab(selected, hotbars, lang);
+        screen.select_tab(selected, hotbars);
         screen
     }
 
@@ -217,7 +209,7 @@ impl CreativeOverlay {
     }
 
     /// `selectTab`: fills the picker with the tab's items.
-    fn select_tab(&mut self, index: usize, hotbars: &Hotbars, lang: &Lang) {
+    fn select_tab(&mut self, index: usize, hotbars: &Hotbars) {
         let old = self.tab_type();
         self.selected = index;
         self.mouse.cancel();
@@ -251,7 +243,7 @@ impl CreativeOverlay {
                 if old != TabType::Search {
                     self.search.clear();
                 }
-                self.refresh_search(lang);
+                self.refresh_search();
             }
             TabType::Inventory => {}
         }
@@ -263,24 +255,26 @@ impl CreativeOverlay {
     }
 
     /// `refreshSearchResults`.
-    fn refresh_search(&mut self, lang: &Lang) {
+    fn refresh_search(&mut self) {
         self.items.clear();
-        let tab = self.tab();
-        let term = self.search.value().to_lowercase();
-        let term = term.trim_start_matches('#');
-        self.items.extend(
-            tab.items
-                .iter()
-                .filter(|stack| {
-                    term.is_empty()
-                        || stack.item.registry_key.contains(term)
-                        || item_slot::display_name(lang, stack)
-                            .to_lowercase()
-                            .contains(term)
-                })
-                .cloned()
-                .map(KeyedStack::from),
-        );
+        let term = self.search.value();
+        if term.is_empty() {
+            let shown = self.tab().items.iter().cloned().map(KeyedStack::from);
+            self.items.extend(shown);
+        } else {
+            let index = crate::item_index::current();
+            let found: Vec<KeyedStack> = match term.strip_prefix('#') {
+                Some(tag) => index
+                    .vanilla_tags(tag)
+                    .map(|entry| entry.stack.clone())
+                    .collect(),
+                None => index
+                    .vanilla_names(&term)
+                    .map(|entry| entry.stack.clone())
+                    .collect(),
+            };
+            self.items = found;
+        }
         self.locked = vec![false; self.items.len()];
         self.scroll = 0.0;
     }
@@ -334,20 +328,20 @@ impl CreativeOverlay {
     }
 
     /// `mouseReleased`'s own part: a click on a tab selects it.
-    fn release_tabs(&mut self, left_button: bool, hotbars: &Hotbars, lang: &Lang) -> bool {
+    fn release_tabs(&mut self, left_button: bool, hotbars: &Hotbars) -> bool {
         if !left_button {
             return false;
         }
         self.flags.set(CreativeFlag::Scrolling, false);
         if let Some(tab) = self.tab_at(self.cursor) {
-            self.select_tab(tab, hotbars, lang);
+            self.select_tab(tab, hotbars);
             return true;
         }
         false
     }
 
     /// Typed text goes to the search box on the search tab.
-    fn on_text(&mut self, event: &TextEvent, lang: &Lang) -> bool {
+    fn on_text(&mut self, event: &TextEvent) -> bool {
         if self.tab_type() != TabType::Search {
             return false;
         }
@@ -356,13 +350,13 @@ impl CreativeOverlay {
         }
         let changed = self.search.handle(event) == Edit::Changed;
         if changed {
-            self.refresh_search(lang);
+            self.refresh_search();
         }
         changed
     }
 
     /// `keyPressed`.
-    fn key_takes_text(&mut self, key_char: Option<&str>, hotbars: &Hotbars, lang: &Lang) -> bool {
+    fn key_takes_text(&mut self, key_char: Option<&str>, hotbars: &Hotbars) -> bool {
         self.flags.set(CreativeFlag::IgnoreTextInput, false);
         if self.tab_type() != TabType::Search {
             if matches!(key_char, Some("t" | "T")) {
@@ -372,7 +366,7 @@ impl CreativeOverlay {
                     .iter()
                     .position(|&i| tabs()[i].kind == TabType::Search)
                 {
-                    self.select_tab(search, hotbars, lang);
+                    self.select_tab(search, hotbars);
                 }
                 return true;
             }
@@ -411,6 +405,34 @@ impl Overlay for CreativeOverlay {
     fn resize(&mut self, width: f32, height: f32) {
         self.left = ((width - IMAGE_WIDTH) / 2.0).floor();
         self.top = ((height - IMAGE_HEIGHT) / 2.0).floor();
+    }
+
+    /// The panel and its tabs above and below.
+    fn menu_rect(&self) -> Option<[f32; 4]> {
+        Some([
+            self.left,
+            self.top - 28.0,
+            self.left + IMAGE_WIDTH,
+            self.top + IMAGE_HEIGHT + 28.0,
+        ])
+    }
+
+    fn hovered_stack(
+        &self,
+        inventory: &melon_world::inventory::Inventory,
+        _container: Option<&melon_world::inventory::OpenContainer>,
+    ) -> Option<pumpkin_data::item_stack::ItemStack> {
+        let stack: &KeyedStack = match self.slot_kind(self.hovered()?)? {
+            Slot::Picker(i) => self.picker(i).0,
+            Slot::Player(i) => inventory.slots().get(i)?,
+            Slot::Destroy => return None,
+        };
+        (!stack.is_empty()).then(|| (**stack).clone())
+    }
+
+    /// The search tab's field has every key.
+    fn typing(&self) -> bool {
+        self.tab_type() == TabType::Search
     }
 
     fn effects_panel(&self) -> Option<crate::hud::effects::EffectsPanel> {
@@ -460,7 +482,7 @@ impl Overlay for CreativeOverlay {
         let taken = if pressed {
             self.press_tabs(left)
         } else {
-            self.release_tabs(left, ctx.hotbars, ctx.lang)
+            self.release_tabs(left, ctx.hotbars)
         };
         if taken {
             return OverlayAction::None;
@@ -501,9 +523,9 @@ impl Overlay for CreativeOverlay {
                 .strip_prefix("key.keyboard.")
                 .filter(|s| s.len() == 1)
         });
-        if self.key_takes_text(key_char, ctx.hotbars, ctx.lang) {
+        if self.key_takes_text(key_char, ctx.hotbars) {
             for event in text {
-                self.on_text(event, ctx.lang);
+                self.on_text(event);
             }
             return Vec::new();
         }

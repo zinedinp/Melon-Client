@@ -34,11 +34,15 @@ mod level_info;
 pub mod level_meshes;
 mod light_effects;
 mod loading;
+mod mods;
+pub use mods::ModHooks;
 mod look;
 mod nametags;
 mod outline;
 mod overlay;
 mod paintings;
+#[cfg(feature = "mods")]
+mod panel_preview;
 mod particle_meshes;
 mod particles;
 mod players;
@@ -182,6 +186,9 @@ pub struct InWorld {
     registries: melon_net::play::chat::command_suggestions::Registries,
     /// Saved creative hotbars.
     hotbars: Hotbars,
+    /// Zip mods' client modules and their panels beside menus.
+    #[cfg(feature = "mods")]
+    mods: melon_mods::ClientMods,
     menus: overlay::Menus,
     hud: Hud,
     /// A spectator's hotbar menu.
@@ -443,6 +450,8 @@ impl InWorld {
             commands: melon_net::play::chat::commands::CommandTree::default(),
             registries,
             hotbars: Hotbars::load(game_dir),
+            #[cfg(feature = "mods")]
+            mods: melon_mods::ClientMods::start(game_dir),
             menus: overlay::Menus::default(),
             hud: Hud::default(),
             spectator_menu: melon_gui::overlay::spectator_menu::SpectatorMenu::default(),

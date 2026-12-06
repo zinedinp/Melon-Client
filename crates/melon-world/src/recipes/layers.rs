@@ -23,13 +23,13 @@ pub struct Layer {
 
 static CURRENT: Mutex<Option<Arc<Layer>>> = Mutex::new(None);
 
-/// The layer new recipe books start with.
+/// The layer new recipe books start with; the same `Arc` until [`install`].
 pub fn current() -> Arc<Layer> {
     CURRENT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(Arc::default)
         .clone()
-        .unwrap_or_default()
 }
 
 /// Replaces the layer (the mods changed).

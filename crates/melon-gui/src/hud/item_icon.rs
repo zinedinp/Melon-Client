@@ -3,7 +3,9 @@
 use melon_world::item_model::StackKey;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use glam::{Mat3, Vec2, Vec3};
 use image::RgbaImage;
@@ -86,7 +88,18 @@ pub struct ItemIcons {
     /// Player heads with a profile, by [`HeadProfile::skin_key`]: whether
     /// the skin was the owner's own, and the icon.
     heads: HashMap<uuid::Uuid, (bool, Option<Icon>)>,
+    /// Icons being made ahead ([`Self::warm`]).
+    warming: Vec<Warming>,
 }
+
+/// One [`ItemIcons::warm`] run: icons arrive as they are made.
+struct Warming {
+    made: mpsc::Receiver<(ItemKey, &'static str, Option<Made>)>,
+    stop: Arc<AtomicBool>,
+}
+
+/// The most time a frame spends uploading icons made ahead.
+const WARM_UPLOAD_BUDGET: Duration = Duration::from_millis(2);
 
 impl ItemIcons {
     #[must_use]
@@ -97,7 +110,52 @@ impl ItemIcons {
             atlas: IconAtlas::new(max_texture_side),
             icons: HashMap::default(),
             heads: HashMap::new(),
+            warming: Vec::new(),
         }
+    }
+
+    /// Makes the icons of `stacks` ahead, on low-priority threads; each
+    /// frame's [`Self::prepare_batch`] uploads a few. Air and repeats are
+    /// skipped.
+    pub fn warm(&mut self, stacks: impl FnOnce() -> Vec<ItemStack> + Send + 'static) {
+        let (send, made) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (root, sheet, halt) = (self.assets_root.clone(), self.sheet.clone(), stop.clone());
+        let started = std::thread::Builder::new()
+            .name("icons".to_owned())
+            .spawn(move || {
+                melon_base::platform::lower_thread_priority();
+                warm_all(&root, &sheet, &stacks(), &send, &halt);
+            });
+        match started {
+            Ok(_) => self.warming.push(Warming { made, stop }),
+            Err(e) => melon_base::warn!("Item icons not made ahead: {e}"),
+        }
+    }
+
+    /// Uploads icons made ahead, for at most [`WARM_UPLOAD_BUDGET`].
+    fn take_warmed(&mut self, renderer: &mut dyn Resources) {
+        let start = Instant::now();
+        let mut warming = std::mem::take(&mut self.warming);
+        warming.retain(|run| {
+            loop {
+                if start.elapsed() > WARM_UPLOAD_BUDGET {
+                    return true;
+                }
+                match run.made.try_recv() {
+                    Ok((key, name, made)) => {
+                        if !self.icons.contains_key(&key) {
+                            let icon = made.and_then(|made| self.upload(renderer, name, made));
+                            self.icons.insert(key, icon);
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => return true,
+                    Err(mpsc::TryRecvError::Disconnected) => return false,
+                }
+            }
+        });
+        warming.append(&mut self.warming);
+        self.warming = warming;
     }
 
     /// Makes sure `stack`'s icon exists, making it on first sight. Whether
@@ -136,6 +194,7 @@ impl ItemIcons {
         renderer: &mut dyn Resources,
         stacks: impl FnOnce(&mut dyn FnMut(&dyn StackKey)),
     ) {
+        self.take_warmed(renderer);
         let mut jobs = Vec::new();
         let mut seen = HashSet::new();
         stacks(&mut |stack| {
@@ -205,6 +264,9 @@ impl ItemIcons {
 
     /// Frees every icon and the atlas pages.
     pub fn release(&mut self, renderer: &mut dyn Resources) {
+        for run in self.warming.drain(..) {
+            run.stop.store(true, Ordering::Relaxed);
+        }
         item_model::forget_count_cuts();
         let heads: Vec<_> = self.heads.drain().filter_map(|(_, (_, i))| i).collect();
         let icons: Vec<_> = self.icons.drain().filter_map(|(_, i)| i).collect();
@@ -274,6 +336,47 @@ impl ItemIcons {
             home: Home::Own(texture),
         })
     }
+}
+
+/// Makes the icons of `stacks` on every core but one and sends them,
+/// until `stop` or nobody listens.
+fn warm_all(
+    root: &Path,
+    sheet: &ItemSheet,
+    stacks: &[ItemStack],
+    send: &mpsc::Sender<(ItemKey, &'static str, Option<Made>)>,
+    stop: &AtomicBool,
+) {
+    let mut seen = HashSet::new();
+    let jobs: Vec<(ItemKey, &'static str)> = stacks
+        .iter()
+        .filter(|stack| stack.item.id != 0)
+        .map(|stack| (stack.item_key(root), stack.item.registry_key))
+        .filter(|(key, _)| seen.insert(key.clone()))
+        .collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .saturating_sub(1)
+        .max(1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            let send = send.clone();
+            let (jobs, next) = (&jobs, &next);
+            scope.spawn(move || {
+                melon_base::platform::lower_thread_priority();
+                while !stop.load(Ordering::Relaxed) {
+                    let Some((key, name)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        return;
+                    };
+                    let made = make(root, name, Some(key), None, sheet);
+                    if send.send((key.clone(), name, made)).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
 }
 
 /// An icon made on the CPU, before upload.

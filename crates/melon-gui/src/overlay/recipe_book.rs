@@ -62,7 +62,16 @@ fn squeezed(
     (px + (x - px) * sx, py + (y - py) * sy, w * sx, h * sy)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a menu shows as ghost items.
+#[derive(Clone)]
+pub enum Ghost {
+    /// A recipe, as the recipe book places it (`fillGhostRecipe`).
+    Recipe(RecipeDisplay),
+    /// A client mod's stacks by menu slot, each cycling like the book's.
+    Slots(Vec<(usize, Vec<ItemStack>)>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum RecipeAction {
     /// `ServerboundPlaceRecipePacket`.
     Place {
@@ -78,6 +87,13 @@ pub enum RecipeAction {
     },
     /// `ServerboundRecipeBookSeenRecipePacket`.
     Seen(i32),
+    /// A crafting slot was clicked: the ghost recipe goes (`slotClicked`).
+    ClearGhost,
+    /// A recipe the server does not know (a mod's): only its ghost shows.
+    ShowGhost {
+        container: i32,
+        display: melon_world::recipes::RecipeDisplay,
+    },
 }
 
 /// A button of the book went down: its sound first.
@@ -171,19 +187,19 @@ pub struct RecipeBookSprites {
     background: TextureId,
     button: GuiSprite,
     button_highlighted: GuiSprite,
-    tab: GuiSprite,
-    tab_selected: GuiSprite,
+    pub(crate) tab: GuiSprite,
+    pub(crate) tab_selected: GuiSprite,
     /// Each book's filter button ([`BookTypeInfo::filter_sprites`]): enabled,
     /// disabled, enabled highlighted, disabled highlighted.
     filter: Vec<(&'static str, [GuiSprite; 4])>,
-    page_forward: [GuiSprite; 2],
-    page_backward: [GuiSprite; 2],
+    pub(crate) page_forward: [GuiSprite; 2],
+    pub(crate) page_backward: [GuiSprite; 2],
     /// Craftable, many craftable, uncraftable, many uncraftable.
-    slot: [GuiSprite; 4],
+    pub(crate) slot: [GuiSprite; 4],
     /// The search field's border (`EditBox`), unfocused and focused.
-    text_field: [GuiSprite; 2],
+    pub(crate) text_field: [GuiSprite; 2],
     /// The alternatives' popup (`OverlayRecipeComponent`).
-    overlay: GuiSprite,
+    pub(crate) overlay: GuiSprite,
     /// Its buttons by [`BookTypeInfo::overlay_sprites`]: enabled, enabled
     /// highlighted, disabled, disabled highlighted.
     overlay_button: Vec<(&'static str, [GuiSprite; 4])>,
@@ -383,6 +399,9 @@ pub(crate) struct RecipeBookPanel {
     /// What the cells were built from.
     built: Option<(u64, Stock, usize, String)>,
     last_placed: Option<RecipeId>,
+    /// The recipe last placed by a click, placed again by Enter or Space
+    /// (`lastRecipe`).
+    last_recipe: Option<RecipeId>,
     /// The cell whose alternatives are listed.
     popup: Option<usize>,
     shown: Vec<melon_world::item_model::KeyedStack>,
@@ -420,6 +439,7 @@ impl RecipeBookPanel {
             size: (0.0, 0.0),
             built: None,
             last_placed: None,
+            last_recipe: None,
             popup: None,
             shown: Vec::new(),
             button_squeeze: [None; PER_PAGE],
@@ -457,6 +477,30 @@ impl RecipeBookPanel {
     #[cfg(test)]
     pub(crate) fn visible(&self) -> bool {
         self.visible
+    }
+
+    /// `rect` grown by the open book and its tabs, unless it covers the menu.
+    pub(crate) fn with_menu(&self, [left, top, right, bottom]: [f32; 4]) -> [f32; 4] {
+        if !self.visible {
+            return [left, top, right, bottom];
+        }
+        let (x, y) = self.origin();
+        [
+            left.min(x - 30.0),
+            top.min(y),
+            right.max(x + WIDTH),
+            bottom.max(y + HEIGHT),
+        ]
+    }
+
+    /// [`Self::covers_menu`] on the screen it was laid out for.
+    pub(crate) fn covers(&self) -> bool {
+        self.covers_menu(self.size.0)
+    }
+
+    /// The search field has the keys.
+    pub(crate) fn typing(&self) -> bool {
+        self.visible && self.focused
     }
 
     /// Where the menu's left edge is (`updateScreenPosition`).
@@ -609,6 +653,7 @@ impl RecipeBookPanel {
             self.tab = 0;
         }
         let needle = search.to_lowercase();
+        let index = crate::item_index::current();
         let mut cells = Vec::new();
         for collection in book.collections(self.selected_tab()) {
             let shown: Vec<_> = collection
@@ -633,14 +678,14 @@ impl RecipeBookPanel {
                 .filter(|e| !filtering || craftable_ids.contains(&e.id))
                 .map(|e| (e.id, e.display.result().stacks()))
                 .collect();
+            // `SessionSearchTrees.updateRecipes`: every recipe's results count.
             if !needle.is_empty()
-                && !recipes.iter().any(|(_, stacks)| {
-                    stacks.iter().any(|s| {
-                        item_slot::hover_name(lang, s)
-                            .to_lowercase()
-                            .contains(&needle)
-                    })
-                })
+                && !collection
+                    .entries
+                    .iter()
+                    .filter_map(|id| book.get(*id))
+                    .flat_map(|e| e.display.result().stacks())
+                    .any(|s| index.vanilla_stack_match(lang, &s, &needle))
             {
                 continue;
             }
@@ -757,7 +802,7 @@ impl RecipeBookPanel {
         let (xo, yo) = self.origin();
         if let Some(cell) = self.popup.take() {
             if let Some(id) = self.popup_hit(cell) {
-                return Some(click(self.place(id, container, shift)));
+                return Some(click(self.place_clicked(book, id, container, shift)));
             }
             return Some(Vec::new());
         }
@@ -823,7 +868,7 @@ impl RecipeBookPanel {
             }
             return Some(click(match button {
                 MouseButtonKind::Left => match self.current(cell) {
-                    Some((id, _)) => self.place(id, container, shift),
+                    Some((id, _)) => self.place_clicked(book, id, container, shift),
                     None => Vec::new(),
                 },
                 MouseButtonKind::Right if cell.recipes.len() > 1 => {
@@ -849,14 +894,94 @@ impl RecipeBookPanel {
         self.mode.settings(open, filtering)
     }
 
+    /// [`Self::place`] from a click, remembered for Enter and Space.
+    fn place_clicked(
+        &mut self,
+        book: &RecipeBook,
+        id: RecipeId,
+        container: i32,
+        max: bool,
+    ) -> Vec<OverlayAction> {
+        let actions = self.place(book, id, container, max);
+        if !actions.is_empty() {
+            self.last_recipe = Some(id);
+        }
+        actions
+    }
+
+    /// `slotClicked`: a click on a crafting slot drops the ghost recipe
+    /// and lets the last recipe be placed again.
+    pub(crate) fn slot_clicked(
+        &mut self,
+        slots: impl IntoIterator<Item = usize>,
+    ) -> Option<OverlayAction> {
+        let grid = self.mode.grid * self.mode.grid;
+        let crafting = |slot: usize| {
+            slot == self.mode.result_slot() || (0..grid).any(|i| self.mode.input_slot(i) == slot)
+        };
+        if !slots.into_iter().any(crafting) {
+            return None;
+        }
+        self.last_placed = None;
+        self.built = None;
+        Some(OverlayAction::Recipe(RecipeAction::ClearGhost))
+    }
+
+    /// `keyPressed`: the chat key focuses the search box (its letter not
+    /// typed), Enter or Space places the last clicked recipe again.
+    pub(crate) fn key(
+        &mut self,
+        book: &RecipeBook,
+        bind: Option<&melon_settings::input::InputBind>,
+        chat: &melon_settings::input::InputBind,
+        container: i32,
+        shift: bool,
+    ) -> Option<Vec<OverlayAction>> {
+        let bind = bind?;
+        if !self.visible || self.focused {
+            return None;
+        }
+        if bind == chat {
+            self.focused = true;
+            self.search.restart_blink();
+            return Some(Vec::new());
+        }
+        let selection = matches!(
+            bind.name(),
+            "key.keyboard.enter" | "key.keyboard.space" | "key.keyboard.keypad.enter"
+        );
+        let last = self.last_recipe.filter(|_| selection)?;
+        Some(click(self.place(book, last, container, shift)))
+    }
+
     /// `tryPlaceRecipe`: not the same uncraftable recipe twice in a row.
-    fn place(&mut self, id: RecipeId, container: i32, max: bool) -> Vec<OverlayAction> {
+    /// The server can't place a mod's recipe: it only shows as a ghost.
+    fn place(
+        &mut self,
+        book: &RecipeBook,
+        id: RecipeId,
+        container: i32,
+        max: bool,
+    ) -> Vec<OverlayAction> {
         let craftable = self
             .cells
             .iter()
             .any(|c| c.craftable && c.recipes.iter().any(|(r, _)| *r == id));
-        if id.is_local() || (!craftable && self.last_placed == Some(id)) {
+        if !craftable && self.last_placed == Some(id) {
             return Vec::new();
+        }
+        if id.is_local() {
+            self.last_placed = Some(id);
+            return book
+                .get(id)
+                .map(|entry| {
+                    OverlayAction::Recipe(RecipeAction::ShowGhost {
+                        container,
+                        display: entry.display.clone(),
+                    })
+                })
+                .into_iter()
+                .collect();
         }
         self.last_placed = Some(id);
         vec![OverlayAction::Recipe(RecipeAction::Place {
@@ -1189,31 +1314,50 @@ impl RecipeBookPanel {
         }
     }
 
-    /// The ghost recipe in the menu's slots.
+    /// `GhostSlots.extractRenderState`: the ghost recipe in the menu's
+    /// slots, the result's red behind a bigger box (`isBiggerResultSlot`).
     pub(crate) fn draw_ghost(
         &self,
         ui: &mut OverlayDraw,
         layout: &MenuLayout,
-        display: &RecipeDisplay,
+        ghost_items: &Ghost,
     ) {
         let grid = self.mode.grid;
         let step = (self.time / SWAP_TICKS).saturating_as::<usize>();
-        let mut ghost = |slot: usize, stacks: Vec<ItemStack>, big: bool| {
+        let mut draw = |slot: usize, stacks: Vec<ItemStack>, result: bool| {
             let Some((x, y)) = layout.slot_origin(slot) else {
                 return;
             };
             let Some(stack) = stacks.get(step % stacks.len().max(1)) else {
                 return;
             };
-            ui.painter.stack(ui.draw_list, stack, x, y);
-            let size = if big { 24.0 } else { 16.0 };
-            let (x, y) = if big { (x - 4.0, y - 4.0) } else { (x, y) };
+            let white = ui.painter.white;
+            if result {
+                ui.draw_list
+                    .push_fill(white, x - 4.0, y - 4.0, 24.0, 24.0, argb(0x30FF_0000));
+            } else {
+                ui.draw_list
+                    .push_fill(white, x, y, 16.0, 16.0, argb(0x30FF_0000));
+            }
+            ui.painter.icon(ui.draw_list, stack, x, y);
             ui.draw_list
-                .push_fill(ui.painter.white, x, y, size, size, argb(0x30FF_FFFF));
+                .push_fill(white, x, y, 16.0, 16.0, argb(0x30FF_FFFF));
+            if result {
+                ui.painter.decorations(ui.draw_list, stack, x, y, None);
+            }
         };
-        ghost(self.mode.result_slot(), display.result().stacks(), false);
-        for (index, slot) in display.ghost_slots(grid) {
-            ghost(self.mode.input_slot(index), slot.stacks(), false);
+        match ghost_items {
+            Ghost::Recipe(display) => {
+                draw(self.mode.result_slot(), display.result().stacks(), true);
+                for (index, slot) in display.ghost_slots(grid) {
+                    draw(self.mode.input_slot(index), slot.stacks(), false);
+                }
+            }
+            Ghost::Slots(slots) => {
+                for (slot, stacks) in slots {
+                    draw(*slot, stacks.clone(), false);
+                }
+            }
         }
     }
 }

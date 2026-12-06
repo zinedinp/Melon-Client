@@ -19,7 +19,7 @@ use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_render::Resources;
-use melon_settings::input::InputBind;
+use melon_settings::input::{Action, InputBind};
 use melon_world::inventory::{self, ContainerKind, OpenContainer};
 
 const IMAGE_WIDTH: f32 = 176.0;
@@ -157,6 +157,18 @@ impl ContainerOverlay {
             OverlayAction::None
         } else {
             OverlayAction::Clicks { container, clicks }
+        }
+    }
+
+    /// `slotClicked` for the recipe book: `action`, after dropping the
+    /// ghost recipe when it clicks a crafting slot.
+    fn book_saw(&mut self, action: OverlayAction) -> OverlayAction {
+        let (Some(book), OverlayAction::Clicks { clicks, .. }) = (&mut self.book, &action) else {
+            return action;
+        };
+        match book.slot_clicked(clicks.iter().filter_map(|click| click.slot)) {
+            Some(clear) => OverlayAction::Sequence(vec![clear, action]),
+            None => action,
         }
     }
 }
@@ -441,7 +453,8 @@ impl Overlay for ContainerOverlay {
         } else {
             self.mouse.release(&view, button, self.cursor, ctx.shift)
         };
-        Self::clicks(menu.id, clicks, menu)
+        let action = Self::clicks(menu.id, clicks, menu);
+        self.book_saw(action)
     }
 
     fn key(
@@ -454,6 +467,18 @@ impl Overlay for ContainerOverlay {
             && book.text(text)
         {
             return Vec::new();
+        }
+        if let Some(book) = &mut self.book
+            && let Some(menu) = ctx.container.as_deref()
+            && let Some(actions) = book.key(
+                ctx.recipes,
+                bind,
+                ctx.config.input.binds.get(Action::Chat),
+                menu.id,
+                ctx.shift,
+            )
+        {
+            return actions;
         }
         if let Some(screen) = self.screen.as_mut()
             && let Some(actions) = screen.key(bind, text, ctx)
@@ -483,6 +508,7 @@ impl Overlay for ContainerOverlay {
                 container_input::slot_bind(bind, ctx.config, slot, carried_empty, ctx.control)
             })
             .map(|click| Self::clicks(menu.id, vec![click], menu))
+            .map(|action| self.book_saw(action))
             .into_iter()
             .collect()
     }
@@ -493,6 +519,28 @@ impl Overlay for ContainerOverlay {
         };
         self.sync_kind(menu.kind, ui.size);
         draw_container(self, ui, menu);
+    }
+
+    fn menu_rect(&self) -> Option<[f32; 4]> {
+        let rect = self.layout.rect();
+        Some(self.book.as_ref().map_or(rect, |book| book.with_menu(rect)))
+    }
+
+    fn hovered_stack(
+        &self,
+        _inventory: &melon_world::inventory::Inventory,
+        container: Option<&OpenContainer>,
+    ) -> Option<pumpkin_data::item_stack::ItemStack> {
+        if self.book.as_ref().is_some_and(RecipeBookPanel::covers) {
+            return None;
+        }
+        let stack = container?.slots.get(self.layout.slot_at(self.cursor)?)?;
+        (!stack.is_empty()).then(|| (**stack).clone())
+    }
+
+    /// The anvil's name field always has the keys.
+    fn typing(&self) -> bool {
+        self.kind == ContainerKind::Anvil || self.book.as_ref().is_some_and(RecipeBookPanel::typing)
     }
 
     /// `AbstractMountInventoryScreen.extractBackground`.
