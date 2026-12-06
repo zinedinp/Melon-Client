@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use image::RgbaImage;
 use pumpkin_mod::{InstalledMod, Manifest};
 use pumpkin_mod::config::{
-    Apply, BoolControl, ChoiceControl, ConfigSchema, Kind, ListEntry, NumberControl, OptionSpec,
+    Apply, BoolControl, ChoiceControl, ConfigSchema, Kind, NumberControl, OptionSpec,
     Value, Values,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -258,13 +258,13 @@ impl ModConfigScreen {
                     if let Kind::Text { max_length: Some(max), .. } = option.kind {
                         field.set_max_length(max.saturating_as::<usize>());
                     }
-                    field.set_value(&value_text(value));
+                    field.set_value(&value.to_text());
                     self.fields.insert(index, field);
                 }
                 (Kind::Color { alpha, .. }, Some(value)) => {
                     let mut field = EditBox::new("", VALUE_W - SWATCH - 4.0, BUTTON_H);
                     field.set_max_length(if *alpha { 9 } else { 7 });
-                    field.set_value(&value_text(value));
+                    field.set_value(&value.to_text());
                     self.fields.insert(index, field);
                 }
                 _ => {}
@@ -356,7 +356,7 @@ impl ModConfigScreen {
     fn edited(&mut self, index: usize) {
         let text = self.fields[&index].value();
         let option = &self.options[index];
-        let parsed = parse(&option.kind, &text).and_then(|v| option.check_value(&v).ok());
+        let parsed = Value::from_text(&option.kind, &text).and_then(|v| option.check_value(&v).ok());
         let field = self.fields.get_mut(&index);
         if let Some(value) = parsed {
             self.invalid.remove(&index);
@@ -522,7 +522,7 @@ impl ModConfigScreen {
                     label
                 }
             }
-            (_, Some(value)) => value_text(value),
+            (_, Some(value)) => value.to_text(),
             _ => String::new(),
         }
     }
@@ -547,7 +547,7 @@ impl ModConfigScreen {
             lines.push(StyledText::colored(lang.get(key), colors::GOLD));
         }
         if let Some(default) = option.default_value() {
-            let text = lang.format("editGamerule.default", &[&value_text(&default)]);
+            let text = lang.format("editGamerule.default", &[&default.to_text()]);
             lines.push(StyledText::colored(&text, colors::GRAY));
         }
         lines
@@ -560,52 +560,6 @@ fn tr(lang: &Lang, text: &str) -> String {
         lang.get_dynamic(text).to_owned()
     } else {
         text.to_owned()
-    }
-}
-
-/// How a value reads in a box or on a slider.
-fn value_text(value: &Value) -> String {
-    match value {
-        Value::Bool(b) => b.to_string(),
-        Value::Int(i) => i.to_string(),
-        Value::Float(f) => float_text(*f),
-        Value::Text(s) => s.clone(),
-        Value::List(items) => items.iter().map(value_text).collect::<Vec<_>>().join(", "),
-    }
-}
-
-/// At most three decimals, without trailing zeros.
-fn float_text(f: f64) -> String {
-    let text = format!("{f:.3}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" { "0".to_owned() } else { text.to_owned() }
-}
-
-/// A box's text as a value of `kind`; the option still checks limits.
-fn parse(kind: &Kind, text: &str) -> Option<Value> {
-    let text = text.trim();
-    match kind {
-        Kind::Int { .. } => text.parse().ok().map(Value::Int),
-        Kind::Float { .. } => text
-            .parse::<f64>()
-            .ok()
-            .filter(|f| f.is_finite())
-            .map(Value::Float),
-        Kind::Text { .. } | Kind::Color { .. } => Some(Value::Text(text.to_owned())),
-        Kind::List { entry, .. } => {
-            let items = text
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| match entry {
-                    ListEntry::Text => Some(Value::Text(s.to_owned())),
-                    ListEntry::Int => s.parse().ok().map(Value::Int),
-                    ListEntry::Float => s.parse::<f64>().ok().filter(|f| f.is_finite()).map(Value::Float),
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some(Value::List(items))
-        }
-        Kind::Bool { .. } | Kind::Choice { .. } | Kind::Key { .. } | Kind::Label => None,
     }
 }
 
@@ -990,7 +944,7 @@ impl ModConfigScreen {
             let label = self
                 .work
                 .get(&option.id)
-                .map_or_else(String::new, value_text);
+                .map_or_else(String::new, Value::to_text);
             slider.draw_labeled(ui, &label);
             return;
         }
@@ -1084,21 +1038,6 @@ mod tests {
         assert_eq!(slider_value(&k, at), Some(Value::Float(5.0)));
         let free = kind("type = \"float\"\nmin = 0\nmax = 1");
         assert_eq!(slider_steps(&free, &Value::Float(0.25)), (FREE_STEPS, 25));
-    }
-
-    #[test]
-    fn boxes_parse_as_their_type() {
-        let list = kind("type = \"list\"\nentry = \"int\"");
-        assert_eq!(
-            parse(&list, "1, 2,3"),
-            Some(Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]))
-        );
-        assert_eq!(parse(&list, "1, x"), None);
-        let float = kind("type = \"float\"\nmin = 0\nmax = 1");
-        assert_eq!(parse(&float, " 0.5 "), Some(Value::Float(0.5)));
-        assert_eq!(parse(&float, "NaN"), None);
-        assert_eq!(float_text(2.5), "2.5");
-        assert_eq!(float_text(3.0), "3");
     }
 
     #[test]
