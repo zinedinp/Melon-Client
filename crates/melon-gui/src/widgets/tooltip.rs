@@ -114,15 +114,7 @@ pub(crate) fn draw_with_image(
         return;
     }
     let (block_width, block_height) = size_with_image(paint, lines, image);
-    match sprites {
-        Some(sprites) => {
-            let (left, top) = (x - 3.0 - 9.0, y - 3.0 - 9.0);
-            let (w, h) = (block_width + 6.0 + 18.0, block_height + 6.0 + 18.0);
-            sprites.background.draw(draw_list, left, top, w, h);
-            sprites.frame.draw(draw_list, left, top, w, h);
-        }
-        None => draw_plain_box(draw_list, paint.white, [x, y, block_width, block_height]),
-    }
+    draw_box(draw_list, sprites, paint.white, [x, y, block_width, block_height]);
     let mut line_y = y;
     if let Some(image) = image {
         GuiSprite::from(image.texture).draw(draw_list, x, y, image.w, image.h);
@@ -132,6 +124,25 @@ pub(crate) fn draw_with_image(
     for (i, line) in lines.iter().enumerate() {
         text::draw(draw_list, paint, line, x, line_y);
         line_y += 10.0 + if i == 0 { gap } else { 0.0 };
+    }
+}
+
+/// The tooltip box around the content `[x, y, w, h]`; it reaches 3 pixels
+/// past it (4 with the frame).
+pub fn draw_box(
+    draw_list: &mut DrawList,
+    sprites: Option<&TooltipSprites>,
+    white: TextureId,
+    [x, y, w, h]: [f32; 4],
+) {
+    match sprites {
+        Some(sprites) => {
+            let (left, top) = (x - 3.0 - 9.0, y - 3.0 - 9.0);
+            let (w, h) = (w + 6.0 + 18.0, h + 6.0 + 18.0);
+            sprites.background.draw(draw_list, left, top, w, h);
+            sprites.frame.draw(draw_list, left, top, w, h);
+        }
+        None => draw_plain_box(draw_list, white, [x, y, w, h]),
     }
 }
 
