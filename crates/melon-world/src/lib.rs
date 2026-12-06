@@ -41,6 +41,7 @@ pub mod json_model;
 pub mod level;
 pub mod level_settings;
 pub mod lightmap;
+pub mod look;
 pub mod map_color;
 pub mod mesh;
 pub mod model_part;
