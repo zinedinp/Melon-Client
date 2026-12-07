@@ -519,6 +519,40 @@ pub fn drop_cargo_stack() {
     }
 }
 
+/// glibc's malloc arenas at most, against its 8 per core. Melon runs ~135
+/// threads (the integrated server's pools among them) and glibc gives
+/// nearly each its own arena, whose freed memory stays resident. Measured
+/// on a 16-thread Ryzen at render distance 32 (Fabulous): 8 arenas hold
+/// 20-70 MB less at the same chunk cost; 4 cost 5 % per chunk, 2 cost 10 %
+/// with 22 ms spikes.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const MALLOC_ARENAS: std::ffi::c_int = 8;
+
+/// Caps glibc's malloc arenas at [`MALLOC_ARENAS`], unless the user set
+/// `MALLOC_ARENA_MAX` or a `glibc.malloc.arena_max` tunable (which glibc
+/// already read). Call first in `main`, before any thread starts.
+pub fn limit_malloc_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        use std::ffi::c_int;
+        /// `M_ARENA_MAX` in glibc's `malloc.h`.
+        const M_ARENA_MAX: c_int = -8;
+        unsafe extern "C" {
+            fn mallopt(param: c_int, value: c_int) -> c_int;
+        }
+        let user_set = std::env::var_os("MALLOC_ARENA_MAX").is_some()
+            || std::env::var("GLIBC_TUNABLES").is_ok_and(|t| t.contains("glibc.malloc.arena_max"));
+        if user_set {
+            return;
+        }
+        // SAFETY: `mallopt` takes the lock of the main arena itself; the
+        // option changes only how many arenas later threads may create.
+        if unsafe { mallopt(M_ARENA_MAX, MALLOC_ARENAS) } == 0 {
+            crate::warn!("malloc: glibc refused M_ARENA_MAX {MALLOC_ARENAS}");
+        }
+    }
+}
+
 /// The name and time on a core (user and kernel, in ns) of every thread of
 /// this process. It takes milliseconds: the kernel's snapshot lists the whole system's threads.
 #[cfg(windows)]

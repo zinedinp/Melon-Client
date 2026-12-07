@@ -9,6 +9,7 @@ use miraculix::cast::Cast;
 use std::fmt::Write as _;
 
 fn main() -> anyhow::Result<()> {
+    melon_base::platform::limit_malloc_arenas();
     melon_base::platform::drop_cargo_stack();
     melon_base::gfx::vulkan::loader::driver_defaults();
     melon_base::platform::name_main_thread();
