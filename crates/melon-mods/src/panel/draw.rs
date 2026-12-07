@@ -97,16 +97,21 @@ fn ellipsized(painter: &ItemPainter, text: &StyledText, max: f32) -> StyledText 
     }
 }
 
-/// Draws `panel`; the tooltip under `mouse` and its entities go to `drawn`.
-pub(crate) fn draw(
-    frame: &mut PanelDraw,
-    panel: &Prepared,
-    (mouse, clocks, fields): ((f32, f32), Clocks, &FieldInputs),
-    drawn: &mut Drawn,
-) {
+/// What a panel's frame depends on: the mouse, its region under the mouse
+/// as input sees it, the clocks and the fields.
+pub(crate) struct DrawState<'a> {
+    pub mouse: (f32, f32),
+    pub hovered: Option<u32>,
+    pub clocks: Clocks,
+    pub fields: &'a FieldInputs,
+}
+
+/// Draws `panel`; the tooltip under the mouse and its entities go to `drawn`.
+pub(crate) fn draw(frame: &mut PanelDraw, panel: &Prepared, state: &DrawState, drawn: &mut Drawn) {
     let painter = frame.painter;
     let white = painter.white;
-    draw_ops(frame, panel, (mouse, clocks, fields), drawn);
+    let mouse = state.mouse;
+    draw_ops(frame, panel, state, drawn);
     // The region under the mouse lights up, if it asks to.
     let hovered = panel
         .regions
@@ -121,16 +126,12 @@ pub(crate) fn draw(
     }
 }
 
-/// The ops of `panel` in order.
-fn draw_ops(
-    frame: &mut PanelDraw,
-    panel: &Prepared,
-    (mouse, clocks, fields): ((f32, f32), Clocks, &FieldInputs),
-    drawn: &mut Drawn,
-) {
+/// The shown ops of `panel` in order.
+fn draw_ops(frame: &mut PanelDraw, panel: &Prepared, state: &DrawState, drawn: &mut Drawn) {
     let painter = frame.painter;
     let white = painter.white;
-    for op in &panel.ops {
+    let (mouse, clocks) = (state.mouse, state.clocks);
+    for op in panel.visible(state.hovered) {
         match op {
             Op::Item {
                 stack,
@@ -198,16 +199,7 @@ fn draw_ops(
                 let [x, y, w, h] = *rect;
                 frame.list.push_fill(white, x, y, w, h, argb(*color));
             }
-            Op::Progress {
-                id,
-                rect,
-                direction,
-                ticks,
-            } => {
-                let time = (clocks.ticks % ticks).nearest_as::<f32>() + clocks.partial;
-                let part = (time / ticks.nearest_as::<f32>()).clamp(0.0, 1.0);
-                progress(frame, id, *rect, *direction, part);
-            }
+            Op::Progress { .. } => draw_progress(frame, op, clocks),
             Op::Tooltip { rect, lines } => {
                 if contains(*rect, mouse) && !lines.is_empty() {
                     drawn.tooltip = Some(lines.clone());
@@ -215,10 +207,12 @@ fn draw_ops(
             }
             Op::Entity { entity, rect } => draw_entity(frame, entity, *rect, drawn),
             Op::Field { field, rect } => {
-                if let Some(ui) = fields.by_id.get(field) {
+                if let Some(ui) = state.fields.by_id.get(field) {
                     draw_field(frame, ui, *rect);
                 }
             }
+            // `visible` has applied them.
+            Op::Hover { .. } => {}
         }
     }
 }
@@ -237,25 +231,35 @@ fn draw_entity(frame: &mut PanelDraw, entity: &str, rect: Bounds, drawn: &mut Dr
     });
 }
 
-/// `part` of a sprite from the side `direction` starts at.
-fn progress(frame: &mut PanelDraw, id: &str, [x, y, w, h]: Bounds, direction: Direction, part: f32) {
+/// A progress op at the clocks' time.
+fn draw_progress(frame: &mut PanelDraw, op: &Op, clocks: Clocks) {
+    let Op::Progress {
+        id,
+        rect,
+        direction,
+        ticks,
+        shrink,
+        steps,
+    } = op
+    else {
+        return;
+    };
+    let time = (clocks.ticks % ticks).nearest_as::<f32>() + clocks.partial;
+    let full = match direction {
+        Direction::Right | Direction::Left => rect[2],
+        Direction::Up | Direction::Down => rect[3],
+    };
+    let length = super::progress::shown_length(full, time, *ticks, *shrink, steps);
+    progress(frame, id, *rect, *direction, length);
+}
+
+/// `length` pixels of a sprite from the side `direction` starts at.
+fn progress(frame: &mut PanelDraw, id: &str, [x, y, w, h]: Bounds, direction: Direction, length: f32) {
     let (rect, uv) = match direction {
-        Direction::Right => {
-            let pw = (w * part).ceil();
-            ([x, y, pw, h], [0.0, 0.0, pw / w, 1.0])
-        }
-        Direction::Left => {
-            let pw = (w * part).ceil();
-            ([x + w - pw, y, pw, h], [1.0 - pw / w, 0.0, 1.0, 1.0])
-        }
-        Direction::Down => {
-            let ph = (h * part).ceil();
-            ([x, y, w, ph], [0.0, 0.0, 1.0, ph / h])
-        }
-        Direction::Up => {
-            let ph = (h * part).ceil();
-            ([x, y + h - ph, w, ph], [0.0, 1.0 - ph / h, 1.0, 1.0])
-        }
+        Direction::Right => ([x, y, length, h], [0.0, 0.0, length / w, 1.0]),
+        Direction::Left => ([x + w - length, y, length, h], [1.0 - length / w, 0.0, 1.0, 1.0]),
+        Direction::Down => ([x, y, w, length], [0.0, 0.0, 1.0, length / h]),
+        Direction::Up => ([x, y + h - length, w, length], [0.0, 1.0 - length / h, 1.0, 1.0]),
     };
     if rect[2] > 0.0 && rect[3] > 0.0 {
         frame.textures.part(frame.list, id, rect, uv);

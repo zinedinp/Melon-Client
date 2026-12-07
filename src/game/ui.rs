@@ -102,6 +102,8 @@ impl InWorld {
     }
 
     /// The HUD, the chat and the action bar, and the overlay over them.
+    /// Where the blur goes when a module's panel takes the menu's place: the
+    /// UI calls before it are blurred.
     pub fn draw_ui(
         &mut self,
         draw_list: &mut DrawList,
@@ -110,7 +112,7 @@ impl InWorld {
         lang: &Lang,
         config: &Config,
         size: (f32, f32),
-    ) {
+    ) -> Option<usize> {
         // `Hud.isHidden` (F1) leaves the hand pass's overlays, not the camera's.
         let shown = !self.hud_hidden;
         self.effects_frame
@@ -118,9 +120,11 @@ impl InWorld {
         let tag_background = config.chat.world_background_opacity(0.25);
         self.draw_text_displays(draw_list, painter, lang, size, tag_background);
         self.draw_name_tags(draw_list, painter, lang, size, tag_background);
+        let hide_menu = self.mods_hide_menu();
         let panel = self
             .overlay
             .as_ref()
+            .filter(|_| !hide_menu)
             .and_then(|overlay| overlay.effects_panel())
             .filter(|panel| panel.fits(size.0));
         if shown {
@@ -146,7 +150,12 @@ impl InWorld {
             deferred: self.mods_shown().then_some(&deferred),
             ..painter
         };
-        if let Some(overlay) = &mut self.overlay {
+        let mut blur = None;
+        if hide_menu {
+            // `Screen.extractBackground` in a world: the blur, then the menu background.
+            blur = Some(draw_list.seal());
+            melon_gui::background::push_menu_overlay(draw_list, painter.white, size.0, size.1);
+        } else if let Some(overlay) = &mut self.overlay {
             overlay.draw(&mut OverlayDraw {
                 draw_list,
                 textures: OverlayTextures {
@@ -190,6 +199,7 @@ impl InWorld {
         if let Some((lines, mouse)) = effects_tooltip {
             painter.tooltip_lines(draw_list, &lines, mouse, size);
         }
+        blur
     }
 
     /// The stacks drawn in the player's hands, each with whether it is in use.

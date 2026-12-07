@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use melon_assets::i18n::Lang;
 use melon_gui::text::widths::WidthTable;
+use melon_input::KeyBinds;
 use melon_world::recipes::book::RecipeBook;
 use pumpkin_data::item_stack::ItemStack;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -37,6 +38,8 @@ pub(crate) struct Snapshot {
     pub lang: Option<Arc<Lang>>,
     pub book: Arc<RecipeBook>,
     pub widths: Arc<WidthTable>,
+    /// The key mappings as the controls screen binds them.
+    pub binds: Arc<KeyBinds>,
 }
 
 impl Default for Snapshot {
@@ -50,6 +53,7 @@ impl Default for Snapshot {
             lang: None,
             book: Arc::new(RecipeBook::default()),
             widths: Arc::default(),
+            binds: Arc::default(),
         }
     }
 }
@@ -85,6 +89,8 @@ pub enum Action {
     },
     /// `ServerboundSetCreativeModeSlotPacket`.
     CreativeSlot { slot: i16, stack: ItemStack },
+    /// A stack onto the creative menu's carried one (JEI's `mousePickupItemStack`).
+    Carry(ItemStack),
     /// `/command`, without the slash.
     Command(String),
     /// A UI sound by event id.
@@ -107,6 +113,8 @@ pub(crate) struct Shared {
     pub missing_widths: Mutex<FxHashSet<char>>,
     /// Modules that failed, with why, for a toast.
     pub failures: Mutex<Vec<String>>,
+    /// The mod whose config screen a module asked for, until the game opens it.
+    pub config_request: Mutex<Option<String>>,
 }
 
 impl Shared {

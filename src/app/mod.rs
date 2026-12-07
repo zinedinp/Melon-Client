@@ -107,12 +107,13 @@ struct Env {
 
 impl Env {
     /// What input and ticks in the world read from the rest of the client.
-    fn world_context(&self, size: (f32, f32)) -> crate::game::controls::WorldContext<'_> {
+    fn world_context(&self, scale: GuiScale) -> crate::game::controls::WorldContext<'_> {
         crate::game::controls::WorldContext {
             lang: &self.lang,
             config: &self.config,
             font: &self.gui_assets.font,
-            size,
+            size: scale.virtual_size(),
+            gui_scale: scale.scale(),
         }
     }
 
@@ -619,7 +620,7 @@ impl RunningState {
             self.enter_world(joined);
         }
         let scale = self.scale();
-        let ui = self.env.world_context(scale.virtual_size());
+        let ui = self.env.world_context(scale);
         let Some(world) = &mut self.world else { return };
         if received.died {
             world.close_overlay(&ui);

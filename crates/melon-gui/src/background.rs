@@ -33,7 +33,7 @@ pub(crate) fn push_transparent_background(
 }
 
 /// `Screen.extractBackground` on every non-`TitleScreen` menu.
-pub(crate) fn push_menu_overlay(
+pub fn push_menu_overlay(
     draw_list: &mut DrawList,
     white: TextureId,
     width: f32,

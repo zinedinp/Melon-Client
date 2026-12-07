@@ -16,4 +16,6 @@ pub struct WorldContext<'a> {
     pub font: &'a Font,
     /// The GUI screen's size.
     pub size: (f32, f32),
+    /// Window pixels per GUI pixel.
+    pub gui_scale: u32,
 }

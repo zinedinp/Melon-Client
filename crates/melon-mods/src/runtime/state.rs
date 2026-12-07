@@ -20,6 +20,10 @@ pub(crate) struct ModuleSpec {
     pub permissions: Vec<String>,
     /// `config/<id>/`, the module's `data` directory.
     pub data_dir: PathBuf,
+    /// The extracted mod's folder, with its `config.toml`.
+    pub mod_dir: PathBuf,
+    /// The game folder, whose `config/<id>.toml` holds the mod's values.
+    pub game_dir: PathBuf,
 }
 
 pub(crate) struct HostState {
@@ -27,6 +31,8 @@ pub(crate) struct HostState {
     pub module: usize,
     pub id: String,
     pub permissions: Vec<String>,
+    pub mod_dir: PathBuf,
+    pub game_dir: PathBuf,
     pub shared: Arc<Shared>,
     /// The extracted mods, for `mods.data`.
     pub extracted: Arc<[PathBuf]>,

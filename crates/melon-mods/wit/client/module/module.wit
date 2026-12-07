@@ -42,6 +42,7 @@ interface events {
         y: f32,
         /// Positive away from the player.
         lines: f32,
+        modifiers: modifiers,
     }
 
     record key {
@@ -108,10 +109,12 @@ world module {
     import mod-client:gui/text@0.2.0;
     import mod-client:gui/text-field@0.2.0;
     import mod-client:gui/menu@0.2.0;
+    import mod-client:gui/key-mappings@0.2.0;
     import mod-client:gui/panel@0.2.0;
     import mod-client:player/inventory@0.2.0;
     import mod-client:player/actions@0.2.0;
     import mod-client:recipes/registry@0.2.0;
+    import mod-client:recipes/item-uses@0.2.0;
     import mod-client:world-generation/ore-generation@0.2.0;
     import mod-client:loot/loot-tables@0.2.0;
     import mod-client:trading/trades@0.2.0;

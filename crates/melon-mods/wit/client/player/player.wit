@@ -38,6 +38,14 @@ interface actions {
     /// `client.inventory`: puts `stack` into inventory slot `slot` in
     /// creative mode (vanilla's `SetCreativeModeSlot`).
     creative-slot: func(slot: u32, stack: item-stack) -> result<_, string>;
+    /// `client.inventory`: puts `stack` on the mouse in the creative menu,
+    /// onto a carried stack of the same item up to its most (JEI's give
+    /// mode `mouse-pickup`). The menu then places or drops it as vanilla's
+    /// does, with its packets. Fails outside the creative menu.
+    carry: func(stack: item-stack) -> result<_, string>;
+    /// Opens Melon's config screen of the module's mod over the game.
+    /// Needs no permission; fails for a mod without config.
+    open-config: func() -> result<_, string>;
     /// `client.command`: sends `/command` (without the slash).
     command: func(command: string) -> result<_, string>;
     /// A UI sound (`minecraft:ui.button.click`).

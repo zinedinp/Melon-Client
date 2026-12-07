@@ -2,6 +2,9 @@
 //! open menu and the player, their turn at the input before the menu's, and
 //! what they ask the game to do. Without the `mods` feature all of it is a no-op.
 
+#[cfg(feature = "mods")]
+mod actions;
+
 use super::InWorld;
 use crate::game::controls::WorldContext;
 #[cfg(feature = "mods")]
@@ -80,6 +83,13 @@ pub trait ModHooks {
     /// Whether module panels show over the open menu.
     fn mods_shown(&self) -> bool;
 
+    /// Whether a modal panel takes the open menu's place: the menu is not
+    /// drawn, a screen's background is.
+    fn mods_hide_menu(&self) -> bool;
+
+    /// The screen a module asked for (its mod's config screen), once.
+    fn mods_screen(&mut self, ctx: &melon_gui::screen::ScreenContext) -> Option<ScreenAction>;
+
     /// The modules' panels over the open menu, and the tooltip under the mouse.
     fn draw_mods(
         &mut self,
@@ -156,38 +166,6 @@ impl InWorld {
             .hovered_stack(&self.inventory, self.menus.open_container.as_ref())
     }
 
-    /// Does what modules asked for, as the recipe book and cheat buttons would.
-    fn apply_mod_actions(&mut self) {
-        use melon_mods::Action;
-        for action in self.mods.take_actions() {
-            match action {
-                Action::PlaceRecipe {
-                    container,
-                    recipe,
-                    max,
-                } => {
-                    self.menus.ghost_recipe = None;
-                    self.joined
-                        .session
-                        .send_place_recipe(container, recipe, max);
-                }
-                Action::Ghost { container, slots } => {
-                    self.menus.ghost_recipe = Some((
-                        container,
-                        melon_gui::overlay::recipe_book::Ghost::Slots(slots),
-                    ));
-                }
-                Action::CreativeSlot { slot, stack } => {
-                    if self.game_mode.current.has_infinite_materials() {
-                        self.joined.session.send_creative_slot(slot, &stack);
-                    }
-                }
-                Action::Command(command) => self.joined.session.send_command(&command),
-                Action::Sound(event) => self.audio.push(melon_audio::SoundInstance::of(event)),
-            }
-        }
-    }
-
     /// The menu's state right now, so a click is routed with the panels as drawn.
     fn refresh_mods(&mut self) {
         self.mods.refresh();
@@ -220,6 +198,8 @@ impl ModHooks for InWorld {
         self.mods.tick(&melon_mods::ClientState {
             menu,
             size: ui.size,
+            gui_scale: ui.gui_scale,
+            binds: &ui.config.input.binds,
             main: &main,
             menu_slots: &menu_slots,
             mode: self.game_mode.current,
@@ -275,7 +255,7 @@ impl ModHooks for InWorld {
     }
 
     fn mods_scroll(&mut self, lines: f32) -> bool {
-        self.overlay.is_some() && self.mods.shown() && self.mods.scroll(lines)
+        self.overlay.is_some() && self.mods.shown() && self.mods.scroll(lines, held())
     }
 
     fn mods_key(
@@ -301,6 +281,16 @@ impl ModHooks for InWorld {
 
     fn mods_shown(&self) -> bool {
         self.overlay.is_some() && self.mods.shown()
+    }
+
+    fn mods_hide_menu(&self) -> bool {
+        self.mods_shown() && self.mods.hides_menu()
+    }
+
+    fn mods_screen(&mut self, ctx: &melon_gui::screen::ScreenContext) -> Option<ScreenAction> {
+        let id = self.mods.take_config_request()?;
+        let screen = melon_gui::screens::mods::config_screen(ctx, &id)?;
+        Some(ScreenAction::open(screen))
     }
 
     fn draw_mods(
@@ -392,6 +382,14 @@ impl ModHooks for InWorld {
 
     fn mods_shown(&self) -> bool {
         false
+    }
+
+    fn mods_hide_menu(&self) -> bool {
+        false
+    }
+
+    fn mods_screen(&mut self, _ctx: &melon_gui::screen::ScreenContext) -> Option<ScreenAction> {
+        None
     }
 
     fn draw_mods(

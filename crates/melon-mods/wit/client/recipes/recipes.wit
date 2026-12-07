@@ -33,5 +33,58 @@ interface registry {
     all: func() -> list<recipe>;
 }
 
+/// What items do outside recipes, for the categories recipe viewers show
+/// beside them (JEI's fuel, composting, anvil and grindstone). Worked out
+/// from the client's item data; datapacks of the server stay unseen.
+interface item-uses {
+    use mod-client:items/stack@0.2.0.{item-stack};
+
+    /// An item that burns in furnaces (its `cooking_fuel` component).
+    record fuel {
+        item: item-stack,
+        /// Ticks it burns in a furnace.
+        burn-ticks: u32,
+        /// How fast a furnace cooks with it; 1 is normal.
+        speed: f32,
+        /// Ticks it burns in a blast furnace or smoker.
+        fast-burn-ticks: u32,
+        /// How fast those cook with it.
+        fast-speed: f32,
+    }
+
+    /// An item a composter takes (its `compostable` component).
+    record compostable {
+        item: item-stack,
+        /// The chance one raises the composter's level, 0 to 1.
+        chance: f32,
+    }
+
+    /// Stacks for an anvil's or grindstone's two inputs and its result,
+    /// shown together by index; a list of one goes with every index, an
+    /// empty one leaves its slot empty.
+    record station-use {
+        /// Unique in its list (`self-repair/minecraft:iron_sword`).
+        id: string,
+        left: list<item-stack>,
+        right: list<item-stack>,
+        outputs: list<item-stack>,
+        /// The anvil's cost in levels for each output; empty for the
+        /// grindstone.
+        costs: list<u32>,
+    }
+
+    /// Every fuel, by furnace burn time.
+    fuels: func() -> list<fuel>;
+    /// Every compostable, by chance.
+    compostables: func() -> list<compostable>;
+    /// Repairs with a second item and with materials, and enchanted books
+    /// on items, as JEI's anvil category lists them. Costs and results are
+    /// survival's: a use costing 40 levels or more is left out.
+    anvil: func() -> list<station-use>;
+    /// Repairs with a second item and taking enchantments off, as JEI's
+    /// grindstone category lists them.
+    grindstone: func() -> list<station-use>;
+}
+
 // GENERATED from pumpkin-mod wit/client/recipes/recipes.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

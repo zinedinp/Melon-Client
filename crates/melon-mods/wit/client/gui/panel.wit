@@ -76,8 +76,30 @@ interface panel {
     record progress-op {
         sprite: string,
         rect: rect,
+        /// The way it fills: `up` grows from the bottom edge.
         direction: direction,
         ticks: u32,
+        /// Starts full and empties instead, like JEI's furnace flame
+        /// burning down (`IDrawableAnimated` inverted).
+        shrink: bool,
+        /// Lengths in GUI pixels along `direction`, each shown for an equal
+        /// share of `ticks`, like the brewing stand's bubbles (0, 6, 11, 16,
+        /// 20, 24, 29 upward); `shrink` plays them backwards. Empty: a
+        /// smooth fill.
+        steps: list<f32>,
+    }
+
+    /// The next `count` ops draw only while the mouse is over region
+    /// `region` of this panel (`hovered`), or only while it is not. Before
+    /// an item they draw under it, after it over it (vanilla's
+    /// `slot_highlight_back` and `_front`); a pair swaps a sprite for its
+    /// highlight (JEI's `button_highlight`). The region under the mouse is
+    /// the one a click would go to: one covered by a later region or by a
+    /// modal panel is not. Ops inside may be `hover` ops again.
+    record hover-op {
+        region: u32,
+        hovered: bool,
+        count: u32,
     }
 
     /// Lines shown while the mouse is over `rect`. Texts in ops take `§`
@@ -112,6 +134,7 @@ interface panel {
         tooltip(tooltip-op),
         entity(entity-op),
         field(field-op),
+        hover(hover-op),
     }
 
     /// Clicks and wheel turns inside `rect` belong to the module. Where
@@ -147,6 +170,11 @@ interface panel {
         keys: list<key-binding>,
         /// Takes every click and key while set (a screen over the menu).
         modal: bool,
+        /// With `modal`: Melon hides the open menu while the panel shows
+        /// and draws a screen's background under it (the world blurred and
+        /// dimmed, vanilla's `Screen.extractBackground`), as JEI's recipe
+        /// screen takes the menu's place.
+        hides-menu: bool,
     }
 
     /// Replaces what the module shows on `layer`.

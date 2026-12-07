@@ -66,6 +66,9 @@ pub(crate) enum Op {
         rect: Bounds,
         direction: Direction,
         ticks: u32,
+        shrink: bool,
+        /// Lengths in GUI pixels; empty for a smooth fill.
+        steps: Vec<f32>,
     },
     Tooltip {
         rect: Bounds,
@@ -79,6 +82,12 @@ pub(crate) enum Op {
         field: u32,
         rect: Bounds,
     },
+    /// The next `count` ops show only while `region` is (`hovered`) or is not under the mouse.
+    Hover {
+        region: u32,
+        hovered: bool,
+        count: usize,
+    },
 }
 
 pub(crate) struct Prepared {
@@ -86,6 +95,8 @@ pub(crate) struct Prepared {
     pub regions: Vec<Region>,
     pub keys: Vec<KeyBinding>,
     pub modal: bool,
+    /// Modal and in the menu's place: the menu is not drawn.
+    pub hides_menu: bool,
 }
 
 fn keyed(stack: &crate::bindings::stack::ItemStack) -> KeyedStack {
@@ -150,6 +161,8 @@ fn op(op: &panel::Op) -> Op {
             rect: bounds(&p.rect),
             direction: p.direction,
             ticks: p.ticks.max(1),
+            shrink: p.shrink,
+            steps: p.steps.clone(),
         },
         panel::Op::Tooltip(t) => Op::Tooltip {
             rect: bounds(&t.rect),
@@ -163,6 +176,11 @@ fn op(op: &panel::Op) -> Op {
             field: f.field,
             rect: bounds(&f.rect),
         },
+        panel::Op::Hover(h) => Op::Hover {
+            region: h.region,
+            hovered: h.hovered,
+            count: usize::try_from(h.count).unwrap_or(usize::MAX),
+        },
     }
 }
 
@@ -173,6 +191,7 @@ impl Prepared {
             regions: content.regions.clone(),
             keys: content.keys.clone(),
             modal: content.modal,
+            hides_menu: content.modal && content.hides_menu,
         }
     }
 
@@ -186,9 +205,27 @@ impl Prepared {
         })
     }
 
-    /// The stack of the item or cycle op under `mouse`, shown at `cycle`.
-    pub(crate) fn stack_at(&self, mouse: (f32, f32), cycle: u32) -> Option<&KeyedStack> {
-        self.ops.iter().rev().find_map(|op| match op {
+    /// The ops shown while `hovered` is the panel's region under the mouse.
+    pub(crate) fn visible(&self, hovered: Option<u32>) -> impl Iterator<Item = &Op> {
+        let mut skip_to = 0;
+        self.ops.iter().enumerate().filter_map(move |(index, op)| {
+            if index < skip_to {
+                return None;
+            }
+            if let Op::Hover { region, hovered: when, count } = op {
+                if (hovered == Some(*region)) != *when {
+                    skip_to = index.saturating_add(1).saturating_add(*count);
+                }
+                return None;
+            }
+            Some(op)
+        })
+    }
+
+    /// The stack of the shown item or cycle op under `mouse`, shown at `cycle`.
+    pub(crate) fn stack_at(&self, mouse: (f32, f32), cycle: u32, hovered: Option<u32>) -> Option<&KeyedStack> {
+        let shown: Vec<_> = self.visible(hovered).collect();
+        shown.into_iter().rev().find_map(|op| match op {
             Op::Item { stack, at, .. } if contains([at.0, at.1, 16.0, 16.0], mouse) => Some(stack),
             Op::Cycle {
                 stacks, at, period, ..

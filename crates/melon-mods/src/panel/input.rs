@@ -53,10 +53,8 @@ impl ClientMods {
 
     /// The stack under the mouse: a panel's, else `menu`'s.
     fn hovered(&self, menu: Option<&ItemStack>) -> Option<events::ItemStack> {
-        let cycle = self.clocks.cycle;
         self.panels
-            .taking_input()
-            .find_map(|s| s.panel.stack_at(self.mouse, cycle))
+            .stack_at(self.mouse, self.clocks.cycle)
             .map(|stack| to_wit(stack))
             .or_else(|| menu.filter(|s| !s.is_empty()).map(to_wit))
     }
@@ -147,14 +145,15 @@ impl ClientMods {
         ui.input.click(self.mouse.0 - x - 4.0, held.shift);
     }
 
-    /// The wheel; whether a panel took it.
-    pub fn scroll(&mut self, lines: f32) -> bool {
+    /// The wheel with Shift, Control and Alt as `held`; whether a panel took it.
+    pub fn scroll(&mut self, lines: f32, held: Modifiers) -> bool {
         if let Some((module, region)) = self.panels.region_at(self.mouse, true) {
             let scroll = events::Scroll {
                 region,
                 x: self.mouse.0,
                 y: self.mouse.1,
                 lines,
+                modifiers: modifiers(held),
             };
             self.send(module, Event::Scroll(scroll));
             return true;
@@ -248,5 +247,12 @@ impl ClientMods {
     #[must_use]
     pub fn modal(&self) -> bool {
         self.panels.modal().is_some()
+    }
+
+    /// Whether a modal panel takes the menu's place: the menu is not drawn,
+    /// a screen's background is (blur and menu background).
+    #[must_use]
+    pub fn hides_menu(&self) -> bool {
+        self.panels.hides_menu()
     }
 }

@@ -55,6 +55,10 @@ impl RunningState {
         if let Some(action) = self.screens.poll() {
             self.apply(action, event_loop);
         }
+        let ctx = self.env.ctx(self.scale());
+        if let Some(action) = self.world.as_mut().and_then(|world| world.mods_screen(&ctx)) {
+            self.apply(action, event_loop);
+        }
         if let Some(reason) = self.world.as_mut().and_then(InWorld::ended) {
             let reason = if reason == melon_net::play::TIMEOUT_REASON {
                 self.env.lang.get("disconnect.timeout").to_owned()
@@ -193,7 +197,6 @@ impl RunningState {
         blocked: bool,
     ) -> Option<(melon_render::SceneFrame, melon_gui::hud::debug::RenderStats)> {
         let scale = self.scale();
-        let size = scale.virtual_size();
         let env = &self.env;
         let world = self.world.as_mut()?;
         world.profiler.begin_at(now);
@@ -206,7 +209,7 @@ impl RunningState {
         };
         world.profiler.mark("receive");
         let paused = self.game_paused;
-        let ticks = world.advance(dt, blocked, paused, &env.world_context(size));
+        let ticks = world.advance(dt, blocked, paused, &env.world_context(scale));
         play_world_sounds(world, env);
         world_resources.animate(&mut self.renderer, ticks);
         if let Some(screen) = self.screens.top_mut() {
@@ -265,7 +268,7 @@ impl RunningState {
             self.world_icon.due(world, now, render.sections_drawn)
         };
         self.draw_list.clear();
-        world.draw_ui(
+        let world_blur = world.draw_ui(
             &mut self.draw_list,
             world_resources,
             painter,
@@ -292,7 +295,13 @@ impl RunningState {
         };
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size.0);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
-        let blur = draw_screens(shown, list, (env, scale), true, Some(painter));
+        // A screen's blur covers more than a module panel's in place of the menu.
+        let blur = draw_screens(shown, list, (env, scale), true, Some(painter)).or(world_blur.map(
+            |ui_split| Blur {
+                radius: MENU_BACKGROUND_BLURRINESS,
+                ui_split,
+            },
+        ));
         let hidden = world.toasts_hidden();
         super::toasts::update_and_draw(&mut self.draw_list, env, Some(painter), size.0, hidden);
         world.profiler.mark("ui");

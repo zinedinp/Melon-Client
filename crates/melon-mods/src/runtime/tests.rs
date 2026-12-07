@@ -27,6 +27,7 @@ fn inventory() -> MenuInfo {
             width: 480.0,
             height: 320.0,
         },
+        gui_scale: 2,
         left: rect(0.0, 0.0, 152.0, 320.0),
         right: rect(328.0, 0.0, 152.0, 320.0),
         typing: false,
@@ -48,6 +49,8 @@ fn bei_shows_its_list_beside_the_inventory() {
         wasm,
         permissions: vec!["fs.read.data".to_owned(), "fs.write.data".to_owned()],
         data_dir: scratch.join("config/bei"),
+        mod_dir: dir.clone(),
+        game_dir: scratch.clone(),
     };
     // As in a world: no menu at `init`, the inventory opens later.
     let shared = Arc::new(Shared::default());

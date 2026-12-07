@@ -316,7 +316,7 @@ impl RunningState {
     fn cursor_moved(&mut self) {
         let (x, y) = self.gui_cursor();
         if self.playing() {
-            let ui = self.env.world_context(self.gui_size());
+            let ui = self.env.world_context(self.scale());
             if let Some(world) = &mut self.world {
                 world.mouse_moved(x, y, &ui);
             }
@@ -339,7 +339,7 @@ impl RunningState {
                 MouseButton::Middle => MouseButtonKind::Middle,
                 _ => return,
             };
-            let ui = self.env.world_context(self.gui_size());
+            let ui = self.env.world_context(self.scale());
             let Some(world) = &mut self.world else {
                 return;
             };
@@ -381,7 +381,7 @@ impl RunningState {
 
     fn mouse_wheel(&mut self, lines: f32) {
         if self.playing() {
-            let ui = self.env.world_context(self.gui_size());
+            let ui = self.env.world_context(self.scale());
             if let Some(world) = &mut self.world {
                 world.scroll(lines, &ui);
             }
@@ -401,7 +401,7 @@ impl RunningState {
         text: &[TextEvent],
         event_loop: &ActiveEventLoop,
     ) {
-        let ui = self.env.world_context(self.gui_size());
+        let ui = self.env.world_context(self.scale());
         let Some(world) = &mut self.world else {
             return;
         };
@@ -531,7 +531,7 @@ impl RunningState {
                 self.escape_top_screen(event_loop);
             }
         } else {
-            let ui = self.env.world_context(self.gui_size());
+            let ui = self.env.world_context(self.scale());
             let taken = self.world.as_mut().is_some_and(|world| world.escape(&ui));
             if !taken {
                 self.open_pause_menu();

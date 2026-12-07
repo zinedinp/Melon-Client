@@ -377,7 +377,7 @@ impl RunningState {
             return;
         }
         let now = Instant::now();
-        let ui = self.env.world_context(self.gui_size());
+        let ui = self.env.world_context(self.scale());
         let Some(world) = &mut self.world else { return };
         let actions: Vec<_> = ui
             .config

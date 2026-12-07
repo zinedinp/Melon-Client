@@ -19,6 +19,8 @@ interface menu {
         rect: rect,
         /// The GUI size.
         screen: size,
+        /// Window pixels per GUI pixel, for snapping to whole pixels.
+        gui-scale: u32,
         /// Free space left of the menu.
         left: rect,
         /// Free space right of the menu, after vanilla's effect column.

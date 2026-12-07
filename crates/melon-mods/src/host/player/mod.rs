@@ -58,6 +58,28 @@ impl actions::Host for HostState {
         Ok(())
     }
 
+    fn carry(&mut self, stack: actions::ItemStack) -> Result<(), String> {
+        self.require("client.inventory")?;
+        let snapshot = self.shared.snapshot();
+        let creative = snapshot.menu.as_ref().is_some_and(|m| m.kind == "minecraft:creative");
+        if !creative || snapshot.mode != inventory::GameMode::Creative {
+            return Err("the creative menu is not open".to_owned());
+        }
+        let stack = from_wit(&stack)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("no stack of {}", stack.id))?;
+        self.act(Action::Carry(stack));
+        Ok(())
+    }
+
+    fn open_config(&mut self) -> Result<(), String> {
+        if !self.mod_dir.join(pumpkin_mod::config::CONFIG_SCHEMA).is_file() {
+            return Err(format!("mod '{}' has no config", self.id));
+        }
+        *lock(&self.shared.config_request) = Some(self.id.clone());
+        Ok(())
+    }
+
     fn command(&mut self, command: String) -> Result<(), String> {
         self.require("client.command")?;
         let command = command.trim_start_matches('/').to_owned();

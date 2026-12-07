@@ -2,6 +2,8 @@
 //! game hands it its state each tick and its input as it comes; modules get
 //! both as batched events on their own thread.
 
+mod update;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,6 +51,10 @@ pub struct ClientState<'a> {
     pub menu: Option<Menu>,
     /// The GUI's size in GUI pixels.
     pub size: (f32, f32),
+    /// Window pixels per GUI pixel.
+    pub gui_scale: u32,
+    /// The key mappings as the controls screen binds them.
+    pub binds: &'a melon_input::KeyBinds,
     /// The 36 main slots, hotbar first.
     pub main: &'a [ItemStack],
     /// What the open menu's slots hold, by slot index.
@@ -67,6 +73,7 @@ pub struct ClientState<'a> {
 struct Sent {
     menu: Option<Menu>,
     size: (f32, f32),
+    gui_scale: u32,
     catalog: u64,
     book: Option<u64>,
     commands: Option<usize>,
@@ -127,6 +134,8 @@ fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
                     .map(|p| p.as_str().to_owned())
                     .collect(),
                 data_dir: game_dir.join("config").join(&id),
+                mod_dir: dir.clone(),
+                game_dir: game_dir.to_path_buf(),
             });
         }
     }
@@ -137,7 +146,7 @@ const fn rect([x, y, width, height]: [f32; 4]) -> Rect {
     Rect { x, y, width, height }
 }
 
-fn menu_info(menu: &Menu, (width, height): (f32, f32)) -> menu::MenuInfo {
+fn menu_info(menu: &Menu, (width, height): (f32, f32), gui_scale: u32) -> menu::MenuInfo {
     menu::MenuInfo {
         kind: menu.kind.clone(),
         title: menu.title.clone(),
@@ -145,6 +154,7 @@ fn menu_info(menu: &Menu, (width, height): (f32, f32)) -> menu::MenuInfo {
         slot_count: menu.slot_count.saturating_as::<u32>(),
         rect: rect(menu.rect),
         screen: Size { width, height },
+        gui_scale,
         left: rect(menu.left),
         right: rect(menu.right),
         typing: menu.typing,
@@ -242,116 +252,6 @@ impl ClientMods {
         self.flush();
     }
 
-    /// Puts `state` in the snapshot and queues what changed.
-    pub fn update(&mut self, state: &ClientState) {
-        if !self.running() {
-            return;
-        }
-        let mut events = Vec::new();
-        let mut language = false;
-        let catalog = melon_gui::item_index::revision();
-        let mut snapshot = self.shared.snapshot();
-        let mut changed = false;
-        if catalog != self.sent.catalog || snapshot.widths.is_empty() {
-            self.sent.catalog = catalog;
-            snapshot.lang = Some(Arc::new(state.lang.clone()));
-            self.widths = Arc::new(WidthTable::of(state.font));
-            snapshot.widths = self.widths.clone();
-            changed = true;
-            language = true;
-        }
-        let missing: Vec<char> = lock(&self.shared.missing_widths).drain().collect();
-        if !missing.is_empty() {
-            let mut widths = (*self.widths).clone();
-            widths.add(state.font, missing);
-            self.widths = Arc::new(widths);
-            snapshot.widths = self.widths.clone();
-            changed = true;
-            language = true;
-        }
-        if language {
-            events.push(Event::Language);
-        }
-        if self.sent.book != Some(state.book.revision()) {
-            let first = self.sent.book.is_none();
-            self.sent.book = Some(state.book.revision());
-            snapshot.book = Arc::new(state.book.clone());
-            changed = true;
-            if !first {
-                events.push(Event::Recipes);
-            }
-        }
-        if self.sent.commands != Some(state.commands_key) {
-            self.sent.commands = Some(state.commands_key);
-            snapshot.commands = Arc::new((state.commands)().into_iter().collect());
-            changed = true;
-        }
-        let main: Vec<_> = state.main.iter().map(crate::host::items::stack::to_wit).collect();
-        if self.sent.main != main {
-            self.sent.main = main;
-            snapshot.main = state.main.into();
-            changed = true;
-        }
-        let menu_slots: Vec<_> = state
-            .menu_slots
-            .iter()
-            .map(crate::host::items::stack::to_wit)
-            .collect();
-        if self.sent.menu_slots != menu_slots {
-            self.sent.menu_slots = menu_slots;
-            snapshot.menu_slots = state.menu_slots.into();
-            changed = true;
-        }
-        let mode = game_mode(state.mode);
-        if snapshot.mode != mode {
-            snapshot.mode = mode;
-            changed = true;
-        }
-        if self.sent.menu != state.menu || (state.menu.is_some() && self.sent.size != state.size) {
-            snapshot.menu = state.menu.as_ref().map(|m| menu_info(m, state.size));
-            changed = true;
-            events.push(match &snapshot.menu {
-                Some(info) => Event::Menu(info.clone()),
-                None => Event::MenuClosed,
-            });
-            if state.menu.is_none() {
-                self.fields.focus(&self.shared, None);
-            }
-            self.sent.menu.clone_from(&state.menu);
-        }
-        if self.sent.size != state.size {
-            self.sent.size = state.size;
-            events.push(Event::Resized(Size {
-                width: state.size.0,
-                height: state.size.1,
-            }));
-        }
-        if changed {
-            *self.shared.snapshot.write().unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
-        }
-        for event in &events {
-            self.broadcast(event);
-        }
-        self.config_events();
-    }
-
-    /// `config` for each module whose mod's values changed.
-    fn config_events(&mut self) {
-        for (module, spec) in self.specs.iter().enumerate() {
-            let values = pumpkin_mod::live::values(&spec.id);
-            let Some(sent) = self.sent.config.get_mut(module) else {
-                continue;
-            };
-            if *sent != values {
-                let first = sent.is_none();
-                *sent = values;
-                if !first && let Some(pending) = self.pending.get_mut(module) {
-                    pending.push(Event::Config);
-                }
-            }
-        }
-    }
-
     /// What modules asked the game to do since the last call.
     #[must_use]
     pub fn take_actions(&mut self) -> Vec<Action> {
@@ -362,6 +262,12 @@ impl ClientMods {
     #[must_use]
     pub fn take_warm(&mut self) -> Vec<ItemStack> {
         std::mem::take(&mut *lock(&self.shared.warm))
+    }
+
+    /// The mod whose config screen a module asked for since the last call.
+    #[must_use]
+    pub fn take_config_request(&mut self) -> Option<String> {
+        lock(&self.shared.config_request).take()
     }
 
     /// The mods whose modules failed since the last call.
@@ -443,8 +349,15 @@ impl ClientMods {
         }
         self.clocks.partial = partial;
         let mut drawn = crate::panel::draw::Drawn::default();
-        for shown in &self.panels.shown {
-            crate::panel::draw::draw(d, &shown.panel, (self.mouse, self.clocks, &self.fields), &mut drawn);
+        let hit = self.panels.region_hit(self.mouse, false);
+        for (index, shown) in self.panels.shown.iter().enumerate() {
+            let state = crate::panel::draw::DrawState {
+                mouse: self.mouse,
+                hovered: crate::panel::hovered_in(hit, index),
+                clocks: self.clocks,
+                fields: &self.fields,
+            };
+            crate::panel::draw::draw(d, &shown.panel, &state, &mut drawn);
         }
         self.entities = drawn.entities;
         if let Some(lines) = drawn.tooltip {

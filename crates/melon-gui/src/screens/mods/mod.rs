@@ -38,6 +38,18 @@ pub fn any_enabled(game_dir: &Path) -> bool {
         .any(|m| m.enabled && m.manifest.is_ok())
 }
 
+/// The config screen of the mod `id` in `mods/`, as its Config button
+/// opens it; `None` for a mod without a readable config.
+#[must_use]
+pub fn config_screen(ctx: &ScreenContext, id: &str) -> Option<config::ModConfigScreen> {
+    let installed = installed_mods(ctx.game_dir)
+        .into_iter()
+        .find(|m| m.manifest.as_ref().is_ok_and(|manifest| manifest.id() == id))?;
+    let schema = installed.config_schema()?.ok()?;
+    let manifest = installed.manifest.as_ref().ok()?;
+    Some(config::ModConfigScreen::new(ctx, &installed, manifest, schema))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
     Config,

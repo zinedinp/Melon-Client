@@ -90,6 +90,8 @@ async fn load(
         module: index,
         id: spec.id.clone(),
         permissions: spec.permissions.clone(),
+        mod_dir: spec.mod_dir.clone(),
+        game_dir: spec.game_dir.clone(),
         shared: shared.clone(),
         extracted: extracted.clone(),
         wasi: wasi.build(),

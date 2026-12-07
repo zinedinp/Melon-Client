@@ -1,5 +1,8 @@
 //! `mod-client:recipes/registry`: every recipe the client knows, the
-//! server's recipe book marked in. Plugin counterpart: Pumpkin's `recipe`.
+//! server's recipe book marked in; `item-uses` beside it. Plugin
+//! counterpart: Pumpkin's `recipe`.
+
+mod item_uses;
 
 use std::sync::Arc;
 

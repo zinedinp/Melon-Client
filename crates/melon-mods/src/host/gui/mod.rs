@@ -3,6 +3,7 @@
 use crate::bindings::{menu, panel, types};
 use crate::runtime::state::HostState;
 
+pub(crate) mod keys;
 pub(crate) mod text;
 pub(crate) mod text_field;
 

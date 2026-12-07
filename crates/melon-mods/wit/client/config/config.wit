@@ -1,9 +1,9 @@
 package mod-client:config@0.2.0;
 
 /// The config values of the zip mod a client module belongs to. Read live:
-/// the config screen changes them at once.
+/// the config screen changes them at once, and so does `set`.
 ///
-/// Server counterpart: `wit/server/config/config.wit`.
+/// Server counterpart: `wit/server/config/config.wit` (read only).
 interface config {
     /// An option's value. Choices, colours (`#rrggbb`) and keys are text.
     variant value {
@@ -18,6 +18,11 @@ interface config {
 
     /// The value of option `id`; none for an option the mod does not have.
     get: func(id: string) -> option<value>;
+    /// Sets option `id`, checked as the config screen checks it, and saves
+    /// `config/<mod>.toml`; a `config` event follows. Fails for an option the
+    /// mod does not have or a value it does not take (out of range, not a
+    /// choice, the wrong type).
+    set: func(id: string, value: value) -> result<_, string>;
 }
 
 // GENERATED from pumpkin-mod wit/client/config/config.wit: edit it there, then run

@@ -5,11 +5,20 @@ pub mod draw;
 pub(crate) mod fields;
 pub mod input;
 pub(crate) mod prepared;
+mod progress;
+#[cfg(test)]
+mod tests;
 pub mod textures;
 
 use std::sync::Arc;
 
+use melon_world::item_model::KeyedStack;
 use prepared::{Prepared, contains};
+
+/// The region id of `hit` (a [`Panels::region_hit`]) for panel `index`.
+pub(crate) fn hovered_in(hit: Option<(usize, u32)>, index: usize) -> Option<u32> {
+    hit.filter(|&(at, _)| at == index).map(|(_, id)| id)
+}
 
 /// One module's panel on one layer, as shown now.
 pub(crate) struct Shown {
@@ -47,14 +56,43 @@ impl Panels {
 
     /// The region under `mouse`: its module and id.
     pub(crate) fn region_at(&self, mouse: (f32, f32), scroll: bool) -> Option<(usize, u32)> {
-        self.taking_input().find_map(|s| {
-            s.panel
-                .regions
-                .iter()
-                .rev()
-                .find(|r| (!scroll || r.scroll) && contains(prepared::bounds(&r.rect), mouse))
-                .map(|r| (s.module, r.id))
-        })
+        self.region_hit(mouse, scroll)
+            .map(|(index, id)| (self.shown[index].module, id))
+    }
+
+    /// The region a click at `mouse` goes to: its panel's index in `shown` and its id.
+    pub(crate) fn region_hit(&self, mouse: (f32, f32), scroll: bool) -> Option<(usize, u32)> {
+        let modal = self.modal().map(|s| (s.module, s.layer));
+        self.shown
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, s)| modal.is_none_or(|m| m == (s.module, s.layer)))
+            .find_map(|(index, s)| {
+                s.panel
+                    .regions
+                    .iter()
+                    .rev()
+                    .find(|r| (!scroll || r.scroll) && contains(prepared::bounds(&r.rect), mouse))
+                    .map(|r| (index, r.id))
+            })
+    }
+
+    /// The stack of a shown item op under `mouse`, top panel first.
+    pub(crate) fn stack_at(&self, mouse: (f32, f32), cycle: u32) -> Option<&KeyedStack> {
+        let hit = self.region_hit(mouse, false);
+        let modal = self.modal().map(|s| (s.module, s.layer));
+        self.shown
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, s)| modal.is_none_or(|m| m == (s.module, s.layer)))
+            .find_map(|(index, s)| s.panel.stack_at(mouse, cycle, hovered_in(hit, index)))
+    }
+
+    /// Whether a modal panel on top takes the menu's place.
+    pub(crate) fn hides_menu(&self) -> bool {
+        self.modal().is_some_and(|s| s.panel.hides_menu)
     }
 
     /// The field under `mouse`.
