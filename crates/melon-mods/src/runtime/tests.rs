@@ -49,8 +49,8 @@ fn bei_shows_its_list_beside_the_inventory() {
         permissions: vec!["fs.read.data".to_owned(), "fs.write.data".to_owned()],
         data_dir: scratch.join("config/bei"),
     };
+    // As in a world: no menu at `init`, the inventory opens later.
     let shared = Arc::new(Shared::default());
-    shared.snapshot.write().unwrap().menu = Some(inventory());
     let extracted: Arc<[PathBuf]> = Arc::from([dir]);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -64,6 +64,7 @@ fn bei_shows_its_list_beside_the_inventory() {
             .await
             .unwrap();
         loaded.init().await.unwrap();
+        shared.snapshot.write().unwrap().menu = Some(inventory());
         loaded
             .handle(vec![Event::Menu(inventory()), Event::Tick])
             .await

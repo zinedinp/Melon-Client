@@ -47,6 +47,8 @@ pub enum Parser {
     Silent,
     /// `resource_or_tag`, `resource_or_tag_key`, `resource` and the other registry parsers.
     Registry { registry: Box<str>, tags: bool },
+    /// `item_stack`, or `item_predicate` with tags and `*`.
+    Item { predicate: bool },
     /// Anything else, by its id.
     Other(i32),
 }
@@ -167,6 +169,8 @@ fn plain_parser(parser: i32) -> Parser {
         9 => Parser::Coordinates(Coordinates::ColumnPos),
         10 => Parser::Coordinates(Coordinates::Vec3),
         11 => Parser::Coordinates(Coordinates::Vec2),
+        14 => Parser::Item { predicate: false },
+        15 => Parser::Item { predicate: true },
         16 => Parser::Choice(Choice::TeamColor),
         17 => Parser::Choice(Choice::HexColor),
         26 => Parser::Choice(Choice::Operation),

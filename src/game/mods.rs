@@ -17,6 +17,23 @@ fn effects_right(overlay: &dyn Overlay, width: f32) -> Option<f32> {
     Some(x + if width - x >= 120.0 { 120.0 } else { 32.0 })
 }
 
+/// The menu and the free space left and right of it (after the effects
+/// column ending at `effects_end`), as `[x, y, w, h]`, from `menu_rect`'s
+/// `[left, top, right, bottom]`.
+#[cfg(feature = "mods")]
+fn menu_areas(
+    [left, top, right, bottom]: [f32; 4],
+    effects_end: Option<f32>,
+    (width, height): (f32, f32),
+) -> [[f32; 4]; 3] {
+    let free = right.max(effects_end.unwrap_or(0.0));
+    [
+        [left, top, right - left, bottom - top],
+        [0.0, 0.0, left.max(0.0), height],
+        [free, 0.0, (width - free).max(0.0), height],
+    ]
+}
+
 /// Shift, Control and Alt as held now.
 #[cfg(feature = "mods")]
 fn held() -> melon_gui::screen::Modifiers {
@@ -116,20 +133,18 @@ impl InWorld {
             }
             OverlayKind::Chat | OverlayKind::Switcher => return None,
         };
-        let rect = overlay.menu_rect()?;
-        let (width, height) = ui.size;
         let effects = (!self.status_effects.is_empty())
-            .then(|| effects_right(overlay, width))
+            .then(|| effects_right(overlay, ui.size.0))
             .flatten();
-        let right = (rect[0] + rect[2]).max(effects.unwrap_or(0.0));
+        let [rect, left, right] = menu_areas(overlay.menu_rect()?, effects, ui.size);
         Some(melon_mods::Menu {
             kind,
             title,
             container,
             slot_count: slots,
             rect,
-            left: [0.0, 0.0, rect[0].max(0.0), height],
-            right: [right, 0.0, (width - right).max(0.0), height],
+            left,
+            right,
             typing: overlay.typing(),
         })
     }
@@ -413,5 +428,22 @@ impl InWorld {
         text: &[melon_gui::screen::TextEvent],
     ) -> Option<ScreenAction> {
         self.mods_key(bind, text).then_some(ScreenAction::None)
+    }
+}
+
+#[cfg(all(test, feature = "mods"))]
+mod tests {
+    use super::menu_areas;
+
+    #[test]
+    fn the_menu_and_its_sides_are_x_y_w_h() {
+        // The inventory, 176x166, centred on a 480x320 GUI.
+        let [rect, left, right] = menu_areas([152.0, 77.0, 328.0, 243.0], None, (480.0, 320.0));
+        assert_eq!(rect, [152.0, 77.0, 176.0, 166.0]);
+        assert_eq!(left, [0.0, 0.0, 152.0, 320.0]);
+        assert_eq!(right, [328.0, 0.0, 152.0, 320.0]);
+        // The effects column pushes the right side further.
+        let [_, _, right] = menu_areas([152.0, 77.0, 328.0, 243.0], Some(360.0), (480.0, 320.0));
+        assert_eq!(right, [360.0, 0.0, 120.0, 320.0]);
     }
 }

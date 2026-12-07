@@ -2796,7 +2796,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "melon"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "automatix",
@@ -2840,7 +2840,7 @@ dependencies = [
 
 [[package]]
 name = "melon-assets"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2864,7 +2864,7 @@ dependencies = [
 
 [[package]]
 name = "melon-audio"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "crossbeam-channel",
  "melon-assets",
@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "melon-core"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "glam",
  "melon-base",
@@ -2917,7 +2917,7 @@ dependencies = [
 
 [[package]]
 name = "melon-gui"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2950,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "melon-input"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "automatix",
  "melon-assets",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "melon-mods"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2986,7 +2986,7 @@ dependencies = [
 
 [[package]]
 name = "melon-net"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3022,7 +3022,7 @@ dependencies = [
 
 [[package]]
 name = "melon-protocol"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "ash",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-opengl"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "glam",
@@ -3084,7 +3084,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-vulkan"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "ash",
@@ -3102,7 +3102,7 @@ dependencies = [
 
 [[package]]
 name = "melon-services"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "melon-base",
  "miraculix",
@@ -3114,7 +3114,7 @@ dependencies = [
 
 [[package]]
 name = "melon-settings"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "melon-assets",
  "melon-audio",
@@ -3130,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "melon-shaderpack"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "melon-assets",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "melon-world"
-version = "0.14.0+mc26.3"
+version = "0.14.1+mc26.3"
 dependencies = [
  "anyhow",
  "crossbeam-channel",

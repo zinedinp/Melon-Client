@@ -1,7 +1,7 @@
 //! Completing command arguments on the client, as vanilla's argument types do.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::Result;
 
@@ -24,6 +24,8 @@ pub struct Registries {
     synced: HashMap<String, Vec<String>>,
     /// `ClientPacketListener.serverBrand`, from the configuration phase.
     pub brand: Option<String>,
+    /// The item ids, zip-mods' included, listed on first use this connection.
+    items: OnceLock<Vec<String>>,
 }
 
 impl Registries {
@@ -86,22 +88,36 @@ impl Registries {
     }
 
     fn ids(&self, registry: &str) -> Option<&[String]> {
-        self.synced
-            .get(registry)
-            .map(Vec::as_slice)
-            .or_else(|| built_in(registry))
+        if let Some(ids) = self.synced.get(registry) {
+            return Some(ids);
+        }
+        if registry == ITEM_REGISTRY {
+            return Some(self.items.get_or_init(all_items));
+        }
+        built_in(registry)
     }
+}
+
+const ITEM_REGISTRY: &str = "minecraft:item";
+
+/// Every item `pumpkin_data` knows; zip-mod items sit after vanilla's ids and carry their namespace.
+fn all_items() -> Vec<String> {
+    (0..=u16::MAX)
+        .filter_map(pumpkin_data::item::Item::from_id)
+        .map(|item| {
+            let key = item.registry_key;
+            if key.contains(':') {
+                key.to_owned()
+            } else {
+                format!("minecraft:{key}")
+            }
+        })
+        .collect()
 }
 
 /// The built-in registries `pumpkin_data` can list.
 fn built_in(registry: &str) -> Option<&'static [String]> {
     use pumpkin_data::data_component_impl::IDSetContent;
-    static ITEMS: LazyLock<Vec<String>> = LazyLock::new(|| {
-        (0..4096)
-            .filter_map(pumpkin_data::item::Item::from_id)
-            .map(|item| format!("minecraft:{}", item.registry_key))
-            .collect()
-    });
     static BLOCKS: LazyLock<Vec<String>> = LazyLock::new(|| {
         let mut names: Vec<String> = (0..pumpkin_data::BlockStateId::COUNT)
             .filter_map(pumpkin_data::BlockStateId::new)
@@ -129,7 +145,6 @@ fn built_in(registry: &str) -> Option<&'static [String]> {
             .collect()
     });
     let ids: &'static Vec<String> = match registry {
-        "minecraft:item" => &ITEMS,
         "minecraft:block" => &BLOCKS,
         "minecraft:entity_type" => &ENTITY_TYPES,
         "minecraft:mob_effect" => &EFFECTS,
@@ -288,6 +303,53 @@ fn coordinates(kind: arguments::Coordinates, word: &str, known: &Known) -> Vec<S
     suggest_values(found.iter().map(String::as_str), word)
 }
 
+/// `Identifier.isAllowedInIdentifier`.
+const fn identifier_char(c: char) -> bool {
+    matches!(c, '0'..='9' | 'a'..='z' | '_' | ':' | '/' | '.' | '-')
+}
+
+/// `ItemParser.fillSuggestions`, and the type part of `item_predicate`'s grammar:
+/// item ids until one is typed, then `[`. Components and tags go to the server.
+fn item(word: &str, predicate: bool, registries: &Registries) -> Option<Vec<Suggestion>> {
+    if predicate && word.starts_with('#') {
+        return None;
+    }
+    let ids = registries.ids(ITEM_REGISTRY)?;
+    let end = if predicate && word.starts_with('*') {
+        1
+    } else {
+        let end = word.find(|c| !identifier_char(c)).unwrap_or(word.len());
+        let id = &word[..end];
+        let full = match id.split_once(':') {
+            Some(("", path)) => format!("minecraft:{path}"),
+            Some(_) => id.to_owned(),
+            None => format!("minecraft:{id}"),
+        };
+        if !ids.contains(&full) {
+            let lower = word.to_lowercase();
+            let mut found: Vec<Suggestion> = ids
+                .iter()
+                .filter(|id| matches_resource(&lower, id))
+                .map(|id| Suggestion::plain(id.clone()))
+                .collect();
+            if predicate {
+                found.extend(suggest_values(["#", "*"], word));
+            }
+            return Some(found);
+        }
+        end
+    };
+    match &word[end..] {
+        "" => Some(vec![Suggestion {
+            text: "[".to_owned(),
+            tooltip: None,
+            offset: end,
+        }]),
+        rest if rest.starts_with('[') => None,
+        _ => Some(Vec::new()),
+    }
+}
+
 /// Completes `word` as `argument` on the client.
 pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<Suggestion>> {
     let lower = word.to_lowercase();
@@ -359,6 +421,7 @@ pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<S
                     .collect(),
             )
         }
+        &Parser::Item { predicate } => item(word, predicate, source.registries),
         // Brigadier's number types suggest nothing (`ArgumentType.listSuggestions`).
         Parser::Integer { .. } | Parser::Float { .. } | Parser::Silent => Some(Vec::new()),
         Parser::Other(_) => None,
@@ -442,6 +505,65 @@ mod tests {
     }
 
     #[test]
+    fn items_complete_on_the_client_like_item_parser() {
+        let modded = pumpkin_data::mod_item::register_json(
+            r#"{ "id": "melon_test:suggested_blade", "durability": 10 }"#,
+        )
+        .unwrap();
+        let registries = Registries::default();
+        let source = Source {
+            registries: &registries,
+            known: &Known::default(),
+            selectors: true,
+        };
+        let stack = argument(Parser::Item { predicate: false });
+        let all = texts(suggest(&stack, "", &source));
+        assert!(all.contains(&"minecraft:air".to_owned()), "{all:?}");
+        assert!(all.contains(&"minecraft:stone".to_owned()));
+        assert!(all.contains(&modded.registry_key.to_owned()), "{all:?}");
+        for typed in ["diamond_sw", "minecraft:diamond_sw", "Diamond_Sw"] {
+            assert_eq!(
+                texts(suggest(&stack, typed, &source)),
+                ["minecraft:diamond_sword"],
+                "{typed}"
+            );
+        }
+        let minecraft = texts(suggest(&stack, "minecraft:", &source));
+        assert!(minecraft.contains(&"minecraft:stone".to_owned()));
+        assert!(!minecraft.iter().any(|id| id.starts_with("melon_test:")));
+        assert_eq!(
+            texts(suggest(&stack, "suggested", &source)),
+            ["melon_test:suggested_blade"]
+        );
+        assert_eq!(
+            texts(suggest(&stack, "melon_test:sugg", &source)),
+            ["melon_test:suggested_blade"]
+        );
+        let open = suggest(&stack, "minecraft:stone", &source).unwrap();
+        assert_eq!(
+            open.iter()
+                .map(|s| (s.text.as_str(), s.offset))
+                .collect::<Vec<_>>(),
+            [("[", 15)]
+        );
+        assert_eq!(texts(suggest(&stack, "stone", &source)), ["["]);
+        assert_eq!(texts(suggest(&stack, ":stone", &source)), ["["]);
+        assert_eq!(suggest(&stack, "stone[", &source), None);
+        assert_eq!(texts(suggest(&stack, "stone{", &source)).len(), 0);
+
+        let predicate = argument(Parser::Item { predicate: true });
+        let all = texts(suggest(&predicate, "", &source));
+        assert!(all.contains(&"#".to_owned()) && all.contains(&"*".to_owned()));
+        assert_eq!(
+            texts(suggest(&predicate, "diamond_sw", &source)),
+            ["minecraft:diamond_sword"]
+        );
+        assert_eq!(texts(suggest(&predicate, "*", &source)), ["["]);
+        assert_eq!(suggest(&predicate, "#", &source), None);
+        assert_eq!(suggest(&predicate, "stick[", &source), None);
+    }
+
+    #[test]
     fn entities_complete_names_and_selectors() {
         let registries = Registries::default();
         let known = Known {
@@ -497,7 +619,7 @@ mod tests {
             texts(suggest(&argument(Parser::GameMode), "c", &source)),
             ["creative"]
         );
-        assert_eq!(suggest(&argument(Parser::Other(14)), "", &source), None);
+        assert_eq!(suggest(&argument(Parser::Other(12)), "", &source), None);
         assert_eq!(
             suggest(&argument(Parser::Silent), "", &source),
             Some(Vec::new())
