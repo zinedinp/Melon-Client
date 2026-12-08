@@ -519,36 +519,78 @@ pub fn drop_cargo_stack() {
     }
 }
 
-/// glibc's malloc arenas at most, against its 8 per core. Melon runs ~135
-/// threads (the integrated server's pools among them) and glibc gives
-/// nearly each its own arena, whose freed memory stays resident. Measured
-/// on a 16-thread Ryzen at render distance 32 (Fabulous): 8 arenas hold
-/// 20-70 MB less at the same chunk cost; 4 cost 5 % per chunk, 2 cost 10 %
-/// with 22 ms spikes.
+/// glibc's malloc arenas at most for `threads` hardware threads: half of
+/// them, from 4 to 32, against glibc's 8 per thread. Melon runs ~135 threads
+/// (the integrated server's pools among them) and glibc gives nearly each its
+/// own arena, whose freed memory stays resident. What sets the cost is
+/// arenas per thread running at once: measured on 16 threads at render
+/// distance 32 (Fabulous), half (8) held 20-70 MB less at the same chunk
+/// cost, a quarter (4) cost 5 % per chunk, an eighth (2) 10 % with 22 ms spikes.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const MALLOC_ARENAS: std::ffi::c_int = 8;
+fn malloc_arenas(threads: usize) -> std::ffi::c_int {
+    std::ffi::c_int::try_from((threads / 2).clamp(4, 32)).unwrap_or(32)
+}
 
-/// Caps glibc's malloc arenas at [`MALLOC_ARENAS`], unless the user set
-/// `MALLOC_ARENA_MAX` or a `glibc.malloc.arena_max` tunable (which glibc
-/// already read). Call first in `main`, before any thread starts.
-pub fn limit_malloc_arenas() {
+/// Above how many bytes glibc's malloc maps an allocation of its own:
+/// glibc's starting value (`DEFAULT_MMAP_THRESHOLD_MIN`), kept there. Left to
+/// itself glibc raises it to the largest block freed so far, up to 32 MiB, and
+/// from then on every big buffer (a chunk's mesh, a packet's decompressed
+/// data) lands in an arena, where what it frees fragments and stays resident.
+/// Measured flying for 300 s at render distance 32 (Fabulous), 16 threads:
+/// glibc held 126 to 310 MiB free, growing; at a fixed threshold 26 to 78 MiB,
+/// the memory in use the same. No trimming, no timer: the big buffers go back
+/// to the kernel the moment they are freed.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const MMAP_THRESHOLD: std::ffi::c_int = 128 * 1024;
+
+/// Whether the user set glibc's malloc option themselves, by its own variable
+/// (`env`, e.g. `MALLOC_ARENA_MAX`) or among `GLIBC_TUNABLES` (`tunable`,
+/// e.g. `glibc.malloc.arena_max`): glibc read it already and it stays.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn malloc_set_by_user(env: &str, tunable: &str) -> bool {
+    std::env::var_os(env).is_some()
+        || std::env::var("GLIBC_TUNABLES").is_ok_and(|t| tunables_name(&t, tunable))
+}
+
+/// Whether the `GLIBC_TUNABLES` value `tunables` (`name=value:name=value`)
+/// sets `tunable`.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tunables_name(tunables: &str, tunable: &str) -> bool {
+    tunables
+        .split(':')
+        .any(|pair| pair.split_once('=').is_some_and(|(name, _)| name == tunable))
+}
+
+/// Sets glibc's malloc up for a game's many threads and big, short-lived
+/// buffers: at most [`malloc_arenas`] arenas for the threads this process may
+/// run on, and big blocks mapped on their own above a fixed
+/// [`MMAP_THRESHOLD`]. Each only where the user didn't set it
+/// (`MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_` or their `GLIBC_TUNABLES`).
+/// Nothing on other C libraries (musl, Windows, macOS). Call first in `main`,
+/// before any thread starts.
+pub fn tune_malloc() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         use std::ffi::c_int;
-        /// `M_ARENA_MAX` in glibc's `malloc.h`.
+        /// `M_ARENA_MAX` and `M_MMAP_THRESHOLD` in glibc's `malloc.h`.
         const M_ARENA_MAX: c_int = -8;
+        const M_MMAP_THRESHOLD: c_int = -3;
         unsafe extern "C" {
             fn mallopt(param: c_int, value: c_int) -> c_int;
         }
-        let user_set = std::env::var_os("MALLOC_ARENA_MAX").is_some()
-            || std::env::var("GLIBC_TUNABLES").is_ok_and(|t| t.contains("glibc.malloc.arena_max"));
-        if user_set {
-            return;
+        let set = |param: c_int, name: &str, value: c_int| {
+            // SAFETY: `mallopt` takes the main arena's lock itself; either
+            // option changes only how later allocations are placed.
+            if unsafe { mallopt(param, value) } == 0 {
+                crate::warn!("malloc: glibc refused {name} {value}");
+            }
+        };
+        if !malloc_set_by_user("MALLOC_ARENA_MAX", "glibc.malloc.arena_max") {
+            let threads = std::thread::available_parallelism().map_or(8, std::num::NonZero::get);
+            set(M_ARENA_MAX, "M_ARENA_MAX", malloc_arenas(threads));
         }
-        // SAFETY: `mallopt` takes the lock of the main arena itself; the
-        // option changes only how many arenas later threads may create.
-        if unsafe { mallopt(M_ARENA_MAX, MALLOC_ARENAS) } == 0 {
-            crate::warn!("malloc: glibc refused M_ARENA_MAX {MALLOC_ARENAS}");
+        if !malloc_set_by_user("MALLOC_MMAP_THRESHOLD_", "glibc.malloc.mmap_threshold") {
+            set(M_MMAP_THRESHOLD, "M_MMAP_THRESHOLD", MMAP_THRESHOLD);
         }
     }
 }
@@ -903,4 +945,26 @@ fn window_icon() -> Option<winit::window::Icon> {
         .into_rgba8();
     let (width, height) = icon.dimensions();
     winit::window::Icon::from_rgba(icon.into_raw(), width, height).ok()
+}
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
+mod malloc_tests {
+    #[test]
+    fn half_the_threads_within_bounds() {
+        assert_eq!(super::malloc_arenas(1), 4, "a small CPU keeps glibc's few");
+        assert_eq!(super::malloc_arenas(8), 4);
+        assert_eq!(super::malloc_arenas(16), 8);
+        assert_eq!(super::malloc_arenas(32), 16);
+        assert_eq!(super::malloc_arenas(256), 32, "a server CPU stays bounded");
+    }
+
+    #[test]
+    fn tunables_are_matched_by_name() {
+        let t = "glibc.malloc.arena_max=2:glibc.malloc.mmap_threshold=65536";
+        assert!(super::tunables_name(t, "glibc.malloc.arena_max"));
+        assert!(super::tunables_name(t, "glibc.malloc.mmap_threshold"));
+        assert!(!super::tunables_name(t, "glibc.malloc.trim_threshold"));
+        assert!(!super::tunables_name("glibc.malloc.arena_max_x=1", "glibc.malloc.arena_max"));
+        assert!(!super::tunables_name("", "glibc.malloc.arena_max"));
+    }
 }

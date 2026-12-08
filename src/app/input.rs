@@ -252,7 +252,12 @@ impl RunningState {
             self.env.gui_assets.pad_glyphs.active = None;
         }
         match event {
-            WindowEvent::Focused(focused) => self.input.flags.set(InputFlag::Focused, focused),
+            WindowEvent::Focused(focused) => {
+                self.input.flags.set(InputFlag::Focused, focused);
+                if let Some(bench) = &mut self.bench {
+                    bench.focus(focused);
+                }
+            }
             WindowEvent::Occluded(occluded) => self.input.flags.set(InputFlag::Occluded, occluded),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.input.modifiers = modifiers.state();

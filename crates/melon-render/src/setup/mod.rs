@@ -211,7 +211,7 @@ fn window_swapchain<B: Backend, O: crate::output::Output<B>>(
     (presenter, output): (&mut B::Presenter, &O),
     (scene_format, depth_format): (Format, Format),
 ) -> crate::Swapchain<B> {
-    let size = window.inner_size();
+    let size = melon_base::gfx::drawable_size(window, window.inner_size());
     let window_extent = Extent::new(size.width.max(1), size.height.max(1));
     // What the presenter will grant, known before its first swapchain:
     // the post chains are loaded before the first frame.

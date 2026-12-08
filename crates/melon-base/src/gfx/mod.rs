@@ -38,6 +38,25 @@ pub mod vulkan;
 #[cfg(any(feature = "vulkan", feature = "opengl"))]
 pub use renderer2d::{Api, Renderer2d};
 
+/// `size`, the window's inner size, as its swapchain takes it: in fullscreen
+/// no bigger than the monitor's mode. With a fractional scale winit rounds
+/// the logical size back up a pixel (KDE at 1.7: 2160.7 lines, so 2161 on a
+/// 2160-line monitor), and a buffer bigger than the output keeps the
+/// compositor from showing it directly (scanout, tearing): it scales each frame.
+#[must_use]
+pub fn drawable_size(
+    window: &winit::window::Window,
+    size: winit::dpi::PhysicalSize<u32>,
+) -> winit::dpi::PhysicalSize<u32> {
+    if window.fullscreen().is_none() {
+        return size;
+    }
+    window.current_monitor().map_or(size, |monitor| {
+        let mode = monitor.size();
+        winit::dpi::PhysicalSize::new(size.width.min(mode.width), size.height.min(mode.height))
+    })
+}
+
 /// Handle to a 2D texture (UI sprites, font pages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextureId(pub usize);
