@@ -120,7 +120,10 @@ fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
         for name in &manifest.provides.wasm.client {
             let wasm = dir.join("wasm").join("client").join(format!("{name}.wasm"));
             if !wasm.is_file() {
-                melon_base::warn!("Mod {id}: client module {name} is not built ({})", wasm.display());
+                melon_base::warn!(
+                    "Mod {id}: client module {name} is not built ({})",
+                    wasm.display()
+                );
                 continue;
             }
             specs.push(ModuleSpec {
@@ -143,7 +146,12 @@ fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
 }
 
 const fn rect([x, y, width, height]: [f32; 4]) -> Rect {
-    Rect { x, y, width, height }
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 fn menu_info(menu: &Menu, (width, height): (f32, f32), gui_scale: u32) -> menu::MenuInfo {
@@ -180,7 +188,12 @@ impl ClientMods {
         let specs = find_modules(game_dir, &extracted);
         let shared = Arc::new(Shared::default());
         let worker = (!specs.is_empty()).then(|| {
-            Worker::start(specs.clone(), extracted, cache.join("wasmtime"), shared.clone())
+            Worker::start(
+                specs.clone(),
+                extracted,
+                cache.join("wasmtime"),
+                shared.clone(),
+            )
         });
         Self {
             pending: vec![Vec::new(); specs.len()],
@@ -289,11 +302,17 @@ impl ClientMods {
                 let mut shown = Vec::new();
                 for layer in 0..2 {
                     for (module, layers) in panels.0.iter().enumerate() {
-                        let Some(content) = &layers[layer] else { continue };
+                        let Some(content) = &layers[layer] else {
+                            continue;
+                        };
                         // Unchanged contents keep what was made of them.
                         let panel = old
                             .iter()
-                            .find(|s| s.module == module && s.layer == layer && Arc::ptr_eq(&s.source, content))
+                            .find(|s| {
+                                s.module == module
+                                    && s.layer == layer
+                                    && Arc::ptr_eq(&s.source, content)
+                            })
                             .map_or_else(|| Arc::new(Prepared::new(content)), |s| s.panel.clone());
                         shown.push(Shown {
                             module,
@@ -321,7 +340,10 @@ impl ClientMods {
 
     /// Hands the stacks panels show to `visit`, for baking their icons;
     /// `false` when `visit` asked to stop.
-    pub fn visit_stacks(&self, visit: &mut dyn FnMut(&dyn melon_world::item_model::StackKey) -> bool) -> bool {
+    pub fn visit_stacks(
+        &self,
+        visit: &mut dyn FnMut(&dyn melon_world::item_model::StackKey) -> bool,
+    ) -> bool {
         use crate::panel::prepared::{Op, cycled};
         for shown in &self.panels.shown {
             for op in &shown.panel.ops {

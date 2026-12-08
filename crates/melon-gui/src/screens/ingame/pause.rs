@@ -195,7 +195,9 @@ impl PauseScreen {
 
 impl Screen for PauseScreen {
     fn resize(&mut self, ctx: &ScreenContext) {
-        let mods = *self.mods.get_or_insert_with(|| mods::any_enabled(ctx.game_dir));
+        let mods = *self
+            .mods
+            .get_or_insert_with(|| mods::any_enabled(ctx.game_dir));
         self.widgets.set_visible(Id::Mods, mods);
         let (width, height) = ctx.size();
         let grid_x = ((width - GRID_W) * 0.5).round();

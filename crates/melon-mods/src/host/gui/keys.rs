@@ -25,12 +25,24 @@ mod tests {
     #[test]
     fn mappings_give_their_bound_key() {
         let mut binds = KeyBinds::default();
-        assert_eq!(bound_key(&binds, "key.inventory").as_deref(), Some("key.keyboard.e"));
-        assert_eq!(bound_key(&binds, "key.attack").as_deref(), Some("key.mouse.left"));
+        assert_eq!(
+            bound_key(&binds, "key.inventory").as_deref(),
+            Some("key.keyboard.e")
+        );
+        assert_eq!(
+            bound_key(&binds, "key.attack").as_deref(),
+            Some("key.mouse.left")
+        );
         binds.set(Action::Inventory, InputBind::new("key.keyboard.i"));
-        assert_eq!(bound_key(&binds, "key.inventory").as_deref(), Some("key.keyboard.i"));
+        assert_eq!(
+            bound_key(&binds, "key.inventory").as_deref(),
+            Some("key.keyboard.i")
+        );
         binds.set(Action::Inventory, InputBind::unknown());
-        assert_eq!(bound_key(&binds, "key.inventory").as_deref(), Some("key.keyboard.unknown"));
+        assert_eq!(
+            bound_key(&binds, "key.inventory").as_deref(),
+            Some("key.keyboard.unknown")
+        );
         assert_eq!(bound_key(&binds, "key.nothing"), None);
     }
 }

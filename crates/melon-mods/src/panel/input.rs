@@ -6,10 +6,10 @@ use melon_gui::screen::{Modifiers, TextEvent};
 use pumpkin_data::item_stack::ItemStack;
 
 use crate::bindings::events::{self, Event};
+use crate::bindings::panel::KeyWhen;
 use crate::client::ClientMods;
 use crate::host::items::stack::to_wit;
 use crate::panel::prepared::Bounds;
-use crate::bindings::panel::KeyWhen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseButton {
@@ -130,7 +130,10 @@ impl ClientMods {
             }
             ui.input.clear();
             let owner = ui.owner;
-            if let Some(f) = crate::shared::lock(&self.shared.fields).by_id.get_mut(&field) {
+            if let Some(f) = crate::shared::lock(&self.shared.fields)
+                .by_id
+                .get_mut(&field)
+            {
                 f.value.clear();
             }
             self.send(

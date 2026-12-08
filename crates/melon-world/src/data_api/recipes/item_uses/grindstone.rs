@@ -8,8 +8,8 @@ use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::Taggable;
 
 use super::{
-    StationUse, enchantment_id, enchantments, enchantments_of, increased_repair_cost, item_id, items,
-    set_enchantments, worn,
+    StationUse, enchantment_id, enchantments, enchantments_of, increased_repair_cost, item_id,
+    items, set_enchantments, worn,
 };
 
 /// `Math.min(enchantment.getMaxLevel(), 10)` in `getDisenchantRecipes`.
@@ -44,7 +44,11 @@ fn repairs() -> Vec<StationUse> {
 /// every enchantable item it supports.
 fn disenchants() -> Vec<StationUse> {
     let enchantable: Vec<&'static Item> = items()
-        .filter(|&item| ItemStack::new(1, item).get_data_component::<EnchantableImpl>().is_some())
+        .filter(|&item| {
+            ItemStack::new(1, item)
+                .get_data_component::<EnchantableImpl>()
+                .is_some()
+        })
         .collect();
     let mut uses = Vec::new();
     for enchantment in enchantments() {
@@ -112,7 +116,8 @@ fn merge_items(input: &ItemStack, additional: &ItemStack) -> Option<ItemStack> {
         + durability * 5 / 100;
     let mut count = 1;
     if !input.is_damageable() {
-        let matches = input.item_count == additional.item_count && input.are_items_and_components_equal(additional);
+        let matches = input.item_count == additional.item_count
+            && input.are_items_and_components_equal(additional);
         if input.get_max_stack_size() < 2 || !matches {
             return None;
         }
@@ -120,13 +125,18 @@ fn merge_items(input: &ItemStack, additional: &ItemStack) -> Option<ItemStack> {
     }
     let mut merged = input.copy_with_count(count);
     if merged.is_damageable() {
-        merged.set_data_component(MaxDamageImpl { max_damage: durability });
+        merged.set_data_component(MaxDamageImpl {
+            max_damage: durability,
+        });
         merged.set_damage((durability - remaining).max(0));
     }
     // `mergeEnchantsFrom`: `upgrade` keeps the higher level; a curse only where missing.
     let mut enchantments = enchantments_of(&merged);
     for (enchantment, level) in enchantments_of(additional) {
-        match enchantments.iter_mut().find(|(e, _)| e.id == enchantment.id) {
+        match enchantments
+            .iter_mut()
+            .find(|(e, _)| e.id == enchantment.id)
+        {
             Some(entry) if !is_curse(enchantment) => entry.1 = entry.1.max(level),
             Some(_) => {}
             None => enchantments.push((enchantment, level)),

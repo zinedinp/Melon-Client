@@ -144,7 +144,6 @@ impl ItemIndex {
             .filter(|entry| entry.creative)
             .filter(move |entry| entry.vanilla_tag_match(&term))
     }
-
 }
 
 /// `SessionSearchTrees.getTooltipLines`, lower case.

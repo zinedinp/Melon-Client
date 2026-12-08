@@ -143,7 +143,10 @@ fn compute_compostables() -> Vec<Compostable> {
         .filter_map(|item| {
             let stack = ItemStack::new(1, item);
             let chance = stack.get_data_component::<CompostableImpl>()?.chance;
-            (chance > 0.0).then(|| Compostable { item: stack.clone(), chance })
+            (chance > 0.0).then(|| Compostable {
+                item: stack.clone(),
+                chance,
+            })
         })
         .collect();
     compostables.sort_by(|a, b| a.chance.total_cmp(&b.chance));
@@ -158,7 +161,9 @@ fn enchantments_of(stack: &ItemStack) -> Vec<(&'static Enchantment, i32)> {
             .get_data_component::<StoredEnchantmentsImpl>()
             .map(|e| e.enchantment.to_vec())
     } else {
-        stack.get_data_component::<EnchantmentsImpl>().map(|e| e.enchantment.to_vec())
+        stack
+            .get_data_component::<EnchantmentsImpl>()
+            .map(|e| e.enchantment.to_vec())
     };
     list.unwrap_or_default()
 }

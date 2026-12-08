@@ -212,7 +212,12 @@ impl Prepared {
             if index < skip_to {
                 return None;
             }
-            if let Op::Hover { region, hovered: when, count } = op {
+            if let Op::Hover {
+                region,
+                hovered: when,
+                count,
+            } = op
+            {
                 if (hovered == Some(*region)) != *when {
                     skip_to = index.saturating_add(1).saturating_add(*count);
                 }
@@ -223,7 +228,12 @@ impl Prepared {
     }
 
     /// The stack of the shown item or cycle op under `mouse`, shown at `cycle`.
-    pub(crate) fn stack_at(&self, mouse: (f32, f32), cycle: u32, hovered: Option<u32>) -> Option<&KeyedStack> {
+    pub(crate) fn stack_at(
+        &self,
+        mouse: (f32, f32),
+        cycle: u32,
+        hovered: Option<u32>,
+    ) -> Option<&KeyedStack> {
         let shown: Vec<_> = self.visible(hovered).collect();
         shown.into_iter().rev().find_map(|op| match op {
             Op::Item { stack, at, .. } if contains([at.0, at.1, 16.0, 16.0], mouse) => Some(stack),

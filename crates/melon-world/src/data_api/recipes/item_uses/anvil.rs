@@ -5,15 +5,17 @@
 use std::borrow::Cow;
 
 use pumpkin_data::Enchantment;
-use pumpkin_data::data_component_impl::{EnchantableImpl, IDSet, RepairableImpl, StoredEnchantmentsImpl};
 use pumpkin_data::data_component::DataComponent;
+use pumpkin_data::data_component_impl::{
+    EnchantableImpl, IDSet, RepairableImpl, StoredEnchantmentsImpl,
+};
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::tag::{RegistryKey, Taggable, get_tag_ids};
 
 use super::{
-    StationUse, enchantment_id, enchantments, enchantments_of, increased_repair_cost, item_id, items,
-    set_enchantments, worn,
+    StationUse, enchantment_id, enchantments, enchantments_of, increased_repair_cost, item_id,
+    items, set_enchantments, worn,
 };
 
 /// `AnvilMenu`'s "Too Expensive!" from this cost on.
@@ -48,7 +50,9 @@ fn repairs() -> Vec<StationUse> {
         broken.set_damage(max);
         let (right, results): (Vec<_>, Vec<_>) = repair_materials(&stack)
             .into_iter()
-            .filter_map(|material| create_result(&broken, &material).map(|result| (material, result)))
+            .filter_map(|material| {
+                create_result(&broken, &material).map(|result| (material, result))
+            })
             .unzip();
         // Every material repairs alike: one result stands for all.
         if let Some((output, cost)) = results.into_iter().next() {
@@ -180,8 +184,13 @@ pub(super) fn create_result(input: &ItemStack, addition: &ItemStack) -> Option<(
             let (mut any_compatible, mut any_incompatible) = (false, false);
             for (enchantment, level) in enchantments_of(addition) {
                 let current = level_of(&enchantments, enchantment);
-                let mut level = if current == level { level + 1 } else { level.max(current) };
-                let mut fits = input.item.has_tag(enchantment.supported_items) || input.item.id == Item::ENCHANTED_BOOK.id;
+                let mut level = if current == level {
+                    level + 1
+                } else {
+                    level.max(current)
+                };
+                let mut fits = input.item.has_tag(enchantment.supported_items)
+                    || input.item.id == Item::ENCHANTED_BOOK.id;
                 for &(other, _) in &enchantments {
                     if other.id != enchantment.id && !compatible(enchantment, other) {
                         fits = false;
@@ -194,7 +203,10 @@ pub(super) fn create_result(input: &ItemStack, addition: &ItemStack) -> Option<(
                 }
                 any_compatible = true;
                 level = level.min(enchantment.max_level);
-                match enchantments.iter_mut().find(|(e, _)| e.id == enchantment.id) {
+                match enchantments
+                    .iter_mut()
+                    .find(|(e, _)| e.id == enchantment.id)
+                {
                     Some(entry) => entry.1 = level,
                     None => enchantments.push((enchantment, level)),
                 }

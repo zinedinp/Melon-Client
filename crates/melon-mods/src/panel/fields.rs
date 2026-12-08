@@ -52,7 +52,10 @@ impl FieldInputs {
 
     /// The focused field, if any.
     pub(crate) fn focused(&self) -> Option<u32> {
-        self.by_id.iter().find(|(_, f)| f.focused).map(|(&id, _)| id)
+        self.by_id
+            .iter()
+            .find(|(_, f)| f.focused)
+            .map(|(&id, _)| id)
     }
 
     /// Focuses `id` alone; `None` leaves every field.
@@ -110,5 +113,4 @@ impl FieldInputs {
         }
         Some((ui.owner, out))
     }
-
 }

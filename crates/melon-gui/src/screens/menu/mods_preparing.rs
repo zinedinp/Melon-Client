@@ -152,14 +152,20 @@ impl Screen for ModsPreparingScreen {
         let (width, height) = ctx.size();
         let center = (width / 2.0).floor();
         let y = (height / 2.0 - 20.0).floor();
-        ui.centered(ctx.lang.get("melon.mods.preparing"), center, y - 14.0, [1.0; 4]);
+        ui.centered(
+            ctx.lang.get("melon.mods.preparing"),
+            center,
+            y - 14.0,
+            [1.0; 4],
+        );
         match &self.error {
             None => {
                 let status = self.status();
                 let fraction = if status.total == 0 {
                     0.0
                 } else {
-                    status.begun.saturating_sub(1).nearest_as::<f32>() / status.total.nearest_as::<f32>()
+                    status.begun.saturating_sub(1).nearest_as::<f32>()
+                        / status.total.nearest_as::<f32>()
                 };
                 let bar = Rect::new(center - BAR_W / 2.0, y, BAR_W, 10.0);
                 progress_bar::draw(ui, bar, fraction);

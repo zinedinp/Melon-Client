@@ -25,9 +25,9 @@ impl text::Host for HostState {
     }
 
     fn language(&mut self) -> String {
-        self.shared
-            .snapshot()
-            .lang
-            .map_or_else(|| "en_us".to_owned(), |lang| lang.language.code().to_owned())
+        self.shared.snapshot().lang.map_or_else(
+            || "en_us".to_owned(),
+            |lang| lang.language.code().to_owned(),
+        )
     }
 }

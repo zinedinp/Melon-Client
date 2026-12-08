@@ -5,11 +5,10 @@
 use std::path::PathBuf;
 
 use image::RgbaImage;
-use pumpkin_mod::{InstalledMod, Manifest};
 use pumpkin_mod::config::{
-    Apply, BoolControl, ChoiceControl, ConfigSchema, Kind, NumberControl, OptionSpec,
-    Value, Values,
+    Apply, BoolControl, ChoiceControl, ConfigSchema, Kind, NumberControl, OptionSpec, Value, Values,
 };
+use pumpkin_mod::{InstalledMod, Manifest};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
@@ -17,14 +16,14 @@ use crate::text::{StyledText, colors};
 use crate::widgets::button::Button;
 use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, HeaderFooter, SPACING};
+use crate::widgets::row_icon;
 use crate::widgets::scroll_list::ScrollList;
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::row_icon;
 use crate::widgets::slider::Slider;
 use crate::widgets::tooltip::TooltipImage;
 use crate::widgets::{Rect, Ui};
-use melon_base::gfx::TextureId;
 use melon_assets::i18n::Lang;
+use melon_base::gfx::TextureId;
 use melon_settings::input::InputBind;
 use miraculix::cast::Cast;
 
@@ -182,19 +181,34 @@ impl ModConfigScreen {
                 Some((index, image?))
             })
             .collect();
-        let categories = schema.categories.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let categories = schema
+            .categories
+            .iter()
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>();
         let tabs = categories
             .iter()
             .map(|name| Button::sized(tr(ctx.lang, name), 0.0, BUTTON_H))
             .collect();
         let widgets = WidgetSet::new()
-            .with_button(Id::Reset, Button::sized("controls.reset", FOOTER_BUTTON_W, BUTTON_H))
-            .with_button(Id::Cancel, Button::sized("gui.cancel", FOOTER_BUTTON_W, BUTTON_H))
-            .with_button(Id::Done, Button::sized("gui.done", FOOTER_BUTTON_W, BUTTON_H));
+            .with_button(
+                Id::Reset,
+                Button::sized("controls.reset", FOOTER_BUTTON_W, BUTTON_H),
+            )
+            .with_button(
+                Id::Cancel,
+                Button::sized("gui.cancel", FOOTER_BUTTON_W, BUTTON_H),
+            )
+            .with_button(
+                Id::Done,
+                Button::sized("gui.done", FOOTER_BUTTON_W, BUTTON_H),
+            );
         let mut screen = Self {
             game_dir: ctx.game_dir.to_path_buf(),
             mod_id: manifest.id().to_owned(),
-            title: ctx.lang.format("melon.mods.config.title", &[manifest.display_name()]),
+            title: ctx
+                .lang
+                .format("melon.mods.config.title", &[manifest.display_name()]),
             schema,
             options,
             places,
@@ -247,15 +261,31 @@ impl ModConfigScreen {
         for (index, option) in self.options.iter().enumerate() {
             let value = self.work.get(&option.id);
             match (&option.kind, value) {
-                (Kind::Int { control: NumberControl::Slider, .. }
-                | Kind::Float { control: NumberControl::Slider, .. }, Some(value)) => {
+                (
+                    Kind::Int {
+                        control: NumberControl::Slider,
+                        ..
+                    }
+                    | Kind::Float {
+                        control: NumberControl::Slider,
+                        ..
+                    },
+                    Some(value),
+                ) => {
                     let (steps, step) = slider_steps(&option.kind, value);
                     self.sliders
                         .insert(index, Slider::new(steps, step, VALUE_W, BUTTON_H));
                 }
-                (Kind::Int { .. } | Kind::Float { .. } | Kind::Text { .. } | Kind::List { .. }, Some(value)) => {
+                (
+                    Kind::Int { .. } | Kind::Float { .. } | Kind::Text { .. } | Kind::List { .. },
+                    Some(value),
+                ) => {
                     let mut field = EditBox::new("", VALUE_W, BUTTON_H);
-                    if let Kind::Text { max_length: Some(max), .. } = option.kind {
+                    if let Kind::Text {
+                        max_length: Some(max),
+                        ..
+                    } = option.kind
+                    {
                         field.set_max_length(max.saturating_as::<usize>());
                     }
                     field.set_value(&value.to_text());
@@ -309,7 +339,12 @@ impl ModConfigScreen {
 
     fn control_rect(&self, row: usize) -> Rect {
         let rect = self.list.row_rect(row);
-        Rect::new(rect.right() - 2.0 - VALUE_W, rect.y + 2.0, VALUE_W, BUTTON_H)
+        Rect::new(
+            rect.right() - 2.0 - VALUE_W,
+            rect.y + 2.0,
+            VALUE_W,
+            BUTTON_H,
+        )
     }
 
     /// Moves boxes and sliders to their rows, which follow the scrolling.
@@ -356,7 +391,8 @@ impl ModConfigScreen {
     fn edited(&mut self, index: usize) {
         let text = self.fields[&index].value();
         let option = &self.options[index];
-        let parsed = Value::from_text(&option.kind, &text).and_then(|v| option.check_value(&v).ok());
+        let parsed =
+            Value::from_text(&option.kind, &text).and_then(|v| option.check_value(&v).ok());
         let field = self.fields.get_mut(&index);
         if let Some(value) = parsed {
             self.invalid.remove(&index);
@@ -390,18 +426,31 @@ impl ModConfigScreen {
         let current = self.work.get(&option.id).cloned();
         let next = match (&option.kind, current) {
             (Kind::Bool { .. }, Some(Value::Bool(on))) => Some(Value::Bool(!on)),
-            (Kind::Choice { values, control: ChoiceControl::Dropdown, .. }, Some(Value::Text(now))) => {
+            (
+                Kind::Choice {
+                    values,
+                    control: ChoiceControl::Dropdown,
+                    ..
+                },
+                Some(Value::Text(now)),
+            ) => {
                 let at = values.iter().position(|v| *v == now).unwrap_or(0);
                 self.dropdown = Some(Dropdown {
                     index,
-                    scroll: at.saturating_sub(DROP_ROWS / 2).min(values.len().saturating_sub(DROP_ROWS)),
+                    scroll: at
+                        .saturating_sub(DROP_ROWS / 2)
+                        .min(values.len().saturating_sub(DROP_ROWS)),
                 });
                 None
             }
             (Kind::Choice { values, .. }, Some(Value::Text(now))) => {
                 let at = values.iter().position(|v| *v == now).unwrap_or(0);
                 let len = values.len();
-                let next = if backwards { (at + len - 1) % len } else { (at + 1) % len };
+                let next = if backwards {
+                    (at + len - 1) % len
+                } else {
+                    (at + 1) % len
+                };
                 Some(Value::Text(values[next].clone()))
             }
             (Kind::Key { .. }, _) => {
@@ -421,7 +470,10 @@ impl ModConfigScreen {
         let Kind::Choice { values, .. } = &self.options[open.index].kind else {
             return None;
         };
-        let row = self.rows.iter().position(|r| *r == Row::Option(open.index))?;
+        let row = self
+            .rows
+            .iter()
+            .position(|r| *r == Row::Option(open.index))?;
         let control = self.control_rect(row);
         let h = values.len().min(DROP_ROWS).nearest_as::<f32>() * DROP_ROW_H + 2.0;
         let y = if control.bottom() + h <= self.height {
@@ -438,7 +490,11 @@ impl ModConfigScreen {
         if !rect.contains(x, y) {
             return None;
         }
-        let at = open.scroll + ((y - rect.y - 1.0) / DROP_ROW_H).max(0.0).floor().saturating_as::<usize>();
+        let at = open.scroll
+            + ((y - rect.y - 1.0) / DROP_ROW_H)
+                .max(0.0)
+                .floor()
+                .saturating_as::<usize>();
         (at < values.len()).then_some(at)
     }
 
@@ -569,19 +625,30 @@ fn tr(lang: &Lang, text: &str) -> String {
 fn slider_steps(kind: &Kind, value: &Value) -> (u32, u32) {
     match (kind, value) {
         (Kind::Int { min, max, step, .. }, Value::Int(v)) => {
-            let steps = ((max - min) / step.max(&1)).saturating_as::<u32>().clamp(1, MAX_STEPS);
+            let steps = ((max - min) / step.max(&1))
+                .saturating_as::<u32>()
+                .clamp(1, MAX_STEPS);
             let at = (v - min).nearest_as::<f64>() / (max - min).max(1).nearest_as::<f64>();
-            (steps, (at * f64::from(steps)).round().saturating_as::<u32>())
+            (
+                steps,
+                (at * f64::from(steps)).round().saturating_as::<u32>(),
+            )
         }
         (Kind::Float { min, max, step, .. }, Value::Float(v)) => {
             let steps = if *step > 0.0 {
-                ((max - min) / step).round().saturating_as::<u32>().clamp(1, MAX_STEPS)
+                ((max - min) / step)
+                    .round()
+                    .saturating_as::<u32>()
+                    .clamp(1, MAX_STEPS)
             } else {
                 FREE_STEPS
             };
             let range = max - min;
             let at = if range > 0.0 { (v - min) / range } else { 0.0 };
-            (steps, (at * f64::from(steps)).round().saturating_as::<u32>())
+            (
+                steps,
+                (at * f64::from(steps)).round().saturating_as::<u32>(),
+            )
         }
         _ => (1, 0),
     }
@@ -596,7 +663,12 @@ fn slider_value(kind: &Kind, step: u32) -> Option<Value> {
             let v = min.nearest_as::<f64>() + fraction(steps) * (max - min).nearest_as::<f64>();
             Some(Value::Int(snap_int(v.round().saturating_as::<i64>(), kind)))
         }
-        Kind::Float { min, max, step: own, .. } => {
+        Kind::Float {
+            min,
+            max,
+            step: own,
+            ..
+        } => {
             let (steps, _) = slider_steps(kind, &Value::Float(*min));
             let mut v = min + fraction(steps) * (max - min);
             if *own > 0.0 {
@@ -622,7 +694,8 @@ fn snap_int(v: i64, kind: &Kind) -> i64 {
 /// An option's PNG from the zip, kept at most [`IMAGE_KEEP`] pixels on its long side.
 fn option_image(installed: &InstalledMod, name: &str) -> Option<OptionImage> {
     let bytes = installed.read(name)?;
-    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
@@ -634,8 +707,17 @@ fn option_image(installed: &InstalledMod, name: &str) -> Option<OptionImage> {
     }
     let long = w.max(h);
     if long > IMAGE_KEEP {
-        let scaled = |side: u32| (u64::from(side) * u64::from(IMAGE_KEEP) / u64::from(long)).saturating_as::<u32>().max(1);
-        image = image::imageops::resize(&image, scaled(w), scaled(h), image::imageops::FilterType::Triangle);
+        let scaled = |side: u32| {
+            (u64::from(side) * u64::from(IMAGE_KEEP) / u64::from(long))
+                .saturating_as::<u32>()
+                .max(1)
+        };
+        image = image::imageops::resize(
+            &image,
+            scaled(w),
+            scaled(h),
+            image::imageops::FilterType::Triangle,
+        );
     }
     let (w, h) = image_box(w, h);
     Some(OptionImage {
@@ -658,7 +740,8 @@ fn image_box(w: u32, h: u32) -> (f32, f32) {
 fn swatch_color(text: &str) -> Option<[f32; 4]> {
     let hex = text.strip_prefix('#')?;
     let value = u32::from_str_radix(hex, 16).ok()?;
-    let channel = |shift: u32| f32::from(u8::try_from((value >> shift) & 0xff).unwrap_or(0)) / 255.0;
+    let channel =
+        |shift: u32| f32::from(u8::try_from((value >> shift) & 0xff).unwrap_or(0)) / 255.0;
     match hex.len() {
         6 => Some([channel(16), channel(8), channel(0), 1.0]),
         8 => Some([channel(16), channel(8), channel(0), channel(24)]),
@@ -676,7 +759,9 @@ impl Screen for ModConfigScreen {
             .set_bounds(layout.top(), layout.bottom(height), width);
         if self.tabs.len() > 1 {
             let count = self.tabs.len().nearest_as::<f32>();
-            let tab_w = ((width - 20.0 - 4.0 * (count - 1.0)) / count).clamp(40.0, 100.0).floor();
+            let tab_w = ((width - 20.0 - 4.0 * (count - 1.0)) / count)
+                .clamp(40.0, 100.0)
+                .floor();
             let row_w = tab_w * count + 4.0 * (count - 1.0);
             let mut x = ((width - row_w) / 2.0).floor();
             for tab in &mut self.tabs {
@@ -700,7 +785,8 @@ impl Screen for ModConfigScreen {
         self.list.on_mouse_move(x, y);
         self.widgets.hover(x, y);
         for (i, tab) in self.tabs.iter_mut().enumerate() {
-            tab.hovered = i != self.category && Rect::new(tab.x, tab.y, tab.w, tab.h).contains(x, y);
+            tab.hovered =
+                i != self.category && Rect::new(tab.x, tab.y, tab.w, tab.h).contains(x, y);
         }
         if let Some(index) = self.dragging
             && self.sliders.get_mut(&index).is_some_and(|s| s.drag(x))
@@ -723,9 +809,13 @@ impl Screen for ModConfigScreen {
     }
 
     fn on_scroll(&mut self, delta: f32) {
-        let open = self
-            .dropdown_box()
-            .map(|(rect, values, open)| (rect.contains(self.mouse.0, self.mouse.1), values.len(), open));
+        let open = self.dropdown_box().map(|(rect, values, open)| {
+            (
+                rect.contains(self.mouse.0, self.mouse.1),
+                values.len(),
+                open,
+            )
+        });
         if let Some((inside, len, open)) = open {
             if inside {
                 let scroll = if delta > 0.0 {
@@ -835,7 +925,12 @@ impl Screen for ModConfigScreen {
             }
         } else if self.sliders.contains_key(&index) {
             self.focus_box(None);
-            if self.sliders.get_mut(&index).and_then(|s| s.press(x, y)).is_some() {
+            if self
+                .sliders
+                .get_mut(&index)
+                .and_then(|s| s.press(x, y))
+                .is_some()
+            {
                 self.dragging = Some(index);
                 self.slid(index);
             }
@@ -851,7 +946,11 @@ impl Screen for ModConfigScreen {
         if let Some(index) = self.typing {
             if matches!(event, TextEvent::Enter) {
                 self.focus_box(None);
-            } else if self.fields.get_mut(&index).is_some_and(|f| f.handle(&event)) {
+            } else if self
+                .fields
+                .get_mut(&index)
+                .is_some_and(|f| f.handle(&event))
+            {
                 self.edited(index);
             }
             return ScreenAction::None;
@@ -877,24 +976,27 @@ impl Screen for ModConfigScreen {
         }
         ui.list_background(layout.top(), layout.bottom(ui.height));
         let lang = ui.lang;
-        self.list.draw_rows(ui, |ui, row, rect| match self.rows[row] {
-            Row::Group(g) => {
-                let group = &self.groups[g];
-                let arrow = if group.collapsed { "+ " } else { "- " };
-                let text = format!("{arrow}{}", tr(lang, &group.name));
-                let text = ui.ellipsize(&text, rect.w - 8.0);
-                let x = (rect.x + rect.w / 2.0 - ui.text_width(&text) / 2.0).floor();
-                ui.text(&text, x, rect.y + 8.0, YELLOW);
-            }
-            Row::Option(index) => self.draw_option(ui, row, index, rect),
-        });
+        self.list
+            .draw_rows(ui, |ui, row, rect| match self.rows[row] {
+                Row::Group(g) => {
+                    let group = &self.groups[g];
+                    let arrow = if group.collapsed { "+ " } else { "- " };
+                    let text = format!("{arrow}{}", tr(lang, &group.name));
+                    let text = ui.ellipsize(&text, rect.w - 8.0);
+                    let x = (rect.x + rect.w / 2.0 - ui.text_width(&text) / 2.0).floor();
+                    ui.text(&text, x, rect.y + 8.0, YELLOW);
+                }
+                Row::Option(index) => self.draw_option(ui, row, index, rect),
+            });
         self.widgets.draw(ui);
 
         if self.dropdown.is_some() {
             self.draw_dropdown(ui);
         } else if let Some(row) = self.list.row_at(self.mouse.0, self.mouse.1) {
             let (lines, image) = match self.rows[row] {
-                Row::Option(index) if !self.control_rect(row).contains(self.mouse.0, self.mouse.1) => {
+                Row::Option(index)
+                    if !self.control_rect(row).contains(self.mouse.0, self.mouse.1) =>
+                {
                     (Some(self.tooltip(index, ui)), self.tooltip_image(index))
                 }
                 Row::Group(g) => (
@@ -923,8 +1025,19 @@ impl ModConfigScreen {
         let editable = self.editable(index);
         let name_color = if editable { [1.0; 4] } else { GRAY };
         if matches!(option.kind, Kind::Label) {
-            for (i, line) in ui.font().wrap(&tr(lang, &option.name), rect.w - 8.0).iter().take(2).enumerate() {
-                ui.text(line, rect.x + 4.0, rect.y + 3.0 + i.nearest_as::<f32>() * 10.0, GRAY);
+            for (i, line) in ui
+                .font()
+                .wrap(&tr(lang, &option.name), rect.w - 8.0)
+                .iter()
+                .take(2)
+                .enumerate()
+            {
+                ui.text(
+                    line,
+                    rect.x + 4.0,
+                    rect.y + 3.0 + i.nearest_as::<f32>() * 10.0,
+                    GRAY,
+                );
             }
             return;
         }
@@ -936,7 +1049,10 @@ impl ModConfigScreen {
                 let swatch = Rect::new(control.x, control.y, SWATCH, SWATCH);
                 ui.fill(swatch, [0.0, 0.0, 0.0, 1.0]);
                 if let Some(color) = swatch_color(&field.value()) {
-                    ui.fill(Rect::new(swatch.x + 1.0, swatch.y + 1.0, SWATCH - 2.0, SWATCH - 2.0), color);
+                    ui.fill(
+                        Rect::new(swatch.x + 1.0, swatch.y + 1.0, SWATCH - 2.0, SWATCH - 2.0),
+                        color,
+                    );
                 }
             }
             field.draw(ui);
@@ -955,7 +1071,13 @@ impl ModConfigScreen {
         button.y = control.y;
         button.enabled = editable;
         button.hovered = editable && control.contains(self.mouse.0, self.mouse.1);
-        let dropdown = matches!(option.kind, Kind::Choice { control: ChoiceControl::Dropdown, .. });
+        let dropdown = matches!(
+            option.kind,
+            Kind::Choice {
+                control: ChoiceControl::Dropdown,
+                ..
+            }
+        );
         let label = self.control_label(index, lang);
         let label = ui.ellipsize(&label, VALUE_W - if dropdown { 24.0 } else { 8.0 });
         if self.capturing == Some(index) {
@@ -982,7 +1104,10 @@ impl ModConfigScreen {
         let current = self.work.get(&self.options[open.index].id);
         let hovered = self.dropdown_entry_at(self.mouse.0, self.mouse.1);
         ui.fill(rect, [0.63, 0.63, 0.63, 1.0]);
-        ui.fill(Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0), [0.0, 0.0, 0.0, 1.0]);
+        ui.fill(
+            Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0),
+            [0.0, 0.0, 0.0, 1.0],
+        );
         for (i, value) in values.iter().enumerate().skip(open.scroll).take(DROP_ROWS) {
             let y = rect.y + 1.0 + (i - open.scroll).nearest_as::<f32>() * DROP_ROW_H;
             let entry = Rect::new(rect.x + 1.0, y, rect.w - 2.0, DROP_ROW_H);

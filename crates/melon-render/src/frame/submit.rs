@@ -96,12 +96,13 @@ impl<P: crate::Platform> Renderer<P> {
                 && indirect.sorted_compact()
             {
                 let (quads, orders) = (&self.memory.translucent_quads, &self.memory.index_lists);
-                compact.sync_pairs(indirect.sorted_runs().iter().filter_map(|run| {
-                    quads
-                        .block_buffer(run.vertices)
-                        .zip(orders.block_buffer(run.indices))
-                }))
-                .context("translucent tables")?;
+                compact
+                    .sync_pairs(indirect.sorted_runs().iter().filter_map(|run| {
+                        quads
+                            .block_buffer(run.vertices)
+                            .zip(orders.block_buffer(run.indices))
+                    }))
+                    .context("translucent tables")?;
             }
         }
         Ok(())

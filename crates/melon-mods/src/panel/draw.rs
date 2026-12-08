@@ -63,7 +63,11 @@ const fn text_color(color: u32) -> [f32; 4] {
     }
 }
 
-fn item_lines(lang: &Lang, stack: &pumpkin_data::item_stack::ItemStack, tooltip: &ItemTooltip) -> Option<Vec<StyledText>> {
+fn item_lines(
+    lang: &Lang,
+    stack: &pumpkin_data::item_stack::ItemStack,
+    tooltip: &ItemTooltip,
+) -> Option<Vec<StyledText>> {
     if !tooltip.shown || stack.is_empty() {
         return None;
     }
@@ -223,7 +227,9 @@ fn draw_entity(frame: &mut PanelDraw, entity: &str, rect: Bounds, drawn: &mut Dr
         && shown == entity
         && at.map(f32::to_bits) == rect.map(f32::to_bits)
     {
-        frame.list.push_rect(picture, rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        frame
+            .list
+            .push_rect(picture, rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
     }
     drawn.entities.push(EntityRequest {
         entity: entity.to_owned(),
@@ -254,12 +260,24 @@ fn draw_progress(frame: &mut PanelDraw, op: &Op, clocks: Clocks) {
 }
 
 /// `length` pixels of a sprite from the side `direction` starts at.
-fn progress(frame: &mut PanelDraw, id: &str, [x, y, w, h]: Bounds, direction: Direction, length: f32) {
+fn progress(
+    frame: &mut PanelDraw,
+    id: &str,
+    [x, y, w, h]: Bounds,
+    direction: Direction,
+    length: f32,
+) {
     let (rect, uv) = match direction {
         Direction::Right => ([x, y, length, h], [0.0, 0.0, length / w, 1.0]),
-        Direction::Left => ([x + w - length, y, length, h], [1.0 - length / w, 0.0, 1.0, 1.0]),
+        Direction::Left => (
+            [x + w - length, y, length, h],
+            [1.0 - length / w, 0.0, 1.0, 1.0],
+        ),
         Direction::Down => ([x, y, w, length], [0.0, 0.0, 1.0, length / h]),
-        Direction::Up => ([x, y + h - length, w, length], [0.0, 1.0 - length / h, 1.0, 1.0]),
+        Direction::Up => (
+            [x, y + h - length, w, length],
+            [0.0, 1.0 - length / h, 1.0, 1.0],
+        ),
     };
     if rect[2] > 0.0 && rect[3] > 0.0 {
         frame.textures.part(frame.list, id, rect, uv);
@@ -284,8 +302,14 @@ fn draw_field(frame: &mut PanelDraw, ui: &super::fields::FieldUi, [x, y, w, h]: 
         text::draw(frame.list, &painter.paint([1.0; 3]), &hint, at.0, at.1);
         return;
     }
-    ui.input
-        .draw(frame.list, painter.glyphs(), at, w - 8.0, argb(ui.color), ui.focused);
+    ui.input.draw(
+        frame.list,
+        painter.glyphs(),
+        at,
+        w - 8.0,
+        argb(ui.color),
+        ui.focused,
+    );
 }
 
 /// The sprites fields draw with, beside the ones ops name.

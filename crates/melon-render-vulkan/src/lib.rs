@@ -218,7 +218,9 @@ impl Platform for VulkanPlatform {
             vk::Result::ERROR_OUT_OF_HOST_MEMORY,
         ];
         e.chain().any(|cause| {
-            cause.downcast_ref::<vk::Result>().is_some_and(|r| OUT.contains(r))
+            cause
+                .downcast_ref::<vk::Result>()
+                .is_some_and(|r| OUT.contains(r))
                 || match cause.downcast_ref::<majestix_vk::Error>() {
                     Some(majestix_vk::Error::Vulkan(r)) => OUT.contains(r),
                     Some(majestix_vk::Error::AllocationLimit) => true,

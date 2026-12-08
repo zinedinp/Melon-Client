@@ -61,7 +61,10 @@ impl actions::Host for HostState {
     fn carry(&mut self, stack: actions::ItemStack) -> Result<(), String> {
         self.require("client.inventory")?;
         let snapshot = self.shared.snapshot();
-        let creative = snapshot.menu.as_ref().is_some_and(|m| m.kind == "minecraft:creative");
+        let creative = snapshot
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.kind == "minecraft:creative");
         if !creative || snapshot.mode != inventory::GameMode::Creative {
             return Err("the creative menu is not open".to_owned());
         }
@@ -73,7 +76,11 @@ impl actions::Host for HostState {
     }
 
     fn open_config(&mut self) -> Result<(), String> {
-        if !self.mod_dir.join(pumpkin_mod::config::CONFIG_SCHEMA).is_file() {
+        if !self
+            .mod_dir
+            .join(pumpkin_mod::config::CONFIG_SCHEMA)
+            .is_file()
+        {
             return Err(format!("mod '{}' has no config", self.id));
         }
         *lock(&self.shared.config_request) = Some(self.id.clone());

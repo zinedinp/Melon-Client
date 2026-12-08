@@ -5,7 +5,10 @@ use super::{StationUse, anvil, compostables, enchantments_of, fuels, grindstone}
 
 /// The enchantments of `stack` by id and level.
 fn levels(stack: &ItemStack) -> Vec<(&'static str, i32)> {
-    enchantments_of(stack).into_iter().map(|(e, level)| (e.registry_key, level)).collect()
+    enchantments_of(stack)
+        .into_iter()
+        .map(|(e, level)| (e.registry_key, level))
+        .collect()
 }
 
 fn find<'a>(uses: &'a [StationUse], id: &str) -> &'a StationUse {
@@ -30,7 +33,11 @@ fn coal_burns_half_as_long_and_twice_as_fast_in_a_blast_furnace() {
 #[test]
 fn compostables_carry_the_composter_chance() {
     let all = compostables();
-    let chance = |item: &Item| all.iter().find(|c| c.item.item.id == item.id).map(|c| c.chance);
+    let chance = |item: &Item| {
+        all.iter()
+            .find(|c| c.item.item.id == item.id)
+            .map(|c| c.chance)
+    };
     assert_eq!(chance(&Item::WHEAT_SEEDS), Some(0.3));
     assert_eq!(chance(&Item::PUMPKIN_PIE), Some(1.0));
     assert_eq!(chance(&Item::STONE), None);
@@ -49,7 +56,12 @@ fn the_anvil_repairs_as_its_menu_does() {
     // An iron ingot mends a quarter of a broken sword.
     let material = find(&uses, "materials-repair/minecraft:iron_sword");
     assert_eq!(material.left[0].get_damage(), 250);
-    assert!(material.right.iter().any(|s| s.item.id == Item::IRON_INGOT.id));
+    assert!(
+        material
+            .right
+            .iter()
+            .any(|s| s.item.id == Item::IRON_INGOT.id)
+    );
     assert_eq!(material.outputs[0].get_damage(), 188);
     assert_eq!(material.costs, [1]);
 }
@@ -65,7 +77,11 @@ fn books_enchant_items_level_by_level() {
     let top = &sharpness.outputs[4];
     assert_eq!(levels(top), [("sharpness", 5)]);
     assert_eq!(top.get_repair_cost(), 1);
-    assert!(!uses.iter().any(|u| u.id == "book/minecraft:diamond_sword/minecraft:efficiency"));
+    assert!(
+        !uses
+            .iter()
+            .any(|u| u.id == "book/minecraft:diamond_sword/minecraft:efficiency")
+    );
 }
 
 #[test]
@@ -86,6 +102,10 @@ fn the_grindstone_repairs_and_takes_enchantments_off() {
     assert_eq!(plain.item.id, Item::DIAMOND_SWORD.id);
     assert!(plain.patch.is_empty(), "nothing but the plain sword");
     assert_eq!(off.right.len(), 0, "nothing on the right");
-    assert!(!uses.iter().any(|u| u.id.starts_with("disenchant/minecraft:binding_curse")));
+    assert!(
+        !uses
+            .iter()
+            .any(|u| u.id.starts_with("disenchant/minecraft:binding_curse"))
+    );
     assert!(ItemStack::new(1, &Item::DIAMOND_SWORD).patch.is_empty());
 }

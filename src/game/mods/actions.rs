@@ -54,7 +54,10 @@ impl InWorld {
         let carried = self.inventory.carried_mut();
         if !carried.is_empty() && carried.are_items_and_components_equal(&stack) {
             let most = carried.get_max_stack_size();
-            carried.item_count = carried.item_count.saturating_add(stack.item_count).min(most);
+            carried.item_count = carried
+                .item_count
+                .saturating_add(stack.item_count)
+                .min(most);
         } else {
             self.inventory.set_carried(stack);
         }

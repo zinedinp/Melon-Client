@@ -556,9 +556,10 @@ fn malloc_set_by_user(env: &str, tunable: &str) -> bool {
 /// sets `tunable`.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn tunables_name(tunables: &str, tunable: &str) -> bool {
-    tunables
-        .split(':')
-        .any(|pair| pair.split_once('=').is_some_and(|(name, _)| name == tunable))
+    tunables.split(':').any(|pair| {
+        pair.split_once('=')
+            .is_some_and(|(name, _)| name == tunable)
+    })
 }
 
 /// Sets glibc's malloc up for a game's many threads and big, short-lived
@@ -964,7 +965,10 @@ mod malloc_tests {
         assert!(super::tunables_name(t, "glibc.malloc.arena_max"));
         assert!(super::tunables_name(t, "glibc.malloc.mmap_threshold"));
         assert!(!super::tunables_name(t, "glibc.malloc.trim_threshold"));
-        assert!(!super::tunables_name("glibc.malloc.arena_max_x=1", "glibc.malloc.arena_max"));
+        assert!(!super::tunables_name(
+            "glibc.malloc.arena_max_x=1",
+            "glibc.malloc.arena_max"
+        ));
         assert!(!super::tunables_name("", "glibc.malloc.arena_max"));
     }
 }

@@ -8,8 +8,8 @@ mod worker;
 use std::path::Path;
 use std::sync::Arc;
 
-use wasmtime::error::Context as _;
 use wasmtime::component::{Component, HasSelf, Linker};
+use wasmtime::error::Context as _;
 use wasmtime::{Cache, CacheConfig, Engine, Store, StoreLimitsBuilder};
 use wasmtime_wasi::{FsPerms, WasiCtxBuilder};
 
@@ -127,7 +127,10 @@ impl Loaded {
     }
 
     /// `lifecycle.handle`.
-    async fn handle(&mut self, events: Vec<crate::bindings::events::Event>) -> wasmtime::Result<()> {
+    async fn handle(
+        &mut self,
+        events: Vec<crate::bindings::events::Event>,
+    ) -> wasmtime::Result<()> {
         self.store.set_epoch_deadline(HANDLE_TICKS);
         let module = &self.module;
         self.store

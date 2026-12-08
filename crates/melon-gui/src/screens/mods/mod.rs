@@ -42,12 +42,16 @@ pub fn any_enabled(game_dir: &Path) -> bool {
 /// opens it; `None` for a mod without a readable config.
 #[must_use]
 pub fn config_screen(ctx: &ScreenContext, id: &str) -> Option<config::ModConfigScreen> {
-    let installed = installed_mods(ctx.game_dir)
-        .into_iter()
-        .find(|m| m.manifest.as_ref().is_ok_and(|manifest| manifest.id() == id))?;
+    let installed = installed_mods(ctx.game_dir).into_iter().find(|m| {
+        m.manifest
+            .as_ref()
+            .is_ok_and(|manifest| manifest.id() == id)
+    })?;
     let schema = installed.config_schema()?.ok()?;
     let manifest = installed.manifest.as_ref().ok()?;
-    Some(config::ModConfigScreen::new(ctx, &installed, manifest, schema))
+    Some(config::ModConfigScreen::new(
+        ctx, &installed, manifest, schema,
+    ))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,8 +140,14 @@ impl ModsScreen {
         list.set_len(entries.len());
         list.select((!entries.is_empty()).then_some(0));
         let widgets = WidgetSet::new()
-            .with_button(Id::Config, Button::sized("melon.mods.config", 0.0, BUTTON_H))
-            .with_button(Id::Source, Button::sized("melon.mods.source", 0.0, BUTTON_H))
+            .with_button(
+                Id::Config,
+                Button::sized("melon.mods.config", 0.0, BUTTON_H),
+            )
+            .with_button(
+                Id::Source,
+                Button::sized("melon.mods.source", 0.0, BUTTON_H),
+            )
             .with_button(
                 Id::OpenFolder,
                 Button::sized("melon.mods.openFolder", BUTTON_W, BUTTON_H),
@@ -200,9 +210,14 @@ impl ModsScreen {
                     return ScreenAction::None;
                 };
                 match (&entry.schema, entry.manifest()) {
-                    (Some(Ok(schema)), Some(manifest)) => ScreenAction::open(
-                        config::ModConfigScreen::new(ctx, &entry.installed, manifest, schema.clone()),
-                    ),
+                    (Some(Ok(schema)), Some(manifest)) => {
+                        ScreenAction::open(config::ModConfigScreen::new(
+                            ctx,
+                            &entry.installed,
+                            manifest,
+                            schema.clone(),
+                        ))
+                    }
                     _ => ScreenAction::None,
                 }
             }
@@ -248,10 +263,14 @@ impl ModsScreen {
         let title = ui.ellipsize(&entry.title(), text_w);
         ui.text(&title, text_x, icon.y + 1.0, [1.0; 4]);
         if let Some(m) = entry.manifest() {
-            let version = ui.lang.format("melon.mods.version", &[&m.info.version.to_string()]);
+            let version = ui
+                .lang
+                .format("melon.mods.version", &[&m.info.version.to_string()]);
             ui.text(&ui.ellipsize(&version, text_w), text_x, icon.y + 12.0, GRAY);
             if !m.info.authors.is_empty() {
-                let by = ui.lang.format("melon.mods.authors", &[&m.info.authors.join(", ")]);
+                let by = ui
+                    .lang
+                    .format("melon.mods.authors", &[&m.info.authors.join(", ")]);
                 ui.text(&ui.ellipsize(&by, text_w), text_x, icon.y + 23.0, GRAY);
             }
         }
@@ -270,7 +289,12 @@ impl ModsScreen {
         let Some(details) = cache.as_ref() else {
             return;
         };
-        ui.clip(Rect::new(panel.x, icon.bottom() + 6.0, panel.w, panel.bottom() - icon.bottom() - 6.0));
+        ui.clip(Rect::new(
+            panel.x,
+            icon.bottom() + 6.0,
+            panel.w,
+            panel.bottom() - icon.bottom() - 6.0,
+        ));
         let mut y = icon.bottom() + 8.0;
         for (line, color) in &details.lines {
             if y > panel.bottom() {
@@ -340,7 +364,12 @@ fn facts(m: &Manifest, lang: &Lang) -> Vec<String> {
     if !provides.is_empty() {
         out.push(lang.format("melon.mods.provides", &[&provides.join(", ")]));
     }
-    let permissions: Vec<&str> = m.info.permissions.iter().map(pumpkin_mod::Permission::as_str).collect();
+    let permissions: Vec<&str> = m
+        .info
+        .permissions
+        .iter()
+        .map(pumpkin_mod::Permission::as_str)
+        .collect();
     out.push(if permissions.is_empty() {
         lang.get("melon.mods.permissions.none").to_owned()
     } else {
@@ -389,7 +418,8 @@ impl Screen for ModsScreen {
         }
         let y = panel.bottom() + 4.0;
         self.widgets.set_position(Id::Config, panel.x, y);
-        self.widgets.set_position(Id::Source, panel.right() - half, y);
+        self.widgets
+            .set_position(Id::Source, panel.right() - half, y);
         self.widgets.centered_row(
             &[Id::OpenFolder, Id::Done],
             width,
@@ -525,8 +555,19 @@ mod tests {
         let facts = facts(&m, &lang);
         assert!(facts.iter().any(|f| f.contains("probe")), "{facts:?}");
         assert!(facts.iter().any(|f| f.contains("MIT")), "{facts:?}");
-        assert!(facts.iter().any(|f| f.contains("http.outbound")), "{facts:?}");
-        assert!(facts.iter().any(|f| f.contains("https://example.org/probe")), "{facts:?}");
-        assert!(facts.iter().any(|f| f == "melon.mods.ai.assisted"), "{facts:?}");
+        assert!(
+            facts.iter().any(|f| f.contains("http.outbound")),
+            "{facts:?}"
+        );
+        assert!(
+            facts
+                .iter()
+                .any(|f| f.contains("https://example.org/probe")),
+            "{facts:?}"
+        );
+        assert!(
+            facts.iter().any(|f| f == "melon.mods.ai.assisted"),
+            "{facts:?}"
+        );
     }
 }

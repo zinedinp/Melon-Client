@@ -56,7 +56,11 @@ impl RunningState {
             self.apply(action, event_loop);
         }
         let ctx = self.env.ctx(self.scale());
-        if let Some(action) = self.world.as_mut().and_then(|world| world.mods_screen(&ctx)) {
+        if let Some(action) = self
+            .world
+            .as_mut()
+            .and_then(|world| world.mods_screen(&ctx))
+        {
             self.apply(action, event_loop);
         }
         if let Some(reason) = self.world.as_mut().and_then(InWorld::ended) {

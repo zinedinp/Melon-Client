@@ -81,7 +81,11 @@ pub(crate) struct Fields {
 #[derive(Clone)]
 pub enum Action {
     /// `ServerboundPlaceRecipePacket`.
-    PlaceRecipe { container: i32, recipe: i32, max: bool },
+    PlaceRecipe {
+        container: i32,
+        recipe: i32,
+        max: bool,
+    },
     /// Ghost items in the open menu, by slot.
     Ghost {
         container: i32,

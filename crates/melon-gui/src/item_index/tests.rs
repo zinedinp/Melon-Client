@@ -13,7 +13,6 @@ fn entry(key: &'static str, lines: &[&str], tags: Vec<&'static str>) -> Entry {
     )
 }
 
-
 #[test]
 fn vanilla_names_search_tooltips_and_ids() {
     let stone = entry("stone", &["stone"], vec!["minecraft:stone_tool_materials"]);
@@ -26,7 +25,6 @@ fn vanilla_names_search_tooltips_and_ids() {
     assert!(stone.vanilla_tag_match("minecraft:tool"));
     assert!(!stone.vanilla_tag_match("logs"));
 }
-
 
 #[test]
 fn every_registered_item_is_listed_once() {

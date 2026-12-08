@@ -29,7 +29,8 @@ impl menu::Host for HostState {
 
 impl panel::Host for HostState {
     fn set(&mut self, layer: panel::Layer, content: panel::Content) {
-        self.shared.set_panel(self.module, layer_index(layer), Some(content));
+        self.shared
+            .set_panel(self.module, layer_index(layer), Some(content));
     }
 
     fn clear(&mut self, layer: panel::Layer) {

@@ -8,7 +8,12 @@ use crate::bindings::panel::{self, Content, FillOp, HoverOp, Region, SpriteOp};
 use crate::bindings::types::Rect;
 
 const fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
-    Rect { x, y, width, height }
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 fn sprite(name: &str) -> panel::Op {
@@ -19,7 +24,11 @@ fn sprite(name: &str) -> panel::Op {
 }
 
 fn hover(region: u32, hovered: bool, count: u32) -> panel::Op {
-    panel::Op::Hover(HoverOp { region, hovered, count })
+    panel::Op::Hover(HoverOp {
+        region,
+        hovered,
+        count,
+    })
 }
 
 fn region(id: u32, area: Rect) -> Region {
@@ -84,13 +93,26 @@ fn hover_ops_show_the_ops_after_them_by_the_region_under_the_mouse() {
     ));
     assert_eq!(names(&panel, None), ["button", "slot"]);
     assert_eq!(names(&panel, Some(1)), ["button_highlight", "slot"]);
-    assert_eq!(names(&panel, Some(2)), ["button", "slot", "highlight_back", "fill"]);
+    assert_eq!(
+        names(&panel, Some(2)),
+        ["button", "slot", "highlight_back", "fill"]
+    );
 }
 
 #[test]
 fn only_the_region_a_click_would_reach_counts_as_hovered() {
-    let beside = content(Vec::new(), vec![region(1, rect(0.0, 0.0, 10.0, 10.0))], false, false);
-    let over = content(Vec::new(), vec![region(5, rect(5.0, 5.0, 10.0, 10.0))], false, false);
+    let beside = content(
+        Vec::new(),
+        vec![region(1, rect(0.0, 0.0, 10.0, 10.0))],
+        false,
+        false,
+    );
+    let over = content(
+        Vec::new(),
+        vec![region(5, rect(5.0, 5.0, 10.0, 10.0))],
+        false,
+        false,
+    );
     let mut panels = Panels {
         shown: vec![shown(0, 0, beside.clone()), shown(1, 1, over)],
         revision: 0,
@@ -101,7 +123,12 @@ fn only_the_region_a_click_would_reach_counts_as_hovered() {
     let hit = panels.region_hit((7.0, 7.0), false);
     assert_eq!((hovered_in(hit, 0), hovered_in(hit, 1)), (None, Some(5)));
     // A modal panel keeps the others from being hovered.
-    let modal = content(Vec::new(), vec![region(9, rect(20.0, 20.0, 5.0, 5.0))], true, false);
+    let modal = content(
+        Vec::new(),
+        vec![region(9, rect(20.0, 20.0, 5.0, 5.0))],
+        true,
+        false,
+    );
     panels.shown[1] = shown(1, 1, modal);
     assert_eq!(panels.region_hit((2.0, 2.0), false), None);
     assert_eq!(panels.region_hit((21.0, 21.0), false), Some((1, 9)));

@@ -35,7 +35,8 @@ impl text_field::Host for HostState {
     }
 
     fn value(&mut self, field: u32) -> String {
-        self.with_field(field, |f| f.value.clone()).unwrap_or_default()
+        self.with_field(field, |f| f.value.clone())
+            .unwrap_or_default()
     }
 
     fn set_value(&mut self, field: u32, value: String) {

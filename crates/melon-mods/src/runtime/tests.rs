@@ -16,7 +16,12 @@ fn bei_dir() -> PathBuf {
 }
 
 fn inventory() -> MenuInfo {
-    let rect = |x, y, width, height| Rect { x, y, width, height };
+    let rect = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
     MenuInfo {
         kind: "minecraft:inventory".to_owned(),
         title: "Crafting".to_owned(),

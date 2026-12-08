@@ -41,7 +41,11 @@ fn push_var_int(bytes: &mut Vec<u8>, mut value: u32) {
 /// The module's view of `stack`.
 pub(crate) fn to_wit(stack: &ItemStack) -> stack::ItemStack {
     let mut components = Vec::new();
-    if !stack.patch.is_empty() && ItemStackSerializer::from(stack.clone()).write(&mut components).is_ok() {
+    if !stack.patch.is_empty()
+        && ItemStackSerializer::from(stack.clone())
+            .write(&mut components)
+            .is_ok()
+    {
         // Count and item first, then the patch.
         let skip = var_int_len(&components);
         let skip = skip + var_int_len(&components[skip..]);
@@ -92,7 +96,10 @@ mod tests {
 
     #[test]
     fn components_round_trip() {
-        let stack = melon_world::creative_tabs::potion_stack(&Item::POTION, &pumpkin_data::potion::Potion::SWIFTNESS);
+        let stack = melon_world::creative_tabs::potion_stack(
+            &Item::POTION,
+            &pumpkin_data::potion::Potion::SWIFTNESS,
+        );
         let wit = super::to_wit(&stack);
         assert!(!wit.components.is_empty(), "the potion's contents");
         let back = super::from_wit(&wit).expect("potion");

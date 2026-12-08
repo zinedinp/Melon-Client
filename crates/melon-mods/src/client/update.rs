@@ -62,11 +62,7 @@ impl ClientMods {
             snapshot.main = state.main.into();
             changed = true;
         }
-        let menu_slots: Vec<_> = state
-            .menu_slots
-            .iter()
-            .map(to_wit)
-            .collect();
+        let menu_slots: Vec<_> = state.menu_slots.iter().map(to_wit).collect();
         if self.sent.menu_slots != menu_slots {
             self.sent.menu_slots = menu_slots;
             snapshot.menu_slots = state.menu_slots.into();
@@ -106,7 +102,11 @@ impl ClientMods {
             }));
         }
         if changed {
-            *self.shared.snapshot.write().unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
+            *self
+                .shared
+                .snapshot
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
         }
         for event in &events {
             self.broadcast(event);
