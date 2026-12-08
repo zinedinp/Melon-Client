@@ -24,12 +24,14 @@ impl RunningState {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame);
         self.last_frame = now;
+        self.watch_ram(now);
         self.heartbeat.frame(now, dt, |line| {
             let (allocated, used) = self.renderer.mesh_memory();
             let vram = self.renderer.vram();
             let pack = self.shader_packs.active_name().unwrap_or("none");
             let in_world = self.world.is_some();
-            heartbeat::describe(line, (allocated, used), vram, (pack, in_world));
+            let ram = numerobis::ram::read();
+            heartbeat::describe(line, (allocated, used), vram, ram, (pack, in_world));
         });
         self.env.gui_assets.sync_font(&mut self.renderer);
         // A getter, no query: the swapchain may have been made anew.
@@ -168,9 +170,8 @@ impl RunningState {
             blur,
             pictures: &[],
         };
-        if let Err(e) = self.renderer.render(&frame) {
-            self.device_lost |= render_failed(&e);
-        }
+        let result = self.renderer.render(&frame);
+        self.device_lost |= rendered(&result, &mut self.low_memory, &self.window, &self.env.lang);
         collect_captures(
             &mut self.capture_for,
             &mut self.renderer,
@@ -324,9 +325,8 @@ impl RunningState {
             blur,
             pictures: world.pictures(),
         };
-        if let Err(e) = self.renderer.render(&frame) {
-            self.device_lost |= render_failed(&e);
-        }
+        let result = self.renderer.render(&frame);
+        self.device_lost |= rendered(&result, &mut self.low_memory, &self.window, &self.env.lang);
         world.recycle(scene);
         if let Some(path) = probe_shot {
             self.capture_for = Some(CaptureFor::Probe(path));
@@ -522,13 +522,26 @@ fn refresh_rate(
     cached.as_ref().and_then(|(_, label)| label.clone())
 }
 
+/// Reports a frame's outcome; whether the device is lost for good.
+fn rendered(
+    result: &anyhow::Result<()>,
+    low_memory: &mut super::low_memory::LowMemory,
+    window: &winit::window::Window,
+    lang: &melon_assets::i18n::Lang,
+) -> bool {
+    let short = result.as_ref().is_err_and(ActiveRenderer::is_out_of_memory);
+    low_memory.frame(Instant::now(), short, window, lang);
+    result.as_ref().is_err_and(render_failed)
+}
+
 /// Reports a frame that failed; whether the device is lost for good.
 fn render_failed(e: &anyhow::Error) -> bool {
     if ActiveRenderer::is_device_lost(e) {
         melon_base::warn!(
-            "Render error: the GPU lost the Vulkan device ({e:#}). \
-             Melon leaves the world and quits; `journalctl -k` (Xid) has the cause."
+            "Render error: the GPU lost the device ({e:#}). Melon leaves the world and quits."
         );
+        // What to do about it on this OS and GPU; the game then exits with a failure.
+        melon_base::diagnose::fatal(e);
         return true;
     }
     melon_base::warn!("Render error, frame skipped: {e:#}");

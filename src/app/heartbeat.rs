@@ -56,11 +56,20 @@ pub(super) fn describe(
     line: &mut String,
     (allocated, used): (u64, u64),
     vram: Option<(u64, u64)>,
+    ram: Option<numerobis::ram::Ram>,
     (pack, in_world): (&str, bool),
 ) {
     let _ = write!(line, ", meshes {}/{} MiB", used / MIB, allocated / MIB);
     if let Some((usage, budget)) = vram {
         let _ = write!(line, ", VRAM {}/{} MiB", usage / MIB, budget / MIB);
+    }
+    if let Some(ram) = ram {
+        let _ = write!(
+            line,
+            ", RAM free {}/{} MiB",
+            ram.available / MIB,
+            ram.total / MIB
+        );
     }
     let _ = write!(line, ", pack {pack}, in world {in_world}");
 }
@@ -105,11 +114,15 @@ mod tests {
             &mut line,
             (512 * MIB, 300 * MIB),
             Some((9000 * MIB, 11000 * MIB)),
+            Some(numerobis::ram::Ram {
+                total: 16000 * MIB,
+                available: 4000 * MIB,
+            }),
             ("pack.zip", true),
         );
         assert_eq!(
             line,
-            ", meshes 300/512 MiB, VRAM 9000/11000 MiB, pack pack.zip, in world true"
+            ", meshes 300/512 MiB, VRAM 9000/11000 MiB, RAM free 4000/16000 MiB, pack pack.zip, in world true"
         );
     }
 }

@@ -183,13 +183,16 @@ pub fn home_relative(path: &Path) -> String {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use miraculix::cast::Cast;
     use std::ffi::c_void;
 
     type Hkey = isize;
     // (HKEY)(LONG)0x80000002, sign-extended.
-    const HKEY_LOCAL_MACHINE: Hkey = -0x7FFF_FFFE;
+    pub(crate) const HKEY_LOCAL_MACHINE: Hkey = -0x7FFF_FFFE;
+    // (HKEY)(LONG)0x80000001, sign-extended.
+    pub(crate) const HKEY_CURRENT_USER: Hkey = -0x7FFF_FFFF;
+    const KEY_READ: u32 = 0x2_0019;
     const RRF_RT_REG_SZ: u32 = 0x2;
     const RRF_RT_REG_DWORD: u32 = 0x10;
 
@@ -217,6 +220,24 @@ mod win {
             data: *mut c_void,
             len: *mut u32,
         ) -> i32;
+        fn RegOpenKeyExW(
+            key: Hkey,
+            sub_key: *const u16,
+            options: u32,
+            sam: u32,
+            out: *mut Hkey,
+        ) -> i32;
+        fn RegEnumValueW(
+            key: Hkey,
+            index: u32,
+            name: *mut u16,
+            name_len: *mut u32,
+            reserved: *mut u32,
+            kind: *mut u32,
+            data: *mut u8,
+            data_len: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(key: Hkey) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -228,8 +249,44 @@ mod win {
         s.encode_utf16().chain([0]).collect()
     }
 
+    /// The names of the values of `key` under `hive`; none when the key is missing.
+    pub(crate) fn value_names(hive: Hkey, key: &str) -> Vec<String> {
+        let key = wide(key);
+        let mut opened: Hkey = 0;
+        // SAFETY: `opened` receives the handle, closed below.
+        if unsafe { RegOpenKeyExW(hive, key.as_ptr(), 0, KEY_READ, &raw mut opened) } != 0 {
+            return Vec::new();
+        }
+        let mut names = Vec::new();
+        let mut buf = vec![0u16; 32_768];
+        for index in 0.. {
+            let mut len = buf.len().wrapping_as::<u32>();
+            // SAFETY: `buf` holds `len` UTF-16 units; the data is not asked for.
+            let read = unsafe {
+                RegEnumValueW(
+                    opened,
+                    index,
+                    buf.as_mut_ptr(),
+                    &raw mut len,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            // ERROR_NO_MORE_ITEMS after the last; any other error ends it too.
+            if read != 0 {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        // SAFETY: the handle was opened above and is closed once.
+        unsafe { RegCloseKey(opened) };
+        names
+    }
+
     /// A string value under `HKEY_LOCAL_MACHINE`.
-    pub(super) fn string(key: &str, value: &str) -> Option<String> {
+    pub(crate) fn string(key: &str, value: &str) -> Option<String> {
         let (key, value) = (wide(key), wide(value));
         let mut len = 0u32;
         // SAFETY: the first call only asks for the size; the second fills a buffer of that size.
@@ -266,7 +323,7 @@ mod win {
     }
 
     /// A DWORD value under `HKEY_LOCAL_MACHINE`.
-    pub(super) fn dword(key: &str, value: &str) -> Option<u32> {
+    pub(crate) fn dword(key: &str, value: &str) -> Option<u32> {
         let (key, value) = (wide(key), wide(value));
         let (mut data, mut len) = (0u32, 4u32);
         // SAFETY: `data` holds the 4 bytes a DWORD needs.

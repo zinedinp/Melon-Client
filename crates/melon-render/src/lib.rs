@@ -406,6 +406,12 @@ impl<P: crate::Platform> Renderer<P> {
     pub fn is_device_lost(e: &anyhow::Error) -> bool {
         P::device_lost(e)
     }
+
+    /// Whether a renderer error says GPU or host memory ran out.
+    #[must_use]
+    pub fn is_out_of_memory(e: &anyhow::Error) -> bool {
+        P::out_of_memory(e)
+    }
 }
 
 impl<P: Platform> Drop for Renderer<P> {

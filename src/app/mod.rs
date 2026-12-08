@@ -8,6 +8,7 @@ mod friends;
 #[cfg(feature = "hdr")]
 mod hdr;
 mod heartbeat;
+mod low_memory;
 pub mod input;
 mod pads;
 mod reload;
@@ -174,6 +175,8 @@ struct RunningState {
     shader_packs: shaderpack::ShaderPacks,
     /// The log file's line every few seconds.
     heartbeat: heartbeat::Heartbeat,
+    /// Frames failing for lack of memory, and the free RAM.
+    low_memory: low_memory::LowMemory,
     /// Controllers and the other input devices, by device.
     pads: pads::Pads,
 }
@@ -183,7 +186,7 @@ struct RunningState {
 /// later, and the run would start small).
 fn create_window(event_loop: &ActiveEventLoop, bench: bool) -> anyhow::Result<Window> {
     let mut attributes = Window::default_attributes()
-        .with_title("Melon")
+        .with_title(low_memory::TITLE)
         .with_inner_size(LogicalSize::new(854.0, 480.0));
     if bench {
         let largest = bench::largest_monitor(event_loop.available_monitors());
@@ -349,6 +352,7 @@ impl App {
             sound_preview: melon_audio::preview::SoundPreview::default(),
             shader_packs: shaderpack::ShaderPacks::default(),
             heartbeat: heartbeat::Heartbeat::default(),
+            low_memory: low_memory::LowMemory::default(),
             pads,
         };
         state.load_pad_glyphs();
@@ -742,6 +746,7 @@ impl ApplicationHandler for App {
             && let Err(e) = self.init(event_loop)
         {
             melon_base::warn!("Start-up failed: {e:#}");
+            melon_base::diagnose::fatal(&e);
             event_loop.exit();
         }
     }

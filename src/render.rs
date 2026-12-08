@@ -131,6 +131,16 @@ impl ActiveRenderer {
             vulkan || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_device_lost(e);
         vulkan
     }
+
+    /// `e` says GPU or host memory ran out, on any API of this build.
+    #[must_use]
+    pub fn is_out_of_memory(e: &anyhow::Error) -> bool {
+        let vulkan = melon_render::Renderer::<VulkanPlatform>::is_out_of_memory(e);
+        #[cfg(feature = "opengl")]
+        let vulkan = vulkan
+            || melon_render::Renderer::<melon_render_opengl::GlPlatform>::is_out_of_memory(e);
+        vulkan
+    }
 }
 
 /// Each `fn` once: a method that hands the call to the active renderer.

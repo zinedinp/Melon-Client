@@ -28,7 +28,15 @@ fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
-    run_game(command)
+    if let Err(e) = run_game(command) {
+        melon_base::diagnose::fatal(&e);
+        return Err(e);
+    }
+    // A lost device or a failed start ended the game: the launcher then shows why.
+    if melon_base::diagnose::failed() {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 fn run_game(command: cli::Command) -> anyhow::Result<()> {

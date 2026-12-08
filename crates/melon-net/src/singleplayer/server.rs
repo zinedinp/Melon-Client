@@ -133,6 +133,21 @@ impl IntegratedServer {
             .cloned()
     }
 
+    /// `/save-all` in the background; whether the server still ran.
+    #[must_use]
+    pub fn save_all(&self) -> bool {
+        let Some(server) = self.pumpkin.upgrade() else {
+            return false;
+        };
+        let saving = Arc::clone(&server);
+        server.spawn_task(async move {
+            if let Err(e) = saving.save_all().await {
+                melon_base::warn!("The world could not be saved: {e}");
+            }
+        });
+        true
+    }
+
     /// Whether the server has stopped, by itself (`/stop`) or after a close.
     pub fn is_finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)

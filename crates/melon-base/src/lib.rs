@@ -1,6 +1,7 @@
 //! What the Melon client and the Melon launcher share. Nothing here knows the game.
 
 pub mod auth;
+pub mod diagnose;
 #[cfg(feature = "vulkan")]
 pub mod display;
 pub mod gfx;
