@@ -202,6 +202,11 @@ rumble/LED tests.
   device, position), tied to an instance or global, used only in split
   screen. Shared mode needs `DeviceEvents::Always` for raw input without
   focus, and a cursor per player.
+- **Screen off while playing with a pad, Linux and macOS:** pad input
+  counts as the user's only on Windows so far (`platform::user_active`,
+  `SetThreadExecutionState`). Linux needs D-Bus
+  `org.freedesktop.ScreenSaver.SimulateUserActivity` (or the idle-inhibit
+  portal), macOS `IOPMAssertionDeclareUserActivity`.
 - **More pads by name:** families beyond SDL's own drivers go by protocol
   (`Generic`) until they get a table entry.
 - **Wayland:** no device ids, so all keyboards are one and all mice are

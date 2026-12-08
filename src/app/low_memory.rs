@@ -125,8 +125,11 @@ impl RunningState {
         let Some(ram) = numerobis::ram::read() else {
             return;
         };
-        let (free, total) = (ram.available / MIB, ram.total / MIB);
-        let changed = low.ram_changed(ram.available, ram.total);
+        // On Windows a full page file refuses allocations while RAM is free.
+        let available = melon_base::sysinfo::commit_free()
+            .map_or(ram.available, |commit| commit.min(ram.available));
+        let (free, total) = (available / MIB, ram.total / MIB);
+        let changed = low.ram_changed(available, ram.total);
         if changed == Some(false) {
             melon_base::info!("System RAM: {free} of {total} MiB free again");
         }

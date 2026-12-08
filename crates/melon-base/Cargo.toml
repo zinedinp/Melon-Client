@@ -52,8 +52,24 @@ zip.workspace = true
 majestix-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# The Credential Manager keeps the account tokens.
-windows-sys = { workspace = true, features = ["Win32_Security_Credentials"] }
+# The Credential Manager keeps the account tokens; the rest describes the
+# machine, the process's memory and its threads, opens the file dialogs and
+# keeps the screen on for controller input.
+windows-sys = { workspace = true, features = [
+    "Win32_Security_Credentials",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The login Keychain keeps the account tokens.

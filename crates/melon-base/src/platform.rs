@@ -8,40 +8,138 @@ use std::process::Command;
 #[cfg(target_os = "linux")]
 use std::process::Output;
 
-/// PowerShell without a console window: the launcher is a GUI program, so Windows would open one.
-/// By its full path: its folder isn't always on `PATH`, and then the dialogs never opened.
+/// The Win32 file and folder dialogs, shown on the calling thread.
 #[cfg(windows)]
-fn powershell() -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let exe = std::path::Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let mut cmd = std::process::Command::new(exe);
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd
-}
+mod win_dialogs {
+    use miraculix::cast::Cast;
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, GPFIDL_DEFAULT, SHBrowseForFolderW,
+        SHGetPathFromIDListEx,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
 
-/// Makes PowerShell write its output in UTF-8 instead of the OEM code page.
-#[cfg(windows)]
-const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ";
+    /// Room for long paths.
+    const PATH_UNITS: usize = 32_768;
+    /// `MAX_PATH`, what the folder dialog's display name needs.
+    const NAME_UNITS: usize = 260;
 
-/// A topmost owner for a dialog, so it opens in front of the window that asked for it.
-#[cfg(windows)]
-const OWNER: &str =
-    "(New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false})";
-
-/// A single-quoted PowerShell string: every quote doubled, the typographic ones too.
-#[cfg(any(windows, test))]
-fn powershell_string(text: &str) -> String {
-    let mut out = String::from("'");
-    for c in text.chars() {
-        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
-            out.push(c);
-        }
-        out.push(c);
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
     }
-    out.push('\'');
-    out
+
+    /// The path up to the first nul; none when empty.
+    fn path(buf: &[u16]) -> Option<PathBuf> {
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        (end > 0).then(|| OsString::from_wide(&buf[..end]).into())
+    }
+
+    /// The window in front if it is this process's: the dialog opens over it.
+    fn owner() -> HWND {
+        let mut process = 0;
+        // SAFETY: plain queries; a null window names no process.
+        unsafe {
+            let window = GetForegroundWindow();
+            GetWindowThreadProcessId(window, &raw mut process);
+            if process == GetCurrentProcessId() {
+                window
+            } else {
+                std::ptr::null_mut()
+            }
+        }
+    }
+
+    /// COM on this thread while a dialog is open; the folder dialog needs it.
+    struct Com(bool);
+
+    impl Com {
+        fn init() -> Self {
+            let mode = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).wrapping_as::<u32>();
+            // SAFETY: balanced by `drop` when it succeeded.
+            Self(unsafe { CoInitializeEx(std::ptr::null(), mode) } >= 0)
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: once for the successful `CoInitializeEx` on this thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    pub(super) fn file(title: &str, extension: &str) -> Option<PathBuf> {
+        let _com = Com::init();
+        let filter: Vec<u16> = format!("{extension} (*.{extension})\0*.{extension}\0\0")
+            .encode_utf16()
+            .collect();
+        let title = wide(title);
+        let mut file = vec![0u16; PATH_UNITS];
+        let mut dialog = OPENFILENAMEW {
+            lStructSize: size_of::<OPENFILENAMEW>().wrapping_as::<u32>(),
+            hwndOwner: owner(),
+            lpstrFilter: filter.as_ptr(),
+            lpstrFile: file.as_mut_ptr(),
+            nMaxFile: file.len().wrapping_as::<u32>(),
+            lpstrTitle: title.as_ptr(),
+            // Without NOCHANGEDIR the dialog moves the process's working directory.
+            Flags: OFN_EXPLORER
+                | OFN_FILEMUSTEXIST
+                | OFN_PATHMUSTEXIST
+                | OFN_HIDEREADONLY
+                | OFN_NOCHANGEDIR,
+            ..Default::default()
+        };
+        // SAFETY: every buffer outlives the call; `nMaxFile` is the file buffer's length.
+        let picked = unsafe { GetOpenFileNameW(&raw mut dialog) } != 0;
+        picked.then(|| path(&file)).flatten()
+    }
+
+    pub(super) fn folder(title: &str) -> Option<PathBuf> {
+        let _com = Com::init();
+        let title = wide(title);
+        let mut name = vec![0u16; NAME_UNITS];
+        let info = BROWSEINFOW {
+            hwndOwner: owner(),
+            pszDisplayName: name.as_mut_ptr(),
+            lpszTitle: title.as_ptr(),
+            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+            ..Default::default()
+        };
+        // SAFETY: the buffers outlive the call; the display name holds `MAX_PATH` units.
+        let list = unsafe { SHBrowseForFolderW(&raw const info) };
+        if list.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; PATH_UNITS];
+        // SAFETY: `list` is the dialog's and freed once; the buffer's length is passed.
+        let read = unsafe {
+            let read = SHGetPathFromIDListEx(
+                list,
+                buf.as_mut_ptr(),
+                buf.len().wrapping_as::<u32>(),
+                GPFIDL_DEFAULT,
+            );
+            CoTaskMemFree(list.cast_const().cast());
+            read
+        };
+        if read == 0 { None } else { path(&buf) }
+    }
 }
 
 /// A double-quoted `AppleScript` string: quotes and backslashes escaped.
@@ -58,10 +156,13 @@ fn applescript_string(text: &str) -> String {
     out
 }
 
-/// Native file dialog (zenity / kdialog / osascript / PowerShell). No Python, no Java.
+/// Native file dialog (zenity / kdialog / osascript / Win32). No Python, no Java.
 #[must_use]
 pub fn pick_file(title: &str, extension: &str) -> Option<std::path::PathBuf> {
-    let output = {
+    #[cfg(windows)]
+    let path = win_dialogs::file(title, extension)?;
+    #[cfg(not(windows))]
+    let path = std::path::PathBuf::from(dialog_answer({
         #[cfg(target_os = "linux")]
         {
             let filter = format!("*.{extension}");
@@ -94,33 +195,21 @@ pub fn pick_file(title: &str, extension: &str) -> Option<std::path::PathBuf> {
                 .ok()
                 .filter(|o| o.status.success())
         }
-        #[cfg(windows)]
-        {
-            let script = format!(
-                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = {filter}; $f.Title = {title}; if ($f.ShowDialog({OWNER}) -eq 'OK') {{ $f.FileName }}",
-                filter = powershell_string(&format!("{extension} (*.{extension})|*.{extension}")),
-                title = powershell_string(title),
-            );
-            powershell()
-                .args(["-NoProfile", "-Command", &script])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             Option::<std::process::Output>::None
         }
-    }?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let path = std::path::PathBuf::from(path);
+    })?);
     path.is_file().then_some(path)
 }
 
-/// Native folder dialog (zenity / kdialog / osascript / PowerShell).
+/// Native folder dialog (zenity / kdialog / osascript / Win32).
 #[must_use]
 pub fn pick_folder(title: &str) -> Option<std::path::PathBuf> {
-    let output = {
+    #[cfg(windows)]
+    let path = win_dialogs::folder(title)?;
+    #[cfg(not(windows))]
+    let path = std::path::PathBuf::from(dialog_answer({
         #[cfg(target_os = "linux")]
         {
             let start = dialog_start_dir();
@@ -144,30 +233,20 @@ pub fn pick_folder(title: &str) -> Option<std::path::PathBuf> {
                 .ok()
                 .filter(|o| o.status.success())
         }
-        #[cfg(windows)]
-        {
-            let script = format!(
-                "{UTF8_OUTPUT}Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = {title}; if ($f.ShowDialog({OWNER}) -eq 'OK') {{ $f.SelectedPath }}",
-                title = powershell_string(title),
-            );
-            powershell()
-                .args(["-NoProfile", "-Command", &script])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             Option::<std::process::Output>::None
         }
-    }?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        return None;
-    }
-    let path = std::path::PathBuf::from(path);
+    })?);
     let _ = std::fs::create_dir_all(&path);
     path.is_dir().then_some(path)
+}
+
+/// The path a dialog tool printed; none when it printed nothing.
+#[cfg(not(windows))]
+fn dialog_answer(output: Option<std::process::Output>) -> Option<String> {
+    let path = String::from_utf8_lossy(&output?.stdout).trim().to_owned();
+    (!path.is_empty()).then_some(path)
 }
 
 #[cfg(target_os = "linux")]
@@ -226,6 +305,19 @@ pub fn open_dir(path: &std::path::Path) {
     }
     if let Err(e) = open::that(path) {
         crate::warn!("Could not open {}: {e}", path.display());
+    }
+}
+
+/// Input the OS doesn't see as the user's, like a controller's, counted as
+/// such: the screen stays on and the machine awake. Only Windows so far.
+pub fn user_active() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Power::{
+            ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+        };
+        // SAFETY: plain call; without `ES_CONTINUOUS` it only restarts the idle timers.
+        unsafe { SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
     }
 }
 
@@ -300,37 +392,19 @@ fn cpuid_name() -> Option<String> {
     None
 }
 
-/// `PROCESS_MEMORY_COUNTERS` and `K32GetProcessMemoryInfo`, declared once.
+/// This process's `PROCESS_MEMORY_COUNTERS`.
 #[cfg(windows)]
 mod win_memory {
     use miraculix::cast::Cast;
-
-    #[repr(C)]
-    #[derive(Default)]
-    pub(super) struct ProcessMemoryCounters {
-        pub cb: u32,
-        pub page_fault_count: u32,
-        pub peak_working_set_size: usize,
-        pub working_set_size: usize,
-        pub quota: [usize; 4],
-        pub pagefile_usage: usize,
-        pub peak_pagefile_usage: usize,
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetCurrentProcess() -> isize;
-        fn K32GetProcessMemoryInfo(
-            process: isize,
-            counters: *mut ProcessMemoryCounters,
-            cb: u32,
-        ) -> i32;
-    }
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     /// This process's counters.
-    pub(super) fn counters() -> Option<ProcessMemoryCounters> {
-        let mut c = ProcessMemoryCounters {
-            cb: (std::mem::size_of::<ProcessMemoryCounters>()).wrapping_as::<u32>(),
+    pub(super) fn counters() -> Option<PROCESS_MEMORY_COUNTERS> {
+        let mut c = PROCESS_MEMORY_COUNTERS {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS>().wrapping_as::<u32>(),
             ..Default::default()
         };
         // SAFETY: `c` is a zeroed `PROCESS_MEMORY_COUNTERS` with its size in `cb`.
@@ -349,7 +423,7 @@ pub fn resident_set_bytes() -> Option<u64> {
     }
     #[cfg(windows)]
     {
-        win_memory::counters().map(|c| c.working_set_size as u64)
+        win_memory::counters().map(|c| c.WorkingSetSize as u64)
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     None
@@ -384,9 +458,9 @@ pub fn memory_details() -> Option<MemoryDetails> {
     #[cfg(windows)]
     {
         win_memory::counters().map(|c| MemoryDetails {
-            resident: c.working_set_size as u64,
-            peak_resident: c.peak_working_set_size as u64,
-            committed: c.pagefile_usage as u64,
+            resident: c.WorkingSetSize as u64,
+            peak_resident: c.PeakWorkingSetSize as u64,
+            committed: c.PagefileUsage as u64,
             ..MemoryDetails::default()
         })
     }
@@ -617,111 +691,84 @@ pub fn current_thread_cpu() -> Option<(u64, u64)> {
     win_threads::current()
 }
 
-/// Kernel32's thread snapshot and times, declared once.
+/// Kernel32's thread snapshot, times, names and priorities.
 #[cfg(windows)]
 mod win_threads {
+    use std::sync::OnceLock;
+
     use miraculix::cast::Cast;
-    use std::ffi::c_void;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FARPROC, FILETIME, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+    };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThread, GetThreadDescription, GetThreadTimes, OpenThread,
+        SetThreadDescription, SetThreadPriority, THREAD_PRIORITY, THREAD_QUERY_LIMITED_INFORMATION,
+    };
+    pub(super) use windows_sys::Win32::System::Threading::{
+        THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL,
+    };
 
-    #[repr(C)]
-    struct ThreadEntry32 {
-        size: u32,
-        usage: u32,
-        thread_id: u32,
-        owner_process_id: u32,
-        base_priority: i32,
-        delta_priority: i32,
-        flags: u32,
+    /// A `FILETIME` span in ns.
+    fn nanos(t: FILETIME) -> u64 {
+        ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) * 100
     }
 
-    #[repr(C)]
-    #[derive(Default, Clone, Copy)]
-    struct FileTime {
-        low: u32,
-        high: u32,
-    }
-
-    impl FileTime {
-        fn nanos(self) -> u64 {
-            ((u64::from(self.high) << 32) | u64::from(self.low)) * 100
-        }
-    }
-
-    const TH32CS_SNAPTHREAD: u32 = 0x4;
-    const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x0800;
-    const INVALID_HANDLE_VALUE: isize = -1;
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> isize;
-        fn Thread32First(snapshot: isize, entry: *mut ThreadEntry32) -> i32;
-        fn Thread32Next(snapshot: isize, entry: *mut ThreadEntry32) -> i32;
-        fn OpenThread(access: u32, inherit: i32, id: u32) -> isize;
-        fn GetThreadTimes(
-            thread: isize,
-            creation: *mut FileTime,
-            exit: *mut FileTime,
-            kernel: *mut FileTime,
-            user: *mut FileTime,
-        ) -> i32;
-        fn CloseHandle(handle: isize) -> i32;
-        fn GetCurrentProcessId() -> u32;
-        fn GetCurrentThread() -> isize;
-        fn SetThreadPriority(thread: isize, priority: i32) -> i32;
-        fn GetModuleHandleW(name: *const u16) -> isize;
-        fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
-        fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    }
-
-    /// `GetThreadDescription` (Windows 10 1607 on), looked up as std does.
-    type GetThreadDescription = unsafe extern "system" fn(isize, *mut *mut u16) -> i32;
-
-    /// `SetThreadDescription`, from the same Windows on.
-    type SetThreadDescription = unsafe extern "system" fn(isize, *const u16) -> i32;
-
-    /// Kernel32's `name`, if this Windows has it.
-    fn kernel32_proc(name: &std::ffi::CStr) -> Option<usize> {
+    /// Kernel32's `name`, if this Windows has it. `GetThreadDescription` and
+    /// `SetThreadDescription` came with Windows 10 1607: only their pointer types are used.
+    fn kernel32_proc(name: &std::ffi::CStr) -> FARPROC {
         let module: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
         // SAFETY: NUL-terminated names, and kernel32 stays loaded for the whole process.
         unsafe {
             let module = GetModuleHandleW(module.as_ptr());
-            if module == 0 {
+            if module.is_null() {
                 return None;
             }
-            let proc = GetProcAddress(module, name.as_ptr().cast());
-            (!proc.is_null()).then_some(proc as usize)
+            GetProcAddress(module, name.as_ptr().cast())
         }
     }
 
+    /// `GetThreadDescription`, looked up once as std does.
     fn get_thread_description() -> Option<GetThreadDescription> {
-        static FOUND: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-        let address = (*FOUND.get_or_init(|| kernel32_proc(c"GetThreadDescription")))?;
-        // SAFETY: the address is kernel32's `GetThreadDescription`.
-        Some(unsafe { std::mem::transmute::<usize, GetThreadDescription>(address) })
+        static FOUND: OnceLock<Option<GetThreadDescription>> = OnceLock::new();
+        *FOUND.get_or_init(|| {
+            let found = kernel32_proc(c"GetThreadDescription")?;
+            // SAFETY: the address is kernel32's `GetThreadDescription`, of this signature.
+            Some(unsafe {
+                std::mem::transmute::<unsafe extern "system" fn() -> isize, GetThreadDescription>(
+                    found,
+                )
+            })
+        })
     }
 
     /// Names the calling thread, where Windows can.
     pub(super) fn name_current(name: &str) {
-        let Some(address) = kernel32_proc(c"SetThreadDescription") else {
+        let Some(found) = kernel32_proc(c"SetThreadDescription") else {
             return;
         };
-        // SAFETY: the address is kernel32's `SetThreadDescription`.
-        let describe = unsafe { std::mem::transmute::<usize, SetThreadDescription>(address) };
+        // SAFETY: the address is kernel32's `SetThreadDescription`, of this signature.
+        let describe = unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, SetThreadDescription>(found)
+        };
         let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
         // SAFETY: the current thread's pseudo handle and a NUL-terminated name.
         unsafe { describe(GetCurrentThread(), wide.as_ptr()) };
     }
 
     /// User and kernel ns of an open thread handle.
-    fn times(thread: isize) -> Option<(u64, u64)> {
-        let mut t = [FileTime::default(); 4];
+    fn times(thread: HANDLE) -> Option<(u64, u64)> {
+        let mut t = [FILETIME::default(); 4];
         let [creation, exit, kernel, user] = &mut t;
         // SAFETY: `thread` is a live thread handle, and the four `FILETIME`s are ours to write.
         let ok = unsafe { GetThreadTimes(thread, creation, exit, kernel, user) };
-        (ok != 0).then(|| (user.nanos(), kernel.nanos()))
+        (ok != 0).then(|| (nanos(*user), nanos(*kernel)))
     }
 
-    fn name(thread: isize) -> Option<String> {
+    fn name(thread: HANDLE) -> Option<String> {
         let describe = get_thread_description()?;
         let mut text: *mut u16 = std::ptr::null_mut();
         // SAFETY: on success `text` is a NUL-terminated string to `LocalFree`.
@@ -744,12 +791,8 @@ mod win_threads {
         times(unsafe { GetCurrentThread() })
     }
 
-    /// `THREAD_PRIORITY_BELOW_NORMAL` / `THREAD_PRIORITY_ABOVE_NORMAL`.
-    pub(super) const BELOW_NORMAL: i32 = -1;
-    pub(super) const ABOVE_NORMAL: i32 = 1;
-
     /// Sets the calling thread's priority; `what` names it in the warning.
-    pub(super) fn set_priority(priority: i32, what: &str) {
+    pub(super) fn set_priority(priority: THREAD_PRIORITY, what: &str) {
         // SAFETY: the current thread's pseudo handle, with a priority from the THREAD_PRIORITY range.
         if unsafe { SetThreadPriority(GetCurrentThread(), priority) } == 0 {
             crate::warn!(
@@ -768,20 +811,16 @@ mod win_threads {
                 return out;
             }
             let process = GetCurrentProcessId();
-            let mut entry = ThreadEntry32 {
-                size: (std::mem::size_of::<ThreadEntry32>()).wrapping_as::<u32>(),
-                usage: 0,
-                thread_id: 0,
-                owner_process_id: 0,
-                base_priority: 0,
-                delta_priority: 0,
-                flags: 0,
+            let mut entry = THREADENTRY32 {
+                dwSize: size_of::<THREADENTRY32>().wrapping_as::<u32>(),
+                ..Default::default()
             };
             let mut more = Thread32First(snapshot, &raw mut entry) != 0;
             while more {
-                if entry.owner_process_id == process {
-                    let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.thread_id);
-                    if thread != 0 {
+                if entry.th32OwnerProcessID == process {
+                    let thread =
+                        OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
+                    if !thread.is_null() {
                         if let Some((user, kernel)) = times(thread) {
                             let name = name(thread)
                                 .filter(|n| !n.is_empty())
@@ -822,7 +861,7 @@ pub fn lower_thread_priority() {
         }
     }
     #[cfg(windows)]
-    win_threads::set_priority(win_threads::BELOW_NORMAL, "lowered");
+    win_threads::set_priority(win_threads::THREAD_PRIORITY_BELOW_NORMAL, "lowered");
 }
 
 /// Ranks the calling thread above the throughput threads: one a frame waits
@@ -832,7 +871,7 @@ pub fn lower_thread_priority() {
 pub fn raise_frame_thread_priority() {
     #[cfg(windows)]
     if std::thread::available_parallelism().is_ok_and(|n| n.get() > 4) {
-        win_threads::set_priority(win_threads::ABOVE_NORMAL, "raised");
+        win_threads::set_priority(win_threads::THREAD_PRIORITY_ABOVE_NORMAL, "raised");
     }
 }
 
@@ -845,28 +884,6 @@ mod dialog_script_tests {
             super::applescript_string(r#"A "skin" in C:\x"#),
             r#""A \"skin\" in C:\\x""#
         );
-    }
-
-    #[test]
-    fn powershell_titles_double_every_quote() {
-        assert_eq!(super::powershell_string("it's"), "'it''s'");
-        assert_eq!(
-            super::powershell_string("l\u{2019}image"),
-            "'l\u{2019}\u{2019}image'"
-        );
-    }
-
-    /// A path with an umlaut comes back intact, not in the OEM code page.
-    #[cfg(windows)]
-    #[test]
-    fn powershell_output_is_utf8() {
-        let script = format!("{}\"C:\\Users\\M$([char]0xFC)ller\"", super::UTF8_OUTPUT);
-        let output = super::powershell()
-            .args(["-NoProfile", "-Command", &script])
-            .output()
-            .expect("PowerShell runs");
-        let text = String::from_utf8(output.stdout).expect("UTF-8 output");
-        assert_eq!(text.trim(), "C:\\Users\\M\u{FC}ller");
     }
 }
 
@@ -936,6 +953,90 @@ mod host_tests {
         #[cfg(any(windows, target_os = "linux"))]
         assert!(super::resident_set_bytes().is_some_and(|b| b > 1 << 20));
         crate::warn!("CPU: {name}");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_named_thread_shows_with_its_time() {
+        let (all, own) = std::thread::spawn(|| {
+            super::name_main_thread();
+            super::raise_frame_thread_priority();
+            super::lower_thread_priority();
+            // Longer than the scheduler's tick, so the thread has time to show.
+            let until = Instant::now() + Duration::from_millis(60);
+            while Instant::now() < until {
+                std::hint::spin_loop();
+            }
+            (super::thread_cpu_times(), super::current_thread_cpu())
+        })
+        .join()
+        .unwrap();
+        assert!(
+            all.iter()
+                .any(|(name, nanos)| name == "melon" && *nanos > 0),
+            "{all:?}"
+        );
+        assert!(own.is_some_and(|(user, _)| user > 0), "{own:?}");
+    }
+
+    #[test]
+    fn the_memory_counters_are_read() {
+        let details = super::memory_details().expect("memory details");
+        assert!(details.resident > 1 << 20 && details.peak_resident >= details.resident);
+        assert!(details.committed > 0);
+    }
+
+    /// Posts `WM_CLOSE` to the visible windows of `thread`; true when there was one.
+    fn close_windows(thread: u32) -> bool {
+        use windows_sys::Win32::Foundation::{HWND, LPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumThreadWindows, IsWindowVisible, PostMessageW, WM_CLOSE,
+        };
+        use windows_sys::core::BOOL;
+        unsafe extern "system" fn close(window: HWND, found: LPARAM) -> BOOL {
+            // SAFETY: `found` is the address of the caller's flag.
+            unsafe {
+                if IsWindowVisible(window) != 0 {
+                    PostMessageW(window, WM_CLOSE, 0, 0);
+                    *std::ptr::with_exposed_provenance_mut::<bool>(found.cast_unsigned()) = true;
+                }
+            }
+            1
+        }
+        let mut found = false;
+        let flag = (&raw mut found).expose_provenance().cast_signed();
+        // SAFETY: the flag outlives the enumeration, which ends before the call returns.
+        unsafe { EnumThreadWindows(thread, Some(close), flag) };
+        found
+    }
+
+    #[test]
+    #[ignore = "shows each dialog for a moment"]
+    fn the_dialogs_open_and_cancel() {
+        let dialogs: [fn() -> Option<std::path::PathBuf>; 2] = [
+            || super::pick_file("Melon test", "jar"),
+            || super::pick_folder("Melon test"),
+        ];
+        for dialog in dialogs {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let shown = std::thread::spawn(move || {
+                // SAFETY: plain query.
+                let _ =
+                    tx.send(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() });
+                dialog()
+            });
+            let thread = rx.recv().unwrap();
+            let until = Instant::now() + Duration::from_secs(10);
+            while !close_windows(thread) {
+                assert!(Instant::now() < until, "no dialog showed");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert_eq!(shown.join().unwrap(), None, "closing is cancelling");
+        }
     }
 }
 

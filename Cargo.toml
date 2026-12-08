@@ -85,7 +85,7 @@ uuid = { version = "1.29.3", features = ["v3", "v4", "v5"] }
 # Client mods' WASM modules (`melon-mods`), with Pumpkin's engine features.
 wasmtime = { version = "51.0.1", default-features = false, features = ["runtime", "component-model", "component-model-async", "async", "cache", "cranelift", "gc", "gc-drc", "threads", "std"] }
 wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2", "p3"] }
-windows-sys = "0.61.2"
+windows-sys = "0.101.0"
 winit = "0.30.13"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 

@@ -21,6 +21,9 @@ use super::RunningState;
 /// How long a pad rumbles when the player is hurt.
 const HURT_RUMBLE: Duration = Duration::from_millis(180);
 
+/// How often pad input tells the OS the player is there.
+const ACTIVE_EVERY: Duration = Duration::from_secs(10);
+
 /// The devices that are the player's without asking, one key per line.
 const REMEMBERED: &str = "melon-controllers.txt";
 
@@ -37,6 +40,8 @@ pub(super) struct Pads {
     played: HashSet<DeviceId>,
     /// The player's health last frame, to rumble on damage.
     health: Option<f32>,
+    /// When pad input last told the OS the player is there.
+    told_active: Option<Instant>,
 }
 
 impl Pads {
@@ -68,6 +73,7 @@ impl Pads {
             last_frame: Instant::now(),
             played: HashSet::new(),
             health: None,
+            told_active: None,
         };
         pads.apply(settings);
         pads
@@ -113,6 +119,16 @@ impl Pads {
                 melon_base::warn!("Could not save {}: {e}", self.file.display());
             }
         }
+    }
+}
+
+/// Pad input is input as keys and the mouse are: no AFK framerate limit,
+/// and the OS, which doesn't see it, keeps the screen on.
+fn pad_input(last_input: &mut Instant, told_active: &mut Option<Instant>, now: Instant) {
+    *last_input = now;
+    if told_active.is_none_or(|at| now - at >= ACTIVE_EVERY) {
+        *told_active = Some(now);
+        melon_base::platform::user_active();
     }
 }
 
@@ -241,13 +257,12 @@ impl RunningState {
         let playing = self.playing() && !self.overlay_open();
         let Some(hub) = &self.pads.hub else { return };
         let state = hub.snapshot(SeatId::FIRST);
-        // A stick past its dead zone is input, as keys and the mouse are:
-        // no AFK framerate limit while it moves.
+        // A stick past its dead zone is input too.
         if [Side::Left, Side::Right]
             .into_iter()
             .any(|side| state.stick(side).iter().any(|&v| v != 0.0))
         {
-            self.input.last_input = now;
+            pad_input(&mut self.input.last_input, &mut self.pads.told_active, now);
         }
         let settings = &self.env.config.input.pad;
         let Some(world) = &mut self.world else {
@@ -316,7 +331,11 @@ impl RunningState {
                 down,
                 ..
             } if seat.is_some() || asked == Some(device.get()) => {
-                self.input.last_input = Instant::now();
+                pad_input(
+                    &mut self.input.last_input,
+                    &mut self.pads.told_active,
+                    Instant::now(),
+                );
                 if seat.is_some() {
                     self.pads.played.insert(device);
                     // The glyphs follow the controller in hand.
@@ -344,7 +363,11 @@ impl RunningState {
                 down,
                 ..
             } if self.screens.top().is_none() => {
-                self.input.last_input = Instant::now();
+                pad_input(
+                    &mut self.input.last_input,
+                    &mut self.pads.told_active,
+                    Instant::now(),
+                );
                 self.world_button(PadBind::Extra(index), down, event_loop);
             }
             _ => {}

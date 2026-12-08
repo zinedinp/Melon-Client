@@ -103,6 +103,21 @@ pub fn memory() -> Option<String> {
     })
 }
 
+/// Bytes the process can still allocate before Windows refuses: RAM and page
+/// file together, which can run out while RAM is free. None elsewhere.
+#[cfg(windows)]
+#[must_use]
+pub fn commit_free() -> Option<u64> {
+    win::commit_free()
+}
+
+/// None: elsewhere memory is usually overcommitted.
+#[cfg(not(windows))]
+#[must_use]
+pub fn commit_free() -> Option<u64> {
+    None
+}
+
 /// The C and C++ runtimes a game binary would load, e.g. "glibc 2.40, libstdc++.so.6.0.33".
 /// On Windows Melon links them in, so this names a libstdc++ on PATH that could get in between.
 #[must_use]
@@ -185,74 +200,23 @@ pub fn home_relative(path: &Path) -> String {
 #[cfg(windows)]
 pub(crate) mod win {
     use miraculix::cast::Cast;
-    use std::ffi::c_void;
-
-    type Hkey = isize;
-    // (HKEY)(LONG)0x80000002, sign-extended.
-    pub(crate) const HKEY_LOCAL_MACHINE: Hkey = -0x7FFF_FFFE;
-    // (HKEY)(LONG)0x80000001, sign-extended.
-    pub(crate) const HKEY_CURRENT_USER: Hkey = -0x7FFF_FFFF;
-    const KEY_READ: u32 = 0x2_0019;
-    const RRF_RT_REG_SZ: u32 = 0x2;
-    const RRF_RT_REG_DWORD: u32 = 0x10;
-
-    #[repr(C)]
-    struct MemoryStatusEx {
-        length: u32,
-        memory_load: u32,
-        total_phys: u64,
-        avail_phys: u64,
-        total_page_file: u64,
-        avail_page_file: u64,
-        total_virtual: u64,
-        avail_virtual: u64,
-        avail_extended_virtual: u64,
-    }
-
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        fn RegGetValueW(
-            key: Hkey,
-            sub_key: *const u16,
-            value: *const u16,
-            flags: u32,
-            kind: *mut u32,
-            data: *mut c_void,
-            len: *mut u32,
-        ) -> i32;
-        fn RegOpenKeyExW(
-            key: Hkey,
-            sub_key: *const u16,
-            options: u32,
-            sam: u32,
-            out: *mut Hkey,
-        ) -> i32;
-        fn RegEnumValueW(
-            key: Hkey,
-            index: u32,
-            name: *mut u16,
-            name_len: *mut u32,
-            reserved: *mut u32,
-            kind: *mut u32,
-            data: *mut u8,
-            data_len: *mut u32,
-        ) -> i32;
-        fn RegCloseKey(key: Hkey) -> i32;
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
-    }
+    pub(crate) use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+    };
+    use windows_sys::Win32::System::Registry::{
+        KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW,
+        RegOpenKeyExW,
+    };
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
     }
 
     /// The names of the values of `key` under `hive`; none when the key is missing.
-    pub(crate) fn value_names(hive: Hkey, key: &str) -> Vec<String> {
+    pub(crate) fn value_names(hive: HKEY, key: &str) -> Vec<String> {
         let key = wide(key);
-        let mut opened: Hkey = 0;
+        let mut opened: HKEY = std::ptr::null_mut();
         // SAFETY: `opened` receives the handle, closed below.
         if unsafe { RegOpenKeyExW(hive, key.as_ptr(), 0, KEY_READ, &raw mut opened) } != 0 {
             return Vec::new();
@@ -268,7 +232,7 @@ pub(crate) mod win {
                     index,
                     buf.as_mut_ptr(),
                     &raw mut len,
-                    std::ptr::null_mut(),
+                    std::ptr::null(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
@@ -341,21 +305,23 @@ pub(crate) mod win {
         (read == 0).then_some(data)
     }
 
+    fn memory_status() -> Option<MEMORYSTATUSEX> {
+        let mut status = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>().wrapping_as::<u32>(),
+            ..Default::default()
+        };
+        // SAFETY: `dwLength` is set as the call requires.
+        (unsafe { GlobalMemoryStatusEx(&raw mut status) } != 0).then_some(status)
+    }
+
     /// Installed physical memory in bytes.
     pub(super) fn total_memory() -> Option<u64> {
-        let mut status = MemoryStatusEx {
-            length: (size_of::<MemoryStatusEx>()).wrapping_as::<u32>(),
-            memory_load: 0,
-            total_phys: 0,
-            avail_phys: 0,
-            total_page_file: 0,
-            avail_page_file: 0,
-            total_virtual: 0,
-            avail_virtual: 0,
-            avail_extended_virtual: 0,
-        };
-        // SAFETY: `length` is set as the call requires.
-        (unsafe { GlobalMemoryStatusEx(&raw mut status) } != 0).then_some(status.total_phys)
+        memory_status().map(|s| s.ullTotalPhys)
+    }
+
+    /// Bytes this process can still commit, RAM and page file together.
+    pub(super) fn commit_free() -> Option<u64> {
+        memory_status().map(|s| s.ullAvailPageFile)
     }
 }
 
@@ -374,6 +340,7 @@ mod tests {
         );
         assert!(!os.is_empty() && !cpu.is_empty());
         assert!(memory().is_some());
+        assert_eq!(commit_free().is_some_and(|free| free > 0), cfg!(windows));
     }
 
     #[test]

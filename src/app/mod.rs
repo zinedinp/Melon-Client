@@ -8,8 +8,8 @@ mod friends;
 #[cfg(feature = "hdr")]
 mod hdr;
 mod heartbeat;
-mod low_memory;
 pub mod input;
+mod low_memory;
 mod pads;
 mod reload;
 pub mod screen_stack;
