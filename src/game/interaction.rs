@@ -17,11 +17,12 @@ use melon_net::play::game::PlayerAction;
 use melon_world::entity::interact::TargetFlag;
 use melon_world::entity::interact::{self as entity_interact, EntityUse, Holder};
 use melon_world::entity::kind::EntityKind;
+use melon_world::game_mode::GameMode;
 use melon_world::inventory::{ClickType, OFFHAND_SLOT, empty};
 use melon_world::pick::{self, BlockHit, EntityHit, Hit};
 use melon_world::player::hands::{Hand, ItemUse, Swing, UseAnimation, UsingItem};
 use melon_world::player::mining::{Miner, breaks_blocks_in_creative, enchantment_level};
-use melon_world::{block_placement, block_use};
+use melon_world::{block_placement, block_use, use_on};
 use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::PiercingWeaponImpl;
 
@@ -714,17 +715,35 @@ impl InWorld {
         entity_interact::predict(target, self.hand_stack(hand), sneaking)
     }
 
-    /// `MultiPlayerGameMode.performUseItemOn`.
+    /// `MultiPlayerGameMode.performUseItemOn`: the block's steps (see
+    /// [`use_on`]), then the held block placed or the item's `useOn`.
     fn use_item_on(&mut self, hand: Hand, hit: &BlockHit) -> UseOutcome {
-        let clicked = self.block_at(hit.pos);
-        let holding_any =
-            !self.hand_stack(Hand::Main).is_empty() || !self.hand_stack(Hand::Off).is_empty();
-        let suppress_block = self.keys.flags.on(KeyFlag::Sneak) && holding_any;
-        if !suppress_block && hand == Hand::Main && is_interactive_block(clicked) {
-            return UseOutcome::Done {
-                swing: self.use_without_item(hit.pos),
-                used: false,
-            };
+        let Some(face) = block_placement::Dir::from_face(hit.face) else {
+            return UseOutcome::Pass;
+        };
+        let (main, off) = (self.hand_stack(Hand::Main), self.hand_stack(Hand::Off));
+        let suppress_block =
+            self.keys.flags.on(KeyFlag::Sneak) && !(main.is_empty() && off.is_empty());
+        let corner = glam::DVec3::from_array(hit.pos.map(f64::from));
+        let click = use_on::Click {
+            state: self.block_at(hit.pos),
+            face,
+            at: hit.location - corner,
+            above_air: self.is_air([hit.pos[0], hit.pos[1] + 1, hit.pos[2]]),
+            main_hand: hand == Hand::Main,
+            hands: [main, off],
+            player: self.clicker(),
+        };
+        if !suppress_block
+            && let use_on::BlockStep::Taken {
+                swing,
+                without_item,
+            } = use_on::block_steps(&click)
+        {
+            if without_item {
+                self.predict_block_use(hit.pos);
+            }
+            return UseOutcome::Done { swing, used: false };
         }
         let stack = self.hand_stack(hand);
         if stack.is_empty() {
@@ -737,29 +756,43 @@ impl InWorld {
                 used: placed,
             };
         }
-        let above = self.block_at([hit.pos[0], hit.pos[1] + 1, hit.pos[2]]);
-        if acts_on_block(
-            stack.item.registry_key,
-            block_name(clicked),
-            is_air_state(above),
-        ) {
-            UseOutcome::Done {
-                swing: true,
+        match use_on::use_on(&click) {
+            use_on::Reply::Taken { swing } => UseOutcome::Done { swing, used: false },
+            use_on::Reply::Fail => UseOutcome::Done {
+                swing: false,
                 used: false,
-            }
-        } else {
-            UseOutcome::Pass
+            },
+            use_on::Reply::Pass | use_on::Reply::TryEmptyHand => UseOutcome::Pass,
         }
     }
 
-    /// `BlockState.useWithoutItem` where the client changes the block and
-    /// plays its sound: whether the hand swings.
-    fn use_without_item(&mut self, pos: [i32; 3]) -> bool {
+    /// What the player may do, as the blocks it clicks ask.
+    fn clicker(&self) -> use_on::Player {
+        let mode = self.game_mode.current;
+        use_on::Player::NONE
+            .with(
+                use_on::Ability::MayBuild,
+                matches!(mode, GameMode::Survival | GameMode::Creative),
+            )
+            .with(
+                use_on::Ability::CanEat,
+                self.status.food < 20 || mode.has_infinite_materials() || mode.is_spectator(),
+            )
+            .with(
+                use_on::Ability::GameMaster,
+                mode == GameMode::Creative && self.permission_level >= super::GAMEMASTER_LEVEL,
+            )
+            .with(use_on::Ability::FallFlying, self.player.gliding())
+    }
+
+    /// The change `useWithoutItem` makes to a door, trapdoor, fence gate or
+    /// button, which the client makes itself, and its sound.
+    fn predict_block_use(&mut self, pos: [i32; 3]) {
         let blocks = |p: [i32; 3]| self.block_at(p);
         let yaw = super::minecraft_yaw(self.player.yaw());
         let Some(used) = block_use::use_without_item(&blocks, pos, yaw, &mut rand::random::<f32>)
         else {
-            return true;
+            return;
         };
         for &(at, state) in &used.changes {
             self.predict_block(at, state);
@@ -772,7 +805,6 @@ impl InWorld {
                     .at(sounds::block_center(pos)),
             );
         }
-        used.swing
     }
 
     /// `Item.use`.
@@ -958,136 +990,6 @@ fn is_air_state(state: u16) -> bool {
     state == 0 || BlockStateId::new(state).is_some_and(|id| id.to_state().is_air())
 }
 
-fn block_name(state: u16) -> &'static str {
-    BlockStateId::new(state).map_or("air", |id| Block::from_state_id(id).name)
-}
-
-/// Blocks whose `useWithoutItem` does something with an empty hand.
-fn is_interactive_block(state: u16) -> bool {
-    let name = block_name(state);
-    is_menu_block(name)
-        || (name.ends_with("_door") || name.ends_with("_trapdoor")) && !name.starts_with("iron_")
-        || name.ends_with("_fence_gate")
-        || name.ends_with("_button")
-        || matches!(
-            name,
-            "lever" | "repeater" | "comparator" | "note_block" | "bell" | "daylight_detector"
-        )
-}
-
-/// Blocks whose `useWithoutItem` opens a menu.
-fn is_menu_block(name: &str) -> bool {
-    matches!(
-        name,
-        "chest"
-            | "trapped_chest"
-            | "ender_chest"
-            | "barrel"
-            | "crafting_table"
-            | "furnace"
-            | "blast_furnace"
-            | "smoker"
-            | "enchanting_table"
-            | "anvil"
-            | "chipped_anvil"
-            | "damaged_anvil"
-            | "grindstone"
-            | "cartography_table"
-            | "loom"
-            | "smithing_table"
-            | "stonecutter"
-            | "hopper"
-            | "dispenser"
-            | "dropper"
-            | "brewing_stand"
-            | "beacon"
-            | "lectern"
-            | "crafter"
-            | "shulker_box"
-    ) || name.ends_with("_shulker_box")
-}
-
-/// `Item.useOn` of the items that do something to the block clicked.
-fn acts_on_block(item: &str, clicked: &str, above_air: bool) -> bool {
-    if item.ends_with("_spawn_egg") {
-        return true;
-    }
-    if item.ends_with("_axe") {
-        let strippable = ["_log", "_wood", "_stem", "_hyphae"]
-            .iter()
-            .any(|end| clicked.ends_with(end))
-            && !clicked.starts_with("stripped_");
-        let copper = clicked.contains("copper")
-            && (clicked.starts_with("waxed_")
-                || clicked.contains("exposed")
-                || clicked.contains("weathered")
-                || clicked.contains("oxidized"));
-        return strippable || copper || clicked == "bamboo_block";
-    }
-    if item.ends_with("_shovel") {
-        let path = matches!(
-            clicked,
-            "grass_block" | "dirt" | "podzol" | "coarse_dirt" | "mycelium" | "rooted_dirt"
-        );
-        return path && above_air || clicked.ends_with("campfire");
-    }
-    if item.ends_with("_hoe") {
-        let tilled = matches!(
-            clicked,
-            "grass_block" | "dirt_path" | "dirt" | "coarse_dirt" | "rooted_dirt"
-        );
-        return tilled && above_air;
-    }
-    matches!(
-        item,
-        "flint_and_steel"
-            | "fire_charge"
-            | "armor_stand"
-            | "item_frame"
-            | "glow_item_frame"
-            | "painting"
-            | "end_crystal"
-    ) || item == "bone_meal" && is_growable(clicked)
-}
-
-/// What bone meal grows.
-fn is_growable(name: &str) -> bool {
-    name.ends_with("_sapling")
-        || name.ends_with("_mushroom")
-        || name.ends_with("_stem")
-        || name.ends_with("_nylium")
-        || matches!(
-            name,
-            "grass_block"
-                | "moss_block"
-                | "wheat"
-                | "carrots"
-                | "potatoes"
-                | "beetroots"
-                | "short_grass"
-                | "fern"
-                | "bamboo"
-                | "bamboo_sapling"
-                | "sweet_berry_bush"
-                | "cocoa"
-                | "kelp"
-                | "sea_pickle"
-                | "seagrass"
-                | "azalea"
-                | "flowering_azalea"
-                | "cave_vines"
-                | "cave_vines_plant"
-                | "glow_lichen"
-                | "mangrove_propagule"
-                | "pink_petals"
-                | "big_dripleaf"
-                | "small_dripleaf"
-                | "torchflower_crop"
-                | "pitcher_crop"
-                | "rooted_dirt"
-        )
-}
-
 /// Items `use` throws (`ProjectileItem`s and the fishing rod).
 fn is_thrown(item: &str) -> bool {
     matches!(
@@ -1108,38 +1010,4 @@ fn is_thrown(item: &str) -> bool {
 /// Buckets `use` empties onto the block looked at.
 fn is_placed_from_bucket(item: &str) -> bool {
     item.ends_with("_bucket") && item != "milk_bucket"
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn state(name: &str) -> u16 {
-        Block::from_registry_key(name)
-            .unwrap()
-            .default_state
-            .id
-            .as_u16()
-    }
-
-    #[test]
-    fn chests_doors_and_levers_are_used_by_hand() {
-        assert!(is_interactive_block(state("chest")));
-        assert!(is_interactive_block(state("oak_door")));
-        assert!(is_interactive_block(state("lever")));
-        assert!(!is_interactive_block(state("iron_door")));
-        assert!(!is_interactive_block(state("stone")));
-    }
-
-    #[test]
-    fn a_pickaxe_does_nothing_so_the_offhand_gets_the_click() {
-        assert!(!acts_on_block("diamond_pickaxe", "stone", true));
-        assert!(!acts_on_block("diamond_axe", "stone", true));
-        assert!(acts_on_block("diamond_axe", "oak_log", true));
-        assert!(!acts_on_block("diamond_axe", "stripped_oak_log", true));
-        assert!(acts_on_block("iron_shovel", "grass_block", true));
-        assert!(!acts_on_block("iron_shovel", "grass_block", false));
-        assert!(acts_on_block("bone_meal", "oak_sapling", true));
-        assert!(!acts_on_block("bone_meal", "stone", true));
-    }
 }

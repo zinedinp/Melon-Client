@@ -67,6 +67,7 @@ pub mod terrain;
 pub mod texture_animation;
 pub mod translucent_quad;
 pub mod transparency;
+pub mod use_on;
 pub mod weather;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
