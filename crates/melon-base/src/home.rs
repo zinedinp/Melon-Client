@@ -48,6 +48,14 @@ pub(crate) fn platform_data() -> PathBuf {
     dirs_data().join("melon")
 }
 
+/// Melon's data folder outside any source checkout: `MELON_HOME`, else the
+/// platform's (`~/.local/share/melon`). Downloads that every checkout and
+/// install share (the Minecraft cache) go here, not into a checkout.
+#[must_use]
+pub fn data_home() -> PathBuf {
+    std::env::var_os("MELON_HOME").map_or_else(platform_data, PathBuf::from)
+}
+
 /// Where extracted `assets/minecraft` go when settings do not pick a folder.
 #[must_use]
 pub fn default_assets_dir() -> PathBuf {

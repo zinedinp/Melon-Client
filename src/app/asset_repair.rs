@@ -29,7 +29,8 @@ impl AssetRepair {
         let spawned = std::thread::Builder::new()
             .name("asset-repair".to_owned())
             .spawn(move || {
-                let home = melon_base::home::dir();
+                // Not a checkout's folder: the cache is shared with the launcher.
+                let home = melon_base::home::data_home();
                 let log = |p: prepare::Progress| melon_base::info!("assets: {}", p.message);
                 match prepare::complete(&home, &root, &log) {
                     Ok(report) if report.missing == Some(0) => {
