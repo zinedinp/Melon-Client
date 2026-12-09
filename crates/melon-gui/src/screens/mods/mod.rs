@@ -388,8 +388,15 @@ fn provides(m: &Manifest, lang: &Lang) -> Vec<String> {
         (p.assets, "melon.mods.provides.assets"),
         (p.datapack, "melon.mods.provides.datapack"),
         (p.config, "melon.mods.provides.config"),
-        (!p.wasm.is_empty(), "melon.mods.provides.wasm"),
-        (p.native.is_some(), "melon.mods.provides.native"),
+        (
+            p.modules().any(|m| m.kind == pumpkin_mod::ModuleKind::Wasm),
+            "melon.mods.provides.wasm",
+        ),
+        (
+            p.modules()
+                .any(|m| m.kind == pumpkin_mod::ModuleKind::Native),
+            "melon.mods.provides.native",
+        ),
     ]
     .into_iter()
     .filter(|(on, _)| *on)

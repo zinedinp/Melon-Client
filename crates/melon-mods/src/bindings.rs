@@ -1,23 +1,24 @@
-//! GENERATED at build time by `wasmtime::component::bindgen!` from
-//! `wit/client/` (itself generated from pumpkin-mod): edit the WIT there.
+//! GENERATED at build time from `wit/client/` (itself generated from
+//! pumpkin-mod): edit the WIT there.
 
 wasmtime::component::bindgen!({
-    path: [
-        "wit/client/config",
-        "wit/client/mods",
-        "wit/client/items",
-        "wit/client/gui",
-        "wit/client/player",
-        "wit/client/recipes",
-        "wit/client/world-generation",
-        "wit/client/loot",
-        "wit/client/trading",
-        "wit/client/module",
-    ],
+    path: "wit/client",
     world: "mod-client:module/module",
     exports: { default: async | store | trappable },
     additional_derives: [PartialEq],
 });
+
+/// The same world for native modules, called on the `mods` thread one call at
+/// a time; their imports reach [`HostState`](crate::runtime::state::HostState)
+/// as a Wasm module's do.
+pub(crate) mod native {
+    pumpkin_native_wit::bindgen!({
+        path: "wit/client",
+        world: "mod-client:module/module",
+        concurrent: false,
+        store_data: crate::runtime::state::HostState,
+    });
+}
 
 pub(crate) use mod_client::config::config;
 pub(crate) use mod_client::gui::{key_mappings, menu, panel, text, text_field, types};

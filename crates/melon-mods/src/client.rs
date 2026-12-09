@@ -102,8 +102,10 @@ pub struct ClientMods {
     entities: Vec<EntityRequest>,
 }
 
-/// The client modules of the mods extracted under `game_dir`.
+/// The client modules of the mods extracted under `game_dir`: shipped in the
+/// zip, or built by `prepare` into `mods/.cache`.
 fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
+    let cache_dir = pumpkin_mod::PrepareOpts::for_game_dir(game_dir).cache_dir;
     let mut specs = Vec::new();
     for dir in extracted {
         let Ok(text) = std::fs::read_to_string(dir.join("melon-mod.toml")) else {
@@ -117,19 +119,21 @@ fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
             }
         };
         let id = manifest.info.id.clone();
-        for name in &manifest.provides.wasm.client {
-            let wasm = dir.join("wasm").join("client").join(format!("{name}.wasm"));
-            if !wasm.is_file() {
-                melon_base::warn!(
-                    "Mod {id}: client module {name} is not built ({})",
-                    wasm.display()
-                );
+        let prepared = pumpkin_mod::modules_of(&cache_dir, dir, pumpkin_mod::Side::Client);
+        let client = manifest
+            .provides
+            .modules()
+            .filter(|module| module.side == pumpkin_mod::Side::Client);
+        for module in client {
+            let Some(found) = prepared.iter().find(|p| p.name == module.name) else {
+                melon_base::warn!("Mod {id}: client module {} is not built", module.name);
                 continue;
-            }
+            };
             specs.push(ModuleSpec {
                 id: id.clone(),
-                name: name.clone(),
-                wasm,
+                name: found.name.clone(),
+                path: found.path.clone(),
+                kind: found.kind,
                 permissions: manifest
                     .info
                     .permissions

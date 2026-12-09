@@ -35,5 +35,5 @@ interface menu {
     slots: func() -> list<item-stack>;
 }
 
-// GENERATED from pumpkin-mod wit/client/gui/menu.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/gui/menu.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

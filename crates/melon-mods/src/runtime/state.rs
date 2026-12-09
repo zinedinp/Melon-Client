@@ -14,9 +14,11 @@ use crate::shared::Shared;
 pub(crate) struct ModuleSpec {
     /// The mod's id.
     pub id: String,
-    /// The module's name in `[provides.wasm] client`.
+    /// The module's name in `[provides.modules] client`.
     pub name: String,
-    pub wasm: PathBuf,
+    /// Its component (`.wasm`) or native library.
+    pub path: PathBuf,
+    pub kind: pumpkin_mod::ModuleKind,
     pub permissions: Vec<String>,
     /// `config/<id>/`, the module's `data` directory.
     pub data_dir: PathBuf,

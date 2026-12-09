@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::error::Context as _;
-use wasmtime::{Cache, CacheConfig, Engine, Store, StoreLimitsBuilder};
+use wasmtime::{AsContextMut, Cache, CacheConfig, Engine, Store, StoreLimitsBuilder};
 use wasmtime_wasi::{FsPerms, WasiCtxBuilder};
 
-use crate::bindings::{Module, ModulePre};
+use crate::bindings::{Module, ModulePre, native};
 use crate::shared::Shared;
 use state::{HostState, ModuleSpec};
 
@@ -54,14 +54,23 @@ fn linker(engine: &Engine) -> wasmtime::Result<Linker<HostState>> {
     Ok(linker)
 }
 
+/// A module's exports.
+enum Exports {
+    Wasm(Module),
+    /// A native library, called on the store like a component. Native code
+    /// has no epoch deadline: it can't be stopped once it hangs.
+    Native(native::Module),
+}
+
 /// One running module.
 pub(crate) struct Loaded {
     pub spec: ModuleSpec,
     pub store: Store<HostState>,
-    pub module: Module,
+    exports: Exports,
 }
 
-/// Compiles and instantiates `spec`; `init` is the caller's.
+/// Compiles and instantiates `spec`, or loads its native library; `init` is
+/// the caller's.
 async fn load(
     engine: &Engine,
     linker: &Linker<HostState>,
@@ -69,9 +78,6 @@ async fn load(
     shared: &Arc<Shared>,
     extracted: &Arc<[std::path::PathBuf]>,
 ) -> wasmtime::Result<Loaded> {
-    let component = Component::from_file(engine, &spec.wasm)
-        .with_context(|| format!("compiling {}", spec.wasm.display()))?;
-    let pre = ModulePre::new(linker.instantiate_pre(&component)?)?;
     let mut wasi = WasiCtxBuilder::new();
     wasi.inherit_stdout().inherit_stderr();
     let may = |p: &str| spec.permissions.iter().any(|q| q == p);
@@ -99,22 +105,42 @@ async fn load(
         limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
     };
     let mut store = Store::new(engine, state);
-    store.limiter(|state| &mut state.limits);
-    store.epoch_deadline_trap();
-    store.set_epoch_deadline(INIT_TICKS);
-    let module = pre.instantiate_async(&mut store).await?;
+    let exports = match spec.kind {
+        pumpkin_mod::ModuleKind::Wasm => {
+            let component = Component::from_file(engine, &spec.path)
+                .with_context(|| format!("compiling {}", spec.path.display()))?;
+            let pre = ModulePre::new(linker.instantiate_pre(&component)?)?;
+            store.limiter(|state| &mut state.limits);
+            store.epoch_deadline_trap();
+            store.set_epoch_deadline(INIT_TICKS);
+            Exports::Wasm(pre.instantiate_async(&mut store).await?)
+        }
+        // SAFETY: the library is a module of a mod the player enabled; it
+        // is checked against the world's WIT before any of its code runs.
+        pumpkin_mod::ModuleKind::Native => Exports::Native(
+            unsafe { native::Module::new(&spec.path) }
+                .with_context(|| format!("loading {}", spec.path.display()))?,
+        ),
+    };
     Ok(Loaded {
         spec: spec.clone(),
         store,
-        module,
+        exports,
     })
 }
 
 impl Loaded {
     /// `lifecycle.init`.
     async fn init(&mut self) -> wasmtime::Result<()> {
+        let module = match &self.exports {
+            Exports::Wasm(module) => module,
+            Exports::Native(library) => {
+                return library
+                    .call_init(self.store.as_context_mut())?
+                    .map_err(wasmtime::Error::msg);
+            }
+        };
         self.store.set_epoch_deadline(INIT_TICKS);
-        let module = &self.module;
         self.store
             .run_concurrent(async |accessor| {
                 module
@@ -131,8 +157,13 @@ impl Loaded {
         &mut self,
         events: Vec<crate::bindings::events::Event>,
     ) -> wasmtime::Result<()> {
+        let module = match &self.exports {
+            Exports::Wasm(module) => module,
+            Exports::Native(library) => {
+                return library.call_handle(self.store.as_context_mut(), &events);
+            }
+        };
         self.store.set_epoch_deadline(HANDLE_TICKS);
-        let module = &self.module;
         self.store
             .run_concurrent(async |accessor| {
                 module

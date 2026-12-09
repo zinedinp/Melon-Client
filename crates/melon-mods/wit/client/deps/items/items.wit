@@ -54,5 +54,5 @@ interface icons {
     warm: func(stacks: list<item-stack>);
 }
 
-// GENERATED from pumpkin-mod wit/client/items/items.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/items/items.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

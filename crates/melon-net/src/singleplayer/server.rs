@@ -16,6 +16,7 @@ use pumpkin::net::java::pending::PendingConnection;
 use pumpkin::net::lan_broadcast::LANBroadcast;
 use pumpkin::net::{DisconnectReason, GameProfile, PacketRateLimiter};
 use pumpkin::plugin::loader::PluginLoader;
+use pumpkin::plugin::mods::ModHost;
 use pumpkin::serve_java_connection;
 use pumpkin::server::Server;
 use pumpkin_config::{AdvancedConfiguration, BasicConfiguration, TelemetryConfig};
@@ -605,6 +606,7 @@ async fn serve(
     cancel: &CancellationToken,
     started: &std::sync::mpsc::SyncSender<Started>,
 ) {
+    let (loaders, mod_host) = plugin_loaders();
     let opened = PumpkinServer::new(
         basic_config(&options),
         advanced_config(&options),
@@ -613,7 +615,7 @@ async fn serve(
             ..TelemetryConfig::default()
         },
         vanilla_data(),
-        plugin_loaders(),
+        loaders,
         false,
     )
     .await;
@@ -625,6 +627,7 @@ async fn serve(
         }
     };
     pumpkin.init_plugins().await;
+    pumpkin.start_mods(mod_host).await;
     let server = Arc::clone(&pumpkin.server);
     server.host.embed(
         &options.host.name,
@@ -746,17 +749,22 @@ fn motd(options: &Options) -> String {
     format!("{} - {}", options.host.name, options.settings.name)
 }
 
-/// The standalone server's loaders: WASM plugins only.
+/// The plugin loaders, and the host of the zip mods' server modules.
+type Loaders = (Vec<Arc<dyn PluginLoader>>, Option<Arc<dyn ModHost>>);
+
+/// The integrated server's loaders: WASM plugins only, and the mod host.
 #[cfg(feature = "mods")]
-fn plugin_loaders() -> Vec<Arc<dyn PluginLoader>> {
+fn plugin_loaders() -> Loaders {
     let verify = AdvancedConfiguration::default().plugins.verify_signatures;
-    vec![Arc::new(pumpkin_wasm_host::WasmPluginLoader::new(verify))]
+    let wasm = pumpkin_wasm_host::WasmPluginLoader::new(verify);
+    let mod_host: Arc<dyn ModHost> = Arc::new(wasm.mod_host());
+    (vec![Arc::new(wasm)], Some(mod_host))
 }
 
-/// Without `mods` the integrated server loads no plugins.
+/// Without `mods` the integrated server loads no plugins and no modules.
 #[cfg(not(feature = "mods"))]
-fn plugin_loaders() -> Vec<Arc<dyn PluginLoader>> {
-    Vec::new()
+fn plugin_loaders() -> Loaders {
+    (Vec::new(), None)
 }
 
 /// Pumpkin's ban, whitelist and operator lists, kept in memory.

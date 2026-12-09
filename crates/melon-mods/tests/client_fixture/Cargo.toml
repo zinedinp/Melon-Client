@@ -1,0 +1,17 @@
+# The client runtime's test module; `build.sh` builds it. Not part of Melon's workspace.
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+pumpkin-mod-client = { git = "https://github.com/zinedinp/pumpkin-mod", branch = "main" }
+
+[profile.release]
+panic = "abort"

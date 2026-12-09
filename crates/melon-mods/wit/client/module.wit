@@ -121,5 +121,5 @@ world module {
     export lifecycle;
 }
 
-// GENERATED from pumpkin-mod wit/client/module/module.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/module.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

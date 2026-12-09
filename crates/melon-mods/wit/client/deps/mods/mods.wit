@@ -16,5 +16,5 @@ interface data {
     files: func(kind: string) -> list<data-file>;
 }
 
-// GENERATED from pumpkin-mod wit/client/mods/mods.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/mods/mods.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

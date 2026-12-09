@@ -10,5 +10,5 @@ interface text {
     language: func() -> string;
 }
 
-// GENERATED from pumpkin-mod wit/client/gui/text.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/gui/text.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

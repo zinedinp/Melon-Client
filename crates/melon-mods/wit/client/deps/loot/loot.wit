@@ -48,5 +48,5 @@ interface loot-tables {
     tables: func() -> list<table>;
 }
 
-// GENERATED from pumpkin-mod wit/client/loot/loot.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/loot/loot.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

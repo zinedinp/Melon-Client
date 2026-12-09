@@ -22,6 +22,7 @@ crossbeam-channel.workspace = true
 miraculix.workspace = true
 pumpkin-data.workspace = true
 pumpkin-mod.workspace = true
+pumpkin-native-wit.workspace = true
 pumpkin-protocol.workspace = true
 pumpkin-util.workspace = true
 rustc-hash.workspace = true

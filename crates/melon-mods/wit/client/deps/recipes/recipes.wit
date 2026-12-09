@@ -86,5 +86,5 @@ interface item-uses {
     grindstone: func() -> list<station-use>;
 }
 
-// GENERATED from pumpkin-mod wit/client/recipes/recipes.wit: edit it there, then run
+// GENERATED from pumpkin-mod wit/client/deps/recipes/recipes.wit: edit it there, then run
 // `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.
