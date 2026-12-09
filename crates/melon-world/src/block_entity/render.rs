@@ -28,7 +28,11 @@ pub fn at_rest(state: u16, models: &BlockModels, out: &mut Vec<Vertex>) -> bool 
     };
     if !matches!(
         kind,
-        Kind::Chest { .. } | Kind::Shulker { .. } | Kind::Banner { .. } | Kind::DecoratedPot { .. }
+        Kind::Chest { .. }
+            | Kind::Shulker { .. }
+            | Kind::Banner { .. }
+            | Kind::DecoratedPot { .. }
+            | Kind::CopperGolemStatue { .. }
     ) {
         return false;
     }
@@ -134,7 +138,9 @@ impl BlockEntities {
             Kind::Chest { half, facing, .. } => {
                 runs(pos) || chest_partner(pos, *half, *facing).is_some_and(runs)
             }
-            Kind::Conduit | Kind::EndPortal | Kind::EndGateway => false,
+            Kind::Conduit | Kind::EndPortal | Kind::EndGateway | Kind::CopperGolemStatue { .. } => {
+                false
+            }
             Kind::Shulker { .. } | Kind::Skull { .. } | Kind::Bell | Kind::DecoratedPot { .. } => {
                 runs(pos)
             }
@@ -213,19 +219,11 @@ impl BlockEntities {
                 Self::build_book(&book, at, partial, &sprite(BOOK, models::BOOK_TEXTURE), out);
             }
             Kind::DecoratedPot { facing } => {
-                let mut transform =
-                    at * around(Vec3::splat(0.5), Mat4::rot_y_deg(180.0 - facing.y_rot()));
-                if let Some(Anim::Pot { started, negative }) = self.anims.get(&pos) {
-                    transform *= self.pot_wobble(*started, *negative, partial);
-                }
-                let base = sprite(POT_BASE, models::POT_BASE_TEXTURE);
-                for part in models::pot_base() {
-                    emit(&part, transform, &base, [1.0; 3], out);
-                }
-                let side = sprite(POT_SIDE, models::POT_SIDE_TEXTURE);
-                for part in models::pot_sides() {
-                    emit(&part, transform, &side, [1.0; 3], out);
-                }
+                let sprites = [
+                    sprite(POT_BASE, models::POT_BASE_TEXTURE),
+                    sprite(POT_SIDE, models::POT_SIDE_TEXTURE),
+                ];
+                self.build_pot(pos, *facing, (at, &sprites), partial, out);
             }
             Kind::Conduit => {
                 let transform = at * Mat4::from_translation(Vec3::splat(0.5));
@@ -241,6 +239,17 @@ impl BlockEntities {
                 let rect = models.sprite(END_PORTAL).unwrap_or([0.0; 4]);
                 end_cube(min, matches!(kind, Kind::EndGateway), rect, out);
             }
+            Kind::CopperGolemStatue {
+                pose,
+                texture,
+                facing,
+            } => emit(
+                models::copper_golem_statue(*pose),
+                at * statue_transform(*facing),
+                &sprite(texture, models::COPPER_GOLEM_TEXTURE),
+                [1.0; 3],
+                out,
+            ),
         }
     }
 
@@ -351,6 +360,27 @@ impl BlockEntities {
             }
         }
         emit(&body, at, sprite, [1.0; 3], out);
+    }
+
+    /// `DecoratedPotRenderer.submit`: the base and sides (`sprites`), wobbling once hit.
+    fn build_pot(
+        &self,
+        pos: [i32; 3],
+        facing: Direction,
+        (at, [base, side]): (Mat4, &[Sprite; 2]),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) {
+        let mut transform = at * around(Vec3::splat(0.5), Mat4::rot_y_deg(180.0 - facing.y_rot()));
+        if let Some(Anim::Pot { started, negative }) = self.anims.get(&pos) {
+            transform *= self.pot_wobble(*started, *negative, partial);
+        }
+        for part in models::pot_base() {
+            emit(&part, transform, base, [1.0; 3], out);
+        }
+        for part in models::pot_sides() {
+            emit(&part, transform, side, [1.0; 3], out);
+        }
     }
 
     /// `EnchantTableRenderer.submit` with `BookModel.setupAnim`.
@@ -491,6 +521,13 @@ pub fn skull_transform(placement: Placement) -> Mat4 {
                 * flip
         }
     }
+}
+
+/// `CopperGolemStatueBlockRenderer.modelTransformation`: the block's
+/// middle, the golem's face toward `facing`.
+pub(super) fn statue_transform(facing: Direction) -> Mat4 {
+    Mat4::from_translation(Vec3::new(0.5, 0.0, 0.5))
+        * Mat4::rot_y(-facing.opposite().y_rot().to_radians())
 }
 
 /// `TheEndPortalRenderer`.

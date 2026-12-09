@@ -92,6 +92,14 @@ impl PartDefinition {
             .find(|c| c.name == name)
             .unwrap_or_else(|| panic!("model part {name} is missing"))
     }
+
+    /// This part and its children as a plain [`Part`] tree, names dropped:
+    /// an entity layer drawn unanimated, the way a block entity draws.
+    #[must_use]
+    pub fn to_part(&self) -> Part {
+        Part::new(self.pose, self.cubes.clone())
+            .with_children(self.children.iter().map(Self::to_part).collect())
+    }
 }
 
 /// `LayerDefinition`: the part tree and the texture's size in texels.
@@ -111,6 +119,18 @@ impl LayerDefinition {
             texture_width,
             texture_height,
         }
+    }
+
+    /// The texture's size in texels.
+    #[must_use]
+    pub fn texture_size(&self) -> Vec2 {
+        Vec2::new(self.texture_width, self.texture_height)
+    }
+
+    /// The layer as one static [`Part`] tree (see [`PartDefinition::to_part`]).
+    #[must_use]
+    pub fn to_part(&self) -> Part {
+        self.root.to_part()
     }
 }
 

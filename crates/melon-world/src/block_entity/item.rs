@@ -5,6 +5,7 @@ use super::models::{self, ChestHalf, SkullType};
 use super::textures::{
     BANNER_BASE, CONDUIT_SHELL, POT_BASE, POT_SIDE, banner_flag, banner_texture, chest_texture,
 };
+use crate::entity::mobs::copper_golem::StatuePose;
 use crate::model_part::Part;
 use glam::Vec2;
 use image::RgbaImage;
@@ -91,6 +92,11 @@ pub(crate) fn special_parts(spec: &Value) -> Option<Vec<ItemPart>> {
                 .map(|p| part(p, POT_SIDE.to_owned(), models::POT_SIDE_TEXTURE));
             base.chain(sides).collect()
         }
+        "copper_golem_statue" => vec![part(
+            models::copper_golem_statue(StatuePose::from_name(option("pose")?)?).clone(),
+            texture_id(spec["texture"].as_str()?)?,
+            models::COPPER_GOLEM_TEXTURE,
+        )],
         "conduit" => vec![part(
             models::conduit_shell(),
             CONDUIT_SHELL.to_owned(),
@@ -120,6 +126,14 @@ pub(crate) fn special_parts(spec: &Value) -> Option<Vec<ItemPart>> {
     })
 }
 
+/// `namespace:textures/<path>.png`, a special model's texture file, as the
+/// texture ID `namespace:<path>`.
+fn texture_id(file: &str) -> Option<String> {
+    let (namespace, path) = file.split_once(':').unwrap_or(("minecraft", file));
+    let path = path.strip_prefix("textures/")?.strip_suffix(".png")?;
+    Some(format!("{namespace}:{path}"))
+}
+
 /// The image of a texture `special_parts` composed rather than loaded.
 #[must_use]
 pub fn texture_image(assets_root: &Path, id: &str) -> Option<RgbaImage> {
@@ -130,6 +144,24 @@ pub fn texture_image(assets_root: &Path, id: &str) -> Option<RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_statue_item_draws_its_pose_in_its_weathering() {
+        let parts = special_parts(&serde_json::json!({
+            "type": "minecraft:copper_golem_statue",
+            "pose": "star",
+            "texture": "minecraft:textures/entity/copper_golem/copper_golem_oxidized.png"
+        }))
+        .unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(
+            parts[0].texture,
+            "minecraft:entity/copper_golem/copper_golem_oxidized"
+        );
+        let root = &parts[0].part;
+        assert_eq!(root.pose.rotation.z, PI, "turned upright");
+        assert_eq!(root.children.len(), 3, "the body and two legs");
+    }
 
     #[test]
     fn a_trident_is_a_pole_and_a_three_spiked_head() {

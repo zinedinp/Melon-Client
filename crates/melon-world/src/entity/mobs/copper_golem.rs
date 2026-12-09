@@ -1,6 +1,6 @@
 //! `CopperGolemModel`: walk (or a held-item walk) is a keyframe cycle;
 
-use super::{ClientEntity, LayerSpec, ModelId as M};
+use super::{ClientEntity, LayerSpec, ModelId as M, rounded};
 use crate::entity::animations::copper_golem as anim;
 use crate::entity::keyframe::{AnimationDefinition, KeyframeAnimation};
 use crate::entity::living::LivingRenderState;
@@ -87,21 +87,8 @@ pub fn layer() -> LayerDefinition {
     let mut root = PartDefinition::root();
     root.pose = Pose::offset(0.0, 24.0, 0.0);
     {
-        let body = root.add_or_replace_child(
-            "body",
-            vec![Cube::new((0.0, 15.0), (-4.0, -6.0, -3.0), (8.0, 6.0, 6.0))],
-            Pose::offset(0.0, -5.0, 0.0),
-        );
-        body.add_or_replace_child(
-            "head",
-            vec![
-                Cube::new((0.0, 0.0), (-4.0, -5.0, -5.0), (8.0, 5.0, 10.0)).grown(Z_FIGHT),
-                Cube::new((56.0, 0.0), (-1.0, -2.0, -6.0), (2.0, 3.0, 2.0)),
-                Cube::new((37.0, 8.0), (-1.0, -9.0, -1.0), (2.0, 4.0, 2.0)).grown(-Z_FIGHT),
-                Cube::new((37.0, 0.0), (-2.0, -13.0, -2.0), (4.0, 4.0, 4.0)).grown(-Z_FIGHT),
-            ],
-            Pose::offset(0.0, -6.0, 0.0),
-        );
+        let body = root.add_or_replace_child("body", vec![torso()], Pose::offset(0.0, -5.0, 0.0));
+        body.add_or_replace_child("head", head_cubes(Z_FIGHT), Pose::offset(0.0, -6.0, 0.0));
         body.add_or_replace_child(
             "right_arm",
             vec![Cube::new(
@@ -128,6 +115,279 @@ pub fn layer() -> LayerDefinition {
         Pose::offset(0.0, -5.0, 0.0),
     );
     LayerDefinition::new(root, 64.0, 64.0)
+}
+
+/// The body's box, as the standing and star poses have it.
+fn torso() -> Cube {
+    Cube::new((0.0, 15.0), (-4.0, -6.0, -3.0), (8.0, 6.0, 6.0))
+}
+
+/// The head, nose and antenna of the standing and star poses, the head's
+/// box grown by `face`.
+fn head_cubes(face: f32) -> Vec<Cube> {
+    vec![
+        Cube::new((0.0, 0.0), (-4.0, -5.0, -5.0), (8.0, 5.0, 10.0)).grown(face),
+        Cube::new((56.0, 0.0), (-1.0, -2.0, -6.0), (2.0, 3.0, 2.0)),
+        Cube::new((37.0, 8.0), (-1.0, -9.0, -1.0), (2.0, 4.0, 2.0)).grown(-Z_FIGHT),
+        Cube::new((37.0, 0.0), (-2.0, -13.0, -2.0), (4.0, 4.0, 4.0)).grown(-Z_FIGHT),
+    ]
+}
+
+/// A limb that is only a pivot, its box in a turned child `<name>_r1`
+/// (Blockbench's export).
+fn turned_limb<'a>(
+    parent: &'a mut PartDefinition,
+    (name, pivot): (&'static str, Pose),
+    (child, cube, pose): (&'static str, Cube, Pose),
+) -> &'a mut PartDefinition {
+    let limb = parent.add_or_replace_child(name, Vec::new(), pivot);
+    limb.add_or_replace_child(child, vec![cube], pose);
+    limb
+}
+
+/// `CopperGolemModel.createRunningPoseBodyLayer`.
+#[must_use]
+pub fn running_layer() -> LayerDefinition {
+    let r = Pose::offset_rotation;
+    let mut root = PartDefinition::root();
+    {
+        let body = root.add_or_replace_child("body", Vec::new(), Pose::offset(-1.064, -5.0, 0.0));
+        body.add_or_replace_child(
+            "body_r1",
+            vec![Cube::new(
+                (0.0, 15.0),
+                (-4.02, -6.116, -3.5),
+                (8.0, 6.0, 6.0),
+            )],
+            r((1.1, 0.1, 0.7), (0.1204, -0.0064, -0.0779)),
+        );
+        body.add_or_replace_child(
+            "head",
+            vec![
+                Cube::new((0.0, 0.0), (-4.0, -5.1, -5.0), (8.0, 5.0, 10.0)),
+                Cube::new((56.0, 0.0), (-1.02, -2.1, -6.0), (2.0, 3.0, 2.0)),
+                Cube::new((37.0, 8.0), (-1.02, -9.1, -1.0), (2.0, 4.0, 2.0)).grown(-Z_FIGHT),
+                Cube::new((37.0, 0.0), (-2.0, -13.1, -2.0), (4.0, 4.0, 4.0)).grown(-Z_FIGHT),
+            ],
+            Pose::offset(0.7, -5.6, -1.8),
+        );
+        turned_limb(
+            body,
+            ("right_arm", Pose::offset(-4.0, -6.0, 0.0)),
+            (
+                "right_arm_r1",
+                Cube::new((36.0, 16.0), (-3.052, -1.11, -2.036), (3.0, 10.0, 4.0)),
+                r((0.7, -0.248, -1.62), (1.0036, 0.0, 0.0)),
+            ),
+        );
+        turned_limb(
+            body,
+            ("left_arm", Pose::offset(4.0, -6.0, 0.0)),
+            (
+                "left_arm_r1",
+                Cube::new((50.0, 16.0), (0.032, -1.1, -2.0), (3.0, 10.0, 4.0)),
+                r((0.732, 0.0, 0.0), (-0.8715, -0.0535, -0.0449)),
+            ),
+        );
+    }
+    turned_limb(
+        &mut root,
+        ("right_leg", Pose::offset(-3.064, -5.0, 0.0)),
+        (
+            "right_leg_r1",
+            Cube::new((0.0, 27.0), (-1.856, -0.1, -1.09), (4.0, 5.0, 4.0)),
+            r((1.048, 0.0, -0.9), (-0.8727, 0.0, 0.0)),
+        ),
+    );
+    turned_limb(
+        &mut root,
+        ("left_leg", Pose::offset(0.936, -5.0, 0.0)),
+        (
+            "left_leg_r1",
+            Cube::new((16.0, 27.0), (-2.088, -0.1, -2.0), (4.0, 5.0, 4.0)),
+            r((1.0, 0.0, 0.0), (rounded::PI_4, 0.0, 0.0)),
+        ),
+    );
+    LayerDefinition::new(root, 64.0, 64.0)
+}
+
+/// `CopperGolemModel.createSittingPoseBodyLayer`.
+#[must_use]
+pub fn sitting_layer() -> LayerDefinition {
+    let r = Pose::offset_rotation;
+    let mut root = PartDefinition::root();
+    {
+        let body = root.add_or_replace_child(
+            "body",
+            vec![
+                Cube::new((3.0, 19.0), (-3.0, -4.0, -4.525), (6.0, 1.0, 6.0)),
+                Cube::new((0.0, 15.0), (-4.0, -3.0, -3.525), (8.0, 6.0, 6.0)),
+            ],
+            Pose::offset(0.0, -3.0, 2.325),
+        );
+        body.add_or_replace_child(
+            "body_r1",
+            vec![Cube::new((3.0, 18.0), (-4.0, -3.0, -2.2), (8.0, 6.0, 3.0))],
+            r((0.0, -1.0, -4.325), (0.0, 0.0, -rounded::PI_1)),
+        );
+        body.add_or_replace_child(
+            "head",
+            vec![
+                Cube::new((37.0, 8.0), (-1.0, -7.0, -3.3), (2.0, 4.0, 2.0)).grown(-Z_FIGHT),
+                Cube::new((37.0, 0.0), (-2.0, -11.0, -4.3), (4.0, 4.0, 4.0)).grown(-Z_FIGHT),
+                Cube::new((0.0, 0.0), (-4.0, -3.0, -7.325), (8.0, 5.0, 10.0)),
+                Cube::new((56.0, 0.0), (-1.0, 0.0, -8.325), (2.0, 3.0, 2.0)),
+            ],
+            Pose::offset(0.0, -6.0, -0.2),
+        );
+        turned_limb(
+            body,
+            ("right_arm", r((-4.0, -5.6, -1.8), (0.4363, 0.0, 0.0))),
+            (
+                "right_arm_r1",
+                Cube::new((36.0, 16.0), (-3.075, -0.9733, -1.9966), (3.0, 10.0, 4.0)),
+                r((0.0, 0.0893, 0.1198), (-rounded::PI_3, 0.0, 0.0)),
+            ),
+        );
+        turned_limb(
+            body,
+            ("left_arm", r((4.0, -5.6, -1.7), (0.4363, 0.0, 0.0))),
+            (
+                "left_arm_r1",
+                Cube::new((50.0, 16.0), (0.075, -1.0443, -1.8997), (3.0, 10.0, 4.0)),
+                r((0.0, -0.0015, -0.0808), (-rounded::PI_3, 0.0, 0.0)),
+            ),
+        );
+    }
+    let leg = Cube::new((0.0, 27.0), (-2.0, 0.975, 0.0), (4.0, 5.0, 4.0));
+    turned_limb(
+        &mut root,
+        ("right_leg", Pose::offset(-2.1, -2.1, -2.075)),
+        (
+            "right_leg_r1",
+            leg,
+            r((0.05, -1.9, 1.075), (-rounded::PI_2, 0.0, 0.0)),
+        ),
+    );
+    turned_limb(
+        &mut root,
+        ("left_leg", Pose::offset(2.0, -2.0, -2.075)),
+        (
+            "left_leg_r1",
+            Cube {
+                uv: glam::Vec2::new(16.0, 27.0),
+                ..leg
+            },
+            r((0.05, -2.0, 1.075), (-rounded::PI_2, 0.0, 0.0)),
+        ),
+    );
+    LayerDefinition::new(root, 64.0, 64.0)
+}
+
+/// `CopperGolemModel.createStarPoseBodyLayer`: arms and legs spread.
+#[must_use]
+pub fn star_layer() -> LayerDefinition {
+    let r = Pose::offset_rotation;
+    let mut root = PartDefinition::root();
+    {
+        let body = root.add_or_replace_child("body", vec![torso()], Pose::offset(0.0, -5.0, 0.0));
+        body.add_or_replace_child("head", head_cubes(0.0), Pose::offset(0.0, -6.0, 0.0));
+        let arm = |u: f32| Cube::new((u, 16.0), (-1.5, -5.0, -2.0), (3.0, 10.0, 4.0));
+        turned_limb(
+            body,
+            ("right_arm", Pose::offset(-4.0, -6.0, 0.0)),
+            (
+                "right_arm_r1",
+                arm(36.0),
+                r((1.0, 1.0, 0.0), (0.0, 0.0, 1.9199)),
+            ),
+        )
+        .add_or_replace_child("rightItem", Vec::new(), Pose::offset(-1.0, 7.4, -1.0));
+        turned_limb(
+            body,
+            ("left_arm", Pose::offset(4.0, -6.0, 0.0)),
+            (
+                "left_arm_r1",
+                arm(50.0),
+                r((-1.0, 1.0, 0.0), (0.0, 0.0, -1.9199)),
+            ),
+        );
+    }
+    let leg = |u: f32| Cube::new((u, 27.0), (-2.0, -2.5, -2.0), (4.0, 5.0, 4.0));
+    turned_limb(
+        &mut root,
+        ("right_leg", Pose::offset(-3.0, -5.0, 0.0)),
+        (
+            "right_leg_r1",
+            leg(0.0),
+            r((0.35, 2.0, 0.01), (0.0, 0.0, 0.2618)),
+        ),
+    );
+    turned_limb(
+        &mut root,
+        ("left_leg", Pose::offset(1.0, -5.0, 0.0)),
+        (
+            "left_leg_r1",
+            leg(16.0),
+            r((1.65, 2.0, 0.0), (0.0, 0.0, -0.2618)),
+        ),
+    );
+    LayerDefinition::new(root, 64.0, 64.0)
+}
+
+/// `CopperGolemStatueBlock.Pose`: what a statue shows, each its own layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StatuePose {
+    Standing,
+    Sitting,
+    Running,
+    Star,
+}
+
+impl StatuePose {
+    /// Every pose, in order (`Pose.BY_ID`).
+    pub const ALL: [StatuePose; 4] = [
+        StatuePose::Standing,
+        StatuePose::Sitting,
+        StatuePose::Running,
+        StatuePose::Star,
+    ];
+
+    /// The `copper_golem_pose` property's value.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "standing" => StatuePose::Standing,
+            "sitting" => StatuePose::Sitting,
+            "running" => StatuePose::Running,
+            "star" => StatuePose::Star,
+            _ => return None,
+        })
+    }
+
+    /// `CopperGolemStatueSpecialRenderer.Unbaked.getModel`: the layer this pose draws.
+    #[must_use]
+    pub fn layer(self) -> LayerDefinition {
+        match self {
+            StatuePose::Standing => layer(),
+            StatuePose::Sitting => sitting_layer(),
+            StatuePose::Running => running_layer(),
+            StatuePose::Star => star_layer(),
+        }
+    }
+}
+
+/// `CopperGolemOxidationLevels`' body texture of a `WeatherState` index,
+/// unaffected for one out of range.
+#[must_use]
+pub fn texture_at(weathering: usize) -> &'static str {
+    BODY.get(weathering).copied().unwrap_or(BODY[0])
+}
+
+/// Every weathering's body texture.
+#[must_use]
+pub fn textures() -> &'static [&'static str] {
+    &BODY
 }
 
 #[derive(Clone, Copy, Debug)]

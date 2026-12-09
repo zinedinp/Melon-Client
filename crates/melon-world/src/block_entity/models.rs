@@ -1,8 +1,10 @@
 //! The block entity models, transcribed from their `createBodyLayer`s.
 
 use glam::Vec2;
+use std::sync::LazyLock;
 
 use crate::block::direction::{Direction, Directions};
+use crate::entity::mobs::copper_golem::StatuePose;
 use crate::model_part::{Cube, Part, Pose};
 use melon_core::math::angle::{HALF_PI, PI, SIXTH_PI};
 
@@ -367,6 +369,27 @@ pub(crate) fn conduit_shell() -> Part {
         Pose::ZERO,
         vec![Cube::new((0.0, 0.0), (-3.0, -3.0, -3.0), (6.0, 6.0, 6.0))],
     )
+}
+
+/// `CopperGolemModel`'s layers: 64x64.
+pub(crate) const COPPER_GOLEM_TEXTURE: Vec2 = Vec2::splat(64.0);
+
+/// `CopperGolemStatueModel` of `pose`: the golem's entity layer for it,
+/// its root at the floor and turned upright (`setupAnim`). Nothing about a
+/// statue moves, so each pose is built once and shared.
+#[must_use]
+pub fn copper_golem_statue(pose: StatuePose) -> &'static Part {
+    static MODELS: LazyLock<[Part; 4]> = LazyLock::new(|| {
+        StatuePose::ALL.map(|pose| {
+            let layer = pose.layer();
+            debug_assert_eq!(layer.texture_size(), COPPER_GOLEM_TEXTURE);
+            let mut root = layer.to_part();
+            root.pose.offset.y = 0.0;
+            root.pose.rotation.z = PI;
+            root
+        })
+    });
+    &MODELS[pose as usize]
 }
 
 pub(crate) const SHIELD_TEXTURE: Vec2 = Vec2::splat(64.0);

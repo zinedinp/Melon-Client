@@ -3,6 +3,7 @@
 use super::DYES;
 use super::models::{ChestHalf, SkullType};
 use crate::block_models::ExtraTexture;
+use crate::entity::mobs::copper_golem;
 use image::RgbaImage;
 use miraculix::cast::Cast;
 use std::path::Path;
@@ -86,6 +87,9 @@ pub fn atlas_textures(assets_root: &Path) -> Vec<ExtraTexture> {
         SkullType::Player,
     ] {
         textures.push(file(skull.texture()));
+    }
+    for id in copper_golem::textures() {
+        textures.push(file(id));
     }
     for id in [
         BANNER_BASE,

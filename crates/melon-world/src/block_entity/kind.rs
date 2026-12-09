@@ -3,6 +3,7 @@
 use super::chest_texture;
 use super::models::{ChestHalf, SkullType};
 use crate::block::direction::Direction;
+use crate::entity::mobs::copper_golem::{self, StatuePose};
 use pumpkin_data::{Block, BlockStateId};
 use std::sync::LazyLock;
 
@@ -40,6 +41,14 @@ pub enum Kind {
     Conduit,
     EndPortal,
     EndGateway,
+    /// `CopperGolemStatueBlockRenderer`: never moves, so it is built into
+    /// the still mesh once.
+    CopperGolemStatue {
+        pose: StatuePose,
+        /// Atlas id of the weathering's golem texture.
+        texture: &'static str,
+        facing: Direction,
+    },
 }
 
 /// Standing at one of 16 rotations, or hung on a wall facing away from it.
@@ -69,6 +78,16 @@ pub(super) const DYES: [(&str, u32); 16] = [
     ("black", 0x001D_1D21),
 ];
 
+/// `WeatheringCopper.WeatherState` (0 unaffected to 3 oxidized) of a block
+/// named `[waxed_][exposed_|weathered_|oxidized_]<base>`.
+fn copper_weathering(name: &str, base: &str) -> Option<usize> {
+    let name = name.strip_prefix("waxed_").unwrap_or(name);
+    let state = name.strip_suffix(base)?;
+    ["", "exposed_", "weathered_", "oxidized_"]
+        .iter()
+        .position(|&prefix| prefix == state)
+}
+
 /// Reads the kind of one state from its block's name and properties.
 pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
     let block = Block::from_state_id(state);
@@ -90,11 +109,14 @@ pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
         "chest" => Some("normal"),
         "trapped_chest" => Some("trapped"),
         "ender_chest" => Some("ender"),
-        "copper_chest" | "waxed_copper_chest" => Some("copper"),
-        "exposed_copper_chest" | "waxed_exposed_copper_chest" => Some("copper_exposed"),
-        "weathered_copper_chest" | "waxed_weathered_copper_chest" => Some("copper_weathered"),
-        "oxidized_copper_chest" | "waxed_oxidized_copper_chest" => Some("copper_oxidized"),
-        _ => None,
+        _ => copper_weathering(name, "copper_chest").map(|state| {
+            [
+                "copper",
+                "copper_exposed",
+                "copper_weathered",
+                "copper_oxidized",
+            ][state]
+        }),
     };
     if let Some(texture) = chest_texture {
         let half = match prop("type") {
@@ -144,6 +166,13 @@ pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
             skull,
             placement: placement()?,
             powered: prop("powered") == Some("true"),
+        });
+    }
+    if let Some(weathering) = copper_weathering(name, "copper_golem_statue") {
+        return Some(Kind::CopperGolemStatue {
+            pose: StatuePose::from_name(prop("copper_golem_pose")?)?,
+            texture: copper_golem::texture_at(weathering),
+            facing: facing()?,
         });
     }
     Some(match name {

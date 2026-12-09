@@ -48,6 +48,8 @@ impl BlockEntities {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block::direction::Direction;
+    use crate::entity::mobs::copper_golem::{self, StatuePose};
     use crate::model_part::{Sprite, emit};
     use anim::Lid;
     use glam::Mat4;
@@ -88,6 +90,94 @@ mod tests {
         );
         assert!(kind_of(Block::STONE.default_state.id.as_u16()).is_none());
         assert!(kind_of(Block::BELL.default_state.id.as_u16()).is_some());
+    }
+
+    #[test]
+    fn copper_statues_and_chests_read_their_weathering() {
+        let state = |block: &Block| block.default_state.id.as_u16();
+        for (block, weathering) in [
+            (&Block::COPPER_GOLEM_STATUE, 0),
+            (&Block::OXIDIZED_COPPER_GOLEM_STATUE, 3),
+            (&Block::WAXED_WEATHERED_COPPER_GOLEM_STATUE, 2),
+        ] {
+            assert_eq!(
+                kind_of(state(block)),
+                Some(&Kind::CopperGolemStatue {
+                    pose: StatuePose::Standing,
+                    texture: copper_golem::texture_at(weathering),
+                    facing: Direction::North,
+                }),
+                "{}",
+                block.name
+            );
+        }
+        assert!(matches!(
+            kind_of(state(&Block::WAXED_EXPOSED_COPPER_CHEST)),
+            Some(Kind::Chest {
+                texture: "copper_exposed",
+                ..
+            })
+        ));
+        assert!(matches!(
+            kind_of(state(&Block::CHEST)),
+            Some(Kind::Chest {
+                texture: "normal",
+                ..
+            })
+        ));
+    }
+
+    /// A statue's vertices in its block, facing `facing`.
+    fn statue(pose: StatuePose, facing: Direction) -> Vec<crate::mesh::WorldVertex> {
+        let sprite = Sprite {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            size: models::COPPER_GOLEM_TEXTURE,
+        };
+        let mut out = Vec::new();
+        emit(
+            models::copper_golem_statue(pose),
+            render::statue_transform(facing),
+            &sprite,
+            [1.0; 3],
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn a_standing_statue_stands_on_the_floor_a_block_and_a_half_tall() {
+        let out = statue(StatuePose::Standing, Direction::North);
+        let ys = out.iter().map(|v| v.pos[1]);
+        let low = ys.clone().fold(f32::MAX, f32::min);
+        let high = ys.fold(f32::MIN, f32::max);
+        assert!(low.abs() < 1e-4, "{low}");
+        assert!((high - 1.5).abs() < 0.01, "{high}");
+        for pose in StatuePose::ALL {
+            for v in statue(pose, Direction::East) {
+                for c in [v.pos[0], v.pos[2]] {
+                    assert!((-0.25..=1.25).contains(&c), "{pose:?} {:?}", v.pos);
+                }
+                // The running pose's back toe dips under the floor, less
+                // than a pixel: so does vanilla's.
+                assert!(v.pos[1] > -1.0 / 16.0, "{pose:?} {:?}", v.pos);
+            }
+        }
+    }
+
+    #[test]
+    fn a_statue_faces_its_facing() {
+        // The nose sticks out a pixel further than the back of the head.
+        let reach = |facing: Direction| {
+            let zs = statue(StatuePose::Standing, facing)
+                .into_iter()
+                .map(|v| v.pos[2]);
+            let (low, high) = zs.fold((f32::MAX, f32::MIN), |(lo, hi), z| (lo.min(z), hi.max(z)));
+            (0.5 - low, high - 0.5)
+        };
+        let (north, south) = reach(Direction::North);
+        assert!(north > south, "{north} {south}");
+        let (north, south) = reach(Direction::South);
+        assert!(south > north, "{north} {south}");
     }
 
     #[test]
