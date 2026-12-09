@@ -40,7 +40,7 @@ pub struct BakedQuad {
     pub cullface: Option<Direction>,
     /// The way its front faces, if along an axis; `None` for slanted quads.
     pub facing: Option<Direction>,
-    /// Its facing group ([`crate::terrain::facing_group`]).
+    /// Its facing group (`crate::terrain::facing_group`).
     pub group: u8,
     /// The chunk layer it is drawn in.
     pub layer: ChunkLayer,

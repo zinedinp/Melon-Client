@@ -12,7 +12,7 @@ const MAX_OFFSET: i32 = 200;
 const MIN_DURATION: i32 = 100;
 const MAX_DURATION: i32 = 380;
 
-/// One flash cycle every [`INTERVAL`] ticks of the dimension's clock.
+/// One flash cycle every `INTERVAL` ticks of the dimension's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EndFlash {
     seed: i64,

@@ -1,5 +1,5 @@
 //! A renderer for 2D interfaces alone (the launcher's): one pass that
-//! draws a [`DrawList`](crate::gfx::quad::DrawList), on whichever graphics
+//! draws a [`DrawList`], on whichever graphics
 //! API the build has and the caller picks.
 //!
 //! - `ui`: the renderer, generic over majestix's backend traits, made of

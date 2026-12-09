@@ -1,5 +1,5 @@
 //! The GPU Melon draws with and its device, through majestix-vk's bring-up
-//! with Melon's choices: the [`features`](super::features) it wants and
+//! with Melon's choices: the [`features`] it wants and
 //! [`device_pick`](super::device_pick)'s rule.
 
 use majestix_vk::{Instance, Surface};

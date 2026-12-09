@@ -398,7 +398,7 @@ const FOREST_SEARCH: i32 = 96;
 /// The square around a candidate whose tree tops count, in blocks either way.
 const FOREST_REACH: i32 = 12;
 
-/// Where to stand under the densest trees within [`FOREST_SEARCH`] of
+/// Where to stand under the densest trees within `FOREST_SEARCH` of
 /// `around`: the feet on the ground below a leafy column with room to stand,
 /// or on the canopy if no such ground is found. `None` without leaves.
 /// `top(x, z)` is the motion-blocking height, `block(x, y, z)` the state there.

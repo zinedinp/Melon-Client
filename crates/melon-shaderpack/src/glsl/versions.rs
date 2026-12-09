@@ -7,10 +7,10 @@
 //! 4.10 r6, 4.20 r11, 4.30 r8, 4.40 r9, 4.50 r7), and the extensions'
 //! own specifications.
 //!
-//! Melon compiles every program as [`TARGET`]: code of an older version
+//! Melon compiles every program as `TARGET`: code of an older version
 //! keeps its meaning when the names it declares that a later tier took
 //! are renamed. An enabled extension that brings a later version's words
-//! ahead ([`EXTENSIONS`]) keeps them as words.
+//! ahead (`EXTENSIONS`) keeps them as words.
 
 use rustc_hash::FxHashSet;
 

@@ -59,7 +59,7 @@ impl Frustum {
             .all(|plane| plane.signed_distance(center) - plane.reach.dot(half) >= 0.0)
     }
 
-    /// [`Self::sees_centered_box`] for a box given by its corners.
+    /// `Self::sees_centered_box` for a box given by its corners.
     #[inline]
     #[must_use]
     pub fn sees_box(&self, min: Vec3, max: Vec3) -> bool {

@@ -387,7 +387,7 @@ impl<'a> Ui<'a> {
         );
     }
 
-    /// Clips what follows to `rect`, until [`Ui::unclip`].
+    /// Clips what follows to `rect`, until `Ui::unclip`.
     pub fn clip(&mut self, rect: Rect) {
         self.draw_list
             .set_scissor(Some([rect.x, rect.y, rect.w, rect.h]));

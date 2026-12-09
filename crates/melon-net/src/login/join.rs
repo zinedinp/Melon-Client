@@ -495,7 +495,7 @@ pub fn configure_loop(
 const JOIN_WAIT: Duration = Duration::from_secs(30);
 
 /// Reads Play packets until the `Login` packet and the first position sync, or until
-/// [`JOIN_WAIT`] after the `Login` (vanilla lets the player in anyway then).
+/// `JOIN_WAIT` after the `Login` (vanilla lets the player in anyway then).
 ///
 /// # Errors
 ///

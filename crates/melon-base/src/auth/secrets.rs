@@ -11,7 +11,7 @@ mod imp {
     use super::SERVICE;
 
     /// Keeps `secret` under `account`. `false` if the keyring refused it.
-    pub fn store(account: &str, secret: &str) -> bool {
+    pub(crate) fn store(account: &str, secret: &str) -> bool {
         let Ok(mut child) = Command::new("secret-tool")
             .args(["store", "--label", "Melon account", "service", SERVICE])
             .args(["account", account])
@@ -29,7 +29,7 @@ mod imp {
         child.wait().is_ok_and(|status| status.success()) && written
     }
 
-    pub fn load(account: &str) -> Option<String> {
+    pub(crate) fn load(account: &str) -> Option<String> {
         let output = Command::new("secret-tool")
             .args(["lookup", "service", SERVICE, "account", account])
             .stderr(Stdio::null())
@@ -39,7 +39,7 @@ mod imp {
             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    pub fn delete(account: &str) {
+    pub(crate) fn delete(account: &str) {
         let _ = Command::new("secret-tool")
             .args(["clear", "service", SERVICE, "account", account])
             .stdout(Stdio::null())
@@ -166,31 +166,31 @@ mod imp {
     use super::SERVICE;
 
     /// Keeps `secret` under `account`. `false` if the Keychain refused it.
-    pub fn store(account: &str, secret: &str) -> bool {
+    pub(crate) fn store(account: &str, secret: &str) -> bool {
         set_generic_password(SERVICE, account, secret.as_bytes()).is_ok()
     }
 
-    pub fn load(account: &str) -> Option<String> {
+    pub(crate) fn load(account: &str) -> Option<String> {
         let bytes = get_generic_password(SERVICE, account).ok()?;
         String::from_utf8(bytes).ok().filter(|s| !s.is_empty())
     }
 
-    pub fn delete(account: &str) {
+    pub(crate) fn delete(account: &str) {
         let _ = delete_generic_password(SERVICE, account);
     }
 }
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod imp {
-    pub fn store(_account: &str, _secret: &str) -> bool {
+    pub(crate) fn store(_account: &str, _secret: &str) -> bool {
         false
     }
 
-    pub fn load(_account: &str) -> Option<String> {
+    pub(crate) fn load(_account: &str) -> Option<String> {
         None
     }
 
-    pub fn delete(_account: &str) {}
+    pub(crate) fn delete(_account: &str) {}
 }
 
 pub(super) use imp::{delete, load, store};

@@ -30,9 +30,9 @@ impl Visibility {
 pub enum ToastKind {
     /// System messages, advancements, friends: all but the two below.
     Notification,
-    /// [`RecipeToast`].
+    /// [`RecipeToast`](super::RecipeToast).
     Recipe,
-    /// [`TutorialToast`]: the tutorial hints.
+    /// [`TutorialToast`](super::TutorialToast): the tutorial hints.
     Tutorial,
 }
 
@@ -49,7 +49,8 @@ impl ToastKind {
 }
 
 /// `Toast`: one notification. Implement it for a toast type of your own and
-/// hand it to [`ToastManager::add`]. Don't lock [`manager`] from these methods.
+/// hand it to [`ToastManager::add`](super::ToastManager::add). Don't lock
+/// [`manager`](super::manager) from these methods.
 pub trait Toast: Any + Send {
     /// Which "Toasts" option values let it show.
     fn kind(&self) -> ToastKind;

@@ -860,8 +860,8 @@ impl LevelMeshes {
     }
 
     /// The parts of meshes `culler` lets through, near to far per layer;
-    /// past [`PARALLEL_CULL_COLUMNS`] the columns are split across
-    /// [`CullPool`]'s threads and merged in the order one thread finds them.
+    /// past `PARALLEL_CULL_COLUMNS` the columns are split across
+    /// `CullPool`'s threads and merged in the order one thread finds them.
     /// With `expand`, the solid and cutout quads go to
     /// [`VisibleChunks::sections`] for the GPU to expand
     /// ([`ActiveRenderer::expands_terrain`]).

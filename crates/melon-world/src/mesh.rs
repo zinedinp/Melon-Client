@@ -124,7 +124,7 @@ impl TerrainQuad {
         self
     }
 
-    /// [`Self::with_block_id`]'s id, 0 without one.
+    /// `Self::with_block_id`'s id, 0 without one.
     #[must_use]
     pub fn block_id(self) -> u8 {
         (self.0[4] >> 24) as u8

@@ -107,7 +107,7 @@ impl Entities {
         self.names_pending = true;
     }
 
-    /// [`ClientEntity::resolve_name`] for every entity renamed since the last call.
+    /// `ClientEntity::resolve_name` for every entity renamed since the last call.
     pub fn resolve_names(&mut self, text_of: &impl Fn(&Component) -> String) {
         if !std::mem::take(&mut self.names_pending) {
             return;
@@ -397,7 +397,7 @@ impl Entities {
         out
     }
 
-    /// [`Self::colliders_near`] into a buffer that is emptied first.
+    /// `Self::colliders_near` into a buffer that is emptied first.
     pub fn colliders_near_into(&self, near: &Aabb, feet: f64, out: &mut Vec<Aabb>) {
         let own = self.own_vehicle;
         out.clear();

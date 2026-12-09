@@ -101,7 +101,7 @@ pub struct DownloadedSkin {
     pub slim: bool,
 }
 
-/// [`fetch_head`] from a given service.
+/// The head ([`head_from_skin`]) of the skin `fetch_skin_from` gets from a given service.
 ///
 /// # Errors
 ///

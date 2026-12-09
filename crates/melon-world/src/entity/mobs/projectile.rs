@@ -2,7 +2,7 @@
 //! wither's skulls, shulker bullets, llama spit, wind charges, tridents
 //! and arrows, evoker fangs, end crystals and cushions. Each renderer
 //! places its model its own way ([`root`]); the few parts that move are
-//! turned by [`setup_anim`].
+//! turned by `setup_anim`.
 
 use super::rounded;
 use glam::{Mat3, Mat4, Quat, Vec3};

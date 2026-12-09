@@ -101,7 +101,7 @@ impl SortState {
     /// `VertexSorting.byDistance`: the quads far to near from `eye`, those
     /// at one distance in the order they were meshed (`IntArrays.mergeSort`
     /// is stable), as the index list [`quad_index_list`] makes, into `out`.
-    /// Sorts one `u64` per quad ([`far_first_key`], radix sort for many).
+    /// Sorts one `u64` per quad (`far_first_key`, radix sort for many).
     pub fn sort(&mut self, eye: Vec3, out: &mut Vec<u32>) {
         let vertices = (self.quad_count() * 4).wrapping_as::<u32>();
         self.sorted(eye, |order| quad_index_list(order, vertices, out));

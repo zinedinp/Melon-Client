@@ -1,7 +1,7 @@
 //! `ParticleResources.registerProviders`: what each particle type becomes when
 //! it is spawned.
 //!
-//! [`provider`] is the table: each type's provider, one function each, in
+//! `provider` is the table: each type's provider, one function each, in
 //! a file per family. The `match` is exhaustive, so a new [`Kind`] does not
 //! compile until it has one.
 

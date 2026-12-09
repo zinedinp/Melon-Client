@@ -447,7 +447,7 @@ impl Model {
         self.part_vertices_sided(part, false)
     }
 
-    /// [`Self::part_vertices`], each face also wound the other way when
+    /// `Self::part_vertices`, each face also wound the other way when
     /// `two_sided`: what a render type without culling shows. The back is
     /// shaded for the opposite normal (`PER_FACE_LIGHTING`'s `-light`).
     #[must_use]

@@ -201,7 +201,7 @@ pub(crate) fn each_asset_texture(
     }
 }
 
-/// [`each_texture`] collected.
+/// `each_texture` collected.
 #[must_use]
 pub fn textures(stack: &ItemStack, layer_type: &str) -> Vec<(Arc<str>, [f32; 3])> {
     let mut out = Vec::new();

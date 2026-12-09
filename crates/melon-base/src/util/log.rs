@@ -61,7 +61,7 @@ impl Site {
     }
 
     /// Writes `message` unless `MELON_LOG` silences `module` or this site
-    /// wrote [`BURST`] lines in the current window already.
+    /// wrote `BURST` lines in the current window already.
     pub fn write(&self, level: Level, module: &str, message: fmt::Arguments<'_>) {
         let module = module
             .strip_prefix("melon::")

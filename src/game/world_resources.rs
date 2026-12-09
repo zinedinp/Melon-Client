@@ -189,7 +189,7 @@ pub struct SkyResources {
     /// The sky's disc, and the dark one below the horizon.
     pub disc_mesh: MeshId,
     pub dark_disc_mesh: MeshId,
-    /// [`sky::horizon`]: a shader pack's sky below the disc.
+    /// [`melon_world::sky::horizon`]: a shader pack's sky below the disc.
     pub horizon_mesh: MeshId,
     /// The dusk glow's fan.
     pub sunrise_mesh: MeshId,

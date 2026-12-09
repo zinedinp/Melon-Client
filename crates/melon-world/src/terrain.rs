@@ -129,7 +129,7 @@ impl<'a> Neighborhood<'a> {
 }
 
 /// Facing groups a layer's quads are sorted into: the six directions (in
-/// [`Direction`] order), the four upright diagonals (plants' crosses), then
+/// [`Direction`](crate::block::direction::Direction) order), the four upright diagonals (plants' crosses), then
 /// [`SLANTED`]. A section leaves out the groups that all face away.
 pub const FACINGS: usize = 11;
 /// The group of the quads in no other (fluid surfaces, tilted parts).

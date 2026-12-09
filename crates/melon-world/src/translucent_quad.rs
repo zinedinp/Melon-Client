@@ -82,7 +82,7 @@ pub struct FluidFace {
     /// Its back, the corners wound the other way.
     pub flipped: bool,
     pub sprite: FluidSprite,
-    /// The bottom lifted by [`OFFSET`] (the underside drawn).
+    /// The bottom lifted by `OFFSET` (the underside drawn).
     pub bottom: bool,
     /// The top's corner heights (north-west, south-west, south-east,
     /// north-east); a side's two upper ones first.

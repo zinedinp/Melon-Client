@@ -221,7 +221,7 @@ pub struct Appearance {
     pub wither_invul: i32,
     /// `ArmorStand.DATA_CLIENT_FLAGS`.
     pub stand_flags: u8,
-    /// The limb angles in degrees (x, y, z), by [`StandPose`]'s order.
+    /// The limb angles in degrees (x, y, z), by `StandPose`'s order.
     pub stand_pose: [[f32; 3]; 6],
     /// What projectiles, orbs and decorations sync about how they look.
     pub thing: ThingLook,

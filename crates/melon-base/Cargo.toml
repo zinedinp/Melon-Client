@@ -75,6 +75,11 @@ windows-sys = { workspace = true, features = [
 # The login Keychain keeps the account tokens.
 security-framework = "3.7.0"
 
+# Draws through either renderer, picked on the command line.
+[[example]]
+name = "renderer2d"
+required-features = ["vulkan", "opengl"]
+
 # The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
 [lints.rust]
 unreachable_pub = "warn"

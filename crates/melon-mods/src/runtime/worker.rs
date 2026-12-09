@@ -50,7 +50,7 @@ impl Worker {
                     &shared,
                     &inbox,
                     &flag,
-                )
+                );
             });
         match spawned {
             Ok(thread) => threads.push(thread),

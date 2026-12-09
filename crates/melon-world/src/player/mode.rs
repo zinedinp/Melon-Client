@@ -15,9 +15,9 @@ pub enum MoveMode {
     Swim,
     /// Creative or spectator flight (`Player.travel`'s `abilities.flying`).
     Fly,
-    /// Elytra (`travelFallFlying`): see [`glide`].
+    /// Elytra (`travelFallFlying`): see `glide`.
     Glide,
-    /// The riptide spin (`autoSpinAttackTicks`); see [`impulse`].
+    /// The riptide spin (`autoSpinAttackTicks`); see `impulse`.
     SpinAttack,
     /// A state a mod registered, by its id.
     Custom(&'static str),

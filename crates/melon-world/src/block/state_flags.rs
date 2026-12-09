@@ -65,20 +65,20 @@ fn extra_state(id: u16) -> Option<&'static pumpkin_data::BlockState> {
     BlockStateId::new(id).map(pumpkin_data::BlockStateId::to_state)
 }
 
-/// See [`rule_solid`].
+/// See `rule_solid`.
 #[inline]
 pub fn is_solid(id: u16) -> bool {
     SOLID.contains(id) || extra_state(id).is_some_and(pumpkin_data::BlockState::is_solid_render)
 }
 
-/// See [`rule_drawn`].
+/// See `rule_drawn`.
 #[inline]
 #[must_use]
 pub fn is_drawn(id: u16) -> bool {
     DRAWN.contains(id) || extra_state(id).is_some_and(|state| !state.is_air())
 }
 
-/// See [`rule_leaves`].
+/// See `rule_leaves`.
 #[inline]
 pub fn is_leaves(id: u16) -> bool {
     LEAVES.contains(id)

@@ -10,7 +10,7 @@ pub type Format = (u32, u32);
 /// The resource pack format of the version Melon plays.
 pub(crate) const GAME_FORMAT: Format = (97, 1);
 
-/// `PackCompatibility`: how a pack's formats compare to [`GAME_FORMAT`].
+/// `PackCompatibility`: how a pack's formats compare to `GAME_FORMAT`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Compatibility {
     TooOld,

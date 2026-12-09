@@ -637,9 +637,9 @@ fn tunables_name(tunables: &str, tunable: &str) -> bool {
 }
 
 /// Sets glibc's malloc up for a game's many threads and big, short-lived
-/// buffers: at most [`malloc_arenas`] arenas for the threads this process may
+/// buffers: at most `malloc_arenas` arenas for the threads this process may
 /// run on, and big blocks mapped on their own above a fixed
-/// [`MMAP_THRESHOLD`]. Each only where the user didn't set it
+/// `MMAP_THRESHOLD`. Each only where the user didn't set it
 /// (`MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_` or their `GLIBC_TUNABLES`).
 /// Nothing on other C libraries (musl, Windows, macOS). Call first in `main`,
 /// before any thread starts.

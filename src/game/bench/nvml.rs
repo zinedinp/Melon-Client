@@ -181,7 +181,7 @@ impl Drop for Nvml {
     }
 }
 
-/// A thread reading NVML every [`INTERVAL`] for as long as it lives.
+/// A thread reading NVML every `INTERVAL` for as long as it lives.
 pub struct GpuMonitor {
     samples: Arc<Mutex<Vec<GpuSample>>>,
     stop: Arc<AtomicBool>,

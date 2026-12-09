@@ -179,7 +179,7 @@ impl BenchRun {
     }
 
     /// The window gained or lost the focus. Says so while recording: a compositor may pace
-    /// an unfocused window's frames itself (KWin lets only the active fullscreen window
+    /// an unfocused window's frames itself (`KWin` lets only the active fullscreen window
     /// tear, and showed it at two frames a refresh), so that phase's frame times don't count.
     pub(super) fn focus(&self, focused: bool) {
         let Some(phase) = self.phase.filter(|_| self.recorder.is_some()) else {

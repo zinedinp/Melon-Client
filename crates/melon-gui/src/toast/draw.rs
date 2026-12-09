@@ -7,7 +7,7 @@ use crate::text::font::Font;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 
-/// What a toast's [`Toast::update`] reads.
+/// What a toast's [`Toast::update`](super::Toast::update) reads.
 pub struct ToastContext<'a> {
     /// The GUI font, for laying text out.
     pub font: &'a Font,

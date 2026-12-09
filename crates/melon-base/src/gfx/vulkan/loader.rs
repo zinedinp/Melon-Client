@@ -5,13 +5,17 @@
 //! OBS Studio registers `VK_LAYER_OBS_HOOK` as an implicit layer, which the
 //! loader puts into every Vulkan process. Its manifest names Vulkan 1.3, so
 //! every 1.4 instance gets a loader warning, and the hook sits in front of
-//! instance, device and swapchain calls. [`load`] turns it off through the
+//! instance, device and swapchain calls. [`prepare`] turns it off through the
 //! layer's own `DISABLE_VULKAN_OBS_CAPTURE` switch. OBS's Window and Display
 //! Capture still see the game; only Game Capture needs the hook.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Set (to anything but `0`) to keep OBS's hook in, for OBS Game Capture.
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only Windows has the implicit hook to keep out")
+)]
 pub(crate) const OBS_CAPTURE_ENV: &str = "MELON_OBS_CAPTURE";
 
 /// Whether [`driver_defaults`] set turnip to render untiled.
@@ -39,7 +43,7 @@ pub fn turnip_untiled() -> bool {
 }
 
 /// Sets what the loader reads when it loads: OBS's hook kept out unless
-/// [`OBS_CAPTURE_ENV`] asks for it.
+/// `OBS_CAPTURE_ENV` asks for it.
 pub fn prepare() {
     keep_obs_out();
 }

@@ -157,7 +157,7 @@ pub struct EntityDraw {
     pub blend: Blending,
     /// The light on this draw (`EntityRenderer.getPackedLightCoords` at the entity).
     pub light: Option<[f32; 3]>,
-    /// Hurt red or creeper white, see [`DrawLight::overlay`](crate::pipeline::world::DrawLight::overlay).
+    /// Hurt red or creeper white, see `DrawLight::overlay`.
     pub overlay: f32,
     /// Enchantment glint overlay (`ItemStack.hasFoil`).
     pub glint: Glint,

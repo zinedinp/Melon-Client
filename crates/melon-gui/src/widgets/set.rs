@@ -7,7 +7,7 @@ use crate::widgets::layout;
 use crate::widgets::{Rect, Ui, Widget};
 use miraculix::cast::Cast;
 
-/// One widget of a [`WidgetSet`].
+/// One widget of a `WidgetSet`.
 pub enum Control {
     Button(Button),
     Field(EditBox),

@@ -1,6 +1,6 @@
 //! Vanilla's smooth lighting and ambient occlusion for block faces.
 //!
-//! [`LightCache`] flat 20³ array: one cell per block of the
+//! `LightCache` flat 20³ array: one cell per block of the
 //! section and a two-block shell, filled once a section slab by slab (the
 //! 27 sections it overlaps, each looked up once), so the quad loop only
 //! indexes. The centre's layers go through the byte kernels

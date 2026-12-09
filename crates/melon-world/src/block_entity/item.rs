@@ -120,7 +120,7 @@ pub(crate) fn special_parts(spec: &Value) -> Option<Vec<ItemPart>> {
     })
 }
 
-/// The image of a texture [`special_parts`] composed rather than loaded.
+/// The image of a texture `special_parts` composed rather than loaded.
 #[must_use]
 pub fn texture_image(assets_root: &Path, id: &str) -> Option<RgbaImage> {
     let color = (0..DYES.len()).find(|&color| banner_texture(color) == id)?;

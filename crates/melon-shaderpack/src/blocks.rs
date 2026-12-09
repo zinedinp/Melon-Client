@@ -105,7 +105,7 @@ impl Ids {
     }
 
     /// `entityId` of entity type `name` (`minecraft:` optional): 0 without
-    /// `entity.properties`, [`UNNAMED`] for one it doesn't name.
+    /// `entity.properties`, `UNNAMED` for one it doesn't name.
     #[must_use]
     pub fn entity(&self, name: &str) -> i32 {
         let name = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -117,7 +117,7 @@ impl Ids {
     }
 
     /// `blockEntityId` of a block entity whose block has no id: 0 without
-    /// `block.properties`, else [`UNNAMED`].
+    /// `block.properties`, else `UNNAMED`.
     #[must_use]
     pub const fn unnamed_block_entity(&self) -> i32 {
         if self.files[0] { UNNAMED } else { 0 }

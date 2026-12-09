@@ -157,7 +157,7 @@ pub struct Shader {
     pub varyings: Vec<Varying>,
     /// `(type, name)` of each attribute.
     pub attributes: Vec<(String, String)>,
-    /// `(type, name)` of each [`DRAW_UNIFORMS`] one it declares.
+    /// `(type, name)` of each `DRAW_UNIFORMS` one it declares.
     pub draw_uniforms: Vec<(String, String)>,
     /// The loader's names it uses or declares ([`builtins`]).
     pub implicit: Vec<&'static Implicit>,

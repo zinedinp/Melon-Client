@@ -10,9 +10,9 @@ use miraculix::cast::Cast;
 pub enum Target {
     /// `ModelPart.offsetPos`, in model pixels with Y down.
     Position,
-    /// `ModelPart.offsetRotation`, radians ([`degree_vec`]).
+    /// `ModelPart.offsetRotation`, radians (`degree_vec`).
     Rotation,
-    /// `ModelPart.offsetScale`, added to a scale of 1 ([`scale_vec`]).
+    /// `ModelPart.offsetScale`, added to a scale of 1 (`scale_vec`).
     Scale,
 }
 

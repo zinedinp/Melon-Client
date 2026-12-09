@@ -14,7 +14,7 @@ const ALPHA_CUTOFF: f32 = 0.5;
 /// `sprite`'s levels 1 to [`LEVELS`], each half the size of the one before
 /// (`generateMipLevels`). With `holes` (`MipmapStrategy.CUTOUT`) each level's
 /// alpha is scaled to keep the sprite's coverage; `sprite` should be
-/// [`solidify`]d first.
+/// `solidify`d first.
 #[must_use]
 pub fn chain(sprite: &RgbaImage, holes: bool) -> Vec<RgbaImage> {
     let target = holes.then(|| coverage(sprite, 1.0));

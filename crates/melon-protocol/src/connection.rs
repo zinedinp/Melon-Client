@@ -93,7 +93,7 @@ impl Write for Connection {
         Ok(buf.len())
     }
 
-    /// See [`write_encrypted`].
+    /// See `write_encrypted`.
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
         write_encrypted(&mut *self.stream, self.encryptor.as_mut(), buf)
     }
@@ -196,7 +196,7 @@ impl Write for WriteHalf {
         Ok(buf.len())
     }
 
-    /// See [`write_encrypted`].
+    /// See `write_encrypted`.
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
         if let Some(kind) = self.failed {
             return Err(io::Error::new(kind, "an earlier write failed"));

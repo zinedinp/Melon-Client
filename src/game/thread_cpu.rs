@@ -33,6 +33,7 @@ impl ThreadTimes {
 
     /// All threads of this process right now.
     #[cfg(not(windows))]
+    #[must_use]
     pub fn sample() -> Self {
         let mut groups = BTreeMap::new();
         let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
