@@ -283,6 +283,21 @@ impl Section {
         self.uniform() == Some(0)
     }
 
+    /// Blocks other than air (`BlockState.isAir`: air, cave and void air).
+    #[must_use]
+    pub fn non_air_count(&self) -> u16 {
+        match &self.store {
+            Store::Uniform(id) if is_air(*id) => 0,
+            Store::Uniform(_) => BLOCKS_PER_SECTION.wrapping_as::<u16>(),
+            Store::Packed(packed) if packed.palette.iter().all(|&id| is_air(id)) => 0,
+            _ => self
+                .iter()
+                .filter(|&id| !is_air(id))
+                .count()
+                .wrapping_as::<u16>(),
+        }
+    }
+
     /// Whether some state `wanted` accepts may be in the section.
     pub(crate) fn may_hold(&self, wanted: impl Fn(u16) -> bool) -> bool {
         match &self.store {
@@ -388,6 +403,12 @@ impl std::fmt::Debug for Section {
             Store::Flat(_) => write!(f, "Section(flat)"),
         }
     }
+}
+
+/// `BlockState.isAir` of a block-state ID; an unknown ID counts as a block.
+#[must_use]
+pub fn is_air(id: u16) -> bool {
+    pumpkin_data::BlockStateId::new(id).is_some_and(|id| id.to_state().is_air())
 }
 
 #[cfg(test)]

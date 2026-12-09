@@ -51,8 +51,11 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
     let mut scan = ChunkScan::default();
     let mut sections = Vec::with_capacity(height.sections());
     let mut biomes = Vec::with_capacity(height.sections());
+    let mut non_empty = Vec::with_capacity(height.sections());
     for s in 0..height.sections() {
-        let _non_empty_block_count = data.i16_be()?;
+        // `LevelChunkSection.read`: what `hasOnlyAir` and so the client's
+        // light storage go by, as given.
+        non_empty.push(data.i16_be()?.wrapping_as::<u16>());
         let _liquid_count = data.i16_be()?;
 
         let mut blocks = Box::new([0u16; BLOCKS_PER_SECTION]);
@@ -76,6 +79,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
         z,
         height,
         sections,
+        non_empty,
         ChunkBiomes { sections: biomes },
         scan,
     );
@@ -405,7 +409,8 @@ mod tests {
     fn body_of(sections: usize) -> Vec<u8> {
         let mut data = Vec::new();
         for section in 0..sections {
-            data.extend_from_slice(&0i16.to_be_bytes());
+            // Every section is full of blocks other than air.
+            data.extend_from_slice(&4096i16.to_be_bytes());
             data.extend_from_slice(&0i16.to_be_bytes());
             if section == 0 {
                 data.push(4);
@@ -449,7 +454,9 @@ mod tests {
         assert_eq!(chunk.sections[0].get(1), 10);
         assert_eq!(chunk.sections[0].get(BLOCKS_PER_SECTION - 1), 10);
         assert!(chunk.sections[1].iter().all(|id| id == 9));
-        assert_eq!(chunk.light.at(0, 64, 0), (0, 0));
+        assert_eq!(chunk.non_empty, vec![4096; OVERWORLD_SECTIONS]);
+        // No light sent: `createDataLayer` with the column's light on.
+        assert_eq!(chunk.light.at(0, 64, 0), (0, 15));
     }
 
     #[test]
@@ -597,7 +604,7 @@ mod tests {
         write_var_int(&mut body, 0).unwrap();
         write_bitset(&mut body, &[1 << 1]);
         write_bitset(&mut body, &[]);
-        write_bitset(&mut body, &[]);
+        write_bitset(&mut body, &[1 << 9]);
         write_bitset(&mut body, &[]);
         let sky = [0xFFu8; LIGHT_NIBBLES];
         write_layers(&mut body, &[&sky]);
@@ -606,7 +613,7 @@ mod tests {
         let chunk = decode(&body, Height::OVERWORLD).unwrap();
         assert_eq!(chunk.light.at(0, -64, 0), (0, 15));
         assert_eq!(chunk.light.at(15, -49, 15), (0, 15));
-        assert_eq!(chunk.light.at(0, 64, 0), (0, 0));
+        assert_eq!(chunk.light.at(0, 64, 0), (0, 0), "sent empty");
     }
 
     #[test]
@@ -626,6 +633,6 @@ mod tests {
         write_layers(&mut body, &[&block]);
 
         let chunk = decode(&body, Height::OVERWORLD).unwrap();
-        assert_eq!(chunk.light.at(0, 0, 0), (7, 0));
+        assert_eq!(chunk.light.at(0, 0, 0), (7, 15));
     }
 }

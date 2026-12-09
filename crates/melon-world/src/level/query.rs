@@ -1,0 +1,158 @@
+//! Read-only lookups: the dimension, blocks, biomes, light and what to draw.
+
+use super::{Level, LoadedChunk};
+use crate::chunk::Section;
+use crate::dimension::Height;
+use crate::head_profile::HeadProfile;
+use melon_core::math::section_coord;
+use miraculix::cast::Cast;
+
+impl Level {
+    /// Where the world starts and how many sections it has from there.
+    #[must_use]
+    pub fn height(&self) -> (i32, i32) {
+        (
+            self.height.min_y,
+            self.height.sections().wrapping_as::<i32>(),
+        )
+    }
+
+    /// The dimension's height.
+    #[must_use]
+    pub fn world_height(&self) -> Height {
+        self.height
+    }
+
+    /// Whether the dimension has sky light (`DimensionType.hasSkyLight`).
+    #[must_use]
+    pub fn has_skylight(&self) -> bool {
+        self.has_skylight
+    }
+
+    fn furnished_chunks(&self) -> impl Iterator<Item = &LoadedChunk> + '_ {
+        self.furnished.iter().filter_map(|key| self.chunks.get(key))
+    }
+
+    /// Every loaded player head with a profile.
+    pub fn heads(&self) -> impl Iterator<Item = ([i32; 3], &HeadProfile)> + '_ {
+        self.furnished_chunks()
+            .flat_map(|loaded| loaded.heads.iter().map(|(pos, profile)| (*pos, profile)))
+    }
+
+    /// The block entity positions of every loaded chunk.
+    pub fn block_entities(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.furnished_chunks()
+            .flat_map(|loaded| loaded.block_entities.iter().copied())
+    }
+
+    #[must_use]
+    pub fn chunk_count(&self) -> usize {
+        self.chunks.len()
+    }
+
+    /// Whether the chunk holding world column `(x, z)` has arrived.
+    #[must_use]
+    pub fn is_loaded_at(&self, x: i32, z: i32) -> bool {
+        self.chunks
+            .contains_key(&(section_coord(x), section_coord(z)))
+    }
+
+    /// The block-state ID at a world position.
+    #[must_use]
+    pub fn block_state(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
+        let Some(section) = usize::try_from(section_coord(y - self.height.min_y))
+            .ok()
+            .and_then(|s| loaded.chunk.sections.get(s))
+        else {
+            return Some(0);
+        };
+        Some(section.get(Section::index_of_block(x, y, z)))
+    }
+
+    /// `ClientLevel.getBiome`.
+    #[must_use]
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        let own = self.biome_at(x, y, z)?;
+        let Some(seed) = self.tints.zoom_seed() else {
+            return Some(own);
+        };
+        let noise =
+            |qx: i32, qy: i32, qz: i32| self.biome_at(qx * 4, qy * 4, qz * 4).unwrap_or(own);
+        Some(crate::biome_zoom::biome(seed, x, y, z, &noise))
+    }
+
+    /// The registry index of the biome stored for a world position's 4×4×4 cell.
+    #[must_use]
+    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
+        Some(loaded.chunk.biomes.at(x, y - self.height.min_y, z))
+    }
+
+    /// Approximate `Heightmap.Types.MOTION_BLOCKING`.
+    #[must_use]
+    pub fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
+        let (min_y, sections) = self.height();
+        let Some(loaded) = self.chunks.get(&(section_coord(x), section_coord(z))) else {
+            return min_y;
+        };
+        for (s, section) in loaded
+            .chunk
+            .sections
+            .iter()
+            .enumerate()
+            .take(sections.max(0).wrapping_as::<usize>())
+            .rev()
+        {
+            let base = min_y + s.wrapping_as::<i32>() * 16;
+            for y in (base..base + 16).rev() {
+                let id = section.get(Section::index_of_block(x, y, z));
+                if crate::block::state_flags::is_drawn(id) {
+                    return y + 1;
+                }
+            }
+        }
+        min_y
+    }
+
+    /// `LayerLightSectionStorage.SectionType.display` for the light section
+    /// at section coordinates `(x, y, z)` (`y` in world sections): `"0"`
+    /// light kept and blocks in it, `"1"` light kept only, `"2"` neither.
+    /// Melon keeps no light for a section that is dark all through, so a
+    /// dark section reads as empty where vanilla keeps its zeros.
+    #[must_use]
+    pub fn light_section_type(&self, sky: bool, (x, y, z): (i32, i32, i32)) -> &'static str {
+        let Some(loaded) = self.chunks.get(&(x, z)) else {
+            return "2";
+        };
+        let chunk = &loaded.chunk;
+        let light = &chunk.light;
+        let slot = y - (light.min_y() >> 4);
+        let layer = if sky { &light.sky } else { &light.block };
+        let has_light = usize::try_from(slot)
+            .ok()
+            .and_then(|i| layer.get(i))
+            .is_some_and(|l| {
+                matches!(
+                    l,
+                    crate::chunk::LightSection::Data(_) | crate::chunk::LightSection::Uniform(_)
+                )
+            });
+        if !has_light {
+            return "2";
+        }
+        let blocks = usize::try_from(y - (self.height.min_y >> 4))
+            .ok()
+            .and_then(|i| chunk.sections.get(i))
+            .is_some_and(|section| !section.is_empty());
+        if blocks { "0" } else { "1" }
+    }
+
+    /// Block and sky light at a world position, `(0, 0)` if the column isn't loaded.
+    #[must_use]
+    pub fn light_at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
+        self.chunks
+            .get(&(section_coord(x), section_coord(z)))
+            .map_or((0, 0), |loaded| loaded.chunk.light.at(x, y, z))
+    }
+}

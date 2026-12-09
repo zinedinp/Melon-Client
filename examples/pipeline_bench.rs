@@ -892,14 +892,14 @@ fn encode_light(out: &mut Vec<u8>, light: &ChunkLight) {
             out.extend_from_slice(&d[..]);
         }
     };
-    let (sky, sky_empty) = masks(&light.sky);
-    let (block, block_empty) = masks(&light.block);
+    let (sky, sky_empty) = masks(light.sky_layers());
+    let (block, block_empty) = masks(light.block_layers());
     bit_set(out, sky);
     bit_set(out, block);
     bit_set(out, sky_empty);
     bit_set(out, block_empty);
-    arrays(out, &light.sky);
-    arrays(out, &light.block);
+    arrays(out, light.sky_layers());
+    arrays(out, light.block_layers());
 }
 
 fn compare_and_save(report: &Report, args: &Args) -> anyhow::Result<()> {

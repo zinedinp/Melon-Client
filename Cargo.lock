@@ -2763,9 +2763,9 @@ dependencies = [
 
 [[package]]
 name = "majestix-gl"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "101c0ceba2efb7cef5f2434078ec3f388ed07e0e591d57d770404d3454e4517a"
+checksum = "ae9f60fa1c84be982b7e7d75cd9082aaf2dba4646e15a599554daeacfc010ba2"
 dependencies = [
  "glow",
  "majestix-core",

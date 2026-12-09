@@ -46,7 +46,7 @@ majestix-vk = "^0.9.1"
 # What the majestix backends share: neutral descriptions, the backend traits.
 majestix-core = "^0.5.1"
 # The safe OpenGL 3.3+ / GLES 3.0+ call layer.
-majestix-gl = "^0.5.1"
+majestix-gl = "^0.5.2"
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.8.4"

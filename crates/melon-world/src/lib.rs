@@ -48,6 +48,7 @@ pub mod mesh;
 pub mod mod_data;
 pub mod model_part;
 pub mod nibble_decode;
+pub mod nibble_encode;
 pub mod particle;
 pub mod physics;
 pub mod pick;

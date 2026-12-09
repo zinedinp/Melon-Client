@@ -180,17 +180,16 @@ enum Levels<'a> {
 }
 
 impl Levels<'_> {
-    /// Layer `slot` (light sections start one below the world) of `layers`,
-    /// vanilla's sky above the column and in its empty top padding.
+    /// Layer `slot` (light sections start one below the world) of `layers`
+    /// ([`ChunkLight`](crate::chunk::ChunkLight)'s reads, sections without a
+    /// layer worked out), vanilla's sky above the column.
     fn of(layers: &[LightSection], slot: i32, sky: bool, has_skylight: bool) -> Levels<'_> {
-        let top = sky && has_skylight;
         match usize::try_from(slot).ok().and_then(|i| layers.get(i)) {
             Some(LightSection::Data(data)) => Levels::Nibbles(data),
             Some(LightSection::Uniform(level)) => Levels::One(*level),
-            Some(LightSection::Empty) if top && slot.wrapping_as::<usize>() + 1 == layers.len() => {
+            None if sky && has_skylight && slot >= layers.len().wrapping_as::<i32>() => {
                 Levels::One(15)
             }
-            None if top && slot >= layers.len().wrapping_as::<i32>() => Levels::One(15),
             _ => Levels::One(0),
         }
     }
@@ -627,8 +626,10 @@ mod tests {
         }
     }
 
+    /// An all-air column keeps no light layer: vanilla reads open sky in it
+    /// and above it.
     #[test]
-    fn empty_sky_padding_fills_the_cache_like_vanilla() {
+    fn a_column_without_layers_fills_the_cache_with_sky() {
         let chunk = Chunk::new(0, 0, vec![Section::empty()]);
         let neighborhood = Neighborhood::alone(&chunk);
         let mut cache = LightCache::default();
@@ -636,8 +637,8 @@ mod tests {
         let cell = cache.at([8, 16, 8]);
         assert_eq!(cell.sky(), 15);
         assert_eq!(sky_of(cell.light()), 15);
-        let below = cache.at([8, 0, 8]);
-        assert_eq!(below.sky(), 0);
+        let inside = cache.at([8, 0, 8]);
+        assert_eq!(inside.sky(), 15);
     }
 
     /// `prepareQuadAmbientOcclusion` read off the neighbourhood by
