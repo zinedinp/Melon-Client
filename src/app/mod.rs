@@ -1,5 +1,6 @@
 //! The game's window and frame loop.
 
+mod asset_repair;
 mod bench;
 pub mod cli;
 mod dialogs;
@@ -179,6 +180,8 @@ struct RunningState {
     low_memory: low_memory::LowMemory,
     /// Controllers and the other input devices, by device.
     pads: pads::Pads,
+    /// Sounds a prepare left out, being added.
+    asset_repair: asset_repair::AssetRepair,
 }
 
 /// The game's window, 854 × 480 and centred; a benchmark's fullscreen from
@@ -319,6 +322,7 @@ impl App {
             dynamic_hdr_error: None,
         };
         let pads = pads::Pads::start(assets.game_dir(), &config.input.pad);
+        let asset_repair = asset_repair::AssetRepair::start(assets.root());
         let mut state = RunningState {
             renderer,
             window,
@@ -354,6 +358,7 @@ impl App {
             heartbeat: heartbeat::Heartbeat::default(),
             low_memory: low_memory::LowMemory::default(),
             pads,
+            asset_repair,
         };
         state.load_pad_glyphs();
         state.open_first_screens(&splashes, options)?;
@@ -605,6 +610,23 @@ impl RunningState {
         if !self.shader_packs.is_loading() {
             self.renderer.thaw();
         }
+    }
+
+    /// The sounds, languages and panorama the asset completion added.
+    fn poll_asset_repair(&mut self) {
+        if !self.asset_repair.finished() {
+            return;
+        }
+        self.env.audio.reload_sounds(&self.env.assets);
+        self.env.lang = Lang::load(&self.env.assets, self.env.config.lang);
+        self.screens.refresh_lang(&self.env.lang);
+        if let Some(world) = &mut self.world {
+            world.refresh_lang(&self.env.lang);
+        }
+        if let Some(old) = self.background.take() {
+            old.release(&mut self.renderer);
+        }
+        self.background = load_panorama(&mut self.renderer, &self.env.assets);
     }
 
     /// Pops one screen.

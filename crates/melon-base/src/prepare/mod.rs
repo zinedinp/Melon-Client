@@ -1,18 +1,43 @@
-//! Find a legal Minecraft 26.3 client on this machine and turn it into the assets Melon reads.
+//! Melon's tree of Minecraft 26.3's assets, gathered from a legal client and
+//! checked against Mojang's own hashes.
+//!
+//! The client jar holds the textures, models, shaders and English; the
+//! sounds, the other languages and the real title panoramas (the jar's are
+//! 1x1 placeholders) are only in the asset index, whose files Mojang serves
+//! to anyone: no Microsoft account is needed to gather them, only to play
+//! online. [`gather`] runs the steps:
+//!
+//! 1. [`meta`]: Mojang's version file, naming the jar and the index by SHA-1
+//!    (else one kept on this computer, when Mojang is not reachable),
+//! 2. the jar: the chosen one, else one a launcher here has, else Mojang's;
+//!    one that is not Mojang's is replaced by Mojang's,
+//! 3. [`index`]: the asset index, from a launcher here or Mojang,
+//! 4. its objects: whole copies from launchers here, the rest from Mojang,
+//! 5. [`extract`]: the jar's `assets/minecraft/` with the objects over it.
+//!    A tree from the same jar is kept and only completed.
 
 use crate::home::{self, VERSION};
 use sha1::{Digest, Sha1};
 use std::fs;
-use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 mod binaries;
-pub mod download;
+mod download;
+mod extract;
 pub mod hashes;
+mod index;
+mod meta;
 mod sources;
 
 pub use binaries::{Binary, is_game_name, scan as scan_binaries};
+pub use extract::extract_jar_assets;
 pub use sources::{Found, from_jar, scan};
+
+use index::{Index, Located, Stores};
+
+/// The client jar may be large; anything past this is not a client jar.
+const JAR_LIMIT: u64 = 512 * 1024 * 1024;
 
 /// Progress of a prepare: files done of how many, plus a line for the UI.
 #[derive(Clone, Debug)]
@@ -27,310 +52,343 @@ pub struct Progress {
 pub struct Report {
     pub source: String,
     pub jar: PathBuf,
+    /// Index objects the tree still lacks; `None` without an index.
+    pub missing: Option<usize>,
 }
 
-/// Looks for 26.3 next to `home` and in the default launcher folders.
+/// Prepares the tree in `assets_dir` from `chosen`, else the client found on
+/// this computer, else Mojang's: the steps in the module documentation.
 ///
 /// # Errors
 ///
-/// When there is no client on this computer and the download fails, or as [`from_path`].
-pub fn from_local(
+/// When there is no client jar here and Mojang can't be reached, the jar is
+/// not Mojang's and Mojang's can't be fetched, or a file can't be written.
+pub fn gather(
     home: &Path,
     assets_dir: &Path,
+    chosen: Option<Found>,
     log: &dyn Fn(Progress),
 ) -> Result<Report, String> {
-    let local = scan(home);
-    let found = match local {
-        Some(found) if found.asset_index.is_some() => found,
-        other => match download::fetch(home, other.as_ref(), log) {
-            Ok(fetched) => fetched,
-            Err(e) => other.ok_or_else(|| {
-                format!(
-                    "No Minecraft {VERSION} client on this computer and the download failed: {e}. \
-                     Put {VERSION}.jar next to Melon, choose a jar, or install the official launcher."
-                )
-            })?,
-        },
+    let say = |message: String| {
+        log(Progress {
+            done: 0,
+            total: 3,
+            message,
+        });
     };
-    extract_into(found, assets_dir, log)
-}
-
-/// Unzip a chosen client jar into `assets_dir`. Zip only: no Python, no Java.
-///
-/// # Errors
-///
-/// When the jar can't be read or a file can't be written.
-pub fn from_path(jar: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<Report, String> {
-    if !jar.is_file() {
-        return Err(format!("{} is not a file.", jar.display()));
-    }
-    extract_into(from_jar(jar.to_path_buf()), assets_dir, log)
-}
-
-/// [`from_path`] that fills in an asset index the jar has none of beside it:
-/// fetched (only what is missing) into Melon's cache under `home`, else the
-/// one already cached, else the jar alone. The jar's own panoramas are 1x1
-/// placeholders and most sounds exist only in the index.
-///
-/// # Errors
-///
-/// As [`from_path`].
-pub fn from_path_in(
-    home: &Path,
-    jar: &Path,
-    assets_dir: &Path,
-    log: &dyn Fn(Progress),
-) -> Result<Report, String> {
-    if !jar.is_file() {
-        return Err(format!("{} is not a file.", jar.display()));
-    }
-    let found = from_jar(jar.to_path_buf());
-    let found = if found.asset_index.is_some() {
-        found
-    } else {
-        match download::fetch(home, Some(&found), log) {
-            Ok(fetched) => fetched,
-            Err(e) => {
-                let found = sources::with_cached_index(found, home);
-                let message = if found.asset_index.is_none() {
-                    format!("No asset index ({e}): the panorama and most sounds will be missing.")
-                } else {
-                    format!(
-                        "Download stopped ({e}): the assets fetched before are used; \
-                         prepare again to fetch the rest."
-                    )
-                };
-                log(Progress {
-                    done: 0,
-                    total: 3,
-                    message,
-                });
-                found
-            }
-        }
-    };
-    extract_into(found, assets_dir, log)
-}
-
-/// Extracts the found client's assets into `assets_dir`.
-///
-/// # Errors
-///
-/// When the jar can't be read or a file can't be written.
-pub fn extract_into(
-    found: Found,
-    assets_dir: &Path,
-    log: &dyn Fn(Progress),
-) -> Result<Report, String> {
-    extract(&found, assets_dir, log)?;
+    let candidate = chosen.or_else(|| scan(home));
+    let version = meta::resolve(home, candidate.as_ref().map(|f| f.jar.as_path()), &say);
+    let stores = Stores::new(
+        home::minecraft_cache(home).join("assets"),
+        sources::asset_dirs(candidate.as_ref()),
+    );
+    let fallback_index = candidate.as_ref().and_then(|f| f.asset_index.clone());
+    let (found, jar_sha1) = settle_jar(home, candidate, version.as_ref(), &say)?;
+    let (index, located) = index_and_objects(home, &stores, version.as_ref(), fallback_index, log);
+    let missing = finish(
+        &found.jar,
+        &jar_sha1,
+        index.as_ref(),
+        &located,
+        assets_dir,
+        log,
+    )?;
     Ok(Report {
         source: found.label,
         jar: found.jar,
+        missing,
     })
 }
 
-/// Welcome stays up when the folder is empty or the extracted jar no longer matches.
-#[must_use]
-pub fn needs_extract(home: &Path, assets_dir: &Path) -> bool {
-    !home::is_prepared_at(assets_dir) || is_stale(assets_dir, scan(home).as_ref())
+/// Adds what the asset index has and the prepared tree in `assets_dir`
+/// lacks (sounds, languages, panoramas): from launchers here, else Mojang.
+/// Nothing is unzipped, replaced or removed, so a running game can call it;
+/// a tree from a jar that is not Mojang's is left alone.
+///
+/// # Errors
+///
+/// When the tree is not prepared or not from Mojang's jar, or a file can't be written.
+pub fn complete(home: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<Report, String> {
+    let say = |message: String| {
+        log(Progress {
+            done: 0,
+            total: 3,
+            message,
+        });
+    };
+    let marker = read_marker(assets_dir)
+        .filter(|_| home::is_prepared_at(assets_dir))
+        .ok_or_else(|| format!("{} is not prepared.", assets_dir.display()))?;
+    let jar_sha1 = marker["sha1"].as_str().unwrap_or_default().to_owned();
+    let jar = PathBuf::from(marker["jar"].as_str().unwrap_or_default());
+    let candidate = prepared_jar(assets_dir)
+        .map(from_jar)
+        .or_else(|| scan(home));
+    let version = meta::resolve(home, candidate.as_ref().map(|f| f.jar.as_path()), &say);
+    if let Some(version) = &version
+        && !version
+            .downloads
+            .client
+            .sha1
+            .eq_ignore_ascii_case(&jar_sha1)
+    {
+        return Err(format!(
+            "{} was not made from Mojang's {VERSION} client: prepare it again.",
+            assets_dir.display()
+        ));
+    }
+    let stores = Stores::new(
+        home::minecraft_cache(home).join("assets"),
+        sources::asset_dirs(candidate.as_ref()),
+    );
+    let fallback_index = candidate.and_then(|f| f.asset_index);
+    let (index, located) = index_and_objects(home, &stores, version.as_ref(), fallback_index, log);
+    let dest = assets_dir.join("minecraft");
+    let missing = match &index {
+        Some(index) => Some(overlay(index, &located, &dest, true, &say)?),
+        None => None,
+    };
+    write_marker(assets_dir, &jar, &jar_sha1, missing)?;
+    Ok(Report {
+        source: "prepared tree".into(),
+        jar,
+        missing,
+    })
 }
 
-fn is_stale(assets_dir: &Path, found: Option<&Found>) -> bool {
-    found.is_some_and(|found| is_stale_for(assets_dir, sha1_file(&found.jar).as_deref()))
+/// Steps 3 and 4: the asset index (Mojang's by SHA-1, else `fallback`
+/// unchecked) and whole copies of its objects, the missing ones fetched.
+fn index_and_objects(
+    home: &Path,
+    stores: &Stores,
+    version: Option<&meta::Version>,
+    fallback: Option<PathBuf>,
+    log: &dyn Fn(Progress),
+) -> (Option<Index>, Located) {
+    let say = |message: String| {
+        log(Progress {
+            done: 1,
+            total: 3,
+            message,
+        });
+    };
+    let path = match version {
+        Some(version) => stores.index(&version.asset_index, &say),
+        None => fallback.or_else(|| sources::cached_index(home)),
+    };
+    let Some(index) = path.and_then(|path| Index::read(&path).map_err(&say).ok()) else {
+        return (None, Located::new());
+    };
+    let mut located = stores.locate(&index);
+    stores.complete(&index, &mut located, log);
+    (Some(index), located)
+}
+
+/// The jar to use and its SHA-1: `candidate` when it is Mojang's (or
+/// can't be checked), else Mojang's, fetched into the cache.
+fn settle_jar(
+    home: &Path,
+    candidate: Option<Found>,
+    version: Option<&meta::Version>,
+    say: &dyn Fn(String),
+) -> Result<(Found, String), String> {
+    let Some(client) = version.map(|v| &v.downloads.client) else {
+        let found = candidate.ok_or_else(|| {
+            format!(
+                "No Minecraft {VERSION} client on this computer and Mojang is not reachable. \
+                 Put {VERSION}.jar next to Melon, choose a jar, or install the official launcher."
+            )
+        })?;
+        let sha1 =
+            sha1_file(&found.jar).ok_or_else(|| format!("{}: unreadable", found.jar.display()))?;
+        say(format!(
+            "Using {} ({}) unchecked: Mojang is not reachable.",
+            found.label,
+            found.jar.display()
+        ));
+        return Ok((found, sha1));
+    };
+    if let Some(found) = candidate {
+        match sha1_file(&found.jar) {
+            Some(sha1) if sha1.eq_ignore_ascii_case(&client.sha1) => {
+                say(format!(
+                    "Using {} ({}): Mojang's {VERSION} client.",
+                    found.label,
+                    found.jar.display()
+                ));
+                return Ok((found, sha1));
+            }
+            _ => say(format!(
+                "{} is not Mojang's {VERSION} client: using Mojang's instead.",
+                found.jar.display()
+            )),
+        }
+    }
+    let jar = home::minecraft_cache(home)
+        .join("versions")
+        .join(VERSION)
+        .join(format!("{VERSION}.jar"));
+    say(format!("Downloading the {VERSION} client jar…"));
+    download::fetch_file(&client.url, &client.sha1, &jar, JAR_LIMIT)?;
+    let found = Found {
+        label: "Mojang download".into(),
+        jar,
+        asset_index: None,
+        objects: PathBuf::new(),
+    };
+    Ok((found, client.sha1.to_ascii_lowercase()))
+}
+
+/// Builds the tree and writes its marker; how many index objects it lacks.
+fn finish(
+    jar: &Path,
+    jar_sha1: &str,
+    index: Option<&Index>,
+    located: &Located,
+    assets_dir: &Path,
+    log: &dyn Fn(Progress),
+) -> Result<Option<usize>, String> {
+    let missing = assemble(jar, jar_sha1, index, located, assets_dir, log)?;
+    write_marker(assets_dir, jar, jar_sha1, missing)?;
+    log(Progress {
+        done: 3,
+        total: 3,
+        message: match missing {
+            Some(0) => "Ready.".into(),
+            Some(n) => format!("Ready, but {n} assets (sounds among them) are missing."),
+            None => {
+                "Ready, but without the asset index: no panorama and most sounds missing.".into()
+            }
+        },
+    });
+    Ok(missing)
+}
+
+/// The jar's `assets/minecraft/` with the located objects over it. A tree
+/// already made from this jar is kept: only the objects it lacks are copied.
+fn assemble(
+    jar: &Path,
+    jar_sha1: &str,
+    index: Option<&Index>,
+    located: &Located,
+    assets_dir: &Path,
+    log: &dyn Fn(Progress),
+) -> Result<Option<usize>, String> {
+    let say = |message: String| {
+        log(Progress {
+            done: 2,
+            total: 3,
+            message,
+        });
+    };
+    let dest = assets_dir.join("minecraft");
+    let keep = home::is_prepared_at(assets_dir) && !is_stale_for(assets_dir, Some(jar_sha1));
+    if keep {
+        say("The tree from this jar is kept; only what it lacks is added.".into());
+    } else {
+        if dest.exists() {
+            fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
+        fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        let icon = home::vanilla_icon(assets_dir);
+        let _ = fs::remove_file(&icon);
+        extract::unzip_minecraft_assets(jar, &dest, Some(&icon), log)?;
+    }
+    index
+        .map(|index| overlay(index, located, &dest, keep, &say))
+        .transpose()
+}
+
+/// Copies the located objects of `index` into `dest`; with `keep`, a file
+/// already there at the right size stays. How many no store had.
+fn overlay(
+    index: &Index,
+    located: &Located,
+    dest: &Path,
+    keep: bool,
+    say: &dyn Fn(String),
+) -> Result<usize, String> {
+    let (mut copied, mut absent) = (0, 0);
+    for object in &index.objects {
+        let out = dest.join(&object.rel);
+        if keep && fs::metadata(&out).is_ok_and(|m| m.len() == object.size) {
+            continue;
+        }
+        let Some(src) = located.get(&object.hash) else {
+            absent += 1;
+            continue;
+        };
+        if let Some(parent) = out.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        fs::copy(src, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+        copied += 1;
+    }
+    say(format!(
+        "Copied {copied} assets of the index into the tree."
+    ));
+    Ok(absent)
+}
+
+/// The marker, with how many index objects the tree lacks (`null` without an
+/// index): a download that stopped half way leaves a playable but mostly
+/// silent tree.
+fn write_marker(
+    assets_dir: &Path,
+    jar: &Path,
+    jar_sha1: &str,
+    missing: Option<usize>,
+) -> Result<(), String> {
+    let marker = home::prepared_marker(assets_dir);
+    if let Some(parent) = marker.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let body = serde_json::json!({
+        "version": VERSION,
+        "jar": jar.to_string_lossy(),
+        "sha1": jar_sha1,
+        "missing": missing,
+    });
+    fs::write(&marker, body.to_string()).map_err(|e| format!("{}: {e}", marker.display()))
+}
+
+fn read_marker(assets_dir: &Path) -> Option<serde_json::Value> {
+    let text = fs::read_to_string(home::prepared_marker(assets_dir)).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// Whether `assets_dir` was extracted by another version or from a jar other than the one
 /// hashing to `jar_sha1`.
 #[must_use]
 pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
-    let Ok(text) = fs::read_to_string(home::prepared_marker(assets_dir)) else {
+    if !home::prepared_marker(assets_dir).is_file() {
         return home::is_prepared_at(assets_dir);
-    };
-    let Ok(marker) = serde_json::from_str::<serde_json::Value>(&text) else {
+    }
+    let Some(marker) = read_marker(assets_dir) else {
         return true;
     };
     let version_ok = marker["version"].as_str() == Some(VERSION);
     let sha_ok = marker["sha1"]
         .as_str()
-        .is_some_and(|saved| Some(saved) == jar_sha1);
+        .is_some_and(|saved| jar_sha1.is_some_and(|sha| saved.eq_ignore_ascii_case(sha)));
     !version_ok || !sha_ok
 }
 
-fn extract(found: &Found, assets_dir: &Path, log: &dyn Fn(Progress)) -> Result<(), String> {
-    log(Progress {
-        done: 0,
-        total: 3,
-        message: format!("Using {} ({})", found.label, found.jar.display()),
-    });
-    let dest = assets_dir.join("minecraft");
-    if dest.exists() {
-        fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    }
-    fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    let icon = home::vanilla_icon(assets_dir);
-    let _ = fs::remove_file(&icon);
-    unzip_minecraft_assets(&found.jar, &dest, Some(&icon), log)?;
-    if let Some(index) = &found.asset_index {
-        overlay_index_objects(index, &found.objects, &dest, log)?;
-    }
-    write_marker(assets_dir, found)?;
-    log(Progress {
-        done: 3,
-        total: 3,
-        message: "Ready.".into(),
-    });
-    Ok(())
+/// Whether the tree in `assets_dir` has every sound and panorama: false
+/// after a download that stopped half way, a prepare without the asset index,
+/// or by a Melon that did not record it. [`gather`] again fetches only what
+/// is missing.
+#[must_use]
+pub fn is_complete(assets_dir: &Path) -> bool {
+    read_marker(assets_dir).is_some_and(|marker| marker["missing"].as_u64() == Some(0))
 }
 
-/// Unzip `assets/minecraft/` from `jar` into `dest` (the minecraft assets tree).
-///
-/// # Errors
-///
-/// When the jar can't be read or a file can't be written.
-pub fn extract_jar_assets(jar: &Path, dest: &Path, log: &dyn Fn(Progress)) -> Result<(), String> {
-    unzip_minecraft_assets(jar, dest, None, log)
-}
-
-/// `rel` as a path that stays inside the folder it is joined to: plain names only, no root,
-/// drive, `.` or `..`.
-fn contained(rel: &str) -> Option<&Path> {
-    let path = Path::new(rel);
-    let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
-    (plain && path.components().next().is_some()).then_some(path)
-}
-
-/// Each folder is made once, and entries outside `assets/minecraft/` are skipped by name,
-/// unopened. Creating the files is what takes the time (on Windows, mostly the virus
-/// scanner's; more threads don't help, it checks one file after another). The jar's root
-/// `pack.png` (the vanilla pack's icon) goes to `icon`, if given.
-fn unzip_minecraft_assets(
-    jar: &Path,
-    dest: &Path,
-    icon: Option<&Path>,
-    log: &dyn Fn(Progress),
-) -> Result<(), String> {
-    let bytes = fs::read(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
-    let mut zip = zip::ZipArchive::new(io::Cursor::new(bytes.as_slice()))
-        .map_err(|e| format!("{}: {e}", jar.display()))?;
-    let mut jobs = Vec::new();
-    for (i, name) in zip.file_names().enumerate() {
-        let name = name
-            .map_err(|e| format!("jar entry {i}: {e}"))?
-            .replace('\\', "/");
-        if name == "pack.png" {
-            if let Some(icon) = icon {
-                jobs.push((i, icon.to_path_buf()));
-            }
-            continue;
-        }
-        let Some(rel) = name.strip_prefix("assets/minecraft/") else {
-            continue;
-        };
-        if rel.ends_with('/') {
-            continue;
-        }
-        if let Some(rel) = contained(rel) {
-            jobs.push((i, dest.join(rel)));
-        }
-    }
-    let mut dirs: Vec<&Path> = jobs.iter().filter_map(|(_, out)| out.parent()).collect();
-    dirs.sort_unstable();
-    dirs.dedup();
-    for dir in dirs {
-        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    let total = jobs.len().max(1);
-    for (done, (i, out)) in jobs.iter().enumerate() {
-        let mut entry = zip
-            .by_index(*i)
-            .map_err(|e| format!("jar entry {i}: {e}"))?;
-        let mut file = fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
-        io::copy(&mut entry, &mut file).map_err(|e| format!("{}: {e}", out.display()))?;
-        if done % 200 == 0 {
-            let rel = out.strip_prefix(dest).unwrap_or(out);
-            log(Progress {
-                done,
-                total,
-                message: format!("Extracting {}", rel.display()),
-            });
-        }
-    }
-    log(Progress {
-        done: 2,
-        total: 3,
-        message: "Client jar extracted.".into(),
-    });
-    Ok(())
-}
-
-/// Copies objects from an official `assets/objects` store into the tree.
-fn overlay_index_objects(
-    index: &Path,
-    objects: &Path,
-    dest: &Path,
-    log: &dyn Fn(Progress),
-) -> Result<(), String> {
-    let text = fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", index.display()))?;
-    let Some(map) = value.get("objects").and_then(|v| v.as_object()) else {
-        return Ok(());
-    };
-    let (mut copied, mut absent) = (0, 0);
-    for (name, meta) in map {
-        let Some(rel) = name.strip_prefix("minecraft/").and_then(contained) else {
-            continue;
-        };
-        let Some(hash) = meta.get("hash").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        // A SHA-1, which names the object's file: nothing else may pick a path.
-        if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            continue;
-        }
-        let src = objects.join(&hash[..2]).join(hash);
-        if !src.is_file() {
-            // Music and records are left out on purpose (`download::wanted`).
-            if !rel.starts_with("sounds/music/") && !rel.starts_with("sounds/records/") {
-                absent += 1;
-            }
-            continue;
-        }
-        let out = dest.join(rel);
-        if let Some(parent) = out.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if fs::copy(&src, &out).is_ok() {
-            copied += 1;
-        }
-    }
-    log(Progress {
-        done: 3,
-        total: 3,
-        message: if absent == 0 {
-            format!("Copied {copied} extra assets from the index.")
-        } else {
-            format!(
-                "Copied {copied} extra assets from the index; {absent} are not downloaded yet \
-                 (sounds among them): prepare again to fetch them."
-            )
-        },
-    });
-    Ok(())
-}
-
-fn write_marker(assets_dir: &Path, found: &Found) -> Result<(), String> {
-    let marker = home::prepared_marker(assets_dir);
-    if let Some(parent) = marker.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    let sha1 = sha1_file(&found.jar).unwrap_or_default();
-    let body = serde_json::json!({
-        "version": VERSION,
-        "jar": found.jar.to_string_lossy(),
-        "sha1": sha1,
-    });
-    fs::write(&marker, body.to_string()).map_err(|e| format!("{}: {e}", marker.display()))
+/// The jar the tree in `assets_dir` was prepared from, when it is still there.
+#[must_use]
+pub fn prepared_jar(assets_dir: &Path) -> Option<PathBuf> {
+    let marker = read_marker(assets_dir)?;
+    let jar = PathBuf::from(marker["jar"].as_str()?);
+    jar.is_file().then_some(jar)
 }
 
 /// `bytes` as lowercase hex.
@@ -360,154 +418,4 @@ pub fn sha1_file(path: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("melon-prepare-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn only_plain_relative_paths_are_contained() {
-        for ok in [
-            "lang/en_us.json",
-            "a//b.png",
-            "foo..png",
-            "textures/block/stone.png",
-        ] {
-            assert!(contained(ok).is_some(), "{ok}");
-        }
-        for bad in ["", "/home/user/.bashrc", "../x", "a/../../x", ".."] {
-            assert!(contained(bad).is_none(), "{bad}");
-        }
-        #[cfg(windows)]
-        for bad in ["C:/Windows/x", "C:x", "//server/share/x"] {
-            assert!(contained(bad).is_none(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_jar_entry_with_an_absolute_path_stays_out() {
-        let dir = scratch("jar-abs");
-        let outside = dir.join("outside.txt");
-        let jar = dir.join("evil.jar");
-        {
-            let file = fs::File::create(&jar).unwrap();
-            let mut zip = zip::ZipWriter::new(file);
-            let opt = zip::write::SimpleFileOptions::default();
-            let evil = format!(
-                "assets/minecraft/{}",
-                outside.to_string_lossy().replace('\\', "/")
-            );
-            zip.start_file(evil, opt).unwrap();
-            zip.write_all(b"escaped").unwrap();
-            zip.start_file("assets/minecraft/lang/en_us.json", opt)
-                .unwrap();
-            zip.write_all(b"{}").unwrap();
-            zip.finish().unwrap();
-        }
-        let dest = dir.join("dest");
-        fs::create_dir_all(&dest).unwrap();
-        extract_jar_assets(&jar, &dest, &|_| {}).unwrap();
-        assert!(
-            !outside.exists(),
-            "an entry was written outside the destination"
-        );
-        assert!(dest.join("lang/en_us.json").is_file());
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_jar_with_one_texture_extracts_into_assets() {
-        let dir = scratch("jar");
-        let jar = dir.join("26.3.jar");
-        {
-            let file = fs::File::create(&jar).unwrap();
-            let mut zip = zip::ZipWriter::new(file);
-            let opt = zip::write::SimpleFileOptions::default();
-            zip.start_file("assets/minecraft/lang/en_us.json", opt)
-                .unwrap();
-            zip.write_all(br#"{"menu.game":"Game"}"#).unwrap();
-            zip.start_file("assets/minecraft/textures/block/stone.png", opt)
-                .unwrap();
-            zip.write_all(&[0u8; 8]).unwrap();
-            zip.start_file("pack.png", opt).unwrap();
-            zip.write_all(b"icon").unwrap();
-            zip.finish().unwrap();
-        }
-        let home = scratch("home");
-        let found = Found {
-            label: "test".into(),
-            jar,
-            asset_index: None,
-            objects: PathBuf::new(),
-        };
-        let assets = home.join("assets");
-        extract(&found, &assets, &|_| {}).unwrap();
-        assert!(
-            assets.join("minecraft/lang/en_us.json").is_file(),
-            "lang missing"
-        );
-        assert!(home::is_prepared_at(&assets));
-        assert_eq!(
-            fs::read(home::vanilla_icon(&assets)).unwrap(),
-            b"icon",
-            "the jar's root pack.png beside the tree"
-        );
-        assert!(!assets.join("minecraft/pack.png").exists());
-        extract(&found, &assets, &|_| {}).unwrap();
-        assert!(home::is_prepared_at(&assets));
-        let _ = fs::remove_dir_all(dir);
-        let _ = fs::remove_dir_all(home);
-    }
-
-    #[test]
-    fn extracting_one_version_leaves_a_sibling_version() {
-        let dir = scratch("jar-sib");
-        let jar = dir.join("client.jar");
-        {
-            let file = fs::File::create(&jar).unwrap();
-            let mut zip = zip::ZipWriter::new(file);
-            let opt = zip::write::SimpleFileOptions::default();
-            zip.start_file("assets/minecraft/lang/en_us.json", opt)
-                .unwrap();
-            zip.write_all(br#"{"menu.game":"Game"}"#).unwrap();
-            zip.start_file("assets/minecraft/textures/block/stone.png", opt)
-                .unwrap();
-            zip.write_all(&[0u8; 8]).unwrap();
-            zip.finish().unwrap();
-        }
-        let found = Found {
-            label: "test".into(),
-            jar,
-            asset_index: None,
-            objects: PathBuf::new(),
-        };
-        let base = scratch("assets-sib");
-        let v263 = home::version_assets(&base, "26.3");
-        let v264 = home::version_assets(&base, "26.4");
-        let v119 = home::version_assets(&base, "1.19.1");
-        extract(&found, &v263, &|_| {}).unwrap();
-        fs::create_dir_all(v119.join("minecraft/textures")).unwrap();
-        fs::create_dir_all(v119.join("minecraft/lang")).unwrap();
-        fs::write(v119.join("minecraft/lang/en_us.json"), "{}").unwrap();
-        fs::write(home::prepared_marker(&v119), "1.19.1").unwrap();
-        extract(&found, &v264, &|_| {}).unwrap();
-        assert!(
-            home::is_prepared_at(&v263),
-            "26.3 must stay after 26.4 extract"
-        );
-        assert!(home::is_prepared_at(&v264));
-        assert!(
-            home::is_prepared_at(&v119),
-            "1.19.1 must stay after 26.4 extract"
-        );
-        assert_ne!(v263, v264);
-        let _ = fs::remove_dir_all(dir);
-        let _ = fs::remove_dir_all(base);
-    }
-}
+mod tests;

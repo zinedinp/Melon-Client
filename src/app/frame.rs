@@ -53,6 +53,7 @@ impl RunningState {
         }
 
         self.poll_shader_pack();
+        self.poll_asset_repair();
         self.friends_frame();
         if let Some(action) = self.screens.poll() {
             self.apply(action, event_loop);

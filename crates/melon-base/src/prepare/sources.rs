@@ -210,6 +210,8 @@ fn found_at(root: &Path, jar: PathBuf, label: &str) -> Found {
     }
 }
 
+/// The newest index in `root/assets/indexes`: the highest number (`34`
+/// after `5`), names like `1.12` or `legacy` before any.
 fn newest_index(root: &Path) -> Option<PathBuf> {
     let dir = root.join("assets/indexes");
     let mut files: Vec<_> = fs::read_dir(&dir)
@@ -218,8 +220,13 @@ fn newest_index(root: &Path) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
         .collect();
-    files.sort();
+    files.sort_by_key(|p| index_order(p));
     files.pop()
+}
+
+fn index_order(path: &Path) -> (Option<u32>, String) {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    (stem.parse().ok(), stem.to_owned())
 }
 
 /// A jar the player picked: look for an official `assets/` tree next to it.
@@ -243,21 +250,20 @@ pub fn from_jar(jar: PathBuf) -> Found {
     }
 }
 
-/// `found` with the index and objects [`super::download::fetch`] keeps under
-/// `home`, when it has none of its own and that cache has one.
-pub(super) fn with_cached_index(found: Found, home: &Path) -> Found {
-    if found.asset_index.is_some() {
-        return found;
-    }
-    let cache = crate::home::minecraft_cache(home);
-    match newest_index(&cache) {
-        Some(index) => Found {
-            asset_index: Some(index),
-            objects: cache.join("assets/objects"),
-            ..found
-        },
-        None => found,
-    }
+/// The index Melon's cache holds, for a prepare without Mojang.
+pub(super) fn cached_index(home: &Path) -> Option<PathBuf> {
+    newest_index(&crate::home::minecraft_cache(home))
+}
+
+/// The `assets/` folders of `found`'s launcher and the others on this
+/// computer: their objects need not be downloaded again.
+pub(super) fn asset_dirs(found: Option<&Found>) -> Vec<PathBuf> {
+    found
+        .into_iter()
+        .cloned()
+        .chain(known_installs())
+        .filter_map(|f| f.objects.parent().map(Path::to_path_buf))
+        .collect()
 }
 
 fn loose(folder: &Path, jar: PathBuf, label: &str) -> Found {
@@ -273,6 +279,18 @@ fn loose(folder: &Path, jar: PathBuf, label: &str) -> Found {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_newest_index_is_the_highest_number() {
+        let root = scratch("indexes");
+        let dir = root.join("assets/indexes");
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["5", "34", "1.12", "legacy", "29"] {
+            fs::write(dir.join(format!("{name}.json")), "{}").unwrap();
+        }
+        assert_eq!(newest_index(&root), Some(dir.join("34.json")));
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn a_jar_next_to_home_is_found() {
