@@ -136,6 +136,7 @@ impl melon_render::output::Output<Vulkan> for HdrOutput {
             usage: vk::ImageUsageFlags::TRANSFER_SRC,
             local_dimming: true,
             dynamic_hdr: dynamic_hdr(settings),
+            max_queued: None,
         });
     }
 

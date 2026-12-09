@@ -327,29 +327,45 @@ fn time(pipeline: &mut Pipeline, traffic: Option<&[u64]>, angles: usize) -> f64 
     start.elapsed().as_secs_f64() * 1e9 / pipeline.calls.nearest_as::<f64>()
 }
 
-/// The sine kernel on each tier the CPU has, in ns per angle, over
-/// `angles` at a time (a model's pose hands it a handful).
+/// A way to fill sines and cosines, boxed.
+type Run = Box<dyn Fn(&[f32], &mut [f32], &mut [f32])>;
+
+/// The sine kernel (`miraculix::circle`) on each `reduce` tier the CPU
+/// has, in ns per angle, over `angles` at a time (a model's pose hands it
+/// a handful).
 fn kernel_tiers() {
-    use melon_core::math::simd::Tier;
-    use melon_core::math::sin_cos::sin_cos_on;
+    use miraculix::circle::Angle;
+    #[cfg(target_arch = "x86_64")]
+    let tiers: Vec<(String, Run)> = miraculix::x86::reduce::available_tiers()
+        .into_iter()
+        .flatten()
+        .map(|tier| {
+            let run: Run = Box::new(move |x, s, c| {
+                miraculix::x86::reduce::sin_cos_f32_with(tier, x, Angle::Radians, s, c);
+            });
+            (format!("{tier:?}"), run)
+        })
+        .collect();
+    #[cfg(not(target_arch = "x86_64"))]
+    let tiers: Vec<(String, Run)> = vec![(
+        "best".to_owned(),
+        Box::new(melon_core::math::sin_cos::sin_cos),
+    )];
     for angles in [4usize, 8, 16, 64, 1024] {
         let x: Vec<f32> = (0..angles)
             .map(|k| (k.nearest_as::<f32>() * 0.37).sin() * 3.0)
             .collect();
         let (mut s, mut c) = (vec![0.0f32; angles], vec![0.0f32; angles]);
         let rounds = 4_000_000 / angles;
-        for tier in Tier::available() {
+        for (name, run) in &tiers {
             let t = Instant::now();
             for _ in 0..rounds {
-                sin_cos_on(tier, black_box(&x), &mut s, &mut c);
+                run(black_box(&x), &mut s, &mut c);
                 black_box((&s, &c));
             }
             let per_angle =
                 t.elapsed().as_nanos().nearest_as::<f64>() / (rounds * angles).nearest_as::<f64>();
-            println!(
-                "{:<9} {angles:>5} angles: {per_angle:5.2} ns/angle",
-                tier.name()
-            );
+            println!("{name:<16} {angles:>5} angles: {per_angle:5.2} ns/angle");
         }
     }
 }

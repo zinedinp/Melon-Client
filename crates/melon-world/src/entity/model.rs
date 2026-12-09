@@ -313,8 +313,7 @@ impl Model {
         out.clear();
         TURNS.with_borrow_mut(|Turns { angles, sin, cos }| {
             // Every angle a part turns by, all at once (most parts turn
-            // about one axis: the zeros are left out). Padded with zeros
-            // to whole steps, so the kernel never copies a short last one.
+            // about one axis: the zeros are left out).
             angles.clear();
             for state in &pose.parts {
                 let r = state.pose.rotation;
@@ -322,12 +321,9 @@ impl Model {
                     angles.extend(r.to_array().into_iter().filter(|&a| a != 0.0));
                 }
             }
-            let dense = angles.len();
-            if dense > 0 {
-                let padded = dense.next_multiple_of(melon_core::math::simd::PAD);
-                angles.resize(padded, 0.0);
-                sin.resize(padded, 0.0);
-                cos.resize(padded, 0.0);
+            if !angles.is_empty() {
+                sin.resize(angles.len(), 0.0);
+                cos.resize(angles.len(), 0.0);
                 melon_core::math::sin_cos::sin_cos(angles, sin, cos);
             }
             let mut next = 0;

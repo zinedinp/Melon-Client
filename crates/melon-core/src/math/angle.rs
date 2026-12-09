@@ -155,7 +155,9 @@ pub fn sin_cos_deg(degrees: f32) -> (f32, f32) {
     sin_cos(degrees * DEG_TO_RAD)
 }
 
-/// `Mth.wrapDegrees`: the same angle in `[-180, 180)`.
+/// `Mth.wrapDegrees`: the same angle in `[-180, 180)`. Many at once:
+/// `miraculix::circle::wrap_f32` in degrees gives these bits for every
+/// float.
 #[inline]
 #[must_use]
 pub fn wrap_degrees(degrees: f32) -> f32 {
@@ -170,19 +172,19 @@ pub fn wrap_degrees(degrees: f32) -> f32 {
 }
 
 /// `2 / π`, for the quarter turns in an angle.
-pub(crate) const FRAC_2_PI: f64 = std::f64::consts::FRAC_2_PI;
+const FRAC_2_PI: f64 = std::f64::consts::FRAC_2_PI;
 /// `π / 2` in two parts (fdlibm's `pio2_1`, `pio2_1t`): the first has
 /// 33 significant bits, so a quarter-turn count below `2^20` times it
 /// is exact.
-pub(crate) const PIO2_HI: f64 = 1.570_796_326_734_125_6;
-pub(crate) const PIO2_LO: f64 = 6.077_100_506_506_192e-11;
+const PIO2_HI: f64 = 1.570_796_326_734_125_6;
+const PIO2_LO: f64 = 6.077_100_506_506_192e-11;
 /// Past this the split above loses digits: [`sin_cos_exact`] asks libm.
-pub(crate) const REDUCE_LIMIT: f32 = 400_000.0;
+const REDUCE_LIMIT: f32 = 400_000.0;
 /// Adding and taking away `1.5 · 2^52` rounds a double to an integer.
-pub(crate) const ROUND_MAGIC: f64 = 6_755_399_441_055_744.0;
+const ROUND_MAGIC: f64 = 6_755_399_441_055_744.0;
 
 /// fdlibm's `__kernel_sin` coefficients, `S1` first.
-pub(crate) const SIN_COEFFS: [f64; 6] = [
+const SIN_COEFFS: [f64; 6] = [
     -1.666_666_666_666_663_2e-01,
     8.333_333_333_322_49e-03,
     -1.984_126_982_985_795e-04,
@@ -191,7 +193,7 @@ pub(crate) const SIN_COEFFS: [f64; 6] = [
     1.589_690_995_211_55e-10,
 ];
 /// fdlibm's `__kernel_cos` coefficients, `C1` first.
-pub(crate) const COS_COEFFS: [f64; 6] = [
+const COS_COEFFS: [f64; 6] = [
     4.166_666_666_666_66e-02,
     -1.388_888_888_887_411e-03,
     2.480_158_728_947_673e-05,
@@ -201,8 +203,7 @@ pub(crate) const COS_COEFFS: [f64; 6] = [
 ];
 
 /// fdlibm's `__kernel_sin` and `__kernel_cos` for `|r| <= π/4`, both
-/// well under a double's last bit off. The SIMD kernels
-/// (`super::sin_cos`) do these operations in this order.
+/// well under a double's last bit off.
 #[inline(always)]
 fn kernel_sin_cos(r: f64) -> (f64, f64) {
     let [s1, s2, s3, s4, s5, s6] = SIN_COEFFS;
@@ -227,8 +228,9 @@ fn kernel_sin_cos(r: f64) -> (f64, f64) {
 /// `Math.sin` / `Math.cos` give vanilla's rotations (`Axis`,
 /// `Quaternionf.rotationYXZ`, `ModelPart`), unlike [`sin`]'s table.
 /// Exact in `f64` and rounded once, as Java does, without libm's call
-/// for the angles a frame turns by.
-// Many at once: [`sin_cos_exact_slice`].
+/// for the angles a frame turns by. Kept inline for one angle at a
+/// time; many at once go through `miraculix::circle`
+/// ([`sin_cos_exact_slice`]), whose bits these are for every float.
 #[inline]
 #[must_use]
 pub fn sin_cos_exact(x: f32) -> (f32, f32) {
@@ -262,6 +264,10 @@ pub(crate) fn sin_exact(x: f32) -> f32 {
 
 /// [`sin_cos_exact`] of every angle in `angles`, bit for bit, as many
 /// at once as the CPU's vector unit takes ([`super::sin_cos`]).
+///
+/// # Panics
+///
+/// When the three slices differ in length.
 pub fn sin_cos_exact_slice(angles: &[f32], sin: &mut [f32], cos: &mut [f32]) {
     super::sin_cos::sin_cos(angles, sin, cos);
 }

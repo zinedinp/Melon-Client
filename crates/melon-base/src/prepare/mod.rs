@@ -92,15 +92,19 @@ pub fn from_path_in(
             Ok(fetched) => fetched,
             Err(e) => {
                 let found = sources::with_cached_index(found, home);
-                if found.asset_index.is_none() {
-                    log(Progress {
-                        done: 0,
-                        total: 3,
-                        message: format!(
-                            "No asset index ({e}): the panorama and most sounds will be missing."
-                        ),
-                    });
-                }
+                let message = if found.asset_index.is_none() {
+                    format!("No asset index ({e}): the panorama and most sounds will be missing.")
+                } else {
+                    format!(
+                        "Download stopped ({e}): the assets fetched before are used; \
+                         prepare again to fetch the rest."
+                    )
+                };
+                log(Progress {
+                    done: 0,
+                    total: 3,
+                    message,
+                });
                 found
             }
         }
@@ -272,7 +276,7 @@ fn overlay_index_objects(
     let Some(map) = value.get("objects").and_then(|v| v.as_object()) else {
         return Ok(());
     };
-    let mut copied = 0;
+    let (mut copied, mut absent) = (0, 0);
     for (name, meta) in map {
         let Some(rel) = name.strip_prefix("minecraft/").and_then(contained) else {
             continue;
@@ -286,6 +290,10 @@ fn overlay_index_objects(
         }
         let src = objects.join(&hash[..2]).join(hash);
         if !src.is_file() {
+            // Music and records are left out on purpose (`download::wanted`).
+            if !rel.starts_with("sounds/music/") && !rel.starts_with("sounds/records/") {
+                absent += 1;
+            }
             continue;
         }
         let out = dest.join(rel);
@@ -299,7 +307,14 @@ fn overlay_index_objects(
     log(Progress {
         done: 3,
         total: 3,
-        message: format!("Copied {copied} extra assets from the index."),
+        message: if absent == 0 {
+            format!("Copied {copied} extra assets from the index.")
+        } else {
+            format!(
+                "Copied {copied} extra assets from the index; {absent} are not downloaded yet \
+                 (sounds among them): prepare again to fetch them."
+            )
+        },
     });
     Ok(())
 }

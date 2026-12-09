@@ -1,10 +1,9 @@
 //! What a byte kernel needs of a CPU, as one trait (each architecture's in
 //! its folder beside this file, `x86/bytes.rs`, `aarch64/bytes.rs`):
 //! unpacking narrow bit fields to bytes, looking bytes up in a table of up
-//! to 256, and turning bytes back into words or bit masks. Like
-//! [`super::lanes::Lanes`], every method is `#[inline]`, so inside
-//! a kernel's `target_feature` body a whole loop stays in vector registers
-//! from the packed load to the store.
+//! to 256, and turning bytes back into words or bit masks. Every method is
+//! `#[inline]`, so inside a kernel's `target_feature` body a whole loop
+//! stays in vector registers from the packed load to the store.
 //!
 //! Lanes are in memory order: lane `i` is the `i`-th byte loaded, the
 //! `i`-th word stored, bit `i` of a mask, whatever the tier's registers

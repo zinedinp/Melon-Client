@@ -1,36 +1,38 @@
 //! Which instruction sets the kernels run on, decided once.
 //!
 //! [`init`] probes the CPU at Melon's start (`miraculix`'s feature cache)
-//! and settles the widest tier of each family: [`Tier`] for the kernels on
-//! doubles and floats ([`super::lanes::Lanes`]), [`ByteTier`] for those on
+//! and settles the widest tier of each family: [`Tier`] for Melon's own
+//! kernels on floats (the section culling), [`ByteTier`] for those on
 //! bytes ([`super::bytes::Bytes`]). Every kernel asks [`tier`] or
 //! [`byte_tier`] after that, a load of a cached value. A kernel sits beside
-//! the scalar code it speeds up (`sin_cos.rs` beside `angle.rs`,
-//! `section_decode.rs` beside `section.rs`), written once against its
-//! family's trait; its `x86_64` `target_feature` bodies are in the `x86/`
-//! folder beside it, each architecture's lanes in `x86/` and `aarch64/`
-//! here.
+//! the scalar code it speeds up (`section_decode.rs` beside `section.rs`),
+//! written once against its family's trait; its `x86_64` `target_feature`
+//! bodies are in the `x86/` folder beside it, each architecture's bytes in
+//! `x86/` and `aarch64/` here. The slice math (`sin_cos`, `slices`) runs on
+//! `miraculix`'s `reduce` tiers, capped by the same `MELON_SIMD`.
 //!
 //! `x86_64` and `AArch64` have kernels; other CPUs (RISC-V, PowerPC, wasm)
 //! run the scalar code for now.
 
 use std::sync::OnceLock;
 
-/// The instruction set the float kernels run on.
+/// The instruction set the float kernels run on, with `miraculix`'s token
+/// that proves it.
 #[derive(Clone, Copy)]
 pub enum Tier {
     /// No vector unit Melon has kernels for.
     Scalar,
-    /// Every `x86_64`: two doubles a register.
+    /// Every `x86_64`.
     #[cfg(target_arch = "x86_64")]
-    Sse2(super::x86::lanes::Sse2Lanes),
+    Sse2(miraculix::x86::ops::sse::sse2::Sse2),
     #[cfg(target_arch = "x86_64")]
-    Avx(super::x86::lanes::AvxLanes),
+    Avx(miraculix::x86::ops::avx::avx::Avx),
+    /// AVX-512F, AVX included.
     #[cfg(target_arch = "x86_64")]
-    Avx512(super::x86::lanes::Avx512Lanes),
-    /// Every AArch64: two doubles a register.
+    Avx512(miraculix::x86::ops::avx512::avx512f::Avx512f),
+    /// Every AArch64.
     #[cfg(target_arch = "aarch64")]
-    Neon(super::aarch64::lanes::NeonLanes),
+    Neon(miraculix::aarch64::ops::neon::neon::Neon),
 }
 
 impl Tier {
@@ -59,23 +61,26 @@ impl Tier {
 
     #[cfg(target_arch = "x86_64")]
     fn vector() -> Vec<Tier> {
-        use super::x86::lanes::{Avx512Lanes, AvxLanes, Sse2Lanes};
+        use miraculix::x86::ops::avx::avx::Avx;
+        use miraculix::x86::ops::avx512::avx512f::Avx512f;
+        use miraculix::x86::ops::sse::sse2::Sse2;
         let features = miraculix::x86::detect_features();
+        let avx = Avx::from_features(features);
         let mut tiers = Vec::new();
-        if os_saves_zmm() {
-            tiers.extend(Avx512Lanes::new(features).map(Tier::Avx512));
+        if os_saves_zmm() && avx.is_some() {
+            tiers.extend(Avx512f::from_features(features).map(Tier::Avx512));
         }
         if os_saves_ymm() {
-            tiers.extend(AvxLanes::new(features).map(Tier::Avx));
+            tiers.extend(avx.map(Tier::Avx));
         }
-        tiers.extend(Sse2Lanes::new(features).map(Tier::Sse2));
+        tiers.extend(Sse2::from_features(features).map(Tier::Sse2));
         tiers
     }
 
     #[cfg(target_arch = "aarch64")]
     fn vector() -> Vec<Tier> {
         let features = miraculix::aarch64::detect_features();
-        super::aarch64::lanes::NeonLanes::new(features)
+        miraculix::aarch64::ops::neon::neon::Neon::from_features(features)
             .map(Tier::Neon)
             .into_iter()
             .collect()
@@ -220,10 +225,6 @@ pub(crate) fn rank_cap() -> u32 {
         cap.unwrap_or(u32::MAX)
     })
 }
-
-/// Buffers this many lanes long (zero padded) only ever take whole steps
-/// on every tier: no copied, padded last one.
-pub const PAD: usize = 4;
 
 static TIER: OnceLock<Tier> = OnceLock::new();
 static BYTE_TIER: OnceLock<ByteTier> = OnceLock::new();

@@ -401,8 +401,14 @@ fn textures_share_blocks_and_retire() {
         sampler,
         usage: TextureUsage::NONE,
     };
-    let before = layer.allocations().live();
     let pixel = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
+    // The device keeps its staging chunk once an upload made it: count
+    // from there.
+    let (warm, init) = uploader.image_2d(&pixel).expect("upload");
+    melon_base::gfx::vulkan::texture_update::submit_now(&layer, &queue, &[init]).expect("pixel up");
+    warm.retire(&layer);
+    layer.wait_idle().expect("idle");
+    let before = layer.allocations().live();
     let (textures, inits): (Vec<Texture>, Vec<_>) = (0..600)
         .map(|_| uploader.image_2d(&pixel).expect("upload"))
         .unzip();

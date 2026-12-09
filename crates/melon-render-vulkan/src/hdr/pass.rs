@@ -151,19 +151,22 @@ fn tone_curve(
         ],
         (Some(ToneCurve::Hdr10Plus | ToneCurve::Hdr10PlusDisplay { .. }), _) => match dynamic {
             Some(curve) => {
+                // Without a tone curve the metadata maps linearly: no
+                // anchors, the knee at the origin.
+                let bezier = curve.tone_mapping.as_ref();
                 let anchor = |k: usize| {
-                    curve
-                        .bezier_curve_anchors
-                        .get(k)
+                    bezier
+                        .and_then(|b| b.bezier_curve_anchors.get(k))
                         .map_or(1.0, |&a| f32::from(a) / 1023.0)
                 };
+                let (knee_x, knee_y) = bezier.map_or((0, 0), |b| b.knee_point);
                 [
                     anchor(0),
                     anchor(1),
                     anchor(2),
                     anchor(3),
-                    f32::from(curve.knee_point.0) / 4095.0,
-                    f32::from(curve.knee_point.1) / 4095.0,
+                    f32::from(knee_x) / 4095.0,
+                    f32::from(knee_y) / 4095.0,
                     curve.scene_peak().max(1.0).nearest_as::<f32>(),
                     3.0,
                 ]

@@ -159,7 +159,8 @@ fn expected_code(
         // Grey: max(R, G, B) is the light itself.
         Some(ToneCurve::Hdr10Plus) => {
             let x = (lin * settings.paper_white / curve.scene_peak()).min(1.0);
-            curve.tone_curve(x) * settings.peak / settings.paper_white
+            // No tone curve in the metadata: linear.
+            curve.tone_curve(x).unwrap_or(x) * settings.peak / settings.paper_white
         }
         None => lin,
     };
@@ -565,7 +566,10 @@ fn the_frame_statistics_count_the_scene_image() {
         "peak {peak}, light {nits}"
     );
     assert!(
-        !curve.bezier_curve_anchors.is_empty(),
+        curve
+            .tone_mapping
+            .as_ref()
+            .is_some_and(|b| !b.bezier_curve_anchors.is_empty()),
         "above 1000 cd/m²: rolled off"
     );
     assert_clean();

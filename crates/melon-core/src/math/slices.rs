@@ -10,27 +10,42 @@ use super::simd;
 use miraculix::cast::Cast;
 
 /// `miraculix`'s `reduce` rungs in `available_tiers` order (scalar, SSE2,
-/// AVX, AVX2, AVX2 with FMA, AVX-512F) as `MELON_SIMD` ranks.
+/// AVX, AVX2, AVX2 with FMA, AVX-512 on 256-bit registers, AVX-512F) as
+/// `MELON_SIMD` ranks.
 #[cfg(target_arch = "x86_64")]
-const REDUCE_RANKS: [u32; 6] = [0, 1, 3, 4, 4, 5];
+const REDUCE_RANKS: [u32; 7] = [0, 1, 3, 4, 4, 5, 5];
 
 #[cfg(target_arch = "x86_64")]
-type ReduceTier = miraculix::x86::reduce::Tier;
+pub(super) type ReduceTier = miraculix::x86::reduce::Tier;
 #[cfg(target_arch = "aarch64")]
-type ReduceTier = Option<miraculix::aarch64::ops::neon::neon::Neon>;
+pub(super) type ReduceTier = Option<miraculix::aarch64::ops::neon::neon::Neon>;
 
 /// Every `reduce` tier this CPU runs, slowest first, with its rank.
 #[cfg(target_arch = "x86_64")]
-fn reduce_tiers() -> Vec<(ReduceTier, u32)> {
-    miraculix::x86::reduce::available_tiers()
+pub(super) fn reduce_tiers() -> Vec<(ReduceTier, u32)> {
+    // Typed by the ranks' length: a rung `miraculix` adds stops the
+    // build here instead of falling off the end of the zip.
+    let tiers: [Option<ReduceTier>; REDUCE_RANKS.len()] = miraculix::x86::reduce::available_tiers();
+    tiers
         .into_iter()
         .zip(REDUCE_RANKS)
         .filter_map(|(tier, rank)| Some((tier?, rank)))
         .collect()
 }
 
+/// Where `miraculix`'s own pick is in `tiers`: nothing newer is taken, so
+/// AVX-512 stays on 256-bit registers where 512 bits would slow the clock.
+#[cfg(target_arch = "x86_64")]
+fn best_reduce_at(tiers: &[(ReduceTier, u32)]) -> usize {
+    let best = miraculix::x86::reduce::best_tier();
+    tiers
+        .iter()
+        .position(|(tier, _)| *tier == best)
+        .unwrap_or(tiers.len() - 1)
+}
+
 #[cfg(target_arch = "aarch64")]
-fn reduce_tiers() -> Vec<(ReduceTier, u32)> {
+pub(super) fn reduce_tiers() -> Vec<(ReduceTier, u32)> {
     use miraculix::aarch64::ops::neon::neon::Neon;
     let neon = Neon::from_features(miraculix::aarch64::detect_features());
     std::iter::once((None, 0))
@@ -38,14 +53,20 @@ fn reduce_tiers() -> Vec<(ReduceTier, u32)> {
         .collect()
 }
 
-/// The newest `reduce` tier `MELON_SIMD` allows.
+#[cfg(target_arch = "aarch64")]
+fn best_reduce_at(tiers: &[(ReduceTier, u32)]) -> usize {
+    tiers.len() - 1
+}
+
+/// `miraculix`'s own `reduce` tier, or the newest below it that
+/// `MELON_SIMD` allows.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn reduce_tier() -> ReduceTier {
+pub(super) fn reduce_tier() -> ReduceTier {
     static TIER: OnceLock<ReduceTier> = OnceLock::new();
     *TIER.get_or_init(|| {
         let cap = simd::rank_cap();
         let tiers = reduce_tiers();
-        tiers
+        tiers[..=best_reduce_at(&tiers)]
             .iter()
             .rev()
             .find(|(_, rank)| *rank <= cap)

@@ -48,6 +48,7 @@ pub fn create(
         sync_validation: true,
         crash_dump: crash.map(|dir| (dir.as_path(), WATCHDOG_MS)),
         color_spaces: cfg!(feature = "hdr"),
+        headless: false,
         on_message: Some(Box::new(|severity, text| match severity {
             Severity::Error => crate::warn!("[vulkan] error: {text}"),
             Severity::Warning => crate::warn!("[vulkan] {text}"),
