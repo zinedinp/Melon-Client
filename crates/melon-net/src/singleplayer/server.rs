@@ -606,7 +606,7 @@ async fn serve(
     cancel: &CancellationToken,
     started: &std::sync::mpsc::SyncSender<Started>,
 ) {
-    let (loaders, mod_host) = plugin_loaders();
+    let (loaders, mod_host) = plugin_loaders(&options);
     let opened = PumpkinServer::new(
         basic_config(&options),
         advanced_config(&options),
@@ -616,6 +616,7 @@ async fn serve(
         },
         vanilla_data(),
         loaders,
+        mod_host,
         false,
     )
     .await;
@@ -627,7 +628,7 @@ async fn serve(
         }
     };
     pumpkin.init_plugins().await;
-    pumpkin.start_mods(mod_host).await;
+    pumpkin.start_mods().await;
     let server = Arc::clone(&pumpkin.server);
     server.host.embed(
         &options.host.name,
@@ -735,11 +736,7 @@ fn advanced_config(options: &Options) -> AdvancedConfiguration {
     config.commands.default_op_level = PermissionLvl::Zero;
     config.plugins.enabled = true;
     config.plugins.hot_reload = false;
-    let mods = options.game_dir.join("mods");
     let plugins = options.game_dir.join("plugins");
-    config.mods.enabled = true;
-    config.mods.dir = mods.to_string_lossy().into_owned();
-    config.mods.compile_source = true;
     config.plugins.dir = plugins.to_string_lossy().into_owned();
     config
 }
@@ -754,16 +751,27 @@ type Loaders = (Vec<Arc<dyn PluginLoader>>, Option<Arc<dyn ModHost>>);
 
 /// The integrated server's loaders: WASM plugins only, and the mod host.
 #[cfg(feature = "mods")]
-fn plugin_loaders() -> Loaders {
+fn plugin_loaders(options: &Options) -> Loaders {
     let verify = AdvancedConfiguration::default().plugins.verify_signatures;
     let wasm = pumpkin_wasm_host::WasmPluginLoader::new(verify);
-    let mod_host: Arc<dyn ModHost> = Arc::new(wasm.mod_host());
+    let mod_host: Arc<dyn ModHost> = Arc::new(wasm.mod_host(mods_config(options)));
     (vec![Arc::new(wasm)], Some(mod_host))
 }
 
-/// Without `mods` the integrated server loads no plugins and no modules.
+/// The game folder's `mods/`, built from source when a mod has no library for this machine.
+#[cfg(feature = "mods")]
+fn mods_config(options: &Options) -> pumpkin_wasm_host::ModsConfig {
+    pumpkin_wasm_host::ModsConfig {
+        enabled: true,
+        dir: options.game_dir.join("mods"),
+        compile_source: true,
+    }
+}
+
+/// Without `mods` the integrated server loads no plugins and no modules; the client has
+/// registered the mods' blocks and items already.
 #[cfg(not(feature = "mods"))]
-fn plugin_loaders() -> Loaders {
+fn plugin_loaders(_options: &Options) -> Loaders {
     (Vec::new(), None)
 }
 
@@ -831,9 +839,9 @@ mod tests {
         assert_eq!(advanced.networking.java.motd, "Steve - World");
         // The host's and the guests' levels come from the host's rules.
         assert_eq!(advanced.commands.default_op_level, PermissionLvl::Zero);
-        assert!(advanced.mods.enabled);
-        assert!(advanced.mods.dir.ends_with("mods"));
         assert!(advanced.plugins.dir.ends_with("plugins"));
+        #[cfg(feature = "mods")]
+        assert_eq!(mods_config(&options).dir, options.game_dir.join("mods"));
     }
 
     #[test]
