@@ -204,6 +204,9 @@ struct Gathered {
     blocks: Vec<u32>,
     /// [`Self::finish`]'s draws per buffer, then where each buffer's go.
     places: Vec<u32>,
+    /// [`gather_sections`]' draws per quad block, solid and cutout, then
+    /// where each one's go.
+    section_places: Vec<[u32; 2]>,
     /// The world's [`crate::WorldDraw::section_slots`].
     slots: u32,
     /// The [`SectionDraw`]s as `expand.comp` reads them: the word, and
@@ -605,20 +608,25 @@ impl<B: Backend> DrawBuffers<B> {
 /// block (in block order) so each block is one run, near to far within;
 /// each entry learns where its draws start.
 fn gather_sections(gathered: &mut Gathered, sections: &[SectionDraw]) {
-    for (pass, cutout) in [(Pass::Solid, false), (Pass::Cutout, true)] {
-        let layer = || sections.iter().filter(move |s| s.cutout() == cutout);
-        let places = &mut gathered.places;
-        places.clear();
-        for section in layer() {
-            let block = usize::from(section.block);
-            if places.len() <= block {
-                places.resize(block + 1, 0);
-            }
-            places[block] += u32::from(section.draws);
+    // Both layers at once: one read of the list counts each block's draws,
+    // a second places the entries, solid ones first. Per layer it was read
+    // twice for each, its misses the render thread's (~5 % of it, flying).
+    let places = &mut gathered.section_places;
+    places.clear();
+    let mut cutouts = 0;
+    for section in sections {
+        let block = usize::from(section.block);
+        if places.len() <= block {
+            places.resize(block + 1, [0; 2]);
         }
-        let mut first = gathered.total;
+        let layer = usize::from(section.cutout());
+        places[block][layer] += u32::from(section.draws);
+        cutouts += layer;
+    }
+    let mut first = gathered.total;
+    for (pass, layer) in [(Pass::Solid, 0), (Pass::Cutout, 1)] {
         for (block, place) in places.iter_mut().enumerate() {
-            let count = std::mem::replace(place, first);
+            let count = std::mem::replace(&mut place[layer], first);
             if count == 0 {
                 continue;
             }
@@ -629,12 +637,17 @@ fn gather_sections(gathered: &mut Gathered, sections: &[SectionDraw]) {
             });
             first += count;
         }
-        for section in layer() {
-            let at = &mut places[usize::from(section.block)];
-            gathered.entries.push([section.word, *at]);
-            *at += u32::from(section.draws);
-        }
-        gathered.total = first;
+    }
+    gathered.total = first;
+    let start = gathered.entries.len();
+    gathered.entries.resize(start + sections.len(), [0; 2]);
+    let mut next = [start, start + sections.len() - cutouts];
+    for section in sections {
+        let layer = usize::from(section.cutout());
+        let at = &mut places[usize::from(section.block)][layer];
+        gathered.entries[next[layer]] = [section.word, *at];
+        next[layer] += 1;
+        *at += u32::from(section.draws);
     }
 }
 

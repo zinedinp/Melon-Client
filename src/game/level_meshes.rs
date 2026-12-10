@@ -468,6 +468,17 @@ impl Columns {
     fn iter(&self) -> impl Iterator<Item = ((i32, i32), &Column)> {
         self.keys.iter().copied().zip(&self.list)
     }
+
+    /// Column `key`, looked for at `place` in the list first: a culled
+    /// column's place saves the hash lookup while no column came or went
+    /// since. Every frame, for every translucent section the last one drew.
+    fn at(&self, key: (i32, i32), place: u32) -> Option<&Column> {
+        let place = place as usize;
+        if self.keys.get(place) == Some(&key) {
+            return Some(&self.list[place]);
+        }
+        self.get(key)
+    }
 }
 
 impl std::ops::Index<&(i32, i32)> for Columns {
@@ -537,8 +548,9 @@ pub struct LevelMeshes {
     spare_sections: Vec<SectionDraw>,
     /// The shadow pass's lists, likewise.
     spare_shadow: ShadowDraw,
-    /// The sections with translucent faces the last frame drew.
-    seen_translucent: Vec<SectionPos>,
+    /// The sections with translucent faces the last frame drew, each with
+    /// its column's place in [`Columns::list`] then ([`Columns::at`]).
+    seen_translucent: Vec<(SectionPos, u32)>,
     /// The sections' occlusion culling slots.
     slots: Slots,
     /// The index list a resort makes, reused.
@@ -741,8 +753,8 @@ impl LevelMeshes {
         let camera = section_of_eye(eye, self.min_y);
         let mut due = Vec::new();
         let mut queued = HashSet::new();
-        for &pos in &seen {
-            if self.due_to_resort(pos, eye, camera, block, true) {
+        for &(pos, place) in &seen {
+            if self.due_to_resort(pos, place, eye, camera, block, true) {
                 queued.insert(pos);
                 let offset = IVec3::new(pos.0, pos.1, pos.2) - camera;
                 let nearby = offset.abs().max_element() <= NEARBY_SECTIONS;
@@ -756,7 +768,7 @@ impl LevelMeshes {
                     if queued.contains(&pos) {
                         continue;
                     }
-                    if self.due_to_resort(pos, eye, camera, block, false) {
+                    if self.due_to_resort(pos, u32::MAX, eye, camera, block, false) {
                         queued.insert(pos);
                         due.push((IVec3::new(dx, dy, dz).length_squared(), pos, true));
                     }
@@ -773,16 +785,23 @@ impl LevelMeshes {
         self.seen_translucent = seen;
     }
 
-    /// Vanilla's block and point-of-view tests when `from_seen`, plus a face check.
+    /// Vanilla's block and point-of-view tests when `from_seen`, plus a face
+    /// check. `place`: where its column was in the list, if known.
     fn due_to_resort(
         &self,
         pos: SectionPos,
+        place: u32,
         eye: DVec3,
         camera: IVec3,
         block: IVec3,
         from_seen: bool,
     ) -> bool {
-        let Some(translucent) = self.translucent(pos) else {
+        let Some(translucent) = self
+            .columns
+            .at((pos.0, pos.2), place)
+            .and_then(|column| column.sections.get(pos.1.wrapping_as::<usize>()))
+            .and_then(|section| section.translucent.as_deref())
+        else {
             return false;
         };
         if translucent
@@ -800,13 +819,6 @@ impl LevelMeshes {
         let moved = block.cmpne(translucent.block);
         let lined_up = (0..3).any(|axis| moved.test(axis) && view[axis] == 0);
         view != translucent.view || (moved.any() && nearby) || lined_up
-    }
-
-    fn translucent(&self, (x, y, z): SectionPos) -> Option<&Translucent> {
-        self.columns
-            .get((x, z))
-            .and_then(|column| column.sections.get(y.wrapping_as::<usize>()))
-            .and_then(|section| section.translucent.as_deref())
     }
 
     fn translucent_mut(&mut self, (x, y, z): SectionPos) -> Option<&mut Translucent> {
@@ -900,7 +912,7 @@ impl LevelMeshes {
         let helpers = self.cull_pool.helpers(columns.list.len());
         if helpers == 0 {
             let part = &mut self.parts[0];
-            cull_columns(columns.iter(), &frame, part);
+            cull_columns(columns.iter(), 0, &frame, part);
             visible.count.total = part.total;
             visible.count.drawn = part.drawn;
             let (vertices, draws) = part.counts();
@@ -927,6 +939,7 @@ impl LevelMeshes {
                     .keys
                     .chunks(per_run)
                     .zip(columns.list.chunks(per_run))
+                    .enumerate()
                     .zip(self.parts.iter_mut()),
             );
             let take = || {
@@ -935,10 +948,11 @@ impl LevelMeshes {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .next();
-                    let Some(((keys, list), part)) = next else {
+                    let Some(((run, (keys, list)), part)) = next else {
                         break;
                     };
-                    cull_columns(keys.iter().copied().zip(list), &frame, part);
+                    let first = run * per_run;
+                    cull_columns(keys.iter().copied().zip(list), first, &frame, part);
                 }
             };
             self.cull_pool.run(helpers, &take);
@@ -987,7 +1001,7 @@ impl LevelMeshes {
         };
         let columns = &self.columns;
         let part = &mut self.parts[0];
-        cull_columns(columns.iter(), &frame, part);
+        cull_columns(columns.iter(), 0, &frame, part);
         part.total = 0;
         part.drawn = 0;
         part.seen_translucent.clear();
@@ -1044,7 +1058,7 @@ struct CulledColumns {
     cutout: SortedDraws<ChunkDraw>,
     translucent: SortedDraws<ChunkDraw>,
     sections: SortedDraws<SectionDraw>,
-    seen_translucent: Vec<SectionPos>,
+    seen_translucent: Vec<(SectionPos, u32)>,
     /// Filled sections, and those drawn, for F3.
     total: usize,
     drawn: usize,
@@ -1068,11 +1082,12 @@ impl CulledColumns {
 /// The draws of `columns` that `frame` lets through, into `out`.
 fn cull_columns<'c>(
     columns: impl Iterator<Item = ((i32, i32), &'c Column)>,
+    first: usize,
     frame: &CullFrame<'_>,
     out: &mut CulledColumns,
 ) {
     let min_y = frame.min_y;
-    for ((cx, cz), column) in columns {
+    for (place, ((cx, cz), column)) in (first..).zip(columns) {
         let filled = column.filled;
         if filled == 0 {
             continue;
@@ -1101,19 +1116,20 @@ fn cull_columns<'c>(
             let Some(section) = column.draws.get(y as usize) else {
                 continue;
             };
-            push_section(out, frame, section, ((cx, cz), y), sides);
+            push_section(out, frame, section, ((cx, cz), y, place), sides);
         }
     }
 }
 
-/// Section `y` of column `(cx, cz)`'s draws, its faces in `sides` facing
-/// the eye: the solid and cutout quads, the lava and the translucent.
+/// Section `y` of column `(cx, cz)`'s draws (at `place` in the list), its
+/// faces in `sides` facing the eye: the solid and cutout quads, the lava
+/// and the translucent.
 #[inline]
 fn push_section(
     out: &mut CulledColumns,
     frame: &CullFrame<'_>,
     section: &SectionDraws,
-    ((cx, cz), y): ((i32, i32), u32),
+    ((cx, cz), y, place): ((i32, i32), u32, usize),
     sides: u32,
 ) {
     let min_y = frame.min_y;
@@ -1183,7 +1199,8 @@ fn push_section(
     }
     let (mesh, indices, count) = section.translucent;
     if mesh != NO_MESH {
-        out.seen_translucent.push((cx, y.wrapping_as::<i32>(), cz));
+        out.seen_translucent
+            .push(((cx, y.wrapping_as::<i32>(), cz), place.wrapping_as::<u32>()));
         let (mesh, range) = if count & COMPACT == 0 {
             let vertices = MeshId(mesh as usize);
             let indices = IndexMeshId(indices as usize);
@@ -1942,7 +1959,7 @@ mod tests {
         let mut meshes = LevelMeshes::default();
         meshes.upload_to(&mut sink, vec![two_quads(pos, 2.0, 12.0, above)]);
         assert_eq!(heights(&meshes, pos), [2.0, 12.0]);
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         meshes.resort_with(&mut sink, above);
         meshes.resort_with(&mut sink, DVec3::new(0.5, -30.0, 0.5));
         assert_eq!(heights(&meshes, pos), [12.0, 2.0]);
@@ -1962,7 +1979,7 @@ mod tests {
         let mut meshes = LevelMeshes::default();
         meshes.upload_to(&mut sink, vec![two_quads(pos, 2.0, 12.0, above)]);
         assert_eq!(heights(&meshes, pos), [2.0, 12.0]);
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         meshes.resort_with(&mut sink, DVec3::new(0.5, 36.0, 0.5));
         assert_eq!(heights(&meshes, pos), [12.0, 2.0]);
     }
@@ -1978,7 +1995,7 @@ mod tests {
         let eye = DVec3::new(0.5, 40.0, 0.5);
         let mut meshes = LevelMeshes::default();
         meshes.upload_to(&mut sink, vec![two_quads(pos, 2.0, 12.0, eye)]);
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         let mesh = |meshes: &LevelMeshes| {
             meshes.columns[&(40, 40)].sections[4]
                 .translucent
@@ -2003,7 +2020,7 @@ mod tests {
         let above = DVec3::new(0.5, 13.5, 8.5);
         let mut meshes = LevelMeshes::default();
         meshes.upload_to(&mut sink, vec![two_quads(pos, 2.0, 12.0, above)]);
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         meshes.resort_with(&mut sink, above);
         assert_eq!(heights(&meshes, pos), [2.0, 12.0]);
         meshes.resort_with(&mut sink, DVec3::new(0.5, 6.5, 8.5));
@@ -2025,7 +2042,7 @@ mod tests {
             &mut sink,
             vec![two_quads(pos, 2.0, 12.0, DVec3::new(0.5, 13.5, 8.5))],
         );
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         meshes.resort_with(&mut sink, below);
         assert_eq!(heights(&meshes, pos), [12.0, 2.0]);
     }
@@ -2041,7 +2058,7 @@ mod tests {
         let above = DVec3::new(0.5, 8.95, 0.5);
         let mut meshes = LevelMeshes::default();
         meshes.upload_to(&mut sink, vec![two_quads(pos, 8.888_889, 9.0, above)]);
-        meshes.seen_translucent = vec![pos];
+        meshes.seen_translucent = vec![(pos, u32::MAX)];
         meshes.resort_with(&mut sink, above);
         assert_eq!(heights(&meshes, pos), [8.888_889, 9.0]);
         meshes.resort_with(&mut sink, DVec3::new(0.5, 8.5, 0.5));
