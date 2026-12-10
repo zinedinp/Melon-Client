@@ -1607,14 +1607,9 @@ fn the_servers_menus_agree_with_the_clients() {
 fn a_zip_mod_block_can_be_placed() {
     use melon_world::player::hands::Hand;
 
-    let block = pumpkin_data::mod_registry::register_simple_block(
-        "melon_test:placed",
-        "Placed",
-        5.0,
-        6.0,
-        true,
-    )
-    .unwrap();
+    let block =
+        pumpkin_data::extra::add_copy("melon_test:placed", &pumpkin_data::Block::IRON_BLOCK)
+            .unwrap();
     let item = pumpkin_data::item::Item::from_id(block.item_id).unwrap();
     let mut w = MenuWorld::open("modblock", "Mason");
     w.give(0, item, 4);

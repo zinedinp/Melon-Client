@@ -1,12 +1,12 @@
 //! What a zip-mod block says about how it is drawn (`render` in its
-//! `data/<ns>/blocks/*.json`, see `pumpkin_data::mod_registry::BlockSpec`)
+//! `data/<ns>/blocks/*.json`, see `pumpkin_mod::registry::BlockSpec`)
 //! beyond its block state: the chunk layer, if not the textures', and
 //! whether its faces get corner shading. Solidity, occlusion and light come
 //! through the block state like any vanilla block's.
 
 use std::sync::Arc;
 
-use pumpkin_data::mod_registry::{self, RenderHints, RenderLayer};
+use pumpkin_mod::registry::{self, RenderHints, RenderLayer};
 
 use super::variants::StateModel;
 use super::{BakedQuad, ChunkLayer};
@@ -14,7 +14,7 @@ use super::{BakedQuad, ChunkLayer};
 /// `model` with the render hints of state `id` applied; `None` when the
 /// state has none (every vanilla state), so the shared quads stay shared.
 pub(super) fn apply(id: u16, model: &StateModel<BakedQuad>) -> Option<StateModel<BakedQuad>> {
-    let hints = mod_registry::render_hints(id)?;
+    let hints = registry::render_hints(id)?;
     Some(model.map(&mut |quads: &Arc<[BakedQuad]>| {
         quads.iter().map(|quad| with_hints(quad, hints)).collect()
     }))
@@ -99,11 +99,11 @@ mod tests {
 
     #[test]
     fn a_mod_states_hints_reach_its_quads() {
-        let spec: mod_registry::BlockSpec = serde_json::from_str(
+        let spec: registry::BlockSpec = serde_json::from_str(
             r#"{"render": {"solid": false, "layer": "translucent", "ambient_occlusion": false}}"#,
         )
         .unwrap();
-        let block = mod_registry::register_block("melon_test:hinted", &spec).unwrap();
+        let block = registry::register_block("melon_test:hinted", &spec).unwrap();
         let id = block.default_state.id.as_u16();
         let model = StateModel::Fixed(Arc::from([quad(ChunkLayer::Solid)]));
         let hinted = apply(id, &model).expect("a mod state has hints");

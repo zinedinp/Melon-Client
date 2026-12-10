@@ -476,11 +476,8 @@ impl BlockModels {
         max_atlas_side: u32,
     ) -> (Self, BakedAtlas) {
         let mut baker = Baker::new(assets_root);
-        let extra = pumpkin_data::mod_registry::extra_state_ids();
-        let last = extra
-            .iter()
-            .copied()
-            .max()
+        let last = pumpkin_data::extra::state_ids()
+            .last()
             .unwrap_or(BlockStateId::COUNT.saturating_sub(1));
         baker.prefetch(blocks_in_order(last));
         let pending: Vec<StateModel<PendingQuad>> = (0..=last).map(|id| baker.state(id)).collect();

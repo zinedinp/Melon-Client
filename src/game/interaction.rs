@@ -616,7 +616,7 @@ impl InWorld {
         for hand in Hand::ALL {
             // A two-handed mod item leaves the off hand unusable, as the server holds it.
             if hand == Hand::Off
-                && pumpkin_data::mod_item::traits(self.hand_stack(Hand::Main).item).two_handed
+                && pumpkin_data::extra::item_traits(self.hand_stack(Hand::Main).item).two_handed
             {
                 break;
             }

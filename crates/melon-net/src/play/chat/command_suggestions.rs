@@ -506,8 +506,16 @@ mod tests {
 
     #[test]
     fn items_complete_on_the_client_like_item_parser() {
-        let modded = pumpkin_data::mod_item::register_json(
-            r#"{ "id": "melon_test:suggested_blade", "durability": 10 }"#,
+        let modded = pumpkin_data::extra::add_item(
+            "melon_test:suggested_blade",
+            pumpkin_data::extra::ItemTraits::default(),
+            |id| {
+                Box::leak(Box::new(pumpkin_data::item::Item {
+                    id,
+                    registry_key: "melon_test:suggested_blade",
+                    ..pumpkin_data::item::Item::IRON_SWORD.clone()
+                }))
+            },
         )
         .unwrap();
         let registries = Registries::default();

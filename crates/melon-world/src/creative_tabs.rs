@@ -537,7 +537,7 @@ mod tests {
             r#"{"id":"example:thing","name":"Thing","hardness":1.0,"blast_resistance":1.0}"#,
         )
         .unwrap();
-        pumpkin_data::mod_registry::load_extracted_dir(&dir);
+        pumpkin_mod::registry::load_extracted_dir(&dir);
         std::fs::write(
             ns.join("creative_tab.json"),
             r#"{
