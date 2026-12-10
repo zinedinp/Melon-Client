@@ -376,7 +376,7 @@ impl InWorld {
     /// `melon:movement`'s `Start` for each mod state that began, ahead of
     /// the move it makes, so the server's checks already grant it.
     fn report_started_moves(&mut self) {
-        use pumpkin_protocol::java::melon_movement::{CHANNEL, MovementPayload};
+        use pumpkin_mod::proto::movement::{CHANNEL, MovementPayload};
         for id in self.player.take_started_moves() {
             let start = MovementPayload::Start { id: id.to_owned() };
             self.joined
@@ -388,9 +388,9 @@ impl InWorld {
     /// `melon:movement` from the server.
     pub(super) fn apply_movement_payload(
         &mut self,
-        payload: pumpkin_protocol::java::melon_movement::MovementPayload,
+        payload: pumpkin_mod::proto::movement::MovementPayload,
     ) {
-        use pumpkin_protocol::java::melon_movement::MovementPayload;
+        use pumpkin_mod::proto::movement::MovementPayload;
         match payload {
             MovementPayload::Allowed(ids) => self.player.set_allowed_moves(ids),
             MovementPayload::Started { entity_id, id } => {

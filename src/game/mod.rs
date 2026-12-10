@@ -375,7 +375,7 @@ impl Entered {
         let local_player = joined.is_integrated().then_some(info.uuid);
         let chat = Chat::new(chat_types, local_player, Some(game_dir.to_path_buf()));
         joined.session.send_register(&[
-            pumpkin_protocol::java::melon_movement::CHANNEL,
+            pumpkin_mod::proto::movement::CHANNEL,
             melon_net::play::SWAP_CHANNEL,
         ]);
         Self {

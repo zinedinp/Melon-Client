@@ -34,7 +34,7 @@ pub enum WorldEvent {
     /// `ClientboundPlayerPositionPacket`: the server moved the player.
     Teleport(Teleport),
     /// `melon:movement` from the server: allowed states, others' starts.
-    Movement(pumpkin_protocol::java::melon_movement::MovementPayload),
+    Movement(pumpkin_mod::proto::movement::MovementPayload),
     /// `minecraft:register` from the server: the plugin channels it takes.
     ServerChannels(Vec<String>),
     /// `melon:look` from the server: an answer for the look panel.
@@ -1186,7 +1186,7 @@ fn write_accept_teleport(
 /// `ClientboundCustomPayloadPacket`: only `melon:movement` means anything;
 /// a broken one is dropped like an unknown channel.
 fn read_custom_payload(r: &mut Reader) -> Result<Play> {
-    use pumpkin_protocol::java::melon_movement::{CHANNEL, MovementPayload};
+    use pumpkin_mod::proto::movement::{CHANNEL, MovementPayload};
     Ok(match r.string()?.as_str() {
         CHANNEL => MovementPayload::decode(r.remaining()).map_or(Play::Nothing, |payload| {
             Play::Event(WorldEvent::Movement(payload))

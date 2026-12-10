@@ -515,8 +515,8 @@ fn the_player_stands_and_walks_on_generated_terrain() {
 #[test]
 #[ignore = "starts an integrated server"]
 fn a_custom_movement_state_bends_the_move_checks() {
-    use pumpkin_data::mod_movement::{MovementSpec, register_movement};
-    use pumpkin_protocol::java::melon_movement::{CHANNEL, MovementPayload};
+    use pumpkin_mod::proto::movement::{CHANNEL, MovementPayload};
+    use pumpkin_mod::registry::movement::{MovementSpec, register_movement};
 
     register_movement(MovementSpec {
         id: "itest:blink".to_owned(),
