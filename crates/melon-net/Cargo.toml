@@ -52,9 +52,8 @@ melon-assets = { path = "../melon-assets", features = ["test-support"] }
 
 [features]
 default = ["mods"]
-# The integrated server's WASM plugins, and the server modules of zip mods on its v0.2 mod
-# host.
-mods = ["dep:pumpkin-wasm-host", "pumpkin-wasm-host/v0_2"]
+# The integrated server's WASM plugins, and the server modules of zip mods on its mod host.
+mods = ["dep:pumpkin-wasm-host"]
 
 [lints.rust]
 unreachable_pub = "warn"

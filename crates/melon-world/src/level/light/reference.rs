@@ -99,7 +99,7 @@ impl Level {
                 } else {
                     level.saturating_sub(opacity.max(1))
                 };
-                if arriving > there && !light_shape::occludes(from, block, *step) {
+                if arriving > there && !light_shape::exact::occludes(from, block, *step) {
                     self.set_light(sky, next, arriving, touched);
                     brighten.push_back(next);
                 }

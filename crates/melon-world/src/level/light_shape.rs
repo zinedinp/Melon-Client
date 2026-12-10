@@ -1,139 +1,159 @@
 //! Vanilla `LightEngine.shapeOccludes`: slabs, stairs and the other blocks
 //! light passes by their shape (`useShapeForLightOcclusion`), not by
 //! their light dampening alone.
+//!
+//! Every face of every shaped state is laid once on a 16×16 grid, sampled
+//! at the cell centres, as Pumpkin's server light engine does
+//! (`pumpkin_world::lighting::occlusion`). A light step then reads two
+//! table entries, and only two partial faces meeting cost four `u64` ors.
 
+use std::sync::LazyLock;
+
+use miraculix::cast::Cast;
 use pumpkin_data::block_properties::COLLISION_SHAPES;
 use pumpkin_data::{Block, BlockStateId};
 
-/// `BlockBehaviour.useShapeForLightOcclusion` and its overrides.
+#[cfg(test)]
+pub(super) mod exact;
+
+/// A face on the 16×16 grid, one bit per cell.
+type FaceMask = [u64; 4];
+const FULL: FaceMask = [u64::MAX; 4];
+
+/// The faces in the order of the light engine's steps (`STEPS`), as
+/// `(axis, toward +axis)`: down, up, -z, +z, -x, +x. The face opposite
+/// `face` is `face ^ 1`.
+const FACES: [(usize, bool); 6] = [
+    (1, false),
+    (1, true),
+    (2, false),
+    (2, true),
+    (0, false),
+    (0, true),
+];
+
+struct Table {
+    /// Per state: bit `face` a full face, bit `face + 8` a partial one.
+    faces: Box<[u16]>,
+    /// Per state and partial face, its index into `masks`.
+    partial: Box<[[u16; 6]]>,
+    /// The distinct partial faces, a few dozen in vanilla.
+    masks: Vec<FaceMask>,
+}
+
+/// `BlockBehaviour.useShapeForLightOcclusion` of a state that can occlude:
+/// only these take part (`LightEngine.isEmptyShape` is the rest).
 pub(super) fn uses_shape(state: u16) -> bool {
-    let Some(id) = BlockStateId::new(state) else {
-        return false;
-    };
-    let name = Block::from_state_id(id).name;
-    match name {
-        "snow"
-        | "farmland"
-        | "dirt_path"
-        | "daylight_detector"
-        | "enchanting_table"
-        | "end_portal_frame"
-        | "lectern"
-        | "sculk_sensor"
-        | "calibrated_sculk_sensor"
-        | "sculk_shrieker"
-        | "stonecutter" => true,
-        _ if name.ends_with("_stairs") || name.ends_with("_shelf") => true,
-        // `SlabBlock`: a double slab is a full block.
-        _ if name.ends_with("_slab") => {
-            crate::particle::client::prop(state, "type").as_deref() != Some("double")
-        }
-        _ => false,
-    }
+    BlockStateId::new(state).is_some_and(|id| {
+        let state = id.to_state();
+        state.can_occlude() && state.use_shape_for_light_occlusion()
+    })
 }
 
-/// `LightEngine.isEmptyShape`.
-fn empty_shape(state: u16) -> bool {
-    !BlockStateId::new(state).is_some_and(|id| id.to_state().can_occlude()) || !uses_shape(state)
-}
-
-/// The boxes of `getOcclusionShape`: the outline, but the collision shape
-/// for the lectern and the sculk shrieker.
-fn occlusion_boxes(state: u16) -> Vec<[[f64; 3]; 2]> {
-    let Some(id) = BlockStateId::new(state) else {
-        return Vec::new();
-    };
-    let block_state = id.to_state();
-    let name = Block::from_state_id(id).name;
-    let shapes = if matches!(name, "lectern" | "sculk_shrieker") {
-        block_state.collision_shapes
+/// `BlockState.getFaceOcclusionShape(face)` on the grid: the cells of the
+/// face that the boxes of `getOcclusionShape` touching it cover. That shape
+/// is the outline, but the collision shape for the lectern and the sculk
+/// shrieker.
+fn face_mask(id: BlockStateId, (axis, positive): (usize, bool)) -> FaceMask {
+    let state = id.to_state();
+    let block = Block::from_state_id(id);
+    let shapes = if block == &Block::LECTERN || block == &Block::SCULK_SHRIEKER {
+        state.collision_shapes
     } else {
-        block_state.outline_shapes
+        state.outline_shapes
     };
-    shapes
-        .iter()
-        .map(|&at| {
-            let b = COLLISION_SHAPES[usize::from(at)];
-            [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]]
-        })
-        .collect()
-}
-
-/// `BlockState.getFaceOcclusionShape(direction)` as rectangles on the face:
-/// the boxes touching that side, in the two other axes. `axis` is 0, 1 or
-/// 2 for x, y, z; `positive` the side toward +axis.
-fn face_rects(state: u16, axis: usize, positive: bool) -> Vec<[f64; 4]> {
-    const EPSILON: f64 = 1.0e-7;
-    if empty_shape(state) {
-        return Vec::new();
-    }
-    let (u, v) = match axis {
+    let (u_axis, v_axis) = match axis {
         0 => (1, 2),
         1 => (0, 2),
         _ => (0, 1),
     };
-    occlusion_boxes(state)
-        .into_iter()
-        .filter(|[min, max]| {
-            if positive {
-                max[axis] >= 1.0 - EPSILON
-            } else {
-                min[axis] <= EPSILON
+    let mut mask = [0u64; 4];
+    for &at in shapes {
+        let shape = COLLISION_SHAPES[usize::from(at)];
+        let min = [shape.min.x, shape.min.y, shape.min.z];
+        let max = [shape.max.x, shape.max.y, shape.max.z];
+        let touches = if positive {
+            max[axis] > 0.999_999_9
+        } else {
+            min[axis] < 1.0e-7
+        };
+        if !touches {
+            continue;
+        }
+        for u in 0..16u8 {
+            let cu = (f64::from(u) + 0.5) / 16.0;
+            if cu < min[u_axis] || cu > max[u_axis] {
+                continue;
             }
-        })
-        .map(|[min, max]| [min[u], min[v], max[u], max[v]])
-        .collect()
+            for v in 0..16u8 {
+                let cv = (f64::from(v) + 0.5) / 16.0;
+                if cv < min[v_axis] || cv > max[v_axis] {
+                    continue;
+                }
+                let bit = usize::from(u) * 16 + usize::from(v);
+                mask[bit / 64] |= 1 << (bit % 64);
+            }
+        }
+    }
+    mask
 }
 
-/// Whether `rects` cover the whole unit square.
-fn covers(rects: &[[f64; 4]]) -> bool {
-    const EPSILON: f64 = 1.0e-7;
-    let mut us = vec![0.0, 1.0];
-    let mut vs = vec![0.0, 1.0];
-    for r in rects {
-        us.extend([r[0].clamp(0.0, 1.0), r[2].clamp(0.0, 1.0)]);
-        vs.extend([r[1].clamp(0.0, 1.0), r[3].clamp(0.0, 1.0)]);
+static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    let count = usize::from(BlockStateId::COUNT);
+    let mut faces = vec![0u16; count].into_boxed_slice();
+    let mut partial = vec![[0u16; 6]; count].into_boxed_slice();
+    let mut masks: Vec<FaceMask> = Vec::new();
+    for raw in 0..BlockStateId::COUNT {
+        let Some(id) = BlockStateId::new(raw).filter(|_| uses_shape(raw)) else {
+            continue;
+        };
+        let state = usize::from(raw);
+        for (face, side) in FACES.into_iter().enumerate() {
+            let mask = face_mask(id, side);
+            if mask == FULL {
+                faces[state] |= 1 << face;
+            } else if mask != [0; 4] {
+                faces[state] |= 1 << (face + 8);
+                let at = masks.iter().position(|m| *m == mask).unwrap_or_else(|| {
+                    masks.push(mask);
+                    masks.len() - 1
+                });
+                partial[state][face] = at.wrapping_as::<u16>();
+            }
+        }
     }
-    for list in [&mut us, &mut vs] {
-        list.sort_by(f64::total_cmp);
-        list.dedup_by(|a, b| (*a - *b).abs() < EPSILON);
+    Table {
+        faces,
+        partial,
+        masks,
     }
-    us.windows(2).all(|u| {
-        vs.windows(2).all(|v| {
-            let (cu, cv) = (f64::midpoint(u[0], u[1]), f64::midpoint(v[0], v[1]));
-            rects
-                .iter()
-                .any(|r| r[0] <= cu && cu <= r[2] && r[1] <= cv && cv <= r[3])
-        })
-    })
-}
+});
 
-/// `LightEngine.shapeOccludes`: whether light going from `from` to `to` by
-/// `step` (one of the six unit steps) is stopped by their faces between.
-pub(super) fn occludes(from: u16, to: u16, step: [i32; 3]) -> bool {
-    if !uses_shape(from) && !uses_shape(to) {
+/// `LightEngine.shapeOccludes`: whether light leaving `from` through
+/// `face` (the index of its step in `STEPS`) into `to` is stopped by the
+/// two faces between: either whole, or both partial and together the
+/// whole face.
+pub(super) fn occludes(from: u16, to: u16, face: usize) -> bool {
+    let table = &*TABLE;
+    let faces = |state: u16| table.faces.get(usize::from(state)).copied().unwrap_or(0);
+    let entered = face ^ 1;
+    let (leaving, entering) = (faces(from), faces(to));
+    if leaving & (1 << face) != 0 || entering & (1 << entered) != 0 {
+        return true;
+    }
+    if leaving & (1 << (face + 8)) == 0 || entering & (1 << (entered + 8)) == 0 {
         return false;
     }
-    let axis = step.iter().position(|&d| d != 0).unwrap_or(1);
-    let positive = step[axis] > 0;
-    let mut rects = face_rects(from, axis, positive);
-    rects.extend(face_rects(to, axis, !positive));
-    !rects.is_empty() && covers(&rects)
-}
-
-#[cfg(test)]
-fn slab_double() -> u16 {
-    Block::STONE_SLAB
-        .states
-        .iter()
-        .map(|s| s.id.as_u16())
-        .find(|&s| crate::particle::client::prop(s, "type").as_deref() == Some("double"))
-        .expect("a double slab")
+    let mask =
+        |state: u16, face: usize| table.masks[usize::from(table.partial[usize::from(state)][face])];
+    let (a, b) = (mask(from, face), mask(to, entered));
+    a.iter().zip(b).all(|(a, b)| a | b == u64::MAX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::light::STEPS;
 
     /// The stone slab's state of `kind` (`type`), not waterlogged.
     fn slab(kind: &str) -> u16 {
@@ -154,33 +174,75 @@ mod tests {
         let slab = slab("bottom");
         assert!(uses_shape(slab));
         assert!(
-            occludes(0, slab, [0, 1, 0]),
+            occludes(0, slab, 1),
             "light from below meets its full bottom"
         );
-        assert!(
-            !occludes(0, slab, [0, -1, 0]),
-            "light from above meets its open top"
-        );
-        assert!(
-            occludes(slab, 0, [0, -1, 0]),
-            "nor does it leave through its bottom"
-        );
-        assert!(!occludes(slab, 0, [1, 0, 0]), "its sides are half");
-        assert!(!uses_shape(super::slab_double()));
+        assert!(!occludes(0, slab, 0), "light from above meets its open top");
+        assert!(occludes(slab, 0, 0), "nor does it leave through its bottom");
+        assert!(!occludes(slab, 0, 5), "its sides are half");
+        assert!(!uses_shape(exact::slab_double()));
     }
 
     #[test]
     fn two_half_faces_together_cover_the_face() {
         let (bottom, top) = (slab("bottom"), slab("top"));
-        assert!(!occludes(bottom, bottom, [1, 0, 0]));
-        assert!(!covers(&[[0.0, 0.0, 1.0, 0.5]]));
-        assert!(covers(&[[0.0, 0.0, 1.0, 0.5], [0.0, 0.5, 1.0, 1.0]]));
-        assert!(!occludes(0, top, [1, 0, 0]));
+        assert!(!occludes(bottom, bottom, 5));
+        assert!(occludes(bottom, top, 5) == occludes(top, bottom, 4));
+        assert!(!occludes(0, top, 5));
     }
 
     #[test]
     fn plain_blocks_go_by_dampening() {
         assert!(!uses_shape(0));
-        assert!(!occludes(0, 1, [0, -1, 0]));
+        assert!(!occludes(0, 1, 0));
+    }
+
+    /// The states with a shape for light.
+    fn shaped() -> Vec<u16> {
+        (0..BlockStateId::COUNT)
+            .filter(|&s| uses_shape(s))
+            .collect()
+    }
+
+    /// `PistonBaseBlock` goes by its shape once extended, its head always:
+    /// a list of names had missed both.
+    #[test]
+    fn an_extended_piston_and_its_head_go_by_their_shape() {
+        let piston = |extended: &str| {
+            Block::PISTON
+                .states
+                .iter()
+                .map(|s| s.id.as_u16())
+                .find(|&s| {
+                    crate::particle::client::prop(s, "extended").as_deref() == Some(extended)
+                })
+                .expect("the piston has that state")
+        };
+        assert!(uses_shape(piston("true")));
+        assert!(!uses_shape(piston("false")));
+        assert!(uses_shape(Block::PISTON_HEAD.default_state.id.as_u16()));
+    }
+
+    /// The grid answers as the exact face cover does: each shaped state
+    /// against air and against the slabs and one stair's states, each way.
+    #[test]
+    fn the_grid_agrees_with_the_exact_cover() {
+        let partners: Vec<u16> = [0, slab("bottom"), slab("top")]
+            .into_iter()
+            .chain(Block::OAK_STAIRS.states.iter().map(|s| s.id.as_u16()))
+            .collect();
+        for state in shaped() {
+            for &other in &partners {
+                for (face, step) in STEPS.iter().enumerate() {
+                    for (from, to) in [(state, other), (other, state)] {
+                        assert_eq!(
+                            occludes(from, to, face),
+                            exact::occludes(from, to, *step),
+                            "{from} -> {to} by {step:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

@@ -14,7 +14,7 @@
 //! one before wrote: nothing there for lanes to share.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
 
 use pumpkin_data::BlockStateId;
@@ -30,7 +30,7 @@ use miraculix::cast::Cast;
 mod reference;
 
 /// The six neighbours, `(dx, dy, dz)`; index 0 is straight down.
-const STEPS: [[i32; 3]; 6] = [
+pub(super) const STEPS: [[i32; 3]; 6] = [
     [0, -1, 0],
     [0, 1, 0],
     [0, 0, -1],
@@ -169,7 +169,6 @@ struct Scratch {
     index: Vec<u32>,
     darken: VecDeque<([i32; 3], Near, u8)>,
     brighten: VecDeque<([i32; 3], Near)>,
-    occludes: HashMap<(u16, u16, u8), bool>,
 }
 
 thread_local! {
@@ -444,15 +443,9 @@ impl<'a> Window<'a> {
 
     /// `LightEngine.shapeOccludes` for light going from `from` by step `i`
     /// into `to`, each with its [`props`].
-    fn occludes(&mut self, (from, a): (u16, u8), (to, b): (u16, u8), i: usize) -> bool {
-        if (a | b) & SHAPED == 0 {
-            return false;
-        }
-        *self
-            .scratch
-            .occludes
-            .entry((from, to, i.wrapping_as::<u8>()))
-            .or_insert_with(|| light_shape::occludes(from, to, STEPS[i]))
+    #[inline]
+    fn occludes((from, a): (u16, u8), (to, b): (u16, u8), i: usize) -> bool {
+        (a | b) & SHAPED != 0 && light_shape::occludes(from, to, i)
     }
 
     /// Writes `value` at `near` (at `pos`), as `setStoredLevel`, and notes
@@ -586,7 +579,7 @@ impl<'a> Window<'a> {
                 } else {
                     level.saturating_sub(opacity.max(1))
                 };
-                if arriving > there && !self.occludes(from, to, i) {
+                if arriving > there && !Self::occludes(from, to, i) {
                     let next = add(at, *step);
                     self.set(layer, next, near, arriving, touched);
                     brighten.push_back((next, near));
@@ -636,10 +629,6 @@ impl<'a> Window<'a> {
             .collect();
         index.clear();
         scratch.index = index;
-        // Bounded: only pairs with a shaped block go in.
-        if scratch.occludes.len() > 1 << 16 {
-            scratch.occludes.clear();
-        }
         (Writes { layers, queued }, scratch)
     }
 }
