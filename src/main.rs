@@ -8,6 +8,10 @@ use melon_settings::options::Config;
 use miraculix::cast::Cast;
 use std::fmt::Write as _;
 
+/// Counts the heap by side, the game's and its integrated server's, for F3.
+#[global_allocator]
+static HEAP: melon_base::heap::SideCounting = melon_base::heap::SideCounting;
+
 fn main() -> anyhow::Result<()> {
     melon_base::platform::tune_malloc();
     melon_base::platform::drop_cargo_stack();

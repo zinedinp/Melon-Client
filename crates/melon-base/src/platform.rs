@@ -413,6 +413,52 @@ mod win_memory {
     }
 }
 
+/// The calling thread's name as ASCII bytes (others as `?`) into `buf`, and
+/// their count; 0 where the name can't be read. Never allocates on Linux and
+/// macOS, so the global allocator can call it.
+pub(crate) fn current_thread_name_ascii(buf: &mut [u8; 64]) -> usize {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::ffi::c_int;
+        /// `PR_GET_NAME` in `linux/prctl.h`: 16 bytes, NUL-terminated.
+        const PR_GET_NAME: c_int = 16;
+        unsafe extern "C" {
+            fn prctl(option: c_int, ...) -> c_int;
+        }
+        // SAFETY: `PR_GET_NAME` writes at most 16 bytes into `buf`.
+        if unsafe { prctl(PR_GET_NAME, buf.as_mut_ptr()) } != 0 {
+            return 0;
+        }
+        buf.iter().take(16).position(|&b| b == 0).unwrap_or(16)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_self() -> usize;
+            fn pthread_getname_np(thread: usize, name: *mut u8, len: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: the calling thread and a buffer of the length given.
+        if unsafe { pthread_getname_np(pthread_self(), buf.as_mut_ptr(), buf.len()) } != 0 {
+            return 0;
+        }
+        buf.iter().position(|&b| b == 0).unwrap_or(buf.len())
+    }
+    #[cfg(windows)]
+    {
+        win_threads::current_name_ascii(buf)
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    )))]
+    {
+        let _ = buf;
+        0
+    }
+}
+
 /// Resident set size of this process.
 #[must_use]
 pub fn resident_set_bytes() -> Option<u64> {
@@ -766,6 +812,29 @@ mod win_threads {
         // SAFETY: `thread` is a live thread handle, and the four `FILETIME`s are ours to write.
         let ok = unsafe { GetThreadTimes(thread, creation, exit, kernel, user) };
         (ok != 0).then(|| (nanos(*user), nanos(*kernel)))
+    }
+
+    /// The calling thread's name into `buf` as ASCII (others as `?`), and
+    /// its length. Only finding `GetThreadDescription`, once, allocates.
+    pub(super) fn current_name_ascii(buf: &mut [u8; 64]) -> usize {
+        let Some(describe) = get_thread_description() else {
+            return 0;
+        };
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: on success `text` is a NUL-terminated string to `LocalFree`.
+        unsafe {
+            if describe(GetCurrentThread(), &raw mut text) < 0 || text.is_null() {
+                return 0;
+            }
+            let mut len = 0;
+            while len < buf.len() && *text.add(len) != 0 {
+                let unit = *text.add(len);
+                buf[len] = u8::try_from(unit).ok().filter(u8::is_ascii).unwrap_or(b'?');
+                len += 1;
+            }
+            LocalFree(text.cast());
+            len
+        }
     }
 
     fn name(thread: HANDLE) -> Option<String> {

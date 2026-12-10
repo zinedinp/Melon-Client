@@ -325,17 +325,29 @@ fn position(context: &DebugContext<'_>) -> Vec<String> {
 /// holds, and the GPU's mesh memory.
 fn memory(context: &DebugContext<'_>) -> Vec<String> {
     let (allocated, used) = context.mesh_memory;
-    vec![
-        match resident_set_bytes() {
-            Some(bytes) => format!("Mem: {:03}MiB (RSS)", bytes / 1024 / 1024),
-            None => "Mem: unknown".to_string(),
-        },
-        format!(
-            "Meshes: {}/{}MiB (GPU)",
-            used / 1024 / 1024,
-            allocated / 1024 / 1024
-        ),
-    ]
+    let mut lines = vec![match resident_set_bytes() {
+        Some(bytes) => format!("Mem: {:03}MiB (RSS)", bytes / 1024 / 1024),
+        None => "Mem: unknown".to_string(),
+    }];
+    if let Some(heap) = melon_base::heap::usage() {
+        lines.push(heap_line(heap));
+    }
+    lines.push(format!(
+        "Meshes: {}/{}MiB (GPU)",
+        used / 1024 / 1024,
+        allocated / 1024 / 1024
+    ));
+    lines
+}
+
+/// The heap the game and the integrated server hold; the server's is 0
+/// on a remote server.
+fn heap_line(heap: melon_base::heap::HeapUse) -> String {
+    format!(
+        "Heap: Melon {:03}MiB, Pumpkin {:03}MiB",
+        heap.client / 1024 / 1024,
+        heap.server / 1024 / 1024
+    )
 }
 
 /// `DebugEntryDetailedMemory`'s JVM heap and non-heap pools, in a Rust
@@ -581,6 +593,15 @@ mod tests {
     fn refresh_rates_read_as_vanilla_writes_them() {
         assert_eq!(refresh_rate_label(144_000), "144");
         assert_eq!(refresh_rate_label(59_940), "59.94");
+    }
+
+    #[test]
+    fn the_heap_line_names_both_sides() {
+        let heap = melon_base::heap::HeapUse {
+            client: 412 << 20,
+            server: 37 << 20,
+        };
+        assert_eq!(heap_line(heap), "Heap: Melon 412MiB, Pumpkin 037MiB");
     }
 
     #[test]

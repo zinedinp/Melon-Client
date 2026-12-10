@@ -7,6 +7,7 @@ pub mod display;
 pub mod gfx;
 #[cfg(feature = "glyphs")]
 pub mod glyphs;
+pub mod heap;
 pub mod home;
 pub mod i18n;
 pub mod json_file;
