@@ -33,16 +33,22 @@ const SERVER_THREADS: &[&str] = &[
 ];
 
 /// A thread's bytes go into the shared counts once they are this far from
-/// zero, so the threads seldom touch the same cache line; a thread that
-/// ends leaves less than this uncounted.
-const FLUSH_BYTES: isize = 16 << 10;
+/// zero, so the threads seldom write them; a thread that ends leaves less
+/// than this uncounted.
+const FLUSH_BYTES: isize = 64 << 10;
 
 const UNKNOWN: u8 = 0;
 const CLIENT: u8 = 1;
 const SERVER: u8 = 2;
 
+/// A side's bytes, on a cache line (two, where the prefetcher pairs them) of
+/// its own: the server's generation threads writing theirs don't take the
+/// game's from the frame thread.
+#[repr(align(128))]
+struct Held(AtomicIsize);
+
 /// Bytes held by side, indexed by `CLIENT - 1` and `SERVER - 1`.
-static HELD: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
+static HELD: [Held; 2] = [Held(AtomicIsize::new(0)), Held(AtomicIsize::new(0))];
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
@@ -66,8 +72,9 @@ pub fn usage() -> Option<HeapUse> {
         return None;
     }
     // Below 0 while one side freed more of the other's bytes than it holds.
-    let held =
-        |side: u8| u64::try_from(HELD[usize::from(side - 1)].load(Ordering::Relaxed)).unwrap_or(0);
+    let held = |side: u8| {
+        u64::try_from(HELD[usize::from(side - 1)].0.load(Ordering::Relaxed)).unwrap_or(0)
+    };
     Some(HeapUse {
         client: held(CLIENT),
         server: held(SERVER),
@@ -126,7 +133,9 @@ fn count(bytes: isize) {
         return;
     }
     PENDING.set(0);
-    HELD[usize::from(side - 1)].fetch_add(pending, Ordering::Relaxed);
+    HELD[usize::from(side - 1)]
+        .0
+        .fetch_add(pending, Ordering::Relaxed);
 }
 
 /// Reads the calling thread's name and keeps its side.
