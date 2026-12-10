@@ -61,6 +61,7 @@ pumpkin = { package = "pumpkin-core", git = "https://github.com/zinedinp/Pumpkin
 pumpkin-config = { git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
 pumpkin-data = { git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
 pumpkin-mod = { git = "https://github.com/zinedinp/pumpkin-mod", branch = "main" }
+pumpkin-mod-native = { git = "https://github.com/zinedinp/pumpkin-mod", branch = "main" }
 pumpkin-native-wit = { git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
 pumpkin-nbt = { git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }
 pumpkin-protocol = { git = "https://github.com/zinedinp/Pumpkin", branch = "mod-zip" }

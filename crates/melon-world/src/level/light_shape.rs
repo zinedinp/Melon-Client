@@ -187,7 +187,10 @@ mod tests {
     fn two_half_faces_together_cover_the_face() {
         let (bottom, top) = (slab("bottom"), slab("top"));
         assert!(!occludes(bottom, bottom, 5));
-        assert!(occludes(bottom, top, 5) == occludes(top, bottom, 4));
+        assert!(
+            occludes(bottom, top, 5) && occludes(top, bottom, 4),
+            "a lower and an upper half together"
+        );
         assert!(!occludes(0, top, 5));
     }
 

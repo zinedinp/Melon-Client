@@ -12,10 +12,9 @@ wasmtime::component::bindgen!({
 /// a time; their imports reach [`HostState`](crate::runtime::state::HostState)
 /// as a Wasm module's do.
 pub(crate) mod native {
-    pumpkin_native_wit::bindgen!({
+    pumpkin_mod_native::bindgen!({
         path: "wit/client",
         world: "mod-client:module/module",
-        concurrent: false,
         store_data: crate::runtime::state::HostState,
     });
 }
