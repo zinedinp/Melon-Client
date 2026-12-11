@@ -111,6 +111,10 @@ pub trait MoveState: Send {
     fn server_id(&self) -> Option<&'static str> {
         None
     }
+
+    /// The server did not grant the start it was told about (`Denied`): the
+    /// state should end, or its next moves snap back.
+    fn denied(&mut self, _player: &mut PlayerState) {}
 }
 
 /// A built-in, or a mod state the server allows.
@@ -145,6 +149,11 @@ impl MoveStates {
                 state.update(player, env);
             }
         }
+    }
+
+    /// The state the server knows as `id`.
+    pub(in super::super) fn by_server_id(&mut self, id: &str) -> Option<&mut Box<dyn MoveState>> {
+        self.0.iter_mut().find(|s| s.server_id() == Some(id))
     }
 
     /// The first active state; the lowest if none is.

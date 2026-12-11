@@ -85,6 +85,15 @@ impl PlayerState {
         self.allowed_moves.iter().any(|allowed| allowed == id)
     }
 
+    /// `melon:movement`'s `Denied`: the server refused the start of `id`.
+    pub fn deny_move(&mut self, id: &str) {
+        let mut states = std::mem::take(&mut self.move_states);
+        if let Some(state) = states.by_server_id(id) {
+            state.denied(self);
+        }
+        self.move_states = states;
+    }
+
     /// The mod states that began since the last call, for `Start`.
     pub fn take_started_moves(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.started_moves)

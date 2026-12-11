@@ -396,6 +396,7 @@ impl InWorld {
             MovementPayload::Started { entity_id, id } => {
                 self.entities.start_custom_move(entity_id, id);
             }
+            MovementPayload::Denied { id } => self.player.deny_move(&id),
             MovementPayload::Start { .. } => {}
         }
     }
