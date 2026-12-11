@@ -16,6 +16,7 @@ use melon_world::game_mode::GameMode;
 use miraculix::cast::Cast;
 use pumpkin_data::packet::clientbound::{config, login as login_cb};
 use pumpkin_data::packet::serverbound::{config as config_sb, login as login_sb};
+use pumpkin_mod::proto::mods::{self, Hello, ModEntry};
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -285,6 +286,7 @@ pub(super) fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<
 
 pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
     let uuid = identity.uuid();
+    let mut asked = false;
     conn.write_packet(id::SB_LOGIN_HELLO, |buf| {
         packet::write_string(buf, identity.username())?;
         packet::write_uuid(buf, &uuid)
@@ -305,14 +307,24 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
                 conn.enable_compression(r.var_int()?);
             }
             id::CB_LOGIN_SUCCESS => break,
-            // `handleCustomQuery`: no mod understands it.
+            // `handleCustomQuery`: only the mod check is understood.
             pid if pid == login_cb::CUSTOM_QUERY.0 => {
                 let transaction = r.var_int()?;
+                let (answer, checked) = if r.string()? == mods::CHANNEL {
+                    asked = true;
+                    let (answer, checked) = answer_mods_query(r.remaining());
+                    (Some(answer), checked)
+                } else {
+                    (None, Ok(()))
+                };
                 conn.write_packet(login_sb::CUSTOM_QUERY_ANSWER.0, |buf| {
                     varint::write_var_int(buf, transaction)?;
-                    buf.write_all(&[0])?;
+                    packet::write_bool(buf, answer.is_some())?;
+                    buf.write_all(answer.as_deref().unwrap_or_default())?;
                     Ok(())
                 })?;
+                // Answered first, so the server can tell what is missing too.
+                checked?;
             }
             // `handleRequestCookie`: Melon keeps no cookies.
             pid if pid == login_cb::COOKIE_REQUEST.0 => {
@@ -327,7 +339,32 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
         }
     }
 
+    if !asked && Hello::local().mods.iter().any(ModEntry::shared) {
+        melon_base::warn!(
+            "the server did not check this client's mods: those that need a server side may not work"
+        );
+    }
     conn.write_packet(id::SB_LOGIN_ACKNOWLEDGED, |_| Ok(()))
+}
+
+/// The answer to the server's `melon:mods` query (this client's mods), and whether the server's
+/// mods fit them, checked as the server checks: a mismatch is named here too.
+fn answer_mods_query(query: &[u8]) -> (Vec<u8>, Result<()>) {
+    let ours = Hello::local();
+    let checked = match Hello::decode(query) {
+        Ok(server) => {
+            let mismatches = mods::compare(&server, &ours);
+            if mismatches.is_empty() {
+                Ok(())
+            } else {
+                Err(anyhow::anyhow!(mods::report(&mismatches)))
+            }
+        }
+        Err(error) => Err(anyhow::anyhow!(
+            "the server sent a broken mod list: {error}"
+        )),
+    };
+    (ours.encode(), checked)
 }
 
 /// `ClientHandshakePacketListenerImpl.handleHello`.
@@ -639,6 +676,27 @@ pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_mod_this_client_lacks_is_named() {
+        let server = Hello {
+            mods: vec![ModEntry {
+                id: "join_test_needed".into(),
+                version: "1.2.3".parse().expect("version"),
+                side: pumpkin_mod::Side::Both,
+                adds_ids: false,
+            }],
+            fingerprint: 0,
+        };
+        let (answer, checked) = answer_mods_query(&server.encode());
+        assert_eq!(Hello::decode(&answer), Ok(Hello::local()));
+        let error = checked.expect_err("the mod is missing").to_string();
+        assert!(error.contains("join_test_needed ^1.2.3"), "{error}");
+        assert!(
+            answer_mods_query(&[1]).1.is_err(),
+            "a broken list is an error"
+        );
+    }
 
     /// `MELON_TEST_SERVER=host:port cargo test -- --ignored`.
     #[test]
