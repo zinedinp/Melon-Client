@@ -2,6 +2,7 @@
 //! from `pumpkin_data`, the mods' layer and the server's recipe book, each
 //! as its input and output slots plus the numbers it carries.
 
+use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::recipes::{
@@ -34,8 +35,8 @@ pub struct Slot {
     /// The item tag the slot takes (`minecraft:planks`), when the recipe
     /// names one.
     pub tag: Option<String>,
-    /// The fluid the slot stands for (`minecraft:water`), its bucket among
-    /// `stacks`. No recipe the client knows has one yet.
+    /// The fluid the slot stands for (`minecraft:water`): set when every
+    /// stack is that fluid's bucket, which stays among `stacks`.
     pub fluid: Option<String>,
 }
 
@@ -43,9 +44,9 @@ impl Slot {
     #[must_use]
     pub fn of(stacks: Vec<ItemStack>) -> Self {
         Self {
+            fluid: bucket_fluid(&stacks),
             stacks,
             tag: None,
-            fluid: None,
         }
     }
 
@@ -68,6 +69,24 @@ impl Slot {
     pub fn has(&self, item: u16) -> bool {
         self.stacks.iter().any(|s| s.item.id == item)
     }
+}
+
+/// The fluid `stacks` stand for: the one each of them is the bucket of
+/// (`minecraft:water_bucket` holds `minecraft:water`).
+fn bucket_fluid(stacks: &[ItemStack]) -> Option<String> {
+    let (first, rest) = stacks.split_first()?;
+    let fluid = held_fluid(first.item)?;
+    rest.iter()
+        .all(|s| held_fluid(s.item).is_some_and(|f| f.id == fluid.id))
+        .then(|| format!("minecraft:{}", fluid.name))
+}
+
+/// The source fluid bucket `item` holds, by its name (`<fluid>_bucket`).
+fn held_fluid(item: &Item) -> Option<&'static Fluid> {
+    let key = item.registry_key;
+    let name = key.strip_prefix("minecraft:").unwrap_or(key);
+    let fluid = Fluid::from_registry_key(name.strip_suffix("_bucket")?)?;
+    (fluid.id != Fluid::EMPTY.id && !fluid.name.starts_with("flowing_")).then_some(fluid)
 }
 
 /// One recipe.
@@ -506,6 +525,26 @@ pub fn with_book<'a>(base: &[Recipe], entries: impl IntoIterator<Item = &'a Entr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slot_of_buckets_stands_for_their_fluid() {
+        let bucket = |item: &'static Item| ItemStack::new(1, item);
+        let water = Slot::of(vec![bucket(&Item::WATER_BUCKET)]);
+        assert_eq!(water.fluid.as_deref(), Some("minecraft:water"));
+        assert!(water.has(Item::WATER_BUCKET.id), "the bucket stays");
+        let lava = Slot::tagged(vec![bucket(&Item::LAVA_BUCKET)], None);
+        assert_eq!(lava.fluid.as_deref(), Some("minecraft:lava"));
+        for none in [
+            vec![bucket(&Item::MILK_BUCKET)],
+            vec![bucket(&Item::POWDER_SNOW_BUCKET)],
+            vec![bucket(&Item::BUCKET)],
+            vec![bucket(&Item::WATER_BUCKET), bucket(&Item::LAVA_BUCKET)],
+            vec![bucket(&Item::WATER_BUCKET), bucket(&Item::STONE)],
+            Vec::new(),
+        ] {
+            assert_eq!(Slot::of(none).fluid, None);
+        }
+    }
 
     #[test]
     fn vanilla_recipes_have_their_slots() {
