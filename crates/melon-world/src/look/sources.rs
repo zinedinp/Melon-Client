@@ -262,9 +262,15 @@ impl Sources {
         }
     }
 
-    /// A tracked entity; `name` replaces the type's name (players).
+    /// A tracked entity; `name` replaces the type's name (players), `owner`
+    /// is its owner's name from the player list.
     #[must_use]
-    pub fn for_entity(entity: &ClientEntity, name: Option<Component>, mods: &ModNames) -> Self {
+    pub fn for_entity(
+        entity: &ClientEntity,
+        name: Option<Component>,
+        owner: Option<&str>,
+        mods: &ModNames,
+    ) -> Self {
         let mut sources = Self::default();
         let id = full_id(entity.ty.resource_name);
         let (namespace, path) = id
@@ -305,6 +311,12 @@ impl Sources {
             sources.set("entity.max_health", max);
         }
         sources.entity_details(entity);
+        if let Some(uuid) = entity.tame_owner() {
+            sources.set("entity.owner.uuid", uuid.hyphenated().to_string());
+            if let Some(owner) = owner {
+                sources.set("entity.owner", owner);
+            }
+        }
         sources
     }
 
@@ -339,7 +351,11 @@ impl Sources {
             );
         }
         let tamed = match entity.kind {
-            EntityKind::Wolf | EntityKind::Cat | EntityKind::Parrot => Some(look.tame()),
+            EntityKind::Wolf
+            | EntityKind::Cat
+            | EntityKind::Parrot
+            | EntityKind::Nautilus
+            | EntityKind::ZombieNautilus => Some(look.tame()),
             kind if kind.is_equine() => Some(look.horse_flags & HORSE_TAME != 0),
             _ => None,
         };
@@ -711,7 +727,7 @@ mod tests {
     }
 
     fn of(entity: &ClientEntity) -> Sources {
-        Sources::for_entity(entity, None, &ModNames::default())
+        Sources::for_entity(entity, None, None, &ModNames::default())
     }
 
     #[test]
@@ -777,5 +793,32 @@ mod tests {
 
         let stand = of(&entity(&EntityType::ARMOR_STAND));
         assert!(stand.get("entity.health").is_none() && stand.get("entity.max_health").is_none());
+    }
+
+    #[test]
+    fn a_pets_owner_by_uuid_and_by_name_from_the_player_list() {
+        use pumpkin_data::entity::EntityType;
+        let owner = uuid::Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+        let mut parrot = entity(&EntityType::PARROT);
+        let sources = of(&parrot);
+        assert!(
+            sources.get("entity.owner.uuid").is_none() && sources.get("entity.owner").is_none()
+        );
+        parrot.appearance.tamable_flags = 4;
+        parrot.tame_owner = Some(Box::new(owner));
+        // Not in the player list: the UUID alone.
+        let sources = of(&parrot);
+        assert!(sources.check("entity.tamed"));
+        assert_eq!(
+            text(&sources, "entity.owner.uuid").as_deref(),
+            Some("01234567-89ab-cdef-0123-456789abcdef")
+        );
+        assert!(sources.get("entity.owner").is_none());
+        let sources = Sources::for_entity(&parrot, None, Some("Alex"), &ModNames::default());
+        assert_eq!(text(&sources, "entity.owner").as_deref(), Some("Alex"));
+        // A name without an owner on the entity is not set.
+        let wolf = entity(&EntityType::WOLF);
+        let sources = Sources::for_entity(&wolf, None, Some("Alex"), &ModNames::default());
+        assert!(sources.get("entity.owner").is_none());
     }
 }

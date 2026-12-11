@@ -165,7 +165,16 @@ impl InWorld {
                             .map(|player| Component::text(player.name.clone()))
                     })
                     .flatten();
-                Some(Looked::Entity { entity, name })
+                // A tamed animal's owner, named while in the player list.
+                let owner = entity
+                    .tame_owner()
+                    .and_then(|owner| self.players.get(&owner))
+                    .map(|player| player.name.as_str());
+                Some(Looked::Entity {
+                    entity,
+                    name,
+                    owner,
+                })
             }
         }
     }

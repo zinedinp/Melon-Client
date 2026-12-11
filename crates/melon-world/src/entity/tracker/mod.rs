@@ -264,6 +264,9 @@ pub struct ClientEntity {
     pub leash_holder: Option<i32>,
     /// A fishing bobber's player (`Projectile.getOwner`, the spawn data).
     pub owner: Option<i32>,
+    /// `TamableAnimal.getOwnerReference`: who tamed it. Boxed, as few
+    /// entities have one: 8 bytes each rather than 17.
+    pub(crate) tame_owner: Option<Box<uuid::Uuid>>,
     /// What it rides (`getVehicle`), and who rides it (`getPassengers`), in order.
     pub vehicle: Option<i32>,
     pub passengers: Vec<i32>,
@@ -406,6 +409,7 @@ impl ClientEntity {
             bob_offs: bob_offset(add.uuid),
             leash_holder: None,
             owner: (kind == EntityKind::FishingBobber).then_some(add.data),
+            tame_owner: None,
             vehicle: None,
             passengers: Vec::new(),
             max_health: attrs[0],
@@ -422,6 +426,12 @@ impl ClientEntity {
             mannequin: (kind == EntityKind::Mannequin).then(Default::default),
             nearest_crystal: None,
         })
+    }
+
+    /// The UUID of the player who tamed it, when the server synced one.
+    #[must_use]
+    pub fn tame_owner(&self) -> Option<uuid::Uuid> {
+        self.tame_owner.as_deref().copied()
     }
 
     fn apply(&mut self, packet: EntityPacket) {
@@ -492,6 +502,12 @@ impl ClientEntity {
                 (10, v) => self.frame_turn = v.int().unwrap_or(0),
                 _ => {}
             }
+        }
+        if appearance::owner_index(self.kind) == Some(index) {
+            if let Some(owner) = value.entity_ref() {
+                self.tame_owner = owner.map(Box::new);
+            }
+            return;
         }
         if self.kind == EntityKind::Interaction
             && self

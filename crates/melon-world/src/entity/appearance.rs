@@ -11,9 +11,9 @@ use pumpkin_data::tracked_data::{
     warden, wither, wolf, zombie, zombie_villager,
 };
 use pumpkin_data::tracked_data::{
-    abstract_arrow, abstract_minecart, arrow, cushion, end_crystal, experience_orb,
-    firework_rocket, minecart_furnace, painting, sulfur_cube, thrown_trident, wither_skull,
-    zombie_nautilus,
+    abstract_arrow, abstract_minecart, abstract_nautilus, arrow, cushion, end_crystal,
+    experience_orb, firework_rocket, minecart_furnace, nautilus, painting, sulfur_cube,
+    thrown_trident, wither_skull, zombie_nautilus,
 };
 
 use super::kind::EntityKind;
@@ -347,6 +347,21 @@ impl Appearance {
     }
 }
 
+/// `TamableAnimal.DATA_OWNERUUID_ID`'s index for the kinds that sync an
+/// owner (horses keep theirs on the server).
+#[must_use]
+pub(crate) fn owner_index(kind: EntityKind) -> Option<u8> {
+    use EntityKind as K;
+    match kind {
+        K::Wolf => Some(index(wolf::DATA_OWNERUUID_ID)),
+        K::Cat => Some(index(cat::DATA_OWNERUUID_ID)),
+        K::Parrot => Some(index(parrot::DATA_OWNERUUID_ID)),
+        K::Nautilus => Some(index(nautilus::DATA_OWNERUUID_ID)),
+        K::ZombieNautilus => Some(index(zombie_nautilus::DATA_OWNERUUID_ID)),
+        _ => None,
+    }
+}
+
 /// One group of [`Appearance::apply_kind`]'s entity data.
 type ApplyData = fn(&mut Appearance, EntityKind, u8, &DataValue) -> bool;
 
@@ -656,6 +671,9 @@ impl Appearance {
                 self.parrot_variant = value.int().unwrap_or(self.parrot_variant);
             }
             K::Parrot if i == index(parrot::DATA_FLAGS_ID) => {
+                self.tamable_flags = value.byte().unwrap_or(self.tamable_flags);
+            }
+            K::Nautilus | K::ZombieNautilus if i == index(abstract_nautilus::DATA_FLAGS_ID) => {
                 self.tamable_flags = value.byte().unwrap_or(self.tamable_flags);
             }
             K::Hoglin if i == index(hoglin::DATA_IMMUNE_TO_ZOMBIFICATION) => {

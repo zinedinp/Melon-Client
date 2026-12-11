@@ -35,6 +35,9 @@ pub enum DataValue {
     BlockPos(Option<[i32; 3]>),
     /// `RESOLVABLE_PROFILE`: a mannequin's skin.
     Profile(Box<crate::head_profile::AvatarProfile>),
+    /// `OPTIONAL_LIVING_ENTITY_REFERENCE`: a tamed animal's owner (a fox's
+    /// trusted players too), by UUID.
+    EntityRef(Option<uuid::Uuid>),
 }
 
 impl std::fmt::Debug for DataValue {
@@ -55,6 +58,7 @@ impl std::fmt::Debug for DataValue {
             Self::Text(t) => write!(f, "Text({:?})", t.plain_text()),
             Self::BlockPos(p) => write!(f, "BlockPos({p:?})"),
             Self::Profile(p) => write!(f, "Profile({p:?})"),
+            Self::EntityRef(id) => write!(f, "EntityRef({id:?})"),
         }
     }
 }
@@ -78,6 +82,7 @@ impl PartialEq for DataValue {
             (Self::Text(a), Self::Text(b)) => a == b,
             (Self::BlockPos(a), Self::BlockPos(b)) => a == b,
             (Self::Profile(a), Self::Profile(b)) => a == b,
+            (Self::EntityRef(a), Self::EntityRef(b)) => a == b,
             (Self::Item(a), Self::Item(b)) => {
                 a.item.id == b.item.id && a.item_count == b.item_count
             }
@@ -184,6 +189,15 @@ impl DataValue {
             _ => None,
         }
     }
+
+    /// An entity reference, if this is one: `Some(None)` for none.
+    #[must_use]
+    pub fn entity_ref(&self) -> Option<Option<uuid::Uuid>> {
+        match *self {
+            Self::EntityRef(id) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// The values of one packet's list, by index, as far as they can be read.
@@ -263,12 +277,7 @@ fn read_value(r: &mut Reader<'_>, ty: i32) -> Result<Option<DataValue>> {
         } else {
             None
         }),
-        OPT_ENTITY => {
-            if r.bool()? {
-                r.uuid()?;
-            }
-            return Ok(None);
-        }
+        OPT_ENTITY => DataValue::EntityRef(if r.bool()? { Some(r.uuid()?) } else { None }),
         VILLAGER => DataValue::Villager(r.var_int()?, r.var_int()?, r.var_int()?),
         GLOBAL_POS => {
             if r.bool()? {
@@ -427,6 +436,25 @@ mod tests {
         let name = values[0].1.name().flatten().expect("a name");
         assert_eq!(name.plain_text(), "Dinnerbone");
         assert_eq!(values[1], (17, DataValue::Byte(7)));
+    }
+
+    #[test]
+    fn an_owner_is_read_as_its_uuid() {
+        let owner = uuid::Uuid::from_u128(0x0123_4567_89ab_cdef_0011_2233_4455_6677);
+        let ty = T::OPTIONAL_LIVING_ENTITY_REFERENCE.id.wrapping_as::<u8>();
+        let mut body = vec![19, ty, 1];
+        body.extend_from_slice(owner.as_bytes());
+        body.extend_from_slice(&[20, ty, 0, 0xFF]);
+        let values = read_entity_data(&mut Reader::new(&body));
+        assert_eq!(
+            values,
+            vec![
+                (19, DataValue::EntityRef(Some(owner))),
+                (20, DataValue::EntityRef(None))
+            ]
+        );
+        assert_eq!(values[0].1.entity_ref(), Some(Some(owner)));
+        assert_eq!(DataValue::Byte(4).entity_ref(), None);
     }
 
     #[test]

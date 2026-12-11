@@ -1210,3 +1210,33 @@ fn a_frozen_level_holds_still_what_carries_no_player() {
     assert!(!entities.is_frozen(5));
     assert!(entities.get(5).unwrap().pos(1.0).x > 0.5);
 }
+
+#[test]
+fn a_tamed_wolf_keeps_its_owner_until_it_is_unset() {
+    let owner = uuid::Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+    let mut entities = Entities::default();
+    entities.apply(add(8, &EntityType::WOLF, [0.0, 64.0, 0.0]), 1);
+    entities.apply(add(9, &EntityType::FOX, [0.0, 64.0, 0.0]), 1);
+    let data = |id, values| EntityPacket::Data { id, values };
+    entities.apply(
+        data(
+            8,
+            vec![
+                (18, DataValue::Byte(4)),
+                (19, DataValue::EntityRef(Some(owner))),
+            ],
+        ),
+        1,
+    );
+    // A fox's trusted player sits at the same index but is no owner.
+    entities.apply(data(9, vec![(19, DataValue::EntityRef(Some(owner)))]), 1);
+    let wolf = entities.get(8).unwrap();
+    assert!(wolf.appearance.tame());
+    assert_eq!(wolf.tame_owner(), Some(owner));
+    assert_eq!(entities.get(9).unwrap().tame_owner(), None);
+    // Another type at the index leaves it as it was.
+    entities.apply(data(8, vec![(19, DataValue::Byte(0))]), 1);
+    assert_eq!(entities.get(8).unwrap().tame_owner(), Some(owner));
+    entities.apply(data(8, vec![(19, DataValue::EntityRef(None))]), 1);
+    assert_eq!(entities.get(8).unwrap().tame_owner(), None);
+}

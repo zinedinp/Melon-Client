@@ -34,10 +34,12 @@ pub enum Looked<'a> {
     },
     /// The fluid in a block state.
     Fluid { state: u16 },
-    /// An entity; `name` replaces the type's name (players).
+    /// An entity; `name` replaces the type's name (players), `owner` is
+    /// the name of the player who tamed it, from the player list.
     Entity {
         entity: &'a ClientEntity,
         name: Option<Component>,
+        owner: Option<&'a str>,
     },
 }
 
@@ -172,8 +174,12 @@ impl Look {
                 };
                 (sources, fluid, Kind::Fluid)
             }
-            Looked::Entity { entity, name } => (
-                Sources::for_entity(entity, name, &self.mods),
+            Looked::Entity {
+                entity,
+                name,
+                owner,
+            } => (
+                Sources::for_entity(entity, name, owner, &self.mods),
                 entity.ty.id,
                 Kind::Entity,
             ),
@@ -190,7 +196,9 @@ impl Look {
         self.lines(subject, &sources, remote, server)
     }
 
-    /// The lines for `subject`: the rules' and `server`'s, by order.
+    /// The lines for `subject`: the rules' and `server`'s, by order. A
+    /// server line equal to a rule's is shown once: the server fills in
+    /// what the client does not know (an owner who is not in the list).
     #[must_use]
     pub fn lines<'a>(
         &self,
@@ -209,7 +217,12 @@ impl Look {
                     .map(|line| (rule.order, line))
             })
             .collect();
-        ordered.extend(server.map(|(order, line)| (order, line.clone())));
+        let rules = ordered.len();
+        for (order, line) in server {
+            if !ordered[..rules].iter().any(|(_, shown)| shown == line) {
+                ordered.push((order, line.clone()));
+            }
+        }
         ordered.sort_by_key(|(order, _)| *order);
         ordered.into_iter().map(|(_, line)| line).collect()
     }
@@ -372,5 +385,53 @@ mod tests {
             std::iter::empty(),
         );
         assert_eq!(lines, Vec::<Line>::new());
+    }
+
+    #[test]
+    fn a_server_line_a_rule_already_shows_is_left_out() {
+        let rule = Rule::parse(
+            "look_owner",
+            &json!({
+                "entities": ["minecraft:wolf"],
+                "order": 500,
+                "lines": [[{"text": {"translate": "look.t.owner", "with": [{"value": "entity.owner"}]}}]]
+            }),
+        )
+        .unwrap();
+        let look = Look {
+            rules: vec![rule],
+            ..Look::default()
+        };
+        let mut wolf = ClientEntity::spawn(&crate::entity::wire::AddEntity {
+            id: 1,
+            uuid: uuid::Uuid::nil(),
+            kind: i32::from(pumpkin_data::entity::EntityType::WOLF.id),
+            pos: [0.0; 3],
+            velocity: [0.0; 3],
+            pitch: 0.0,
+            yaw: 0.0,
+            head_yaw: 0.0,
+            data: 0,
+        })
+        .unwrap();
+        wolf.tame_owner = Some(Box::new(uuid::Uuid::from_u128(7)));
+        let owner = element::parse_line(
+            &json!([{"text": {"translate": "look.t.owner", "with": ["Alex"]}}]),
+        );
+        let other = element::parse_line(&json!([{"text": "armor"}]));
+        let server = [(500, &owner), (500, &other)];
+        let looked = |owner| Looked::Entity {
+            entity: &wolf,
+            name: None,
+            owner,
+        };
+        let viewer = Viewer::default();
+        let lines = look.lines_for(looked(Some("Alex")), viewer, false, server.into_iter());
+        assert_eq!(lines, [owner.clone(), other.clone()]);
+        // The client has no name: the server's line stands in.
+        let lines = look.lines_for(looked(None), viewer, false, server.into_iter());
+        assert_eq!(lines, [owner.clone(), other.clone()]);
+        let lines = look.lines_for(looked(Some("Steve")), viewer, false, server.into_iter());
+        assert_eq!(lines.len(), 3);
     }
 }
