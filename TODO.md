@@ -66,6 +66,38 @@ pack doesn't see yet.
 - **A Melon shader type** (with hardware ray tracing), after the
   OptiFine/Iris gaps.
 
+### Mods
+
+- **The WASM runtime once per game session, not per world.** Every join
+  builds a new `ClientMods` (`src/game/mods.rs`): manifests read again,
+  engine and linker, components loaded and instantiated, `init` run (up to
+  10 s) and a new epoch thread. Mods only change in `prepare_mods` at start
+  or a reload. Keep engine, worker and modules for the session and send
+  `world-joined` / `world-left` events (new in the WIT); modules keep their
+  state (a search index) and joining gets faster. The `server.remote`
+  filter then picks which modules hear a world's events instead of which
+  start.
+- **One `ModSet` for every reader.** `apply_from_game_dir`
+  (`melon-world/src/creative_tabs.rs`) runs `live::load_all`,
+  `register_data`, `recipes::layers::load_extracted`, `look::install` and
+  `apply_extracted_mods`, each walking the extracted folders again;
+  `look::mod_name` and `find_modules` parse `melon-mod.toml` once more.
+  Build the set (manifest, paths, namespaces, config) once after `prepare`
+  and hand it to all of them: less I/O on a reload, one answer to which
+  mods are on.
+- **One panel drawer.** Look lines (`melon-world/src/look/element.rs`,
+  drawn in `melon-gui/src/hud/look/`) and WASM panels
+  (`wit/client/gui/panel.wit`, drawn in `melon-mods/src/panel/draw.rs`)
+  share `item_slot` and `text`, but lay out and draw text, items and bars
+  twice. Translate look lines into `panel::Op` on load and draw both
+  with one drawer; each then gets the other's new elements.
+- **Game data for mods from the server.** `melon-world/src/data_api`
+  computes loot, ores, trades and anvil/grindstone uses from
+  `pumpkin_data`: right in singleplayer, vanilla values on a server with
+  datapacks (the WIT docs say so). A `melon:data` channel like
+  `melon:look`, through which Pumpkin sends its real tables; the local
+  tables stay the fallback for vanilla servers.
+
 ### Post effects
 
 - **The hand's own depth** when chains follow (`integrate3DHudDepth`):
@@ -117,6 +149,11 @@ Left on the main thread (bench CSV, `melon --bench`):
 - **Defaults for an SoC** (render distance, render scale) from that run.
 - **Qualcomm's Windows driver**: the same bench there; it has no switch
   for its tiling, nor `VK_EXT_memory_budget`.
+- **The 16-byte quad corner** (commented out beside
+  `melon-render/src/frame/mod.rs:774`): measured within noise on an
+  RTX 3080 in 4K and left out, but on Adreno/Turnip with shared bandwidth
+  the quad table would be a third smaller (24 to 16 bytes a corner).
+  Measure it with `tools/soc-bench.sh`.
 - **LRZ** goes off in the scene pass at the hand's depth clear
   (`clear_depth`) and at a pipeline that writes depth and blends
   (`TU_DEBUG=perf`); worth ~2 %.
@@ -134,6 +171,9 @@ Left on the main thread (bench CSV, `melon --bench`):
 - **`game` (22k lines) and `app`** stay one crate. `game`'s meshing and
   scene code (`level_meshes`, `block_meshes`, `entities`, `scene`) against
   its loop and input would be the next cut.
+- **`melon-world`** holds about a third of the workspace's lines:
+  `melon-world/src/entity` (models and animations) as a crate of its own
+  would shorten its incremental builds.
 
 ### Vulkan
 
@@ -266,9 +306,18 @@ rumble/LED tests.
   ("the boat followed didn't happen"). Client or Pumpkin, not found yet.
 - **melon-world's aarch64 sort kernel** under `#[inline]` instead of
   `inline(always)`: unmeasured (the x86 kernels measured the same).
-- **CI.** There is none. The GPU checks (melon-render's `vk_check.rs`) are unit
-  tests that need a device and the Khronos validation layer; with lavapipe
-  or SwiftShader they could run on a runner, as majestix-vk's could.
+- **CI.** There is none, nor in the launcher or pumpkin-mod. The GPU checks
+  (melon-render's `vk_check.rs`) are unit tests that need a device and the
+  Khronos validation layer; with lavapipe or SwiftShader they could run on
+  a runner, as majestix-vk's could. One workflow: `cargo test --profile
+  fast`, clippy with the workspace lints, lavapipe for `vk_check.rs`
+  (`MELON_VULKAN=1.0` and `1.3`), Mesa llvmpipe for `--features opengl`,
+  a job without default features (`mods`, `hdr` off), and for pumpkin-mod
+  one that packs and loads the example mod.
+- **Git dependencies on branches.** Pumpkin on `mod-zip`, pumpkin-mod on
+  `main` (here and in the launcher, which also takes melon-base from
+  `main`). The lockfiles pin them, but any `cargo update` pulls the branch
+  head unnoticed: tags or `rev`s, at least for melon-base and pumpkin-mod.
 
 ## The launcher (Melon-Launcher)
 

@@ -31,7 +31,7 @@ pub(crate) struct ModuleSpec {
 impl ModuleSpec {
     /// Whether the module may run on a server that is not the player's own:
     /// its mod asks for `server.remote`.
-    pub fn allowed_remote(&self) -> bool {
+    pub(crate) fn allowed_remote(&self) -> bool {
         self.permissions.iter().any(|p| p == "server.remote")
     }
 }
