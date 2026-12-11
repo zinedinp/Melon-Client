@@ -147,3 +147,53 @@ fn only_a_modal_panel_on_top_hides_the_menu() {
         .push(shown(1, 1, content(Vec::new(), Vec::new(), true, false)));
     assert!(!panels.hides_menu(), "the modal panel on top decides");
 }
+
+#[test]
+fn a_fluid_op_draws_its_still_texture_in_its_colour() {
+    let fluid = |id: &str| {
+        panel::Op::Fluid(panel::FluidOp {
+            fluid: id.to_owned(),
+            x: 4.0,
+            y: 8.0,
+            tooltip: true,
+            extra: vec!["1000 mB".to_owned()],
+        })
+    };
+    let panel = Prepared::new(&content(
+        vec![fluid("minecraft:water"), fluid("minecraft:lava")],
+        Vec::new(),
+        false,
+        false,
+    ));
+    let ids: Vec<_> = panel.texture_ids().collect();
+    assert_eq!(
+        ids,
+        [
+            "minecraft:block/water_still.png",
+            "minecraft:block/lava_still.png"
+        ]
+    );
+    let Op::Fluid { tint, at, .. } = &panel.ops[0] else {
+        panic!("not a fluid op");
+    };
+    assert_eq!(*at, (4.0, 8.0));
+    assert!(tint[2] > tint[0], "water is blue: {tint:?}");
+    let Op::Fluid { tint, .. } = &panel.ops[1] else {
+        panic!("not a fluid op");
+    };
+    assert_eq!(*tint, [1.0; 4], "lava keeps its texture's colour");
+    let lines = super::draw::fluid_lines(
+        &melon_assets::i18n::Lang::empty(),
+        "minecraft:water",
+        &[melon_gui::text::StyledText::plain("1000 mB")],
+    );
+    let plain: Vec<_> = lines
+        .iter()
+        .map(melon_gui::text::StyledText::to_plain)
+        .collect();
+    assert_eq!(plain.last().map(String::as_str), Some("1000 mB"));
+    assert!(
+        plain.contains(&"Minecraft".to_owned()),
+        "the mod: {plain:?}"
+    );
+}

@@ -1,4 +1,4 @@
-package mod-client:gui@0.2.0;
+package mod-client:gui@0.3.0;
 
 /// Text fields the host keeps: vanilla's `EditBox`, with cursor, selection,
 /// clipboard and scrolling. Place one with a `field` op of the panel. A

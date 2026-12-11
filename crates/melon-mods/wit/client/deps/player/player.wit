@@ -1,8 +1,8 @@
-package mod-client:player@0.2.0;
+package mod-client:player@0.3.0;
 
 /// The player's own state.
 interface inventory {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     enum game-mode {
         survival,
@@ -21,7 +21,7 @@ interface inventory {
 /// What a module may do for the player. Each call needs a permission in
 /// `melon-mod.toml`; without it the call fails.
 interface actions {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     /// One menu slot of a ghost recipe, cycling through `stacks`.
     record ghost-slot {
@@ -43,6 +43,9 @@ interface actions {
     /// mode `mouse-pickup`). The menu then places or drops it as vanilla's
     /// does, with its packets. Fails outside the creative menu.
     carry: func(stack: item-stack) -> result<_, string>;
+    /// `client.inventory`: deletes the stack on the mouse in the creative
+    /// menu (JEI's delete by clicking the list). Fails elsewhere.
+    clear-carried: func() -> result<_, string>;
     /// Opens Melon's config screen of the module's mod over the game.
     /// Needs no permission; fails for a mod without config.
     open-config: func() -> result<_, string>;

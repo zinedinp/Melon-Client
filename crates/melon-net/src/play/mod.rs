@@ -4,6 +4,7 @@ pub mod chat;
 pub mod debug;
 pub mod game;
 pub mod level;
+pub mod mod_channels;
 mod session;
 pub mod stats;
 

@@ -1,9 +1,9 @@
-package mod-client:world-generation@0.2.0;
+package mod-client:world-generation@0.3.0;
 
 /// Where ores generate, from the placed features of the world generation.
 /// The client knows vanilla's; datapacks of the server stay unseen.
 interface ore-generation {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     record ore {
         /// The block (`minecraft:diamond_ore`).

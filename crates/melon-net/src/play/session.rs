@@ -2,6 +2,7 @@
 
 use super::level::chunk;
 use super::level::chunk_batch::ChunkBatchSizeCalculator;
+use super::mod_channels::ModChannel;
 use super::stats::NetStats;
 use super::{chat, game};
 use crate::login::{self, ClientInfo, JoinInfo, write_client_information};
@@ -39,6 +40,12 @@ pub enum WorldEvent {
     ServerChannels(Vec<String>),
     /// `melon:look` from the server: an answer for the look panel.
     Look(Vec<u8>),
+    /// A packet on a mod channel agreed on at login, for the client
+    /// modules of the channel's mod.
+    ModPacket {
+        channel: String,
+        packet: pumpkin_mod::channel::Packet,
+    },
     /// `ClientboundPingPacket` in play.
     Ping(i32),
     /// `ClientboundPostEffectsPacket`: the chains the player's frames run.
@@ -128,6 +135,8 @@ pub struct Session {
     stats: Arc<NetStats>,
     /// `seenInsecureChatWarning`: kept over reconfigurations, like vanilla's cookie.
     pub seen_insecure_chat_warning: bool,
+    /// The mod channels agreed on at login.
+    mod_channels: Arc<[ModChannel]>,
 }
 
 impl Session {
@@ -147,6 +156,7 @@ impl Session {
         let (tx, events) = mpsc::channel();
         let stats = Arc::new(NetStats::default());
         listener.ack_teleports = false;
+        let mod_channels = Arc::clone(&listener.mod_channels);
         thread::Builder::new()
             .name("server-connection".to_owned())
             .spawn({
@@ -175,7 +185,33 @@ impl Session {
             send_failed: std::sync::OnceLock::new(),
             stats,
             seen_insecure_chat_warning: false,
+            mod_channels,
         })
+    }
+
+    /// The mod channels agreed on at login; the same over reconfigurations.
+    #[must_use]
+    pub fn mod_channels(&self) -> &Arc<[ModChannel]> {
+        &self.mod_channels
+    }
+
+    /// `packet` on the agreed mod channel `channel`.
+    ///
+    /// # Errors
+    /// When the channel was not agreed on or the packet does not fit it.
+    pub fn send_mod_packet(
+        &self,
+        channel: &str,
+        packet: &pumpkin_mod::channel::Packet,
+    ) -> Result<(), String> {
+        let found = self
+            .mod_channels
+            .iter()
+            .find(|c| c.agreed.name == channel)
+            .ok_or_else(|| format!("channel {channel} is not active"))?;
+        let bytes = found.encode(packet)?;
+        self.send_custom_payload(channel, &bytes);
+        Ok(())
     }
 
     /// What the connection thread took in so far.
@@ -773,6 +809,8 @@ pub struct PlayListener {
     ack_teleports: bool,
     /// `MELON_PACKET_DEBUG`: reports the packets nothing resolves.
     debug: super::debug::PacketDebug,
+    /// The mod channels agreed on at login, whose payloads are read here.
+    mod_channels: Arc<[ModChannel]>,
 }
 
 impl Default for PlayListener {
@@ -790,7 +828,13 @@ impl PlayListener {
             dimensions,
             ack_teleports: true,
             debug: super::debug::PacketDebug::from_env(),
+            mod_channels: Arc::from([]),
         }
+    }
+
+    /// The mod channels agreed on at login.
+    pub fn set_mod_channels(&mut self, channels: Arc<[ModChannel]>) {
+        self.mod_channels = channels;
     }
 
     /// The level the login put the player in: dimension type `id`.
@@ -822,7 +866,7 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
     if let Some(handled) = level_packet(pid, body, &mut r, listener)? {
         return Ok(handled);
     }
-    if let Some(handled) = connection_packet(pid, body, &mut r)? {
+    if let Some(handled) = connection_packet(pid, body, &mut r, &listener.mod_channels)? {
         return Ok(handled);
     }
     Ok(match pid {
@@ -935,7 +979,12 @@ fn level_packet(
 }
 
 /// Packs, dialogs, links, tags, payloads and cookies: `None` when `pid` isn't one of them.
-fn connection_packet(pid: i32, body: &[u8], r: &mut Reader<'_>) -> Result<Option<Handled>> {
+fn connection_packet(
+    pid: i32,
+    body: &[u8],
+    r: &mut Reader<'_>,
+    mod_channels: &[ModChannel],
+) -> Result<Option<Handled>> {
     Ok(Some(match pid {
         id::CB_PLAY_RESOURCE_PACK_PUSH => {
             login::read_pack_push(body)?;
@@ -965,7 +1014,7 @@ fn connection_packet(pid: i32, body: &[u8], r: &mut Reader<'_>) -> Result<Option
             crate::dialog::connection::read_tags(body)?;
             (None, Play::Nothing)
         }
-        pid if pid == cb::CUSTOM_PAYLOAD.0 => (None, read_custom_payload(r)?),
+        pid if pid == cb::CUSTOM_PAYLOAD.0 => (None, read_custom_payload(r, mod_channels)?),
         pid if pid == cb::COOKIE_REQUEST.0 => (Some(cookie_response(r)?), Play::Nothing),
         _ => return Ok(None),
     }))
@@ -1100,8 +1149,10 @@ fn reconfigure(
     let (chat_types, registries, world) =
         login::configure_loop(reader, writer).map_err(timed_out)?;
     let debug = std::mem::take(&mut listener.debug);
+    let mod_channels = Arc::clone(&listener.mod_channels);
     *listener = PlayListener::new(world.dimension_types.clone());
     listener.debug = debug;
+    listener.mod_channels = mod_channels;
     let (mut info, joined) = login::play(reader, writer, listener).map_err(timed_out)?;
     listener.ack_teleports = false;
     info.chat_types = chat_types;
@@ -1183,11 +1234,21 @@ fn write_accept_teleport(
     Ok(())
 }
 
-/// `ClientboundCustomPayloadPacket`: only `melon:movement` means anything;
-/// a broken one is dropped like an unknown channel.
-fn read_custom_payload(r: &mut Reader) -> Result<Play> {
+/// `ClientboundCustomPayloadPacket`: Melon's channels and the mods' agreed
+/// ones; a broken payload is dropped like an unknown channel.
+fn read_custom_payload(r: &mut Reader, mod_channels: &[ModChannel]) -> Result<Play> {
     use pumpkin_mod::proto::movement::{CHANNEL, MovementPayload};
-    Ok(match r.string()?.as_str() {
+    let channel = r.string()?;
+    if let Some(read) = super::mod_channels::read(mod_channels, &channel, r.remaining()) {
+        return Ok(match read {
+            Ok(packet) => Play::Event(WorldEvent::ModPacket { channel, packet }),
+            Err(e) => {
+                melon_base::warn!("Mod channel {channel}: dropped a payload: {e}");
+                Play::Nothing
+            }
+        });
+    }
+    Ok(match channel.as_str() {
         CHANNEL => MovementPayload::decode(r.remaining()).map_or(Play::Nothing, |payload| {
             Play::Event(WorldEvent::Movement(payload))
         }),
@@ -1304,6 +1365,47 @@ mod tests {
         );
         body.push(0);
         assert_eq!(reply.body, body);
+        assert!(matches!(play, Play::Nothing));
+    }
+
+    #[test]
+    fn a_payload_on_an_agreed_mod_channel_is_a_mod_packet() {
+        use crate::play::mod_channels::tests::{echo, pong};
+        let echo = echo();
+        let data = pumpkin_mod::channel::encode(
+            &echo.spec,
+            &pong("hello"),
+            echo.features,
+            pumpkin_mod::channel::Sender::Server,
+        )
+        .unwrap();
+        let mut listener = PlayListener::default();
+        let payload = |channel: &str| {
+            let mut body = Vec::new();
+            packet::write_string(&mut body, channel).unwrap();
+            body.extend_from_slice(&data);
+            body
+        };
+        // Not agreed on: nothing.
+        let (_, play) = listener
+            .handle(cb::CUSTOM_PAYLOAD.0, &payload("net_test:echo"))
+            .unwrap();
+        assert!(matches!(play, Play::Nothing));
+        listener.set_mod_channels(Arc::from([echo]));
+        let (reply, play) = listener
+            .handle(cb::CUSTOM_PAYLOAD.0, &payload("net_test:echo"))
+            .unwrap();
+        assert!(reply.is_none());
+        let Play::Event(WorldEvent::ModPacket { channel, packet }) = play else {
+            panic!("not a mod packet");
+        };
+        assert_eq!(channel, "net_test:echo");
+        assert_eq!(packet, pong("hello"));
+        // A payload that does not read is dropped, the connection stays.
+        let mut broken = Vec::new();
+        packet::write_string(&mut broken, "net_test:echo").unwrap();
+        broken.push(0xFF);
+        let (_, play) = listener.handle(cb::CUSTOM_PAYLOAD.0, &broken).unwrap();
         assert!(matches!(play, Play::Nothing));
     }
 

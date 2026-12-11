@@ -1,4 +1,4 @@
-package mod-client:gui@0.2.0;
+package mod-client:gui@0.3.0;
 
 /// Text in the current language and font.
 interface text {
@@ -8,6 +8,8 @@ interface text {
     translate: func(key: string, args: list<string>) -> string;
     /// The current language code (`en_us`).
     language: func() -> string;
+    /// Whether advanced tooltips are on (F3+H): ids and recipe ids shown.
+    advanced-tooltips: func() -> bool;
 }
 
 // GENERATED from pumpkin-mod wit/client/deps/gui/text.wit: edit it there, then run

@@ -1,4 +1,4 @@
-package mod-client:items@0.2.0;
+package mod-client:items@0.3.0;
 
 /// Item stacks as the client knows them.
 interface stack {
@@ -36,6 +36,24 @@ interface catalog {
         tabs: list<string>,
         /// Whether the creative search tab lists it.
         creative: bool,
+        /// The main colours of its icon, RGB, most covering first.
+        colors: list<u32>,
+    }
+
+    /// A fluid, for lists beside items.
+    record fluid-entry {
+        /// `namespace:path`.
+        id: string,
+        /// The display name, lower case.
+        name: string,
+        namespace: string,
+        path: string,
+        mod-name: string,
+        tags: list<string>,
+        /// Its colour as drawn, RGB.
+        color: u32,
+        /// The bucket that holds it, if any.
+        bucket: option<item-stack>,
     }
 
     /// Changes when the language or the item set changes.
@@ -44,6 +62,8 @@ interface catalog {
     entries: func() -> list<entry>;
     /// The display name of `stack` as shown (not lower case).
     display-name: func(stack: item-stack) -> string;
+    /// Every fluid except empty, source forms only.
+    fluids: func() -> list<fluid-entry>;
 }
 
 /// Item icons made ahead, so the first frame that shows them doesn't wait.

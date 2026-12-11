@@ -7,6 +7,8 @@ mod update;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use pumpkin_mod::channel::{Agreed, Packet};
+
 use melon_assets::i18n::Lang;
 use melon_gui::text::font::Font;
 use melon_gui::text::widths::WidthTable;
@@ -59,6 +61,8 @@ pub struct ClientState<'a> {
     pub main: &'a [ItemStack],
     /// What the open menu's slots hold, by slot index.
     pub menu_slots: &'a [ItemStack],
+    /// The stack on the mouse.
+    pub carried: &'a ItemStack,
     pub mode: GameMode,
     /// Changes when the command tree does; `commands` is asked only then.
     pub commands_key: usize,
@@ -82,6 +86,8 @@ struct Sent {
     main: Vec<crate::bindings::stack::ItemStack>,
     /// The same of the open menu's slots.
     menu_slots: Vec<crate::bindings::stack::ItemStack>,
+    /// The same of the carried stack; `None` when empty.
+    carried: Option<crate::bindings::stack::ItemStack>,
 }
 
 pub struct ClientMods {
@@ -199,6 +205,11 @@ impl ClientMods {
                 shared.clone(),
             )
         });
+        Self::with(specs, worker, shared)
+    }
+
+    /// The game's side of `specs`, run by `worker`.
+    fn with(specs: Vec<ModuleSpec>, worker: Option<Worker>, shared: Arc<Shared>) -> Self {
         Self {
             pending: vec![Vec::new(); specs.len()],
             sent: Sent {
@@ -267,6 +278,69 @@ impl ClientMods {
         }
         self.broadcast(&Event::Tick);
         self.flush();
+    }
+
+    /// The game's assets, which the icons' colours are read from; changes
+    /// only when they move.
+    pub fn set_assets_root(&mut self, root: &Path) {
+        if !self.running() {
+            return;
+        }
+        let mut snapshot = self
+            .shared
+            .snapshot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if snapshot.assets_root.as_deref() != Some(root) {
+            snapshot.assets_root = Some(Arc::from(root));
+        }
+    }
+
+    /// The mod channels agreed on with the server, after a join: each
+    /// module gets the `channels` event with its mod's, empty when none.
+    pub fn set_channels(&mut self, agreed: impl IntoIterator<Item = Agreed>) {
+        let active: Arc<[crate::host::channels::Active]> = agreed
+            .into_iter()
+            .filter_map(crate::host::channels::Active::of)
+            .collect();
+        *self
+            .shared
+            .channels
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = active.clone();
+        for (spec, pending) in self.specs.iter().zip(&mut self.pending) {
+            let own = active
+                .iter()
+                .filter(|c| c.agreed.owner == spec.id)
+                .map(crate::host::channels::Active::negotiated)
+                .collect();
+            pending.push(Event::Channels(own));
+        }
+    }
+
+    /// A packet the server sent on the agreed channel `channel`: the
+    /// `packet` event for the modules of the channel's mod. Whether any
+    /// module was there to take it.
+    pub fn packet(&mut self, channel: &str, packet: Packet) -> bool {
+        let owner = crate::shared::read(&self.shared.channels)
+            .iter()
+            .find(|c| c.agreed.name == channel)
+            .map(|c| c.agreed.owner.clone());
+        let Some(owner) = owner else {
+            return false;
+        };
+        let event = Event::Packet(crate::bindings::events::Received {
+            channel: channel.to_owned(),
+            packet: crate::host::channels::to_wit(packet),
+        });
+        let mut taken = false;
+        for (spec, pending) in self.specs.iter().zip(&mut self.pending) {
+            if spec.id == owner {
+                pending.push(event.clone());
+                taken = true;
+            }
+        }
+        taken
     }
 
     /// What modules asked the game to do since the last call.
@@ -401,5 +475,79 @@ impl ClientMods {
     #[must_use]
     pub fn entities(&self) -> &[EntityRequest] {
         &self.entities
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::channels::tests::ECHO;
+
+    fn spec(id: &str) -> ModuleSpec {
+        let dir = std::env::temp_dir().join(format!("melon-mods-client-{id}"));
+        ModuleSpec {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            path: dir.join("module.wasm"),
+            kind: pumpkin_mod::ModuleKind::Wasm,
+            permissions: Vec::new(),
+            data_dir: dir.clone(),
+            mod_dir: dir.clone(),
+            game_dir: dir,
+        }
+    }
+
+    #[test]
+    fn channel_packets_go_to_the_modules_of_the_channels_mod() {
+        let spec_of_echo =
+            pumpkin_mod::channel::ChannelSpec::parse(ECHO, "echo_mod").expect("spec");
+        // What the client runs, as `register_data` sets it.
+        pumpkin_mod::channel::set_local(vec![spec_of_echo.clone()]);
+        let mut mods = ClientMods::with(
+            vec![spec("echo_mod"), spec("other_mod"), spec("echo_mod")],
+            None,
+            Arc::default(),
+        );
+        mods.set_channels([Agreed {
+            name: spec_of_echo.name.clone(),
+            owner: "echo_mod".into(),
+            server_version: "1.0.3".parse().expect("version"),
+            client_version: spec_of_echo.version.clone(),
+            features: Vec::new(),
+        }]);
+        let channels = |events: &[Event]| match events {
+            [Event::Channels(list)] => list.iter().map(|n| n.channel.clone()).collect::<Vec<_>>(),
+            other => panic!("not one channels event: {other:?}"),
+        };
+        assert_eq!(channels(&mods.pending[0]), ["echo_mod:echo"]);
+        assert!(
+            channels(&mods.pending[1]).is_empty(),
+            "no channel of its own"
+        );
+        assert_eq!(channels(&mods.pending[2]), ["echo_mod:echo"]);
+        for pending in &mut mods.pending {
+            pending.clear();
+        }
+        let packet = Packet {
+            name: "pong".into(),
+            fields: vec![pumpkin_mod::channel::Field {
+                name: "text".into(),
+                value: pumpkin_mod::channel::Value::One(pumpkin_mod::channel::Scalar::Text(
+                    "hi".into(),
+                )),
+            }],
+        };
+        assert!(mods.packet("echo_mod:echo", packet.clone()));
+        let Some(Event::Packet(received)) = mods.pending[0].first() else {
+            panic!("no packet event");
+        };
+        assert_eq!(received.channel, "echo_mod:echo");
+        assert_eq!(
+            crate::host::channels::from_wit(received.packet.clone()),
+            packet
+        );
+        assert!(mods.pending[1].is_empty(), "another mod's module");
+        assert_eq!(mods.pending[2].len(), 1);
+        assert!(!mods.packet("other:channel", packet), "not agreed on");
     }
 }

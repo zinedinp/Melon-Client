@@ -76,6 +76,26 @@ fn item_lines(
     Some(lines)
 }
 
+/// A fluid's tooltip: its name, its id with advanced tooltips, its mod,
+/// then the module's lines.
+pub(crate) fn fluid_lines(lang: &Lang, fluid: &str, extra: &[StyledText]) -> Vec<StyledText> {
+    let mut lines = vec![StyledText::plain(&crate::host::items::fluids::name(
+        Some(lang),
+        fluid,
+    ))];
+    if item_slot::advanced_tooltips() {
+        lines.push(StyledText::colored(fluid, text::colors::DARK_GRAY));
+    }
+    let (namespace, _) = crate::host::items::fluids::split(fluid);
+    let mut style = text::TextStyle::colored(text::colors::BLUE);
+    style.formats.set(text::Format::Italic, true);
+    let mut owner = StyledText::default();
+    owner.push(&melon_world::look::mod_names().name(namespace), &style);
+    lines.push(owner);
+    lines.extend(extra.iter().cloned());
+    lines
+}
+
 /// `text` cut to `max` pixels with `...`.
 fn ellipsized(painter: &ItemPainter, text: &StyledText, max: f32) -> StyledText {
     if text::width(painter.font, text) <= max {
@@ -168,6 +188,20 @@ fn draw_ops(frame: &mut PanelDraw, panel: &Prepared, state: &DrawState, drawn: &
                     && let Some(lines) = item_lines(frame.lang, stack, tooltip)
                 {
                     drawn.tooltip = Some(lines);
+                }
+            }
+            Op::Fluid {
+                fluid,
+                texture,
+                tint,
+                at,
+                tooltip,
+                extra,
+            } => {
+                let rect = [at.0, at.1, 16.0, 16.0];
+                frame.textures.tinted(frame.list, texture, rect, *tint);
+                if *tooltip && contains(rect, mouse) {
+                    drawn.tooltip = Some(fluid_lines(frame.lang, fluid, extra));
                 }
             }
             Op::Sprite { id, rect } => frame.textures.sprite(frame.list, id, *rect),

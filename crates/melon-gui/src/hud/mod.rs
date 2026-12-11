@@ -74,10 +74,11 @@ impl HudTextures {
 
     /// The look panel's sprites.
     #[must_use]
-    pub fn look_sprites(&self) -> look::LookSprites<'_> {
+    pub fn look_sprites<'a>(&'a self, icons: &'a look::LookIcons) -> look::LookSprites<'a> {
         look::LookSprites {
             hearts: &self.bars.hearts,
             bundle: &self.bundle,
+            icons,
         }
     }
 

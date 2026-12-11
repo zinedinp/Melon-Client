@@ -1,0 +1,10 @@
+package mod-client:gui@0.3.0;
+
+/// The system clipboard.
+interface clipboard {
+    /// Puts `text` on the clipboard.
+    set: func(text: string);
+}
+
+// GENERATED from pumpkin-mod wit/client/deps/gui/clipboard.wit: edit it there, then run
+// `MELON_BLESS_WIT=1 cargo test -p melon-mods --profile fast wit_copy`.

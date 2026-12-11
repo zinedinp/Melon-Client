@@ -1,5 +1,7 @@
 //! One item's search texts, all lower case.
 
+use std::borrow::Cow;
+
 use melon_world::item_model::KeyedStack;
 use melon_world::look::sources::ModNames;
 use pumpkin_data::item_stack::ItemStack;
@@ -14,8 +16,8 @@ pub struct Entry {
     pub lines: Vec<String>,
     pub namespace: String,
     pub path: String,
-    /// Item tags, `namespace:path`.
-    pub tags: Vec<&'static str>,
+    /// Item tags, `namespace:path`: vanilla's and those mods add.
+    pub tags: Vec<Cow<'static, str>>,
     /// The name of the mod behind the namespace.
     pub mod_name: String,
     /// Titles of the creative tabs that show the item.
@@ -27,7 +29,7 @@ impl Entry {
         stack: ItemStack,
         creative: bool,
         lines: Vec<String>,
-        tags: Vec<&'static str>,
+        tags: Vec<Cow<'static, str>>,
         tab_titles: Vec<String>,
         mods: &ModNames,
     ) -> Self {
@@ -67,15 +69,15 @@ impl Entry {
 
     /// `IdSearchTree.search` over the item's tags.
     pub(super) fn vanilla_tag_match(&self, term: &str) -> bool {
-        let split = |tag: &'static str| tag.split_once(':').unwrap_or(("minecraft", tag));
+        fn split(tag: &str) -> (&str, &str) {
+            tag.split_once(':').unwrap_or(("minecraft", tag))
+        }
         match term.split_once(':') {
-            None => self.tags.iter().any(|&tag| split(tag).1.contains(term)),
+            None => self.tags.iter().any(|tag| split(tag).1.contains(term)),
             Some((namespace, path)) => {
                 let (namespace, path) = (namespace.trim(), path.trim());
-                self.tags
-                    .iter()
-                    .any(|&tag| split(tag).0.contains(namespace))
-                    && self.tags.iter().any(|&tag| split(tag).1.contains(path))
+                self.tags.iter().any(|tag| split(tag).0.contains(namespace))
+                    && self.tags.iter().any(|tag| split(tag).1.contains(path))
             }
         }
     }

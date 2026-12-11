@@ -225,5 +225,7 @@
   "melon.mods.config.apply.chunks": "Wirkt, sobald die Chunks neu gebaut sind",
   "melon.mods.config.apply.assets": "Wirkt nach dem Neuladen der Ressourcen",
   "melon.mods.config.apply.world": "Wirkt, wenn die Welt neu geöffnet wird",
-  "melon.mods.config.apply.restart": "Wirkt nach einem Neustart"
+  "melon.mods.config.apply.restart": "Wirkt nach einem Neustart",
+  "key.melon.look.toggle": "Blickfeld-Anzeige ein/aus",
+  "key.melon.look.details": "Blickfeld-Anzeige: Details"
 }

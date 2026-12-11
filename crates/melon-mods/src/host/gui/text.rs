@@ -24,6 +24,10 @@ impl text::Host for HostState {
         lang.format_dynamic(&key, &args)
     }
 
+    fn advanced_tooltips(&mut self) -> bool {
+        melon_gui::hud::item_slot::advanced_tooltips()
+    }
+
     fn language(&mut self) -> String {
         self.shared.snapshot().lang.map_or_else(
             || "en_us".to_owned(),

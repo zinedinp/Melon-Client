@@ -33,6 +33,17 @@ pub(crate) enum Op {
         decorations: bool,
         tooltip: ItemTooltip,
     },
+    /// A fluid's still texture in its colour, 16 by 16.
+    Fluid {
+        /// `minecraft:water`.
+        fluid: String,
+        /// The texture's id as [`PanelTextures`](super::textures::PanelTextures) loads it.
+        texture: String,
+        tint: [f32; 4],
+        at: (f32, f32),
+        tooltip: bool,
+        extra: Vec<StyledText>,
+    },
     Cycle {
         stacks: Vec<KeyedStack>,
         at: (f32, f32),
@@ -176,6 +187,20 @@ fn op(op: &panel::Op) -> Op {
             field: f.field,
             rect: bounds(&f.rect),
         },
+        panel::Op::Fluid(f) => {
+            let [r, g, b] = crate::host::items::fluids::tint(&f.fluid).map(f32::from);
+            Op::Fluid {
+                texture: format!(
+                    "{}.png",
+                    crate::host::items::fluids::still_texture(&f.fluid)
+                ),
+                fluid: f.fluid.clone(),
+                tint: [r / 255.0, g / 255.0, b / 255.0, 1.0],
+                at: (f.x, f.y),
+                tooltip: f.tooltip,
+                extra: texts(&f.extra),
+            }
+        }
         panel::Op::Hover(h) => Op::Hover {
             region: h.region,
             hovered: h.hovered,
@@ -198,9 +223,10 @@ impl Prepared {
     /// The sprite and texture ids it draws.
     pub(crate) fn texture_ids(&self) -> impl Iterator<Item = &str> {
         self.ops.iter().filter_map(|op| match op {
-            Op::Sprite { id, .. } | Op::Texture { id, .. } | Op::Progress { id, .. } => {
-                Some(id.as_str())
-            }
+            Op::Sprite { id, .. }
+            | Op::Texture { id, .. }
+            | Op::Progress { id, .. }
+            | Op::Fluid { texture: id, .. } => Some(id.as_str()),
             _ => None,
         })
     }

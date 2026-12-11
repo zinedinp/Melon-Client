@@ -62,6 +62,26 @@ impl HostState {
     }
 }
 
+#[cfg(test)]
+impl HostState {
+    /// The state of module 0 of mod `id`, granted `permissions`, outside a store.
+    pub(crate) fn for_test(id: &str, permissions: &[&str], shared: Arc<Shared>) -> Self {
+        let scratch = std::env::temp_dir().join(format!("melon-mods-state-{id}"));
+        Self {
+            module: 0,
+            id: id.to_owned(),
+            permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            mod_dir: scratch.clone(),
+            game_dir: scratch,
+            shared,
+            extracted: Arc::from([]),
+            wasi: wasmtime_wasi::WasiCtxBuilder::new().build(),
+            table: ResourceTable::new(),
+            limits: wasmtime::StoreLimitsBuilder::new().build(),
+        }
+    }
+}
+
 impl WasiView for HostState {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView {

@@ -1,9 +1,9 @@
-package mod-client:gui@0.2.0;
+package mod-client:gui@0.3.0;
 
 /// The open menu, for panels beside it.
 interface menu {
     use types.{rect, size};
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     record menu-info {
         /// The menu type (`minecraft:crafting`), `minecraft:inventory` for
@@ -33,6 +33,8 @@ interface menu {
     current: func() -> option<menu-info>;
     /// What the open menu's slots hold, by slot index; empty without a menu.
     slots: func() -> list<item-stack>;
+    /// The stack on the mouse; none without a menu or when it is empty.
+    carried: func() -> option<item-stack>;
 }
 
 // GENERATED from pumpkin-mod wit/client/deps/gui/menu.wit: edit it there, then run

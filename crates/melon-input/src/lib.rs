@@ -134,6 +134,10 @@ pub enum Action {
     LoadHotbar,
     /// `keyQuickActions`: the server's quick actions dialog.
     QuickActions,
+    /// Shows or hides the look panel.
+    LookToggle,
+    /// Held: the look panel's details (`look.details`).
+    LookDetails,
 }
 
 impl Action {
@@ -171,6 +175,8 @@ impl Action {
         Self::SaveHotbar,
         Self::LoadHotbar,
         Self::QuickActions,
+        Self::LookToggle,
+        Self::LookDetails,
     ];
 
     /// `KeyMapping.getName`.
@@ -210,6 +216,8 @@ impl Action {
             Self::SaveHotbar => "key.saveToolbarActivator",
             Self::LoadHotbar => "key.loadToolbarActivator",
             Self::QuickActions => "key.quickActions",
+            Self::LookToggle => "key.melon.look.toggle",
+            Self::LookDetails => "key.melon.look.details",
         }
     }
 
@@ -224,9 +232,12 @@ impl Action {
             | Self::Jump
             | Self::Sneak
             | Self::Sprint => "key.category.movement",
-            Self::ToggleGui | Self::Screenshot | Self::TogglePerspective | Self::QuickActions => {
-                "key.category.misc"
-            }
+            Self::ToggleGui
+            | Self::Screenshot
+            | Self::TogglePerspective
+            | Self::QuickActions
+            | Self::LookToggle
+            | Self::LookDetails => "key.category.misc",
             Self::Chat
             | Self::PlayerList
             | Self::Command
@@ -290,6 +301,8 @@ impl Action {
             Self::SaveHotbar => "key.keyboard.c",
             Self::LoadHotbar => "key.keyboard.x",
             Self::QuickActions => "key.keyboard.g",
+            Self::LookToggle => "key.keyboard.keypad.1",
+            Self::LookDetails => UNKNOWN,
         }
     }
 

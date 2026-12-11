@@ -1,6 +1,6 @@
 //! `mod-client:gui`.
 
-use crate::bindings::{menu, panel, types};
+use crate::bindings::{clipboard, menu, panel, types};
 use crate::runtime::state::HostState;
 
 pub(crate) mod keys;
@@ -24,6 +24,21 @@ impl menu::Host for HostState {
             .iter()
             .map(crate::host::items::stack::to_wit)
             .collect()
+    }
+
+    fn carried(&mut self) -> Option<menu::ItemStack> {
+        let snapshot = self.shared.snapshot();
+        snapshot.menu.as_ref()?;
+        snapshot
+            .carried
+            .filter(|stack| !stack.is_empty())
+            .map(|stack| crate::host::items::stack::to_wit(&stack))
+    }
+}
+
+impl clipboard::Host for HostState {
+    fn set(&mut self, text: String) {
+        melon_base::platform::copy_to_clipboard(&text);
     }
 }
 

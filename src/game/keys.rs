@@ -26,6 +26,8 @@ melon_core::bits! {
         Attack,
         UseItem,
         PickItem,
+        /// The look panel's details key.
+        LookDetails,
     }
 }
 
@@ -117,6 +119,7 @@ impl Keys {
             Action::Attack => KeyFlag::Attack,
             Action::Use => KeyFlag::UseItem,
             Action::PickItem => KeyFlag::PickItem,
+            Action::LookDetails => KeyFlag::LookDetails,
             _ => return,
         };
         self.flags.set(flag, pressed);
@@ -163,6 +166,7 @@ impl Keys {
         self.flags.set(KeyFlag::UseItem, false);
         self.flags.set(KeyFlag::PickItem, false);
         self.flags.set(KeyFlag::PlayerList, false);
+        self.flags.set(KeyFlag::LookDetails, false);
     }
 }
 

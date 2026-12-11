@@ -219,5 +219,7 @@
   "melon.mods.config.apply.chunks": "Takes effect when the chunks are rebuilt",
   "melon.mods.config.apply.assets": "Takes effect after a resource reload",
   "melon.mods.config.apply.world": "Takes effect when the world is opened again",
-  "melon.mods.config.apply.restart": "Takes effect after a restart"
+  "melon.mods.config.apply.restart": "Takes effect after a restart",
+  "key.melon.look.toggle": "Show/Hide Look Panel",
+  "key.melon.look.details": "Look Panel Details"
 }

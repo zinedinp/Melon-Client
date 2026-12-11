@@ -450,6 +450,7 @@ fn prepare_world(
     world.mesh(renderer, world_resources);
     world.profiler.mark("mesh");
     world.prepare_mods(renderer, &env.assets, world_resources);
+    world.prepare_look(renderer, &env.assets, world_resources);
     world_resources.prepare_icons(renderer, |visit| {
         world.visit_shown_stacks(visit);
         melon_gui::toast::manager().visit_stacks(visit);

@@ -75,6 +75,15 @@ pub(super) struct DestroyTarget {
 }
 
 impl InWorld {
+    /// How far the player broke the block at `pos`, 0 to 1, while breaking it.
+    pub(super) fn break_progress(&self, pos: [i32; 3]) -> Option<f32> {
+        self.interaction
+            .destroying
+            .as_ref()
+            .filter(|target| target.pos == pos)
+            .map(|target| target.progress.clamp(0.0, 1.0))
+    }
+
     pub(super) fn next_sequence(&mut self) -> i32 {
         self.predictions.start_predicting()
     }

@@ -35,6 +35,8 @@ fn slots(slots: &[melon_world::recipes::all::Slot]) -> Vec<registry::RecipeSlot>
         .iter()
         .map(|slot| registry::RecipeSlot {
             stacks: slot.stacks.iter().map(to_wit).collect(),
+            tag: slot.tag.clone(),
+            fluid: slot.fluid.clone(),
         })
         .collect()
 }

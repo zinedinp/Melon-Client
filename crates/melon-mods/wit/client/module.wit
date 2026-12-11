@@ -1,10 +1,11 @@
-package mod-client:module@0.2.0;
+package mod-client:module@0.3.0;
 
 /// What happens to a client module.
 interface events {
-    use mod-client:gui/types@0.2.0.{size};
-    use mod-client:gui/menu@0.2.0.{menu-info};
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:gui/types@0.3.0.{size};
+    use mod-client:gui/menu@0.3.0.{menu-info};
+    use mod-client:items/stack@0.3.0.{item-stack};
+    use mod-client:channels/types@0.3.0.{packet, negotiated};
 
     flags modifiers {
         shift,
@@ -64,6 +65,12 @@ interface events {
         value: string,
     }
 
+    /// A packet from the server on one of the mod's channels.
+    record received {
+        channel: string,
+        packet: packet,
+    }
+
     variant event {
         /// A menu opened, or the open one moved (the recipe book toggled).
         menu(menu-info),
@@ -87,6 +94,10 @@ interface events {
         recipes,
         /// The mod's config changed.
         config,
+        /// The mod's channels active on the joined server; empty when it
+        /// runs none of them. Comes after each join.
+        channels(list<negotiated>),
+        packet(received),
     }
 }
 
@@ -102,22 +113,24 @@ interface lifecycle {
 
 /// A zip mod's client module, run by Melon.
 world module {
-    import mod-client:config/config@0.2.0;
-    import mod-client:mods/data@0.2.0;
-    import mod-client:items/catalog@0.2.0;
-    import mod-client:items/icons@0.2.0;
-    import mod-client:gui/text@0.2.0;
-    import mod-client:gui/text-field@0.2.0;
-    import mod-client:gui/menu@0.2.0;
-    import mod-client:gui/key-mappings@0.2.0;
-    import mod-client:gui/panel@0.2.0;
-    import mod-client:player/inventory@0.2.0;
-    import mod-client:player/actions@0.2.0;
-    import mod-client:recipes/registry@0.2.0;
-    import mod-client:recipes/item-uses@0.2.0;
-    import mod-client:world-generation/ore-generation@0.2.0;
-    import mod-client:loot/loot-tables@0.2.0;
-    import mod-client:trading/trades@0.2.0;
+    import mod-client:config/config@0.3.0;
+    import mod-client:mods/data@0.3.0;
+    import mod-client:items/catalog@0.3.0;
+    import mod-client:items/icons@0.3.0;
+    import mod-client:gui/text@0.3.0;
+    import mod-client:gui/text-field@0.3.0;
+    import mod-client:gui/menu@0.3.0;
+    import mod-client:gui/key-mappings@0.3.0;
+    import mod-client:gui/panel@0.3.0;
+    import mod-client:gui/clipboard@0.3.0;
+    import mod-client:channels/channels@0.3.0;
+    import mod-client:player/inventory@0.3.0;
+    import mod-client:player/actions@0.3.0;
+    import mod-client:recipes/registry@0.3.0;
+    import mod-client:recipes/item-uses@0.3.0;
+    import mod-client:world-generation/ore-generation@0.3.0;
+    import mod-client:loot/loot-tables@0.3.0;
+    import mod-client:trading/trades@0.3.0;
     export lifecycle;
 }
 

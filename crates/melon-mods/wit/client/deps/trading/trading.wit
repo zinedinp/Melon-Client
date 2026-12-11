@@ -1,8 +1,8 @@
-package mod-client:trading@0.2.0;
+package mod-client:trading@0.3.0;
 
 /// Villager and wandering trader trades.
 interface trades {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     record offer {
         /// `minecraft:farmer`, `minecraft:wandering_trader`.

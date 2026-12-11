@@ -168,4 +168,27 @@ mod tests {
         let line = fill_line(&json!([{"text": {"value": "target.name"}}]), &sources());
         assert_eq!(line, [Element::Text(Component::text("Bob"))]);
     }
+
+    #[test]
+    fn element_conditions_compare_and_icons_fill() {
+        let line = fill_line(
+            &json!([
+                {"icon": "minecraft:icon/checkmark", "if": "harvest.ok"},
+                {"icon": "minecraft:pending_invite/reject", "if": "!harvest.ok && block.age < block.age.max"},
+                {"text": "half", "if": "block.age == 3 || missing"},
+                {"text": "named", "if": "target.name != 'Alice'"},
+                {"text": "never", "if": "block.age >"},
+                {"icon": {"value": "block.texture"}},
+            ]),
+            &sources(),
+        );
+        assert_eq!(
+            line,
+            [
+                Element::Icon("minecraft:pending_invite/reject".into()),
+                Element::Text(Component::text("half")),
+                Element::Text(Component::text("named")),
+            ]
+        );
+    }
 }

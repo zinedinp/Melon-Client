@@ -37,6 +37,8 @@ pub enum Element {
         max: f32,
     },
     Space(u32),
+    /// A GUI sprite id (`minecraft:icon/checkmark`), drawn 9x9.
+    Icon(String),
 }
 
 /// Elements left to right.
@@ -96,6 +98,12 @@ pub fn parse_element(value: &Value) -> Option<Element> {
             max: max.nearest_as::<f32>(),
         });
     }
+    if let Some(icon) = object.get("icon") {
+        return icon
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(|id| Element::Icon(id.to_owned()));
+    }
     number(object.get("space"))
         .map(|w| Element::Space(w.clamp(0.0, f64::from(MAX_SPACE)).saturating_as::<u32>()))
 }
@@ -146,8 +154,10 @@ mod tests {
             [{"progress": 1.5, "text": {"translate": "a"}, "color": "#ff0000"}],
             [{"items": [{"item": "minecraft:stone"}], "columns": 0}, {"hearts": 7, "max": 20}],
             [{"nonsense": 1}],
+            [{"icon": "minecraft:icon/checkmark"}, {"icon": ""}, {"icon": 3}],
         ]));
-        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[3], [Element::Icon("minecraft:icon/checkmark".into())]);
         assert_eq!(
             lines[0][1],
             Element::Item(ItemRef {

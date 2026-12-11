@@ -1,15 +1,21 @@
-package mod-client:recipes@0.2.0;
+package mod-client:recipes@0.3.0;
 
 /// Every recipe the client knows: vanilla's, the mods', and those the
 /// server's recipe book sent.
 ///
 /// Server counterpart: the plugin API's `recipe` (registers recipes).
 interface registry {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     /// One input or output: any of `stacks`.
     record recipe-slot {
         stacks: list<item-stack>,
+        /// The tag the slot accepts (`minecraft:planks`), when the recipe
+        /// names one.
+        tag: option<string>,
+        /// A fluid the slot stands for (`minecraft:water`), shown with
+        /// its bucket among `stacks`.
+        fluid: option<string>,
     }
 
     record recipe {
@@ -37,7 +43,7 @@ interface registry {
 /// beside them (JEI's fuel, composting, anvil and grindstone). Worked out
 /// from the client's item data; datapacks of the server stay unseen.
 interface item-uses {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     /// An item that burns in furnaces (its `cooking_fuel` component).
     record fuel {

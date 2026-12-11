@@ -1,11 +1,11 @@
-package mod-client:gui@0.2.0;
+package mod-client:gui@0.3.0;
 
 /// Panels beside and over menus, as a held list of draw ops: the module
 /// sets it when something changes, the host draws it every frame.
 /// Animation (progress, cycling items) and item tooltips run in the host.
 interface panel {
     use types.{rect, align, direction};
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     enum layer {
         /// Beside the menu: after the menu, before its tooltips.
@@ -21,6 +21,16 @@ interface panel {
         y: f32,
         /// Count and durability bar.
         decorations: bool,
+        tooltip: bool,
+        extra: list<string>,
+    }
+
+    /// A fluid's still texture in its colour, 16 by 16; hovering shows its
+    /// name and mod, plus `extra` lines.
+    record fluid-op {
+        fluid: string,
+        x: f32,
+        y: f32,
         tooltip: bool,
         extra: list<string>,
     }
@@ -135,6 +145,7 @@ interface panel {
         entity(entity-op),
         field(field-op),
         hover(hover-op),
+        fluid(fluid-op),
     }
 
     /// Clicks and wheel turns inside `rect` belong to the module. Where

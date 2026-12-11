@@ -1,9 +1,9 @@
-package mod-client:loot@0.2.0;
+package mod-client:loot@0.3.0;
 
 /// What blocks, entities and chests drop, from their loot tables, with
 /// chances and amounts worked out.
 interface loot-tables {
-    use mod-client:items/stack@0.2.0.{item-stack};
+    use mod-client:items/stack@0.3.0.{item-stack};
 
     enum source-kind {
         block,

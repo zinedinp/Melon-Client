@@ -265,4 +265,18 @@ mod tests {
         session.tick(pig, true);
         assert_eq!(session.lines().count(), 0);
     }
+
+    #[test]
+    fn answers_carry_icons() {
+        let Some(Message::Answer(answer)) = parse_message(
+            br#"{"entity": 3, "source": "glance", "lines": [[{"icon": "minecraft:icon/checkmark"}, {"text": "ok"}]]}"#,
+        ) else {
+            panic!("no answer");
+        };
+        assert_eq!(
+            answer.lines[0][0],
+            crate::look::element::Element::Icon("minecraft:icon/checkmark".into())
+        );
+        assert_eq!(answer.lines[0].len(), 2);
+    }
 }

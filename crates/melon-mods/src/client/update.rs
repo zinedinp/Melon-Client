@@ -9,7 +9,7 @@ use super::{ClientMods, ClientState, game_mode, menu_info};
 use crate::bindings::events::Event;
 use crate::bindings::types::Size;
 use crate::host::items::stack::to_wit;
-use crate::shared::lock;
+use crate::shared::{Snapshot, lock};
 
 impl ClientMods {
     /// Puts `state` in the snapshot and queues what changed.
@@ -56,18 +56,7 @@ impl ClientMods {
             snapshot.commands = Arc::new((state.commands)().into_iter().collect());
             changed = true;
         }
-        let main: Vec<_> = state.main.iter().map(to_wit).collect();
-        if self.sent.main != main {
-            self.sent.main = main;
-            snapshot.main = state.main.into();
-            changed = true;
-        }
-        let menu_slots: Vec<_> = state.menu_slots.iter().map(to_wit).collect();
-        if self.sent.menu_slots != menu_slots {
-            self.sent.menu_slots = menu_slots;
-            snapshot.menu_slots = state.menu_slots.into();
-            changed = true;
-        }
+        changed |= self.update_stacks(state, &mut snapshot);
         let mode = game_mode(state.mode);
         if snapshot.mode != mode {
             snapshot.mode = mode;
@@ -112,6 +101,31 @@ impl ClientMods {
             self.broadcast(event);
         }
         self.config_events();
+    }
+
+    /// The main slots, the open menu's and the carried stack into
+    /// `snapshot`; whether any changed.
+    fn update_stacks(&mut self, state: &ClientState, snapshot: &mut Snapshot) -> bool {
+        let mut changed = false;
+        let main: Vec<_> = state.main.iter().map(to_wit).collect();
+        if self.sent.main != main {
+            self.sent.main = main;
+            snapshot.main = state.main.into();
+            changed = true;
+        }
+        let menu_slots: Vec<_> = state.menu_slots.iter().map(to_wit).collect();
+        if self.sent.menu_slots != menu_slots {
+            self.sent.menu_slots = menu_slots;
+            snapshot.menu_slots = state.menu_slots.into();
+            changed = true;
+        }
+        let carried = (!state.carried.is_empty()).then(|| to_wit(state.carried));
+        if self.sent.carried != carried {
+            self.sent.carried = carried;
+            snapshot.carried = (!state.carried.is_empty()).then(|| Arc::new(state.carried.clone()));
+            changed = true;
+        }
+        changed
     }
 
     /// `config` for each module whose mod's values changed.

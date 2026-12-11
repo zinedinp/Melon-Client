@@ -209,7 +209,7 @@ impl GuiSprite {
     }
 
     /// [`Self::draw`] multiplied by `color`.
-    pub(crate) fn draw_tinted(
+    pub fn draw_tinted(
         &self,
         list: &mut DrawList,
         x: f32,

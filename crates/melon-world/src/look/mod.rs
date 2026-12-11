@@ -2,6 +2,7 @@
 //! panel file mods ship, the target's sources, and the server's answers.
 //! Melon-gui draws the lines.
 
+pub mod condition;
 pub mod element;
 pub mod panel;
 pub mod rules;
@@ -16,15 +17,23 @@ use panel::{Panel, PanelSpec};
 use pumpkin_data::item_stack::ItemStack;
 use rules::{Rule, Subject};
 use serde_json::Value;
-use sources::{ModNames, Sources};
+use sources::{ModNames, Sources, Viewer};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 /// What the player looks at.
 pub enum Looked<'a> {
-    /// A block state, mined with `held`.
-    Block { state: u16, held: &'a ItemStack },
+    /// A block state, mined with `held`; `progress` how far the player
+    /// broke it, while breaking it.
+    Block {
+        state: u16,
+        held: &'a ItemStack,
+        progress: Option<f32>,
+    },
+    /// The fluid in a block state.
+    Fluid { state: u16 },
     /// An entity; `name` replaces the type's name (players).
     Entity {
         entity: &'a ClientEntity,
@@ -115,45 +124,68 @@ impl Look {
         self.rules.iter().any(|rule| self.counts(rule, remote))
     }
 
+    /// Whether a rule that counts is about fluids: only then does the panel
+    /// look at a fluid rather than through it.
+    #[must_use]
+    pub fn wants_fluids(&self, remote: bool) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| rule.about_fluids() && self.counts(rule, remote))
+    }
+
     /// A rule counts when on, and on another's server only with `server.remote`.
     fn counts(&self, rule: &Rule, remote: bool) -> bool {
         (!remote || self.remote.contains(&rule.owner)) && enabled(rule)
     }
 
-    /// The lines for `looked`: the rules' and `server`'s, by order.
+    /// The lines for `looked`, seen by `viewer`: the rules' and `server`'s,
+    /// by order.
     #[must_use]
     pub fn lines_for<'a>(
         &self,
         looked: Looked,
+        viewer: Viewer,
         remote: bool,
         server: impl Iterator<Item = (i32, &'a Line)>,
     ) -> Vec<Line> {
-        // The number a rule's tags test: the block's id or the entity type's.
-        let (sources, number, block) = match looked {
-            Looked::Block { state, held } => {
+        // The number a rule's tags test: the block's, fluid's or entity type's.
+        let (mut sources, number, kind) = match looked {
+            Looked::Block {
+                state,
+                held,
+                progress,
+            } => {
                 let Some(state) = pumpkin_data::BlockStateId::new(state) else {
-                    return server.map(|(_, line)| line.clone()).collect();
+                    return server_only(server);
                 };
                 let block = pumpkin_data::Block::from_state_id(state).id.as_u16();
-                (
-                    Sources::for_block(state.as_u16(), held, &self.mods),
-                    block,
-                    true,
-                )
+                let mut sources = Sources::for_block(state.as_u16(), held, &self.mods);
+                sources.set_break_progress(progress);
+                (sources, block, Kind::Block)
+            }
+            Looked::Fluid { state } => {
+                let (Some(sources), Some(fluid)) = (
+                    Sources::for_fluid(state, &self.mods),
+                    sources::fluid_number(state),
+                ) else {
+                    return server_only(server);
+                };
+                (sources, fluid, Kind::Fluid)
             }
             Looked::Entity { entity, name } => (
                 Sources::for_entity(entity, name, &self.mods),
                 entity.ty.id,
-                false,
+                Kind::Entity,
             ),
         };
+        sources.set_viewer(viewer);
         let Some(sources::SourceValue::Json(Value::String(id))) = sources.get("target.id") else {
-            return server.map(|(_, line)| line.clone()).collect();
+            return server_only(server);
         };
-        let subject = if block {
-            Subject::Block { id, block: number }
-        } else {
-            Subject::Entity { id, ty: number }
+        let subject = match kind {
+            Kind::Block => Subject::Block { id, block: number },
+            Kind::Fluid => Subject::Fluid { id, fluid: number },
+            Kind::Entity => Subject::Entity { id, ty: number },
         };
         self.lines(subject, &sources, remote, server)
     }
@@ -183,14 +215,38 @@ impl Look {
     }
 }
 
-/// `enabled_if` holds, or names no bool option that is off.
+/// The server's lines alone, for a target no rule can read.
+fn server_only<'a>(server: impl Iterator<Item = (i32, &'a Line)>) -> Vec<Line> {
+    server.map(|(_, line)| line.clone()).collect()
+}
+
+/// What a target is, for its [`Subject`].
+#[derive(Clone, Copy)]
+enum Kind {
+    Block,
+    Fluid,
+    Entity,
+}
+
+/// `enabled_if` holds over the owner's options; a test naming an option the
+/// mod does not have holds.
 fn enabled(rule: &Rule) -> bool {
-    rule.enabled_if.as_deref().is_none_or(|option| {
-        !matches!(
-            pumpkin_mod::live::value(&rule.owner, option),
-            Some(pumpkin_mod::config::Value::Bool(false))
-        )
+    rule.enabled_if.as_ref().is_none_or(|condition| {
+        condition.eval(&|key| option_source(&rule.owner, key).map(Cow::Owned), true)
     })
+}
+
+/// Option `key` of mod `owner` as a source value; lists are left out.
+fn option_source(owner: &str, key: &str) -> Option<sources::SourceValue> {
+    use pumpkin_mod::config::Value as OptionValue;
+    let value = match pumpkin_mod::live::value(owner, key)? {
+        OptionValue::Bool(b) => Value::Bool(b),
+        OptionValue::Int(n) => Value::from(n),
+        OptionValue::Float(n) => Value::from(n),
+        OptionValue::Text(text) => Value::String(text),
+        OptionValue::List(_) => return None,
+    };
+    Some(sources::SourceValue::Json(value))
 }
 
 /// The id, shown name and `server.remote` of the extracted mod in `dir`.
@@ -265,5 +321,56 @@ mod tests {
             )]
         );
         assert!(look.active(false) && !look.active(true));
+    }
+
+    #[test]
+    fn enabled_if_reads_options_and_fluid_rules_see_fluids() {
+        use pumpkin_mod::config::Value as OptionValue;
+        let rule = |json: Value| Rule::parse("look_opts", &json).unwrap();
+        let gated = |condition: &str| {
+            rule(json!({"blocks": ["*"], "enabled_if": condition, "lines": [[{"text": "x"}]]}))
+        };
+        pumpkin_mod::live::publish(
+            "look_opts",
+            pumpkin_mod::config::Values::from([
+                ("on".to_owned(), OptionValue::Bool(true)),
+                ("mode".to_owned(), OptionValue::Text("full".into())),
+                ("level".to_owned(), OptionValue::Int(3)),
+            ]),
+        );
+        assert!(enabled(&gated("on && mode == 'full' && level >= 2")));
+        assert!(!enabled(&gated("!on")));
+        assert!(!enabled(&gated("on && level > 3")));
+        assert!(enabled(&gated("not_an_option")));
+        assert!(enabled(&gated("!not_an_option && on")));
+
+        let water = rule(json!({
+            "fluids": ["minecraft:water"],
+            "lines": [[{"text": {"value": "target.fluid"}, "if": "look.details && fluid.source"}]]
+        }));
+        let look = Look {
+            rules: vec![gated("on"), water],
+            ..Look::default()
+        };
+        assert!(look.wants_fluids(false) && !look.wants_fluids(true));
+        let state = pumpkin_data::Block::WATER.default_state.id.as_u16();
+        let viewer = Viewer {
+            sneaking: false,
+            details: true,
+        };
+        let lines = look.lines_for(Looked::Fluid { state }, viewer, false, std::iter::empty());
+        assert_eq!(
+            lines,
+            [vec![element::Element::Text(Component::text(
+                "minecraft:water"
+            ))]]
+        );
+        let lines = look.lines_for(
+            Looked::Fluid { state },
+            Viewer::default(),
+            false,
+            std::iter::empty(),
+        );
+        assert_eq!(lines, Vec::<Line>::new());
     }
 }

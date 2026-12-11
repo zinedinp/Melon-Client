@@ -1,4 +1,4 @@
-//! Zip mods' WASM client modules (mod API 0.2, `wit/client/`): the runtime
+//! Zip mods' WASM client modules (mod API 0.3, `wit/client/`): the runtime
 //! on a thread of its own, the host side of every interface, and the panels
 //! modules show beside menus. The render thread never waits on a module.
 

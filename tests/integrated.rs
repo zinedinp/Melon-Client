@@ -22,8 +22,20 @@ struct TestWorld {
 
 impl TestWorld {
     fn open(label: &str, settings: WorldSettings, view_distance: u8, username: &str) -> Self {
+        Self::open_with(label, settings, view_distance, username, |_| {})
+    }
+
+    /// [`Self::open`], with `setup` given the game folder before the server starts.
+    fn open_with(
+        label: &str,
+        settings: WorldSettings,
+        view_distance: u8,
+        username: &str,
+        setup: impl FnOnce(&std::path::Path),
+    ) -> Self {
         let dir = std::env::temp_dir().join(format!("melon-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        setup(&dir.join("game"));
         let (server, pipe) = server::start(Options {
             save_path: dir.clone(),
             game_dir: dir.join("game"),
@@ -790,6 +802,7 @@ fn event_kind(event: &WorldEvent) -> &'static str {
         WorldEvent::Movement(_) => "movement",
         WorldEvent::ServerChannels(_) => "channels",
         WorldEvent::Look(_) => "look",
+        WorldEvent::ModPacket { .. } => "mod packet",
         WorldEvent::Game(_) => "game",
         WorldEvent::Reconfiguring => "reconfiguring",
         WorldEvent::Rejoined(..) => "rejoined",
@@ -1760,4 +1773,109 @@ fn a_published_world_takes_a_lan_guest_and_sends_it_off() {
     // The host is still in.
     let _ = world.session.poll();
     assert!(world.session.ended().is_none());
+}
+
+/// The fork's mod host test module (`counter`, built by its
+/// `tests/mod_fixture/build.sh`): it answers a `ping` on `counter:echo` with a
+/// `pong` of the same fields. `None`, with a note, when it is not built.
+fn echo_fixture() -> Option<(PathBuf, PathBuf)> {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fork-Pumpkin-melonmc/crates/pumpkin-wasm-host/tests/mod_fixture");
+    let wasm = fixture.join("target/wasm32-wasip3/release/counter.wasm");
+    let spec = fixture.join("data/counter/channels/echo.toml");
+    if wasm.is_file() && spec.is_file() {
+        Some((wasm, spec))
+    } else {
+        eprintln!(
+            "skipped: no echo module at {} (run its build.sh)",
+            wasm.display()
+        );
+        None
+    }
+}
+
+/// A mod channel agreed on at login carries a packet to the server's module
+/// and its answer back, typed on both ends.
+#[test]
+#[ignore = "starts an integrated server"]
+fn a_mod_channel_packet_goes_to_the_server_module_and_back() {
+    use pumpkin_mod::channel::{Field, Packet, Scalar, Value};
+
+    let Some((wasm, spec)) = echo_fixture() else {
+        return;
+    };
+    let mut world = TestWorld::open_with(
+        "channels",
+        WorldSettings::default(),
+        2,
+        "Echoer",
+        |game_dir| {
+            let source = game_dir.join("counter-src");
+            std::fs::create_dir_all(source.join("modules/server")).unwrap();
+            std::fs::create_dir_all(source.join("data/counter/channels")).unwrap();
+            std::fs::write(
+                source.join("melon-mod.toml"),
+                "[mod]\nid = \"counter\"\nversion = \"0.1.0\"\nname = \"Counter\"\n\
+                 side = \"server\"\napi = 2\npermissions = []\n\n\
+                 [provides]\ndatapack = true\n\n\
+                 [provides.modules]\nserver = [\"counter\"]\n\n\
+                 [origin]\nai = \"none\"\nkind = \"original\"\n",
+            )
+            .unwrap();
+            std::fs::copy(&wasm, source.join("modules/server/counter.wasm")).unwrap();
+            std::fs::copy(&spec, source.join("data/counter/channels/echo.toml")).unwrap();
+            std::fs::create_dir_all(game_dir.join("mods")).unwrap();
+            pumpkin_mod::pack_dir(&source, &game_dir.join("mods/counter.zip"), &[])
+                .expect("the echo mod packs");
+        },
+    );
+    let session = &mut world.session;
+    let agreed = session
+        .mod_channels()
+        .iter()
+        .find(|c| c.agreed.name == "counter:echo")
+        .expect("the login agreed on the echo channel")
+        .agreed
+        .clone();
+    assert_eq!(agreed.owner, "counter");
+    assert_eq!(agreed.features, ["loud"]);
+
+    let fields = vec![
+        Field {
+            name: "text".to_owned(),
+            value: Value::One(Scalar::Text("hello".to_owned())),
+        },
+        Field {
+            name: "volume".to_owned(),
+            value: Value::One(Scalar::Unsigned(7)),
+        },
+    ];
+    let question = Packet {
+        name: "ping".to_owned(),
+        fields: fields.clone(),
+    };
+    session
+        .send_mod_packet("counter:echo", &question)
+        .expect("the ping fits the spec");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut answer = loop {
+        let found = session.poll().into_iter().find_map(|event| match event {
+            WorldEvent::ModPacket { channel, packet } if channel == "counter:echo" => Some(packet),
+            _ => None,
+        });
+        if let Some(packet) = found {
+            break packet;
+        }
+        assert!(session.ended().is_none(), "{:?}", session.ended());
+        assert!(std::time::Instant::now() < until, "no pong arrived");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    answer.fields.sort_by(|a, b| a.name.cmp(&b.name));
+    assert_eq!(
+        answer,
+        Packet {
+            name: "pong".to_owned(),
+            fields,
+        }
+    );
 }

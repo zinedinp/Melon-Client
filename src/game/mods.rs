@@ -116,6 +116,19 @@ pub trait ModHooks {
     );
 }
 
+/// The client modules for a world joined over `session`, told the mod
+/// channels agreed on at login. `InWorld::enter` calls it before `joined`
+/// moves into the world.
+#[cfg(feature = "mods")]
+pub(super) fn start(
+    game_dir: &std::path::Path,
+    session: &melon_net::Session,
+) -> melon_mods::ClientMods {
+    let mut mods = melon_mods::ClientMods::start(game_dir);
+    mods.set_channels(session.mod_channels().iter().map(|c| c.agreed.clone()));
+    mods
+}
+
 #[cfg(feature = "mods")]
 impl InWorld {
     /// The open menu as modules see it; `None` without one.
@@ -202,6 +215,7 @@ impl ModHooks for InWorld {
             binds: &ui.config.input.binds,
             main: &main,
             menu_slots: &menu_slots,
+            carried: self.inventory.carried(),
             mode: self.game_mode.current,
             commands_key: commands.nodes.len(),
             commands: &roots,
@@ -335,6 +349,7 @@ impl ModHooks for InWorld {
         if !self.mods.running() {
             return;
         }
+        self.mods.set_assets_root(assets.root());
         self.mods.refresh();
         resources
             .mod_textures
@@ -419,6 +434,14 @@ impl ModHooks for InWorld {
 }
 
 impl InWorld {
+    /// A packet on an agreed mod channel, for the modules of its mod.
+    pub(super) fn mod_packet(&mut self, channel: &str, packet: pumpkin_mod::channel::Packet) {
+        #[cfg(feature = "mods")]
+        self.mods.packet(channel, packet);
+        #[cfg(not(feature = "mods"))]
+        let _ = (channel, packet);
+    }
+
     /// [`ModHooks::mods_key`] as the action of a key press.
     pub(super) fn mods_took_key(
         &mut self,

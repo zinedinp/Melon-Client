@@ -1,6 +1,6 @@
 //! One element of a line, ready to draw.
 
-use super::{LookSprites, hearts, items, progress};
+use super::{LookSprites, hearts, icons, items, progress};
 use crate::hud::item_slot::ItemPainter;
 use crate::text::font::Font;
 use crate::text::{self, StyledText, colors};
@@ -15,11 +15,16 @@ const TEXT_HEIGHT: f32 = 9.0;
 
 /// A laid-out element.
 pub(super) enum Part {
-    Text { text: StyledText, width: f32 },
+    Text {
+        text: StyledText,
+        width: f32,
+    },
     Items(items::Grid),
     Progress(progress::Bar),
     Hearts(hearts::Hearts),
     Space(f32),
+    /// A GUI sprite, by id.
+    Icon(String),
 }
 
 impl Part {
@@ -46,6 +51,7 @@ impl Part {
             )),
             Element::Hearts { value, max } => Self::Hearts(hearts::Hearts::new(*value, *max, font)),
             Element::Space(width) => Self::Space(width.nearest_as()),
+            Element::Icon(id) => Self::Icon(id.clone()),
         })
     }
 
@@ -55,6 +61,7 @@ impl Part {
             Self::Items(grid) => grid.width(),
             Self::Progress(bar) => bar.width(),
             Self::Hearts(hearts) => hearts.width(),
+            Self::Icon(_) => icons::SIZE,
         }
     }
 
@@ -65,6 +72,7 @@ impl Part {
             Self::Progress(_) => progress::HEIGHT,
             Self::Hearts(_) => hearts::HEIGHT,
             Self::Space(_) => 0.0,
+            Self::Icon(_) => icons::SIZE,
         }
     }
 
@@ -72,6 +80,14 @@ impl Part {
         match self {
             Self::Items(grid) => grid.visit_stacks(visit),
             _ => true,
+        }
+    }
+
+    /// The sprite id it shows, if any.
+    pub(super) fn icon(&self) -> Option<&str> {
+        match self {
+            Self::Icon(id) => Some(id),
+            _ => None,
         }
     }
 
@@ -90,6 +106,11 @@ impl Part {
             Self::Progress(bar) => bar.draw(draw_list, painter, sprites.bundle, at),
             Self::Hearts(row) => row.draw(draw_list, painter, sprites.hearts, at),
             Self::Space(_) => {}
+            Self::Icon(id) => {
+                if let Some(sprite) = sprites.icons.get(id) {
+                    sprite.draw(draw_list, at.0, at.1, icons::SIZE, icons::SIZE);
+                }
+            }
         }
     }
 }

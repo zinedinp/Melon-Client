@@ -16,6 +16,7 @@ use melon_world::game_mode::GameMode;
 use miraculix::cast::Cast;
 use pumpkin_data::packet::clientbound::{config, login as login_cb};
 use pumpkin_data::packet::serverbound::{config as config_sb, login as login_sb};
+use pumpkin_mod::channel::Agreed;
 use pumpkin_mod::proto::mods::{self, Hello, ModEntry};
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
@@ -185,13 +186,14 @@ pub(super) fn join_over(
     Vec<WorldEvent>,
 )> {
     handshake(&mut conn, host, port)?;
-    login(&mut conn, identity)?;
+    let mod_channels = crate::play::mod_channels::agreed(login(&mut conn, identity)?);
     let (mut reader, writer) = conn.into_split().context("splitting the connection")?;
     let writer: SharedWriter = Arc::new(Mutex::new(writer));
     melon_assets::assets::packs::server::set_responder(pack_responder(&writer));
     crate::dialog::connection::start(custom_action_sender(&writer));
     let (chat_types, registries, world) = configure(&mut reader, &writer, client)?;
     let mut listener = PlayListener::new(world.dimension_types.clone());
+    listener.set_mod_channels(mod_channels);
     let (mut info, events) = play(&mut reader, &writer, &mut listener)?;
     info.chat_types = chat_types;
     info.registries = registries;
@@ -284,9 +286,11 @@ pub(super) fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<
     })
 }
 
-pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
+/// Logs in; the mod channels the `melon:mods` check agreed on.
+pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Agreed>> {
     let uuid = identity.uuid();
     let mut asked = false;
+    let mut channels = Vec::new();
     conn.write_packet(id::SB_LOGIN_HELLO, |buf| {
         packet::write_string(buf, identity.username())?;
         packet::write_uuid(buf, &uuid)
@@ -315,7 +319,7 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
                     let (answer, checked) = answer_mods_query(r.remaining());
                     (Some(answer), checked)
                 } else {
-                    (None, Ok(()))
+                    (None, Ok(Vec::new()))
                 };
                 conn.write_packet(login_sb::CUSTOM_QUERY_ANSWER.0, |buf| {
                     varint::write_var_int(buf, transaction)?;
@@ -324,7 +328,7 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
                     Ok(())
                 })?;
                 // Answered first, so the server can tell what is missing too.
-                checked?;
+                channels.extend(checked?);
             }
             // `handleRequestCookie`: Melon keeps no cookies.
             pid if pid == login_cb::COOKIE_REQUEST.0 => {
@@ -344,27 +348,33 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<()> {
             "the server did not check this client's mods: those that need a server side may not work"
         );
     }
-    conn.write_packet(id::SB_LOGIN_ACKNOWLEDGED, |_| Ok(()))
+    conn.write_packet(id::SB_LOGIN_ACKNOWLEDGED, |_| Ok(()))?;
+    Ok(channels)
 }
 
 /// The answer to the server's `melon:mods` query (this client's mods), and whether the server's
-/// mods fit them, checked as the server checks: a mismatch is named here too.
-fn answer_mods_query(query: &[u8]) -> (Vec<u8>, Result<()>) {
+/// mods fit them, checked as the server checks: a mismatch is named here too. Fitting, the mod
+/// channels both use.
+fn answer_mods_query(query: &[u8]) -> (Vec<u8>, Result<Vec<Agreed>>) {
     let ours = Hello::local();
-    let checked = match Hello::decode(query) {
-        Ok(server) => {
-            let mismatches = mods::compare(&server, &ours);
-            if mismatches.is_empty() {
-                Ok(())
-            } else {
-                Err(anyhow::anyhow!(mods::report(&mismatches)))
-            }
-        }
-        Err(error) => Err(anyhow::anyhow!(
-            "the server sent a broken mod list: {error}"
-        )),
-    };
+    let checked = Hello::decode(query)
+        .map_err(|error| anyhow::anyhow!("the server sent a broken mod list: {error}"))
+        .and_then(|server| check_mods(&server, &ours));
     (ours.encode(), checked)
+}
+
+/// [`mods::compare`] from the client's side: an error naming what keeps it
+/// out, else the channels both use. What only turns mods off is logged; the
+/// server tells the player in the chat.
+fn check_mods(server: &Hello, ours: &Hello) -> Result<Vec<Agreed>> {
+    let outcome = mods::compare(server, ours);
+    if !outcome.kick.is_empty() {
+        bail!(mods::report(&outcome.kick));
+    }
+    if !outcome.warn.is_empty() {
+        melon_base::warn!("{}", mods::warning(&outcome.warn));
+    }
+    Ok(outcome.channels)
 }
 
 /// `ClientHandshakePacketListenerImpl.handleHello`.
@@ -676,6 +686,7 @@ pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pumpkin_mod::channel::Offer;
 
     #[test]
     fn a_server_mod_this_client_lacks_is_named() {
@@ -685,7 +696,9 @@ mod tests {
                 version: "1.2.3".parse().expect("version"),
                 side: pumpkin_mod::Side::Both,
                 adds_ids: false,
+                client_optional: false,
             }],
+            channels: Vec::new(),
             fingerprint: 0,
         };
         let (answer, checked) = answer_mods_query(&server.encode());
@@ -696,6 +709,70 @@ mod tests {
             answer_mods_query(&[1]).1.is_err(),
             "a broken list is an error"
         );
+    }
+
+    fn entry(id: &str, version: &str, client_optional: bool) -> ModEntry {
+        ModEntry {
+            id: id.into(),
+            version: version.parse().expect("version"),
+            side: pumpkin_mod::Side::Both,
+            adds_ids: false,
+            client_optional,
+        }
+    }
+
+    fn offer(name: &str, version: &str, required: bool, features: &[&str]) -> Offer {
+        Offer {
+            name: name.into(),
+            version: version.parse().expect("version"),
+            required,
+            features: features.iter().map(|f| (*f).to_owned()).collect(),
+            owner: name.split(':').next().unwrap_or_default().into(),
+        }
+    }
+
+    #[test]
+    fn the_mod_check_agrees_on_channels_and_lets_optional_misfits_in() {
+        let server = Hello {
+            mods: vec![
+                entry("machines", "1.2.0", false),
+                entry("extras", "2.0.0", true),
+            ],
+            channels: vec![
+                offer("machines:energy", "1.2.0", true, &["delta", "names"]),
+                offer("extras:fx", "2.0.0", false, &[]),
+            ],
+            fingerprint: 0,
+        };
+        let ours = Hello {
+            mods: vec![
+                entry("machines", "1.3.1", false),
+                // Optional, at a version that does not fit: joins, its channels off.
+                entry("extras", "1.0.0", true),
+            ],
+            channels: vec![
+                offer("machines:energy", "1.4.0", true, &["names"]),
+                offer("extras:fx", "1.0.0", false, &[]),
+            ],
+            fingerprint: 0,
+        };
+        let channels = check_mods(&server, &ours).expect("fits");
+        assert_eq!(channels.len(), 1, "{channels:?}");
+        let energy = &channels[0];
+        assert_eq!(energy.name, "machines:energy");
+        assert_eq!(energy.owner, "machines");
+        assert_eq!(energy.server_version.to_string(), "1.2.0");
+        assert_eq!(energy.client_version.to_string(), "1.4.0");
+        assert_eq!(energy.features, vec!["names".to_owned()]);
+        // Without the required channel, the client is refused.
+        let lacking = Hello {
+            channels: Vec::new(),
+            ..ours
+        };
+        let error = check_mods(&server, &lacking)
+            .expect_err("a required channel is missing")
+            .to_string();
+        assert!(error.contains("machines:energy"), "{error}");
     }
 
     /// `MELON_TEST_SERVER=host:port cargo test -- --ignored`.

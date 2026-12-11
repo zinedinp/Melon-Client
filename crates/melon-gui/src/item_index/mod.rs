@@ -7,6 +7,8 @@ mod entry;
 
 pub use entry::Entry;
 
+use std::borrow::Cow;
+
 use crate::hud::item_slot;
 use melon_assets::i18n::Lang;
 use melon_world::creative_tabs::{self, CreativeTab, TabType};
@@ -173,13 +175,22 @@ fn all_stacks(tabs: &[CreativeTab]) -> Vec<(ItemStack, bool)> {
     stacks
 }
 
-/// The item tags each item is in, by item id.
-fn item_tags() -> FxHashMap<u16, Vec<&'static str>> {
+/// The item tags each item is in, by item id: vanilla's, and those mods
+/// add (`pumpkin_data::extra::tags`), new tags and members alike.
+fn item_tags() -> FxHashMap<u16, Vec<Cow<'static, str>>> {
     use pumpkin_data::tag::{RegistryKey, get_latest_map};
-    let mut by_item: FxHashMap<u16, Vec<&'static str>> = FxHashMap::default();
+    let mut by_item: FxHashMap<u16, Vec<Cow<'static, str>>> = FxHashMap::default();
     for (name, tag) in get_latest_map(RegistryKey::Item).entries() {
         for &id in tag.1 {
-            by_item.entry(id).or_default().push(name);
+            by_item.entry(id).or_default().push(Cow::Borrowed(name));
+        }
+    }
+    for (name, ids) in pumpkin_data::extra::tags::all(RegistryKey::Item) {
+        for id in ids {
+            let tags = by_item.entry(id).or_default();
+            if !tags.iter().any(|tag| *tag == name) {
+                tags.push(Cow::Owned(name.clone()));
+            }
         }
     }
     for tags in by_item.values_mut() {

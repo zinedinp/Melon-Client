@@ -7,7 +7,7 @@ fn entry(key: &'static str, lines: &[&str], tags: Vec<&'static str>) -> Entry {
         ItemStack::new(1, item),
         true,
         lines.iter().map(|l| (*l).to_owned()).collect(),
-        tags,
+        tags.into_iter().map(Cow::Borrowed).collect(),
         vec!["building blocks".to_owned()],
         &ModNames::default(),
     )
@@ -47,5 +47,28 @@ fn every_registered_item_is_listed_once() {
         stacks.len() - search.items.len(),
         "no item twice"
     );
-    assert!(item_tags()[&Item::OAK_LOG.id].contains(&"minecraft:logs"));
+    assert!(item_tags()[&Item::OAK_LOG.id].contains(&Cow::Borrowed("minecraft:logs")));
+}
+
+#[test]
+fn tags_mods_add_are_listed() {
+    use pumpkin_data::tag::RegistryKey;
+    pumpkin_data::extra::tags::add(
+        RegistryKey::Item,
+        "item_index_test:gems",
+        &[Item::DIAMOND.id],
+    );
+    // Already a member: added again, it stays one tag.
+    pumpkin_data::extra::tags::add(RegistryKey::Item, "minecraft:logs", &[Item::OAK_LOG.id]);
+    let tags = &item_tags()[&Item::DIAMOND.id];
+    assert!(
+        tags.contains(&Cow::Borrowed("item_index_test:gems")),
+        "{tags:?}"
+    );
+    let oak = &item_tags()[&Item::OAK_LOG.id];
+    assert_eq!(
+        oak.iter().filter(|t| *t == "minecraft:logs").count(),
+        1,
+        "a vanilla member is listed once"
+    );
 }

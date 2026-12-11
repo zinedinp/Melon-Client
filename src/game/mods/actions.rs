@@ -34,9 +34,25 @@ impl InWorld {
                     }
                 }
                 Action::Carry(stack) => self.carry_mod_stack(stack),
+                Action::ClearCarried => self.clear_mod_carried(),
+                Action::Payload { channel, data } => {
+                    self.joined.session.send_custom_payload(&channel, &data);
+                }
                 Action::Command(command) => self.joined.session.send_command(&command),
                 Action::Sound(event) => self.audio.push(melon_audio::SoundInstance::of(event)),
             }
+        }
+    }
+
+    /// JEI's delete by clicking the list: the creative menu's carried
+    /// stack is gone, as its destroy slot does it (the server never had it).
+    fn clear_mod_carried(&mut self) {
+        let creative = self
+            .overlay
+            .as_deref()
+            .is_some_and(|overlay| overlay.kind() == OverlayKind::Creative);
+        if creative && self.game_mode.current.has_infinite_materials() {
+            self.inventory.set_carried(melon_world::inventory::empty());
         }
     }
 

@@ -31,12 +31,31 @@ pub const BREWING: &str = "minecraft:brewing";
 #[derive(Clone, Default)]
 pub struct Slot {
     pub stacks: Vec<ItemStack>,
+    /// The item tag the slot takes (`minecraft:planks`), when the recipe
+    /// names one.
+    pub tag: Option<String>,
+    /// The fluid the slot stands for (`minecraft:water`), its bucket among
+    /// `stacks`. No recipe the client knows has one yet.
+    pub fluid: Option<String>,
 }
 
 impl Slot {
     #[must_use]
     pub fn of(stacks: Vec<ItemStack>) -> Self {
-        Self { stacks }
+        Self {
+            stacks,
+            tag: None,
+            fluid: None,
+        }
+    }
+
+    /// `stacks`, taken as the members of item tag `tag`.
+    #[must_use]
+    pub fn tagged(stacks: Vec<ItemStack>, tag: Option<String>) -> Self {
+        Self {
+            tag,
+            ..Self::of(stacks)
+        }
     }
 
     #[must_use]
@@ -118,16 +137,24 @@ fn item(name: &str) -> Option<&'static Item> {
     crate::creative_tabs::intern_item(name.strip_prefix("minecraft:").unwrap_or(name))
 }
 
+/// The tag `ingredient` names, `namespace:path`.
+fn ingredient_tag(ingredient: &RecipeIngredientTypes) -> Option<String> {
+    let RecipeIngredientTypes::Tagged(tag) = ingredient else {
+        return None;
+    };
+    let tag = tag.strip_prefix('#').unwrap_or(tag);
+    Some(if tag.contains(':') {
+        tag.to_owned()
+    } else {
+        format!("minecraft:{tag}")
+    })
+}
+
 fn ingredient_items(ingredient: &RecipeIngredientTypes) -> Vec<&'static Item> {
     match ingredient {
         RecipeIngredientTypes::Simple(name) => item(name).into_iter().collect(),
-        RecipeIngredientTypes::Tagged(tag) => {
-            let tag = tag.strip_prefix('#').unwrap_or(tag);
-            let tag = if tag.contains(':') {
-                tag.to_owned()
-            } else {
-                format!("minecraft:{tag}")
-            };
+        RecipeIngredientTypes::Tagged(_) => {
+            let tag = ingredient_tag(ingredient).unwrap_or_default();
             get_tag_ids(RegistryKey::Item, &tag)
                 .into_iter()
                 .flatten()
@@ -139,11 +166,12 @@ fn ingredient_items(ingredient: &RecipeIngredientTypes) -> Vec<&'static Item> {
 }
 
 fn input(ingredient: &RecipeIngredientTypes) -> Slot {
-    Slot::of(
+    Slot::tagged(
         ingredient_items(ingredient)
             .into_iter()
             .map(|item| ItemStack::new(1, item))
             .collect(),
+        ingredient_tag(ingredient),
     )
 }
 
@@ -394,7 +422,16 @@ pub fn vanilla() -> Vec<Recipe> {
 #[must_use]
 pub fn from_entry(entry: &Entry) -> Option<Recipe> {
     let display = &entry.display;
-    let slot = |s: &SlotDisplay| Slot::of(s.stacks());
+    let slot = |s: &SlotDisplay| {
+        let tag = s.tag().map(|tag| {
+            if tag.contains(':') {
+                tag.to_owned()
+            } else {
+                format!("minecraft:{tag}")
+            }
+        });
+        Slot::tagged(s.stacks(), tag)
+    };
     let mut recipe = if let Some(d) = display.downcast::<Shaped>() {
         let mut r = Recipe::new(
             CRAFTING,
@@ -479,6 +516,8 @@ mod tests {
             .expect("the crafting table recipe");
         assert_eq!(table.shape, Some((2, 2)));
         assert!(table.inputs[0].has(Item::OAK_PLANKS.id));
+        assert_eq!(table.inputs[0].tag.as_deref(), Some("minecraft:planks"));
+        assert_eq!(table.outputs[0].tag, None);
         let iron = all
             .iter()
             .find(|r| r.recipe_type == SMELTING && r.inputs[0].has(Item::RAW_IRON.id))

@@ -1,4 +1,4 @@
-package mod-client:config@0.2.0;
+package mod-client:config@0.3.0;
 
 /// The config values of the zip mod a client module belongs to. Read live:
 /// the config screen changes them at once, and so does `set`.

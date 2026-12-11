@@ -19,8 +19,9 @@ pub(crate) mod native {
     });
 }
 
+pub(crate) use mod_client::channels::{channels, types as channel_types};
 pub(crate) use mod_client::config::config;
-pub(crate) use mod_client::gui::{key_mappings, menu, panel, text, text_field, types};
+pub(crate) use mod_client::gui::{clipboard, key_mappings, menu, panel, text, text_field, types};
 pub(crate) use mod_client::items::{catalog, icons, stack};
 pub(crate) use mod_client::loot::loot_tables;
 pub(crate) use mod_client::mods::data;

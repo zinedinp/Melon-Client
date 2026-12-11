@@ -44,6 +44,19 @@ impl PanelTextures {
         }
     }
 
+    /// A sprite over `x, y, w, h`, multiplied by `color`.
+    pub(crate) fn tinted(
+        &self,
+        list: &mut DrawList,
+        id: &str,
+        [x, y, w, h]: [f32; 4],
+        color: [f32; 4],
+    ) {
+        if let Some(Some(sprite)) = self.by_id.get(id) {
+            sprite.draw_tinted(list, x, y, w, h, color);
+        }
+    }
+
     /// `[u0, v0, u1, v1]` of a sprite or texture over `x, y, w, h`.
     pub(crate) fn part(&self, list: &mut DrawList, id: &str, [x, y, w, h]: [f32; 4], uv: [f32; 4]) {
         if let Some(Some(sprite)) = self.by_id.get(id) {

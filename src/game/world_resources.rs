@@ -57,6 +57,8 @@ pub struct WorldResources {
     /// The sprites and textures client mods' panels name, loaded on first use.
     #[cfg(feature = "mods")]
     pub mod_textures: melon_mods::PanelTextures,
+    /// The sprites the look panel's `icon` elements name, loaded on first use.
+    pub look_icons: melon_gui::hud::look::LookIcons,
     pub spectator: SpectatorTextures,
     /// The tab list's ping bars.
     pub tab: melon_gui::hud::player_tab::TabTextures,
@@ -411,6 +413,7 @@ impl WorldResources {
             container: ContainerTextures::load(renderer, assets)?,
             #[cfg(feature = "mods")]
             mod_textures: melon_mods::PanelTextures::default(),
+            look_icons: melon_gui::hud::look::LookIcons::default(),
             spectator: SpectatorTextures::load(renderer, assets)?,
             tab: melon_gui::hud::player_tab::TabTextures::load(renderer, assets)?,
             icons: {

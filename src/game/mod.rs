@@ -421,6 +421,8 @@ impl InWorld {
             social: social::Social::joined(info),
             online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
             preview: entity_preview::PreviewTextures::default(),
+            #[cfg(feature = "mods")]
+            mods: mods::start(game_dir, &joined.session),
             joined,
             level,
             meshes,
@@ -450,8 +452,6 @@ impl InWorld {
             commands: melon_net::play::chat::commands::CommandTree::default(),
             registries,
             hotbars: Hotbars::load(game_dir),
-            #[cfg(feature = "mods")]
-            mods: melon_mods::ClientMods::start(game_dir),
             menus: overlay::Menus::default(),
             hud: Hud::default(),
             spectator_menu: melon_gui::overlay::spectator_menu::SpectatorMenu::default(),

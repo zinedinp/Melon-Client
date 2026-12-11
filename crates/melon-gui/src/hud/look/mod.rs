@@ -2,9 +2,12 @@
 //! player looks at, in a tooltip box. Built once per change, drawn each frame.
 
 mod hearts;
+mod icons;
 mod items;
 mod part;
 mod progress;
+
+pub use icons::LookIcons;
 
 use crate::hud::bars::hearts::Sprites as HeartSprites;
 use crate::hud::item_slot::ItemPainter;
@@ -16,7 +19,7 @@ use melon_assets::i18n::Lang;
 use melon_base::gfx::quad::DrawList;
 use melon_world::item_model::StackKey;
 use melon_world::look::element::Line;
-use melon_world::look::panel::{Anchor, Panel};
+use melon_world::look::panel::{Anchor, Panel, Side};
 use miraculix::cast::Cast;
 use part::Part;
 
@@ -32,6 +35,8 @@ const PADDING: f32 = 4.0;
 pub struct LookSprites<'a> {
     pub hearts: &'a HeartSprites,
     pub bundle: &'a BundleSprites,
+    /// What `icon` elements name.
+    pub icons: &'a LookIcons,
 }
 
 /// One line, laid out.
@@ -96,6 +101,14 @@ impl LookView {
             .all(|part| part.visit_stacks(visit))
     }
 
+    /// The sprite ids its `icon` elements show, for [`LookIcons::prepare`].
+    pub fn icon_ids(&self) -> impl Iterator<Item = &str> {
+        self.rows
+            .iter()
+            .flat_map(|row| &row.parts)
+            .filter_map(Part::icon)
+    }
+
     /// Draws the panel placed by `panel`, below `top` when at the top centre
     /// (under the boss bars).
     pub fn draw(
@@ -110,13 +123,7 @@ impl LookView {
             return;
         }
         let start = draw_list.vertices_len();
-        let paint = painter.paint(colors::WHITE);
-        tooltip::draw_box(
-            draw_list,
-            painter.tooltip.as_ref(),
-            paint.white,
-            [PADDING, PADDING, self.width, self.height],
-        );
+        self.draw_box(draw_list, painter, panel.background_alpha);
         let mut y = PADDING;
         for row in &self.rows {
             let mut x = PADDING;
@@ -136,19 +143,52 @@ impl LookView {
         draw_list.scale_since(start, panel.scale);
         draw_list.offset_since(start, at);
     }
+
+    /// The tooltip box, its background `alpha` (0 to 255) opaque.
+    fn draw_box(&self, draw_list: &mut DrawList, painter: ItemPainter, alpha: u8) {
+        let start = draw_list.vertices_len();
+        let content = [PADDING, PADDING, self.width, self.height];
+        let Some(sprites) = painter.tooltip.as_ref() else {
+            tooltip::draw_box(draw_list, None, painter.paint(colors::WHITE).white, content);
+            fade(draw_list, start, alpha);
+            return;
+        };
+        // As `tooltip::draw_box`: the sprites reach 12 pixels past the content.
+        let [x, y, w, h] = content;
+        let (left, top, width, height) = (x - 12.0, y - 12.0, w + 24.0, h + 24.0);
+        sprites.background.draw(draw_list, left, top, width, height);
+        fade(draw_list, start, alpha);
+        sprites.frame.draw(draw_list, left, top, width, height);
+    }
 }
 
-/// The top-left corner of a `size` panel on `screen`.
+/// Multiplies the opacity of the vertices since `start` by `alpha` / 255.
+fn fade(draw_list: &mut DrawList, start: usize, alpha: u8) {
+    if alpha == u8::MAX {
+        return;
+    }
+    for vertex in &mut draw_list.vertices[start..] {
+        let faded = u16::from(vertex.color[3]) * u16::from(alpha) / u16::from(u8::MAX);
+        vertex.color[3] = faded.saturating_as::<u8>();
+    }
+}
+
+/// The top-left corner of a `size` panel on `screen`: offset inwards from
+/// an edge, right and down from a middle.
 fn place(panel: &Panel, size: (f32, f32), screen: (f32, f32), top: f32) -> [f32; 2] {
     let (w, h) = (size.0 * panel.scale, size.1 * panel.scale);
-    let x = match panel.anchor {
-        Anchor::TopLeft => panel.x,
-        Anchor::Top => ((screen.0 - w) / 2.0).floor() + panel.x,
-        Anchor::TopRight => screen.0 - w - panel.x,
+    let (across, down) = panel.anchor.sides();
+    let x = match across {
+        Side::Start => panel.x,
+        Side::Middle => ((screen.0 - w) / 2.0).floor() + panel.x,
+        Side::End => screen.0 - w - panel.x,
     };
-    let y = match panel.anchor {
-        Anchor::Top => top + panel.y,
-        Anchor::TopLeft | Anchor::TopRight => panel.y,
+    let y = match down {
+        // Top centre: under the boss bars.
+        Side::Start if panel.anchor == Anchor::Top => top + panel.y,
+        Side::Start => panel.y,
+        Side::Middle => ((screen.1 - h) / 2.0).floor() + panel.y,
+        Side::End => screen.1 - h - panel.y,
     };
     [
         x.clamp(0.0, (screen.0 - w).max(0.0)),
@@ -181,5 +221,39 @@ mod tests {
             place(&panel(Anchor::TopRight), (50.0, 20.0), (400.0, 300.0), 30.0),
             [298.0, 4.0]
         );
+        for (anchor, at) in [
+            (Anchor::Left, [2.0, 134.0]),
+            (Anchor::Center, [152.0, 134.0]),
+            (Anchor::Right, [298.0, 134.0]),
+            (Anchor::BottomLeft, [2.0, 256.0]),
+            (Anchor::Bottom, [152.0, 256.0]),
+            (Anchor::BottomRight, [298.0, 256.0]),
+        ] {
+            assert_eq!(
+                place(&panel(anchor), (50.0, 20.0), (400.0, 300.0), 30.0),
+                at,
+                "{anchor:?}"
+            );
+        }
+        // Kept on the screen.
+        let far = Panel {
+            anchor: Anchor::BottomRight,
+            x: -500.0,
+            y: 900.0,
+            ..Panel::default()
+        };
+        assert_eq!(place(&far, (50.0, 20.0), (400.0, 300.0), 0.0), [350.0, 0.0]);
+    }
+
+    #[test]
+    fn fading_scales_only_the_box() {
+        let mut list = DrawList::new();
+        let white = melon_base::gfx::TextureId(0);
+        list.push_fill(white, 0.0, 0.0, 1.0, 1.0, [1.0, 1.0, 1.0, 1.0]);
+        let start = list.vertices_len();
+        list.push_fill(white, 0.0, 0.0, 1.0, 1.0, [1.0, 1.0, 1.0, 1.0]);
+        fade(&mut list, start, 128);
+        assert_eq!(list.vertices[0].color[3], 255);
+        assert!(list.vertices[start..].iter().all(|v| v.color[3] == 128));
     }
 }

@@ -143,6 +143,15 @@ impl SlotDisplay {
         Self::new(vanilla::TagSlot(set))
     }
 
+    /// The item tag a `TagSlotDisplay` names.
+    #[must_use]
+    pub fn tag(&self) -> Option<&str> {
+        match self.downcast::<vanilla::TagSlot>()? {
+            vanilla::TagSlot(ItemSet::Tag(tag)) => Some(tag),
+            vanilla::TagSlot(ItemSet::Items(_)) => None,
+        }
+    }
+
     /// The display as its type, if it is one.
     #[must_use]
     pub fn downcast<T: SlotDisplayImpl>(&self) -> Option<&T> {

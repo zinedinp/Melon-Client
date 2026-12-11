@@ -2,6 +2,7 @@
 //! thread writes, panels and fields both write, and the actions modules ask
 //! for. Every lock is held for a copy only, never across a WASM call.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use melon_assets::i18n::Lang;
@@ -40,6 +41,10 @@ pub(crate) struct Snapshot {
     pub widths: Arc<WidthTable>,
     /// The key mappings as the controls screen binds them.
     pub binds: Arc<KeyBinds>,
+    /// The stack on the mouse in the open menu.
+    pub carried: Option<Arc<ItemStack>>,
+    /// The game's assets, for the icons' colours; `None` until the first frame.
+    pub assets_root: Option<Arc<Path>>,
 }
 
 impl Default for Snapshot {
@@ -54,6 +59,8 @@ impl Default for Snapshot {
             book: Arc::new(RecipeBook::default()),
             widths: Arc::default(),
             binds: Arc::default(),
+            carried: None,
+            assets_root: None,
         }
     }
 }
@@ -95,6 +102,10 @@ pub enum Action {
     CreativeSlot { slot: i16, stack: ItemStack },
     /// A stack onto the creative menu's carried one (JEI's `mousePickupItemStack`).
     Carry(ItemStack),
+    /// The creative menu's carried stack deleted.
+    ClearCarried,
+    /// A packet on an agreed mod channel, already encoded: a custom payload.
+    Payload { channel: String, data: Vec<u8> },
     /// `/command`, without the slash.
     Command(String),
     /// A UI sound by event id.
@@ -119,6 +130,10 @@ pub(crate) struct Shared {
     pub failures: Mutex<Vec<String>>,
     /// The mod whose config screen a module asked for, until the game opens it.
     pub config_request: Mutex<Option<String>>,
+    /// The mod channels agreed on with the server; empty outside a world.
+    pub channels: RwLock<Arc<[crate::host::channels::Active]>>,
+    /// Item icons' main colours, made when first asked for.
+    pub colors: Mutex<crate::host::items::colors::Colors>,
 }
 
 impl Shared {

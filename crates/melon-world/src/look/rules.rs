@@ -1,5 +1,7 @@
-//! `data/<ns>/look/*.json`: which lines show for which blocks and entities.
+//! `data/<ns>/look/*.json`: which lines show for which blocks, fluids and
+//! entities.
 
+use super::condition::Condition;
 use super::element::Line;
 use super::sources::Sources;
 use super::template::fill_line;
@@ -10,11 +12,22 @@ use std::path::Path;
 /// What a rule looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject<'a> {
-    Block { id: &'a str, block: u16 },
-    Entity { id: &'a str, ty: u16 },
+    Block {
+        id: &'a str,
+        block: u16,
+    },
+    /// `fluid` is the number in the fluid registry, for tags.
+    Fluid {
+        id: &'a str,
+        fluid: u16,
+    },
+    Entity {
+        id: &'a str,
+        ty: u16,
+    },
 }
 
-/// One entry of `blocks` or `entities`.
+/// One entry of `blocks`, `fluids` or `entities`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pattern {
     Any,
@@ -48,17 +61,23 @@ pub struct Rule {
     /// The mod whose options `enabled_if` names.
     pub owner: String,
     blocks: Vec<Pattern>,
+    fluids: Vec<Pattern>,
     entities: Vec<Pattern>,
-    condition: Option<String>,
-    pub enabled_if: Option<String>,
+    condition: Option<Condition>,
+    /// Over the owner's config options.
+    pub enabled_if: Option<Condition>,
     pub order: i32,
     lines: Vec<Value>,
 }
 
 impl Rule {
-    /// A rule file of mod `owner`; `None` without `blocks`/`entities` or `lines`.
-    #[must_use]
-    pub fn parse(owner: &str, json: &Value) -> Option<Self> {
+    /// A rule file of mod `owner`.
+    ///
+    /// # Errors
+    ///
+    /// Without `blocks`, `fluids` or `entities`, without `lines`, or with a
+    /// condition that does not parse.
+    pub fn parse(owner: &str, json: &Value) -> Result<Self, String> {
         let patterns = |key: &str| -> Vec<Pattern> {
             json.get(key)
                 .and_then(Value::as_array)
@@ -69,20 +88,30 @@ impl Rule {
                         .collect()
                 })
         };
-        let (blocks, entities) = (patterns("blocks"), patterns("entities"));
-        let lines = json.get("lines")?.as_array()?.clone();
-        if (blocks.is_empty() && entities.is_empty()) || lines.is_empty() {
-            return None;
+        let (blocks, fluids, entities) =
+            (patterns("blocks"), patterns("fluids"), patterns("entities"));
+        let lines = json
+            .get("lines")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if (blocks.is_empty() && fluids.is_empty() && entities.is_empty()) || lines.is_empty() {
+            return Err("a look rule needs blocks, fluids or entities, and lines".to_owned());
         }
-        Some(Self {
+        let condition = |key: &str| -> Result<Option<Condition>, String> {
+            json.get(key)
+                .and_then(Value::as_str)
+                .map(|text| Condition::parse(text).map_err(|e| format!("{key}: {e}")))
+                .transpose()
+        };
+        check_element_conditions(&Value::Array(lines.clone()))?;
+        Ok(Self {
             owner: owner.to_owned(),
             blocks,
+            fluids,
             entities,
-            condition: json.get("if").and_then(Value::as_str).map(str::to_owned),
-            enabled_if: json
-                .get("enabled_if")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
+            condition: condition("if")?,
+            enabled_if: condition("enabled_if")?,
             order: json
                 .get("order")
                 .and_then(Value::as_i64)
@@ -100,12 +129,22 @@ impl Rule {
                 .blocks
                 .iter()
                 .any(|p| p.matches(RegistryKey::Block, id, block)),
+            Subject::Fluid { id, fluid } => self
+                .fluids
+                .iter()
+                .any(|p| p.matches(RegistryKey::Fluid, id, fluid)),
             Subject::Entity { id, ty } => self
                 .entities
                 .iter()
                 .any(|p| p.matches(RegistryKey::EntityType, id, ty)),
         };
-        about && self.condition.as_deref().is_none_or(|c| sources.check(c))
+        about && self.condition.as_ref().is_none_or(|c| sources.holds(c))
+    }
+
+    /// Whether it names fluids.
+    #[must_use]
+    pub fn about_fluids(&self) -> bool {
+        !self.fluids.is_empty()
     }
 
     /// The lines for `sources`; empty ones are left out.
@@ -116,6 +155,20 @@ impl Rule {
             .map(|line| fill_line(line, sources))
             .filter(|line| !line.is_empty())
             .collect()
+    }
+}
+
+/// Every element `if` in `lines` parses.
+fn check_element_conditions(value: &Value) -> Result<(), String> {
+    match value {
+        Value::Array(items) => items.iter().try_for_each(check_element_conditions),
+        Value::Object(object) => {
+            if let Some(text) = object.get("if").and_then(Value::as_str) {
+                Condition::parse(text).map_err(|e| format!("element if: {e}"))?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
     }
 }
 
@@ -160,14 +213,9 @@ pub fn load_dir(owner: &str, extracted: &Path) -> Vec<Rule> {
                 melon_base::warn!("{}: {e}", path.display());
                 return None;
             }
-            let rule = Rule::parse(owner, &json);
-            if rule.is_none() {
-                melon_base::warn!(
-                    "{}: a look rule needs blocks or entities, and lines",
-                    path.display()
-                );
-            }
-            rule
+            Rule::parse(owner, &json)
+                .inspect_err(|e| melon_base::warn!("{}: {e}", path.display()))
+                .ok()
         })
         .collect()
 }
@@ -219,6 +267,57 @@ mod tests {
             &sources
         ));
         assert_eq!(rule.lines(&sources).len(), 1);
-        assert!(Rule::parse("t", &json!({"lines": [[{"text": "x"}]]})).is_none());
+        assert!(Rule::parse("t", &json!({"lines": [[{"text": "x"}]]})).is_err());
+        assert!(
+            Rule::parse(
+                "t",
+                &json!({"blocks": ["*"], "if": "a ==", "lines": [[{"text": "x"}]]})
+            )
+            .is_err()
+        );
+        assert!(
+            Rule::parse(
+                "t",
+                &json!({"blocks": ["*"], "lines": [[{"text": "x", "if": "&& b"}]]})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn fluids_match_by_id_tag_or_any() {
+        let rule = |fluids: Value| {
+            Rule::parse(
+                "t",
+                &json!({"fluids": fluids, "if": "fluid.level >= 8 && fluid.source", "lines": [[{"text": "x"}]]}),
+            )
+            .unwrap()
+        };
+        let water = Subject::Fluid {
+            id: "minecraft:water",
+            fluid: pumpkin_data::fluid::Fluid::WATER.id,
+        };
+        let lava = Subject::Fluid {
+            id: "minecraft:lava",
+            fluid: pumpkin_data::fluid::Fluid::LAVA.id,
+        };
+        let mut sources = Sources::default();
+        sources.set("fluid.level", 8);
+        sources.set("fluid.source", true);
+        for (patterns, on_water, on_lava) in [
+            (json!(["minecraft:water"]), true, false),
+            (json!(["#minecraft:lava"]), false, true),
+            (json!(["*"]), true, true),
+        ] {
+            let rule = rule(patterns);
+            assert!(rule.about_fluids());
+            assert_eq!(rule.applies(water, &sources), on_water);
+            assert_eq!(rule.applies(lava, &sources), on_lava);
+        }
+        let block_rule =
+            Rule::parse("t", &json!({"blocks": ["*"], "lines": [[{"text": "x"}]]})).unwrap();
+        assert!(!block_rule.about_fluids() && !block_rule.applies(water, &sources));
+        sources.set("fluid.source", false);
+        assert!(!rule(json!(["*"])).applies(water, &sources));
     }
 }

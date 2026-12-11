@@ -1,4 +1,4 @@
-package mod-client:mods@0.2.0;
+package mod-client:mods@0.3.0;
 
 /// Data files of every loaded mod, so mods can extend each other with data:
 /// one mod reads what all mods ship under `data/<namespace>/<kind>/`.
