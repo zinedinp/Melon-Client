@@ -387,10 +387,7 @@ impl ClientEntity {
             target_squish: 0.0,
             peek: 0.0,
             prev_peek: 0.0,
-            marks: Bits::NONE
-                .with(EntityMark::WasOnGround, false)
-                .with(EntityMark::NamePending, false)
-                .with(EntityMark::Pickable, pickable(ty)),
+            marks: spawn_marks(ty),
             paddles: mobs::vehicle::Paddles::default(),
             squid: mobs::squid::Swim::new(add.id),
             guardian: mobs::guardian::Swim::new(add.id),
@@ -663,6 +660,14 @@ fn type_attr(ty: &EntityType, id: i32, fallback: f32) -> f32 {
         .iter()
         .find(|(a, _)| i32::from(a.id) == id)
         .map_or(fallback, |(_, v)| (*v).nearest_as::<f32>())
+}
+
+/// The [`EntityMark`]s a new entity starts with.
+fn spawn_marks(ty: &EntityType) -> Bits<EntityMark> {
+    Bits::NONE
+        .with(EntityMark::WasOnGround, false)
+        .with(EntityMark::NamePending, false)
+        .with(EntityMark::Pickable, pickable(ty))
 }
 
 /// `Entity.isPickable`.

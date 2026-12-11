@@ -52,21 +52,18 @@ fn colored_properties(properties: Vec<String>) -> Vec<String> {
 }
 
 /// `DebugEntryLookingAt.addTagEntries`: `#namespace:path` of each tag of
-/// `key` that holds `id`, sorted.
+/// `key` that holds `id` as bound (mods' changes too), sorted.
 fn tags_of(key: RegistryKey, id: u16) -> Vec<String> {
-    let mut tags: Vec<String> = tag::get_latest_map(key)
-        .entries()
-        .filter(|(_, tag)| tag.1.contains(&id))
-        .map(|(name, _)| {
+    pumpkin_data::extra::tags::of(key, id)
+        .into_iter()
+        .map(|name| {
             if name.contains(':') {
                 format!("#{name}")
             } else {
                 format!("#minecraft:{name}")
             }
         })
-        .collect();
-    tags.sort();
-    tags
+        .collect()
 }
 
 /// A block state's fluid as vanilla names it (`minecraft:water`, its

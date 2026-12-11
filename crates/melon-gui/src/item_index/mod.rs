@@ -175,22 +175,15 @@ fn all_stacks(tabs: &[CreativeTab]) -> Vec<(ItemStack, bool)> {
     stacks
 }
 
-/// The item tags each item is in, by item id: vanilla's, and those mods
-/// add (`pumpkin_data::extra::tags`), new tags and members alike.
+/// The item tags each item is in, by item id, as bound: vanilla's with
+/// what mods add and remove, and the tags mods make
+/// (`pumpkin_data::extra::tags`).
 fn item_tags() -> FxHashMap<u16, Vec<Cow<'static, str>>> {
-    use pumpkin_data::tag::{RegistryKey, get_latest_map};
+    use pumpkin_data::tag::RegistryKey;
     let mut by_item: FxHashMap<u16, Vec<Cow<'static, str>>> = FxHashMap::default();
-    for (name, tag) in get_latest_map(RegistryKey::Item).entries() {
-        for &id in tag.1 {
-            by_item.entry(id).or_default().push(Cow::Borrowed(name));
-        }
-    }
     for (name, ids) in pumpkin_data::extra::tags::all(RegistryKey::Item) {
-        for id in ids {
-            let tags = by_item.entry(id).or_default();
-            if !tags.iter().any(|tag| *tag == name) {
-                tags.push(Cow::Owned(name.clone()));
-            }
+        for &id in ids {
+            by_item.entry(id).or_default().push(name.clone());
         }
     }
     for tags in by_item.values_mut() {

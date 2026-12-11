@@ -9,7 +9,7 @@ use melon_world::json_model::TextureCache;
 use pumpkin_data::fluid::Fluid;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
-use pumpkin_data::tag::{RegistryKey, get_latest_map};
+use pumpkin_data::tag::RegistryKey;
 
 use super::colors::Histogram;
 
@@ -72,20 +72,10 @@ pub(crate) fn bucket(id: &str) -> Option<ItemStack> {
     Some(ItemStack::new(1, item))
 }
 
-/// The fluid tags `fluid` is in: vanilla's and those mods add, sorted.
+/// The fluid tags `fluid` is in as bound (vanilla's with what mods change),
+/// sorted.
 pub(crate) fn tags(fluid: &Fluid) -> Vec<String> {
-    let mut tags: Vec<String> = get_latest_map(RegistryKey::Fluid)
-        .entries()
-        .filter(|(_, tag)| tag.1.contains(&fluid.id))
-        .map(|(name, _)| (*name).to_owned())
-        .collect();
-    for extra in pumpkin_data::extra::tags::of(RegistryKey::Fluid, fluid.id) {
-        if !tags.contains(&extra) {
-            tags.push(extra);
-        }
-    }
-    tags.sort_unstable();
-    tags
+    pumpkin_data::extra::tags::of(RegistryKey::Fluid, fluid.id)
 }
 
 /// The colour `id` is drawn in: its still texture's main colour, tinted;
