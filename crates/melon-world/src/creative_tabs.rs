@@ -4,11 +4,9 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{LazyLock, PoisonError, RwLock};
 
-use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
-    BlockStateImpl, DataComponentImpl, FireworksImpl, InstrumentImpl, ItemModelImpl, ItemNameImpl,
-    MaxStackSizeImpl, OminousBottleAmplifierImpl, PaintingVariantImpl, PotionContentsImpl,
-    StoredEnchantmentsImpl,
+    BlockStateImpl, FireworksImpl, InstrumentImpl, OminousBottleAmplifierImpl, PaintingVariantImpl,
+    PotionContentsImpl, StoredEnchantmentsImpl,
 };
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;

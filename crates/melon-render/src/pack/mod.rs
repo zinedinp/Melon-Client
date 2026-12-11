@@ -6,9 +6,9 @@
 //! A frame (`record.rs`): the buffers cleared, then each full-screen
 //! pass, the mips it wants made first; `final` draws into an image of
 //! its own, which the scene's pass lays over the frame upright (GL's
-//! images lie bottom row first, and so do the pack's: see `notes/
-//! post-and-shaderpacks.md`). The gbuffers programs draw the world into
-//! the buffers between the passes; they come with the world's draws.
+//! images lie bottom row first, and so do the pack's). The gbuffers
+//! programs draw the world into the buffers between the passes; they
+//! come with the world's draws.
 
 pub(crate) mod format;
 pub(crate) mod gbuffers;

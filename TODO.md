@@ -3,7 +3,8 @@
 What is open, per crate. Smaller spots stay in the code as
 `// TODO(<area>): …` (`perf`, `parity`, `mods`, `macos`, …), next to what
 they are about; this file holds the plans that span modules or crates.
-How the shader packs work is in `notes/post-and-shaderpacks.md`.
+How the shader packs work is in the module docs of `melon-shaderpack` and
+`melon-render/src/pack`.
 
 **Next:** the shader packs' shadow pass gaps (below), then the draws a
 pack doesn't see yet.
@@ -147,7 +148,7 @@ Left on the main thread (bench CSV, `melon --bench`):
 
 ### Code audit leftovers
 
-From `notes/code-audit.md` (2026-11-24), not rechecked since:
+From the code audit of 2026-11-24, not rechecked since:
 
 - **macOS**: Cmd instead of Ctrl, Ctrl+click as right-click, layout key
   names; RSS, memory, CPU name, thread times and QoS classes; libstdc++

@@ -21,12 +21,13 @@ pub(crate) use worker::{Job, Worker};
 
 /// The most memory one module may grow to.
 const MEMORY_LIMIT: usize = 256 << 20;
-/// The epoch ticks every this many milliseconds.
-const EPOCH_MILLIS: u64 = 10;
-/// Ticks `init` may run before the module counts as hung.
-const INIT_TICKS: u64 = 1000;
-/// Ticks one `handle` may run.
-const HANDLE_TICKS: u64 = 200;
+/// The epoch ticks every this many milliseconds: the deadlines' grain. They
+/// are seconds long, so a coarse tick keeps the thread asleep most of the time.
+const EPOCH_MILLIS: u64 = 50;
+/// Ticks `init` may run before the module counts as hung: 10 s.
+const INIT_TICKS: u64 = 10_000 / EPOCH_MILLIS;
+/// Ticks one `handle` may run: 2 s.
+const HANDLE_TICKS: u64 = 2_000 / EPOCH_MILLIS;
 
 /// Pumpkin's engine setup (`new_engine`), with epoch interruption so a hung
 /// module can be stopped. Compiled code is cached under `cache_dir`.

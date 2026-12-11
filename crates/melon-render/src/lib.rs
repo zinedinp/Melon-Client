@@ -15,7 +15,7 @@
 //! - `query`: GPU time and shading per pass.
 //! - `frame`: what a frame is, its flow on the GPU, captures.
 //!
-//! Where a shader pack goes (see `notes/renderer.md`): it replaces the
+//! Where a shader pack goes: it replaces the
 //! world stage (`frame::world`), turns vanilla's parts off through
 //! `WorldFeatures`, draws Melon's geometry with its own programs where
 //! `world_pipeline` and `terrain_pipeline` pick a category's pipeline

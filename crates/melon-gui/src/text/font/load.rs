@@ -105,7 +105,7 @@ fn load_providers(
             }
             other => {
                 melon_base::warn!(
-                    "provider type '{other}' not supported yet, skipped (see notes/Assets.md)"
+                    "provider type '{other}' not supported yet, skipped"
                 );
             }
         }

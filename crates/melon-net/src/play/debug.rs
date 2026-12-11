@@ -1,4 +1,9 @@
 //! The packet debugger.
+//!
+//! Its lines go straight to stderr, not through `melon_base::warn!`: that
+//! keeps five lines per call site in ten seconds, and a packet trace that
+//! drops lines is no trace. It only writes when `MELON_PACKET_DEBUG` or
+//! `MELON_PACKET_CAPTURE` asks for it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;

@@ -59,6 +59,26 @@ cargo run --release -- --join <address>     # connect to a server straight away
 cargo run --release -- --bench              # benchmark, results in target/melon-bench/
 ```
 
+### Graphics switches
+
+For a driver that misbehaves. Each flag (or its variable) is set at start; the
+launcher's driver menu passes the same flags.
+
+| Flag | Variable | What |
+|---|---|---|
+| `--gpu <index or name>` | `MELON_GPU` | Which GPU to use |
+| `--vulkan-version 1.0` | `MELON_VULKAN` | The newest Vulkan version asked for |
+| `--gl-floor` | `MELON_GL=3.3` | OpenGL 3.3 core only (with `--features opengl`) |
+| `--occlusion` | `MELON_OCCLUSION=1` | Occlusion culling, off by default |
+| `--disable multi-draw` | `MELON_NO_MULTIDRAW` | No multi-draws or GPU draw count |
+| `--disable expand` | `MELON_NO_EXPAND=1` | Terrain not expanded on the GPU |
+| `--disable compact-water` | `MELON_NO_COMPACT_WATER=1` | Translucent terrain not as compact quads |
+| `--disable robust-buffers` | `MELON_NO_ROBUST_BUFFERS` | No robust buffer access |
+| `--disable direct-upload` | `MELON_NO_DIRECT_UPLOAD` | No uploads straight into VRAM through the BAR |
+
+`--disable` takes several, comma-separated. All of them are in
+`crates/melon-base/src/gfx/switches.rs`.
+
 ## Structure
 
 | Path | What |
@@ -78,6 +98,10 @@ cargo run --release -- --bench              # benchmark, results in target/melon
 | `crates/melon-assets` | Assets, resource packs, languages |
 | `crates/melon-audio` | Sound |
 | `crates/melon-settings` | Options and other files kept between runs |
+| `crates/melon-input` | Key bindings and input options (vanilla `KeyMapping`) |
+| `crates/melon-mods` | Zip mods' client modules (WASM and native): runtime, host interfaces, panels |
+| `crates/melon-services` | Mojang services: profile keys, block list, reports, friends |
+| `crates/melon-shaderpack` | OptiFine/Iris shader packs: reading, preprocessing, compiling |
 | `shaders/` | GLSL shaders, compiled to SPIR-V at build time |
 | `examples/` | Benchmarks and tools (`cargo run --release --example <name>`) |
 | `packaging/` | Icons and the Linux desktop entry (`packaging/install.sh`) |

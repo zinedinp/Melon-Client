@@ -155,6 +155,7 @@ fn run(
             }
         }
     });
+    ticker.thread().unpark();
     let _ = ticker.join();
 }
 
@@ -178,14 +179,22 @@ fn fail(
     None
 }
 
-/// Moves the engine's epoch on, so deadlines pass, until `stop`.
+/// Moves the engine's epoch on, so deadlines pass, until `stop`. Parked
+/// between ticks: an unpark after `stop` ends it without waiting out a tick.
 fn epoch_ticker(engine: wasmtime::Engine, stop: Arc<AtomicBool>) -> JoinHandle<()> {
     std::thread::Builder::new()
         .name("mods epoch".into())
         .spawn(move || {
+            let interval = Duration::from_millis(EPOCH_MILLIS);
+            let mut next = Instant::now() + interval;
             while !stop.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(EPOCH_MILLIS));
+                let now = Instant::now();
+                if now < next {
+                    std::thread::park_timeout(next - now);
+                    continue;
+                }
                 engine.increment_epoch();
+                next += interval;
             }
         })
         .unwrap_or_else(|e| {

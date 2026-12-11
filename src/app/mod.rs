@@ -383,7 +383,7 @@ fn load_panorama(renderer: &mut ActiveRenderer, assets: &Assets) -> Option<Panor
         Ok(None) => {
             melon_base::warn!(
                 "No panorama (assets/.../title/background/panorama_0..5.png missing or the jar's 1x1 placeholders: \
-                 prepared without the asset index): using the gradient, see notes/Assets.md"
+                 prepared without the asset index): using the gradient"
             );
             None
         }
