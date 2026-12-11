@@ -116,16 +116,22 @@ pub trait ModHooks {
     );
 }
 
-/// The client modules for a world joined over `session`, told the mod
-/// channels agreed on at login. `InWorld::enter` calls it before `joined`
-/// moves into the world.
+/// The client modules for a world `joined`, told the mod channels agreed on
+/// at login. `InWorld::enter` calls it before `joined` moves into the world.
+/// Mods without `server.remote` run only on the player's own server.
 #[cfg(feature = "mods")]
 pub(super) fn start(
     game_dir: &std::path::Path,
-    session: &melon_net::Session,
+    joined: &melon_net::join::Joined,
 ) -> melon_mods::ClientMods {
-    let mut mods = melon_mods::ClientMods::start(game_dir);
-    mods.set_channels(session.mod_channels().iter().map(|c| c.agreed.clone()));
+    let mut mods = melon_mods::ClientMods::start(game_dir, !joined.is_integrated());
+    mods.set_channels(
+        joined
+            .session
+            .mod_channels()
+            .iter()
+            .map(|c| c.agreed.clone()),
+    );
     mods
 }
 

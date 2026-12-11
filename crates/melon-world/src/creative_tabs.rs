@@ -2,8 +2,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{LazyLock, Mutex, PoisonError, RwLock};
+use std::sync::{LazyLock, PoisonError, RwLock};
 
 use pumpkin_data::data_component::DataComponent;
 use pumpkin_data::data_component_impl::{
@@ -119,8 +118,6 @@ pub static TABS: LazyLock<Vec<CreativeTab>> = LazyLock::new(load);
 /// Vanilla's and the mods' tabs once a mod added some. Each set is leaked:
 /// [`tabs`] hands out `'static` slices, and sets change only on a mod reload.
 static WITH_MODS: RwLock<Option<&'static [CreativeTab]>> = RwLock::new(None);
-static MOD_ITEMS: Mutex<Vec<&'static Item>> = Mutex::new(Vec::new());
-static NEXT_MOD_ITEM_ID: AtomicU16 = AtomicU16::new(50_000);
 
 /// Vanilla tabs, then tabs from enabled zip-mods (`data/*/creative_tab.json`).
 pub fn tabs() -> &'static [CreativeTab] {
@@ -302,46 +299,18 @@ fn stack(name: &str) -> Option<ItemStack> {
     Some(ItemStack::new(1, intern_item(name)?))
 }
 
-/// Vanilla [`Item::from_registry_key`], else a leaked runtime item for a mod's name.
+/// [`Item::from_registry_key`]: vanilla's items and those the mods registered
+/// (`pumpkin_mod::register_data`). An unknown name is logged and `None`: an
+/// item the server doesn't know is never made up.
 pub fn intern_item(name: &str) -> Option<&'static Item> {
     if name.is_empty() {
         return None;
     }
-    if let Some(item) = Item::from_registry_key(name) {
-        return Some(item);
+    let item = Item::from_registry_key(name);
+    if item.is_none() {
+        melon_base::warn!("Unknown item {name}");
     }
-    let mut guard = MOD_ITEMS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(item) = guard.iter().copied().find(|item| item.registry_key == name) {
-        return Some(item);
-    }
-    let id = NEXT_MOD_ITEM_ID.fetch_add(1, Ordering::Relaxed);
-    let registry_key: &'static str = Box::leak(name.to_owned().into_boxed_str());
-    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
-    let path = path.replace('/', ".");
-    let item_name: &'static str = Box::leak(format!("item.{namespace}.{path}").into_boxed_str());
-    let max = Box::leak(Box::new(MaxStackSizeImpl { size: 64 }));
-    let iname = Box::leak(Box::new(ItemNameImpl {
-        name: Cow::Borrowed(item_name),
-    }));
-    let imodel = Box::leak(Box::new(ItemModelImpl {
-        id: Cow::Borrowed(registry_key),
-    }));
-    let components: &'static [(DataComponent, &'static dyn DataComponentImpl)] =
-        Box::leak(Box::new([
-            (DataComponent::MaxStackSize, max as _),
-            (DataComponent::ItemName, iname as _),
-            (DataComponent::ItemModel, imodel as _),
-        ]));
-    let item = Box::leak(Box::new(Item {
-        id,
-        registry_key,
-        components,
-        crafting_remainder: None,
-    }));
-    guard.push(item);
-    Some(item)
+    item
 }
 
 /// `stack(name)` changed by `f`.

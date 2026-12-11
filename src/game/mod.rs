@@ -422,7 +422,7 @@ impl InWorld {
             online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
             preview: entity_preview::PreviewTextures::default(),
             #[cfg(feature = "mods")]
-            mods: mods::start(game_dir, &joined.session),
+            mods: mods::start(game_dir, &joined),
             joined,
             level,
             meshes,

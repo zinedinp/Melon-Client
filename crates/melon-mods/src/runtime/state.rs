@@ -28,6 +28,14 @@ pub(crate) struct ModuleSpec {
     pub game_dir: PathBuf,
 }
 
+impl ModuleSpec {
+    /// Whether the module may run on a server that is not the player's own:
+    /// its mod asks for `server.remote`.
+    pub fn allowed_remote(&self) -> bool {
+        self.permissions.iter().any(|p| p == "server.remote")
+    }
+}
+
 pub(crate) struct HostState {
     /// The module's index, which owns its panels and fields.
     pub module: usize,

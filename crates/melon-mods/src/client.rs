@@ -155,6 +155,25 @@ fn find_modules(game_dir: &Path, extracted: &[PathBuf]) -> Vec<ModuleSpec> {
     specs
 }
 
+/// Drops the modules that may not run on a `remote` server: those whose mod
+/// lacks `server.remote`.
+fn keep_allowed(specs: &mut Vec<ModuleSpec>, remote: bool) {
+    if !remote {
+        return;
+    }
+    specs.retain(|spec| {
+        let allowed = spec.allowed_remote();
+        if !allowed {
+            melon_base::info!(
+                "Mod {}: client module {} stays off here (no server.remote)",
+                spec.id,
+                spec.name
+            );
+        }
+        allowed
+    });
+}
+
 const fn rect([x, y, width, height]: [f32; 4]) -> Rect {
     Rect {
         x,
@@ -190,12 +209,14 @@ const fn game_mode(mode: GameMode) -> inventory::GameMode {
 
 impl ClientMods {
     /// Starts the client modules of the mods extracted under `game_dir`; none
-    /// start without any.
+    /// start without any. On a `remote` server (not the player's own) only
+    /// the modules of mods with `server.remote` start, as for look rules.
     #[must_use]
-    pub fn start(game_dir: &Path) -> Self {
+    pub fn start(game_dir: &Path, remote: bool) -> Self {
         let cache = game_dir.join("mods").join(".cache");
         let extracted = pumpkin_mod::prepare::extracted_mods(&cache);
-        let specs = find_modules(game_dir, &extracted);
+        let mut specs = find_modules(game_dir, &extracted);
+        keep_allowed(&mut specs, remote);
         let shared = Arc::new(Shared::default());
         let worker = (!specs.is_empty()).then(|| {
             Worker::start(
@@ -495,6 +516,23 @@ mod tests {
             mod_dir: dir.clone(),
             game_dir: dir,
         }
+    }
+
+    #[test]
+    fn only_modules_with_server_remote_run_on_other_servers() {
+        let mut remote = spec("remote_mod");
+        remote.permissions = vec!["client.command".into(), "server.remote".into()];
+        let mut local = spec("local_mod");
+        local.permissions = vec!["client.command".into()];
+        let names = |specs: &[ModuleSpec]| specs.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+
+        let mut own = vec![remote.clone(), local.clone()];
+        keep_allowed(&mut own, false);
+        assert_eq!(names(&own), ["remote_mod", "local_mod"], "own server");
+
+        let mut other = vec![remote, local];
+        keep_allowed(&mut other, true);
+        assert_eq!(names(&other), ["remote_mod"], "another server");
     }
 
     #[test]
