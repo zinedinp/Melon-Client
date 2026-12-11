@@ -1215,8 +1215,8 @@ fn cookie_response(r: &mut Reader) -> Result<Reply> {
     })
 }
 
-/// The server's `melon:swap` (`pumpkin_protocol::java::melon_swap`).
-pub const SWAP_CHANNEL: &str = "melon:swap";
+/// The server's `melon:swap` ([`pumpkin_mod::proto::swap`]).
+pub const SWAP_CHANNEL: &str = pumpkin_mod::proto::swap::CHANNEL;
 
 /// The body of `ServerboundUseItemOnPacket`.
 fn write_use_item_on(

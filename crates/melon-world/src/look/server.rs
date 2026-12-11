@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// The channel both ways.
-pub const CHANNEL: &str = "melon:look";
+pub const CHANNEL: &str = pumpkin_mod::proto::look::CHANNEL;
 /// The protocol version this client speaks.
 pub const VERSION: u32 = 2;
 /// Ticks between repeated asks about one target (250 ms).
