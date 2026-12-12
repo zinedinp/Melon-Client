@@ -4,6 +4,7 @@ pub mod bars;
 pub mod boss;
 pub mod debug;
 pub mod debug_entries;
+pub mod debug_layout;
 pub mod effects;
 pub mod icon_atlas;
 pub mod item_icon;

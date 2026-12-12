@@ -1,21 +1,20 @@
 //! The F3 debug overlay (vanilla `client/gui/components/DebugScreenOverlay`
 //! and the `DebugEntry*` classes): each entry that is on (see
-//! [`super::debug_entries`]) adds its lines, in `Identifier` order, and the
-//! overlay lays them out in two columns as vanilla does.
+//! [`super::debug_entries`]) adds, in `Identifier` order, its lines and
+//! `name: value` facts to the groups of [`super::debug_layout`], which fill
+//! two columns as 26.4 lays them out.
+
+use std::cell::{Cell, RefCell};
 
 use super::debug_entries::{DebugEntries, Entry};
+use super::debug_layout::{
+    Columns, Custom, Displayer, FALSE_RED, Fact, NamedFact, Paint, SectionGrid, groups,
+};
 use crate::text::font::Font;
 use melon_base::gfx::DeviceInfo;
 use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::DrawList;
 use melon_core::math::{section_coord, section_relative, wrap_degrees};
-
-/// `DebugScreenOverlay.extractLines`: `int height = 9`.
-const LINE_HEIGHT: f32 = 9.0;
-/// `graphics.fill(..., -1873784752)` = `0x90505050`.
-const BACKGROUND: [f32; 4] = melon_core::math::argb(0x9050_5050);
-/// `graphics.text(..., -2039584, false)` = `0xFFE0E0E0`, no shadow.
-const TEXT: [f32; 4] = melon_core::math::argb(0xFFE0_E0E0);
 
 /// Everything the entries read off the running game, gathered only for
 /// the entries that are on.
@@ -44,6 +43,10 @@ pub struct DebugContext<'a> {
     pub mesh: melon_world::level::MeshStats,
     /// Bytes of GPU mesh memory allocated and in use.
     pub mesh_memory: (u64, u64),
+    /// `LevelExtractor.lastViewDistance`: the render distance in force.
+    pub view_distance: u32,
+    /// `ClientLevel.getServerSimulationDistance`, once the server said.
+    pub simulation_distance: Option<i32>,
     /// The frame in short: CPU, GPU, the largest phases and passes, the waits.
     pub profile: Vec<String>,
     /// Every CPU phase (the game's `FrameProfiler::lines`).
@@ -61,40 +64,45 @@ pub struct DebugContext<'a> {
     pub extras: DebugExtras,
 }
 
-/// The lines the game works out itself, one field per entry; each is left
+/// What the game works out itself, one field per entry; each is left
 /// empty when its entry is off.
 #[derive(Default)]
 pub struct DebugExtras {
-    /// `DebugEntryTps`.
-    pub tps: Option<String>,
+    /// `DebugEntryTps`: the server and the packets.
+    pub tps: Vec<NamedFact>,
     /// `DebugEntrySimplePerformanceImpactors`.
-    pub impactors: Vec<String>,
+    pub impactors: Vec<NamedFact>,
     /// `DebugEntryPlayerSpeed`.
-    pub speed: Option<String>,
-    /// `DebugEntryBiome`.
+    pub speed: Option<Fact>,
+    /// `DebugEntryBiome`: the biome's id.
     pub biome: Option<String>,
     /// `DebugEntryLight`.
-    pub light: Option<String>,
+    pub light: Option<Fact>,
+    /// `DebugEntryLightmapTexture`: ARGB, `[sky][block]`.
+    pub lightmap: Option<Box<[u32; 256]>>,
     /// `DebugEntryChunkSourceStats`.
-    pub chunk_source: Option<String>,
-    /// `DebugEntryHeightmap`: the client's and the server's.
-    pub heightmaps: Vec<String>,
+    pub chunk_source: Vec<NamedFact>,
+    /// `DebugEntryChunkSectionStatus`.
+    pub section_grid: Option<SectionGrid>,
+    /// `DebugEntryHeightmap`: a fact per heightmap.
+    pub heightmaps: Vec<NamedFact>,
     /// `DebugEntryLookingAt`: the block's state and tags, the fluid's.
-    pub block: Vec<String>,
+    pub block: Vec<NamedFact>,
     pub block_tags: Vec<String>,
-    pub fluid: Vec<String>,
+    pub fluid: Vec<NamedFact>,
     pub fluid_tags: Vec<String>,
     /// `DebugEntryLookingAtEntity` and its tags.
-    pub entity: Vec<String>,
+    pub entity: Vec<NamedFact>,
     pub entity_tags: Vec<String>,
-    /// `DebugEntrySoundMood`, `DebugEntrySoundCache`.
-    pub sound_mood: Option<String>,
-    pub sound_cache: Option<String>,
+    /// `DebugEntrySoundMood`: the channels and the mood.
+    pub sound_mood: Vec<NamedFact>,
+    /// `DebugEntrySoundCache`.
+    pub sound_cache: Option<Fact>,
     /// The integrated server's: `DebugEntryLocalDifficulty`,
     /// `DebugEntrySpawnCounts`, `DebugEntryChunkGeneration`.
-    pub local_difficulty: Option<String>,
-    pub spawn_counts: Option<String>,
-    pub chunk_generation: Vec<String>,
+    pub local_difficulty: Option<Fact>,
+    pub spawn_counts: Vec<NamedFact>,
+    pub chunk_generation: Vec<NamedFact>,
     /// `DebugEntryPostEffects`: the chains the last frame ran.
     pub post_effects: Vec<String>,
 }
@@ -105,155 +113,228 @@ pub struct RenderStats {
     /// Non-empty 16³ sections drawn and meshed, like vanilla's `C:`.
     pub sections_drawn: usize,
     pub sections_total: usize,
-    /// Terrain vertices and draw calls (Melon's own line, `V:`).
+    /// Terrain vertices and draw calls (Melon's own).
     pub vertices_drawn: usize,
     pub terrain_draws: usize,
     pub entities_drawn: usize,
     pub entities_total: usize,
-    /// Live particles drawn (`SQ`) and drawing nothing (`NR`, emitters).
+    /// Live particles drawn and drawing nothing (emitters).
     pub particles: (usize, usize),
 }
 
-/// `DebugScreenDisplayer`: the sink entries push their lines into.
-#[derive(Default)]
-struct DebugLines {
-    priority: Vec<String>,
-    regular: Vec<String>,
-    /// One per group id, in the order first added (vanilla's `LinkedHashMap`).
-    groups: Vec<(&'static str, Vec<String>)>,
+/// Each entry that is on, in `Identifier` order, then the help.
+fn collect(context: &DebugContext<'_>) -> Displayer {
+    let mut displayer = Displayer::default();
+    for entry in context.entries.enabled() {
+        add_entry(&mut displayer, entry, context);
+    }
+    finish(&mut displayer, context.entries.overlay_visible());
+    displayer
 }
 
-impl DebugLines {
-    fn line(&mut self, line: impl Into<String>) {
-        self.regular.push(line.into());
+/// The miscellaneous group last, then, with F3 open, the help.
+fn finish(displayer: &mut Displayer, overlay: bool) {
+    displayer.misc_last();
+    if overlay {
+        // Vanilla's chart toggles come first here; Melon has no charts.
+        // Its debug keys are F3 and F6, not rebound.
+        displayer.line(groups::HELP, "To edit: press [F3+F6]");
     }
+}
 
-    fn lines(&mut self, lines: &[String]) {
-        self.regular.extend(lines.iter().cloned());
-    }
+fn named(name: &str, fact: Fact) -> NamedFact {
+    (name.to_owned(), fact)
+}
 
-    /// `addToGroup`: lines of an entry that share a block with others'.
-    fn group(&mut self, group: &'static str, lines: impl IntoIterator<Item = String>) {
-        let at = if let Some(at) = self.groups.iter().position(|(id, _)| *id == group) {
-            at
-        } else {
-            self.groups.push((group, Vec::new()));
-            self.groups.len() - 1
-        };
-        self.groups[at].1.extend(lines);
-    }
-
-    /// Each entry that is on, in `Identifier` order.
-    fn collect(context: &DebugContext<'_>) -> Self {
-        let mut lines = Self::default();
-        for entry in context.entries.enabled() {
-            lines.entry(entry, context);
+#[allow(clippy::too_many_lines, reason = "one arm per entry")]
+fn add_entry(displayer: &mut Displayer, entry: Entry, context: &DebugContext<'_>) {
+    let extras = &context.extras;
+    let render = &context.render;
+    match entry {
+        Entry::GameVersion => displayer.priority(game_version()),
+        Entry::Fps => displayer.priority(fps_line(context)),
+        Entry::Tps => displayer.facts(groups::MISC, extras.tps.iter().cloned()),
+        Entry::Memory => displayer.facts(groups::MEMORY, memory(context)),
+        Entry::DetailedMemory => displayer.facts(groups::MEMORY, detailed_memory()),
+        Entry::SystemSpecs => system_specs(displayer, context),
+        Entry::LookingAtBlockState => {
+            displayer.facts(groups::LOOKING_AT_BLOCK, extras.block.iter().cloned());
         }
-        lines
-    }
-
-    fn entry(&mut self, entry: Entry, context: &DebugContext<'_>) {
-        let extras = &context.extras;
-        match entry {
-            Entry::GameVersion => self.priority.push(game_version()),
-            Entry::Fps => self.priority.push(fps_line(context)),
-            Entry::Tps => self.regular.extend(extras.tps.clone()),
-            Entry::Memory => self.group("memory", memory(context)),
-            Entry::SystemSpecs => self.group("system", system_specs(context)),
-            Entry::LookingAtBlockState => self.group("looking_at_block", extras.block.clone()),
-            Entry::LookingAtBlockTags => self.group("looking_at_block", extras.block_tags.clone()),
-            Entry::LookingAtFluidState => self.group("looking_at_fluid", extras.fluid.clone()),
-            Entry::LookingAtFluidTags => self.group("looking_at_fluid", extras.fluid_tags.clone()),
-            Entry::LookingAtEntity => self.group("looking_at_entity", extras.entity.clone()),
-            Entry::LookingAtEntityTags => {
-                self.group("looking_at_entity", extras.entity_tags.clone());
+        Entry::LookingAtBlockTags => {
+            displayer.lines(groups::LOOKING_AT_BLOCK, extras.block_tags.iter().cloned());
+        }
+        Entry::LookingAtFluidState => {
+            displayer.facts(groups::LOOKING_AT_FLUID, extras.fluid.iter().cloned());
+        }
+        Entry::LookingAtFluidTags => {
+            displayer.lines(groups::LOOKING_AT_FLUID, extras.fluid_tags.iter().cloned());
+        }
+        Entry::LookingAtEntity => {
+            displayer.facts(groups::LOOKING_AT_ENTITY, extras.entity.iter().cloned());
+        }
+        Entry::LookingAtEntityTags => {
+            displayer.lines(groups::LOOKING_AT_ENTITY, extras.entity_tags.iter().cloned());
+        }
+        // `LevelExtractor.sectionStatistics`. Melon culls always; it has no
+        // pool of section buffers, but meshes on worker threads.
+        Entry::ChunkRenderStats => {
+            let group = groups::CHUNK_RENDERING;
+            displayer.fact(
+                group,
+                "Chunk Sections",
+                Fact::of(render.sections_drawn)
+                    .text(" / ")
+                    .value(render.sections_total),
+            );
+            displayer.fact(group, "View Distance", Fact::of(context.view_distance));
+            displayer.fact(group, "Queued", Fact::of(context.mesh.waiting));
+            displayer.fact(group, "Building", Fact::of(context.mesh.in_flight));
+        }
+        Entry::ChunkSectionStatus => {
+            if let Some(grid) = &extras.section_grid {
+                displayer.custom(groups::CHUNK_RENDERING, Custom::SectionGrid(grid.clone()));
             }
-            Entry::ChunkRenderStats => self.line(format!(
-                "C: {}/{} pC: {:03} pM: {}",
-                context.render.sections_drawn,
-                context.render.sections_total,
-                context.mesh.waiting,
-                context.mesh.in_flight
-            )),
-            Entry::EntityRenderStats => self.line(format!(
-                "E: {}/{}",
-                context.render.entities_drawn, context.render.entities_total
-            )),
-            Entry::ParticleRenderStats => {
-                let (quads, hidden) = context.render.particles;
-                self.line(format!("P: SQ {quads} NR {hidden} T {}", quads + hidden));
+        }
+        Entry::TerrainDraws => {
+            let group = groups::CHUNK_RENDERING;
+            displayer.fact(
+                group,
+                "Vertices",
+                Fact::of(render.vertices_drawn / 1000).text("k"),
+            );
+            displayer.fact(group, "Draws", Fact::of(render.terrain_draws));
+        }
+        Entry::EntityRenderStats => {
+            displayer.fact(
+                groups::MISC,
+                "Entities",
+                Fact::of(render.entities_drawn)
+                    .text(" / ")
+                    .value(render.entities_total),
+            );
+            if let Some(distance) = context.simulation_distance {
+                displayer.fact(groups::MISC, "Simulation Distance", Fact::of(distance));
             }
-            Entry::ChunkSourceStats => self.regular.extend(extras.chunk_source.clone()),
-            Entry::PlayerPosition => self.group("position", position(context)),
-            Entry::PlayerSectionPosition => {
-                let pos = context.position.floor().as_ivec3();
-                self.group(
-                    "position",
-                    [format!(
-                        "Section-relative: {:02} {:02} {:02}",
-                        section_relative(pos.x),
-                        section_relative(pos.y),
-                        section_relative(pos.z)
-                    )],
+        }
+        Entry::ParticleRenderStats => {
+            let (drawn, hidden) = render.particles;
+            displayer.fact(
+                groups::PERFORMANCE_IMPACTORS,
+                "Particles",
+                Fact::of(drawn + hidden),
+            );
+        }
+        Entry::ChunkSourceStats => {
+            displayer.facts(groups::PERFORMANCE_IMPACTORS, extras.chunk_source.iter().cloned());
+        }
+        Entry::PlayerPosition => displayer.facts(
+            groups::POSITION,
+            position(
+                context.position,
+                (context.yaw_degrees, context.pitch_degrees),
+                context.dimension,
+            ),
+        ),
+        Entry::PlayerSectionPosition => {
+            let pos = context.position.floor().as_ivec3();
+            displayer.fact(
+                groups::POSITION,
+                "Section-Relative",
+                Fact::of(format!(
+                    "{:02} {:02} {:02}",
+                    section_relative(pos.x),
+                    section_relative(pos.y),
+                    section_relative(pos.z)
+                )),
+            );
+        }
+        Entry::PlayerSpeed => {
+            if let Some(speed) = &extras.speed {
+                displayer.fact(groups::POSITION, "Speed", speed.clone());
+            }
+        }
+        Entry::Biome => {
+            if let Some(biome) = &extras.biome {
+                displayer.fact(groups::POSITION, "Biome", Fact::of(biome));
+            }
+        }
+        Entry::LightLevels => {
+            if let Some(light) = &extras.light {
+                displayer.fact(groups::MISC, "Light", light.clone());
+            }
+        }
+        Entry::LightmapTexture => {
+            if let Some(texels) = &extras.lightmap {
+                displayer.custom(groups::LIGHT, Custom::Lightmap(texels.clone()));
+            }
+        }
+        Entry::Heightmap => displayer.facts(groups::HEIGHTMAP, extras.heightmaps.iter().cloned()),
+        Entry::DayCount => displayer.fact(groups::MISC, "Day", Fact::of(context.day)),
+        Entry::LocalTime => displayer.fact(groups::MISC, "Local Time", Fact::of(context.day_time)),
+        Entry::SoundMood => displayer.facts(groups::MISC, extras.sound_mood.iter().cloned()),
+        Entry::SoundCache => {
+            if let Some(cache) = &extras.sound_cache {
+                displayer.fact(groups::MISC, "Sound Cache", cache.clone());
+            }
+        }
+        Entry::GpuUtilization => {
+            if let Some(percent) = context.gpu_utilization {
+                let fact = if percent > 100.0 {
+                    Fact::new().colored("100%", FALSE_RED)
+                } else {
+                    Fact::of(percent.round()).text("%")
+                };
+                displayer.fact(groups::MISC, "GPU Utilization", fact);
+            }
+        }
+        Entry::SimplePerformanceImpactors => {
+            displayer.facts(groups::PERFORMANCE_IMPACTORS, extras.impactors.iter().cloned());
+        }
+        Entry::FrameProfile => displayer.lines(groups::FRAME, context.profile.iter().cloned()),
+        Entry::FrameProfileDetail => {
+            displayer.lines(groups::CPU_PHASES, context.profile_detail.iter().cloned());
+        }
+        Entry::GpuPasses => displayer.lines(groups::GPU_PASSES, context.gpu_profile.iter().cloned()),
+        Entry::Subsystems => displayer.lines(groups::SUBSYSTEMS, context.subsystems.iter().cloned()),
+        Entry::ChunkGenerationStats => {
+            displayer.facts(groups::CHUNK_GENERATION, extras.chunk_generation.iter().cloned());
+        }
+        Entry::LocalDifficulty => {
+            if let Some(difficulty) = &extras.local_difficulty {
+                displayer.fact(groups::MISC, "Local Difficulty", difficulty.clone());
+            }
+        }
+        Entry::EntitySpawnCounts => {
+            displayer.facts(groups::SPAWN_COUNTS, extras.spawn_counts.iter().cloned());
+        }
+        Entry::PostEffects => {
+            if !extras.post_effects.is_empty() {
+                displayer.fact(
+                    groups::MISC,
+                    "Post Effects",
+                    Fact::of(extras.post_effects.join(", ")),
                 );
             }
-            Entry::PlayerSpeed => self.group("position", extras.speed.clone()),
-            Entry::LightLevels => self.group("light", extras.light.clone()),
-            Entry::Heightmap => self.group("heightmaps", extras.heightmaps.clone()),
-            Entry::Biome => self.regular.extend(extras.biome.clone()),
-            Entry::DayCount => self.line(format!("Day #{}", context.day)),
-            Entry::SoundMood => self.regular.extend(extras.sound_mood.clone()),
-            Entry::SoundCache => self.regular.extend(extras.sound_cache.clone()),
-            Entry::GpuUtilization => {
-                if let Some(percent) = context.gpu_utilization {
-                    self.line(if percent > 100.0 {
-                        "GPU: §c100%".to_owned()
-                    } else {
-                        format!("GPU: {}%", percent.round())
-                    });
-                }
-            }
-            Entry::SimplePerformanceImpactors => self.lines(&extras.impactors),
-            Entry::FrameProfile => self.group("melon:frame_profile", context.profile.clone()),
-            Entry::FrameProfileDetail => {
-                self.group("melon:frame_profile_detail", context.profile_detail.clone());
-            }
-            Entry::GpuPasses => self.group("melon:gpu_passes", context.gpu_profile.clone()),
-            Entry::Subsystems => self.group("melon:subsystems", context.subsystems.clone()),
-            Entry::TerrainDraws => self.line(format!(
-                "V: {}k draws: {}",
-                context.render.vertices_drawn / 1000,
-                context.render.terrain_draws
-            )),
-            Entry::LocalTime => self.line(format!("Local time: {}", context.day_time)),
-            Entry::DetailedMemory => self.group("memory", detailed_memory()),
-            Entry::ChunkGenerationStats => {
-                self.group("chunk_generation", extras.chunk_generation.clone());
-            }
-            Entry::LocalDifficulty => self.regular.extend(extras.local_difficulty.clone()),
-            Entry::EntitySpawnCounts => self.regular.extend(extras.spawn_counts.clone()),
-            Entry::PostEffects => {
-                if !extras.post_effects.is_empty() {
-                    self.line(format!("Post: {}", extras.post_effects.join(", ")));
-                }
-            }
-            // Drawn into the world, or nothing Melon has.
-            Entry::EntityHitboxes
-            | Entry::ChunkBorders
-            | Entry::ThreeDimensionalCrosshair
-            | Entry::ChunkSectionPaths
-            | Entry::ChunkSectionOctree
-            | Entry::VisualizeWaterLevels
-            | Entry::VisualizeHeightmap
-            | Entry::VisualizeCollisionBoxes
-            | Entry::VisualizeEntitySupportingBlocks
-            | Entry::VisualizeBlockLightLevels
-            | Entry::VisualizeSkyLightLevels
-            | Entry::VisualizeSolidFaces
-            | Entry::VisualizeChunksOnServer
-            | Entry::VisualizeSkyLightSections
-            | Entry::ChunkSectionVisibility => {}
         }
+        // Drawn into the world, or nothing Melon has.
+        Entry::EntityHitboxes
+        | Entry::ChunkBorders
+        | Entry::ThreeDimensionalCrosshair
+        | Entry::ChunkSectionPaths
+        | Entry::ChunkSectionOctree
+        | Entry::VisualizeWaterLevels
+        | Entry::VisualizeHeightmap
+        | Entry::VisualizeCollisionBoxes
+        | Entry::VisualizeEntitySupportingBlocks
+        | Entry::VisualizeBlockLightLevels
+        | Entry::VisualizeSkyLightLevels
+        | Entry::VisualizeSolidFaces
+        | Entry::VisualizeChunksOnServer
+        | Entry::VisualizeSkyLightSections
+        | Entry::ChunkSectionVisibility
+        | Entry::ChunkLoadStatus
+        | Entry::EnvironmentAttribute
+        | Entry::VisualizeEnvironmentAttribute => {}
     }
 }
 
@@ -289,110 +370,169 @@ pub fn refresh_rate_label(millihertz: u32) -> String {
     }
 }
 
-/// `DebugEntryPosition`.
-fn position(context: &DebugContext<'_>) -> Vec<String> {
-    let pos = context.position;
+/// `DebugEntryPosition`. Melon's server forces no chunks it would tell
+/// of: no `Forced Chunks`.
+fn position(pos: glam::DVec3, (yaw, pitch): (f32, f32), dimension: &str) -> Vec<NamedFact> {
     let (bx, by, bz) = (
         pos.x.floor().saturating_as::<i32>(),
         pos.y.floor().saturating_as::<i32>(),
         pos.z.floor().saturating_as::<i32>(),
     );
     let (cx, cz) = (section_coord(bx), section_coord(bz));
-    let direction = facing(context.yaw_degrees);
+    let (direction, towards) = facing(yaw);
     vec![
-        format!("XYZ: {:.3} / {:.5} / {:.3}", pos.x, pos.y, pos.z),
-        format!("Block: {bx} {by} {bz}"),
-        format!(
-            "Chunk: {cx} {} {cz} [{} {} in r.{}.{}.mca]",
-            section_coord(by),
-            cx & 31,
-            cz & 31,
-            cx >> 5,
-            cz >> 5
+        named(
+            "XYZ",
+            Fact::of(format!("{:.3}", pos.x))
+                .text(" / ")
+                .value(format!("{:.5}", pos.y))
+                .text(" / ")
+                .value(format!("{:.3}", pos.z)),
         ),
-        format!(
-            "Facing: {} ({}) ({:.1} / {:.1})",
-            direction.0,
-            direction.1,
-            wrap_degrees(context.yaw_degrees),
-            wrap_degrees(context.pitch_degrees)
+        named(
+            "Block",
+            Fact::of(bx).text(" ").value(by).text(" ").value(bz),
         ),
-        format!("{} FC: 0", context.dimension),
+        named(
+            "Chunk",
+            Fact::of(cx)
+                .text(" ")
+                .value(section_coord(by))
+                .text(" ")
+                .value(cz)
+                .text(" [")
+                .value(cx & 31)
+                .text(" ")
+                .value(cz & 31)
+                .text(" in ")
+                .value(format!("r.{}.{}.mca", cx >> 5, cz >> 5))
+                .text("]"),
+        ),
+        named(
+            "Facing",
+            Fact::of(direction)
+                .text(" (")
+                .value(towards)
+                .text(") (")
+                .value(format!("{:.1}", wrap_degrees(yaw)))
+                .text(" / ")
+                .value(format!("{:.1}", wrap_degrees(pitch)))
+                .text(")"),
+        ),
+        named("Dimension", Fact::of(dimension)),
     ]
 }
 
-/// `DebugEntryMemory`, reduced to what a Rust process can answer: what it
-/// holds, and the GPU's mesh memory.
-fn memory(context: &DebugContext<'_>) -> Vec<String> {
+/// MiB, rounded down.
+fn mib(bytes: u64) -> u64 {
+    bytes / 1024 / 1024
+}
+
+/// `DebugEntryMemory`, in a Rust process's terms: what it holds in RAM,
+/// the heap of the game and of the integrated server, and the GPU's mesh
+/// memory.
+fn memory(context: &DebugContext<'_>) -> Vec<NamedFact> {
     let (allocated, used) = context.mesh_memory;
-    let mut lines = vec![match resident_set_bytes() {
-        Some(bytes) => format!("Mem: {:03}MiB (RSS)", bytes / 1024 / 1024),
-        None => "Mem: unknown".to_string(),
-    }];
+    let mut facts = vec![named(
+        "Used",
+        match resident_set_bytes() {
+            Some(bytes) => Fact::of(format!("{:03}", mib(bytes))).text("MiB (RSS)"),
+            None => Fact::of("unknown"),
+        },
+    )];
     if let Some(heap) = melon_base::heap::usage() {
-        lines.push(heap_line(heap));
+        facts.push(named("Heap", heap_fact(heap)));
     }
-    lines.push(format!(
-        "Meshes: {}/{}MiB (GPU)",
-        used / 1024 / 1024,
-        allocated / 1024 / 1024
+    facts.push(named(
+        "Meshes",
+        Fact::of(mib(used))
+            .text("/")
+            .value(mib(allocated))
+            .text("MiB (GPU)"),
     ));
-    lines
+    facts
 }
 
 /// The heap the game and the integrated server hold; the server's is 0
 /// on a remote server.
-fn heap_line(heap: melon_base::heap::HeapUse) -> String {
-    format!(
-        "Heap: Melon {:03}MiB, Pumpkin {:03}MiB",
-        heap.client / 1024 / 1024,
-        heap.server / 1024 / 1024
-    )
+fn heap_fact(heap: melon_base::heap::HeapUse) -> Fact {
+    Fact::of(format!("{:03}", mib(heap.client)))
+        .text("MiB Melon, ")
+        .value(format!("{:03}", mib(heap.server)))
+        .text("MiB Pumpkin")
 }
 
 /// `DebugEntryDetailedMemory`'s JVM heap and non-heap pools, in a Rust
 /// process's terms: what it holds in RAM now and at most, the private
 /// memory it committed (the allocator's heap), and of what it holds, how
 /// much is its own (anonymous) and how much mapped files (code, libraries).
-fn detailed_memory() -> Vec<String> {
+fn detailed_memory() -> Vec<NamedFact> {
     let Some(m) = melon_base::platform::memory_details() else {
-        return vec!["Memory (process): unknown".to_owned()];
+        return vec![named("Process", Fact::of("unknown"))];
     };
-    let mib = |bytes: u64| bytes / 1024 / 1024;
-    let mut lines = vec![format!(
-        "Memory (process): u={:03}MiB p={:03}MiB c={:03}MiB{}",
-        mib(m.resident),
-        mib(m.peak_resident),
-        mib(m.committed),
-        m.reserved
-            .map_or_else(String::new, |r| format!(" r={:03}MiB", mib(r))),
-    )];
+    let at = |bytes: u64| format!("{:03}", mib(bytes));
+    let mut process = Fact::new()
+        .text("u=")
+        .value(at(m.resident))
+        .text("MiB p=")
+        .value(at(m.peak_resident))
+        .text("MiB c=")
+        .value(at(m.committed))
+        .text("MiB");
+    if let Some(reserved) = m.reserved {
+        process = process.text(" r=").value(at(reserved)).text("MiB");
+    }
+    let mut facts = vec![named("Process", process)];
     if let (Some(anonymous), Some(file)) = (m.anonymous, m.file) {
-        lines.push(format!(
-            "Memory (resident): anon={:03}MiB file={:03}MiB swap={:03}MiB",
-            mib(anonymous),
-            mib(file),
-            mib(m.swapped.unwrap_or(0)),
+        facts.push(named(
+            "Resident",
+            Fact::new()
+                .text("anon=")
+                .value(at(anonymous))
+                .text("MiB file=")
+                .value(at(file))
+                .text("MiB swap=")
+                .value(at(m.swapped.unwrap_or(0)))
+                .text("MiB"),
         ));
     }
-    lines
+    facts
 }
 
-/// `DebugEntrySystemSpecs`.
-fn system_specs(context: &DebugContext<'_>) -> Vec<String> {
+/// `DebugEntrySystemSpecs`: Rust in place of Java.
+fn system_specs(displayer: &mut Displayer, context: &DebugContext<'_>) {
+    let group = groups::SYSTEM_SPECS;
     let device = context.device;
     let (width, height, density) = context.window;
-    vec![
-        format!("Rust: {}", env!("MELON_RUSTC")),
-        format!("CPU: {}", cpu_name()),
-        format!(
-            "Display: {}x{} ({})",
-            context.framebuffer.0, context.framebuffer.1, device.vendor
-        ),
-        format!("Window: {width}x{height} ({density:.2}x pixel density)"),
-        format!("{}{}", device.name, device.type_suffix),
-        format!("{} {}", device.backend, device.driver),
-    ]
+    displayer.fact(group, "Rust", Fact::of(env!("MELON_RUSTC")));
+    displayer.fact(group, "CPU", Fact::of(cpu_name()));
+    displayer.fact(
+        group,
+        "Display",
+        Fact::of(context.framebuffer.0)
+            .text("x")
+            .value(context.framebuffer.1)
+            .text(" (")
+            .value(&device.vendor)
+            .text(")"),
+    );
+    displayer.fact(
+        group,
+        "Window",
+        Fact::of(width)
+            .text("x")
+            .value(height)
+            .text(" (")
+            .value(format!("{density:.2}"))
+            .text("x pixel density)"),
+    );
+    displayer.lines(
+        group,
+        [
+            format!("{}{}", device.name, device.type_suffix),
+            format!("{} {}", device.backend, device.driver),
+        ],
+    );
 }
 
 /// Toggled by F3 (`DebugScreenEntryList.toggleDebugOverlay`), holding which
@@ -401,6 +541,10 @@ fn system_specs(context: &DebugContext<'_>) -> Vec<String> {
 #[derive(Default)]
 pub struct DebugOverlay {
     entries: SharedEntries,
+    /// `leftColumn`, `rightColumn`: which group went where last frame.
+    columns: RefCell<Columns>,
+    /// `lastDebugEntriesVersion`.
+    version: Cell<Option<u64>>,
 }
 
 /// The entries the overlay and its options screen both see.
@@ -411,6 +555,7 @@ impl DebugOverlay {
     pub fn new(entries: DebugEntries) -> Self {
         Self {
             entries: std::rc::Rc::new(std::cell::RefCell::new(entries)),
+            ..Self::default()
         }
     }
 
@@ -451,56 +596,17 @@ impl DebugOverlay {
         self.entries.borrow().shows_anything() && (!hud_hidden || screen_open)
     }
 
-    /// `DebugScreenOverlay.render`'s column split, verbatim: priority lines
-    /// alternate, the regular lines and the groups split in halves.
-    fn columns(lines: DebugLines) -> (Vec<String>, Vec<String>) {
-        let mut left: Vec<String> = Vec::new();
-        let mut right: Vec<String> = Vec::new();
-
-        for line in lines.priority {
-            if left.len() > right.len() {
-                right.push(line);
-            } else {
-                left.push(line);
-            }
-        }
-        if !left.is_empty() {
-            left.push(String::new());
-        }
-        if !right.is_empty() {
-            right.push(String::new());
-        }
-
-        if !lines.regular.is_empty() {
-            let mid = lines.regular.len().div_ceil(2);
-            let mut regular = lines.regular;
-            let tail = regular.split_off(mid);
-            let had_tail = !tail.is_empty();
-            left.extend(regular);
-            right.extend(tail);
-            left.push(String::new());
-            if had_tail {
-                right.push(String::new());
-            }
-        }
-
-        let mid = lines.groups.len().div_ceil(2);
-        for (i, (_, group)) in lines.groups.into_iter().enumerate() {
-            if group.is_empty() {
-                continue;
-            }
-            let column = if i < mid { &mut left } else { &mut right };
-            column.extend(group);
-            column.push(String::new());
-        }
-
-        (left, right)
+    /// `clearColumnCache`: for the frames it is not drawn.
+    pub fn forget_columns(&self) {
+        self.columns.borrow_mut().clear();
     }
 
-    /// `width`, `height`: the GUI screen the overlay is laid out on.
+    /// `extractRenderState` on a GUI screen `width` × `height`: the groups
+    /// laid out in their columns, then drawn.
     /// TODO(perf): ~5% of the render thread while F3 is open (the bench
     /// shows it): every line laid out anew each frame. Lay out only the lines
     /// whose text changed.
+    #[allow(clippy::too_many_arguments, reason = "the GUI's drawing kit")]
     pub fn draw(
         &self,
         draw_list: &mut DrawList,
@@ -508,59 +614,21 @@ impl DebugOverlay {
         font_textures: &[TextureId],
         white: TextureId,
         context: &DebugContext<'_>,
-        width: f32,
+        (width, height): (f32, f32),
     ) {
-        let (mut left, right) = Self::columns(DebugLines::collect(context));
-        if context.entries.overlay_visible() {
-            // Vanilla's chart toggles come first here; Melon has no charts.
-            left.push(String::new());
-            left.push("To edit: press F3 + F6".to_owned());
+        let mut columns = self.columns.borrow_mut();
+        let version = context.entries.version();
+        if self.version.replace(Some(version)) != Some(version) {
+            columns.clear();
         }
-        push_column(draw_list, font, font_textures, white, &left, width, true);
-        push_column(draw_list, font, font_textures, white, &right, width, false);
-    }
-}
-
-/// `DebugScreenOverlay.extractLines`: all backgrounds first, then all text,
-/// a line from the top each, at the left or right edge.
-fn push_column(
-    draw_list: &mut DrawList,
-    font: &Font,
-    font_textures: &[TextureId],
-    white: TextureId,
-    lines: &[String],
-    screen_width: f32,
-    align_left: bool,
-) {
-    let widths: Vec<f32> = lines.iter().map(|line| font.text_width(line)).collect();
-    let placement = |i: usize| {
-        let text_width = widths[i];
-        let left = if align_left {
-            2.0
-        } else {
-            screen_width - 2.0 - text_width
-        };
-        (left, 2.0 + LINE_HEIGHT * i.nearest_as::<f32>(), text_width)
-    };
-
-    for (i, line) in lines.iter().enumerate() {
-        if line.is_empty() {
-            continue;
-        }
-        let (left, top, text_width) = placement(i);
-        draw_list.push_rect(
+        let placed = columns.layout(collect(context), height);
+        Paint {
+            draw_list,
+            font,
+            font_textures,
             white,
-            [left - 1.0, top - 1.0, text_width + 2.0, LINE_HEIGHT],
-            [0.0, 0.0, 1.0, 1.0],
-            BACKGROUND,
-        );
-    }
-    for (i, line) in lines.iter().enumerate() {
-        if line.is_empty() {
-            continue;
         }
-        let (left, top, _) = placement(i);
-        font.push_text_flat(draw_list, font_textures, line, left.round(), top, TEXT);
+        .draw(&placed, width);
     }
 }
 
@@ -596,25 +664,46 @@ mod tests {
     }
 
     #[test]
-    fn the_heap_line_names_both_sides() {
+    fn the_heap_fact_names_both_sides() {
         let heap = melon_base::heap::HeapUse {
             client: 412 << 20,
             server: 37 << 20,
         };
-        assert_eq!(heap_line(heap), "Heap: Melon 412MiB, Pumpkin 037MiB");
+        assert_eq!(heap_fact(heap).plain(), "412MiB Melon, 037MiB Pumpkin");
     }
 
     #[test]
-    fn groups_keep_the_order_they_were_first_added_in() {
-        let mut lines = DebugLines::default();
-        lines.group("position", ["XYZ".to_owned()]);
-        lines.group("light", ["Light".to_owned()]);
-        lines.group("position", ["Speed".to_owned()]);
-        let ids: Vec<_> = lines.groups.iter().map(|(id, _)| *id).collect();
-        assert_eq!(ids, ["position", "light"]);
-        assert_eq!(lines.groups[0].1, ["XYZ", "Speed"]);
-        let (left, right) = DebugOverlay::columns(lines);
-        assert_eq!(left, ["XYZ", "Speed", ""]);
-        assert_eq!(right, ["Light", ""]);
+    fn the_position_reads_as_vanilla_writes_it() {
+        let facts: Vec<(String, String)> = position(
+            glam::DVec3::new(-0.5, 64.0, 17.25),
+            (0.0, 0.0),
+            "minecraft:overworld",
+        )
+        .into_iter()
+        .map(|(name, fact)| (name, fact.plain()))
+        .collect();
+        let expect = [
+            ("XYZ", "-0.500 / 64.00000 / 17.250"),
+            ("Block", "-1 64 17"),
+            ("Chunk", "-1 4 1 [31 1 in r.-1.0.mca]"),
+            ("Facing", "south (Towards positive Z) (0.0 / 0.0)"),
+            ("Dimension", "minecraft:overworld"),
+        ];
+        assert_eq!(facts.len(), expect.len());
+        for ((name, fact), (want_name, want)) in facts.iter().zip(expect) {
+            assert_eq!((name.as_str(), fact.as_str()), (want_name, want));
+        }
+    }
+
+    #[test]
+    fn the_help_comes_after_the_rest() {
+        let mut displayer = Displayer::default();
+        displayer.fact(groups::MISC, "Day", Fact::of(1));
+        displayer.line(groups::FRAME, "frame");
+        finish(&mut displayer, true);
+        assert_eq!(displayer.group_ids(), ["melon:frame", "misc", "help"]);
+        let mut shut = Displayer::default();
+        finish(&mut shut, false);
+        assert!(shut.group_ids().is_empty());
     }
 }

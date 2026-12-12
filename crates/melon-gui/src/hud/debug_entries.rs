@@ -82,13 +82,18 @@ entries! {
     LookingAtEntityTags = "minecraft":"looking_at_entity_tags", Text, true;
     ChunkRenderStats = "minecraft":"chunk_render_stats", Text, true;
     ChunkGenerationStats = "minecraft":"chunk_generation_stats", Text, true;
+    ChunkSourceStats = "minecraft":"chunk_source_stats", Text, true;
     EntityRenderStats = "minecraft":"entity_render_stats", Text, true;
     ParticleRenderStats = "minecraft":"particle_render_stats", Text, true;
-    ChunkSourceStats = "minecraft":"chunk_source_stats", Text, true;
+    ChunkSectionStatus = "minecraft":"chunk_section_status", Text, true;
+    // The integrated server's chunk loading map (`ChunkLoadStatusView`):
+    // Pumpkin has no such view.
+    ChunkLoadStatus = "minecraft":"chunk_load_status", Text, false;
     PlayerPosition = "minecraft":"player_position", Text, true;
     PlayerSectionPosition = "minecraft":"player_section_position", Text, true;
     PlayerSpeed = "minecraft":"player_speed", Text, true;
     LightLevels = "minecraft":"light_levels", Text, true;
+    LightmapTexture = "minecraft":"lightmap_texture", Text, true;
     Heightmap = "minecraft":"heightmap", Text, true;
     Biome = "minecraft":"biome", Text, true;
     LocalDifficulty = "minecraft":"local_difficulty", Text, true;
@@ -114,6 +119,10 @@ entries! {
     VisualizeChunksOnServer = "minecraft":"visualize_chunks_on_server", Renderer, true;
     VisualizeSkyLightSections = "minecraft":"visualize_sky_light_sections", Renderer, true;
     ChunkSectionVisibility = "minecraft":"chunk_section_visibility", Renderer, true;
+    // Only for `canUseRestrictedDebugFeatures` (a development build), with
+    // their F3 + F5 screen: grey here as in a released game.
+    EnvironmentAttribute = "minecraft":"environment_attribute", Text, false;
+    VisualizeEnvironmentAttribute = "minecraft":"visualize_environment_attribute", Renderer, false;
     // Melon's own: the frame's time in short and per CPU phase, the GPU's
     // per pass, the connection, sound and threads, terrain draws, and the
     // time of day.
@@ -265,6 +274,8 @@ pub struct DebugEntries {
     profile: Option<Profile>,
     overlay: bool,
     path: Option<PathBuf>,
+    /// `getCurrentlyEnabledVersion`: counts the changes of what is on.
+    version: u64,
 }
 
 impl Default for DebugEntries {
@@ -274,6 +285,7 @@ impl Default for DebugEntries {
             profile: None,
             overlay: false,
             path: None,
+            version: 0,
         };
         entries.reset_to_profile(Profile::Default);
         entries
@@ -315,6 +327,7 @@ impl DebugEntries {
         }
         self.statuses.fill(Status::Never);
         self.profile = None;
+        self.version += 1;
         if let Some(custom) = json.get("custom") {
             for (id, status) in custom.as_object()? {
                 let status = Status::from_name(status.as_str()?)?;
@@ -347,6 +360,7 @@ impl DebugEntries {
     }
 
     fn reset_to_profile(&mut self, profile: Profile) {
+        self.version += 1;
         self.profile = Some(profile);
         self.statuses.fill(Status::Never);
         for (entry, status) in profile.statuses() {
@@ -373,6 +387,7 @@ impl DebugEntries {
     pub(crate) fn set_status(&mut self, entry: Entry, status: Status) {
         self.profile = None;
         self.statuses[entry.index()] = status;
+        self.version += 1;
         self.save();
     }
 
@@ -395,11 +410,20 @@ impl DebugEntries {
     }
 
     pub(crate) fn toggle_overlay(&mut self) {
-        self.overlay = !self.overlay;
+        self.set_overlay_visible(!self.overlay);
     }
 
     pub(crate) fn set_overlay_visible(&mut self, visible: bool) {
-        self.overlay = visible;
+        if self.overlay != visible {
+            self.overlay = visible;
+            self.version += 1;
+        }
+    }
+
+    /// `getCurrentlyEnabledVersion`: changes whenever what is on may have.
+    #[must_use]
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     /// `isCurrentlyEnabled`: on now, and something Melon has.
@@ -472,8 +496,34 @@ mod tests {
         assert!(!entries.is_enabled(Entry::Biome));
         entries.set_status(Entry::LocalDifficulty, Status::AlwaysOn);
         assert!(entries.is_enabled(Entry::LocalDifficulty));
-        assert!(Entry::ALL.iter().all(|e| e.works()));
+        let missing: Vec<_> = Entry::ALL.iter().filter(|e| !e.works()).collect();
+        assert_eq!(
+            missing,
+            [
+                &Entry::ChunkLoadStatus,
+                &Entry::EnvironmentAttribute,
+                &Entry::VisualizeEnvironmentAttribute
+            ]
+        );
+        entries.set_status(Entry::EnvironmentAttribute, Status::AlwaysOn);
+        assert!(!entries.is_enabled(Entry::EnvironmentAttribute));
         assert!(entries.profile.is_none());
+    }
+
+    #[test]
+    fn the_version_moves_when_what_is_on_may_have_changed() {
+        let mut entries = DebugEntries::default();
+        let start = entries.version();
+        entries.set_overlay_visible(false);
+        assert_eq!(entries.version(), start, "the overlay was already shut");
+        entries.toggle_overlay();
+        let open = entries.version();
+        assert!(open > start);
+        entries.set_status(Entry::Biome, Status::InOverlay);
+        assert!(entries.version() > open);
+        let custom = entries.version();
+        entries.load_profile(Profile::Performance);
+        assert!(entries.version() > custom);
     }
 
     #[test]
