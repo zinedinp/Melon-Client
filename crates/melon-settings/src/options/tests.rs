@@ -263,7 +263,14 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.cloud_range, 32);
     assert_eq!(config.weather_radius, 5);
     assert!(!config.toggles.on(Toggle::EntityShadows));
+    assert!(!config.toggles.on(Toggle::ImprovedFog));
+    assert!(!config.toggles.on(Toggle::ImprovedTransparency));
+    GraphicsPreset::Fancy.apply(&mut config);
+    assert!(config.toggles.on(Toggle::ImprovedFog));
+    assert!(!config.toggles.on(Toggle::ImprovedTransparency));
     GraphicsPreset::Fabulous.apply(&mut config);
+    assert!(config.toggles.on(Toggle::ImprovedFog));
+    assert!(config.toggles.on(Toggle::ImprovedTransparency));
     assert_eq!(
         (
             config.render_distance,
@@ -281,6 +288,22 @@ fn presets_set_vanillas_values() {
     let before = config.clone();
     GraphicsPreset::Custom.apply(&mut config);
     assert_eq!(config, before);
+}
+
+/// `Options.improvedFog` and `improvedTransparency` under vanilla's keys:
+/// on and off by default (`OptionInstance.createBoolean`'s defaults).
+#[test]
+fn the_improved_options_read_and_write() {
+    let defaults = Config::parse("");
+    assert!(defaults.toggles.on(Toggle::ImprovedFog));
+    assert!(!defaults.toggles.on(Toggle::ImprovedTransparency));
+    let config = Config::parse("improvedFog:false\nimprovedTransparency:true");
+    assert!(!config.toggles.on(Toggle::ImprovedFog));
+    assert!(config.toggles.on(Toggle::ImprovedTransparency));
+    let text = config.serialize();
+    assert!(text.contains("improvedFog:false\n"));
+    assert!(text.contains("improvedTransparency:true\n"));
+    assert_eq!(Config::parse(&text), config);
 }
 
 #[test]
