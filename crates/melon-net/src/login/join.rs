@@ -107,8 +107,14 @@ pub fn connect_and_join(
     client: &ClientInfo,
 ) -> Result<(JoinInfo, Vec<WorldEvent>)> {
     let (stream, host, port) = connect_tcp(addr)?;
-    let (_reader, _writer, _listener, info, events) =
-        join_over(Connection::new(stream), &host, port, identity, client)?;
+    let (_reader, _writer, _listener, info, events) = join_over(
+        Connection::new(stream),
+        &host,
+        port,
+        identity,
+        client,
+        Auth::Required,
+    )?;
     Ok((info, events))
 }
 
@@ -118,6 +124,29 @@ pub fn connect_and_join(
 ///
 /// When the address doesn't resolve or connect, or the login fails.
 pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Result<Session> {
+    join_tcp(addr, identity, client, Auth::Required)
+}
+
+/// Joins a world opened to LAN at `addr`. Like vanilla for `ServerData.isLan()`, a failed
+/// `joinServer` only warns: the host checks the account, and may let the player in anyway.
+///
+/// # Errors
+///
+/// When the address doesn't resolve or connect, or the login fails.
+pub fn join_lan_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Result<Session> {
+    join_tcp(addr, identity, client, Auth::Lan)
+}
+
+/// Whether a failed session check ends the login.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Auth {
+    /// Any server but a LAN world: a failed `joinServer` ends the login.
+    Required,
+    /// A LAN world: a failed `joinServer` is logged and the login goes on.
+    Lan,
+}
+
+fn join_tcp(addr: &str, identity: &Identity, client: &ClientInfo, auth: Auth) -> Result<Session> {
     let (stream, host, port) = connect_tcp(addr)?;
     let control = stream.try_clone().context("cloning the socket")?;
     let pack_close = stream.try_clone().context("cloning the socket")?;
@@ -128,7 +157,7 @@ pub fn join_server(addr: &str, identity: &Identity, client: &ClientInfo) -> Resu
         })),
     );
     let (reader, writer, listener, info, events) =
-        join_over(Connection::new(stream), &host, port, identity, client)?;
+        join_over(Connection::new(stream), &host, port, identity, client, auth)?;
     Session::start(
         reader,
         writer,
@@ -176,6 +205,7 @@ pub fn join_stream(
         25565,
         identity,
         client,
+        Auth::Required,
     )?;
     Session::start(reader, writer, listener, info, events, close)
 }
@@ -186,6 +216,7 @@ pub(super) fn join_over(
     port: u16,
     identity: &Identity,
     client: &ClientInfo,
+    auth: Auth,
 ) -> Result<(
     ReadHalf,
     SharedWriter,
@@ -194,7 +225,7 @@ pub(super) fn join_over(
     Vec<WorldEvent>,
 )> {
     handshake(&mut conn, host, port)?;
-    let mod_channels = crate::play::mod_channels::agreed(login(&mut conn, identity)?);
+    let mod_channels = crate::play::mod_channels::agreed(login(&mut conn, identity, auth)?);
     let (mut reader, writer) = conn.into_split().context("splitting the connection")?;
     let writer: SharedWriter = Arc::new(Mutex::new(writer));
     melon_assets::assets::packs::server::set_responder(pack_responder(&writer));
@@ -296,7 +327,7 @@ pub(super) fn handshake(conn: &mut Connection, host: &str, port: u16) -> Result<
 }
 
 /// Logs in; the mod channels the `melon:mods` check agreed on.
-pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Agreed>> {
+pub(super) fn login(conn: &mut Connection, identity: &Identity, auth: Auth) -> Result<Vec<Agreed>> {
     let uuid = identity.uuid();
     let mut asked = false;
     let mut channels = Vec::new();
@@ -319,7 +350,7 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Ag
                 if std::mem::replace(&mut exchanged, true) {
                     bail!("the server sent its key twice");
                 }
-                pending.keys = Some(handle_key(conn, &mut r, identity)?);
+                pending.keys = Some(handle_key(conn, &mut r, identity, auth)?);
             }
             id::CB_LOGIN_APPLY_OPTIONS => {
                 pending.apply(conn, r.u8()?, id::SB_LOGIN_OPTIONS_APPLIED)?;
@@ -398,6 +429,7 @@ fn handle_key(
     conn: &mut Connection,
     r: &mut Reader<'_>,
     identity: &Identity,
+    auth: Auth,
 ) -> Result<StreamKeys> {
     let request = CEncryptionRequest::read(r.remaining(), &CURRENT_MC_VERSION)
         .context("reading the server's key")?;
@@ -417,24 +449,13 @@ fn handle_key(
         .context("Protocol error")?;
     let signature = keys.integrity_digest();
 
-    if request.should_authenticate {
-        let Identity::Online {
-            uuid,
-            access_token,
-            session,
-            ..
-        } = identity
-        else {
-            bail!(
-                "the server requires a signed-in account (online_mode = true), but an offline profile is selected - pick a Microsoft account or one of another sign-in service in the launcher"
-            );
-        };
-        melon_base::auth::minecraft::join_server(
-            session,
-            access_token,
-            &uuid.simple().to_string(),
-            &keys.authentication_digest(),
-        )?;
+    if request.should_authenticate
+        && let Err(e) = authenticate(identity, &keys.authentication_digest())
+    {
+        if auth == Auth::Required {
+            return Err(e);
+        }
+        melon_base::warn!("Authentication failed on a LAN world, joining anyway: {e:#}");
     }
 
     let response = SEncryptionResponse::KeyExchange {
@@ -445,6 +466,28 @@ fn handle_key(
         Ok(response.write_packet_data(buf, &CURRENT_MC_VERSION)?)
     })?;
     Ok(keys.stream_keys(&signature))
+}
+
+/// `ClientHandshakePacketListenerImpl.authenticateServer`: tells the session service the player
+/// joins the server behind `digest`.
+fn authenticate(identity: &Identity, digest: &str) -> Result<()> {
+    let Identity::Online {
+        uuid,
+        access_token,
+        session,
+        ..
+    } = identity
+    else {
+        bail!(
+            "the server requires a signed-in account (online_mode = true), but an offline profile is selected - pick a Microsoft account or one of another sign-in service in the launcher"
+        );
+    };
+    melon_base::auth::minecraft::join_server(
+        session,
+        access_token,
+        &uuid.simple().to_string(),
+        digest,
+    )
 }
 
 /// What `ConnectionOptionsPacket`s switch on, as the server set it up.
@@ -507,6 +550,11 @@ pub(super) fn configure(
     lock(writer).write_packet(id::SB_CONFIG_CUSTOM_PAYLOAD, |buf| {
         packet::write_string(buf, "minecraft:brand")?;
         packet::write_string(buf, "melon")
+    })?;
+    // 26.4 `ModListPayload.createClient`: an empty map; Melon's mods answer `melon:mods`.
+    lock(writer).write_packet(id::SB_CONFIG_CUSTOM_PAYLOAD, |buf| {
+        packet::write_string(buf, "minecraft:mod_list")?;
+        Ok(varint::write_var_int(buf, 0)?)
     })?;
     lock(writer).write_packet(id::SB_CONFIG_CLIENT_INFORMATION, |buf| {
         write_client_information(buf, client)
@@ -962,7 +1010,7 @@ mod tests {
         let identity = Identity::Offline {
             username: "Notch".to_owned(),
         };
-        login(&mut conn, &identity).expect("the login");
+        login(&mut conn, &identity, Auth::Required).expect("the login");
         let (mut reader, mut writer) = conn.into_split().unwrap();
         assert_eq!(
             reader.read_packet().unwrap(),
@@ -978,6 +1026,60 @@ mod tests {
             server.join().unwrap(),
             (id::SB_CONFIG_KEEP_ALIVE, vec![6; 300])
         );
+    }
+
+    /// A server that checks accounts, met with an offline profile: only a LAN world lets the
+    /// login go on to the key response, like vanilla's `serverData.isLan()` branch.
+    #[test]
+    fn only_a_lan_world_survives_a_failed_account_check() {
+        use pumpkin::server::session_key_exchange::{SERVER_NAME, SessionKeyExchange};
+
+        let attempt = |auth: Auth| {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let mut conn = Connection::new(listener.accept().unwrap().0);
+                conn.read_packet().unwrap();
+                let exchange = SessionKeyExchange::new_server_side(PROTOCOL_VERSION, true);
+                send(
+                    &mut conn,
+                    id::CB_LOGIN_ENCRYPTION_REQUEST,
+                    &CEncryptionRequest::new(
+                        exchange.common_info.salt,
+                        SERVER_NAME,
+                        exchange.public_key(),
+                        &[],
+                        true,
+                    ),
+                );
+                let answer = conn.read_packet().ok().map(|(pid, _)| pid);
+                if answer.is_some() {
+                    send(
+                        &mut conn,
+                        id::CB_LOGIN_DISCONNECT,
+                        &pumpkin_protocol::java::client::login::CLoginDisconnect::new(
+                            "\"done\"".to_owned(),
+                        ),
+                    );
+                }
+                answer
+            });
+            let mut conn = Connection::new(TcpStream::connect(addr).unwrap());
+            let identity = Identity::Offline {
+                username: "Notch".to_owned(),
+            };
+            let login = login(&mut conn, &identity, auth).unwrap_err().to_string();
+            drop(conn);
+            (login, server.join().unwrap())
+        };
+
+        let (error, answer) = attempt(Auth::Required);
+        assert!(error.contains("signed-in account"), "{error}");
+        assert_eq!(answer, None);
+
+        let (error, answer) = attempt(Auth::Lan);
+        assert!(error.contains("server rejected login"), "{error}");
+        assert_eq!(answer, Some(id::SB_LOGIN_ENCRYPTION_RESPONSE));
     }
 
     /// `MELON_TEST_SERVER=host:port cargo test -- --ignored`.

@@ -147,15 +147,15 @@ fn respawn_anchor(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
 fn bubble_column(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
     if prop(state, "drag").as_deref() == Some("true") {
         let at = base + DVec3::new(0.5, 0.8, 0.0);
-        out.push(Spawn::simple(Kind::CurrentDown, at, DVec3::ZERO).always_show(true));
+        out.push(Spawn::new(ParticleSpec::CURRENT_DOWN, at, DVec3::ZERO).always_show(true));
         sound_roll(rng, 200, 2);
     } else {
         let up = DVec3::new(0.0, 0.04, 0.0);
         let middle = base + DVec3::new(0.5, 0.0, 0.5);
-        out.push(Spawn::simple(Kind::BubbleColumnUp, middle, up).always_show(true));
+        out.push(Spawn::new(ParticleSpec::BUBBLE_COLUMN_UP, middle, up).always_show(true));
         let mut r = || f64::from(rng.next_float());
         let at = base + DVec3::new(r(), r(), r());
-        out.push(Spawn::simple(Kind::BubbleColumnUp, at, up).always_show(true));
+        out.push(Spawn::new(ParticleSpec::BUBBLE_COLUMN_UP, at, up).always_show(true));
         sound_roll(rng, 200, 2);
     }
 }

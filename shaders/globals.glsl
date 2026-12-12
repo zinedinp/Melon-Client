@@ -19,7 +19,8 @@ layout(std140, set = 3, binding = 0) uniform Globals {
     vec4 view_up;
     // x: `Util.getMillis() * glintSpeed * 8`, y: `GlintAlpha`.
     vec4 glint;
-    // xy: the size of the frame in pixels (vanilla `ScreenSize`).
+    // xy: the size of the frame in pixels (vanilla `ScreenSize`); z: which
+    // of the frame's own targets the terrain reads (`world.frag`).
     vec4 screen;
     // Full HDR's light groups, factors on the encoded colour: the sky, the
     // sun, moon and stars, lightning and glowing parts, particles. 1 in SDR.

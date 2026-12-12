@@ -191,6 +191,9 @@ impl<P: crate::Platform> Renderer<P> {
         };
         self.frames.hidden = 0;
         let recording = Instant::now();
+        // The frame's own targets, at the size `acquire` settled on: the
+        // uniforms say which the terrain reads.
+        self.prepare_inputs(frame);
 
         self.ui_vertices.write(&gpu_frame, &frame.ui.vertices);
         let features = self.world_features();
@@ -385,7 +388,7 @@ impl<P: crate::Platform> Renderer<P> {
         globals.screen = [
             self.swapchain.extent.width.max(1).nearest_as::<f32>(),
             self.swapchain.extent.height.max(1).nearest_as::<f32>(),
-            0.0,
+            crate::pass::inputs::shader_bits(self.inputs.drawn),
             0.0,
         ];
         self.memory.globals.write(gpu_frame, &globals);

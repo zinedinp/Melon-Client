@@ -139,6 +139,8 @@ impl<P: crate::Platform> Renderer<P> {
             pack.release_sized();
         }
         self.output.release();
+        // They draw over the depth buffer going below.
+        self.release_inputs();
         if let Some(occlusion) = &mut self.cull.occlusion {
             occlusion.release_sized();
         }

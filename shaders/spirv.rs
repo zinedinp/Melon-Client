@@ -82,7 +82,7 @@ const fn fast(build: Build) -> Build {
 }
 
 /// The includes the shaders share.
-const INCLUDES: [&str; 8] = [
+const INCLUDES: [&str; 9] = [
     "lightmap.glsl",
     "globals.glsl",
     "fog.glsl",
@@ -91,11 +91,12 @@ const INCLUDES: [&str; 8] = [
     "unpack.glsl",
     "translucent_quad.glsl",
     "occlusion.glsl",
+    "sky_occluder.glsl",
 ];
 
 /// Every one of Melon's shaders the renderer names
 /// (`melon_render::shaders::Shader`).
-const SHADERS: [Build; 34] = [
+const SHADERS: [Build; 39] = [
     // The sky (a cubemap).
     plain("sky.vert", "vertex"),
     plain("sky.frag", "fragment"),
@@ -107,6 +108,14 @@ const SHADERS: [Build; 34] = [
     // The sky's flat colour, faded into the fog.
     plain("skydisc.vert", "vertex"),
     plain("skydisc.frag", "fragment"),
+    // The fog's colour over the sky below the horizon (`SkyRenderer`'s
+    // sky occluder): a full-screen triangle.
+    plain("sky_occluder.vert", "vertex"),
+    plain("sky_occluder.frag", "fragment"),
+    // The sky's and the clouds' own targets laid into the scene (Improved
+    // Fog's `BLIT_SKY`, `blit_clouds`).
+    variant("scene_blit.frag", "fragment", "blit_sky.frag", &["SKY"]),
+    variant("scene_blit.frag", "fragment", "blit_clouds.frag", &["CLOUDS"]),
     plain("world.vert", "vertex"),
     // The same, each draw's offset read per `gl_InstanceIndex`: the
     // translucent terrain's multi-draws.
@@ -133,6 +142,14 @@ const SHADERS: [Build; 34] = [
         "world_cutout_terrain.frag",
         &["ALPHA_CUTOUT=0.5", "TERRAIN"],
     ),
+    // Translucent terrain (`RenderPipelines.TRANSLUCENT_TERRAIN`): the
+    // terrain's fog, and the boat's water mask (`CHECK_WATER_MASK`).
+    variant(
+        "world.frag",
+        "fragment",
+        "world_translucent_terrain.frag",
+        &["TERRAIN", "TRANSLUCENT_TERRAIN"],
+    ),
     // Rain and snow: the texture times a colour with the light in it.
     variant("world.frag", "fragment", "world_weather.frag", &["WEATHER"]),
     // The cracks of a block being broken: the texture as it is, multiplied
@@ -140,7 +157,7 @@ const SHADERS: [Build; 34] = [
     variant("world.frag", "fragment", "world_crumbling.frag", &["CRUMBLING"]),
     // The clouds: shaded colour only, faded by the clouds' fog end.
     variant("world.frag", "fragment", "world_clouds.frag", &["CLOUDS"]),
-    // The boat's water patch: depth only, no cutout.
+    // The boat's water patch: its depth into the water mask, no cutout.
     variant("world.frag", "fragment", "world_water_mask.frag", &["WATER_MASK"]),
     // A texture slid by an offset (`APPLY_TEXTURE_MATRIX`).
     variant("world.frag", "fragment", "world_scroll.frag", &["SCROLL"]),

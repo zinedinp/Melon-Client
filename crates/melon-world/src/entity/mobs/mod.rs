@@ -112,7 +112,10 @@ pub enum ModelId {
     Creeper,
     Zombie,
     ZombieBaby,
+    /// `createBodyLayerWithCustomLeftArmsAndLegs`: `ModelLayers.DROWNED` and
+    /// `FROSTBITE`, which vanilla builds alike.
     Drowned,
+    /// The same at 0.25: `DROWNED_OUTER_LAYER` and `FROSTBITE_OUTER_LAYER`.
     DrownedOuter,
     DrownedBabyOuter,
     Piglin,
@@ -741,8 +744,8 @@ impl ModelId {
             Self::Creeper => creeper::layer(),
             Self::Zombie => zombie::adult(),
             Self::ZombieBaby => zombie::baby(),
-            Self::Drowned => zombie::drowned(0.0),
-            Self::DrownedOuter => zombie::drowned(0.25),
+            Self::Drowned => zombie::custom_left_limbs(0.0),
+            Self::DrownedOuter => zombie::custom_left_limbs(0.25),
             Self::DrownedBabyOuter => zombie::baby_grown(0.25),
             Self::Piglin => piglin::adult(),
             Self::PiglinBaby => piglin::baby(),
@@ -1898,6 +1901,97 @@ mod tests {
         let layers = body(&husk);
         assert_eq!(layers[0].model, ModelId::Camel);
         assert_eq!(layers[0].texture, "minecraft:entity/camel/camel_husk");
+    }
+
+    /// `FrostbiteRenderer`: the drowned's limbs, `FrostbiteOuterLayer` on an
+    /// adult only, the baby zombie's model for a baby.
+    #[test]
+    fn a_frostbite_wears_its_outer_layer_only_as_an_adult() {
+        let mut frostbite = spawned(&EntityType::FROSTBITE);
+        assert_eq!(frostbite.kind, EntityKind::Zombie);
+        assert!(zombie::is_frostbite(&frostbite));
+        let adult = body(&frostbite);
+        assert_eq!(adult.len(), 2);
+        assert_eq!(adult[0].model, ModelId::Drowned);
+        assert_eq!(adult[0].texture, "minecraft:entity/zombie/frostbite");
+        assert_eq!(adult[1].model, ModelId::DrownedOuter);
+        assert_eq!(
+            adult[1].texture,
+            "minecraft:entity/zombie/frostbite_outer_layer"
+        );
+        frostbite.appearance.flags.set(AppearanceFlag::Baby, true);
+        let baby = body(&frostbite);
+        assert_eq!(baby.len(), 1);
+        assert_eq!(baby[0].model, ModelId::ZombieBaby);
+        assert_eq!(baby[0].texture, "minecraft:entity/zombie/frostbite_baby");
+
+        let zombie = spawned(&EntityType::ZOMBIE);
+        assert!(!zombie::is_frostbite(&zombie));
+        assert_eq!(body(&zombie)[0].texture, "minecraft:entity/zombie/zombie");
+    }
+
+    /// `createBodyLayerWithCustomLeftArmsAndLegs`: the left limbs take the
+    /// texture's lower half, and the outer layer is the same 0.25 bigger.
+    #[test]
+    fn the_frostbite_body_has_its_own_left_limbs() {
+        let mut body = zombie::custom_left_limbs(0.0);
+        let mut outer = zombie::custom_left_limbs(0.25);
+        for (name, uv) in [("left_arm", (32.0, 48.0)), ("left_leg", (16.0, 48.0))] {
+            let cube = body.root.child_mut(name).cubes[0];
+            assert_eq!((cube.uv.x, cube.uv.y), uv, "{name}");
+            assert_eq!(cube.grow, glam::Vec3::ZERO);
+            let outer_cube = outer.root.child_mut(name).cubes[0];
+            assert_eq!(outer_cube.grow, glam::Vec3::splat(0.25), "{name}");
+        }
+    }
+
+    /// A frostbite holds its arms out like a zombie and raises them while
+    /// aggressive; it throws ice balls with a plain swing, no pose of its own.
+    #[test]
+    fn a_frostbite_raises_its_arms_like_a_zombie() {
+        let mut frostbite = spawned(&EntityType::FROSTBITE);
+        frostbite.appearance.mob_flags = 1 << 2;
+        let input = pose_input(&frostbite, 0.0);
+        assert_eq!(
+            input.humanoid.attack,
+            AttackStyle::Zombie {
+                aggressive: true,
+                baby_holding: false,
+            }
+        );
+        assert!(
+            !input
+                .humanoid
+                .flags
+                .on(crate::entity::humanoid::HumanoidFlag::DrownedSwim)
+        );
+    }
+
+    #[test]
+    fn a_frostbite_wears_armor() {
+        let mut frostbite = spawned(&EntityType::FROSTBITE);
+        frostbite
+            .equipment
+            .set(EquipmentSlot::Head, ItemStack::new(1, &Item::IRON_HELMET));
+        assert!(
+            body(&frostbite)
+                .iter()
+                .any(|layer| layer.flags.on(LayerFlag::CopyHumanoid))
+        );
+    }
+
+    /// `EntityRenderers`: `ICE_BALL` gets a `ThrownItemRenderer`, unlit and at
+    /// scale 1 like the snowball's.
+    #[test]
+    fn an_ice_ball_is_drawn_as_its_item() {
+        let ice_ball = spawned(&EntityType::ICE_BALL);
+        assert_eq!(ice_ball.kind, EntityKind::ThrownItem);
+        assert!(ice_ball.kind.is_sprite() && ice_ball.kind.is_projectile());
+        assert_eq!(projectile::thrown_look(ice_ball.ty), (1.0, false));
+        assert_eq!(
+            body(&ice_ball),
+            [] as [crate::entity::mobs::layers::LayerSpec; 0]
+        );
     }
 
     #[test]

@@ -37,7 +37,7 @@ impl Flight {
             }
             // `AbstractWindCharge`: no acceleration, inertia 1 in air and water.
             "wind_charge" | "breeze_wind_charge" => hurting(0.0, true),
-            "snowball" | "egg" | "ender_pearl" => thrown(0.03),
+            "snowball" | "ice_ball" | "egg" | "ender_pearl" => thrown(0.03),
             "experience_bottle" => thrown(0.07),
             "splash_potion" | "lingering_potion" => thrown(0.05),
             "llama_spit" => Some(Self::Spit),

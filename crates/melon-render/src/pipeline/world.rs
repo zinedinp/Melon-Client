@@ -5,7 +5,8 @@ use crate::memory::compact;
 use crate::shaders::{Code, Shader};
 use majestix_core::backend::Backend;
 use majestix_core::desc::{
-    Blend, ColorMask, Compare, Cull, DepthTest, Factor, Format, LayoutEntry,
+    Blend, BlendComponent, BlendOp, ColorMask, Compare, Cull, DepthTest, Factor, Format,
+    LayoutEntry,
 };
 use melon_base::gfx::pipeline::PipelineDesc;
 use melon_world::mesh::WorldVertex as Vertex;
@@ -210,6 +211,21 @@ pub(crate) enum Geometry {
 /// the frame's globals.
 const GLOBALS: &[LayoutEntry] = &crate::memory::globals::LAYOUT;
 
+/// Set 5, after the quad table's or the compact meshes': the frame's
+/// own targets the terrain's fog and the water mask read
+/// (`pass::inputs`).
+const INPUTS: &[LayoutEntry] = &crate::pass::inputs::LAYOUT;
+
+/// Whether `frag` is vanilla's terrain's, which reads [`INPUTS`].
+pub(crate) const fn reads_inputs(frag: Shader) -> bool {
+    matches!(
+        frag,
+        Shader::WorldSolidFrag
+            | Shader::WorldCutoutTerrainFrag
+            | Shader::WorldTranslucentTerrainFrag
+    )
+}
+
 /// `BlendFunction.TRANSLUCENT`: src α, dst 1-α.
 const TRANSLUCENT: Blend = Blend::ALPHA;
 
@@ -233,7 +249,9 @@ pub(crate) fn mode_parts(mode: Mode) -> (Cull, Option<DepthTest>, Option<Blend>,
         mode_cull(mode),
         mode_depth(mode),
         mode_blend(mode),
-        // The water mask writes depth alone.
+        // A shader pack's water mask writes depth alone (vanilla 26.3's,
+        // as the packs know it); vanilla 26.4's has its own target
+        // ([`water_mask_parts`]).
         if mode == Mode::WaterMask {
             ColorMask::NONE
         } else {
@@ -323,6 +341,23 @@ fn mode_blend(mode: Mode) -> Option<Blend> {
         Mode::Crumbling => Some(added((F::DstColor, F::SrcColor), (F::One, F::Zero))),
         Mode::Glint => Some(added((F::SrcColor, F::One), (F::Zero, F::One))),
     }
+}
+
+/// Vanilla 26.4's water mask (`RenderPipelines.WATER_MASK`): the patch's
+/// depth as colour into the mask's own target, no depth attachment
+/// (`RenderPassLayouts.WATER_MASK`), blended `BlendEquation.MAX`: the
+/// nearest (reversed: the greatest) kept.
+fn water_mask_parts() -> (Cull, Option<DepthTest>, Option<Blend>, ColorMask) {
+    let max = BlendComponent {
+        src: Factor::One,
+        dst: Factor::One,
+        op: BlendOp::Max,
+    };
+    let blend = Blend {
+        color: max,
+        alpha: max,
+    };
+    (Cull::Back, None, Some(blend), ColorMask::ALL)
 }
 
 /// A mode's depth bias, constant and by slope, as vanilla draws it.
@@ -452,6 +487,7 @@ fn fragment_shader(mode: Mode, geometry: Geometry) -> Shader {
         Mode::Opaque if matches!(geometry, Geometry::Quads { .. }) => {
             Shader::WorldCutoutTerrainFrag
         }
+        Mode::TranslucentTerrain => Shader::WorldTranslucentTerrainFrag,
         Mode::Clouds => Shader::WorldCloudsFrag,
         Mode::Weather => Shader::WorldWeatherFrag,
         Mode::SkyDisc => Shader::SkyDiscFrag,
@@ -479,7 +515,11 @@ pub(crate) fn create<B: Backend>(
     (mode, geometry): (Mode, Geometry),
     code: Code<B>,
 ) -> anyhow::Result<B::Pipeline> {
-    let (cull, depth, blend, mask) = mode_parts(mode);
+    let (cull, depth, blend, mask) = if mode == Mode::WaterMask {
+        water_mask_parts()
+    } else {
+        mode_parts(mode)
+    };
     let vertex = vertex_attributes();
     let weather = weather_pieces(&vertex);
     let particles = particle_quads();
@@ -514,14 +554,29 @@ pub(crate) fn create<B: Backend>(
     // world pipeline so the sets bound stay compatible.
     let pull = crate::memory::quad_table::Pull::of::<B>(device);
     let (table, draws) = (pull.layout(), pull.draws_layout());
+    let frag = fragment_shader(mode, geometry);
+    let inputs = reads_inputs(frag);
     let sets: &[&[LayoutEntry]] = match (mode, geometry) {
         // The glint's texture in the table's place.
         (Mode::Glint, Geometry::Vertices) => &[texture, texture, draws, GLOBALS],
+        // Set 4 unread: the quad table's layout stands in.
+        (_, Geometry::Vertices | Geometry::IndirectVertices) if inputs => {
+            &[texture, table, draws, GLOBALS, table, INPUTS]
+        }
         (
             _,
             Geometry::Vertices | Geometry::IndirectVertices | Geometry::Particles | Geometry::Lines,
         ) => &[texture, table, draws, GLOBALS],
+        (_, Geometry::Quads { .. }) if inputs => &[texture, table, draws, GLOBALS, table, INPUTS],
         (_, Geometry::Quads { .. }) => &[texture, table, draws, GLOBALS, table],
+        (_, Geometry::Compact) if inputs => &[
+            texture,
+            &compact::TABLES_LAYOUT,
+            draws,
+            GLOBALS,
+            &compact::MESHES_LAYOUT,
+            INPUTS,
+        ],
         (_, Geometry::Compact) => &[
             texture,
             &compact::TABLES_LAYOUT,
@@ -530,7 +585,7 @@ pub(crate) fn create<B: Backend>(
             &compact::MESHES_LAYOUT,
         ],
     };
-    let frag = code(device, fragment_shader(mode, geometry));
+    let frag = code(device, frag);
     let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
         vertex_stride: vertex_stride.wrapping_as::<u32>(),

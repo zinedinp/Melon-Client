@@ -59,9 +59,10 @@ pub use query::PassStats;
 pub use resources::Resources;
 
 pub use frame::{
-    Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, LineDraw,
-    LineStyle, ParticleDraw, QuadCorner, RenderLayer, SceneFrame, SectionCull, SectionDraw,
-    SectionRecord, ShadowDraw, Sky, SkyKind, SkyPart, TerrainMesh, WeatherDraw, WorldDraw,
+    Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, ImprovedFog,
+    LineDraw, LineStyle, ParticleDraw, QuadCorner, RenderLayer, SceneFrame, SectionCull,
+    SectionDraw, SectionRecord, ShadowDraw, Sky, SkyKind, SkyOccluder, SkyPart, TerrainMesh,
+    WeatherDraw, WorldDraw,
 };
 
 use majestix_core::backend::Backend;
@@ -173,6 +174,8 @@ pub struct Renderer<P: Platform> {
     memory: memory::Memory<P::B>,
     /// Which terrain draws run.
     cull: cull::Cull<P::B>,
+    /// The sky, clouds and water mask targets the terrain reads.
+    inputs: pass::inputs::Inputs<P::B>,
     /// The way to the window: the HDR output.
     output: P::Output,
     /// The platform's own, dropped after the device.
@@ -266,14 +269,21 @@ struct Pipelines<B: majestix_core::backend::Backend> {
     weather: B::Pipeline,
     /// Sun, moon and stars (`RenderPipelines.CELESTIAL`).
     celestial: B::Pipeline,
+    /// The fog's colour over the sky below the horizon (`SkyElement.SKY_OCCLUDER`).
+    occluder: B::Pipeline,
+    /// Improved Fog's sky laid behind the terrain (`RenderPipelines.BLIT_SKY`).
+    blit_sky: B::Pipeline,
+    /// The clouds' own target laid into the scene (`blitClouds`).
+    blit_clouds: B::Pipeline,
     /// The sky's colour, faded into the fog (`RenderPipelines.SKY`).
     sky_disc: B::Pipeline,
     /// Dusk's glow and the end's sky: blended, no fog.
     sky_glow: B::Pipeline,
     /// Block cracks, multiplied onto the block (`RenderPipelines.CRUMBLING`).
     crumbling: B::Pipeline,
-    /// The boat's water patch: depth only.
-    water_mask: B::Pipeline,
+    /// The boat's water patch into the water mask (R32F, blended `MAX`);
+    /// `None` where the device can't draw that.
+    water_mask: Option<B::Pipeline>,
     /// Glowing entities' flat colour, into the entity outline target.
     outline: B::Pipeline,
     /// Enchantment glint overlay.
@@ -427,6 +437,7 @@ impl<P: Platform> Drop for Renderer<P> {
         // An HDR shot retires its image as it drops.
         drop(self.capture.pending.take());
         self.blur.destroy();
+        self.inputs.release(&self.device);
         self.thaw();
         if let Some(mut pack) = self.pack.take() {
             pack.destroy();

@@ -66,6 +66,12 @@ pub fn particle(r: &mut Reader<'_>) -> Result<ParticleSpec> {
             water_blocks: r.i32_be()?,
             impulse: r.f32_be()?,
         },
+        Codec::CurrentDown => ParticleData::CurrentDown {
+            radius: r.f32_be()?,
+        },
+        Codec::BubbleColumnUp => ParticleData::BubbleColumnUp {
+            pop_chance: r.f32_be()?,
+        },
     };
     Ok(ParticleSpec { kind, data })
 }
@@ -274,6 +280,25 @@ mod codec_tests {
                 ..
             }
         ));
+    }
+
+    /// 26.4 gives the bubble column's particles a float each.
+    #[test]
+    fn the_bubble_column_particles_read_their_float() {
+        let mut current = head(Kind::CurrentDown);
+        write_f32_be(&mut current, 0.75).unwrap();
+        assert_eq!(
+            read(&current).data,
+            ParticleData::CurrentDown { radius: 0.75 },
+            "26.4 sends the radius"
+        );
+
+        let mut bubbles = head(Kind::BubbleColumnUp);
+        write_f32_be(&mut bubbles, 0.5).unwrap();
+        assert_eq!(
+            read(&bubbles).data,
+            ParticleData::BubbleColumnUp { pop_chance: 0.5 }
+        );
     }
 
     #[test]

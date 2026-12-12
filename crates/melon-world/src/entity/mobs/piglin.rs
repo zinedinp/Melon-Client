@@ -53,7 +53,7 @@ pub(crate) fn baby_armor() -> [LayerDefinition; 4] {
 }
 
 pub(crate) fn adult() -> LayerDefinition {
-    let mut layer = super::zombie::drowned(0.0);
+    let mut layer = super::zombie::custom_left_limbs(0.0);
     add_head(&mut layer.root);
     layer
         .root

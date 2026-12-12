@@ -81,6 +81,7 @@ impl<P: Platform> Renderer<P> {
             presenter: Some(presenter),
             post: parts.post,
             blur: parts.blur,
+            inputs: crate::pass::inputs::Inputs::new(),
             device_info: info,
             swapchain,
             pipelines: parts.pipelines,
@@ -115,6 +116,9 @@ impl<P: Platform> Renderer<P> {
             .flags
             .set(SwapchainFlag::DepthSampled, self.cull.occlusion.is_some());
         self.memory.textures.white = self.load_texture(white)?;
+        // The terrain's set 5 stands from the start, white until a target
+        // of the frame's own is made.
+        self.create_inputs_set()?;
         melon_base::info!(
             "renderer: terrain draws {}{}{}",
             self.terrain_path().name(),

@@ -187,15 +187,18 @@ impl MultiplayerScreen {
     }
 
     fn join_server(&self, index: usize, ctx: &ScreenContext) -> ScreenAction {
-        let address = match self.entry(index) {
-            Entry::Saved(i) => self.servers.get(i).map(|s| s.ip.clone()),
-            Entry::Lan(i) => self.lan_servers.get(i).map(|s| s.address.clone()),
+        let target = match self.entry(index) {
+            Entry::Saved(i) => self.servers.get(i).map(|s| Target::Server(s.ip.clone())),
+            Entry::Lan(i) => self
+                .lan_servers
+                .get(i)
+                .map(|s| Target::Lan(s.address.clone())),
             Entry::LanHeader => None,
         };
-        let Some(address) = address else {
+        let Some(target) = target else {
             return ScreenAction::None;
         };
-        ScreenAction::open(ConnectingScreen::new(Target::Server(address), ctx))
+        ScreenAction::open(ConnectingScreen::new(target, ctx))
     }
 
     fn join_selected(&self, ctx: &ScreenContext) -> ScreenAction {

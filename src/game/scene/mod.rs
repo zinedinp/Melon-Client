@@ -16,7 +16,7 @@ use super::InWorld;
 use super::world_resources::WorldResources;
 use crate::render::ActiveRenderer;
 use melon_gui::hud::debug::RenderStats;
-use melon_render::{SceneFrame, Sky, WorldDraw};
+use melon_render::{ImprovedFog, SceneFrame, Sky, WorldDraw};
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::lightmap;
@@ -182,6 +182,7 @@ impl InWorld {
                 view: melon_world::sky::rotation_view(camera.bob * camera.view),
                 fov_y_degrees: camera.fov,
                 celestials: sky.celestials,
+                occluder: sky.occluder,
             }),
             world: Some(self.world_draw(assets, &view, chunks, pack)),
             entities: layer.draws,
@@ -194,6 +195,10 @@ impl InWorld {
             glowing: layer.glowing,
             post_effects: self.requested_post_effects(),
             shadow,
+            improved_fog: ImprovedFog::of(
+                config.toggles.on(Toggle::ImprovedFog),
+                config.toggles.on(Toggle::ImprovedTransparency),
+            ),
         };
         (scene, stats)
     }

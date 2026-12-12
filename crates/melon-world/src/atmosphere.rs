@@ -201,6 +201,9 @@ pub struct Atmosphere {
     pub day: Day,
     /// Whether the dimension has a day (sun, moon, stars, dusk).
     pub has_day: bool,
+    /// `HAS_SKY_OCCLUDER`: the fog's colour drawn over the sky below the
+    /// horizon (vanilla 26.4 `SkyRenderer.renderSkyOccluder`).
+    pub has_sky_occluder: bool,
 }
 
 impl Atmosphere {
@@ -246,6 +249,7 @@ impl Atmosphere {
             cloud_height: a.cloud_height.unwrap_or(CLOUD_HEIGHT),
             day,
             has_day,
+            has_sky_occluder: a.has_sky_occluder.unwrap_or(false),
         }
     }
 

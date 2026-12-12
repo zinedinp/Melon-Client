@@ -61,7 +61,8 @@ melon_core::bits! {
         FullBright,
         /// Blended over what is behind it (a slime's jelly).
         Translucent,
-        /// `RenderTypes.waterMask`: depth only.
+        /// `RenderTypes.waterMask`: into the water mask, which hides the
+        /// translucent terrain behind it (vanilla 26.4 `CHECK_WATER_MASK`).
         WaterMask,
         /// Humanoid armor: posed by copying the wearer, not `setupAnim`.
         CopyHumanoid,
@@ -147,7 +148,7 @@ impl LayerSpec {
         }
     }
 
-    /// Only the depth (`RenderTypes.waterMask`).
+    /// Into the water mask, not the scene (`RenderTypes.waterMask`).
     pub(super) fn water_mask(self) -> Self {
         Self {
             flags: self.flags.with(LayerFlag::WaterMask, true),

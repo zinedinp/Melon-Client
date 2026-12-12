@@ -71,6 +71,9 @@ impl Camera {
 
     /// `Camera.alignWithEntity`: at the eye, or pulled back along (or
     /// against) the look by `getMaxZoom`, as far as the blocks allow.
+    ///
+    /// `view` is the window's aspect ratio and the FOV option, for the jitter of the collision
+    /// rays (`getMaxZoom`'s `collisionFov`).
     #[must_use]
     pub fn follow(
         player: &PlayerState,
@@ -78,6 +81,7 @@ impl Camera {
         mode: CameraMode,
         fov: f32,
         far: f32,
+        (aspect, option_fov): (f32, f32),
     ) -> Self {
         let eye = player.camera_eye();
         let look = player.look_angles();
@@ -89,7 +93,8 @@ impl Camera {
         if mode != CameraMode::FirstPerson {
             let clip =
                 |from: DVec3, to: DVec3| pick::clip_blocks(level, from, to).map(|h| h.location);
-            let zoom = max_zoom(eye, camera.forward(), THIRD_PERSON_DISTANCE, clip);
+            let jitter = jitter_scale(fov.max(option_fov), aspect);
+            let zoom = max_zoom(eye, camera.forward(), THIRD_PERSON_DISTANCE, jitter, clip);
             camera.position = eye + camera.offset(-zoom, 0.0, 0.0);
         }
         camera
@@ -166,13 +171,27 @@ impl Camera {
     }
 }
 
+/// 26.4 `getMaxZoom`'s `jitterScale`: the length to the near plane's corner at `fov`, at
+/// least 0.1, so a wide view can't see past a wall the rays missed.
+#[must_use]
+pub fn jitter_scale(fov: f32, aspect: f32) -> f32 {
+    let near = melon_world::projection::WORLD_Z_NEAR;
+    let half_height = (fov.to_radians() / 2.0).tan() * near;
+    let half_width = half_height * aspect;
+    // `forward + up + left` of unit axes at right angles.
+    let corner = (near * near + half_height * half_height + half_width * half_width).sqrt();
+    corner.max(0.1)
+}
+
 /// `Camera.getMaxZoom`: how far behind `eye` (against `forward`) the
 /// camera can go, at most `distance`, before a block is in the way of
-/// any corner of a 0.2 block cube around it.
+/// any corner of a cube `2 * jitter` wide around it. 26.4 measures each hit from its own ray's
+/// start.
 pub fn max_zoom(
     eye: DVec3,
     forward: Vec3,
     distance: f32,
+    jitter: f32,
     clip: impl Fn(DVec3, DVec3) -> Option<DVec3>,
 ) -> f32 {
     let mut distance = distance;
@@ -181,11 +200,11 @@ pub fn max_zoom(
             ((corner & 1) * 2 - 1).nearest_as::<f32>(),
             (((corner >> 1) & 1) * 2 - 1).nearest_as::<f32>(),
             (((corner >> 2) & 1) * 2 - 1).nearest_as::<f32>(),
-        ) * 0.1;
+        ) * jitter;
         let from = eye + offset.as_dvec3();
         let to = from + forward.as_dvec3() * f64::from(-distance);
         if let Some(hit) = clip(from, to) {
-            let squared = hit.distance_squared(eye).nearest_as::<f32>();
+            let squared = hit.distance_squared(from).nearest_as::<f32>();
             if squared < distance * distance {
                 distance = squared.sqrt();
             }
@@ -268,11 +287,13 @@ impl InWorld {
     }
 }
 
-/// `Camera.modifyFovBasedOnDeathOrFluid`.
+/// `Camera.modifyFovBasedOnDeathOrFluid`: 26.4 scales the death zoom by `effect_scale`
+/// (the FOV Effects option).
 #[must_use]
-pub fn dying_fov(fov: f32, death_time: f32) -> f32 {
+pub fn dying_fov(fov: f32, death_time: f32, effect_scale: f32) -> f32 {
     let duration = death_time.min(20.0);
-    fov / ((1.0 - 500.0 / (duration + 500.0)) * 2.0 + 1.0)
+    let death_zoom = (1.0 - 500.0 / (duration + 500.0)) * 2.0 + 1.0;
+    fov / (1.0 + (death_zoom - 1.0) * effect_scale)
 }
 
 /// `GameRenderer.getDepthFar`.
@@ -333,23 +354,42 @@ mod tests {
     #[test]
     fn the_camera_goes_the_whole_way_back_in_open_air() {
         let eye = DVec3::new(0.0, 65.0, 0.0);
-        assert_eq!(max_zoom(eye, Vec3::X, 4.0, |_, _| None), 4.0);
+        assert_eq!(max_zoom(eye, Vec3::X, 4.0, 0.1, |_, _| None), 4.0);
     }
 
     #[test]
     fn a_wall_behind_the_player_stops_the_camera_short_of_it() {
         let eye = DVec3::new(0.0, 65.0, 0.0);
-        let zoom = max_zoom(eye, Vec3::X, 4.0, wall(-2.0));
-        assert!((2.0..2.01).contains(&zoom), "{zoom}");
-        assert_eq!(max_zoom(eye, Vec3::X, 4.0, wall(2.0)), 4.0);
+        let zoom = max_zoom(eye, Vec3::X, 4.0, 0.1, wall(-2.0));
+        assert!(
+            (1.89..1.91).contains(&zoom),
+            "measured from the ray's start: {zoom}"
+        );
+        assert_eq!(max_zoom(eye, Vec3::X, 4.0, 0.1, wall(2.0)), 4.0);
+    }
+
+    #[test]
+    fn a_wide_view_jitters_the_rays_to_the_near_plane_corner() {
+        assert_eq!(
+            jitter_scale(70.0, 16.0 / 9.0),
+            0.1,
+            "the old 0.1 at the default FOV"
+        );
+        let wide = jitter_scale(110.0, 16.0 / 9.0);
+        assert!(wide > 0.15 && wide < 0.16, "{wide}");
     }
 
     #[test]
     fn a_dying_camera_narrows_its_view_for_twenty_ticks() {
-        assert_eq!(dying_fov(70.0, 0.0), 70.0 / 1.0);
-        let narrowed = dying_fov(70.0, 20.0);
+        assert_eq!(dying_fov(70.0, 0.0, 1.0), 70.0 / 1.0);
+        let narrowed = dying_fov(70.0, 20.0, 1.0);
         assert!(narrowed < 70.0 && narrowed > 60.0, "{narrowed}");
-        assert_eq!(dying_fov(70.0, 40.0), dying_fov(70.0, 20.0));
+        assert_eq!(dying_fov(70.0, 40.0, 1.0), dying_fov(70.0, 20.0, 1.0));
+        assert_eq!(
+            dying_fov(70.0, 20.0, 0.0),
+            70.0,
+            "FOV Effects off: no death zoom"
+        );
     }
 
     #[test]

@@ -14,7 +14,9 @@ pub mod singleplayer;
 pub mod social;
 pub mod status;
 
-pub use login::{ClientInfo, Identity, JoinInfo, connect_and_join, join_server, join_stream};
+pub use login::{
+    ClientInfo, Identity, JoinInfo, connect_and_join, join_lan_server, join_server, join_stream,
+};
 pub use melon_protocol::connection::Stream;
 pub use play::{Session, Teleport, WorldEvent};
 

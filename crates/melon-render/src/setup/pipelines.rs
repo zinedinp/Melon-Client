@@ -1,6 +1,7 @@
 //! Every pipeline built at start.
 
 use crate::pipeline::Formats;
+use crate::pipeline::blit::Blit;
 use crate::pipeline::world::{Geometry, Mode};
 use crate::shaders::Code;
 use crate::{Pipelines, pipeline};
@@ -31,6 +32,9 @@ pub(super) fn create<B: UiShaders>(
     Ok(Pipelines {
         ui: melon_base::gfx::ui::UiPipelines::new(device, scene)?,
         sky: pipeline::sky::create::<B>(device, scene, code)?,
+        occluder: pipeline::sky::create_occluder::<B>(device, scene, code)?,
+        blit_sky: pipeline::blit::create::<B>(device, scene, Blit::Sky, code)?,
+        blit_clouds: pipeline::blit::create::<B>(device, scene, Blit::Clouds, code)?,
         compose: pipeline::compose::create::<B>(device, scene, code)?,
         solid: world(Mode::Solid)?,
         world: world(Mode::Opaque)?,
@@ -61,7 +65,7 @@ pub(super) fn create<B: UiShaders>(
         sky_disc: world(Mode::SkyDisc)?,
         sky_glow: world(Mode::SkyGlow)?,
         crumbling: world(Mode::Crumbling)?,
-        water_mask: world(Mode::WaterMask)?,
+        water_mask: water_mask::<B>(device, code)?,
         outline: in_pass(outline, Mode::Outline, Geometry::Vertices)?,
         glint: world(Mode::Glint)?,
         lines: [
@@ -76,4 +80,29 @@ pub(super) fn create<B: UiShaders>(
             in_pass(scene, Mode::Translucent, Geometry::Particles)?,
         ],
     })
+}
+
+/// The water mask's pipeline, into its own R32F target (vanilla
+/// `RenderPassLayouts.WATER_MASK`), where the device draws, blends and
+/// samples that format; else none, and the translucent terrain shows in
+/// boats.
+fn water_mask<B: UiShaders>(
+    device: &B::Device,
+    code: Code<B>,
+) -> anyhow::Result<Option<B::Pipeline>> {
+    use majestix_core::backend::Device as _;
+    use majestix_core::desc::TextureUsage;
+    let format = crate::pass::inputs::WATER_MASK_FORMAT;
+    if !device.supports(format, TextureUsage::COLOR_TARGET | TextureUsage::SAMPLED)
+        || !device.can_blend(format)
+    {
+        melon_base::info!("renderer: {format:?} not blendable, no water mask in boats");
+        return Ok(None);
+    }
+    let formats = Formats {
+        color: format,
+        depth: None,
+    };
+    pipeline::world::create::<B>(device, formats, (Mode::WaterMask, Geometry::Vertices), code)
+        .map(Some)
 }

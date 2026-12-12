@@ -77,7 +77,7 @@ fn humanoid_state(
     humanoid.swing = entity.swing.current().map(|(hand, swing)| SwingPose {
         arm: hand.arm(main_arm),
         animation: entity.swing.animation(partial),
-        whack: swing.whack,
+        whack: swing.whack(),
     });
     humanoid
 }

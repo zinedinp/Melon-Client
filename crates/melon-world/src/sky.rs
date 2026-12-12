@@ -271,9 +271,59 @@ fn rotate_towards(dir: Vec3, up: Vec3) -> Mat3 {
     Mat3::from_cols(x, y, z)
 }
 
+/// Vanilla 26.4 `SkyRenderer.extractRenderState`'s sky occluder angles,
+/// in degrees above the horizon: its alpha runs from 0 at the first to 1
+/// at the second. Below the world's floor (`isBelowMinY`) it covers all
+/// but the sky straight above, under water (`FogType.WATER`) most of it,
+/// else what lies below the horizon.
+#[must_use]
+pub const fn occluder_angles(below_min_y: bool, underwater: bool) -> (f32, f32) {
+    if below_min_y {
+        (15.0, 10.0)
+    } else if underwater {
+        (40.0, 20.0)
+    } else {
+        (-1.0, -8.0)
+    }
+}
+
+/// The sky occluder's alpha where the eye looks `angle` degrees above the
+/// horizon (`sky_occluder.fsh`'s `smoothstep(start, end, angle)`, its edges
+/// reversed, as the drivers compute it).
+#[must_use]
+pub fn occluder_alpha((start, end): (f32, f32), angle: f32) -> f32 {
+    let t = ((angle - start) / (end - start)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The occluder hides the sky below the horizon, fading in over the
+    /// angles vanilla picks, and more of it below the floor and under water.
+    #[test]
+    fn the_occluder_fades_in_below_its_angles() {
+        let normal = occluder_angles(false, false);
+        assert_eq!(normal, (-1.0, -8.0));
+        assert_eq!(occluder_angles(false, true), (40.0, 20.0));
+        assert_eq!(occluder_angles(true, true), (15.0, 10.0));
+        assert_eq!(occluder_alpha(normal, 0.0), 0.0);
+        assert_eq!(occluder_alpha(normal, -1.0), 0.0);
+        assert!((occluder_alpha(normal, -4.5) - 0.5).abs() < 1e-6);
+        assert_eq!(occluder_alpha(normal, -8.0), 1.0);
+        assert_eq!(occluder_alpha(normal, -90.0), 1.0);
+        let water = occluder_angles(false, true);
+        assert_eq!(occluder_alpha(water, 45.0), 0.0);
+        assert!(occluder_alpha(water, 30.0) > 0.0 && occluder_alpha(water, 30.0) < 1.0);
+        assert_eq!(occluder_alpha(water, 0.0), 1.0);
+        let mut last = 0.0;
+        for step in 0..=100u8 {
+            let alpha = occluder_alpha(normal, -f32::from(step) / 10.0);
+            assert!(alpha >= last, "the alpha only grows as the eye looks down");
+            last = alpha;
+        }
+    }
 
     /// The horizon meets the disc's rim as the eye sees it and reaches
     /// below it, every quad drawn both ways round.

@@ -45,17 +45,23 @@ impl Hand {
 /// `SwingAnimation`: how an item swings and for how many ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Swing {
-    /// `WHACK` moves the arm; `NONE` doesn't.
-    pub whack: bool,
+    /// `WHACK` sweeps the arm, `STAB` thrusts it (spears), `NONE` keeps it still.
+    pub animation: SwingAnimationType,
     pub duration: i32,
 }
 
 impl Swing {
     /// `SwingAnimation.DEFAULT`.
     pub const DEFAULT: Self = Self {
-        whack: true,
+        animation: SwingAnimationType::Whack,
         duration: 6,
     };
+
+    /// The arm sweeps (`WHACK`).
+    #[must_use]
+    pub fn whack(self) -> bool {
+        self.animation == SwingAnimationType::Whack
+    }
 
     /// `ItemStack.getAttackAnimation`/`getInteractAnimation`.
     #[must_use]
@@ -63,7 +69,7 @@ impl Swing {
         stack
             .get_data_component::<SwingAnimationImpl>()
             .map_or(Self::DEFAULT, |swing| Self {
-                whack: swing.animation_type == SwingAnimationType::Whack,
+                animation: swing.animation_type,
                 duration: swing.duration,
             })
     }

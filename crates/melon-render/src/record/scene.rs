@@ -4,6 +4,7 @@
 mod terrain;
 
 use crate::Blending;
+use crate::pass::inputs::Input;
 use crate::pass::scene::ScenePass;
 use crate::pipeline::world::{DrawLight, FogInput, Mode};
 use crate::query::Timer as _;
@@ -106,6 +107,9 @@ impl<P: crate::Platform> Renderer<P> {
             if !part.has(layer)
                 || (layer == RenderLayer::Shadows
                     && !features.on(crate::frame::world::WorldFeature::BlobShadows))
+                // Vanilla 26.4's mask is its own pass, before the scene's
+                // (`pass::inputs`); a shader pack's writes depth here.
+                || (layer == RenderLayer::WaterMask && !self.pack_drawing())
             {
                 continue;
             }
@@ -120,7 +124,9 @@ impl<P: crate::Platform> Renderer<P> {
             }
             match layer {
                 RenderLayer::Sky => {
-                    if let Some(sky) = &scene.sky {
+                    if self.inputs.drawn.on(Input::Sky) {
+                        self.blit_sky(pass.in_pass());
+                    } else if let Some(sky) = &scene.sky {
                         self.record_sky(pass.in_pass(), sky, scene.world.as_ref());
                     }
                 }
@@ -144,20 +150,10 @@ impl<P: crate::Platform> Renderer<P> {
                     let ip = pass.in_pass();
                     let view_proj = self.world_view_projection(world, layer);
                     let fog = FogInput::Chunk;
-                    if let Some(clouds) = &scene.clouds
-                        && self.bind_world_pass(ip, clouds.draw.atlas, Mode::Clouds)
-                    {
-                        let at = world
-                            .relative_to(clouds.draw.model, clouds.draw.origin)
-                            .w_axis
-                            .truncate();
-                        self.draw_world_mesh(
-                            ip,
-                            clouds.draw.mesh,
-                            (view_proj, at),
-                            &world.light(clouds.color).fogged(fog),
-                            None,
-                        );
+                    if self.inputs.drawn.on(Input::Clouds) {
+                        self.blit_clouds(ip);
+                    } else if let Some(clouds) = &scene.clouds {
+                        self.draw_clouds(ip, clouds, world, view_proj);
                     }
                     for weather in &scene.weather {
                         if self.bind_world_pass(ip, weather.atlas, Mode::Weather) {
@@ -186,6 +182,29 @@ impl<P: crate::Platform> Renderer<P> {
         // A layer that had nothing to draw left its counted pass open: it
         // has to end in this render pass.
         self.gpu_timer.close_pass_in(pass.in_pass());
+    }
+
+    /// The clouds' mesh, seen through `view_proj`.
+    pub(crate) fn draw_clouds(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        clouds: &crate::CloudDraw,
+        world: &WorldDraw,
+        view_proj: Mat4,
+    ) {
+        if self.bind_world_pass(ip, clouds.draw.atlas, Mode::Clouds) {
+            let at = world
+                .relative_to(clouds.draw.model, clouds.draw.origin)
+                .w_axis
+                .truncate();
+            self.draw_world_mesh(
+                ip,
+                clouds.draw.mesh,
+                (view_proj, at),
+                &world.light(clouds.color).fogged(FogInput::Chunk),
+                None,
+            );
+        }
     }
 
     /// The entities, particles or hand of `layer`, with their lines.
@@ -388,7 +407,7 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// The water mask, the block breaking overlay or the shadows: `layer`'s
     /// entities, each through one pipeline.
-    fn record_overlays(
+    pub(crate) fn record_overlays(
         &self,
         ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
@@ -490,7 +509,7 @@ impl<P: crate::Platform> Renderer<P> {
             );
         }
 
-        if sky.celestials.is_empty() {
+        if sky.celestials.is_empty() && sky.occluder.is_none() {
             return;
         }
         let far = world.map_or(200.0, |w| w.far);
@@ -525,6 +544,21 @@ impl<P: crate::Platform> Renderer<P> {
                     None,
                 );
             }
+        }
+        // Vanilla 26.4 `SkyRenderer.renderSkyOccluder`: after the sky's
+        // bodies, the fog's colour over what lies below the horizon. A
+        // shader pack draws its own sky (and Melon's dark disc).
+        if let Some(occluder) = &sky.occluder
+            && !self.pack_drawing()
+        {
+            let push = pipeline::sky::occluder_push(view_proj, occluder.color, occluder.angles);
+            ip.bind_pipeline(self.pipelines.occluder);
+            self.recording.forget_pushes();
+            ip.push_bytes(
+                0,
+                pipeline::push_constant_bytes(&push, pipeline::sky::OCCLUDER_PUSH_SIZE),
+            );
+            ip.draw(3, 1, 0, 0);
         }
         Commands::set_viewport(ip, &viewport((0.0, 1.0)));
     }
@@ -731,7 +765,7 @@ impl<P: crate::Platform> Renderer<P> {
             Mode::SkyDisc => self.pipelines.sky_disc,
             Mode::SkyGlow => self.pipelines.sky_glow,
             Mode::Crumbling => self.pipelines.crumbling,
-            Mode::WaterMask => self.pipelines.water_mask,
+            Mode::WaterMask => return self.pipelines.water_mask,
             Mode::Outline => self.pipelines.outline,
             Mode::Lines => self.pipelines.lines[0],
             Mode::LinesDepthBias => self.pipelines.lines[1],
@@ -805,6 +839,12 @@ impl<P: crate::Platform> Renderer<P> {
         ip.bind_sets(0, sets);
         let globals = self.memory.globals.set(self.frames.current);
         ip.bind_set(3, &globals, &[]);
+        // Vanilla's terrain: the frame's own targets it reads.
+        if self.reads_inputs(pipeline)
+            && let Some(inputs) = self.inputs.set()
+        {
+            ip.bind_set(5, inputs, &[]);
+        }
         // A pack's pipeline: its program's samplers and the pack's uniforms.
         if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pipeline)) {
             ip.bind_sets(5, &[samplers, uniforms]);

@@ -1307,9 +1307,133 @@ fn layer_quads(
     }
 }
 
-/// `ItemModelGenerator`.
+/// Which edge of the sprite's opaque texels a side face walls off (`ItemModelGenerator.SideDirection`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Side {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Side {
+    /// `SideDirection.isHorizontal`: a strip along a row.
+    fn horizontal(self) -> bool {
+        matches!(self, Self::Up | Self::Down)
+    }
+}
+
+/// `ItemModelGenerator.SideFace`: a strip of edge texels, `start` to `end` inclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SideFace {
+    side: Side,
+    start: (i32, i32),
+    end: (i32, i32),
+}
+
+/// `ItemModelGenerator.FaceBuilder`: runs of edge texels merged into one face.
+struct FaceBuilder<'a> {
+    side: Side,
+    out: &'a mut Vec<SideFace>,
+    start: (i32, i32),
+    length: i32,
+}
+
+impl FaceBuilder<'_> {
+    fn mark(&mut self, x: i32, y: i32, edge: bool) {
+        if edge {
+            if self.length == 0 {
+                self.start = (x, y);
+            }
+            self.length += 1;
+        } else {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.length == 0 {
+            return;
+        }
+        let (x, y) = self.start;
+        let end = if self.side.horizontal() {
+            (x + self.length - 1, y)
+        } else {
+            (x, y + self.length - 1)
+        };
+        let face = SideFace {
+            side: self.side,
+            start: self.start,
+            end,
+        };
+        // `getSideFaces` keeps them in a set: frames that agree add each face once.
+        if !self.out.contains(&face) {
+            self.out.push(face);
+        }
+        self.length = 0;
+    }
+}
+
+/// 26.4 `ItemModelGenerator.getSideFaces`: the side strips of every frame the sprite shows.
+fn side_faces(frames: &[&RgbaImage]) -> Vec<SideFace> {
+    let mut faces = Vec::new();
+    let Some(first) = frames.first() else {
+        return faces;
+    };
+    let (width, height) = (
+        first.width().wrapping_as::<i32>(),
+        first.height().wrapping_as::<i32>(),
+    );
+    for frame in frames {
+        let clear = |x: i32, y: i32| {
+            x < 0
+                || y < 0
+                || x >= width
+                || y >= height
+                || frame.get_pixel(x.wrapping_as::<u32>(), y.wrapping_as::<u32>())[3] == 0
+        };
+        for side in [Side::Up, Side::Down] {
+            let mut builder = FaceBuilder {
+                side,
+                out: &mut faces,
+                start: (0, 0),
+                length: 0,
+            };
+            let dy = if side == Side::Up { -1 } else { 1 };
+            for y in 0..height {
+                for x in 0..width {
+                    builder.mark(x, y, !clear(x, y) && clear(x, y + dy));
+                }
+                builder.flush();
+            }
+        }
+        for side in [Side::Left, Side::Right] {
+            let mut builder = FaceBuilder {
+                side,
+                out: &mut faces,
+                start: (0, 0),
+                length: 0,
+            };
+            let dx = if side == Side::Left { -1 } else { 1 };
+            for x in 0..width {
+                for y in 0..height {
+                    builder.mark(x, y, !clear(x, y) && clear(x + dx, y));
+                }
+                builder.flush();
+            }
+        }
+    }
+    faces
+}
+
+/// 26.4 `ItemModelGenerator`: the sprite as a slab 7.51 to 8.49 deep, walled at the edges of
+/// its opaque texels by strips that layer `n` pushes out `0.001 * n` so layers don't z-fight.
+///
+/// The walls face out of the texels; vanilla's `SideDirection` points `LEFT` east and `RIGHT`
+/// west, into them.
 fn extruded_elements(model: &Model, textures: &mut TextureCache) -> Vec<Value> {
-    const SHRINK: f32 = 0.1;
+    const UV_SHRINK: f32 = 0.01;
+    const LAYER_OFFSET: f32 = 0.001;
     let mut elements = Vec::new();
     for layer in 0.. {
         let name = format!("layer{layer}");
@@ -1319,79 +1443,61 @@ fn extruded_elements(model: &Model, textures: &mut TextureCache) -> Vec<Value> {
         let texture = format!("#{name}");
         let face = |uv: [f32; 4]| json!({ "uv": uv, "texture": texture, "tintindex": layer });
         elements.push(json!({
-            "from": [0.0, 0.0, 7.5],
-            "to": [16.0, 16.0, 8.5],
+            "from": [0.0, 0.0, 7.51],
+            "to": [16.0, 16.0, 8.49],
             "faces": {
                 "south": face([0.0, 0.0, 16.0, 16.0]),
                 "north": face([16.0, 0.0, 0.0, 16.0]),
             },
         }));
-        let Some(image) = textures.get(&id) else {
+        let frames = textures.unique_frames(&id);
+        let Some(first) = frames.first() else {
             continue;
         };
-        let (width, height) = (
-            image.width().wrapping_as::<i32>(),
-            image.height().wrapping_as::<i32>(),
-        );
         let (sx, sy) = (
-            16.0 / width.nearest_as::<f32>(),
-            16.0 / height.nearest_as::<f32>(),
+            16.0 / first.width().nearest_as::<f32>(),
+            16.0 / first.height().nearest_as::<f32>(),
         );
-        let clear = |x: i32, y: i32| {
-            x < 0
-                || y < 0
-                || x >= width
-                || y >= height
-                || image.get_pixel(x.wrapping_as::<u32>(), y.wrapping_as::<u32>())[3] == 0
-        };
-        for y in 0..height {
-            for x in 0..width {
-                if clear(x, y) {
-                    continue;
-                }
-                let (fx, fy) = (x.nearest_as::<f32>(), y.nearest_as::<f32>());
-                let (left, right) = (fx * sx, (fx + 1.0) * sx);
-                let (top, bottom) = (16.0 - fy * sy, 16.0 - (fy + 1.0) * sy);
-                let (u0, u1) = ((fx + SHRINK) * sx, (fx + 1.0 - SHRINK) * sx);
-                let (v_top, v_bottom) = ((fy + SHRINK) * sy, (fy + 1.0 - SHRINK) * sy);
-                for (side, dx, dy) in [
-                    ("up", 0, -1),
-                    ("down", 0, 1),
-                    ("west", -1, 0),
-                    ("east", 1, 0),
-                ] {
-                    if !clear(x + dx, y + dy) {
-                        continue;
-                    }
-                    let (from, to, uv) = match side {
-                        "up" => (
-                            [left, top, 7.5],
-                            [right, top, 8.5],
-                            [u0, v_top, u1, v_bottom],
-                        ),
-                        "down" => (
-                            [left, bottom, 7.5],
-                            [right, bottom, 8.5],
-                            [u0, v_top, u1, v_bottom],
-                        ),
-                        "west" => (
-                            [left, bottom, 7.5],
-                            [left, top, 8.5],
-                            [u0, v_bottom, u1, v_top],
-                        ),
-                        _ => (
-                            [right, bottom, 7.5],
-                            [right, top, 8.5],
-                            [u0, v_bottom, u1, v_top],
-                        ),
-                    };
-                    elements.push(json!({
-                        "from": from,
-                        "to": to,
-                        "faces": { side: face(uv) },
-                    }));
-                }
-            }
+        let offset = LAYER_OFFSET * layer.nearest_as::<f32>();
+        let (near, far) = (7.5 - offset, 8.5 + offset);
+        for SideFace { side, start, end } in side_faces(&frames) {
+            let (x0, y0) = (start.0.nearest_as::<f32>(), start.1.nearest_as::<f32>());
+            let (x1, y1) = (end.0.nearest_as::<f32>(), end.1.nearest_as::<f32>());
+            let (u0, u1) = ((x0 + UV_SHRINK) * sx, (x1 + 1.0 - UV_SHRINK) * sx);
+            let (v_top, v_bottom) = ((y0 + UV_SHRINK) * sy, (y1 + 1.0 - UV_SHRINK) * sy);
+            let (left, right) = (x0 * sx, (x1 + 1.0) * sx);
+            let (top, bottom) = (16.0 - y0 * sy, 16.0 - (y1 + 1.0) * sy);
+            let (name, from, to, uv) = match side {
+                Side::Up => (
+                    "up",
+                    [left, top + offset, near],
+                    [right, top + offset, far],
+                    [u0, v_top, u1, v_bottom],
+                ),
+                Side::Down => (
+                    "down",
+                    [left, bottom - offset, near],
+                    [right, bottom - offset, far],
+                    [u0, v_top, u1, v_bottom],
+                ),
+                Side::Left => (
+                    "west",
+                    [left - offset, bottom, near],
+                    [left - offset, top, far],
+                    [u0, v_bottom, u1, v_top],
+                ),
+                Side::Right => (
+                    "east",
+                    [right + offset, bottom, near],
+                    [right + offset, top, far],
+                    [u0, v_bottom, u1, v_top],
+                ),
+            };
+            elements.push(json!({
+                "from": from,
+                "to": to,
+                "faces": { name: face(uv) },
+            }));
         }
     }
     elements
@@ -1816,6 +1922,29 @@ mod tests {
     }
 
     #[test]
+    fn side_walls_merge_along_the_edge_and_over_the_frames() {
+        let mut bar = RgbaImage::new(4, 2);
+        for x in 0..4 {
+            bar.put_pixel(x, 0, image::Rgba([255, 255, 255, 255]));
+        }
+        let faces = side_faces(&[&bar]);
+        let of = |side| faces.iter().filter(|f| f.side == side).collect::<Vec<_>>();
+        assert_eq!(of(Side::Up).len(), 1, "one strip, not four texels");
+        assert_eq!(
+            (of(Side::Up)[0].start, of(Side::Up)[0].end),
+            ((0, 0), (3, 0))
+        );
+        assert_eq!(of(Side::Down).len(), 1);
+        assert_eq!(of(Side::Left)[0].start, (0, 0));
+        assert_eq!(of(Side::Right)[0].start, (3, 0));
+
+        let mut lower = RgbaImage::new(4, 2);
+        lower.put_pixel(0, 1, image::Rgba([255, 255, 255, 255]));
+        let both = side_faces(&[&bar, &bar, &lower]);
+        assert_eq!(both.len(), faces.len() + 4, "a repeated frame adds nothing");
+    }
+
+    #[test]
     fn a_flat_item_is_one_pixel_thick_with_side_walls() {
         let Some(root) = assets() else {
             eprintln!("no extracted assets, skipping");
@@ -1826,6 +1955,14 @@ mod tests {
         let z = quads.iter().flat_map(|q| q.corners.map(|c| c.z));
         let (min, max) = z.fold((f32::MAX, f32::MIN), |(lo, hi), z| (lo.min(z), hi.max(z)));
         assert!((min - 7.5 / 16.0).abs() < 1e-5 && (max - 8.5 / 16.0).abs() < 1e-5);
+        let faces = quads.iter().filter(|q| q.normal.z.abs() > 0.5);
+        for quad in faces {
+            let z = quad.corners[0].z * 16.0;
+            assert!(
+                (z - 7.51).abs() < 1e-4 || (z - 8.49).abs() < 1e-4,
+                "26.4's front at {z}"
+            );
+        }
         assert!(quads.len() > 2, "front and back plus side walls");
         let held = item.held(root, &|_| None).expect("a sword can be held");
         assert!(held.texture.is_some(), "no atlas: its own texture");

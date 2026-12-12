@@ -267,6 +267,10 @@ impl GraphicsPreset {
         config.simulation_distance = simulation;
         config.toggles.set(Toggle::SmoothLighting, smooth);
         config.toggles.set(Toggle::CutoutLeaves, self != Self::Fast);
+        config.toggles.set(Toggle::ImprovedFog, self != Self::Fast);
+        config
+            .toggles
+            .set(Toggle::ImprovedTransparency, self == Self::Fabulous);
         config
             .toggles
             .set(Toggle::EntityShadows, self != Self::Fast);

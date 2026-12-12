@@ -6,6 +6,7 @@ mod movement;
 mod spawn;
 
 use anyhow::Result;
+use pumpkin_data::data_component_impl::SwingAnimationType;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::packet::clientbound::play as cb;
 
@@ -236,7 +237,12 @@ pub fn decode(pid: i32, r: &mut Reader<'_>) -> Result<Option<EntityPacket>> {
                 id,
                 hand,
                 swing: Swing {
-                    whack: kind == 1,
+                    // `SwingAnimationType`'s ids: NONE 0, WHACK 1, STAB 2.
+                    animation: match kind {
+                        1 => SwingAnimationType::Whack,
+                        2 => SwingAnimationType::Stab,
+                        _ => SwingAnimationType::None,
+                    },
                     duration,
                 },
             }
@@ -349,7 +355,7 @@ mod tests {
             panic!()
         };
         assert_eq!((id, hand), (9, Hand::Off));
-        assert_eq!((swing.whack, swing.duration), (true, 6));
+        assert_eq!((swing.whack(), swing.duration), (true, 6));
     }
 
     #[test]

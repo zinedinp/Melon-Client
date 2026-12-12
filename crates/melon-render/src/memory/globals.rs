@@ -26,7 +26,9 @@ pub(crate) struct Globals {
     pub view_up: [f32; 4],
     /// x: `Util.getMillis() * glintSpeed * 8`, y: `GlintAlpha`.
     pub glint: [f32; 4],
-    /// xy: the size of the frame in pixels (vanilla `ScreenSize`).
+    /// xy: the size of the frame in pixels (vanilla `ScreenSize`); z: which
+    /// of the frame's own targets the terrain reads
+    /// (`pass::inputs::shader_bits`).
     pub screen: [f32; 4],
     /// Full HDR's light groups on the encoded colour ([`LightGains`]).
     pub light_gain: [f32; 4],

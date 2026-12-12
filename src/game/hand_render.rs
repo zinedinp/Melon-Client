@@ -8,6 +8,7 @@ use melon_world::entity::player::{Arm, PlayerModelPart};
 use melon_world::player::ArmPoses;
 use melon_world::player::first_person;
 use melon_world::player::hands::{Hand, UseAnimation};
+use pumpkin_data::data_component_impl::SwingAnimationType;
 
 /// One thing a first-person hand draws.
 pub(super) enum HandDraw<'a> {
@@ -51,7 +52,7 @@ impl InWorld {
         Some(SwingPose {
             arm: hand.arm(main_arm),
             animation: self.hands.swing.animation(partial),
-            whack: swing.whack,
+            whack: swing.whack(),
         })
     }
 
@@ -85,7 +86,7 @@ impl InWorld {
                             eye,
                             arm,
                             lowered,
-                            hand_attack,
+                            (hand_attack, swinging.map(|(_, swing)| swing.animation)),
                         ),
                         sleeve: shown_parts.shows(sleeve),
                     });
@@ -123,11 +124,15 @@ impl InWorld {
                 }
             } else {
                 let base = first_person::item_arm(arm, lowered);
-                match swinging {
-                    Some((_, swing)) if swing.whack => {
+                // 26.4 `applyItemSwingAnimation`.
+                match swinging.map(|(_, swing)| swing.animation) {
+                    Some(SwingAnimationType::Whack) => {
                         base * first_person::swing_item(arm, hand_attack)
                     }
-                    _ => base,
+                    Some(SwingAnimationType::Stab) => {
+                        base * first_person::spear_attack(arm, hand_attack, 0.0, true)
+                    }
+                    Some(SwingAnimationType::None) | None => base,
                 }
             };
             draws.push(HandDraw::Item {

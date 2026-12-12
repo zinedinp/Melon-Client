@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use super::InWorld;
 use super::camera::Camera;
 use super::world_resources::WorldResources;
-use melon_render::{CelestialDraw, SkyKind, SkyPart};
+use melon_render::{CelestialDraw, SkyKind, SkyOccluder, SkyPart};
 use melon_settings::options::Config;
 use melon_world::atmosphere::{Atmosphere, BiomeMix};
 use melon_world::dimension::Skybox;
@@ -202,6 +202,27 @@ impl InWorld {
         }
     }
 
+    /// Vanilla 26.4 `SkyRenderer.renderSkyOccluder`: the fog's colour over
+    /// the overworld sky below the horizon where the dimension has
+    /// `HAS_SKY_OCCLUDER`, fading in over angles that depend on whether
+    /// the player's eye is below the world's floor (`eye_y < min_y`) or
+    /// the camera under water. None while a shader pack draws the sky.
+    pub(super) fn sky_occluder(
+        look: &FrameEnvironment,
+        (eye_y, min_y): (f64, i32),
+        pack: bool,
+    ) -> Option<SkyOccluder> {
+        let atmosphere = &look.atmosphere;
+        if pack || atmosphere.skybox != Skybox::Overworld || !atmosphere.has_sky_occluder {
+            return None;
+        }
+        let [r, g, b, _] = look.fog.color;
+        Some(SkyOccluder {
+            color: [r, g, b],
+            angles: sky::occluder_angles(eye_y < f64::from(min_y), look.fog_type == FogType::Water),
+        })
+    }
+
     /// The sky's meshes in drawing order for this frame, as `SkyRenderer`
     pub(super) fn sky_draws(
         assets: &WorldResources,
@@ -288,7 +309,12 @@ impl InWorld {
                         tint: [b, b, b, b],
                     });
                 }
-                if camera.position.y < f64::from(HORIZON_HEIGHT) && look.fog_type != FogType::Water
+                // Vanilla 26.3's dark disc, which 26.4's sky occluder
+                // replaced (`sky_occluder`): only a shader pack's sky has
+                // it still (its `VOID` stage).
+                if pack
+                    && camera.position.y < f64::from(HORIZON_HEIGHT)
+                    && look.fog_type != FogType::Water
                 {
                     out.push(CelestialDraw {
                         kind: SkyKind::Disc,

@@ -68,6 +68,7 @@ impl InWorld {
             self.camera_mode,
             self.fov_with_effects(f32::from(config.fov), partial),
             camera::far_plane(config.render_distance),
+            (aspect, f32::from(config.fov)),
         );
         camera.bob = self.hurt_bob(config.damage_tilt_strength.nearest_as::<f32>(), partial);
         if config.toggles.on(Toggle::BobView) {
@@ -82,13 +83,13 @@ impl InWorld {
         let dying = self.body.death > 0;
         let death_time = self.own_death_time(partial);
         let in_fluid = matches!(look.fog_type, FogType::Water | FogType::Lava);
+        let effect_scale = config.fov_effect_scale.nearest_as::<f32>();
         let narrowed = |mut fov: f32| {
             if dying {
-                fov = camera::dying_fov(fov, death_time);
+                fov = camera::dying_fov(fov, death_time, effect_scale);
             }
             if in_fluid {
-                let scale = config.fov_effect_scale.nearest_as::<f32>();
-                fov *= 1.0 + (0.857_142_87 - 1.0) * scale;
+                fov *= 1.0 + (0.857_142_87 - 1.0) * effect_scale;
             }
             fov
         };

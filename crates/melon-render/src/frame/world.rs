@@ -229,6 +229,14 @@ impl<P: crate::Platform> Renderer<P> {
             }
             _ => None,
         };
+        // The water mask, Improved Fog's sky and the clouds, each in a pass
+        // of its own, before the scene's (none while a pack or a kept
+        // frame shows).
+        if over.is_none()
+            && let Some(scene) = frame.scene
+        {
+            self.record_inputs(rec, scene);
+        }
         let mut scene_pass = ScenePass::new(rec, target.main, target.depth, index);
         let into = Into::Scene(self.scene_target(index), frame.clear_color);
         if let Some((set, flip)) = over {

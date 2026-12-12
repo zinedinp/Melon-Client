@@ -232,6 +232,31 @@ impl<'a> TextureCache<'a> {
         still.clone()
     }
 
+    /// `SpriteContents.getUniqueFrames`: every frame an animated texture shows, once each in
+    /// the order it first shows them; a still texture's one image.
+    pub fn unique_frames(&mut self, id: &str) -> Vec<&RgbaImage> {
+        if self.get(id).is_none() {
+            return Vec::new();
+        }
+        if let Some(frames) = self.animations.get(id) {
+            let mut seen = Vec::new();
+            for &(index, _) in &frames.schedule {
+                if !seen.contains(&index) && index < frames.images.len() {
+                    seen.push(index);
+                }
+            }
+            return seen
+                .into_iter()
+                .map(|index| &frames.images[index])
+                .collect();
+        }
+        self.images
+            .get(id)
+            .and_then(Option::as_ref)
+            .into_iter()
+            .collect()
+    }
+
     /// The texels' transparency of texture `id`: an animated one's over
     /// all its frames, not just the one showing.
     pub fn alpha(&mut self, id: &str) -> Option<crate::transparency::AlphaMap> {

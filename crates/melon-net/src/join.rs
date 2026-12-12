@@ -25,6 +25,8 @@ impl Joined {
 pub enum Target {
     /// A server by address, `host[:port]`.
     Server(String),
+    /// A world opened to LAN, by address: a failed account check only warns.
+    Lan(String),
     /// A singleplayer world, run on the integrated server.
     World {
         save_path: PathBuf,
@@ -40,7 +42,7 @@ impl Target {
     #[must_use]
     pub fn status_key(&self) -> &'static str {
         match self {
-            Target::Server(_) => "connect.connecting",
+            Target::Server(_) | Target::Lan(_) => "connect.connecting",
             Target::World { .. } => "connect.joining",
         }
     }
@@ -58,8 +60,13 @@ pub fn join(
     simulation_distance: u8,
 ) -> Result<Joined> {
     match target {
-        Target::Server(address) => {
-            let session = crate::join_server(&address, identity, client)?;
+        Target::Server(_) | Target::Lan(_) => {
+            let (address, join): (_, fn(&str, &Identity, &ClientInfo) -> Result<_>) = match target {
+                Target::Lan(address) => (address, crate::join_lan_server),
+                Target::Server(address) => (address, crate::join_server),
+                Target::World { .. } => unreachable!(),
+            };
+            let session = join(&address, identity, client)?;
             if melon_core::probe::enabled() {
                 let info = &session.info;
                 melon_core::probe::section(

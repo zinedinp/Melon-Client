@@ -60,6 +60,13 @@ impl Cube {
         self
     }
 
+    /// `CubeDefinition.growByFactor`: the box scaled by `factor` about its
+    /// centre, by growing it (the size and texture stay).
+    pub(crate) fn grown_by_factor(mut self, factor: Vec3) -> Self {
+        self.grow += (self.size * factor - self.size) / 2.0;
+        self
+    }
+
     #[must_use]
     pub fn mirrored(mut self) -> Self {
         self.mirror = true;

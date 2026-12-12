@@ -4,8 +4,10 @@
 // then fog. Combined image sampler at set 0 (the world pipelines' texture
 // set). The lightmap is in the vertex colour already, taken per vertex as
 // vanilla does (`lightmap.glsl`); meshes lit by `pc.ambient` get it here.
-// `TERRAIN` (the solid and cutout terrain) knows no `pc.ambient` light and
-// reads no `frag_light`, which `terrain.vert` leaves out.
+// `TERRAIN` (the solid, cutout and, with `TRANSLUCENT_TERRAIN`, the
+// translucent terrain) knows no `pc.ambient` light and reads no
+// `frag_light`, which `terrain.vert` leaves out; its fog is vanilla 26.4
+// `terrain.fsh`'s (`terrain_fog`).
 
 #include "fog.glsl"
 #include "world_push.glsl"
@@ -25,6 +27,63 @@ layout(location = 3) in vec2 frag_fog;
 layout(location = 0) out vec4 out_color;
 
 layout(set = 0, binding = 0) uniform sampler2D atlas_sampler;
+
+#ifdef TERRAIN
+// What the terrain reads of the frame's own targets (set 5,
+// `pass::inputs`), each only where `g.screen.z` says it was drawn this
+// frame: the sky (vanilla `SkySampler`, Improved Fog), the clouds and
+// their depth (`CloudsSampler`, `CloudsDepthSampler`, `CLOUDS_IN_FOG`) and
+// the boat's water mask (`WaterMaskSampler`, `CHECK_WATER_MASK`).
+layout(set = 5, binding = 0) uniform sampler2D sky_sampler;
+layout(set = 5, binding = 1) uniform sampler2D clouds_sampler;
+layout(set = 5, binding = 2) uniform sampler2D clouds_depth_sampler;
+layout(set = 5, binding = 3) uniform sampler2D water_mask_sampler;
+
+// `g.screen.z`'s bits (`pass::inputs::Inputs`).
+const uint SKY_IN_FOG = 1u;
+const uint CLOUDS_IN_FOG = 2u;
+const uint WATER_MASK_DRAWN = 4u;
+
+// Vanilla `terrain.fsh`'s `ENVIRONMENTAL_BACKGROUND_BLEND_START`.
+const float ENVIRONMENTAL_BACKGROUND_BLEND_START = 0.9;
+
+// Vanilla `sampleBackgroundColor`: the sky behind the fragment (the fog's
+// colour where none was drawn), with the clouds that lie behind it.
+vec3 background_color(uint inputs) {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec3 background = (inputs & SKY_IN_FOG) != 0u
+        ? texelFetch(sky_sampler, pixel, 0).rgb
+        : g.fog_color.rgb;
+    if ((inputs & CLOUDS_IN_FOG) != 0u) {
+        vec4 clouds = texelFetch(clouds_sampler, pixel, 0);
+        float clouds_depth = texelFetch(clouds_depth_sampler, pixel, 0).r;
+        // Reversed depth: the clouds are behind where theirs is smaller.
+        float behind = step(clouds_depth, gl_FragCoord.z);
+        vec3 unblended = clouds.rgb / (clouds.a > 0.0 ? clouds.a : 1.0);
+        background = mix(background, unblended, clouds.a * behind);
+    }
+    return background;
+}
+
+// Vanilla 26.4 `terrain.fsh`'s `calculateFinalColor`: the render distance's
+// fog and the environmental fog's last tenth fade into the sky behind the
+// terrain where Improved Fog drew one, else into the fog's colour, as
+// `apply_fog` does. Melon shows sections at once: `chunkVisibility` is 1.
+vec4 terrain_fog(vec4 color) {
+    float environmental = linear_fog_value(frag_fog.x, g.fog_env.x, g.fog_env.y);
+    float render_distance = linear_fog_value(frag_fog.y, g.fog_env.z, g.fog_env.w);
+    float value = max(environmental, render_distance) * g.fog_color.a;
+    float background_value = max(
+        smoothstep(ENVIRONMENTAL_BACKGROUND_BLEND_START, 1.0, environmental),
+        render_distance);
+    uint inputs = uint(g.screen.z);
+    vec3 target = g.fog_color.rgb;
+    if ((inputs & (SKY_IN_FOG | CLOUDS_IN_FOG)) != 0u && background_value > 0.0) {
+        target = mix(g.fog_color.rgb, background_color(inputs), background_value);
+    }
+    return vec4(mix(color.rgb, target, value), color.a);
+}
+#endif
 
 void main() {
 #ifdef GLINT
@@ -59,10 +118,11 @@ void main() {
     return;
 #endif
 #ifdef WATER_MASK
-    // Vanilla `core/rendertype_water_mask`: depth only, no texture. The
-    // boat patch's UVs sit on clear texels of the hull, so a cutout
-    // discard would leave holes the water shows through.
-    out_color = vec4(0.0);
+    // Vanilla 26.4 `core/rendertype_water_mask`: the patch's depth into
+    // the mask's own target (R32F, cleared to -1, blended `MAX`: the
+    // nearest), no texture. The boat patch's UVs sit on clear texels of
+    // the hull, so a cutout discard would leave holes.
+    out_color = vec4(gl_FragCoord.z);
     return;
 #endif
 #ifdef WEATHER
@@ -130,7 +190,15 @@ void main() {
     // The opaque pipeline doesn't blend, so alpha only counts in the
     // translucent one. Celestial and blob shadows write vertex alpha too.
 #ifdef TERRAIN
-    out_color = apply_fog(tex * frag_color, frag_fog);
+#ifdef TRANSLUCENT_TERRAIN
+    // Vanilla `CHECK_WATER_MASK`: no water inside a boat. Reversed depth:
+    // what lies at or behind the patch's nearest fragment is dropped.
+    if ((uint(g.screen.z) & WATER_MASK_DRAWN) != 0u
+        && gl_FragCoord.z <= texelFetch(water_mask_sampler, ivec2(gl_FragCoord.xy), 0).r) {
+        discard;
+    }
+#endif
+    out_color = terrain_fog(tex * frag_color);
 #else
     vec3 lighting = frag_light.x < 0.0 ? pc.ambient.rgb : vec3(1.0);
     vec3 albedo = tex.rgb * frag_color.rgb;

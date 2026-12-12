@@ -97,28 +97,38 @@ pub fn armor() -> [LayerDefinition; 4] {
     humanoid::armor_layers(base_armor_mesh, 0.5, 1.0)
 }
 
-/// `HumanoidModel.BABY_TRANSFORMER` for a small stand.
-fn small(mut layer: LayerDefinition) -> LayerDefinition {
+/// `ArmorStandModelTransformer`'s `headScaleFactor`: a bare small stand's
+/// head stick is thinned to this across, so at the head's 0.75 it is as thin
+/// as the body's sticks at 0.5.
+const SMALL_HEAD_THINNING: Vec3 = Vec3::new(2.0 / 3.0, 1.0, 2.0 / 3.0);
+
+/// `ArmorStandModelTransformer` for a small stand: the head moved down 16
+/// and scaled by 0.75, the rest moved down 24 and halved. Without `armor`
+/// (`ARMOR_STAND_SMALL`) the head's own boxes also take
+/// `growByFactor(2/3, 1, 2/3)`; its children keep theirs.
+fn small(mut layer: LayerDefinition, armor: bool) -> LayerDefinition {
     for part in &mut layer.root.children {
-        let (down, factor) = if part.name == "head" {
-            (16.0, 0.75)
-        } else {
-            (24.0, 0.5)
-        };
+        let head = part.name == "head";
+        let (down, factor) = if head { (16.0, 0.75) } else { (24.0, 0.5) };
         part.pose.offset += Vec3::new(0.0, down, 0.0);
         part.pose = part.pose.scaled(factor);
+        if head && !armor {
+            for cube in &mut part.cubes {
+                *cube = cube.grown_by_factor(SMALL_HEAD_THINNING);
+            }
+        }
     }
     layer
 }
 
 /// `ARMOR_STAND_SMALL`.
 pub(crate) fn small_body() -> LayerDefinition {
-    small(body())
+    small(body(), false)
 }
 
 /// `ARMOR_STAND_SMALL_ARMOR`, by [`ArmorSlot::ALL`](crate::entity::humanoid::ArmorSlot::ALL).
 pub(crate) fn small_armor() -> [LayerDefinition; 4] {
-    armor().map(small)
+    armor().map(|layer| small(layer, true))
 }
 
 /// The parts a stand poses: the humanoid's, and its extra sticks.
@@ -262,5 +272,32 @@ mod tests {
         assert_eq!(little.initial(body_part).scale, Vec3::splat(0.5));
         assert_eq!(little.initial(little.part("head")).scale, Vec3::splat(0.75));
         assert_eq!(big.initial(big.part("body")).scale, Vec3::ONE);
+    }
+
+    /// `ArmorStandModelTransformer`: a bare small stand's head stick takes
+    /// `growByFactor(2/3, 1, 2/3)`, 2 wide becoming 4/3; the armor's head
+    /// keeps its size.
+    #[test]
+    fn a_small_stands_bare_head_is_thinned_but_not_its_helmet() {
+        let close = |a: Vec3, b: Vec3| (a - b).abs().max_element() < 1e-6;
+        let mut little = small_body();
+        let head = little.root.child_mut("head").cubes[0];
+        assert!(close(head.grow, Vec3::new(-1.0 / 3.0, 0.0, -1.0 / 3.0)));
+        assert!(close(
+            head.size + 2.0 * head.grow,
+            Vec3::new(4.0 / 3.0, 7.0, 4.0 / 3.0)
+        ));
+        let mut full = body();
+        assert_eq!(full.root.child_mut("head").cubes[0].grow, Vec3::ZERO);
+        assert_eq!(
+            little.root.child_mut("right_body_stick").cubes[0].grow,
+            Vec3::ZERO
+        );
+        let [mut helmet, ..] = small_armor();
+        let [mut big_helmet, ..] = armor();
+        assert_eq!(
+            helmet.root.child_mut("head").cubes[0].grow,
+            big_helmet.root.child_mut("head").cubes[0].grow
+        );
     }
 }

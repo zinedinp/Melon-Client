@@ -70,6 +70,35 @@ pub struct SceneFrame {
     /// What a shader pack's shadow pass draws of the terrain
     /// ([`crate::Renderer::pack_shadow_culling`]); `None` without one.
     pub shadow: Option<ShadowDraw>,
+    /// `Options.improvedFog`, and whether `improvedTransparency` brings the
+    /// clouds into it.
+    pub improved_fog: ImprovedFog,
+}
+
+/// What the terrain's fog fades into (vanilla 26.4 `terrain.fsh`): the
+/// fog's colour, or the sky drawn behind it into a target of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImprovedFog {
+    /// `Options.improvedFog` off: the fog's colour.
+    #[default]
+    Off,
+    /// The sky (`IMPROVED_FOG`).
+    Sky,
+    /// The sky and the clouds behind the terrain (`CLOUDS_IN_FOG`, with
+    /// `Options.improvedTransparency`).
+    SkyAndClouds,
+}
+
+impl ImprovedFog {
+    /// The mode `Options.improvedFog` and `improvedTransparency` give.
+    #[must_use]
+    pub const fn of(improved_fog: bool, improved_transparency: bool) -> Self {
+        match (improved_fog, improved_transparency) {
+            (false, _) => Self::Off,
+            (true, false) => Self::Sky,
+            (true, true) => Self::SkyAndClouds,
+        }
+    }
 }
 
 /// The terrain in the shadow camera's view: every face of its sections,
@@ -300,7 +329,10 @@ pub enum RenderLayer {
     Shadows,
     /// Cracks on blocks being broken (`RenderPipelines.CRUMBLING`).
     Crumbling,
-    /// Depth only, before the water: what keeps it out of a boat.
+    /// The boat's water patch: its nearest depth into a target of its
+    /// own, drawn before the scene's pass, behind which the translucent
+    /// terrain is dropped (vanilla 26.4 `executeWaterMask`,
+    /// `CHECK_WATER_MASK`). Drawn in its place only by a shader pack.
     WaterMask,
     /// Water, glass and ice: blended over everything solid, far to near.
     Translucent,
@@ -346,6 +378,18 @@ pub struct Sky {
     pub fov_y_degrees: f32,
     /// Sun, moon and stars, in the same rotation-only view.
     pub celestials: Vec<CelestialDraw>,
+    /// Drawn over them, where the dimension has one.
+    pub occluder: Option<SkyOccluder>,
+}
+
+/// `SkyRenderer.renderSkyOccluder`: the fog's colour over the sky below an
+/// angle, faded in as a smoothstep from `angles.0` down to `angles.1`
+/// degrees above the horizon (`melon_world::sky::occluder_alpha`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyOccluder {
+    pub color: [f32; 3],
+    /// `occluderStartAngle`, `occluderEndAngle`.
+    pub angles: (f32, f32),
 }
 
 /// How a [`CelestialDraw`] is drawn.

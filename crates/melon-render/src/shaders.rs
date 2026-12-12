@@ -30,6 +30,23 @@ pub enum Shader {
     SkyDiscVert,
     /// `skydisc.frag`.
     SkyDiscFrag,
+    /// The fog's colour over the sky below the horizon (vanilla
+    /// `core/sky_occluder`), a full-screen triangle.
+    ///
+    /// `sky_occluder.vert`.
+    SkyOccluderVert,
+    /// `sky_occluder.frag`.
+    SkyOccluderFrag,
+    /// Improved Fog's sky target laid behind the terrain (vanilla
+    /// `RenderPipelines.BLIT_SKY`), drawn with `blur.vert`.
+    ///
+    /// `blit_sky.frag`.
+    BlitSkyFrag,
+    /// The clouds' own target laid into the scene at their depth (vanilla
+    /// `core/blit_clouds`).
+    ///
+    /// `blit_clouds.frag`.
+    BlitCloudsFrag,
     /// Vertex meshes: entities, fluids, the sky's parts.
     ///
     /// `world.vert`.
@@ -66,6 +83,8 @@ pub enum Shader {
     WorldSolidFrag,
     /// `world_cutout_terrain.frag`.
     WorldCutoutTerrainFrag,
+    /// `world_translucent_terrain.frag`.
+    WorldTranslucentTerrainFrag,
     /// `world_weather.frag`.
     WorldWeatherFrag,
     /// `world_crumbling.frag`.

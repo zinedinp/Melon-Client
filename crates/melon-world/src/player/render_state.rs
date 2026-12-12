@@ -14,6 +14,7 @@ use melon_core::math::angle::{self, PI, Rotation};
 use melon_core::math::euler::{self, Look};
 use melon_core::math::wrap_degrees;
 use miraculix::cast::Cast;
+use pumpkin_data::data_component_impl::SwingAnimationType;
 
 impl PlayerState {
     /// Once a frame.
@@ -160,9 +161,9 @@ impl PlayerState {
         eye: Vec3,
         arm: Arm,
         lowered: f32,
-        attack: f32,
+        (attack, swing): (f32, Option<SwingAnimationType>),
     ) -> Mat4 {
-        self.hand_space(eye) * first_person::player_arm(arm, lowered, attack)
+        self.hand_space(eye) * first_person::player_arm(arm, lowered, attack, swing)
     }
 
     /// Where first-person hands are drawn from.

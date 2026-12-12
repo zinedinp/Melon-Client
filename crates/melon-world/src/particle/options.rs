@@ -45,6 +45,10 @@ pub enum ParticleData {
     Geyser { water_blocks: i32 },
     /// `GeyserBaseParticleOptions`.
     GeyserBase { water_blocks: i32, impulse: f32 },
+    /// 26.4 `WaterCurrentDownParticleOptions`: how far the current swirls.
+    CurrentDown { radius: f32 },
+    /// 26.4 `BubbleColumnUpParticleOptions`: the odds it pops leaving the water.
+    BubbleColumnUp { pop_chance: f32 },
 }
 
 /// A particle type and its data: what `addParticle` is given.
@@ -80,6 +84,18 @@ impl ParticleSpec {
         }
     }
 
+    /// `WaterCurrentDownParticleOptions.DEFAULT`: a whirlpool's current.
+    pub const CURRENT_DOWN: Self = Self {
+        kind: Kind::CurrentDown,
+        data: ParticleData::CurrentDown { radius: 0.5 },
+    };
+
+    /// `BubbleColumnUpParticleOptions.HALF_POP`: a bubble column's bubbles.
+    pub const BUBBLE_COLUMN_UP: Self = Self {
+        kind: Kind::BubbleColumnUp,
+        data: ParticleData::BubbleColumnUp { pop_chance: 0.5 },
+    };
+
     /// `DustParticleOptions.REDSTONE`: red, full size.
     pub const REDSTONE: Self = Self {
         kind: Kind::Dust,
@@ -110,6 +126,8 @@ pub fn codec(kind: Kind) -> Codec {
         P::Trail => Codec::Trail,
         P::Geyser | P::GeyserPlume => Codec::Geyser,
         P::GeyserBase | P::GeyserPoof => Codec::GeyserBase,
+        P::CurrentDown => Codec::CurrentDown,
+        P::BubbleColumnUp => Codec::BubbleColumnUp,
         _ => Codec::None,
     }
 }
@@ -131,6 +149,8 @@ pub enum Codec {
     Trail,
     Geyser,
     GeyserBase,
+    CurrentDown,
+    BubbleColumnUp,
 }
 
 /// Whether `kind`'s codec carries data.

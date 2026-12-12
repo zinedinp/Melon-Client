@@ -1,6 +1,7 @@
-//! Renderer pipelines, kept separate: [`sky`] (3D cubemap), [`world`], [`blur`] and
-//! [`compose`].
+//! Renderer pipelines, kept separate: [`sky`] (3D cubemap, the sky
+//! occluder), [`world`], [`blur`], [`compose`] and [`blit`].
 
+pub(crate) mod blit;
 pub(crate) mod blur;
 pub(crate) mod compose;
 pub(crate) mod sky;

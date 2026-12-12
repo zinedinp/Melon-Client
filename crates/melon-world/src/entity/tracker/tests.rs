@@ -1157,17 +1157,17 @@ fn a_wither_skull_flies_on_between_the_servers_updates() {
 #[test]
 fn a_snowball_falls_and_stops_at_the_floor() {
     let level = level_with_floor(Some(64));
-    let mut entities = Entities::default();
-    entities.apply(
-        launch(9, &EntityType::SNOWBALL, [8.0, 66.0, 8.0], [0.0, -1.0, 0.0]),
-        1,
-    );
-    for _ in 0..5 {
-        entities.tick(true);
-        entities.simulate(&level);
+    // `IceBall` is a `ThrowableBallProjectile` like the snowball: gravity 0.03.
+    for ty in [&EntityType::SNOWBALL, &EntityType::ICE_BALL] {
+        let mut entities = Entities::default();
+        entities.apply(launch(9, ty, [8.0, 66.0, 8.0], [0.0, -1.0, 0.0]), 1);
+        for _ in 0..5 {
+            entities.tick(true);
+            entities.simulate(&level);
+        }
+        let at = entities.get(9).unwrap().tick_pos();
+        assert!((at.y - 65.0).abs() < 1e-6, "{}: {at}", ty.resource_name);
     }
-    let at = entities.get(9).unwrap().tick_pos();
-    assert!((at.y - 65.0).abs() < 1e-6, "{at}");
 }
 
 #[test]

@@ -52,12 +52,12 @@ impl ConnectingScreen {
         }
         let saved = match &target {
             Target::Server(address) => melon_settings::server_list::find(ctx.game_dir, address),
-            Target::World { .. } => None,
+            Target::Lan(_) | Target::World { .. } => None,
         };
         // `updateReportEnvironment`, and the name the social screen shows.
         crate::screens::reporting::context::connecting(
             match &target {
-                Target::Server(address) => Some(address.as_str()),
+                Target::Server(address) | Target::Lan(address) => Some(address.as_str()),
                 Target::World { .. } => None,
             },
             saved.as_ref().map_or_else(

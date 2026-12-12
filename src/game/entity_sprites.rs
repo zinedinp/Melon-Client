@@ -158,8 +158,9 @@ impl SpriteMeshes {
 /// `getDefaultItem` / `getItem`'s fallback: what a projectile shows when
 /// the server never sent a stack (the default is not synced).
 fn default_item(ty: &EntityType) -> Option<&'static Item> {
-    let by_type: [(&EntityType, &'static Item); 10] = [
+    let by_type: [(&EntityType, &'static Item); 11] = [
         (&EntityType::SNOWBALL, &Item::SNOWBALL),
+        (&EntityType::ICE_BALL, &Item::ICE_BALL),
         (&EntityType::EGG, &Item::EGG),
         (&EntityType::ENDER_PEARL, &Item::ENDER_PEARL),
         (&EntityType::EXPERIENCE_BOTTLE, &Item::EXPERIENCE_BOTTLE),
@@ -343,6 +344,10 @@ mod tests {
         assert_eq!(
             default_item(&EntityType::SNOWBALL).unwrap().id,
             Item::SNOWBALL.id
+        );
+        assert_eq!(
+            default_item(&EntityType::ICE_BALL).unwrap().id,
+            Item::ICE_BALL.id
         );
         assert!(default_item(&EntityType::OMINOUS_ITEM_SPAWNER).is_none());
     }

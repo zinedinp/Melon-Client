@@ -10,7 +10,17 @@ use miraculix::cast::Cast;
 
 /// `BubbleColumnUp`.
 pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Particle {
-    let Cx { kind, pos, aux, .. } = *c;
+    let Cx {
+        spec,
+        kind,
+        pos,
+        aux,
+        ..
+    } = *c;
+    let pop_chance = match spec.data {
+        ParticleData::BubbleColumnUp { pop_chance } => pop_chance,
+        _ => 0.0,
+    };
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = uv;
@@ -23,13 +33,19 @@ pub(super) fn bubble_column_up(c: &Cx, rng: &mut JavaRandom) -> Particle {
         |a: f64| a * f64::from(0.2f32) + f64::from((rng.next_float() * 2.0 - 1.0) * 0.02);
     p.vel = DVec3::new(drift(aux.x), drift(aux.y), drift(aux.z));
     p.lifetime = (40.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
-    p.behavior = Behavior::InWater;
+    p.behavior = Behavior::BubbleColumnUp { pop_chance };
     p
 }
 
 /// `CurrentDown`.
 pub(super) fn current_down(c: &Cx, rng: &mut JavaRandom) -> Particle {
-    let Cx { kind, pos, .. } = *c;
+    let Cx {
+        spec, kind, pos, ..
+    } = *c;
+    let radius = match spec.data {
+        ParticleData::CurrentDown { radius } => radius,
+        _ => 0.0,
+    };
     let uv = c.sprite(rng);
     let mut p = Particle::at(kind, pos, rng);
     p.look.uv = uv;
@@ -40,7 +56,7 @@ pub(super) fn current_down(c: &Cx, rng: &mut JavaRandom) -> Particle {
     p.height = 0.02;
     p.quad_size *= rng.next_float() * 0.6 + 0.2;
     p.gravity = 0.002;
-    p.behavior = Behavior::CurrentDown { angle: 0.0 };
+    p.behavior = Behavior::CurrentDown { angle: 0.0, radius };
     p
 }
 

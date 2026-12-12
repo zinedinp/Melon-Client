@@ -1014,6 +1014,7 @@ fn is_thrown(item: &str) -> bool {
     matches!(
         item,
         "snowball"
+            | "ice_ball"
             | "egg"
             | "blue_egg"
             | "brown_egg"

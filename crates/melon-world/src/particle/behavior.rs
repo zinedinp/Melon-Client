@@ -139,11 +139,14 @@ pub enum Behavior {
         from: [f32; 3],
         to: [f32; 3],
     },
-    /// `BubbleColumnUpParticle`: the default, gone out of water.
-    InWater,
-    /// `WaterCurrentDownParticle`: circles down through water.
+    /// `BubbleColumnUpParticle`: gone out of water, popping at `pop_chance`.
+    BubbleColumnUp {
+        pop_chance: f32,
+    },
+    /// `WaterCurrentDownParticle`: circles down through water, `radius` wide.
     CurrentDown {
         angle: f32,
+        radius: f32,
     },
     /// `SulfurBubbleParticle`.
     SulfurBubble {
@@ -241,8 +244,10 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
         Behavior::Spell { alpha } => spell(p, ctx, alpha),
         Behavior::Drip(drip) => tick_drip(p, drip, ctx, out),
         Behavior::DustTransition { .. } => p.base_tick(ctx),
-        Behavior::InWater => in_water(p, ctx),
-        Behavior::CurrentDown { angle } => current_down(p, ctx, angle),
+        Behavior::BubbleColumnUp { pop_chance } => {
+            bubble_column_up(p, ctx, rng, pop_chance, out);
+        }
+        Behavior::CurrentDown { angle, radius } => current_down(p, ctx, angle, radius),
         Behavior::SulfurBubble {
             y_start,
             y_prev,
@@ -307,13 +312,26 @@ fn spell(p: &mut Particle, ctx: &TickCtx, alpha: f32) {
 }
 
 /// A particle gone out of water.
-fn in_water(p: &mut Particle, ctx: &TickCtx) {
+/// `BubbleColumnUpParticle.tick`: gone out of water, then a pop at `pop_chance`.
+///
+/// Vanilla also plays `bubble_column.bubble_pop` there; Melon plays no ambient block sounds
+/// from particles.
+fn bubble_column_up(
+    p: &mut Particle,
+    ctx: &TickCtx,
+    rng: &mut JavaRandom,
+    pop_chance: f32,
+    out: &mut Vec<Spawn>,
+) {
     p.base_tick(ctx);
     let cell = p.pos().floor().as_ivec3();
     if !p.flags.on(ParticleFlag::Removed)
         && physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
     {
         p.flags.set(ParticleFlag::Removed, true);
+        if rng.next_float() < pop_chance {
+            out.push(Spawn::simple(Kind::BubblePop, p.pos(), DVec3::ZERO).always_show(true));
+        }
     }
 }
 
@@ -458,14 +476,14 @@ fn dragon_breath(p: &mut Particle, ctx: &TickCtx, landed: bool) {
 }
 
 /// `WaterCurrentDownParticle.tick`: swirls down, gone out of water.
-fn current_down(p: &mut Particle, ctx: &TickCtx, angle: f32) {
+fn current_down(p: &mut Particle, ctx: &TickCtx, angle: f32, radius: f32) {
     p.begin_tick();
     if p.age_out() {
         return;
     }
     let (sin, cos) = (melon_core::math::sin(angle), melon_core::math::cos(angle));
-    p.vel.x = (p.vel.x + f64::from(0.6 * cos)) * 0.07;
-    p.vel.z = (p.vel.z + f64::from(0.6 * sin)) * 0.07;
+    p.vel.x = (p.vel.x + f64::from(radius * cos)) * 0.07;
+    p.vel.z = (p.vel.z + f64::from(radius * sin)) * 0.07;
     p.move_by(ctx, p.vel);
     let cell = p.pos().floor().as_ivec3();
     if physics::fluid_at(ctx.level, cell.x, cell.y, cell.z) != Some(FluidKind::Water)
@@ -475,6 +493,7 @@ fn current_down(p: &mut Particle, ctx: &TickCtx, angle: f32) {
     }
     p.behavior = Behavior::CurrentDown {
         angle: angle + 0.08,
+        radius,
     };
 }
 

@@ -16,6 +16,9 @@ pub enum EntityKind {
     Sheep,
     Chicken,
     Creeper,
+    /// `ZombieRenderer`, and `FrostbiteRenderer`: a frostbite is a `Zombie` by
+    /// class, with the zombie's data and arms, and only its type tells its
+    /// look apart (`mobs::zombie::is_frostbite`).
     Zombie,
     Skeleton,
     Spider,
@@ -224,8 +227,8 @@ pub enum EntityKind {
     SpectralArrow,
     /// `ExperienceOrbRenderer`: a sprite by value, shimmering.
     ExperienceOrb,
-    /// `ThrownItemRenderer`: its item facing the camera (snowballs, eggs,
-    /// pearls, potions, eyes of ender and fireballs).
+    /// `ThrownItemRenderer`: its item facing the camera (snowballs, ice balls,
+    /// eggs, pearls, potions, eyes of ender and fireballs).
     ThrownItem,
     /// `FireworkEntityRenderer`.
     FireworkRocket,
@@ -284,7 +287,7 @@ impl Look {
 }
 
 /// Each entity type's kind; the boats and minecarts are told apart before.
-static KINDS: [(&EntityType, EntityKind); 130] = [
+static KINDS: [(&EntityType, EntityKind); 132] = [
     (&EntityType::PLAYER, EntityKind::Player),
     (&EntityType::MANNEQUIN, EntityKind::Mannequin),
     (&EntityType::PIG, EntityKind::Pig),
@@ -294,6 +297,7 @@ static KINDS: [(&EntityType, EntityKind); 130] = [
     (&EntityType::CHICKEN, EntityKind::Chicken),
     (&EntityType::CREEPER, EntityKind::Creeper),
     (&EntityType::ZOMBIE, EntityKind::Zombie),
+    (&EntityType::FROSTBITE, EntityKind::Zombie),
     (&EntityType::SKELETON, EntityKind::Skeleton),
     (&EntityType::SPIDER, EntityKind::Spider),
     (&EntityType::HUSK, EntityKind::Husk),
@@ -403,6 +407,7 @@ static KINDS: [(&EntityType, EntityKind); 130] = [
     (&EntityType::SPECTRAL_ARROW, EntityKind::SpectralArrow),
     (&EntityType::EXPERIENCE_ORB, EntityKind::ExperienceOrb),
     (&EntityType::SNOWBALL, EntityKind::ThrownItem),
+    (&EntityType::ICE_BALL, EntityKind::ThrownItem),
     (&EntityType::EGG, EntityKind::ThrownItem),
     (&EntityType::ENDER_PEARL, EntityKind::ThrownItem),
     (&EntityType::EXPERIENCE_BOTTLE, EntityKind::ThrownItem),
@@ -853,6 +858,23 @@ mod tests {
         );
         assert!(EntityKind::Sniffer.can_be_baby());
         assert!(EntityKind::Parrot.is_tamable());
+    }
+
+    /// `EntityRenderers.register`: every type has a renderer of its own but
+    /// the two `NoopRenderer`s, so nothing new falls to [`EntityKind::Other`].
+    #[test]
+    fn every_type_but_the_noop_ones_is_drawn() {
+        let undrawn: Vec<_> = (0..=u16::MAX)
+            .map_while(EntityType::from_raw)
+            .filter(|ty| EntityKind::of(ty) == EntityKind::Other)
+            .map(|ty| ty.resource_name)
+            .collect();
+        assert_eq!(undrawn, ["area_effect_cloud", "marker"]);
+        assert_eq!(EntityKind::of(&EntityType::FROSTBITE), EntityKind::Zombie);
+        assert_eq!(
+            EntityKind::of(&EntityType::ICE_BALL),
+            EntityKind::ThrownItem
+        );
     }
 
     /// `HorseInventoryMenu`'s slots by the saddle and horse armor tags; no

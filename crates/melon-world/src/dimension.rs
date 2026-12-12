@@ -118,6 +118,9 @@ pub struct Attributes {
     pub night_vision_color: Option<Rgb>,
     pub cloud_color: Option<[f32; 4]>,
     pub cloud_height: Option<f32>,
+    /// `EnvironmentAttributes.HAS_SKY_OCCLUDER` (vanilla 26.4): the fog's
+    /// colour over the sky below the horizon.
+    pub has_sky_occluder: Option<bool>,
     pub piglins_zombify: Option<bool>,
 }
 
@@ -172,6 +175,7 @@ impl DimensionType {
                 sky_color: Some(rgb(0x0078_a7ff)),
                 cloud_color: Some(argb(0xccff_ffff)),
                 cloud_height: Some(192.33),
+                has_sky_occluder: Some(true),
                 ambient_sounds: Some(crate::biome::AmbientSounds::cave()),
                 ..Attributes::default()
             },
@@ -321,6 +325,9 @@ impl Attributes {
                 .get("minecraft:visual/cloud_color")
                 .and_then(parse_argb),
             cloud_height: float("minecraft:visual/cloud_height"),
+            has_sky_occluder: json
+                .get("minecraft:visual/has_sky_occluder")
+                .and_then(as_bool),
             piglins_zombify: json
                 .get("minecraft:gameplay/piglins_zombify")
                 .and_then(as_bool),
@@ -482,6 +489,27 @@ mod tests {
         let cloud = parse_argb(&json!("#ccffffff")).unwrap();
         assert!((cloud[3] - 0.8).abs() < 0.01);
         assert_eq!(parse_argb(&json!("#ffffff")).unwrap()[3], 1.0);
+    }
+
+    /// Only the overworld has the sky occluder; a type sets it in its
+    /// attributes (`minecraft:visual/has_sky_occluder`).
+    #[test]
+    fn the_sky_occluder_is_the_overworlds() {
+        assert_eq!(
+            DimensionType::overworld().attributes.has_sky_occluder,
+            Some(true)
+        );
+        assert_eq!(DimensionType::nether().attributes.has_sky_occluder, None);
+        assert_eq!(DimensionType::end().attributes.has_sky_occluder, None);
+        let json = json!({
+            "skybox": "overworld",
+            "attributes": { "minecraft:visual/has_sky_occluder": true }
+        });
+        let parsed = DimensionType::from_json(&json, &DimensionType::overworld()).unwrap();
+        assert_eq!(parsed.attributes.has_sky_occluder, Some(true));
+        let json = json!({ "skybox": "overworld", "attributes": {} });
+        let parsed = DimensionType::from_json(&json, &DimensionType::overworld()).unwrap();
+        assert_eq!(parsed.attributes.has_sky_occluder, None);
     }
 
     #[test]
