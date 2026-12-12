@@ -23,8 +23,10 @@ use pumpkin_mod::proto::mods::{self, Hello, ModEntry};
 use pumpkin_protocol::java::client::login::{
     CEncryptionRequest, FLAG_COMPRESSION, FLAG_ENCRYPTION,
 };
+use pumpkin_protocol::java::server::config::{MOD_LIST_CHANNEL, ModListPayload};
 use pumpkin_protocol::java::server::login::SEncryptionResponse;
 use pumpkin_protocol::{ClientPacket as _, ServerPacket as _};
+use pumpkin_util::identifier::Identifier;
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -551,15 +553,34 @@ pub(super) fn configure(
         packet::write_string(buf, "minecraft:brand")?;
         packet::write_string(buf, "melon")
     })?;
-    // 26.4 `ModListPayload.createClient`: an empty map; Melon's mods answer `melon:mods`.
+    // 26.4 `ModListPayload.createClient`, where vanilla's map is empty: Melon reports its
+    // mods for the server's records. `melon:mods` at login was the check.
+    let mod_list = mod_list(&Hello::local());
     lock(writer).write_packet(id::SB_CONFIG_CUSTOM_PAYLOAD, |buf| {
-        packet::write_string(buf, "minecraft:mod_list")?;
-        Ok(varint::write_var_int(buf, 0)?)
+        packet::write_string(buf, MOD_LIST_CHANNEL)?;
+        Ok(mod_list.write(buf)?)
     })?;
     lock(writer).write_packet(id::SB_CONFIG_CLIENT_INFORMATION, |buf| {
         write_client_information(buf, client)
     })?;
     configure_loop(reader, writer)
+}
+
+/// The `minecraft:mod_list` of a client running `hello`: itself as `melon:melon` and each mod
+/// as `melon:<id>` ([`pumpkin_mod::proto::mod_list`]).
+fn mod_list(hello: &Hello) -> ModListPayload {
+    let identifier = |text: &str| Identifier::parse(text).ok();
+    let entries = pumpkin_mod::proto::mod_list::of(hello, env!("CARGO_PKG_VERSION"))
+        .into_iter()
+        .filter_map(|(mod_id, properties)| {
+            let properties = properties
+                .into_iter()
+                .filter_map(|(key, value)| Some((identifier(&key)?, value)))
+                .collect();
+            Some((identifier(&mod_id)?, properties))
+        })
+        .collect();
+    ModListPayload { entries }
 }
 
 /// What the configuration phase leaves: the chat types, every registry's
@@ -872,6 +893,44 @@ mod tests {
             features: features.iter().map(|f| (*f).to_owned()).collect(),
             owner: name.split(':').next().unwrap_or_default().into(),
         }
+    }
+
+    /// What the mod check knows goes out as vanilla's `minecraft:mod_list` too, and reads back
+    /// as the same mods.
+    #[test]
+    fn the_mod_list_reports_the_mods_of_the_check() {
+        let hello = Hello {
+            mods: vec![ModEntry {
+                id: "bei".into(),
+                version: "1.4.0".parse().expect("version"),
+                side: pumpkin_mod::manifest::Side::Client,
+                adds_ids: false,
+                client_optional: false,
+            }],
+            channels: Vec::new(),
+            fingerprint: 0,
+        };
+        let mut bytes = Vec::new();
+        mod_list(&hello).write(&mut bytes).expect("written");
+        let read = ModListPayload::read(&bytes).expect("a vanilla mod list");
+        let ids: Vec<_> = read.entries.keys().map(ToString::to_string).collect();
+        assert_eq!(ids, ["melon:bei", "melon:melon"]);
+        let list = read
+            .entries
+            .iter()
+            .map(|(id, properties)| {
+                let properties = properties
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect();
+                (id.to_string(), properties)
+            })
+            .collect();
+        assert_eq!(pumpkin_mod::proto::mod_list::entries(&list), hello.mods);
+        assert_eq!(
+            pumpkin_mod::proto::mod_list::melon_version(&list),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]
