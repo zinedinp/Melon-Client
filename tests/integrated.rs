@@ -152,6 +152,7 @@ fn joins_two_worlds_in_one_process() {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(chunks >= 25, "only {chunks} chunks arrived");
+        assert_reported_to_the_server(&world, "Tester");
         assert_eq!(health, Some(20.0), "a new player has full health");
         assert_eq!(inventory, Some(melon_world::inventory::SLOT_COUNT));
         world.stop();
@@ -160,6 +161,36 @@ fn joins_two_worlds_in_one_process() {
             "level.dat should be saved"
         );
     }
+}
+
+/// The server keeps what the client reported in `minecraft:mod_list`, as vanilla's
+/// `ClientDebugInfo`: the brand and Melon itself, with its version.
+fn assert_reported_to_the_server(world: &TestWorld, name: &str) {
+    let server = world.server.as_ref().expect("the integrated server");
+    let player = server
+        .world("minecraft:overworld")
+        .and_then(|w| w.get_player_by_name(name))
+        .expect("the player on the server");
+    let pumpkin::net::ClientPlatform::Java(client) = player.client.as_ref() else {
+        panic!("a Java client");
+    };
+    assert!(
+        client.debug_info().starts_with("melon("),
+        "{}",
+        client.debug_info()
+    );
+    let melon = client
+        .reported_mods()
+        .into_iter()
+        .find(|(id, _)| id.to_string() == "melon:melon")
+        .expect("Melon reports itself");
+    assert_eq!(
+        melon
+            .1
+            .iter()
+            .find_map(|(k, v)| (k.to_string() == "melon:version").then_some(v.as_str())),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
 }
 
 /// The first of `events` that is `found`, polling `session` for up to 20
