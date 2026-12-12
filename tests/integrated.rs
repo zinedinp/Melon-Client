@@ -18,6 +18,37 @@ struct TestWorld {
     joined: Vec<WorldEvent>,
     /// The first position sync among them.
     spawn: Teleport,
+    /// Held until the server stopped (fields drop after [`Drop::drop`]).
+    _mods: ModsGuard,
+}
+
+/// The mods' blocks, channels and list are global to the process, and every server start
+/// sets them anew (`pumpkin_mod::register_data`, even to none). So a world with mods runs
+/// alone, the others side by side.
+static MODS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+enum ModsGuard {
+    Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
+    Alone(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
+}
+
+impl ModsGuard {
+    /// Alone when `game_dir` has mods.
+    fn for_game(game_dir: &std::path::Path) -> Self {
+        let modded = std::fs::read_dir(game_dir.join("mods"))
+            .is_ok_and(|mut entries| entries.next().is_some());
+        if modded {
+            Self::Alone(
+                MODS.write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            )
+        } else {
+            Self::Shared(
+                MODS.read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            )
+        }
+    }
 }
 
 impl TestWorld {
@@ -36,6 +67,7 @@ impl TestWorld {
         let dir = std::env::temp_dir().join(format!("melon-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         setup(&dir.join("game"));
+        let mods = ModsGuard::for_game(&dir.join("game"));
         let (server, pipe) = server::start(Options {
             save_path: dir.clone(),
             game_dir: dir.join("game"),
@@ -77,6 +109,7 @@ impl TestWorld {
             dir,
             joined,
             spawn,
+            _mods: mods,
         }
     }
 
