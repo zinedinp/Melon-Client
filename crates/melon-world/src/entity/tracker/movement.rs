@@ -180,6 +180,9 @@ impl ClientEntity {
         let pitch = r(relative::X_ROT, f64::from(pitch), f64::from(p.pitch)).nearest_as::<f32>();
         self.base = pos;
         self.on_ground = p.on_ground;
+        if let Some(head) = p.head_yaw {
+            self.head_lerp = Some((head, LERP_STEPS));
+        }
         if let Some(v) = p.velocity {
             let d = |flag: i32, current: f64, new: f64| {
                 if p.relative & flag != 0 {

@@ -29,6 +29,9 @@ pub struct SetPosition {
     pub on_ground: bool,
     /// The velocity a teleport carries (`PositionMoveRotation.deltaMovement`);
     pub velocity: Option<[f64; 3]>,
+    /// The head's yaw a position sync carries since 26.4 (`yHeadRot`),
+    /// lerped to like `ClientboundRotateHeadPacket`'s.
+    pub head_yaw: Option<f32>,
 }
 
 /// `Relative`'s bits, as `ClientboundPlayerPositionPacket` has them too.
@@ -110,18 +113,24 @@ pub(super) fn read_position_sync(r: &mut Reader<'_>) -> Result<SetPosition> {
                 end = Some(r.vec3_f64()?);
                 r.var_int()?;
             }
+            // 26.4 `Stepped.startImmediately`; only the end is taken.
+            r.bool()?;
             end.ok_or_else(|| anyhow::anyhow!("empty position path"))?
         }
         other => bail!("position path type {other}"),
     };
+    let yaw = r.f32_be()?;
+    let pitch = r.f32_be()?;
+    let head_yaw = r.f32_be()?;
     Ok(SetPosition {
         id,
         pos,
-        yaw: r.f32_be()?,
-        pitch: r.f32_be()?,
+        yaw,
+        pitch,
         relative: 0,
         on_ground: r.bool()?,
         velocity: None,
+        head_yaw: Some(head_yaw),
     })
 }
 
@@ -141,6 +150,7 @@ pub(super) fn read_teleport(r: &mut Reader<'_>) -> Result<SetPosition> {
         relative,
         on_ground: r.bool()?,
         velocity: Some(delta),
+        head_yaw: None,
     })
 }
 

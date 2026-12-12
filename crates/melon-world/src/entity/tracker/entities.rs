@@ -605,6 +605,7 @@ fn packet_id(packet: &EntityPacket) -> Option<i32> {
         EntityPacket::Move(m) => m.id,
         EntityPacket::SetPosition(p) => p.id,
         EntityPacket::Motion { id, .. }
+        | EntityPacket::AddMotion { id, .. }
         | EntityPacket::HeadRotation { id, .. }
         | EntityPacket::Data { id, .. }
         | EntityPacket::Equipment { id, .. }

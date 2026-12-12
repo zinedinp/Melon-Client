@@ -1930,7 +1930,7 @@ mod tests {
     #[test]
     fn the_variant_tables_follow_the_synced_registry_order() {
         use pumpkin_util::version::JavaMinecraftVersion;
-        let all = pumpkin_data::registry::Registry::get_synced(JavaMinecraftVersion::V_26_3);
+        let all = pumpkin_data::registry::Registry::get_synced(JavaMinecraftVersion::V_26_4);
         let ids = |registry: &str| -> Vec<String> {
             all.iter()
                 .find(|r| r.registry_id.trim_start_matches("minecraft:") == registry)

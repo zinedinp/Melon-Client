@@ -115,10 +115,8 @@ impl LauncherSettings {
             return PathBuf::from(path);
         }
         let personal = melon_base::home::default_assets_dir();
-        if melon_base::home::is_prepared_at(&melon_base::home::version_assets(
-            &personal,
-            melon_base::home::VERSION,
-        )) || melon_base::home::is_prepared_at(&personal)
+        if melon_base::home::is_prepared_at(&melon_base::home::prepared_assets(&personal))
+            || melon_base::home::is_prepared_at(&personal)
             || !melon_base::home::is_prepared(home)
         {
             personal
@@ -127,11 +125,11 @@ impl LauncherSettings {
         }
     }
 
-    /// Folder the game reads (`assets/<VERSION>/`, or the flat `assets/` of old).
+    /// Folder the game reads: the newest prepared `assets/<version>/`, or the flat `assets/` of
+    /// old.
     #[must_use]
     pub fn melon_play_assets(&self, home: &Path) -> PathBuf {
-        let versioned =
-            melon_base::home::version_assets(&self.assets_dir(home), melon_base::home::VERSION);
+        let versioned = melon_base::home::prepared_assets(&self.assets_dir(home));
         let base = self.assets_dir(home);
         if !melon_base::home::is_prepared_at(&versioned) && melon_base::home::is_prepared_at(&base)
         {

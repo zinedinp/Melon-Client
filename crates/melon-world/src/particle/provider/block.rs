@@ -87,7 +87,7 @@ pub(super) fn falling_dust(c: &Cx, rng: &mut JavaRandom) -> Option<Particle> {
     Some(p)
 }
 
-/// `Item | ItemSlime | ItemCobweb | ItemSnowball | SulfurCubeGoo`.
+/// `Item | ItemSlime | ItemCobweb | SulfurCubeGoo`.
 pub(super) fn item(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {
         spec,
@@ -101,7 +101,6 @@ pub(super) fn item(c: &Cx, rng: &mut JavaRandom) -> Particle {
         (P::Item, ParticleData::Item(item)) => Some(item),
         (P::ItemSlime, _) => Some(pumpkin_data::item::Item::SLIME_BALL.id),
         (P::ItemCobweb, _) => Some(pumpkin_data::item::Item::COBWEB.id),
-        (P::ItemSnowball, _) => Some(pumpkin_data::item::Item::SNOWBALL.id),
         _ => None,
     };
     let mut p = Particle::moving(kind, pos, DVec3::ZERO, rng);

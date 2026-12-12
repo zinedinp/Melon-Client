@@ -66,6 +66,33 @@ pub(super) fn snowflake(c: &Cx, rng: &mut JavaRandom) -> Particle {
     p
 }
 
+/// `FreezingParticle`: a random frost sprite, drifting down.
+pub(super) fn freezing(c: &Cx, rng: &mut JavaRandom) -> Particle {
+    let Cx { kind, pos, aux, .. } = *c;
+    let uv = c.sprite(rng);
+    let mut p = Particle::moving(kind, pos, aux, rng);
+    p.look.uv = uv;
+    let mut spread = |scale: f32| f64::from((rng.next_float() * 2.0 - 1.0) * 0.01 * scale);
+    let drift_x = spread(1.0);
+    let drift_y = spread(0.25);
+    let drift_z = spread(1.0);
+    p.vel = DVec3::new(drift_x, drift_y, drift_z);
+    p.gravity = 0.125;
+    p.friction = 1.0;
+    p.quad_size *= 0.809_999_94;
+    let base = (32.0 / (rng.next_float() * 0.8 + 0.2)).saturating_as::<i32>();
+    p.lifetime = (base.nearest_as::<f32>() * 0.9)
+        .max(10.0)
+        .saturating_as::<i32>();
+    let rot_speed = (rng.next_float() - 0.5) * 0.1;
+    p.roll = rot_speed * 5.0;
+    p.behavior = Behavior::Freezing {
+        rot_speed,
+        landed: false,
+    };
+    p
+}
+
 /// `CherryLeaves | PaleOakLeaves | RedPoplarLeaves | OrangePoplarLeaves | YellowPoplarLeaves | TintedLeaves`.
 pub(super) fn leaves(c: &Cx, rng: &mut JavaRandom) -> Particle {
     let Cx {

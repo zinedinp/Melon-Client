@@ -183,6 +183,16 @@ impl InWorld {
         }
     }
 
+    /// `LocalPlayer.cancelUsingItem`: the use ends without its
+    /// release, as when the game is paused mid-draw.
+    pub(crate) fn cancel_using_item(&mut self) {
+        if self.hands.using.take().is_some() {
+            self.joined
+                .session
+                .send_player_action(PlayerAction::CancelUseItem);
+        }
+    }
+
     /// `TridentItem.releaseUsing` on the client.
     fn predict_riptide(&mut self, using: &UsingItem) {
         if using.item_use.animation != UseAnimation::Trident

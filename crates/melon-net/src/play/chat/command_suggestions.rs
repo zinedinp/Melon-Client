@@ -6,14 +6,14 @@ use std::sync::{LazyLock, OnceLock};
 use anyhow::Result;
 
 use super::arguments::{self, two_decimals};
-use super::commands::{Argument, Parser};
+use super::commands::{Argument, CustomSuggestion, Parser};
 use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
 use pumpkin_protocol::codec::registry_ids;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use pumpkin_util::version::JavaMinecraftVersion;
 
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
+const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
 
 /// `Permissions.COMMANDS_ENTITY_SELECTORS`.
 pub const SELECTOR_LEVEL: u8 = 2;
@@ -353,19 +353,24 @@ fn item(word: &str, predicate: bool, registries: &Registries) -> Option<Vec<Sugg
 /// Completes `word` as `argument` on the client.
 pub fn suggest(argument: &Argument, word: &str, source: &Source) -> Option<Vec<Suggestion>> {
     let lower = word.to_lowercase();
-    if let Some(provider) = &argument.suggestions {
-        if &**provider != "minecraft:summonable_entities" {
-            return None;
+    match &argument.suggestions {
+        Some(CustomSuggestion::SummonableEntities) => {
+            return Some(
+                pumpkin_data::entity::EntityType::ALL
+                    .iter()
+                    .filter(|t| t.summonable)
+                    .map(|t| format!("minecraft:{}", t.resource_name))
+                    .filter(|id| matches_resource(&lower, id))
+                    .map(Suggestion::plain)
+                    .collect(),
+            );
         }
-        return Some(
-            pumpkin_data::entity::EntityType::ALL
-                .iter()
-                .filter(|t| t.summonable)
-                .map(|t| format!("minecraft:{}", t.resource_name))
-                .filter(|id| matches_resource(&lower, id))
-                .map(Suggestion::plain)
-                .collect(),
-        );
+        // 26.4 `SuggestLiteralString`: `SuggestionContext.suggest`.
+        Some(CustomSuggestion::Literal(values)) => {
+            return Some(suggest_values(values.iter().map(|v| &**v), word));
+        }
+        Some(_) => return None,
+        None => {}
     }
     match &argument.parser {
         Parser::Bool => Some(
@@ -617,7 +622,7 @@ mod tests {
             selectors: true,
         };
         let mut asked = argument(Parser::Bool);
-        asked.suggestions = Some("minecraft:ask_server".into());
+        asked.suggestions = Some(CustomSuggestion::AskServer);
         assert_eq!(suggest(&asked, "", &source), None);
         assert_eq!(
             texts(suggest(&argument(Parser::Bool), "t", &source)),
@@ -636,10 +641,15 @@ mod tests {
             registry: "minecraft:entity_type".into(),
             tags: false,
         });
-        summon.suggestions = Some("minecraft:summonable_entities".into());
+        summon.suggestions = Some(CustomSuggestion::SummonableEntities);
         let found = texts(suggest(&summon, "zomb", &source));
         assert!(found.contains(&"minecraft:zombie".to_owned()), "{found:?}");
         assert!(!found.iter().any(|id| id.contains("player")));
+        let mut literal = argument(Parser::Silent);
+        literal.suggestions = Some(CustomSuggestion::Literal(
+            ["alpha".into(), "beta".into()].into(),
+        ));
+        assert_eq!(texts(suggest(&literal, "be", &source)), ["beta"]);
     }
 
     #[test]
@@ -674,7 +684,15 @@ mod tests {
             texts(suggest(&dimension, "neth", &source)),
             ["minecraft:the_nether"]
         );
-        let time = suggest(&argument(Parser::Time { min: 0 }), "10", &source).unwrap();
+        let time = suggest(
+            &argument(Parser::Time {
+                min: 0,
+                max: i32::MAX,
+            }),
+            "10",
+            &source,
+        )
+        .unwrap();
         assert_eq!(
             time.iter()
                 .map(|s| (s.text.as_str(), s.offset))

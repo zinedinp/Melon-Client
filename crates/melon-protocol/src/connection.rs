@@ -1,6 +1,7 @@
 //! Wraps the byte stream (a `TcpStream`, or the in-memory pipe to the integrated server) with
 //! framing, compression and encryption.
 
+use super::crypto::StreamKey;
 use super::packet;
 use aes::Aes128;
 use aes::cipher::KeyIvInit;
@@ -26,13 +27,18 @@ impl Stream for std::net::TcpStream {
     }
 }
 
+/// The login's connection. Each direction switches encryption and compression on by itself, as
+/// vanilla's `Connection.setInboundEncryptionKey`, `setupInboundCompression` and their outbound
+/// twins do.
 pub struct Connection {
     stream: Box<dyn Stream>,
     read_ahead: ReadAhead,
     encryptor: Option<Encryptor<Aes128>>,
     decryptor: Option<Decryptor<Aes128>>,
-    /// Threshold from `ClientboundLoginCompressionPacket`, or `None` while uncompressed.
-    compression: Option<i32>,
+    /// The compression threshold of what arrives, or `None` while uncompressed.
+    inbound_compression: Option<i32>,
+    /// The compression threshold of what is sent, or `None` while uncompressed.
+    outbound_compression: Option<i32>,
 }
 
 impl Connection {
@@ -42,19 +48,31 @@ impl Connection {
             read_ahead: ReadAhead::default(),
             encryptor: None,
             decryptor: None,
-            compression: None,
+            inbound_compression: None,
+            outbound_compression: None,
         }
     }
 
-    /// Switches the connection to encrypted mode from this point on.
-    pub fn enable_encryption(&mut self, key: &[u8; 16]) {
-        self.encryptor = Some(Encryptor::new(key.into(), key.into()));
-        self.decryptor = Some(Decryptor::new(key.into(), key.into()));
+    /// Decrypts what arrives from this point on, including what is already buffered.
+    pub fn enable_inbound_encryption(&mut self, key: &StreamKey) {
+        let mut decryptor = Decryptor::new(&key.key.into(), &key.iv.into());
+        self.read_ahead.decrypt_rest(&mut decryptor);
+        self.decryptor = Some(decryptor);
     }
 
-    /// `ClientHandshakePacketListenerImpl.handleCompression`.
-    pub fn enable_compression(&mut self, threshold: i32) {
-        self.compression = (threshold >= 0).then_some(threshold);
+    /// Encrypts what is written from this point on.
+    pub fn enable_outbound_encryption(&mut self, key: &StreamKey) {
+        self.encryptor = Some(Encryptor::new(&key.key.into(), &key.iv.into()));
+    }
+
+    /// Reads compressed frames from the next packet on.
+    pub fn enable_inbound_compression(&mut self, threshold: i32) {
+        self.inbound_compression = Some(threshold);
+    }
+
+    /// Writes compressed frames from the next packet on.
+    pub fn enable_outbound_compression(&mut self, threshold: i32) {
+        self.outbound_compression = Some(threshold);
     }
 
     /// Reads the next packet: its ID and body.
@@ -63,7 +81,7 @@ impl Connection {
     ///
     /// When the stream fails or the packet is malformed.
     pub fn read_packet(&mut self) -> Result<(i32, Vec<u8>)> {
-        packet::read_packet(self, self.compression)
+        packet::read_packet(self, self.inbound_compression)
     }
 
     /// Writes one packet, compressed past the threshold.
@@ -76,7 +94,7 @@ impl Connection {
         id: i32,
         write_body: impl FnOnce(&mut Vec<u8>) -> Result<()>,
     ) -> Result<()> {
-        packet::write_packet(self, self.compression, id, write_body)
+        packet::write_packet(self, self.outbound_compression, id, write_body)
     }
 }
 
@@ -116,12 +134,12 @@ impl Connection {
                 stream: read,
                 read_ahead: self.read_ahead,
                 decryptor: self.decryptor,
-                compression: self.compression,
+                compression: self.inbound_compression,
             },
             WriteHalf {
                 stream: write,
                 encryptor: self.encryptor,
-                compression: self.compression,
+                compression: self.outbound_compression,
                 play: false,
                 failed: None,
             },
@@ -224,6 +242,11 @@ impl ReadAhead {
     /// How much one refill asks the stream for.
     const CAPACITY: usize = 64 * 1024;
 
+    /// Bytes that arrived after the switch to encryption but were read before it.
+    fn decrypt_rest(&mut self, decryptor: &mut Decryptor<Aes128>) {
+        decryptor.decrypt(&mut self.buf[self.pos..]);
+    }
+
     /// Hands out buffered bytes first, and refills only when they run out.
     fn read(
         &mut self,
@@ -295,6 +318,7 @@ mod tests {
         incoming: Arc<Mutex<VecDeque<u8>>>,
         step: usize,
         reads: Arc<Mutex<usize>>,
+        written: Arc<Mutex<Vec<u8>>>,
     }
 
     impl Trickle {
@@ -303,6 +327,7 @@ mod tests {
                 incoming: Arc::default(),
                 step,
                 reads: Arc::default(),
+                written: Arc::default(),
             }
         }
 
@@ -325,6 +350,7 @@ mod tests {
 
     impl Write for Trickle {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.written.lock().unwrap().extend_from_slice(buf);
             Ok(buf.len())
         }
 
@@ -416,18 +442,26 @@ mod tests {
         assert_eq!(*reads.lock().unwrap(), 1);
     }
 
+    const KEY: StreamKey = StreamKey {
+        key: [7; 16],
+        iv: [8; 16],
+    };
+
+    fn encryptor(key: &StreamKey) -> Encryptor<Aes128> {
+        Encryptor::new(&key.key.into(), &key.iv.into())
+    }
+
     #[test]
     fn encryption_starts_exactly_at_the_switch() {
-        let key = [7u8; 16];
         let stream = Trickle::new(5);
         let incoming = stream.clone();
         let mut conn = Connection::new(stream);
 
         incoming.push(&packet(1, b"plain"));
         assert_eq!(conn.read_packet().unwrap(), (1, b"plain".to_vec()));
-        conn.enable_encryption(&key);
+        conn.enable_inbound_encryption(&KEY);
 
-        let mut cipher = Encryptor::<Aes128>::new(&key.into(), &key.into());
+        let mut cipher = encryptor(&KEY);
         let mut secret = packet(2, b"secret");
         secret.extend(packet(3, &vec![9; 70_000]));
         cipher.encrypt(&mut secret);
@@ -439,8 +473,22 @@ mod tests {
     }
 
     #[test]
+    fn encryption_applies_to_bytes_already_buffered() {
+        let stream = Trickle::new(usize::MAX);
+        let mut secret = packet(2, b"secret");
+        encryptor(&KEY).encrypt(&mut secret);
+        let mut wire = packet(1, b"plain");
+        wire.extend(secret);
+        stream.push(&wire);
+
+        let mut conn = Connection::new(stream);
+        assert_eq!(conn.read_packet().unwrap(), (1, b"plain".to_vec()));
+        conn.enable_inbound_encryption(&KEY);
+        assert_eq!(conn.read_packet().unwrap(), (2, b"secret".to_vec()));
+    }
+
+    #[test]
     fn compression_survives_encryption_and_the_split() {
-        let key = [9u8; 16];
         let threshold = 64;
         let stream = Trickle::new(7);
         let incoming = stream.clone();
@@ -448,10 +496,10 @@ mod tests {
 
         incoming.push(&packet(1, b"plain"));
         assert_eq!(conn.read_packet().unwrap(), (1, b"plain".to_vec()));
-        conn.enable_compression(threshold);
-        conn.enable_encryption(&key);
+        conn.enable_inbound_compression(threshold);
+        conn.enable_inbound_encryption(&KEY);
 
-        let mut cipher = Encryptor::<Aes128>::new(&key.into(), &key.into());
+        let mut cipher = encryptor(&KEY);
         let mut secret = packet_with(Some(threshold), 2, b"tiny");
         secret.extend(packet_with(Some(threshold), 3, &vec![9; 70_000]));
         cipher.encrypt(&mut secret);
@@ -462,39 +510,53 @@ mod tests {
         assert_eq!(reader.read_packet().unwrap(), (3, vec![9; 70_000]));
     }
 
+    /// Vanilla's `applyConnectionOptions`: inbound first, the answer still in the old mode, then
+    /// outbound. Each direction has its own key and IV.
     #[test]
-    fn vanilla_enables_encryption_then_compression() {
-        let key = [3u8; 16];
+    fn each_direction_switches_by_itself() {
+        let outbound = StreamKey {
+            key: [1; 16],
+            iv: [2; 16],
+        };
         let threshold = 64;
-        let stream = Trickle::new(4);
-        let incoming = stream.clone();
-        let mut conn = Connection::new(stream);
-
-        incoming.push(&packet(1, b"plain"));
-        assert_eq!(conn.read_packet().unwrap(), (1, b"plain".to_vec()));
-        conn.enable_encryption(&key);
-
-        let mut cipher = Encryptor::<Aes128>::new(&key.into(), &key.into());
-        let mut hello = packet(2, b"secret");
-        cipher.encrypt(&mut hello);
-        incoming.push(&hello);
-        assert_eq!(conn.read_packet().unwrap(), (2, b"secret".to_vec()));
-
-        conn.enable_compression(threshold);
-        let mut compressed = packet_with(Some(threshold), 3, &[7; 8_000]);
-        cipher.encrypt(&mut compressed);
-        incoming.push(&compressed);
-        assert_eq!(conn.read_packet().unwrap(), (3, vec![7; 8_000]));
-    }
-
-    #[test]
-    fn negative_threshold_turns_compression_off() {
         let stream = Trickle::new(usize::MAX);
-        stream.push(&packet(1, b"raw"));
+        let incoming = stream.clone();
+        let written = Arc::clone(&stream.written);
         let mut conn = Connection::new(stream);
-        conn.enable_compression(256);
-        conn.enable_compression(-1);
-        assert_eq!(conn.read_packet().unwrap(), (1, b"raw".to_vec()));
+        let mut server_cipher = encryptor(&KEY);
+
+        // `apply_options(encryption)` -> `options_applied` in the clear.
+        conn.enable_inbound_encryption(&KEY);
+        conn.write_packet(5, |_| Ok(())).unwrap();
+        assert_eq!(*written.lock().unwrap(), packet(5, b""));
+        conn.enable_outbound_encryption(&outbound);
+
+        let mut finished = packet(2, b"finished");
+        server_cipher.encrypt(&mut finished);
+        incoming.push(&finished);
+        assert_eq!(conn.read_packet().unwrap(), (2, b"finished".to_vec()));
+
+        // `login_finished(compression)` -> `login_acknowledged` encrypted, uncompressed.
+        conn.enable_inbound_compression(threshold);
+        conn.write_packet(3, |_| Ok(())).unwrap();
+        conn.enable_outbound_compression(threshold);
+        conn.write_packet(4, |buf| {
+            buf.extend_from_slice(&[6; 300]);
+            Ok(())
+        })
+        .unwrap();
+        let mut sent = packet(5, b"");
+        let mut client_cipher = encryptor(&outbound);
+        let mut acknowledged = packet(3, b"");
+        acknowledged.extend(packet_with(Some(threshold), 4, &[6; 300]));
+        client_cipher.encrypt(&mut acknowledged);
+        sent.extend(acknowledged);
+        assert_eq!(*written.lock().unwrap(), sent);
+
+        let mut compressed = packet_with(Some(threshold), 7, &[7; 8_000]);
+        server_cipher.encrypt(&mut compressed);
+        incoming.push(&compressed);
+        assert_eq!(conn.read_packet().unwrap(), (7, vec![7; 8_000]));
     }
 
     #[test]
@@ -511,7 +573,7 @@ mod tests {
         let (id, body) = conn.read_packet().unwrap();
         assert_eq!(id, 3);
         assert_eq!(body, threshold_body);
-        conn.enable_compression(threshold);
+        conn.enable_inbound_compression(threshold);
         assert_eq!(conn.read_packet().unwrap(), (2, vec![9; 300]));
     }
 }

@@ -1,5 +1,6 @@
-//! Melon's tree of Minecraft 26.3's assets, gathered from a legal client and
-//! checked against Mojang's own hashes.
+//! Melon's tree of Minecraft's assets, gathered from a legal client and
+//! checked against Mojang's own hashes: [`VERSION`]'s, else an older one of
+//! [`VERSIONS`] as a stand-in, each version in its own folder.
 //!
 //! The client jar holds the textures, models, shaders and English; the
 //! sounds, the other languages and the real title panoramas (the jar's are
@@ -10,13 +11,14 @@
 //! 1. [`meta`]: Mojang's version file, naming the jar and the index by SHA-1
 //!    (else one kept on this computer, when Mojang is not reachable),
 //! 2. the jar: the chosen one, else one a launcher here has, else Mojang's;
-//!    one that is not Mojang's is replaced by Mojang's,
+//!    one that is not Mojang's is replaced by Mojang's. A found jar of an
+//!    older version stands in only when Mojang's [`VERSION`] can't be had,
 //! 3. [`index`]: the asset index, from a launcher here or Mojang,
 //! 4. its objects: whole copies from launchers here, the rest from Mojang,
 //! 5. [`extract`]: the jar's `assets/minecraft/` with the objects over it.
 //!    A tree from the same jar is kept and only completed.
 
-use crate::home::{self, VERSION};
+use crate::home::{self, VERSION, VERSIONS};
 use sha1::{Digest, Sha1};
 use std::fs;
 use std::io::Read;
@@ -32,7 +34,7 @@ mod sources;
 
 pub use binaries::{Binary, is_game_name, scan as scan_binaries};
 pub use extract::extract_jar_assets;
-pub use sources::{Found, from_jar, scan};
+pub use sources::{Found, from_jar, scan, scan_for};
 
 use index::{Index, Located, Stores};
 
@@ -52,12 +54,18 @@ pub struct Progress {
 pub struct Report {
     pub source: String,
     pub jar: PathBuf,
+    /// The Minecraft version prepared: [`VERSION`], or an older one of [`VERSIONS`].
+    pub version: &'static str,
+    /// The folder the tree went to: the one asked for, or its sibling for `version`.
+    pub assets: PathBuf,
     /// Index objects the tree still lacks; `None` without an index.
     pub missing: Option<usize>,
 }
 
 /// Prepares the tree in `assets_dir` from `chosen`, else the client found on
-/// this computer, else Mojang's: the steps in the module documentation.
+/// this computer, else Mojang's: the steps in the module documentation. When
+/// `assets_dir` is named for one of [`VERSIONS`] and the jar is another, the
+/// tree goes to that version's sibling folder instead.
 ///
 /// # Errors
 ///
@@ -76,28 +84,88 @@ pub fn gather(
             message,
         });
     };
-    let candidate = chosen.or_else(|| scan(home));
-    let version = meta::resolve(home, candidate.as_ref().map(|f| f.jar.as_path()), &say);
+    let (candidate, id, version) = pick(home, chosen.or_else(|| scan(home)), &say);
+    let assets_dir = &version_dir(assets_dir, id);
     let stores = Stores::new(
         home::minecraft_cache(home).join("assets"),
         sources::asset_dirs(candidate.as_ref()),
     );
     let fallback_index = candidate.as_ref().and_then(|f| f.asset_index.clone());
-    let (found, jar_sha1) = settle_jar(home, candidate, version.as_ref(), &say)?;
+    let (found, jar_sha1) = settle_jar(home, candidate, id, version.as_ref(), &say)?;
     let (index, located) = index_and_objects(home, &stores, version.as_ref(), fallback_index, log);
     let missing = finish(
         &found.jar,
         &jar_sha1,
+        id,
         index.as_ref(),
         &located,
         assets_dir,
         log,
     )?;
+    if id != VERSION {
+        let warning = format!(
+            "Prepared Minecraft {id}'s assets, not {VERSION}'s: what {VERSION} added (new \
+             blocks and items) shows missing textures until a {VERSION} client is prepared."
+        );
+        crate::warn!("{warning}");
+        say(warning);
+    }
     Ok(Report {
         source: found.label,
         jar: found.jar,
+        version: id,
+        assets: assets_dir.clone(),
         missing,
     })
+}
+
+/// The version to prepare, its jar and Mojang's file for it. A jar of an
+/// older one of [`VERSIONS`], found or chosen, stands in for [`VERSION`] only
+/// when Mojang's [`VERSION`] can't be had.
+fn pick(
+    home: &Path,
+    candidate: Option<Found>,
+    say: &dyn Fn(String),
+) -> (Option<Found>, &'static str, Option<meta::Version>) {
+    let named = candidate.as_ref().and_then(|f| f.version.clone());
+    let id = named.as_deref().map_or(Some(VERSION), home::known_version);
+    let candidate = match (id, candidate) {
+        (None, Some(found)) => {
+            say(format!(
+                "{} is Minecraft {}, which Melon can't use.",
+                found.jar.display(),
+                named.as_deref().unwrap_or_default()
+            ));
+            None
+        }
+        (_, candidate) => candidate,
+    };
+    let id = id.unwrap_or(VERSION);
+    let jar = candidate.as_ref().map(|f| f.jar.clone());
+    let jar = jar.as_deref();
+    if id == VERSION {
+        return (candidate, id, meta::resolve(home, id, jar, say));
+    }
+    match meta::online(home, VERSION, say) {
+        Ok(Some(version)) => {
+            say(format!(
+                "Found only Minecraft {id}: downloading Mojang's {VERSION} instead."
+            ));
+            (None, VERSION, Some(version))
+        }
+        Ok(None) => (candidate, id, meta::resolve(home, id, jar, say)),
+        // Mojang is not reachable: no use asking it about the older one too.
+        Err(()) => (candidate, id, meta::local(home, id, jar, say)),
+    }
+}
+
+/// `assets_dir`, or its sibling for `id` when it is named for another of
+/// [`VERSIONS`]: trees of different versions are never mixed.
+fn version_dir(assets_dir: &Path, id: &str) -> PathBuf {
+    match (home::assets_version(assets_dir), assets_dir.parent()) {
+        (Some(named), Some(base)) if named != id => home::version_assets(base, id),
+        _ => assets_dir.to_path_buf(),
+    }
 }
 
 /// Adds what the asset index has and the prepared tree in `assets_dir`
@@ -121,10 +189,14 @@ pub fn complete(home: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Resul
         .ok_or_else(|| format!("{} is not prepared.", assets_dir.display()))?;
     let jar_sha1 = marker["sha1"].as_str().unwrap_or_default().to_owned();
     let jar = PathBuf::from(marker["jar"].as_str().unwrap_or_default());
+    let id = marker["version"]
+        .as_str()
+        .and_then(home::known_version)
+        .unwrap_or(VERSION);
     let candidate = prepared_jar(assets_dir)
         .map(from_jar)
-        .or_else(|| scan(home));
-    let version = meta::resolve(home, candidate.as_ref().map(|f| f.jar.as_path()), &say);
+        .or_else(|| scan_for(home, id));
+    let version = meta::resolve(home, id, candidate.as_ref().map(|f| f.jar.as_path()), &say);
     if let Some(version) = &version
         && !version
             .downloads
@@ -133,7 +205,7 @@ pub fn complete(home: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Resul
             .eq_ignore_ascii_case(&jar_sha1)
     {
         return Err(format!(
-            "{} was not made from Mojang's {VERSION} client: prepare it again.",
+            "{} was not made from Mojang's {id} client: prepare it again.",
             assets_dir.display()
         ));
     }
@@ -148,10 +220,12 @@ pub fn complete(home: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Resul
         Some(index) => Some(overlay(index, &located, &dest, true, &say)?),
         None => None,
     };
-    write_marker(assets_dir, &jar, &jar_sha1, missing)?;
+    write_marker(assets_dir, &jar, &jar_sha1, id, missing)?;
     Ok(Report {
         source: "prepared tree".into(),
         jar,
+        version: id,
+        assets: assets_dir.to_path_buf(),
         missing,
     })
 }
@@ -184,19 +258,21 @@ fn index_and_objects(
     (Some(index), located)
 }
 
-/// The jar to use and its SHA-1: `candidate` when it is Mojang's (or
+/// The jar to use and its SHA-1: `candidate` when it is Mojang's `id` (or
 /// can't be checked), else Mojang's, fetched into the cache.
 fn settle_jar(
     home: &Path,
     candidate: Option<Found>,
+    id: &str,
     version: Option<&meta::Version>,
     say: &dyn Fn(String),
 ) -> Result<(Found, String), String> {
     let Some(client) = version.map(|v| &v.downloads.client) else {
         let found = candidate.ok_or_else(|| {
             format!(
-                "No Minecraft {VERSION} client on this computer and Mojang is not reachable. \
-                 Put {VERSION}.jar next to Melon, choose a jar, or install the official launcher."
+                "No Minecraft {} client on this computer and Mojang is not reachable. \
+                 Put {VERSION}.jar next to Melon, choose a jar, or install the official launcher.",
+                VERSIONS.join(" or ")
             )
         })?;
         let sha1 =
@@ -212,44 +288,46 @@ fn settle_jar(
         match sha1_file(&found.jar) {
             Some(sha1) if sha1.eq_ignore_ascii_case(&client.sha1) => {
                 say(format!(
-                    "Using {} ({}): Mojang's {VERSION} client.",
+                    "Using {} ({}): Mojang's {id} client.",
                     found.label,
                     found.jar.display()
                 ));
                 return Ok((found, sha1));
             }
             _ => say(format!(
-                "{} is not Mojang's {VERSION} client: using Mojang's instead.",
+                "{} is not Mojang's {id} client: using Mojang's instead.",
                 found.jar.display()
             )),
         }
     }
     let jar = home::minecraft_cache(home)
         .join("versions")
-        .join(VERSION)
-        .join(format!("{VERSION}.jar"));
-    say(format!("Downloading the {VERSION} client jar…"));
+        .join(id)
+        .join(format!("{id}.jar"));
+    say(format!("Downloading the {id} client jar…"));
     download::fetch_file(&client.url, &client.sha1, &jar, JAR_LIMIT)?;
     let found = Found {
         label: "Mojang download".into(),
         jar,
+        version: Some(id.into()),
         asset_index: None,
         objects: PathBuf::new(),
     };
     Ok((found, client.sha1.to_ascii_lowercase()))
 }
 
-/// Builds the tree and writes its marker; how many index objects it lacks.
+/// Builds the tree of version `id` and writes its marker; how many index objects it lacks.
 fn finish(
     jar: &Path,
     jar_sha1: &str,
+    id: &str,
     index: Option<&Index>,
     located: &Located,
     assets_dir: &Path,
     log: &dyn Fn(Progress),
 ) -> Result<Option<usize>, String> {
     let missing = assemble(jar, jar_sha1, index, located, assets_dir, log)?;
-    write_marker(assets_dir, jar, jar_sha1, missing)?;
+    write_marker(assets_dir, jar, jar_sha1, id, missing)?;
     log(Progress {
         done: 3,
         total: 3,
@@ -337,6 +415,7 @@ fn write_marker(
     assets_dir: &Path,
     jar: &Path,
     jar_sha1: &str,
+    id: &str,
     missing: Option<usize>,
 ) -> Result<(), String> {
     let marker = home::prepared_marker(assets_dir);
@@ -344,7 +423,7 @@ fn write_marker(
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let body = serde_json::json!({
-        "version": VERSION,
+        "version": id,
         "jar": jar.to_string_lossy(),
         "sha1": jar_sha1,
         "missing": missing,
@@ -357,8 +436,8 @@ fn read_marker(assets_dir: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
-/// Whether `assets_dir` was extracted by another version or from a jar other than the one
-/// hashing to `jar_sha1`.
+/// Whether `assets_dir` was extracted by a version not in [`VERSIONS`] (or not the one its
+/// folder is named for), or from a jar other than the one hashing to `jar_sha1`.
 #[must_use]
 pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
     if !home::prepared_marker(assets_dir).is_file() {
@@ -367,7 +446,10 @@ pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
     let Some(marker) = read_marker(assets_dir) else {
         return true;
     };
-    let version_ok = marker["version"].as_str() == Some(VERSION);
+    let version_ok = marker["version"]
+        .as_str()
+        .and_then(home::known_version)
+        .is_some_and(|id| home::assets_version(assets_dir).is_none_or(|folder| folder == id));
     let sha_ok = marker["sha1"]
         .as_str()
         .is_some_and(|saved| jar_sha1.is_some_and(|sha| saved.eq_ignore_ascii_case(sha)));

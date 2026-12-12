@@ -30,6 +30,8 @@ pub enum Target {
         save_path: PathBuf,
         game_dir: PathBuf,
         settings: WorldSettings,
+        /// The backup prompt's answer for a world an older version saved.
+        upgrade: Option<crate::singleplayer::Upgrade>,
     },
 }
 
@@ -83,11 +85,13 @@ pub fn join(
             save_path,
             game_dir,
             settings,
+            upgrade,
         } => {
             let (server, pipe) = server::start(server::Options {
                 save_path,
                 game_dir,
                 settings,
+                upgrade,
                 view_distance: melon_settings::options::RENDER_DISTANCE_RANGE.1,
                 simulation_distance,
                 host: server::Host {

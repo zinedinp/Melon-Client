@@ -44,13 +44,8 @@ impl Level {
     #[must_use]
     pub fn tint_at(&self, kind: crate::block_tint::TintKind, pos: [i32; 3]) -> [u8; 3] {
         self.tints
-            .sampler(|qx, qy, qz| self.biome_at(qx * 4, qy * 4, qz * 4).unwrap_or(0))
+            .sampler(|x, y, z| self.biome(x, y, z).unwrap_or(0))
             .color(kind, pos)
-    }
-
-    /// The `BiomeManager` seed of a new level, before its chunks arrive.
-    pub fn set_zoom_seed(&mut self, seed: i64) {
-        self.tints.set_zoom_seed(seed);
     }
 
     /// `Options.biomeBlendRadius` only: remeshes when it changes.

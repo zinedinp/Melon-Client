@@ -59,30 +59,39 @@ fn read_event(r: &mut Reader) -> Result<String> {
 }
 
 /// `ClientboundExplodePacket`, what a client acts on.
+///
+/// Since 26.4 the packet carries no knockback; the server pushes the
+/// player with `ClientboundAddEntityMotionPacket` instead.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Explosion {
     pub center: [f64; 3],
     pub radius: f32,
     /// `blockCount`: how many blocks it broke, for the debris.
     pub block_count: i32,
-    /// The push this player takes (`playerKnockback`).
-    pub knockback: Option<[f64; 3]>,
-    /// The blast itself (`explosionParticle`).
-    pub particle: ParticleSpec,
-    /// The sound event, unless the packet says none (`playSound`).
+    /// The blast itself (`explosionParticle`), if any.
+    pub particle: Option<ParticleSpec>,
+    /// The sound event (`explosionSound`), if any.
     pub sound: Option<String>,
     /// `blockParticles`: what flies off the broken blocks.
     pub debris: Vec<Debris>,
 }
 
-/// `ClientboundExplodePacket`.
+/// `ClientboundExplodePacket`: center, radius, block count, an optional
+/// particle, an optional sound, the weighted debris list.
 pub(super) fn read_explosion(r: &mut Reader) -> Result<Explosion> {
     let center = r.vec3_f64()?;
     let radius = r.f32_be()?;
     let block_count = r.i32_be()?;
-    let knockback = if r.bool()? { Some(r.vec3_f64()?) } else { None };
-    let particle = super::particle::particle(r)?;
-    let event = read_event(r)?;
+    let particle = if r.bool()? {
+        Some(super::particle::particle(r)?)
+    } else {
+        None
+    };
+    let sound = if r.bool()? {
+        Some(read_event(r)?)
+    } else {
+        None
+    };
     let pool = r.list_count()?;
     let mut debris = Vec::with_capacity(initial_capacity(pool));
     for _ in 0..pool {
@@ -93,14 +102,12 @@ pub(super) fn read_explosion(r: &mut Reader) -> Result<Explosion> {
             weight: r.var_int()?,
         });
     }
-    let play = r.bool()?;
     Ok(Explosion {
         center,
         radius,
         block_count,
-        knockback,
         particle,
-        sound: play.then_some(event),
+        sound,
         debris,
     })
 }
@@ -191,43 +198,37 @@ mod tests {
     }
 
     #[test]
-    fn an_explosion_packet_yields_its_sound_and_knockback() {
+    fn an_explosion_packet_yields_its_particle_and_sound() {
         use pumpkin_data::particle::Particle;
         let blast = Sound::NAMES
             .iter()
             .position(|n| *n == "entity.generic.explode")
             .unwrap();
-        let build = |particle: Particle, play: bool, knockback: bool| {
+        let build = |effects: bool| {
             let mut body = Vec::new();
             for c in [1.5f64, 64.0, -3.5] {
                 body.extend_from_slice(&c.to_be_bytes());
             }
             write_f32_be(&mut body, 4.0).unwrap();
             body.extend_from_slice(&12i32.to_be_bytes());
-            write_bool(&mut body, knockback).unwrap();
-            if knockback {
-                for c in [0.5f64, 0.25, 0.0] {
-                    body.extend_from_slice(&c.to_be_bytes());
-                }
+            write_bool(&mut body, effects).unwrap();
+            if effects {
+                write_var_int(&mut body, i32::from(Particle::ExplosionEmitter.to_id())).unwrap();
             }
-            write_var_int(&mut body, i32::from(particle.to_id())).unwrap();
-            write_var_int(&mut body, blast.wrapping_as::<i32>() + 1).unwrap();
+            write_bool(&mut body, effects).unwrap();
+            if effects {
+                write_var_int(&mut body, blast.wrapping_as::<i32>() + 1).unwrap();
+            }
             write_var_int(&mut body, 0).unwrap();
-            write_bool(&mut body, play).unwrap();
             body
         };
-        let e = read_explosion(&mut Reader::new(&build(
-            Particle::ExplosionEmitter,
-            true,
-            true,
-        )))
-        .unwrap();
+        let e = read_explosion(&mut Reader::new(&build(true))).unwrap();
         assert_eq!(e.center, [1.5, 64.0, -3.5]);
-        assert_eq!(e.knockback, Some([0.5, 0.25, 0.0]));
+        assert_eq!(e.block_count, 12);
+        assert!(e.particle.is_some());
         assert_eq!(e.sound.as_deref(), Some("entity.generic.explode"));
-        let quiet =
-            read_explosion(&mut Reader::new(&build(Particle::Explosion, false, false))).unwrap();
-        assert_eq!((quiet.knockback, quiet.sound), (None, None));
+        let quiet = read_explosion(&mut Reader::new(&build(false))).unwrap();
+        assert_eq!((quiet.particle, quiet.sound), (None, None));
     }
 
     #[test]

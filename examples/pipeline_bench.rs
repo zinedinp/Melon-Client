@@ -445,6 +445,7 @@ fn receive_chunks(report: &mut Report, fresh: bool) -> anyhow::Result<(Vec3, Vec
             name: "Bench".into(),
             online: false,
         },
+        upgrade: None,
     })?;
     let mut session = melon_net::join_stream(
         pipe,

@@ -199,8 +199,13 @@ pub fn namespaces(assets_root: &Path) -> std::collections::BTreeSet<String> {
 pub(crate) fn launcher_root() -> Option<PathBuf> {
     let home = melon_base::home::dir();
     let settings = melon_core::instances::LauncherSettings::load(&home);
-    let root = settings.melon_play_assets(&home);
-    root.join("minecraft").is_dir().then_some(root)
+    // An older version's tree stands in until this version's is prepared.
+    [
+        settings.melon_play_assets(&home),
+        melon_base::home::prepared_assets(&settings.assets_dir(&home)),
+    ]
+    .into_iter()
+    .find(|root| root.join("minecraft").is_dir())
 }
 
 /// The assets for tests and tools.
@@ -287,15 +292,11 @@ impl Assets {
         let candidates = [
             PathBuf::from("assets"),
             exe_assets,
-            melon_base::home::version_assets(
-                &melon_base::home::default_assets_dir(),
-                melon_base::home::VERSION,
-            ),
+            melon_base::home::prepared_assets(&melon_base::home::default_assets_dir()),
             melon_base::home::default_assets_dir(),
-            melon_base::home::version_assets(
-                &melon_base::home::assets_root(&melon_base::home::dir()),
-                melon_base::home::VERSION,
-            ),
+            melon_base::home::prepared_assets(&melon_base::home::assets_root(
+                &melon_base::home::dir(),
+            )),
             melon_base::home::assets_root(&melon_base::home::dir()),
         ];
         for candidate in candidates {
@@ -369,7 +370,7 @@ mod path_tests {
 
     #[test]
     fn versioned_assets_still_map_to_the_melon_home() {
-        let versioned = Path::new("/home/user/.local/share/melon/assets/26.3");
+        let versioned = Path::new("/home/user/.local/share/melon/assets/26.4");
         assert_eq!(
             game_dir(versioned),
             Path::new("/home/user/.local/share/melon")

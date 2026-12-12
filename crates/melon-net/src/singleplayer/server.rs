@@ -84,6 +84,8 @@ pub struct Options {
     pub simulation_distance: u8,
     /// Who plays it.
     pub host: Host,
+    /// Set when the select screen's backup prompt agreed to upgrade an older world.
+    pub upgrade: Option<singleplayer::Upgrade>,
 }
 
 /// A running world.
@@ -607,6 +609,20 @@ async fn serve(
     started: &std::sync::mpsc::SyncSender<Started>,
 ) {
     let (loaders, mod_host) = plugin_loaders(&options);
+    if let Some(upgrade) = options.upgrade {
+        let game_dir = options.game_dir.clone();
+        let save_path = options.save_path.clone();
+        let mods = mod_host.clone();
+        let upgraded = tokio::task::spawn_blocking(move || {
+            singleplayer::upgrade::run(&game_dir, &save_path, upgrade, mods.as_deref())
+        })
+        .await
+        .unwrap_or_else(|error| Err(format!("the world upgrade stopped: {error}")));
+        if let Err(error) = upgraded {
+            let _ = started.send(Err(error));
+            return;
+        }
+    }
     let opened = PumpkinServer::new(
         basic_config(&options),
         advanced_config(&options),
@@ -809,6 +825,7 @@ mod tests {
                 name: "Steve".to_owned(),
                 online: false,
             },
+            upgrade: None,
         }
     }
 

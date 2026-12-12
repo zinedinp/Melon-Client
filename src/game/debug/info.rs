@@ -66,28 +66,27 @@ fn tags_of(key: RegistryKey, id: u16) -> Vec<String> {
         .collect()
 }
 
-/// A block state's fluid as vanilla names it (`minecraft:water`, its
-/// flowing form, or `minecraft:empty`), its properties, and its registry
-/// id for the tags.
+/// A block state's fluid as vanilla names it (`minecraft:water`,
+/// `minecraft:lava` or `minecraft:empty`), its properties, and its registry
+/// id for the tags. 26.4 has no `flowing_*` fluids: a fluid state carries
+/// `level` (1-8) and `source` instead.
 fn describe_fluid(state: u16) -> (String, Vec<String>, u16) {
     let Some(fluid) = melon_world::fluid::fluid_of(state) else {
         return ("minecraft:empty".to_owned(), Vec::new(), 0);
     };
     let (name, id) = match fluid.kind {
-        melon_world::fluid::FluidKind::Water => ("water", 2),
-        melon_world::fluid::FluidKind::Lava => ("lava", 4),
+        melon_world::fluid::FluidKind::Water => ("water", pumpkin_data::fluid::Fluid::WATER.id),
+        melon_world::fluid::FluidKind::Lava => ("lava", pumpkin_data::fluid::Fluid::LAVA.id),
     };
-    let falling = format!("falling: {}", fluid.falling);
-    if fluid.amount == 8 && !fluid.falling {
-        (format!("minecraft:{name}"), vec![falling], id)
-    } else {
-        let level = format!("level: {}", fluid.amount);
-        (
-            format!("minecraft:flowing_{name}"),
-            vec![falling, level],
-            id - 1,
-        )
-    }
+    let source = fluid.amount == 8 && !fluid.falling;
+    (
+        format!("minecraft:{name}"),
+        vec![
+            format!("level: {}", fluid.amount),
+            format!("source: {source}"),
+        ],
+        id,
+    )
 }
 
 /// `DebugEntryHeightmap`'s client line: one above the top block of each
@@ -323,16 +322,16 @@ mod tests {
             describe_fluid(water),
             (
                 "minecraft:water".to_owned(),
-                vec!["falling: false".to_owned()],
-                2
+                vec!["level: 8".to_owned(), "source: true".to_owned()],
+                1
             )
         );
         let (name, properties, id) = describe_fluid(water + 3);
-        assert_eq!((name.as_str(), id), ("minecraft:flowing_water", 1));
-        assert_eq!(properties, ["falling: false", "level: 5"]);
+        assert_eq!((name.as_str(), id), ("minecraft:water", 1));
+        assert_eq!(properties, ["level: 5", "source: false"]);
         let stone = Block::STONE.default_state.id.as_u16();
         assert_eq!(describe_fluid(stone).0, "minecraft:empty");
-        let tags = tags_of(RegistryKey::Fluid, 2);
+        let tags = tags_of(RegistryKey::Fluid, 1);
         assert!(tags.contains(&"#minecraft:water".to_owned()), "{tags:?}");
         assert_eq!(
             tags_of(RegistryKey::Fluid, 0),

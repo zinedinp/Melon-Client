@@ -6,11 +6,12 @@ pub mod datetime;
 pub mod rules;
 mod saves;
 pub mod server;
+mod upgrade;
 mod world_type;
 
 pub use saves::{
-    Difficulty, WorldCreationMode, WorldEntry, WorldSettings, backup_world, backups_dir,
-    delete_world, folder_name_for, icon_path, list_worlds, parse_seed, read_seed, rename_world,
-    save_world, world_dir,
+    Difficulty, Upgrade, VersionStatus, WorldCreationMode, WorldEntry, WorldSettings, backup_world,
+    backups_dir, delete_world, folder_name_for, icon_path, list_worlds, parse_seed, read_seed,
+    rename_world, save_world, world_dir,
 };
 pub use world_type::WorldType;

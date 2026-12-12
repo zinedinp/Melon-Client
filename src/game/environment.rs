@@ -90,7 +90,7 @@ impl InWorld {
     ) -> FrameEnvironment {
         let (render_distance, cloud_range) = (config.render_distance, config.cloud_range);
         let day = self.clocks.environment(partial);
-        let mix = BiomeMix::gaussian(camera.position, |x, y, z| self.level.biome_at(x, y, z));
+        let mix = BiomeMix::gaussian(camera.position, |x, y, z| self.level.biome(x, y, z));
         let atmosphere = Atmosphere::resolve(
             &self.level_info.dimension_type,
             &self.level_info.biomes,
@@ -159,7 +159,7 @@ impl InWorld {
         let open_sky = ((sky - 8.0) / 7.0).clamp(0.0, 1.0);
         let rains = self
             .level
-            .biome_at(at.x, at.y, at.z)
+            .biome(at.x, at.y, at.z)
             .and_then(|id| self.level_info.biomes.biome(id))
             .is_none_or(|biome| biome.has_precipitation);
         let target = self.weather.rain * open_sky * if rains { 1.0 } else { 0.5 };

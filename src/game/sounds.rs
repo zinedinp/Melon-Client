@@ -214,6 +214,25 @@ pub(super) fn breaks_silently(state: u16) -> bool {
     matches!(block_name(state), "fire" | "soul_fire")
 }
 
+/// The `block_sound_set` of a state, mod blocks' included; a state
+/// that doesn't exist sounds like air: nothing.
+fn sound_type(state: u16) -> SoundType {
+    let set = BlockStateId::new(state).map_or(&pumpkin_data::block_state::SoundType::EMPTY, |id| {
+        id.to_state().get_sound_type()
+    });
+    let event = |sound: Option<pumpkin_data::sound::Sound>| sound.map_or("", |s| s.to_name());
+    SoundType {
+        name: set.name,
+        volume: set.volume,
+        pitch: set.pitch,
+        break_sound: event(set.break_sound),
+        step_sound: event(set.step_sound),
+        place_sound: event(set.place_sound),
+        hit_sound: event(set.hit_sound),
+        fall_sound: event(set.fall_sound),
+    }
+}
+
 /// The block name of a state, `air` for one that doesn't exist.
 fn block_name(state: u16) -> &'static str {
     BlockStateId::new(state).map_or("air", |id| Block::from_state_id(id).name)
@@ -257,7 +276,7 @@ impl InWorld {
 
     /// Queues what block `state` sounds like for `kind`, heard from `at`.
     pub(super) fn queue_block_sound(&mut self, state: u16, kind: BlockSound, at: [f64; 3]) {
-        if let Some(sound) = SoundType::of(block_name(state)).sound(kind) {
+        if let Some(sound) = sound_type(state).sound(kind) {
             let sound = sound.at(at);
             self.audio.echoes.remember(&sound, at);
             self.audio.sounds.push(sound);
@@ -340,7 +359,7 @@ impl InWorld {
         let at = block_center(event.pos);
         let sound = if event.event == BREAK_BLOCK {
             let state = u16::try_from(event.data).unwrap_or(0);
-            let Some(sound) = SoundType::of(block_name(state)).sound(BlockSound::Break) else {
+            let Some(sound) = sound_type(state).sound(BlockSound::Break) else {
                 return;
             };
             if self.audio.echoes.heard(&sound.event, at) {

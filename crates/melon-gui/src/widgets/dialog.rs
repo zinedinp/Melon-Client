@@ -26,6 +26,8 @@ pub struct DialogScreen {
     /// The buttons, by their index in `choices`.
     widgets: WidgetSet<usize>,
     choices: Vec<Choice>,
+    /// Where each later row of buttons starts, as an index into `choices`.
+    row_starts: Vec<usize>,
     /// What the button under the text copies (not in vanilla's).
     copy: Option<String>,
     width: f32,
@@ -39,6 +41,7 @@ impl DialogScreen {
             lines: Vec::new(),
             widgets: WidgetSet::new(),
             choices: Vec::new(),
+            row_starts: Vec::new(),
             copy: None,
             width: 0.0,
         }
@@ -89,6 +92,22 @@ impl DialogScreen {
         self
     }
 
+    /// Puts the buttons added after this on a row of their own, like `BackupConfirmScreen`'s
+    /// Cancel under its two choices.
+    #[must_use]
+    pub fn new_row(mut self) -> Self {
+        self.row_starts.push(self.choices.len());
+        self
+    }
+
+    /// The button rows, each a range of `choices` indices.
+    fn rows(&self) -> Vec<std::ops::Range<usize>> {
+        let mut bounds = vec![0];
+        bounds.extend(&self.row_starts);
+        bounds.push(self.choices.len());
+        bounds.windows(2).map(|pair| pair[0]..pair[1]).collect()
+    }
+
     fn choose(&mut self, index: usize, ctx: &ScreenContext) -> ScreenAction {
         ctx.click();
         if index == COPY {
@@ -124,7 +143,9 @@ impl Screen for DialogScreen {
             .map(|lines| lines.len().nearest_as::<f32>() * LINE_HEIGHT + SPACING)
             .sum::<f32>()
             + copy_h;
-        let mut y = ((height - text_h - BUTTON_H) / 2.0).floor();
+        let rows = self.rows();
+        let buttons_h = rows.len().nearest_as::<f32>() * (BUTTON_H + BUTTON_GAP) - BUTTON_GAP;
+        let mut y = ((height - text_h - buttons_h) / 2.0).floor();
         self.lines.clear();
         for (lines, &(_, color)) in wrapped.into_iter().zip(&self.paragraphs) {
             for line in lines {
@@ -137,8 +158,11 @@ impl Screen for DialogScreen {
             self.widgets.centered_row(&[COPY], width, y, BUTTON_GAP);
             y += copy_h;
         }
-        let ids: Vec<usize> = (0..self.choices.len()).collect();
-        self.widgets.centered_row(&ids, width, y, BUTTON_GAP);
+        for row in rows {
+            let ids: Vec<usize> = row.collect();
+            self.widgets.centered_row(&ids, width, y, BUTTON_GAP);
+            y += BUTTON_H + BUTTON_GAP;
+        }
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
@@ -193,5 +217,16 @@ mod tests {
             Label::Key("melon.copied")
         ));
         assert_eq!(dialog.choices.len(), 1, "the row keeps only its own");
+    }
+
+    #[test]
+    fn a_new_row_starts_with_the_next_button() {
+        let dialog = DialogScreen::new()
+            .button("gui.yes", 150.0, |_| ScreenAction::None)
+            .button("gui.no", 150.0, |_| ScreenAction::None)
+            .new_row()
+            .button("gui.cancel", 150.0, |_| ScreenAction::Back);
+        assert_eq!(dialog.rows(), vec![0..2, 2..3]);
+        assert_eq!(DialogScreen::new().rows(), vec![0..0]);
     }
 }

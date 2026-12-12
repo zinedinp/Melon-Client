@@ -621,7 +621,7 @@ pub struct Chunk {
     pub height: Height,
     pub sections: Vec<Arc<Section>>,
     pub light: Arc<ChunkLight>,
-    /// The biome of each 4x4x4 cell.
+    /// The biome of each block.
     pub biomes: Arc<ChunkBiomes>,
     /// What the blocks held when the chunk was built.
     pub scan: ChunkScan,

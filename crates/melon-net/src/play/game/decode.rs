@@ -100,6 +100,12 @@ pub enum GameEvent {
         entity_id: i32,
         velocity: [f64; 3],
     },
+    /// `ClientboundAddEntityMotionPacket` (26.4): an impulse added to the
+    /// entity's motion, the own player's included. Explosions push with it.
+    AddEntityMotion {
+        entity_id: i32,
+        impulse: [f64; 3],
+    },
     /// `ClientboundSoundPacket` and `ClientboundSoundEntityPacket`.
     Sound(super::sound::ServerSound),
     /// `ClientboundLevelEventPacket`.
@@ -147,8 +153,6 @@ pub enum GameEvent {
         /// `KEEP_ATTRIBUTE_MODIFIERS`: the attributes keep their modifiers,
         /// not only their base values.
         keep_attributes: bool,
-        /// `CommonPlayerSpawnInfo.seed`: the new level's `BiomeManager` seed.
-        hashed_seed: i64,
     },
     /// A `Login` packet in the middle of play (a server that moves its players).
     Login {
@@ -157,7 +161,6 @@ pub enum GameEvent {
         dimension_name: String,
         game_mode: GameMode,
         previous_game_mode: Option<GameMode>,
-        hashed_seed: i64,
     },
     /// `ClientboundPlayerAbilitiesPacket`.
     Abilities {
@@ -506,6 +509,13 @@ fn world_change(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
                 velocity: r.lp_vec3()?,
             }
         }
+        id::CB_ADD_ENTITY_MOTION => {
+            let entity_id = r.var_int()?;
+            GameEvent::AddEntityMotion {
+                entity_id,
+                impulse: r.lp_vec3()?,
+            }
+        }
         id::CB_EXPLODE => GameEvent::Explosion(super::sound::read_explosion(r)?),
         id::CB_LEVEL_PARTICLES => GameEvent::Particles(super::particle::read_level_particles(r)?),
         id::CB_ANIMATE => GameEvent::Animate {
@@ -624,7 +634,7 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
     r.var_int()?;
     let tag = r
         .remaining()
-        .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_3)
+        .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_4)
         .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
     Ok(GameEvent::BlockEntityData {
         pos,
@@ -824,7 +834,7 @@ mod block_packet_tests {
             panic!("not a container close");
         };
         assert_eq!(container, 1);
-        assert_eq!(id::CB_CONTAINER_CLOSE, 17);
+        assert_eq!(id::CB_CONTAINER_CLOSE, 18);
     }
 
     #[test]

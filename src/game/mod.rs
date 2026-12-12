@@ -356,7 +356,6 @@ impl Entered {
         let info = &joined.session.info;
         let dimension = info.dimension_name.clone();
         let dimension_types = info.dimension_types.clone();
-        let hashed_seed = info.hashed_seed;
         let biomes = info.biomes.clone();
         let dimension_type = dimension_types.get(info.dimension_id);
         let end_flashes = dimension_type.has_end_flashes();
@@ -386,7 +385,6 @@ impl Entered {
                 dimension_types,
                 dimension_type,
                 biomes,
-                hashed_seed,
             },
             player,
             game_mode,
@@ -415,11 +413,13 @@ impl InWorld {
             end_flashes,
         } = Entered::from_join(&mut joined, game_dir);
         let info = &joined.session.info;
-        let signing = signing::Signing::new(info, joined.is_integrated());
         Self {
             uuid: info.uuid,
             social: social::Social::joined(info),
             online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
+            signing: signing::Signing::new(info, joined.is_integrated()),
+            // The tree the configuration phase sent; play may replace it.
+            commands: joined.session.info.commands.take().unwrap_or_default(),
             preview: entity_preview::PreviewTextures::default(),
             #[cfg(feature = "mods")]
             mods: mods::start(game_dir, &joined),
@@ -448,8 +448,6 @@ impl InWorld {
             scoreboard: melon_world::scoreboard::Scoreboard::default(),
             tab_list: melon_gui::hud::player_tab::PlayerTabOverlay::default(),
             chat,
-            signing,
-            commands: melon_net::play::chat::commands::CommandTree::default(),
             registries,
             hotbars: Hotbars::load(game_dir),
             menus: overlay::Menus::default(),
@@ -718,12 +716,8 @@ impl InWorld {
         maps: &std::sync::Arc<melon_world::colormap::ColorMaps>,
         blend: u8,
     ) {
-        self.level.set_tints(TintSettings::new(
-            &self.level_info.biomes,
-            maps,
-            blend,
-            Some(self.level_info.hashed_seed),
-        ));
+        self.level
+            .set_tints(TintSettings::new(&self.level_info.biomes, maps, blend));
     }
 
     /// `Options.biomeBlendRadius`; changing it remeshes everything.
@@ -744,13 +738,12 @@ impl InWorld {
     /// Every respawn waits for the level again (`setClientLoaded(false)`,
     /// `startWaitingForNewLevel`), so `ServerboundPlayerLoadedPacket` follows
     /// each one, also into the same dimension. Only another dimension makes
-    /// a new `ClientLevel`, with the packet's `BiomeManager` seed.
+    /// a new `ClientLevel`.
     pub(super) fn respawn_in(
         &mut self,
         renderer: &mut ActiveRenderer,
         dimension_id: i32,
         dimension_name: String,
-        hashed_seed: i64,
     ) {
         self.loading = Some(loading::LevelLoad::new());
         self.level_became_ready = false;
@@ -776,8 +769,6 @@ impl InWorld {
         // A new `ClientLevel`, with its own prediction handler and rain timer.
         self.predictions = prediction::Predictions::default();
         self.ambient.new_level();
-        self.level_info.hashed_seed = hashed_seed;
-        self.level.set_zoom_seed(hashed_seed);
     }
 
     /// Frees what the world uploaded. Call when leaving it.
@@ -805,8 +796,15 @@ impl InWorld {
         events: Vec<melon_net::WorldEvent>,
     ) -> Joined {
         self.release(renderer);
-        let InWorld { mut joined, .. } = self;
+        let InWorld {
+            mut joined,
+            commands,
+            ..
+        } = self;
         joined.session.rejoined(info, events);
+        // 26.4 keeps the command tree through reconfiguration
+        // (`CommonListenerCookie.commandSuggestions`) unless a new one came.
+        joined.session.info.commands.get_or_insert(commands);
         joined
     }
 

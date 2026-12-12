@@ -347,13 +347,13 @@ mod tests {
 
     #[test]
     fn packets_are_named_and_picked_by_name_or_number() {
-        assert_eq!(packet_name(18), Some("container_set_content"));
+        assert_eq!(packet_name(19), Some("container_set_content"));
         assert_eq!(serverbound_name(13), Some("client_tick_end"));
         assert_eq!(serverbound_name(0), Some("accept_teleportation"));
-        assert_eq!(packet_id("container_set_content"), Some(18));
-        assert_eq!(packet_id("18"), Some(18));
+        assert_eq!(packet_id("container_set_content"), Some(19));
+        assert_eq!(packet_id("19"), Some(19));
         let debug = PacketDebug::parse("unresolved, set_cursor_item");
-        assert!(debug.on && debug.unresolved && debug.traced.contains(&98));
+        assert!(debug.on && debug.unresolved && debug.traced.contains(&99));
         assert!(!PacketDebug::parse("").on);
     }
 

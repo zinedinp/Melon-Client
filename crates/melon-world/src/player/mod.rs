@@ -625,7 +625,7 @@ impl PlayerState {
         self.velocity = velocity;
     }
 
-    /// `ClientboundExplodePacket`'s player knockback, added on top.
+    /// `ClientboundAddEntityMotionPacket` for this player, added on top.
     pub fn push(&mut self, impulse: DVec3) {
         self.velocity += impulse;
     }

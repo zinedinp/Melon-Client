@@ -66,7 +66,7 @@ fn a_jar_with_one_texture_extracts_into_assets() {
     let jar = dir.join("26.3.jar");
     let sha = small_jar(&jar);
     let assets = dir.join("assets");
-    let missing = finish(&jar, &sha, None, &Located::new(), &assets, &|_| {}).unwrap();
+    let missing = finish(&jar, &sha, VERSION, None, &Located::new(), &assets, &|_| {}).unwrap();
     assert_eq!(missing, None);
     assert!(
         assets.join("minecraft/lang/en_us.json").is_file(),
@@ -100,7 +100,16 @@ fn a_tree_with_objects_missing_is_not_complete() {
     );
     let located = stores.locate(&index);
     let assets = dir.join("assets");
-    let missing = finish(&jar, &sha, Some(&index), &located, &assets, &|_| {}).unwrap();
+    let missing = finish(
+        &jar,
+        &sha,
+        VERSION,
+        Some(&index),
+        &located,
+        &assets,
+        &|_| {},
+    )
+    .unwrap();
     assert_eq!(missing, Some(1));
     assert!(home::is_prepared_at(&assets));
     assert!(!is_complete(&assets), "step/grass1 is not there");
@@ -124,6 +133,7 @@ fn a_tree_from_the_same_jar_is_kept_and_completed() {
     let first = finish(
         &jar,
         &sha,
+        VERSION,
         Some(&index),
         &stores.locate(&index),
         &assets,
@@ -148,6 +158,7 @@ fn a_tree_from_the_same_jar_is_kept_and_completed() {
     let again = finish(
         &jar,
         &sha,
+        VERSION,
         Some(&index),
         &stores.locate(&index),
         &assets,
@@ -165,6 +176,7 @@ fn a_tree_from_the_same_jar_is_kept_and_completed() {
     finish(
         &other,
         &other_sha,
+        VERSION,
         Some(&index),
         &stores.locate(&index),
         &assets,
@@ -188,13 +200,23 @@ fn a_jar_that_matches_mojangs_hash_is_used_and_offline_one_unchecked() {
         .unwrap()
     };
     let found = || Some(from_jar(jar.clone()));
-    let (used, used_sha) = settle_jar(&dir, found(), Some(&version(&sha)), &|_| {}).unwrap();
+    let (used, used_sha) =
+        settle_jar(&dir, found(), VERSION, Some(&version(&sha)), &|_| {}).unwrap();
     assert_eq!((used.jar, used_sha), (jar.clone(), sha.clone()));
-    let (used, _) = settle_jar(&dir, found(), None, &|_| {}).unwrap();
+    let (used, _) = settle_jar(&dir, found(), VERSION, None, &|_| {}).unwrap();
     assert_eq!(used.jar, jar);
     // Not Mojang's, and Mojang's can't be fetched here.
-    assert!(settle_jar(&dir, found(), Some(&version(&"0".repeat(40))), &|_| {}).is_err());
-    assert!(settle_jar(&dir, None, None, &|_| {}).is_err());
+    assert!(
+        settle_jar(
+            &dir,
+            found(),
+            VERSION,
+            Some(&version(&"0".repeat(40))),
+            &|_| {}
+        )
+        .is_err()
+    );
+    assert!(settle_jar(&dir, None, VERSION, None, &|_| {}).is_err());
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -208,12 +230,12 @@ fn extracting_one_version_leaves_a_sibling_version() {
     let v264 = home::version_assets(&base, "26.4");
     let v119 = home::version_assets(&base, "1.19.1");
     let none = Located::new();
-    finish(&jar, &sha, None, &none, &v263, &|_| {}).unwrap();
+    finish(&jar, &sha, "26.3", None, &none, &v263, &|_| {}).unwrap();
     fs::create_dir_all(v119.join("minecraft/textures")).unwrap();
     fs::create_dir_all(v119.join("minecraft/lang")).unwrap();
     fs::write(v119.join("minecraft/lang/en_us.json"), "{}").unwrap();
     fs::write(home::prepared_marker(&v119), "1.19.1").unwrap();
-    finish(&jar, &sha, None, &none, &v264, &|_| {}).unwrap();
+    finish(&jar, &sha, "26.4", None, &none, &v264, &|_| {}).unwrap();
     assert!(
         home::is_prepared_at(&v263),
         "26.3 must stay after 26.4 extract"
@@ -224,8 +246,49 @@ fn extracting_one_version_leaves_a_sibling_version() {
         "1.19.1 must stay after 26.4 extract"
     );
     assert_ne!(v263, v264);
+    assert!(!is_stale_for(&v263, Some(&sha)), "26.3 is still recognized");
+    assert!(!is_stale_for(&v264, Some(&sha)));
     let _ = fs::remove_dir_all(dir);
     let _ = fs::remove_dir_all(base);
+}
+
+/// A jar of one version never lands in another version's folder.
+#[test]
+fn a_tree_goes_to_its_versions_folder() {
+    let base = Path::new("/tmp/melon-assets");
+    let v264 = home::version_assets(base, "26.4");
+    assert_eq!(version_dir(&v264, "26.4"), v264);
+    assert_eq!(version_dir(&v264, "26.3"), base.join("26.3"));
+    assert_eq!(version_dir(&base.join("26.3"), "26.4"), v264);
+    // A folder named for no version is the player's own: used as it is.
+    assert_eq!(version_dir(base, "26.3"), base);
+    assert_eq!(
+        version_dir(&base.join("1.19.1"), "26.3"),
+        base.join("1.19.1")
+    );
+}
+
+#[test]
+fn a_tree_of_another_version_than_its_folder_is_stale() {
+    let dir = scratch("marker-version");
+    let jar = dir.join("client.jar");
+    let sha = small_jar(&jar);
+    let base = dir.join("assets");
+    let v264 = home::version_assets(&base, "26.4");
+    finish(&jar, &sha, "26.3", None, &Located::new(), &v264, &|_| {}).unwrap();
+    assert!(
+        is_stale_for(&v264, Some(&sha)),
+        "26.3 tree in the 26.4 folder"
+    );
+    let flat = dir.join("flat");
+    finish(&jar, &sha, "26.3", None, &Located::new(), &flat, &|_| {}).unwrap();
+    assert!(!is_stale_for(&flat, Some(&sha)));
+    finish(&jar, &sha, "26.2", None, &Located::new(), &flat, &|_| {}).unwrap();
+    assert!(
+        is_stale_for(&flat, Some(&sha)),
+        "26.2 is not one Melon reads"
+    );
+    let _ = fs::remove_dir_all(dir);
 }
 
 /// Downloads ~230 MB: `cargo test -- --ignored gathers_a_real_client`.
@@ -233,7 +296,7 @@ fn extracting_one_version_leaves_a_sibling_version() {
 #[ignore = "downloads ~230 MB from Mojang"]
 fn gathers_a_real_client() {
     let home = std::env::temp_dir().join("melon-gather-test");
-    let out = home.join("assets/26.3");
+    let out = home.join("assets").join(VERSION);
     let report = gather(&home, &out, None, &|p| eprintln!("{}", p.message)).expect("gather");
     assert_eq!(report.missing, Some(0));
     assert!(is_complete(&out));

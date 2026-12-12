@@ -11,13 +11,18 @@ pub(super) struct ModelRef {
     pub(super) model: String,
     pub(super) x: i64,
     pub(super) y: i64,
+    /// Read since ever, first used by vanilla in 26.4 (`icicle.json`).
+    pub(super) z: i64,
     pub(super) uvlock: bool,
 }
 
 impl ModelRef {
     /// Tells apart the refs that bake differently.
     pub(super) fn key(&self) -> String {
-        format!("{}:{}:{}:{}", self.model, self.x, self.y, self.uvlock)
+        format!(
+            "{}:{}:{}:{}:{}",
+            self.model, self.x, self.y, self.z, self.uvlock
+        )
     }
 }
 
@@ -96,6 +101,7 @@ fn model_ref(value: &Value) -> Option<ModelRef> {
         model: value["model"].as_str()?.to_owned(),
         x: value["x"].as_i64().unwrap_or(0),
         y: value["y"].as_i64().unwrap_or(0),
+        z: value["z"].as_i64().unwrap_or(0),
         uvlock: value["uvlock"].as_bool().unwrap_or(false),
     })
 }

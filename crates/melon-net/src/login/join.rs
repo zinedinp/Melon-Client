@@ -3,21 +3,28 @@
 use super::client_info::write_client_information;
 use super::world_registries::WorldRegistries;
 use super::{ClientInfo, Identity};
+use crate::play::chat::commands::CommandTree;
 use crate::play::chat::{self, command_suggestions};
 use crate::play::{Play, PlayListener};
 use crate::{PROTOCOL_VERSION, Session, Stream, WorldEvent};
 use anyhow::{Context, Result, bail};
 use melon_protocol::connection::{Connection, ReadHalf, WriteHalf};
+use melon_protocol::crypto::StreamKeys;
 use melon_protocol::packet::Reader;
 use melon_protocol::{crypto, id, packet, varint};
 use melon_world::biome::Biomes;
 use melon_world::dimension::DimensionTypes;
 use melon_world::game_mode::GameMode;
-use miraculix::cast::Cast;
+use pumpkin_data::packet::CURRENT_MC_VERSION;
 use pumpkin_data::packet::clientbound::{config, login as login_cb};
 use pumpkin_data::packet::serverbound::{config as config_sb, login as login_sb};
 use pumpkin_mod::channel::Agreed;
 use pumpkin_mod::proto::mods::{self, Hello, ModEntry};
+use pumpkin_protocol::java::client::login::{
+    CEncryptionRequest, FLAG_COMPRESSION, FLAG_ENCRYPTION,
+};
+use pumpkin_protocol::java::server::login::SEncryptionResponse;
+use pumpkin_protocol::{ClientPacket as _, ServerPacket as _};
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -42,7 +49,6 @@ pub struct JoinInfo {
     pub dimension_id: i32,
     /// `Level.dimension().identifier()`, e.g.
     pub dimension_name: String,
-    pub hashed_seed: i64,
     pub game_mode: GameMode,
     /// The mode before the current one, if any.
     pub previous_game_mode: Option<GameMode>,
@@ -63,6 +69,9 @@ pub struct JoinInfo {
     pub levels: Vec<String>,
     /// [`Identity::mojang_token`], for the chat key pair. Never logged.
     pub mojang_token: Option<String>,
+    /// The command tree the configuration phase sent (26.4 sends
+    /// `commands` there too); `None` keeps the one the world had.
+    pub commands: Option<CommandTree>,
 }
 
 melon_core::bits! {
@@ -81,7 +90,6 @@ impl std::fmt::Debug for JoinInfo {
         writeln!(f, "  entity_id: {}", self.entity_id)?;
         writeln!(f, "  dimension_id: {}", self.dimension_id)?;
         writeln!(f, "  dimension_name: {}", self.dimension_name)?;
-        writeln!(f, "  hashed_seed: {}", self.hashed_seed)?;
         writeln!(f, "  game_mode: {:?}", self.game_mode)?;
         writeln!(f, "  is_flat: {}", self.is_flat)?;
         write!(f, "}}")
@@ -191,7 +199,7 @@ pub(super) fn join_over(
     let writer: SharedWriter = Arc::new(Mutex::new(writer));
     melon_assets::assets::packs::server::set_responder(pack_responder(&writer));
     crate::dialog::connection::start(custom_action_sender(&writer));
-    let (chat_types, registries, world) = configure(&mut reader, &writer, client)?;
+    let (chat_types, registries, world, commands) = configure(&mut reader, &writer, client)?;
     let mut listener = PlayListener::new(world.dimension_types.clone());
     listener.set_mod_channels(mod_channels);
     let (mut info, events) = play(&mut reader, &writer, &mut listener)?;
@@ -200,6 +208,7 @@ pub(super) fn join_over(
     info.dimension_types = world.dimension_types;
     info.damage_effects = world.damage_effects;
     info.biomes = world.biomes;
+    info.commands = commands;
     info.uuid = identity.uuid();
     info.mojang_token = identity.mojang_token().map(str::to_owned);
     Ok((reader, writer, listener, info, events))
@@ -291,12 +300,14 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Ag
     let uuid = identity.uuid();
     let mut asked = false;
     let mut channels = Vec::new();
+    let mut pending = PendingOptions::default();
+    let mut exchanged = false;
     conn.write_packet(id::SB_LOGIN_HELLO, |buf| {
         packet::write_string(buf, identity.username())?;
         packet::write_uuid(buf, &uuid)
     })?;
 
-    loop {
+    let options = loop {
         let (pid, body) = conn.read_packet()?;
         let mut r = Reader::new(&body);
         match pid {
@@ -305,12 +316,16 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Ag
                 bail!("server rejected login: {reason}");
             }
             id::CB_LOGIN_ENCRYPTION_REQUEST => {
-                handle_encryption_request(conn, &mut r, identity)?;
+                if std::mem::replace(&mut exchanged, true) {
+                    bail!("the server sent its key twice");
+                }
+                pending.keys = Some(handle_key(conn, &mut r, identity)?);
             }
-            id::CB_LOGIN_COMPRESSION => {
-                conn.enable_compression(r.var_int()?);
+            id::CB_LOGIN_APPLY_OPTIONS => {
+                pending.apply(conn, r.u8()?, id::SB_LOGIN_OPTIONS_APPLIED)?;
             }
-            id::CB_LOGIN_SUCCESS => break,
+            id::CB_LOGIN_COMPRESSION => pending.compression_threshold = r.var_int()?,
+            id::CB_LOGIN_SUCCESS => break read_login_finished(&mut r)?,
             // `handleCustomQuery`: only the mod check is understood.
             pid if pid == login_cb::CUSTOM_QUERY.0 => {
                 let transaction = r.var_int()?;
@@ -341,14 +356,14 @@ pub(super) fn login(conn: &mut Connection, identity: &Identity) -> Result<Vec<Ag
             }
             other => bail!("unexpected packet {other} while logging in"),
         }
-    }
+    };
 
     if !asked && Hello::local().mods.iter().any(ModEntry::shared) {
         melon_base::warn!(
             "the server did not check this client's mods: those that need a server side may not work"
         );
     }
-    conn.write_packet(id::SB_LOGIN_ACKNOWLEDGED, |_| Ok(()))?;
+    pending.apply(conn, options, id::SB_LOGIN_ACKNOWLEDGED)?;
     Ok(channels)
 }
 
@@ -377,25 +392,32 @@ fn check_mods(server: &Hello, ours: &Hello) -> Result<Vec<Agreed>> {
     Ok(outcome.channels)
 }
 
-/// `ClientHandshakePacketListenerImpl.handleHello`.
-pub(super) fn handle_encryption_request(
+/// `ClientHandshakePacketListenerImpl.handleKey`: the client's half of the key exchange, and
+/// `joinServer` when the server checks accounts. The keys wait for `apply_options`.
+fn handle_key(
     conn: &mut Connection,
     r: &mut Reader<'_>,
     identity: &Identity,
-) -> Result<()> {
-    let server_id = r.string()?;
-    let key_len = (r.var_int()?).wrapping_as::<usize>();
-    let public_key_der = r.bytes(key_len)?;
-    let token_len = (r.var_int()?).wrapping_as::<usize>();
-    let verify_token = r.bytes(token_len)?;
-    let should_authenticate = r.bool()?;
+) -> Result<StreamKeys> {
+    let request = CEncryptionRequest::read(r.remaining(), &CURRENT_MC_VERSION)
+        .context("reading the server's key")?;
+    let exchange = crypto::ClientKeyExchange::new();
+    let info = crypto::SessionCommonInfo {
+        protocol_version: PROTOCOL_VERSION,
+        salt: request.salt,
+        authentication_requested: request.should_authenticate,
+    };
+    let keys = exchange
+        .session_keys(
+            info,
+            request.server_id,
+            request.public_key,
+            identity.username(),
+        )
+        .context("Protocol error")?;
+    let signature = keys.integrity_digest();
 
-    let public_key = crypto::parse_public_key(&public_key_der)?;
-    let shared_secret = crypto::random_bytes::<16>();
-    let encrypted_secret = crypto::rsa_encrypt(&public_key, &shared_secret)?;
-    let encrypted_token = crypto::rsa_encrypt(&public_key, &verify_token)?;
-
-    if should_authenticate {
+    if request.should_authenticate {
         let Identity::Online {
             uuid,
             access_token,
@@ -407,25 +429,73 @@ pub(super) fn handle_encryption_request(
                 "the server requires a signed-in account (online_mode = true), but an offline profile is selected - pick a Microsoft account or one of another sign-in service in the launcher"
             );
         };
-        let hash = crypto::server_hash(&server_id, &shared_secret, &public_key_der);
         melon_base::auth::minecraft::join_server(
             session,
             access_token,
             &uuid.simple().to_string(),
-            &hash,
+            &keys.authentication_digest(),
         )?;
     }
 
+    let response = SEncryptionResponse::KeyExchange {
+        client_key: exchange.public_key().into(),
+        signature,
+    };
     conn.write_packet(id::SB_LOGIN_ENCRYPTION_RESPONSE, |buf| {
-        varint::write_var_int(buf, encrypted_secret.len().wrapping_as::<i32>())?;
-        buf.extend_from_slice(&encrypted_secret);
-        varint::write_var_int(buf, encrypted_token.len().wrapping_as::<i32>())?;
-        buf.extend_from_slice(&encrypted_token);
-        Ok(())
+        Ok(response.write_packet_data(buf, &CURRENT_MC_VERSION)?)
     })?;
+    Ok(keys.stream_keys(&signature))
+}
 
-    conn.enable_encryption(&shared_secret);
-    Ok(())
+/// What `ConnectionOptionsPacket`s switch on, as the server set it up.
+#[derive(Default)]
+struct PendingOptions {
+    /// `pendingSessionKeys`, until encryption is on.
+    keys: Option<StreamKeys>,
+    /// `pendingCompressionThreshold`.
+    compression_threshold: i32,
+}
+
+impl PendingOptions {
+    /// `applyConnectionOptions`: inbound first, then the `answer` in the old outbound mode, then
+    /// outbound.
+    fn apply(&mut self, conn: &mut Connection, options: u8, answer: i32) -> Result<()> {
+        let keys = if options & FLAG_ENCRYPTION == 0 {
+            None
+        } else {
+            Some(self.keys.take().context("Key not initialized")?)
+        };
+        let compression = options & FLAG_COMPRESSION != 0;
+        if let Some(keys) = &keys {
+            conn.enable_inbound_encryption(&keys.inbound);
+        }
+        if compression {
+            conn.enable_inbound_compression(self.compression_threshold);
+        }
+        conn.write_packet(answer, |_| Ok(()))?;
+        if let Some(keys) = &keys {
+            conn.enable_outbound_encryption(&keys.outbound);
+        }
+        if compression {
+            conn.enable_outbound_compression(self.compression_threshold);
+        }
+        Ok(())
+    }
+}
+
+/// `ClientboundLoginFinishedPacket`'s options; the profile is the one logged in with.
+fn read_login_finished(r: &mut Reader<'_>) -> Result<u8> {
+    let _id = r.uuid()?;
+    let _name = r.string()?;
+    for _ in 0..r.list_count()? {
+        let _name = r.string()?;
+        let _value = r.string()?;
+        if r.bool()? {
+            let _signature = r.string()?;
+        }
+    }
+    let _session_id = r.uuid()?;
+    r.u8()
 }
 
 /// The configuration phase; returns the chat types the server registered.
@@ -433,11 +503,7 @@ pub(super) fn configure(
     reader: &mut ReadHalf,
     writer: &SharedWriter,
     client: &ClientInfo,
-) -> Result<(
-    chat::ChatTypes,
-    command_suggestions::Registries,
-    WorldRegistries,
-)> {
+) -> Result<Configured> {
     lock(writer).write_packet(id::SB_CONFIG_CUSTOM_PAYLOAD, |buf| {
         packet::write_string(buf, "minecraft:brand")?;
         packet::write_string(buf, "melon")
@@ -448,22 +514,25 @@ pub(super) fn configure(
     configure_loop(reader, writer)
 }
 
+/// What the configuration phase leaves: the chat types, every registry's
+/// ids, the world's registries and the command tree, if one came.
+pub(crate) type Configured = (
+    chat::ChatTypes,
+    command_suggestions::Registries,
+    WorldRegistries,
+    Option<CommandTree>,
+);
+
 /// The configuration phase's packets up to `FinishConfiguration`.
 ///
 /// # Errors
 ///
 /// When the stream fails, a packet is malformed or the server asks for what Melon can't give.
-pub fn configure_loop(
-    reader: &mut ReadHalf,
-    writer: &SharedWriter,
-) -> Result<(
-    chat::ChatTypes,
-    command_suggestions::Registries,
-    WorldRegistries,
-)> {
+pub fn configure_loop(reader: &mut ReadHalf, writer: &SharedWriter) -> Result<Configured> {
     let mut chat_types = chat::ChatTypes::default();
     let mut registries = command_suggestions::Registries::default();
     let mut world = WorldRegistries::default();
+    let mut commands = None;
     loop {
         let (pid, body) = reader.read_packet()?;
         match pid {
@@ -505,6 +574,11 @@ pub fn configure_loop(
             pid if pid == config::CLEAR_DIALOG.0 => crate::dialog::connection::clear(),
             pid if pid == config::SERVER_LINKS.0 => crate::dialog::connection::read_links(&body)?,
             pid if pid == config::UPDATE_TAGS.0 => crate::dialog::connection::read_tags(&body)?,
+            // 26.4: `ClientboundCommandsPacket` is a common packet now.
+            pid if pid == config::COMMANDS.0 => match CommandTree::decode(&body) {
+                Ok(tree) => commands = Some(tree),
+                Err(e) => melon_base::warn!("Command tree unreadable: {e:#}"),
+            },
             // `ClientboundDisconnectPacket`: the server's reason, not the
             // closed socket that follows it.
             pid if pid == config::DISCONNECT.0 => {
@@ -531,7 +605,7 @@ pub fn configure_loop(
                 writer.play = true;
                 // This thread reads the play packets up to the join.
                 registries.install_for_codecs();
-                return Ok((chat_types, registries, world));
+                return Ok((chat_types, registries, world, commands));
             }
             _ => {}
         }
@@ -599,7 +673,7 @@ pub fn play(
     Ok((join, events))
 }
 
-/// Field order and presence are the 26.3 branch of `CLogin::write_packet_data`.
+/// Field order and presence are `CLogin::write_packet_data` for 26.4.
 ///
 /// # Errors
 ///
@@ -627,7 +701,6 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         hardcore,
         dimension_id: spawn.dimension_id,
         dimension_name: spawn.dimension_name,
-        hashed_seed: spawn.hashed_seed,
         game_mode: spawn.game_mode,
         previous_game_mode: spawn.previous_game_mode,
         is_flat: spawn.is_flat,
@@ -641,6 +714,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         damage_effects: Arc::default(),
         levels,
         mojang_token: None,
+        commands: None,
     })
 }
 
@@ -648,7 +722,6 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
 pub struct SpawnInfo {
     pub dimension_id: i32,
     pub dimension_name: String,
-    pub hashed_seed: i64,
     pub game_mode: GameMode,
     pub previous_game_mode: Option<GameMode>,
     pub is_flat: bool,
@@ -662,10 +735,8 @@ pub struct SpawnInfo {
 pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
     let dimension_id = r.var_int()?;
     let dimension_name = r.string()?;
-    let hashed_seed = r.i64_be()?;
     let game_mode = GameMode::from_id(r.var_int()?);
     let previous_game_mode = GameMode::from_optional_id(r.var_int()? - 1);
-    let _debug = r.bool()?;
     let is_flat = r.bool()?;
     if r.bool()? {
         let _death_dimension = r.string()?;
@@ -676,7 +747,6 @@ pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
     Ok(SpawnInfo {
         dimension_id,
         dimension_name,
-        hashed_seed,
         game_mode,
         previous_game_mode,
         is_flat,
@@ -687,6 +757,31 @@ pub fn read_spawn_info(r: &mut Reader) -> Result<SpawnInfo> {
 mod tests {
     use super::*;
     use pumpkin_mod::channel::Offer;
+
+    #[test]
+    fn spawn_info_has_no_seed_or_debug_flag() {
+        use melon_protocol::reader::{write_bool, write_string};
+        use melon_protocol::varint::write_var_int;
+        let mut body = Vec::new();
+        write_var_int(&mut body, 2).unwrap();
+        write_string(&mut body, "minecraft:the_nether").unwrap();
+        write_var_int(&mut body, 1).unwrap();
+        write_var_int(&mut body, 0).unwrap();
+        write_bool(&mut body, true).unwrap();
+        write_bool(&mut body, true).unwrap();
+        write_string(&mut body, "minecraft:overworld").unwrap();
+        body.extend_from_slice(&0x1234_i64.to_be_bytes());
+        write_var_int(&mut body, 7).unwrap();
+        write_var_int(&mut body, 32).unwrap();
+        let mut r = Reader::new(&body);
+        let spawn = read_spawn_info(&mut r).unwrap();
+        assert_eq!(r.remaining(), b"");
+        assert_eq!(spawn.dimension_id, 2);
+        assert_eq!(spawn.dimension_name, "minecraft:the_nether");
+        assert_eq!(spawn.game_mode, GameMode::from_id(1));
+        assert_eq!(spawn.previous_game_mode, None);
+        assert!(spawn.is_flat);
+    }
 
     #[test]
     fn a_server_mod_this_client_lacks_is_named() {
@@ -773,6 +868,116 @@ mod tests {
             .expect_err("a required channel is missing")
             .to_string();
         assert!(error.contains("machines:energy"), "{error}");
+    }
+
+    fn send(conn: &mut Connection, pid: i32, packet: &impl pumpkin_protocol::ClientPacket) {
+        conn.write_packet(pid, |buf| {
+            Ok(packet.write_packet_data(buf, &CURRENT_MC_VERSION)?)
+        })
+        .unwrap();
+    }
+
+    /// The login against a scripted server: Pumpkin's `SessionKeyExchange` and packet encoders,
+    /// in the order of vanilla's `ServerLoginPacketListenerImpl`.
+    #[test]
+    fn logs_in_through_the_key_exchange_encryption_and_compression() {
+        use melon_protocol::crypto::StreamKey;
+        use pumpkin::server::session_key_exchange::{SERVER_NAME, SessionKeyExchange};
+        use pumpkin_protocol::codec::var_int::VarInt;
+        use pumpkin_protocol::java::client::login::{
+            CApplyOptions, CLoginSuccess, CSetCompression,
+        };
+
+        let threshold = 64;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut conn = Connection::new(listener.accept().unwrap().0);
+            let (pid, body) = conn.read_packet().unwrap();
+            assert_eq!(pid, id::SB_LOGIN_HELLO);
+            let name = Reader::new(&body).string().unwrap();
+
+            let exchange = SessionKeyExchange::new_server_side(PROTOCOL_VERSION, false);
+            let salt = exchange.common_info.salt;
+            send(
+                &mut conn,
+                id::CB_LOGIN_ENCRYPTION_REQUEST,
+                &CEncryptionRequest::new(salt, SERVER_NAME, exchange.public_key(), &[], false),
+            );
+            let (pid, body) = conn.read_packet().unwrap();
+            assert_eq!(pid, id::SB_LOGIN_ENCRYPTION_RESPONSE);
+            let SEncryptionResponse::KeyExchange {
+                client_key,
+                signature,
+            } = SEncryptionResponse::read(&mut body.as_slice(), &CURRENT_MC_VERSION).unwrap()
+            else {
+                panic!("not a key exchange");
+            };
+            let keys = exchange.create_session_keys(&client_key, &name).unwrap();
+            keys.verify_integrity(&signature).expect("the signature");
+            let stream = keys.stream_keys(&signature);
+
+            send(
+                &mut conn,
+                id::CB_LOGIN_APPLY_OPTIONS,
+                &CApplyOptions::new(FLAG_ENCRYPTION),
+            );
+            // In the clear: the client encrypts only after it.
+            let applied = conn.read_packet().unwrap();
+            assert_eq!(applied, (id::SB_LOGIN_OPTIONS_APPLIED, Vec::new()));
+            conn.enable_inbound_encryption(&StreamKey {
+                key: stream.inbound_key,
+                iv: stream.inbound_iv,
+            });
+            conn.enable_outbound_encryption(&StreamKey {
+                key: stream.outbound_key,
+                iv: stream.outbound_iv,
+            });
+
+            send(
+                &mut conn,
+                id::CB_LOGIN_COMPRESSION,
+                &CSetCompression::new(VarInt(threshold)),
+            );
+            let uuid = uuid::Uuid::new_v4();
+            send(
+                &mut conn,
+                id::CB_LOGIN_SUCCESS,
+                &CLoginSuccess::new(&uuid, &name, &[], false, uuid, FLAG_COMPRESSION),
+            );
+            // Encrypted, but not yet compressed.
+            let acknowledged = conn.read_packet().unwrap();
+            assert_eq!(acknowledged, (id::SB_LOGIN_ACKNOWLEDGED, Vec::new()));
+            conn.enable_inbound_compression(threshold);
+            conn.enable_outbound_compression(threshold);
+            conn.write_packet(id::CB_CONFIG_KEEP_ALIVE, |buf| {
+                buf.extend_from_slice(&[5; 200]);
+                Ok(())
+            })
+            .unwrap();
+            conn.read_packet().unwrap()
+        });
+
+        let mut conn = Connection::new(TcpStream::connect(addr).unwrap());
+        let identity = Identity::Offline {
+            username: "Notch".to_owned(),
+        };
+        login(&mut conn, &identity).expect("the login");
+        let (mut reader, mut writer) = conn.into_split().unwrap();
+        assert_eq!(
+            reader.read_packet().unwrap(),
+            (id::CB_CONFIG_KEEP_ALIVE, vec![5; 200])
+        );
+        writer
+            .write_packet(id::SB_CONFIG_KEEP_ALIVE, |buf| {
+                buf.extend_from_slice(&[6; 300]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            server.join().unwrap(),
+            (id::SB_CONFIG_KEEP_ALIVE, vec![6; 300])
+        );
     }
 
     /// `MELON_TEST_SERVER=host:port cargo test -- --ignored`.

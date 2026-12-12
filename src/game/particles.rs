@@ -174,7 +174,9 @@ impl InWorld {
     pub(super) fn explosion_particles(&mut self, explosion: &Explosion) {
         let center = DVec3::from_array(explosion.center);
         let engine = &mut self.particles.engine;
-        engine.request(Spawn::new(explosion.particle, center, DVec3::X));
+        if let Some(particle) = explosion.particle {
+            engine.request(Spawn::new(particle, center, DVec3::X));
+        }
         engine.explosions.track(
             center,
             explosion.radius,

@@ -19,7 +19,7 @@ pub fn write_creative_slot(buf: &mut Vec<u8>, slot: i16, stack: &ItemStack) -> R
     ItemStackSerializer::from(stack.clone())
         .write_length_prefixed_with_version(
             buf,
-            &pumpkin_util::version::JavaMinecraftVersion::V_26_3,
+            &pumpkin_util::version::JavaMinecraftVersion::V_26_4,
         )
         .map_err(|e| anyhow::anyhow!("item stack: {e}"))
 }
@@ -80,7 +80,7 @@ fn write_hashed_stack(buf: &mut Vec<u8>, stack: &ItemStack) -> Result<()> {
     Ok(())
 }
 
-/// `ServerboundPlayerActionPacket.Action`, 26.3 numbering.
+/// `ServerboundPlayerActionPacket.Action`, 26.4 numbering.
 #[derive(Clone, Copy)]
 pub enum PlayerAction {
     StartDestroyBlock = 0,
@@ -90,9 +90,11 @@ pub enum PlayerAction {
     DropAllItems = 4,
     DropItem = 5,
     ReleaseUseItem = 6,
-    SwapItemWithOffhand = 7,
+    /// 26.4: the use stops without its release effect (the game was paused).
+    CancelUseItem = 7,
+    SwapItemWithOffhand = 8,
     /// A left click with a piercing weapon (a spear), in place of an attack.
-    Stab = 8,
+    Stab = 9,
 }
 
 /// `ServerboundPlayerCommandPacket.Action`, 1.21.6+ numbering.

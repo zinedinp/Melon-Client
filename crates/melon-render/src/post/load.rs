@@ -85,10 +85,24 @@ fn load_one<B: Backend>(
 
 const ENTITY_OUTLINE_CHAIN: &str = "minecraft:entity_outline";
 
-/// `ENTITY_OUTLINE_BLIT`'s shaders: `core/screenquad` and `core/blit_screen`.
+/// `ENTITY_OUTLINE_BLIT`'s vertex shader: 26.4 replaced `core/screenquad`
+/// with `core/screentriangle`; 26.3's assets (the launcher's fallback) have
+/// only the former.
+fn blit_vertex_shader(assets_root: &Path) -> &'static str {
+    if assets_root
+        .join("minecraft/shaders/core/screentriangle.vsh")
+        .is_file()
+    {
+        "minecraft:core/screentriangle"
+    } else {
+        "minecraft:core/screenquad"
+    }
+}
+
+/// `ENTITY_OUTLINE_BLIT`'s shaders: `core/screentriangle` and `core/blit_screen`.
 fn blit<B: Backend>(assets_root: &Path, build: Build<B>) -> Option<Compiled<B>> {
     let pass = Pass {
-        vertex_shader: "minecraft:core/screenquad".to_owned(),
+        vertex_shader: blit_vertex_shader(assets_root).to_owned(),
         fragment_shader: "minecraft:core/blit_screen".to_owned(),
         inputs: vec![Input::Target {
             sampler: "In".to_owned(),

@@ -548,6 +548,7 @@ impl CreateWorldScreen {
             save_path: world_dir,
             game_dir: ctx.game_dir.to_path_buf(),
             settings,
+            upgrade: None,
         };
         ScreenAction::open(ConnectingScreen::new(target, ctx))
     }

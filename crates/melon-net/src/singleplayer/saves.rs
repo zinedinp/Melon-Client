@@ -210,6 +210,50 @@ mod tests {
         assert_eq!(parse_seed("9223372036854775808"), Some(-1_773_151_197));
         assert_eq!(parse_seed("Glacier"), Some(1_772_835_215));
     }
+
+    #[test]
+    fn older_worlds_upgrade_and_newer_ones_are_incompatible() {
+        use pumpkin_data::game_version::WORLD_VERSION;
+        assert_eq!(VersionStatus::of(None), VersionStatus::Current);
+        assert_eq!(
+            VersionStatus::of(Some(WORLD_VERSION)),
+            VersionStatus::Current
+        );
+        assert_eq!(
+            VersionStatus::of(Some(5023)),
+            VersionStatus::Upgrade,
+            "26.3"
+        );
+        assert_eq!(
+            VersionStatus::of(Some(WORLD_VERSION + 1)),
+            VersionStatus::Incompatible
+        );
+        assert_eq!(
+            VersionStatus::of(Some(100)),
+            VersionStatus::Incompatible,
+            "no remap"
+        );
+    }
+
+    #[test]
+    fn a_world_too_new_to_load_is_still_listed() {
+        let dir = std::env::temp_dir().join(format!("melon-saves-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let world = world_dir(&dir, "Future");
+        std::fs::create_dir_all(&world).unwrap();
+        let mut data = pumpkin_nbt::compound::NbtCompound::new();
+        data.put_int("DataVersion", pumpkin_data::game_version::WORLD_VERSION + 1);
+        let mut root = pumpkin_nbt::compound::NbtCompound::new();
+        root.put_compound("Data", data);
+        let bytes = pumpkin_nbt::nbt_compress::write_gzip_compound_tag_to_bytes(root).unwrap();
+        std::fs::write(world.join("level.dat"), bytes).unwrap();
+
+        let worlds = list_worlds(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(worlds.len(), 1);
+        assert_eq!(worlds[0].name, "Future", "named after its folder");
+        assert_eq!(worlds[0].version_status(), VersionStatus::Incompatible);
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -250,6 +294,8 @@ pub struct WorldEntry {
     pub last_played: i64,
     /// `LevelSummary.getWorldVersionName`, from `level.dat`.
     pub version: Option<String>,
+    /// `level.dat`'s `DataVersion`, also when Pumpkin can't load it.
+    pub data_version: Option<i32>,
     pub folder: String,
     pub name: String,
     pub game_mode: WorldCreationMode,
@@ -260,7 +306,46 @@ pub struct WorldEntry {
     pub data_packs: Vec<String>,
 }
 
+/// How the world's save version compares to this game's, as `LevelSummary` sorts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionStatus {
+    Current,
+    /// Saved by an older version: `FILE_FIXING_REQUIRED`, it asks to back up first.
+    Upgrade,
+    /// Saved by a newer or unknown version: `selectWorld.incompatible.info`.
+    Incompatible,
+}
+
+impl VersionStatus {
+    /// `data_version` against [`WORLD_VERSION`](pumpkin_data::game_version::WORLD_VERSION).
+    #[must_use]
+    pub fn of(data_version: Option<i32>) -> Self {
+        use pumpkin_world::chunk::format::legacy;
+        let current = pumpkin_data::game_version::WORLD_VERSION;
+        match data_version {
+            None => Self::Current,
+            Some(v) if v == current => Self::Current,
+            Some(v) if v < current && legacy::is_supported(v) => Self::Upgrade,
+            Some(_) => Self::Incompatible,
+        }
+    }
+}
+
+/// How an older world is opened, from the backup prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upgrade {
+    /// `selectWorld.backupJoinConfirmButton`: zips it into `backups/` first.
+    BackUpFirst,
+    /// `selectWorld.backupJoinSkipButton`.
+    WithoutBackup,
+}
+
 impl WorldEntry {
+    #[must_use]
+    pub fn version_status(&self) -> VersionStatus {
+        VersionStatus::of(self.data_version)
+    }
+
     #[must_use]
     pub fn settings(&self) -> WorldSettings {
         WorldSettings {
@@ -298,10 +383,10 @@ pub fn list_worlds(game_dir: &Path) -> Vec<WorldEntry> {
         .filter_map(|e| {
             let folder = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
-            let level = read_level(&path);
+            let (level, data_version) = read_level_and_version(&path);
             let file: Option<WorldFile> =
                 melon_base::json_file::load(&path.join("melon_world.json"));
-            if file.is_none() && level.is_none() {
+            if file.is_none() && level.is_none() && data_version.is_none() {
                 return None;
             }
             let last_played = level
@@ -336,11 +421,21 @@ pub fn list_worlds(game_dir: &Path) -> Vec<WorldEntry> {
                             .cloned()
                             .collect(),
                     ),
-                    (None, None) => return None,
+                    // Too new to load: still listed, as incompatible.
+                    (None, None) => (
+                        folder.clone(),
+                        WorldCreationMode::Survival,
+                        String::new(),
+                        Difficulty::default(),
+                        false,
+                        super::WorldType::Default,
+                        Vec::new(),
+                    ),
                 };
             Some(WorldEntry {
                 last_played,
                 version: level.map(|l| l.world_version.name),
+                data_version,
                 folder,
                 name,
                 game_mode,
@@ -554,12 +649,19 @@ fn modified_millis(path: &Path) -> Option<i64> {
     )
 }
 
-/// The world's `level.dat`, if it has been played.
-fn read_level(dir: &Path) -> Option<pumpkin_world::world_info::LevelData> {
-    use pumpkin_world::world_info::WorldInfoReader;
-    pumpkin_world::world_info::anvil::AnvilLevelInfo
-        .read_world_info(dir)
-        .ok()
+/// The world's `level.dat` and its `DataVersion`; the version alone when it's out of range.
+fn read_level_and_version(
+    dir: &Path,
+) -> (Option<pumpkin_world::world_info::LevelData>, Option<i32>) {
+    use pumpkin_world::world_info::{WorldInfoError, WorldInfoReader};
+    match pumpkin_world::world_info::anvil::AnvilLevelInfo.read_world_info(dir) {
+        Ok(level) => {
+            let version = level.data_version;
+            (Some(level), Some(version))
+        }
+        Err(WorldInfoError::UnsupportedDataVersion(version)) => (None, Some(version)),
+        Err(_) => (None, None),
+    }
 }
 
 /// Deletes the world `folder`.

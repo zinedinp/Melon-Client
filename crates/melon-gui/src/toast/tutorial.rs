@@ -23,7 +23,7 @@ const TEXT_WIDTH: f32 = 126.0;
 /// The title's colour (`-11534256`).
 const TITLE_COLOR: [f32; 3] = [80.0 / 255.0, 0.0, 80.0 / 255.0];
 
-/// `TutorialToast.Icons`.
+/// `TutorialToast.Icons` (26.4 dropped `SOCIAL_INTERACTIONS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TutorialIcon {
     MovementKeys,
@@ -31,18 +31,16 @@ pub enum TutorialIcon {
     Tree,
     RecipeBook,
     WoodenPlanks,
-    SocialInteractions,
     RightClick,
 }
 
 impl TutorialIcon {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::MovementKeys,
         Self::Mouse,
         Self::Tree,
         Self::RecipeBook,
         Self::WoodenPlanks,
-        Self::SocialInteractions,
         Self::RightClick,
     ];
 
@@ -55,7 +53,6 @@ impl TutorialIcon {
             Self::Tree => "tree",
             Self::RecipeBook => "recipe_book",
             Self::WoodenPlanks => "wooden_planks",
-            Self::SocialInteractions => "social_interactions",
             Self::RightClick => "right_click",
         }
     }
@@ -235,9 +232,7 @@ mod tests {
             font: &font,
             display_time: 1.0,
         };
-        let mut toast =
-            TutorialToast::new(TutorialIcon::SocialInteractions, "a".into(), None, true)
-                .timed(8000);
+        let mut toast = TutorialToast::new(TutorialIcon::Mouse, "a".into(), None, true).timed(8000);
         toast.layout(&font);
         assert_eq!(toast.height(), 7 + 22 + 3);
         toast.update(&ctx, 4000);

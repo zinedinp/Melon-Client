@@ -1,4 +1,4 @@
-//! Minimal client for Minecraft protocol 777 (MC 1.26.3), hand-rolled: the
+//! Minimal client for Minecraft protocol 778 (MC 26.4), hand-rolled: the
 //! login, the play session and what it hears, the server list ping and LAN
 //! worlds; the [`dialog`]s servers describe; the integrated server
 //! ([`singleplayer`]); and [`join`]ing either.
@@ -18,4 +18,4 @@ pub use login::{ClientInfo, Identity, JoinInfo, connect_and_join, join_server, j
 pub use melon_protocol::connection::Stream;
 pub use play::{Session, Teleport, WorldEvent};
 
-pub const PROTOCOL_VERSION: i32 = 777;
+pub const PROTOCOL_VERSION: i32 = pumpkin_data::packet::CURRENT_MC_VERSION.protocol_version();

@@ -69,19 +69,31 @@ impl FriendsSprites {
     ///
     /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
+        // 26.4's `FriendsOverlayTabButton`: `friends/tab*`; 26.3 had `friends/button*`.
+        let mut first = |ids: &[&str]| {
+            let ids: Vec<String> = ids
+                .iter()
+                .map(|name| format!("minecraft:gui/sprites/{name}.png"))
+                .collect();
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            GuiSprite::load_first(renderer, assets, &ids)
+        };
+        let tab = TabTextures {
+            normal: first(&["friends/tab", "friends/button_disabled"])?,
+            highlighted: first(&["friends/tab_highlighted", "friends/button_highlighted"])?,
+            selected: first(&["friends/tab_selected", "friends/button"])?,
+            selected_highlighted: first(&["friends/tab_focused", "friends/button_highlighted"])?,
+        };
+        // 26.4 dropped `friends/remove` (entries open a profile now) and
+        // moved `friends/loading` to `widget/loading`.
+        let remove = first(&["friends/remove", "friends/reject"])?;
+        let loading = first(&["widget/loading", "friends/loading"])?;
         let mut sprite = |name: &str| {
             GuiSprite::load(
                 renderer,
                 assets,
                 &format!("minecraft:gui/sprites/{name}.png"),
             )
-        };
-        let highlighted = sprite("friends/button_highlighted")?;
-        let tab = TabTextures {
-            normal: sprite("friends/button_disabled")?,
-            highlighted,
-            selected: sprite("friends/button")?,
-            selected_highlighted: highlighted,
         };
         let notifications = [
             sprite("notification/1")?,
@@ -104,12 +116,12 @@ impl FriendsSprites {
                 sprite("friends/reject")?,
                 sprite("friends/reject_highlighted")?,
             ],
-            remove: sprite("friends/remove")?,
+            remove,
             cancel: sprite("friends/cancel")?,
             send_request: sprite("friends/send_request")?,
             list_separator_top: sprite("friends/list_separator_top")?,
             illustration: sprite("friends/illustrations_00")?,
-            loading: sprite("friends/loading")?,
+            loading,
             toast_background: sprite("friends/toast_background")?,
             notifications,
             default_skins: Vec::new(),

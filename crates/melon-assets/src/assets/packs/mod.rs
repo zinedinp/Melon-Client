@@ -519,7 +519,7 @@ mod tests {
         for (name, body) in [
             (
                 "pack.mcmeta",
-                &br#"{"pack":{"description":"\u00a7cRed","min_format":97,"max_format":99}}"#[..],
+                &br#"{"pack":{"description":"\u00a7cRed","min_format":104,"max_format":106}}"#[..],
             ),
             ("assets/minecraft/textures/block/stone.png", &hd[..]),
             (
@@ -567,7 +567,7 @@ mod tests {
         let pack = folder_pack(
             &dir,
             "p",
-            r#"{"pack":{"description":"","pack_format":97}}"#,
+            r#"{"pack":{"description":"","pack_format":104}}"#,
             &[
                 ("assets/minecraft/texts/a.txt", "a"),
                 ("assets/minecraft/texts/Upper.txt", "bad"),
@@ -604,8 +604,8 @@ mod tests {
         let low = folder_pack(
             &dir,
             "low",
-            r#"{"pack":{"description":"","min_format":97,"max_format":97},
-                "overlays":{"entries":[{"directory":"ov","min_format":97,"max_format":97}]}}"#,
+            r#"{"pack":{"description":"","min_format":104,"max_format":104},
+                "overlays":{"entries":[{"directory":"ov","min_format":104,"max_format":104}]}}"#,
             &[
                 ("assets/minecraft/texts/a.txt", "low a"),
                 ("ov/assets/minecraft/texts/a.txt", "overlay a"),
@@ -615,7 +615,7 @@ mod tests {
         let high = folder_pack(
             &dir,
             "high",
-            r#"{"pack":{"description":"","pack_format":97},
+            r#"{"pack":{"description":"","pack_format":104},
                 "filter":{"block":[{"path":"^texts/b"}]}}"#,
             &[("assets/minecraft/texts/c.txt", "high c")],
         );
@@ -672,7 +672,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, body).unwrap();
         }
-        let mcmeta = r#"{"pack":{"description":"","pack_format":97}}"#;
+        let mcmeta = r#"{"pack":{"description":"","pack_format":104}}"#;
         let low = folder_pack(
             &dir,
             "low",
@@ -743,7 +743,7 @@ mod tests {
         for (name, body) in [
             (
                 "pack.mcmeta",
-                &br#"{"pack":{"description":"The classic look of Minecraft","min_format":97,"max_format":98}}"#[..],
+                &br#"{"pack":{"description":"The classic look of Minecraft","min_format":104,"max_format":105}}"#[..],
             ),
             ("pack.png", &b"icon"[..]),
             ("assets/minecraft/texts/a.txt", &b"programmer a"[..]),
@@ -756,14 +756,14 @@ mod tests {
         std::fs::create_dir_all(&contrast).unwrap();
         std::fs::write(
             contrast.join("pack.mcmeta"),
-            r#"{"pack":{"description":"Enhances the UI contrast of Minecraft","min_format":29,"max_format":98}}"#,
+            r#"{"pack":{"description":"Enhances the UI contrast of Minecraft","min_format":29,"max_format":105}}"#,
         )
         .unwrap();
         std::fs::write(builtin.join("notes.txt"), "not a pack").unwrap();
         folder_pack(
             &repository::folder(&game),
             "Mine",
-            r#"{"pack":{"description":"","pack_format":97}}"#,
+            r#"{"pack":{"description":"","pack_format":104}}"#,
             &[],
         );
 

@@ -105,7 +105,6 @@ const SPRITELESS: &[&str] = &[
     "item",
     "item_cobweb",
     "item_slime",
-    "item_snowball",
     "noxious_gas_cloud",
     "geyser",
 ];

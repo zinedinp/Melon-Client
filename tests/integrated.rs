@@ -50,6 +50,7 @@ impl TestWorld {
                 name: username.to_owned(),
                 online: false,
             },
+            upgrade: None,
         })
         .expect("the world should open");
         let identity = Identity::Offline {
@@ -596,69 +597,71 @@ mod command_dump {
     use melon_net::play::chat::commands::{CommandTree, NodeKind};
     use serde_json::{Map, Value, json};
 
+    /// `command_argument_type` registry, by id.
     const PARSERS: &[&str] = &[
-        "brigadier:bool",
-        "brigadier:float",
-        "brigadier:double",
-        "brigadier:integer",
-        "brigadier:long",
-        "brigadier:string",
-        "entity",
-        "game_profile",
+        "angle",
         "block_pos",
-        "column_pos",
-        "vec3",
-        "vec2",
-        "block_state",
         "block_predicate",
-        "item_stack",
-        "item_predicate",
-        "team_color",
-        "hex_color",
+        "block_state",
+        "bool",
+        "column_pos",
         "component",
-        "style",
+        "context_float_provider",
+        "context_int_provider",
+        "dialog",
+        "dimension",
+        "double",
+        "entity",
+        "entity_anchor",
+        "feature",
+        "float",
+        "float_range",
+        "function",
+        "game_profile",
+        "gamemode",
+        "greedy_string",
+        "heightmap",
+        "hex_color",
+        "int_range",
+        "integer",
+        "item_predicate",
+        "item_slot",
+        "item_slots",
+        "item_stack",
+        "long",
+        "loot_modifier",
+        "loot_predicate",
+        "loot_table",
         "message",
         "nbt_compound_tag",
-        "nbt_tag",
         "nbt_path",
+        "nbt_tag",
         "objective",
         "objective_criteria",
         "operation",
         "particle",
-        "angle",
+        "pattern",
+        "quoted_string",
+        "resource",
+        "resource_location",
+        "resource_or_tag",
+        "resource_selector",
         "rotation",
-        "scoreboard_slot",
         "score_holder",
+        "scoreboard_slot",
+        "slot_source",
+        "style",
+        "swing_animation",
         "swizzle",
         "team",
-        "item_slot",
-        "item_slots",
-        "resource_location",
-        "function",
-        "entity_anchor",
-        "int_range",
-        "float_range",
-        "dimension",
-        "gamemode",
-        "time",
-        "resource_or_tag",
-        "resource_or_tag_key",
-        "resource",
-        "resource_key",
-        "resource_selector",
+        "team_color",
         "template_mirror",
         "template_rotation",
-        "heightmap",
-        "loot_table",
-        "loot_predicate",
-        "loot_modifier",
-        "context_float_provider",
-        "context_int_provider",
-        "slot_source",
-        "dialog",
-        "feature",
-        "swing_animation",
+        "time",
         "uuid",
+        "vec2",
+        "vec3",
+        "word",
     ];
     pub(super) fn paths(tree: &CommandTree) -> Vec<Option<Vec<String>>> {
         let mut out = vec![None; tree.nodes.len()];
@@ -712,7 +715,10 @@ mod command_dump {
                 {
                     out.insert("registry".into(), json!(registry));
                 }
-                out.insert("suggestions".into(), json!(a.suggestions));
+                out.insert(
+                    "suggestions".into(),
+                    json!(a.suggestions.as_ref().map(|s| format!("{s:?}"))),
+                );
                 out.insert("greedy".into(), json!(a.greedy))
             }
         };
@@ -836,7 +842,7 @@ fn insert_nether_chunk(level: &mut melon_world::level::Level, chunk: melon_world
 
 /// The biome at the nether's origin is one of the nether's.
 fn assert_nether_biome(level: &melon_world::level::Level, session: &Session) {
-    let biome = level.biome_at(0, 100, 0).expect("the chunk at the origin");
+    let biome = level.biome(0, 100, 0).expect("the chunk at the origin");
     let name = session.info.biomes.name(biome).unwrap_or("?").to_owned();
     println!("biome at the nether origin: {name}");
     assert!(
@@ -1088,6 +1094,13 @@ impl MobWorld {
                 WorldEvent::Game(GameEvent::MoveVehicle { pos, .. }) => {
                     self.vehicle_resets.push(pos);
                 }
+                // Like the game: `ServerPlayer.startRiding` teleports the rider, and the server
+                // drops vehicle moves until that is accepted.
+                WorldEvent::Teleport(t) if !t.acked => {
+                    self.world
+                        .session
+                        .send_accept_teleport(t.id, t.pos, t.yaw, t.pitch);
+                }
                 _ => {}
             }
         }
@@ -1216,6 +1229,11 @@ fn a_click_boards_a_boat_and_sneaking_gets_off() {
     ] {
         let id = mobs.summon(name, kind);
         assert_eq!(mobs.entities.own_vehicle(), None);
+        // Vanilla `boardingCooldown`: 60 ticks after leaving a vehicle before the next one.
+        let ready = std::time::Instant::now() + std::time::Duration::from_millis(3_200);
+        mobs.wait("the boarding cooldown", |_| {
+            std::time::Instant::now() >= ready
+        });
         mobs.world
             .session
             .send_interact(id, Hand::Main, [0.0, 0.2, 0.0], false);

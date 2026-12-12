@@ -311,35 +311,94 @@ impl Biomes {
     }
 }
 
-/// Biome cells in a section, 4 per axis.
-pub(crate) const CELLS_PER_SECTION: usize = 4 * 4 * 4;
+/// Biomes in a section: one per block since 26.4 (`Strategy.createForBiomes`).
+pub const BIOMES_PER_SECTION: usize = 16 * 16 * 16;
 
-/// A section's biomes: one for all of it, as most are, or per cell.
-#[derive(Clone, Debug, PartialEq)]
+/// A section's biomes: one for all of it, as most are, or per block.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SectionBiomes {
     Single(u16),
-    /// `y*16 + z*4 + x`, `PalettedContainer`'s order.
-    Cells(Box<[u16; CELLS_PER_SECTION]>),
+    Mixed(Box<PackedBiomes>),
 }
 
-impl SectionBiomes {
-    /// From a decoded container's cells.
-    #[must_use]
-    pub fn from_cells(cells: [u16; CELLS_PER_SECTION]) -> Self {
-        let first = cells[0];
-        if cells.iter().all(|&c| c == first) {
-            Self::Single(first)
-        } else {
-            Self::Cells(Box::new(cells))
+/// A mixed section's sorted palette and each block's index into it, packed
+/// at the fewest of 1, 2, 4, 8 or 16 bits the palette needs: 512 bytes for
+/// two biomes, 4 KiB for up to 256.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackedBiomes {
+    palette: Box<[u16]>,
+    /// `log2` of the bits per index.
+    bits_log2: u32,
+    /// `y*256 + z*16 + x`, `PalettedContainer`'s order; low bits first.
+    words: Box<[u64]>,
+}
+
+impl PackedBiomes {
+    /// `ids` holds at least two biomes.
+    fn new(ids: &[u16; BIOMES_PER_SECTION]) -> Self {
+        let mut palette = Vec::new();
+        let mut last = None;
+        for &id in ids {
+            if last != Some(id) {
+                last = Some(id);
+                if let Err(at) = palette.binary_search(&id) {
+                    palette.insert(at, id);
+                }
+            }
+        }
+        let bits = (palette.len() - 1).ilog2() + 1;
+        let bits_log2 = bits.next_power_of_two().trailing_zeros();
+        let per_word_log2 = 6 - bits_log2;
+        let mut words = vec![0u64; BIOMES_PER_SECTION >> per_word_log2].into_boxed_slice();
+        let index_of = |id| {
+            palette
+                .binary_search(&id)
+                .unwrap_or_default()
+                .wrapping_as::<u64>()
+        };
+        let mut last = (ids[0], index_of(ids[0]));
+        for (i, &id) in ids.iter().enumerate() {
+            if last.0 != id {
+                last = (id, index_of(id));
+            }
+            let slot = (i & ((1 << per_word_log2) - 1)) << bits_log2;
+            words[i >> per_word_log2] |= last.1 << slot;
+        }
+        Self {
+            palette: palette.into_boxed_slice(),
+            bits_log2,
+            words,
         }
     }
 
-    /// The biome in cell `(x, y, z)` of the section, each `0..4`.
+    #[inline]
+    fn get(&self, i: usize) -> u16 {
+        let per_word_log2 = 6 - self.bits_log2;
+        let word = self.words[i >> per_word_log2];
+        let slot = (i & ((1 << per_word_log2) - 1)) << self.bits_log2;
+        let mask = (1u64 << (1u32 << self.bits_log2)) - 1;
+        self.palette[((word >> slot) & mask).wrapping_as::<usize>()]
+    }
+}
+
+impl SectionBiomes {
+    /// From a decoded container's entries, in its order.
     #[must_use]
-    pub fn cell(&self, x: usize, y: usize, z: usize) -> u16 {
+    pub fn from_ids(ids: &[u16; BIOMES_PER_SECTION]) -> Self {
+        let first = ids[0];
+        if ids.iter().all(|&id| id == first) {
+            Self::Single(first)
+        } else {
+            Self::Mixed(Box::new(PackedBiomes::new(ids)))
+        }
+    }
+
+    /// The biome of section-local block `(x, y, z)`, each `0..16`.
+    #[must_use]
+    pub fn get(&self, x: usize, y: usize, z: usize) -> u16 {
         match self {
             Self::Single(id) => *id,
-            Self::Cells(cells) => cells[(y << 4) | (z << 2) | x],
+            Self::Mixed(packed) => packed.get((y << 8) | (z << 4) | x),
         }
     }
 }
@@ -359,17 +418,18 @@ impl ChunkBiomes {
         }
     }
 
-    /// The biome at section-local block coordinates.
+    /// `ChunkAccess.getBiome` at block `(x, y, z)`, `y` from the column's
+    /// bottom: a `y` outside the column is clamped into it.
     #[must_use]
     pub fn at(&self, x: i32, y: i32, z: i32) -> u16 {
-        let Some(last) = self.sections.len().checked_sub(1) else {
+        let Some(top) = (self.sections.len() * 16).checked_sub(1) else {
             return 0;
         };
-        let section = usize::try_from(y >> 4).unwrap_or(0).min(last);
-        self.sections[section].cell(
-            ((x & 15) >> 2).wrapping_as::<usize>(),
-            ((y & 15) >> 2).wrapping_as::<usize>(),
-            ((z & 15) >> 2).wrapping_as::<usize>(),
+        let y = y.clamp(0, top.wrapping_as::<i32>()).wrapping_as::<usize>();
+        self.sections[y >> 4].get(
+            (x & 15).wrapping_as::<usize>(),
+            y & 15,
+            (z & 15).wrapping_as::<usize>(),
         )
     }
 }
@@ -434,20 +494,50 @@ mod tests {
     }
 
     #[test]
-    fn a_column_finds_the_cell_of_a_block() {
-        let mut cells = [1u16; CELLS_PER_SECTION];
-        cells[(2 << 4) | (1 << 2) | 3] = 7;
+    fn a_column_finds_the_biome_of_a_block() {
+        let mut ids = [1u16; BIOMES_PER_SECTION];
+        ids[9 * 256 + 6 * 16 + 13] = 7;
         let column = ChunkBiomes {
-            sections: vec![SectionBiomes::Single(0), SectionBiomes::from_cells(cells)],
+            sections: vec![SectionBiomes::Single(0), SectionBiomes::from_ids(&ids)],
         };
         assert_eq!(column.at(0, 0, 0), 0);
         assert_eq!(column.at(13, 16 + 9, 6), 7);
-        assert_eq!(column.at(12, 16 + 9, 4), 7);
-        assert_eq!(column.at(11, 16 + 9, 4), 1);
-        assert_eq!(column.at(13, 500, 6), 1);
-        assert!(matches!(
-            SectionBiomes::from_cells([4; 64]),
+        assert_eq!(column.at(-3, 16 + 9, 22), 7, "x and z wrap into the chunk");
+        assert_eq!(column.at(12, 16 + 9, 6), 1);
+        assert_eq!(column.at(13, 16 + 8, 6), 1);
+        assert_eq!(column.at(13, 500, 6), 1, "above the top: its top block");
+        assert_eq!(
+            column.at(13, -7, 6),
+            0,
+            "below the bottom: its bottom block"
+        );
+        assert_eq!(
+            SectionBiomes::from_ids(&[4; BIOMES_PER_SECTION]),
             SectionBiomes::Single(4)
-        ));
+        );
+        assert_eq!(ChunkBiomes::default().at(0, 0, 0), 0);
+    }
+
+    #[test]
+    fn mixed_sections_pack_indices_at_the_palettes_width() {
+        assert_eq!(std::mem::size_of::<SectionBiomes>(), 16);
+        for (distinct, bits) in [(2, 1), (3, 2), (4, 2), (5, 4), (16, 4), (17, 8), (256, 8)] {
+            let ids: [u16; BIOMES_PER_SECTION] =
+                std::array::from_fn(|i| (i % distinct).wrapping_as::<u16>() * 3 + 100);
+            let SectionBiomes::Mixed(packed) = SectionBiomes::from_ids(&ids) else {
+                panic!("{distinct} biomes are mixed");
+            };
+            assert_eq!(packed.palette.len(), distinct);
+            assert_eq!(packed.words.len() * 64, BIOMES_PER_SECTION * bits);
+            for (i, &id) in ids.iter().enumerate() {
+                assert_eq!(packed.get(i), id, "{distinct} biomes, entry {i}");
+            }
+        }
+        let wide: [u16; BIOMES_PER_SECTION] =
+            std::array::from_fn(|i| (BIOMES_PER_SECTION - i).wrapping_as::<u16>());
+        let section = SectionBiomes::from_ids(&wide);
+        for (i, &id) in wide.iter().enumerate() {
+            assert_eq!(section.get(i & 15, i >> 8, (i >> 4) & 15), id);
+        }
     }
 }

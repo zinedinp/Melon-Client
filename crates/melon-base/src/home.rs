@@ -3,7 +3,17 @@
 use std::path::{Path, PathBuf};
 
 /// Minecraft version this client speaks.
-pub const VERSION: &str = "26.3";
+pub const VERSION: &str = "26.4";
+
+/// Versions whose client jar and assets Melon prepares from, preferred first: [`VERSION`], then
+/// the one before it, whose assets lack what [`VERSION`] added (new blocks show missing textures).
+pub const VERSIONS: [&str; 2] = [VERSION, "26.3"];
+
+/// `name` as one of [`VERSIONS`].
+#[must_use]
+pub fn known_version(name: &str) -> Option<&'static str> {
+    VERSIONS.into_iter().find(|v| *v == name)
+}
 
 /// The folder that holds `launcher.json`, `instances/`
 #[must_use]
@@ -82,6 +92,23 @@ pub fn version_folder(version: &str) -> Option<&str> {
 #[must_use]
 pub fn version_assets(base: &Path, version: &str) -> PathBuf {
     base.join(version_folder(version).unwrap_or(VERSION))
+}
+
+/// The version folder under `base` the client reads: the first of [`VERSIONS`] prepared there,
+/// else [`VERSION`]'s.
+#[must_use]
+pub fn prepared_assets(base: &Path) -> PathBuf {
+    VERSIONS
+        .into_iter()
+        .map(|version| version_assets(base, version))
+        .find(|dir| is_prepared_at(dir))
+        .unwrap_or_else(|| version_assets(base, VERSION))
+}
+
+/// Which of [`VERSIONS`] the assets folder `assets` is named for.
+#[must_use]
+pub fn assets_version(assets: &Path) -> Option<&'static str> {
+    known_version(assets.file_name()?.to_str()?)
 }
 
 /// Folder-picker result.
@@ -198,7 +225,32 @@ mod tests {
 
     #[test]
     fn version_is_this_client() {
-        assert_eq!(VERSION, "26.3");
+        assert_eq!(VERSION, "26.4");
+        assert_eq!(VERSIONS[0], VERSION);
+        assert_eq!(known_version("26.3"), Some("26.3"));
+        assert_eq!(known_version("26.4"), Some("26.4"));
+        assert_eq!(known_version("26.2"), None);
+        assert_eq!(assets_version(Path::new("/x/assets/26.3")), Some("26.3"));
+        assert_eq!(assets_version(Path::new("/x/assets")), None);
+    }
+
+    #[test]
+    fn the_newest_prepared_version_is_read() {
+        let base = std::env::temp_dir().join(format!("melon-prepared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let prepare = |version: &str| {
+            let dir = version_assets(&base, version);
+            std::fs::create_dir_all(dir.join("minecraft/textures")).unwrap();
+            std::fs::create_dir_all(dir.join("minecraft/lang")).unwrap();
+            std::fs::write(dir.join("minecraft/lang/en_us.json"), "{}").unwrap();
+            std::fs::write(prepared_marker(&dir), "{}").unwrap();
+        };
+        assert_eq!(prepared_assets(&base), base.join(VERSION));
+        prepare("26.3");
+        assert_eq!(prepared_assets(&base), base.join("26.3"));
+        prepare("26.4");
+        assert_eq!(prepared_assets(&base), base.join("26.4"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

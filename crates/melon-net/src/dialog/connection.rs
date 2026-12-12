@@ -21,7 +21,7 @@ use super::{Dialog, DialogRef, DialogSet};
 use melon_protocol::reader::{Reader, initial_capacity};
 use miraculix::cast::Cast;
 
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
+const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
 const REGISTRY: &str = "minecraft:dialog";
 /// `DialogTags.PAUSE_SCREEN_ADDITIONS` / `QUICK_ACTIONS`.
 pub(crate) const PAUSE_SCREEN_ADDITIONS: &str = "minecraft:pause_screen_additions";

@@ -890,7 +890,6 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
                 previous_game_mode: spawn.previous_game_mode,
                 keep_entity_data: data_to_keep & game::KEEP_ENTITY_DATA != 0,
                 keep_attributes: data_to_keep & game::KEEP_ATTRIBUTE_MODIFIERS != 0,
-                hashed_seed: spawn.hashed_seed,
             };
             (None, Play::Event(WorldEvent::Game(event)))
         }
@@ -903,7 +902,6 @@ fn handle_play_packet(pid: i32, body: &[u8], listener: &mut PlayListener) -> Res
                 dimension_name: join.dimension_name,
                 game_mode: join.game_mode,
                 previous_game_mode: join.previous_game_mode,
-                hashed_seed: join.hashed_seed,
             };
             (None, Play::Event(WorldEvent::Game(event)))
         }
@@ -1146,7 +1144,7 @@ fn reconfigure(
         writer.play = false;
     }
     let _ = events.send(Ok(WorldEvent::Reconfiguring));
-    let (chat_types, registries, world) =
+    let (chat_types, registries, world, commands) =
         login::configure_loop(reader, writer).map_err(timed_out)?;
     let debug = std::mem::take(&mut listener.debug);
     let mod_channels = Arc::clone(&listener.mod_channels);
@@ -1160,6 +1158,7 @@ fn reconfigure(
     info.dimension_types = world.dimension_types;
     info.damage_effects = world.damage_effects;
     info.biomes = world.biomes;
+    info.commands = commands;
     info.uuid = uuid;
     Ok(WorldEvent::Rejoined(Box::new(info), joined))
 }

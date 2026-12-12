@@ -58,7 +58,10 @@ pub fn spawn(engine: &mut ParticleEngine, world: &World, entity: i32, event: u8)
     match event {
         id::PROJECTILE_HIT => {
             let spec = match body.name {
-                "snowball" => ParticleSpec::simple(Kind::ItemSnowball),
+                // `ThrowableBallProjectile.getParticle`: the thrown
+                // item's own particle (`item_snowball` is gone).
+                "snowball" => ParticleSpec::item(pumpkin_data::item::Item::SNOWBALL.id),
+                "ice_ball" => ParticleSpec::item(pumpkin_data::item::Item::ICE_BALL.id),
                 "egg" | "blue_egg" | "brown_egg" => {
                     ParticleSpec::item(pumpkin_data::item::Item::EGG.id)
                 }

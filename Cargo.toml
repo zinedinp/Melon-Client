@@ -16,7 +16,7 @@ members = ["crates/*"]
 # The client's crates are versioned with it: `CARGO_PKG_VERSION` is the
 # client's in each (the `+mc` part names the game version servers see).
 [workspace.package]
-version = "0.15.0+mc26.3"
+version = "0.15.1+mc26.4"
 authors = ["Zinedin Polic"]
 edition = "2024"
 rust-version = "1.100.1"
@@ -33,8 +33,13 @@ ash = "0.38.0"
 cfb8 = "0.9.1"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 crossbeam-channel = "0.5.17"
+# The login's session server digest (Base32Hex).
+data-encoding = { version = "2.11.1", default-features = false, features = ["alloc"] }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 glam = "0.34.3"
+# The login's key derivation (`SessionKeyExchange`): HKDF and HMAC over SHA-256.
+hkdf = { version = "0.13.0", default-features = false }
+hmac = { version = "0.13.0", default-features = false }
 # Colour ground truth: the HDR output's curves, gamut and metadata.
 keinbonus = { version = "^0.2.0", default-features = false, features = ["display"] }
 # HDR screenshots as OpenEXR (`hdr`).
@@ -50,7 +55,6 @@ majestix-gl = "^0.5.2"
 # GL contexts on the window (WGL, GLX, EGL, CGL).
 glutin = "0.32.3"
 miraculix = "^0.8.4"
-num-bigint = "0.5.1"
 # Controllers (SDL3, built in), keyboards, mice and touch by device, and who plays with which.
 automatix = { version = "^0.2.0", features = ["controller", "keyboard", "touch", "winit"] }
 # The GPU's vendor and architecture from its PCI ids, for vendor paths at run time.
@@ -78,6 +82,7 @@ rustc-hash = "2.1.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
+sha2 = { version = "0.11.3", default-features = false }
 shaderc = "0.10.1"
 socket2 = { version = "0.6.5", features = ["all"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "io-util", "macros", "time"] }
@@ -89,6 +94,8 @@ wasmtime = { version = "51.0.1", default-features = false, features = ["runtime"
 wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2", "p3"] }
 windows-sys = "0.101.0"
 winit = "0.30.13"
+# The login's key exchange.
+x25519-dalek = { version = "3.0.0", default-features = false }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]

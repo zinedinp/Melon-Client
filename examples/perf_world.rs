@@ -131,6 +131,7 @@ fn start_world(dir: String) -> anyhow::Result<(server::IntegratedServer, Session
             name: "Perf".into(),
             online: false,
         },
+        upgrade: None,
     })?;
     let session = melon_net::join_stream(
         pipe,
@@ -193,9 +194,6 @@ fn tint_settings(info: &melon_net::JoinInfo, blend: u8) -> TintSettings {
         &info.biomes,
         melon_world::colormap::ColorMaps::cached(),
         blend,
-        std::env::var_os("MELON_PERF_NO_ZOOM")
-            .is_none()
-            .then_some(info.hashed_seed),
     )
 }
 
@@ -382,7 +380,7 @@ fn tints(chunks: &Chunks, models: &BlockModels, info: &melon_net::JoinInfo) {
         for (n, by_section) in &tinted {
             let clock = Instant::now();
             for lookups in by_section {
-                let mut sampler = settings.sampler(|qx, qy, qz| n.biome_at(qx * 4, qy * 4, qz * 4));
+                let mut sampler = settings.sampler(|x, y, z| n.biome_at(x, y, z));
                 for &(kind, pos) in lookups {
                     std::hint::black_box(sampler.color(kind, pos));
                 }

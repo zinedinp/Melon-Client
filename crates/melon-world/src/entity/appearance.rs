@@ -88,6 +88,8 @@ melon_core::bits! {
         Unhappy,
         /// A zombie villager curing (`isConverting`), a zombie drowning into a drowned, ...
         Converting,
+        /// a zombie freezing into a frostbite (`isFreezingConverting`).
+        FreezeConverting,
         /// `DATA_IMMUNE_TO_ZOMBIFICATION` of a piglin.
         ImmuneToZombification,
         /// A piglin that is turning into a zombified one (`isConverting`).
@@ -531,6 +533,11 @@ impl Appearance {
             K::Zombie | K::Husk | K::Drowned if i == index(zombie::DATA_DROWNED_CONVERSION_ID) => {
                 self.read_flag(F::Converting, value);
             }
+            K::Zombie | K::Husk | K::Drowned
+                if i == index(zombie::DATA_FROSTBITE_CONVERSION_ID) =>
+            {
+                self.read_flag(F::FreezeConverting, value);
+            }
             K::Skeleton if i == index(skeleton::DATA_STRAY_CONVERSION_ID) => {
                 self.read_flag(F::Converting, value);
             }
@@ -956,6 +963,7 @@ impl Appearance {
     #[must_use]
     pub fn shaking(&self) -> bool {
         self.flags.on(AppearanceFlag::Converting)
+            || self.flags.on(AppearanceFlag::FreezeConverting)
             || self.flags.on(AppearanceFlag::Zombifying)
             || self.frozen_ticks >= FROZEN_TICKS_TO_FREEZE
     }

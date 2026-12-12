@@ -122,6 +122,12 @@ pub enum Behavior {
     },
     /// `SnowflakeParticle`.
     Snowflake,
+    /// 26.4 `FreezingParticle`: spins down, slowing its spin, and lasts
+    /// 20 ticks once it lands.
+    Freezing {
+        rot_speed: f32,
+        landed: bool,
+    },
     /// `SpellParticle`: eases back to its alpha.
     Spell {
         alpha: f32,
@@ -231,6 +237,7 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
             p.vel.y *= f64::from(0.9f32);
             p.vel.z *= f64::from(0.95f32);
         }
+        Behavior::Freezing { rot_speed, landed } => freezing(p, ctx, rot_speed, landed),
         Behavior::Spell { alpha } => spell(p, ctx, alpha),
         Behavior::Drip(drip) => tick_drip(p, drip, ctx, out),
         Behavior::DustTransition { .. } => p.base_tick(ctx),
@@ -400,6 +407,25 @@ fn falling_dust(p: &mut Particle, ctx: &TickCtx, spin: f32) {
     p.move_by(ctx, p.vel);
     p.vel.y -= f64::from(0.003f32);
     p.vel.y = p.vel.y.max(f64::from(-0.14f32));
+}
+
+/// `FreezingParticle.tick`.
+fn freezing(p: &mut Particle, ctx: &TickCtx, rot_speed: f32, landed: bool) {
+    p.begin_tick();
+    if p.age_out() {
+        return;
+    }
+    let decay = (p.age.nearest_as::<f32>() / -8.0).exp();
+    p.roll += melon_core::math::angle::PI * rot_speed * 2.0 * decay;
+    let mut landed = landed;
+    if p.flags.on(ParticleFlag::OnGround) && !landed {
+        p.lifetime = p.age + 20;
+        landed = true;
+    }
+    p.move_by(ctx, p.vel);
+    p.vel.y -= f64::from(0.003f32);
+    p.vel.y = p.vel.y.max(f64::from(-0.14f32));
+    p.behavior = Behavior::Freezing { rot_speed, landed };
 }
 
 /// `DragonBreathParticle.tick`: spreads once it lands.

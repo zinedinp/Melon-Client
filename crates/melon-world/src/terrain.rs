@@ -759,7 +759,7 @@ fn fill_section(
     let solid = SolidCache::new(neighborhood, s, &rows.solid);
     let mut tints = context
         .tints
-        .sampler(|qx, qy, qz| neighborhood.biome_at(qx * 4, qy * 4, qz * 4));
+        .sampler(|x, y, z| neighborhood.biome_at(x, y, z));
     let Builders {
         quads: quad_builders,
         lava,
@@ -1403,7 +1403,7 @@ mod tests {
                 },
             ),
         ]));
-        let tints = TintSettings::new(&biomes, crate::colormap::ColorMaps::cached(), 0, None);
+        let tints = TintSettings::new(&biomes, crate::colormap::ColorMaps::cached(), 0);
         let chunk =
             chunk_with(&[(4, 4, 4, grass)]).with_biomes(crate::biome::ChunkBiomes::uniform(1, 2));
         let context = MeshContext {

@@ -3,7 +3,6 @@
 //! in a prepare is checked against.
 
 use super::download;
-use crate::home::VERSION;
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,49 +70,73 @@ pub(super) fn fetch(id: &str, timeout: Duration) -> Result<Option<(Version, Vec<
     Ok(Some((version, bytes)))
 }
 
-/// Where a prepare keeps the version file it fetched.
-fn cached(home: &Path) -> PathBuf {
+/// Where a prepare keeps the version file it fetched for `id`.
+fn cached(home: &Path, id: &str) -> PathBuf {
     crate::home::minecraft_cache(home)
         .join("versions")
-        .join(VERSION)
-        .join(format!("{VERSION}.json"))
+        .join(id)
+        .join(format!("{id}.json"))
 }
 
-/// The version file an official layout keeps beside `jar` (`versions/26.3/26.3.{jar,json}`).
-fn beside(jar: &Path) -> Option<PathBuf> {
+/// The version file an official layout keeps beside `jar` (`versions/26.4/26.4.{jar,json}`).
+fn beside(jar: &Path, id: &str) -> Option<PathBuf> {
     let stem = jar.file_stem()?.to_str()?;
-    (stem == VERSION).then(|| jar.with_extension("json"))
+    (stem == id).then(|| jar.with_extension("json"))
 }
 
-/// The version file for [`VERSION`]: Mojang's, stored for next time, else
-/// the one beside `jar` or stored before. `None` offline without either.
-pub(super) fn resolve(home: &Path, jar: Option<&Path>, log: &dyn Fn(String)) -> Option<Version> {
-    log(format!(
-        "Asking Mojang what Minecraft {VERSION} is made of…"
-    ));
-    match fetch(VERSION, download::TIMEOUT) {
+/// Mojang's file for `id`, stored for next time. `Err` when Mojang is not reachable.
+pub(super) fn online(home: &Path, id: &str, log: &dyn Fn(String)) -> Result<Option<Version>, ()> {
+    log(format!("Asking Mojang what Minecraft {id} is made of…"));
+    match fetch(id, download::TIMEOUT) {
         Ok(Some((version, bytes))) => {
-            let path = cached(home);
+            let path = cached(home, id);
             if let Some(parent) = path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
             let _ = fs::write(&path, bytes);
-            return Some(version);
+            Ok(Some(version))
         }
-        Ok(None) => log(format!("Mojang lists no version {VERSION}.")),
-        Err(e) => log(format!("Mojang not reachable ({e}).")),
+        Ok(None) => {
+            log(format!("Mojang lists no version {id}."));
+            Ok(None)
+        }
+        Err(e) => {
+            log(format!("Mojang not reachable ({e})."));
+            Err(())
+        }
     }
+}
+
+/// The file for `id` beside `jar` or stored before.
+pub(super) fn local(
+    home: &Path,
+    id: &str,
+    jar: Option<&Path>,
+    log: &dyn Fn(String),
+) -> Option<Version> {
     let local = jar
-        .and_then(beside)
+        .and_then(|jar| beside(jar, id))
         .into_iter()
-        .chain([cached(home)])
+        .chain([cached(home, id)])
         .find_map(|path| Version::parse(&fs::read(path).ok()?));
     if local.is_some() {
-        log(format!(
-            "Using the {VERSION} version file on this computer."
-        ));
+        log(format!("Using the {id} version file on this computer."));
     }
     local
+}
+
+/// The version file for `id`: Mojang's, stored for next time, else the one
+/// beside `jar` or stored before. `None` offline without either.
+pub(super) fn resolve(
+    home: &Path,
+    id: &str,
+    jar: Option<&Path>,
+    log: &dyn Fn(String),
+) -> Option<Version> {
+    online(home, id, log)
+        .ok()
+        .flatten()
+        .or_else(|| local(home, id, jar, log))
 }
 
 #[cfg(test)]
@@ -139,10 +162,15 @@ mod tests {
 
     #[test]
     fn only_an_official_layout_has_the_file_beside_the_jar() {
-        let official = Path::new("/x/versions")
-            .join(VERSION)
-            .join(format!("{VERSION}.jar"));
-        assert_eq!(beside(&official), Some(official.with_extension("json")));
-        assert_eq!(beside(Path::new("/home/me/Downloads/client.jar")), None);
+        let official = Path::new("/x/versions/26.4/26.4.jar");
+        assert_eq!(
+            beside(official, "26.4"),
+            Some(official.with_extension("json"))
+        );
+        assert_eq!(beside(official, "26.3"), None);
+        assert_eq!(
+            beside(Path::new("/home/me/Downloads/client.jar"), "26.4"),
+            None
+        );
     }
 }

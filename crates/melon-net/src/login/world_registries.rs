@@ -10,7 +10,7 @@ use melon_protocol::reader::initial_capacity;
 use melon_world::biome::{Biome, Biomes};
 use melon_world::dimension::{DimensionType, DimensionTypes};
 
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_3;
+const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
 
 #[derive(Clone, Debug, Default)]
 pub struct WorldRegistries {

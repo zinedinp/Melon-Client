@@ -51,6 +51,11 @@ pub enum EntityPacket {
         id: i32,
         velocity: [f64; 3],
     },
+    /// `ClientboundAddEntityMotionPacket`: added to the entity's motion.
+    AddMotion {
+        id: i32,
+        impulse: [f64; 3],
+    },
     /// `ClientboundRotateHeadPacket`: the head's yaw, degrees.
     HeadRotation {
         id: i32,
@@ -316,7 +321,7 @@ mod tests {
     fn written(packet: &impl ClientPacket) -> Vec<u8> {
         let mut out = Vec::new();
         packet
-            .write_packet_data(&mut out, &JavaMinecraftVersion::V_26_3)
+            .write_packet_data(&mut out, &JavaMinecraftVersion::V_26_4)
             .unwrap();
         out
     }
@@ -492,6 +497,7 @@ mod tests {
             Vector3::new(0.0, 0.0, 0.0),
             45.0,
             10.0,
+            30.0,
             true,
         );
         let EntityPacket::SetPosition(p) = decoded(cb::ENTITY_POSITION_SYNC, &written(&packet))
@@ -499,8 +505,8 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            (p.id, p.pos, p.yaw, p.pitch),
-            (9, [10.0, 70.0, 20.0], 45.0, 10.0)
+            (p.id, p.pos, p.yaw, p.pitch, p.head_yaw, p.on_ground),
+            (9, [10.0, 70.0, 20.0], 45.0, 10.0, Some(30.0), true)
         );
     }
 }

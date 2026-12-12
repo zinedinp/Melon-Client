@@ -136,9 +136,7 @@ fn provider(kind: Kind) -> Option<Provider> {
         P::Glow | P::WaxOn | P::WaxOff | P::ElectricSpark | P::Scrape => {
             Provider::Always(magic::glow)
         }
-        P::Item | P::ItemSlime | P::ItemCobweb | P::ItemSnowball | P::SulfurCubeGoo => {
-            Provider::Always(block::item)
-        }
+        P::Item | P::ItemSlime | P::ItemCobweb | P::SulfurCubeGoo => Provider::Always(block::item),
         P::LargeSmoke | P::Smoke | P::WhiteSmoke => Provider::Always(smoke::smoke),
         P::Ash => Provider::Always(smoke::ash),
         P::WhiteAsh => Provider::Always(smoke::white_ash),
@@ -152,6 +150,7 @@ fn provider(kind: Kind) -> Option<Provider> {
             Provider::Always(nature::underwater)
         }
         P::Snowflake => Provider::Always(nature::snowflake),
+        P::Freezing => Provider::Always(nature::freezing),
         P::Trail => Provider::Maybe(magic::trail),
         P::Vibration => Provider::Maybe(magic::vibration),
         P::PauseMobGrowth | P::ResetMobGrowth => Provider::Always(magic::mob_growth),

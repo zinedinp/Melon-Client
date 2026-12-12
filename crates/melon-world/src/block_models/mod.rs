@@ -925,7 +925,7 @@ impl<'a> Baker<'a> {
             return;
         };
         let (model, quads) = &*resolved;
-        let rotation = variant_rotation(model_ref.x, model_ref.y);
+        let rotation = variant_rotation(model_ref.x, model_ref.y, model_ref.z);
         let center = Vec3::splat(8.0);
         for quad in quads {
             let Some(texture_id) = model.texture(&quad.texture) else {
@@ -947,11 +947,12 @@ impl<'a> Baker<'a> {
             let texture = self.texture(texture_id);
             let corners = quad.corners.map(|c| rotation * (c - center) + center);
             let normal = (rotation * quad.normal).normalize_or_zero();
-            let uvs = if model_ref.uvlock && (model_ref.x != 0 || model_ref.y != 0) {
-                locked_uvs(&corners, normal)
-            } else {
-                quad.uvs
-            };
+            let uvs =
+                if model_ref.uvlock && (model_ref.x != 0 || model_ref.y != 0 || model_ref.z != 0) {
+                    locked_uvs(&corners, normal)
+                } else {
+                    quad.uvs
+                };
             let direction = quad
                 .shade_override
                 .or_else(|| crate::geometry::closest_direction(normal))
@@ -1023,9 +1024,11 @@ fn probe_block_state(assets_root: &Path, block: &str, parsed: Option<&BlockState
     }
 }
 
-/// `BlockModelRotation`.
-fn variant_rotation(x: i64, y: i64) -> Mat3 {
-    let turn = Mat3::rot_y(-(y.nearest_as::<f32>()).to_radians())
+/// `BlockModelRotation` of `Quadrant.fromXYZAngles`: x, then y, then z,
+/// each a `BLOCK_ROT_*` (a negative turn).
+fn variant_rotation(x: i64, y: i64, z: i64) -> Mat3 {
+    let turn = Mat3::rot_z(-(z.nearest_as::<f32>()).to_radians())
+        * Mat3::rot_y(-(y.nearest_as::<f32>()).to_radians())
         * Mat3::rot_x(-(x.nearest_as::<f32>()).to_radians());
     Mat3::from_cols_array(&turn.to_cols_array().map(f32::round))
 }
@@ -1318,13 +1321,22 @@ mod tests {
 
     #[test]
     fn rotations_turn_cullfaces_with_the_model() {
-        let rotation = variant_rotation(0, 270);
+        let rotation = variant_rotation(0, 270, 0);
         assert_eq!(
             rotate_direction(rotation, Direction::East),
             Direction::North
         );
-        let flipped = variant_rotation(180, 0);
+        let flipped = variant_rotation(180, 0, 0);
         assert_eq!(rotate_direction(flipped, Direction::Up), Direction::Down);
+        // 26.4's upward icicles: `"z": 180`.
+        let upside_down = variant_rotation(0, 0, 180);
+        assert_eq!(
+            rotate_direction(upside_down, Direction::Up),
+            Direction::Down
+        );
+        // `BLOCK_ROT_Z_90` is `ROT_90_Z_NEG`: up turns east.
+        let z90 = variant_rotation(0, 0, 90);
+        assert_eq!(rotate_direction(z90, Direction::Up), Direction::East);
     }
 
     #[test]

@@ -70,21 +70,10 @@ impl Level {
         Some(section.get(Section::index_of_block(x, y, z)))
     }
 
-    /// `ClientLevel.getBiome`.
+    /// `LevelReader.getBiome`: the registry index of the biome the chunk
+    /// stores for the block, `None` while the chunk isn't loaded.
     #[must_use]
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
-        let own = self.biome_at(x, y, z)?;
-        let Some(seed) = self.tints.zoom_seed() else {
-            return Some(own);
-        };
-        let noise =
-            |qx: i32, qy: i32, qz: i32| self.biome_at(qx * 4, qy * 4, qz * 4).unwrap_or(own);
-        Some(crate::biome_zoom::biome(seed, x, y, z, &noise))
-    }
-
-    /// The registry index of the biome stored for a world position's 4×4×4 cell.
-    #[must_use]
-    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
         let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
         Some(loaded.chunk.biomes.at(x, y - self.height.min_y, z))
     }

@@ -7,8 +7,8 @@ use serde_json::Value;
 /// A pack format: major and minor version (`PackFormat`).
 pub type Format = (u32, u32);
 
-/// The resource pack format of the version Melon plays.
-pub(crate) const GAME_FORMAT: Format = (97, 1);
+/// The resource pack format of the version Melon plays (26.4: `resource_major` 104).
+pub(crate) const GAME_FORMAT: Format = (104, 0);
 
 /// `PackCompatibility`: how a pack's formats compare to `GAME_FORMAT`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn reads_every_format_style() {
         let parse = |s: &str| PackMeta::parse(s.as_bytes()).unwrap();
-        let new = parse(r#"{"pack":{"description":"x","min_format":[97,0],"max_format":98}}"#);
-        assert_eq!(new.formats, Some(((97, 0), (98, u32::MAX))));
+        let new = parse(r#"{"pack":{"description":"x","min_format":[104,0],"max_format":105}}"#);
+        assert_eq!(new.formats, Some(((104, 0), (105, u32::MAX))));
         assert_eq!(new.compatibility(), Compatibility::Compatible);
         let old = parse(r#"{"pack":{"description":"x","pack_format":34}}"#);
         assert_eq!(old.compatibility(), Compatibility::TooOld);
@@ -229,7 +229,7 @@ mod tests {
             br#"{"pack":{"description":"x","pack_format":34},
                 "overlays":{"entries":[
                     {"directory":"old","formats":[18,34]},
-                    {"directory":"new","min_format":[97,0],"max_format":[97,9]},
+                    {"directory":"new","min_format":[104,0],"max_format":[104,9]},
                     {"directory":"../bad","min_format":1,"max_format":200}]},
                 "filter":{"block":[{"namespace":"minecraft","path":"^textures/block/"}]}}"#,
         )

@@ -158,7 +158,7 @@ block.2=sand
     #[test]
     fn conditions_and_comments_pick_the_entries() {
         let mut defines = Defines::default();
-        defines.set("MC_VERSION", "260300");
+        defines.set("MC_VERSION", "260400");
         defines.set("Clouds", "1");
         defines.flag("Shadows");
         let text = "\

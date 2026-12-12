@@ -49,6 +49,23 @@ impl InWorld {
         }
     }
 
+    /// `handleAddEntityMotion`: `lerpMotion(deltaMovement + impulse)`,
+    /// the own player's included.
+    pub(super) fn add_entity_motion(&mut self, entity_id: i32, impulse: [f64; 3]) {
+        let own = self.joined.session.info.entity_id;
+        if entity_id == own {
+            self.player.push(DVec3::from_array(impulse));
+        } else {
+            self.entities.apply(
+                EntityPacket::AddMotion {
+                    id: entity_id,
+                    impulse,
+                },
+                own,
+            );
+        }
+    }
+
     /// `handleSetEntityMotion`: `lerpMotion`, the own player's included.
     pub(super) fn set_entity_motion(&mut self, entity_id: i32, velocity: [f64; 3]) {
         let own = self.joined.session.info.entity_id;

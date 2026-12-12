@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use melon_protocol::packet::Reader;
 use melon_protocol::reader::initial_capacity;
 use miraculix::cast::Cast;
+use pumpkin_data::command_registry::{argument_type as arg, suggestion_type};
 
 pub use super::arguments::{Choice, Coordinates, ParseError};
 
@@ -14,10 +15,25 @@ const KIND_MASK: u8 = 3;
 const EXECUTABLE: u8 = 4;
 const HAS_REDIRECT: u8 = 8;
 const HAS_SUGGESTION_TYPE: u8 = 16;
-/// `ArgumentTypeInfos` id of `message`, vanilla's only `SignedArgument`.
-const MESSAGE_PARSER: i32 = 20;
+/// `command_argument_type` id of `message`, vanilla's only `SignedArgument`.
+const MESSAGE_PARSER: i32 = arg::MESSAGE;
 
-/// What an argument's parser (`ArgumentTypeInfos`) means for completing it.
+/// A node's custom suggestions (26.4 `command_suggestion_type` registry).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CustomSuggestion {
+    /// `ask_server`: the server completes it.
+    AskServer,
+    /// `available_sounds`.
+    AvailableSounds,
+    /// `summonable_entities`.
+    SummonableEntities,
+    /// `post_effects`.
+    PostEffects,
+    /// `literal`: a fixed list the client completes from.
+    Literal(Box<[Box<str>]>),
+}
+
+/// What an argument's parser (`command_argument_type`) means for completing it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Parser {
     /// `brigadier:bool`.
@@ -40,8 +56,8 @@ pub enum Parser {
     Dimension,
     /// `team`: one of the scoreboard's teams.
     Team,
-    /// `time`, with its least tick count.
-    Time { min: i32 },
+    /// `time`, with its tick count bounds.
+    Time { min: i32, max: i32 },
     /// A parser vanilla suggests nothing for (`brigadier:string`, `message`,
     /// `nbt_path`, ...): no completions, and no asking the server.
     Silent,
@@ -58,14 +74,14 @@ pub enum Parser {
 pub struct Argument {
     pub name: Box<str>,
     pub parser: Parser,
-    /// The parser's `ArgumentTypeInfos` id.
+    /// The parser's `command_argument_type` id.
     pub parser_id: i32,
     /// Takes the rest of the line (a greedy string or a message).
     pub greedy: bool,
     /// The words it spans otherwise.
     pub words: usize,
-    /// The node's custom suggestion provider (`minecraft:ask_server`, ...).
-    pub suggestions: Option<Box<str>>,
+    /// The node's custom suggestion provider (`ask_server`, ...).
+    pub suggestions: Option<CustomSuggestion>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,105 +141,175 @@ pub struct CommandTree {
     pub root: usize,
 }
 
-/// Reads a number parser's bounds; the flags say which follow.
-fn read_number_parser(r: &mut Reader, parser: i32) -> Result<Parser> {
+/// `MinMaxBounds.Bounds.createStreamCodec`: a flags byte, then the bounds it says follow.
+fn read_bounds<'a, T>(
+    r: &mut Reader<'a>,
+    read: impl Fn(&mut Reader<'a>) -> Result<T>,
+    (min, max): (T, T),
+) -> Result<(T, T)> {
     let flags = r.u8()?;
-    let (has_min, has_max) = (flags & 1 != 0, flags & 2 != 0);
+    let min = if flags & 1 != 0 { read(r)? } else { min };
+    let max = if flags & 2 != 0 { read(r)? } else { max };
+    Ok((min, max))
+}
+
+/// Reads a number parser's bounds.
+fn read_number_parser(r: &mut Reader, parser: i32) -> Result<Parser> {
     Ok(match parser {
-        1 => Parser::Float {
-            min: if has_min {
-                f64::from(r.f32_be()?)
-            } else {
-                f64::from(-f32::MAX)
-            },
-            max: if has_max {
-                f64::from(r.f32_be()?)
-            } else {
-                f64::from(f32::MAX)
-            },
-            double: false,
-        },
-        2 => Parser::Float {
-            min: if has_min { r.f64_be()? } else { -f64::MAX },
-            max: if has_max { r.f64_be()? } else { f64::MAX },
-            double: true,
-        },
-        3 => Parser::Integer {
-            min: i64::from(if has_min { r.i32_be()? } else { i32::MIN }),
-            max: i64::from(if has_max { r.i32_be()? } else { i32::MAX }),
-            long: false,
-        },
-        _ => Parser::Integer {
-            min: if has_min { r.i64_be()? } else { i64::MIN },
-            max: if has_max { r.i64_be()? } else { i64::MAX },
-            long: true,
-        },
+        arg::FLOAT => {
+            let (min, max) = read_bounds(r, Reader::f32_be, (-f32::MAX, f32::MAX))?;
+            Parser::Float {
+                min: f64::from(min),
+                max: f64::from(max),
+                double: false,
+            }
+        }
+        arg::DOUBLE => {
+            let (min, max) = read_bounds(r, Reader::f64_be, (-f64::MAX, f64::MAX))?;
+            Parser::Float {
+                min,
+                max,
+                double: true,
+            }
+        }
+        arg::INTEGER => {
+            let (min, max) = read_bounds(r, Reader::i32_be, (i32::MIN, i32::MAX))?;
+            Parser::Integer {
+                min: i64::from(min),
+                max: i64::from(max),
+                long: false,
+            }
+        }
+        _ => {
+            let (min, max) = read_bounds(r, Reader::i64_be, (i64::MIN, i64::MAX))?;
+            Parser::Integer {
+                min,
+                max,
+                long: true,
+            }
+        }
     })
 }
 
 /// A parser whose properties hold nothing Melon reads, by its id.
 fn plain_parser(parser: i32) -> Parser {
     match parser {
-        7 => Parser::GameProfile,
-        8 => Parser::Coordinates(Coordinates::BlockPos),
-        9 => Parser::Coordinates(Coordinates::ColumnPos),
-        10 => Parser::Coordinates(Coordinates::Vec3),
-        11 => Parser::Coordinates(Coordinates::Vec2),
-        14 => Parser::Item { predicate: false },
-        15 => Parser::Item { predicate: true },
-        16 => Parser::Choice(Choice::TeamColor),
-        17 => Parser::Choice(Choice::HexColor),
-        26 => Parser::Choice(Choice::Operation),
-        30 => Parser::Choice(Choice::ScoreboardSlot),
-        33 => Parser::Team,
-        34 => Parser::Choice(Choice::ItemSlot),
-        35 => Parser::Choice(Choice::ItemSlots),
-        38 => Parser::Choice(Choice::EntityAnchor),
-        41 => Parser::Dimension,
-        42 => Parser::GameMode,
-        49 => Parser::Choice(Choice::TemplateMirror),
-        50 => Parser::Choice(Choice::TemplateRotation),
-        51 => Parser::Choice(Choice::Heightmap),
-        60 => Parser::Choice(Choice::SwingAnimation),
+        arg::GAME_PROFILE => Parser::GameProfile,
+        arg::BLOCK_POS => Parser::Coordinates(Coordinates::BlockPos),
+        arg::COLUMN_POS => Parser::Coordinates(Coordinates::ColumnPos),
+        arg::ITEM_STACK => Parser::Item { predicate: false },
+        arg::ITEM_PREDICATE => Parser::Item { predicate: true },
+        arg::TEAM_COLOR => Parser::Choice(Choice::TeamColor),
+        arg::HEX_COLOR => Parser::Choice(Choice::HexColor),
+        arg::OPERATION => Parser::Choice(Choice::Operation),
+        arg::SCOREBOARD_SLOT => Parser::Choice(Choice::ScoreboardSlot),
+        arg::TEAM => Parser::Team,
+        arg::ITEM_SLOT => Parser::Choice(Choice::ItemSlot),
+        arg::ITEM_SLOTS => Parser::Choice(Choice::ItemSlots),
+        arg::ENTITY_ANCHOR => Parser::Choice(Choice::EntityAnchor),
+        arg::DIMENSION => Parser::Dimension,
+        arg::GAMEMODE => Parser::GameMode,
+        arg::TEMPLATE_MIRROR => Parser::Choice(Choice::TemplateMirror),
+        arg::TEMPLATE_ROTATION => Parser::Choice(Choice::TemplateRotation),
+        arg::HEIGHTMAP => Parser::Choice(Choice::Heightmap),
+        arg::SWING_ANIMATION => Parser::Choice(Choice::SwingAnimation),
+        // `word` and `quoted_string` (26.4's split of `brigadier:string`),
         // `component`, `style`, the NBT ones, `angle`, `rotation`, `swizzle`,
         // `resource_location`, `function`, the ranges and `uuid`.
-        18 | 19 | 21..=23 | 28 | 29 | 32 | 36 | 37 | 39 | 40 | 61 => Parser::Silent,
+        arg::WORD
+        | arg::QUOTED_STRING
+        | arg::COMPONENT
+        | arg::STYLE
+        | arg::NBT_COMPOUND_TAG
+        | arg::NBT_TAG
+        | arg::NBT_PATH
+        | arg::ANGLE
+        | arg::ROTATION
+        | arg::SWIZZLE
+        | arg::RESOURCE_LOCATION
+        | arg::FUNCTION
+        | arg::INT_RANGE
+        | arg::FLOAT_RANGE
+        | arg::UUID => Parser::Silent,
         _ => Parser::Other(parser),
     }
 }
 
-/// Reads an argument's properties (`ArgumentTypeInfo.serializeToNetwork`).
+/// Reads an argument's properties (`SerializableArgument.Type.streamCodec`).
 fn read_parser(r: &mut Reader, parser: i32) -> Result<(Parser, bool)> {
     let mut greedy = false;
     let kind = match parser {
-        0 => Parser::Bool,
-        1..=4 => read_number_parser(r, parser)?,
-        // `brigadier:string`, greedy as `GREEDY_PHRASE`.
-        5 => {
-            greedy = r.var_int()? == 2;
-            Parser::Silent
-        }
-        6 => Parser::Entity {
-            players_only: r.u8()? & 2 != 0,
-        },
-        // `message`.
-        20 => {
+        arg::BOOL => Parser::Bool,
+        arg::FLOAT | arg::DOUBLE | arg::INTEGER | arg::LONG => read_number_parser(r, parser)?,
+        arg::GREEDY_STRING | arg::MESSAGE => {
             greedy = true;
             Parser::Silent
         }
-        // `score_holder`'s flags; its node brings the suggestions.
-        31 => {
-            r.skip(1)?;
+        arg::ENTITY => Parser::Entity {
+            players_only: r.u8()? & 2 != 0,
+        },
+        // `score_holder`'s `multiple`; its node brings the suggestions.
+        arg::SCORE_HOLDER => {
+            r.bool()?;
             Parser::Silent
         }
-        43 => Parser::Time { min: r.i32_be()? },
-        44..=48 => Parser::Registry {
+        // `centerCorrect`.
+        arg::VEC3 => {
+            r.bool()?;
+            Parser::Coordinates(Coordinates::Vec3)
+        }
+        arg::VEC2 => {
+            r.bool()?;
+            Parser::Coordinates(Coordinates::Vec2)
+        }
+        arg::TIME => {
+            let (min, max) = read_bounds(r, Reader::i32_be, (i32::MIN, i32::MAX))?;
+            Parser::Time { min, max }
+        }
+        arg::RESOURCE | arg::RESOURCE_OR_TAG | arg::RESOURCE_SELECTOR => Parser::Registry {
             registry: r.string()?.into(),
-            tags: matches!(parser, 44 | 45),
+            tags: parser == arg::RESOURCE_OR_TAG,
         },
+        // A `ContextKeySet` registry id.
+        arg::LOOT_TABLE
+        | arg::LOOT_PREDICATE
+        | arg::LOOT_MODIFIER
+        | arg::CONTEXT_FLOAT_PROVIDER
+        | arg::CONTEXT_INT_PROVIDER
+        | arg::SLOT_SOURCE => {
+            r.var_int()?;
+            Parser::Other(parser)
+        }
+        // The pattern and an optional error message.
+        arg::PATTERN => {
+            r.string()?;
+            if r.bool()? {
+                r.component()?;
+            }
+            Parser::Silent
+        }
         _ => plain_parser(parser),
     };
     Ok((kind, greedy))
+}
+
+/// Reads a node's custom suggestions (`SerializableSuggestionTypes.STREAM_CODEC`).
+fn read_suggestion(r: &mut Reader) -> Result<CustomSuggestion> {
+    Ok(match r.var_int()? {
+        suggestion_type::ASK_SERVER => CustomSuggestion::AskServer,
+        suggestion_type::AVAILABLE_SOUNDS => CustomSuggestion::AvailableSounds,
+        suggestion_type::SUMMONABLE_ENTITIES => CustomSuggestion::SummonableEntities,
+        suggestion_type::POST_EFFECTS => CustomSuggestion::PostEffects,
+        suggestion_type::LITERAL => {
+            let count = r.list_count()?;
+            let mut values = Vec::with_capacity(initial_capacity(count));
+            for _ in 0..count {
+                values.push(r.string()?.into());
+            }
+            CustomSuggestion::Literal(values.into())
+        }
+        other => bail!("unknown command suggestion type {other}"),
+    })
 }
 
 /// The command's words with their byte offsets.
@@ -318,13 +404,13 @@ impl CommandTree {
                     let parser_id = r.var_int()?;
                     let (parser, greedy) = read_parser(&mut r, parser_id)?;
                     let suggestions = if flags & HAS_SUGGESTION_TYPE != 0 {
-                        Some(r.string()?.into())
+                        Some(read_suggestion(&mut r)?)
                     } else {
                         None
                     };
                     let words = match parser_id {
-                        8 | 10 => 3,
-                        9 | 11 | 29 => 2,
+                        arg::BLOCK_POS | arg::VEC3 => 3,
+                        arg::COLUMN_POS | arg::VEC2 | arg::ROTATION => 2,
                         _ => 1,
                     };
                     NodeKind::Argument(Argument {
@@ -667,11 +753,13 @@ mod tests {
         }
         if let Some(parser) = parser {
             write_var_int(buf, parser).unwrap();
-            if parser == 3 {
+            if parser == arg::INTEGER {
                 buf.push(1);
                 buf.extend_from_slice(&0i32.to_be_bytes());
-            } else if matches!(parser, 1 | 2 | 4) {
+            } else if matches!(parser, arg::FLOAT | arg::DOUBLE | arg::LONG) {
                 buf.push(0);
+            } else if matches!(parser, arg::VEC3 | arg::VEC2) {
+                buf.push(1);
             }
         }
     }
@@ -685,7 +773,7 @@ mod tests {
         node(&mut buf, 1 | 4, &[], Some("survival"), None);
         node(&mut buf, 1 | 4, &[], Some("creative"), None);
         node(&mut buf, 1, &[5], Some("give"), None);
-        node(&mut buf, 2 | 4, &[], Some("count"), Some(3));
+        node(&mut buf, 2 | 4, &[], Some("count"), Some(arg::INTEGER));
         write_var_int(&mut buf, 0).unwrap();
         let tree = CommandTree::decode(&buf).unwrap();
         let gam = tree.complete("gam");
@@ -741,13 +829,13 @@ mod tests {
         write_var_int(&mut buf, 6).unwrap();
         node(&mut buf, 0, &[1, 4], None, None);
         node(&mut buf, 1, &[2], Some("execute"), None);
-        node(&mut buf, 2, &[3], Some("count"), Some(3));
+        node(&mut buf, 2, &[3], Some("count"), Some(arg::INTEGER));
         buf.push(1 | HAS_REDIRECT);
         write_var_int(&mut buf, 0).unwrap();
         write_var_int(&mut buf, 0).unwrap();
         melon_protocol::packet::write_string(&mut buf, "run").unwrap();
         node(&mut buf, 1, &[5], Some("give"), None);
-        node(&mut buf, 2 | 4, &[], Some("count"), Some(3));
+        node(&mut buf, 2 | 4, &[], Some("count"), Some(arg::INTEGER));
         write_var_int(&mut buf, 0).unwrap();
         CommandTree::decode(&buf).unwrap()
     }
@@ -886,10 +974,10 @@ mod tests {
         write_var_int(&mut buf, 6).unwrap();
         node(&mut buf, 0, &[1, 4], None, None);
         node(&mut buf, 1, &[2], Some("tp"), None);
-        node(&mut buf, 2 | 4, &[3], Some("pos"), Some(8));
-        node(&mut buf, 2 | 4, &[], Some("yaw"), Some(1));
+        node(&mut buf, 2 | 4, &[3], Some("pos"), Some(arg::BLOCK_POS));
+        node(&mut buf, 2 | 4, &[], Some("yaw"), Some(arg::FLOAT));
         node(&mut buf, 1, &[5], Some("say"), None);
-        node(&mut buf, 2 | 4, &[], Some("message"), Some(20));
+        node(&mut buf, 2 | 4, &[], Some("message"), Some(arg::MESSAGE));
         write_var_int(&mut buf, 0).unwrap();
         let tree = CommandTree::decode(&buf).unwrap();
         assert_eq!(tree.smart_usage(1), ["<pos> [<yaw>]"]);
@@ -914,20 +1002,20 @@ mod tests {
         write_var_int(&mut buf, 1).unwrap();
         write_var_int(&mut buf, 3).unwrap();
         melon_protocol::packet::write_string(&mut buf, "targets").unwrap();
-        write_var_int(&mut buf, 6).unwrap();
+        write_var_int(&mut buf, arg::ENTITY).unwrap();
         buf.push(2);
         buf.push(2 | 4);
         write_var_int(&mut buf, 0).unwrap();
         melon_protocol::packet::write_string(&mut buf, "enchantment").unwrap();
-        write_var_int(&mut buf, 46).unwrap();
+        write_var_int(&mut buf, arg::RESOURCE).unwrap();
         melon_protocol::packet::write_string(&mut buf, "minecraft:enchantment").unwrap();
         node(&mut buf, 1, &[5], Some("tp"), None);
         buf.push(2 | 4 | HAS_SUGGESTION_TYPE);
         write_var_int(&mut buf, 0).unwrap();
         melon_protocol::packet::write_string(&mut buf, "target").unwrap();
-        write_var_int(&mut buf, 6).unwrap();
+        write_var_int(&mut buf, arg::ENTITY).unwrap();
         buf.push(1);
-        melon_protocol::packet::write_string(&mut buf, "minecraft:ask_server").unwrap();
+        write_var_int(&mut buf, suggestion_type::ASK_SERVER).unwrap();
         write_var_int(&mut buf, 0).unwrap();
         let tree = CommandTree::decode(&buf).unwrap();
 
@@ -948,8 +1036,8 @@ mod tests {
         );
         let target = tree.complete("tp St");
         assert_eq!(
-            target.arguments[0].suggestions.as_deref(),
-            Some("minecraft:ask_server")
+            target.arguments[0].suggestions,
+            Some(CustomSuggestion::AskServer)
         );
     }
 }

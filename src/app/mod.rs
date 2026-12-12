@@ -752,6 +752,10 @@ impl RunningState {
 
     pub(super) fn open_pause_menu(&mut self) {
         let local_server = self.world.as_ref().is_some_and(InWorld::is_integrated);
+        // `Minecraft.pauseGame`: a bow mid-draw is let go without a shot.
+        if let Some(world) = &mut self.world {
+            world.cancel_using_item();
+        }
         let scale = self.scale();
         let addition = melon_net::dialog::connection::pause_screen_addition();
         let mut pause = PauseScreen::new(local_server, addition, &self.env.lang);

@@ -77,12 +77,11 @@ impl InWorld {
                     previous_game_mode,
                     keep_entity_data,
                     keep_attributes,
-                    hashed_seed,
                 }) => {
                     // `handleRespawn`, in its order.
                     let died = self.status.health <= 0.0;
                     let reason = loading_reason(died, &dimension_name, &self.level_info.dimension);
-                    self.respawn_in(renderer, dimension_id, dimension_name, hashed_seed);
+                    self.respawn_in(renderer, dimension_id, dimension_name);
                     self.close_container_for_respawn();
                     self.new_local_player(keep_entity_data, keep_attributes);
                     self.set_game_modes(game_mode, previous_game_mode);
@@ -96,12 +95,11 @@ impl InWorld {
                     dimension_name,
                     game_mode,
                     previous_game_mode,
-                    hashed_seed,
                 }) => {
                     // `handleLogin`: always a new level and a new player.
                     self.joined.session.info.entity_id = entity_id;
                     self.level_info.dimension.clear();
-                    self.respawn_in(renderer, dimension_id, dimension_name, hashed_seed);
+                    self.respawn_in(renderer, dimension_id, dimension_name);
                     self.new_local_player(false, false);
                     self.set_game_modes(game_mode, previous_game_mode);
                     loading = Some(LoadingReason::Other);
@@ -236,9 +234,6 @@ impl InWorld {
                 self.on_level_event(event);
             }
             GameEvent::Explosion(explosion) => {
-                if let Some(impulse) = explosion.knockback {
-                    self.player.push(glam::DVec3::from_array(impulse));
-                }
                 self.explosion_particles(&explosion);
                 self.on_explosion(&explosion);
             }
@@ -275,6 +270,7 @@ impl InWorld {
             | GameEvent::MobEffect { .. }
             | GameEvent::RemoveMobEffect { .. }
             | GameEvent::EntityMotion { .. }
+            | GameEvent::AddEntityMotion { .. }
             | GameEvent::MoveVehicle { .. } => {}
         }
     }
@@ -372,6 +368,9 @@ impl InWorld {
                 entity_id,
                 velocity,
             } => self.set_entity_motion(entity_id, velocity),
+            GameEvent::AddEntityMotion { entity_id, impulse } => {
+                self.add_entity_motion(entity_id, impulse);
+            }
             GameEvent::MoveVehicle { pos, yaw, pitch } => self.move_vehicle(pos, yaw, pitch),
 
             other => return Some(other),

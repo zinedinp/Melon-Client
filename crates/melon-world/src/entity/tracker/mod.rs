@@ -436,6 +436,7 @@ impl ClientEntity {
             EntityPacket::Move(m) => self.relative_move(&m),
             EntityPacket::SetPosition(p) => self.set_position(&p),
             EntityPacket::Motion { velocity, .. } => self.velocity = DVec3::from_array(velocity),
+            EntityPacket::AddMotion { impulse, .. } => self.velocity += DVec3::from_array(impulse),
             EntityPacket::HeadRotation { yaw, .. } => self.head_lerp = Some((yaw, LERP_STEPS)),
             EntityPacket::Data { values, .. } => {
                 for (index, value) in &values {

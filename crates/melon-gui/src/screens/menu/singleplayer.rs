@@ -8,16 +8,17 @@ use crate::screens::menu::edit_world::EditWorldScreen;
 use crate::text::font::LINE_HEIGHT;
 use crate::text::{StyledText, TextStyle};
 use crate::widgets::button::Button;
+use crate::widgets::dialog::DialogScreen;
 use crate::widgets::edit_box::EditBox;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, HeaderFooter, SPACING, wide_column_left};
 use crate::widgets::row_icon::{self, Layout, Moves};
 use crate::widgets::scroll_list::{ListClick, ScrollList};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::{Rect, Ui};
+use crate::widgets::{Label, Rect, Ui};
 use image::RgbaImage;
 use melon_base::gfx::TextureId;
 use melon_net::join::Target;
-use melon_net::singleplayer::{self, WorldCreationMode, WorldEntry};
+use melon_net::singleplayer::{self, Upgrade, VersionStatus, WorldCreationMode, WorldEntry};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -32,6 +33,13 @@ const GRID_W: f32 = COL_W * 4.0 + SPACING * 3.0;
 const DETAIL_RGB: [f32; 3] = [128.0 / 255.0; 3];
 /// `Component.withColor(-65536)`: Hardcore in pure red.
 const HARDCORE_RGB: [f32; 3] = [1.0, 0.0, 0.0];
+/// `ChatFormatting.RED`: an older or incompatible world's version.
+const RED_RGB: [f32; 3] = [1.0, 85.0 / 255.0, 85.0 / 255.0];
+/// The backup prompt's question, like the delete prompt's.
+const QUESTION_COLOR: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
+const WARNING_COLOR: [f32; 4] = [0.85, 0.85, 0.85, 1.0];
+/// `BackupConfirmScreen`'s 150 wide buttons.
+const BACKUP_BUTTON_W: f32 = 150.0;
 const DETAIL_COLOR: [f32; 4] = [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0];
 /// `WorldListEntry`.
 const TEXT_GAP: f32 = 3.0;
@@ -107,24 +115,31 @@ impl SingleplayerScreen {
             .map(|row| &self.entries[self.filtered[row]])
     }
 
-    /// `SelectWorldScreen.joinWorld`.
+    /// `SelectWorldScreen.joinWorld`: an older world asks to back up first, like
+    /// `WorldOpenFlows.askForBackup` for `FILE_FIXING_REQUIRED`.
     fn play_selected(&self, ctx: &ScreenContext) -> ScreenAction {
         let Some(entry) = self.selected() else {
             return ScreenAction::None;
         };
-        let target = Target::World {
-            save_path: singleplayer::world_dir(ctx.game_dir, &entry.folder),
-            game_dir: ctx.game_dir.to_path_buf(),
-            settings: entry.settings(),
-        };
-        ScreenAction::open(ConnectingScreen::new(target, ctx))
+        match entry.version_status() {
+            VersionStatus::Current => join(entry, None, ctx),
+            VersionStatus::Upgrade => ScreenAction::open(backup_prompt(entry)),
+            VersionStatus::Incompatible => ScreenAction::None,
+        }
     }
 
+    /// `SelectWorldScreen.updateButtonStatus`: Play says `primaryActionMessage` and is off
+    /// for an incompatible world.
     fn update_button_status(&mut self) {
-        let has_selection = self.list.selected().is_some();
+        let status = self.selected().map(WorldEntry::version_status);
         for id in NEEDS_SELECTION {
-            self.widgets.set_enabled(id, has_selection);
+            self.widgets.set_enabled(id, status.is_some());
         }
+        self.widgets.set_enabled(
+            Id::Play,
+            status.is_some_and(|s| s != VersionStatus::Incompatible),
+        );
+        self.widgets.button_mut(Id::Play).label = Label::Key(play_label(status));
     }
 
     /// Row `row`'s 32x32 icon, inside `WorldListEntry`'s 2 px padding.
@@ -205,6 +220,58 @@ fn read_icons<'a>(
         .collect()
 }
 
+/// `LevelSummary.primaryActionMessage`.
+fn play_label(status: Option<VersionStatus>) -> &'static str {
+    if status == Some(VersionStatus::Upgrade) {
+        "selectWorld.upgrade_and_play"
+    } else {
+        "selectWorld.select"
+    }
+}
+
+/// Opens `entry` on the integrated server.
+fn join(entry: &WorldEntry, upgrade: Option<Upgrade>, ctx: &ScreenContext) -> ScreenAction {
+    let target = Target::World {
+        save_path: singleplayer::world_dir(ctx.game_dir, &entry.folder),
+        game_dir: ctx.game_dir.to_path_buf(),
+        settings: entry.settings(),
+        upgrade,
+    };
+    ScreenAction::open(ConnectingScreen::new(target, ctx))
+}
+
+/// `BackupConfirmScreen` for `FILE_FIXING_REQUIRED`: back up and upgrade, upgrade, or cancel.
+fn backup_prompt(entry: &WorldEntry) -> DialogScreen {
+    let choice = |upgrade| {
+        let entry = entry.clone();
+        move |ctx: &ScreenContext| match join(&entry, Some(upgrade), ctx) {
+            ScreenAction::Open(screen) => ScreenAction::Replace(screen),
+            other => other,
+        }
+    };
+    DialogScreen::new()
+        .line(
+            "selectWorld.backupQuestion.file_fixing_required",
+            QUESTION_COLOR,
+        )
+        .line(
+            "selectWorld.backupWarning.file_fixing_required",
+            WARNING_COLOR,
+        )
+        .button(
+            "selectWorld.backupJoinConfirmButton",
+            BACKUP_BUTTON_W,
+            choice(Upgrade::BackUpFirst),
+        )
+        .button(
+            "selectWorld.backupJoinSkipButton",
+            BACKUP_BUTTON_W,
+            choice(Upgrade::WithoutBackup),
+        )
+        .new_row()
+        .button("gui.cancel", BACKUP_BUTTON_W, |_| ScreenAction::Back)
+}
+
 /// `StringWidget.setMaxWidth`'s clip.
 fn clip(ui: &Ui, text: &str, width: f32) -> String {
     let font = ui.font();
@@ -237,10 +304,21 @@ fn id_and_date(entry: &WorldEntry) -> String {
     }
 }
 
-/// `LevelSummary.createInfo`.
+/// `LevelSummary.createInfo`: an older world's version in red, an incompatible one only says so.
 fn info_text(ui: &Ui, entry: &WorldEntry) -> StyledText {
     let grey = TextStyle::colored(DETAIL_RGB);
+    let red = TextStyle::colored(RED_RGB);
     let mut text = StyledText::default();
+    let status = entry.version_status();
+    let version = entry
+        .version
+        .as_deref()
+        .unwrap_or_else(|| ui.tr("selectWorld.versionUnknown"));
+    if status == VersionStatus::Incompatible {
+        let info = ui.lang.format("selectWorld.incompatible.info", &[version]);
+        text.push(&info, &red);
+        return text;
+    }
     let mode = ui.tr(entry.game_mode.translation_key());
     if entry.game_mode == WorldCreationMode::Hardcore {
         text.push(mode, &TextStyle::colored(HARDCORE_RGB));
@@ -251,11 +329,16 @@ fn info_text(ui: &Ui, entry: &WorldEntry) -> StyledText {
         text.push(", ", &grey);
         text.push(ui.tr("selectWorld.commands"), &grey);
     }
-    if let Some(version) = &entry.version {
+    if entry.version.is_some() {
         text.push(", ", &grey);
         text.push(ui.tr("selectWorld.version"), &grey);
         text.push(" ", &grey);
-        text.push(version, &grey);
+        let style = if status == VersionStatus::Upgrade {
+            &red
+        } else {
+            &grey
+        };
+        text.push(version, style);
     }
     text
 }
@@ -408,6 +491,19 @@ impl Screen for SingleplayerScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_says_upgrade_for_an_older_world() {
+        assert_eq!(
+            play_label(Some(VersionStatus::Upgrade)),
+            "selectWorld.upgrade_and_play"
+        );
+        assert_eq!(
+            play_label(Some(VersionStatus::Current)),
+            "selectWorld.select"
+        );
+        assert_eq!(play_label(None), "selectWorld.select");
+    }
 
     #[test]
     fn a_reload_reads_the_icon_written_since() {

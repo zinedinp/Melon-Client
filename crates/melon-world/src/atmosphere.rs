@@ -36,7 +36,8 @@ impl BiomeMix {
         }
     }
 
-    /// `GaussianSampler.sample` at `position`, asking `biome_at` for the biome of each cell.
+    /// `SpatialAttributeInterpolator.sampleBiomes` at `position`: `GaussianSampler.sample`
+    /// over quart cells, asking `biome_at` for the biome of the block at each one's centre.
     pub fn gaussian(
         position: glam::DVec3,
         mut biome_at: impl FnMut(i32, i32, i32) -> Option<u16>,
@@ -51,6 +52,8 @@ impl BiomeMix {
             base.z.saturating_as::<i32>(),
         );
         let weight = |rel: f64, i: usize| KERNEL[i + 1] * (1.0 - rel) + KERNEL[i] * rel;
+        // `QuartPos.toBlock(quart) + 2`.
+        let centre = |quart: i32| quart * 4 + 2;
         let mut mix = Self::default();
         for z in 0..6 {
             let wz = weight(rel.z, z);
@@ -66,7 +69,7 @@ impl BiomeMix {
                         by - 2 + y.wrapping_as::<i32>(),
                         bz - 2 + z.wrapping_as::<i32>(),
                     );
-                    if let Some(id) = biome_at(cell.0 * 4, cell.1 * 4, cell.2 * 4) {
+                    if let Some(id) = biome_at(centre(cell.0), centre(cell.1), centre(cell.2)) {
                         mix.add(id, w);
                     }
                 }
@@ -499,6 +502,30 @@ mod tests {
         let inside = border(40.0);
         assert!(weight(&inside, 1) < 1e-9);
         assert!(on.dominant().is_some());
+    }
+
+    #[test]
+    fn the_gaussian_asks_for_the_block_at_each_quart_cells_centre() {
+        let mut asked = Vec::new();
+        BiomeMix::gaussian(glam::DVec3::new(0.0, 64.0, 9.9), |x, y, z| {
+            asked.push([x, y, z]);
+            None
+        });
+        assert!(
+            asked
+                .iter()
+                .flatten()
+                .all(|&block| block.rem_euclid(4) == 2)
+        );
+        let mut xs: Vec<i32> = asked.iter().map(|b| b[0]).collect();
+        xs.sort_unstable();
+        xs.dedup();
+        // `position * 0.25 - 0.5` floors to quart -1: cells -3..=2 around it.
+        assert_eq!(xs, [-10, -6, -2, 2, 6, 10]);
+        let mut ys: Vec<i32> = asked.iter().map(|b| b[1]).collect();
+        ys.sort_unstable();
+        ys.dedup();
+        assert_eq!(ys, [54, 58, 62, 66, 70, 74]);
     }
 
     #[test]

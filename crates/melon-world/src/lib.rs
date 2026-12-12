@@ -8,7 +8,6 @@
 pub mod aarch64;
 pub mod atmosphere;
 pub mod biome;
-pub mod biome_zoom;
 pub mod block;
 pub mod block_entity;
 pub mod block_models;

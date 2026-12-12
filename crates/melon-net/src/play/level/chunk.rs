@@ -2,7 +2,7 @@
 
 use anyhow::{Result, bail};
 use melon_protocol::packet::Reader;
-use melon_world::biome::{ChunkBiomes, SectionBiomes};
+use melon_world::biome::{BIOMES_PER_SECTION, ChunkBiomes, SectionBiomes};
 use melon_world::chunk::{
     BLOCKS_PER_SECTION, Chunk, ChunkLight, ChunkScan, LIGHT_NIBBLES, LightSection, LightUpdate,
     Section,
@@ -13,13 +13,10 @@ use miraculix::cast::Cast;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use std::sync::Arc;
 
-const BIOMES_PER_SECTION: usize = 4 * 4 * 4;
-/// `Strategy.createForBlockStates`.
-const BLOCK_INDIRECT_MAX_BITS: u32 = 8;
-/// `Strategy.createForBiomes`: bits 1..=3 stay indirect.
-const BIOME_INDIRECT_MAX_BITS: u32 = 3;
 /// `Strategy.createForBlockStates`: indirect palettes of 1..=4 bits take 4.
-const BLOCK_INDIRECT_MIN_BITS: u32 = 4;
+const BLOCK_BITS: IndirectBits = IndirectBits { min: 4, max: 8 };
+/// `Strategy.createForBiomes`: each of 1..=8 bits is its own indirect width.
+const BIOME_BITS: IndirectBits = IndirectBits { min: 1, max: 8 };
 /// Global ids are `u16` here; a wider index cannot name a state or biome.
 const GLOBAL_MAX_BITS: u32 = 16;
 
@@ -49,6 +46,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
     let mut data = r.take(data_len)?;
 
     let mut scan = ChunkScan::default();
+    let mut ids = Box::new([0u16; BIOMES_PER_SECTION]);
     let mut sections = Vec::with_capacity(height.sections());
     let mut biomes = Vec::with_capacity(height.sections());
     let mut non_empty = Vec::with_capacity(height.sections());
@@ -59,9 +57,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
         let _liquid_count = data.i16_be()?;
 
         let mut blocks = Box::new([0u16; BLOCKS_PER_SECTION]);
-        read_paletted(&mut data, &mut blocks[..], BLOCK_INDIRECT_MAX_BITS, |_| {
-            false
-        })?;
+        read_paletted(&mut data, &mut blocks[..], BLOCK_BITS, |_| false)?;
         if melon_core::probe::enabled() {
             probe_states(&blocks[..]);
         }
@@ -69,9 +65,8 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
         scan.add_section(x, z, height.min_y, s, &section);
         sections.push(section);
 
-        let mut cells = [0u16; BIOMES_PER_SECTION];
-        read_paletted(&mut data, &mut cells, BIOME_INDIRECT_MAX_BITS, |_| false)?;
-        biomes.push(SectionBiomes::from_cells(cells));
+        read_paletted(&mut data, &mut ids[..], BIOME_BITS, |_| false)?;
+        biomes.push(SectionBiomes::from_ids(&ids));
     }
 
     let mut chunk = Chunk::from_shared(
@@ -93,7 +88,8 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
     Ok(chunk)
 }
 
-/// `ClientboundChunksBiomesPacket` (`/fillbiome`).
+/// `ClientboundChunksBiomesPacket` (`/fillbiome`): each section's
+/// `getBiomes().write`, like the chunk packet's.
 pub(crate) fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32, ChunkBiomes)>> {
     let mut r = Reader::new(body);
     let count = r.var_int()?;
@@ -101,6 +97,7 @@ pub(crate) fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32
         bail!("{count} chunk biome entries");
     }
     let mut columns = Vec::with_capacity(count.wrapping_as::<usize>());
+    let mut ids = Box::new([0u16; BIOMES_PER_SECTION]);
     for _ in 0..count {
         let key = r.i64_be()?;
         let len = r.var_int()?;
@@ -110,9 +107,8 @@ pub(crate) fn decode_biomes(body: &[u8], height: Height) -> Result<Vec<(i32, i32
         let mut data = r.take(len.wrapping_as::<usize>())?;
         let mut sections = Vec::with_capacity(height.sections());
         for _ in 0..height.sections() {
-            let mut cells = [0u16; BIOMES_PER_SECTION];
-            read_paletted(&mut data, &mut cells, BIOME_INDIRECT_MAX_BITS, |_| false)?;
-            sections.push(SectionBiomes::from_cells(cells));
+            read_paletted(&mut data, &mut ids[..], BIOME_BITS, |_| false)?;
+            sections.push(SectionBiomes::from_ids(&ids));
         }
         columns.push((
             key.wrapping_as::<i32>(),
@@ -192,7 +188,7 @@ fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], H
         }
         let tag = r
             .remaining()
-            .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_3)
+            .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_4)
             .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
         if let Some(profile) = tag.as_ref().and_then(head_of_tag) {
             heads.push((pos, profile));
@@ -277,22 +273,26 @@ fn skip_nbt_payload(r: &mut Reader, ty: u8, depth: u32) -> Result<()> {
     }
 }
 
+/// The bits per entry a `Strategy` reads through a linear or hash-map palette.
+#[derive(Clone, Copy)]
+struct IndirectBits {
+    /// What fewer bits on the wire are stored at.
+    min: u32,
+    /// Above this the entries are global ids.
+    max: u32,
+}
+
 /// The most entries an indirect palette can have: 8 bits per entry.
-const MAX_PALETTE: usize = 1 << BLOCK_INDIRECT_MAX_BITS;
+const MAX_PALETTE: usize = 1 << 8;
 
 /// Decodes one `PalettedContainer`'s network form into `out`.
 fn read_paletted(
     r: &mut Reader,
     out: &mut [u16],
-    indirect_max_bits: u32,
+    indirect: IndirectBits,
     wanted: impl Fn(u16) -> bool,
 ) -> Result<bool> {
     let bits_per_entry = u32::from(r.u8()?);
-    let min_bits = if indirect_max_bits == BLOCK_INDIRECT_MAX_BITS {
-        BLOCK_INDIRECT_MIN_BITS
-    } else {
-        1
-    };
 
     if bits_per_entry == 0 {
         let value = (r.var_int()?).wrapping_as::<u16>();
@@ -300,7 +300,7 @@ fn read_paletted(
         return Ok(wanted(value));
     }
 
-    if bits_per_entry <= indirect_max_bits {
+    if bits_per_entry <= indirect.max {
         let palette_len = (r.var_int()?).wrapping_as::<usize>();
         if palette_len > MAX_PALETTE {
             bail!("palette of {palette_len} entries");
@@ -309,7 +309,7 @@ fn read_paletted(
         for entry in &mut palette[..palette_len] {
             *entry = (r.var_int()?).wrapping_as::<u16>();
         }
-        read_packed_indices(r, out, bits_per_entry.max(min_bits), |index| {
+        read_packed_indices(r, out, bits_per_entry.max(indirect.min), |index| {
             palette
                 .get(index.wrapping_as::<usize>())
                 .copied()
@@ -371,19 +371,68 @@ mod tests {
 
     const OVERWORLD_SECTIONS: usize = Height::OVERWORLD.sections();
 
+    /// `PalettedContainer.write` of `values`: the storage's bits, the
+    /// palette (`SingleValuePalette`, else `LinearPalette`/`HashMapPalette`
+    /// in the order values were added, none for global ids), then
+    /// `SimpleBitStorage`'s longs, as many values as fit whole in each.
+    fn write_container(data: &mut Vec<u8>, bits: u32, indirect_max: u32, values: &[u16]) {
+        data.push(bits.wrapping_as::<u8>());
+        let indices: Vec<u64> = if bits == 0 {
+            write_var_int(data, i32::from(values[0])).unwrap();
+            return;
+        } else if bits <= indirect_max {
+            let mut palette = Vec::new();
+            for &id in values {
+                if !palette.contains(&id) {
+                    palette.push(id);
+                }
+            }
+            write_var_int(data, palette.len().wrapping_as::<i32>()).unwrap();
+            for &id in &palette {
+                write_var_int(data, i32::from(id)).unwrap();
+            }
+            let index = |id| palette.iter().position(|&p| p == id).unwrap() as u64;
+            values.iter().map(|&id| index(id)).collect()
+        } else {
+            values.iter().map(|&id| u64::from(id)).collect()
+        };
+        let per_long = 64 / bits as usize;
+        for chunk in indices.chunks(per_long) {
+            let word: u64 = chunk
+                .iter()
+                .enumerate()
+                .map(|(slot, &v)| v << (slot.wrapping_as::<u32>() * bits))
+                .sum();
+            data.extend_from_slice(&word.to_be_bytes());
+        }
+    }
+
+    fn write_biomes(data: &mut Vec<u8>, bits: u32, ids: &[u16; BIOMES_PER_SECTION]) {
+        write_container(data, bits, BIOME_BITS.max, ids);
+    }
+
+    /// Section-local block `(x, y, z)`'s index, `Strategy.getIndex`.
+    fn index(x: usize, y: usize, z: usize) -> usize {
+        (y << 8) | (z << 4) | x
+    }
+
     #[test]
     fn chunks_biomes_reads_each_column_and_section() {
         let mut body = Vec::new();
         write_var_int(&mut body, 2).unwrap();
+        let east: [u16; BIOMES_PER_SECTION] =
+            std::array::from_fn(|i| 5 + 2 * u16::from(i & 15 >= 5));
         for (x, z, biome) in [(3i32, -2i32, 5), (-1, 4, 2)] {
             body.extend_from_slice(
                 &((i64::from(z) << 32) | i64::from(x.wrapping_as::<u32>())).to_be_bytes(),
             );
             let mut buffer = Vec::new();
             for s in 0..OVERWORLD_SECTIONS {
-                buffer.push(0);
-                let id = if biome == 5 && s == 1 { 7 } else { biome };
-                write_var_int(&mut buffer, id).unwrap();
+                if biome == 5 && s == 1 {
+                    write_biomes(&mut buffer, 1, &east);
+                } else {
+                    write_biomes(&mut buffer, 0, &[biome; BIOMES_PER_SECTION]);
+                }
             }
             write_var_int(&mut body, buffer.len().wrapping_as::<i32>()).unwrap();
             body.extend_from_slice(&buffer);
@@ -393,11 +442,71 @@ mod tests {
         let (x, z, biomes) = &columns[0];
         assert_eq!((*x, *z), (3, -2));
         assert_eq!(
-            (biomes.at(0, 0, 0), biomes.at(5, 20, 9), biomes.at(0, 40, 0)),
-            (5, 7, 5)
+            (
+                biomes.at(0, 0, 0),
+                biomes.at(4, 20, 9),
+                biomes.at(5, 20, 9),
+                biomes.at(5, 40, 0)
+            ),
+            (5, 5, 7, 5)
         );
         let (x, z, biomes) = &columns[1];
         assert_eq!((*x, *z, biomes.at(15, 300, 15)), (-1, 4, 2));
+    }
+
+    #[test]
+    fn biomes_are_read_per_block_at_every_width_vanilla_writes() {
+        // `Strategy.createForBiomes`: 0 single, 1..=4 linear, 5..=8 hash map,
+        // then global ids, each the fewest bits its distinct biomes need.
+        let widths = [0u32, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let sections: Vec<[u16; BIOMES_PER_SECTION]> = widths
+            .iter()
+            .map(|&bits| {
+                let distinct = match bits {
+                    0 => 1,
+                    1 => 2,
+                    _ => (1usize << (bits - 1)) + 1,
+                };
+                std::array::from_fn(|i| ((i * 7 + i / 300) % distinct).wrapping_as::<u16>() + 1)
+            })
+            .collect();
+        let mut data = Vec::new();
+        for s in 0..OVERWORLD_SECTIONS {
+            data.extend_from_slice(&0i16.to_be_bytes());
+            data.extend_from_slice(&0i16.to_be_bytes());
+            write_container(&mut data, 0, BLOCK_BITS.max, &[0]);
+            match (widths.get(s), sections.get(s)) {
+                (Some(&bits), Some(ids)) => write_biomes(&mut data, bits, ids),
+                _ => write_biomes(&mut data, 0, &[4; BIOMES_PER_SECTION]),
+            }
+        }
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0; 8]);
+        write_var_int(&mut body, 0).unwrap();
+        write_var_int(&mut body, data.len().wrapping_as::<i32>()).unwrap();
+        body.extend_from_slice(&data);
+
+        let chunk = decode(&body, Height::OVERWORLD).unwrap();
+        for (s, ids) in sections.iter().enumerate() {
+            for y in 0..16 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let (wx, wy, wz) = (
+                            x.wrapping_as::<i32>(),
+                            y.wrapping_as::<i32>(),
+                            z.wrapping_as::<i32>(),
+                        );
+                        assert_eq!(
+                            chunk.biomes.at(wx, s.wrapping_as::<i32>() * 16 + wy, wz),
+                            ids[index(x, y, z)],
+                            "{} bits at {x} {y} {z}",
+                            widths[s]
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(chunk.biomes.at(3, 16 * 23, 3), 4);
     }
 
     /// An overworld column's body, see [`body_of`].
@@ -426,14 +535,11 @@ mod tests {
                 write_var_int(&mut data, 9).unwrap();
             }
             if section % 2 == 0 {
-                data.push(0);
-                write_var_int(&mut data, 3).unwrap();
+                write_biomes(&mut data, 0, &[3; BIOMES_PER_SECTION]);
             } else {
-                data.push(1);
-                write_var_int(&mut data, 2).unwrap();
-                write_var_int(&mut data, 0).unwrap();
-                write_var_int(&mut data, 5).unwrap();
-                data.extend_from_slice(&[0; 8]);
+                // Biome 5 in the top layer of blocks only.
+                let top = std::array::from_fn(|i| if i >> 8 == 15 { 5 } else { 0 });
+                write_biomes(&mut data, 1, &top);
             }
         }
         let mut body = Vec::new();
@@ -460,11 +566,13 @@ mod tests {
     }
 
     #[test]
-    fn biomes_come_per_cell_by_registry_index() {
+    fn biomes_come_per_block_by_registry_index() {
         let chunk = decode(&body(), Height::OVERWORLD).unwrap();
         assert_eq!(chunk.biomes.sections.len(), OVERWORLD_SECTIONS);
         assert_eq!(chunk.biomes.at(0, 0, 0), 3);
         assert_eq!(chunk.biomes.at(15, 16, 15), 0);
+        assert_eq!(chunk.biomes.at(15, 16 + 14, 15), 0);
+        assert_eq!(chunk.biomes.at(15, 16 + 15, 15), 5);
         assert_eq!(chunk.biomes.at(8, 32 + 3, 8), 3);
     }
 
@@ -482,36 +590,8 @@ mod tests {
     fn write_section(data: &mut Vec<u8>, bits: u32, blocks: &[u16; BLOCKS_PER_SECTION]) {
         data.extend_from_slice(&0i16.to_be_bytes());
         data.extend_from_slice(&0i16.to_be_bytes());
-        data.push(bits.wrapping_as::<u8>());
-        let indices: Vec<u64> = if bits == 0 {
-            write_var_int(data, i32::from(blocks[0])).unwrap();
-            Vec::new()
-        } else if bits <= BLOCK_INDIRECT_MAX_BITS {
-            let mut palette: Vec<u16> = blocks.to_vec();
-            palette.sort_unstable();
-            palette.dedup();
-            write_var_int(data, palette.len().wrapping_as::<i32>()).unwrap();
-            for &id in &palette {
-                write_var_int(data, i32::from(id)).unwrap();
-            }
-            let index = |id| palette.iter().position(|&p| p == id).unwrap() as u64;
-            blocks.iter().map(|&id| index(id)).collect()
-        } else {
-            blocks.iter().map(|&id| u64::from(id)).collect()
-        };
-        if bits > 0 {
-            let per_long = 64 / bits as usize;
-            for chunk in indices.chunks(per_long) {
-                let word: u64 = chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, &v)| v << (slot.wrapping_as::<u32>() * bits))
-                    .sum();
-                data.extend_from_slice(&word.to_be_bytes());
-            }
-        }
-        data.push(0);
-        write_var_int(data, 0).unwrap();
+        write_container(data, bits, BLOCK_BITS.max, blocks);
+        write_biomes(data, 0, &[0; BIOMES_PER_SECTION]);
     }
 
     #[test]

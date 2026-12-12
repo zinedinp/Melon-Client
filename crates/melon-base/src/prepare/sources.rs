@@ -1,7 +1,8 @@
-//! Where a 26.3 client jar already lives.
+//! Where a client jar of one of [`VERSIONS`] already lives.
 
-use super::VERSION;
+use crate::home::VERSIONS;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// A client jar plus optional asset index/objects from an official layout.
@@ -9,47 +10,83 @@ use std::path::{Path, PathBuf};
 pub struct Found {
     pub label: String,
     pub jar: PathBuf,
+    /// The Minecraft version the jar is, by its path or the `version.json` inside it; `None`
+    /// when neither tells.
+    pub version: Option<String>,
     pub asset_index: Option<PathBuf>,
     pub objects: PathBuf,
 }
 
-/// Newest 26.3 jar we can see, official layout preferred (it has the index).
+/// The best client jar we can see: one of [`VERSIONS`], the first that has one, official
+/// layout preferred (it has the index); else a jar that names no version.
 #[must_use]
 pub fn scan(home: &Path) -> Option<Found> {
-    let mut hits = Vec::new();
-    hits.extend(beside_melon(home));
-    hits.extend(known_installs());
+    VERSIONS
+        .into_iter()
+        .find_map(|version| scan_for(home, version))
+        .or_else(|| unnamed(home).into_iter().find(|f| f.version.is_none()))
+}
+
+/// The best client jar of `version` we can see, official layout preferred (it has the index).
+#[must_use]
+pub fn scan_for(home: &Path, version: &str) -> Option<Found> {
+    let mut hits = beside_melon(home, version);
+    hits.extend(
+        unnamed(home)
+            .into_iter()
+            .filter(|f| f.version.as_deref() == Some(version)),
+    );
+    hits.extend(known_installs(version));
     hits.sort_by_key(|f| {
         let stem = f.jar.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        (f.asset_index.is_none(), stem != VERSION)
+        (f.asset_index.is_none(), stem != version)
     });
     hits.into_iter().next()
 }
 
-fn beside_melon(home: &Path) -> Vec<Found> {
-    let mut out = Vec::new();
-    let names = [
-        format!("{VERSION}.jar"),
-        "client.jar".into(),
-        format!("minecraft-{VERSION}-client.jar"),
-    ];
-    let folders = [
+/// The folders beside Melon: its home, its executable's and the current one.
+fn melon_folders(home: &Path) -> [PathBuf; 3] {
+    [
         home.to_path_buf(),
-        home.join("minecraft").join("versions").join(VERSION),
         std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from(".")),
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    ]
+}
+
+fn beside_melon(home: &Path, version: &str) -> Vec<Found> {
+    let mut out = Vec::new();
+    let names = [
+        format!("{version}.jar"),
+        format!("minecraft-{version}-client.jar"),
     ];
+    let mut folders = melon_folders(home).to_vec();
+    folders.insert(1, home.join("minecraft").join("versions").join(version));
     for folder in folders {
         for name in &names {
             let jar = folder.join(name);
             if jar.is_file() {
-                out.push(loose(&folder, jar, "Melon folder"));
+                out.push(loose(&folder, jar, version, "Melon folder"));
             }
         }
-        if let Some(found) = official_version(&folder, "Melon folder") {
+        if let Some(found) = official_version(&folder, version, "Melon folder") {
+            out.push(found);
+        }
+    }
+    out
+}
+
+/// `client.jar` beside Melon, with the version its `version.json` names.
+fn unnamed(home: &Path) -> Vec<Found> {
+    let mut out = Vec::new();
+    for folder in melon_folders(home) {
+        let jar = folder.join("client.jar");
+        if jar.is_file() {
+            let version = version_inside(&jar);
+            let mut found = loose(&folder, jar, "", "Melon folder");
+            found.version = version;
             out.push(found);
         }
     }
@@ -89,7 +126,8 @@ fn platform_roots(_home: &Path) -> Vec<(&'static str, PathBuf)> {
     Vec::new()
 }
 
-fn known_installs() -> Vec<Found> {
+/// The folders of the launchers on this computer, each with its name.
+fn launcher_roots() -> Vec<(&'static str, PathBuf)> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
@@ -100,7 +138,7 @@ fn known_installs() -> Vec<Found> {
         std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
     let config =
         std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
-    let mut roots: Vec<(&str, PathBuf)> = vec![
+    let mut roots: Vec<(&'static str, PathBuf)> = vec![
         ("the official launcher", home.join(".minecraft")),
         (
             "the official launcher",
@@ -124,90 +162,170 @@ fn known_installs() -> Vec<Found> {
         ("XMCL", config.join("xmcl")),
     ];
     roots.extend(platform_roots(&home));
+    roots
+}
+
+fn known_installs(version: &str) -> Vec<Found> {
     let mut out = Vec::new();
-    for (label, root) in roots {
-        out.extend(scan_root(&root, label));
+    for (label, root) in launcher_roots() {
+        out.extend(scan_root(&root, version, label));
     }
     out
 }
 
-/// Official `versions/<id>/<id>.jar`, Modrinth `meta/versions/` and Prism maven jars under
-/// `root`.
-fn scan_root(root: &Path, label: &str) -> Vec<Found> {
-    let mut out = version_jars(root, label);
-    out.extend(version_jars(&root.join("meta"), label));
+/// Official `versions/<id>/<id>.jar`, Modrinth `meta/versions/` and Prism maven jars of
+/// `version` under `root`.
+fn scan_root(root: &Path, version: &str, label: &str) -> Vec<Found> {
+    let mut out = version_jars(root, &[root], version, label);
+    let meta = root.join("meta");
+    out.extend(version_jars(&meta, &[&meta], version, label));
     let maven = root
         .join("libraries/com/mojang/minecraft")
-        .join(VERSION)
-        .join(format!("minecraft-{VERSION}-client.jar"));
+        .join(version)
+        .join(format!("minecraft-{version}-client.jar"));
     if maven.is_file() {
-        out.push(loose(root, maven, label));
+        out.push(loose(root, maven, version, label));
     }
     let atlauncher = root
         .join("libraries/net/minecraft/client")
-        .join(VERSION)
-        .join(format!("client-{VERSION}.jar"));
+        .join(version)
+        .join(format!("client-{version}.jar"));
     if atlauncher.is_file() {
-        out.push(loose(root, atlauncher, label));
+        out.push(loose(root, atlauncher, version, label));
     }
-    out.extend(instance_jars(root, label));
+    out.extend(instance_jars(root, version, label));
     out
 }
 
-fn official_version(root: &Path, label: &str) -> Option<Found> {
-    let dir = root.join("versions").join(VERSION);
-    let jar = dir.join(format!("{VERSION}.jar"));
-    jar.is_file().then(|| found_at(root, jar, label))
+fn official_version(root: &Path, version: &str, label: &str) -> Option<Found> {
+    let jar = root
+        .join("versions")
+        .join(version)
+        .join(format!("{version}.jar"));
+    jar.is_file()
+        .then(|| found_at(&[root], jar, version, label))
 }
 
-/// Vanilla `versions/26.3/26.3.jar` and Modrinth loader copies `26.3-<loader>/`.
-fn version_jars(root: &Path, label: &str) -> Vec<Found> {
+/// Vanilla `versions/26.4/26.4.jar` and loader copies `26.4-<loader>/` under `root`, their
+/// index from the first of `assets` that has one.
+fn version_jars(root: &Path, assets: &[&Path], version: &str, label: &str) -> Vec<Found> {
     let mut out = Vec::new();
-    if let Some(found) = official_version(root, label) {
-        out.push(found);
-    }
-    let prefix = format!("{VERSION}-");
+    let prefix = format!("{version}-");
     let Ok(entries) = fs::read_dir(root.join("versions")) else {
         return out;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !name.starts_with(&prefix) {
-            continue;
-        }
-        let jar = entry.path().join(format!("{name}.jar"));
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name == version || name.starts_with(&prefix))
+        .collect();
+    // The vanilla folder before the loader copies.
+    names.sort_by_key(|name| name != version);
+    for name in names {
+        let jar = root
+            .join("versions")
+            .join(&name)
+            .join(format!("{name}.jar"));
         if jar.is_file() {
-            out.push(found_at(root, jar, label));
+            out.push(found_at(assets, jar, version, label));
         }
     }
     out
 }
 
-/// Prism/MultiMC: `instances/<id>/.minecraft`.
-fn instance_jars(root: &Path, label: &str) -> Vec<Found> {
+/// Prism/MultiMC/XMCL: `instances/<id>/.minecraft`, the index from the instance or else the
+/// launcher's shared `assets/`.
+fn instance_jars(root: &Path, version: &str, label: &str) -> Vec<Found> {
     let Ok(entries) = fs::read_dir(root.join("instances")) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        out.extend(version_jars(&path.join(".minecraft"), label));
-        out.extend(version_jars(&path.join("minecraft"), label));
-        out.extend(version_jars(&path, label));
+        for dir in [path.join(".minecraft"), path.join("minecraft"), path] {
+            out.extend(version_jars(&dir, &[&dir, root], version, label));
+        }
     }
     out
 }
 
-fn found_at(root: &Path, jar: PathBuf, label: &str) -> Found {
+/// `jar` of `version`, with the index of the first of `roots` that has one.
+fn found_at(roots: &[&Path], jar: PathBuf, version: &str, label: &str) -> Found {
+    let named = named_index(&jar);
+    let indexed = roots.iter().find_map(|root| {
+        let dir = root.join("assets/indexes");
+        let index = named
+            .as_ref()
+            .map(|id| dir.join(format!("{id}.json")))
+            .filter(|path| path.is_file())
+            .or_else(|| newest_index(root))?;
+        Some((index, root.join("assets/objects")))
+    });
+    let fallback = || {
+        roots
+            .first()
+            .map_or_else(PathBuf::new, |r| r.join("assets/objects"))
+    };
+    let (asset_index, objects) = match indexed {
+        Some((index, objects)) => (Some(index), objects),
+        None => (None, fallback()),
+    };
     Found {
         label: label.into(),
         jar,
-        asset_index: newest_index(root),
-        objects: root.join("assets/objects"),
+        version: Some(version.into()),
+        asset_index,
+        objects,
     }
+}
+
+/// The asset index the version file beside `jar` names (`assetIndex.id`), through the
+/// version a loader profile inherits from.
+fn named_index(jar: &Path) -> Option<String> {
+    let read = |path: PathBuf| -> Option<serde_json::Value> {
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    };
+    let file = read(jar.with_extension("json"))?;
+    if let Some(id) = file["assetIndex"]["id"].as_str() {
+        return super::extract::contained(id)
+            .is_some()
+            .then(|| id.to_owned());
+    }
+    let parent = file["inheritsFrom"].as_str()?;
+    super::extract::contained(parent)?;
+    let versions = jar.parent()?.parent()?;
+    let file = read(versions.join(parent).join(format!("{parent}.json")))?;
+    let id = file["assetIndex"]["id"].as_str()?;
+    super::extract::contained(id)
+        .is_some()
+        .then(|| id.to_owned())
+}
+
+/// The `id` of the `version.json` Mojang puts in every client jar.
+fn version_inside(jar: &Path) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(jar).ok()?).ok()?;
+    let mut text = String::new();
+    zip.by_name("version.json")
+        .ok()?
+        .take(64 * 1024)
+        .read_to_string(&mut text)
+        .ok()?;
+    let file: serde_json::Value = serde_json::from_str(&text).ok()?;
+    file["id"].as_str().map(str::to_owned)
+}
+
+/// The one of [`VERSIONS`] a jar's name says it is: `26.4.jar`, `minecraft-26.4-client.jar`,
+/// `client-26.4.jar`, or `26.4-<loader>.jar` of a loader copy.
+fn named_version(jar: &Path) -> Option<&'static str> {
+    let stem = jar.file_stem()?.to_str()?;
+    VERSIONS.into_iter().find(|version| {
+        stem == *version
+            || stem == format!("minecraft-{version}-client")
+            || stem == format!("client-{version}")
+            || stem
+                .strip_prefix(version)
+                .is_some_and(|rest| rest.starts_with('-'))
+    })
 }
 
 /// The newest index in `root/assets/indexes`: the highest number (`34`
@@ -242,12 +360,11 @@ pub fn from_jar(jar: PathBuf) -> Found {
                 .then(|| versions.parent().unwrap_or(versions).to_path_buf())
         })
         .unwrap_or(folder.clone());
-    Found {
-        label: "chosen file".into(),
-        jar,
-        asset_index: newest_index(&root).or_else(|| newest_index(&folder)),
-        objects: root.join("assets/objects"),
-    }
+    let version = version_inside(&jar).or_else(|| named_version(&jar).map(str::to_owned));
+    let mut found = found_at(&[&root, &folder], jar, "", "chosen file");
+    found.version = version;
+    found.objects = root.join("assets/objects");
+    found
 }
 
 /// The index Melon's cache holds, for a prepare without Mojang.
@@ -255,21 +372,24 @@ pub(super) fn cached_index(home: &Path) -> Option<PathBuf> {
     newest_index(&crate::home::minecraft_cache(home))
 }
 
-/// The `assets/` folders of `found`'s launcher and the others on this
-/// computer: their objects need not be downloaded again.
+/// The `assets/` folders of `found`'s launcher and the others on this computer, whichever
+/// version they have: their objects need not be downloaded again.
 pub(super) fn asset_dirs(found: Option<&Found>) -> Vec<PathBuf> {
-    found
+    let launchers = launcher_roots()
         .into_iter()
-        .cloned()
-        .chain(known_installs())
-        .filter_map(|f| f.objects.parent().map(Path::to_path_buf))
+        .flat_map(|(_, root)| [root.join("assets"), root.join("meta/assets")]);
+    found
+        .and_then(|f| f.objects.parent().map(Path::to_path_buf))
+        .into_iter()
+        .chain(launchers)
         .collect()
 }
 
-fn loose(folder: &Path, jar: PathBuf, label: &str) -> Found {
+fn loose(folder: &Path, jar: PathBuf, version: &str, label: &str) -> Found {
     Found {
         label: label.into(),
         jar,
+        version: Some(version.into()),
         asset_index: newest_index(folder),
         objects: folder.join("assets/objects"),
     }
@@ -278,7 +398,9 @@ fn loose(folder: &Path, jar: PathBuf, label: &str) -> Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::home::VERSION;
     use std::fs;
+    use std::io::Write;
 
     #[test]
     fn the_newest_index_is_the_highest_number() {
@@ -297,7 +419,7 @@ mod tests {
         let dir = scratch("beside");
         let jar = dir.join(format!("{VERSION}.jar"));
         fs::write(&jar, b"pk").unwrap();
-        let hits = beside_melon(&dir);
+        let hits = beside_melon(&dir, VERSION);
         assert!(hits.iter().any(|f| f.jar == jar));
         let _ = fs::remove_dir_all(dir);
     }
@@ -314,12 +436,24 @@ mod tests {
     }
 
     fn write_version(root: &Path, id: &str) -> PathBuf {
+        write_version_file(root, id, &serde_json::json!({"id": id}))
+    }
+
+    fn write_version_file(root: &Path, id: &str, file: &serde_json::Value) -> PathBuf {
         let dir = root.join("versions").join(id);
         fs::create_dir_all(&dir).unwrap();
         let jar = dir.join(format!("{id}.jar"));
         fs::write(&jar, b"pk").unwrap();
-        fs::write(dir.join(format!("{id}.json")), b"{\"id\":\"x\"}").unwrap();
+        fs::write(dir.join(format!("{id}.json")), file.to_string()).unwrap();
         jar
+    }
+
+    fn write_indexes(root: &Path, names: &[&str]) {
+        let dir = root.join("assets/indexes");
+        fs::create_dir_all(&dir).unwrap();
+        for name in names {
+            fs::write(dir.join(format!("{name}.json")), b"{}").unwrap();
+        }
     }
 
     #[test]
@@ -328,7 +462,7 @@ mod tests {
         let jar = write_version(&root.join("meta"), VERSION);
         fs::create_dir_all(root.join("meta/assets/indexes")).unwrap();
         fs::write(root.join("meta/assets/indexes/26.json"), b"{}").unwrap();
-        let hits = scan_root(&root, "Modrinth App");
+        let hits = scan_root(&root, VERSION, "Modrinth App");
         assert!(
             hits.iter().any(|f| f.jar == jar && f.asset_index.is_some()),
             "{hits:?}"
@@ -340,7 +474,7 @@ mod tests {
     fn a_modrinth_loader_profile_is_found_when_vanilla_is_missing() {
         let root = scratch("modrinth-loader");
         let jar = write_version(&root.join("meta"), &format!("{VERSION}-0.19.5"));
-        let hits = scan_root(&root, "Modrinth App");
+        let hits = scan_root(&root, VERSION, "Modrinth App");
         assert!(hits.iter().any(|f| f.jar == jar), "{hits:?}");
         let _ = fs::remove_dir_all(root);
     }
@@ -349,10 +483,10 @@ mod tests {
     fn xmcl_uses_the_official_versions_layout() {
         let root = scratch("xmcl");
         let jar = write_version(&root, VERSION);
-        let hits = scan_root(&root, "XMCL");
+        let hits = scan_root(&root, VERSION, "XMCL");
         assert!(hits.iter().any(|f| f.jar == jar), "{hits:?}");
         let instance = write_version(&root.join("instances/Minecraft"), VERSION);
-        let hits = scan_root(&root, "XMCL");
+        let hits = scan_root(&root, VERSION, "XMCL");
         assert!(hits.iter().any(|f| f.jar == instance), "{hits:?}");
         let _ = fs::remove_dir_all(root);
     }
@@ -368,5 +502,123 @@ mod tests {
         assert_eq!(found.label, "chosen file");
         assert!(found.asset_index.is_some(), "{found:?}");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn each_version_takes_the_index_its_version_file_names() {
+        let root = scratch("two-versions");
+        write_indexes(&root, &["34", "36"]);
+        let index = |id: &str| serde_json::json!({"id": id, "assetIndex": {"id": id}});
+        let old = write_version_file(&root, "26.3", &index("34"));
+        let new = write_version_file(&root, "26.4", &index("36"));
+        let hits = scan_root(&root, "26.3", "XMCL");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].jar, old);
+        assert_eq!(hits[0].version.as_deref(), Some("26.3"));
+        assert_eq!(
+            hits[0].asset_index,
+            Some(root.join("assets/indexes/34.json"))
+        );
+        let hits = scan_root(&root, "26.4", "XMCL");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].jar, new);
+        assert_eq!(
+            hits[0].asset_index,
+            Some(root.join("assets/indexes/36.json"))
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_loader_copy_takes_the_index_of_the_version_it_inherits() {
+        let root = scratch("loader-index");
+        write_indexes(&root, &["34", "36"]);
+        write_version_file(
+            &root,
+            "26.3",
+            &serde_json::json!({"id": "26.3", "assetIndex": {"id": "34"}}),
+        );
+        let fabric = write_version_file(
+            &root,
+            "26.3-fabric",
+            &serde_json::json!({"id": "26.3-fabric", "inheritsFrom": "26.3"}),
+        );
+        fs::remove_file(root.join("versions/26.3/26.3.jar")).unwrap();
+        let hits = scan_root(&root, "26.3", "Modrinth App");
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].jar, fabric);
+        assert_eq!(
+            hits[0].asset_index,
+            Some(root.join("assets/indexes/34.json"))
+        );
+        assert!(
+            scan_root(&root, "26.30", "Modrinth App").is_empty(),
+            "26.3- is no 26.30"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_instance_uses_the_launchers_shared_assets() {
+        let root = scratch("xmcl-shared");
+        write_indexes(&root, &["36"]);
+        let jar = write_version_file(
+            &root.join("instances/Minecraft"),
+            "26.4",
+            &serde_json::json!({"id": "26.4", "assetIndex": {"id": "36"}}),
+        );
+        let hits = scan_root(&root, "26.4", "XMCL");
+        let hit = hits.iter().find(|f| f.jar == jar).expect("instance jar");
+        assert_eq!(hit.asset_index, Some(root.join("assets/indexes/36.json")));
+        assert_eq!(hit.objects, root.join("assets/objects"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_name_or_the_version_json_inside_says_the_version() {
+        for (name, version) in [
+            ("26.4.jar", Some("26.4")),
+            ("26.3.jar", Some("26.3")),
+            ("minecraft-26.4-client.jar", Some("26.4")),
+            ("client-26.3.jar", Some("26.3")),
+            ("26.4-fabric.jar", Some("26.4")),
+            ("26.30.jar", None),
+            ("client.jar", None),
+        ] {
+            assert_eq!(named_version(Path::new(name)), version, "{name}");
+        }
+        let dir = scratch("inside");
+        let jar = dir.join("client.jar");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+        zip.start_file("version.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"id": "26.3", "protocol_version": 775}"#)
+            .unwrap();
+        zip.finish().unwrap();
+        assert_eq!(version_inside(&jar).as_deref(), Some("26.3"));
+        assert_eq!(from_jar(jar).version.as_deref(), Some("26.3"));
+        let named = write_version(&dir, "26.4");
+        assert_eq!(from_jar(named).version.as_deref(), Some("26.4"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_loose_jar_counts_only_for_its_version() {
+        let dir = scratch("loose-versions");
+        let old = dir.join("26.3.jar");
+        fs::write(&old, b"pk").unwrap();
+        let new = dir.join("minecraft-26.4-client.jar");
+        fs::write(&new, b"pk").unwrap();
+        let hits = beside_melon(&dir, "26.3");
+        assert!(hits.iter().any(|f| f.jar == old), "{hits:?}");
+        assert!(hits.iter().all(|f| f.jar != new), "{hits:?}");
+        let hits = beside_melon(&dir, "26.4");
+        assert!(
+            hits.iter()
+                .any(|f| f.jar == new && f.version.as_deref() == Some("26.4")),
+            "{hits:?}"
+        );
+        assert!(hits.iter().all(|f| f.jar != old), "{hits:?}");
+        let _ = fs::remove_dir_all(dir);
     }
 }

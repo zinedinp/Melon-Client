@@ -56,33 +56,58 @@ pub enum ContainerKind {
 }
 
 impl ContainerKind {
-    /// `MenuType` network id (the order of `MenuType`'s registrations).
+    /// `MenuType` network id, the registry order `pumpkin_data` generates (26.4 put `jukebox`
+    /// before `anvil`).
     #[must_use]
     pub fn from_window_type(id: i32) -> Self {
-        match id {
-            0 => Self::Generic { rows: 1 },
-            1 => Self::Generic { rows: 2 },
-            2 | 20 => Self::Generic { rows: 3 },
-            3 => Self::Generic { rows: 4 },
-            4 => Self::Generic { rows: 5 },
-            5 => Self::Generic { rows: 6 },
-            6 => Self::Dispenser,
-            8 => Self::Anvil,
-            9 => Self::Beacon,
-            10 => Self::BlastFurnace,
-            11 => Self::Brewing,
-            12 => Self::Crafting,
-            13 => Self::Enchantment,
-            14 => Self::Furnace,
-            15 => Self::Grindstone,
-            16 => Self::Hopper,
-            18 => Self::Loom,
-            19 => Self::Merchant,
-            21 => Self::Smithing,
-            22 => Self::Smoker,
-            23 => Self::Cartography,
-            24 => Self::Stonecutter,
-            _ => Self::Unsupported,
+        use pumpkin_data::screen::WindowType as W;
+        let is = |window: W| id == window as i32;
+        if is(W::Generic9x1) {
+            Self::Generic { rows: 1 }
+        } else if is(W::Generic9x2) {
+            Self::Generic { rows: 2 }
+        } else if is(W::Generic9x3) || is(W::ShulkerBox) {
+            Self::Generic { rows: 3 }
+        } else if is(W::Generic9x4) {
+            Self::Generic { rows: 4 }
+        } else if is(W::Generic9x5) {
+            Self::Generic { rows: 5 }
+        } else if is(W::Generic9x6) {
+            Self::Generic { rows: 6 }
+        } else if is(W::Generic3x3) {
+            Self::Dispenser
+        } else if is(W::Anvil) {
+            Self::Anvil
+        } else if is(W::Beacon) {
+            Self::Beacon
+        } else if is(W::BlastFurnace) {
+            Self::BlastFurnace
+        } else if is(W::BrewingStand) {
+            Self::Brewing
+        } else if is(W::Crafting) {
+            Self::Crafting
+        } else if is(W::Enchantment) {
+            Self::Enchantment
+        } else if is(W::Furnace) {
+            Self::Furnace
+        } else if is(W::Grindstone) {
+            Self::Grindstone
+        } else if is(W::Hopper) {
+            Self::Hopper
+        } else if is(W::Loom) {
+            Self::Loom
+        } else if is(W::Merchant) {
+            Self::Merchant
+        } else if is(W::Smithing) {
+            Self::Smithing
+        } else if is(W::Smoker) {
+            Self::Smoker
+        } else if is(W::CartographyTable) {
+            Self::Cartography
+        } else if is(W::Stonecutter) {
+            Self::Stonecutter
+        } else {
+            Self::Unsupported
         }
     }
 
@@ -563,21 +588,15 @@ mod tests {
 
     #[test]
     fn window_types_map_to_layouts() {
-        assert_eq!(
-            ContainerKind::from_window_type(2),
-            ContainerKind::Generic { rows: 3 }
-        );
-        assert_eq!(
-            ContainerKind::from_window_type(5),
-            ContainerKind::Generic { rows: 6 }
-        );
-        assert_eq!(ContainerKind::from_window_type(6), ContainerKind::Dispenser);
-        assert_eq!(ContainerKind::from_window_type(12), ContainerKind::Crafting);
-        assert_eq!(ContainerKind::from_window_type(16), ContainerKind::Hopper);
-        assert_eq!(
-            ContainerKind::from_window_type(20),
-            ContainerKind::Generic { rows: 3 }
-        );
+        use pumpkin_data::screen::WindowType as W;
+        let kind = |window: W| ContainerKind::from_window_type(window as i32);
+        assert_eq!(kind(W::Generic9x3), ContainerKind::Generic { rows: 3 });
+        assert_eq!(kind(W::Generic9x6), ContainerKind::Generic { rows: 6 });
+        assert_eq!(kind(W::Generic3x3), ContainerKind::Dispenser);
+        assert_eq!(kind(W::Crafting), ContainerKind::Crafting);
+        assert_eq!(kind(W::Hopper), ContainerKind::Hopper);
+        assert_eq!(kind(W::ShulkerBox), ContainerKind::Generic { rows: 3 });
+        assert_eq!(kind(W::Jukebox), ContainerKind::Unsupported);
         assert_eq!(
             ContainerKind::from_window_type(99),
             ContainerKind::Unsupported
@@ -585,24 +604,38 @@ mod tests {
     }
 
     #[test]
+    fn the_26_4_menu_ids_put_the_jukebox_before_the_anvil() {
+        assert_eq!(ContainerKind::from_window_type(9), ContainerKind::Anvil);
+        assert_eq!(
+            ContainerKind::from_window_type(25),
+            ContainerKind::Stonecutter
+        );
+    }
+
+    #[test]
     fn every_menu_type_the_server_opens_has_its_vanilla_slot_count() {
+        use pumpkin_data::screen::WindowType as W;
         let expected = [
-            (8, ContainerKind::Anvil, 3),
-            (9, ContainerKind::Beacon, 1),
-            (10, ContainerKind::BlastFurnace, 3),
-            (11, ContainerKind::Brewing, 5),
-            (13, ContainerKind::Enchantment, 2),
-            (14, ContainerKind::Furnace, 3),
-            (15, ContainerKind::Grindstone, 3),
-            (18, ContainerKind::Loom, 4),
-            (19, ContainerKind::Merchant, 3),
-            (21, ContainerKind::Smithing, 4),
-            (22, ContainerKind::Smoker, 3),
-            (23, ContainerKind::Cartography, 3),
-            (24, ContainerKind::Stonecutter, 2),
+            (W::Anvil, ContainerKind::Anvil, 3),
+            (W::Beacon, ContainerKind::Beacon, 1),
+            (W::BlastFurnace, ContainerKind::BlastFurnace, 3),
+            (W::BrewingStand, ContainerKind::Brewing, 5),
+            (W::Enchantment, ContainerKind::Enchantment, 2),
+            (W::Furnace, ContainerKind::Furnace, 3),
+            (W::Grindstone, ContainerKind::Grindstone, 3),
+            (W::Loom, ContainerKind::Loom, 4),
+            (W::Merchant, ContainerKind::Merchant, 3),
+            (W::Smithing, ContainerKind::Smithing, 4),
+            (W::Smoker, ContainerKind::Smoker, 3),
+            (W::CartographyTable, ContainerKind::Cartography, 3),
+            (W::Stonecutter, ContainerKind::Stonecutter, 2),
         ];
-        for (id, kind, slots) in expected {
-            assert_eq!(ContainerKind::from_window_type(id), kind, "{id}");
+        for (window, kind, slots) in expected {
+            assert_eq!(
+                ContainerKind::from_window_type(window as i32),
+                kind,
+                "{window:?}"
+            );
             assert_eq!(kind.container_slots(), slots, "{kind:?}");
             assert_eq!(kind.slot_count(), slots + PLAYER_SLOTS, "{kind:?}");
         }

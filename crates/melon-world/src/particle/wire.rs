@@ -139,7 +139,7 @@ mod tests {
         );
         let mut body = Vec::new();
         packet
-            .write_packet_data(&mut body, &JavaMinecraftVersion::V_26_3)
+            .write_packet_data(&mut body, &JavaMinecraftVersion::V_26_4)
             .unwrap();
         let mut r = Reader::new(&body);
         let read = read_level_particles(&mut r).unwrap();

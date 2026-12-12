@@ -103,6 +103,27 @@ impl From<TextureId> for GuiSprite {
 }
 
 impl GuiSprite {
+    /// The first of `ids` that loads: a sprite 26.4 renamed, then its 26.3
+    /// name, for the 26.3 assets the launcher falls back to.
+    ///
+    /// # Errors
+    ///
+    /// The last one's error, when none loads.
+    pub fn load_first(
+        renderer: &mut dyn Resources,
+        assets: &Assets,
+        ids: &[&str],
+    ) -> anyhow::Result<Self> {
+        let mut last = anyhow::anyhow!("no sprite named");
+        for id in ids {
+            match Self::load(renderer, assets, id) {
+                Ok(sprite) => return Ok(sprite),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
     /// `textures/<path>` from the top resource pack that has it, with its `.mcmeta`.
     ///
     /// # Errors

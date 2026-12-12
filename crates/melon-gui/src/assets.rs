@@ -195,8 +195,24 @@ impl GuiAssets {
             accessibility_icon: sprite(renderer, "icon/accessibility")?,
             friends_icon: sprite(renderer, "friends/friends")?,
             bug_icon: sprite(renderer, "pause_menu/bug")?,
-            feedback_icon: sprite(renderer, "pause_menu/social_interactions")?,
-            player_reporting_icon: sprite(renderer, "pause_menu/player_reporting")?,
+            // 26.4 renamed `social_interactions` to `feedback` and put
+            // `other_players` where `player_reporting` was.
+            feedback_icon: GuiSprite::load_first(
+                renderer,
+                assets,
+                &[
+                    "minecraft:gui/sprites/pause_menu/feedback.png",
+                    "minecraft:gui/sprites/pause_menu/social_interactions.png",
+                ],
+            )?,
+            player_reporting_icon: GuiSprite::load_first(
+                renderer,
+                assets,
+                &[
+                    "minecraft:gui/sprites/pause_menu/other_players.png",
+                    "minecraft:gui/sprites/pause_menu/player_reporting.png",
+                ],
+            )?,
             realms_trial_icon: sprite(renderer, "icon/trial_available")?,
             white: renderer.white_texture(),
             text_field: sprite(renderer, "widget/text_field")?,

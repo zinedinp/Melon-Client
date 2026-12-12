@@ -244,7 +244,8 @@ pub const OVERRUN_TICKS: u8 = 3;
 pub fn consume_sound(stack: &ItemStack, mut r: impl FnMut() -> f32) -> Option<(String, f32, f32)> {
     use pumpkin_data::data_component_impl::IdOr;
     let consumable = stack.get_data_component::<ConsumableImpl>()?;
-    let name = match &consumable.sound_event {
+    // `Consumable.sound` is optional; none means a silent use.
+    let name = match consumable.sound_event.as_ref()? {
         IdOr::Id(sound) => sound.to_name().to_owned(),
         IdOr::Value(event) => event.sound_name.clone(),
     };

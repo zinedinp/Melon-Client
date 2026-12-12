@@ -406,21 +406,14 @@ const fn is_source(fluid: FluidState) -> bool {
     fluid.amount == 8 && !fluid.falling
 }
 
-/// The fluid's number in the fluid registry, for tags: still or flowing.
+/// The fluid's number in the fluid registry, for tags. 26.4 dropped
+/// `flowing_water` and `flowing_lava`: a fluid is one entry, source or not.
 #[must_use]
 pub fn fluid_number(state: u16) -> Option<u16> {
-    let fluid = crate::fluid::fluid_of(state)?;
-    let (still, flowing) = match fluid.kind {
-        FluidKind::Water => (
-            pumpkin_data::fluid::Fluid::WATER.id,
-            pumpkin_data::fluid::Fluid::FLOWING_WATER.id,
-        ),
-        FluidKind::Lava => (
-            pumpkin_data::fluid::Fluid::LAVA.id,
-            pumpkin_data::fluid::Fluid::FLOWING_LAVA.id,
-        ),
-    };
-    Some(if is_source(fluid) { still } else { flowing })
+    Some(match crate::fluid::fluid_of(state)?.kind {
+        FluidKind::Water => pumpkin_data::fluid::Fluid::WATER.id,
+        FluidKind::Lava => pumpkin_data::fluid::Fluid::LAVA.id,
+    })
 }
 
 /// `Block.getCloneItemStack`: the item pick-block gives, for blocks
@@ -682,7 +675,7 @@ mod tests {
         );
         assert_eq!(
             fluid_number(flowing),
-            Some(pumpkin_data::fluid::Fluid::FLOWING_LAVA.id)
+            Some(pumpkin_data::fluid::Fluid::LAVA.id)
         );
         let waterlogged = Block::OAK_STAIRS
             .states

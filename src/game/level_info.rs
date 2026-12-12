@@ -14,6 +14,4 @@ pub(super) struct LevelInfo {
     pub(super) dimension_type: DimensionType,
     /// The server's biomes, for the colours of fog and sky.
     pub(super) biomes: Biomes,
-    /// The login's hashed seed: `BiomeManager`'s zoom seed.
-    pub(super) hashed_seed: i64,
 }

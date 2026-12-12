@@ -10,8 +10,8 @@ use crate::inventory::empty;
 
 pub const HOTBARS: usize = 9;
 const SLOTS: usize = 9;
-/// `SharedConstants.getCurrentVersion().dataVersion()` for 26.3's world data.
-pub const DATA_VERSION: i32 = 4671;
+/// `SharedConstants.getCurrentVersion().dataVersion()`: the data version saves are written with.
+pub const DATA_VERSION: i32 = pumpkin_data::game_version::WORLD_VERSION;
 
 pub struct Hotbars {
     path: PathBuf,

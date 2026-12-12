@@ -130,6 +130,7 @@ fn gather(dir: &str) -> anyhow::Result<Sets> {
             name: "Walk".into(),
             online: false,
         },
+        upgrade: None,
     })?;
     let client = ClientInfo {
         view_distance: VIEW_DISTANCE.wrapping_as::<u8>(),

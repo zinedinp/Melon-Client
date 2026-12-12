@@ -490,7 +490,7 @@ impl Choice {
 const TIME_UNITS: [(&str, f32); 4] = [("d", 24000.0), ("s", 20.0), ("t", 1.0), ("", 1.0)];
 
 /// `TimeArgument.parse`.
-fn time(r: &mut Cursor, min: i32) -> Result<(), ParseError> {
+fn time(r: &mut Cursor, min: i32, max: i32) -> Result<(), ParseError> {
     let value = r.read_number::<f32>(&FLOAT)?;
     let unit = r.read_unquoted();
     let Some(&(_, factor)) = TIME_UNITS.iter().find(|(name, _)| *name == unit) else {
@@ -504,6 +504,12 @@ fn time(r: &mut Cursor, min: i32) -> Result<(), ParseError> {
         return Err(r.error(
             "argument.time.tick_count_too_low",
             vec![min.to_string(), ticks.to_string()],
+        ));
+    }
+    if ticks > max {
+        return Err(r.error(
+            "argument.time.tick_count_too_high",
+            vec![max.to_string(), ticks.to_string()],
         ));
     }
     Ok(())
@@ -564,7 +570,7 @@ impl Argument {
             }
             Parser::Coordinates(coordinates) => coordinates.parse(&mut r)?,
             Parser::Choice(choice) => choice.parse(&mut r)?,
-            &Parser::Time { min } => time(&mut r, min)?,
+            &Parser::Time { min, max } => time(&mut r, min, max)?,
             _ => return Ok(()),
         }
         if r.can_read() && r.peek() != Some(' ') {
@@ -654,13 +660,34 @@ mod tests {
             key(Parser::Choice(Choice::Heightmap), "WORLD_SURFACE"),
             Some("argument.enum.invalid")
         );
-        assert_eq!(key(Parser::Time { min: 0 }, "1.5d"), None);
         assert_eq!(
-            key(Parser::Time { min: 0 }, "3x"),
+            key(
+                Parser::Time {
+                    min: 0,
+                    max: i32::MAX
+                },
+                "1.5d"
+            ),
+            None
+        );
+        assert_eq!(
+            key(
+                Parser::Time {
+                    min: 0,
+                    max: i32::MAX
+                },
+                "3x"
+            ),
             Some("argument.time.invalid_unit")
         );
         assert_eq!(
-            key(Parser::Time { min: 1 }, "0s"),
+            key(
+                Parser::Time {
+                    min: 1,
+                    max: i32::MAX
+                },
+                "0s"
+            ),
             Some("argument.time.tick_count_too_low")
         );
         assert_eq!(time_units("10"), Some((2, vec!["d", "s", "t", ""])));

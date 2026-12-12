@@ -1,6 +1,7 @@
 //! `Block.skipRendering`.
 
 use super::direction::{Direction, Directions};
+use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 use std::sync::LazyLock;
 
@@ -11,6 +12,9 @@ enum Rule {
     None,
     /// `HalfTransparentBlock`, `PowderSnowBlock`.
     SameBlock,
+    /// 26.4 `IceBlock` (and its cracking kinds): also against any block in
+    /// `#face_occluding_ice_blocks`.
+    Ice,
     /// `IronBarsBlock` (panes and bars).
     Bars {
         /// In `#bars`: joins up with the other bars too.
@@ -25,12 +29,15 @@ struct Entry {
     rule: Rule,
     /// Panes and bars: the sides it connects to.
     connects: Directions,
+    /// In `#face_occluding_ice_blocks`: ice doesn't draw its face against it.
+    occludes_ice: bool,
 }
 
 const NONE: Entry = Entry {
     block: u16::MAX,
     rule: Rule::None,
     connects: Directions::NONE,
+    occludes_ice: false,
 };
 
 static TABLE: LazyLock<Box<[Entry]>> =
@@ -41,12 +48,17 @@ fn entry(id: u16) -> Entry {
         return NONE;
     };
     let block = Block::from_state_id(state);
-    let rule = if half_transparent(block.name) || block.name == "powder_snow" {
+    let occludes_ice = block.has_tag(&tag::Block::MINECRAFT_FACE_OCCLUDING_ICE_BLOCKS);
+    let rule = if matches!(block.name, "ice" | "frosted_ice" | "brittle_ice") {
+        Rule::Ice
+    } else if half_transparent(block.name) || block.name == "powder_snow" {
         Rule::SameBlock
     } else if block.name.ends_with("glass_pane") || block.name.ends_with("_bars") {
         Rule::Bars {
             tagged: block.name.ends_with("_bars"),
         }
+    } else if occludes_ice {
+        Rule::None
     } else {
         return NONE;
     };
@@ -64,6 +76,7 @@ fn entry(id: u16) -> Entry {
         block: block.id.as_u16(),
         rule,
         connects,
+        occludes_ice,
     }
 }
 
@@ -75,6 +88,7 @@ pub(crate) fn half_transparent(name: &str) -> bool {
             | "tinted_glass"
             | "ice"
             | "frosted_ice"
+            | "brittle_ice"
             | "blue_ice"
             | "slime_block"
             | "honey_block"
@@ -102,6 +116,7 @@ pub fn hides(state: u16, neighbor: u16, side: Direction) -> bool {
     match here.rule {
         Rule::None => false,
         Rule::SameBlock => next.block == here.block,
+        Rule::Ice => next.occludes_ice || next.block == here.block,
         Rule::Bars { tagged } => {
             let joins = next.block == here.block
                 || tagged && matches!(next.rule, Rule::Bars { tagged: true });
@@ -132,6 +147,19 @@ mod tests {
             id(&Block::PACKED_ICE),
             Direction::Up
         ));
+    }
+
+    #[test]
+    fn ice_kinds_hide_against_each_other() {
+        let ice = id(&Block::ICE);
+        let brittle = id(&Block::BRITTLE_ICE);
+        let frosted = id(&Block::FROSTED_ICE);
+        assert!(hides(ice, brittle, Direction::Up));
+        assert!(hides(brittle, frosted, Direction::East));
+        assert!(hides(frosted, ice, Direction::Down));
+        // Blue ice is a plain `HalfTransparentBlock`, outside the tag.
+        assert!(!hides(ice, id(&Block::BLUE_ICE), Direction::Up));
+        assert!(!hides(id(&Block::BLUE_ICE), ice, Direction::Up));
     }
 
     #[test]

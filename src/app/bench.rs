@@ -320,5 +320,6 @@ pub(super) fn prepare_world(game_dir: &Path, scene: Scene) -> anyhow::Result<Tar
         save_path: world_dir.clone(),
         game_dir: game_dir.to_path_buf(),
         settings,
+        upgrade: None,
     })
 }
