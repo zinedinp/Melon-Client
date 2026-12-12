@@ -36,6 +36,8 @@ pub(crate) enum VideoOption {
     EntityShadows,
     CloudRange,
     WeatherRadius,
+    /// `Options.improvedFog` (26.4).
+    ImprovedFog,
     EntityDistance,
     FrustumCulling,
     CaveCulling,
@@ -73,6 +75,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::CloudRange,
             VideoOption::CutoutLeaves,
             VideoOption::WeatherRadius,
+            VideoOption::ImprovedFog,
             VideoOption::EntityDistance,
             VideoOption::FrustumCulling,
             VideoOption::CaveCulling,
@@ -238,6 +241,7 @@ impl VideoOption {
         match self {
             Self::SmoothLighting => config.toggles.flip(Toggle::SmoothLighting),
             Self::CutoutLeaves => config.toggles.flip(Toggle::CutoutLeaves),
+            Self::ImprovedFog => config.toggles.flip(Toggle::ImprovedFog),
             Self::Vignette => config.toggles.flip(Toggle::Vignette),
             Self::AttackIndicator => config.attack_indicator = config.attack_indicator.next(),
             Self::Fullscreen => config.toggles.flip(Toggle::Fullscreen),
@@ -275,19 +279,37 @@ impl VideoOption {
                 | Self::EntityShadows
                 | Self::CloudRange
                 | Self::WeatherRadius
+                | Self::ImprovedFog
                 | Self::EntityDistance
         )
+    }
+
+    /// An on/off option's caption key and toggle.
+    const fn toggle(self) -> Option<(&'static str, Toggle)> {
+        Some(match self {
+            Self::Fullscreen => ("options.fullscreen", Toggle::Fullscreen),
+            Self::Vsync => ("options.vsync", Toggle::Vsync),
+            Self::SmoothLighting => ("options.ao", Toggle::SmoothLighting),
+            Self::CutoutLeaves => ("options.cutoutLeaves", Toggle::CutoutLeaves),
+            Self::ImprovedFog => ("options.improvedFog", Toggle::ImprovedFog),
+            Self::EntityShadows => ("options.entityShadows", Toggle::EntityShadows),
+            Self::Vignette => ("options.vignette", Toggle::Vignette),
+            _ => return None,
+        })
     }
 
     /// The caption functions of `Options`.
     fn caption(self, config: &Config, lang: &Lang) -> String {
         match self {
-            Self::Fullscreen => on_off_label(
-                lang,
-                "options.fullscreen",
-                config.toggles.on(Toggle::Fullscreen),
-            ),
-            Self::Vsync => on_off_label(lang, "options.vsync", config.toggles.on(Toggle::Vsync)),
+            Self::Fullscreen
+            | Self::Vsync
+            | Self::SmoothLighting
+            | Self::CutoutLeaves
+            | Self::ImprovedFog
+            | Self::EntityShadows
+            | Self::Vignette => self.toggle().map_or_else(String::new, |(key, toggle)| {
+                on_off_label(lang, key, config.toggles.on(toggle))
+            }),
             Self::MaxFps => {
                 let value = match config.framerate_limit() {
                     Some(fps) => lang.format("options.framerate", &[&fps.to_string()]),
@@ -306,16 +328,6 @@ impl VideoOption {
                 "options.graphics.preset",
                 lang.get(config.graphics_preset.key()),
             ),
-            Self::SmoothLighting => on_off_label(
-                lang,
-                "options.ao",
-                config.toggles.on(Toggle::SmoothLighting),
-            ),
-            Self::CutoutLeaves => on_off_label(
-                lang,
-                "options.cutoutLeaves",
-                config.toggles.on(Toggle::CutoutLeaves),
-            ),
             Self::Clouds => value_label(
                 lang,
                 "options.renderClouds",
@@ -326,11 +338,6 @@ impl VideoOption {
                 "options.particles",
                 lang.get(config.particles.caption_key()),
             ),
-            Self::EntityShadows => on_off_label(
-                lang,
-                "options.entityShadows",
-                config.toggles.on(Toggle::EntityShadows),
-            ),
             Self::CloudRange => {
                 let value = lang.format("options.chunks", &[&config.cloud_range.to_string()]);
                 value_label(lang, "options.renderCloudsDistance", &value)
@@ -340,11 +347,6 @@ impl VideoOption {
                 value_label(lang, "options.weatherRadius", &value)
             }
             Self::BiomeBlend => biome_blend_label(lang, config.biome_blend),
-            Self::Vignette => on_off_label(
-                lang,
-                "options.vignette",
-                config.toggles.on(Toggle::Vignette),
-            ),
             Self::AttackIndicator => value_label(
                 lang,
                 "options.attackIndicator",
@@ -415,6 +417,7 @@ impl OptionEntry for VideoOption {
             Self::FovEffects => Some("options.fovEffectScale.tooltip"),
             Self::DamageTilt => Some("options.damageTiltStrength.tooltip"),
             Self::WeatherRadius => Some("options.weatherRadius.tooltip"),
+            Self::ImprovedFog => Some("options.improvedFog.tooltip"),
             Self::InactivityFpsLimit => Some(match config.inactivity_fps_limit {
                 InactivityFpsLimit::Minimized => "options.inactivityFpsLimit.minimized.tooltip",
                 InactivityFpsLimit::Afk => "options.inactivityFpsLimit.afk.tooltip",

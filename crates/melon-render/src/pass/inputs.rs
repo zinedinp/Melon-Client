@@ -178,15 +178,15 @@ impl<B: Backend> Inputs<B> {
         device: &B::Device,
         (white, sampler): (B::Texture, B::Sampler),
     ) -> anyhow::Result<()> {
-        let sampled = |texture: Option<B::Texture>| Resource::Sampled {
+        let or_white = |texture: Option<B::Texture>| Resource::Sampled {
             texture: texture.unwrap_or(white),
             sampler,
         };
         let resources = [
-            (0, sampled(self.sky.as_ref().map(|i| i.color))),
-            (1, sampled(self.clouds.as_ref().map(|c| c.color))),
-            (2, sampled(self.clouds.as_ref().map(|c| c.depth))),
-            (3, sampled(self.water_mask.as_ref().map(|i| i.color))),
+            (0, or_white(self.sky.as_ref().map(|i| i.color))),
+            (1, or_white(self.clouds.as_ref().map(|c| c.color))),
+            (2, or_white(self.clouds.as_ref().map(|c| c.depth))),
+            (3, or_white(self.water_mask.as_ref().map(|i| i.color))),
         ];
         let set = device.create_bind_set(&LAYOUT, &resources)?;
         if let Some(old) = self.set.replace(set) {
@@ -643,5 +643,38 @@ impl<P: crate::Platform> Renderer<P> {
         [p.solid, p.terrain[0], p.terrain[1], p.translucent_terrain].contains(&pipeline)
             || p.translucent_terrain_indirect == Some(pipeline)
             || p.translucent_compact == Some(pipeline)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `g.screen.z` holds the bits `world.frag` tests: the sky 1, the
+    /// clouds 2, the water mask 4.
+    #[test]
+    fn the_shaders_bits_match_world_frag() {
+        assert_eq!(shader_bits(Bits::NONE), 0.0);
+        let one = |input| {
+            let mut bits = Bits::NONE;
+            bits.set(input, true);
+            shader_bits(bits)
+        };
+        assert_eq!(one(Input::Sky), 1.0);
+        assert_eq!(one(Input::Clouds), 2.0);
+        assert_eq!(one(Input::WaterMask), 4.0);
+        let mut all = Bits::NONE;
+        for &input in Input::ALL {
+            all.set(input, true);
+        }
+        assert_eq!(shader_bits(all), 7.0);
+    }
+
+    /// Improved Fog's modes from vanilla's two options.
+    #[test]
+    fn the_options_pick_the_mode() {
+        assert_eq!(ImprovedFog::of(false, true), ImprovedFog::Off);
+        assert_eq!(ImprovedFog::of(true, false), ImprovedFog::Sky);
+        assert_eq!(ImprovedFog::of(true, true), ImprovedFog::SkyAndClouds);
     }
 }

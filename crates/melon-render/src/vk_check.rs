@@ -163,7 +163,7 @@ fn every_pipeline_passes_validation(version: Option<ApiVersion>) {
     assert_clean();
 }
 
-/// The sky's and the blur's pipelines.
+/// The sky's, the sky occluder's, the blits' and the blur's pipelines.
 fn screen_pipelines(
     layer: &majestix_vk::Device,
     scene: pipeline::Formats,
@@ -176,6 +176,22 @@ fn screen_pipelines(
     );
     vec![
         pipeline::sky::create::<majestix_vk::Vulkan>(layer, scene, spirv::code).expect("sky"),
+        pipeline::sky::create_occluder::<majestix_vk::Vulkan>(layer, scene, spirv::code)
+            .expect("sky occluder"),
+        pipeline::blit::create::<majestix_vk::Vulkan>(
+            layer,
+            scene,
+            pipeline::blit::Blit::Sky,
+            spirv::code,
+        )
+        .expect("blit sky"),
+        pipeline::blit::create::<majestix_vk::Vulkan>(
+            layer,
+            scene,
+            pipeline::blit::Blit::Clouds,
+            spirv::code,
+        )
+        .expect("blit clouds"),
         pipeline::blur::create::<majestix_vk::Vulkan>(layer, flat, blur).expect("blur x"),
         pipeline::blur::create::<majestix_vk::Vulkan>(layer, scene, blur).expect("blur y"),
     ]
@@ -230,10 +246,21 @@ fn world_pipelines(
         Mode::SkyDisc,
         Mode::SkyGlow,
         Mode::Crumbling,
-        Mode::WaterMask,
     ] {
         built.push(world(mode, Geometry::Vertices).expect("world vertices"));
     }
+    // Into the water mask's own R32F target, without depth.
+    let mask = melon_base::gfx::vulkan::pipeline::formats(vk::Format::R32_SFLOAT, None)
+        .expect("mask formats");
+    built.push(
+        pipeline::world::create::<majestix_vk::Vulkan>(
+            layer,
+            mask,
+            (Mode::WaterMask, Geometry::Vertices),
+            spirv::code,
+        )
+        .expect("water mask"),
+    );
     for mode in [
         Mode::Lines,
         Mode::LinesDepthBias,

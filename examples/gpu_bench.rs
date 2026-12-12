@@ -531,6 +531,8 @@ fn scene_frame(visible: VisibleChunks, shared: &Shared, look: &ViewLook) -> Scen
         glowing: Vec::new(),
         post_effects: Vec::new(),
         shadow: None,
+        // Fabulous's: Improved Fog with Improved Transparency.
+        improved_fog: melon_render::ImprovedFog::SkyAndClouds,
     }
 }
 

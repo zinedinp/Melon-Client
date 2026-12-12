@@ -74,6 +74,7 @@ impl Panorama {
                 view,
                 fov_y_degrees: FOV_Y_DEGREES,
                 celestials: Vec::new(),
+                occluder: None,
             }),
             world: None,
             entities: Vec::new(),
@@ -86,6 +87,7 @@ impl Panorama {
             glowing: Vec::new(),
             post_effects: Vec::new(),
             shadow: None,
+            improved_fog: melon_render::ImprovedFog::Off,
         }
     }
 }

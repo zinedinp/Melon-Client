@@ -115,7 +115,12 @@ const SHADERS: [Build; 39] = [
     // The sky's and the clouds' own targets laid into the scene (Improved
     // Fog's `BLIT_SKY`, `blit_clouds`).
     variant("scene_blit.frag", "fragment", "blit_sky.frag", &["SKY"]),
-    variant("scene_blit.frag", "fragment", "blit_clouds.frag", &["CLOUDS"]),
+    variant(
+        "scene_blit.frag",
+        "fragment",
+        "blit_clouds.frag",
+        &["CLOUDS"],
+    ),
     plain("world.vert", "vertex"),
     // The same, each draw's offset read per `gl_InstanceIndex`: the
     // translucent terrain's multi-draws.
