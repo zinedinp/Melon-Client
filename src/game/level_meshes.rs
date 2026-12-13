@@ -424,15 +424,64 @@ fn mesh_index(id: usize) -> u32 {
 }
 
 /// The columns in one dense list, found by position through `index`: the
-/// culling pass walks the list instead of a hash map's buckets.
-#[derive(Default)]
+/// culling pass walks the list instead of a hash map's buckets. Their
+/// [`SectionDraws`] lie in one block in the list's order, `stride` per
+/// column, so that walk reads them front to back.
 struct Columns {
     index: ChunkMap<u32>,
     keys: Vec<(i32, i32)>,
     list: Vec<Column>,
+    draws: Vec<SectionDraws>,
+    /// Sections per column: the level's, at most [`MASK_SECTIONS`].
+    stride: usize,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Self {
+            index: ChunkMap::default(),
+            keys: Vec::new(),
+            list: Vec::new(),
+            draws: Vec::new(),
+            stride: sections_of(Height::OVERWORLD),
+        }
+    }
+}
+
+/// Sections a column of `height` has room for in [`Columns::draws`].
+fn sections_of(height: Height) -> usize {
+    usize::try_from(height.height)
+        .map_or(1, |blocks| blocks.div_ceil(SECTION_SIZE.wrapping_as::<usize>()))
+        .clamp(1, MASK_SECTIONS)
 }
 
 impl Columns {
+    fn draws_mut(&mut self, key: (i32, i32)) -> Option<&mut [SectionDraws]> {
+        let i = *self.index.get(&key)? as usize;
+        Some(&mut self.draws[i * self.stride..(i + 1) * self.stride])
+    }
+
+    /// The draws' room per column. Shrunk, the sections above lose their draws; only a
+    /// level of another height does that, and it clears the meshes first.
+    fn set_stride(&mut self, stride: usize) {
+        if stride == self.stride {
+            return;
+        }
+        let old = std::mem::replace(&mut self.draws, Vec::with_capacity(self.list.len() * stride));
+        for column in old.chunks(self.stride) {
+            let kept = &column[..stride.min(column.len())];
+            self.draws.extend_from_slice(kept);
+            self.draws
+                .resize(self.draws.len() + stride - kept.len(), SectionDraws::default());
+        }
+        self.stride = stride;
+    }
+
+    /// Each column's position, filled sections and draws, in the list's order.
+    fn culled(&self) -> impl Iterator<Item = ((i32, i32), u32, &[SectionDraws])> {
+        culled(&self.keys, &self.list, &self.draws, self.stride)
+    }
+
     fn get(&self, key: (i32, i32)) -> Option<&Column> {
         self.index.get(&key).map(|&i| &self.list[i as usize])
     }
@@ -441,17 +490,33 @@ impl Columns {
         self.index.get(&key).map(|&i| &mut self.list[i as usize])
     }
 
-    fn entry(&mut self, key: (i32, i32)) -> &mut Column {
+    fn entry(&mut self, key: (i32, i32)) -> (&mut Column, &mut [SectionDraws]) {
+        let stride = self.stride;
         let i = *self.index.entry(key).or_insert_with(|| {
             self.keys.push(key);
             self.list.push(Column::default());
+            self.draws
+                .resize(self.draws.len() + stride, SectionDraws::default());
             (self.list.len() - 1).wrapping_as::<u32>()
-        });
-        &mut self.list[i as usize]
+        }) as usize;
+        (
+            &mut self.list[i],
+            &mut self.draws[i * stride..(i + 1) * stride],
+        )
     }
 
-    fn remove(&mut self, key: (i32, i32)) -> Option<Column> {
+    /// Takes column `key` out, handing `each` its draws first.
+    fn remove(&mut self, key: (i32, i32), each: impl FnMut(&SectionDraws)) -> Option<Column> {
         let i = self.index.remove(&key)? as usize;
+        let stride = self.stride;
+        self.draws[i * stride..(i + 1) * stride].iter().for_each(each);
+        // The last column's draws move into its place, as `swap_remove` moves the column.
+        let last = self.list.len() - 1;
+        if i != last {
+            self.draws
+                .copy_within(last * stride..(last + 1) * stride, i * stride);
+        }
+        self.draws.truncate(last * stride);
         let column = self.list.swap_remove(i);
         self.keys.swap_remove(i);
         if let Some(&moved) = self.keys.get(i) {
@@ -463,6 +528,7 @@ impl Columns {
     fn drain(&mut self) -> impl Iterator<Item = Column> + '_ {
         self.index.clear();
         self.keys.clear();
+        self.draws.clear();
         self.list.drain(..)
     }
 
@@ -489,13 +555,25 @@ impl std::ops::Index<&(i32, i32)> for Columns {
     }
 }
 
-/// A chunk column's sections.
+/// Columns' positions, filled sections and draws, `stride` draws per column.
+fn culled<'a>(
+    keys: &'a [(i32, i32)],
+    list: &'a [Column],
+    draws: &'a [SectionDraws],
+    stride: usize,
+) -> impl Iterator<Item = ((i32, i32), u32, &'a [SectionDraws])> {
+    keys.iter()
+        .copied()
+        .zip(list)
+        .zip(draws.chunks(stride))
+        .map(|((key, column), draws)| (key, column.filled, draws))
+}
+
+/// A chunk column's sections; their [`SectionDraws::of`] are in [`Columns::draws`].
 #[derive(Default)]
 struct Column {
     /// By section, bottom to top.
     sections: Vec<SectionMeshes>,
-    /// [`SectionDraws::of`] each of `sections`.
-    draws: Vec<SectionDraws>,
     /// Bit `y` set for each section with anything to draw.
     filled: u32,
     /// Bit `y` set for each section a mesh came for, empty or not.
@@ -583,6 +661,7 @@ impl LevelMeshes {
     /// The level's bottom (where its first section starts) and height.
     pub fn set_height(&mut self, height: Height) {
         self.min_y = height.min_y;
+        self.columns.set_stride(sections_of(height));
         let drawn = MASK_SECTIONS.wrapping_as::<i32>() * SECTION_SIZE;
         if height.height > drawn {
             melon_base::warn!(
@@ -669,7 +748,7 @@ impl LevelMeshes {
         let Ok(y) = usize::try_from(pos.1) else {
             return;
         };
-        if y >= MASK_SECTIONS {
+        if y >= self.columns.stride {
             return;
         }
         let meshes = match SectionMeshes::upload(pos, mesh, sink) {
@@ -679,16 +758,14 @@ impl LevelMeshes {
                 SectionMeshes::default()
             }
         };
-        let column = self.columns.entry((pos.0, pos.2));
+        let (column, column_draws) = self.columns.entry((pos.0, pos.2));
         if column.sections.len() <= y {
             // Exactly as many as the column has so far: it grows a section
             // at a time while it meshes, then stays.
             column.sections.reserve_exact(y + 1 - column.sections.len());
-            column.draws.reserve_exact(y + 1 - column.draws.len());
             column.sections.resize_with(y + 1, SectionMeshes::default);
-            column.draws.resize_with(y + 1, SectionDraws::default);
         }
-        let old_slot = column.draws[y].slot;
+        let old_slot = column_draws[y].slot;
         let mut draws = SectionDraws::of(&meshes);
         if draws.has_quads() {
             draws.slot = if old_slot == NO_MESH {
@@ -708,7 +785,7 @@ impl LevelMeshes {
         } else {
             self.slots.give_back(old_slot);
         }
-        column.draws[y] = draws;
+        column_draws[y] = draws;
         column.compiled |= 1 << y;
         if meshes.is_empty() {
             column.filled &= !(1 << y);
@@ -727,10 +804,11 @@ impl LevelMeshes {
     pub fn remove(&mut self, renderer: &mut ActiveRenderer, key: (i32, i32)) {
         self.waiting
             .retain(|waiting| (waiting.pos.0, waiting.pos.2) != key);
-        if let Some(column) = self.columns.remove(key) {
-            for draws in &column.draws {
-                self.slots.give_back(draws.slot);
-            }
+        let slots = &mut self.slots;
+        if let Some(column) = self
+            .columns
+            .remove(key, |draws| slots.give_back(draws.slot))
+        {
             for section in column.sections {
                 section.free(renderer);
             }
@@ -870,8 +948,8 @@ impl LevelMeshes {
         );
         if let Some(draws) = self
             .columns
-            .get_mut((pos.0, pos.2))
-            .and_then(|column| column.draws.get_mut(pos.1.wrapping_as::<usize>()))
+            .draws_mut((pos.0, pos.2))
+            .and_then(|draws| draws.get_mut(pos.1.wrapping_as::<usize>()))
         {
             draws.translucent.1 = indices;
         }
@@ -919,7 +997,7 @@ impl LevelMeshes {
         let helpers = cull_helpers(&mut self.cull_pool, columns.list.len());
         if helpers == 0 {
             let part = &mut self.parts[0];
-            cull_columns(columns.iter(), 0, &frame, part);
+            cull_columns(columns.culled(), 0, &frame, part);
             visible.count.total = part.total;
             visible.count.drawn = part.drawn;
             let (vertices, draws) = part.counts();
@@ -939,6 +1017,7 @@ impl LevelMeshes {
         // order, so the lists come out as the loop above makes them.
         let runs = (helpers + 1) * CULL_RUNS_PER_THREAD;
         let per_run = columns.list.len().div_ceil(runs);
+        let stride = columns.stride;
         self.parts.resize_with(runs, CulledColumns::default);
         {
             let work = std::sync::Mutex::new(
@@ -946,6 +1025,7 @@ impl LevelMeshes {
                     .keys
                     .chunks(per_run)
                     .zip(columns.list.chunks(per_run))
+                    .zip(columns.draws.chunks(per_run * stride))
                     .enumerate()
                     .zip(self.parts.iter_mut()),
             );
@@ -955,11 +1035,11 @@ impl LevelMeshes {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .next();
-                    let Some(((run, (keys, list)), part)) = next else {
+                    let Some(((run, ((keys, list), draws)), part)) = next else {
                         break;
                     };
                     let first = run * per_run;
-                    cull_columns(keys.iter().copied().zip(list), first, &frame, part);
+                    cull_columns(culled(keys, list, draws, stride), first, &frame, part);
                 }
             };
             self.cull_pool.run(&take);
@@ -1016,7 +1096,7 @@ impl LevelMeshes {
         };
         let columns = &self.columns;
         let part = &mut self.parts[0];
-        cull_columns(columns.iter(), 0, &frame, part);
+        cull_columns(columns.culled(), 0, &frame, part);
         part.total = 0;
         part.drawn = 0;
         part.seen_translucent.clear();
@@ -1101,14 +1181,13 @@ impl CulledColumns {
 
 /// The draws of `columns` that `frame` lets through, into `out`.
 fn cull_columns<'c>(
-    columns: impl Iterator<Item = ((i32, i32), &'c Column)>,
+    columns: impl Iterator<Item = ((i32, i32), u32, &'c [SectionDraws])>,
     first: usize,
     frame: &CullFrame<'_>,
     out: &mut CulledColumns,
 ) {
     let min_y = frame.min_y;
-    for (place, ((cx, cz), column)) in (first..).zip(columns) {
-        let filled = column.filled;
+    for (place, ((cx, cz), filled, draws)) in (first..).zip(columns) {
         if filled == 0 {
             continue;
         }
@@ -1133,7 +1212,7 @@ fn cull_columns<'c>(
         while rest != 0 {
             let y = rest.trailing_zeros();
             rest &= rest - 1;
-            let Some(section) = column.draws.get(y as usize) else {
+            let Some(section) = draws.get(y as usize) else {
                 continue;
             };
             push_section(out, frame, section, ((cx, cz), y, place), sides);
@@ -1697,6 +1776,29 @@ mod tests {
         }
     }
 
+    /// A removed column hands over its draws, and the last column's draws move
+    /// into its place with it; another height keeps what fits.
+    #[test]
+    fn columns_keep_each_draws_with_its_column() {
+        let mut columns = Columns::default();
+        for (i, key) in [(0, 0), (1, 0), (2, 0)].into_iter().enumerate() {
+            columns.entry(key).1[3].slot = i.wrapping_as::<u32>();
+        }
+        let mut given = Vec::new();
+        columns.remove((0, 0), |draws| given.push(draws.slot));
+        assert!(given.contains(&0));
+        assert_eq!(columns.draws.len(), 2 * columns.stride);
+        assert_eq!(columns.draws_mut((1, 0)).map(|d| d[3].slot), Some(1));
+        assert_eq!(columns.draws_mut((2, 0)).map(|d| d[3].slot), Some(2));
+        let culled: Vec<_> = columns.culled().map(|(key, _, draws)| (key, draws[3].slot)).collect();
+        assert_eq!(culled, [((2, 0), 2), ((1, 0), 1)]);
+        columns.set_stride(4);
+        assert_eq!(columns.draws.len(), 8);
+        assert_eq!(columns.draws_mut((1, 0)).map(|d| d[3].slot), Some(1));
+        columns.set_stride(2);
+        assert_eq!(columns.draws_mut((2, 0)).map(|d| d.len()), Some(2));
+    }
+
     /// Culling across threads gives the lists culling on one thread gives,
     /// in the same order: equal distances included, which ties break by
     /// where the draws were found.
@@ -1770,9 +1872,9 @@ mod tests {
         random_columns(&mut meshes, 12, 0x5eed_0002);
         let by_slot: std::collections::HashMap<u32, SectionDraws> = meshes
             .columns
-            .list
+            .draws
             .iter()
-            .flat_map(|column| column.draws.iter().copied())
+            .copied()
             .filter(|draws| draws.slot != NO_MESH)
             .map(|draws| (draws.slot, draws))
             .collect();
