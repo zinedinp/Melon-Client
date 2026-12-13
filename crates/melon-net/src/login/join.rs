@@ -49,6 +49,8 @@ pub struct JoinInfo {
     pub uuid: uuid::Uuid,
     /// Hardcore hearts, and no respawning.
     pub hardcore: bool,
+    /// `showDeathScreen`: off with `immediate_respawn`, dying respawns at once.
+    pub show_death_screen: bool,
     pub dimension_id: i32,
     /// `Level.dimension().identifier()`, e.g.
     pub dimension_name: String,
@@ -759,7 +761,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
     let _view_distance = r.var_int()?;
     let _simulated_distance = r.var_int()?;
     let _reduced_debug_info = r.bool()?;
-    let _enabled_respawn_screen = r.bool()?;
+    let show_death_screen = r.bool()?;
     let _limited_crafting = r.bool()?;
     let spawn = read_spawn_info(r)?;
     let online_mode = r.bool()?;
@@ -769,6 +771,7 @@ pub fn read_login(r: &mut Reader) -> Result<JoinInfo> {
         entity_id,
         uuid: uuid::Uuid::nil(),
         hardcore,
+        show_death_screen,
         dimension_id: spawn.dimension_id,
         dimension_name: spawn.dimension_name,
         game_mode: spawn.game_mode,

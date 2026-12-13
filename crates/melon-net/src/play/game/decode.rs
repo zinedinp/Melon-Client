@@ -84,6 +84,9 @@ pub enum GameEvent {
     },
     /// `ClientboundGameEventPacket` `NO_RESPAWN_BLOCK_AVAILABLE`.
     NoRespawnBlock,
+    /// `ClientboundGameEventPacket` `IMMEDIATE_RESPAWN`: whether dying shows the death
+    /// screen (`setShowDeathScreen(value == 0)`).
+    ShowDeathScreen(bool),
     /// A packet Melon reads and has no use for yet.
     Ignored,
     /// `ClientboundBossEventPacket`.
@@ -157,6 +160,8 @@ pub enum GameEvent {
     /// A `Login` packet in the middle of play (a server that moves its players).
     Login {
         entity_id: i32,
+        /// `showDeathScreen`.
+        show_death_screen: bool,
         dimension_id: i32,
         dimension_name: String,
         game_mode: GameMode,
@@ -650,7 +655,8 @@ fn game_event(r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
     let value = r.f32_be()?;
     Ok(Some(match event {
         GAME_EVENT_NO_RESPAWN_BLOCK => GameEvent::NoRespawnBlock,
-        GAME_EVENT_IMMEDIATE_RESPAWN | GAME_EVENT_LEVEL_CHUNKS_LOAD_START => GameEvent::Ignored,
+        GAME_EVENT_IMMEDIATE_RESPAWN => GameEvent::ShowDeathScreen(value == 0.0),
+        GAME_EVENT_LEVEL_CHUNKS_LOAD_START => GameEvent::Ignored,
         e if GAME_EVENT_UNSHOWN.contains(&e) => GameEvent::Ignored,
         GAME_EVENT_START_RAINING => GameEvent::RainLevel(0.0),
         GAME_EVENT_STOP_RAINING => GameEvent::RainLevel(1.0),
@@ -765,6 +771,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `IMMEDIATE_RESPAWN`'s value turns the death screen off at 1 and on at 0.
+    #[test]
+    fn immediate_respawn_turns_the_death_screen_off() {
+        let read = |value: f32| {
+            let mut body = vec![GAME_EVENT_IMMEDIATE_RESPAWN];
+            body.extend_from_slice(&value.to_be_bytes());
+            game_event(&mut Reader::new(&body)).unwrap()
+        };
+        assert!(matches!(read(1.0), Some(GameEvent::ShowDeathScreen(false))));
+        assert!(matches!(read(0.0), Some(GameEvent::ShowDeathScreen(true))));
     }
 
     /// `HugoSMP` auction items put Latin-1 umlauts in protocol strings.

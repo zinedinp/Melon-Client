@@ -419,6 +419,7 @@ impl InWorld {
             uuid: info.uuid,
             social: social::Social::joined(info),
             online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
+            body: vitals::OwnBody::joined(info.show_death_screen),
             signing: signing::Signing::new(info, joined.is_integrated()),
             // The tree the configuration phase sent; play may replace it.
             commands: joined.session.info.commands.take().unwrap_or_default(),
@@ -432,7 +433,6 @@ impl InWorld {
             ambient: ambient_sounds::Ambient::default(),
             fog: environment::FogState::default(),
             sky: atmosphere::SkyMeshes::default(),
-            body: vitals::OwnBody::default(),
             fov: lasting.fov,
             interaction: interaction::Interaction::default(),
             audio: sounds::SoundState::default(),
@@ -635,6 +635,11 @@ impl InWorld {
     /// Whether the world is hardcore: dying ends it.
     pub fn hardcore(&self) -> bool {
         self.status.flags.on(StatusFlag::Hardcore)
+    }
+
+    /// `shouldShowDeathScreen`: dying opens the death screen, else respawns at once.
+    pub fn shows_death_screen(&self) -> bool {
+        !self.body.hide_death_screen
     }
 
     /// The death screen's Respawn (`ServerboundClientCommandPacket`).

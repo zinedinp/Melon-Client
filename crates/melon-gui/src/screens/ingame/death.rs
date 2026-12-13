@@ -8,9 +8,10 @@ use crate::screens::reporting::draft::{
     draft_report_handled_if, draw_draft_icon, unreportable_later,
 };
 use crate::screens::social::feed::Feed;
+use crate::text::font::LINE_HEIGHT;
 use crate::widgets::Ui;
 use crate::widgets::button::Button;
-use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
+use crate::widgets::layout::{BUTTON_H, BUTTON_W, WIDE_BUTTON_W, quarter, wide_column_left};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use melon_base::gfx::quad::Transform2D;
 use melon_core::math::argb;
@@ -78,13 +79,147 @@ impl DeathScreen {
                 ScreenAction::Respawn
             }
             // `DraftIconButton`'s `draftReportHandled(..., isUnreportableLater)`.
-            Id::TitleScreen => match &self.social {
-                Some(feed) => draft_report_handled_if(feed, true, ctx, unreportable_later, |_| {
-                    ScreenAction::LeaveWorld
-                }),
-                None => ScreenAction::LeaveWorld,
-            },
+            Id::TitleScreen => {
+                let hardcore = self.hardcore;
+                let exit = move |_: &ScreenContext| exit_to_title(hardcore);
+                match &self.social {
+                    Some(feed) => {
+                        draft_report_handled_if(feed, true, ctx, unreportable_later, exit)
+                    }
+                    None => exit(ctx),
+                }
+            }
         }
+    }
+}
+
+/// `handleExitToTitleScreen`: a hardcore death leaves at once, another asks first.
+fn exit_to_title(hardcore: bool) -> ScreenAction {
+    if hardcore {
+        ScreenAction::LeaveWorld
+    } else {
+        ScreenAction::open(TitleConfirmScreen::new())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Confirm {
+    TitleScreen,
+    Respawn,
+}
+
+/// `ConfirmScreen`'s title, empty message and button row: 8 apart, the row 16 lower.
+const CONFIRM_SPACING: f32 = 8.0;
+const CONFIRM_ROW_PADDING: f32 = 16.0;
+const CONFIRM_GAP: f32 = 4.0;
+
+/// `DeathScreen.TitleConfirmScreen`: leave for the title screen or respawn after all,
+/// over the death screen's red, its buttons off for `setDelay(20)`.
+pub(crate) struct TitleConfirmScreen {
+    widgets: WidgetSet<Confirm>,
+    opened: Instant,
+    /// Respawn was clicked: both buttons stay off until the server answers.
+    respawning: bool,
+    title_y: f32,
+}
+
+impl TitleConfirmScreen {
+    fn new() -> Self {
+        let mut screen = Self {
+            widgets: WidgetSet::new()
+                .with_button(
+                    Confirm::TitleScreen,
+                    Button::sized("deathScreen.titleScreen", BUTTON_W, BUTTON_H),
+                )
+                .with_button(
+                    Confirm::Respawn,
+                    Button::sized("deathScreen.respawn", BUTTON_W, BUTTON_H),
+                ),
+            opened: Instant::now(),
+            respawning: false,
+            title_y: 0.0,
+        };
+        screen.tick();
+        screen
+    }
+
+    /// The delay is over (`delayTicker <= 0`).
+    fn ready(&self) -> bool {
+        self.opened.elapsed() >= BUTTON_DELAY
+    }
+
+    fn press(&mut self, id: Confirm, ctx: &ScreenContext) -> ScreenAction {
+        ctx.click();
+        match id {
+            Confirm::TitleScreen => ScreenAction::LeaveWorld,
+            // `player.respawn()`; the screens close once the server revives us.
+            Confirm::Respawn => {
+                self.respawning = true;
+                self.tick();
+                ScreenAction::Respawn
+            }
+        }
+    }
+}
+
+impl Screen for TitleConfirmScreen {
+    fn resize(&mut self, ctx: &ScreenContext) {
+        let (width, height) = ctx.size();
+        // The title, the empty message (no lines), then the row 16 further down.
+        let total = LINE_HEIGHT + CONFIRM_SPACING * 2.0 + CONFIRM_ROW_PADDING + BUTTON_H;
+        self.title_y = ((height - total) / 2.0).floor();
+        let row_y = self.title_y + total - BUTTON_H;
+        self.widgets.centered_row(
+            &[Confirm::TitleScreen, Confirm::Respawn],
+            width,
+            row_y,
+            CONFIRM_GAP,
+        );
+    }
+
+    fn tick(&mut self) {
+        let enabled = self.ready() && !self.respawning;
+        self.widgets.set_enabled(Confirm::TitleScreen, enabled);
+        self.widgets.set_enabled(Confirm::Respawn, enabled);
+    }
+
+    fn on_mouse_move(&mut self, x: f32, y: f32) {
+        self.widgets.hover(x, y);
+    }
+
+    fn cursor(&self) -> CursorKind {
+        self.widgets.cursor().unwrap_or_default()
+    }
+
+    fn on_click(&mut self, x: f32, y: f32, ctx: &ScreenContext) -> ScreenAction {
+        match self.widgets.click(x, y) {
+            Some(id) => self.press(id, ctx),
+            None => ScreenAction::None,
+        }
+    }
+
+    fn on_text_event(&mut self, event: TextEvent, ctx: &ScreenContext) -> ScreenAction {
+        match self.widgets.key(&event) {
+            KeyResult::Pressed(id) => self.press(id, ctx),
+            _ => ScreenAction::None,
+        }
+    }
+
+    /// `hasPressedEscape`: after the delay, Escape goes back to the death screen.
+    fn closes_on_escape(&self) -> bool {
+        self.ready() && !self.respawning
+    }
+
+    fn blurs_background(&self) -> bool {
+        false
+    }
+
+    fn draw(&self, ui: &mut Ui, _ctx: &ScreenContext) {
+        let (width, height) = (ui.width, ui.height);
+        effects::death_veil(ui.draw_list, ui.assets.white, (width, height));
+        let title = ui.tr("deathScreen.quit.confirm");
+        ui.title(title, self.title_y);
+        self.widgets.draw(ui);
     }
 }
 
@@ -183,5 +318,25 @@ impl Screen for DeathScreen {
             "menu.disconnect.draft_report.tooltip",
             unreportable_later,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `handleExitToTitleScreen`: only a death outside hardcore asks first.
+    #[test]
+    fn only_a_hardcore_death_leaves_without_asking() {
+        assert!(matches!(exit_to_title(true), ScreenAction::LeaveWorld));
+        assert!(matches!(exit_to_title(false), ScreenAction::Open(_)));
+    }
+
+    /// `setDelay(20)`: the buttons and Escape wait a second.
+    #[test]
+    fn the_confirmation_waits_before_it_answers() {
+        let screen = TitleConfirmScreen::new();
+        assert!(!screen.closes_on_escape());
+        assert!(!screen.widgets.button(Confirm::Respawn).enabled);
     }
 }

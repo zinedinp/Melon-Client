@@ -33,11 +33,22 @@ pub(super) struct OwnBody {
     pub(super) frozen_ticks: i32,
     /// `LocalPlayer.waterVisionTime`: ticks the eyes have been under water.
     pub(super) water_vision_time: i32,
+    /// `!LocalPlayer.showDeathScreen`: `immediate_respawn` is on, dying respawns at once.
+    pub(super) hide_death_screen: bool,
 }
 
 impl OwnBody {
+    /// A body for the login packet's `showDeathScreen`.
+    pub(super) fn joined(show_death_screen: bool) -> Self {
+        Self {
+            hide_death_screen: !show_death_screen,
+            ..Self::default()
+        }
+    }
+
     /// `ClientPacketListener.handleRespawn`: the new player starts afresh,
-    /// keeping the synced data only under `KEEP_ENTITY_DATA`.
+    /// keeping the synced data only under `KEEP_ENTITY_DATA` (and, always,
+    /// `showDeathScreen`).
     pub(super) fn respawned(&mut self, keep_entity_data: bool) {
         let frozen_ticks = if keep_entity_data {
             self.frozen_ticks
@@ -46,6 +57,7 @@ impl OwnBody {
         };
         *self = Self {
             frozen_ticks,
+            hide_death_screen: self.hide_death_screen,
             ..Self::default()
         };
     }
@@ -133,5 +145,19 @@ impl InWorld {
             .flags
             .set(StatusFlag::UnderWater, self.player.eye_in_water());
         self.status.mount = self.entities.own_mount_health();
+    }
+}
+
+#[cfg(test)]
+mod death_screen_tests {
+    use super::OwnBody;
+
+    /// `handleRespawn` copies `showDeathScreen` to the new player.
+    #[test]
+    fn immediate_respawn_outlives_a_respawn() {
+        let mut body = OwnBody::joined(false);
+        body.respawned(false);
+        assert!(body.hide_death_screen);
+        assert!(!OwnBody::joined(true).hide_death_screen);
     }
 }
