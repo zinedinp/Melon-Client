@@ -8,10 +8,11 @@ use crate::play::chat::{self, command_suggestions};
 use crate::play::{Play, PlayListener};
 use crate::{PROTOCOL_VERSION, Session, Stream, WorldEvent};
 use anyhow::{Context, Result, bail};
+use melon_base::util::crypto::cipher::StreamKeys;
+use melon_base::util::crypto::key_exchange::{ClientKeyExchange, SessionCommonInfo};
 use melon_protocol::connection::{Connection, ReadHalf, WriteHalf};
-use melon_protocol::crypto::StreamKeys;
 use melon_protocol::packet::Reader;
-use melon_protocol::{crypto, id, packet, varint};
+use melon_protocol::{id, packet, varint};
 use melon_world::biome::Biomes;
 use melon_world::dimension::DimensionTypes;
 use melon_world::game_mode::GameMode;
@@ -435,8 +436,8 @@ fn handle_key(
 ) -> Result<StreamKeys> {
     let request = CEncryptionRequest::read(r.remaining(), &CURRENT_MC_VERSION)
         .context("reading the server's key")?;
-    let exchange = crypto::ClientKeyExchange::new();
-    let info = crypto::SessionCommonInfo {
+    let exchange = ClientKeyExchange::new();
+    let info = SessionCommonInfo {
         protocol_version: PROTOCOL_VERSION,
         salt: request.salt,
         authentication_requested: request.should_authenticate,
@@ -988,7 +989,7 @@ mod tests {
     /// in the order of vanilla's `ServerLoginPacketListenerImpl`.
     #[test]
     fn logs_in_through_the_key_exchange_encryption_and_compression() {
-        use melon_protocol::crypto::StreamKey;
+        use melon_base::util::crypto::cipher::StreamKey;
         use pumpkin::server::session_key_exchange::{SERVER_NAME, SessionKeyExchange};
         use pumpkin_protocol::codec::var_int::VarInt;
         use pumpkin_protocol::java::client::login::{

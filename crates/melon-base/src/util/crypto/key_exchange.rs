@@ -1,6 +1,10 @@
-//! Login-phase encryption: vanilla's `SessionKeyExchange` (X25519, HKDF-SHA256) from the
-//! client's side. The client is side B, the server side A.
+//! The login's key exchange: vanilla's `SessionKeyExchange` (X25519, HKDF-SHA256) from the
+//! client's side. The client is side B, the server side A. What it derives are the
+//! [`cipher`](super::cipher)'s keys, the key packet's signature and the session server's
+//! `serverId`.
 
+use super::cipher::{StreamKey, StreamKeys};
+use super::hash::java_array_hash;
 use anyhow::{Context, Result, bail};
 use data_encoding::BASE32HEX_NOPAD;
 use hkdf::Hkdf;
@@ -208,30 +212,6 @@ impl SessionKeys {
     }
 }
 
-/// One direction's AES-128-CFB8 key and IV.
-#[derive(Clone, Copy)]
-pub struct StreamKey {
-    pub key: [u8; 16],
-    pub iv: [u8; 16],
-}
-
-/// The client's two directions.
-#[derive(Clone, Copy)]
-pub struct StreamKeys {
-    /// Server to client.
-    pub inbound: StreamKey,
-    /// Client to server.
-    pub outbound: StreamKey,
-}
-
-/// `Arrays.hashCode(byte[])`.
-fn java_array_hash(bytes: &[u8]) -> i32 {
-    bytes.iter().fold(1i32, |hash, &byte| {
-        hash.wrapping_mul(31)
-            .wrapping_add(i32::from(byte.cast_signed()))
-    })
-}
-
 /// `Random.nextBytes` into 16 bytes: each `nextInt`, low byte first.
 fn java_next_bytes(random: &mut LegacyRand) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -244,14 +224,7 @@ fn java_next_bytes(random: &mut LegacyRand) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(bytes: &[u8]) -> String {
-        use std::fmt::Write as _;
-        bytes.iter().fold(String::new(), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
-    }
+    use crate::util::crypto::hash::hex;
 
     /// Scalar bytes `start + 7 * i`.
     fn scalar(start: u8) -> [u8; 32] {
@@ -315,22 +288,6 @@ mod tests {
                 .session_keys(info, "server", &encode_x509(&[0; 32]), "a")
                 .is_err()
         );
-    }
-
-    /// `Arrays.hashCode` is `31 * h + b` over the signed bytes, from 1:
-    /// `{1, 2, 3}` is `((31 + 1) * 31 + 2) * 31 + 3`, `{-1}` is `31 - 1`.
-    #[test]
-    fn array_hash_is_javas() {
-        assert_eq!(java_array_hash(&[]), 1);
-        assert_eq!(java_array_hash(&[1, 2, 3]), 30_817);
-        assert_eq!(java_array_hash(&[0xFF]), 30);
-        assert_eq!(java_array_hash(&[0x80; 8]), {
-            let mut h = 1i32;
-            for _ in 0..8 {
-                h = h.wrapping_mul(31).wrapping_add(-128);
-            }
-            h
-        });
     }
 
     /// `new Random(42).nextInt()` is -1170105035 and `new Random(0).nextInt()` -1155484576

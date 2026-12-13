@@ -19,7 +19,6 @@
 //!    A tree from the same jar is kept and only completed.
 
 use crate::home::{self, VERSION, VERSIONS};
-use sha1::{Digest, Sha1};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -473,31 +472,7 @@ pub fn prepared_jar(assets_dir: &Path) -> Option<PathBuf> {
     jar.is_file().then_some(jar)
 }
 
-/// `bytes` as lowercase hex.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(DIGITS[(b >> 4) as usize] as char);
-        out.push(DIGITS[(b & 0xf) as usize] as char);
-    }
-    out
-}
-
-#[must_use]
-pub fn sha1_file(path: &Path) -> Option<String> {
-    let mut file = fs::File::open(path).ok()?;
-    let mut hasher = Sha1::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Some(hex(hasher.finalize().as_ref()))
-}
+pub use crate::util::crypto::hash::sha1_file;
 
 #[cfg(test)]
 mod tests;

@@ -29,10 +29,12 @@ pub use friends::{
     PresenceResponse, PresenceStatus, PresenceStatusDto, ResultCode, UpdateType,
 };
 pub use keys::{
-    KeyPairBody, KeyPairError, KeyPairResponse, PEM_RSA_PRIVATE_KEY_FOOTER,
-    PEM_RSA_PRIVATE_KEY_HEADER, PemError, ProfileKeyPair, RSA_PUBLIC_KEY_FOOTER,
-    RSA_PUBLIC_KEY_HEADER, ServicesKeySet, fetch_key_pair, fetch_services_key_set, pem_to_der,
-    private_key_der, public_key_der,
+    KeyPairBody, KeyPairError, KeyPairResponse, ProfileKeyPair, ServicesKeySet, fetch_key_pair,
+    fetch_services_key_set,
+};
+pub use melon_base::util::crypto::pem::{
+    PEM_RSA_PRIVATE_KEY_FOOTER, PEM_RSA_PRIVATE_KEY_HEADER, PemError, RSA_PUBLIC_KEY_FOOTER,
+    RSA_PUBLIC_KEY_HEADER, pem_to_der, private_key_der, public_key_der,
 };
 pub use report::{
     AbuseReport, AbuseReportLimits, AbuseReportRequest, ClientInfo, RealmInfo, ReportChatMessage,

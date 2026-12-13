@@ -11,7 +11,7 @@ use super::{DownloadedSkin, SkinSource, decode_skin};
 use anyhow::Context;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
-use sha1::{Digest, Sha1};
+use crate::util::crypto::hash::{Digest, Sha1, hex};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ fn texture_path(url: &str) -> PathBuf {
     for unit in name.encode_utf16() {
         sha.update(unit.to_le_bytes());
     }
-    let hash = crate::prepare::hex(&sha.finalize());
+    let hash = hex(&sha.finalize());
     PathBuf::from(&hash[..2]).join(hash)
 }
 

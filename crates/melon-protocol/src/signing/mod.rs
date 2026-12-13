@@ -19,10 +19,7 @@ pub type MessageSignature = Box<[u8; 256]>;
 /// `MessageSignature.checksum`: Java's `Arrays.hashCode` of the bytes.
 #[must_use]
 pub fn signature_checksum(signature: &[u8; 256]) -> i32 {
-    signature.iter().fold(1i32, |hash, &byte| {
-        hash.wrapping_mul(31)
-            .wrapping_add(i32::from(byte.cast_signed()))
-    })
+    melon_base::util::crypto::hash::java_array_hash(signature)
 }
 
 /// Milliseconds since the Unix epoch, as `Instant.toEpochMilli`.

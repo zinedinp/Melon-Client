@@ -373,7 +373,10 @@ fn signaled_friend_updates_change_the_lists() {
     let start = data(&[&a], &[], &[&b]);
     let add = updated_data(&start, FriendUpdateType::Add, b.clone());
     assert_eq!(add, data(&[&a], &[&b], &[&b]));
-    assert_eq!(updated_data(&start, FriendUpdateType::Add, a.clone()), start);
+    assert_eq!(
+        updated_data(&start, FriendUpdateType::Add, a.clone()),
+        start
+    );
     assert_eq!(
         updated_data(&start, FriendUpdateType::Accept, b.clone()),
         data(&[&a, &b], &[], &[])

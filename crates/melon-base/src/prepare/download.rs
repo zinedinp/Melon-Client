@@ -3,8 +3,7 @@
 //! the asset objects (`resources.download.minecraft.net`) are what every
 //! launcher reads before anyone signs in.
 
-use super::hex;
-use sha1::{Digest, Sha1};
+use crate::util::crypto::hash::sha1_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -43,10 +42,6 @@ pub(super) fn get(url: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>, S
         .map_err(|e| format!("{url}: {e}"))
 }
 
-fn sha1_bytes(bytes: &[u8]) -> String {
-    hex(Sha1::digest(bytes).as_ref())
-}
-
 /// Writes through a temporary name, so an interrupted download never leaves a broken file.
 fn store(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -63,7 +58,7 @@ fn fetch_once(url: &str, sha1: &str, path: &Path, limit: u64) -> Result<bool, St
         return Ok(false);
     }
     let bytes = get(url, limit, TIMEOUT)?;
-    if !sha1_bytes(&bytes).eq_ignore_ascii_case(sha1) {
+    if !sha1_hex(&bytes).eq_ignore_ascii_case(sha1) {
         return Err(format!("{url}: SHA-1 mismatch"));
     }
     store(path, &bytes)?;
@@ -161,7 +156,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("melon-dl-{}", std::process::id()));
         let path = dir.join("x");
         store(&path, b"hello").unwrap();
-        let sha = sha1_bytes(b"hello");
+        let sha = sha1_hex(b"hello");
         assert_eq!(
             fetch_once("http://127.0.0.1:1/x", &sha, &path, 10),
             Ok(false)

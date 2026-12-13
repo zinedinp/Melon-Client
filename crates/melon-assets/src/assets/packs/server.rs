@@ -1,11 +1,10 @@
 //! Resource packs a server sends (vanilla `DownloadedPackSource`).
 
-use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use sha1::{Digest, Sha1};
+use melon_base::util::crypto::hash::{Digest, Sha1, hex, is_sha1_hex, sha1_file};
 use uuid::Uuid;
 
 use super::Pack;
@@ -483,7 +482,7 @@ impl Download {
     fn run(&self) -> anyhow::Result<PathBuf> {
         if let Some(hash) = &self.hash {
             let cached = self.dir.join(hash);
-            if file_sha1(&cached).ok().as_deref() == Some(hash.as_str()) {
+            if sha1_file(&cached).as_deref() == Some(hash.as_str()) {
                 if let Ok(file) = std::fs::File::options().write(true).open(&cached) {
                     let _ = file.set_modified(std::time::SystemTime::now());
                 }
@@ -588,30 +587,7 @@ fn vacuum(root: &Path, keep: usize) {
 
 /// A 40-digit hex SHA-1, lowercased; anything else counts as no hash.
 fn valid_sha1(hash: &str) -> Option<String> {
-    (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| hash.to_ascii_lowercase())
-}
-
-fn file_sha1(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha1::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            return Ok(hex(&hasher.finalize()));
-        }
-        hasher.update(&buf[..n]);
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
+    is_sha1_hex(hash).then(|| hash.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -626,12 +602,6 @@ mod tests {
         );
         assert_eq!(valid_sha1(""), None);
         assert_eq!(valid_sha1("xyz"), None);
-        let mut hasher = Sha1::new();
-        hasher.update(b"abc");
-        assert_eq!(
-            hex(&hasher.finalize()),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
     }
 
     #[test]

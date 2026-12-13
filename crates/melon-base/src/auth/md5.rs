@@ -59,21 +59,14 @@ pub(super) fn digest(data: &[u8]) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Write as _;
-
-    fn hex(bytes: [u8; 16]) -> String {
-        bytes.iter().fold(String::new(), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
-    }
+    use crate::util::crypto::hash::hex;
 
     #[test]
     fn matches_the_rfc_1321_vectors() {
-        assert_eq!(hex(digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
-        assert_eq!(hex(digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(hex(&digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(hex(&digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(
-            hex(digest(
+            hex(&digest(
                 b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
             )),
             "57edf4a22be3c955ac49da2e2107b67a"

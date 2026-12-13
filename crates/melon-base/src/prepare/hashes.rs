@@ -1,6 +1,8 @@
 //! The official client jar SHA-1: Mojang's version file, else the Minecraft
 //! Wiki's `Module:Downloadlinks/hashes`.
 
+use crate::util::crypto::hash::is_sha1_hex;
+
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const WIKI_HASHES: &str = "https://minecraft.wiki/w/Module:Downloadlinks/hashes?action=raw";
 
@@ -57,8 +59,7 @@ pub(crate) fn lua_client_hash(lua: &str, version: &str) -> Option<String> {
     let inner = rest.get(1..)?;
     let end = inner.find(quote)?;
     let hash = inner.get(..end)?.trim();
-    (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| hash.to_ascii_lowercase())
+    is_sha1_hex(hash).then(|| hash.to_ascii_lowercase())
 }
 
 #[cfg(test)]

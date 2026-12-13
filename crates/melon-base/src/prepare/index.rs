@@ -6,6 +6,7 @@
 use super::extract::contained;
 use super::meta::Artifact;
 use super::{Progress, download, sha1_file};
+use crate::util::crypto::hash::is_sha1_hex;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ impl Index {
                 }
                 // A SHA-1 names the object's file: nothing else may pick a path.
                 let hash = meta.get("hash")?.as_str()?.to_ascii_lowercase();
-                (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(())?;
+                is_sha1_hex(&hash).then_some(())?;
                 Some(Object {
                     rel: contained(rel)?.to_path_buf(),
                     hash,
@@ -222,7 +223,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let (cache, other) = (dir.join("cache"), dir.join("other"));
         fs::create_dir_all(&cache).unwrap();
-        let hash = super::super::hex(<sha1::Sha1 as sha1::Digest>::digest(b"ogg").as_ref());
+        let hash = crate::util::crypto::hash::sha1_hex(b"ogg");
         let object = Object {
             rel: "sounds/a.ogg".into(),
             hash: hash.clone(),

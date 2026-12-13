@@ -2902,7 +2902,6 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "sha1 0.11.0",
  "shaderc",
  "ureq",
  "uuid",
@@ -2927,10 +2926,15 @@ dependencies = [
 name = "melon-base"
 version = "0.1.2"
 dependencies = [
+ "aes 0.9.4",
  "anyhow",
  "arboard",
  "ash",
+ "cfb8",
+ "data-encoding",
  "glutin",
+ "hkdf",
+ "hmac 0.13.0",
  "image",
  "majestix-core",
  "majestix-gl",
@@ -2938,15 +2942,22 @@ dependencies = [
  "miraculix",
  "numerobis",
  "open",
+ "pumpkin-util",
+ "rand 0.10.5",
  "raw-window-handle",
+ "rsa",
+ "rustls",
  "security-framework",
  "serde",
  "serde_json",
  "sha1 0.11.0",
+ "sha2 0.11.3",
  "ureq",
  "uuid",
+ "webpki-roots",
  "windows-sys 0.101.0",
  "winit",
+ "x25519-dalek",
  "zip",
 ]
 
@@ -3075,13 +3086,9 @@ dependencies = [
 name = "melon-protocol"
 version = "0.15.1+mc26.4"
 dependencies = [
- "aes 0.9.4",
  "anyhow",
- "cfb8",
- "data-encoding",
  "flate2",
- "hkdf",
- "hmac 0.13.0",
+ "melon-base",
  "miraculix",
  "pumpkin-data",
  "pumpkin-protocol",
@@ -3090,9 +3097,7 @@ dependencies = [
  "rsa",
  "serde_json",
  "sha1 0.11.0",
- "sha2 0.11.3",
  "uuid",
- "x25519-dalek",
 ]
 
 [[package]]
@@ -3167,7 +3172,6 @@ dependencies = [
  "tungstenite",
  "ureq",
  "uuid",
- "webpki-roots",
 ]
 
 [[package]]

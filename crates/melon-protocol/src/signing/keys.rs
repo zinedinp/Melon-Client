@@ -1,36 +1,14 @@
 //! Profile keys and the services keys that vouch for them (`ProfilePublicKey`, `ProfileKeyPair`).
+//! The RSA itself is `melon_base::util::crypto::rsa`'s.
 
 use anyhow::Result;
-use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::sha2::Sha256;
-use rsa::signature::{SignatureEncoding, Signer, Verifier as _};
-use rsa::{PrivateKey, PublicKey};
+use melon_base::util::crypto::rsa::Signer;
+pub use melon_base::util::crypto::rsa::{KeyError, ServicesKeys, Verifier};
 
 use crate::reader::Reader;
 
 /// `ProfilePublicKey.EXPIRY_GRACE_PERIOD`: eight hours, in milliseconds.
 pub const EXPIRY_GRACE_MILLIS: i64 = 8 * 60 * 60 * 1000;
-
-/// Why a key could not be used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyError {
-    /// The DER bytes are not an RSA key.
-    Malformed,
-    /// `multiplayer.disconnect.invalid_public_key_signature`.
-    InvalidSignature,
-}
-
-impl std::fmt::Display for KeyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Malformed => "malformed RSA key",
-            Self::InvalidSignature => "invalid profile public key signature",
-        })
-    }
-}
-
-impl std::error::Error for KeyError {}
 
 /// `ProfilePublicKey.Data`: a player's chat key as Mojang signed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,69 +86,10 @@ impl PublicKeyData {
     }
 }
 
-/// `SignatureValidator.from(key, "SHA256withRSA")`.
-#[derive(Clone, Debug)]
-pub struct Verifier(VerifyingKey<Sha256>);
-
-impl Verifier {
-    /// A key from X.509 DER.
-    ///
-    /// # Errors
-    ///
-    /// When the DER is not an RSA public key.
-    pub fn from_der(der: &[u8]) -> Result<Self, KeyError> {
-        PublicKey::from_public_key_der(der)
-            .map(|key| Self(VerifyingKey::new(key)))
-            .map_err(|_| KeyError::Malformed)
-    }
-
-    /// Whether `signature` signs `payload`.
-    #[must_use]
-    pub fn verify(&self, payload: &[u8], signature: &[u8]) -> bool {
-        Signature::try_from(signature)
-            .is_ok_and(|signature| self.0.verify(payload, &signature).is_ok())
-    }
-}
-
-/// `ServicesKeySet` for `PROFILE_KEY`: Mojang's keys for player certificates.
-#[derive(Clone, Debug, Default)]
-pub struct ServicesKeys(Vec<VerifyingKey<sha1::Sha1>>);
-
-impl ServicesKeys {
-    /// The `playerCertificateKeys` of `/publickeys`, as X.509 DER; malformed ones are skipped.
-    #[must_use]
-    pub fn from_der<'a>(keys: impl IntoIterator<Item = &'a [u8]>) -> Self {
-        Self(
-            keys.into_iter()
-                .filter_map(|der| PublicKey::from_public_key_der(der).ok())
-                .map(VerifyingKey::new)
-                .collect(),
-        )
-    }
-
-    /// `ServicesKeySet.keys(PROFILE_KEY)` is empty: keys can't be checked
-    /// (`canValidateProfileKeys` is false).
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// `SignatureValidator.from(keySet, type)`: any key's `SHA1withRSA` holds.
-    #[must_use]
-    pub fn verify(&self, payload: &[u8], signature: &[u8]) -> bool {
-        let Ok(signature) = Signature::try_from(signature) else {
-            return false;
-        };
-        self.0
-            .iter()
-            .any(|key| key.verify(payload, &signature).is_ok())
-    }
-}
-
 /// `ProfileKeyPair`: this account's chat key from `player/certificates`.
 #[derive(Clone, Debug)]
 pub struct ProfileKeyPair {
-    signer: SigningKey<Sha256>,
+    signer: Signer,
     pub public: PublicKeyData,
     /// `refreshedAfter`: fetch a new pair after this.
     pub refreshed_after_millis: i64,
@@ -187,9 +106,8 @@ impl ProfileKeyPair {
         public: PublicKeyData,
         refreshed_after_millis: i64,
     ) -> Result<Self, KeyError> {
-        let key = PrivateKey::from_pkcs8_der(private_der).map_err(|_| KeyError::Malformed)?;
         Ok(Self {
-            signer: SigningKey::new(key),
+            signer: Signer::from_pkcs8_der(private_der)?,
             public,
             refreshed_after_millis,
         })
@@ -204,6 +122,6 @@ impl ProfileKeyPair {
     /// `Signer.from(privateKey, "SHA256withRSA").sign`.
     #[must_use]
     pub fn sign(&self, payload: &[u8]) -> Vec<u8> {
-        self.signer.sign(payload).to_vec()
+        self.signer.sign(payload)
     }
 }

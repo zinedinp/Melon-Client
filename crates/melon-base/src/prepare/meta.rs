@@ -3,6 +3,7 @@
 //! in a prepare is checked against.
 
 use super::download;
+use crate::util::crypto::hash::is_sha1_hex;
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,9 +48,8 @@ pub(super) struct Artifact {
 impl Version {
     fn parse(bytes: &[u8]) -> Option<Self> {
         let version: Self = serde_json::from_slice(bytes).ok()?;
-        let hex40 = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
         let safe_id = super::extract::contained(&version.asset_index.id).is_some();
-        (hex40(&version.downloads.client.sha1) && hex40(&version.asset_index.sha1) && safe_id)
+        (is_sha1_hex(&version.downloads.client.sha1) && is_sha1_hex(&version.asset_index.sha1) && safe_id)
             .then_some(version)
     }
 }

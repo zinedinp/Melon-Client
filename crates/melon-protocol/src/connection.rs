@@ -1,12 +1,9 @@
 //! Wraps the byte stream (a `TcpStream`, or the in-memory pipe to the integrated server) with
 //! framing, compression and encryption.
 
-use super::crypto::StreamKey;
 use super::packet;
-use aes::Aes128;
-use aes::cipher::KeyIvInit;
 use anyhow::Result;
-use cfb8::{Decryptor, Encryptor};
+use melon_base::util::crypto::cipher::{Decryptor, Encryptor, StreamKey};
 use std::io::{self, Read, Write};
 
 /// Anything the protocol can be spoken over.
@@ -33,8 +30,8 @@ impl Stream for std::net::TcpStream {
 pub struct Connection {
     stream: Box<dyn Stream>,
     read_ahead: ReadAhead,
-    encryptor: Option<Encryptor<Aes128>>,
-    decryptor: Option<Decryptor<Aes128>>,
+    encryptor: Option<Encryptor>,
+    decryptor: Option<Decryptor>,
     /// The compression threshold of what arrives, or `None` while uncompressed.
     inbound_compression: Option<i32>,
     /// The compression threshold of what is sent, or `None` while uncompressed.
@@ -55,14 +52,14 @@ impl Connection {
 
     /// Decrypts what arrives from this point on, including what is already buffered.
     pub fn enable_inbound_encryption(&mut self, key: &StreamKey) {
-        let mut decryptor = Decryptor::new(&key.key.into(), &key.iv.into());
+        let mut decryptor = Decryptor::new(key);
         self.read_ahead.decrypt_rest(&mut decryptor);
         self.decryptor = Some(decryptor);
     }
 
     /// Encrypts what is written from this point on.
     pub fn enable_outbound_encryption(&mut self, key: &StreamKey) {
-        self.encryptor = Some(Encryptor::new(&key.key.into(), &key.iv.into()));
+        self.encryptor = Some(Encryptor::new(key));
     }
 
     /// Reads compressed frames from the next packet on.
@@ -150,7 +147,7 @@ impl Connection {
 pub struct ReadHalf {
     stream: Box<dyn Read + Send>,
     read_ahead: ReadAhead,
-    decryptor: Option<Decryptor<Aes128>>,
+    decryptor: Option<Decryptor>,
     compression: Option<i32>,
 }
 
@@ -174,7 +171,7 @@ impl ReadHalf {
 
 pub struct WriteHalf {
     stream: Box<dyn Write + Send>,
-    encryptor: Option<Encryptor<Aes128>>,
+    encryptor: Option<Encryptor>,
     compression: Option<i32>,
     /// Past the configuration phase.
     pub play: bool,
@@ -243,7 +240,7 @@ impl ReadAhead {
     const CAPACITY: usize = 64 * 1024;
 
     /// Bytes that arrived after the switch to encryption but were read before it.
-    fn decrypt_rest(&mut self, decryptor: &mut Decryptor<Aes128>) {
+    fn decrypt_rest(&mut self, decryptor: &mut Decryptor) {
         decryptor.decrypt(&mut self.buf[self.pos..]);
     }
 
@@ -251,7 +248,7 @@ impl ReadAhead {
     fn read(
         &mut self,
         stream: &mut (impl Read + ?Sized),
-        decryptor: Option<&mut Decryptor<Aes128>>,
+        decryptor: Option<&mut Decryptor>,
         out: &mut [u8],
     ) -> io::Result<usize> {
         if self.pos == self.buf.len() {
@@ -278,7 +275,7 @@ impl ReadAhead {
 /// Reads, then decrypts what arrived when encryption is on.
 fn read_decrypted(
     stream: &mut (impl Read + ?Sized),
-    decryptor: Option<&mut Decryptor<Aes128>>,
+    decryptor: Option<&mut Decryptor>,
     buf: &mut [u8],
 ) -> io::Result<usize> {
     let n = stream.read(buf)?;
@@ -291,7 +288,7 @@ fn read_decrypted(
 /// Encrypts the whole buffer once, when encryption is on, then writes it.
 fn write_encrypted(
     stream: &mut (impl Write + ?Sized),
-    encryptor: Option<&mut Encryptor<Aes128>>,
+    encryptor: Option<&mut Encryptor>,
     buf: &[u8],
 ) -> io::Result<()> {
     match encryptor {
@@ -447,8 +444,8 @@ mod tests {
         iv: [8; 16],
     };
 
-    fn encryptor(key: &StreamKey) -> Encryptor<Aes128> {
-        Encryptor::new(&key.key.into(), &key.iv.into())
+    fn encryptor(key: &StreamKey) -> Encryptor {
+        Encryptor::new(key)
     }
 
     #[test]

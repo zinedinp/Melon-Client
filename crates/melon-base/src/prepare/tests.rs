@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::crypto::hash::sha1_hex;
 use std::io::Write;
 
 fn scratch(name: &str) -> PathBuf {
@@ -25,16 +26,12 @@ fn small_jar(path: &Path) -> String {
     sha1_file(path).unwrap()
 }
 
-fn sha1_of(bytes: &[u8]) -> String {
-    hex(Sha1::digest(bytes).as_ref())
-}
-
 /// An object store under `dir` with `files`, and the index naming them plus
 /// one more it lacks.
 fn store_with(dir: &Path, files: &[(&str, &[u8])], lacking: &str) -> (Stores, Index) {
     let mut objects = serde_json::Map::new();
     for (name, bytes) in files {
-        let hash = sha1_of(bytes);
+        let hash = sha1_hex(bytes);
         let path = dir.join("objects").join(&hash[..2]).join(&hash);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
@@ -172,7 +169,7 @@ fn a_tree_from_the_same_jar_is_kept_and_completed() {
     // Another jar: the tree is made anew.
     let other = dir.join("other.jar");
     small_jar(&other);
-    let other_sha = sha1_of(b"another jar");
+    let other_sha = sha1_hex(b"another jar");
     finish(
         &other,
         &other_sha,

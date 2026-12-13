@@ -13,8 +13,9 @@ use crate::discovery::{Discovery, Service};
 use crate::error::HttpError;
 use crate::friends::{FriendDto, FriendUpdate, PresenceStatusDto};
 use crate::time::parse_instant;
+use melon_base::util::crypto::tls::client_config;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConnection, StreamOwned};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -797,7 +798,7 @@ impl Worker {
             .map_err(|error| failed("socket setup", &error))?;
         let name =
             ServerName::try_from(host.to_owned()).map_err(|error| failed("server name", &error))?;
-        let tls = ClientConnection::new(tls_config().map_err(|error| failed("TLS", &error))?, name)
+        let tls = ClientConnection::new(client_config().map_err(|error| failed("TLS", &error))?, name)
             .map_err(|error| failed("TLS", &error))?;
         let mut request = uri
             .into_client_request()
@@ -926,20 +927,6 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, Failure> {
         }
     }
     Err(failed(&last))
-}
-
-/// ureq's TLS setup: aws-lc-rs and the webpki roots.
-fn tls_config() -> Result<Arc<ClientConfig>, rustls::Error> {
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let config = ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    Ok(Arc::new(config))
 }
 
 #[cfg(test)]
@@ -1377,11 +1364,6 @@ mod tests {
             format!("{listeners:?}"),
             "SignalingListeners { presence: 0, friends: 2 }"
         );
-    }
-
-    #[test]
-    fn tls_config_builds() {
-        tls_config().unwrap();
     }
 
     #[test]

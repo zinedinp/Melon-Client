@@ -24,7 +24,6 @@ regex.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha1.workspace = true
 # Resource packs' core shaders, compiled at runtime as vanilla does: the
 # system's shaderc library, from the same install `glslc` comes from.
 shaderc.workspace = true

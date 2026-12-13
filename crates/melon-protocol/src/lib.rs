@@ -3,7 +3,6 @@
 
 pub mod compression;
 pub mod connection;
-pub mod crypto;
 pub mod id;
 pub mod item;
 pub mod packet;

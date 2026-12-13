@@ -21,9 +21,9 @@ use super::content::{
     Content, Item, Placed, Tab, Texts, View, friends_tab, loading_dots, pending_tab,
 };
 use super::panel::{
-    BUTTON, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W,
-    PROFILE_H, PanelLayout, PlayerStatus, ProfileRects, SEPARATOR_H, SortBy, draw_entry,
-    draw_icon_button, draw_light_background, draw_profile, draw_separator, draw_tab,
+    BUTTON, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W, PROFILE_H,
+    PanelLayout, PlayerStatus, ProfileRects, SEPARATOR_H, SortBy, draw_entry, draw_icon_button,
+    draw_light_background, draw_profile, draw_separator, draw_tab,
 };
 use super::scroll::ScrollArea;
 use super::{privacy_link_screen, system_toast};
@@ -39,8 +39,13 @@ const TAB_WIDTHS: [f32; 2] = [TAB_W, TAB_W];
 const HEADER_PADDING: f32 = 4.0;
 const HEADER_SPACING: f32 = 3.0;
 /// `FriendsTab`'s header height: the profile, the separator, the input row.
-const FRIENDS_HEADER_H: f32 =
-    HEADER_PADDING + PROFILE_H + HEADER_SPACING + SEPARATOR_H + HEADER_SPACING + BUTTON + HEADER_PADDING;
+const FRIENDS_HEADER_H: f32 = HEADER_PADDING
+    + PROFILE_H
+    + HEADER_SPACING
+    + SEPARATOR_H
+    + HEADER_SPACING
+    + BUTTON
+    + HEADER_PADDING;
 /// `AddFriendWidget.INPUT_SPACING` and its edit box (`width - 48`).
 const INPUT_SPACING: f32 = 4.0;
 const EDIT_W: f32 = LIST_W - 48.0;
@@ -337,9 +342,10 @@ impl FriendsOverlayScreen {
         let View::Lists { friends, .. } = &self.view else {
             return false;
         };
-        self.friends_content.items.iter().any(|placed| {
-            matches!(placed.item, Item::Friend(i) if friends[i].dto.profile_id == id)
-        })
+        self.friends_content
+            .items
+            .iter()
+            .any(|placed| matches!(placed.item, Item::Friend(i) if friends[i].dto.profile_id == id))
     }
 
     fn scroll(&self) -> &ScrollArea {
@@ -408,7 +414,12 @@ impl FriendsOverlayScreen {
 
     /// `AddFriendWidget`'s top.
     fn input_y(&self) -> f32 {
-        self.layout.content_y + HEADER_PADDING + PROFILE_H + HEADER_SPACING + SEPARATOR_H + HEADER_SPACING
+        self.layout.content_y
+            + HEADER_PADDING
+            + PROFILE_H
+            + HEADER_SPACING
+            + SEPARATOR_H
+            + HEADER_SPACING
     }
 
     fn sort_rect(&self) -> Rect {
@@ -509,7 +520,8 @@ impl FriendsOverlayScreen {
                 continue;
             }
             if let Item::Text { lines, footer } = &placed.item {
-                return link_at(font?, lines, rect, x, y).then_some(Target::Link { footer: *footer });
+                return link_at(font?, lines, rect, x, y)
+                    .then_some(Target::Link { footer: *footer });
             }
             let button = self
                 .entry_buttons(&placed.item, rect)
@@ -528,7 +540,12 @@ impl FriendsOverlayScreen {
     }
 
     /// A link of a text in a list that has no rows.
-    fn text_target(&self, x: f32, y: f32, font: Option<&crate::text::font::Font>) -> Option<Target> {
+    fn text_target(
+        &self,
+        x: f32,
+        y: f32,
+        font: Option<&crate::text::font::Font>,
+    ) -> Option<Target> {
         let font = font?;
         self.content().items.iter().find_map(|placed| {
             let rect = self.placed_rect(placed);
@@ -722,7 +739,12 @@ impl FriendsOverlayScreen {
                 let message = ui.tr(key);
                 let width = ui.text_width(message).trunc();
                 let center = rect.x + (rect.w / 2.0).trunc();
-                ui.text(message, center - (width / 2.0).trunc(), rect.y + 2.0, [1.0; 4]);
+                ui.text(
+                    message,
+                    center - (width / 2.0).trunc(),
+                    rect.y + 2.0,
+                    [1.0; 4],
+                );
                 let millis = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis());
@@ -1025,7 +1047,10 @@ impl Screen for FriendsOverlayScreen {
         if target != Some(Target::PendingSearch) {
             self.pending_search.set_focused(false);
         }
-        if !matches!(target, Some(Target::Row(_) | Target::Entry(_, EntryButton::Profile))) {
+        if !matches!(
+            target,
+            Some(Target::Row(_) | Target::Entry(_, EntryButton::Profile))
+        ) {
             self.focused = None;
         }
         if self.scroll_mut().on_click(x, y) {

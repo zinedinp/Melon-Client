@@ -25,26 +25,55 @@ opengl = ["gfx", "dep:glutin", "dep:majestix-gl"]
 glyphs = []
 # The renderers' headless Vulkan test harness (`gfx::vulkan::check`).
 test-support = ["vulkan"]
+# The wire's cryptography (`util::crypto::{cipher, key_exchange, rsa}`): the login's key
+# exchange, the connection's AES-CFB8 and secure chat's RSA keys. Off for the crates that
+# never speak the protocol, and for the launcher.
+crypto = [
+    "dep:aes",
+    "dep:cfb8",
+    "dep:data-encoding",
+    "dep:hkdf",
+    "dep:hmac",
+    "dep:pumpkin-util",
+    "dep:rand",
+    "dep:rsa",
+    "dep:sha2",
+    "dep:x25519-dalek",
+]
 
 [dependencies]
 miraculix.workspace = true
+aes = { workspace = true, optional = true }
 anyhow.workspace = true
 arboard.workspace = true
 ash = { workspace = true, optional = true }
+cfb8 = { workspace = true, optional = true }
+data-encoding = { workspace = true, optional = true }
 glutin = { workspace = true, optional = true }
+hkdf = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
 image.workspace = true
 majestix-core = { workspace = true, optional = true }
 majestix-gl = { workspace = true, optional = true }
 majestix-vk = { workspace = true, optional = true }
 numerobis.workspace = true
 open.workspace = true
+# Java's `Random`, which the login's stream IVs are drawn from (`crypto`).
+pumpkin-util = { workspace = true, optional = true }
+rand = { workspace = true, optional = true }
 raw-window-handle.workspace = true
+rsa = { workspace = true, optional = true }
+# `util::crypto::tls`: ureq's provider (aws-lc-rs) and roots, already under ureq.
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+sha2 = { workspace = true, optional = true }
 ureq.workspace = true
 uuid.workspace = true
+webpki-roots.workspace = true
 winit.workspace = true
+x25519-dalek = { workspace = true, optional = true }
 zip.workspace = true
 
 # The SPIR-V names GL binds by, written before SPIRV-Cross translates (`opengl`).

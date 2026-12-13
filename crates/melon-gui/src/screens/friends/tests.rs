@@ -139,10 +139,7 @@ fn view_maps_the_state_and_the_list_sorts_and_filters() {
         shown_names(&view, "", SortBy::Alphabetical),
         ["hosting", "offline", "Online", "server", "singleplayer"]
     );
-    assert_eq!(
-        shown_names(&view, "ON", SortBy::Alphabetical),
-        ["Online"]
-    );
+    assert_eq!(shown_names(&view, "ON", SortBy::Alphabetical), ["Online"]);
     // A presence update changes the statuses.
     view.apply_presence(&presence(&[(1, PresenceStatus::PlayingHostedServer)]));
     let View::Lists { friends, .. } = &view else {
