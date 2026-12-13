@@ -4,12 +4,14 @@ version.workspace = true
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Mojang's Minecraft services for the Melon client: key pairs, attributes, block list, reports, friends (authlib's client)"
+description = "Mojang's Minecraft services for the Melon client: key pairs, attributes, block list, reports, friends (authlib's client), and Realms (vanilla's realmsclient service layer)"
 repository.workspace = true
 license.workspace = true
 
 [dependencies]
 melon-base = { path = "../melon-base", default-features = false }
+# Realms world downloads and uploads (`.tar.gz`) and their `level.dat`.
+flate2.workspace = true
 miraculix.workspace = true
 rustls.workspace = true
 serde.workspace = true

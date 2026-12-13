@@ -3164,6 +3164,7 @@ dependencies = [
 name = "melon-services"
 version = "0.15.1+mc26.4"
 dependencies = [
+ "flate2",
  "melon-base",
  "miraculix",
  "rustls",

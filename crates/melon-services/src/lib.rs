@@ -1,6 +1,8 @@
 //! Mojang's Minecraft services as authlib 10.0.77 (Minecraft 26.3) calls them: discovery,
 //! the profile key pair, the services' public keys, user attributes, the block list, abuse
 //! reports, friends and presence; and authlib 13.0.85's (Minecraft 26.4) signaling push channel.
+//! [`realms`] ports Minecraft 26.4's Realms service layer (`com.mojang.realmsclient` without
+//! its screens): the Realms API, world downloads and uploads, and the polled data fetcher.
 //!
 //! Every call blocks (5 s connect and read timeouts); callers run them on their own threads.
 //! [`SignalingService`] runs on a thread of its own.
@@ -11,6 +13,7 @@ mod error;
 mod friends;
 mod json;
 mod keys;
+pub mod realms;
 mod report;
 mod signaling;
 mod time;
