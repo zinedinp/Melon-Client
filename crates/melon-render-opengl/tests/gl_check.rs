@@ -3,15 +3,18 @@
 //! debug output warns of nothing, and a frame of UI quads over a terrain
 //! face (read from buffer textures, its depth mapped where there is no
 //! clip control) reads back as Vulkan's does. So does the frame with a
-//! translucent face in front, drawn order-independently (`pass::oit`),
-//! which for one layer is also the picture drawn without: on each API.
+//! translucent face in front and a cloud beside it, drawn
+//! order-independently (`pass::oit`, the cloud from its own target through
+//! every stage), which for one layer is also the picture drawn without: on
+//! each API.
 //! Without a driver for an API: that part is skipped.
 
 use glam::{IVec3, Mat4};
 use image::{Rgba, RgbaImage};
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_render::{
-    ChunkDraw, Frame, MeshId, Platform, Renderer, SceneFrame, TerrainMesh, WorldDraw,
+    Blending, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, MeshId, PackId, Platform,
+    RenderLayer, Renderer, SceneFrame, TerrainMesh, WorldDraw,
 };
 use melon_render_opengl::GlPlatform;
 use melon_render_vulkan::VulkanPlatform;
@@ -196,6 +199,35 @@ fn translucent_face() -> [WorldVertex; 4] {
         .map(|(x, y)| WorldVertex::rgba([x, y, 1.5], [x.abs(), 1.0 - y], [0.4, 1.0, 0.6, 0.5]))
 }
 
+/// A translucent cloud face a quarter block in front of [`south_face`], to
+/// the right of [`translucent_face`] and clear of it.
+fn cloud_face() -> [WorldVertex; 4] {
+    [(0.7, 0.8), (0.7, 0.3), (1.3, 0.3), (1.3, 0.8)]
+        .map(|(x, y)| WorldVertex::rgba([x, y, 1.25], [0.0, 0.0], [1.0, 0.9, 0.8, 0.6]))
+}
+
+/// The clouds' draw of `mesh` at `origin`, untextured, as
+/// `atmosphere.rs` makes it.
+fn cloud_draw(mesh: MeshId, white: melon_base::gfx::TextureId, origin: IVec3) -> CloudDraw {
+    CloudDraw {
+        draw: EntityDraw {
+            mesh,
+            atlas: white,
+            model: Mat4::IDENTITY,
+            origin,
+            layer: RenderLayer::Atmosphere,
+            blend: Blending::Translucent,
+            light: None,
+            overlay: 0.0,
+            glint: Glint::None,
+            alpha: 1.0,
+            scroll: None,
+            pack: PackId::None,
+        },
+        color: [1.0; 4],
+    }
+}
+
 /// [`draw`]'s frame on `P`, then with order-independent transparency.
 fn draw_both<P: Platform>(
     window: &Window,
@@ -209,7 +241,8 @@ fn draw_both<P: Platform>(
 
 /// One frame on `P` in `window`: UI quads in every blend mode over a
 /// terrain face seen from three blocks south, a translucent one in front
-/// of it, drawn order-independently with `oit`; its capture.
+/// of it and a cloud beside that, drawn order-independently with `oit`;
+/// its capture.
 fn draw<P: Platform>(window: &Window, validation: bool, oit: bool) -> anyhow::Result<RgbaImage> {
     let mut renderer = Renderer::<P>::new(window, validation, false)?;
     let atlas = renderer.load_texture(&checker())?;
@@ -218,6 +251,7 @@ fn draw<P: Platform>(window: &Window, validation: bool, oit: bool) -> anyhow::Re
     let light = [CornerLight::flat(15, 15); 4];
     let quads = renderer.upload_quads(&[TerrainQuad::new(0, [4, 64, 4], light, 0)])?;
     let glass: MeshId = renderer.upload_mesh(&translucent_face())?;
+    let cloud: MeshId = renderer.upload_mesh(&cloud_face())?;
     let eye = glam::DVec3::new(4.5, 64.5, 8.0);
     let world = WorldDraw {
         chunks: vec![ChunkDraw {
@@ -256,7 +290,7 @@ fn draw<P: Platform>(window: &Window, validation: bool, oit: bool) -> anyhow::Re
         world: Some(world),
         entities: Vec::new(),
         particles: Vec::new(),
-        clouds: None,
+        clouds: Some(cloud_draw(cloud, white, IVec3::new(4, 64, 4))),
         weather: Vec::new(),
         lines: Vec::new(),
         glint_item: None,

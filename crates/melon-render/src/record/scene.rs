@@ -179,7 +179,10 @@ impl<P: crate::Platform> Renderer<P> {
                 let view_proj = self.world_view_projection(world, layer);
                 let fog = FogInput::Chunk;
                 if self.inputs.drawn.on(Input::Clouds) {
-                    self.blit_clouds(ip);
+                    // Improved Transparency's stages take them (`pass::oit`).
+                    if self.recording.oit.get() != crate::record::OitDraw::Around {
+                        self.blit_clouds(ip);
+                    }
                 } else if let Some(clouds) = &scene.clouds {
                     self.draw_clouds(ip, clouds, world, view_proj);
                 }

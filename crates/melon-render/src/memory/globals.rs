@@ -101,9 +101,7 @@ impl Globals {
             aspect,
             world.view,
         );
-        // The field of view leaves the depth's terms as they are.
-        let projection = melon_world::projection::world_projection(70.0, aspect, world.far);
-        let [a, b] = depth_terms(&projection);
+        let [a, b] = world_depth_terms(world, aspect);
         globals.depth = [a, b, 0.0, 0.0];
         globals
     }
@@ -183,6 +181,14 @@ pub(crate) fn lightmap_table(light: &LightmapParams) -> [[u32; 4]; 64] {
         }
     }
     table
+}
+
+/// [`depth_terms`] of `world`'s projection at `aspect` (the field of view
+/// leaves them as they are).
+pub(crate) fn world_depth_terms(world: &WorldDraw, aspect: f32) -> [f32; 2] {
+    depth_terms(&melon_world::projection::world_projection(
+        70.0, aspect, world.far,
+    ))
 }
 
 /// `projection`'s `[2][2]` and `[3][2]`: a fragment `depth` lies

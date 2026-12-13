@@ -97,7 +97,7 @@ const INCLUDES: [&str; 10] = [
 
 /// Every one of Melon's shaders the renderer names
 /// (`melon_render::shaders::Shader`).
-const SHADERS: [Build; 50] = [
+const SHADERS: [Build; 53] = [
     // The sky (a cubemap).
     plain("sky.vert", "vertex"),
     plain("sky.frag", "fragment"),
@@ -121,6 +121,25 @@ const SHADERS: [Build; 50] = [
         "fragment",
         "blit_clouds.frag",
         &["CLOUDS"],
+    ),
+    // The clouds into Improved Transparency's stages (`blitClouds(stage)`).
+    variant(
+        "scene_blit.frag",
+        "fragment",
+        "blit_clouds_oit_bounds.frag",
+        &["CLOUDS", "OIT", "OIT_DEPTH_BOUNDS"],
+    ),
+    variant(
+        "scene_blit.frag",
+        "fragment",
+        "blit_clouds_oit_transmittance.frag",
+        &["CLOUDS", "OIT", "OIT_TRANSMITTANCE"],
+    ),
+    variant(
+        "scene_blit.frag",
+        "fragment",
+        "blit_clouds_oit_accumulate.frag",
+        &["CLOUDS", "OIT", "OIT_ACCUMULATE"],
     ),
     plain("world.vert", "vertex"),
     // The same, each draw's offset read per `gl_InstanceIndex`: the

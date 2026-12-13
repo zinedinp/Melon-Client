@@ -25,10 +25,12 @@
 //! them out from the bounds where they read them, which saves an RGBA32F
 //! image and two full-screen passes over it.
 //!
-//! What vanilla also draws in the stages, the clouds (`blitClouds`) and
-//! the translucent entities (`featureFrame.executeOit`), stays as it was:
-//! blended into the scene before them. The translucent lines after the
-//! terrain follow the composite.
+//! The clouds, drawn into their own target first (`pass::inputs`), go
+//! into every stage after the weather as one translucent fragment per pixel
+//! at their depth (`blitClouds(stage)`). What vanilla also draws in the
+//! stages, the translucent entities (`featureFrame.executeOit`), stays as
+//! it was: blended into the scene before them. The translucent lines after
+//! the terrain follow the composite.
 //!
 //! Costs: every translucent fragment is shaded three times (the first two
 //! need only its alpha), plus two full-screen draws (the cull, the
@@ -45,8 +47,9 @@ use majestix_core::desc::{
     Access, Extent, Load, PassDesc, Priority, Store, TextureDesc, TextureUsage,
 };
 
+use crate::pass::inputs::Input;
 use crate::pass::scene::{Into, ScenePass};
-use crate::pipeline::oit::{BINS_FORMAT, DEPTH_BOUNDS_FORMAT, LAYOUT, OitStage};
+use crate::pipeline::oit::{BINS_FORMAT, CLOUDS_PUSH, DEPTH_BOUNDS_FORMAT, LAYOUT, OitStage};
 use crate::pipeline::world::{FogInput, Mode};
 use crate::query::Timer as _;
 use crate::record::OitDraw;
@@ -290,7 +293,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// Whether `scene` draws the stages: the option on, the
     /// vanilla world shown (no pack, no kept frame), the pipelines made and
     /// the depth buffer kept between passes.
-    fn wants_oit(&self, scene: Option<&SceneFrame>) -> bool {
+    pub(crate) fn wants_oit(&self, scene: Option<&SceneFrame>) -> bool {
         scene.is_some_and(|s| s.world.is_some() && s.oit)
             && self.pipelines.oit.is_some()
             && self.pack_world().is_none()
@@ -353,7 +356,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// The stages, the pass of `pass` ended and begun again after them,
     /// the composite and the translucent lines first in it. Before them, in
     /// that pass, what the stages leave of their layers: the cut-out
-    /// particles and the clouds.
+    /// particles, and the clouds where they have no target of their own.
     pub(crate) fn record_oit(
         &self,
         scene: &SceneFrame,
@@ -472,8 +475,36 @@ impl<P: crate::Platform> Renderer<P> {
         );
     }
 
+    /// The clouds' target in `stage` (`LevelRenderer.blitClouds`): one
+    /// translucent fragment per pixel at their depth, tested against the
+    /// scene's.
+    fn blit_clouds_in(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        world: &WorldDraw,
+        stage: OitStage,
+    ) {
+        let (Some(inputs), Some(pipelines)) = (self.inputs.set(), &self.pipelines.oit) else {
+            return;
+        };
+        ip.bind_pipeline(pipelines.clouds[stage.index()]);
+        ip.bind_set(0, inputs, &[]);
+        if stage != OitStage::DepthBounds
+            && let Some(set) = self.oit.set()
+        {
+            ip.bind_set(1, set, &[]);
+        }
+        let terms = crate::memory::globals::world_depth_terms(world, self.aspect_ratio());
+        ip.push_bytes(
+            0,
+            melon_base::gfx::pipeline::push_constant_bytes(&terms, CLOUDS_PUSH),
+        );
+        ip.draw(3, 1, 0, 0);
+        self.recording.forget_all();
+    }
+
     /// `stage`'s pass into `target`: the translucent terrain, the blended
-    /// particles and the weather through its pipelines.
+    /// particles, the weather and the clouds through its pipelines.
     fn record_stage(
         &self,
         rec: &mut crate::RecOf<'_, P>,
@@ -516,6 +547,9 @@ impl<P: crate::Platform> Renderer<P> {
                     &world.light([1.0, 1.0, 1.0, 1.0]).fogged(FogInput::Chunk),
                 );
             }
+        }
+        if self.inputs.drawn.on(Input::Clouds) {
+            self.blit_clouds_in(&mut ip, world, stage);
         }
         ip.end();
     }

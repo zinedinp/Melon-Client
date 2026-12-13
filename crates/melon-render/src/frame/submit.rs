@@ -390,7 +390,7 @@ impl<P: crate::Platform> Renderer<P> {
         globals.screen = [
             self.swapchain.extent.width.max(1).nearest_as::<f32>(),
             self.swapchain.extent.height.max(1).nearest_as::<f32>(),
-            crate::pass::inputs::shader_bits(self.inputs.drawn),
+            crate::pass::inputs::shader_bits(self.inputs.terrain_reads()),
             0.0,
         ];
         self.memory.globals.write(gpu_frame, &globals);

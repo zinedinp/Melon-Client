@@ -113,8 +113,10 @@ float oit_sample_transmittance(float depth, float own_transmittance) {
 }
 
 #ifdef OIT_STAGE_OUTPUTS
-// The stage's outputs from a fragment's colour (`executeAlphaOnlyPhase`,
-// `sampleColorForAccumulation`); `terms` as for `oit_linear_depth`.
+// The stage's outputs from a fragment's colour at `device_depth`
+// (`executeAlphaOnlyPhase`, `sampleColorForAccumulation`); `terms` as for
+// `oit_linear_depth`. `oit_write` takes the fragment's own depth; a
+// full-screen blit passes the depth it writes (`core/blit_clouds`).
 #if defined(OIT_DEPTH_BOUNDS)
 layout(location = 0) out vec4 oit_out;
 
@@ -124,11 +126,10 @@ layout(location = 0) out vec4 oit_out;
 // `-FLT_MAX`; the depth is reversed, so its maximum is the nearest and the
 // linear depth follows from it. Cleared to nothing, all of it: what a
 // GPU clears without writing the image.
-void oit_write(vec4 color, vec2 terms) {
+void oit_write_at(vec4 color, float device_depth, vec2 terms) {
     if (color.a < 0.01) {
         discard;
     }
-    float device_depth = gl_FragCoord.z;
     float linear_depth = oit_linear_depth(device_depth, terms);
     float opaque = color.a > OIT_FULLY_OPAQUE_ALPHA ? device_depth : 0.0;
     oit_out = vec4(device_depth, linear_depth, 0.0, opaque);
@@ -138,9 +139,9 @@ layout(location = 0) out vec4 oit_bins[OIT_TRANSMITTANCE_TARGET_COUNT];
 
 // `addTransmittance`, added: the fragment's absorbance into every bin
 // behind it, its own in part.
-void oit_write(vec4 color, vec2 terms) {
+void oit_write_at(vec4 color, float device_depth, vec2 terms) {
     float absorbance = oit_to_absorbance(1.0 - color.a);
-    float bin_f = oit_normalize_depth(gl_FragCoord.z, terms)
+    float bin_f = oit_normalize_depth(device_depth, terms)
         * float(OIT_NUMBER_OF_DEPTH_BINS - 1);
     int bin = int(floor(bin_f));
     float in_this_bin = absorbance * (1.0 - fract(bin_f));
@@ -158,12 +159,16 @@ layout(location = 0) out vec4 oit_out;
 
 // `sampleColorForAccumulation`, added: the colour premultiplied, weighed by
 // what lies in front of it.
-void oit_write(vec4 color, vec2 terms) {
+void oit_write_at(vec4 color, float device_depth, vec2 terms) {
     float sampled = oit_sample_transmittance(
-        oit_normalize_depth(gl_FragCoord.z, terms), 1.0 - color.a);
+        oit_normalize_depth(device_depth, terms), 1.0 - color.a);
     oit_out = vec4(color.rgb * color.a, color.a) * sampled;
 }
 #endif
+
+void oit_write(vec4 color, vec2 terms) {
+    oit_write_at(color, gl_FragCoord.z, terms);
+}
 #endif
 
 #endif

@@ -4,15 +4,17 @@
 //! - `sky`: Improved Fog's sky (`LevelRenderer.addSkyPass`), which the
 //!   terrain's fog fades into and which is laid behind the terrain after
 //!   it (`BLIT_SKY`);
-//! - `clouds`: the clouds with their depth, which Improved Fog mixes into
-//!   that background with Improved Transparency (`addCloudsPass`,
-//!   `CLOUDS_IN_FOG`), laid into the scene where vanilla draws them
-//!   (`blit_clouds`);
+//! - `clouds`: the clouds with their depth, drawn here whenever Improved
+//!   Transparency is on (`addCloudsPass`): its stages take them as one
+//!   translucent fragment per pixel (`blitClouds(stage)`, `pass::oit`), or,
+//!   when the frame draws no stages, they are laid into the scene where
+//!   vanilla draws them (`blit_clouds`). Improved Fog mixes them into that
+//!   background (`CLOUDS_IN_FOG`);
 //! - `water_mask`: the boat's water patch, the nearest depth per pixel
 //!   (`executeWaterMask`), behind which the translucent terrain is dropped
 //!   (`CHECK_WATER_MASK`).
 //!
-//! The sky and the clouds are made while their option is on and the
+//! The sky and the clouds are made while their options are on and the
 //! vanilla world draws, the mask once a boat shows one; all at the
 //! frame's size, given back with the swapchain's targets and when no
 //! world is shown. One set ([`LAYOUT`]) holds them, the white texture where
@@ -24,8 +26,9 @@
 //! only shades where the depth is clear; the terrain reads one texel where
 //! its fog fades into the background. Improved Transparency's clouds keep
 //! their draw, into their own target with a depth of their own, and add a
-//! full-screen blit. Memory: one image of the scene's format for the sky,
-//! one and a depth image for the clouds, one R32F for the mask.
+//! full-screen blit per stage (three), or one where the frame draws no
+//! stages. Memory: one image of the scene's format for the sky, one and a
+//! depth image for the clouds, one R32F for the mask.
 
 use majestix_core::backend::{
     Backend, Barrier, Device as _, InPass as _, Recording as _, Resource, View,
@@ -77,7 +80,7 @@ melon_core::bits! {
     pub(crate) enum Input {
         /// Improved Fog's sky.
         Sky,
-        /// The clouds and their depth (Improved Fog with Improved Transparency).
+        /// The clouds and their depth (Improved Transparency).
         Clouds,
         /// The boat's water mask.
         WaterMask,
@@ -121,8 +124,10 @@ pub(crate) struct Inputs<B: Backend> {
     water_mask: Option<Image<B>>,
     /// [`LAYOUT`] over them; made once the white texture is.
     set: Option<B::BindSet>,
-    /// What this frame draws into them, and the terrain reads.
+    /// What this frame draws into them.
     pub(crate) drawn: Bits<Input>,
+    /// The terrain's fog fades into the clouds drawn ([`ImprovedFog::SkyAndClouds`]).
+    clouds_in_fog: bool,
 }
 
 impl<B: Backend> Inputs<B> {
@@ -135,7 +140,18 @@ impl<B: Backend> Inputs<B> {
             water_mask: None,
             set: None,
             drawn: Bits::NONE,
+            clouds_in_fog: false,
         }
+    }
+
+    /// What the terrain reads of them (`g.screen.z`): the clouds only for
+    /// Improved Fog.
+    pub(crate) fn terrain_reads(&self) -> Bits<Input> {
+        let mut reads = self.drawn;
+        if !self.clouds_in_fog {
+            reads.set(Input::Clouds, false);
+        }
+        reads
     }
 
     /// The set the terrain and the blits bind.
@@ -386,9 +402,12 @@ impl<P: crate::Platform> Renderer<P> {
         }
         let mut kept = Bits::NONE;
         kept.set(Input::Sky, scene.improved_fog != ImprovedFog::Off);
+        // Vanilla's clouds target is Improved Transparency's
+        // (`LevelRenderer.addCloudsPass`).
         kept.set(
             Input::Clouds,
-            scene.improved_fog == ImprovedFog::SkyAndClouds && self.clouds_depth_sampled(),
+            (scene.improved_fog == ImprovedFog::SkyAndClouds || self.wants_oit(Some(scene)))
+                && self.clouds_depth_sampled(),
         );
         let mask = self.pipelines.water_mask.is_some()
             && scene
@@ -428,6 +447,9 @@ impl<P: crate::Platform> Renderer<P> {
     /// written: they say what the terrain reads.
     pub(crate) fn prepare_inputs(&mut self, frame: &crate::Frame<'_>) {
         let (kept, drawn) = self.wanted_inputs(frame.scene);
+        self.inputs.clouds_in_fog = frame
+            .scene
+            .is_some_and(|s| s.improved_fog == ImprovedFog::SkyAndClouds);
         let Some(depth) = self.swapchain.depth else {
             self.inputs.drawn = Bits::NONE;
             return;

@@ -119,6 +119,18 @@ pub(crate) const fn fragment(frag: Shader, stage: OitStage) -> Option<Shader> {
     })
 }
 
+/// The clouds' blit in `stage` (vanilla `RenderPipelines.blitClouds(stage)`).
+pub(crate) const fn clouds_fragment(stage: OitStage) -> Shader {
+    match stage {
+        OitStage::DepthBounds => Shader::BlitCloudsOitBoundsFrag,
+        OitStage::Transmittance => Shader::BlitCloudsOitTransmittanceFrag,
+        OitStage::Accumulate => Shader::BlitCloudsOitAccumulateFrag,
+    }
+}
+
+/// The bytes the clouds' blit pushes: the depth's terms (`oit_linear_depth`).
+pub(crate) const CLOUDS_PUSH: u32 = 8;
+
 /// A blended pipeline the stages draw instead, and theirs.
 pub(crate) struct Staged<B: Backend> {
     pub vanilla: B::Pipeline,
@@ -136,6 +148,10 @@ pub(crate) struct OitPipelines<B: Backend> {
     pub cull: B::Pipeline,
     /// The colour laid over the scene (`OIT_COMPOSITE`).
     pub composite: B::Pipeline,
+    /// The clouds' target in each stage, by [`OitStage::index`]: one
+    /// translucent fragment at their depth per pixel (`blitClouds(stage)`),
+    /// over the inputs' set (set 0) and the stages' (set 1).
+    pub clouds: [B::Pipeline; 3],
 }
 
 impl<B: Backend> OitPipelines<B> {
@@ -198,6 +214,27 @@ pub(crate) fn create<B: Backend>(
         }
         .create(device, formats)
     };
+    let clouds = |stage: OitStage| {
+        let (vert, frag) = (
+            code(device, Shader::BlurVert),
+            code(device, clouds_fragment(stage)),
+        );
+        PipelineDesc::<B> {
+            // Tested against the scene's depth at the clouds', left as it is.
+            depth: Some(super::world::tested(false)),
+            blend: Some(stage.blend()),
+            targets: stage.targets(),
+            push: CLOUDS_PUSH,
+            ..PipelineDesc::new(vert, frag, &[&crate::pass::inputs::LAYOUT, &LAYOUT])
+        }
+        .create(
+            device,
+            Formats {
+                color: stage.format(),
+                depth: Some(depth_format),
+            },
+        )
+    };
     let premultiplied = added(
         (Factor::One, Factor::OneMinusSrcAlpha),
         (Factor::One, Factor::OneMinusSrcAlpha),
@@ -224,6 +261,11 @@ pub(crate) fn create<B: Backend>(
             (ColorMask::ALL, 1),
             0,
         )?,
+        clouds: [
+            clouds(OitStage::DepthBounds)?,
+            clouds(OitStage::Transmittance)?,
+            clouds(OitStage::Accumulate)?,
+        ],
     })
 }
 
@@ -256,6 +298,7 @@ mod tests {
                 assert!(fragment(frag, stage).is_some(), "{frag:?} {stage:?}");
             }
             assert!(fragment(Shader::WorldCloudsFrag, stage).is_none());
+            assert_ne!(clouds_fragment(stage), Shader::BlitCloudsFrag);
         }
         let indices: Vec<usize> = OitStage::ALL.iter().map(|s| s.index()).collect();
         assert_eq!(indices, [0, 1, 2]);

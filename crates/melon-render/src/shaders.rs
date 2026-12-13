@@ -47,6 +47,15 @@ pub enum Shader {
     ///
     /// `blit_clouds.frag`.
     BlitCloudsFrag,
+    /// The clouds' target into Improved Transparency's stages (vanilla
+    /// `RenderPipelines.blitClouds(stage)`).
+    ///
+    /// `blit_clouds_oit_bounds.frag`.
+    BlitCloudsOitBoundsFrag,
+    /// `blit_clouds_oit_transmittance.frag`.
+    BlitCloudsOitTransmittanceFrag,
+    /// `blit_clouds_oit_accumulate.frag`.
+    BlitCloudsOitAccumulateFrag,
     /// Vertex meshes: entities, fluids, the sky's parts.
     ///
     /// `world.vert`.
