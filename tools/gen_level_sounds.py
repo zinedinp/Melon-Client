@@ -172,15 +172,20 @@ class Events:
 
 
 def row(kind, args, events):
-    """`(sound, source, volume, pitch, local)` of one call, or why it isn't."""
+    """`(sound, source, volume, pitch, local, delayed)` of one call, or why
+    it isn't."""
     if kind == "forLocalAmbience":
         if len(args) != 3:
             return "arguments"
         sound, p, volume = args
         source = "AMBIENT"
+        delayed = False
     elif len(args) in (6, 8):
         sound, source, volume, p = args[-5:-1]
         source = source.removeprefix("SoundSource.")
+        if args[-1] not in ("true", "false"):
+            return "distance delay"
+        delayed = args[-1] == "true"
     else:
         return "arguments"
     name = events.resolve(sound)
@@ -190,7 +195,7 @@ def row(kind, args, events):
     p = pitch(p)
     if v is None or p is None:
         return "volume or pitch"
-    return name, source, num(v[1]), p, kind == "forLocalAmbience"
+    return name, source, num(v[1]), p, kind == "forLocalAmbience", delayed
 
 
 def global_rows(body, events):
@@ -244,9 +249,9 @@ def main():
            "use crate::source::SoundSource;", "",
            "#[rustfmt::skip]", "pub(super) static LEVEL_SOUNDS: &[LevelSound] = &["]
     for n in sorted(rows):
-        ev, src, vol, p, local = rows[n]
+        ev, src, vol, p, local, delayed = rows[n]
         out.append(f'    LevelSound {{ event: {n}, sound: "{ev}", source: SoundSource::{src.capitalize()}, '
-                   f'volume: {vol}, pitch: {p}, local: {str(local).lower()} }},')
+                   f'volume: {vol}, pitch: {p}, local: {str(local).lower()}, delayed: {str(delayed).lower()} }},')
     out.append("];")
     open(OUT, "w").write("\n".join(out) + "\n")
     print(len(rows), "events; global:", sorted(globals_), "; by hand:", sorted(BY_HAND),

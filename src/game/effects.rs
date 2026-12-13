@@ -107,7 +107,8 @@ impl InWorld {
             let mut sound = melon_audio::SoundInstance::of("block.portal.trigger")
                 .on(melon_audio::source::SoundSource::Ambient);
             sound.volume = 0.25;
-            sound.pitch = rand::random::<f32>() * 0.4 + 0.8;
+            // `LocalPlayer.random`; `forLocalAmbience` itself is unseeded.
+            sound.pitch = self.randoms.player.next_float() * 0.4 + 0.8;
             self.audio.push(sound);
         }
         let step = if in_portal {

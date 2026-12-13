@@ -1,6 +1,7 @@
 //! The particles in the world.
 
 use glam::{DVec3, IVec3, Vec3};
+use melon_core::util::random::JavaRandom;
 
 use super::InWorld;
 use super::camera::Camera;
@@ -277,13 +278,18 @@ impl InWorld {
         };
         let engine = &mut self.particles.engine;
         let mut out = Vec::new();
-        client::weather::rain_splashes(
+        // `ClientLevel.tickWeatherEffects`, after `tickTime` moved the clock
+        // on: a random of its own for the splashes and the rain's sound.
+        let mut weather_random = JavaRandom::new(client::weather::rain_seed(
+            self.clocks.game_time().wrapping_add(1),
+        ));
+        let rain_spot = client::weather::rain_splashes(
             &world,
             (center, i32::from(config.weather_radius)),
             self.weather.rain,
             config.particles,
             &rains_at,
-            engine.rng(),
+            &mut weather_random,
             &mut out,
         );
         client::blocks::campfires(&world, engine.rng(), center, &mut out);
@@ -302,9 +308,11 @@ impl InWorld {
             client::mobs::tick(&world, &ticking, engine.rng(), &mut out);
         }
         engine.request_all(out);
-        let sounds = client::animate_tick(engine, &mut self.level_random, &world, center, &ambient);
+        let sounds =
+            client::animate_tick(engine, &mut self.randoms.level, &world, center, &ambient);
         engine.tick(&world);
         self.play_local_sounds(sounds);
+        self.rain_sound(rain_spot, &mut weather_random);
     }
 
     /// The player's own.

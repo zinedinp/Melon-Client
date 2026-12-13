@@ -9,7 +9,16 @@ use crate::particle::ParticleStatus;
 use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
-/// The rain's splashes this tick, up to `radius` blocks around `camera`.
+/// The seed of `tickWeatherEffects`' random in the tick of `game_time`.
+#[must_use]
+pub fn rain_seed(game_time: i64) -> i64 {
+    game_time.wrapping_mul(312_987_231)
+}
+
+/// The rain's splashes this tick, up to `radius` blocks around `camera`,
+/// rolled from `rng` (seeded with [`rain_seed`]); the block the last one
+/// fell on comes back, for the rain's sound. With minimal particles there
+/// are none, and the first block rained on is the one.
 pub fn rain_splashes(
     world: &World,
     (camera, radius): (IVec3, i32),
@@ -18,9 +27,9 @@ pub fn rain_splashes(
     rains_at: &dyn Fn(IVec3) -> bool,
     rng: &mut JavaRandom,
     out: &mut Vec<Spawn>,
-) {
-    if rain <= 0.0 || radius <= 0 || status == ParticleStatus::Minimal {
-        return;
+) -> Option<IVec3> {
+    if rain <= 0.0 || radius < 0 {
+        return None;
     }
     let diameter = 2 * radius + 1;
     let thin = if status == ParticleStatus::Decreased {
@@ -32,6 +41,7 @@ pub fn rain_splashes(
         .saturating_as::<i32>()
         / thin;
     let min_y = world.level.height().0;
+    let mut spot = None;
     for _ in 0..drops {
         let x = camera.x + rng.next_int(diameter) - radius;
         let z = camera.z + rng.next_int(diameter) - radius;
@@ -44,6 +54,10 @@ pub fn rain_splashes(
             continue;
         }
         let ground = at - IVec3::Y;
+        spot = Some(ground);
+        if status == ParticleStatus::Minimal {
+            break;
+        }
         let bx = rng.next_double();
         let bz = rng.next_double();
         let state = world
@@ -66,4 +80,5 @@ pub fn rain_splashes(
         let pos = ground.as_dvec3() + DVec3::new(bx, block_top.max(fluid_top), bz);
         out.push(Spawn::simple(kind, pos, DVec3::ZERO));
     }
+    spot
 }

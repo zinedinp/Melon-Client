@@ -232,7 +232,7 @@ impl InWorld {
             self.release_using_item();
         }
         self.play_consume_sound();
-        self.tick_ambient_sounds(ui);
+        self.tick_sounds();
         self.ticks += 1;
         self.update_own_crack();
         if runs {

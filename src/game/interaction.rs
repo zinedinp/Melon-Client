@@ -807,9 +807,13 @@ impl InWorld {
     /// The change `useWithoutItem` makes to a door, trapdoor, fence gate or
     /// button, which the client makes itself, and its sound.
     fn predict_block_use(&mut self, pos: [i32; 3]) {
-        let blocks = |p: [i32; 3]| self.block_at(p);
+        let level = &self.level;
+        let blocks = |[x, y, z]: [i32; 3]| level.block_state(x, y, z).unwrap_or(0);
         let yaw = super::minecraft_yaw(self.player.yaw());
-        let Some(used) = block_use::use_without_item(&blocks, pos, yaw, &mut rand::random::<f32>)
+        // The pitches roll from `level.getRandom()`.
+        let random = &mut self.randoms.level;
+        let Some(used) =
+            block_use::use_without_item(&blocks, pos, yaw, &mut || random.next_float())
         else {
             return;
         };

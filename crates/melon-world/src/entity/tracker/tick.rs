@@ -192,7 +192,10 @@ impl ClientEntity {
                     .warden
                     .tick(self.age.wrapping_as::<i32>(), self.appearance.warden_anger);
                 if beat && !self.appearance.flags.on(AppearanceFlag::Silent) {
-                    self.sounds.push("entity.warden.heartbeat");
+                    // `getVoicePitch`; a warden is never a baby.
+                    let random = &mut self.random;
+                    let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
+                    self.sounds.push(("entity.warden.heartbeat", pitch));
                 }
             }
             EntityKind::Breeze => {

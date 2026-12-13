@@ -3,9 +3,9 @@
 use melon_assets::assets::Assets;
 use melon_base::gfx::quad::Transform2D;
 use melon_core::math::angle::{self, PI, TAU};
-use melon_core::util::random::java_string_hash;
+use melon_core::util::random::{JavaRandom, java_string_hash};
 use miraculix::cast::Cast;
-use rand::RngExt;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 const FILTERED_HASH: i32 = 125_780_783;
 const WIDTH_OFFSET: f32 = 123.0;
@@ -24,19 +24,25 @@ pub fn load_splashes(assets: &Assets) -> Vec<String> {
         .collect()
 }
 
-/// Random splash. Vanilla 1-in-N `"<PLAYERNAME> IS YOU"` when `username` is set.
+/// `SplashManager.RANDOM`: one for the whole game.
+static RANDOM: LazyLock<Mutex<JavaRandom>> = LazyLock::new(|| Mutex::new(JavaRandom::create()));
+
+/// `SplashManager.getSplash`: with a `username`, first a 1-in-N
+/// `"<PLAYERNAME> IS YOU"`, else a second draw for the line.
 pub(crate) fn pick_splash(splashes: &[String], username: Option<&str>) -> String {
-    if splashes.is_empty() {
+    let Ok(size) = i32::try_from(splashes.len()) else {
+        return String::new();
+    };
+    if size == 0 {
         return String::new();
     }
-    let mut rng = rand::rng();
-    let index = rng.random_range(0..splashes.len());
+    let mut random = RANDOM.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(name) = username
-        && index == 42
+        && random.next_int(size) == 42
     {
         return format!("{} IS YOU", name.to_uppercase());
     }
-    splashes[index].clone()
+    splashes[usize::try_from(random.next_int(size)).unwrap_or(0)].clone()
 }
 
 /// Vanilla `1.8F - |sin(t)| * 0.1F` pulse (one cycle per second).

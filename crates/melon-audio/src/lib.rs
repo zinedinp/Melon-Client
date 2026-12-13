@@ -438,7 +438,10 @@ impl AudioEngine {
     pub(crate) fn play_watched(&self, instance: &SoundInstance) -> Option<Arc<Playing>> {
         let playing = Arc::new(Playing::default());
         let started = std::time::Instant::now();
-        if !self.start(instance, Some(Watch(Arc::clone(&playing)))) {
+        let mut random = instance
+            .seed
+            .map_or_else(JavaRandom::create, JavaRandom::new);
+        if !self.start(instance, &mut random, Some(Watch(Arc::clone(&playing)))) {
             return None;
         }
         self.stats
@@ -459,24 +462,36 @@ impl AudioEngine {
         self.paused.store(paused, Ordering::Relaxed);
     }
 
-    /// Starts a sound.
+    /// Starts a sound, its variant picked by its own random: seeded
+    /// (`RandomSource.create(seed)`) or not.
     pub fn play(&self, instance: &SoundInstance) {
+        let mut random = instance
+            .seed
+            .map_or_else(JavaRandom::create, JavaRandom::new);
+        self.play_drawing(instance, &mut random);
+    }
+
+    /// Starts a sound whose variant `random` picks, as a `SoundInstance`
+    /// handed another's random does (`forAmbientMood`, the level's).
+    pub fn play_drawing(&self, instance: &SoundInstance, random: &mut JavaRandom) {
         let started = std::time::Instant::now();
-        if self.start(instance, None) {
+        if self.start(instance, random, None) {
             self.stats
                 .played(started.elapsed().as_nanos().wrapping_as::<u64>());
         }
     }
 
     /// [`Self::play`]; whether the sound started or is being loaded.
-    fn start(&self, instance: &SoundInstance, playing: Option<Watch>) -> bool {
+    fn start(
+        &self,
+        instance: &SoundInstance,
+        random: &mut JavaRandom,
+        playing: Option<Watch>,
+    ) -> bool {
         let Some(mixer) = &self.mixer else {
             return false;
         };
-        let mut random = instance
-            .seed
-            .map_or_else(JavaRandom::create, JavaRandom::new);
-        let Some(sound) = self.events.pick(&instance.event, &mut random) else {
+        let Some(sound) = self.events.pick(&instance.event, random) else {
             return false;
         };
         let range = instance.volume.max(1.0) * sound.attenuation_distance;

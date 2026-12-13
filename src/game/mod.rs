@@ -65,6 +65,7 @@ mod ui;
 mod vitals;
 pub mod world_resources;
 
+use melon_core::util::random::JavaRandom;
 use ui::FpsCounter;
 
 use std::collections::HashMap;
@@ -127,6 +128,42 @@ impl Default for PlayerEntry {
             show_hat: true,
             textures: None,
         }
+    }
+}
+
+/// The randoms vanilla's client rolls from, each unique-seeded
+/// (`RandomSource.create`).
+pub(super) struct Randoms {
+    /// `Level.random`: `animateTick`'s positions, the level events, the
+    /// ambient additions and every `playLocalSound`'s seed.
+    level: JavaRandom,
+    /// `Level.threadSafeRandom`: the seeds of `Level.playSound(player, ..)`,
+    /// what the player places and uses.
+    thread_safe: JavaRandom,
+    /// `LocalPlayer.random` (`Entity.random`): its voice, swimming,
+    /// eating and chimes.
+    player: JavaRandom,
+}
+
+impl Default for Randoms {
+    fn default() -> Self {
+        Self {
+            level: JavaRandom::create(),
+            thread_safe: JavaRandom::create(),
+            player: JavaRandom::create(),
+        }
+    }
+}
+
+impl Randoms {
+    /// A new `ClientLevel`, and with it a new `LocalPlayer`.
+    fn new_level(&mut self) {
+        *self = Self::default();
+    }
+
+    /// A new `LocalPlayer` in the same level.
+    fn new_player(&mut self) {
+        self.player = JavaRandom::create();
     }
 }
 
@@ -263,9 +300,9 @@ pub struct InWorld {
     hud_hidden: bool,
     /// The sounds made this frame, the footsteps and the ears.
     audio: sounds::SoundState,
-    /// `Level.random`: `animateTick`'s positions, the level events and
-    /// every `playLocalSound`'s seed.
-    level_random: melon_core::util::random::JavaRandom,
+    /// The level's and the player's randoms, which the client's own sounds
+    /// and particles roll from.
+    randoms: Randoms,
     /// The plugin channels the server registered (`melon:swap`).
     server_channels: Vec<String>,
     /// `Minecraft.hitResult`.
@@ -441,7 +478,7 @@ impl InWorld {
             fov: lasting.fov,
             interaction: interaction::Interaction::default(),
             audio: sounds::SoundState::default(),
-            level_random: melon_core::util::random::JavaRandom::create(),
+            randoms: Randoms::default(),
             loading: Some(loading::LevelLoad::new()),
             level_became_ready: false,
             effects: effects::EffectState::with_vignette(lasting.vignette),
@@ -783,7 +820,7 @@ impl InWorld {
         // A new `ClientLevel`, with its own prediction handler and rain timer.
         self.predictions = prediction::Predictions::default();
         self.ambient.new_level();
-        self.level_random = melon_core::util::random::JavaRandom::create();
+        self.randoms.new_level();
     }
 
     /// Frees what the world uploaded. Call when leaving it.
