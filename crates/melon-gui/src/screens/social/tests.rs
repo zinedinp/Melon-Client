@@ -206,8 +206,7 @@ fn empty_pages_and_searches_without_results() {
     let log = log_of(Vec::new());
     let mut list = PlayerList::default();
     list.show_page(Page::Muted, &feed(), &log, &social);
-    assert_eq!(list.shown, Shown::Empty);
-    assert!(list.rows.is_empty());
+    assert_eq!((list.shown, names(&list)), (Shown::Empty, Vec::new()));
     let alone = SocialFeed {
         own: id(1),
         online: vec![listed(id(1), "Me")],

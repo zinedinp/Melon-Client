@@ -76,9 +76,9 @@ impl OptionsLayout {
         let column_w = BIG_BUTTON_W.max(profile_w);
         let contents_w = PORTRAIT_W + HORIZONTAL_SPACING + column_w;
         let contents_h = PORTRAIT_H.max(COLUMN_H);
-        let content_h = LAYOUT.bottom(height) - LAYOUT.top();
+        let between_h = LAYOUT.bottom(height) - LAYOUT.top();
         let x = ((width - contents_w) / 2.0).trunc();
-        let y = LAYOUT.top() + ((content_h - contents_h) / 2.0).trunc();
+        let y = LAYOUT.top() + ((between_h - contents_h) / 2.0).trunc();
         // `alignVerticallyMiddle` in the row.
         let portrait_y = y + ((contents_h - PORTRAIT_H) / 2.0).trunc();
         let column_x = x + PORTRAIT_W + HORIZONTAL_SPACING;
@@ -236,6 +236,24 @@ enum Target {
     Done,
 }
 
+/// Where the profile's status comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusFrom {
+    /// `PlayerOptionsScreen`: online while in the player list.
+    PlayerList,
+    /// `FriendOptionsScreen`: the friend's presence.
+    Presence,
+}
+
+/// What a report can hold of the player (`PlayerEntry`'s).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Reportable {
+    /// `chatReportable`.
+    chat: bool,
+    /// `hasRecentMessages`.
+    recent_messages: bool,
+}
+
 /// `PlayerOptionsScreen`, or `FriendOptionsScreen` whose status is the friend's
 /// presence.
 pub struct PlayerOptionsScreen {
@@ -243,10 +261,8 @@ pub struct PlayerOptionsScreen {
     feed: Option<Feed>,
     id: Uuid,
     name: String,
-    /// `FriendOptionsScreen`: the status follows the presence, not the player list.
-    friend: bool,
-    chat_reportable: bool,
-    recent_messages: bool,
+    status_from: StatusFrom,
+    reportable: Reportable,
     /// `reportingContext.sender().isEnabled()` when opened.
     reporting: bool,
     /// `hasDraftReport`: a draft reports this player.
@@ -272,7 +288,12 @@ pub struct PlayerOptionsScreen {
 }
 
 impl PlayerOptionsScreen {
-    fn new(feed: Option<Feed>, (id, name): (Uuid, String), friend: bool) -> Self {
+    fn new(
+        feed: Option<Feed>,
+        (id, name): (Uuid, String),
+        status_from: StatusFrom,
+        reportable: Reportable,
+    ) -> Self {
         let friends = melon_net::friends::get();
         let (reporting, has_draft) = {
             let reporting = context();
@@ -282,9 +303,8 @@ impl PlayerOptionsScreen {
             feed,
             id,
             name,
-            friend,
-            chat_reportable: false,
-            recent_messages: false,
+            status_from,
+            reportable,
             reporting,
             has_draft,
             friend_state: FriendState::NotFriends,
@@ -311,11 +331,16 @@ impl PlayerOptionsScreen {
     /// `PlayerEntry`'s `PlayerOptionsScreen`: a player of the Other Players list.
     #[must_use]
     pub fn for_player(feed: Feed, row: &PlayerRow) -> Self {
-        Self {
-            chat_reportable: row.chat_reportable,
+        let reportable = Reportable {
+            chat: row.chat_reportable,
             recent_messages: row.recent_messages,
-            ..Self::new(Some(feed), (row.id, row.name.clone()), false)
-        }
+        };
+        Self::new(
+            Some(feed),
+            (row.id, row.name.clone()),
+            StatusFrom::PlayerList,
+            reportable,
+        )
     }
 
     /// `FriendsOverlayScreen.openPlayerOptions`' `FriendOptionsScreen`: named as
@@ -331,16 +356,16 @@ impl PlayerOptionsScreen {
         });
         // Not online and not in the chat: vanilla resolves the profile by id,
         // which the friend's name stands for here.
-        let (name, chat_reportable, recent_messages) = match (listed, from_chat) {
+        let (name, chat, recent_messages) = match (listed, from_chat) {
             (Some((name, verifiable)), _) => (name, verifiable, from_chat.is_some()),
             (None, Some((_, name))) => (name.clone(), true, feed.is_some()),
             (None, None) => (name.to_owned(), true, false),
         };
-        Self {
-            chat_reportable,
+        let reportable = Reportable {
+            chat,
             recent_messages,
-            ..Self::new(feed, (id, name), true)
-        }
+        };
+        Self::new(feed, (id, name), StatusFrom::Presence, reportable)
     }
 
     /// `refreshState`.
@@ -369,7 +394,7 @@ impl PlayerOptionsScreen {
     /// `refreshDisplayedStatus`: online if in the player list; a friend's presence.
     fn refresh_status(&mut self, friends: Option<&Friends>) {
         let visibility = melon_net::social::manager().visibility(self.id);
-        let presence = if self.friend {
+        let presence = if self.status_from == StatusFrom::Presence {
             friends.map_or(self.status.presence, |friends| {
                 friends
                     .latest_presence()
@@ -428,8 +453,8 @@ impl PlayerOptionsScreen {
             id: self.id,
             name: self.name.clone(),
             removed: false,
-            recent_messages: self.recent_messages,
-            chat_reportable: self.chat_reportable,
+            recent_messages: self.reportable.recent_messages,
+            chat_reportable: self.reportable.chat,
             visibility: self.status.visibility,
         };
         let id = self.id;
@@ -590,7 +615,7 @@ impl PlayerOptionsScreen {
                 loading,
             } => {
                 let icon = (label == FriendLabel::CancelRequest)
-                    .then(|| (ui.assets.friends.cancel, REVOKE_ICON));
+                    .then_some((ui.assets.friends.cancel, REVOKE_ICON));
                 let look = Look::of(active, hovered == Some(Target::Friend), loading);
                 draw_button(ui, layout.friend, label.key(), look, icon);
             }
@@ -706,7 +731,7 @@ impl Screen for PlayerOptionsScreen {
         let presence = friends.presence_updates();
         if presence != self.seen_presence {
             self.seen_presence = presence;
-            if self.friend {
+            if self.status_from == StatusFrom::Presence {
                 self.refresh_status(Some(&friends));
             }
         }
