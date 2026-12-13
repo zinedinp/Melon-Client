@@ -704,6 +704,6 @@ mod tests {
         assert_eq!(displayer.group_ids(), ["melon:frame", "misc", "help"]);
         let mut shut = Displayer::default();
         finish(&mut shut, false);
-        assert!(shut.group_ids().is_empty());
+        assert_eq!(shut.group_ids(), [] as [&str; 0]);
     }
 }

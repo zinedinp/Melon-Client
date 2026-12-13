@@ -56,6 +56,13 @@ impl Level {
         self.meshing.stats()
     }
 
+    /// For F3's chunk section status: a section of chunk `(x, z)` waits
+    /// for a new mesh.
+    #[must_use]
+    pub fn column_pending(&self, column: (i32, i32)) -> bool {
+        self.meshing.column_pending(column, self.height().1)
+    }
+
     /// Changes whenever what the occlusion walk sees could have changed.
     #[must_use]
     pub fn revision(&self) -> u64 {

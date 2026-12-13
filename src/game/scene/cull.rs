@@ -151,6 +151,10 @@ impl InWorld {
             .debug
             .entries()
             .is_enabled(melon_gui::hud::debug_entries::Entry::ChunkSectionPaths);
+        let grid_shown = self
+            .debug
+            .entries()
+            .is_enabled(melon_gui::hud::debug_entries::Entry::ChunkSectionStatus);
         let mask = self
             .occlusion
             .update(section, level.revision(), view_distance, traced, || {
@@ -159,6 +163,14 @@ impl InWorld {
                     .traced(traced)
             });
         let culler = culler.with_occlusion(mask);
+        self.section_grid = grid_shown.then(|| {
+            crate::game::debug::info::section_grid(
+                level,
+                &self.meshes,
+                &culler,
+                ((section.0, section.2), view_distance),
+            )
+        });
         self.profiler.mark("cull caves");
         self.meshes.resort(renderer, camera.position);
         self.profiler.mark("cull resort");

@@ -270,7 +270,7 @@ impl Custom {
         match self {
             Custom::Lightmap(texels) => {
                 // `blit(..., 0.0F, 1.0F, 1.0F, 0.0F)`: upside down, sky 15 on top.
-                for (sky, row) in texels.chunks_exact(16).enumerate() {
+                for (sky, row) in texels.as_chunks::<16>().0.iter().enumerate() {
                     let y = top + (15 - sky).nearest_as::<f32>() * 4.0;
                     for (block, &color) in row.iter().enumerate() {
                         let x = left + block.nearest_as::<f32>() * 4.0;

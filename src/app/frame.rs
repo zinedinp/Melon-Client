@@ -298,8 +298,10 @@ impl RunningState {
             screen_open: self.screens.top().is_some(),
             gui_scale: scale.scale(),
             debug_scale: debug_scale(env.config.debug_gui_scale, scale, &self.renderer),
+            render_distance: env.config.render_distance,
+            improved_transparency: env.config.toggles.on(Toggle::ImprovedTransparency),
         };
-        world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size.0);
+        world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
         // A screen's blur covers more than a module panel's in place of the menu.
         let blur = draw_screens(shown, list, (env, scale), true, Some(painter)).or(world_blur.map(

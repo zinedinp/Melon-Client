@@ -261,9 +261,10 @@ impl InWorld {
         gui: &melon_gui::assets::GuiAssets,
         renderer: &ActiveRenderer,
         frame: &DebugFrame,
-        width: f32,
+        (width, height): (f32, f32),
     ) {
         if !self.debug.shown(self.hud_hidden, frame.screen_open) {
+            self.debug.forget_columns();
             return;
         }
         let entries = self.debug.entries();
@@ -295,6 +296,8 @@ impl InWorld {
             render: frame.render,
             mesh: self.level.mesh_stats(),
             mesh_memory: renderer.mesh_memory(),
+            view_distance: u32::from(frame.render_distance),
+            simulation_distance: self.level_settings.simulation_distance,
             // Each only when its entry shows: the lines take formatting.
             profile: lines_of(Entry::FrameProfile, &|| {
                 self.profiler.summary(renderer.gpu_smoothed())
@@ -305,7 +308,7 @@ impl InWorld {
             day: self.clocks.environment(0.0).day,
             day_time: self.clocks.environment(0.0).day_time,
             extras: {
-                let mut extras = self.debug_extras(frame.clouds, frame.biome_blend);
+                let mut extras = self.debug_extras(frame);
                 if entries.is_enabled(melon_gui::hud::debug_entries::Entry::PostEffects) {
                     extras.post_effects = renderer.applied_post_effects().to_vec();
                 }
@@ -315,10 +318,14 @@ impl InWorld {
         // `DebugScreenOverlay`'s own scale: only ever smaller than the GUI's.
         let (gui_scale, debug_scale) = (frame.gui_scale, frame.debug_scale);
         let smaller = debug_scale > 0 && debug_scale < gui_scale;
-        let width = if smaller {
-            (renderer.framebuffer_size().0 / debug_scale).nearest_as::<f32>()
+        let size = if smaller {
+            let (w, h) = renderer.framebuffer_size();
+            (
+                (w / debug_scale).nearest_as::<f32>(),
+                (h / debug_scale).nearest_as::<f32>(),
+            )
         } else {
-            width
+            (width, height)
         };
         let start = draw_list.vertices_len();
         self.debug.draw(
@@ -327,7 +334,7 @@ impl InWorld {
             &gui.font_textures,
             gui.white,
             &context,
-            width,
+            size,
         );
         if smaller {
             draw_list.scale_since(

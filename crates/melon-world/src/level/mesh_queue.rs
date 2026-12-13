@@ -428,6 +428,16 @@ impl MeshQueue {
         finished.push(Built { pos, mesh, sync });
     }
 
+    /// A section of column `(x, z)`, of `sections`, waits for a mesh newer
+    /// than the one it has (`RenderSection.hasCompileTaskScheduled`).
+    pub(super) fn column_pending(&self, (x, z): (i32, i32), sections: i32) -> bool {
+        (0..sections).any(|s| {
+            self.versions
+                .get(&(x, s, z))
+                .is_some_and(|v| v.current > v.meshed)
+        })
+    }
+
     pub(super) fn stats(&self) -> MeshStats {
         MeshStats {
             waiting: self.ready_count,

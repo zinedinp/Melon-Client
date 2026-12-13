@@ -619,6 +619,12 @@ impl LevelMeshes {
         }
     }
 
+    /// Bit `y` set for each section of chunk `(x, z)` with anything to draw.
+    #[must_use]
+    pub fn filled_sections(&self, column: (i32, i32)) -> u32 {
+        self.columns.get(column).map_or(0, |column| column.filled)
+    }
+
     /// Whether a mesh was ever built for the section, drawn or not.
     #[must_use]
     pub fn section_compiled(&self, (x, y, z): SectionPos) -> bool {
