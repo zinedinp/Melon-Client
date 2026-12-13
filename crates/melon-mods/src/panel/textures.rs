@@ -25,7 +25,7 @@ impl PanelTextures {
             if self.by_id.contains_key(id) {
                 continue;
             }
-            let sprite = GuiSprite::load(renderer, assets, &texture_path(id))
+            let sprite = GuiSprite::try_load(renderer, assets, &texture_path(id))
                 .inspect_err(|e| melon_base::warn!("Client mod panel: {e}"))
                 .ok();
             self.by_id.insert(id.to_owned(), sprite);

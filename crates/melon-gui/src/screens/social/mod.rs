@@ -20,8 +20,8 @@ use uuid::Uuid;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::friends::panel::{
     BUTTON, ENTRY_H, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W,
-    PanelLayout, SEPARATOR_H, draw_entry, draw_icon_button, draw_light_background,
-    draw_separator, draw_tab,
+    PanelLayout, SEPARATOR_H, draw_entry, draw_icon_button, draw_light_background, draw_separator,
+    draw_tab,
 };
 use crate::screens::friends::scroll::{ScrollArea, lines_height};
 use crate::screens::reporting::context::context;
@@ -137,7 +137,9 @@ enum Target {
     /// A row elsewhere than its button.
     Row(Uuid),
     /// The text's link; `footer`: the manage account footer's.
-    Link { footer: bool },
+    Link {
+        footer: bool,
+    },
 }
 
 pub struct SocialInteractionsScreen {
@@ -330,7 +332,8 @@ impl SocialInteractionsScreen {
         }
         let (lines, footer) = self.text()?;
         let rect = self.text_rect(lines);
-        (rect.contains(x, y) && link_at(font?, lines, rect, x, y)).then_some(Target::Link { footer })
+        (rect.contains(x, y) && link_at(font?, lines, rect, x, y))
+            .then_some(Target::Link { footer })
     }
 
     /// `TabManager.setCurrentTab(tab, true)`: `selectTab`, the page shown.

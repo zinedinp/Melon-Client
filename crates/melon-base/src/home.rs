@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 /// Minecraft version this client speaks.
 pub const VERSION: &str = "26.4";
 
-/// Versions whose client jar and assets Melon prepares from, preferred first: [`VERSION`], then
-/// the one before it, whose assets lack what [`VERSION`] added (new blocks show missing textures).
-pub const VERSIONS: [&str; 2] = [VERSION, "26.3"];
+/// Versions whose client jar and assets Melon prepares from: [`VERSION`] alone. Another base
+/// version's assets never stand in for it: their sprites, models and textures are not the ones
+/// this client draws (26.3's lack what 26.4 added, and Melon would fail to start on them).
+pub const VERSIONS: [&str; 1] = [VERSION];
 
 /// `name` as one of [`VERSIONS`].
 #[must_use]
@@ -109,6 +110,16 @@ pub fn prepared_assets(base: &Path) -> PathBuf {
 #[must_use]
 pub fn assets_version(assets: &Path) -> Option<&'static str> {
     known_version(assets.file_name()?.to_str()?)
+}
+
+/// The Minecraft release a folder named `name` is for, known to Melon or not
+/// (`26.3`, `1.19.1`): digits and dots, starting with a digit.
+#[must_use]
+pub fn release_folder(name: &str) -> Option<&str> {
+    let ok = name.starts_with(|c: char| c.is_ascii_digit())
+        && name.contains('.')
+        && name.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    ok.then_some(name)
 }
 
 /// Folder-picker result.
@@ -226,16 +237,22 @@ mod tests {
     #[test]
     fn version_is_this_client() {
         assert_eq!(VERSION, "26.4");
-        assert_eq!(VERSIONS[0], VERSION);
-        assert_eq!(known_version("26.3"), Some("26.3"));
+        assert_eq!(VERSIONS, [VERSION]);
         assert_eq!(known_version("26.4"), Some("26.4"));
+        // No other base version stands in for this one.
+        assert_eq!(known_version("26.3"), None);
         assert_eq!(known_version("26.2"), None);
-        assert_eq!(assets_version(Path::new("/x/assets/26.3")), Some("26.3"));
+        assert_eq!(assets_version(Path::new("/x/assets/26.4")), Some("26.4"));
+        assert_eq!(assets_version(Path::new("/x/assets/26.3")), None);
         assert_eq!(assets_version(Path::new("/x/assets")), None);
+        assert_eq!(release_folder("26.3"), Some("26.3"));
+        assert_eq!(release_folder("1.19.1"), Some("1.19.1"));
+        assert_eq!(release_folder("assets"), None);
+        assert_eq!(release_folder("26.3-fabric"), None);
     }
 
     #[test]
-    fn the_newest_prepared_version_is_read() {
+    fn only_this_versions_prepared_tree_is_read() {
         let base = std::env::temp_dir().join(format!("melon-prepared-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let prepare = |version: &str| {
@@ -246,8 +263,9 @@ mod tests {
             std::fs::write(prepared_marker(&dir), "{}").unwrap();
         };
         assert_eq!(prepared_assets(&base), base.join(VERSION));
+        // Another version's tree is no stand-in: still 26.4's folder, to prepare.
         prepare("26.3");
-        assert_eq!(prepared_assets(&base), base.join("26.3"));
+        assert_eq!(prepared_assets(&base), base.join("26.4"));
         prepare("26.4");
         assert_eq!(prepared_assets(&base), base.join("26.4"));
         let _ = std::fs::remove_dir_all(&base);

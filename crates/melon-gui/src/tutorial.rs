@@ -42,14 +42,43 @@ pub struct TutorialWorld<'a> {
     pub inventory: &'a [KeyedStack],
 }
 
+/// `Tutorial.key`: the bound key's name, bold.
+fn key(lang: &Lang, binds: &KeyBinds, action: Action) -> Component {
+    let label = binds.get(action).label(lang).into_owned();
+    Component::text(label).with_style(Style {
+        bold: Some(true),
+        ..Style::default()
+    })
+}
+
+/// `Gui.addSocialInteractionsToast`: the Other Players hint of the first
+/// multiplayer world, for 8 seconds times `display_time`
+/// (`getNotificationDisplayTimeMultiplier`).
+#[must_use]
+pub fn other_players_toast(lang: &Lang, binds: &KeyBinds, display_time: f64) -> TutorialToast {
+    let text =
+        |key: &str, args| StyledText::from_component(&Component::translatable(key, args), lang);
+    let title = text("tutorial.other_players.title", Vec::new());
+    let message = text(
+        "tutorial.other_players.description",
+        vec![key(lang, binds, Action::OtherPlayers)],
+    );
+    let time = (8000.0 * display_time).saturating_as::<u32>();
+    TutorialToast::new(TutorialIcon::SocialInteractions, title, Some(message), true).timed(time)
+}
+
+/// `Gui.handleKeybinds`: the Other Players hint goes once the screen opens.
+pub fn hide_other_players_toast(toasts: &mut ToastManager) {
+    let hint =
+        toasts.find_mut(|toast: &TutorialToast| toast.icon() == TutorialIcon::SocialInteractions);
+    if let Some(hint) = hint {
+        hint.hide();
+    }
+}
+
 impl TutorialWorld<'_> {
-    /// `Tutorial.key`: the bound key's name, bold.
     fn key(&self, action: Action) -> Component {
-        let label = self.binds.get(action).label(self.lang).into_owned();
-        Component::text(label).with_style(Style {
-            bold: Some(true),
-            ..Style::default()
-        })
+        key(self.lang, self.binds, action)
     }
 
     fn text(&self, key: &str, args: Vec<Component>) -> StyledText {

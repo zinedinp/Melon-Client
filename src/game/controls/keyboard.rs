@@ -137,6 +137,7 @@ impl InWorld {
             self.hud.set_overlay_message(StyledText::plain(text));
             return ScreenAction::None;
         }
+        melon_gui::tutorial::hide_other_players_toast(&mut melon_gui::toast::manager());
         let feed = self.social_feed(ui.config);
         ScreenAction::open(melon_gui::screens::social::SocialInteractionsScreen::new(
             feed, false,

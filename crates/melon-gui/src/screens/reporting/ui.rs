@@ -1,7 +1,5 @@
-//! Pieces the social and report screens share: sprites, image buttons, tooltips after a
-//! delay, styled text.
-
-use std::time::{Duration, Instant};
+//! Pieces the social and report screens share: sprites, image buttons, styled
+//! text.
 
 use melon_assets::assets::Assets;
 use melon_render::Resources;
@@ -92,39 +90,6 @@ impl SocialSprites {
             checkmark: sprite("icon/checkmark")?,
             chat_modified: sprite("icon/chat_modified")?,
         })
-    }
-}
-
-/// `PlayerEntry.TOOLTIP_DELAY`.
-pub(crate) const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
-
-/// `WidgetTooltipHolder`'s delay: which widget the mouse rests on, since when.
-#[derive(Debug)]
-pub(crate) struct TooltipDelay<K> {
-    hovered: Option<(K, Instant)>,
-}
-
-impl<K> Default for TooltipDelay<K> {
-    fn default() -> Self {
-        Self { hovered: None }
-    }
-}
-
-impl<K: PartialEq + Copy> TooltipDelay<K> {
-    /// The mouse is now over `hovered`.
-    pub(crate) fn hover(&mut self, hovered: Option<K>) {
-        match (hovered, &self.hovered) {
-            (Some(key), Some((old, _))) if *old == key => {}
-            (Some(key), _) => self.hovered = Some((key, Instant::now())),
-            (None, _) => self.hovered = None,
-        }
-    }
-
-    /// The widget whose tooltip is due.
-    pub(crate) fn due(&self, delay: Duration) -> Option<K> {
-        self.hovered
-            .filter(|(_, since)| since.elapsed() >= delay)
-            .map(|(key, _)| key)
     }
 }
 

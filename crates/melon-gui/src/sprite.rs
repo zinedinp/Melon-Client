@@ -103,33 +103,62 @@ impl From<TextureId> for GuiSprite {
 }
 
 impl GuiSprite {
-    /// The first of `ids` that loads: a sprite 26.4 renamed, then its 26.3
-    /// name, for the 26.3 assets the launcher falls back to.
+    /// The first of `ids` some pack has: a sprite 26.4 renamed, then its 26.3
+    /// name, for the 26.3 assets the launcher falls back to. With none of them,
+    /// the missing texture (`MissingTextureAtlasSprite`), as vanilla draws a
+    /// sprite no pack has.
     ///
     /// # Errors
     ///
-    /// The last one's error, when none loads.
+    /// When the upload fails.
     pub fn load_first(
         renderer: &mut dyn Resources,
         assets: &Assets,
         ids: &[&str],
     ) -> anyhow::Result<Self> {
-        let mut last = anyhow::anyhow!("no sprite named");
         for id in ids {
-            match Self::load(renderer, assets, id) {
-                Ok(sprite) => return Ok(sprite),
-                Err(e) => last = e,
+            if let Ok((image, meta)) = Self::find(assets, id) {
+                return Self::upload(renderer, &image, &meta);
             }
         }
-        Err(last)
+        melon_base::warn!(
+            "GUI sprite missing, drawn as the missing texture: {}",
+            ids.join(" or ")
+        );
+        Self::upload(
+            renderer,
+            &melon_assets::assets::missing_texture(),
+            &Value::Null,
+        )
     }
 
-    /// `textures/<path>` from the top resource pack that has it, with its `.mcmeta`.
+    /// `textures/<path>` from the top resource pack that has it, with its
+    /// `.mcmeta`; the missing texture when no pack has it or it doesn't decode.
+    ///
+    /// # Errors
+    ///
+    /// When the upload fails.
+    pub fn load(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<Self> {
+        Self::load_first(renderer, assets, &[id])
+    }
+
+    /// [`Self::load`] for an optional sprite: an error, not the missing texture,
+    /// when no pack has it.
     ///
     /// # Errors
     ///
     /// When no pack has it, it doesn't decode, or the upload fails.
-    pub fn load(renderer: &mut dyn Resources, assets: &Assets, id: &str) -> anyhow::Result<Self> {
+    pub fn try_load(
+        renderer: &mut dyn Resources,
+        assets: &Assets,
+        id: &str,
+    ) -> anyhow::Result<Self> {
+        let (image, meta) = Self::find(assets, id)?;
+        Self::upload(renderer, &image, &meta)
+    }
+
+    /// `id`'s image and `.mcmeta` from the top pack that has it.
+    fn find(assets: &Assets, id: &str) -> anyhow::Result<(image::RgbaImage, Value)> {
         let (namespace, path) = split_id(id);
         let path = format!("textures/{path}");
         let stack = packs::active();
@@ -142,8 +171,16 @@ impl GuiSprite {
             .find_metadata(assets.root(), namespace, &path, layer)
             .and_then(|m| serde_json::from_slice(packs::meta::strip_bom(&m)).ok())
             .unwrap_or(Value::Null);
-        let texture = renderer.load_texture(&image)?;
-        Ok(Self::with_meta(texture, image.dimensions(), &meta))
+        Ok((image, meta))
+    }
+
+    fn upload(
+        renderer: &mut dyn Resources,
+        image: &image::RgbaImage,
+        meta: &Value,
+    ) -> anyhow::Result<Self> {
+        let texture = renderer.load_texture(image)?;
+        Ok(Self::with_meta(texture, image.dimensions(), meta))
     }
 
     /// `texture`, `width`x`height` pixels, as its `.mcmeta` describes it.

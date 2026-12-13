@@ -27,7 +27,7 @@ impl LookIcons {
             if self.by_id.contains_key(id) {
                 continue;
             }
-            let sprite = GuiSprite::load(renderer, assets, &sprite_path(id))
+            let sprite = GuiSprite::try_load(renderer, assets, &sprite_path(id))
                 .inspect_err(|e| melon_base::warn!("Look panel icon: {e}"))
                 .ok();
             self.by_id.insert(id.to_owned(), sprite);

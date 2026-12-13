@@ -22,13 +22,15 @@ impl ToastSprites {
     ///
     /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
-        let mut load = |name: &str| {
-            GuiSprite::load(renderer, assets, &format!("minecraft:gui/sprites/{name}.png"))
-        };
+        let path = |name: &str| format!("minecraft:gui/sprites/{name}.png");
         let mut icons = Vec::with_capacity(TutorialIcon::ALL.len());
         for icon in TutorialIcon::ALL {
-            icons.push(load(icon.sprite())?);
+            let names = [Some(icon.sprite()), icon.old_sprite()];
+            let paths: Vec<String> = names.into_iter().flatten().map(path).collect();
+            let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+            icons.push(GuiSprite::load_first(renderer, assets, &paths)?);
         }
+        let mut load = |name: &str| GuiSprite::load(renderer, assets, &path(name));
         Ok(Self {
             system: load("toast/system")?,
             recipe: load("toast/recipe")?,

@@ -4,8 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use melon_net::friends::{ActionPoll, FriendAction, FriendState, Friends, ListState, Notice};
 use melon_net::friends::PendingAction;
+use melon_net::friends::{ActionPoll, FriendAction, FriendState, Friends, ListState, Notice};
 use melon_protocol::component::Component;
 use melon_services::PresenceStatus;
 use uuid::Uuid;
@@ -170,7 +170,14 @@ impl FriendButtons {
                 active,
                 accept_loading,
                 decline_loading,
-            } => active && !if accept { accept_loading } else { decline_loading },
+            } => {
+                active
+                    && !if accept {
+                        accept_loading
+                    } else {
+                        decline_loading
+                    }
+            }
             Self::Single { .. } => false,
         }
     }
@@ -593,8 +600,18 @@ impl PlayerOptionsScreen {
                 decline_loading,
             } => {
                 for (rect, target, key, loading) in [
-                    (layout.accept, Target::Accept, "gui.friends.accept", accept_loading),
-                    (layout.decline, Target::Decline, "gui.friends.decline", decline_loading),
+                    (
+                        layout.accept,
+                        Target::Accept,
+                        "gui.friends.accept",
+                        accept_loading,
+                    ),
+                    (
+                        layout.decline,
+                        Target::Decline,
+                        "gui.friends.decline",
+                        decline_loading,
+                    ),
                 ] {
                     let lit = active && hovered == Some(target);
                     let sprites = match target {
@@ -781,16 +798,5 @@ impl Screen for PlayerOptionsScreen {
             let text = ui.tr(key);
             ui.widget_tooltip(text, self.mouse, self.target_rect(target));
         }
-    }
-}
-
-#[cfg(test)]
-impl PlayerOptionsScreen {
-    pub(super) fn layout(&self) -> OptionsLayout {
-        self.layout
-    }
-
-    pub(super) fn buttons(&self) -> FriendButtons {
-        self.buttons
     }
 }

@@ -1,6 +1,6 @@
 //! Melon's tree of Minecraft's assets, gathered from a legal client and
-//! checked against Mojang's own hashes: [`VERSION`]'s, else an older one of
-//! [`VERSIONS`] as a stand-in, each version in its own folder.
+//! checked against Mojang's own hashes: [`VERSION`]'s only, each version in
+//! its own folder. Another version's tree never stands in for it.
 //!
 //! The client jar holds the textures, models, shaders and English; the
 //! sounds, the other languages and the real title panoramas (the jar's are
@@ -157,10 +157,14 @@ fn pick(
     }
 }
 
-/// `assets_dir`, or its sibling for `id` when it is named for another of
-/// [`VERSIONS`]: trees of different versions are never mixed.
+/// `assets_dir`, or its sibling for `id` when it is named for another release
+/// (one Melon reads or not): trees of different versions are never mixed.
 fn version_dir(assets_dir: &Path, id: &str) -> PathBuf {
-    match (home::assets_version(assets_dir), assets_dir.parent()) {
+    let named = assets_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(home::release_folder);
+    match (named, assets_dir.parent()) {
         (Some(named), Some(base)) if named != id => home::version_assets(base, id),
         _ => assets_dir.to_path_buf(),
     }
@@ -434,7 +438,7 @@ fn read_marker(assets_dir: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
-/// Whether `assets_dir` was extracted by a version not in [`VERSIONS`] (or not the one its
+/// Whether `assets_dir` was extracted by a version not in [`VERSIONS`] (or not the release its
 /// folder is named for), or from a jar other than the one hashing to `jar_sha1`.
 #[must_use]
 pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
@@ -447,7 +451,13 @@ pub fn is_stale_for(assets_dir: &Path, jar_sha1: Option<&str>) -> bool {
     let version_ok = marker["version"]
         .as_str()
         .and_then(home::known_version)
-        .is_some_and(|id| home::assets_version(assets_dir).is_none_or(|folder| folder == id));
+        .is_some_and(|id| {
+            assets_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(home::release_folder)
+                .is_none_or(|folder| folder == id)
+        });
     let sha_ok = marker["sha1"]
         .as_str()
         .is_some_and(|saved| jar_sha1.is_some_and(|sha| saved.eq_ignore_ascii_case(sha)));

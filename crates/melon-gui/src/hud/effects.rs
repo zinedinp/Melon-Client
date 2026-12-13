@@ -46,7 +46,7 @@ impl EffectTextures {
             };
             let name = effect.minecraft_name.trim_start_matches("minecraft:");
             let path = format!("minecraft:mob_effect/{name}.png");
-            if let Ok(sprite) = GuiSprite::load(renderer, assets, &path) {
+            if let Ok(sprite) = GuiSprite::try_load(renderer, assets, &path) {
                 icons.insert(name, sprite);
             }
         }

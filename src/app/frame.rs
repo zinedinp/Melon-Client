@@ -251,6 +251,7 @@ impl RunningState {
     fn draw_world(&mut self, now: Instant, dt: f32) -> bool {
         self.update_pause();
         self.save_tutorial_step();
+        self.first_server_join();
         let blocked = self.paused() || self.overlay_open();
         let framerate_limit = self.framerate_limit();
         let Some((scene, render)) = self.update_world(now, dt, blocked) else {

@@ -53,4 +53,27 @@ impl RunningState {
         config.tutorial_step = step;
         self.set_config(config);
     }
+
+    /// `Minecraft.tick`: the first multiplayer world shows the Other Players hint
+    /// (`Gui.addSocialInteractionsToast`), once; `joinedFirstServer` saved. A
+    /// multiplayer world never pauses, so there is no `pause` check.
+    pub(super) fn first_server_join(&mut self) {
+        let multiplayer = self
+            .world
+            .as_ref()
+            .is_some_and(crate::game::InWorld::is_multiplayer_server);
+        if self.env.config.joined_first_server || !multiplayer {
+            return;
+        }
+        let config = &self.env.config;
+        let hint = melon_gui::tutorial::other_players_toast(
+            &self.env.lang,
+            &config.input.binds,
+            config.notification_display_time,
+        );
+        toast::manager().add(hint);
+        let mut config = config.clone();
+        config.joined_first_server = true;
+        self.set_config(config);
+    }
 }

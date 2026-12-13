@@ -578,9 +578,9 @@ mod tests {
     fn the_name_or_the_version_json_inside_says_the_version() {
         for (name, version) in [
             ("26.4.jar", Some("26.4")),
-            ("26.3.jar", Some("26.3")),
+            ("26.3.jar", None),
             ("minecraft-26.4-client.jar", Some("26.4")),
-            ("client-26.3.jar", Some("26.3")),
+            ("client-26.3.jar", None),
             ("26.4-fabric.jar", Some("26.4")),
             ("26.30.jar", None),
             ("client.jar", None),

@@ -77,7 +77,8 @@ pub enum ScreenAction {
 }
 
 /// Makes a screen from the world's social feed, if in a world.
-pub type FeedScreen = Box<dyn FnOnce(Option<crate::screens::social::feed::Feed>) -> Box<dyn Screen>>;
+pub type FeedScreen =
+    Box<dyn FnOnce(Option<crate::screens::social::feed::Feed>) -> Box<dyn Screen>>;
 
 impl ScreenAction {
     /// Opens a screen.

@@ -238,11 +238,9 @@ impl Action {
             | Self::QuickActions
             | Self::LookToggle
             | Self::LookDetails => "key.category.misc",
-            Self::Chat
-            | Self::PlayerList
-            | Self::Command
-            | Self::Friends
-            | Self::OtherPlayers => "key.category.multiplayer",
+            Self::Chat | Self::PlayerList | Self::Command | Self::Friends | Self::OtherPlayers => {
+                "key.category.multiplayer"
+            }
             Self::Attack | Self::Use | Self::PickItem => "key.category.gameplay",
             Self::Inventory
             | Self::SwapOffhand

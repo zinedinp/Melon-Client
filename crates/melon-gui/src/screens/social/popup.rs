@@ -84,7 +84,12 @@ impl Screen for RemovePopup {
     fn resize(&mut self, ctx: &ScreenContext) {
         let (width, height) = ctx.size();
         let font = &ctx.assets.font;
-        let title = styled_key(ctx.lang, "gui.player_options.unfriend", None, &[Format::Bold]);
+        let title = styled_key(
+            ctx.lang,
+            "gui.player_options.unfriend",
+            None,
+            &[Format::Bold],
+        );
         self.title = text::wrap(font, &title, CONTENT_W);
         let message = StyledText::plain(ctx.lang.get("gui.player_options.unfriend.confirm"));
         self.message = text::wrap(font, &message, CONTENT_W);
