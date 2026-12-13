@@ -230,7 +230,7 @@ mod tests {
         inbox.clone().send(1);
         inbox.clone().send(2);
         assert_eq!(inbox.take(), vec![1, 2]);
-        assert!(inbox.take().is_empty());
+        assert_eq!(inbox.take(), Vec::<i32>::new());
         let flow = FlowDone::new();
         assert!(matches!(flow.unwind(), ScreenAction::None));
         flow.clone().finish();

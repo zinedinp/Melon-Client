@@ -4400,7 +4400,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-auth"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "base64 0.23.1",
  "crypto-bigint",
@@ -4421,7 +4421,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-codecs"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "serde_json",
  "tracing",
@@ -4430,7 +4430,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-command"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "pumpkin-codecs",
  "pumpkin-data",
@@ -4446,7 +4446,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-config"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "pumpkin-util",
  "rand 0.10.5",
@@ -4460,7 +4460,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-core"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "aes 0.9.4",
  "arc-swap",
@@ -4525,7 +4525,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-data"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "arc-swap",
  "crc32c",
@@ -4545,7 +4545,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-gametest"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "async-trait",
  "pumpkin-data",
@@ -4561,7 +4561,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-inventory"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4576,7 +4576,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-macros"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "heck",
  "proc-macro-error2",
@@ -4632,7 +4632,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-native-wit"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "libloading 0.9.1",
  "object 0.41.1",
@@ -4647,7 +4647,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-native-wit-macro"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "anyhow",
  "heck",
@@ -4662,7 +4662,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-nbt"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "bytes",
  "flate2",
@@ -4675,7 +4675,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-plugin-runtime"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -4687,7 +4687,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-protocol"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
@@ -4709,7 +4709,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-util"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "bytes",
  "colored",
@@ -4727,7 +4727,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-wasm-host"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -4768,7 +4768,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-world"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#52c29c676bfcd498fc3616b60e458e93e0c4b288"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#004a8a8a3860e9a94f7483702d5bb531134748ee"
 dependencies = [
  "arc-swap",
  "bitflags 2.13.2",

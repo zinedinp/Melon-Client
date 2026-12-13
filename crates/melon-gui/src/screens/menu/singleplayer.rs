@@ -198,7 +198,7 @@ impl SingleplayerScreen {
 }
 
 /// `WorldListEntry.loadIcon` for each world in `folders`: its `icon.png` as on disk now.
-fn read_icons<'a>(
+pub(crate) fn read_icons<'a>(
     game_dir: &Path,
     folders: impl Iterator<Item = &'a str>,
 ) -> Vec<(String, RgbaImage)> {
@@ -273,7 +273,7 @@ fn backup_prompt(entry: &WorldEntry) -> DialogScreen {
 }
 
 /// `StringWidget.setMaxWidth`'s clip.
-fn clip(ui: &Ui, text: &str, width: f32) -> String {
+pub(crate) fn clip(ui: &Ui, text: &str, width: f32) -> String {
     let font = ui.font();
     if font.text_width(text) <= width {
         return text.to_owned();
@@ -292,7 +292,7 @@ fn clip(ui: &Ui, text: &str, width: f32) -> String {
 }
 
 /// The row's second line: `levelId (last played)`.
-fn id_and_date(entry: &WorldEntry) -> String {
+pub(crate) fn id_and_date(entry: &WorldEntry) -> String {
     if entry.last_played == -1 {
         entry.folder.clone()
     } else {
@@ -305,7 +305,7 @@ fn id_and_date(entry: &WorldEntry) -> String {
 }
 
 /// `LevelSummary.createInfo`: an older world's version in red, an incompatible one only says so.
-fn info_text(ui: &Ui, entry: &WorldEntry) -> StyledText {
+pub(crate) fn info_text(ui: &Ui, entry: &WorldEntry) -> StyledText {
     let grey = TextStyle::colored(DETAIL_RGB);
     let red = TextStyle::colored(RED_RGB);
     let mut text = StyledText::default();

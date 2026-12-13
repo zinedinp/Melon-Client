@@ -31,6 +31,7 @@ impl RunningState {
             ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
             ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
             ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
+            ScreenAction::Rebuild => self.rebuild_top_screen(),
             ScreenAction::SetResourcePacks {
                 selected,
                 incompatible,
@@ -58,6 +59,14 @@ impl RunningState {
     fn replace_screen(&mut self, screen: Box<dyn Screen>) {
         let ctx = self.env.ctx(self.scale());
         self.screens.replace_top(screen, &ctx);
+    }
+
+    /// `Screen.rebuildWidgets`: the top screen laid out again.
+    fn rebuild_top_screen(&mut self) {
+        let ctx = self.env.ctx(self.scale());
+        if let Some(screen) = self.screens.top_mut() {
+            screen.resize(&ctx);
+        }
     }
 
     /// Does `act`, then closes the top screen (a link opened, a text copied).

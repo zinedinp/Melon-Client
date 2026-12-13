@@ -153,7 +153,10 @@ mod tests {
         assert_eq!(ago(&age_presentation(3_600_000)), "mco.time.hoursAgo[1]");
         assert_eq!(ago(&age_presentation(86_399_999)), "mco.time.hoursAgo[23]");
         assert_eq!(ago(&age_presentation(86_400_000)), "mco.time.daysAgo[1]");
-        assert_eq!(ago(&age_presentation(10 * 86_400_000)), "mco.time.daysAgo[10]");
+        assert_eq!(
+            ago(&age_presentation(10 * 86_400_000)),
+            "mco.time.daysAgo[10]"
+        );
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
         assert_eq!(millis_between(now - Duration::from_secs(2), now), 2000);
         assert_eq!(millis_between(now + Duration::from_secs(2), now), -2000);

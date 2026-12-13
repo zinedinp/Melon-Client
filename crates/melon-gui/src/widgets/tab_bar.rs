@@ -12,6 +12,9 @@ const MARGIN: f32 = 28.0;
 /// `MenuTabButton.SELECTED_OFFSET`: unselected tab labels sit 3px lower.
 const SELECTED_OFFSET: f32 = 3.0;
 const UNDERLINE_MARGIN_X: f32 = 4.0;
+/// `MenuTabButton.extractWidgetRenderState`'s underline (and label) of an inactive tab
+/// (`-6250336`).
+const INACTIVE_COLOR: [f32; 4] = [160.0 / 255.0, 160.0 / 255.0, 160.0 / 255.0, 1.0];
 
 /// `Mth.roundToward`: round up to the next multiple.
 fn round_toward(value: f32, multiple: f32) -> f32 {
@@ -27,6 +30,8 @@ pub(crate) struct TabBar {
     y: f32,
     tab_w: f32,
     hovered: Option<usize>,
+    /// `TabNavigationBar.setTabActiveState`: the tabs that can't be selected.
+    inactive: Vec<bool>,
 }
 
 impl TabBar {
@@ -38,7 +43,38 @@ impl TabBar {
             y: 0.0,
             tab_w: 0.0,
             hovered: None,
+            inactive: vec![false; titles.len()],
         }
+    }
+
+    /// `TabNavigationBar.setTabActiveState(index, active)`.
+    pub(crate) fn set_active(&mut self, tab: usize, active: bool) {
+        if let Some(inactive) = self.inactive.get_mut(tab) {
+            *inactive = !active;
+        }
+        if !active && self.hovered == Some(tab) {
+            self.hovered = None;
+        }
+    }
+
+    /// Whether `tab` can be selected.
+    pub(crate) fn is_active(&self, tab: usize) -> bool {
+        !self.inactive.get(tab).copied().unwrap_or(false)
+    }
+
+    /// Tab `tab`'s button.
+    pub(crate) fn tab_rect(&self, tab: usize) -> Rect {
+        Rect::new(
+            self.x + tab.nearest_as::<f32>() * self.tab_w,
+            self.y,
+            self.tab_w,
+            HEIGHT,
+        )
+    }
+
+    /// The tab under `(x, y)`, active or not.
+    pub(crate) fn tab_under(&self, x: f32, y: f32) -> Option<usize> {
+        self.tab_at(x, y)
     }
 
     pub(crate) fn selected(&self) -> usize {
@@ -70,16 +106,16 @@ impl TabBar {
     }
 
     pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
-        self.hovered = self.tab_at(x, y);
+        self.hovered = self.tab_at(x, y).filter(|&tab| self.is_active(tab));
     }
 
     pub(crate) fn hovered(&self) -> bool {
         self.hovered.is_some()
     }
 
-    /// A click: `Some(tab)` when it hit one, whether or not it changed.
+    /// A click: `Some(tab)` when it hit an active one, whether or not it changed.
     pub(crate) fn on_click(&mut self, x: f32, y: f32) -> Option<usize> {
-        self.tab_at(x, y)
+        self.tab_at(x, y).filter(|&tab| self.is_active(tab))
     }
 
     pub(crate) fn select(&mut self, tab: usize) {
@@ -111,6 +147,11 @@ impl TabBar {
         let w = self.tab_w;
         let selected = index == self.selected;
         let hovered = self.hovered == Some(index);
+        let color = if self.is_active(index) {
+            [1.0; 4]
+        } else {
+            INACTIVE_COLOR
+        };
         let title = ui.tr(self.titles[index]);
         let assets = ui.assets;
         assets
@@ -136,7 +177,7 @@ impl TabBar {
                     underline_w,
                     1.0,
                 ),
-                [1.0; 4],
+                color,
             );
         }
 
@@ -147,7 +188,7 @@ impl TabBar {
             title,
             (x + w / 2.0 - (text_w / 2.0).trunc()).round(),
             text_y,
-            [1.0; 4],
+            color,
         );
     }
 }
@@ -163,5 +204,10 @@ mod tests {
         assert_eq!((bar.x, bar.tab_w), (54.0, 124.0));
         assert_eq!(bar.on_click(54.0 + 130.0, 5.0), Some(1));
         assert_eq!(bar.on_click(54.0 + 130.0, 30.0), None);
+        bar.set_active(1, false);
+        assert!(!bar.is_active(1));
+        assert_eq!(bar.on_click(54.0 + 130.0, 5.0), None);
+        assert_eq!(bar.tab_under(54.0 + 130.0, 5.0), Some(1));
+        assert_eq!(bar.tab_rect(1), Rect::new(178.0, 0.0, 124.0, HEIGHT));
     }
 }

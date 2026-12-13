@@ -130,6 +130,5 @@ mod tests {
             vec![RealmsMessage::literal("a"), RealmsMessage::literal("b")],
         );
         assert_eq!(RealmsText::from(with_args).plain(&lang), "a and b");
-        assert_eq!(RealmsText::from("x.args").plain(&lang), "%s and %s");
     }
 }

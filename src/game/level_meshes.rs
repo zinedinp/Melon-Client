@@ -451,7 +451,9 @@ impl Default for Columns {
 /// Sections a column of `height` has room for in [`Columns::draws`].
 fn sections_of(height: Height) -> usize {
     usize::try_from(height.height)
-        .map_or(1, |blocks| blocks.div_ceil(SECTION_SIZE.wrapping_as::<usize>()))
+        .map_or(1, |blocks| {
+            blocks.div_ceil(SECTION_SIZE.wrapping_as::<usize>())
+        })
         .clamp(1, MASK_SECTIONS)
 }
 
@@ -467,12 +469,17 @@ impl Columns {
         if stride == self.stride {
             return;
         }
-        let old = std::mem::replace(&mut self.draws, Vec::with_capacity(self.list.len() * stride));
+        let old = std::mem::replace(
+            &mut self.draws,
+            Vec::with_capacity(self.list.len() * stride),
+        );
         for column in old.chunks(self.stride) {
             let kept = &column[..stride.min(column.len())];
             self.draws.extend_from_slice(kept);
-            self.draws
-                .resize(self.draws.len() + stride - kept.len(), SectionDraws::default());
+            self.draws.resize(
+                self.draws.len() + stride - kept.len(),
+                SectionDraws::default(),
+            );
         }
         self.stride = stride;
     }
@@ -509,7 +516,9 @@ impl Columns {
     fn remove(&mut self, key: (i32, i32), each: impl FnMut(&SectionDraws)) -> Option<Column> {
         let i = self.index.remove(&key)? as usize;
         let stride = self.stride;
-        self.draws[i * stride..(i + 1) * stride].iter().for_each(each);
+        self.draws[i * stride..(i + 1) * stride]
+            .iter()
+            .for_each(each);
         // The last column's draws move into its place, as `swap_remove` moves the column.
         let last = self.list.len() - 1;
         if i != last {
@@ -1133,7 +1142,11 @@ const PARALLEL_CULL_COLUMNS: usize = 1024;
 
 /// Helpers to cull `columns` with: none below [`PARALLEL_CULL_COLUMNS`].
 fn cull_helpers(pool: &mut CullPool, columns: usize) -> usize {
-    if columns < PARALLEL_CULL_COLUMNS { 0 } else { pool.helpers() }
+    if columns < PARALLEL_CULL_COLUMNS {
+        0
+    } else {
+        pool.helpers()
+    }
 }
 
 /// What every thread of one frame's section culling reads.
@@ -1790,7 +1803,10 @@ mod tests {
         assert_eq!(columns.draws.len(), 2 * columns.stride);
         assert_eq!(columns.draws_mut((1, 0)).map(|d| d[3].slot), Some(1));
         assert_eq!(columns.draws_mut((2, 0)).map(|d| d[3].slot), Some(2));
-        let culled: Vec<_> = columns.culled().map(|(key, _, draws)| (key, draws[3].slot)).collect();
+        let culled: Vec<_> = columns
+            .culled()
+            .map(|(key, _, draws)| (key, draws[3].slot))
+            .collect();
         assert_eq!(culled, [((2, 0), 2), ((1, 0), 1)]);
         columns.set_stride(4);
         assert_eq!(columns.draws.len(), 8);

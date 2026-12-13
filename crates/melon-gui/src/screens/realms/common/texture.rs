@@ -57,12 +57,13 @@ fn with_textures<R>(f: impl FnOnce(&mut Textures) -> R) -> R {
 
 /// A base64 PNG, decoded.
 fn decode_base64(encoded: &str) -> Slot {
-    match melon_base::util::base64::decode(encoded.trim()).and_then(|bytes| decode_png(&bytes)) {
-        Some(image) => Slot::Decoded(image),
-        None => {
-            melon_base::warn!("A Realms template picture does not decode");
-            Slot::Failed
-        }
+    let decoded =
+        melon_base::util::base64::decode(encoded.trim()).and_then(|bytes| decode_png(&bytes));
+    if let Some(image) = decoded {
+        Slot::Decoded(image)
+    } else {
+        melon_base::warn!("A Realms template picture does not decode");
+        Slot::Failed
     }
 }
 

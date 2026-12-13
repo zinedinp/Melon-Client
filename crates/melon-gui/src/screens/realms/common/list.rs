@@ -46,6 +46,8 @@ pub struct RowList {
     focused: bool,
     last_click: Option<(usize, Instant)>,
     mouse: (f32, f32),
+    /// `extractListBackground` and `extractListSeparators` overridden to draw nothing.
+    bare: bool,
 }
 
 impl RowList {
@@ -57,6 +59,13 @@ impl RowList {
             default_h,
             ..Self::default()
         }
+    }
+
+    /// The list without its background and separators (`RealmsPlayersTab`'s list).
+    #[must_use]
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
 
     /// `updateSizeAndPosition(width, height, y)`.
@@ -71,7 +80,10 @@ impl RowList {
     /// is kept if still in range.
     pub fn set_heights(&mut self, heights: Vec<f32>) {
         self.heights = heights;
-        if self.selected.is_some_and(|index| index >= self.heights.len()) {
+        if self
+            .selected
+            .is_some_and(|index| index >= self.heights.len())
+        {
             self.selected = None;
         }
         self.clamp_scroll();
@@ -319,7 +331,9 @@ impl RowList {
         outlined: impl Fn(usize) -> bool,
         mut draw_row: impl FnMut(&mut Ui, usize, Rect, bool),
     ) {
-        ui.list_background(self.top, self.bottom);
+        if !self.bare {
+            ui.list_background(self.top, self.bottom);
+        }
         ui.clip(Rect::new(0.0, self.top, ui.width, self.viewport_height()));
         let hovered = self.hovered();
         for index in 0..self.heights.len() {
@@ -351,9 +365,13 @@ impl RowList {
         if self.max_scroll() > 0.0 {
             let x = self.scrollbar_x();
             let assets = ui.assets;
-            assets
-                .scroller_background
-                .draw(ui.draw_list, x, self.top, SCROLLBAR_W, self.viewport_height());
+            assets.scroller_background.draw(
+                ui.draw_list,
+                x,
+                self.top,
+                SCROLLBAR_W,
+                self.viewport_height(),
+            );
             assets.scroller.draw(
                 ui.draw_list,
                 x,
@@ -394,7 +412,10 @@ mod tests {
         assert_eq!(list.row_at(10.0, 106.0), None);
         assert_eq!(list.row_at(100.0, 150.0), None, "below the viewport");
         assert_eq!(list.max_scroll(), 36.0 + 60.0 + 36.0 + 4.0 - 100.0);
-        assert_eq!(content(list.row_rect(1)), Rect::new(52.0, 108.0, 296.0, 32.0));
+        assert_eq!(
+            content(list.row_rect(1)),
+            Rect::new(52.0, 108.0, 296.0, 32.0)
+        );
     }
 
     #[test]
@@ -404,7 +425,9 @@ mod tests {
         assert_eq!(list.selected(), Some(1));
         assert!(list.move_selection(1, |_| true));
         assert_eq!(list.selected(), Some(2));
-        assert!(list.row_rect(2).bottom() <= 144.0 - 4.0 + 0.5);
+        // Scrolled into view as far as the list goes.
+        assert_eq!(list.scroll(), list.max_scroll());
+        assert!(list.row_rect(2).bottom() <= 144.0);
         assert!(!list.move_selection(1, |_| true));
         assert!(!list.move_selection(-1, |index| index == 2));
         list.set_heights(vec![36.0]);

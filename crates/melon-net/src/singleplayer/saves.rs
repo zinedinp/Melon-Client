@@ -137,6 +137,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_level_carries_what_a_realm_reads() {
+        use pumpkin_nbt::nbt_compress::read_gzip_compound_tag;
+        let dir = std::env::temp_dir().join(format!("melon-new-level-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = WorldSettings {
+            name: "Realm World".into(),
+            game_mode: WorldCreationMode::Hardcore,
+            seed: "42".into(),
+            difficulty: Difficulty::Easy,
+            ..WorldSettings::default()
+        };
+        write_new_level(&dir, &settings).unwrap();
+        let root = read_gzip_compound_tag(std::fs::File::open(dir.join("level.dat")).unwrap())
+            .unwrap();
+        let data = root.get_compound("Data").unwrap();
+        assert_eq!(data.get_int("GameType"), Some(0));
+        assert_eq!(data.get_bool("hardcore"), Some(true));
+        assert_eq!(data.get_bool("initialized"), Some(false));
+        let difficulty = data.get_compound("difficulty_settings").unwrap();
+        assert_eq!(difficulty.get_bool("hardcore"), Some(true));
+        assert_eq!(data.get_byte("Difficulty"), Some(3));
+        assert_eq!(data.get_string("LevelName").map(|s| s.to_string()), Some("Realm World".into()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn folder_names_follow_file_util() {
         let dir = std::env::temp_dir().join(format!("melon-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -539,6 +565,70 @@ pub fn save_world(game_dir: &Path, folder: &str, settings: &WorldSettings) -> io
         data_packs: settings.data_packs.clone(),
     };
     melon_base::json_file::save(&dir.join("melon_world.json"), &file)
+}
+
+/// `RealmsCreateWorldFlow.createTemporaryWorldFolder`: a world never played in `world_dir`,
+/// its `level.dat` and generation settings written as the integrated server writes a new one
+/// (`settings`' name, seed, preset, difficulty, commands and packs), with what a Realm also
+/// reads there: `GameType`, the hardcore flag, and `initialized` false so the Realm finds a
+/// spawn itself (`PrimaryLevelData.setTagData`). The game rules and data packs are the
+/// caller's to add.
+///
+/// # Errors
+///
+/// When a file can't be written.
+pub fn write_new_level(world_dir: &Path, settings: &WorldSettings) -> io::Result<()> {
+    use pumpkin_nbt::compound::NbtCompound;
+    use pumpkin_nbt::nbt_compress::{read_gzip_compound_tag, write_gzip_compound_tag};
+    use pumpkin_util::world_seed::Seed;
+    use pumpkin_world::world_info::anvil::AnvilLevelInfo;
+    use pumpkin_world::world_info::{DataPacks, LevelData, WorldInfoWriter};
+
+    let hardcore = settings.game_mode == WorldCreationMode::Hardcore;
+    let seed = parse_seed(&settings.seed).unwrap_or_else(rand::random);
+    let mut level = LevelData::default_with_preset(
+        Seed(seed.wrapping_as::<u64>()),
+        settings.world_type.id(),
+    );
+    level.level_name.clone_from(&settings.name);
+    level.allow_commands = settings.allow_cheats;
+    level.difficulty = match (hardcore, settings.difficulty) {
+        (true, _) | (false, Difficulty::Hard) => pumpkin_util::Difficulty::Hard,
+        (false, Difficulty::Peaceful) => pumpkin_util::Difficulty::Peaceful,
+        (false, Difficulty::Easy) => pumpkin_util::Difficulty::Easy,
+        (false, Difficulty::Normal) => pumpkin_util::Difficulty::Normal,
+    };
+    level.difficulty_locked = hardcore;
+    level.data_packs = DataPacks {
+        enabled: super::data_packs::enabled_ids(&settings.data_packs),
+        disabled: Vec::new(),
+    };
+    AnvilLevelInfo
+        .write_world_info(&level, world_dir)
+        .map_err(|e| io::Error::other(e.to_string()))?;
+
+    // `GameType.getId`: Hardcore is Survival.
+    let game_type = match settings.game_mode {
+        WorldCreationMode::Survival | WorldCreationMode::Hardcore => 0,
+        WorldCreationMode::Creative => 1,
+        WorldCreationMode::Adventure => 2,
+    };
+    let path = world_dir.join("level.dat");
+    let mut root = read_gzip_compound_tag(std::fs::File::open(&path)?)
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut data = root.get_compound("Data").cloned().unwrap_or_default();
+    data.put_int("GameType", game_type);
+    data.put_bool("hardcore", hardcore);
+    data.put_bool("initialized", false);
+    let mut difficulty = data
+        .get_compound("difficulty_settings")
+        .cloned()
+        .unwrap_or_else(NbtCompound::new);
+    difficulty.put_bool("hardcore", hardcore);
+    data.put_compound("difficulty_settings", difficulty);
+    root.put_compound("Data", data);
+    write_gzip_compound_tag(root, std::fs::File::create(&path)?)
+        .map_err(|e| io::Error::other(e.to_string()))
 }
 
 /// The seed the integrated server generated the world with, from its `level.dat`.

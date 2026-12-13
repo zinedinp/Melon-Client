@@ -97,7 +97,11 @@ impl Drop for Closing<'_> {
         let mut state = lock(&self.0.state);
         state.job = None;
         while state.inside > 0 {
-            state = self.0.done.wait(state).unwrap_or_else(PoisonError::into_inner);
+            state = self
+                .0
+                .done
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -206,7 +210,10 @@ fn helper(shared: &Shared) {
         }
         let mut state = lock(&shared.state);
         while !state.stop && state.posted == posted && state.wakes == wakes {
-            state = shared.call.wait(state).unwrap_or_else(PoisonError::into_inner);
+            state = shared
+                .call
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
         if state.stop {
             return;
@@ -256,7 +263,11 @@ mod tests {
                         done.fetch_add(1, Ordering::Relaxed);
                     }
                 });
-                assert_eq!(done.load(Ordering::Relaxed), 64, "{helpers} helpers, round {round}");
+                assert_eq!(
+                    done.load(Ordering::Relaxed),
+                    64,
+                    "{helpers} helpers, round {round}"
+                );
             }
         }
     }
@@ -274,6 +285,9 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             });
         }
-        assert!(threads.lock().unwrap().len() > 1, "only the caller ran the work");
+        assert!(
+            threads.lock().unwrap().len() > 1,
+            "only the caller ran the work"
+        );
     }
 }

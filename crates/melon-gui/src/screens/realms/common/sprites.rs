@@ -46,6 +46,11 @@ pub struct RealmsSprites {
     pub service_quality: [GuiSprite; 5],
     /// `RealmsWorldSlotButton.SLOT_FRAME_SPRITE`: `widget/slot_frame`.
     pub slot_frame: GuiSprite,
+    /// `RealmsPlayersTab.PlayerEntry`'s `MAKE_OP_SPRITE`, `REMOVE_OP_SPRITE`,
+    /// `REMOVE_PLAYER_SPRITE`: `player_list/make_operator`, `remove_operator`, `remove_player`.
+    pub make_operator: GuiSprite,
+    pub remove_operator: GuiSprite,
+    pub remove_player: GuiSprite,
 }
 
 impl RealmsSprites {
@@ -106,7 +111,16 @@ impl RealmsSprites {
                 load(ServiceQuality::Unknown.icon())?,
             ],
             slot_frame: load("widget/slot_frame")?,
+            make_operator: load("player_list/make_operator")?,
+            remove_operator: load("player_list/remove_operator")?,
+            remove_player: load("player_list/remove_player")?,
         })
+    }
+
+    /// `RealmsButton`'s sprites, for [`Button::textures`](crate::widgets::button::Button).
+    #[must_use]
+    pub fn realms_button(assets: &crate::assets::GuiAssets) -> &ButtonTextures {
+        &assets.realms.realms_button
     }
 
     /// `ServiceQuality.getIcon`.

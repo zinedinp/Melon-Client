@@ -37,6 +37,9 @@ impl TabTextures {
 /// Picks an icon button's sprite out of the GUI assets.
 pub(crate) type IconSprite = fn(&GuiAssets) -> GuiSprite;
 
+/// Picks a button's own sprites out of the GUI assets.
+pub type TexturesFn = fn(&GuiAssets) -> &ButtonTextures;
+
 pub struct Button {
     pub x: f32,
     pub y: f32,
@@ -53,8 +56,9 @@ pub struct Button {
     pub focused: bool,
     /// A label with styles (a server's text) drawn in place of `label`.
     pub styled: Option<StyledText>,
-    /// Sprites in place of `widget/button*` (`RealmsButton`'s `widget/realms_button*`).
-    pub textures: Option<ButtonTextures>,
+    /// Sprites in place of `widget/button*` (`RealmsButton`'s `widget/realms_button*`), picked
+    /// out of the GUI assets like [`Self::icon`].
+    pub textures: Option<TexturesFn>,
 }
 
 impl Button {
@@ -165,7 +169,10 @@ impl Button {
 
     /// The button's sprite, and its icon if it has one; whether it had.
     fn draw_frame(&self, ui: &mut Ui) -> bool {
-        let textures = self.textures.as_ref().unwrap_or(&ui.assets.button_textures);
+        let textures = match self.textures {
+            Some(textures) => textures(ui.assets),
+            None => &ui.assets.button_textures,
+        };
         let texture = if !self.enabled {
             textures.disabled
         } else if self.hovered || self.focused {

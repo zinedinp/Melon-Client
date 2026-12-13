@@ -26,10 +26,10 @@ use super::screen::{LOADING_DOTS_HEIGHT, LOGO_HEIGHT, LOGO_WIDTH, draw_loading_d
 use super::text::message_component;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::StyledText;
+use crate::widgets::Ui;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::Ui;
 
 /// What a task did.
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +77,13 @@ pub struct TaskContext {
 }
 
 impl TaskContext {
+    /// A context outside a run, for testing task bodies.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn for_tests(cancel: Cancellation, titles: Sender<RealmsMessage>) -> Self {
+        Self { cancel, titles }
+    }
+
     /// The run's token: cancelled by Cancel or Escape.
     #[must_use]
     pub fn cancellation(&self) -> &Cancellation {
@@ -279,7 +286,8 @@ impl<T: Send + 'static> RealmsLongRunningMcoTaskScreen<T> {
         Self {
             runner: TaskRunner::start(tasks),
             on_done: Some(Box::new(on_done)),
-            cancel: WidgetSet::new().with_button((), Button::sized("gui.cancel", BUTTON_W, BUTTON_H)),
+            cancel: WidgetSet::new()
+                .with_button((), Button::sized("gui.cancel", BUTTON_W, BUTTON_H)),
             top: 0.0,
             center: 0.0,
         }
@@ -398,7 +406,10 @@ mod tests {
             LongRunningTask::new("second", |_| Ok(Step::Done(2))),
             LongRunningTask::new("never", |_| Ok(Step::Done(3))),
         ];
-        assert_eq!(run_tasks(tasks, Cancellation::new(), sender), Outcome::Done(2));
+        assert_eq!(
+            run_tasks(tasks, Cancellation::new(), sender),
+            Outcome::Done(2)
+        );
         assert_eq!(titles(&receiver), ["first", "halfway", "second"]);
     }
 
@@ -426,14 +437,24 @@ mod tests {
             }),
             LongRunningTask::new("b", |_| panic!("not run after a cancel")),
         ];
-        assert_eq!(run_tasks(cancelled, cancel, sender.clone()), Outcome::Cancelled);
-        let all_next: Vec<LongRunningTask<()>> = vec![LongRunningTask::new("a", |_| Ok(Step::Next))];
-        assert_eq!(run_tasks(all_next, Cancellation::new(), sender), Outcome::Finished);
+        assert_eq!(
+            run_tasks(cancelled, cancel, sender.clone()),
+            Outcome::Cancelled
+        );
+        let all_next: Vec<LongRunningTask<()>> =
+            vec![LongRunningTask::new("a", |_| Ok(Step::Next))];
+        assert_eq!(
+            run_tasks(all_next, Cancellation::new(), sender),
+            Outcome::Finished
+        );
     }
 
     #[test]
     fn retry_loop_errors_map_to_vanilla_messages() {
-        assert_eq!(TaskFailure::from(TaskError::Cancelled), TaskFailure::Cancelled);
+        assert_eq!(
+            TaskFailure::from(TaskError::Cancelled),
+            TaskFailure::Cancelled
+        );
         assert_eq!(
             TaskFailure::from(TaskError::Exhausted),
             TaskFailure::Message(RealmsMessage::translatable(

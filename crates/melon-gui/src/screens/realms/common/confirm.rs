@@ -4,10 +4,10 @@ use super::screen::row;
 use super::text::RealmsText;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::StyledText;
+use crate::widgets::Ui;
 use crate::widgets::button::Button;
 use crate::widgets::layout::BUTTON_H;
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::Ui;
 
 /// The buttons' width.
 const BUTTON_W: f32 = 100.0;

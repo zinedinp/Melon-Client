@@ -37,6 +37,9 @@ pub enum ScreenAction {
     Copy(String),
     /// Puts text on the clipboard and leaves the screens as they are.
     Clipboard(String),
+    /// `Screen.rebuildWidgets`: the top screen laid out again (its `resize`), for a screen
+    /// whose content changed in `poll`, which has no context to lay it out with.
+    Rebuild,
     /// The pack screen's Done.
     SetResourcePacks {
         selected: Vec<String>,

@@ -162,12 +162,38 @@ pub(crate) struct CreateWorldScreen {
     tabs: TabBar,
     widgets: WidgetSet<Id>,
     mouse: (f32, f32),
+    /// `CreateWorldScreen.openFresh`'s `createWorldCallback` (`RealmsCreateWorldFlow`): Create
+    /// hands the world over in place of saving and playing it.
+    on_create: Option<OnCreate>,
 }
+
+/// What `RealmsCreateWorldFlow`'s callback gets of the world to make.
+pub(crate) struct NewWorld {
+    pub settings: WorldSettings,
+    /// The game rules that differ from the defaults.
+    pub rules: Changes,
+    /// `tempDataPackDir`: the chosen packs, to move into the world; the receiver deletes it.
+    pub data_packs: Option<PathBuf>,
+}
+
+/// Create's action in place of saving the world.
+pub(crate) type OnCreate = Box<dyn FnMut(NewWorld, &ScreenContext) -> ScreenAction>;
 
 impl CreateWorldScreen {
     pub(crate) fn new_create(ctx: &ScreenContext) -> Self {
         let state = CreationState::new(ctx.lang.get("selectWorld.newWorld").to_owned());
         Self::build(state, Changes::new(), Vec::new(), None)
+    }
+
+    /// `CreateWorldScreen.openFresh(minecraft, onClose, createWorldCallback)` for
+    /// `RealmsCreateWorldFlow`: Create calls `on_create` with the world.
+    pub(crate) fn new_with_callback(
+        ctx: &ScreenContext,
+        on_create: impl FnMut(NewWorld, &ScreenContext) -> ScreenAction + 'static,
+    ) -> Self {
+        let mut screen = Self::new_create(ctx);
+        screen.on_create = Some(Box::new(on_create));
+        screen
     }
 
     /// `CreateWorldScreen.openCreateWorldScreen` from `recreateWorld`.
@@ -233,6 +259,7 @@ impl CreateWorldScreen {
             tabs: TabBar::new(&TAB_TITLES),
             widgets,
             mouse: (-1.0, -1.0),
+            on_create: None,
         };
         screen.set_tab(GAME);
         screen.widgets.focus(Id::Name);
@@ -521,7 +548,6 @@ impl CreateWorldScreen {
         } else {
             name
         };
-        let folder = singleplayer::folder_name_for(ctx.game_dir, &name);
         let settings = WorldSettings {
             name,
             game_mode: self.state.world_game_mode(),
@@ -531,6 +557,15 @@ impl CreateWorldScreen {
             world_type: self.state.world_type,
             data_packs: self.packs.borrow().clone(),
         };
+        if let Some(on_create) = &mut self.on_create {
+            let world = NewWorld {
+                settings,
+                rules: self.rules.borrow().clone(),
+                data_packs: self.temp_packs.take(),
+            };
+            return on_create(world, ctx);
+        }
+        let folder = singleplayer::folder_name_for(ctx.game_dir, &settings.name);
         if let Err(e) = singleplayer::save_world(ctx.game_dir, &folder, &settings) {
             melon_base::warn!("World not saved ({folder}): {e:#}");
             return ScreenAction::Back;

@@ -128,9 +128,7 @@ impl Realms {
     pub fn check_availability(&self) -> Pending<AvailabilityResult> {
         let availability = Arc::clone(&self.availability);
         let client = Arc::clone(&self.client);
-        spawn_named("Realms availability", move || {
-            Ok(availability.get(&client))
-        })
+        spawn_named("Realms availability", move || Ok(availability.get(&client)))
     }
 
     /// The availability, if checked already.

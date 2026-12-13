@@ -222,10 +222,7 @@ impl Screen for PopupScreen {
         let y = ((height - h) / 2.0).trunc();
         self.layout = Rect::new(x, y, self.content_w, h);
         let ids: Vec<usize> = (0..self.actions.len()).collect();
-        let row_w: f32 = ids
-            .iter()
-            .map(|id| self.widgets.button(*id).w)
-            .sum::<f32>()
+        let row_w: f32 = ids.iter().map(|id| self.widgets.button(*id).w).sum::<f32>()
             + BUTTON_SPACING * (ids.len().nearest_as::<f32>() - 1.0);
         let row_x = x + ((self.content_w - row_w) / 2.0).trunc();
         self.widgets
@@ -365,4 +362,3 @@ pub fn warning_acknowledge(
         .button("gui.ok", on_ok)
         .build()
 }
-

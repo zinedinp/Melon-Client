@@ -12,6 +12,6 @@ mod world_type;
 pub use saves::{
     Difficulty, Upgrade, VersionStatus, WorldCreationMode, WorldEntry, WorldSettings, backup_world,
     backups_dir, delete_world, folder_name_for, icon_path, list_worlds, parse_seed, read_seed,
-    rename_world, save_world, world_dir,
+    rename_world, save_world, world_dir, write_new_level,
 };
 pub use world_type::WorldType;

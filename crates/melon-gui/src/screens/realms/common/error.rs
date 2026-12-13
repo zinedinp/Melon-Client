@@ -7,10 +7,10 @@ use super::screen::{COLOR_SOFT_RED, rgb3};
 use super::text::{RealmsText, key_with};
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::{self, StyledText};
+use crate::widgets::Ui;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::Ui;
 use melon_protocol::component::Component;
 
 /// `RealmsGenericErrorScreen.GENERIC_TITLE`.
@@ -96,11 +96,7 @@ impl Screen for RealmsGenericErrorScreen {
             .detail
             .styled(ctx.lang)
             .with_default_color(rgb3(COLOR_SOFT_RED));
-        self.detail_lines = text::wrap(
-            &ctx.assets.font,
-            &detail,
-            (width * 3.0 / 4.0).floor(),
-        );
+        self.detail_lines = text::wrap(&ctx.assets.font, &detail, (width * 3.0 / 4.0).floor());
         let center = (width / 2.0).floor();
         self.ok.set_position((), center - 100.0, height - 52.0);
     }
@@ -142,11 +138,21 @@ impl Screen for RealmsGenericErrorScreen {
         ui.menu_background();
         let center = (self.width / 2.0).floor();
         let width = ui.styled_width(&self.title_line);
-        ui.styled(&self.title_line, center - (width / 2.0).floor(), 80.0, [1.0; 3]);
+        ui.styled(
+            &self.title_line,
+            center - (width / 2.0).floor(),
+            80.0,
+            [1.0; 3],
+        );
         for (i, line) in self.detail_lines.iter().enumerate() {
             let width = ui.styled_width(line);
             let y = 100.0 + i.nearest_as::<f32>() * 9.0;
-            ui.styled(line, center - (width / 2.0).floor(), y, rgb3(COLOR_SOFT_RED));
+            ui.styled(
+                line,
+                center - (width / 2.0).floor(),
+                y,
+                rgb3(COLOR_SOFT_RED),
+            );
         }
         self.ok.draw(ui);
     }

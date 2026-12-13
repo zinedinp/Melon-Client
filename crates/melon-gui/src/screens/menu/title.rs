@@ -9,6 +9,10 @@ use crate::screens::menu::singleplayer::SingleplayerScreen;
 use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
 use crate::screens::options::language::LanguageScreen;
+use crate::screens::realms::main_screen::RealmsMainScreen;
+use crate::screens::realms::notifications::{
+    RealmsNotificationsScreen, multiplayer_disabled_reason,
+};
 use crate::screens::reporting::draft::{draft_report_handled, draw_draft_icon};
 use crate::screens::social::feed::Feed;
 use crate::text::splash;
@@ -50,6 +54,10 @@ pub struct TitleScreen {
     friends: FriendsButton,
     /// `mods/` holds a mod that is on.
     mods: bool,
+    /// `realmsNotificationsScreen`: the icons on the Realms button.
+    realms: RealmsNotificationsScreen,
+    /// `getMultiplayerDisabledReason`: why the Realms button is off, if it is.
+    realms_disabled: Option<&'static str>,
 }
 
 fn version_text(suffix: &str) -> String {
@@ -103,6 +111,8 @@ impl TitleScreen {
             version: version_text(ctx.lang.get("melon.version_suffix")),
             friends: FriendsButton::default(),
             mods: mods::any_enabled(ctx.game_dir),
+            realms: RealmsNotificationsScreen::new(),
+            realms_disabled: None,
         }
     }
 }
@@ -149,10 +159,19 @@ impl Screen for TitleScreen {
 
         self.widgets.set_position(Id::Options, left, top);
         self.widgets.set_position(Id::Quit, center + 2.0, top);
+
+        // `realmsNotificationsScreen.init`; `added` the first time.
+        let first = self.realms.session().is_none();
+        self.realms.init(ctx);
+        if first {
+            self.realms.added();
+        }
     }
 
     /// Mods may have been switched on or off meanwhile (the launcher writes `mods.json`).
     fn on_resume(&mut self, ctx: &ScreenContext) {
+        // `TitleScreen.added`.
+        self.realms.added();
         let mods = mods::any_enabled(ctx.game_dir);
         if mods != self.mods {
             self.mods = mods;
@@ -164,6 +183,12 @@ impl Screen for TitleScreen {
     fn tick(&mut self) {
         let available = self.friends.refresh();
         self.widgets.set_enabled(Id::Friends, available);
+        // `createNormalMenuOptions`: Realms is on while multiplayer is allowed.
+        self.realms_disabled =
+            multiplayer_disabled_reason(melon_net::friends::user_properties().as_ref());
+        self.widgets
+            .set_enabled(Id::Realms, self.realms_disabled.is_none());
+        self.realms.tick();
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
@@ -223,12 +248,8 @@ impl Screen for TitleScreen {
         }
 
         self.widgets.draw(ui);
-        let realms = self.widgets.button(Id::Realms);
-        let icon_right = realms.x + realms.w - 3.0;
-        let base_y = realms.y + 2.0;
-        assets
-            .realms_trial_icon
-            .draw(ui.draw_list, icon_right - 10.0, base_y + 4.0, 8.0, 8.0);
+        self.realms
+            .draw(ui, Widget::rect(self.widgets.button(Id::Realms)));
 
         ui.text(&self.version, 2.0, height - 10.0, [1.0; 4]);
         let credit = ui.tr("melon.credit");
@@ -259,6 +280,13 @@ impl Screen for TitleScreen {
                 ui.widget_tooltip(&text, self.mouse, Widget::rect(button));
             }
         }
+        let realms = Widget::rect(self.widgets.button(Id::Realms));
+        if let Some(reason) = self.realms_disabled
+            && realms.contains(self.mouse.0, self.mouse.1)
+        {
+            let text = ui.tr(reason);
+            ui.widget_tooltip(text, self.mouse, realms);
+        }
     }
 
     fn refresh_lang(&mut self, lang: &melon_assets::i18n::Lang) {
@@ -282,7 +310,8 @@ fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         }
         Id::Singleplayer => ScreenAction::open(SingleplayerScreen::new(ctx)),
         Id::Multiplayer => ScreenAction::open(MultiplayerScreen::new(ctx)),
-        Id::Realms => ScreenAction::open(placeholder_screen("menu.online")),
+        // `TitleScreen.realmsButtonClicked`.
+        Id::Realms => ScreenAction::Open(RealmsMainScreen::open(ctx, true)),
         Id::Mods => ScreenAction::open(ModsScreen::new(ctx)),
         Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
         // `DraftIconButton`: a draft report asks first, then quits to the title.
