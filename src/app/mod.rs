@@ -1,5 +1,6 @@
 //! The game's window and frame loop.
 
+mod actions;
 mod asset_repair;
 mod bench;
 pub mod cli;
@@ -37,10 +38,9 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_audio::AudioEngine;
 use melon_base::gfx::quad::DrawList;
-use melon_base::platform::{copy_to_clipboard, open_url};
 use melon_gui::assets::GuiAssets;
 use melon_gui::panorama::Panorama;
-use melon_gui::screen::{GuiScale, ScreenAction, ScreenContext};
+use melon_gui::screen::{GuiScale, ScreenContext};
 use melon_gui::screens::ingame::death::DeathScreen;
 use melon_gui::screens::ingame::loading::LevelLoadingScreen;
 use melon_gui::screens::ingame::pause::PauseScreen;
@@ -224,190 +224,6 @@ impl RunningState {
         }
         if let Some(server) = self.world.as_ref().and_then(InWorld::integrated_server) {
             server.set_paused(paused);
-        }
-    }
-
-    /// Carries out what a screen asked for.
-    fn apply(&mut self, action: ScreenAction, event_loop: &ActiveEventLoop) {
-        match action {
-            ScreenAction::None => {}
-            ScreenAction::Quit => event_loop.exit(),
-            ScreenAction::Back => self.close_top_screen(),
-            ScreenAction::Open(screen) => {
-                let ctx = self.env.ctx(self.scale());
-                self.screens.push(screen, &ctx);
-            }
-            ScreenAction::Replace(screen) => {
-                let ctx = self.env.ctx(self.scale());
-                self.screens.replace_top(screen, &ctx);
-            }
-            ScreenAction::SetLanguage(language) => self.set_language(language),
-            ScreenAction::OpenWorldOptions => {
-                if let Some(state) = self.world.as_ref().and_then(InWorld::world_options_state) {
-                    let ctx = self.env.ctx(self.scale());
-                    let screen =
-                        melon_gui::screens::ingame::world_options::WorldOptionsScreen::new(state);
-                    self.screens.push(Box::new(screen), &ctx);
-                }
-            }
-            ScreenAction::WorldOptions(change) => {
-                if let Some(world) = &mut self.world {
-                    world.apply_world_options(&change, &self.env.lang, &self.env.gui_assets.font);
-                }
-                self.close_top_screen();
-            }
-            ScreenAction::ChangeConfig(change) => {
-                let mut config = self.env.config.clone();
-                change(&mut config);
-                self.set_config(config);
-            }
-            ScreenAction::EnterWorld(joined) => self.enter_world(*joined),
-            ScreenAction::LeaveWorld => self.leave_world(None),
-            ScreenAction::Respawn => {
-                if let Some(world) = &self.world {
-                    world.respawn();
-                }
-            }
-            ScreenAction::OpenUrl(url) => {
-                open_url(&url);
-                self.close_top_screen();
-            }
-            ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
-            ScreenAction::Copy(text) => {
-                copy_to_clipboard(&text);
-                self.close_top_screen();
-            }
-            ScreenAction::SetResourcePacks {
-                selected,
-                incompatible,
-            } => self.set_resource_packs(selected, incompatible),
-            ScreenAction::ReloadResources => self.reload_resources(),
-            ScreenAction::RequeryDisplay => self.requery_display(),
-            ScreenAction::AnswerServerPacks(accept) => {
-                self.close_top_screen();
-                self.answer_server_packs(accept);
-            }
-            ScreenAction::Dialog(request) => self.apply_dialog(request),
-            ScreenAction::SetShaderPack(settings) => self.set_shader_pack(settings),
-            ScreenAction::ReloadShaderPack(name) => {
-                self.close_top_screen();
-                if self.env.config.shader_pack.pack.as_deref() == Some(name.as_str()) {
-                    self.load_shader_pack(&name);
-                }
-            }
-            ScreenAction::ClearShaderCache => self.clear_shader_cache(),
-            ScreenAction::ClaimDevice { device, remember } => self.claim_device(device, remember),
-            ScreenAction::OpenWithFeed(make) => {
-                let feed = self
-                    .world
-                    .as_mut()
-                    .map(|world| world.social_feed(&self.env.config));
-                let ctx = self.env.ctx(self.scale());
-                self.screens.push(make(feed), &ctx);
-            }
-            ScreenAction::CloseAll => {
-                if self.world.is_some() {
-                    self.screens.clear();
-                } else {
-                    self.close_top_screen();
-                }
-            }
-        }
-    }
-
-    /// The resource pack screen's Done: the packs chosen, loaded when they changed.
-    fn set_resource_packs(&mut self, selected: Vec<String>, incompatible: Vec<String>) {
-        self.close_top_screen();
-        let changed = selected != self.env.config.resource_packs;
-        self.set_config(Config {
-            resource_packs: selected,
-            incompatible_resource_packs: incompatible,
-            ..self.env.config.clone()
-        });
-        if changed {
-            self.reload_resources();
-        }
-    }
-
-    /// What the display and the surface say about HDR, asked again.
-    fn requery_display(&mut self) {
-        self.env.hdr.display = melon_base::display::query(&self.window);
-        for line in self.env.hdr.display.lines() {
-            melon_base::info!("{line}");
-        }
-        self.renderer.requery_surface();
-        self.env.hdr.surface = self.renderer.surface_info().clone();
-        self.apply_display_options();
-    }
-
-    /// The shader pack screen's Done: `settings`' pack loaded, or none.
-    fn set_shader_pack(&mut self, settings: melon_settings::options::ShaderPackSettings) {
-        self.close_top_screen();
-        let pack = settings.pack.clone();
-        self.set_config(Config {
-            shader_pack: settings,
-            ..self.env.config.clone()
-        });
-        if let Some(name) = pack {
-            self.load_shader_pack(&name);
-        } else {
-            self.shader_packs.clear();
-            self.renderer.thaw();
-            if let Err(e) = self.renderer.set_shader_pack(None) {
-                melon_base::warn!("Shader pack not unloaded: {e:#}");
-            }
-        }
-    }
-
-    /// The shader pack screen's Clear Cache, unless a pack is loading.
-    fn clear_shader_cache(&self) {
-        if self.shader_packs.is_loading() {
-            melon_base::warn!("Shader cache not cleared: a pack is loading");
-        } else if let Err(e) = melon_shaderpack::cache::clear(&shaderpack::cache_root()) {
-            melon_base::warn!("Shader cache not cleared: {e}");
-        } else {
-            melon_base::info!("Shader cache cleared");
-        }
-    }
-
-    /// Starts loading shader pack `name` behind the loading screen.
-    fn load_shader_pack(&mut self, name: &str) {
-        let folder = self.env.assets.game_dir().join("shaderpacks");
-        let aperture = self.env.config.shader_pack.aperture;
-        let progress = self
-            .shader_packs
-            .start(name, &folder, aperture, shaderpack::cache_root());
-        // The world stands still behind the bar while the pack compiles.
-        if self.world.is_some()
-            && let Err(e) = self.renderer.freeze()
-        {
-            melon_base::warn!("No frame kept for the shader pack's load: {e:#}");
-        }
-        let ctx = self.env.ctx(self.scale());
-        let screen = melon_gui::screens::menu::shaderpack_loading::ShaderPackLoadingScreen::new(
-            name.to_owned(),
-            progress,
-        );
-        self.screens.push(Box::new(screen), &ctx);
-    }
-
-    /// A pack the worker finished goes to the renderer, which builds its
-    /// pipelines a few each frame behind the bar; once no load runs any
-    /// more, the world moves again.
-    fn poll_shader_pack(&mut self) {
-        /// The frame time the pipelines may take.
-        const BUILD_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
-        if let Some(pack) = self.shader_packs.poll()
-            && let Err(e) = self.renderer.set_shader_pack(Some(pack))
-        {
-            self.shader_packs.built(Err(e));
-        }
-        if self.shader_packs.is_building() {
-            let built = self.renderer.build_shader_pack(BUILD_BUDGET);
-            self.shader_packs.built(built);
-        }
-        if !self.shader_packs.is_loading() {
-            self.renderer.thaw();
         }
     }
 

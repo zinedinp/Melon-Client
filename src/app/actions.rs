@@ -1,0 +1,148 @@
+//! What screens ask the app for: `ScreenAction`s carried out.
+
+use winit::event_loop::ActiveEventLoop;
+
+use super::RunningState;
+use crate::game::InWorld;
+use melon_base::platform::{copy_to_clipboard, open_url};
+use melon_gui::screen::{FeedScreen, Screen, ScreenAction};
+use melon_gui::screens::ingame::world_options::{WorldOptionsChange, WorldOptionsScreen};
+use melon_settings::options::Config;
+
+impl RunningState {
+    /// Carries out what a screen asked for.
+    pub(super) fn apply(&mut self, action: ScreenAction, event_loop: &ActiveEventLoop) {
+        match action {
+            ScreenAction::None => {}
+            ScreenAction::Quit => event_loop.exit(),
+            ScreenAction::Back => self.close_top_screen(),
+            ScreenAction::Open(screen) => self.push_screen(screen),
+            ScreenAction::Replace(screen) => self.replace_screen(screen),
+            ScreenAction::CloseAll => self.close_all_screens(),
+            ScreenAction::OpenWorldOptions => self.open_world_options(),
+            ScreenAction::OpenWithFeed(make) => self.open_with_feed(make),
+            ScreenAction::Dialog(request) => self.apply_dialog(request),
+            ScreenAction::SetLanguage(language) => self.set_language(language),
+            ScreenAction::ChangeConfig(change) => self.change_config(change),
+            ScreenAction::WorldOptions(change) => self.apply_world_options(&change),
+            ScreenAction::EnterWorld(joined) => self.enter_world(*joined),
+            ScreenAction::LeaveWorld => self.leave_world(None),
+            ScreenAction::Respawn => self.respawn(),
+            ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
+            ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
+            ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
+            ScreenAction::SetResourcePacks {
+                selected,
+                incompatible,
+            } => self.set_resource_packs(selected, incompatible),
+            ScreenAction::ReloadResources => self.reload_resources(),
+            ScreenAction::AnswerServerPacks(accept) => {
+                self.close_top_screen();
+                self.answer_server_packs(accept);
+            }
+            ScreenAction::RequeryDisplay => self.requery_display(),
+            ScreenAction::SetShaderPack(settings) => self.set_shader_pack(settings),
+            ScreenAction::ReloadShaderPack(name) => self.reload_shader_pack(&name),
+            ScreenAction::ClearShaderCache => self.clear_shader_cache(),
+            ScreenAction::ClaimDevice { device, remember } => self.claim_device(device, remember),
+        }
+    }
+
+    /// Opens `screen` over the others.
+    fn push_screen(&mut self, screen: Box<dyn Screen>) {
+        let ctx = self.env.ctx(self.scale());
+        self.screens.push(screen, &ctx);
+    }
+
+    /// Closes the top screen and opens `screen` in its place.
+    fn replace_screen(&mut self, screen: Box<dyn Screen>) {
+        let ctx = self.env.ctx(self.scale());
+        self.screens.replace_top(screen, &ctx);
+    }
+
+    /// Does `act`, then closes the top screen (a link opened, a text copied).
+    fn then_back(&mut self, act: impl FnOnce()) {
+        act();
+        self.close_top_screen();
+    }
+
+    /// `setScreen(null)`: in a world back to the game; in the menus one screen back.
+    fn close_all_screens(&mut self) {
+        if self.world.is_some() {
+            self.screens.clear();
+        } else {
+            self.close_top_screen();
+        }
+    }
+
+    /// The pause menu's World Options, for the world it is in.
+    fn open_world_options(&mut self) {
+        if let Some(state) = self.world.as_ref().and_then(InWorld::world_options_state) {
+            self.push_screen(Box::new(WorldOptionsScreen::new(state)));
+        }
+    }
+
+    /// World Options' Apply Changes, then back.
+    fn apply_world_options(&mut self, change: &WorldOptionsChange) {
+        if let Some(world) = &mut self.world {
+            world.apply_world_options(change, &self.env.lang, &self.env.gui_assets.font);
+        }
+        self.close_top_screen();
+    }
+
+    /// The screen `make` builds from the world's social feed, `None` out of a world.
+    fn open_with_feed(&mut self, make: FeedScreen) {
+        let feed = self
+            .world
+            .as_mut()
+            .map(|world| world.social_feed(&self.env.config));
+        self.push_screen(make(feed));
+    }
+
+    /// An options screen's change, applied to a copy of the options and saved.
+    fn change_config(&mut self, change: Box<dyn FnOnce(&mut Config)>) {
+        let mut config = self.env.config.clone();
+        change(&mut config);
+        self.set_config(config);
+    }
+
+    /// The death screen's Respawn.
+    fn respawn(&self) {
+        if let Some(world) = &self.world {
+            world.respawn();
+        }
+    }
+
+    /// A shader pack's options were saved: back, and the pack loaded again if it runs.
+    fn reload_shader_pack(&mut self, name: &str) {
+        self.close_top_screen();
+        if self.env.config.shader_pack.pack.as_deref() == Some(name) {
+            self.load_shader_pack(name);
+        }
+    }
+
+    /// The resource pack screen's Done: the packs chosen, loaded when they changed.
+    fn set_resource_packs(&mut self, selected: Vec<String>, incompatible: Vec<String>) {
+        self.close_top_screen();
+        let changed = selected != self.env.config.resource_packs;
+        self.set_config(Config {
+            resource_packs: selected,
+            incompatible_resource_packs: incompatible,
+            ..self.env.config.clone()
+        });
+        if changed {
+            self.reload_resources();
+        }
+    }
+
+    /// What the display and the surface say about HDR, asked again.
+    fn requery_display(&mut self) {
+        self.env.hdr.display = melon_base::display::query(&self.window);
+        for line in self.env.hdr.display.lines() {
+            melon_base::info!("{line}");
+        }
+        self.renderer.requery_surface();
+        self.env.hdr.surface = self.renderer.surface_info().clone();
+        self.apply_display_options();
+    }
+}

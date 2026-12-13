@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use super::RunningState;
+
 use melon_render::PackBuild;
+use melon_settings::options::{Config, ShaderPackSettings};
 use melon_shaderpack::cache;
 use melon_shaderpack::discover::{Format, format_of};
 use melon_shaderpack::ir::CompiledPack;
@@ -203,6 +206,80 @@ fn load(
         melon_base::warn!("Shader pack not cached: {e:#}");
     }
     Ok(compiled)
+}
+
+/// The shader pack screens' actions and the load behind the bar.
+impl RunningState {
+    /// The shader pack screen's Done: `settings`' pack loaded, or none.
+    pub(super) fn set_shader_pack(&mut self, settings: ShaderPackSettings) {
+        self.close_top_screen();
+        let pack = settings.pack.clone();
+        self.set_config(Config {
+            shader_pack: settings,
+            ..self.env.config.clone()
+        });
+        if let Some(name) = pack {
+            self.load_shader_pack(&name);
+        } else {
+            self.shader_packs.clear();
+            self.renderer.thaw();
+            if let Err(e) = self.renderer.set_shader_pack(None) {
+                melon_base::warn!("Shader pack not unloaded: {e:#}");
+            }
+        }
+    }
+
+    /// The shader pack screen's Clear Cache, unless a pack is loading.
+    pub(super) fn clear_shader_cache(&self) {
+        if self.shader_packs.is_loading() {
+            melon_base::warn!("Shader cache not cleared: a pack is loading");
+        } else if let Err(e) = melon_shaderpack::cache::clear(&cache_root()) {
+            melon_base::warn!("Shader cache not cleared: {e}");
+        } else {
+            melon_base::info!("Shader cache cleared");
+        }
+    }
+
+    /// Starts loading shader pack `name` behind the loading screen.
+    pub(super) fn load_shader_pack(&mut self, name: &str) {
+        let folder = self.env.assets.game_dir().join("shaderpacks");
+        let aperture = self.env.config.shader_pack.aperture;
+        let progress = self
+            .shader_packs
+            .start(name, &folder, aperture, cache_root());
+        // The world stands still behind the bar while the pack compiles.
+        if self.world.is_some()
+            && let Err(e) = self.renderer.freeze()
+        {
+            melon_base::warn!("No frame kept for the shader pack's load: {e:#}");
+        }
+        let ctx = self.env.ctx(self.scale());
+        let screen = melon_gui::screens::menu::shaderpack_loading::ShaderPackLoadingScreen::new(
+            name.to_owned(),
+            progress,
+        );
+        self.screens.push(Box::new(screen), &ctx);
+    }
+
+    /// A pack the worker finished goes to the renderer, which builds its
+    /// pipelines a few each frame behind the bar; once no load runs any
+    /// more, the world moves again.
+    pub(super) fn poll_shader_pack(&mut self) {
+        /// The frame time the pipelines may take.
+        const BUILD_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+        if let Some(pack) = self.shader_packs.poll()
+            && let Err(e) = self.renderer.set_shader_pack(Some(pack))
+        {
+            self.shader_packs.built(Err(e));
+        }
+        if self.shader_packs.is_building() {
+            let built = self.renderer.build_shader_pack(BUILD_BUDGET);
+            self.shader_packs.built(built);
+        }
+        if !self.shader_packs.is_loading() {
+            self.renderer.thaw();
+        }
+    }
 }
 
 #[cfg(test)]
