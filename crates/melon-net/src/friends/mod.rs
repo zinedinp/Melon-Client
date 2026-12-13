@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 
 use melon_core::bits::Bits;
 use melon_services::{
-    FriendData, FriendDto, FriendUpdateType, FriendsService, PresenceResponse, PresenceStatus,
-    PresenceStatusDto, ResultCode, UserApi, UserFlags, UserProperties,
+    Discovery, FriendData, FriendDto, FriendUpdate, FriendUpdateType, FriendsService,
+    PresenceResponse, PresenceStatus, PresenceStatusDto, ResultCode, SignalingListeners,
+    SignalingService, UserApi, UserFlags, UserProperties,
 };
 use uuid::Uuid;
 
@@ -894,6 +895,9 @@ enum Slot {
 
 static SLOT: Mutex<Slot> = Mutex::new(Slot::Offline);
 
+/// `Minecraft.signalingClient`: the services' pushes of presence and list changes.
+static SIGNALING: Mutex<Option<SignalingService>> = Mutex::new(None);
+
 fn slot() -> MutexGuard<'static, Slot> {
     SLOT.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -945,11 +949,12 @@ pub fn start(account_dir: &Path) {
                 id: identity.uuid(),
                 name: identity.username().to_owned(),
             };
-            let api = Arc::new(FriendsService::new(token, discovery));
+            let api = Arc::new(FriendsService::new(token, Arc::clone(&discovery)));
             let friends = Arc::new(Friends::new(api, &properties, profile));
             if friends.friend_list_enabled() {
                 friends.start();
             }
+            start_signaling(token, discovery, &friends);
             *slot() = Slot::Ready(friends);
         });
     if let Err(error) = spawned {
@@ -958,8 +963,33 @@ pub fn start(account_dir: &Path) {
     }
 }
 
+/// `Minecraft`'s constructor: `createSignalingService`, its presence listener
+/// `PresenceHandler.updatePresenceWith`, its friends listener
+/// `RemoteFriendListUpdateHandler.applyFriendUpdate`.
+fn start_signaling(token: &str, discovery: Arc<Discovery>, friends: &Arc<Friends>) {
+    let presence = Arc::downgrade(friends);
+    let updates = Arc::downgrade(friends);
+    let listeners = SignalingListeners::new()
+        .on_presence(move |dto| {
+            if let Some(friends) = presence.upgrade() {
+                friends.update_presence_with(dto);
+            }
+        })
+        .on_friends(move |update: FriendUpdate| {
+            if let Some(friends) = updates.upgrade() {
+                friends.apply_friend_update(update.update_type, update.friend);
+            }
+        });
+    match SignalingService::start(token, discovery, listeners) {
+        Ok(service) => {
+            *SIGNALING.lock().unwrap_or_else(PoisonError::into_inner) = Some(service);
+        }
+        Err(error) => melon_base::warn!("Signaling not started: {error}"),
+    }
+}
+
 /// `Minecraft.close`'s part: the offline presence posted (waiting a little for
-/// it), the updater closed.
+/// it), the signaling and the updater closed.
 pub fn shutdown() {
     let Some(friends) = get() else {
         return;
@@ -969,6 +999,13 @@ pub fn shutdown() {
         while !post.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+    if let Some(signaling) = SIGNALING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        signaling.close();
     }
     friends.close();
 }
