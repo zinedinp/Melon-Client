@@ -19,7 +19,6 @@ use uuid::Uuid;
 
 use super::content::{
     Content, Item, Placed, Tab, Texts, View, friends_tab, loading_dots, pending_tab,
-    shown_friends,
 };
 use super::panel::{
     BUTTON, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W,
@@ -31,7 +30,7 @@ use super::{privacy_link_screen, system_toast};
 use crate::screen::{CursorKind, FriendsRole, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::{self, StyledText, TextStyle};
 use crate::widgets::edit_box::EditBox;
-use crate::widgets::{Rect, Ui};
+use crate::widgets::{Rect, Ui, Widget};
 
 /// `TAB_BUTTON_WIDTH`.
 const TAB_W: f32 = 110.0;
@@ -168,7 +167,7 @@ impl FriendsOverlayScreen {
         let friends = melon_net::friends::get();
         let mut edit = EditBox::new("gui.friends.enter_nickname", EDIT_W, BUTTON);
         edit.set_max_length(NAME_MAX);
-        let pending_search = EditBox::new("gui.friends.pending.search", LIST_W, BUTTON);
+        let pending_search = EditBox::new_search("gui.friends.pending.search", LIST_W, BUTTON);
         let mut screen = Self {
             flags: Bits::NONE.with(Flag::Background, has_background),
             layout: PanelLayout::default(),
@@ -887,10 +886,11 @@ impl FriendsOverlayScreen {
 
 /// `PresenceSharing`'s place in [`crate::screens::friends::FriendsSprites::presence`].
 fn presence_index(sharing: PresenceSharing) -> usize {
-    PresenceSharing::ALL
-        .iter()
-        .position(|&value| value == sharing)
-        .unwrap_or_default()
+    match sharing {
+        PresenceSharing::None => 0,
+        PresenceSharing::Limited => 1,
+        PresenceSharing::All => 2,
+    }
 }
 
 /// `AddFriendWidget.getInvalidInputReason`.
@@ -1244,7 +1244,7 @@ impl FriendsOverlayScreen {
         let View::Lists { friends, .. } = &self.view else {
             return Vec::new();
         };
-        shown_friends(friends, filter, sort)
+        super::content::shown_friends(friends, filter, sort)
             .into_iter()
             .map(|i| friends[i].dto.name.clone())
             .collect()

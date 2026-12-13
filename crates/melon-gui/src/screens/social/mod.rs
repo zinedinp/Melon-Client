@@ -3,6 +3,7 @@
 
 pub mod feed;
 pub mod list;
+pub mod options;
 #[cfg(test)]
 mod tests;
 

@@ -6,16 +6,18 @@ mod button;
 mod confirm;
 mod content;
 mod overlay;
-mod scroll;
+pub(crate) mod panel;
+pub(crate) mod scroll;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_net::friends::{Notice, Whereabouts, public_status};
+use melon_settings::options::PresenceSharing;
 use melon_protocol::component::ClickEvent;
 use melon_render::Resources;
 use melon_settings::options::{Config, Toggle};
@@ -46,9 +48,17 @@ pub struct FriendsSprites {
     pub popup: GuiSprite,
     /// `FriendsOverlayTabButton`'s `friends/button*`, as a tab's states.
     pub tab: TabTextures,
+    /// `HeaderAndFooterLayout`'s header behind the profile and search (26.4).
+    pub background_light: GuiSprite,
     pub accept: [GuiSprite; 2],
     pub reject: [GuiSprite; 2],
-    pub remove: GuiSprite,
+    /// `FriendEntry.profileButton`: `friends/profile`, `friends/profile_highlighted`.
+    pub profile: [GuiSprite; 2],
+    /// `FriendsListOrder`'s icons.
+    pub sort_presence: GuiSprite,
+    pub sort_alphabetical: GuiSprite,
+    /// `PresenceSharing`'s icons, `none`, `limited`, `all`.
+    pub presence: [GuiSprite; 3],
     pub cancel: GuiSprite,
     pub send_request: GuiSprite,
     pub list_separator_top: GuiSprite,
@@ -84,9 +94,7 @@ impl FriendsSprites {
             selected: first(&["friends/tab_selected", "friends/button"])?,
             selected_highlighted: first(&["friends/tab_focused", "friends/button_highlighted"])?,
         };
-        // 26.4 dropped `friends/remove` (entries open a profile now) and
-        // moved `friends/loading` to `widget/loading`.
-        let remove = first(&["friends/remove", "friends/reject"])?;
+        // 26.4 moved `friends/loading` to `widget/loading`.
         let loading = first(&["widget/loading", "friends/loading"])?;
         let mut sprite = |name: &str| {
             GuiSprite::load(
@@ -116,7 +124,18 @@ impl FriendsSprites {
                 sprite("friends/reject")?,
                 sprite("friends/reject_highlighted")?,
             ],
-            remove,
+            background_light: sprite("friends/background_light")?,
+            profile: [
+                sprite("friends/profile")?,
+                sprite("friends/profile_highlighted")?,
+            ],
+            sort_presence: sprite("friends/sort_presence")?,
+            sort_alphabetical: sprite("friends/sort_alphabetical")?,
+            presence: [
+                sprite(PresenceSharing::None.sprite())?,
+                sprite(PresenceSharing::Limited.sprite())?,
+                sprite(PresenceSharing::All.sprite())?,
+            ],
             cancel: sprite("friends/cancel")?,
             send_request: sprite("friends/send_request")?,
             list_separator_top: sprite("friends/list_separator_top")?,
@@ -174,9 +193,6 @@ pub fn toggle(top: Option<FriendsRole>, in_world: bool) -> Option<ScreenAction> 
     }
 }
 
-/// Where the player was last frame, for `tryUpdatePresence` on loading a world.
-static LAST_WHEREABOUTS: Mutex<Option<Whereabouts>> = Mutex::new(None);
-
 /// The friends' part of a frame: the overlay's polling interval, the toasts that
 /// came, and the presence (`PresenceHandler.tick`). `top` is the top screen's role,
 /// `at` where the player is.
@@ -187,16 +203,6 @@ pub fn frame(lang: &Lang, config: &Config, top: Option<FriendsRole>, at: Whereab
     friends.set_foreground(matches!(top, Some(FriendsRole::Overlay { .. })));
     let in_world = at != Whereabouts::Menus;
     friends.set_toasts_blocked(in_world && !config.toggles.on(Toggle::InGameNotification));
-    {
-        let mut last = LAST_WHEREABOUTS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        // `Minecraft.doWorldLoad`.
-        if *last == Some(Whereabouts::Menus) && at == Whereabouts::Singleplayer {
-            friends.try_update_presence();
-        }
-        *last = Some(at);
-    }
     friends.tick_presence(public_status(config.share_presence, at));
     show_notices(&friends, lang);
 }
