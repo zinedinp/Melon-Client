@@ -233,7 +233,7 @@ pub fn create_with(
                 crate::warn!("opengl: {text}");
             }
             Severity::Low => crate::info!("opengl: {text}"),
-            Severity::Notification => crate::info!("opengl-note: {text}"),
+            Severity::Notification => {}
         });
     }
     // SAFETY: as for the device: the context is current on this thread.

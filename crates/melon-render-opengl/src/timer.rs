@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use majestix_gl::glow::{self, HasContext as _};
 use majestix_gl::{InPass, OpenGl, Recording};
-use melon_render::query::{PassStats, Times, Timer, sum_by_pass};
+use melon_render::query::{PassStats, Timer, Times, sum_by_pass};
 
 /// Timestamps one frame may write.
 const MAX_MARKS: usize = 32;

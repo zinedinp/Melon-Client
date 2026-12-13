@@ -651,11 +651,14 @@ impl<B: Backend> DrawBuffers<B> {
         debug_assert!(gathered.total as usize <= capacity, "prepared too small");
         let count = gathered.commands.len().min(capacity);
         let expanded = gathered.entries.len().min(capacity);
-        slot.commands.write(frame, 0, &gathered.commands[..count]);
+        // Drawn one by one, the commands stay on the CPU (`commands_of`).
+        if self.multi {
+            slot.commands.write(frame, 0, &gathered.commands[..count]);
+            slot.entries.write(frame, 0, &gathered.entries[..expanded]);
+            let sorted = gathered.sorted.len().min(slot.sorted_capacity as usize);
+            slot.sorted.write(frame, 0, &gathered.sorted[..sorted]);
+        }
         slot.offsets.write(frame, 0, &gathered.offsets[..count]);
-        slot.entries.write(frame, 0, &gathered.entries[..expanded]);
-        let sorted = gathered.sorted.len().min(slot.sorted_capacity as usize);
-        slot.sorted.write(frame, 0, &gathered.sorted[..sorted]);
         let offsets = gathered
             .sorted_offsets
             .len()
