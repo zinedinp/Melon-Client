@@ -79,7 +79,8 @@ regex = { version = "1.13.2", default-features = false, features = ["std", "perf
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "vorbis"] }
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
 rustc-hash = "2.1.4"
-# The signaling WebSocket's TLS (`melon-services`), with ureq's provider (aws-lc-rs).
+# TLS for the connections Melon opens itself, such as the signaling WebSocket
+# (`melon-base`'s `util::crypto::tls`), with ureq's provider (aws-lc-rs).
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -93,7 +94,7 @@ tokio-util = { version = "0.7.20", features = ["rt", "io-util"] }
 tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "json"] }
 uuid = { version = "1.29.3", features = ["v3", "v4", "v5"] }
-# The signaling WebSocket's root certificates, as ureq's.
+# Their root certificates (`util::crypto::tls`), as ureq's.
 webpki-roots = "1.0.12"
 # Client mods' WASM modules (`melon-mods`), with Pumpkin's engine features.
 wasmtime = { version = "51.0.1", default-features = false, features = ["runtime", "component-model", "component-model-async", "async", "cache", "cranelift", "gc", "gc-drc", "threads", "std"] }

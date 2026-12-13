@@ -140,7 +140,10 @@ mod tests {
 
     #[test]
     fn malformed_keys_are_refused() {
-        assert_eq!(Verifier::from_der(&[1, 2, 3]).err(), Some(KeyError::Malformed));
+        assert_eq!(
+            Verifier::from_der(&[1, 2, 3]).err(),
+            Some(KeyError::Malformed)
+        );
         assert_eq!(
             Signer::from_pkcs8_der(&[1, 2, 3]).err(),
             Some(KeyError::Malformed)

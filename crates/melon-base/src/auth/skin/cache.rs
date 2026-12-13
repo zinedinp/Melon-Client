@@ -8,10 +8,10 @@
 //! cache's freshness window and the fallback when asking fails, so heads and menus work offline.
 
 use super::{DownloadedSkin, SkinSource, decode_skin};
+use crate::util::crypto::hash::{Digest, Sha1, hex};
 use anyhow::Context;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
-use crate::util::crypto::hash::{Digest, Sha1, hex};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};

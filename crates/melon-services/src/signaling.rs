@@ -798,8 +798,11 @@ impl Worker {
             .map_err(|error| failed("socket setup", &error))?;
         let name =
             ServerName::try_from(host.to_owned()).map_err(|error| failed("server name", &error))?;
-        let tls = ClientConnection::new(client_config().map_err(|error| failed("TLS", &error))?, name)
-            .map_err(|error| failed("TLS", &error))?;
+        let tls = ClientConnection::new(
+            client_config().map_err(|error| failed("TLS", &error))?,
+            name,
+        )
+        .map_err(|error| failed("TLS", &error))?;
         let mut request = uri
             .into_client_request()
             .map_err(|error| failed("WebSocket request", &error))?;

@@ -68,8 +68,12 @@ mod tests {
     #[test]
     fn matches_the_nist_vector() {
         let key = StreamKey {
-            key: unhex("2b7e151628aed2a6abf7158809cf4f3c").try_into().unwrap(),
-            iv: unhex("000102030405060708090a0b0c0d0e0f").try_into().unwrap(),
+            key: unhex("2b7e151628aed2a6abf7158809cf4f3c")
+                .try_into()
+                .unwrap(),
+            iv: unhex("000102030405060708090a0b0c0d0e0f")
+                .try_into()
+                .unwrap(),
         };
         let plain = unhex("6bc1bee22e409f96e93d7e117393172aae2d");
         let mut data = plain.clone();

@@ -49,7 +49,9 @@ impl Version {
     fn parse(bytes: &[u8]) -> Option<Self> {
         let version: Self = serde_json::from_slice(bytes).ok()?;
         let safe_id = super::extract::contained(&version.asset_index.id).is_some();
-        (is_sha1_hex(&version.downloads.client.sha1) && is_sha1_hex(&version.asset_index.sha1) && safe_id)
+        (is_sha1_hex(&version.downloads.client.sha1)
+            && is_sha1_hex(&version.asset_index.sha1)
+            && safe_id)
             .then_some(version)
     }
 }
