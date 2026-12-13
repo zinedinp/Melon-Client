@@ -1,16 +1,23 @@
-//! The F3 lines that need the running game.
+//! What the F3 entries need from the running game.
 
 use pumpkin_data::tag::{self, RegistryKey, Taggable};
 use pumpkin_data::{Block, BlockStateId};
 
-use crate::game::InWorld;
+use crate::game::level_meshes::LevelMeshes;
+use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::debug::DebugExtras;
 use melon_gui::hud::debug_entries::Entry;
+use melon_gui::hud::debug_layout::{
+    FALSE_RED, Fact, GridCell, NamedFact, SectionGrid, TRUE_GREEN,
+};
 use melon_world::clouds::CloudStatus;
+use melon_world::culling::Culler;
+use melon_world::level::Level;
+use melon_world::lightmap::LightmapParams;
 use miraculix::cast::Cast;
 
-/// A block state as `BlockState.toString` says it.
-pub(crate) fn describe_state(state: u16) -> (String, Vec<String>) {
+/// A block state as `BlockState.toString` says it: its id and properties.
+pub(crate) fn describe_state(state: u16) -> (String, Vec<(String, String)>) {
     let Some(id) = BlockStateId::new(state) else {
         return ("minecraft:air".to_owned(), Vec::new());
     };
@@ -18,7 +25,7 @@ pub(crate) fn describe_state(state: u16) -> (String, Vec<String>) {
     let properties = block.properties(id).map_or_default(|p| {
         p.to_props()
             .into_iter()
-            .map(|prop| format!("{}: {}", prop.key_str(), prop.value_str()))
+            .map(|prop| (prop.key_str().to_owned(), prop.value_str().to_owned()))
             .collect()
     });
     (format!("minecraft:{}", block.name), properties)
@@ -30,7 +37,7 @@ pub(crate) fn setblock_command(pos: [i32; 3], state: u16) -> String {
     let properties = if properties.is_empty() {
         String::new()
     } else {
-        let list: Vec<String> = properties.iter().map(|p| p.replace(": ", "=")).collect();
+        let list: Vec<String> = properties.iter().map(|(k, v)| format!("{k}={v}")).collect();
         format!("[{}]", list.join(","))
     };
     format!(
@@ -39,16 +46,29 @@ pub(crate) fn setblock_command(pos: [i32; 3], state: u16) -> String {
     )
 }
 
-/// `addStateProperties`: a `true` green, a `false` red.
-fn colored_properties(properties: Vec<String>) -> Vec<String> {
-    properties
-        .into_iter()
-        .map(|p| match p.split_once(": ") {
-            Some((key, "true")) => format!("{key}: §atrue"),
-            Some((key, "false")) => format!("{key}: §cfalse"),
-            _ => p,
-        })
-        .collect()
+/// `DebugEntryLookingAtState`: where, what, and a fact per property, a
+/// `true` green and a `false` red.
+fn state_facts(
+    [x, y, z]: [i32; 3],
+    name: String,
+    properties: Vec<(String, String)>,
+) -> Vec<NamedFact> {
+    let mut facts = vec![
+        (
+            "Coordinates".to_owned(),
+            Fact::of(x).text(", ").value(y).text(", ").value(z),
+        ),
+        ("Type".to_owned(), Fact::of(name)),
+    ];
+    facts.extend(properties.into_iter().map(|(key, value)| {
+        let fact = match value.as_str() {
+            "true" => Fact::new().colored("true", TRUE_GREEN),
+            "false" => Fact::new().colored("false", FALSE_RED),
+            _ => Fact::of(value),
+        };
+        (key, fact)
+    }));
+    facts
 }
 
 /// `DebugEntryLookingAt.addTagEntries`: `#namespace:path` of each tag of
@@ -70,7 +90,7 @@ fn tags_of(key: RegistryKey, id: u16) -> Vec<String> {
 /// `minecraft:lava` or `minecraft:empty`), its properties, and its registry
 /// id for the tags. 26.4 has no `flowing_*` fluids: a fluid state carries
 /// `level` (1-8) and `source` instead.
-fn describe_fluid(state: u16) -> (String, Vec<String>, u16) {
+fn describe_fluid(state: u16) -> (String, Vec<(String, String)>, u16) {
     let Some(fluid) = melon_world::fluid::fluid_of(state) else {
         return ("minecraft:empty".to_owned(), Vec::new(), 0);
     };
@@ -82,16 +102,17 @@ fn describe_fluid(state: u16) -> (String, Vec<String>, u16) {
     (
         format!("minecraft:{name}"),
         vec![
-            format!("level: {}", fluid.amount),
-            format!("source: {source}"),
+            ("level".to_owned(), fluid.amount.to_string()),
+            ("source".to_owned(), source.to_string()),
         ],
         id,
     )
 }
 
-/// `DebugEntryHeightmap`'s client line: one above the top block of each
-/// kind in the column, the bottom where there is none.
-fn client_heightmaps(level: &melon_world::level::Level, x: i32, z: i32) -> String {
+/// The client's `WORLD_SURFACE`, `MOTION_BLOCKING` and
+/// `MOTION_BLOCKING_NO_LEAVES`: one above the top block of each kind in
+/// the column, the bottom where there is none.
+fn client_heightmaps(level: &Level, x: i32, z: i32) -> [i32; 3] {
     let (min_y, sections) = level.height();
     let top = min_y + sections * 16;
     let height = |matches: &dyn Fn(u16) -> bool| {
@@ -102,18 +123,124 @@ fn client_heightmaps(level: &melon_world::level::Level, x: i32, z: i32) -> Strin
     };
     let block = |id: u16| Block::from_state_id(BlockStateId::new_or_air(id));
     let fluid = |id: u16| melon_world::fluid::fluid_of(id).is_some();
-    let surface = height(&|id| !block(id).default_state.is_air());
-    let motion = height(&|id| {
-        block(id).has_tag(&tag::Block::MINECRAFT_BLOCKS_MOTION_IN_HEIGHTMAP) || fluid(id)
-    });
-    let no_leaves = height(&|id| {
-        block(id).has_tag(&tag::Block::MINECRAFT_BLOCKS_MOTION_IN_HEIGHTMAP_NO_LEAVES) || fluid(id)
-    });
-    format!("CH S: {surface} M: {motion} ML: {no_leaves}")
+    [
+        height(&|id| !block(id).default_state.is_air()),
+        height(&|id| {
+            block(id).has_tag(&tag::Block::MINECRAFT_BLOCKS_MOTION_IN_HEIGHTMAP) || fluid(id)
+        }),
+        height(&|id| {
+            block(id).has_tag(&tag::Block::MINECRAFT_BLOCKS_MOTION_IN_HEIGHTMAP_NO_LEAVES)
+                || fluid(id)
+        }),
+    ]
+}
+
+/// `DebugEntryHeightmap`: a fact per `Heightmap.Types`, the client's
+/// value where the server sends it (both when they differ), else the
+/// server's. Pumpkin keeps only the three it sends, not the worldgen
+/// ones nor the ocean floor: those stay blank, as on a remote server.
+fn heightmap_facts(client: [i32; 3], server: Option<[i32; 3]>) -> Vec<NamedFact> {
+    const TYPES: [(&str, Option<usize>); 6] = [
+        ("(WG) Surface", None),
+        ("Surface", Some(0)),
+        ("(WG) Ocean Floor", None),
+        ("Ocean Floor", None),
+        ("Motion", Some(1)),
+        ("Motion (w/o Leaves)", Some(2)),
+    ];
+    TYPES
+        .iter()
+        .map(|&(name, index)| {
+            let fact = match index {
+                None => Fact::new(),
+                Some(i) => match server {
+                    Some(server) if server[i] != client[i] => Fact::of(client[i])
+                        .text(" (client), ")
+                        .value(server[i])
+                        .text(" (server)"),
+                    _ => Fact::of(client[i]),
+                },
+            };
+            (name.to_owned(), fact)
+        })
+        .collect()
+}
+
+/// `DebugEntryLightmapTexture`'s texture worked out on the CPU: ARGB,
+/// `[sky][block]`.
+fn lightmap_texels(params: &LightmapParams) -> Box<[u32; 256]> {
+    let channel = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round().saturating_as::<u32>();
+    let mut texels = Box::new([0; 256]);
+    for (i, texel) in texels.iter_mut().enumerate() {
+        let (sky, block) = ((i / 16).wrapping_as::<u8>(), (i % 16).wrapping_as::<u8>());
+        let [r, g, b] = melon_world::lightmap::sample(block, sky, params);
+        *texel = 0xFF00_0000 | channel(r) << 16 | channel(g) << 8 | channel(b);
+    }
+    texels
+}
+
+/// `DebugEntryChunkSectionStatus.extract`'s columns `radius` chunks
+/// around `center`: green with a mesh to draw, yellow waiting for one, red
+/// not loaded, black otherwise (Melon's chunks come lit: never pink);
+/// outlined when a section of it was seen this frame.
+pub(in crate::game) fn section_grid(
+    level: &Level,
+    meshes: &LevelMeshes,
+    culler: &Culler<'_>,
+    ((cx, cz), radius): ((i32, i32), i32),
+) -> SectionGrid {
+    let (min_y, _) = level.height();
+    let radius = radius.max(0);
+    let mut cells = Vec::with_capacity((2 * radius + 1).pow(2).wrapping_as::<usize>());
+    for z in cz - radius..=cz + radius {
+        for x in cx - radius..=cx + radius {
+            let filled = meshes.filled_sections((x, z));
+            let color = if filled != 0 {
+                SectionGrid::MESHED
+            } else if level.column_pending((x, z)) {
+                SectionGrid::PENDING
+            } else if matches!(
+                level.section_state((x, 0, z)),
+                melon_world::culling::occlusion::SectionState::Missing
+            ) {
+                SectionGrid::MISSING
+            } else {
+                SectionGrid::EMPTY
+            };
+            let mut reached = culler.reached_of((x, z), filled);
+            let mut visible = false;
+            while reached != 0 && !visible {
+                let y = reached.trailing_zeros().wrapping_as::<i32>();
+                reached &= reached - 1;
+                let min = glam::DVec3::new(
+                    f64::from(x * 16),
+                    f64::from(min_y + y * 16),
+                    f64::from(z * 16),
+                );
+                visible = culler.sees_box(min, min + glam::DVec3::splat(16.0));
+            }
+            cells.push(GridCell { color, visible });
+        }
+    }
+    SectionGrid {
+        radius: radius.wrapping_as::<u32>(),
+        cells,
+    }
+}
+
+/// `TickRateManager`'s state as `DebugEntryTps` says it.
+fn run_status(settings: &melon_world::level_settings::LevelSettings) -> Option<&'static str> {
+    if settings.frozen && settings.frozen_steps > 0 {
+        Some("frozen - stepping")
+    } else if settings.frozen {
+        Some("frozen")
+    } else {
+        None
+    }
 }
 
 impl InWorld {
-    /// The lines of what the crosshair is on: the block, the fluid, the entity.
+    /// What the crosshair is on: the block, the fluid, the entity.
     fn targeted_extras(&self, on: &impl Fn(Entry) -> bool, extras: &mut DebugExtras) {
         // `cameraEntity.pick(20.0, 0.0F, fluids)`: further than the reach.
         let eye = self.player.tick_eye();
@@ -125,11 +252,7 @@ impl InWorld {
             let state = self.level.block_state(x, y, z).unwrap_or(0);
             if on(Entry::LookingAtBlockState) {
                 let (name, properties) = describe_state(state);
-                extras
-                    .block
-                    .push(format!("§nTargeted Block: {x}, {y}, {z}"));
-                extras.block.push(name);
-                extras.block.extend(colored_properties(properties));
+                extras.block = state_facts(hit.pos, name, properties);
             }
             if on(Entry::LookingAtBlockTags) {
                 let block = Block::from_state_id(BlockStateId::new_or_air(state));
@@ -143,11 +266,7 @@ impl InWorld {
             let state = self.level.block_state(x, y, z).unwrap_or(0);
             let (name, properties, id) = describe_fluid(state);
             if on(Entry::LookingAtFluidState) {
-                extras
-                    .fluid
-                    .push(format!("§nTargeted Fluid: {x}, {y}, {z}"));
-                extras.fluid.push(name);
-                extras.fluid.extend(colored_properties(properties));
+                extras.fluid = state_facts(hit.pos, name, properties);
             }
             if on(Entry::LookingAtFluidTags) {
                 extras.fluid_tags = tags_of(RegistryKey::Fluid, id);
@@ -155,9 +274,20 @@ impl InWorld {
         }
         if let Some(entity) = self.hit_entity().and_then(|hit| self.entities.get(hit.id)) {
             if on(Entry::LookingAtEntity) {
+                let pos = entity.pos(1.0);
                 extras.entity = vec![
-                    "§nTargeted Entity".to_owned(),
-                    format!("minecraft:{}", entity.ty.resource_name),
+                    (
+                        "Coordinates".to_owned(),
+                        Fact::of(format!("{:.2}", pos.x))
+                            .text(", ")
+                            .value(format!("{:.2}", pos.y))
+                            .text(", ")
+                            .value(format!("{:.2}", pos.z)),
+                    ),
+                    (
+                        "Type".to_owned(),
+                        Fact::of(format!("minecraft:{}", entity.ty.resource_name)),
+                    ),
                 ];
             }
             if on(Entry::LookingAtEntityTags) {
@@ -166,7 +296,7 @@ impl InWorld {
         }
     }
 
-    /// The lines read from the integrated server's world, around block `[bx, by, bz]`.
+    /// What is read from the integrated server's world, around block `[bx, by, bz]`.
     fn server_extras(
         &self,
         on: &impl Fn(Entry) -> bool,
@@ -177,6 +307,7 @@ impl InWorld {
             || on(Entry::LocalDifficulty)
             || on(Entry::EntitySpawnCounts)
             || on(Entry::ChunkGenerationStats)
+            || on(Entry::ChunkSourceStats)
         {
             self.server_world()
         } else {
@@ -184,72 +315,133 @@ impl InWorld {
         };
         if on(Entry::Heightmap) && self.level.block_state(bx, by, bz).is_some() {
             // The server's heightmaps: Pumpkin's, in singleplayer.
-            extras.heightmaps = vec![
-                client_heightmaps(&self.level, bx, bz),
-                match &server {
-                    Some(world) => super::server::server_heightmaps(world, bx, bz),
-                    None => "SH S: ?? O: ?? M: ?? ML: ??".to_owned(),
-                },
-            ];
+            let server = server
+                .as_ref()
+                .and_then(|world| super::server::server_heightmaps(world, bx, bz));
+            extras.heightmaps =
+                heightmap_facts(client_heightmaps(&self.level, bx, bz), server);
         }
-        if let Some(world) = &server {
-            let at = self.player.pos().to_array();
-            if on(Entry::LocalDifficulty) {
-                extras.local_difficulty = super::server::local_difficulty(world, at);
+        let Some(world) = &server else { return };
+        let at = self.player.pos().to_array();
+        if on(Entry::LocalDifficulty) {
+            extras.local_difficulty = super::server::local_difficulty(world, at);
+        }
+        if on(Entry::EntitySpawnCounts) {
+            extras.spawn_counts = super::server::spawn_counts(world);
+        }
+        if on(Entry::ChunkSourceStats) {
+            extras.chunk_source.push((
+                "Server Chunks".to_owned(),
+                Fact::of(world.level.loaded_chunk_count()).value(" loaded"),
+            ));
+        }
+        if on(Entry::ChunkGenerationStats) {
+            // `DebugEntryChunkGeneration`: sampled again only when the
+            // feet move to another block.
+            let pos = [bx, by, bz];
+            let mut cache = self.chunk_generation.borrow_mut();
+            if cache.as_ref().is_none_or(|(at, _)| *at != pos) {
+                *cache = Some((pos, super::server::chunk_generation(world, pos)));
             }
-            if on(Entry::EntitySpawnCounts) {
-                extras.spawn_counts = super::server::spawn_counts(world);
-            }
-            if on(Entry::ChunkGenerationStats) {
-                // `DebugEntryChunkGeneration`: sampled again only when the
-                // feet move to another block.
-                let pos = [bx, by, bz];
-                let mut cache = self.chunk_generation.borrow_mut();
-                if cache.as_ref().is_none_or(|(at, _)| *at != pos) {
-                    *cache = Some((pos, super::server::chunk_generation(world, pos)));
-                }
-                if let Some((_, lines)) = cache.as_ref() {
-                    extras.chunk_generation.clone_from(lines);
-                }
+            if let Some((_, facts)) = cache.as_ref() {
+                extras.chunk_generation.clone_from(facts);
             }
         }
     }
 
-    /// The game's F3 lines, each worked out only when its entry is on.
-    pub(in crate::game) fn debug_extras(
-        &self,
-        clouds: CloudStatus,
-        biome_blend: u8,
-    ) -> DebugExtras {
+    /// `DebugEntryTps`.
+    fn tps_facts(&self) -> Vec<NamedFact> {
+        let (sent, received) = self.subsystems.packets();
+        let settings = &self.level_settings;
+        let mut server = if self.is_integrated() {
+            let fact = Fact::of("Integrated");
+            match self.server_mspt() {
+                Some(mspt) => fact
+                    .text(" @ ")
+                    .value(format!("{mspt:.1}"))
+                    .text("/")
+                    .value(format!("{:.1}", 1000.0 / settings.tick_rate))
+                    .text(" ms"),
+                None => fact,
+            }
+        } else {
+            let brand = self.registries.brand.as_deref().unwrap_or("unknown");
+            Fact::new().text("\"").value(brand).text("\"")
+        };
+        if let Some(status) = run_status(settings) {
+            server = server.text(" (").value(status).text(")");
+        }
+        vec![
+            ("Server".to_owned(), server),
+            (
+                "Packets".to_owned(),
+                Fact::of(format!("{sent:.0}"))
+                    .text(" tx, ")
+                    .value(format!("{received:.0}"))
+                    .text(" rx"),
+            ),
+        ]
+    }
+
+    /// `DebugEntrySimplePerformanceImpactors`. Melon has no texture
+    /// filtering option: no `Filtering`.
+    fn impactor_facts(frame: &DebugFrame) -> Vec<NamedFact> {
+        let on_off = |on: bool| if on { "On" } else { "Off" };
+        vec![
+            (
+                "OIT".to_owned(),
+                Fact::of(on_off(frame.improved_transparency)),
+            ),
+            (
+                "Clouds".to_owned(),
+                Fact::of(match frame.clouds {
+                    CloudStatus::Off => "Off",
+                    CloudStatus::Fast => "Fast",
+                    CloudStatus::Fancy => "Fancy",
+                }),
+            ),
+            ("Biome Blend".to_owned(), Fact::of(frame.biome_blend)),
+            // Melon's terrain is drawn with multi-draw-indirect always.
+            ("Multi-draw".to_owned(), Fact::of(on_off(true))),
+        ]
+    }
+
+    /// `DebugEntryChunkSourceStats`'s client side: the chunks against what
+    /// `ClientChunkCache` would hold for the server's view distance, and
+    /// the entities.
+    fn client_chunk_facts(&self, frame: &DebugFrame) -> Vec<NamedFact> {
+        let distance = self
+            .level_settings
+            .server_view_distance
+            .unwrap_or(i32::from(frame.render_distance));
+        // `ClientChunkCache.calculateStorageRange`.
+        let side = (distance.max(2) + 3) * 2 + 1;
+        vec![
+            (
+                "Client Chunks".to_owned(),
+                Fact::of(self.level.chunk_count())
+                    .text(" loaded (")
+                    .value(side * side)
+                    .text(" max)"),
+            ),
+            ("Client Entities".to_owned(), Fact::of(self.entities.len())),
+        ]
+    }
+
+    /// What the F3 entries take from the game, each worked out only when its
+    /// entry is on.
+    pub(in crate::game) fn debug_extras(&self, frame: &DebugFrame) -> DebugExtras {
         let entries = self.debug.entries();
         let on = |entry: Entry| entries.is_enabled(entry);
         let mut extras = DebugExtras::default();
         if on(Entry::Tps) {
-            let (sent, received) = self.subsystems.packets();
-            extras.tps = Some(if self.is_integrated() {
-                match self.server_mspt() {
-                    Some(mspt) => format!(
-                        "Integrated server @ {mspt:.1}/50.0 ms, {sent:.0} tx, {received:.0} rx"
-                    ),
-                    None => format!("Integrated server, {sent:.0} tx, {received:.0} rx"),
-                }
-            } else {
-                let brand = self.registries.brand.as_deref().unwrap_or("unknown");
-                format!("\"{brand}\" server, {sent:.0} tx, {received:.0} rx")
-            });
+            extras.tps = self.tps_facts();
         }
         if on(Entry::SimplePerformanceImpactors) {
-            extras.impactors.push(format!(
-                "{}B: {biome_blend}",
-                match clouds {
-                    CloudStatus::Off => "",
-                    CloudStatus::Fast => "fast-clouds ",
-                    CloudStatus::Fancy => "fancy-clouds ",
-                }
-            ));
-            extras
-                .impactors
-                .push("Terrain Rendering: multidrawindirect".to_owned());
+            extras.impactors = Self::impactor_facts(frame);
+        }
+        if on(Entry::ChunkSourceStats) {
+            extras.chunk_source = self.client_chunk_facts(frame);
         }
 
         let feet = self.player.pos();
@@ -259,53 +451,66 @@ impl InWorld {
             feet.z.floor().saturating_as::<i32>(),
         );
         if on(Entry::PlayerSpeed) {
-            extras.speed = Some(format!(
-                "Speed: {:.3} blocks/tick",
-                self.player.velocity().length()
-            ));
+            extras.speed = Some(
+                Fact::of(format!("{:.3}", self.player.velocity().length())).text(" blocks/tick"),
+            );
         }
         self.targeted_extras(&on, &mut extras);
         if on(Entry::Biome)
             && let Some(biome) = self.level.biome(bx, by, bz)
         {
-            let name = self
-                .level_info
-                .biomes
-                .name(biome)
-                .unwrap_or("[unregistered]");
-            extras.biome = Some(format!("Biome: {name}"));
+            extras.biome = Some(self.level_info.biomes.name(biome).map_or_else(
+                || format!("[unregistered {biome}]"),
+                str::to_owned,
+            ));
         }
         if on(Entry::LightLevels) {
             let (block, sky) = self.level.light_at(bx, by, bz);
-            extras.light = Some(format!(
-                "Client Light: {} ({sky} sky, {block} block)",
-                block.max(sky)
-            ));
+            extras.light = Some(
+                Fact::of(block.max(sky))
+                    .text(" (")
+                    .value(sky)
+                    .text(" sky, ")
+                    .value(block)
+                    .text(" block)"),
+            );
+        }
+        if on(Entry::LightmapTexture) {
+            extras.lightmap = self.debug_lightmap.as_ref().map(lightmap_texels);
+        }
+        if on(Entry::ChunkSectionStatus) {
+            extras.section_grid.clone_from(&self.section_grid);
         }
         self.server_extras(&on, &mut extras, [bx, by, bz]);
         if on(Entry::SoundMood) {
             let [used, streaming] = self.audio.channels;
-            extras.sound_mood = Some(format!(
-                "Sounds: {used}/{} + {streaming}/{} (Mood {}%)",
-                melon_audio::stats::STATIC_CHANNELS,
-                melon_audio::stats::STREAMING_CHANNELS,
-                (self.mood() * 100.0 + 0.5).floor().saturating_as::<i32>(),
-            ));
+            extras.sound_mood = vec![
+                (
+                    "Sounds".to_owned(),
+                    Fact::of(used)
+                        .text("/")
+                        .value(melon_audio::stats::STATIC_CHANNELS)
+                        .text(" static + ")
+                        .value(streaming)
+                        .text("/")
+                        .value(melon_audio::stats::STREAMING_CHANNELS)
+                        .text(" streaming"),
+                ),
+                (
+                    "Mood".to_owned(),
+                    Fact::of(format!("{:.2}", self.mood() * 100.0)).text("%"),
+                ),
+            ];
         }
         if on(Entry::SoundCache) {
             // Whole MiB, rounded up.
             let (buffers, bytes) = self.audio.cache;
-            extras.sound_cache = Some(format!(
-                "Sound cache: {buffers} buffers, {} MiB",
-                bytes.div_ceil(1024 * 1024)
-            ));
-        }
-        if on(Entry::ChunkSourceStats) {
-            extras.chunk_source = Some(format!(
-                "Chunks[C] W: {} E: {}",
-                self.level.chunk_count(),
-                self.entities.len()
-            ));
+            extras.sound_cache = Some(
+                Fact::of(buffers)
+                    .text(" buffers, ")
+                    .value(bytes.div_ceil(1024 * 1024))
+                    .text(" MiB"),
+            );
         }
         extras
     }
