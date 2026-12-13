@@ -171,8 +171,6 @@ pub struct InWorld {
     tab_list: melon_gui::hud::player_tab::PlayerTabOverlay,
     /// The server checks accounts: skins in the list are real.
     online_mode: bool,
-    /// `LocalPlayer.showDeathScreen`: off with `immediate_respawn`.
-    show_death_screen: bool,
     /// The own profile id, which picks the skin.
     uuid: uuid::Uuid,
     /// The player drawn for the inventory's box.
@@ -421,7 +419,7 @@ impl InWorld {
             uuid: info.uuid,
             social: social::Social::joined(info),
             online_mode: info.server.on(melon_net::login::ServerFlag::OnlineMode),
-            show_death_screen: info.show_death_screen,
+            body: vitals::OwnBody::joined(info.show_death_screen),
             signing: signing::Signing::new(info, joined.is_integrated()),
             // The tree the configuration phase sent; play may replace it.
             commands: joined.session.info.commands.take().unwrap_or_default(),
@@ -435,7 +433,6 @@ impl InWorld {
             ambient: ambient_sounds::Ambient::default(),
             fog: environment::FogState::default(),
             sky: atmosphere::SkyMeshes::default(),
-            body: vitals::OwnBody::default(),
             fov: lasting.fov,
             interaction: interaction::Interaction::default(),
             audio: sounds::SoundState::default(),
@@ -642,7 +639,7 @@ impl InWorld {
 
     /// `shouldShowDeathScreen`: dying opens the death screen, else respawns at once.
     pub fn shows_death_screen(&self) -> bool {
-        self.show_death_screen
+        !self.body.hide_death_screen
     }
 
     /// The death screen's Respawn (`ServerboundClientCommandPacket`).
