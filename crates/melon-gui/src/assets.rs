@@ -56,7 +56,7 @@ pub struct GuiAssets {
     /// `PauseScreen`'s three other `SpriteIconButton` sprites.
     pub bug_icon: GuiSprite,
     pub feedback_icon: GuiSprite,
-    pub player_reporting_icon: GuiSprite,
+    pub other_players_icon: GuiSprite,
     /// `RealmsNotificationsScreen.TRIAL_AVAILABLE_SPRITE`.
     pub realms_trial_icon: GuiSprite,
     /// `LockIconButton`'s sprites: locked, unlocked; each plain, highlighted, disabled.
@@ -195,8 +195,8 @@ impl GuiAssets {
             accessibility_icon: sprite(renderer, "icon/accessibility")?,
             friends_icon: sprite(renderer, "friends/friends")?,
             bug_icon: sprite(renderer, "pause_menu/bug")?,
-            // 26.4 renamed `social_interactions` to `feedback` and put
-            // `other_players` where `player_reporting` was.
+            // 26.4 renamed `social_interactions` to `feedback` and replaced
+            // `player_reporting` with `other_players`; the old names as fallbacks.
             feedback_icon: GuiSprite::load_first(
                 renderer,
                 assets,
@@ -205,7 +205,7 @@ impl GuiAssets {
                     "minecraft:gui/sprites/pause_menu/social_interactions.png",
                 ],
             )?,
-            player_reporting_icon: GuiSprite::load_first(
+            other_players_icon: GuiSprite::load_first(
                 renderer,
                 assets,
                 &[

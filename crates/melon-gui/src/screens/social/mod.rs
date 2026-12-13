@@ -29,7 +29,7 @@ use crate::text::font::Font;
 use crate::text::{self, StyledText};
 use crate::widgets::dialog::DialogScreen;
 use crate::widgets::edit_box::EditBox;
-use crate::widgets::{Rect, Ui};
+use crate::widgets::{Rect, Ui, Widget};
 use feed::Feed;
 use list::{Page, PlayerList, Shown, Social};
 use options::PlayerOptionsScreen;

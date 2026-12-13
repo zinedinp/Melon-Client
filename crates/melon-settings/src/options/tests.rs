@@ -81,6 +81,7 @@ fn reads_back_what_it_writes() {
         toasts: ToastSetting::All,
         notification_display_time: 2.5,
         tutorial_step: TutorialStep::PunchTree,
+        joined_first_server: true,
         share_presence: PresenceSharing::Limited,
         input: sample_input(),
         model_parts: {
@@ -334,12 +335,15 @@ fn melon_toast_and_chat_defaults() {
     assert!(!config.toggles.on(Toggle::ChatSigning));
     assert_eq!(config.toasts, ToastSetting::Restricted);
     assert_eq!(config.tutorial_step, TutorialStep::Movement);
+    assert!(!config.joined_first_server);
     let parsed = Config::parse(
         "melon.chatSigning:true
 melon.toasts:off
 tutorialStep:none
+joinedFirstServer:true
 ",
     );
+    assert!(parsed.joined_first_server);
     assert!(parsed.toggles.on(Toggle::ChatSigning));
     assert_eq!(parsed.toasts, ToastSetting::Off);
     assert_eq!(parsed.tutorial_step, TutorialStep::None);

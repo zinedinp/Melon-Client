@@ -768,7 +768,7 @@ impl RunningState {
         let addition = melon_net::dialog::connection::pause_screen_addition();
         let mut pause = PauseScreen::new(local_server, addition, &self.env.lang);
         if let Some(world) = &mut self.world {
-            pause = pause.with_social(world.social_feed(&self.env.config), local_server);
+            pause = pause.with_social(world.social_feed(&self.env.config));
         }
         self.screens.push(Box::new(pause), &self.env.ctx(scale));
     }

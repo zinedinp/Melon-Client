@@ -125,8 +125,8 @@ pub enum Action {
     Command,
     /// `keyFriends`: the friends overlay.
     Friends,
-    /// `keySocialInteractions`: the social interactions screen.
-    SocialInteractions,
+    /// `keyOtherPlayers`: the Other Players screen.
+    OtherPlayers,
     ToggleGui,
     Screenshot,
     TogglePerspective,
@@ -168,7 +168,7 @@ impl Action {
         Self::PlayerList,
         Self::Command,
         Self::Friends,
-        Self::SocialInteractions,
+        Self::OtherPlayers,
         Self::ToggleGui,
         Self::Screenshot,
         Self::TogglePerspective,
@@ -209,7 +209,7 @@ impl Action {
             Self::PlayerList => "key.playerlist",
             Self::Command => "key.command",
             Self::Friends => "key.friends",
-            Self::SocialInteractions => "key.socialInteractions",
+            Self::OtherPlayers => "key.otherPlayers",
             Self::ToggleGui => "key.toggleGui",
             Self::Screenshot => "key.screenshot",
             Self::TogglePerspective => "key.togglePerspective",
@@ -242,7 +242,7 @@ impl Action {
             | Self::PlayerList
             | Self::Command
             | Self::Friends
-            | Self::SocialInteractions => "key.category.multiplayer",
+            | Self::OtherPlayers => "key.category.multiplayer",
             Self::Attack | Self::Use | Self::PickItem => "key.category.gameplay",
             Self::Inventory
             | Self::SwapOffhand
@@ -294,7 +294,7 @@ impl Action {
             Self::PlayerList => "key.keyboard.tab",
             Self::Command => "key.keyboard.slash",
             Self::Friends => "key.keyboard.o",
-            Self::SocialInteractions => "key.keyboard.p",
+            Self::OtherPlayers => "key.keyboard.p",
             Self::ToggleGui => "key.keyboard.f1",
             Self::Screenshot => "key.keyboard.f2",
             Self::TogglePerspective => "key.keyboard.f5",
@@ -306,8 +306,13 @@ impl Action {
         }
     }
 
+    /// The action of an options file's `key_` name; also before vanilla's
+    /// `OptionsRenameFieldFix` (`key_key.socialInteractions` → `key_key.otherPlayers`).
     #[must_use]
     pub fn from_vanilla_name(name: &str) -> Option<Self> {
+        if name == "key.socialInteractions" {
+            return Some(Self::OtherPlayers);
+        }
         Self::ALL
             .iter()
             .copied()
@@ -634,6 +639,16 @@ mod tests {
             );
             assert_eq!(action.default_bind().name(), action.default_name());
         }
+    }
+
+    #[test]
+    fn social_interactions_renamed_to_other_players() {
+        assert_eq!(
+            Action::from_vanilla_name("key.socialInteractions"),
+            Some(Action::OtherPlayers)
+        );
+        assert_eq!(Action::OtherPlayers.vanilla_name(), "key.otherPlayers");
+        assert_eq!(Action::OtherPlayers.default_name(), "key.keyboard.p");
     }
 
     #[test]

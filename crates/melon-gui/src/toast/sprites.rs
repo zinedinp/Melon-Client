@@ -23,21 +23,17 @@ impl ToastSprites {
     /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
         let mut load = |name: &str| {
-            GuiSprite::load(
-                renderer,
-                assets,
-                &format!("minecraft:gui/sprites/toast/{name}.png"),
-            )
+            GuiSprite::load(renderer, assets, &format!("minecraft:gui/sprites/{name}.png"))
         };
         let mut icons = Vec::with_capacity(TutorialIcon::ALL.len());
         for icon in TutorialIcon::ALL {
             icons.push(load(icon.sprite())?);
         }
         Ok(Self {
-            system: load("system")?,
-            recipe: load("recipe")?,
-            tutorial: load("tutorial")?,
-            advancement: load("advancement")?,
+            system: load("toast/system")?,
+            recipe: load("toast/recipe")?,
+            tutorial: load("toast/tutorial")?,
+            advancement: load("toast/advancement")?,
             icons: icons
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("tutorial icons missing"))?,

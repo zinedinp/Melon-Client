@@ -160,6 +160,11 @@ pub(super) const KEYS: &[OptionKey] = &[
         write: |c| c.tutorial_step.id().to_owned(),
     },
     OptionKey {
+        name: "joinedFirstServer",
+        read: |c, v| c.joined_first_server = flag(v),
+        write: |c| c.joined_first_server.to_string(),
+    },
+    OptionKey {
         name: "sharePresence",
         read: |c, v| {
             if let Some(sharing) = PresenceSharing::from_id(v.trim_matches('"')) {

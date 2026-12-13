@@ -172,6 +172,8 @@ pub struct Config {
     pub notification_display_time: f64,
     /// `Options.tutorialStep`.
     pub tutorial_step: TutorialStep,
+    /// `Options.joinedFirstServer`: the Other Players hint was shown.
+    pub joined_first_server: bool,
     /// `Options.sharePresence`.
     pub share_presence: PresenceSharing,
     /// Mouse, toggles, sprint window and key binds.
@@ -235,6 +237,7 @@ impl Default for Config {
             toasts: ToastSetting::Restricted,
             notification_display_time: NOTIFICATION_TIME_DEFAULT,
             tutorial_step: TutorialStep::Movement,
+            joined_first_server: false,
             share_presence: PresenceSharing::All,
             input: InputSettings::default(),
             model_parts: ShownParts::default(),

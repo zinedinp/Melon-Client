@@ -9,6 +9,8 @@ use crate::screens::menu::singleplayer::SingleplayerScreen;
 use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
 use crate::screens::options::language::LanguageScreen;
+use crate::screens::reporting::draft::{draft_report_handled, draw_draft_icon};
+use crate::screens::social::feed::Feed;
 use crate::text::splash;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter};
@@ -75,7 +77,10 @@ impl TitleScreen {
                     Id::Mods,
                     Button::sized("melon.mods.title", HALF_BUTTON_W, BUTTON_H),
                 )
-                .with_button(Id::Friends, Button::icon("", |a| a.friends_icon, ICON_SIZE))
+                .with_button(
+                    Id::Friends,
+                    Button::icon("", |a| a.friends_icon, ICON_SIZE).with_icon_size(16.0),
+                )
                 .with_button(
                     Id::Language,
                     Button::icon("", |a| a.language_icon, ICON_SIZE),
@@ -237,6 +242,13 @@ impl Screen for TitleScreen {
 
         self.friends
             .draw(ui, self.widgets.button(Id::Friends), self.mouse);
+        draw_draft_icon(
+            ui,
+            self.widgets.button(Id::Quit),
+            self.mouse,
+            "menu.disconnect.draft_report.tooltip",
+            |_| true,
+        );
         for (id, key) in [
             (Id::Language, "options.language.tooltip"),
             (Id::Accessibility, "options.accessibility.tooltip"),
@@ -273,7 +285,8 @@ fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         Id::Realms => ScreenAction::open(placeholder_screen("menu.online")),
         Id::Mods => ScreenAction::open(ModsScreen::new(ctx)),
         Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
-        Id::Quit => ScreenAction::Quit,
+        // `DraftIconButton`: a draft report asks first, then quits to the title.
+        Id::Quit => draft_report_handled(&Feed::default(), true, ctx, |_| ScreenAction::Quit),
         Id::Friends => friends::open(true).unwrap_or(ScreenAction::None),
         Id::Language => ScreenAction::open(LanguageScreen::new(ctx)),
         Id::Accessibility => ScreenAction::open(placeholder_screen("options.accessibility.title")),

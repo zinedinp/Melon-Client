@@ -107,13 +107,13 @@ impl InWorld {
 
         let binds = &ui.config.input.binds;
         let mut quick_actions = false;
-        let mut social = false;
+        let mut other_players = false;
         if let Some(bind) = bind {
             for action in binds.actions_for(bind) {
                 if action == Action::QuickActions {
                     quick_actions = true;
-                } else if action == Action::SocialInteractions {
-                    social = true;
+                } else if action == Action::OtherPlayers {
+                    other_players = true;
                 } else {
                     self.play_action(action, ui);
                 }
@@ -123,22 +123,23 @@ impl InWorld {
             // `Minecraft.handleKeybinds`: `keyQuickActions` shows the dialog.
             return ScreenAction::Dialog(melon_gui::screens::dialog::DialogRequest::QuickActions);
         }
-        if social {
-            return self.social_interactions_key(ui);
+        if other_players {
+            return self.other_players_key(ui);
         }
         ScreenAction::None
     }
 
-    /// `Gui.handleKeybinds`' `keySocialInteractions`: the screen, in multiplayer only.
-    fn social_interactions_key(&mut self, ui: &WorldContext) -> ScreenAction {
+    /// `Minecraft.handleKeybinds`' `keyOtherPlayers`: the Other Players screen, in
+    /// multiplayer only; opened without a screen below.
+    fn other_players_key(&mut self, ui: &WorldContext) -> ScreenAction {
         if !self.is_multiplayer_server() {
-            let text = ui.lang.get("multiplayer.socialInteractions.not_available");
+            let text = ui.lang.get("multiplayer.other_players.not_available");
             self.hud.set_overlay_message(StyledText::plain(text));
             return ScreenAction::None;
         }
         let feed = self.social_feed(ui.config);
         ScreenAction::open(melon_gui::screens::social::SocialInteractionsScreen::new(
-            feed,
+            feed, false,
         ))
     }
 

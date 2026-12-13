@@ -23,7 +23,7 @@ const TEXT_WIDTH: f32 = 126.0;
 /// The title's colour (`-11534256`).
 const TITLE_COLOR: [f32; 3] = [80.0 / 255.0, 0.0, 80.0 / 255.0];
 
-/// `TutorialToast.Icons` (26.4 dropped `SOCIAL_INTERACTIONS`).
+/// `TutorialToast.Icons`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TutorialIcon {
     MovementKeys,
@@ -31,29 +31,33 @@ pub enum TutorialIcon {
     Tree,
     RecipeBook,
     WoodenPlanks,
+    /// 26.4's `SOCIAL_INTERACTIONS`: `PauseScreen.OTHER_PLAYERS_SPRITE`.
+    SocialInteractions,
     RightClick,
 }
 
 impl TutorialIcon {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::MovementKeys,
         Self::Mouse,
         Self::Tree,
         Self::RecipeBook,
         Self::WoodenPlanks,
+        Self::SocialInteractions,
         Self::RightClick,
     ];
 
-    /// The sprite under `toast/`.
+    /// The sprite under `gui/sprites/`.
     #[must_use]
     pub fn sprite(self) -> &'static str {
         match self {
-            Self::MovementKeys => "movement_keys",
-            Self::Mouse => "mouse",
-            Self::Tree => "tree",
-            Self::RecipeBook => "recipe_book",
-            Self::WoodenPlanks => "wooden_planks",
-            Self::RightClick => "right_click",
+            Self::MovementKeys => "toast/movement_keys",
+            Self::Mouse => "toast/mouse",
+            Self::Tree => "toast/tree",
+            Self::RecipeBook => "toast/recipe_book",
+            Self::WoodenPlanks => "toast/wooden_planks",
+            Self::SocialInteractions => "pause_menu/other_players",
+            Self::RightClick => "toast/right_click",
         }
     }
 
@@ -105,6 +109,11 @@ impl TutorialToast {
     pub fn timed(mut self, time_to_display_ms: u32) -> Self {
         self.time_to_display = i64::from(time_to_display_ms);
         self
+    }
+
+    #[must_use]
+    pub fn icon(&self) -> TutorialIcon {
+        self.icon
     }
 
     /// `hide`.

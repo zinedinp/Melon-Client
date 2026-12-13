@@ -6,9 +6,9 @@ use crate::widgets::Rect;
 
 /// The candidate `rects` (index, rect) best reached from `from` going `dir`:
 /// first those overlapping it across the way and wholly past its edge, nearest
-/// edge first, then the most level with `from` (vanilla: top or left), then top
-/// or left; failing those, any past its edge, by the
-/// distance from the middle of `from`'s edge to the middle of their facing edge.
+/// edge first, then the most level with `from` (vanilla goes top or left), then
+/// top or left; failing those, any past its edge, by the distance from the
+/// middle of `from`'s edge to the middle of their facing edge.
 #[must_use]
 pub(super) fn best(
     from: Rect,

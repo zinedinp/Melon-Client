@@ -7,15 +7,16 @@ use crate::screens::dialog::DialogRequest;
 use crate::screens::friends::{self, FriendsButton};
 use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
-use crate::screens::reporting::context::context;
-use crate::screens::reporting::draft::draft_report_handled;
+use crate::screens::reporting::draft::{
+    draft_report_handled_if, draw_draft_icon, unreportable_later,
+};
 use crate::screens::social::SocialInteractionsScreen;
 use crate::screens::social::feed::Feed;
 use crate::text::StyledText;
 use crate::widgets::Widget;
 use crate::widgets::button::{Button, IconSprite};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::{Rect, Ui};
+use crate::widgets::Ui;
 use melon_assets::i18n::Lang;
 use melon_net::dialog::Dialog;
 use miraculix::cast::Cast;
@@ -28,7 +29,7 @@ const BUTTON_H: f32 = 20.0;
 const PADDING: f32 = 4.0;
 /// `PauseScreen.MENU_PADDING_TOP`: the first row's extra top padding.
 const MENU_PADDING_TOP: f32 = 50.0;
-/// `SpriteIconButton.builder(...).width(20)` with a 15x15 sprite, four of them in a row.
+/// `SpriteIconButton.builder(...).width(20)`, four of them in a row.
 const ICON_BUTTON: f32 = 20.0;
 const ICON_SPACING: f32 = 4.0;
 const ICON_ROW_W: f32 = ICON_BUTTON * 4.0 + ICON_SPACING * 3.0;
@@ -38,12 +39,12 @@ const GRID_W: f32 = BUTTON_W + PADDING * 2.0;
 /// Row heights.
 const GRID_H: f32 = (BUTTON_H + MENU_PADDING_TOP) + (BUTTON_H + PADDING) * 4.0;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Id {
     ReturnToGame,
     Advancements,
     Statistics,
-    /// Report Bugs / Give Feedback / Friends / Player Reporting, in the icon row.
+    /// Friends / Other Players / Report Bugs / Give Feedback, in the icon row.
     Icon(usize),
     /// `addCustomDialogButtons`: the server's links or options.
     Custom,
@@ -56,16 +57,20 @@ enum Id {
 }
 
 const ICONS: [Id; 4] = [Id::Icon(0), Id::Icon(1), Id::Icon(2), Id::Icon(3)];
-/// The Player Reporting icon.
-const PLAYER_REPORTING: Id = Id::Icon(3);
 /// The Friends icon.
-const FRIENDS: Id = Id::Icon(2);
+const FRIENDS: Id = Id::Icon(0);
+/// The Other Players icon (`OTHER_PLAYERS_SPRITE`).
+const OTHER_PLAYERS: Id = Id::Icon(1);
+/// The Report Bugs icon.
+const REPORT_BUGS: Id = Id::Icon(2);
+/// The Give Feedback icon.
+const SEND_FEEDBACK: Id = Id::Icon(3);
 
 pub struct PauseScreen {
     widgets: WidgetSet<Id>,
     /// `getCustomAdditions`: the dialog the custom button opens.
     custom: Option<Arc<Dialog>>,
-    /// The world's players, for Player Reporting and a draft report on Disconnect.
+    /// The world's players, for Other Players and a draft report on Disconnect.
     social: Option<Feed>,
     /// The friends button's badge.
     friends: FriendsButton,
@@ -77,11 +82,12 @@ pub struct PauseScreen {
 impl PauseScreen {
     #[must_use]
     pub fn new(local_server: bool, custom: Option<Arc<Dialog>>, lang: &Lang) -> Self {
-        let icons: [(&str, IconSprite); 4] = [
-            ("menu.reportBugs", |a| a.bug_icon),
-            ("menu.sendFeedback", |a| a.feedback_icon),
-            ("gui.friends.open", |a| a.friends_icon),
-            ("menu.playerReporting", |a| a.player_reporting_icon),
+        // 26.4's `createIconButtons`: the sprites' own sizes.
+        let icons: [(&str, IconSprite, f32); 4] = [
+            ("gui.friends.open", |a| a.friends_icon, 16.0),
+            ("menu.other_players", |a| a.other_players_icon, 16.0),
+            ("menu.reportBugs", |a| a.bug_icon, 13.0),
+            ("menu.sendFeedback", |a| a.feedback_icon, 20.0),
         ];
         let mut widgets = WidgetSet::new()
             .with_button(
@@ -96,8 +102,9 @@ impl PauseScreen {
                 Id::Statistics,
                 Button::sized("gui.stats", HALF_BUTTON_W, BUTTON_H),
             );
-        for (id, (label, icon)) in ICONS.into_iter().zip(icons) {
-            widgets = widgets.with_button(id, Button::icon(label, icon, ICON_BUTTON));
+        for (id, (label, icon, size)) in ICONS.into_iter().zip(icons) {
+            let button = Button::icon(label, icon, ICON_BUTTON).with_icon_size(size);
+            widgets = widgets.with_button(id, button);
         }
         if let Some(dialog) = &custom {
             let mut button = Button::sized(String::new(), BUTTON_W, BUTTON_H);
@@ -138,23 +145,24 @@ impl PauseScreen {
                 ),
             );
         widgets.set_visible(Id::WorldOptions, local_server);
-        Self {
+        let mut screen = Self {
             widgets,
             custom,
             social: None,
             friends: FriendsButton::default(),
             mouse: (0.0, 0.0),
             mods: None,
-        }
+        };
+        screen.widgets.set_enabled(OTHER_PLAYERS, false);
+        screen
     }
 
-    /// Player Reporting opens the social interactions of `feed`; in singleplayer it is
-    /// off while nobody else was ever here.
+    /// Other Players opens the Other Players screen of `feed`; it is off unless
+    /// the world is multiplayer (`Minecraft.isMultiplayerServer`).
     #[must_use]
-    pub fn with_social(mut self, feed: Feed, local_server: bool) -> Self {
-        if local_server && !feed.borrow().anyone_to_report() {
-            self.widgets.set_enabled(PLAYER_REPORTING, false);
-        }
+    pub fn with_social(mut self, feed: Feed) -> Self {
+        let multiplayer = feed.borrow().multiplayer;
+        self.widgets.set_enabled(OTHER_PLAYERS, multiplayer);
         self.social = Some(feed);
         self
     }
@@ -179,15 +187,18 @@ impl PauseScreen {
             Id::Options => ScreenAction::open(OptionsScreen::new(ctx)),
             Id::Mods => ScreenAction::open(ModsScreen::new(ctx)),
             Id::WorldOptions => ScreenAction::OpenWorldOptions,
+            // `DraftIconButton`'s `draftReportHandled(..., isUnreportableLater)`.
             Id::Disconnect => match &self.social {
-                Some(feed) => draft_report_handled(feed, true, ctx, |_| ScreenAction::LeaveWorld),
+                Some(feed) => draft_report_handled_if(feed, true, ctx, unreportable_later, |_| {
+                    ScreenAction::LeaveWorld
+                }),
                 None => ScreenAction::LeaveWorld,
             },
-            Id::Icon(3) => match &self.social {
-                Some(feed) => ScreenAction::open(SocialInteractionsScreen::new(feed.clone())),
+            OTHER_PLAYERS => match &self.social {
+                Some(feed) => ScreenAction::open(SocialInteractionsScreen::new(feed.clone(), true)),
                 None => ScreenAction::None,
             },
-            Id::Icon(2) => friends::open(true).unwrap_or(ScreenAction::None),
+            FRIENDS => friends::open(true).unwrap_or(ScreenAction::None),
             Id::Advancements | Id::Statistics | Id::Icon(_) => ScreenAction::None,
         }
     }
@@ -279,24 +290,28 @@ impl Screen for PauseScreen {
         let title = ui.tr("menu.game");
         ui.title(title, 40.0);
         self.widgets.draw(ui);
-        if context().has_draft() {
-            // `DRAFT_REPORT_SPRITE` on Disconnect.
-            let button = self.widgets.button(Id::Disconnect);
-            let at = Rect::new(button.x + button.w - 17.0, button.y + 3.0, 15.0, 15.0);
-            let sprite = ui.assets.social.draft_report;
-            ui.sprite(sprite, at);
-        }
+        draw_draft_icon(
+            ui,
+            self.widgets.button(Id::Disconnect),
+            self.mouse,
+            "menu.disconnect.draft_report.tooltip",
+            unreportable_later,
+        );
         self.friends
             .draw(ui, self.widgets.button(FRIENDS), self.mouse);
-        let reporting = self.widgets.button(PLAYER_REPORTING);
-        if reporting.hovered {
-            let key = if reporting.enabled {
-                "menu.playerReporting"
-            } else {
-                "menu.playerReporting.no_players"
+        for id in [OTHER_PLAYERS, REPORT_BUGS, SEND_FEEDBACK] {
+            let button = self.widgets.button(id);
+            if !button.contains(self.mouse.0, self.mouse.1) {
+                continue;
+            }
+            let key = match id {
+                OTHER_PLAYERS if !button.enabled => "menu.other_players.no_players",
+                OTHER_PLAYERS => "menu.other_players",
+                REPORT_BUGS => "menu.reportBugs",
+                _ => "menu.sendFeedback",
             };
             let text = ui.tr(key);
-            ui.widget_tooltip(text, self.mouse, reporting.rect());
+            ui.widget_tooltip(text, self.mouse, button.rect());
         }
         // `CUSTOM_OPTIONS_TOOLTIP`.
         if self.custom.is_some() {
