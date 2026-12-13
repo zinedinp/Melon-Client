@@ -5,15 +5,15 @@ use pumpkin_data::item_stack::ItemStack;
 
 use crate::entity_preview::EntityPreview;
 use crate::hud::item_slot::{self};
-use crate::nav::Role;
+use crate::nav::{Direction, Node, Role};
 use crate::overlay::container_input::{
     self, ContainerMouse, ContainerView, MouseButtonKind, SlotClick,
 };
 use crate::overlay::inventory::{SlotDrag, draw_carried, draw_slots, push_entity_preview};
-use crate::overlay::key_nav::{self, KeyNav, NavKey};
 use crate::overlay::menu_layout::{MenuLayout, SLOT_PITCH, Strip};
 use crate::overlay::menus::{self, Frame, MenuDraw, MenuScreen, MenuSprites};
 use crate::overlay::recipe_book::{self, Mode, RecipeBookPanel, RecipeBookSprites};
+use crate::overlay::{self as overlay, OverlayNode};
 use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
 use crate::screen::TextEvent;
 use crate::text::{self, StyledText};
@@ -101,8 +101,6 @@ pub struct ContainerOverlay {
     cursor: (f32, f32),
     /// The recipe book of the crafting table and the furnaces.
     book: Option<RecipeBookPanel>,
-    /// The keys' focus; the cursor follows it while they lead.
-    nav: KeyNav,
 }
 
 impl ContainerOverlay {
@@ -115,7 +113,6 @@ impl ContainerOverlay {
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
             book: Mode::for_kind(kind).map(|mode| RecipeBookPanel::new(mode, false)),
-            nav: KeyNav::default(),
         };
         overlay.place(width, height);
         overlay
@@ -136,56 +133,6 @@ impl ContainerOverlay {
                 self.layout.place_at(left, height);
             }
             None => self.layout.place(width, height),
-        }
-        self.follow_focus();
-    }
-
-    /// While the keys lead, the cursor sits on the focus.
-    fn follow_focus(&mut self) {
-        if let Some((x, y)) = self.nav.cursor() {
-            self.cursor = (self.layout.left() + x, self.layout.top() + y);
-        }
-    }
-
-    /// The keys' nodes: the slots (unless a recipe book covers them) and what the
-    /// screen adds.
-    fn rebuild_nav(&mut self, menu: &OpenContainer, width: f32) {
-        let slots = if self.book_covers(width) {
-            0
-        } else {
-            menu.slots.len().min(self.layout.len())
-        };
-        let widgets = self
-            .screen
-            .as_ref()
-            .map_or_else(Vec::new, |screen| screen.nav_nodes(menu));
-        self.nav
-            .rebuild(key_nav::nodes(&self.layout, slots, widgets));
-    }
-
-    /// An arrow off the edge of a focused list scrolls it (`ScrollableList`).
-    fn nav_scrolled(&mut self, bind: &InputBind, ctx: &OverlayContext) -> bool {
-        let (Some(key_nav::Target::Widget(index)), Some(dir), Some(screen), Some(menu)) = (
-            self.nav.focused().filter(|_| self.nav.leads()),
-            key_nav::direction(bind),
-            self.screen.as_mut(),
-            ctx.container.as_deref(),
-        ) else {
-            return false;
-        };
-        screen.nav_scroll(index, dir, menu)
-    }
-
-    /// What a key of [`KeyNav`] does here.
-    fn nav_step(&mut self, step: NavKey, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
-        match step {
-            NavKey::Moved { at, dragging } => {
-                let at = (self.layout.left() + at.0, self.layout.top() + at.1);
-                self.move_cursor(at, dragging, ctx);
-                Vec::new()
-            }
-            NavKey::Press(button) => vec![self.button(button, true, ctx)],
-            NavKey::Taken => Vec::new(),
         }
     }
 
@@ -299,7 +246,6 @@ impl ContainerOverlay {
 /// Each menu's panel and slots, in menu slot order, with their roles
 /// (`Slot.Section`) for the keys.
 pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
-    use Role::{BeforeInput, Fuel, Input, Result, SecondInput};
     match kind {
         ContainerKind::Generic { rows } => {
             let rows_height = f32::from(rows) * SLOT_PITCH + 17.0;
@@ -340,6 +286,55 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
             .grid(30.0, 17.0, 3, 3)
             .player_inventory(8.0, 84.0)
             .inventory_label(),
+        ContainerKind::Beacon => MenuLayout::new(230.0, 219.0)
+            .without_title()
+            .role(Role::Input)
+            .slot(136.0, 110.0)
+            .player_inventory(36.0, 137.0),
+        ContainerKind::Merchant => MenuLayout::new(276.0, 166.0)
+            .on_sheet(512.0, 256.0)
+            .without_title()
+            .role(Role::Input)
+            .slot(136.0, 37.0)
+            .role(Role::SecondInput)
+            .slot(162.0, 37.0)
+            .role(Role::Result)
+            .slot(220.0, 37.0)
+            .player_inventory(108.0, 84.0)
+            .inventory_label_at(107.0),
+        ContainerKind::Mount { columns, .. } => standard(166.0)
+            .title_at(8.0, 6.0)
+            .role(Role::Equipment)
+            .slot(8.0, 18.0)
+            .slot(8.0, 36.0)
+            .role(Role::Container)
+            .grid(80.0, 18.0, usize::from(columns), 3)
+            .player_inventory(8.0, 84.0)
+            .inventory_label(),
+        ContainerKind::Furnace
+        | ContainerKind::BlastFurnace
+        | ContainerKind::Smoker
+        | ContainerKind::Anvil
+        | ContainerKind::Grindstone
+        | ContainerKind::Smithing
+        | ContainerKind::Cartography
+        | ContainerKind::Loom
+        | ContainerKind::Stonecutter
+        | ContainerKind::Brewing
+        | ContainerKind::Enchantment => workstation_layout(kind),
+        ContainerKind::Unsupported => unsupported(),
+    }
+}
+
+/// No panel and no slots.
+fn unsupported() -> MenuLayout {
+    MenuLayout::new(IMAGE_WIDTH, 80.0).strips(Vec::new())
+}
+
+/// The workstations: a few slots of their own over the usual player inventory.
+fn workstation_layout(kind: ContainerKind) -> MenuLayout {
+    use Role::{BeforeInput, Fuel, Input, Result, SecondInput};
+    match kind {
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => usual(&[
             (56.0, 17.0, Input),
             (56.0, 53.0, Fuel),
@@ -388,33 +383,8 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
             (17.0, 17.0, Fuel),
         ])
         .centered_title(),
-        ContainerKind::Beacon => MenuLayout::new(230.0, 219.0)
-            .without_title()
-            .role(Role::Input)
-            .slot(136.0, 110.0)
-            .player_inventory(36.0, 137.0),
         ContainerKind::Enchantment => usual(&[(15.0, 47.0, Input), (35.0, 47.0, SecondInput)]),
-        ContainerKind::Merchant => MenuLayout::new(276.0, 166.0)
-            .on_sheet(512.0, 256.0)
-            .without_title()
-            .role(Role::Input)
-            .slot(136.0, 37.0)
-            .role(Role::SecondInput)
-            .slot(162.0, 37.0)
-            .role(Role::Result)
-            .slot(220.0, 37.0)
-            .player_inventory(108.0, 84.0)
-            .inventory_label_at(107.0),
-        ContainerKind::Mount { columns, .. } => standard(166.0)
-            .title_at(8.0, 6.0)
-            .role(Role::Equipment)
-            .slot(8.0, 18.0)
-            .slot(8.0, 36.0)
-            .role(Role::Container)
-            .grid(80.0, 18.0, usize::from(columns), 3)
-            .player_inventory(8.0, 84.0)
-            .inventory_label(),
-        ContainerKind::Unsupported => MenuLayout::new(IMAGE_WIDTH, 80.0).strips(Vec::new()),
+        _ => unsupported(),
     }
 }
 
@@ -510,7 +480,6 @@ impl ContainerOverlay {
             self.layout = menu_layout(kind);
             self.screen = menus::screen_for(kind);
             self.book = Mode::for_kind(kind).map(|mode| RecipeBookPanel::new(mode, false));
-            self.nav = KeyNav::default();
         }
         self.place(size.0, size.1);
     }
@@ -535,9 +504,7 @@ impl Overlay for ContainerOverlay {
     }
 
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
-        if self.nav.mouse_moved((x, y)) {
-            self.move_cursor((x, y), dragging, ctx);
-        }
+        self.move_cursor((x, y), dragging, ctx);
     }
 
     fn tick(&mut self, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
@@ -566,13 +533,6 @@ impl Overlay for ContainerOverlay {
         pressed: bool,
         ctx: &mut OverlayContext,
     ) -> OverlayAction {
-        if let Some(at) = self.nav.mouse_button() {
-            self.move_cursor(at, false, ctx);
-        }
-        // The keys go on from what was clicked.
-        if pressed && let Some(slot) = self.layout.slot_at(self.cursor) {
-            self.nav.clicked(key_nav::Target::Slot(slot));
-        }
         self.button(button, pressed, ctx)
     }
 
@@ -610,15 +570,6 @@ impl Overlay for ContainerOverlay {
         if container_input::is_close_bind(bind, ctx.config) {
             return vec![OverlayAction::Close(ChatExit::Interrupted)];
         }
-        if let Some(menu) = ctx.container.as_deref() {
-            self.rebuild_nav(menu, ctx.size.0);
-        }
-        if self.nav_scrolled(bind, ctx) {
-            return Vec::new();
-        }
-        if let Some(step) = self.nav.key(bind, ctx.shift, ctx.control) {
-            return self.nav_step(step, ctx);
-        }
         let Some(menu) = ctx.container.as_deref() else {
             return Vec::new();
         };
@@ -641,13 +592,41 @@ impl Overlay for ContainerOverlay {
             .collect()
     }
 
-    /// Enter or Space let go: the button it stood for goes up.
-    fn key_released(&mut self, bind: &InputBind, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
-        self.nav
-            .released(bind)
-            .map(|button| self.button(button, false, ctx))
-            .into_iter()
-            .collect()
+    /// The slots (unless an open recipe book covers them) and what the menu's
+    /// screen adds.
+    fn nav_nodes(
+        &self,
+        _inventory: &melon_world::inventory::Inventory,
+        container: Option<&OpenContainer>,
+    ) -> Vec<Node<OverlayNode>> {
+        let Some(menu) = container else {
+            return Vec::new();
+        };
+        let slots = if self.book.as_ref().is_some_and(RecipeBookPanel::covers) {
+            0
+        } else {
+            menu.slots.len().min(self.layout.len())
+        };
+        let widgets = self
+            .screen
+            .as_ref()
+            .map_or_else(Vec::new, |screen| screen.nav_nodes(menu));
+        let mut nodes = overlay::menu_nodes(&self.layout, slots, widgets);
+        if let Some(book) = &self.book {
+            let book = book.nav_nodes(&self.layout).into_iter();
+            nodes.extend(book.map(|node| node.map_id(OverlayNode::Book)));
+        }
+        nodes
+    }
+
+    /// An arrow off the edge of a focused list scrolls it (`ScrollableList`).
+    fn nav_scroll(&mut self, node: OverlayNode, dir: Direction, ctx: &OverlayContext) -> bool {
+        let (OverlayNode::Widget(index), Some(screen), Some(menu)) =
+            (node, self.screen.as_mut(), ctx.container.as_deref())
+        else {
+            return false;
+        };
+        screen.nav_scroll(index, dir, menu)
     }
 
     fn draw(&mut self, ui: &mut OverlayDraw) {
@@ -963,10 +942,11 @@ mod tests {
 
     #[test]
     fn tab_walks_a_furnace_in_vanilla_order() {
-        use crate::overlay::key_nav::{self, KeyNav, Target};
+        use crate::nav::KeyNav;
+        use crate::overlay::OverlayNode::Slot;
         let layout = menu_layout(ContainerKind::Furnace);
         let mut nav = KeyNav::default();
-        nav.rebuild(key_nav::nodes(&layout, layout.len(), Vec::new()));
+        nav.rebuild(overlay::menu_nodes(&layout, layout.len(), Vec::new()));
         let tab = InputBind::new("key.keyboard.tab");
         let order: Vec<_> = (0..6)
             .map(|_| {
@@ -975,10 +955,7 @@ mod tests {
             })
             .collect();
         // Input, fuel, result, the inventory, the hotbar, and round again.
-        assert_eq!(
-            order,
-            [0, 1, 2, 3, 30, 0].map(|slot| Some(Target::Slot(slot)))
-        );
+        assert_eq!(order, [0, 1, 2, 3, 30, 0].map(|slot| Some(Slot(slot))));
     }
 
     #[test]

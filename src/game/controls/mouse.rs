@@ -7,8 +7,27 @@ use melon_gui::overlay::container_input::MouseButtonKind;
 use melon_gui::screen::ScreenAction;
 
 impl InWorld {
-    /// A mouse button went down or up.
+    /// A mouse button went down or up: the mouse leads again, and the keys go on
+    /// from what it clicked.
     pub fn mouse_button(
+        &mut self,
+        button: MouseButtonKind,
+        pressed: bool,
+        bind: Option<&melon_settings::input::InputBind>,
+        ui: &WorldContext,
+    ) -> ScreenAction {
+        if let Some(at) = self.nav.mouse_button() {
+            self.pointer_moved(at, ui);
+        }
+        if pressed && self.overlay.is_some() {
+            let at = self.keys.mouse;
+            self.nav.clicked_at(at);
+        }
+        self.press_button(button, pressed, bind, ui)
+    }
+
+    /// A button at the pointer, the mouse's or the keys' (Enter).
+    pub(super) fn press_button(
         &mut self,
         button: MouseButtonKind,
         pressed: bool,
@@ -44,8 +63,16 @@ impl InWorld {
         ScreenAction::None
     }
 
-    /// The mouse moved to `(x, y)` GUI pixels.
+    /// The mouse moved to `(x, y)` GUI pixels; while the keys lead, a move of a few
+    /// pixels leaves the pointer on their focus.
     pub fn mouse_moved(&mut self, x: f32, y: f32, ui: &WorldContext) {
+        if self.nav.mouse_moved((x, y)) {
+            self.pointer_moved((x, y), ui);
+        }
+    }
+
+    /// The pointer, the mouse's or at the keys' focus, moved to `(x, y)`.
+    pub(super) fn pointer_moved(&mut self, (x, y): (f32, f32), ui: &WorldContext) {
         self.keys.mouse = (x, y);
         self.mods_mouse_moved(x, y);
         if self.mods_modal() {

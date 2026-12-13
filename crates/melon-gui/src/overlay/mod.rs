@@ -6,7 +6,6 @@ pub mod container_input;
 pub mod creative;
 pub mod game_mode_switcher;
 pub mod inventory;
-pub(crate) mod key_nav;
 pub mod menu_layout;
 pub mod menus;
 pub mod recipe_book;
@@ -15,6 +14,7 @@ pub mod spectator_menu;
 use pumpkin_data::item_stack::ItemStack;
 
 use crate::hud::item_slot::ItemPainter;
+use crate::nav::{Direction, Node};
 use crate::screen::TextEvent;
 use crate::text::font::Font;
 use chat::Chat;
@@ -53,6 +53,45 @@ pub enum ChatExit {
     Interrupted,
     /// Sent: gone.
     Done,
+}
+
+/// What the keys can focus in an overlay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OverlayNode {
+    /// A menu slot.
+    Slot(usize),
+    /// The `n`th of what the menu's screen adds ([`menus::MenuScreen::nav_nodes`]).
+    Widget(usize),
+    /// The `n`th part of the recipe book beside the menu.
+    Book(usize),
+}
+
+/// A menu's nodes on screen: `slots` slots of `layout` and its screen's `widgets`,
+/// both relative to the panel.
+pub(crate) fn menu_nodes(
+    layout: &menu_layout::MenuLayout,
+    slots: usize,
+    widgets: Vec<Node<()>>,
+) -> Vec<Node<OverlayNode>> {
+    let (left, top) = (layout.left(), layout.top());
+    let place = |rect: crate::widgets::Rect| {
+        crate::widgets::Rect::new(left + rect.x, top + rect.y, rect.w, rect.h)
+    };
+    layout
+        .nav_nodes(slots)
+        .map(|node| Node {
+            id: OverlayNode::Slot(node.id),
+            rect: place(node.rect),
+            group: node.group,
+            enabled: node.enabled,
+        })
+        .chain(widgets.into_iter().enumerate().map(|(index, node)| Node {
+            id: OverlayNode::Widget(index),
+            rect: place(node.rect),
+            group: node.group,
+            enabled: node.enabled,
+        }))
+        .collect()
 }
 
 /// What an overlay asks the world to do.
@@ -221,10 +260,21 @@ pub trait Overlay {
         Vec::new()
     }
 
-    /// A key went up (only what the overlay may hold: Enter or Space as a mouse
-    /// button for [`key_nav`]).
-    fn key_released(&mut self, _bind: &InputBind, _ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+    /// What the keys and a controller can focus, on screen (26.4's slot navigation,
+    /// [`crate::nav`]): the game puts the pointer on the focus and clicks there with
+    /// Enter, so the overlay needs nothing else for it.
+    fn nav_nodes(
+        &self,
+        _inventory: &Inventory,
+        _container: Option<&OpenContainer>,
+    ) -> Vec<Node<OverlayNode>> {
         Vec::new()
+    }
+
+    /// An arrow `dir` from `node`: `true` when the overlay scrolled a list instead,
+    /// the focus staying where it is.
+    fn nav_scroll(&mut self, _node: OverlayNode, _dir: Direction, _ctx: &OverlayContext) -> bool {
+        false
     }
 
     /// A client tick passed.

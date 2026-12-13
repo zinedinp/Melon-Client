@@ -148,6 +148,19 @@ interface panel {
         fluid(fluid-op),
     }
 
+    /// Where the keys and a controller find a region (26.4's slot
+    /// navigation): Tab and the bumpers go from group to group, the arrows
+    /// and the d-pad inside a group first, then on to the nearest region or
+    /// slot that way. Enter or the A button clicks it where it is.
+    record nav-group {
+        /// Regions of one name are one group, across the module's panels.
+        name: string,
+        /// Where Tab finds it among the menu's groups, which vanilla
+        /// numbers 0 (the recipe book) to 11 (the hotbar); groups Melon
+        /// finds on its own come after, from 100.
+        order: s32,
+    }
+
     /// Clicks and wheel turns inside `rect` belong to the module. Where
     /// regions overlap, the later one in the list wins.
     record region {
@@ -158,6 +171,12 @@ interface panel {
         /// Drawn over `rect` while the mouse is over it (ARGB), like a
         /// slot's highlight; no event needed.
         hover: option<u32>,
+        /// Its group for the keys and a controller. None: Melon groups it
+        /// with the regions of its size beside it, as a grid of items.
+        nav: option<nav-group>,
+        /// The keys and a controller pass it by (a disabled button, a
+        /// region that only takes the wheel); the mouse still clicks it.
+        nav-skip: bool,
     }
 
     enum key-when {

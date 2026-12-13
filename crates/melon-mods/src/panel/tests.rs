@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::prepared::{Op, Prepared};
-use super::{Panels, Shown, hovered_in};
+use super::{PanelNode, PanelPart, Panels, Shown, hovered_in};
 use crate::bindings::panel::{self, Content, FillOp, HoverOp, Region, SpriteOp};
 use crate::bindings::types::Rect;
 
@@ -37,6 +37,8 @@ fn region(id: u32, area: Rect) -> Region {
         rect: area,
         scroll: false,
         hover: None,
+        nav: None,
+        nav_skip: false,
     }
 }
 
@@ -195,5 +197,58 @@ fn a_fluid_op_draws_its_still_texture_in_its_colour() {
     assert!(
         plain.contains(&"Minecraft".to_owned()),
         "the mod: {plain:?}"
+    );
+}
+
+#[test]
+fn the_keys_find_regions_in_their_group_and_only_the_modal_panels() {
+    use crate::bindings::panel::NavGroup;
+    use melon_gui::nav::GroupHint;
+
+    let mut named = region(2, rect(40.0, 0.0, 20.0, 20.0));
+    named.nav = Some(NavGroup {
+        name: "bookmarks".to_owned(),
+        order: 3,
+    });
+    let mut skipped = region(3, rect(80.0, 0.0, 20.0, 20.0));
+    skipped.nav_skip = true;
+    let beside = content(
+        Vec::new(),
+        vec![region(1, rect(0.0, 0.0, 18.0, 18.0)), named, skipped],
+        false,
+        false,
+    );
+    let mut panels = Panels {
+        shown: vec![shown(7, 0, beside)],
+        revision: 0,
+    };
+    let nodes = panels.nav_nodes();
+    let parts: Vec<_> = nodes.iter().map(|node| node.id.part).collect();
+    assert_eq!(parts, [PanelPart::Region(1), PanelPart::Region(2)]);
+    assert_eq!(nodes[0].group, GroupHint::Auto);
+    assert_eq!(
+        nodes[1].group,
+        GroupHint::Named {
+            name: "7:bookmarks".to_owned(),
+            order: 3,
+        }
+    );
+    assert_eq!((nodes[1].id.module, nodes[1].id.layer), (7, 0));
+    // A modal panel takes the keys alone.
+    let over = content(
+        Vec::new(),
+        vec![region(9, rect(0.0, 0.0, 10.0, 10.0))],
+        true,
+        false,
+    );
+    panels.shown.push(shown(8, 1, over));
+    let parts: Vec<_> = panels.nav_nodes().iter().map(|n| n.id).collect();
+    assert_eq!(
+        parts,
+        [PanelNode {
+            module: 8,
+            layer: 1,
+            part: PanelPart::Region(9),
+        }]
     );
 }

@@ -88,13 +88,16 @@ impl InWorld {
             }
             return ScreenAction::None;
         }
+        let held = (
+            melon_gui::input_state::shift_down(),
+            melon_gui::input_state::control_down(),
+        );
         if !pressed {
-            // Enter or Space held as a mouse button by an overlay's keys (`key_nav`).
+            // Enter or Space held as a mouse button by the keys' navigation.
             if let Some(bind) = bind
-                && let Some(actions) =
-                    self.with_overlay(ui, |overlay, ctx| overlay.key_released(bind, ctx))
+                && let Some(action) = self.nav_key(bind, false, held, ui)
             {
-                return self.apply_overlay_actions(actions, ui);
+                return action;
             }
             return ScreenAction::None;
         }
@@ -106,6 +109,11 @@ impl InWorld {
         }
 
         if let Some(action) = self.mods_took_key(bind, text) {
+            return action;
+        }
+        if let Some(bind) = bind
+            && let Some(action) = self.nav_key(bind, true, held, ui)
+        {
             return action;
         }
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.key(bind, text, ctx)) {

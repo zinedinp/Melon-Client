@@ -13,6 +13,6 @@ mod wit_copy;
 
 pub use client::{ClientMods, ClientState, Menu};
 pub use panel::draw::{EntityRequest, PanelDraw};
-pub use panel::input::MouseButton;
+pub use panel::input::{MouseButton, PanelNode, PanelPart};
 pub use panel::textures::PanelTextures;
 pub use shared::Action;

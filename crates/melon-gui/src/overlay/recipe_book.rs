@@ -4,12 +4,14 @@ use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 
 use crate::hud::item_slot;
+use crate::nav::{GroupHint, Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::menu_layout::MenuLayout;
 use crate::overlay::{OverlayAction, OverlayDraw};
 use crate::screen::TextEvent;
 use crate::sprite::GuiSprite;
 use crate::text::StyledText;
+use crate::widgets::Rect;
 use crate::widgets::text_input::TextInput;
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
@@ -359,6 +361,15 @@ impl PopupLayout {
             self.y + 5.0 + BUTTON * (i / self.per_row).nearest_as::<f32>(),
         )
     }
+}
+
+/// Nodes numbered in the order of `rects`.
+fn nodes_of(rects: Vec<((f32, f32, f32, f32), GroupHint)>) -> Vec<Node<usize>> {
+    rects
+        .into_iter()
+        .enumerate()
+        .map(|(i, ((x, y, w, h), group))| Node::new(i, Rect::new(x, y, w, h), group))
+        .collect()
 }
 
 /// `OverlayRecipeButton`'s size.
@@ -880,6 +891,62 @@ impl RecipeBookPanel {
             }));
         }
         Some(Vec::new())
+    }
+
+    /// What the keys can focus of the book, on screen (26.4 leaves the book out;
+    /// Melon's navigation takes it in): the toggle beside the menu
+    /// (`AFTER_RESULT_TAB_GROUP`), and while open its tabs, search box and filter,
+    /// recipes and page arrows, each a stop of the recipe book's group; an open popup
+    /// of alternatives alone.
+    pub(crate) fn nav_nodes(&self, layout: &MenuLayout) -> Vec<Node<usize>> {
+        let mut rects: Vec<((f32, f32, f32, f32), GroupHint)> = Vec::new();
+        let part = |part| GroupHint::Role {
+            role: Role::RecipeBook,
+            part,
+        };
+        if let Some(cell) = self.popup {
+            if let Some(popup) = self.popup_layout(cell) {
+                for i in 0..popup.count {
+                    let (x, y) = popup.button(i);
+                    rects.push(((x, y, POPUP_BUTTON, POPUP_BUTTON), part(0)));
+                }
+            }
+            return nodes_of(rects);
+        }
+        if !self.covers_menu(self.size.0) {
+            rects.push((self.toggle_rect(layout), GroupHint::role(Role::AfterResult)));
+        }
+        if !self.visible {
+            return nodes_of(rects);
+        }
+        let (xo, yo) = self.origin();
+        let shown_tabs = self.tabs.iter().filter(|tab| tab.visible).count();
+        for slot in 0..shown_tabs {
+            let (x, y) = self.tab_pos(slot);
+            rects.push(((x, y, TAB_W, TAB_H), part(0)));
+        }
+        let search_right = SEARCH.0 + SEARCH.2;
+        rects.push((
+            (xo + 8.0, yo + SEARCH.1, search_right - 8.0, SEARCH.3),
+            part(1),
+        ));
+        rects.push(((xo + 110.0, yo + 12.0, 26.0, 16.0), part(1)));
+        let on_page = self
+            .cells
+            .len()
+            .saturating_sub(self.page * PER_PAGE)
+            .min(PER_PAGE);
+        for i in 0..on_page {
+            let (x, y) = self.cell_pos(i);
+            rects.push(((x, y, BUTTON, BUTTON), part(2)));
+        }
+        if self.page > 0 {
+            rects.push(((xo + 38.0, yo + 137.0, 12.0, 17.0), part(3)));
+        }
+        if self.page + 1 < self.pages() {
+            rects.push(((xo + 93.0, yo + 137.0, 12.0, 17.0), part(3)));
+        }
+        nodes_of(rects)
     }
 
     fn set_open(&mut self, book: &mut RecipeBook, open: bool) -> Option<OverlayAction> {
@@ -1426,6 +1493,40 @@ mod tests {
         panel.visible = true;
         assert_eq!(panel.menu_left(427.0, 176.0), 177.0 + 25.0);
         assert_eq!(panel.menu_left(300.0, 176.0), 62.0, "too narrow: centred");
+    }
+
+    #[test]
+    fn the_keys_reach_the_toggle_and_an_open_books_parts() {
+        let lang = Lang::empty();
+        let mut book = open_book();
+        let mut panel = RecipeBookPanel::new(crafting(), false);
+        let layout =
+            crate::overlay::container::menu_layout(melon_world::inventory::ContainerKind::Crafting);
+        let planks = Stock::from_stacks(&[ItemStack::new(4, &Item::OAK_PLANKS)]);
+        panel.tick(&mut book, planks, (427.0, 240.0), &lang);
+        let groups = |panel: &RecipeBookPanel| {
+            panel
+                .nav_nodes(&layout)
+                .into_iter()
+                .map(|node| node.group)
+                .collect::<Vec<_>>()
+        };
+        let part = |part| GroupHint::Role {
+            role: Role::RecipeBook,
+            part,
+        };
+        let open = groups(&panel);
+        assert_eq!(open[0], GroupHint::role(Role::AfterResult), "the toggle");
+        let tabs = panel.tabs.iter().filter(|tab| tab.visible).count();
+        assert_eq!(open.iter().filter(|&g| *g == part(0)).count(), tabs);
+        assert_eq!(open.iter().filter(|&g| *g == part(1)).count(), 2);
+        assert_eq!(
+            open.iter().filter(|&g| *g == part(2)).count(),
+            2,
+            "a cell each"
+        );
+        panel.visible = false;
+        assert_eq!(groups(&panel), [GroupHint::role(Role::AfterResult)]);
     }
 
     #[test]

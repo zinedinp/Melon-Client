@@ -1,0 +1,115 @@
+//! 26.4's gameplay screen keyboard navigation over everything open in a world: the
+//! overlay's slots and buttons and the modules' panels share one focus
+//! ([`melon_gui::nav`]), and the pointer goes to it, so the keys and a controller
+//! click through the same path as the mouse (the panels first, then the menu).
+
+use super::WorldContext;
+use crate::game::{InWorld, ModHooks};
+use melon_gui::nav::{self, NavKey, Node};
+use melon_gui::overlay::OverlayNode;
+use melon_gui::screen::ScreenAction;
+use melon_mods::PanelNode;
+use melon_settings::input::InputBind;
+
+/// What the keys can focus in a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NavId {
+    Overlay(OverlayNode),
+    Panel(PanelNode),
+}
+
+impl InWorld {
+    /// The overlay's nodes (unless a module's modal panel covers it) and the panels'.
+    fn nav_nodes(&self) -> Vec<Node<NavId>> {
+        let mut nodes = Vec::new();
+        if !self.mods_modal()
+            && let Some(overlay) = &self.overlay
+        {
+            let container = self.menus.open_container.as_ref();
+            nodes.extend(
+                overlay
+                    .nav_nodes(&self.inventory, container)
+                    .into_iter()
+                    .map(|node| node.map_id(NavId::Overlay)),
+            );
+        }
+        if self.mods.shown() {
+            nodes.extend(
+                self.mods
+                    .nav_nodes()
+                    .into_iter()
+                    .map(|node| node.map_id(NavId::Panel)),
+            );
+        }
+        nodes
+    }
+
+    /// A key down or up for the navigation, with Shift and Control as they count for
+    /// it; `None` when it is not one of its keys, or a text field has them.
+    pub(crate) fn nav_key(
+        &mut self,
+        bind: &InputBind,
+        pressed: bool,
+        modifiers: (bool, bool),
+        ui: &WorldContext,
+    ) -> Option<ScreenAction> {
+        if !pressed {
+            let button = self.nav.released(bind)?;
+            return Some(self.press_with(button, false, modifiers, ui));
+        }
+        let typing = self.overlay.as_ref()?.typing() || self.mods.typing();
+        // A text field keeps its arrows, Space and Enter; Tab leaves it, and Enter
+        // clicks once the keys have moved off it.
+        if typing && bind.name() != "key.keyboard.tab" && !(self.nav.leads() && nav::is_press(bind))
+        {
+            return None;
+        }
+        self.nav.rebuild(self.nav_nodes());
+        if let (Some(NavId::Overlay(node)), Some(dir)) = (
+            self.nav.focused().filter(|_| self.nav.leads()),
+            nav::direction(bind),
+        ) && self
+            .with_overlay(ui, |overlay, ctx| overlay.nav_scroll(node, dir, ctx))
+            .unwrap_or(false)
+        {
+            return Some(ScreenAction::None);
+        }
+        Some(match self.nav.key(bind, modifiers.0, modifiers.1)? {
+            NavKey::Moved { at } => {
+                self.pointer_moved(at, ui);
+                ScreenAction::None
+            }
+            NavKey::Press(button) => self.press_with(button, true, modifiers, ui),
+            NavKey::Taken => ScreenAction::None,
+        })
+    }
+
+    /// While the keys lead, the pointer stays on the focus as the menu moves (a
+    /// recipe book opening, the window resized).
+    pub(crate) fn nav_follow(&mut self, ui: &WorldContext) {
+        if !self.nav.leads() || self.overlay.is_none() {
+            return;
+        }
+        self.nav.rebuild(self.nav_nodes());
+        if let Some(at) = self.nav.cursor()
+            && at != self.keys.mouse
+        {
+            self.pointer_moved(at, ui);
+        }
+    }
+
+    /// A button at the pointer as the navigation means it, Shift and Control as given
+    /// rather than as held.
+    fn press_with(
+        &mut self,
+        button: melon_gui::overlay::container_input::MouseButtonKind,
+        pressed: bool,
+        modifiers: (bool, bool),
+        ui: &WorldContext,
+    ) -> ScreenAction {
+        self.keys.nav_modifiers = Some(modifiers);
+        let action = self.press_button(button, pressed, None, ui);
+        self.keys.nav_modifiers = None;
+        action
+    }
+}

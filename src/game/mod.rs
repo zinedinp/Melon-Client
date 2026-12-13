@@ -197,6 +197,8 @@ pub struct InWorld {
     post_effects: Vec<String>,
     /// The open inventory, chat or switcher, if any. The world keeps running.
     overlay: Option<Box<dyn melon_gui::overlay::Overlay>>,
+    /// The keys' and a controller's focus over the overlay and the panels.
+    nav: melon_gui::nav::KeyNav<controls::nav::NavId>,
     /// Real time not yet spent on whole ticks.
     tick_time: f32,
     /// While the game is paused: the partial tick it was paused at
@@ -455,6 +457,7 @@ impl InWorld {
             spectator_menu: melon_gui::overlay::spectator_menu::SpectatorMenu::default(),
             post_effects: Vec::new(),
             overlay: None,
+            nav: melon_gui::nav::KeyNav::default(),
             tick_time: 0.0,
             paused_at: None,
             sent: position_report::LastSent::default(),

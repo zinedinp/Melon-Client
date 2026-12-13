@@ -12,6 +12,9 @@ pub mod textures;
 
 use std::sync::Arc;
 
+use input::{PanelNode, PanelPart};
+use melon_gui::nav::{GroupHint, Node};
+use melon_gui::widgets::Rect as NavRect;
 use melon_world::item_model::KeyedStack;
 use prepared::{Prepared, contains};
 
@@ -88,6 +91,52 @@ impl Panels {
             .rev()
             .filter(|(_, s)| modal.is_none_or(|m| m == (s.module, s.layer)))
             .find_map(|(index, s)| s.panel.stack_at(mouse, cycle, hovered_in(hit, index)))
+    }
+
+    /// What the keys can focus on the panels taking input ([`crate::ClientMods::nav_nodes`]).
+    pub(crate) fn nav_nodes(&self) -> Vec<Node<PanelNode>> {
+        let modal = self.modal().map(|s| (s.module, s.layer));
+        let mut nodes = Vec::new();
+        for shown in self
+            .shown
+            .iter()
+            .filter(|s| modal.is_none_or(|m| m == (s.module, s.layer)))
+        {
+            let node = |part| PanelNode {
+                module: shown.module,
+                layer: shown.layer,
+                part,
+            };
+            for region in shown.panel.regions.iter().filter(|r| !r.nav_skip) {
+                let group = region
+                    .nav
+                    .as_ref()
+                    .map_or(GroupHint::Auto, |nav| GroupHint::Named {
+                        name: format!("{}:{}", shown.module, nav.name),
+                        order: nav.order,
+                    });
+                let r = &region.rect;
+                nodes.push(Node::new(
+                    node(PanelPart::Region(region.id)),
+                    NavRect::new(r.x, r.y, r.width, r.height),
+                    group,
+                ));
+            }
+            for op in &shown.panel.ops {
+                if let prepared::Op::Field {
+                    field,
+                    rect: [x, y, w, h],
+                } = *op
+                {
+                    nodes.push(Node::new(
+                        node(PanelPart::Field(field)),
+                        NavRect::new(x, y, w, h),
+                        GroupHint::Auto,
+                    ));
+                }
+            }
+        }
+        nodes
     }
 
     /// Whether a modal panel on top takes the menu's place.

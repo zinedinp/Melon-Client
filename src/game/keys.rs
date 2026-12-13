@@ -49,6 +49,9 @@ pub struct Keys {
     pub pad_drop: Option<std::time::Instant>,
     /// The sprint is a pad's, and ends when its stick lets go.
     pub pad_sprint: bool,
+    /// Shift and Control for a click of the keys' navigation (a controller's quick
+    /// move), over the ones held.
+    pub nav_modifiers: Option<(bool, bool)>,
 }
 
 impl Keys {

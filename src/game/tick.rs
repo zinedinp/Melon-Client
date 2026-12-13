@@ -207,6 +207,7 @@ impl InWorld {
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
             self.apply_overlay_actions(actions, ui);
         }
+        self.nav_follow(ui);
         if self.interaction.right_click_delay > 0 {
             self.interaction.right_click_delay -= 1;
         }

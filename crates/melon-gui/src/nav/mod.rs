@@ -18,6 +18,7 @@
 
 mod focus;
 mod group;
+mod keys;
 mod step;
 mod stick;
 #[cfg(test)]
@@ -28,6 +29,7 @@ use std::hash::Hash;
 use crate::widgets::Rect;
 
 pub use focus::Focus;
+pub use keys::{KeyNav, MOUSE_ANCHOR, NavKey, direction, is_press};
 pub use stick::StickArrows;
 
 /// An arrow, a stick or a d-pad direction (`ScreenDirection`).
@@ -143,6 +145,17 @@ impl<Id> Node<Id> {
             rect,
             group,
             enabled: true,
+        }
+    }
+
+    /// The same node under another id, as a screen of several parts names its nodes.
+    #[must_use]
+    pub fn map_id<T>(self, f: impl FnOnce(Id) -> T) -> Node<T> {
+        Node {
+            id: f(self.id),
+            rect: self.rect,
+            group: self.group,
+            enabled: self.enabled,
         }
     }
 }

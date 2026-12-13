@@ -34,6 +34,7 @@ const DESTROY_SLOT: usize = SLOT_COUNT;
 /// `searchBox.setMaxLength(50)`.
 const SEARCH_MAX_LEN: usize = 50;
 mod draw;
+mod nav;
 mod rules;
 mod slots;
 mod view;
@@ -501,6 +502,23 @@ impl Overlay for CreativeOverlay {
 
     fn scroll(&mut self, lines: f32, _ctx: &mut OverlayContext) {
         self.scroll_picker(lines);
+    }
+
+    fn nav_nodes(
+        &self,
+        _inventory: &Inventory,
+        _container: Option<&melon_world::inventory::OpenContainer>,
+    ) -> Vec<crate::nav::Node<crate::overlay::OverlayNode>> {
+        CreativeOverlay::nav_nodes(self)
+    }
+
+    fn nav_scroll(
+        &mut self,
+        node: crate::overlay::OverlayNode,
+        dir: crate::nav::Direction,
+        _ctx: &OverlayContext,
+    ) -> bool {
+        self.nav_scroll_picker(node, dir)
     }
 
     fn key(

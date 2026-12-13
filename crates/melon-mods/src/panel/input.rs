@@ -2,6 +2,7 @@
 //! mouse or with focus, a region, a key binding, a modal panel. Only what
 //! a panel takes goes to its module, as an event.
 
+use melon_gui::nav::Node;
 use melon_gui::screen::{Modifiers, TextEvent};
 use pumpkin_data::item_stack::ItemStack;
 
@@ -38,6 +39,21 @@ const fn wit_button(button: MouseButton) -> events::MouseButton {
         MouseButton::Right => events::MouseButton::Right,
         MouseButton::Middle => events::MouseButton::Middle,
     }
+}
+
+/// A part of a module's panel the keys and a controller can focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PanelNode {
+    pub module: usize,
+    /// 0 beside the menu, 1 over it.
+    pub layer: usize,
+    pub part: PanelPart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PanelPart {
+    Region(u32),
+    Field(u32),
 }
 
 impl ClientMods {
@@ -238,6 +254,15 @@ impl ClientMods {
             return true;
         }
         false
+    }
+
+    /// What the keys and a controller can focus on the panels taking input now
+    /// (26.4's slot navigation, over the modules' panels too): each region not
+    /// skipped, in the group its module named or grouped by Melon with the regions
+    /// of its size beside it, and each text field.
+    #[must_use]
+    pub fn nav_nodes(&self) -> Vec<Node<PanelNode>> {
+        self.panels.nav_nodes()
     }
 
     /// Whether a panel's field has focus: keys go to it, not to the game.

@@ -51,6 +51,12 @@ impl InWorld {
         let overlay = self.overlay.as_deref_mut()?;
         let (players, scoreboard, entities) = (&self.players, &self.scoreboard, &self.entities);
         let (levels, hit) = (&self.joined.session.info.levels, self.hit_result);
+        let (shift, control) = self.keys.nav_modifiers.unwrap_or_else(|| {
+            (
+                melon_gui::input_state::shift_down(),
+                melon_gui::input_state::control_down(),
+            )
+        });
         // `ClientSuggestionProvider`: the names, teams and levels, and what the player looks at.
         let known = || Known {
             players: players.values().map(|p| p.name.clone()).collect(),
@@ -85,32 +91,33 @@ impl InWorld {
             chat_settings: &ui.config.chat,
             config: ui.config,
             size: ui.size,
-            // Held keys, not the sneak and sprint binds (`hasShiftDown`).
-            shift: melon_gui::input_state::shift_down(),
-            control: melon_gui::input_state::control_down(),
+            // Held keys, not the sneak and sprint binds (`hasShiftDown`), or what a
+            // click of the keys' means.
+            shift,
+            control,
         };
         Some(f(overlay, &mut ctx))
     }
 
-    /// A controller's button to the open overlay as the key it stands for (an arrow,
-    /// Tab, Enter): `down` or let go, with Shift and Control as the button means them,
-    /// not as held on the keyboard.
+    /// A controller's button in the open overlay as the key it stands for (an arrow,
+    /// Tab, Enter, the drop key): `down` or let go, with Shift and Control as the
+    /// button means them, not as held on the keyboard.
     pub fn overlay_pad_key(
         &mut self,
         bind: &InputBind,
         down: bool,
-        (shift, control): (bool, bool),
+        modifiers: (bool, bool),
         ui: &WorldContext,
     ) -> ScreenAction {
-        let actions = self.with_overlay(ui, |overlay, ctx| {
-            ctx.shift = shift;
-            ctx.control = control;
-            if down {
-                overlay.key(Some(bind), &[], ctx)
-            } else {
-                overlay.key_released(bind, ctx)
-            }
-        });
+        if let Some(action) = self.nav_key(bind, down, modifiers, ui) {
+            return action;
+        }
+        if !down {
+            return ScreenAction::None;
+        }
+        self.keys.nav_modifiers = Some(modifiers);
+        let actions = self.with_overlay(ui, |overlay, ctx| overlay.key(Some(bind), &[], ctx));
+        self.keys.nav_modifiers = None;
         actions.map_or(ScreenAction::None, |actions| {
             self.apply_overlay_actions(actions, ui)
         })
@@ -135,6 +142,8 @@ impl InWorld {
         if recenter {
             self.keys.mouse = (ui.size.0 / 2.0, ui.size.1 / 2.0);
         }
+        self.nav.reset();
+        self.nav.mouse_moved(self.keys.mouse);
         let (x, y) = self.keys.mouse;
         self.with_overlay(ui, |overlay, ctx| {
             overlay.opened(ctx);
@@ -160,6 +169,7 @@ impl InWorld {
     ) {
         self.with_overlay(ui, |overlay, ctx| overlay.closed(exit, ctx));
         self.menus.ghost_recipe = None;
+        self.nav.reset();
         if let Some(overlay) = self.overlay.take() {
             if notify_server {
                 let id = match overlay.kind() {
