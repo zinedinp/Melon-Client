@@ -3,18 +3,18 @@
 //! running in Melon's own process: the local difficulty, the spawn counts,
 //! the server's heightmaps, the climate at the feet and each chunk's state.
 
-use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
+use melon_gui::hud::debug_layout::{Fact, NamedFact};
 use miraculix::cast::Cast;
 use pumpkin::world::World;
 use pumpkin_util::math::vector2::Vector2;
 use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::chunk::ChunkHeightmapType;
 
-/// `DebugEntryLocalDifficulty`: `Local Difficulty: %.2f // %.2f`, inside
-/// the build height only.
-pub(crate) fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) -> Option<String> {
+/// `DebugEntryLocalDifficulty`: `%.2f // %.2f`, inside the build height
+/// only.
+pub(crate) fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) -> Option<Fact> {
     let dimension = &world.dimension;
     let y = feet[1].floor().saturating_as::<i32>();
     if y < dimension.min_y || y >= dimension.min_y + dimension.height {
@@ -24,25 +24,44 @@ pub(crate) fn local_difficulty(world: &std::sync::Arc<World>, feet: [f64; 3]) ->
         world,
         Vector3::new(feet[0], feet[1], feet[2]),
     );
-    Some(format!(
-        "Local Difficulty: {:.2} // {:.2}",
-        difficulty.effective_difficulty, difficulty.special_multiplier
-    ))
+    Some(
+        Fact::of(format!("{:.2}", difficulty.effective_difficulty))
+            .text(" // ")
+            .value(format!("{:.2}", difficulty.special_multiplier)),
+    )
 }
 
-/// `MobCategory.getDebugAbbreviation`, in `MobCategory` order (Pumpkin's ids).
-const CATEGORIES: [&str; 8] = ["MO", "C", "AM", "AX", "UWC", "WC", "WA", "MI"];
+/// `MobCategory.getDebugName`, in `MobCategory` order (Pumpkin's ids).
+const CATEGORIES: [&str; 8] = [
+    "Monsters",
+    "Creatures",
+    "Ambients",
+    "Axolotls",
+    "UG Water Creatures",
+    "Water Creatures",
+    "Water Ambients",
+    "Misc",
+];
 
-/// `DebugEntrySpawnCounts`: `SC: <chunks>, MO: n, C: n, ...` from the last
-/// tick's spawn state.
-pub(crate) fn spawn_counts(world: &World) -> Option<String> {
+/// `DebugEntrySpawnCounts`: the chunks, then a fact per category, from the
+/// last tick's spawn state.
+pub(crate) fn spawn_counts(world: &World) -> Vec<NamedFact> {
     let state = world.spawn_state.load();
-    let (chunks, counts) = read_spawn_state(&**state)?;
-    let mut line = format!("SC: {chunks}");
-    for (name, count) in CATEGORIES.iter().zip(counts) {
-        let _ = write!(line, ", {name}: {count}");
-    }
-    Some(line)
+    let Some((chunks, counts)) = read_spawn_state(&**state) else {
+        return Vec::new();
+    };
+    spawn_facts(chunks, counts)
+}
+
+fn spawn_facts(chunks: i32, counts: [i32; 8]) -> Vec<NamedFact> {
+    std::iter::once(("Chunks".to_owned(), Fact::of(chunks)))
+        .chain(
+            CATEGORIES
+                .iter()
+                .zip(counts)
+                .map(|(name, count)| ((*name).to_owned(), Fact::of(count))),
+        )
+        .collect()
 }
 
 /// Pumpkin keeps the spawnable chunk count private and the counts behind
@@ -92,11 +111,12 @@ fn parse_spawn_state(text: &str) -> Option<(i32, [i32; 8])> {
     (n == 8).then_some((chunks, counts))
 }
 
-/// `DebugEntryHeightmap`'s server line: `SH S: .. O: .. M: .. ML: ..`.
-/// Pumpkin keeps no ocean floor heightmap after generation: `O: ??`.
-pub(crate) fn server_heightmaps(world: &World, x: i32, z: i32) -> String {
+/// The server's `WORLD_SURFACE`, `MOTION_BLOCKING` and
+/// `MOTION_BLOCKING_NO_LEAVES` at `x, z`, if its chunk is loaded. Pumpkin
+/// keeps no ocean floor heightmap after generation.
+pub(crate) fn server_heightmaps(world: &World, x: i32, z: i32) -> Option<[i32; 3]> {
     let min_y = world.dimension.min_y;
-    let heights = world
+    world
         .level
         .read_chunk_sync(&Vector2::new(x >> 4, z >> 4), |chunk| {
             let maps = chunk
@@ -110,17 +130,13 @@ pub(crate) fn server_heightmaps(world: &World, x: i32, z: i32) -> String {
                 at(ChunkHeightmapType::MotionBlocking),
                 at(ChunkHeightmapType::MotionBlockingNoLeaves),
             ]
-        });
-    match heights {
-        Some([s, m, ml]) => format!("SH S: {s} O: ?? M: {m} ML: {ml}"),
-        None => "SH S: ?? O: ?? M: ?? ML: ??".to_owned(),
-    }
+        })
 }
 
 /// `MultiNoiseBiomeSource.addDebugInfo`: the climate at the feet, in the
 /// words of `OverworldBiomeBuilder`. Only a noise generator's multi noise
 /// source has it (not the End's, not a flat world).
-pub(crate) fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<String> {
+pub(crate) fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<NamedFact> {
     use pumpkin_world::generation::generator::WorldGenerator;
     use pumpkin_world::generation::noise::router::multi_noise_sampler::MultiNoiseSampler;
     if world.dimension.minecraft_name == "minecraft:the_end" {
@@ -133,13 +149,16 @@ pub(crate) fn chunk_generation(world: &World, feet: [i32; 3]) -> Vec<String> {
     let mut sampler = MultiNoiseSampler::generate(&generator.base_router.multi_noise);
     let point = sampler.sample(feet[0] >> 2, feet[1] >> 2, feet[2] >> 2);
     let unquantize = |v: i64| v.nearest_as::<f32>() / 10000.0;
-    vec![biome_builder_line(
+    biome_builder(
         unquantize(point.continentalness),
         unquantize(point.erosion),
         unquantize(point.temperature),
         unquantize(point.humidity),
         unquantize(point.weirdness),
-    )]
+    )
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), Fact::of(value)))
+    .collect()
 }
 
 /// `TerrainProvider.peaksAndValleys`.
@@ -152,14 +171,15 @@ fn quantize(v: f32) -> i64 {
     (v * 10000.0).saturating_as::<i64>()
 }
 
-/// `OverworldBiomeBuilder.getDebugStringFor*`.
-fn biome_builder_line(
+/// `OverworldBiomeBuilder.getDebugStringFor*`, named as
+/// `MultiNoiseBiomeSource.addDebugInfo` adds them.
+fn biome_builder(
     continentalness: f32,
     erosion: f32,
     temperature: f32,
     humidity: f32,
     weirdness: f32,
-) -> String {
+) -> [(&'static str, String); 5] {
     let pv = peaks_and_valleys(weirdness);
     let pv = if pv < peaks_and_valleys(0.05) {
         "Valley"
@@ -191,12 +211,19 @@ fn biome_builder_line(
             .position(|&max| q < quantize(max))
             .map_or_else(|| "?".to_owned(), |i| i.to_string())
     };
-    format!(
-        "Biome builder PV: {pv} C: {continentalness} E: {} T: {} H: {}",
-        index(erosion, &[-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55, 1.0]),
-        index(temperature, &[-0.45, -0.15, 0.2, 0.55, 1.0]),
-        index(humidity, &[-0.35, -0.1, 0.1, 0.3, 1.0]),
-    )
+    [
+        ("(BB) Peaks/Valleys", pv.to_owned()),
+        ("(BB) Continents", continentalness.to_owned()),
+        (
+            "(BB) Erosion",
+            index(erosion, &[-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55, 1.0]),
+        ),
+        (
+            "(BB) Temperature",
+            index(temperature, &[-0.45, -0.15, 0.2, 0.55, 1.0]),
+        ),
+        ("(BB) Humidity", index(humidity, &[-0.35, -0.1, 0.1, 0.3, 1.0])),
+    ]
 }
 
 /// `ServerChunkCache.getChunkDebugData`'s Pumpkin equivalent: whether the
@@ -252,13 +279,38 @@ mod tests {
 
     #[test]
     fn the_biome_builder_names_vanillas_bands() {
+        let values = |b: [(&str, String); 5]| b.map(|(_, v)| v);
         assert_eq!(
-            biome_builder_line(-1.1, -0.9, 0.0, 0.5, 0.0),
-            "Biome builder PV: Valley C: Mushroom fields E: 0 T: 2 H: 4"
+            values(biome_builder(-1.1, -0.9, 0.0, 0.5, 0.0)),
+            ["Valley", "Mushroom fields", "0", "2", "4"]
         );
         assert_eq!(
-            biome_builder_line(0.5, 0.6, 0.9, -0.5, 0.666_666_7),
-            "Biome builder PV: Peak C: Far inland E: 6 T: 4 H: 0"
+            values(biome_builder(0.5, 0.6, 0.9, -0.5, 0.666_666_7)),
+            ["Peak", "Far inland", "6", "4", "0"]
         );
+        let names = biome_builder(0.0, 0.0, 0.0, 0.0, 0.0).map(|(n, _)| n);
+        assert_eq!(
+            names,
+            [
+                "(BB) Peaks/Valleys",
+                "(BB) Continents",
+                "(BB) Erosion",
+                "(BB) Temperature",
+                "(BB) Humidity"
+            ]
+        );
+    }
+
+    #[test]
+    fn spawn_counts_are_named_as_vanilla_names_the_categories() {
+        let facts = spawn_facts(289, [3, 1, 0, 0, 0, 2, 0, 5]);
+        let read: Vec<(&str, String)> = facts
+            .iter()
+            .map(|(n, f)| (n.as_str(), f.plain()))
+            .collect();
+        assert_eq!(read[0], ("Chunks", "289".to_owned()));
+        assert_eq!(read[1], ("Monsters", "3".to_owned()));
+        assert_eq!(read[5], ("UG Water Creatures", "0".to_owned()));
+        assert_eq!(read[8], ("Misc", "5".to_owned()));
     }
 }
