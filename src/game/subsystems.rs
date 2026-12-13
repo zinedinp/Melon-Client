@@ -18,6 +18,7 @@ pub struct Snapshot {
     pub net: NetTotals,
     pub audio: AudioTotals,
     pub threads: ThreadTimes,
+    pub faults: Option<melon_base::platform::PageFaults>,
 }
 
 impl Snapshot {
@@ -36,6 +37,7 @@ impl Snapshot {
             net: net.totals(),
             audio: audio.totals(),
             threads: ThreadTimes::default(),
+            faults: melon_base::platform::page_faults(),
         }
     }
 }
@@ -234,6 +236,7 @@ mod tests {
             net: NetTotals::default(),
             audio: AudioTotals::default(),
             threads: ThreadTimes::default(),
+            faults: None,
         };
         let to = Snapshot {
             at: start + Duration::from_secs(2),
@@ -250,6 +253,7 @@ mod tests {
                 ..AudioTotals::default()
             },
             threads: ThreadTimes::default(),
+            faults: None,
         };
         let rates = Rates::between(&from, &to);
         assert!((rates.net_kib - 2.0).abs() < 1e-9);

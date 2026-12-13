@@ -192,6 +192,24 @@ fn nvml(samples: &[GpuSample]) -> Value {
 }
 
 /// One phase's summary: its frame times, rates, memory and threads.
+/// Page faults per second and per frame between two snapshots; null where unknown.
+fn page_faults(from: &Snapshot, to: &Snapshot, frames: usize) -> Value {
+    let (Some(start), Some(end)) = (from.faults, to.faults) else {
+        return Value::Null;
+    };
+    let seconds = to.at.duration_since(from.at).as_secs_f64().max(1e-9);
+    let all = end.all.saturating_sub(start.all).nearest_as::<f64>();
+    let hard = end
+        .hard
+        .zip(start.hard)
+        .map(|(end, start)| round(end.saturating_sub(start).nearest_as::<f64>() / seconds));
+    json!({
+        "per_s": round(all / seconds),
+        "per_frame": round(all / frames.max(1).nearest_as::<f64>()),
+        "hard_per_s": hard,
+    })
+}
+
 fn phase_summary(record: &PhaseRecord, end: &Snapshot, resolution: (u32, u32)) -> Value {
     let rates = Rates::between(&record.start, end);
     let frames = &record.frames;
@@ -276,6 +294,7 @@ fn phase_summary(record: &PhaseRecord, end: &Snapshot, resolution: (u32, u32)) -
             "server_mspt": mspt,
             "threads": threads,
             "main_on_core": main_on_core,
+            "page_faults": page_faults(&record.start, end, frames.len()),
             "rss_mib": round(record.rss_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
             "mesh_mib": round(record.mesh_memory_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
             "mesh_allocated_mib": round(record.mesh_allocated_max.nearest_as::<f64>() / (1024.0 * 1024.0)),
@@ -616,6 +635,7 @@ mod tests {
             net: NetTotals::default(),
             audio: AudioTotals::default(),
             threads: ThreadTimes::default(),
+            faults: None,
         }
     }
 

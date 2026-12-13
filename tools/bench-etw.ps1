@@ -1,0 +1,96 @@
+# Records a `melon --bench` run in a kernel trace: context switches with wait reasons, ready
+# times, hard faults and hardware counters (cycles, instructions, LLC references and misses,
+# branch misses) per thread, and samples of where the LLC misses happen. Then runs
+# tools/etw_report.py over it.
+#
+# Needs an elevated PowerShell (the NT Kernel Logger) and a built `target\fast\melon.exe`:
+#   cargo build --profile fast
+#   .\tools\bench-etw.ps1 [-Scene active] [-Label x] [-Misses]
+# Windows takes the per-switch counters and the miss samples only one at a time: -Misses records
+# where the LLC misses happen, without the counters.
+param(
+    [string]$Label = "etw",
+    [ValidateSet("calm", "active")][string]$Scene = "calm",
+    [int]$RenderDistance = 0,
+    # LLC misses per sample of where they happen.
+    [int]$MissInterval = 20000,
+    [string]$Melon = "target\fast\melon.exe",
+    [switch]$Misses
+)
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path -Parent $PSScriptRoot)
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { throw "The kernel trace needs an elevated PowerShell." }
+if (-not (Test-Path $Melon)) { throw "$Melon is missing: cargo build --profile fast" }
+if (-not (Get-Command xperf -ErrorAction SilentlyContinue)) { throw "xperf is missing: Windows Performance Toolkit (Windows SDK)" }
+
+# Runs xperf; Windows PowerShell 5.1 would turn its error output into a stopping error.
+function Invoke-Xperf {
+    $ErrorActionPreference = "Continue"
+    & xperf @args 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Host $_.Exception.Message } else { Write-Host $_ } }
+    $LASTEXITCODE
+}
+
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$dir = Join-Path "target\melon-bench\etw" "$Label-$stamp"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$dir = (Resolve-Path $dir).Path
+$kernel = Join-Path $dir "kernel.etl"
+$merged = Join-Path $dir "trace.etl"
+$threads = Join-Path $dir "threads.txt"
+$log = Join-Path $dir "melon.txt"
+
+# A trace from an earlier run that broke off would block the logger.
+$ErrorActionPreference = "Continue"
+& xperf -stop 2>&1 | Out-Null
+$ErrorActionPreference = "Stop"
+
+$common = @("-BufferSize", "1024", "-MinBuffers", "256", "-MaxBuffers", "2048", "-f", $kernel)
+$counters = @("-Pmc", "InstructionRetired,UnhaltedCoreCycles,LLCReference,LLCMisses,BranchMispredictions", "CSWITCH", "strict")
+$sampled = @("-PmcProfile", "LLCMisses", "-SetProfInt", "LLCMisses", "$MissInterval")
+if ($Misses) {
+    $samples = "LLC misses"
+    $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER+HARD_FAULTS+PROFILE" @sampled @common
+} else {
+    $samples = "timer"
+    $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER+HARD_FAULTS+PROFILE" @counters @common
+}
+if ($code -ne 0) { throw "xperf could not start the kernel trace." }
+
+$arguments = @("--bench", "--label", $Label, "--scene", $Scene, "--out", (Join-Path $dir "bench"))
+if ($RenderDistance -gt 0) { $arguments += @("--render-distance", "$RenderDistance") }
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = (Resolve-Path $Melon).Path
+$start.Arguments = $arguments -join " "
+$start.WorkingDirectory = (Get-Location).Path
+$start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.EnvironmentVariables["MELON_BENCH_THREADS"] = "1"
+$process = [System.Diagnostics.Process]::Start($start)
+try {
+    # Each phase the bench names becomes a mark in the trace; its thread list names the threads.
+    while ($null -ne ($line = $process.StandardOutput.ReadLine())) {
+        Add-Content -Path $log -Value $line
+        if ($line -match "^Bench: threads (.*)$") {
+            Add-Content -Path $threads -Value $Matches[1]
+            continue
+        }
+        Write-Host $line
+        if ($line -match "^Bench: phase (\w+)") { Invoke-Xperf -m "phase $($Matches[1])" | Out-Null }
+    }
+    $process.WaitForExit()
+} finally {
+    Invoke-Xperf -m "phase end" | Out-Null
+    Invoke-Xperf -stop -d $merged | Out-Null
+    if (Test-Path $merged) { Remove-Item $kernel -ErrorAction SilentlyContinue }
+}
+
+Write-Host "Decoding the trace (symbols from target\fast) ..."
+$env:_NT_SYMBOL_PATH = (Resolve-Path "target\fast").Path
+$dump = Join-Path $dir "dump.csv"
+Invoke-Xperf -i $merged -symbols -quiet -tle -o $dump -a dumper | Out-Null
+$ErrorActionPreference = "Continue"
+& python tools\etw_report.py $dump $threads --samples $samples --out (Join-Path $dir "report.json")
+Write-Host "Trace, dump and report in $dir"

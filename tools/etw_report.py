@@ -1,0 +1,375 @@
+"""Per bench phase and thread group of melon.exe, from `xperf -a dumper` text of a kernel trace
+(tools/bench-etw.ps1): time on a core, time waiting (by wait reason), time ready but not
+running, context switches, hard faults, the hardware counters' IPC, LLC miss rate and misses
+per 1000 instructions, and the functions the samples (LLC misses or timer) fall in.
+
+python tools/etw_report.py dump.csv threads.txt [--out report.json]
+"""
+
+import argparse
+import collections
+import json
+import re
+import sys
+
+MELON = "melon.exe"
+# The counters bench-etw.ps1 asks for, by the names xperf gives them.
+INSTRUCTIONS = "InstructionRetired"
+CYCLES = "UnhaltedCoreCycles"
+LLC_REFS = "LLCReference"
+LLC_MISSES = "LLCMisses"
+BRANCH_MISSES = "BranchMispredictions"
+# Waits shorter than this in total per second are left out of the reasons.
+MIN_REASON_MS_PER_S = 0.05
+TOP_FUNCTIONS = 25
+
+
+def group_of(name):
+    """A thread's group: its name without a trailing number, as thread_cpu.rs does."""
+    name = name.strip()
+    trimmed = name.rstrip("0123456789").rstrip("-_ #")
+    return trimmed or name
+
+
+def split_line(line):
+    return [f.strip() for f in line.rstrip("\r\n").split(",")]
+
+
+def pid_of(process):
+    m = re.search(r"\((\s*\d+)\)\s*$", process)
+    return int(m.group(1)) if m else None
+
+
+class Columns:
+    """Where an event's fields are, from the dump's header."""
+
+    def __init__(self, names):
+        self.names = names
+        self.lower = [n.lower() for n in names]
+
+    def find(self, *words, exclude=()):
+        for i, n in enumerate(self.lower):
+            if all(w in n for w in words) and not any(x in n for x in exclude):
+                return i
+        return None
+
+
+class Stats:
+    """One thread group's sums over one phase, in µs and counts."""
+
+    def __init__(self):
+        self.run = 0
+        self.ready = 0
+        self.wait = collections.Counter()
+        self.switches = 0
+        self.preempted = 0
+        self.hard_faults = 0
+        self.hard_fault_us = 0
+        self.counters = collections.Counter()
+
+
+class Trace:
+    def __init__(self, names):
+        self.names = names
+        self.columns = {}
+        self.phases = []  # (name, start µs)
+        self.stats = collections.defaultdict(lambda: collections.defaultdict(Stats))
+        self.samples = collections.defaultdict(collections.Counter)
+        self.melon_pids = set()
+        self.melon_tids = set()
+        self.run_since = {}
+        self.wait_since = {}
+        self.ready_since = {}
+        self.pending_pmc = None
+        self.counted_switches = 0
+        self.end = 0
+
+    def phase_at(self, t):
+        name = "before"
+        for phase, start in self.phases:
+            if start > t:
+                break
+            name = phase
+        return name
+
+    def group(self, tid):
+        return group_of(self.names.get(tid, "unnamed"))
+
+    def at(self, tid, t):
+        return self.stats[self.phase_at(t)][self.group(tid)]
+
+    def is_melon(self, process):
+        if process.lower().startswith(MELON):
+            pid = pid_of(process)
+            if pid is not None:
+                self.melon_pids.add(pid)
+            return True
+        return pid_of(process) in self.melon_pids
+
+    # Events.
+
+    def cswitch(self, c, f):
+        t = int(f[c.find("timestamp")])
+        new_tid = int(f[c.find("new tid")])
+        old_tid = int(f[c.find("old tid")])
+        new_melon = self.is_melon(f[c.find("new process")])
+        old_melon = self.is_melon(f[c.find("old process")])
+        state = f[c.find("oldstate")]
+        reason = f[c.find("wait reason")]
+        self.end = max(self.end, t)
+        if old_melon:
+            self.melon_tids.add(old_tid)
+            s = self.at(old_tid, t)
+            if old_tid in self.run_since:
+                s.run += t - self.run_since.pop(old_tid)
+            s.switches += 1
+            # A yield gives the core away by choice: waiting, not a preemption.
+            if state.lower().startswith("wait") or reason == "WrYieldExecution":
+                self.wait_since[old_tid] = (t, reason)
+            else:
+                s.preempted += 1
+                self.ready_since[old_tid] = t
+        if new_melon:
+            self.melon_tids.add(new_tid)
+            s = self.at(new_tid, t)
+            if new_tid in self.ready_since:
+                s.ready += t - self.ready_since.pop(new_tid)
+            elif new_tid in self.wait_since:
+                since, why = self.wait_since.pop(new_tid)
+                s.wait[why] += t - since
+            self.run_since[new_tid] = t
+        # The Pmc reading just before a switch, at its time, holds what the outgoing thread
+        # counted since it came on.
+        if self.pending_pmc and self.pending_pmc[0] == t:
+            if old_melon:
+                self.at(old_tid, t).counters.update(self.pending_pmc[1])
+            self.counted_switches += 1
+        self.pending_pmc = None
+
+    def ready_thread(self, c, f):
+        t = int(f[c.find("timestamp")])
+        i = c.find("rdy", "tid")
+        if i is None:
+            i = c.find("threadid")
+        tid = int(f[i])
+        if tid in self.wait_since:
+            since, why = self.wait_since.pop(tid)
+            self.at(tid, t).wait[why] += t - since
+            self.ready_since[tid] = t
+
+    def pmc(self, c, f):
+        t = int(f[c.find("timestamp")])
+        values = {}
+        for i, name in enumerate(c.names):
+            if i == 0 or "timestamp" in c.lower[i] or "thread" in c.lower[i] or i >= len(f):
+                continue
+            try:
+                values[name] = int(f[i], 0)
+            except ValueError:
+                continue
+        self.pending_pmc = (t, values)
+
+    def thread_name(self, c, f):
+        tid = int(f[c.find("threadid")])
+        name = f[c.find("threadname")].strip('"')
+        if name and tid not in self.names:
+            self.names[tid] = name
+
+    def hard_fault(self, c, f):
+        if not self.is_melon(f[c.find("process")]):
+            return
+        t = int(f[c.find("timestamp")])
+        tid = int(f[c.find("threadid")])
+        s = self.at(tid, t)
+        s.hard_faults += 1
+        i = c.find("elapsed")
+        if i is not None:
+            try:
+                s.hard_fault_us += int(f[i])
+            except ValueError:
+                pass
+
+    def sampled(self, c, f):
+        if not self.is_melon(f[c.find("process")]):
+            return
+        t = int(f[c.find("timestamp")])
+        # Function names may hold commas: the image!function fields sit between the CPU
+        # and the last two fields (count and sample type).
+        start = c.find("cpu") + 1
+        middle = ", ".join(f[start:-2])
+        parts = re.split(r", (?=[\w.\-]+!|Unknown\b)", middle)
+        self.samples[self.phase_at(t)][parts[-1] if parts else "?"] += 1
+
+    def mark(self, f):
+        m = re.search(r"phase (\w+)", ",".join(f[2:]))
+        if m:
+            self.phases.append((m.group(1), int(f[1])))
+
+
+def read(path, trace):
+    in_header = False
+    handlers = {
+        "cswitch": trace.cswitch,
+        "readythread": trace.ready_thread,
+        "pmc": trace.pmc,
+        "hardfault": trace.hard_fault,
+        "sampledprofile": trace.sampled,
+        "threadname": trace.thread_name,
+    }
+    with open(path, encoding="utf-8", errors="replace") as file:
+        for line in file:
+            if line.startswith("BeginHeader"):
+                in_header = True
+                continue
+            if line.startswith("EndHeader"):
+                in_header = False
+                continue
+            f = split_line(line)
+            if not f or not f[0]:
+                continue
+            event = f[0].lower()
+            if in_header:
+                trace.columns[event] = Columns(f)
+                continue
+            if event == "mark":
+                trace.mark(f)
+                continue
+            handler = handlers.get(event)
+            if handler and event in trace.columns:
+                try:
+                    handler(trace.columns[event], f)
+                except (TypeError, ValueError, IndexError):
+                    continue
+
+
+def summary(trace):
+    bounds = trace.phases + [("end", trace.end)]
+    lengths = {}
+    for (name, start), (_, end) in zip(bounds, bounds[1:]):
+        lengths[name] = lengths.get(name, 0) + max(end - start, 1)
+    out = {"phases": {}, "counted_switches": trace.counted_switches}
+    for phase, groups in trace.stats.items():
+        if phase not in lengths or phase in ("end", "done"):
+            continue
+        seconds = lengths[phase] / 1e6
+        rows = {}
+        total = collections.Counter()
+        for group, s in groups.items():
+            total.update(s.counters)
+            rows[group] = row(s, seconds)
+        top = trace.samples.get(phase, collections.Counter())
+        sampled = sum(top.values())
+        out["phases"][phase] = {
+            "seconds": round(seconds, 2),
+            "process": counters(total, seconds),
+            "groups": dict(sorted(rows.items(), key=lambda kv: -kv[1]["cores"])),
+            "sampled_functions": [
+                {"function": fn, "share": round(n / sampled, 4), "samples": n}
+                for fn, n in top.most_common(TOP_FUNCTIONS)
+            ],
+        }
+    return out
+
+
+def counters(c, seconds):
+    instr, cycles = c.get(INSTRUCTIONS, 0), c.get(CYCLES, 0)
+    refs, misses = c.get(LLC_REFS, 0), c.get(LLC_MISSES, 0)
+    return {
+        "ipc": round(instr / cycles, 3) if cycles else None,
+        "llc_miss_rate": round(misses / refs, 4) if refs else None,
+        "llc_mpki": round(misses * 1000 / instr, 3) if instr else None,
+        "branch_mpki": round(c.get(BRANCH_MISSES, 0) * 1000 / instr, 3) if instr else None,
+        "llc_misses_per_s": round(misses / seconds) if seconds else None,
+        "gcycles_per_s": round(cycles / seconds / 1e9, 3) if seconds else None,
+    }
+
+
+def row(s, seconds):
+    us = seconds * 1e6
+    reasons = {
+        why: round(v / 1000 / seconds, 2)
+        for why, v in s.wait.most_common()
+        if v / 1000 / seconds >= MIN_REASON_MS_PER_S
+    }
+    return {
+        "cores": round(s.run / us, 3),
+        "ready_ms_s": round(s.ready / 1000 / seconds, 2),
+        "wait_ms_s": round(sum(s.wait.values()) / 1000 / seconds, 1),
+        "wait_reasons_ms_s": reasons,
+        "switches_s": round(s.switches / seconds),
+        "preempted_s": round(s.preempted / seconds, 1),
+        "hard_faults_s": round(s.hard_faults / seconds, 2),
+        "hard_fault_ms_s": round(s.hard_fault_us / 1000 / seconds, 2),
+        **counters(s.counters, seconds),
+    }
+
+
+def fmt(v, digits=2):
+    return "-" if v is None else f"{v:.{digits}f}"
+
+
+def table(out):
+    lines = []
+    if not out["counted_switches"]:
+        lines.append("note: no counter readings matched a context switch; the counter columns are empty")
+    for phase, p in out["phases"].items():
+        pr = p["process"]
+        lines.append("")
+        lines.append(
+            f"== {phase} ({p['seconds']} s): IPC {fmt(pr['ipc'])}, LLC miss rate {fmt(pr['llc_miss_rate'] and pr['llc_miss_rate'] * 100, 1)} %, "
+            f"LLC MPKI {fmt(pr['llc_mpki'])}, branch MPKI {fmt(pr['branch_mpki'])}"
+        )
+        lines.append(
+            f"  {'group':<22}{'cores':>6}{'ready':>8}{'wait':>8}{'sw/s':>7}{'pre/s':>7}{'IPC':>6}{'LLC%':>6}{'MPKI':>6}{'hf/s':>6}  top waits (ms/s)"
+        )
+        for group, r in p["groups"].items():
+            if r["cores"] < 0.005 and r["ready_ms_s"] < 0.5:
+                continue
+            waits = ", ".join(f"{k} {v}" for k, v in list(r["wait_reasons_ms_s"].items())[:3])
+            rate = r["llc_miss_rate"]
+            lines.append(
+                f"  {group[:22]:<22}{r['cores']:>6.2f}{r['ready_ms_s']:>8.1f}{r['wait_ms_s']:>8.0f}{r['switches_s']:>7}{r['preempted_s']:>7.0f}"
+                f"{fmt(r['ipc']):>6}{fmt(rate and rate * 100, 0):>6}{fmt(r['llc_mpki'], 1):>6}{r['hard_faults_s']:>6.1f}  {waits}"
+            )
+        if p["sampled_functions"]:
+            lines.append(f"  samples by function ({out['sample_source']}):")
+            for f in p["sampled_functions"][:12]:
+                lines.append(f"    {f['share'] * 100:5.1f} %  {f['function'][:110]}")
+    return "\n".join(lines)
+
+
+def thread_names(path):
+    names = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            for line in file:
+                for pair in line.strip().split("|"):
+                    tid, _, name = pair.partition("=")
+                    if tid.strip().isdigit():
+                        names[int(tid)] = name
+    except FileNotFoundError:
+        print(f"no thread list at {path}: threads stay unnamed", file=sys.stderr)
+    return names
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("dump")
+    parser.add_argument("threads")
+    parser.add_argument("--out")
+    parser.add_argument("--samples", default="LLC misses", help="what triggered the samples: LLC misses, or timer when that was refused")
+    args = parser.parse_args()
+    trace = Trace(thread_names(args.threads))
+    read(args.dump, trace)
+    if not trace.phases:
+        print("no phase marks in the trace: everything counts as one phase", file=sys.stderr)
+    out = summary(trace)
+    out["sample_source"] = args.samples
+    print(table(out))
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as file:
+            json.dump(out, file, indent=1)
+
+
+if __name__ == "__main__":
+    main()

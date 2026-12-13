@@ -23,6 +23,20 @@ const OUT_DIR: &str = "target/melon-bench";
 /// Every how many frames the shading is counted: reading it back costs the
 /// CPU time the run measures.
 const SHADING_EVERY: u32 = 16;
+/// Set, each phase prints its threads' ids and names, which `tools/bench-etw.ps1` names
+/// the threads of its system trace by.
+#[cfg(windows)]
+const THREADS_ENV: &str = "MELON_BENCH_THREADS";
+
+/// Every thread as `id=name`, `|` between them.
+#[cfg(windows)]
+fn thread_map() -> String {
+    melon_base::platform::thread_names()
+        .iter()
+        .map(|(id, name)| format!("{id}={name}"))
+        .collect::<Vec<_>>()
+        .join("|")
+}
 
 pub(super) struct BenchRun {
     pub options: BenchOptions,
@@ -130,6 +144,10 @@ impl BenchRun {
                 phase.name(),
                 world.entity_count()
             );
+            #[cfg(windows)]
+            if std::env::var_os(THREADS_ENV).is_some() {
+                println!("Bench: threads {}", thread_map());
+            }
             if self.options.hold == Some(phase) {
                 println!(
                     "Bench: --hold {}: the phase repeats until the window closes (nothing is written)",

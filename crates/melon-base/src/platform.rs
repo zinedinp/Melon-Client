@@ -514,6 +514,46 @@ pub fn memory_details() -> Option<MemoryDetails> {
     None
 }
 
+/// The process's page faults so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PageFaults {
+    /// Every fault, soft and hard.
+    pub all: u64,
+    /// The faults that read from disk; Windows counts them only among `all`.
+    pub hard: Option<u64>,
+}
+
+/// Linux reads `/proc/self/stat`, Windows the process's memory counters.
+#[must_use]
+pub fn page_faults() -> Option<PageFaults> {
+    #[cfg(target_os = "linux")]
+    {
+        parse_proc_stat_faults(&std::fs::read_to_string("/proc/self/stat").ok()?)
+    }
+    #[cfg(windows)]
+    {
+        win_memory::counters().map(|c| PageFaults {
+            all: u64::from(c.PageFaultCount),
+            hard: None,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
+/// `minflt` and `majflt` of a `/proc/<pid>/stat` line: fields 10 and 12, counted after the
+/// name in brackets, which may hold spaces.
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_stat_faults(stat: &str) -> Option<PageFaults> {
+    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
+    let minor: u64 = fields.nth(7)?.parse().ok()?;
+    let major: u64 = fields.nth(1)?.parse().ok()?;
+    Some(PageFaults {
+        all: minor + major,
+        hard: Some(major),
+    })
+}
+
 /// `/proc/self/status`'s memory lines, in kB there.
 #[cfg(any(target_os = "linux", test))]
 fn parse_proc_status(status: &str) -> Option<MemoryDetails> {
@@ -552,6 +592,14 @@ mod memory_tests {
         assert_eq!(m.anonymous, Some(150 * 1024));
         assert_eq!(m.file, Some(50 * 1024));
         assert_eq!(m.swapped, Some(0));
+    }
+
+    #[test]
+    fn proc_stat_faults_skip_a_name_with_spaces() {
+        let stat = "42 (log file) S 1 42 42 0 -1 4194560 1200 0 34 0 9 3 0 0 20 0 7 0 100 0 0";
+        let f = super::parse_proc_stat_faults(stat).unwrap();
+        assert_eq!(f.all, 1234);
+        assert_eq!(f.hard, Some(34));
     }
 }
 
@@ -724,6 +772,13 @@ pub fn thread_cpu_times() -> Vec<(String, u64)> {
     win_threads::all()
 }
 
+/// Every thread of this process by id and name, to name the threads of a system trace.
+#[cfg(windows)]
+#[must_use]
+pub fn thread_names() -> Vec<(u32, String)> {
+    win_threads::names()
+}
+
 /// Names the calling thread `melon`, as Linux names the main thread after the process.
 pub fn name_main_thread() {
     #[cfg(windows)]
@@ -871,13 +926,14 @@ mod win_threads {
         }
     }
 
-    pub(super) fn all() -> Vec<(String, u64)> {
-        let mut out = Vec::new();
-        // SAFETY: the snapshot handle is closed before returning, and each entry has its `dwSize` set.
+    /// Calls `visit` with the id and an open handle of every thread of this process.
+    fn each(mut visit: impl FnMut(u32, HANDLE)) {
+        // SAFETY: the snapshot handle is closed before returning, each entry has its `dwSize`
+        // set, and each thread handle is closed after `visit`.
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
             if snapshot == INVALID_HANDLE_VALUE {
-                return out;
+                return;
             }
             let process = GetCurrentProcessId();
             let mut entry = THREADENTRY32 {
@@ -890,12 +946,7 @@ mod win_threads {
                     let thread =
                         OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
                     if !thread.is_null() {
-                        if let Some((user, kernel)) = times(thread) {
-                            let name = name(thread)
-                                .filter(|n| !n.is_empty())
-                                .unwrap_or_else(|| "unnamed".to_owned());
-                            out.push((name, user + kernel));
-                        }
+                        visit(entry.th32ThreadID, thread);
                         CloseHandle(thread);
                     }
                 }
@@ -903,6 +954,28 @@ mod win_threads {
             }
             CloseHandle(snapshot);
         }
+    }
+
+    /// A thread's name, `unnamed` without one.
+    fn name_or_unnamed(thread: HANDLE) -> String {
+        name(thread)
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "unnamed".to_owned())
+    }
+
+    pub(super) fn all() -> Vec<(String, u64)> {
+        let mut out = Vec::new();
+        each(|_, thread| {
+            if let Some((user, kernel)) = times(thread) {
+                out.push((name_or_unnamed(thread), user + kernel));
+            }
+        });
+        out
+    }
+
+    pub(super) fn names() -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        each(|id, thread| out.push((id, name_or_unnamed(thread))));
         out
     }
 }
