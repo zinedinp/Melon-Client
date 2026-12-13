@@ -863,14 +863,10 @@ impl Worker {
             let text = match socket.read() {
                 Ok(Message::Text(text)) => text,
                 Ok(Message::Close(frame)) => {
-                    match frame {
-                        Some(frame) => melon_base::info!(
-                            "JSON-RPC WebSocket disconnected ({}): {}",
-                            u16::from(frame.code),
-                            frame.reason.as_str()
-                        ),
-                        None => melon_base::info!("JSON-RPC WebSocket disconnected"),
-                    }
+                    let (code, reason) = frame.map_or((1005, String::new()), |frame| {
+                        (u16::from(frame.code), frame.reason.as_str().to_owned())
+                    });
+                    melon_base::info!("JSON-RPC WebSocket disconnected ({code}): {reason}");
                     return;
                 }
                 // Binary messages are ignored, as `Listener.onBinary`; tungstenite answers pings.
@@ -1290,7 +1286,10 @@ mod tests {
             replies(r#"{"jsonrpc":"2.0","id":9,"method":"Nope_v1_0"}"#),
             [error("9", -32601, "Method not found")]
         );
-        assert!(replies(r#"{"jsonrpc":"2.0","method":"Nope_v1_0"}"#).is_empty());
+        assert_eq!(
+            handled(r#"{"jsonrpc":"2.0","method":"Nope_v1_0"}"#),
+            Handled::default()
+        );
         assert_eq!(
             replies(r#"{"jsonrpc":"2.0","id":9,"method":"System_Pong_v1_0","params":"x"}"#),
             [error("9", -32602, "Invalid params")]
@@ -1299,7 +1298,10 @@ mod tests {
             replies(r#"{"jsonrpc":"2.0","id":9,"method":"System_Pong_v1_0","params":null}"#),
             [error("9", -32602, "Invalid params")]
         );
-        assert!(replies(r#"{"jsonrpc":"2.0","method":"System_Pong_v1_0","params":5}"#).is_empty());
+        assert_eq!(
+            handled(r#"{"jsonrpc":"2.0","method":"System_Pong_v1_0","params":5}"#),
+            Handled::default()
+        );
         for id in ["true", "{}", "[1]"] {
             assert_eq!(
                 replies(&format!(
