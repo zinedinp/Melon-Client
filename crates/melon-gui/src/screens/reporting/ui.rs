@@ -234,12 +234,17 @@ fn skin_parts(slim: bool) -> [Part; 6] {
 pub(crate) fn draw_flat_skin(ui: &mut Ui, skin: SkinRef, area: Rect) {
     /// GUI pixels per skin pixel: the model's height, `0.97 * height / 2.125` per block.
     const SCALE: f32 = 3.5;
-    let left = area.x + ((area.w - 16.0 * SCALE) / 2.0).floor();
-    let top = area.y + ((area.h - 32.0 * SCALE) / 2.0).floor();
+    draw_flat_skin_scaled(ui, skin, area, SCALE);
+}
+
+/// [`draw_flat_skin`] at `scale` GUI pixels per skin pixel.
+pub(crate) fn draw_flat_skin_scaled(ui: &mut Ui, skin: SkinRef, area: Rect, scale: f32) {
+    let left = area.x + ((area.w - 16.0 * scale) / 2.0).floor();
+    let top = area.y + ((area.h - 32.0 * scale) / 2.0).floor();
     for layer in 0..2 {
         for ([x, y], [w, h], base, overlay) in skin_parts(skin.slim) {
             let [u, v] = if layer == 0 { base } else { overlay };
-            let rect = [left + x * SCALE, top + y * SCALE, w * SCALE, h * SCALE];
+            let rect = [left + x * scale, top + y * scale, w * scale, h * scale];
             let uv = [u / 64.0, v / 64.0, (u + w) / 64.0, (v + h) / 64.0];
             ui.draw_list.push_rect(skin.texture, rect, uv, [1.0; 4]);
         }
