@@ -27,9 +27,17 @@ layout(location = 3) out vec2 frag_fog;
 // The same depth in every pipeline: the glint's `EQUAL` test meets its mesh.
 invariant gl_Position;
 
-#ifdef INDIRECT
-// Multi-draw (the translucent terrain): each draw's origin relative to the
-// camera, found by its `firstInstance` (one instance each).
+#if defined(INDIRECT) && defined(MELON_GL_FLOOR)
+// Gathered draws on the GL floor (`cull::indirect`): the offsets through a
+// buffer texture (`RGBA32F`), no storage buffer in a vertex shader.
+layout(set = 2, binding = 0) uniform samplerBuffer draw_offsets;
+
+vec3 draw_offset() {
+    return texelFetch(draw_offsets, gl_InstanceIndex).xyz;
+}
+#elif defined(INDIRECT)
+// Gathered draws (the translucent terrain): each draw's origin relative to
+// the camera, found by its `firstInstance` (one instance each).
 layout(std430, set = 2, binding = 0) readonly buffer DrawOffsets {
     vec4 offsets[];
 } draws;

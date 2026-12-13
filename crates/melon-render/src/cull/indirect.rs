@@ -1,11 +1,17 @@
 //! The terrain's quad draws as indirect multi-draws, and the translucent
-//! sections' sorted index lists the same way.
+//! sections' sorted index lists the same way. Gathered on every device:
+//! without multi-draws (the GL floor) the commands are drawn one by one,
+//! each with its `firstInstance`, so the shaders find the offsets as they
+//! do in a multi-draw and the push constants stay as they are for a whole
+//! run (a push per draw costs GL a constant buffer switch, ~2 µs of GPU
+//! time each).
 
-use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Resource, Slot};
-use majestix_core::desc::{BindingKind, BufferUsage, LayoutEntry};
+use majestix_core::backend::{Backend, Device as _, Frame as _, Mapped as _, Slot};
+use majestix_core::desc::{BindingKind, BufferUsage, Format, LayoutEntry};
 use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
+use crate::memory::quad_table::Pull;
 use crate::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
 use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
 use melon_world::translucent_quad::TranslucentQuad;
@@ -58,17 +64,21 @@ impl<B: Backend> Mapped<B> {
         self.0.as_ref().map(majestix_core::backend::Mapped::buffer)
     }
 
-    /// A set binding all of it at binding 0.
-    fn set(&self, device: &B::Device) -> anyhow::Result<Option<B::BindSet>> {
+    /// A set binding all of its `vec4`s at binding 0 as `pull` reads
+    /// them, and the view that binds through (kept in `views`).
+    fn set(
+        &self,
+        device: &B::Device,
+        pull: Pull,
+        views: &mut Vec<B::TexelView>,
+    ) -> anyhow::Result<Option<B::BindSet>> {
         let Some(mapped) = &self.0 else {
             return Ok(None);
         };
-        let storage = Resource::Storage {
-            buffer: mapped.buffer(),
-            offset: 0,
-            size: u64::try_from(mapped.len())?,
-        };
-        Ok(Some(device.create_bind_set(&LAYOUT, &[(0, storage)])?))
+        let at = (mapped.buffer(), u64::try_from(mapped.len())?);
+        let (set, view) = pull.bind_as::<B>(device, at, Format::Rgba32Sfloat)?;
+        views.extend(view);
+        Ok(Some(set))
     }
 
     /// Writes `values` at byte `offset` in `frame`'s range.
@@ -104,6 +114,10 @@ struct FrameDraws<B: Backend> {
     sorted_offsets: Mapped<B>,
     sorted_capacity: u32,
     sorted_set: Option<B::BindSet>,
+    /// The views the sets bind the offsets through on the GL floor, and
+    /// the sorted offsets' apart: retired by hand as they are replaced.
+    views: Vec<B::TexelView>,
+    sorted_views: Vec<B::TexelView>,
 }
 
 impl<B: Backend> Default for FrameDraws<B> {
@@ -122,6 +136,8 @@ impl<B: Backend> Default for FrameDraws<B> {
             sorted_offsets: Mapped::default(),
             sorted_capacity: 0,
             sorted_set: None,
+            views: Vec::new(),
+            sorted_views: Vec::new(),
         }
     }
 }
@@ -146,9 +162,24 @@ pub(crate) enum Phase {
 
 pub(crate) struct DrawBuffers<B: Backend> {
     device: B::Device,
+    /// How the shaders read the offsets.
+    pull: Pull,
+    /// The device draws the commands as multi-draws; else one by one.
+    multi: bool,
     frames: Vec<FrameDraws<B>>,
     /// The frame's draws, gathered before its slot is free.
     gathered: Gathered,
+}
+
+impl<B: Backend> Drop for DrawBuffers<B> {
+    /// The views go by hand; the buffers and sets retire as they drop.
+    fn drop(&mut self) {
+        for frame in &mut self.frames {
+            for view in frame.views.drain(..).chain(frame.sorted_views.drain(..)) {
+                self.device.retire_texel_view(view);
+            }
+        }
+    }
 }
 
 /// Draws in a row from one block of the quad arena: one
@@ -357,9 +388,12 @@ pub(crate) const LAYOUT: [LayoutEntry; 1] = [LayoutEntry {
 
 impl<B: Backend> DrawBuffers<B> {
     /// No buffers yet: [`Self::prepare`] makes them per slot as draws come.
-    pub(crate) fn new(device: &B::Device, frames: usize) -> Self {
+    /// `multi`: the device draws multi-draws.
+    pub(crate) fn new(device: &B::Device, frames: usize, multi: bool) -> Self {
         Self {
             device: device.clone(),
+            pull: Pull::of::<B>(device),
+            multi,
             gathered: Gathered::default(),
             frames: (0..frames).map(|_| FrameDraws::default()).collect(),
         }
@@ -379,8 +413,10 @@ impl<B: Backend> DrawBuffers<B> {
         if draws <= draws_slot.capacity && draws_slot.capacity > 0 {
             return Ok(());
         }
+        let mut old_views = std::mem::take(&mut draws_slot.views);
         let capacity = draws.next_power_of_two().max(MIN_DRAWS);
         let storage = BufferUsage::STORAGE;
+        let offsets = self.pull.usage() | storage;
         let indirect = BufferUsage::INDIRECT | storage;
         let capacity_64 = u64::from(capacity);
         let mapped = |size, usage| Mapped::new(device, slot, size, usage);
@@ -392,13 +428,20 @@ impl<B: Backend> DrawBuffers<B> {
             counts: mapped(2 * capacity_64 * 4, indirect)?,
             // Each expanded layer has a draw at least.
             entries: mapped(capacity_64 * 8, storage)?,
-            offsets: mapped(capacity_64 * u64::from(OFFSET_SIZE), storage)?,
+            offsets: mapped(capacity_64 * u64::from(OFFSET_SIZE), offsets)?,
             bounds: mapped(capacity_64 * u64::from(BOUNDS_SIZE), storage)?,
             capacity,
             set: None,
+            views: Vec::new(),
             ..std::mem::take(draws_slot)
         };
-        draws_slot.set = draws_slot.offsets.set(device)?;
+        // What the old set bound through goes with it.
+        for view in std::mem::take(&mut old_views) {
+            device.retire_texel_view(view);
+        }
+        draws_slot.set = draws_slot
+            .offsets
+            .set(device, self.pull, &mut draws_slot.views)?;
         Ok(())
     }
 
@@ -423,10 +466,16 @@ impl<B: Backend> DrawBuffers<B> {
             device,
             slot,
             capacity_64 * u64::from(OFFSET_SIZE) * 2,
-            BufferUsage::STORAGE,
+            self.pull.usage() | BufferUsage::STORAGE,
         )?;
         draws_slot.sorted_capacity = capacity_64.wrapping_as::<u32>();
-        draws_slot.sorted_set = draws_slot.sorted_offsets.set(device)?;
+        for view in draws_slot.sorted_views.drain(..) {
+            device.retire_texel_view(view);
+        }
+        draws_slot.sorted_set =
+            draws_slot
+                .sorted_offsets
+                .set(device, self.pull, &mut draws_slot.sorted_views)?;
         Ok(())
     }
 
@@ -563,6 +612,30 @@ impl<B: Backend> DrawBuffers<B> {
     /// The runs pass `pass` draws.
     pub(crate) fn runs(&self, pass: Pass) -> &[Run] {
         &self.gathered.runs[pass as usize]
+    }
+
+    /// Whether the commands are drawn as multi-draws; else one by one,
+    /// from [`Self::commands_of`] and [`Self::sorted_commands_of`].
+    pub(crate) fn multi(&self) -> bool {
+        self.multi
+    }
+
+    /// The gathered commands of `run`, as the CPU holds them.
+    pub(crate) fn commands_of(&self, run: Run) -> &[DrawCommand] {
+        let from = run.first as usize;
+        self.gathered
+            .commands
+            .get(from..from + run.count as usize)
+            .unwrap_or_default()
+    }
+
+    /// The gathered translucent commands of `run`, as the CPU holds them.
+    pub(crate) fn sorted_commands_of(&self, run: &SortedRun) -> &[DrawCommand] {
+        let from = run.first as usize;
+        self.gathered
+            .sorted
+            .get(from..from + run.count as usize)
+            .unwrap_or_default()
     }
 
     /// Copies what was gathered into `frame`'s buffers, made big enough

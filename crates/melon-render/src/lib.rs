@@ -250,7 +250,7 @@ struct Pipelines<B: majestix_core::backend::Backend> {
     translucent: B::Pipeline,
     /// The blended variant that writes depth, for translucent terrain.
     translucent_terrain: B::Pipeline,
-    /// Its multi-draw variant; `None` without multi-draws.
+    /// Its variant for the gathered draws (`cull::indirect`).
     translucent_terrain_indirect: Option<B::Pipeline>,
     /// The same from compact quads (`translucent.vert`); `None` without
     /// multi-draws, or when turned off.

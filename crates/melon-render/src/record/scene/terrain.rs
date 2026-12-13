@@ -1,17 +1,18 @@
-//! The terrain's draws, on the fastest of three paths the device allows.
+//! The terrain's draws, on the fastest of four paths the device allows.
 //! Each draws the same picture; a faster one only saves CPU work, and the
 //! counted one also skips sections the depth hides.
 //!
 //! | Path | Needs | How |
 //! |---|---|---|
 //! | [`TerrainPath::PerDraw`] | Vulkan 1.0 | one `vkCmdDrawIndexed` per run of a chunk's quads, its offset pushed |
+//! | [`TerrainPath::Gathered`] | `first_instance` (OpenGL 4.2 base instance; emulated by a uniform below) | the quad meshes' commands gathered before the frame (`indirect.rs`), one draw each, its offset read by the instance index instead of pushed |
 //! | [`TerrainPath::MultiDraw`] | `multiDrawIndirect`, `drawIndirectFirstInstance` (1.0 features) | the quad meshes' commands gathered before the frame (`indirect.rs`), one `vkCmdDrawIndexedIndirect` per buffer run |
 //! | [`TerrainPath::Counted`] | multi-draw, `drawIndirectCount` (core 1.2 or `VK_KHR_draw_indirect_count`), `MELON_OCCLUSION=1` | two-phase GPU occlusion culling (`occlusion.rs`) packs the commands, `vkCmdDrawIndexedIndirectCount` draws what it kept |
 //!
-//! With multi-draws, the solid and cutout quads are expanded per section on
-//! the GPU (`expand.rs`) unless `MELON_NO_EXPAND=1`, and the translucent
-//! sections are multi-draws too, one per stretch that shares its vertex and
-//! index buffers. Each translucent section draws through its own index
+//! The translucent sections are gathered too, one multi-draw (or run of
+//! draws) per stretch that shares its vertex and index buffers. With
+//! multi-draws, the solid and cutout quads are expanded per section on the
+//! GPU (`expand.rs`) unless `MELON_NO_EXPAND=1`. Each translucent section draws through its own index
 //! list, sorted far to near (vanilla's sorted index buffers), so a sort
 //! uploads only that. Vertex meshes (lava) always take the per-draw path.
 
@@ -34,6 +35,7 @@ use miraculix::cast::Cast;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainPath {
     PerDraw,
+    Gathered,
     MultiDraw,
     Counted,
 }
@@ -42,6 +44,7 @@ impl TerrainPath {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::PerDraw => "per draw",
+            Self::Gathered => "gathered, one draw each",
             Self::MultiDraw => "multi-draw",
             Self::Counted => "multi-draw with GPU counts (occlusion culling)",
         }
@@ -53,6 +56,7 @@ impl<P: crate::Platform> Renderer<P> {
     pub(crate) fn terrain_path(&self) -> TerrainPath {
         match (&self.cull.indirect, &self.cull.occlusion) {
             (Some(_), Some(_)) => TerrainPath::Counted,
+            (Some(indirect), None) if !indirect.multi() => TerrainPath::Gathered,
             (Some(_), None) => TerrainPath::MultiDraw,
             (None, _) => TerrainPath::PerDraw,
         }
@@ -293,8 +297,12 @@ impl<P: crate::Platform> Renderer<P> {
             };
             self.bind_vertices(ip, vertices);
             InPassOf::bind_index_buffer(ip, indices, 0, run.kind);
-            let offset = u64::from(run.first) * u64::from(stride);
-            ip.draw_indexed_indirect(commands, offset, run.count, stride);
+            if indirect.multi() {
+                let offset = u64::from(run.first) * u64::from(stride);
+                ip.draw_indexed_indirect(commands, offset, run.count, stride);
+            } else {
+                draw_one_by_one::<P>(ip, indirect.sorted_commands_of(run));
+            }
         }
         // What follows draws through the shared quad indices again.
         InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
@@ -369,13 +377,14 @@ impl<P: crate::Platform> Renderer<P> {
         ip: &mut crate::PassOf<'_, '_, P>,
         commands: crate::BufOf<P>,
         (view_proj, light): (Mat4, &DrawLight),
-        Run {
+        run: Run,
+        packed: Option<(u32, Phase)>,
+    ) {
+        let Run {
             block,
             first,
             count,
-        }: Run,
-        packed: Option<(u32, Phase)>,
-    ) {
+        } = run;
         let (Some(indirect), Some(buffer)) = (
             &self.cull.indirect,
             self.memory.quad_meshes.block_buffer(block),
@@ -390,6 +399,10 @@ impl<P: crate::Platform> Renderer<P> {
             pipeline::push_constant_bytes(&at, pipeline::world::OFFSET_SIZE),
         );
         self.recording.offset.set(None);
+        if !indirect.multi() {
+            draw_one_by_one::<P>(ip, indirect.commands_of(run));
+            return;
+        }
         let stride = crate::cull::indirect::COMMAND_SIZE;
         let counts = indirect.counts(self.frames.current);
         match (packed, counts) {
@@ -428,12 +441,7 @@ impl<P: crate::Platform> Renderer<P> {
         };
         let (buffer, base) = self.memory.quad_meshes.location(slot);
         self.bind_quads(ip, buffer);
-        thread_local!(static PUSHED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-        let skip = std::env::var_os("MELON_X_PUSH_ONCE").is_some()
-            && PUSHED.with(|p| { let n = p.get(); p.set(n.wrapping_add(1)); n % 64 != 0 });
-        if !skip {
-            self.push_world(ip, mvp, offset, light);
-        }
+        self.push_world(ip, mvp, offset, light);
         for (first, n) in quad_draws(quads, slot.count) {
             ip.draw_indexed(n * 6, 1, 0, corner_offset(base + first), 0);
         }
@@ -481,5 +489,22 @@ impl<P: crate::Platform> Renderer<P> {
             return;
         };
         ip.bind_set(4, set, &[]);
+    }
+}
+
+/// Gathered `commands` without multi-draws: one draw each, its first
+/// instance as the multi-draw would give it.
+fn draw_one_by_one<P: crate::Platform>(
+    ip: &mut crate::PassOf<'_, '_, P>,
+    commands: &[crate::cull::indirect::DrawCommand],
+) {
+    for c in commands {
+        ip.draw_indexed(
+            c.index_count,
+            c.instance_count,
+            c.first_index,
+            c.vertex_offset,
+            c.first_instance,
+        );
     }
 }

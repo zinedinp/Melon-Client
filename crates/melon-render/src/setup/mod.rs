@@ -258,13 +258,17 @@ fn create_cull<B: Backend>(
     depth_format: Format,
     code: Code<B>,
 ) -> anyhow::Result<crate::cull::Cull<B>> {
-    let indirect =
-        multi_draw.then(|| crate::cull::indirect::DrawBuffers::new(layer, MAX_FRAMES_IN_FLIGHT));
+    // Gathered on every device; drawn as multi-draws where there are.
+    let indirect = Some(crate::cull::indirect::DrawBuffers::new(
+        layer,
+        MAX_FRAMES_IN_FLIGHT,
+        multi_draw,
+    ));
     // Level 0 of its pyramid is read from the depth buffer.
     let depth_readable = layer.supports(depth_format, TextureUsage::SAMPLED);
     // The culled draws are counted on the GPU.
     let occlusion =
-        if draw_count && indirect.is_some() && depth_readable && crate::cull::occlusion::wanted() {
+        if draw_count && multi_draw && depth_readable && crate::cull::occlusion::wanted() {
             Some(crate::cull::occlusion::Occlusion::new(
                 layer,
                 MAX_FRAMES_IN_FLIGHT,
@@ -273,7 +277,8 @@ fn create_cull<B: Backend>(
         } else {
             None
         };
-    let expand = if indirect.is_some() && crate::cull::expand::wanted() {
+    // Expanded by compute, which comes with multi-draws.
+    let expand = if multi_draw && crate::cull::expand::wanted() {
         Some(crate::cull::expand::Expand::new(
             layer,
             ring,

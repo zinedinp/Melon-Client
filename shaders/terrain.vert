@@ -88,10 +88,19 @@ layout(std430, set = 1, binding = 0) readonly buffer QuadTable {
 //
 // const float CORNER_POS_STEP = 1.0 / 4096.0;
 
-#ifdef INDIRECT
-// Multi-draw: the section's origin relative to the camera per draw. Each
-// draw's `firstInstance` is its place in the list (one instance each), so
-// the occlusion culling can leave draws out of a run without moving them.
+#if defined(INDIRECT) && defined(MELON_GL_FLOOR)
+// Gathered draws on the GL floor (`cull::indirect`), drawn one by one: the
+// offsets through a buffer texture (`RGBA32F`), found the same way.
+layout(set = 2, binding = 0) uniform samplerBuffer draw_offsets;
+
+vec3 chunk_offset() {
+    return texelFetch(draw_offsets, gl_InstanceIndex).xyz;
+}
+#elif defined(INDIRECT)
+// Gathered draws: the section's origin relative to the camera per draw.
+// Each draw's `firstInstance` is its place in the list (one instance
+// each), so the occlusion culling can leave draws out of a run without
+// moving them; where there is no multi-draw they are drawn one by one.
 layout(std430, set = 2, binding = 0) readonly buffer DrawOffsets {
     vec4 offsets[];
 } draws;

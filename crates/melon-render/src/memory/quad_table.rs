@@ -48,11 +48,11 @@ impl Pull {
         }
     }
 
-    /// The multi-draws' offsets (set 2): none where they don't run.
+    /// The gathered draws' offsets (set 2, `cull::indirect`).
     pub(crate) const fn draws_layout(self) -> &'static [LayoutEntry] {
         match self {
             Self::Storage => &crate::cull::indirect::LAYOUT,
-            Self::Texels => &[],
+            Self::Texels => &TEXEL_LAYOUT,
         }
     }
 
@@ -64,12 +64,23 @@ impl Pull {
         }
     }
 
-    /// A set binding all of `buffer`, and the view it binds through.
+    /// A set binding all of `buffer`, and the view it binds through: as
+    /// `R32Uint` texels on the floor.
     fn bind<B: Backend>(
         self,
         device: &B::Device,
         buffer: B::Buffer,
         size: u64,
+    ) -> anyhow::Result<(B::BindSet, Option<B::TexelView>)> {
+        self.bind_as::<B>(device, (buffer, size), Format::R32Uint)
+    }
+
+    /// [`Self::bind`], the texels of `format` on the floor.
+    pub(crate) fn bind_as<B: Backend>(
+        self,
+        device: &B::Device,
+        (buffer, size): (B::Buffer, u64),
+        format: Format,
     ) -> anyhow::Result<(B::BindSet, Option<B::TexelView>)> {
         Ok(match self {
             Self::Storage => {
@@ -81,7 +92,7 @@ impl Pull {
                 (device.create_bind_set(&LAYOUT, &[(0, resource)])?, None)
             }
             Self::Texels => {
-                let view = device.create_texel_view(buffer, Format::R32Uint)?;
+                let view = device.create_texel_view(buffer, format)?;
                 match device.create_bind_set(&TEXEL_LAYOUT, &[(0, Resource::Texels(view))]) {
                     Ok(set) => (set, Some(view)),
                     Err(e) => {

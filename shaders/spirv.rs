@@ -124,8 +124,8 @@ const SHADERS: [Build; 50] = [
     ),
     plain("world.vert", "vertex"),
     // The same, each draw's offset read per `gl_InstanceIndex`: the
-    // translucent terrain's multi-draws.
-    fast(variant("world.vert", "vertex", "world_indirect.vert", &["INDIRECT"])),
+    // translucent terrain's gathered draws (`cull::indirect`).
+    variant("world.vert", "vertex", "world_indirect.vert", &["INDIRECT"]),
     // Rain and snow: the texture's drop streaks placed per column.
     plain("weather.vert", "vertex"),
     // Particles: a quad per instance.
@@ -222,8 +222,9 @@ const SHADERS: [Build; 50] = [
     variant("oit_pass.frag", "fragment", "oit_composite.frag", &["COMPOSITE"]),
     // Terrain faces from `TerrainQuad`s and the quad table.
     plain("terrain.vert", "vertex"),
-    // The same, its section offsets read per `gl_DrawIndex` for multi-draws.
-    fast(variant("terrain.vert", "vertex", "terrain_indirect.vert", &["INDIRECT"])),
+    // The same, its section offsets read per `gl_InstanceIndex`: the
+    // gathered draws, as multi-draws or (no multi-draw) one by one.
+    variant("terrain.vert", "vertex", "terrain_indirect.vert", &["INDIRECT"]),
     // The translucent terrain from compact quads.
     fast(plain("translucent.vert", "vertex")),
     // Those multi-draws, expanded per visible section from its record.

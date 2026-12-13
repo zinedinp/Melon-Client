@@ -73,15 +73,9 @@ fn create_vanilla<B: UiShaders>(
     };
     let world = |mode| in_pass(scene, mode, Geometry::Vertices);
     let lines = |mode| in_pass(scene, mode, Geometry::Lines);
-    let terrain = |mode| {
-        in_pass(
-            scene,
-            mode,
-            Geometry::Quads {
-                indirect: multi_draw,
-            },
-        )
-    };
+    // The terrain's draws are gathered on every device (`cull::indirect`):
+    // their shaders find each draw's offset by its first instance.
+    let terrain = |mode| in_pass(scene, mode, Geometry::Quads { indirect: true });
     Ok(Pipelines {
         ui: melon_base::gfx::ui::UiPipelines::new(device, scene)?,
         sky: pipeline::sky::create::<B>(device, scene, code)?,
@@ -93,15 +87,11 @@ fn create_vanilla<B: UiShaders>(
         world: world(Mode::Opaque)?,
         translucent: world(Mode::Translucent)?,
         translucent_terrain: world(Mode::TranslucentTerrain)?,
-        translucent_terrain_indirect: if multi_draw {
-            Some(in_pass(
-                scene,
-                Mode::TranslucentTerrain,
-                Geometry::IndirectVertices,
-            )?)
-        } else {
-            None
-        },
+        translucent_terrain_indirect: Some(in_pass(
+            scene,
+            Mode::TranslucentTerrain,
+            Geometry::IndirectVertices,
+        )?),
         translucent_compact: if multi_draw && crate::memory::compact::wanted() {
             Some(in_pass(scene, Mode::TranslucentTerrain, Geometry::Compact)?)
         } else {
