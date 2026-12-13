@@ -9,6 +9,7 @@ use crate::overlay::container_input::{
     self, ContainerMouse, ContainerView, MouseButtonKind, SlotClick,
 };
 use crate::overlay::inventory::{SlotDrag, draw_carried, draw_slots, push_entity_preview};
+use crate::nav::Role;
 use crate::overlay::menu_layout::{MenuLayout, SLOT_PITCH, Strip};
 use crate::overlay::menus::{self, Frame, MenuDraw, MenuScreen, MenuSprites};
 use crate::overlay::recipe_book::{self, Mode, RecipeBookPanel, RecipeBookSprites};
@@ -173,8 +174,10 @@ impl ContainerOverlay {
     }
 }
 
-/// Each menu's panel and slots, in menu slot order.
+/// Each menu's panel and slots, in menu slot order, with their roles
+/// (`Slot.Section`) for the keys.
 pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
+    use Role::{BeforeInput, Fuel, Input, Result, SecondInput};
     match kind {
         ContainerKind::Generic { rows } => {
             let rows_height = f32::from(rows) * SLOT_PITCH + 17.0;
@@ -191,67 +194,97 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
                         height: 96.0,
                     },
                 ])
+                .role(Role::Container)
                 .grid(8.0, 18.0, 9, usize::from(rows))
                 .player_inventory(8.0, rows_height + 14.0)
                 .inventory_label()
         }
         ContainerKind::Hopper => MenuLayout::new(IMAGE_WIDTH, 133.0)
+            .role(Role::Container)
             .grid(44.0, 20.0, 5, 1)
             .player_inventory(8.0, 51.0)
             .inventory_label(),
         ContainerKind::Dispenser => MenuLayout::new(IMAGE_WIDTH, 166.0)
             .centered_title()
+            .role(Role::Container)
             .grid(62.0, 17.0, 3, 3)
             .player_inventory(8.0, 84.0)
             .inventory_label(),
         ContainerKind::Crafting => MenuLayout::new(IMAGE_WIDTH, 166.0)
             .title_at(29.0, 6.0)
+            .role(Role::Result)
             .slot(124.0, 35.0)
+            .role(Role::Input)
             .grid(30.0, 17.0, 3, 3)
             .player_inventory(8.0, 84.0)
             .inventory_label(),
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
-            usual(&[(56.0, 17.0), (56.0, 53.0), (116.0, 35.0)]).centered_title()
+            usual(&[(56.0, 17.0, Input), (56.0, 53.0, Fuel), (116.0, 35.0, Result)])
+                .centered_title()
         }
         ContainerKind::Anvil => {
-            usual(&[(27.0, 47.0), (76.0, 47.0), (134.0, 47.0)]).title_at(60.0, 6.0)
+            usual(&[(27.0, 47.0, Input), (76.0, 47.0, SecondInput), (134.0, 47.0, Result)])
+                .title_at(60.0, 6.0)
         }
-        ContainerKind::Grindstone => usual(&[(49.0, 19.0), (49.0, 40.0), (129.0, 34.0)]),
+        ContainerKind::Grindstone => {
+            usual(&[(49.0, 19.0, Input), (49.0, 40.0, SecondInput), (129.0, 34.0, Result)])
+        }
         ContainerKind::Smithing => {
-            usual(&[(8.0, 48.0), (26.0, 48.0), (44.0, 48.0), (98.0, 48.0)]).title_at(44.0, 15.0)
+            usual(&[
+                (8.0, 48.0, BeforeInput),
+                (26.0, 48.0, Input),
+                (44.0, 48.0, SecondInput),
+                (98.0, 48.0, Result),
+            ])
+            .title_at(44.0, 15.0)
         }
         ContainerKind::Cartography => {
-            usual(&[(15.0, 15.0), (15.0, 52.0), (145.0, 39.0)]).title_at(8.0, 4.0)
+            usual(&[(15.0, 15.0, Input), (15.0, 52.0, SecondInput), (145.0, 39.0, Result)])
+                .title_at(8.0, 4.0)
         }
         ContainerKind::Loom => {
-            usual(&[(13.0, 26.0), (33.0, 26.0), (23.0, 45.0), (143.0, 57.0)]).title_at(8.0, 4.0)
+            usual(&[
+                (13.0, 26.0, Input),
+                (33.0, 26.0, SecondInput),
+                (23.0, 45.0, SecondInput),
+                (143.0, 57.0, Result),
+            ])
+            .title_at(8.0, 4.0)
         }
-        ContainerKind::Stonecutter => usual(&[(20.0, 33.0), (143.0, 33.0)]).title_at(8.0, 5.0),
+        ContainerKind::Stonecutter => {
+            usual(&[(20.0, 33.0, Input), (143.0, 33.0, Result)]).title_at(8.0, 5.0)
+        }
         ContainerKind::Brewing => usual(&[
-            (56.0, 51.0),
-            (79.0, 58.0),
-            (102.0, 51.0),
-            (79.0, 17.0),
-            (17.0, 17.0),
+            (56.0, 51.0, Result),
+            (79.0, 58.0, Result),
+            (102.0, 51.0, Result),
+            (79.0, 17.0, Input),
+            (17.0, 17.0, Fuel),
         ])
         .centered_title(),
         ContainerKind::Beacon => MenuLayout::new(230.0, 219.0)
             .without_title()
+            .role(Role::Input)
             .slot(136.0, 110.0)
             .player_inventory(36.0, 137.0),
-        ContainerKind::Enchantment => usual(&[(15.0, 47.0), (35.0, 47.0)]),
+        ContainerKind::Enchantment => usual(&[(15.0, 47.0, Input), (35.0, 47.0, SecondInput)]),
         ContainerKind::Merchant => MenuLayout::new(276.0, 166.0)
             .on_sheet(512.0, 256.0)
             .without_title()
+            .role(Role::Input)
             .slot(136.0, 37.0)
+            .role(Role::SecondInput)
             .slot(162.0, 37.0)
+            .role(Role::Result)
             .slot(220.0, 37.0)
             .player_inventory(108.0, 84.0)
             .inventory_label_at(107.0),
         ContainerKind::Mount { columns, .. } => standard(166.0)
             .title_at(8.0, 6.0)
+            .role(Role::Equipment)
             .slot(8.0, 18.0)
             .slot(8.0, 36.0)
+            .role(Role::Container)
             .grid(80.0, 18.0, usize::from(columns), 3)
             .player_inventory(8.0, 84.0)
             .inventory_label(),
@@ -259,11 +292,14 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
     }
 }
 
-/// The usual 166 tall panel with `slots`, the player's inventory under them.
-fn usual(slots: &[(f32, f32)]) -> MenuLayout {
+/// The usual 166 tall panel with `slots` of their roles, the player's inventory
+/// under them.
+fn usual(slots: &[(f32, f32, Role)]) -> MenuLayout {
     slots
         .iter()
-        .fold(standard(166.0), |layout, &(x, y)| layout.slot(x, y))
+        .fold(standard(166.0), |layout, &(x, y, role)| {
+            layout.role(role).slot(x, y)
+        })
         .player_inventory(8.0, 84.0)
         .inventory_label()
 }

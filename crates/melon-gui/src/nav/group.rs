@@ -109,13 +109,13 @@ fn clusters<Id>(nodes: &[Node<Id>], indices: &[usize]) -> Vec<Vec<usize>> {
     }
     let mut clusters: Vec<Vec<usize>> = Vec::new();
     let mut of_root: HashMap<usize, usize> = HashMap::new();
-    for i in 0..indices.len() {
+    for (i, &node) in indices.iter().enumerate() {
         let r = root(&mut parent, i);
         let cluster = *of_root.entry(r).or_insert_with(|| {
             clusters.push(Vec::new());
             clusters.len() - 1
         });
-        clusters[cluster].push(indices[i]);
+        clusters[cluster].push(node);
     }
     clusters
 }

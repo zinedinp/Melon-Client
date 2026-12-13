@@ -75,10 +75,14 @@ impl InventoryTextures {
 pub(crate) fn survival_layout() -> MenuLayout {
     MenuLayout::new(IMAGE_WIDTH, IMAGE_HEIGHT)
         .title_at(97.0, 6.0)
+        .role(Role::Result)
         .slot(154.0, 28.0)
+        .role(Role::Input)
         .grid(98.0, 18.0, 2, 2)
+        .role(Role::Equipment)
         .grid(8.0, 8.0, 1, 4)
         .player_inventory(8.0, 84.0)
+        .role(Role::Equipment)
         .slot(77.0, 62.0)
 }
 

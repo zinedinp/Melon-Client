@@ -22,8 +22,8 @@ use super::content::{
 };
 use super::panel::{
     BUTTON, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W, PROFILE_H,
-    PanelLayout, PlayerStatus, ProfileRects, SEPARATOR_H, SortBy, draw_entry, draw_icon_button,
-    draw_light_background, draw_profile, draw_separator, draw_tab,
+    PanelLayout, PlayerStatus, ProfileRects, RowHighlight, SEPARATOR_H, SortBy, draw_entry,
+    draw_icon_button, draw_light_background, draw_profile, draw_separator, draw_tab,
 };
 use super::scroll::ScrollArea;
 use super::{privacy_link_screen, system_toast};
@@ -791,8 +791,7 @@ impl FriendsOverlayScreen {
             (id, &dto.name),
             status,
             EntryState {
-                hovered: row_hovered,
-                focused: self.focused == Some(id),
+                highlight: RowHighlight::of(row_hovered, self.focused == Some(id)),
                 profile_hovered: hovered == Some(Target::Entry(id, EntryButton::Profile)),
                 removed: false,
             },
@@ -1259,10 +1258,6 @@ impl FriendsOverlayScreen {
 
     pub(super) fn select(&mut self, tab: Tab) {
         self.tab = tab;
-    }
-
-    pub(super) fn layout(&self) -> PanelLayout {
-        self.layout
     }
 
     pub(super) fn shown(&self, filter: &str, sort: SortBy) -> Vec<String> {

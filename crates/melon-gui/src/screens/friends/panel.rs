@@ -443,12 +443,32 @@ impl EntryRects {
     }
 }
 
-/// How a `FriendEntry` is drawn: hovered, its profile button focused (clicked on
-/// the row) or hovered itself.
+/// Whether a row is hovered, or focused (clicked on), which outlines it white.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RowHighlight {
+    #[default]
+    None,
+    Hovered,
+    Focused,
+}
+
+impl RowHighlight {
+    /// Focused over hovered, as `FriendEntry` draws them.
+    pub(crate) fn of(hovered: bool, focused: bool) -> Self {
+        if focused {
+            Self::Focused
+        } else if hovered {
+            Self::Hovered
+        } else {
+            Self::None
+        }
+    }
+}
+
+/// How a `FriendEntry` is drawn: hovered or focused, its profile button hovered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EntryState {
-    pub(crate) hovered: bool,
-    pub(crate) focused: bool,
+    pub(crate) highlight: RowHighlight,
     pub(crate) profile_hovered: bool,
     /// `PlayerEntry.isRemoved`: the face shaded, the player gone.
     pub(crate) removed: bool,
@@ -475,10 +495,11 @@ pub(crate) fn draw_entry(
     let Some(status) = status else {
         return;
     };
-    if state.hovered || state.focused {
+    let focused = state.highlight == RowHighlight::Focused;
+    if state.highlight != RowHighlight::None {
         ui.fill(rects.profile, PROFILE_BACKDROP);
         let sprites = &ui.assets.friends.profile;
-        let sprite = sprites[usize::from(state.profile_hovered || state.focused)];
+        let sprite = sprites[usize::from(state.profile_hovered || focused)];
         ui.sprite(sprite, rects.profile);
     }
     let (text, color) = status.text(ui.lang);
@@ -491,12 +512,10 @@ pub(crate) fn draw_entry(
         },
     );
     scrolling_left(ui, &styled, rects.status, rects.status.y);
-    let outline = if state.focused {
-        Some([1.0; 4])
-    } else if state.hovered {
-        Some(HOVER_OUTLINE)
-    } else {
-        None
+    let outline = match state.highlight {
+        RowHighlight::Focused => Some([1.0; 4]),
+        RowHighlight::Hovered => Some(HOVER_OUTLINE),
+        RowHighlight::None => None,
     };
     if let Some(color) = outline {
         outline_rect(

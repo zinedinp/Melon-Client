@@ -95,15 +95,11 @@ pub fn version_assets(base: &Path, version: &str) -> PathBuf {
     base.join(version_folder(version).unwrap_or(VERSION))
 }
 
-/// The version folder under `base` the client reads: the first of [`VERSIONS`] prepared there,
-/// else [`VERSION`]'s.
+/// The version folder under `base` the client reads: [`VERSION`]'s, prepared or not. Another
+/// version's tree beside it is never read in its place.
 #[must_use]
 pub fn prepared_assets(base: &Path) -> PathBuf {
-    VERSIONS
-        .into_iter()
-        .map(|version| version_assets(base, version))
-        .find(|dir| is_prepared_at(dir))
-        .unwrap_or_else(|| version_assets(base, VERSION))
+    version_assets(base, VERSION)
 }
 
 /// Which of [`VERSIONS`] the assets folder `assets` is named for.

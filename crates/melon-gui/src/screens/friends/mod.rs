@@ -17,9 +17,9 @@ use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_base::gfx::TextureId;
 use melon_net::friends::{Notice, Whereabouts, public_status};
-use melon_settings::options::PresenceSharing;
 use melon_protocol::component::ClickEvent;
 use melon_render::Resources;
+use melon_settings::options::PresenceSharing;
 use melon_settings::options::{Config, Toggle};
 use melon_world::entity::player::{DEFAULT_SKINS, default_skin, default_skin_texture};
 use uuid::Uuid;
@@ -46,7 +46,7 @@ pub struct FriendsSprites {
     pub background: GuiSprite,
     pub background_dark: GuiSprite,
     pub popup: GuiSprite,
-    /// `FriendsOverlayTabButton`'s `friends/button*`, as a tab's states.
+    /// `FriendsOverlayTabButton`'s `friends/tab*`, as a tab's states.
     pub tab: TabTextures,
     /// `HeaderAndFooterLayout`'s header behind the profile and search (26.4).
     pub background_light: GuiSprite,
@@ -79,23 +79,6 @@ impl FriendsSprites {
     ///
     /// When one is missing from the packs or can't be uploaded.
     pub fn load(renderer: &mut dyn Resources, assets: &Assets) -> anyhow::Result<Self> {
-        // 26.4's `FriendsOverlayTabButton`: `friends/tab*`; 26.3 had `friends/button*`.
-        let mut first = |ids: &[&str]| {
-            let ids: Vec<String> = ids
-                .iter()
-                .map(|name| format!("minecraft:gui/sprites/{name}.png"))
-                .collect();
-            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            GuiSprite::load_first(renderer, assets, &ids)
-        };
-        let tab = TabTextures {
-            normal: first(&["friends/tab", "friends/button_disabled"])?,
-            highlighted: first(&["friends/tab_highlighted", "friends/button_highlighted"])?,
-            selected: first(&["friends/tab_selected", "friends/button"])?,
-            selected_highlighted: first(&["friends/tab_focused", "friends/button_highlighted"])?,
-        };
-        // 26.4 moved `friends/loading` to `widget/loading`.
-        let loading = first(&["widget/loading", "friends/loading"])?;
         let mut sprite = |name: &str| {
             GuiSprite::load(
                 renderer,
@@ -115,7 +98,12 @@ impl FriendsSprites {
             background: sprite("friends/background")?,
             background_dark: sprite("friends/background_dark")?,
             popup: sprite("popup/background")?,
-            tab,
+            tab: TabTextures {
+                normal: sprite("friends/tab")?,
+                highlighted: sprite("friends/tab_highlighted")?,
+                selected: sprite("friends/tab_selected")?,
+                selected_highlighted: sprite("friends/tab_focused")?,
+            },
             accept: [
                 sprite("friends/accept")?,
                 sprite("friends/accept_highlighted")?,
@@ -140,7 +128,7 @@ impl FriendsSprites {
             send_request: sprite("friends/send_request")?,
             list_separator_top: sprite("friends/list_separator_top")?,
             illustration: sprite("friends/illustrations_00")?,
-            loading,
+            loading: sprite("widget/loading")?,
             toast_background: sprite("friends/toast_background")?,
             notifications,
             default_skins: Vec::new(),

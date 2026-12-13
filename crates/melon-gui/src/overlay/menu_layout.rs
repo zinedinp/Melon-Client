@@ -2,6 +2,9 @@
 
 use miraculix::cast::Cast;
 
+use crate::nav::{GroupHint, Node, Role};
+use crate::widgets::Rect;
+
 /// A slot's pitch: 16 pixels of item and a 2-pixel frame.
 pub(crate) const SLOT_PITCH: f32 = 18.0;
 /// The item area of a slot.
@@ -23,6 +26,10 @@ pub(crate) struct MenuLayout {
     top: f32,
     /// Top-left of each slot's item area, relative to the panel, by menu slot.
     slots: Vec<(f32, f32)>,
+    /// Each slot's group for the keys (`Slot.Section`), by menu slot.
+    groups: Vec<GroupHint>,
+    /// The group the next slots go in.
+    next_group: GroupHint,
     strips: Vec<Strip>,
     title: (f32, f32),
     /// Whether the title is centred on the panel instead of at `title.0`.
@@ -43,6 +50,8 @@ impl MenuLayout {
             left: 0.0,
             top: 0.0,
             slots: Vec::new(),
+            groups: Vec::new(),
+            next_group: GroupHint::Auto,
             strips: vec![Strip {
                 y: 0.0,
                 v: 0.0,
@@ -96,9 +105,17 @@ impl MenuLayout {
         self
     }
 
+    /// The next slots are `role`'s (`Slot.Section`); without a role they group
+    /// with their neighbours.
+    pub(crate) fn role(mut self, role: Role) -> Self {
+        self.next_group = GroupHint::role(role);
+        self
+    }
+
     /// The next slot.
     pub(crate) fn slot(mut self, x: f32, y: f32) -> Self {
         self.slots.push((x, y));
+        self.groups.push(self.next_group.clone());
         self
     }
 
@@ -110,6 +127,7 @@ impl MenuLayout {
                     x + column.nearest_as::<f32>() * SLOT_PITCH,
                     y + row.nearest_as::<f32>() * SLOT_PITCH,
                 ));
+                self.groups.push(self.next_group.clone());
             }
         }
         self
@@ -117,7 +135,10 @@ impl MenuLayout {
 
     /// `AbstractContainerMenu.addStandardInventorySlots`.
     pub(crate) fn player_inventory(self, x: f32, y: f32) -> Self {
-        self.grid(x, y, 9, 3).grid(x, y + 58.0, 9, 1)
+        self.role(Role::Inventory)
+            .grid(x, y, 9, 3)
+            .role(Role::Hotbar)
+            .grid(x, y + 58.0, 9, 1)
     }
 
     /// Centres the panel on a `width` x `height` GUI (`leftPos`, `topPos`).
@@ -202,6 +223,25 @@ impl MenuLayout {
     /// Every slot with its top-left on screen.
     pub(crate) fn slot_origins(&self) -> impl Iterator<Item = (usize, (f32, f32))> + '_ {
         (0..self.slots.len()).filter_map(|slot| Some((slot, self.slot_origin(slot)?)))
+    }
+
+    /// The first `count` slots as nodes for the keys, their item area on screen.
+    pub(crate) fn nav_nodes(&self, count: usize) -> impl Iterator<Item = Node<usize>> + '_ {
+        self.slot_origins()
+            .take(count)
+            .map(|(slot, (x, y))| {
+                Node::new(
+                    slot,
+                    Rect::new(x, y, SLOT_SIZE, SLOT_SIZE),
+                    self.groups[slot].clone(),
+                )
+            })
+    }
+
+    /// `slot`'s group for the keys.
+    #[cfg(test)]
+    pub(crate) fn group(&self, slot: usize) -> Option<&GroupHint> {
+        self.groups.get(slot)
     }
 
     /// `AbstractContainerScreen.getHoveredSlot`.

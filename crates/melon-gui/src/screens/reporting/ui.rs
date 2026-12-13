@@ -1,4 +1,4 @@
-//! Pieces the social and report screens share: sprites, image buttons, styled
+//! Pieces the social and report screens share: sprites, the flat skin, styled
 //! text.
 
 use melon_assets::assets::Assets;
@@ -10,39 +10,8 @@ use crate::text::font::Font;
 use crate::text::{Format, Formats, StyledText, TextPaint, TextStyle};
 use crate::widgets::{Rect, Ui};
 
-/// `WidgetSprites`: enabled, disabled, highlighted.
-#[derive(Clone, Copy)]
-pub struct WidgetSprites {
-    pub enabled: GuiSprite,
-    pub disabled: GuiSprite,
-    pub highlighted: GuiSprite,
-}
-
-impl WidgetSprites {
-    /// `get(enabled, focused)`.
-    #[must_use]
-    pub fn get(&self, enabled: bool, highlighted: bool) -> GuiSprite {
-        if !enabled {
-            self.disabled
-        } else if highlighted {
-            self.highlighted
-        } else {
-            self.enabled
-        }
-    }
-}
-
-/// The sprites of the social interactions and report screens.
+/// The sprites of the Other Players, Player Options and report screens.
 pub struct SocialSprites {
-    /// `social_interactions/background`.
-    pub background: GuiSprite,
-    /// `icon/search`.
-    pub search: GuiSprite,
-    /// `PlayerEntry.REPORT_BUTTON_SPRITES`.
-    pub report: WidgetSprites,
-    /// `MUTE_BUTTON_SPRITES`: no disabled sprite of their own.
-    pub mute: WidgetSprites,
-    pub unmute: WidgetSprites,
     /// `icon/draft_report`.
     pub draft_report: GuiSprite,
     /// `icon/checkmark`.
@@ -65,27 +34,7 @@ impl SocialSprites {
                 &format!("minecraft:gui/sprites/{name}.png"),
             )
         };
-        let report = WidgetSprites {
-            enabled: sprite("social_interactions/report_button")?,
-            disabled: sprite("social_interactions/report_button_disabled")?,
-            highlighted: sprite("social_interactions/report_button_highlighted")?,
-        };
-        let mute = sprite("social_interactions/mute_button")?;
-        let unmute = sprite("social_interactions/unmute_button")?;
         Ok(Self {
-            background: sprite("social_interactions/background")?,
-            search: sprite("icon/search")?,
-            report,
-            mute: WidgetSprites {
-                enabled: mute,
-                disabled: mute,
-                highlighted: sprite("social_interactions/mute_button_highlighted")?,
-            },
-            unmute: WidgetSprites {
-                enabled: unmute,
-                disabled: unmute,
-                highlighted: sprite("social_interactions/unmute_button_highlighted")?,
-            },
             draft_report: sprite("icon/draft_report")?,
             checkmark: sprite("icon/checkmark")?,
             chat_modified: sprite("icon/chat_modified")?,

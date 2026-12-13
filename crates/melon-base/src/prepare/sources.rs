@@ -1,6 +1,6 @@
-//! Where a client jar of one of [`VERSIONS`] already lives.
+//! Where a client jar of a Minecraft version already lives.
 
-use crate::home::VERSIONS;
+use crate::home::VERSION;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,14 +17,17 @@ pub struct Found {
     pub objects: PathBuf,
 }
 
-/// The best client jar we can see: one of [`VERSIONS`], the first that has one, official
-/// layout preferred (it has the index); else a jar that names no version.
+/// [`scan_release`] of [`VERSION`], the version this client reads.
 #[must_use]
 pub fn scan(home: &Path) -> Option<Found> {
-    VERSIONS
-        .into_iter()
-        .find_map(|version| scan_for(home, version))
-        .or_else(|| unnamed(home).into_iter().find(|f| f.version.is_none()))
+    scan_release(home, VERSION)
+}
+
+/// The best client jar of `version` we can see, official layout preferred (it has the index);
+/// else a jar that names no version (its hash decides what it is). Never another version's.
+#[must_use]
+pub fn scan_release(home: &Path, version: &str) -> Option<Found> {
+    scan_for(home, version).or_else(|| unnamed(home).into_iter().find(|f| f.version.is_none()))
 }
 
 /// The best client jar of `version` we can see, official layout preferred (it has the index).
@@ -42,6 +45,114 @@ pub fn scan_for(home: &Path, version: &str) -> Option<Found> {
         (f.asset_index.is_none(), stem != version)
     });
     hits.into_iter().next()
+}
+
+/// The Minecraft releases whose client jar is on this computer, beside Melon, in its cache or
+/// in a launcher's folder, newest first: what [`scan_for`] would find a jar of. Releases only
+/// (`26.4`, `1.21.1`), no snapshots. Reads many folders: not for every frame.
+#[must_use]
+pub fn local_releases(home: &Path) -> Vec<String> {
+    let mut folders = melon_folders(home).to_vec();
+    folders.push(crate::home::minecraft_cache(home));
+    let roots: Vec<PathBuf> = launcher_roots().into_iter().map(|(_, root)| root).collect();
+    releases_in(&folders, &roots)
+}
+
+/// The releases with a client jar loose in or in the official layout of `folders`, or in any
+/// layout a launcher keeps under `roots`; newest first, each once.
+fn releases_in(folders: &[PathBuf], roots: &[PathBuf]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for folder in folders {
+        found.extend(loose_releases(folder));
+        found.extend(versions_in(folder));
+    }
+    for root in roots {
+        found.extend(versions_in(root));
+        found.extend(versions_in(&root.join("meta")));
+        for instance in children(&root.join("instances")) {
+            for dir in [
+                instance.join(".minecraft"),
+                instance.join("minecraft"),
+                instance,
+            ] {
+                found.extend(versions_in(&dir));
+            }
+        }
+        let libraries = root.join("libraries");
+        for (dir, jar) in [
+            ("com/mojang/minecraft", "minecraft-{}-client.jar"),
+            ("net/minecraft/client", "client-{}.jar"),
+        ] {
+            for path in children(&libraries.join(dir)) {
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if path.join(jar.replace("{}", name)).is_file() {
+                    found.push(name.to_owned());
+                }
+            }
+        }
+    }
+    found.retain(|name| crate::home::release_folder(name).is_some());
+    found.sort_by_key(|name| std::cmp::Reverse(release_order(name)));
+    found.dedup();
+    found
+}
+
+/// `26.4.jar`, `minecraft-26.4-client.jar` and the `client.jar` whose `version.json` names a
+/// release, in `folder`.
+fn loose_releases(folder: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in children(folder) {
+        let Some(stem) = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|_| path.extension().is_some_and(|e| e == "jar") && path.is_file())
+        else {
+            continue;
+        };
+        let named = stem
+            .strip_prefix("minecraft-")
+            .and_then(|rest| rest.strip_suffix("-client"))
+            .unwrap_or(stem);
+        if crate::home::release_folder(named).is_some() {
+            out.push(named.to_owned());
+        } else if stem == "client" {
+            out.extend(version_inside(&path));
+        }
+    }
+    out
+}
+
+/// The releases with a jar under `root/versions`: `<id>/<id>.jar`, and loader copies
+/// `<id>-<loader>/<id>-<loader>.jar` for `<id>`.
+fn versions_in(root: &Path) -> Vec<String> {
+    children(&root.join("versions"))
+        .into_iter()
+        .filter_map(|dir| {
+            let name = dir.file_name()?.to_str()?;
+            dir.join(format!("{name}.jar")).is_file().then_some(())?;
+            let release = name.split('-').next()?;
+            crate::home::release_folder(release).map(str::to_owned)
+        })
+        .collect()
+}
+
+/// The entries of `dir`; none when it can't be read.
+fn children(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// A release's numbers, to order releases (`26.10` after `26.4`).
+fn release_order(name: &str) -> Vec<u64> {
+    name.split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
 }
 
 /// The folders beside Melon: its home, its executable's and the current one.
@@ -314,18 +425,16 @@ fn version_inside(jar: &Path) -> Option<String> {
     file["id"].as_str().map(str::to_owned)
 }
 
-/// The one of [`VERSIONS`] a jar's name says it is: `26.4.jar`, `minecraft-26.4-client.jar`,
+/// The release a jar's name says it is: `26.4.jar`, `minecraft-26.4-client.jar`,
 /// `client-26.4.jar`, or `26.4-<loader>.jar` of a loader copy.
-fn named_version(jar: &Path) -> Option<&'static str> {
+fn named_version(jar: &Path) -> Option<&str> {
     let stem = jar.file_stem()?.to_str()?;
-    VERSIONS.into_iter().find(|version| {
-        stem == *version
-            || stem == format!("minecraft-{version}-client")
-            || stem == format!("client-{version}")
-            || stem
-                .strip_prefix(version)
-                .is_some_and(|rest| rest.starts_with('-'))
-    })
+    let name = stem
+        .strip_prefix("minecraft-")
+        .and_then(|rest| rest.strip_suffix("-client"))
+        .or_else(|| stem.strip_prefix("client-"))
+        .unwrap_or_else(|| stem.split('-').next().unwrap_or(stem));
+    crate::home::release_folder(name)
 }
 
 /// The newest index in `root/assets/indexes`: the highest number (`34`
@@ -365,11 +474,6 @@ pub fn from_jar(jar: PathBuf) -> Found {
     found.version = version;
     found.objects = root.join("assets/objects");
     found
-}
-
-/// The index Melon's cache holds, for a prepare without Mojang.
-pub(super) fn cached_index(home: &Path) -> Option<PathBuf> {
-    newest_index(&crate::home::minecraft_cache(home))
 }
 
 /// The `assets/` folders of `found`'s launcher and the others on this computer, whichever
@@ -578,12 +682,14 @@ mod tests {
     fn the_name_or_the_version_json_inside_says_the_version() {
         for (name, version) in [
             ("26.4.jar", Some("26.4")),
-            ("26.3.jar", None),
+            ("26.3.jar", Some("26.3")),
             ("minecraft-26.4-client.jar", Some("26.4")),
-            ("client-26.3.jar", None),
+            ("client-26.3.jar", Some("26.3")),
             ("26.4-fabric.jar", Some("26.4")),
-            ("26.30.jar", None),
+            ("1.19.1.jar", Some("1.19.1")),
             ("client.jar", None),
+            ("minecraft-client.jar", None),
+            ("my-26.4.jar", None),
         ] {
             assert_eq!(named_version(Path::new(name)), version, "{name}");
         }
@@ -600,6 +706,39 @@ mod tests {
         let named = write_version(&dir, "26.4");
         assert_eq!(from_jar(named).version.as_deref(), Some("26.4"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_releases_found_here_are_listed_newest_first() {
+        let melon = scratch("local-melon");
+        let launcher = scratch("local-launcher");
+        fs::write(melon.join("26.3.jar"), b"pk").unwrap();
+        fs::write(melon.join("minecraft-1.21.1-client.jar"), b"pk").unwrap();
+        fs::write(melon.join("notes-26.9.jar"), b"pk").unwrap();
+        fs::write(melon.join("26.8.txt"), b"x").unwrap();
+        write_version(&launcher, "26.4");
+        write_version(&launcher, "26.10-fabric");
+        write_version(&launcher, "26w14a");
+        write_version(&launcher.join("instances/Survival/.minecraft"), "26.2");
+        // A version folder without its jar holds no client.
+        fs::create_dir_all(launcher.join("versions/26.9")).unwrap();
+        let maven = launcher.join("libraries/com/mojang/minecraft/26.1");
+        fs::create_dir_all(&maven).unwrap();
+        fs::write(maven.join("minecraft-26.1-client.jar"), b"pk").unwrap();
+        // Found twice: listed once.
+        write_version(&launcher.join("meta"), "26.4");
+        let found = releases_in(
+            std::slice::from_ref(&melon),
+            std::slice::from_ref(&launcher),
+        );
+        assert_eq!(
+            found,
+            ["26.10", "26.4", "26.3", "26.2", "26.1", "1.21.1"],
+            "no snapshot, no folder without a jar"
+        );
+        assert_eq!(releases_in(&[], &[]), Vec::<String>::new());
+        let _ = fs::remove_dir_all(melon);
+        let _ = fs::remove_dir_all(launcher);
     }
 
     #[test]

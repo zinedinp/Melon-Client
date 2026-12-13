@@ -61,11 +61,6 @@ impl TutorialIcon {
         }
     }
 
-    #[must_use]
-    pub fn old_sprite(self) -> Option<&'static str> {
-        (self == Self::SocialInteractions).then_some("toast/social_interactions")
-    }
-
     fn index(self) -> usize {
         Self::ALL.iter().position(|&i| i == self).unwrap_or(0)
     }

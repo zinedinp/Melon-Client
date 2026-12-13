@@ -20,8 +20,8 @@ use uuid::Uuid;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::friends::panel::{
     BUTTON, ENTRY_H, EntryRects, EntryState, IconButton, LIST_MARGIN, LIST_W, Look, OVERLAY_W,
-    PanelLayout, SEPARATOR_H, draw_entry, draw_icon_button, draw_light_background, draw_separator,
-    draw_tab,
+    PanelLayout, RowHighlight, SEPARATOR_H, draw_entry, draw_icon_button, draw_light_background,
+    draw_separator, draw_tab,
 };
 use crate::screens::friends::scroll::{ScrollArea, lines_height};
 use crate::screens::reporting::context::context;
@@ -450,8 +450,10 @@ impl SocialInteractionsScreen {
                     (row.id, &row.name),
                     Some(row.status()),
                     EntryState {
-                        hovered: mouse_in && rect.contains(self.mouse.0, self.mouse.1),
-                        focused: self.focused == Some(row.id),
+                        highlight: RowHighlight::of(
+                            mouse_in && rect.contains(self.mouse.0, self.mouse.1),
+                            self.focused == Some(row.id),
+                        ),
                         profile_hovered: hovered == Some(Target::Profile(row.id)),
                         removed: row.removed,
                     },

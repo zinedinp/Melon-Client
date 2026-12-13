@@ -228,6 +228,8 @@ fn extracting_one_version_leaves_a_sibling_version() {
     let v119 = home::version_assets(&base, "1.19.1");
     let none = Located::new();
     finish(&jar, &sha, "26.3", None, &none, &v263, &|_| {}).unwrap();
+    let kept = v263.join("minecraft/textures/block/kept.png");
+    fs::write(&kept, b"26.3").unwrap();
     fs::create_dir_all(v119.join("minecraft/textures")).unwrap();
     fs::create_dir_all(v119.join("minecraft/lang")).unwrap();
     fs::write(v119.join("minecraft/lang/en_us.json"), "{}").unwrap();
@@ -237,14 +239,18 @@ fn extracting_one_version_leaves_a_sibling_version() {
         home::is_prepared_at(&v263),
         "26.3 must stay after 26.4 extract"
     );
+    assert_eq!(fs::read(&kept).unwrap(), b"26.3", "26.3's tree untouched");
     assert!(home::is_prepared_at(&v264));
     assert!(
         home::is_prepared_at(&v119),
         "1.19.1 must stay after 26.4 extract"
     );
     assert_ne!(v263, v264);
+    // Each folder is checked against its own release, known to this client or not.
     assert!(!is_stale_for(&v263, Some(&sha)), "26.3 is still recognized");
     assert!(!is_stale_for(&v264, Some(&sha)));
+    // The client reads its own version's tree only.
+    assert_eq!(home::prepared_assets(&base), v264);
     let _ = fs::remove_dir_all(dir);
     let _ = fs::remove_dir_all(base);
 }
@@ -254,15 +260,15 @@ fn extracting_one_version_leaves_a_sibling_version() {
 fn a_tree_goes_to_its_versions_folder() {
     let base = Path::new("/tmp/melon-assets");
     let v264 = home::version_assets(base, "26.4");
+    let v263 = home::version_assets(base, "26.3");
     assert_eq!(version_dir(&v264, "26.4"), v264);
-    assert_eq!(version_dir(&v264, "26.3"), base.join("26.3"));
-    assert_eq!(version_dir(&base.join("26.3"), "26.4"), v264);
+    assert_eq!(version_dir(&v263, "26.3"), v263);
+    assert_eq!(version_dir(&v264, "26.3"), v263);
+    assert_eq!(version_dir(&v263, "26.4"), v264);
+    assert_eq!(version_dir(&base.join("1.19.1"), "26.3"), v263);
     // A folder named for no version is the player's own: used as it is.
     assert_eq!(version_dir(base, "26.3"), base);
-    assert_eq!(
-        version_dir(&base.join("1.19.1"), "26.3"),
-        base.join("1.19.1")
-    );
+    assert_eq!(version_dir(&base.join("mine"), "26.4"), base.join("mine"));
 }
 
 #[test]
@@ -272,18 +278,93 @@ fn a_tree_of_another_version_than_its_folder_is_stale() {
     let sha = small_jar(&jar);
     let base = dir.join("assets");
     let v264 = home::version_assets(&base, "26.4");
+    let v263 = home::version_assets(&base, "26.3");
     finish(&jar, &sha, "26.3", None, &Located::new(), &v264, &|_| {}).unwrap();
     assert!(
         is_stale_for(&v264, Some(&sha)),
         "26.3 tree in the 26.4 folder"
     );
+    finish(&jar, &sha, "26.3", None, &Located::new(), &v263, &|_| {}).unwrap();
+    assert!(!is_stale_for(&v263, Some(&sha)), "26.3 in its own folder");
+    assert_eq!(prepared_version(&v263).as_deref(), Some("26.3"));
+    assert_eq!(prepared_version(&dir.join("none")), None);
+    // A folder named for no release is the one this client reads: its version only.
     let flat = dir.join("flat");
-    finish(&jar, &sha, "26.3", None, &Located::new(), &flat, &|_| {}).unwrap();
+    finish(&jar, &sha, VERSION, None, &Located::new(), &flat, &|_| {}).unwrap();
     assert!(!is_stale_for(&flat, Some(&sha)));
-    finish(&jar, &sha, "26.2", None, &Located::new(), &flat, &|_| {}).unwrap();
+    finish(&jar, &sha, "26.3", None, &Located::new(), &flat, &|_| {}).unwrap();
     assert!(
         is_stale_for(&flat, Some(&sha)),
-        "26.2 is not one Melon reads"
+        "not what this client reads"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// Preparing again for another version never keeps the tree of the first.
+#[test]
+fn a_tree_of_another_version_is_made_anew() {
+    let dir = scratch("anew");
+    let jar = dir.join("client.jar");
+    let sha = small_jar(&jar);
+    let flat = dir.join("flat");
+    finish(&jar, &sha, "26.3", None, &Located::new(), &flat, &|_| {}).unwrap();
+    let left_over = flat.join("minecraft/kept.txt");
+    fs::write(&left_over, b"x").unwrap();
+    finish(&jar, &sha, "26.3", None, &Located::new(), &flat, &|_| {}).unwrap();
+    assert!(left_over.is_file(), "same version and jar: kept");
+    finish(&jar, &sha, "26.4", None, &Located::new(), &flat, &|_| {}).unwrap();
+    assert!(!left_over.exists(), "26.3's tree kept for 26.4");
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// A chosen or found jar that names another version is not prepared as this one.
+#[test]
+fn a_jar_of_another_version_is_not_used() {
+    let found = |version: Option<&str>| Found {
+        label: "chosen file".into(),
+        jar: PathBuf::from("/x/client.jar"),
+        version: version.map(str::to_owned),
+        asset_index: None,
+        objects: PathBuf::new(),
+    };
+    let said = std::cell::RefCell::new(Vec::new());
+    let say = |line: String| said.borrow_mut().push(line);
+    assert!(of_version(Some(found(Some("26.3"))), "26.4", &say).is_none());
+    assert!(said.borrow()[0].contains("not 26.4"), "{said:?}");
+    assert!(of_version(Some(found(Some("26.4"))), "26.4", &say).is_some());
+    assert!(of_version(Some(found(Some("26.3"))), "26.3", &say).is_some());
+    // Naming no version, its hash decides.
+    assert!(of_version(Some(found(None)), "26.4", &say).is_some());
+    assert!(of_version(None, "26.4", &say).is_none());
+}
+
+/// A version that is no folder name is refused before anything is fetched.
+#[test]
+fn a_version_that_is_no_folder_is_refused() {
+    let dir = scratch("bad-version");
+    for version in ["", "..", "26.4/../x"] {
+        let result = gather_version(&dir, &dir.join("assets"), version, None, &|_| {});
+        assert!(result.is_err(), "{version:?}");
+    }
+    assert!(!dir.join("assets").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// `complete` works on any release's folder, and refuses a tree of another version than its
+/// folder's.
+#[test]
+fn completing_checks_the_folders_release() {
+    let dir = scratch("complete-release");
+    let jar = dir.join("client.jar");
+    let sha = small_jar(&jar);
+    let base = dir.join("assets");
+    let v264 = home::version_assets(&base, "26.4");
+    finish(&jar, &sha, "26.3", None, &Located::new(), &v264, &|_| {}).unwrap();
+    let error = complete(&dir, &v264, &|_| {}).unwrap_err();
+    assert!(error.contains("26.3"), "{error}");
+    assert!(
+        complete(&dir, &home::version_assets(&base, "26.2"), &|_| {}).is_err(),
+        "not prepared"
     );
     let _ = fs::remove_dir_all(dir);
 }
