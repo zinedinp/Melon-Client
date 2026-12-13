@@ -65,6 +65,8 @@
   "melon.options.presentMode.mailbox.tooltip": "Mit dem Display synchron, kein Tearing; das neueste fertige Bild wird gezeigt, aeltere verworfen. Geringe Latenz bei unbegrenzter Framerate.",
   "melon.options.presentMode.immediate.tooltip": "Zeigt jedes Bild sofort. Geringste Latenz, kann Tearing erzeugen. Im Fenster kann Windows es trotzdem zusammensetzen.",
   "melon.options.presentMode.fifoLatestReady.tooltip": "Wie FIFO, zeigt aber bei jeder Bildwiederholung das neueste fertige Bild statt des aeltesten wartenden. Kein Tearing, weniger Latenz als FIFO. Braucht einen Treiber mit VK_KHR_present_mode_fifo_latest_ready.",
+  "melon.options.graphicsApi.tooltip": "Melon legt die Grafikschnittstelle beim Start fest, nicht im Spiel. Ändern kannst du sie im Launcher unter Einstellungen > Allgemein; sie gilt ab dem nächsten Start.",
+  "melon.options.improvedTransparency.tooltip": "Melon zeichnet Durchsichtiges immer auf eine Weise und kennt keine reihenfolgeunabhängige Transparenz.\nIst auch „Verbesserter Nebel“ an, werden die Wolken mit in den Nebel der Sichtweite geblendet.",
   "melon.options.vsync.tooltip": "Wird ignoriert, solange der Present-Modus nicht Automatisch ist.",
   "melon.pumpkin.unsupported": "Pumpkin unterstuetzt das noch nicht.",
   "melon.pumpkin.unsupported.world_type": "Pumpkin kann bisher nur den Welttyp Standard erzeugen, diese Welt laesst sich deshalb nicht erstellen.",

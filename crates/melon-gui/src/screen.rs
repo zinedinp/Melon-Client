@@ -194,6 +194,8 @@ pub struct ScreenContext<'a> {
     pub modifiers: Modifiers,
     /// What the HDR screens show.
     pub hdr: &'a crate::screens::options::hdr_status::HdrStatus,
+    /// The graphics API the game draws with, set at start (`--api`).
+    pub graphics_api: melon_base::gfx::Api,
 }
 
 impl ScreenContext<'_> {

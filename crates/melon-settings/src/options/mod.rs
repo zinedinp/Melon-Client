@@ -48,7 +48,7 @@ flags! {
         /// `Options.improvedTransparency`: Melon draws no order-independent
         /// transparency; kept and set by the presets as vanilla's is, for
         /// the clouds Improved Fog fades into with it (`CLOUDS_IN_FOG`).
-        /// No button: vanilla's shows Fabulous's transparency.
+        /// Its button says so in Melon's own tooltip.
         ImprovedTransparency = "improvedTransparency", off;
         /// `Options.vignette`: the darkened screen edges.
         Vignette = "vignette", on;

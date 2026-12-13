@@ -2,6 +2,7 @@
 //! difficulty, and opening it to the LAN, which replaced "Open to LAN".
 //! Melon adds whether guests are verified, and Bedrock players with their port.
 
+use crate::overlay::chat::abilities::ChatAbilities;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::text::{StyledText, TextStyle, colors};
 use crate::widgets::button::Button;
@@ -369,7 +370,6 @@ impl WorldOptionsScreen {
         w.set_enabled(Id::DefaultGameMode, commands);
         w.set_enabled(Id::PersonalGameMode, commands);
         w.set_enabled(Id::GameRules, false);
-        w.set_enabled(Id::Restrictions, false);
         w.set_enabled(Id::AllowCommands, can_allow);
         w.set_enabled(Id::Difficulty, difficulty);
         w.set_enabled(Id::Lock, difficulty && !self.flags.on(ScreenFlag::Locked));
@@ -498,6 +498,17 @@ impl WorldOptionsScreen {
 
     fn apply(&self) -> ScreenAction {
         ScreenAction::WorldOptions(Box::new(self.change()))
+    }
+
+    /// [`Self::press`], and `createRestrictionsButton`, which opens a screen
+    /// from what the screen context knows.
+    fn press_in(&mut self, id: Id, ctx: &ScreenContext) -> ScreenAction {
+        if id == Id::Restrictions {
+            return ScreenAction::open(super::restrictions::RestrictionsScreen::new(
+                ChatAbilities::current(ctx.config.chat.visibility),
+            ));
+        }
+        self.press(id)
     }
 
     fn press(&mut self, id: Id) -> ScreenAction {
@@ -706,7 +717,7 @@ impl WorldOptionsScreen {
             Id::Difficulty if hardcore => {
                 "options.worldOptions.difficulty.disabled.hardcore.tooltip"
             }
-            Id::GameRules | Id::Restrictions => "melon.worldOptions.unavailable.tooltip",
+            Id::GameRules => "melon.worldOptions.unavailable.tooltip",
             // `MultiplayerScope.getTooltip`.
             Id::Lan if self.flags.on(ScreenFlag::Lan) => {
                 "menu.multiplayerOptions.network.lan.tooltip"
@@ -849,7 +860,7 @@ impl Screen for WorldOptionsScreen {
             return ScreenAction::None;
         }
         ctx.click();
-        let action = self.press(id);
+        let action = self.press_in(id, ctx);
         self.layout(width, height);
         action
     }
@@ -863,7 +874,7 @@ impl Screen for WorldOptionsScreen {
         match self.widgets.key(&event) {
             KeyResult::Pressed(id) => {
                 ctx.click();
-                self.press(id)
+                self.press_in(id, ctx)
             }
             KeyResult::Edited(Id::Port) => {
                 self.port_edited();

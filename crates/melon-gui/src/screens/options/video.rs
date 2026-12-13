@@ -25,6 +25,9 @@ pub(crate) enum VideoOption {
     MaxFps,
     InactivityFpsLimit,
     Brightness,
+    /// `Options.preferredGraphicsBackend` (26.4), greyed out: Melon takes
+    /// the API at start (`--api`, from the launcher).
+    GraphicsApi,
     GraphicsPreset,
     RenderDistance,
     SimulationDistance,
@@ -38,6 +41,9 @@ pub(crate) enum VideoOption {
     WeatherRadius,
     /// `Options.improvedFog` (26.4).
     ImprovedFog,
+    /// `Options.improvedTransparency`: in Melon only the clouds Improved Fog
+    /// blends in with it (`CLOUDS_IN_FOG`).
+    ImprovedTransparency,
     EntityDistance,
     FrustumCulling,
     CaveCulling,
@@ -59,6 +65,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::MaxFps,
             VideoOption::InactivityFpsLimit,
             VideoOption::Brightness,
+            VideoOption::GraphicsApi,
         ],
     },
     Section {
@@ -76,6 +83,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::CutoutLeaves,
             VideoOption::WeatherRadius,
             VideoOption::ImprovedFog,
+            VideoOption::ImprovedTransparency,
             VideoOption::EntityDistance,
             VideoOption::FrustumCulling,
             VideoOption::CaveCulling,
@@ -242,6 +250,7 @@ impl VideoOption {
             Self::SmoothLighting => config.toggles.flip(Toggle::SmoothLighting),
             Self::CutoutLeaves => config.toggles.flip(Toggle::CutoutLeaves),
             Self::ImprovedFog => config.toggles.flip(Toggle::ImprovedFog),
+            Self::ImprovedTransparency => config.toggles.flip(Toggle::ImprovedTransparency),
             Self::Vignette => config.toggles.flip(Toggle::Vignette),
             Self::AttackIndicator => config.attack_indicator = config.attack_indicator.next(),
             Self::Fullscreen => config.toggles.flip(Toggle::Fullscreen),
@@ -280,6 +289,7 @@ impl VideoOption {
                 | Self::CloudRange
                 | Self::WeatherRadius
                 | Self::ImprovedFog
+                | Self::ImprovedTransparency
                 | Self::EntityDistance
         )
     }
@@ -292,6 +302,9 @@ impl VideoOption {
             Self::SmoothLighting => ("options.ao", Toggle::SmoothLighting),
             Self::CutoutLeaves => ("options.cutoutLeaves", Toggle::CutoutLeaves),
             Self::ImprovedFog => ("options.improvedFog", Toggle::ImprovedFog),
+            Self::ImprovedTransparency => {
+                ("options.improvedTransparency", Toggle::ImprovedTransparency)
+            }
             Self::EntityShadows => ("options.entityShadows", Toggle::EntityShadows),
             Self::Vignette => ("options.vignette", Toggle::Vignette),
             _ => return None,
@@ -306,6 +319,7 @@ impl VideoOption {
             | Self::SmoothLighting
             | Self::CutoutLeaves
             | Self::ImprovedFog
+            | Self::ImprovedTransparency
             | Self::EntityShadows
             | Self::Vignette => self.toggle().map_or_else(String::new, |(key, toggle)| {
                 on_off_label(lang, key, config.toggles.on(toggle))
@@ -323,6 +337,8 @@ impl VideoOption {
                 lang.get(config.inactivity_fps_limit.key()),
             ),
             Self::Brightness => gamma_label(lang, config.gamma),
+            // Without the screen context: the running API is in `label_in`.
+            Self::GraphicsApi => lang.get("options.graphicsApi").to_owned(),
             Self::GraphicsPreset => value_label(
                 lang,
                 "options.graphics.preset",
@@ -403,6 +419,20 @@ impl OptionEntry for VideoOption {
         self.caption(config, lang)
     }
 
+    fn label_in(self, ctx: &ScreenContext) -> String {
+        match self {
+            Self::GraphicsApi => {
+                value_label(ctx.lang, "options.graphicsApi", ctx.graphics_api.name())
+            }
+            _ => self.caption(ctx.config, ctx.lang),
+        }
+    }
+
+    /// The Graphics API is the launcher's: Melon can't switch it while it runs.
+    fn enabled(self) -> bool {
+        self != Self::GraphicsApi
+    }
+
     fn wide(self) -> bool {
         self == Self::GraphicsPreset
     }
@@ -418,6 +448,8 @@ impl OptionEntry for VideoOption {
             Self::DamageTilt => Some("options.damageTiltStrength.tooltip"),
             Self::WeatherRadius => Some("options.weatherRadius.tooltip"),
             Self::ImprovedFog => Some("options.improvedFog.tooltip"),
+            Self::ImprovedTransparency => Some("melon.options.improvedTransparency.tooltip"),
+            Self::GraphicsApi => Some("melon.options.graphicsApi.tooltip"),
             Self::InactivityFpsLimit => Some(match config.inactivity_fps_limit {
                 InactivityFpsLimit::Minimized => "options.inactivityFpsLimit.minimized.tooltip",
                 InactivityFpsLimit::Afk => "options.inactivityFpsLimit.afk.tooltip",

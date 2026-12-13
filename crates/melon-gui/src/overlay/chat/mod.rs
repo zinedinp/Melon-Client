@@ -1,5 +1,6 @@
 //! Vanilla's chat on the client.
 
+pub mod abilities;
 mod delay;
 mod delete;
 mod draw;
@@ -74,6 +75,8 @@ pub struct Chat {
     /// Melon's signing lock in the input, `None` on the integrated server.
     lock: Option<sprites::Lock>,
     settings: ChatSettings,
+    /// `ChatScreen.displayMode`'s prompt line, while the chat screen is open.
+    prompt: Option<crate::text::StyledText>,
 }
 
 impl Chat {
@@ -101,7 +104,21 @@ impl Chat {
             local_player,
             lock: None,
             settings: ChatSettings::default(),
+            prompt: None,
         }
+    }
+
+    /// `ChatScreen.displayMode`: the restricted prompt the open chat shows, or none.
+    pub fn set_prompt(
+        &mut self,
+        prompt: Option<abilities::RestrictedPrompt>,
+        font: &Font,
+        lang: &melon_assets::i18n::Lang,
+    ) {
+        let scale = self.scale();
+        self.prompt = prompt
+            .filter(|_| scale > 0.0)
+            .map(|prompt| prompt.line(font, lang, (self.width() / scale).ceil()));
     }
 
     /// Shows the signing lock in the input, or hides it with `None`.

@@ -338,6 +338,15 @@ impl InWorld {
                 };
             }
             OverlayAction::OpenFile(path) => return ScreenAction::OpenUrl(path),
+            OverlayAction::Restrictions => {
+                return ScreenAction::open(
+                    melon_gui::screens::ingame::restrictions::RestrictionsScreen::new(
+                        melon_gui::overlay::chat::abilities::ChatAbilities::current(
+                            ui.config.chat.visibility,
+                        ),
+                    ),
+                );
+            }
             OverlayAction::Dialog(click) => {
                 return ScreenAction::Dialog(melon_gui::screens::dialog::DialogRequest::Run {
                     click: Some(click),

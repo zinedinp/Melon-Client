@@ -1,6 +1,7 @@
 //! The chat input as an [`Overlay`] over the world.
 
 use super::{ChatInput, Completer};
+use crate::overlay::chat::abilities::ChatAbilities;
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
 use crate::screen::TextEvent;
@@ -47,8 +48,11 @@ impl Overlay for ChatInput {
         self.on_scroll(lines, ctx.shift, ctx.chat, ctx.font, ctx.size);
     }
 
-    /// `ChatScreen.init`'s `updateCommandInfo`.
+    /// `ChatScreen.init`: the display mode from the chat abilities, and
+    /// `updateCommandInfo`.
     fn opened(&mut self, ctx: &mut OverlayContext) {
+        let abilities = ChatAbilities::current(ctx.chat_settings.visibility);
+        ctx.chat.set_prompt(abilities.prompt(), ctx.font, ctx.lang);
         let known = Completer::known(ctx);
         let completer = Completer::new(ctx, &known);
         self.update_command_info(&completer, false);
@@ -87,6 +91,7 @@ impl Overlay for ChatInput {
     /// `ChatScreen.removed`.
     fn closed(&mut self, exit: ChatExit, ctx: &mut OverlayContext) {
         ctx.chat.reset_scroll();
+        ctx.chat.set_prompt(None, ctx.font, ctx.lang);
         let keep = match exit {
             ChatExit::Interrupted => true,
             ChatExit::Intentional => ctx.chat_settings.toggles.on(ChatToggle::SaveDrafts),

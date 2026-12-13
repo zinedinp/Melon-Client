@@ -135,6 +135,8 @@ pub enum OverlayAction {
     RunCommand(String),
     /// A link was clicked.
     OpenUrl(String),
+    /// The chat's restricted prompt: `RestrictionsScreen` over the chat.
+    Restrictions,
     /// A file of the client's own was clicked: opened at once, as
     /// `ClickEvent.OpenFile` is (`Util.getPlatform().openFile`).
     OpenFile(String),

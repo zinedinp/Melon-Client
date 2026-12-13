@@ -38,7 +38,8 @@ impl Chat {
     ) {
         let white = glyphs.white;
         let scale = self.scale();
-        if scale <= 0.0 || self.lines.is_empty() {
+        let prompt = self.prompt.as_ref().filter(|_| focused);
+        if scale <= 0.0 || (self.lines.is_empty() && prompt.is_none()) {
             return;
         }
         let max_width = (self.width() / scale).ceil();
@@ -66,6 +67,8 @@ impl Chat {
                 [0.0, 0.0, 0.0, alpha * background_opacity],
             );
         }
+        // `lineAboveMessagesY`: the restricted prompt's row.
+        let above_messages = chat_bottom - (lines.len() + 1).nearest_as::<f32>() * entry_height;
         let queue = self.queue_size();
         if queue > 0 {
             fill(
@@ -74,6 +77,16 @@ impl Chat {
                 chat_bottom,
                 max_width + 4.0,
                 chat_bottom + 9.0,
+                [0.0, 0.0, 0.0, background_opacity],
+            );
+        }
+        if prompt.is_some() {
+            fill(
+                draw_list,
+                -2.0,
+                above_messages,
+                max_width + 8.0,
+                above_messages + entry_height,
                 [0.0, 0.0, 0.0, background_opacity],
             );
         }
@@ -110,7 +123,16 @@ impl Chat {
                 0.5 * text_opacity,
             );
         }
-        if focused {
+        if let Some(prompt) = prompt {
+            self.draw_line(
+                draw_list,
+                glyphs,
+                prompt,
+                above_messages + entry_height - entry_bottom_to_text - 1.0,
+                text_opacity,
+            );
+        }
+        if focused && !self.lines.is_empty() {
             self.draw_scrollbar(draw_list, canvas, (max_width, chat_bottom), lines.len());
         }
     }
@@ -194,14 +216,23 @@ impl Chat {
         let entry_bottom_to_text = (8.0 * (spacing + 1.0) - 4.0 * spacing)
             .round()
             .nearest_as::<f32>();
-        for (i, line, _) in self.visible_lines(true) {
+        let lines = self.visible_lines(true);
+        for &(i, line, _) in &lines {
             let bottom = chat_bottom - i.nearest_as::<f32>() * entry_height;
             let text_top = bottom - entry_bottom_to_text;
             if local_y >= text_top && local_y < text_top + 9.0 {
                 return text::style_at(font, &line.content, local_x).cloned();
             }
         }
-        None
+        // The restricted prompt above the messages.
+        let prompt = self.prompt.as_ref()?;
+        let text_top = chat_bottom
+            - lines.len().nearest_as::<f32>() * entry_height
+            - entry_bottom_to_text
+            - 1.0;
+        (local_y >= text_top && local_y < text_top + 9.0)
+            .then(|| text::style_at(font, prompt, local_x).cloned())
+            .flatten()
     }
 
     /// The tag under the mouse, for its tooltip: its bar's or its icon's.

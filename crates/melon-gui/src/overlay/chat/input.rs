@@ -292,6 +292,12 @@ impl ChatInput {
             Some(ClickEvent::OpenFile { path }) => {
                 return OverlayAction::OpenFile(path.clone());
             }
+            // `ChatScreen.handleClickEvent`: the restricted prompt.
+            Some(ClickEvent::Custom { id, .. })
+                if id == super::abilities::GO_TO_RESTRICTIONS_SCREEN =>
+            {
+                return OverlayAction::Restrictions;
+            }
             // `ChatScreen.handleClickEvent` → `defaultHandleGameClickEvent`.
             Some(event @ (ClickEvent::ShowDialog { .. } | ClickEvent::Custom { .. })) => {
                 return OverlayAction::Dialog(melon_net::dialog::DialogClick::from_event(

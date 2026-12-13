@@ -3,7 +3,8 @@
 
 use std::time::Instant;
 
-use super::{RunningState, load_panorama};
+use super::RunningState;
+use super::startup::load_panorama;
 use crate::render::{ActiveRenderer, each};
 use melon_assets::assets::Assets;
 use melon_assets::assets::packs::server::{self, Action};

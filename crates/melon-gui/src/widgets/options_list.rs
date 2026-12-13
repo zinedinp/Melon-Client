@@ -331,7 +331,12 @@ impl<O: OptionEntry> OptionsList<O> {
                 }
                 Control::Button(b) => {
                     b.draw_labeled(ui, &label);
+                    // `AbstractWidget.isHovered` holds for an inactive button too: a greyed-out
+                    // option still says why.
                     b.hovered
+                        || (!b.enabled
+                            && self.in_list(self.mouse.1)
+                            && b.rect().contains(self.mouse.0, self.mouse.1))
                 }
             };
             if hovered && let Some(key) = option.tooltip(config) {
