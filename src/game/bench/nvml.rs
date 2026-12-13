@@ -10,13 +10,14 @@
 
 use miraculix::cast::Cast;
 use std::ffi::{CStr, c_char, c_uint, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// How often the sampling thread asks.
-const INTERVAL: Duration = Duration::from_millis(100);
+/// How often the sampling thread asks; each reading holds the driver's lock
+/// that presenting needs too, stalling that frame by 2-3 ms.
+const INTERVAL: Duration = Duration::from_secs(1);
 
 /// `nvmlReturn_t`: 0 is `NVML_SUCCESS`.
 type Status = i32;
@@ -184,7 +185,8 @@ impl Drop for Nvml {
 /// A thread reading NVML every `INTERVAL` for as long as it lives.
 pub struct GpuMonitor {
     samples: Arc<Mutex<Vec<GpuSample>>>,
-    stop: Arc<AtomicBool>,
+    /// Dropped to stop the thread at once, mid-wait.
+    stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -194,26 +196,26 @@ impl GpuMonitor {
     pub fn start(device_name: &str) -> Option<Self> {
         let nvml = Nvml::open(device_name)?;
         let samples = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
+        let (stop, stopped) = mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("nvml".to_owned())
             .spawn({
-                let (samples, stop) = (Arc::clone(&samples), Arc::clone(&stop));
-                move || {
-                    while !stop.load(Ordering::Relaxed) {
-                        let sample = nvml.sample();
-                        samples
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(sample);
-                        std::thread::sleep(INTERVAL);
+                let samples = Arc::clone(&samples);
+                move || loop {
+                    let sample = nvml.sample();
+                    samples
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(sample);
+                    if stopped.recv_timeout(INTERVAL) != Err(RecvTimeoutError::Timeout) {
+                        break;
                     }
                 }
             })
             .ok()?;
         Some(Self {
             samples,
-            stop,
+            stop: Some(stop),
             thread: Some(thread),
         })
     }
@@ -231,7 +233,7 @@ impl GpuMonitor {
 
 impl Drop for GpuMonitor {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        drop(self.stop.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
