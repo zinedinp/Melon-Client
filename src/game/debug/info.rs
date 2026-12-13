@@ -174,7 +174,7 @@ fn lightmap_texels(params: &LightmapParams) -> Box<[u32; 256]> {
     for (i, texel) in texels.iter_mut().enumerate() {
         let (sky, block) = ((i / 16).wrapping_as::<u8>(), (i % 16).wrapping_as::<u8>());
         let [r, g, b] = melon_world::lightmap::sample(block, sky, params);
-        *texel = 0xFF00_0000 | channel(r) << 16 | channel(g) << 8 | channel(b);
+        *texel = 0xFF00_0000 | (channel(r) << 16) | (channel(g) << 8) | channel(b);
     }
     texels
 }
@@ -520,6 +520,12 @@ impl InWorld {
 mod tests {
     use super::*;
 
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
     #[test]
     fn fluids_read_as_vanilla_names_them() {
         let water = Block::WATER.default_state.id.as_u16();
@@ -527,13 +533,13 @@ mod tests {
             describe_fluid(water),
             (
                 "minecraft:water".to_owned(),
-                vec!["level: 8".to_owned(), "source: true".to_owned()],
+                pairs(&[("level", "8"), ("source", "true")]),
                 1
             )
         );
         let (name, properties, id) = describe_fluid(water + 3);
         assert_eq!((name.as_str(), id), ("minecraft:water", 1));
-        assert_eq!(properties, ["level: 5", "source: false"]);
+        assert_eq!(properties, pairs(&[("level", "5"), ("source", "false")]));
         let stone = Block::STONE.default_state.id.as_u16();
         assert_eq!(describe_fluid(stone).0, "minecraft:empty");
         let tags = tags_of(RegistryKey::Fluid, 1);
@@ -546,12 +552,18 @@ mod tests {
 
     #[test]
     fn booleans_are_green_and_red_and_tags_sorted() {
-        let colored = colored_properties(vec![
-            "lit: true".into(),
-            "open: false".into(),
-            "facing: north".into(),
-        ]);
-        assert_eq!(colored, ["lit: §atrue", "open: §cfalse", "facing: north"]);
+        let facts = state_facts(
+            [1, -2, 3],
+            "minecraft:furnace".to_owned(),
+            pairs(&[("lit", "true"), ("open", "false"), ("facing", "north")]),
+        );
+        let names: Vec<&str> = facts.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Coordinates", "Type", "lit", "open", "facing"]);
+        assert_eq!(facts[0].1.plain(), "1, -2, 3");
+        assert_eq!(facts[1].1, Fact::of("minecraft:furnace"));
+        assert_eq!(facts[2].1, Fact::new().colored("true", TRUE_GREEN));
+        assert_eq!(facts[3].1, Fact::new().colored("false", FALSE_RED));
+        assert_eq!(facts[4].1, Fact::of("north"));
         let tags = tags_of(RegistryKey::Block, Block::OAK_LOG.registry_id());
         assert!(tags.contains(&"#minecraft:logs".to_owned()), "{tags:?}");
         assert!(tags.windows(2).all(|w| w[0] <= w[1]));
@@ -561,12 +573,12 @@ mod tests {
     fn a_state_reads_as_its_id_and_properties() {
         let (name, properties) = describe_state(Block::STONE.default_state.id.as_u16());
         assert_eq!(name, "minecraft:stone");
-        assert_eq!(properties, [] as [std::string::String; 0]);
+        assert_eq!(properties, []);
         let furnace = Block::FURNACE.default_state.id.as_u16();
         let (name, properties) = describe_state(furnace);
         assert_eq!(name, "minecraft:furnace");
         assert!(
-            properties.iter().any(|p| p.starts_with("facing: ")),
+            properties.iter().any(|(k, _)| k == "facing"),
             "{properties:?}"
         );
     }
@@ -583,5 +595,36 @@ mod tests {
             setblock_command([0, 0, 0], Block::STONE.default_state.id.as_u16()),
             "/setblock 0 0 0 minecraft:stone"
         );
+    }
+
+    #[test]
+    fn heightmaps_show_the_server_where_it_differs() {
+        let facts: Vec<(String, String)> = heightmap_facts([70, 68, 64], Some([70, 69, 64]))
+            .into_iter()
+            .map(|(name, fact)| (name, fact.plain()))
+            .collect();
+        assert_eq!(
+            facts,
+            pairs(&[
+                ("(WG) Surface", ""),
+                ("Surface", "70"),
+                ("(WG) Ocean Floor", ""),
+                ("Ocean Floor", ""),
+                ("Motion", "68 (client), 69 (server)"),
+                ("Motion (w/o Leaves)", "64"),
+            ])
+        );
+        assert_eq!(heightmap_facts([1, 2, 3], None)[4].1.plain(), "2");
+    }
+
+    #[test]
+    fn the_lightmap_is_brightest_with_full_light() {
+        let texels = lightmap_texels(&LightmapParams::overworld([1.0; 3], 0.0));
+        let brightness = |t: u32| (t >> 16 & 0xFF) + (t >> 8 & 0xFF) + (t & 0xFF);
+        // `[sky][block]`.
+        assert!(brightness(texels[255]) > brightness(texels[0]));
+        assert!(brightness(texels[15 * 16]) > brightness(texels[0]), "sky 15");
+        assert!(brightness(texels[15]) > brightness(texels[0]), "block 15");
+        assert!(texels.iter().all(|t| t >> 24 == 0xFF));
     }
 }
