@@ -87,14 +87,38 @@ fn parse_lang(bytes: &[u8]) -> Option<Strings> {
     )
 }
 
+/// `ClientLanguage.NON_REPLACEABLE_PREFIXES`: keys only the game's own packs may set.
+const NON_REPLACEABLE_PREFIXES: [&str; 2] = ["menu.custom_options", "menu.custom_screen_info"];
+
+/// `ClientLanguage.appendFrom`: `overlay` on top of `strings`. From a pack that is not the
+/// game's own (`source` set), the non-replaceable keys are rejected.
+fn append_from(strings: &mut Strings, overlay: Strings, source: Option<&str>) {
+    for (key, value) in overlay {
+        if let Some(source) = source
+            && NON_REPLACEABLE_PREFIXES
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+        {
+            melon_base::warn!(
+                "Rejected language key {key} from pack {source} - this key cannot be replaced"
+            );
+            continue;
+        }
+        strings.insert(key, value);
+    }
+}
+
 /// `ClientLanguage.loadFrom` for one language.
 fn load_lang_stack(assets: &Assets, code: &str, strings: &mut Strings) {
     for namespace in crate::assets::namespaces(assets.root()) {
-        let copies =
-            crate::assets::resource_stack(assets.root(), &namespace, &format!("lang/{code}.json"));
-        for bytes in copies {
+        let copies = crate::assets::resource_stack_from(
+            assets.root(),
+            &namespace,
+            &format!("lang/{code}.json"),
+        );
+        for (bytes, source) in copies {
             if let Some(overlay) = parse_lang(&bytes) {
-                strings.extend(overlay);
+                append_from(strings, overlay, source.as_deref());
             }
         }
     }
@@ -115,7 +139,7 @@ fn merge_extracted_lang_dir(dir: &Path, code: &str, strings: &mut Strings) {
     for ns in namespaces.flatten() {
         let path = ns.path().join("lang").join(format!("{code}.json"));
         if let Some(overlay) = load_json_lang(&path) {
-            strings.extend(overlay);
+            append_from(strings, overlay, Some(&dir.display().to_string()));
         }
     }
 }
@@ -262,6 +286,29 @@ mod tests {
         assert_eq!(fill("%2$s %1$s", &["a", "b"]), "b a");
         assert_eq!(fill("%s Chunks", &[]), " Chunks");
         assert_eq!(fill("100% sure", &[]), "100% sure");
+    }
+
+    #[test]
+    fn packs_cannot_replace_custom_dialog_keys() {
+        let mut strings: Strings = [
+            ("menu.custom_options".into(), "Custom Options...".into()),
+            ("menu.custom_screen_info.title".into(), "Note".into()),
+        ]
+        .into_iter()
+        .collect();
+        let overlay: Strings = [
+            ("menu.custom_options".into(), "Fake".into()),
+            ("menu.custom_screen_info.title".into(), "Fake".into()),
+            ("menu.options".into(), "Settings".into()),
+        ]
+        .into_iter()
+        .collect();
+        append_from(&mut strings, overlay.clone(), Some("file/pack.zip"));
+        assert_eq!(&*strings["menu.custom_options"], "Custom Options...");
+        assert_eq!(&*strings["menu.custom_screen_info.title"], "Note");
+        assert_eq!(&*strings["menu.options"], "Settings");
+        append_from(&mut strings, overlay, None);
+        assert_eq!(&*strings["menu.custom_options"], "Fake");
     }
 
     #[test]

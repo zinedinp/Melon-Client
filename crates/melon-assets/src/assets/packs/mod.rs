@@ -359,6 +359,19 @@ impl ResourceStack {
 
     /// Every copy of `namespace:path`, vanilla's first, for files the packs merge.
     pub(crate) fn find_all(&self, root: &Path, namespace: &str, path: &str) -> Vec<Vec<u8>> {
+        self.find_all_from(root, namespace, path)
+            .into_iter()
+            .map(|(bytes, _)| bytes)
+            .collect()
+    }
+
+    /// [`find_all`](Self::find_all) with the pack each copy came from (`None`: vanilla's tree).
+    pub(crate) fn find_all_from(
+        &self,
+        root: &Path,
+        namespace: &str,
+        path: &str,
+    ) -> Vec<(Vec<u8>, Option<&Pack>)> {
         if !valid_namespace(namespace) || !valid_path(path) {
             return Vec::new();
         }
@@ -367,7 +380,7 @@ impl ResourceStack {
             match pack {
                 Some(pack) => {
                     if let Some(bytes) = pack.read(namespace, path) {
-                        found.push(bytes);
+                        found.push((bytes, Some(pack)));
                     }
                     if pack.meta.filters(namespace, path) {
                         break;
@@ -375,7 +388,7 @@ impl ResourceStack {
                 }
                 None => {
                     if let Ok(bytes) = std::fs::read(join(&root.join(namespace), path)) {
-                        found.push(bytes);
+                        found.push((bytes, None));
                     }
                 }
             }

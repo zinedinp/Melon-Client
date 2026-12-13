@@ -181,6 +181,26 @@ pub fn resource_stack(assets_root: &Path, namespace: &str, path: &str) -> Vec<Ve
     packs::active().find_all(assets_root, namespace, path)
 }
 
+/// [`resource_stack`] with each copy's pack id, `None` for vanilla's tree and the built-in
+/// packs (`Resource.knownPackInfo` vanilla).
+#[must_use]
+pub fn resource_stack_from(
+    assets_root: &Path,
+    namespace: &str,
+    path: &str,
+) -> Vec<(Vec<u8>, Option<String>)> {
+    packs::active()
+        .find_all_from(assets_root, namespace, path)
+        .into_iter()
+        .map(|(bytes, pack)| {
+            let id = pack
+                .filter(|p| p.source != packs::PackSource::BuiltIn)
+                .map(|p| p.id.clone());
+            (bytes, id)
+        })
+        .collect()
+}
+
 /// The copy of `namespace:path` that wins: the top pack's, else vanilla's.
 #[must_use]
 pub fn resource_top(assets_root: &Path, namespace: &str, path: &str) -> Option<Vec<u8>> {
