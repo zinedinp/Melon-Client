@@ -20,7 +20,6 @@
 
 use crate::home::{self, VERSION, VERSIONS};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod binaries;

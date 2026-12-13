@@ -57,8 +57,6 @@ pub(crate) const ONLINE_COLOR: [f32; 4] = argb(0xFF00_FF00);
 /// `FriendEntry`'s profile button backdrop (`-1601138544`) and hover outline (`-8355712`).
 const PROFILE_BACKDROP: [f32; 4] = argb(0xA090_9090);
 const HOVER_OUTLINE: [f32; 4] = argb(0xFF80_8080);
-/// `FriendsOverlayTabButton`'s underline on an inactive tab (`-6250336`).
-const INACTIVE_UNDERLINE: [f32; 4] = argb(0xFFA0_A0A0);
 /// `PlayerFaceWidget`'s border (`-16777216`).
 const FACE_FILL: [f32; 4] = argb(0xFF00_0000);
 
@@ -150,12 +148,6 @@ pub(crate) fn draw_tab(ui: &mut Ui, rect: Rect, label: &str, selected: bool, hov
     let text_y = ((top + rect.bottom() - LINE_H) / 2.0).trunc() + 1.0;
     let inner = Rect::new(rect.x + 1.0, rect.y, rect.w - 2.0, rect.h);
     scrolling_text(ui, label, inner, text_y, [1.0; 4]);
-}
-
-/// The underline colour of an inactive tab, for tabs that can be off.
-#[must_use]
-pub(crate) const fn underline_color(active: bool) -> [f32; 4] {
-    if active { [1.0; 4] } else { INACTIVE_UNDERLINE }
 }
 
 /// `ImageWidget.sprite(width, 2, LIST_SEPARATOR_TOP)`.

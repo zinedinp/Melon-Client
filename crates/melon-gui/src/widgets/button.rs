@@ -45,6 +45,8 @@ pub struct Button {
     pub label: Label,
     /// Centered icon instead of label (`CommonButtons`).
     pub icon: Option<IconSprite>,
+    /// The icon's size (`ScaledWidgetSprites`): 15 unless set.
+    pub icon_size: f32,
     pub hovered: bool,
     pub enabled: bool,
     /// Has the keyboard focus (Tab): drawn highlighted like a hover.
@@ -62,6 +64,7 @@ impl Button {
             h,
             label: label.into(),
             icon: None,
+            icon_size: 15.0,
             hovered: false,
             enabled: true,
             focused: false,
@@ -80,6 +83,30 @@ impl Button {
             icon: Some(icon),
             ..Self::sized(label, size, size)
         }
+    }
+
+    /// [`Self::icon`] with a sprite `size` big.
+    #[must_use]
+    pub(crate) fn with_icon_size(mut self, size: f32) -> Self {
+        self.icon_size = size;
+        self
+    }
+
+    /// `SpriteIconButton.extractTextAndIcon` for `TEXT_AND_ICON`: where an icon
+    /// `size` big goes, right of the centred label `label_w` wide when it fits,
+    /// else at the right edge.
+    #[must_use]
+    pub(crate) fn text_and_icon(&self, label_w: f32, (w, h): (f32, f32)) -> Rect {
+        let left = self.x + 2.0;
+        let right = self.x + self.w - w - 4.0;
+        let center = self.x + (self.w / 2.0).trunc();
+        let x = if label_w < right - left + 2.0 {
+            center + (label_w / 2.0).trunc() + 4.0
+        } else {
+            self.x + self.w - w - 2.0
+        };
+        let y = self.y + (self.h / 2.0).trunc() - (h / 2.0).trunc();
+        Rect::new(x, y, w, h)
     }
 
     /// Whether a click at `(x, y)` presses this button.
@@ -146,7 +173,7 @@ impl Button {
         texture.draw(ui.draw_list, self.x, self.y, self.w, self.h);
 
         if let Some(icon) = self.icon.map(|icon| icon(ui.assets)) {
-            let size = 15.0f32.min(self.w).min(self.h);
+            let size = self.icon_size.min(self.w).min(self.h);
             let ix = self.x + (self.w - size) / 2.0;
             let iy = self.y + (self.h - size) / 2.0;
             icon.draw(ui.draw_list, ix.round(), iy.round(), size, size);

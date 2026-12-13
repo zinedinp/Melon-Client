@@ -70,7 +70,14 @@ pub enum ScreenAction {
     WorldOptions(Box<crate::screens::ingame::world_options::WorldOptionsChange>),
     /// `setScreen(null)`: every screen closed, back to the game (in a world).
     CloseAll,
+    /// Opens the screen made from the world's social feed (`None` out of a
+    /// world): what vanilla reads from `ClientPacketListener` where it is, such
+    /// as the friends overlay's Player Options.
+    OpenWithFeed(FeedScreen),
 }
+
+/// Makes a screen from the world's social feed, if in a world.
+pub type FeedScreen = Box<dyn FnOnce(Option<crate::screens::social::feed::Feed>) -> Box<dyn Screen>>;
 
 impl ScreenAction {
     /// Opens a screen.

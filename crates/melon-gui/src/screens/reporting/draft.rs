@@ -1,4 +1,7 @@
-//! `ReportingContext.draftReportHandled` and the `ConfirmScreen` it asks with.
+//! `ReportingContext.draftReportHandled` and the `ConfirmScreen` it asks with, and
+//! `DraftIconButton`.
+
+use uuid::Uuid;
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::social::feed::Feed;
@@ -6,7 +9,7 @@ use crate::text::font::LINE_HEIGHT;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, SPACING};
 use crate::widgets::set::{KeyResult, WidgetSet};
-use crate::widgets::{Label, Ui};
+use crate::widgets::{Label, Ui, Widget};
 use miraculix::cast::Cast;
 
 use super::context::context;
@@ -16,14 +19,27 @@ use super::form::ReportScreen;
 type Answer = Box<dyn FnMut(bool, &ScreenContext) -> ScreenAction>;
 
 /// `draftReportHandled`: with a draft, asks to edit it or drop it first; else `on_discard`.
-/// `quit_to_title` is the pause menu's Disconnect.
+/// `quit_to_title` is the pause menu's Disconnect and the title screen's Quit.
 pub(crate) fn draft_report_handled(
     feed: &Feed,
     quit_to_title: bool,
     ctx: &ScreenContext,
     on_discard: impl FnOnce(&ScreenContext) -> ScreenAction + 'static,
 ) -> ScreenAction {
-    if !context().has_draft() {
+    draft_report_handled_if(feed, quit_to_title, ctx, |_| true, on_discard)
+}
+
+/// [`draft_report_handled`] asking only about a draft `can_handle` takes, by whom
+/// it reports (26.4's `canHandle`); another draft stays as it is.
+pub(crate) fn draft_report_handled_if(
+    feed: &Feed,
+    quit_to_title: bool,
+    ctx: &ScreenContext,
+    can_handle: impl FnOnce(Uuid) -> bool,
+    on_discard: impl FnOnce(&ScreenContext) -> ScreenAction + 'static,
+) -> ScreenAction {
+    let draft = context().draft_player();
+    if !draft.is_some_and(can_handle) {
         return on_discard(ctx);
     }
     let (title, message) = if quit_to_title {
@@ -58,6 +74,35 @@ pub(crate) fn draft_report_handled(
         "gui.abuseReport.draft.discard",
         Box::new(answer),
     ))
+}
+
+/// `Report.isUnreportableLater`: the draft reports someone who isn't a friend, so
+/// it can't be sent once gone.
+pub(crate) fn unreportable_later(reported: Uuid) -> bool {
+    !melon_net::friends::is_friend(reported)
+}
+
+/// `DraftIconButton`: `icon/draft_report` after `button`'s label while there is a
+/// draft `is_relevant` takes (by whom it reports), and `tooltip` while hovered.
+pub(crate) fn draw_draft_icon(
+    ui: &mut Ui,
+    button: &Button,
+    mouse: (f32, f32),
+    tooltip: &'static str,
+    is_relevant: impl FnOnce(Uuid) -> bool,
+) {
+    let draft = context().draft_player();
+    if !draft.is_some_and(is_relevant) {
+        return;
+    }
+    let label_w = ui.text_width(button.label.resolve(ui.lang));
+    let at = button.text_and_icon(label_w, (15.0, 15.0));
+    let sprite = ui.assets.social.draft_report;
+    ui.sprite(sprite, at);
+    if Widget::contains(button, mouse.0, mouse.1) {
+        let text = ui.tr(tooltip);
+        ui.widget_tooltip(text, mouse, Widget::rect(button));
+    }
 }
 
 /// Vanilla `ConfirmScreen`: a title, a message, two buttons; Escape answers no.

@@ -506,6 +506,14 @@ impl RunningState {
             }
             ScreenAction::ClearShaderCache => self.clear_shader_cache(),
             ScreenAction::ClaimDevice { device, remember } => self.claim_device(device, remember),
+            ScreenAction::OpenWithFeed(make) => {
+                let feed = self
+                    .world
+                    .as_mut()
+                    .map(|world| world.social_feed(&self.env.config));
+                let ctx = self.env.ctx(self.scale());
+                self.screens.push(make(feed), &ctx);
+            }
             ScreenAction::CloseAll => {
                 if self.world.is_some() {
                     self.screens.clear();

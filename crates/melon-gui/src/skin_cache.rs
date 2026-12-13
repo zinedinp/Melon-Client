@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use image::RgbaImage;
 use melon_base::auth::skin::{self, cache::SkinCache};
 use melon_base::gfx::TextureId;
+use melon_world::entity::player::{DEFAULT_SKINS, PlayerModelType, default_skin};
 use uuid::Uuid;
 
 use crate::assets::GuiAssets;
@@ -45,6 +46,15 @@ pub(crate) fn skin(id: Uuid, assets: &GuiAssets) -> TextureId {
         loaded
     };
     loaded.unwrap_or_else(|| assets.friends.default_skin(id))
+}
+
+/// `PlayerSkin.model() == SLIM` for `id`: the downloaded skin's model, else the
+/// default skin's.
+pub(crate) fn slim(id: Uuid) -> bool {
+    let downloaded = skins()
+        .as_ref()
+        .and_then(|skins| skins.cache.get(&id).map(|skin| skin.slim));
+    downloaded.unwrap_or_else(|| DEFAULT_SKINS[default_skin(id)].1 == PlayerModelType::Slim)
 }
 
 /// Uploads the skins that came since the last call; once a frame.

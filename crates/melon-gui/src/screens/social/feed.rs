@@ -95,13 +95,4 @@ impl SocialFeed {
         }
         out
     }
-
-    /// `PauseScreen`: in singleplayer, whether anyone else was ever here to report.
-    #[must_use]
-    pub fn anyone_to_report(&self) -> bool {
-        self.online
-            .iter()
-            .chain(&self.departed)
-            .any(|player| player.id != self.own)
-    }
 }

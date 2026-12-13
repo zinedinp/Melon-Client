@@ -61,10 +61,7 @@ mod tests {
     fn ureq_config_is_rustls_over_the_webpki_roots() {
         let config = ureq_config();
         assert_eq!(config.provider(), ureq::tls::TlsProvider::Rustls);
-        assert!(matches!(
-            config.root_certs(),
-            ureq::tls::RootCerts::WebPki
-        ));
+        assert!(matches!(config.root_certs(), ureq::tls::RootCerts::WebPki));
         assert!(config.unversioned_rustls_crypto_provider().is_some());
     }
 }

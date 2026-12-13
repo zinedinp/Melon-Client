@@ -12,7 +12,7 @@ pub(super) const SCROLLBAR_W: f32 = 6.0;
 const SCROLL_RATE: f32 = 10.0;
 
 #[derive(Debug, Default)]
-pub(super) struct ScrollArea {
+pub(crate) struct ScrollArea {
     area: Rect,
     content_height: f32,
     scroll: f32,
@@ -23,18 +23,18 @@ pub(super) struct ScrollArea {
 
 impl ScrollArea {
     /// The area shown and the height of what is in it.
-    pub(super) fn set(&mut self, area: Rect, content_height: f32) {
+    pub(crate) fn set(&mut self, area: Rect, content_height: f32) {
         self.area = area;
         self.content_height = content_height;
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
     }
 
-    pub(super) fn area(&self) -> Rect {
+    pub(crate) fn area(&self) -> Rect {
         self.area
     }
 
     /// `scrollAmount`, in whole pixels as the content is placed.
-    pub(super) fn offset(&self) -> f32 {
+    pub(crate) fn offset(&self) -> f32 {
         self.scroll.trunc()
     }
 
@@ -80,7 +80,7 @@ impl ScrollArea {
     }
 
     /// The mouse moved: follows a drag of the scroller.
-    pub(super) fn on_mouse_move(&mut self, x: f32, y: f32) {
+    pub(crate) fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.mouse = (x, y);
         let Some(last) = self.drag else {
             return;
@@ -98,7 +98,7 @@ impl ScrollArea {
     }
 
     /// A click: whether it grabbed the scroller.
-    pub(super) fn on_click(&mut self, x: f32, y: f32) -> bool {
+    pub(crate) fn on_click(&mut self, x: f32, y: f32) -> bool {
         if self.over_scrollbar(x, y) {
             self.drag = Some(y);
             return true;
@@ -106,18 +106,18 @@ impl ScrollArea {
         false
     }
 
-    pub(super) fn on_mouse_up(&mut self) {
+    pub(crate) fn on_mouse_up(&mut self) {
         self.drag = None;
     }
 
     /// `mouseScrolled`: only over the area.
-    pub(super) fn on_scroll(&mut self, delta: f32) {
+    pub(crate) fn on_scroll(&mut self, delta: f32) {
         if self.area.contains(self.mouse.0, self.mouse.1) && self.scrollable() {
             self.scroll = (self.scroll - delta * SCROLL_RATE).clamp(0.0, self.max_scroll());
         }
     }
 
-    pub(super) fn cursor(&self) -> Option<CursorKind> {
+    pub(crate) fn cursor(&self) -> Option<CursorKind> {
         if self.drag.is_some() {
             Some(CursorKind::ResizeNs)
         } else if self.over_scrollbar(self.mouse.0, self.mouse.1) {
@@ -128,7 +128,7 @@ impl ScrollArea {
     }
 
     /// `extractScrollbar`, while there is something to scroll.
-    pub(super) fn draw_scrollbar(&self, ui: &mut Ui) {
+    pub(crate) fn draw_scrollbar(&self, ui: &mut Ui) {
         if !self.scrollable() {
             return;
         }
@@ -147,13 +147,13 @@ impl ScrollArea {
     }
 
     /// Whether `y` (content-relative, `h` high) shows at all.
-    pub(super) fn shows(&self, y: f32, h: f32) -> bool {
+    pub(crate) fn shows(&self, y: f32, h: f32) -> bool {
         let top = self.area.y + y - self.offset();
         top + h > self.area.y && top < self.area.bottom()
     }
 }
 
 /// Lines of text `count` high in pixels (`9` each).
-pub(super) fn lines_height(count: usize) -> f32 {
+pub(crate) fn lines_height(count: usize) -> f32 {
     count.nearest_as::<f32>() * 9.0
 }
