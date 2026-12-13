@@ -115,6 +115,8 @@ impl InWorld {
         aspect: f32,
         config: &Config,
     ) -> Culled {
+        // Awake by the time the sections are culled, after the caves and the resort.
+        self.meshes.wake_cull_helpers();
         let camera = &view.camera;
         let (min_y, height) = self.level.height();
         let mut cull = config.cull;

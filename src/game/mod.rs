@@ -23,6 +23,7 @@ mod heads;
 pub use heads::sync_head_objects;
 pub use melon_gui::screens::ingame::loading::LoadingReason;
 mod crystal_beams;
+mod cull_pool;
 mod entity_sprites;
 mod fishing;
 mod flames;

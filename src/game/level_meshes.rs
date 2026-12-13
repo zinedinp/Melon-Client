@@ -4,6 +4,7 @@ use std::collections::{HashSet, VecDeque};
 
 use glam::{DVec3, IVec3, Vec3};
 
+use crate::game::cull_pool::CullPool;
 use crate::render::ActiveRenderer;
 use melon_core::math::{ChunkMap, SECTION_SIZE, radix, section_coord};
 use melon_render::{
@@ -915,7 +916,7 @@ impl LevelMeshes {
             all_faces: false,
         };
         let columns = &self.columns;
-        let helpers = self.cull_pool.helpers(columns.list.len());
+        let helpers = cull_helpers(&mut self.cull_pool, columns.list.len());
         if helpers == 0 {
             let part = &mut self.parts[0];
             cull_columns(columns.iter(), 0, &frame, part);
@@ -961,7 +962,7 @@ impl LevelMeshes {
                     cull_columns(keys.iter().copied().zip(list), first, &frame, part);
                 }
             };
-            self.cull_pool.run(helpers, &take);
+            self.cull_pool.run(&take);
         }
         let parts = &mut self.parts[..];
         for part in parts.iter_mut() {
@@ -984,6 +985,14 @@ impl LevelMeshes {
         );
         merge.drain_sorted_into(parts, |part| &mut part.sections, &mut visible.sections);
         visible
+    }
+
+    /// Gets the culling's helpers onto a core ahead of [`Self::visible_sections`]: waking one
+    /// takes tens of µs.
+    pub fn wake_cull_helpers(&mut self) {
+        if cull_helpers(&mut self.cull_pool, self.columns.list.len()) > 0 {
+            self.cull_pool.wake();
+        }
     }
 
     /// The sections `culler` (a shader pack's shadow camera's) lets
@@ -1041,6 +1050,11 @@ const CULL_RUNS_PER_THREAD: usize = 4;
 /// Fewer columns than this are culled on the frame's thread alone: waking
 /// the helpers would cost more than they save.
 const PARALLEL_CULL_COLUMNS: usize = 1024;
+
+/// Helpers to cull `columns` with: none below [`PARALLEL_CULL_COLUMNS`].
+fn cull_helpers(pool: &mut CullPool, columns: usize) -> usize {
+    if columns < PARALLEL_CULL_COLUMNS { 0 } else { pool.helpers() }
+}
 
 /// What every thread of one frame's section culling reads.
 struct CullFrame<'a> {
@@ -1227,66 +1241,6 @@ fn push_section(
         };
         out.translucent
             .push_far_first(distance, draw, (draw.vertex_count(), 1));
-    }
-}
-
-/// The helper threads of the section culling, started on first use.
-struct CullPool {
-    /// Helpers wanted besides the frame's thread; 0 culls on it alone.
-    helpers: usize,
-    pool: Option<rayon::ThreadPool>,
-}
-
-impl CullPool {
-    /// Half the cores less the frame's thread, at most 3: the meshers and
-    /// the integrated server keep the rest.
-    fn new() -> Self {
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        Self::with_helpers((cores / 2).saturating_sub(1).min(3))
-    }
-
-    fn with_helpers(helpers: usize) -> Self {
-        Self {
-            helpers,
-            pool: None,
-        }
-    }
-
-    /// Helpers to cull `columns` with.
-    fn helpers(&mut self, columns: usize) -> usize {
-        if self.helpers == 0 || columns < PARALLEL_CULL_COLUMNS {
-            return 0;
-        }
-        if self.pool.is_none() {
-            let pool = rayon::ThreadPoolBuilder::new()
-                .num_threads(self.helpers)
-                .thread_name(|i| format!("cull-{i}"))
-                .start_handler(|_| melon_base::platform::raise_frame_thread_priority())
-                .build();
-            match pool {
-                Ok(pool) => self.pool = Some(pool),
-                Err(e) => {
-                    melon_base::warn!("Section culling stays on one thread: {e}");
-                    self.helpers = 0;
-                    return 0;
-                }
-            }
-        }
-        self.helpers
-    }
-
-    /// Runs `work` on `helpers` pool threads and on this one, until each returns.
-    fn run(&self, helpers: usize, work: &(dyn Fn() + Sync)) {
-        let Some(pool) = &self.pool else {
-            work();
-            return;
-        };
-        pool.in_place_scope(|scope| {
-            for _ in 0..helpers {
-                scope.spawn(|_| work());
-            }
-            work();
-        });
     }
 }
 
@@ -1771,7 +1725,7 @@ mod tests {
             let expand = turn % 2 == 1;
             let a = one.visible_sections(&culler, expand);
             let b = many.visible_sections(&culler, expand);
-            assert!(many.cull_pool.pool.is_some(), "culled on helpers");
+            assert!(many.cull_pool.started(), "culled on helpers");
             assert_ne!(a.translucent, [] as [melon_render::ChunkDraw; 0]);
             // No lava here: expanded, nothing is left in the chunk lists.
             assert_eq!(a.solid.is_empty(), expand);
