@@ -397,7 +397,7 @@ fn signaled_friend_updates_wait_for_a_loaded_list() {
     let api = FakeApi::with_lists([(ResultCode::Success, data(&[&a], &[], &[&b]))]);
     let friends = friends(Arc::clone(&api), UserFlags::FRIENDS_ENABLED);
     friends.apply_friend_update(FriendUpdateType::Accept, b.clone());
-    assert!(friends.friends().is_empty());
+    assert_eq!(friends.friends(), []);
     friends.start();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while friends.list_state() != ListState::Success {

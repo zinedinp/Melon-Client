@@ -6,7 +6,7 @@ use melon_services::PresenceStatus;
 use melon_settings::options::PresenceSharing;
 
 /// `BACKUP_POLL_INTERVAL`: five minutes, without the service's interval.
-const BACKUP_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const BACKUP_POLL_INTERVAL: Duration = Duration::from_mins(5);
 /// `MIN_PRESENCE_POST_INTERVAL`.
 const MIN_PRESENCE_POST_INTERVAL: Duration = Duration::from_secs(5);
 
