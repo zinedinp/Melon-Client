@@ -89,6 +89,13 @@ impl<Id: Copy + Eq + Hash> KeyNav<Id> {
         self.focus.current()
     }
 
+    /// The focused node's rectangle while the keys lead.
+    #[must_use]
+    pub fn focused_rect(&self) -> Option<Rect> {
+        self.anchor?;
+        Some(self.map.node(self.focus.current()?)?.rect)
+    }
+
     /// The middle of the focused node while the keys lead.
     #[must_use]
     pub fn cursor(&self) -> Option<(f32, f32)> {

@@ -16,6 +16,7 @@
 //! bumpers go from group to group, back to the node last focused there (vanilla
 //! starts each group over).
 
+mod carried;
 mod focus;
 mod group;
 mod keys;
@@ -28,6 +29,7 @@ use std::hash::Hash;
 
 use crate::widgets::Rect;
 
+pub use carried::CarriedAnim;
 pub use focus::Focus;
 pub use keys::{KeyNav, MOUSE_ANCHOR, NavKey, direction, is_press};
 pub use stick::StickArrows;

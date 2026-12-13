@@ -341,18 +341,25 @@ impl InventoryOverlay {
         &self,
         draw_list: &mut DrawList,
         painter: ItemPainter,
-        inventory: &Inventory,
+        (inventory, carried_at): (&Inventory, Option<(f32, f32)>),
         lang: &Lang,
         size: (f32, f32),
     ) {
         let hovered = self.hovered_slot();
         let drag = self.mouse.quick_craft();
-        draw_carried(draw_list, painter, inventory, drag, self.cursor, |slot| {
-            (
-                ItemStack::clone(&inventory.slots()[slot]),
-                inventory::slot_max(slot, inventory.carried()),
-            )
-        });
+        draw_carried(
+            draw_list,
+            painter,
+            inventory,
+            drag,
+            (self.cursor, carried_at),
+            |slot| {
+                (
+                    ItemStack::clone(&inventory.slots()[slot]),
+                    inventory::slot_max(slot, inventory.carried()),
+                )
+            },
+        );
         if inventory.carried().is_empty()
             && let Some(slot) = hovered
             && !inventory.slots()[slot].is_empty()
@@ -466,7 +473,13 @@ impl Overlay for InventoryOverlay {
             }
             self.book.draw(ui, sprites, ui.recipes, &self.layout.menu);
         }
-        self.draw_hand_and_tooltip(ui.draw_list, ui.painter, ui.inventory, ui.lang, ui.size);
+        self.draw_hand_and_tooltip(
+            ui.draw_list,
+            ui.painter,
+            (ui.inventory, ui.carried_at),
+            ui.lang,
+            ui.size,
+        );
         if ui.textures.container.recipe_book.is_some() {
             self.book.draw_overlay(ui);
         }
@@ -608,28 +621,30 @@ pub(crate) fn draw_slots<'a>(
     }
 }
 
-/// `extractCarriedItem`.
+/// `extractCarriedItem`: at `keys` (the top left the keys put it at, see
+/// [`crate::nav::CarriedAnim`]), else centred on the mouse.
 pub(crate) fn draw_carried(
     draw_list: &mut DrawList,
     painter: ItemPainter,
     inventory: &Inventory,
     drag: Option<&QuickCraft>,
-    (mx, my): (f32, f32),
+    (mouse, keys): ((f32, f32), Option<(f32, f32)>),
     slot_item: impl Fn(usize) -> (ItemStack, u8),
 ) {
     let carried = inventory.carried();
     if carried.is_empty() {
         return;
     }
+    let (x, y) = keys.unwrap_or((mouse.0 - 8.0, mouse.1 - 8.0));
     match drag.filter(|d| d.slots.len() > 1) {
         Some(drag) => {
             let remaining = container_input::drag_remainder(drag, carried, slot_item);
             if remaining > 0 {
                 let shown = carried.copy_with_count(remaining.wrapping_as::<u8>());
-                painter.stack(draw_list, &shown, mx - 8.0, my - 8.0);
+                painter.stack(draw_list, &shown, x, y);
             }
         }
-        None => painter.stack(draw_list, carried, mx - 8.0, my - 8.0),
+        None => painter.stack(draw_list, carried, x, y),
     }
 }
 

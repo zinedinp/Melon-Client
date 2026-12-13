@@ -30,6 +30,8 @@ pub(super) struct Menus {
     pub(super) ghost_recipe: Option<(i32, melon_gui::overlay::recipe_book::Ghost)>,
     /// The creative inventory's last tab, to reopen on.
     pub(super) creative_tab: usize,
+    /// The carried stack gliding to the focus while the keys lead.
+    pub(super) carried_anim: melon_gui::nav::CarriedAnim,
 }
 
 impl InWorld {

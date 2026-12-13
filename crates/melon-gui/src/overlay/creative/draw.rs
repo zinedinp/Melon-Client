@@ -22,7 +22,7 @@ impl CreativeOverlay {
         let draw_list = &mut *ui.draw_list;
         let (textures, slot_textures) = (ui.textures.creative, ui.textures.inventory);
         let (painter, inventory, lang) = (ui.painter, ui.inventory, ui.lang);
-        let (size, player) = (ui.size, ui.entity_preview);
+        let (size, player, carried_at) = (ui.size, ui.entity_preview, ui.carried_at);
         let (width, height) = size;
         let (left, top) = (self.left, self.top);
         crate::background::push_transparent_background(draw_list, painter.white, width, height);
@@ -102,7 +102,7 @@ impl CreativeOverlay {
             painter,
             inventory,
             self.mouse.quick_craft(),
-            self.cursor,
+            (self.cursor, carried_at),
             |slot| (view.item(slot).clone(), view.max_in(slot)),
         );
 

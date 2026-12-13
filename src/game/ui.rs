@@ -150,6 +150,7 @@ impl InWorld {
             deferred: self.mods_shown().then_some(&deferred),
             ..painter
         };
+        let carried_at = self.carried_at();
         let mut blur = None;
         if hide_menu {
             // `Screen.extractBackground` in a world: the blur, then the menu background.
@@ -178,6 +179,7 @@ impl InWorld {
                 experience_level: self.status.experience_level,
                 infinite_materials: self.game_mode.current.has_infinite_materials(),
                 entity_preview: self.preview.current,
+                carried_at,
             });
         }
         self.draw_mods(draw_list, assets, painter, lang, size);

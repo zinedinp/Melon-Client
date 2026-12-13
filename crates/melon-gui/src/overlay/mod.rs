@@ -222,6 +222,9 @@ pub struct OverlayDraw<'a> {
     pub infinite_materials: bool,
     /// The texture of the entity the overlay asked to show.
     pub entity_preview: Option<melon_base::gfx::TextureId>,
+    /// The carried stack's top left while the keys lead (`extractCarriedItem`'s
+    /// keyboard branch); `None`: at the mouse.
+    pub carried_at: Option<(f32, f32)>,
 }
 
 /// A screen over the running world (vanilla's in-game `Screen`s that don't pause it).

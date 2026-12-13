@@ -842,7 +842,7 @@ fn draw_hand_and_tooltip(overlay: &ContainerOverlay, ui: &mut OverlayDraw, menu:
         ui.painter,
         ui.inventory,
         drag,
-        overlay.cursor,
+        (overlay.cursor, ui.carried_at),
         |slot| {
             (
                 menu.slots

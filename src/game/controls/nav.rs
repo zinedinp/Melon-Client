@@ -8,6 +8,7 @@ use crate::game::{InWorld, ModHooks};
 use melon_gui::nav::{self, NavKey, Node};
 use melon_gui::overlay::OverlayNode;
 use melon_gui::screen::ScreenAction;
+use melon_gui::widgets::Rect;
 use melon_mods::PanelNode;
 use melon_settings::input::InputBind;
 
@@ -96,6 +97,26 @@ impl InWorld {
         {
             self.pointer_moved(at, ui);
         }
+    }
+
+    /// `extractCarriedItem`'s keyboard branch: while the keys lead and something is
+    /// carried, its top left this frame beside the focused widget (a slot's
+    /// `SlotWidget` reaches a pixel past its item); `None` puts it at the mouse.
+    pub(crate) fn carried_at(&mut self) -> Option<(f32, f32)> {
+        let widget = (!self.inventory.carried().is_empty() && self.overlay.is_some())
+            .then(|| {
+                let rect = self.nav.focused_rect()?;
+                Some(match self.nav.focused()? {
+                    NavId::Overlay(OverlayNode::Slot(_)) => {
+                        Rect::new(rect.x - 1.0, rect.y - 1.0, rect.w + 2.0, rect.h + 2.0)
+                    }
+                    _ => rect,
+                })
+            })
+            .flatten();
+        self.menus
+            .carried_anim
+            .update(widget, std::time::Instant::now())
     }
 
     /// A button at the pointer as the navigation means it, Shift and Control as given
