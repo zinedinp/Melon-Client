@@ -225,11 +225,14 @@ impl MenuLayout {
         (0..self.slots.len()).filter_map(|slot| Some((slot, self.slot_origin(slot)?)))
     }
 
-    /// The first `count` slots as nodes for the keys, their item area on screen.
+    /// The first `count` slots as nodes for the keys, their item area relative to
+    /// the panel.
     pub(crate) fn nav_nodes(&self, count: usize) -> impl Iterator<Item = Node<usize>> + '_ {
-        self.slot_origins()
+        self.slots
+            .iter()
             .take(count)
-            .map(|(slot, (x, y))| {
+            .enumerate()
+            .map(|(slot, &(x, y))| {
                 Node::new(
                     slot,
                     Rect::new(x, y, SLOT_SIZE, SLOT_SIZE),
