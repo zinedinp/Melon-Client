@@ -118,7 +118,8 @@ pub mod groups {
     pub const SYSTEM_SPECS: DebugGroup = DebugGroup::titled("system_specs", "System Specs")
         .accent(0xFF_0000)
         .column(Side::Right);
-    pub const HEIGHTMAP: DebugGroup = DebugGroup::titled("heightmap", "Heightmap").accent(0x00_AAFF);
+    pub const HEIGHTMAP: DebugGroup =
+        DebugGroup::titled("heightmap", "Heightmap").accent(0x00_AAFF);
     pub const CHUNK_GENERATION: DebugGroup =
         DebugGroup::titled("chunk_generation", "Chunk Generation").accent(0x99_FFAA);
     pub const SPAWN_COUNTS: DebugGroup =
@@ -369,7 +370,12 @@ impl GroupContents {
             y += LINE_HEIGHT;
         }
         paint.fill(
-            [left - 1.0, y - 1.0, full_width + 2.0, top + full_height + 2.0 - y],
+            [
+                left - 1.0,
+                y - 1.0,
+                full_width + 2.0,
+                top + full_height + 2.0 - y,
+            ],
             BACKGROUND,
         );
         for (name, fact) in &self.facts {
@@ -616,7 +622,9 @@ impl Paint<'_> {
     /// Each placed group, on a screen `screen_width` wide.
     pub fn draw(&mut self, placed: &[Placed], screen_width: f32) {
         for group in placed {
-            group.contents.draw(self, group.top, group.side, screen_width);
+            group
+                .contents
+                .draw(self, group.top, group.side, screen_width);
         }
     }
 }
@@ -629,7 +637,10 @@ mod tests {
         (group, (0..n).map(|i| format!("line {i}")).collect())
     }
 
-    fn layout(columns: &mut Columns, groups: &[(DebugGroup, Vec<String>)]) -> Vec<(&'static str, Side, f32)> {
+    fn layout(
+        columns: &mut Columns,
+        groups: &[(DebugGroup, Vec<String>)],
+    ) -> Vec<(&'static str, Side, f32)> {
         let mut displayer = Displayer::default();
         displayer.priority("version".into());
         displayer.priority("fps".into());
@@ -691,7 +702,10 @@ mod tests {
     #[test]
     fn a_group_stays_in_the_column_it_was_in() {
         let mut columns = Columns::default();
-        layout(&mut columns, &[lines(groups::LIGHT, 1), lines(groups::MEMORY, 3)]);
+        layout(
+            &mut columns,
+            &[lines(groups::LIGHT, 1), lines(groups::MEMORY, 3)],
+        );
         // The light went left, as the shorter; now the left is taller, but
         // it stays.
         let placed = layout(
@@ -717,14 +731,14 @@ mod tests {
         displayer.lines(groups::SYSTEM_SPECS, (0..20).map(|i| i.to_string()));
         displayer.lines(groups::LIGHT, ["x".to_owned()]);
         let placed = columns.layout(displayer, 100.0);
-        let ids: Vec<_> = placed.iter().map(|p| (p.contents.group.id, p.side)).collect();
+        let ids: Vec<_> = placed
+            .iter()
+            .map(|p| (p.contents.group.id, p.side))
+            .collect();
         // Memory fills the right; system specs would rather go right too,
         // so it goes with the rest: to the shorter left, then light has
         // no room.
-        assert_eq!(
-            ids,
-            [("memory", Side::Right), ("system_specs", Side::Left)]
-        );
+        assert_eq!(ids, [("memory", Side::Right), ("system_specs", Side::Left)]);
     }
 
     #[test]

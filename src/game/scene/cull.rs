@@ -163,7 +163,7 @@ impl InWorld {
                     .traced(traced)
             });
         let culler = culler.with_occlusion(mask);
-        self.section_grid = grid_shown.then(|| {
+        self.debug_state.section_grid = grid_shown.then(|| {
             crate::game::debug::info::section_grid(
                 level,
                 &self.meshes,

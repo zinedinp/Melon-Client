@@ -3,6 +3,7 @@
 //! running in Melon's own process: the local difficulty, the spawn counts,
 //! the server's heightmaps, the climate at the feet and each chunk's state.
 
+use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
 use melon_gui::hud::debug_layout::{Fact, NamedFact};
@@ -222,7 +223,10 @@ fn biome_builder(
             "(BB) Temperature",
             index(temperature, &[-0.45, -0.15, 0.2, 0.55, 1.0]),
         ),
-        ("(BB) Humidity", index(humidity, &[-0.35, -0.1, 0.1, 0.3, 1.0])),
+        (
+            "(BB) Humidity",
+            index(humidity, &[-0.35, -0.1, 0.1, 0.3, 1.0]),
+        ),
     ]
 }
 
@@ -304,10 +308,8 @@ mod tests {
     #[test]
     fn spawn_counts_are_named_as_vanilla_names_the_categories() {
         let facts = spawn_facts(289, [3, 1, 0, 0, 0, 2, 0, 5]);
-        let read: Vec<(&str, String)> = facts
-            .iter()
-            .map(|(n, f)| (n.as_str(), f.plain()))
-            .collect();
+        let read: Vec<(&str, String)> =
+            facts.iter().map(|(n, f)| (n.as_str(), f.plain())).collect();
         assert_eq!(read[0], ("Chunks", "289".to_owned()));
         assert_eq!(read[1], ("Monsters", "3".to_owned()));
         assert_eq!(read[5], ("UG Water Creatures", "0".to_owned()));

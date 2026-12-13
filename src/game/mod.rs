@@ -244,13 +244,8 @@ pub struct InWorld {
     border_mesh: border_mesh::BorderMesh,
     /// What the slower F3 + F6 world renderers keep between frames.
     visualizers: debug::visualizers::VisualizerCache,
-    /// `DebugEntryChunkGeneration`'s facts and the block they are for.
-    chunk_generation: std::cell::RefCell<Option<([i32; 3], Vec<melon_gui::hud::debug_layout::NamedFact>)>>,
-    /// The last frame's lightmap, for `DebugEntryLightmapTexture`.
-    debug_lightmap: Option<melon_world::lightmap::LightmapParams>,
-    /// The last frame's chunk columns, for `DebugEntryChunkSectionStatus`,
-    /// made only while it shows.
-    section_grid: Option<melon_gui::hud::debug_layout::SectionGrid>,
+    /// What F3's entries keep from frame to frame.
+    debug_state: debug::info::DebugState,
     /// The recipes the server unlocked, and what its machines accept.
     recipes: melon_world::recipes::RecipeBook,
     recipe_sets: melon_world::recipes::RecipeSets,
@@ -286,10 +281,10 @@ pub struct InWorld {
 }
 
 /// The frame's numbers the F3 overlay shows besides the world's own.
-pub struct DebugFrame {
+pub struct DebugFrame<'a> {
     pub render: RenderStats,
-    pub clouds: melon_world::clouds::CloudStatus,
-    pub biome_blend: u8,
+    /// The options: the clouds, the biome blend, the render distance, OIT.
+    pub config: &'a melon_settings::options::Config,
     pub framerate_limit: Option<u32>,
     /// The frame's time, for the GPU's share of it.
     pub frame_seconds: f32,
@@ -302,9 +297,6 @@ pub struct DebugFrame {
     /// The GUI's scale, and the one F3 is drawn at (`debugGuiScale`).
     pub gui_scale: u32,
     pub debug_scale: u32,
-    /// The render distance option, and "Improved Transparency" (`OIT`).
-    pub render_distance: u8,
-    pub improved_transparency: bool,
 }
 
 /// What the server's packets this frame mean for the screens.
@@ -489,9 +481,7 @@ impl InWorld {
             border: melon_world::border::WorldBorder::default(),
             border_mesh: border_mesh::BorderMesh::default(),
             visualizers: debug::visualizers::VisualizerCache::default(),
-            chunk_generation: std::cell::RefCell::default(),
-            debug_lightmap: None,
-            section_grid: None,
+            debug_state: debug::info::DebugState::default(),
             recipes: melon_world::recipes::RecipeBook::with_layer(
                 melon_world::recipes::layers::current(),
             ),

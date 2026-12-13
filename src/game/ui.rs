@@ -260,7 +260,7 @@ impl InWorld {
         draw_list: &mut DrawList,
         gui: &melon_gui::assets::GuiAssets,
         renderer: &ActiveRenderer,
-        frame: &DebugFrame,
+        frame: &DebugFrame<'_>,
         (width, height): (f32, f32),
     ) {
         if !self.debug.shown(self.hud_hidden, frame.screen_open) {
@@ -296,7 +296,7 @@ impl InWorld {
             render: frame.render,
             mesh: self.level.mesh_stats(),
             mesh_memory: renderer.mesh_memory(),
-            view_distance: u32::from(frame.render_distance),
+            view_distance: u32::from(frame.config.render_distance),
             simulation_distance: self.level_settings.simulation_distance,
             // Each only when its entry shows: the lines take formatting.
             profile: lines_of(Entry::FrameProfile, &|| {

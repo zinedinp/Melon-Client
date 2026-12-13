@@ -7,9 +7,7 @@ use crate::game::level_meshes::LevelMeshes;
 use crate::game::{DebugFrame, InWorld};
 use melon_gui::hud::debug::DebugExtras;
 use melon_gui::hud::debug_entries::Entry;
-use melon_gui::hud::debug_layout::{
-    FALSE_RED, Fact, GridCell, NamedFact, SectionGrid, TRUE_GREEN,
-};
+use melon_gui::hud::debug_layout::{FALSE_RED, Fact, GridCell, NamedFact, SectionGrid, TRUE_GREEN};
 use melon_world::clouds::CloudStatus;
 use melon_world::culling::Culler;
 use melon_world::level::Level;
@@ -228,6 +226,18 @@ pub(in crate::game) fn section_grid(
     }
 }
 
+/// What F3's entries keep from frame to frame.
+#[derive(Default)]
+pub(in crate::game) struct DebugState {
+    /// `DebugEntryChunkGeneration`'s facts and the block they are for.
+    chunk_generation: std::cell::RefCell<Option<([i32; 3], Vec<NamedFact>)>>,
+    /// The last frame's lightmap, for `DebugEntryLightmapTexture`.
+    pub(in crate::game) lightmap: Option<LightmapParams>,
+    /// The last frame's chunk columns, for `DebugEntryChunkSectionStatus`,
+    /// made only while it shows.
+    pub(in crate::game) section_grid: Option<SectionGrid>,
+}
+
 /// `TickRateManager`'s state as `DebugEntryTps` says it.
 fn run_status(settings: &melon_world::level_settings::LevelSettings) -> Option<&'static str> {
     if settings.frozen && settings.frozen_steps > 0 {
@@ -318,8 +328,7 @@ impl InWorld {
             let server = server
                 .as_ref()
                 .and_then(|world| super::server::server_heightmaps(world, bx, bz));
-            extras.heightmaps =
-                heightmap_facts(client_heightmaps(&self.level, bx, bz), server);
+            extras.heightmaps = heightmap_facts(client_heightmaps(&self.level, bx, bz), server);
         }
         let Some(world) = &server else { return };
         let at = self.player.pos().to_array();
@@ -339,7 +348,7 @@ impl InWorld {
             // `DebugEntryChunkGeneration`: sampled again only when the
             // feet move to another block.
             let pos = [bx, by, bz];
-            let mut cache = self.chunk_generation.borrow_mut();
+            let mut cache = self.debug_state.chunk_generation.borrow_mut();
             if cache.as_ref().is_none_or(|(at, _)| *at != pos) {
                 *cache = Some((pos, super::server::chunk_generation(world, pos)));
             }
@@ -385,22 +394,26 @@ impl InWorld {
 
     /// `DebugEntrySimplePerformanceImpactors`. Melon has no texture
     /// filtering option: no `Filtering`.
-    fn impactor_facts(frame: &DebugFrame) -> Vec<NamedFact> {
+    fn impactor_facts(config: &melon_settings::options::Config) -> Vec<NamedFact> {
         let on_off = |on: bool| if on { "On" } else { "Off" };
         vec![
             (
                 "OIT".to_owned(),
-                Fact::of(on_off(frame.improved_transparency)),
+                Fact::of(on_off(
+                    config
+                        .toggles
+                        .on(melon_settings::options::Toggle::ImprovedTransparency),
+                )),
             ),
             (
                 "Clouds".to_owned(),
-                Fact::of(match frame.clouds {
+                Fact::of(match config.clouds {
                     CloudStatus::Off => "Off",
                     CloudStatus::Fast => "Fast",
                     CloudStatus::Fancy => "Fancy",
                 }),
             ),
-            ("Biome Blend".to_owned(), Fact::of(frame.biome_blend)),
+            ("Biome Blend".to_owned(), Fact::of(config.biome_blend)),
             // Melon's terrain is drawn with multi-draw-indirect always.
             ("Multi-draw".to_owned(), Fact::of(on_off(true))),
         ]
@@ -409,11 +422,11 @@ impl InWorld {
     /// `DebugEntryChunkSourceStats`'s client side: the chunks against what
     /// `ClientChunkCache` would hold for the server's view distance, and
     /// the entities.
-    fn client_chunk_facts(&self, frame: &DebugFrame) -> Vec<NamedFact> {
+    fn client_chunk_facts(&self, frame: &DebugFrame<'_>) -> Vec<NamedFact> {
         let distance = self
             .level_settings
             .server_view_distance
-            .unwrap_or(i32::from(frame.render_distance));
+            .unwrap_or(i32::from(frame.config.render_distance));
         // `ClientChunkCache.calculateStorageRange`.
         let side = (distance.max(2) + 3) * 2 + 1;
         vec![
@@ -430,7 +443,7 @@ impl InWorld {
 
     /// What the F3 entries take from the game, each worked out only when its
     /// entry is on.
-    pub(in crate::game) fn debug_extras(&self, frame: &DebugFrame) -> DebugExtras {
+    pub(in crate::game) fn debug_extras(&self, frame: &DebugFrame<'_>) -> DebugExtras {
         let entries = self.debug.entries();
         let on = |entry: Entry| entries.is_enabled(entry);
         let mut extras = DebugExtras::default();
@@ -438,7 +451,7 @@ impl InWorld {
             extras.tps = self.tps_facts();
         }
         if on(Entry::SimplePerformanceImpactors) {
-            extras.impactors = Self::impactor_facts(frame);
+            extras.impactors = Self::impactor_facts(frame.config);
         }
         if on(Entry::ChunkSourceStats) {
             extras.chunk_source = self.client_chunk_facts(frame);
@@ -459,10 +472,12 @@ impl InWorld {
         if on(Entry::Biome)
             && let Some(biome) = self.level.biome(bx, by, bz)
         {
-            extras.biome = Some(self.level_info.biomes.name(biome).map_or_else(
-                || format!("[unregistered {biome}]"),
-                str::to_owned,
-            ));
+            extras.biome = Some(
+                self.level_info
+                    .biomes
+                    .name(biome)
+                    .map_or_else(|| format!("[unregistered {biome}]"), str::to_owned),
+            );
         }
         if on(Entry::LightLevels) {
             let (block, sky) = self.level.light_at(bx, by, bz);
@@ -476,10 +491,12 @@ impl InWorld {
             );
         }
         if on(Entry::LightmapTexture) {
-            extras.lightmap = self.debug_lightmap.as_ref().map(lightmap_texels);
+            extras.lightmap = self.debug_state.lightmap.as_ref().map(lightmap_texels);
         }
         if on(Entry::ChunkSectionStatus) {
-            extras.section_grid.clone_from(&self.section_grid);
+            extras
+                .section_grid
+                .clone_from(&self.debug_state.section_grid);
         }
         self.server_extras(&on, &mut extras, [bx, by, bz]);
         if on(Entry::SoundMood) {
@@ -623,7 +640,10 @@ mod tests {
         let brightness = |t: u32| (t >> 16 & 0xFF) + (t >> 8 & 0xFF) + (t & 0xFF);
         // `[sky][block]`.
         assert!(brightness(texels[255]) > brightness(texels[0]));
-        assert!(brightness(texels[15 * 16]) > brightness(texels[0]), "sky 15");
+        assert!(
+            brightness(texels[15 * 16]) > brightness(texels[0]),
+            "sky 15"
+        );
         assert!(brightness(texels[15]) > brightness(texels[0]), "block 15");
         assert!(texels.iter().all(|t| t >> 24 == 0xFF));
     }

@@ -289,8 +289,7 @@ impl RunningState {
         };
         let debug = DebugFrame {
             render,
-            clouds: env.config.clouds,
-            biome_blend: env.config.biome_blend,
+            config: &env.config,
             framerate_limit,
             frame_seconds: dt,
             window: window_size(&self.window),
@@ -298,8 +297,6 @@ impl RunningState {
             screen_open: self.screens.top().is_some(),
             gui_scale: scale.scale(),
             debug_scale: debug_scale(env.config.debug_gui_scale, scale, &self.renderer),
-            render_distance: env.config.render_distance,
-            improved_transparency: env.config.toggles.on(Toggle::ImprovedTransparency),
         };
         world.draw_debug(&mut self.draw_list, gui, &self.renderer, &debug, size);
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);

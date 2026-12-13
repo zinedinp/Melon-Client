@@ -173,7 +173,10 @@ fn add_entry(displayer: &mut Displayer, entry: Entry, context: &DebugContext<'_>
             displayer.facts(groups::LOOKING_AT_ENTITY, extras.entity.iter().cloned());
         }
         Entry::LookingAtEntityTags => {
-            displayer.lines(groups::LOOKING_AT_ENTITY, extras.entity_tags.iter().cloned());
+            displayer.lines(
+                groups::LOOKING_AT_ENTITY,
+                extras.entity_tags.iter().cloned(),
+            );
         }
         // `LevelExtractor.sectionStatistics`. Melon culls always; it has no
         // pool of section buffers, but meshes on worker threads.
@@ -225,7 +228,10 @@ fn add_entry(displayer: &mut Displayer, entry: Entry, context: &DebugContext<'_>
             );
         }
         Entry::ChunkSourceStats => {
-            displayer.facts(groups::PERFORMANCE_IMPACTORS, extras.chunk_source.iter().cloned());
+            displayer.facts(
+                groups::PERFORMANCE_IMPACTORS,
+                extras.chunk_source.iter().cloned(),
+            );
         }
         Entry::PlayerPosition => displayer.facts(
             groups::POSITION,
@@ -288,16 +294,26 @@ fn add_entry(displayer: &mut Displayer, entry: Entry, context: &DebugContext<'_>
             }
         }
         Entry::SimplePerformanceImpactors => {
-            displayer.facts(groups::PERFORMANCE_IMPACTORS, extras.impactors.iter().cloned());
+            displayer.facts(
+                groups::PERFORMANCE_IMPACTORS,
+                extras.impactors.iter().cloned(),
+            );
         }
         Entry::FrameProfile => displayer.lines(groups::FRAME, context.profile.iter().cloned()),
         Entry::FrameProfileDetail => {
             displayer.lines(groups::CPU_PHASES, context.profile_detail.iter().cloned());
         }
-        Entry::GpuPasses => displayer.lines(groups::GPU_PASSES, context.gpu_profile.iter().cloned()),
-        Entry::Subsystems => displayer.lines(groups::SUBSYSTEMS, context.subsystems.iter().cloned()),
+        Entry::GpuPasses => {
+            displayer.lines(groups::GPU_PASSES, context.gpu_profile.iter().cloned());
+        }
+        Entry::Subsystems => {
+            displayer.lines(groups::SUBSYSTEMS, context.subsystems.iter().cloned());
+        }
         Entry::ChunkGenerationStats => {
-            displayer.facts(groups::CHUNK_GENERATION, extras.chunk_generation.iter().cloned());
+            displayer.facts(
+                groups::CHUNK_GENERATION,
+                extras.chunk_generation.iter().cloned(),
+            );
         }
         Entry::LocalDifficulty => {
             if let Some(difficulty) = &extras.local_difficulty {

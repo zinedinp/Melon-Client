@@ -108,7 +108,7 @@ impl InWorld {
             (renderer.block_gain(), renderer.pack_switches()),
         );
         self.profiler.mark("view");
-        self.debug_lightmap = Some(view.lightmap);
+        self.debug_state.lightmap = Some(view.lightmap);
         let cull::Culled {
             chunks,
             block_entities,
