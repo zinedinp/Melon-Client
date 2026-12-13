@@ -22,6 +22,16 @@ BRANCH_MISSES = "BranchMispredictions"
 # Waits shorter than this in total per second are left out of the reasons.
 MIN_REASON_MS_PER_S = 0.05
 TOP_FUNCTIONS = 25
+TOP_STACKS = 12
+# Kernel and user frames of a wait's stack kept, after the scheduler's own.
+KERNEL_FRAMES = 6
+USER_FRAMES = 10
+# The scheduler's and the tracer's frames on top of every wait, left out of the stacks.
+SCHEDULER = re.compile(
+    r"ntoskrnl\.exe!(Ki|KeWait|KeDelay|KeExpand|Etw|SwapContext|ExpWaitFor|ExfAcquirePushLock|ExpAcquire)"
+)
+# Addresses from here up are the kernel's.
+KERNEL_SPACE = 0xFFFF800000000000
 
 
 def group_of(name):
@@ -83,6 +93,14 @@ class Trace:
         self.pending_pmc = None
         self.counted_switches = 0
         self.end = 0
+        # Waits whose stacks are kept, by wait reason.
+        self.stack_reasons = set()
+        # The kept wait each thread last finished, until it is switched in.
+        self.ended_wait = {}
+        # Kept waits by the switch-in their stack belongs to: key, time, kernel and user frames.
+        self.pending_stacks = {}
+        self.stacks = collections.defaultdict(collections.Counter)
+        self.stack_counts = collections.defaultdict(collections.Counter)
 
     def phase_at(self, t):
         name = "before"
@@ -137,7 +155,12 @@ class Trace:
             elif new_tid in self.wait_since:
                 since, why = self.wait_since.pop(new_tid)
                 s.wait[why] += t - since
+                self.waited(new_tid, why, since, t)
             self.run_since[new_tid] = t
+            # The switch's stack walk is the incoming thread's: where it waited.
+            ended = self.ended_wait.pop(new_tid, None)
+            if ended is not None:
+                self.pending_stacks[(t, new_tid)] = (ended[0], ended[1], [], [])
         # The Pmc reading just before a switch, at its time, holds what the outgoing thread
         # counted since it came on.
         if self.pending_pmc and self.pending_pmc[0] == t:
@@ -155,7 +178,34 @@ class Trace:
         if tid in self.wait_since:
             since, why = self.wait_since.pop(tid)
             self.at(tid, t).wait[why] += t - since
+            self.waited(tid, why, since, t)
             self.ready_since[tid] = t
+
+    def waited(self, tid, why, since, t):
+        """A wait ended: kept until the thread is switched in, where its stack comes."""
+        if why in self.stack_reasons:
+            self.ended_wait[tid] = ((self.phase_at(t), self.group(tid), why), t - since)
+
+    def stack(self, c, f):
+        """A frame; the kernel's and the user's part of one walk come as separate runs."""
+        pending = self.pending_stacks.get((int(f[c.find("timestamp")]), int(f[c.find("threadid")])))
+        if pending is None:
+            return
+        frame = ", ".join(f[c.find("image!function"):])
+        kernel = int(f[c.find("address")], 16) >= KERNEL_SPACE
+        pending[2 if kernel else 3].append(frame)
+
+    def finish_stacks(self):
+        """Every kept wait's time goes to its stack, below the scheduler's frames."""
+        for key, us, kernel, user in self.pending_stacks.values():
+            i = 0
+            while i < len(kernel) and SCHEDULER.match(kernel[i]):
+                i += 1
+            frames = kernel[i:i + KERNEL_FRAMES] + [readable(fr) for fr in user[:USER_FRAMES]]
+            stack = "\n".join(frames) or "(no stack)"
+            self.stacks[key][stack] += us
+            self.stack_counts[key][stack] += 1
+        self.pending_stacks.clear()
 
     def pmc(self, c, f):
         t = int(f[c.find("timestamp")])
@@ -215,6 +265,7 @@ def read(path, trace):
         "hardfault": trace.hard_fault,
         "sampledprofile": trace.sampled,
         "threadname": trace.thread_name,
+        "stack": trace.stack,
     }
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
@@ -242,7 +293,35 @@ def read(path, trace):
                     continue
 
 
+def readable(frame):
+    """A frame with a Rust v0 symbol cut down to its path's names."""
+    image, _, symbol = frame.partition("!")
+    if not symbol.startswith("_R"):
+        return frame
+    names, i = [], 2
+    while i < len(symbol):
+        if symbol[i].isdigit():
+            j = i
+            while j < len(symbol) and symbol[j].isdigit():
+                j += 1
+            n = int(symbol[i:j])
+            name = symbol[j:j + n]
+            if len(name) == n and n > 1 and (name[0].isalpha() or name[0] == "_") and name.replace("_", "a").isalnum():
+                names.append(name)
+                i = j + n
+                continue
+            i = j
+        elif symbol[i] in "sB":
+            # A disambiguator or a back reference: base-62 up to its '_'.
+            end = symbol.find("_", i)
+            i = len(symbol) if end < 0 else end + 1
+        else:
+            i += 1
+    return f"{image}!{'::'.join(names)}" if names else frame
+
+
 def summary(trace):
+    trace.finish_stacks()
     bounds = trace.phases + [("end", trace.end)]
     lengths = {}
     for (name, start), (_, end) in zip(bounds, bounds[1:]):
@@ -267,8 +346,28 @@ def summary(trace):
                 {"function": fn, "share": round(n / sampled, 4), "samples": n}
                 for fn, n in top.most_common(TOP_FUNCTIONS)
             ],
+            "wait_stacks": wait_stacks(trace, phase, seconds),
         }
     return out
+
+
+def wait_stacks(trace, phase, seconds):
+    """The phase's kept waits by stack, the costliest first."""
+    out = []
+    for (at, group, why), stacks in trace.stacks.items():
+        if at != phase:
+            continue
+        counts = trace.stack_counts[(at, group, why)]
+        for stack, us in stacks.items():
+            out.append({
+                "group": group,
+                "reason": why,
+                "ms_s": round(us / 1000 / seconds, 3),
+                "waits_s": round(counts[stack] / seconds, 1),
+                "stack": stack.split("\n"),
+            })
+    out.sort(key=lambda w: -w["ms_s"])
+    return out[:TOP_STACKS]
 
 
 def counters(c, seconds):
@@ -335,6 +434,10 @@ def table(out):
             lines.append(f"  samples by function ({out['sample_source']}):")
             for f in p["sampled_functions"][:12]:
                 lines.append(f"    {f['share'] * 100:5.1f} %  {f['function'][:110]}")
+        for w in p.get("wait_stacks", [])[:8]:
+            lines.append(f"  {w['group']} {w['reason']}: {w['ms_s']} ms/s in {w['waits_s']} waits/s")
+            for frame in w["stack"]:
+                lines.append(f"      {frame[:120]}")
     return "\n".join(lines)
 
 
@@ -358,8 +461,10 @@ def main():
     parser.add_argument("threads")
     parser.add_argument("--out")
     parser.add_argument("--samples", default="LLC misses", help="what triggered the samples: LLC misses, or timer when that was refused")
+    parser.add_argument("--stacks", default="", help="wait reasons whose stacks to sum up, comma-separated (WrPushLock)")
     args = parser.parse_args()
     trace = Trace(thread_names(args.threads))
+    trace.stack_reasons = {r for r in args.stacks.split(",") if r}
     read(args.dump, trace)
     if not trace.phases:
         print("no phase marks in the trace: everything counts as one phase", file=sys.stderr)

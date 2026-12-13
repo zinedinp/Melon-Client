@@ -5,9 +5,11 @@
 #
 # Needs an elevated PowerShell (the NT Kernel Logger) and a built `target\fast\melon.exe`:
 #   cargo build --profile fast
-#   .\tools\bench-etw.ps1 [-Scene active] [-Label x] [-Misses]
+#   .\tools\bench-etw.ps1 [-Scene active] [-Label x] [-Misses | -Waits]
 # Windows takes the per-switch counters and the miss samples only one at a time: -Misses records
-# where the LLC misses happen, without the counters.
+# where the LLC misses happen, without the counters. -Waits records each switch's call stack
+# instead, to find what melon waits for (`-WaitReasons`), with Windows' symbols from Microsoft's
+# symbol server (cached in target\symbols).
 param(
     [string]$Label = "etw",
     [ValidateSet("calm", "active")][string]$Scene = "calm",
@@ -15,7 +17,9 @@ param(
     # LLC misses per sample of where they happen.
     [int]$MissInterval = 20000,
     [string]$Melon = "target\fast\melon.exe",
-    [switch]$Misses
+    [switch]$Misses,
+    [switch]$Waits,
+    [string]$WaitReasons = "WrPushLock"
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -50,7 +54,10 @@ $ErrorActionPreference = "Stop"
 $common = @("-BufferSize", "1024", "-MinBuffers", "256", "-MaxBuffers", "2048", "-f", $kernel)
 $counters = @("-Pmc", "InstructionRetired,UnhaltedCoreCycles,LLCReference,LLCMisses,BranchMispredictions", "CSWITCH", "strict")
 $sampled = @("-PmcProfile", "LLCMisses", "-SetProfInt", "LLCMisses", "$MissInterval")
-if ($Misses) {
+if ($Waits) {
+    $samples = "timer"
+    $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER" -stackwalk "CSwitch" @common
+} elseif ($Misses) {
     $samples = "LLC misses"
     $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER+HARD_FAULTS+PROFILE" @sampled @common
 } else {
@@ -89,8 +96,14 @@ try {
 
 Write-Host "Decoding the trace (symbols from target\fast) ..."
 $env:_NT_SYMBOL_PATH = (Resolve-Path "target\fast").Path
+if ($Waits) {
+    $cache = Join-Path (Get-Location).Path "target\symbols"
+    $env:_NT_SYMBOL_PATH += ";srv*$cache*https://msdl.microsoft.com/download/symbols"
+}
 $dump = Join-Path $dir "dump.csv"
 Invoke-Xperf -i $merged -symbols -quiet -tle -o $dump -a dumper | Out-Null
 $ErrorActionPreference = "Continue"
-& python tools\etw_report.py $dump $threads --samples $samples --out (Join-Path $dir "report.json")
+$extra = @()
+if ($Waits) { $extra = @("--stacks", $WaitReasons) }
+& python tools\etw_report.py $dump $threads --samples $samples @extra --out (Join-Path $dir "report.json")
 Write-Host "Trace, dump and report in $dir"
