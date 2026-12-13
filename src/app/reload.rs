@@ -17,6 +17,17 @@ use melon_render::{Platform, Renderer};
 use melon_settings::options::Config;
 use std::fmt::Write as _;
 
+/// `Options.loadSelectedResourcePacks`: forgets the selected packs that are gone or no longer
+/// compatible, before the first load.
+pub(super) fn load_selected_packs(assets: &Assets, config: &mut Config) {
+    let available = repository::available(assets.root(), assets.game_dir());
+    repository::load_selected(
+        &available,
+        &mut config.resource_packs,
+        &mut config.incompatible_resource_packs,
+    );
+}
+
 /// Reads through the packs `config` selects, with the server's on top.
 pub(super) fn activate_packs(assets: &Assets, config: &Config) {
     let available = repository::available(assets.root(), assets.game_dir());

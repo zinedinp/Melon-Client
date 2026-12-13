@@ -1,11 +1,14 @@
 //! `pack.mcmeta`.
 
-use miraculix::cast::Cast;
+use super::format::{Declared, LAST_PRE_MINOR};
 use regex::Regex;
 use serde_json::Value;
 
 /// A pack format: major and minor version (`PackFormat`).
 pub type Format = (u32, u32);
+
+/// `OverlayMetadataSection.OverlayEntry`: a folder and the formats it applies to.
+pub type Overlay = (String, (Format, Format));
 
 /// The resource pack format of the version Melon plays (26.4: `resource_major` 104).
 pub(crate) const GAME_FORMAT: Format = (104, 0);
@@ -30,7 +33,7 @@ impl Compatibility {
         }
     }
 
-    /// `pack.incompatible.<key>`, and `pack.incompatible.confirm.<key>`.
+    /// `pack.incompatible.<key>`.
     #[must_use]
     pub fn key(self) -> &'static str {
         match self {
@@ -38,6 +41,17 @@ impl Compatibility {
             Self::TooNew => "new",
             Self::Unknown => "unknown",
             Self::Compatible => "compatible",
+        }
+    }
+
+    /// `PackCompatibility.getConfirmation`: `pack.incompatible.confirm.<key>`.
+    #[must_use]
+    pub fn confirmation(self) -> &'static str {
+        match self {
+            Self::TooOld => "pack.incompatible.confirm.old",
+            Self::TooNew => "pack.incompatible.confirm.new",
+            Self::Unknown => "pack.incompatible.confirm.unknown",
+            Self::Compatible => "pack.incompatible.confirm.compatible",
         }
     }
 }
@@ -54,7 +68,7 @@ pub struct PackMeta {
     /// The formats the pack supports, if it says.
     pub formats: Option<(Format, Format)>,
     /// `overlays.entries`: a folder and the formats it applies to.
-    pub overlays: Vec<(String, (Format, Format))>,
+    pub overlays: Vec<Overlay>,
     pub filter: Vec<FilterRule>,
 }
 
@@ -70,18 +84,38 @@ impl PackMeta {
         }
     }
 
-    /// `None` without a `pack` section, as vanilla skips such a pack.
-    #[must_use]
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let json: Value = serde_json::from_slice(strip_bom(bytes)).ok()?;
-        let pack = json.get("pack")?.as_object()?;
-        let description = pack
-            .get("description")
-            .cloned()
-            .unwrap_or(Value::String(String::new()));
-        let overlays = json["overlays"]["entries"]
-            .as_array()
-            .map_or_default(|entries| entries.iter().filter_map(overlay).collect());
+    /// `Pack.readPackMetadata`. A broken format declaration only makes the pack's formats
+    /// unknown (`PackMetadataSection.FALLBACK_TYPE`); without a `pack` section or its
+    /// `description`, or with broken overlays, the pack is skipped.
+    ///
+    /// # Errors
+    ///
+    /// Why vanilla would skip the pack.
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let json: Value =
+            serde_json::from_slice(strip_bom(bytes)).map_err(|e| format!("pack.mcmeta: {e}"))?;
+        let pack = match json.get("pack") {
+            None | Some(Value::Null) => return Err("Missing metadata".to_owned()),
+            Some(Value::Object(pack)) => pack,
+            Some(_) => return Err("pack is not an object".to_owned()),
+        };
+        let description = match pack.get("description") {
+            None | Some(Value::Null) => return Err("No key description".to_owned()),
+            Some(description) => description.clone(),
+        };
+        let formats = match Declared::pack(pack)
+            .and_then(|declared| declared.validate(true, false, "Pack", "supported_formats"))
+        {
+            Ok(range) => Some(range),
+            Err(e) => {
+                melon_base::warn!("Error reading pack metadata, attempting fallback type: {e}");
+                None
+            }
+        };
+        let overlays = match json.get("overlays") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(section) => overlays(section)?,
+        };
         let filter = json["filter"]["block"].as_array().map_or_default(|rules| {
             rules
                 .iter()
@@ -91,9 +125,9 @@ impl PackMeta {
                 })
                 .collect()
         });
-        Some(Self {
+        Ok(Self {
             description,
-            formats: pack_formats(pack),
+            formats,
             overlays,
             filter,
         })
@@ -138,66 +172,51 @@ pub fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
 }
 
-/// The pack's format range from `min_format`/`max_format`, else the old `pack_format`.
-fn pack_formats(pack: &serde_json::Map<String, Value>) -> Option<(Format, Format)> {
-    if let (Some(min), Some(max)) = (
-        pack.get("min_format").and_then(|v| format(v, 0)),
-        pack.get("max_format").and_then(|v| format(v, u32::MAX)),
-    ) {
-        return Some((min, max));
+/// `OverlayMetadataSection` with `PackFormat.validateHolderList`: every entry's folder and
+/// formats. One broken entry breaks the whole section; one declaring nothing is skipped.
+fn overlays(section: &Value) -> Result<Vec<Overlay>, String> {
+    let entries = section
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or("overlays: No key entries")?;
+    let mut declared = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let entry = entry
+            .as_object()
+            .ok_or("overlays: entry is not an object")?;
+        let directory = entry
+            .get("directory")
+            .and_then(Value::as_str)
+            .ok_or("overlays: No key directory")?;
+        let valid = !directory.is_empty()
+            && directory
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        if !valid {
+            return Err(format!("{directory} is not accepted directory name"));
+        }
+        declared.push((directory, Declared::overlay(entry)?));
     }
-    if let Some((min, max)) = pack.get("supported_formats").and_then(int_range) {
-        return Some(((min, 0), (max, u32::MAX)));
+    let min_version = declared
+        .iter()
+        .map(|(_, format)| format.effective_min_major())
+        .min()
+        .unwrap_or(i64::from(i32::MAX));
+    let mut out = Vec::with_capacity(declared.len());
+    for (directory, format) in declared {
+        if format.is_empty() {
+            melon_base::warn!("Unknown or broken overlay entry {directory}");
+            continue;
+        }
+        let range = format.validate(
+            false,
+            min_version <= LAST_PRE_MINOR,
+            &format!("Overlay \"{directory}\""),
+            "formats",
+        )?;
+        out.push((directory.to_owned(), range));
     }
-    let single = (pack.get("pack_format")?.as_u64()?).wrapping_as::<u32>();
-    Some(((single, 0), (single, u32::MAX)))
-}
-
-fn overlay(entry: &Value) -> Option<(String, (Format, Format))> {
-    let directory = entry["directory"].as_str()?;
-    let valid = !directory.is_empty()
-        && directory
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-    if !valid {
-        return None;
-    }
-    let range = if let (Some(min), Some(max)) = (
-        entry.get("min_format").and_then(|v| format(v, 0)),
-        entry.get("max_format").and_then(|v| format(v, u32::MAX)),
-    ) {
-        (min, max)
-    } else {
-        let (min, max) = entry.get("formats").and_then(int_range)?;
-        ((min, 0), (max, u32::MAX))
-    };
-    Some((directory.to_owned(), range))
-}
-
-/// `PackFormat`: `n` or `[major]` (minor `default_minor`) or `[major, minor]`.
-fn format(value: &Value, default_minor: u32) -> Option<Format> {
-    let int = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
-    match value {
-        Value::Array(parts) => match parts.as_slice() {
-            [major] => Some((int(major)?, default_minor)),
-            [major, minor, ..] => Some((int(major)?, int(minor)?)),
-            [] => None,
-        },
-        _ => Some((int(value)?, default_minor)),
-    }
-}
-
-/// `InclusiveRange<Integer>`.
-fn int_range(value: &Value) -> Option<(u32, u32)> {
-    let int = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
-    match value {
-        Value::Array(parts) => Some((int(parts.first()?)?, int(parts.get(1)?)?)),
-        Value::Object(map) => Some((
-            int(map.get("min_inclusive")?)?,
-            int(map.get("max_inclusive")?)?,
-        )),
-        _ => int(value).map(|n| (n, n)),
-    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -213,14 +232,44 @@ mod tests {
         let old = parse(r#"{"pack":{"description":"x","pack_format":34}}"#);
         assert_eq!(old.compatibility(), Compatibility::TooOld);
         let range = parse(
-            r#"{"pack":{"description":"x","pack_format":15,"supported_formats":{"min_inclusive":15,"max_inclusive":200}}}"#,
+            r#"{"pack":{"description":"x","pack_format":15,"supported_formats":[15,64],"min_format":15,"max_format":200}}"#,
         );
         assert_eq!(range.compatibility(), Compatibility::Compatible);
         let future = parse(r#"{"pack":{"description":"x","min_format":120,"max_format":130}}"#);
         assert_eq!(future.compatibility(), Compatibility::TooNew);
         let unknown = parse(r#"{"pack":{"description":"x"}}"#);
         assert_eq!(unknown.compatibility(), Compatibility::Unknown);
-        assert!(PackMeta::parse(b"{}").is_none());
+    }
+
+    #[test]
+    fn a_broken_format_falls_back_to_unknown() {
+        for pack in [
+            r#"{"pack":{"description":"x","pack_format":104}}"#,
+            r#"{"pack":{"description":"x","min_format":104}}"#,
+            r#"{"pack":{"description":"x","pack_format":15,"supported_formats":[15,200]}}"#,
+        ] {
+            let meta = PackMeta::parse(pack.as_bytes()).unwrap();
+            assert_eq!(meta.compatibility(), Compatibility::Unknown, "{pack}");
+        }
+    }
+
+    #[test]
+    fn skips_packs_vanilla_cannot_read() {
+        for pack in [
+            "{}",
+            "not json",
+            r#"{"pack":3}"#,
+            r#"{"pack":{"pack_format":34}}"#,
+            r#"{"pack":{"description":"x","min_format":104,"max_format":104},
+                "overlays":{"entries":[{"directory":"../bad","min_format":104,"max_format":104}]}}"#,
+            r#"{"pack":{"description":"x","min_format":104,"max_format":104},
+                "overlays":{"entries":[
+                    {"directory":"old","formats":[18,34]},
+                    {"directory":"new","min_format":104,"max_format":104}]}}"#,
+            r#"{"pack":{"description":"x","min_format":104,"max_format":104},"overlays":{}}"#,
+        ] {
+            assert!(PackMeta::parse(pack.as_bytes()).is_err(), "{pack}");
+        }
     }
 
     #[test]
@@ -229,8 +278,8 @@ mod tests {
             br#"{"pack":{"description":"x","pack_format":34},
                 "overlays":{"entries":[
                     {"directory":"old","formats":[18,34]},
-                    {"directory":"new","min_format":[104,0],"max_format":[104,9]},
-                    {"directory":"../bad","min_format":1,"max_format":200}]},
+                    {"directory":"new","formats":[18,64],"min_format":[18,0],"max_format":[104,9]},
+                    {"directory":"empty"}]},
                 "filter":{"block":[{"namespace":"minecraft","path":"^textures/block/"}]}}"#,
         )
         .unwrap();

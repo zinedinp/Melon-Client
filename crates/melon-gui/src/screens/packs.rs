@@ -188,6 +188,8 @@ pub(crate) struct PackSelectionScreen {
     unknown_icon: Option<RgbaImage>,
     unknown_texture: Option<TextureId>,
     width: f32,
+    /// The incompatible pack the confirm screen was answered Yes for, to select on return.
+    confirmed: Rc<RefCell<Option<String>>>,
 }
 
 impl PackSelectionScreen {
@@ -221,6 +223,7 @@ impl PackSelectionScreen {
             unknown_icon: melon_assets::assets::texture_image(ctx.assets_root, "misc/unknown_pack"),
             unknown_texture: None,
             width: 0.0,
+            confirmed: Rc::new(RefCell::new(None)),
         };
         let selected = ctx.config.resource_packs.clone();
         screen.rescan(&selected);
@@ -460,9 +463,13 @@ impl PackSelectionScreen {
             .is_some_and(|other| !other.flags.on(EntryFlag::FixedPosition))
     }
 
-    fn act(&mut self, side: Side, row: usize, action: IconAction) {
+    fn act(&mut self, side: Side, row: usize, action: IconAction) -> ScreenAction {
         match (side, action) {
             (Side::Available, IconAction::Select) => {
+                let entry = &self.available[self.shown_available[row]];
+                if entry.compatibility != Compatibility::Compatible {
+                    return self.confirm_incompatible(entry);
+                }
                 let entry = self.available.remove(self.shown_available[row]);
                 self.selected.insert(0, entry);
             }
@@ -482,6 +489,35 @@ impl PackSelectionScreen {
             _ => {}
         }
         self.apply_filter();
+        ScreenAction::None
+    }
+
+    /// `PackEntry.handlePackSelection`: an incompatible pack is selected only after a
+    /// `ConfirmScreen` says Yes.
+    fn confirm_incompatible(&self, entry: &Entry) -> ScreenAction {
+        let id = entry.id.clone();
+        let confirmed = Rc::clone(&self.confirmed);
+        let dialog = DialogScreen::new()
+            .line("pack.incompatible.confirm.title", [1.0; 4])
+            .line(entry.compatibility.confirmation(), [1.0; 4])
+            .button("gui.yes", BUTTON_W, move |_| {
+                *confirmed.borrow_mut() = Some(id.clone());
+                ScreenAction::Back
+            })
+            .button("gui.no", BUTTON_W, |_| ScreenAction::Back);
+        ScreenAction::open(dialog)
+    }
+
+    /// `PackSelectionModel.EntryBase.select` for the pack the confirm screen allowed.
+    fn select_confirmed(&mut self) {
+        let Some(id) = self.confirmed.borrow_mut().take() else {
+            return;
+        };
+        if let Some(index) = self.available.iter().position(|e| e.id == id) {
+            let entry = self.available.remove(index);
+            self.selected.insert(0, entry);
+            self.apply_filter();
+        }
     }
 
     /// Done or Escape (`PackSelectionScreen.onClose` commits too).
@@ -568,6 +604,7 @@ impl Screen for PackSelectionScreen {
     }
 
     fn poll(&mut self) -> ScreenAction {
+        self.select_confirmed();
         if self.ticks >= RESCAN_TICKS {
             self.ticks = 0;
             if fingerprint(&self.pack_dir) != self.fingerprint {
@@ -650,9 +687,10 @@ impl Screen for PackSelectionScreen {
             });
             if let Some(action) = action {
                 ctx.click();
-                self.act(side, row, action);
+                let next = self.act(side, row, action);
                 self.available_list.select(None);
                 self.selected_list.select(None);
+                return next;
             }
         }
         ScreenAction::None
@@ -698,9 +736,10 @@ impl Screen for PackSelectionScreen {
                 };
                 if let Some(action) = action {
                     ctx.click();
-                    self.act(side, row, action);
+                    let next = self.act(side, row, action);
                     self.available_list.select(None);
                     self.selected_list.select(None);
+                    return next;
                 }
                 return ScreenAction::None;
             }

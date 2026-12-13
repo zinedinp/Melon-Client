@@ -122,7 +122,7 @@ impl App {
     pub(super) fn init(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         let Some(Startup {
             assets,
-            config,
+            mut config,
             options,
         }) = self.startup.take()
         else {
@@ -140,6 +140,7 @@ impl App {
             options.validation,
             config.hdr.wants_hdr_scene(),
         )?;
+        reload::load_selected_packs(&assets, &mut config);
         reload::activate_packs(&assets, &config);
         reload::apply_gui_shaders(&mut renderer, &assets);
         reload::apply_post_chains(&mut renderer, &assets);

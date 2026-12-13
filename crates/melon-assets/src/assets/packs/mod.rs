@@ -1,6 +1,7 @@
 //! Resource packs over the vanilla `assets/` tree, like vanilla's `PackRepository`.
 
 pub mod archive;
+mod format;
 pub mod meta;
 pub mod repository;
 pub mod server;
@@ -126,10 +127,10 @@ impl Pack {
         } else {
             Source::Zip(ZipPack::open(path)?)
         };
-        let meta = files
+        let bytes = files
             .read("pack.mcmeta")
-            .and_then(|bytes| PackMeta::parse(&bytes))
-            .ok_or_else(|| anyhow::anyhow!("{title}: pack.mcmeta missing or broken"))?;
+            .ok_or_else(|| anyhow::anyhow!("{title}: pack.mcmeta missing"))?;
+        let meta = PackMeta::parse(&bytes).map_err(|e| anyhow::anyhow!("{title}: {e}"))?;
         Ok(Self {
             id,
             title,
@@ -769,7 +770,7 @@ mod tests {
         std::fs::create_dir_all(&contrast).unwrap();
         std::fs::write(
             contrast.join("pack.mcmeta"),
-            r#"{"pack":{"description":"Enhances the UI contrast of Minecraft","min_format":29,"max_format":105}}"#,
+            r#"{"pack":{"description":"Enhances the UI contrast of Minecraft","min_format":100,"max_format":105}}"#,
         )
         .unwrap();
         std::fs::write(builtin.join("notes.txt"), "not a pack").unwrap();
@@ -812,5 +813,45 @@ mod tests {
             Some((b"programmer a".to_vec(), 1))
         );
         std::fs::remove_dir_all(&game).ok();
+    }
+
+    /// `Options.loadSelectedResourcePacks`: gone and unconfirmed incompatible packs leave the
+    /// options; a confirmed one stays, and leaves the incompatible list once it fits again.
+    #[test]
+    fn startup_drops_gone_and_unconfirmed_incompatible_packs() {
+        let dir = std::env::temp_dir().join(format!("melon-load-selected-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let new = r#"{"pack":{"description":"","min_format":104,"max_format":104}}"#;
+        let old = r#"{"pack":{"description":"","pack_format":34}}"#;
+        let available = [
+            folder_pack(&dir, "Fits", new, &[]),
+            folder_pack(&dir, "Fixed", new, &[]),
+            folder_pack(&dir, "Old", old, &[]),
+            folder_pack(&dir, "Confirmed", old, &[]),
+        ];
+        let mut selected: Vec<String> = [
+            repository::VANILLA_ID,
+            "Fits",
+            "file/Fixed",
+            "file/Old",
+            "file/Confirmed",
+            "file/Gone",
+            "file/Fits",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let mut incompatible = vec!["file/Fixed".to_owned(), "file/Confirmed".to_owned()];
+        repository::load_selected(&available, &mut selected, &mut incompatible);
+        assert_eq!(
+            selected,
+            [
+                repository::VANILLA_ID,
+                "file/Fits",
+                "file/Fixed",
+                "file/Confirmed"
+            ]
+        );
+        assert_eq!(incompatible, ["file/Confirmed"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

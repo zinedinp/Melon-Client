@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{Pack, PackSource, ResourceStack};
+use super::{Compatibility, Pack, PackSource, ResourceStack};
 
 /// `BuiltInPackSource.VANILLA_ID`: the default resources, at the bottom unless moved up.
 pub const VANILLA_ID: &str = "vanilla";
@@ -125,6 +125,55 @@ pub fn discover_mods(game_dir: &Path) -> Vec<Arc<Pack>> {
             Arc::new(Pack::open_mod(format!("mod/{name}"), name, &path))
         })
         .collect()
+}
+
+/// `Options.loadSelectedResourcePacks`, at startup: drops from `selected` the packs that are
+/// gone and the incompatible ones `incompatible` does not hold (the pack screen confirmed
+/// those), and from `incompatible` the ones that are compatible again. An id from before the
+/// `file/` prefix gets it.
+pub fn load_selected(
+    available: &[Arc<Pack>],
+    selected: &mut Vec<String>,
+    incompatible: &mut Vec<String>,
+) {
+    let find = |id: &str| available.iter().find(|p| p.id == id);
+    let mut kept: Vec<String> = Vec::with_capacity(selected.len());
+    for id in selected.drain(..) {
+        let pack_id = if id == VANILLA_ID {
+            id.clone()
+        } else {
+            let pack = find(&id).or_else(|| {
+                (!id.starts_with("file/"))
+                    .then(|| find(&format!("file/{id}")))
+                    .flatten()
+            });
+            let Some(pack) = pack else {
+                melon_base::warn!(
+                    "Removed resource pack {id} from options because it doesn't seem to exist anymore"
+                );
+                continue;
+            };
+            let compatible = pack.meta.compatibility() == Compatibility::Compatible;
+            let confirmed = incompatible.contains(&id);
+            if !compatible && !confirmed {
+                melon_base::warn!(
+                    "Removed resource pack {id} from options because it is no longer compatible"
+                );
+                continue;
+            }
+            if compatible && confirmed {
+                melon_base::info!(
+                    "Removed resource pack {id} from incompatibility list because it's now compatible"
+                );
+                incompatible.retain(|i| *i != id);
+            }
+            pack.id.clone()
+        };
+        if !kept.contains(&pack_id) {
+            kept.push(pack_id);
+        }
+    }
+    *selected = kept;
 }
 
 /// The packs of `selected` (ids, lowest first, as `options.txt` keeps them), with the server's
