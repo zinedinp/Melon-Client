@@ -792,23 +792,31 @@ pub fn current_thread_cpu() -> Option<(u64, u64)> {
     win_threads::current()
 }
 
-/// Kernel32's thread snapshot, times, names and priorities.
+/// This process's threads (ntdll), their times, names and priorities.
 #[cfg(windows)]
 mod win_threads {
     use std::sync::OnceLock;
 
-    use miraculix::cast::Cast;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, FARPROC, FILETIME, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
-    };
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-    };
+    use windows_sys::Win32::Foundation::{CloseHandle, FARPROC, FILETIME, HANDLE, LocalFree, NTSTATUS};
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcessId, GetCurrentThread, GetThreadDescription, GetThreadTimes, OpenThread,
+        GetCurrentProcess, GetCurrentThread, GetThreadDescription, GetThreadId, GetThreadTimes,
         SetThreadDescription, SetThreadPriority, THREAD_PRIORITY, THREAD_QUERY_LIMITED_INFORMATION,
     };
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        /// The process's next thread after `thread` (null: the first), opened with `access`.
+        /// Not in the SDK headers, but in ntdll since Vista.
+        fn NtGetNextThread(
+            process: HANDLE,
+            thread: HANDLE,
+            access: u32,
+            attributes: u32,
+            flags: u32,
+            next: *mut HANDLE,
+        ) -> NTSTATUS;
+    }
     pub(super) use windows_sys::Win32::System::Threading::{
         THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL,
     };
@@ -926,33 +934,35 @@ mod win_threads {
         }
     }
 
-    /// Calls `visit` with the id and an open handle of every thread of this process.
+    /// Calls `visit` with the id and an open handle of every thread of this process. Unlike a
+    /// Toolhelp snapshot, which copies every thread of the system (thousands of fresh pages
+    /// each time), it walks only this process's.
     fn each(mut visit: impl FnMut(u32, HANDLE)) {
-        // SAFETY: the snapshot handle is closed before returning, each entry has its `dwSize`
-        // set, and each thread handle is closed after `visit`.
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            if snapshot == INVALID_HANDLE_VALUE {
+        let mut thread: HANDLE = std::ptr::null_mut();
+        loop {
+            let mut next: HANDLE = std::ptr::null_mut();
+            // SAFETY: the process pseudo handle is always valid, `thread` is null or the open
+            // handle of the last step, and `next` lives for the call.
+            let status = unsafe {
+                NtGetNextThread(
+                    GetCurrentProcess(),
+                    thread,
+                    THREAD_QUERY_LIMITED_INFORMATION,
+                    0,
+                    0,
+                    &raw mut next,
+                )
+            };
+            if !thread.is_null() {
+                // SAFETY: opened by the last step, used no more.
+                unsafe { CloseHandle(thread) };
+            }
+            if status < 0 {
                 return;
             }
-            let process = GetCurrentProcessId();
-            let mut entry = THREADENTRY32 {
-                dwSize: size_of::<THREADENTRY32>().wrapping_as::<u32>(),
-                ..Default::default()
-            };
-            let mut more = Thread32First(snapshot, &raw mut entry) != 0;
-            while more {
-                if entry.th32OwnerProcessID == process {
-                    let thread =
-                        OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
-                    if !thread.is_null() {
-                        visit(entry.th32ThreadID, thread);
-                        CloseHandle(thread);
-                    }
-                }
-                more = Thread32Next(snapshot, &raw mut entry) != 0;
-            }
-            CloseHandle(snapshot);
+            // SAFETY: `next` is an open thread handle with query rights.
+            visit(unsafe { GetThreadId(next) }, next);
+            thread = next;
         }
     }
 

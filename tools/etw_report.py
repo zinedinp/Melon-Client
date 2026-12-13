@@ -1,13 +1,15 @@
 """Per bench phase and thread group of melon.exe, from `xperf -a dumper` text of a kernel trace
 (tools/bench-etw.ps1): time on a core, time waiting (by wait reason), time ready but not
 running, context switches, hard faults, the hardware counters' IPC, LLC miss rate and misses
-per 1000 instructions, and the functions the samples (LLC misses or timer) fall in.
+per 1000 instructions, and the functions the samples (LLC misses or timer) fall in. With page
+fault and virtual allocation events (bench-etw.ps1 -Faults), where those come from, by stack.
 
 python tools/etw_report.py dump.csv threads.txt [--out report.json]
 """
 
 import argparse
 import collections
+import functools
 import json
 import re
 import sys
@@ -32,6 +34,11 @@ SCHEDULER = re.compile(
 )
 # Addresses from here up are the kernel's.
 KERNEL_SPACE = 0xFFFF800000000000
+# Page fault and virtual memory events, by the dumper's names (DemandZeroFault, VirtualAlloc, ...).
+FAULT_EVENT = re.compile(r".*fault$|copyonwrite$|virtual(alloc|free)$|virt(alloc|free)$")
+# A fault's stack frames arrive soon after it; older pending faults are summed up then.
+FAULT_FLUSH_US = 50_000
+TOP_FAULT_STACKS = 15
 
 
 def group_of(name):
@@ -75,6 +82,7 @@ class Stats:
         self.preempted = 0
         self.hard_faults = 0
         self.hard_fault_us = 0
+        self.faults = collections.Counter()
         self.counters = collections.Counter()
 
 
@@ -101,6 +109,10 @@ class Trace:
         self.pending_stacks = {}
         self.stacks = collections.defaultdict(collections.Counter)
         self.stack_counts = collections.defaultdict(collections.Counter)
+        # Faults and allocations waiting for their stack: (time, thread) to key, bytes, frames.
+        self.pending_faults = {}
+        self.fault_stacks = collections.defaultdict(collections.Counter)
+        self.fault_bytes = collections.defaultdict(collections.Counter)
 
     def phase_at(self, t):
         name = "before"
@@ -188,12 +200,54 @@ class Trace:
 
     def stack(self, c, f):
         """A frame; the kernel's and the user's part of one walk come as separate runs."""
-        pending = self.pending_stacks.get((int(f[c.find("timestamp")]), int(f[c.find("threadid")])))
+        t, tid = int(f[c.find("timestamp")]), int(f[c.find("threadid")])
+        pending = self.pending_stacks.get((t, tid))
+        if pending is None:
+            pending = self.pending_faults.get((t, tid)) or self.pending_faults.get((t, None))
         if pending is None:
             return
         frame = ", ".join(f[c.find("image!function"):])
         kernel = int(f[c.find("address")], 16) >= KERNEL_SPACE
         pending[2 if kernel else 3].append(frame)
+
+    def fault(self, event, c, f):
+        """A page fault or a virtual allocation of melon's, kept until its stack has come."""
+        process = c.find("process")
+        if process is None or not self.is_melon(f[process]):
+            return
+        t = int(f[c.find("timestamp")])
+        self.end = max(self.end, t)
+        i = c.find("threadid")
+        tid = int(f[i]) if i is not None and f[i].lstrip("-").isdigit() else None
+        if tid is not None and tid >= 0:
+            self.melon_tids.add(tid)
+        else:
+            tid = None
+        group = self.group(tid) if tid is not None else "unknown"
+        phase = self.phase_at(t)
+        self.stats[phase][group].faults[event] += 1
+        size = 0
+        base, end = c.find("base"), c.find("end", exclude=("process",))
+        if base is not None and end is not None:
+            try:
+                size = max(int(f[end], 16) - int(f[base], 16), 0)
+            except ValueError:
+                size = 0
+        if t - self.fault_flushed_at > 2 * FAULT_FLUSH_US:
+            self.flush_faults(t - FAULT_FLUSH_US)
+        self.pending_faults[(t, tid)] = ((phase, group, event), size, [], [])
+
+    fault_flushed_at = 0
+
+    def flush_faults(self, before=None):
+        """Sums up the pending faults older than `before` (all of them without), by stack."""
+        done = [k for k in self.pending_faults if before is None or k[0] < before]
+        for k in done:
+            key, size, kernel, user = self.pending_faults.pop(k)
+            stack = "\n".join(fault_frames(kernel, user)) or "(no stack)"
+            self.fault_stacks[key][stack] += 1
+            self.fault_bytes[key][stack] += size
+        self.fault_flushed_at = before if before is not None else self.fault_flushed_at
 
     def finish_stacks(self):
         """Every kept wait's time goes to its stack, below the scheduler's frames."""
@@ -286,11 +340,28 @@ def read(path, trace):
                 trace.mark(f)
                 continue
             handler = handlers.get(event)
+            if handler is None and FAULT_EVENT.match(event):
+                handler = functools.partial(trace.fault, f[0])
             if handler and event in trace.columns:
                 try:
                     handler(trace.columns[event], f)
                 except (TypeError, ValueError, IndexError):
                     continue
+
+
+def fault_frames(kernel, user):
+    """A fault's place: the user frame it hit in, then melon's frames below; kernel frames
+    only for a fault the kernel took on melon's behalf."""
+    if not user:
+        frames = [fr for fr in kernel if not re.search(r"ntoskrnl\.exe!(Mi|Ki|Mm|Etw|KeExpand)", fr)]
+        return frames[:KERNEL_FRAMES]
+    first = next((i for i, fr in enumerate(user) if "melon.exe!" in fr), None)
+    if first is None:
+        return [readable(fr) for fr in user[:USER_FRAMES]]
+    kept = user[first:first + USER_FRAMES]
+    if first > 0:
+        kept = [user[0]] + kept
+    return [readable(fr) for fr in kept]
 
 
 def readable(frame):
@@ -322,6 +393,7 @@ def readable(frame):
 
 def summary(trace):
     trace.finish_stacks()
+    trace.flush_faults()
     bounds = trace.phases + [("end", trace.end)]
     lengths = {}
     for (name, start), (_, end) in zip(bounds, bounds[1:]):
@@ -347,6 +419,7 @@ def summary(trace):
                 for fn, n in top.most_common(TOP_FUNCTIONS)
             ],
             "wait_stacks": wait_stacks(trace, phase, seconds),
+            "fault_stacks": fault_stacks(trace, phase, seconds),
         }
     return out
 
@@ -368,6 +441,25 @@ def wait_stacks(trace, phase, seconds):
             })
     out.sort(key=lambda w: -w["ms_s"])
     return out[:TOP_STACKS]
+
+
+def fault_stacks(trace, phase, seconds):
+    """The phase's faults and allocations by stack, the most frequent first."""
+    out = []
+    for (at, group, event), stacks in trace.fault_stacks.items():
+        if at != phase:
+            continue
+        sizes = trace.fault_bytes[(at, group, event)]
+        for stack, n in stacks.items():
+            out.append({
+                "group": group,
+                "event": event,
+                "per_s": round(n / seconds, 1),
+                "mib_s": round(sizes[stack] / seconds / (1 << 20), 2),
+                "stack": stack.split("\n"),
+            })
+    out.sort(key=lambda w: -w["per_s"])
+    return out[:TOP_FAULT_STACKS]
 
 
 def counters(c, seconds):
@@ -399,6 +491,7 @@ def row(s, seconds):
         "preempted_s": round(s.preempted / seconds, 1),
         "hard_faults_s": round(s.hard_faults / seconds, 2),
         "hard_fault_ms_s": round(s.hard_fault_us / 1000 / seconds, 2),
+        "faults_s": {k: round(v / seconds, 1) for k, v in s.faults.most_common()},
         **counters(s.counters, seconds),
     }
 
@@ -422,7 +515,7 @@ def table(out):
             f"  {'group':<22}{'cores':>6}{'ready':>8}{'wait':>8}{'sw/s':>7}{'pre/s':>7}{'IPC':>6}{'LLC%':>6}{'MPKI':>6}{'hf/s':>6}  top waits (ms/s)"
         )
         for group, r in p["groups"].items():
-            if r["cores"] < 0.005 and r["ready_ms_s"] < 0.5:
+            if r["cores"] < 0.005 and r["ready_ms_s"] < 0.5 and not r["faults_s"]:
                 continue
             waits = ", ".join(f"{k} {v}" for k, v in list(r["wait_reasons_ms_s"].items())[:3])
             rate = r["llc_miss_rate"]
@@ -434,6 +527,16 @@ def table(out):
             lines.append(f"  samples by function ({out['sample_source']}):")
             for f in p["sampled_functions"][:12]:
                 lines.append(f"    {f['share'] * 100:5.1f} %  {f['function'][:110]}")
+        faults = {g: r["faults_s"] for g, r in p["groups"].items() if r["faults_s"]}
+        if faults:
+            lines.append("  faults and allocations per second:")
+            for g, kinds in sorted(faults.items(), key=lambda kv: -sum(kv[1].values())):
+                lines.append(f"    {g[:22]:<22}" + ", ".join(f"{k} {v}" for k, v in kinds.items()))
+        for w in p.get("fault_stacks", [])[:10]:
+            size = f", {w['mib_s']} MiB/s" if w["mib_s"] else ""
+            lines.append(f"  {w['group']} {w['event']}: {w['per_s']}/s{size}")
+            for frame in w["stack"]:
+                lines.append(f"      {frame[:120]}")
         for w in p.get("wait_stacks", [])[:8]:
             lines.append(f"  {w['group']} {w['reason']}: {w['ms_s']} ms/s in {w['waits_s']} waits/s")
             for frame in w["stack"]:
@@ -469,6 +572,9 @@ def main():
     if not trace.phases:
         print("no phase marks in the trace: everything counts as one phase", file=sys.stderr)
     out = summary(trace)
+    unmatched = [n for n in trace.columns if re.search("fault|virt|alloc", n) and not FAULT_EVENT.match(n) and n != "hardfault"]
+    if unmatched:
+        print(f"note: fault or allocation events not read: {', '.join(unmatched)}", file=sys.stderr)
     out["sample_source"] = args.samples
     print(table(out))
     if args.out:

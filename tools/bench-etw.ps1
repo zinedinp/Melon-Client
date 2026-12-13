@@ -5,11 +5,14 @@
 #
 # Needs an elevated PowerShell (the NT Kernel Logger) and a built `target\fast\melon.exe`:
 #   cargo build --profile fast
-#   .\tools\bench-etw.ps1 [-Scene active] [-Label x] [-Misses | -Waits]
+#   .\tools\bench-etw.ps1 [-Scene active] [-Label x] [-Misses | -Waits | -Faults]
 # Windows takes the per-switch counters and the miss samples only one at a time: -Misses records
 # where the LLC misses happen, without the counters. -Waits records each switch's call stack
 # instead, to find what melon waits for (`-WaitReasons`), with Windows' symbols from Microsoft's
-# symbol server (cached in target\symbols).
+# symbol server (cached in target\symbols). -Faults records every page fault (demand zero,
+# transition, copy on write) and virtual allocation with its call stack instead, to find what
+# commits fresh memory each frame. The decoded dump (gigabytes) is deleted after the
+# report unless -KeepDump; trace.etl stays for decoding again.
 param(
     [string]$Label = "etw",
     [ValidateSet("calm", "active")][string]$Scene = "calm",
@@ -19,7 +22,9 @@ param(
     [string]$Melon = "target\fast\melon.exe",
     [switch]$Misses,
     [switch]$Waits,
-    [string]$WaitReasons = "WrPushLock"
+    [switch]$Faults,
+    [string]$WaitReasons = "WrPushLock",
+    [switch]$KeepDump
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -57,6 +62,9 @@ $sampled = @("-PmcProfile", "LLCMisses", "-SetProfInt", "LLCMisses", "$MissInter
 if ($Waits) {
     $samples = "timer"
     $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER" -stackwalk "CSwitch" @common
+} elseif ($Faults) {
+    $samples = "timer"
+    $code = Invoke-Xperf -on "PROC_THREAD+LOADER+ALL_FAULTS+VIRT_ALLOC" -stackwalk "PagefaultDemandZero+PagefaultTransition+PagefaultCopyOnWrite+VirtualAlloc+VirtualFree" @common
 } elseif ($Misses) {
     $samples = "LLC misses"
     $code = Invoke-Xperf -on "PROC_THREAD+LOADER+CSWITCH+DISPATCHER+HARD_FAULTS+PROFILE" @sampled @common
@@ -96,7 +104,7 @@ try {
 
 Write-Host "Decoding the trace (symbols from target\fast); with stacks this takes a few minutes ..."
 $env:_NT_SYMBOL_PATH = (Resolve-Path "target\fast").Path
-if ($Waits) {
+if ($Waits -or $Faults) {
     $cache = Join-Path (Get-Location).Path "target\symbols"
     $env:_NT_SYMBOL_PATH += ";srv*$cache*https://msdl.microsoft.com/download/symbols"
 }
@@ -110,5 +118,9 @@ $warnings = @(Select-String -Path $decodeLog -Pattern "^Warning:").Count
 Write-Host "xperf decoded with exit code $decodeCode, $warnings warnings (in $decodeLog)"
 $extra = @()
 if ($Waits) { $extra = @("--stacks", $WaitReasons) }
-& python tools\etw_report.py $dump $threads --samples $samples @extra --out (Join-Path $dir "report.json")
-Write-Host "Trace, dump and report in $dir"
+# Tee-Object would write UTF-16 under Windows PowerShell 5.1.
+$report = & python tools\etw_report.py $dump $threads --samples $samples @extra --out (Join-Path $dir "report.json")
+$report | Write-Host
+$report | Set-Content -Encoding UTF8 (Join-Path $dir "report.txt")
+if ((-not $KeepDump) -and (Test-Path (Join-Path $dir "report.json"))) { Remove-Item $dump }
+Write-Host "Trace and report in $dir"
