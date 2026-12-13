@@ -40,13 +40,33 @@ impl PresenceSharing {
         }
     }
 
-    /// `getTooltip`.
+    /// `getTooltip`'s first line: the name.
     #[must_use]
-    pub fn tooltip(self) -> &'static str {
+    pub fn name_key(self) -> &'static str {
         match self {
-            Self::None => "options.sharePresence.none.tooltip",
-            Self::Limited => "options.sharePresence.limited.tooltip",
-            Self::All => "options.sharePresence.all.tooltip",
+            Self::None => "options.sharePresence.none.name",
+            Self::Limited => "options.sharePresence.limited.name",
+            Self::All => "options.sharePresence.all.name",
+        }
+    }
+
+    /// `getTooltip`'s second line, gray: what friends see.
+    #[must_use]
+    pub fn description_key(self) -> &'static str {
+        match self {
+            Self::None => "options.sharePresence.none.description",
+            Self::Limited => "options.sharePresence.limited.description",
+            Self::All => "options.sharePresence.all.description",
+        }
+    }
+
+    /// `getSprites`: `friends/presence_<name>`, 16 pixels.
+    #[must_use]
+    pub fn sprite(self) -> &'static str {
+        match self {
+            Self::None => "friends/presence_none",
+            Self::Limited => "friends/presence_limited",
+            Self::All => "friends/presence_all",
         }
     }
 }

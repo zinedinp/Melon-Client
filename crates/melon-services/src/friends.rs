@@ -156,6 +156,31 @@ impl FriendActionRequest {
     }
 }
 
+/// `FriendUpdateType`: what a signaling `FriendsUpdated` push says happened.
+///
+/// Not [`UpdateType`], which is what a friend action request asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FriendUpdateType {
+    /// `ADD`.
+    Add,
+    /// `REMOVE`.
+    Remove,
+    /// `ACCEPT`.
+    Accept,
+    /// `REJECT`.
+    Reject,
+}
+
+/// `FriendUpdate`: a friend list change pushed over signaling.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FriendUpdate {
+    /// `friendDto`.
+    pub friend: FriendDto,
+    /// `updateType`.
+    pub update_type: FriendUpdateType,
+}
+
 /// `PresenceStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

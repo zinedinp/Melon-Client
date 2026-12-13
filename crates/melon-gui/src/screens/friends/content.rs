@@ -1,20 +1,19 @@
-//! What the overlay's tabs show (`FriendsTab`, `PendingTab`): the friends state
-//! turned into elements placed one under the other in the scrolled area.
+//! What the overlay's tabs show (`FriendsTab`, `PendingTab`): the friends state,
+//! filtered and sorted, turned into elements placed one under the other in the
+//! scrolled list.
 
 use melon_assets::i18n::Lang;
-use melon_net::friends::{ListState, sort_order};
+use melon_net::friends::ListState;
+use melon_net::social::Visibility;
 use melon_services::{FriendDto, PresenceResponse, PresenceStatus};
 use miraculix::cast::Cast;
 
+use super::panel::{ENTRY_H, LIST_W, PlayerStatus, SortBy, matches_filter};
 use super::scroll::lines_height;
 use super::{GRAY, linked_text, styled_key};
 use crate::text::font::Font;
 use crate::text::{self, Format, StyledText};
 
-/// `getListContentWidth`: the overlay's 220 less the scroll bar's room on both sides.
-pub(super) const CONTENT_W: f32 = 204.0;
-/// `AbstractFriendsEntryContainerWidget`'s height.
-pub(super) const ENTRY_H: f32 = 28.0;
 /// `FocusableTextWidget.DEFAULT_PADDING`.
 const TEXT_PADDING: f32 = 4.0;
 /// `LoadingDotsWidget`'s height: two lines, their gap and padding.
@@ -23,6 +22,10 @@ const LOADING_H: f32 = 2.0 + 9.0 + 6.0 + 9.0 + 2.0;
 pub(super) const ILLUSTRATION_W: f32 = 128.0;
 pub(super) const ILLUSTRATION_H: f32 = 48.0;
 const EMPTY_SPACING: f32 = 8.0;
+/// `MANAGE_ACCOUNT_FOOTER_MARGIN`.
+const FOOTER_MARGIN: f32 = 6.0;
+/// `SEARCH_BAR_REQUEST_THRESHOLD`: requests from which the Pending tab can be searched.
+pub(super) const SEARCH_THRESHOLD: usize = 15;
 
 /// The overlay's two tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,11 +34,11 @@ pub(super) enum Tab {
     Pending,
 }
 
-/// A friend with what they are doing (`FriendEntry`'s `presence`).
+/// A friend with what they are doing (`FriendEntry`'s `PresenceStatusWidget`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FriendRow {
     pub(super) dto: FriendDto,
-    pub(super) status: Option<PresenceStatus>,
+    pub(super) status: PlayerStatus,
 }
 
 /// `refreshLists`' outcome for one state of the list.
@@ -45,20 +48,24 @@ pub(super) enum View {
     /// An error state's message key.
     Error(&'static str),
     Lists {
+        /// Every friend, in the list's order.
         friends: Vec<FriendRow>,
         incoming: Vec<FriendDto>,
         outgoing: Vec<FriendDto>,
+        /// `isAllowFriendRequests`.
+        requests_allowed: bool,
     },
 }
 
 impl View {
-    /// `refreshLists`: the state and lists, friends sorted by what they do.
+    /// `refreshLists`: the state and lists; `visibility` is how each friend's chat
+    /// is kept from this player.
     pub(super) fn of(
         state: ListState,
-        friends: Vec<FriendDto>,
-        incoming: Vec<FriendDto>,
-        outgoing: Vec<FriendDto>,
+        lists: [Vec<FriendDto>; 3],
         presence: &PresenceResponse,
+        requests_allowed: bool,
+        visibility: impl Fn(uuid::Uuid) -> Visibility,
     ) -> Self {
         if state == ListState::Loading {
             return Self::Loading;
@@ -66,18 +73,22 @@ impl View {
         if let Some(key) = state.error_key() {
             return Self::Error(key);
         }
-        let mut friends: Vec<FriendRow> = friends
+        let [friends, incoming, outgoing] = lists;
+        let friends = friends
             .into_iter()
             .map(|dto| FriendRow {
-                status: presence_of(presence, &dto),
+                status: PlayerStatus {
+                    presence: presence_of(presence, &dto),
+                    visibility: visibility(dto.profile_id),
+                },
                 dto,
             })
             .collect();
-        friends.sort_by_key(|row| sort_order(row.status));
         Self::Lists {
             friends,
             incoming,
             outgoing,
+            requests_allowed,
         }
     }
 
@@ -85,7 +96,7 @@ impl View {
     pub(super) fn apply_presence(&mut self, presence: &PresenceResponse) {
         if let Self::Lists { friends, .. } = self {
             for row in friends {
-                row.status = presence_of(presence, &row.dto);
+                row.status.presence = presence_of(presence, &row.dto);
             }
         }
     }
@@ -97,9 +108,22 @@ impl View {
             Self::Loading | Self::Error(_) => None,
         }
     }
+
+    /// Whether the Pending tab has its search bar (`showSearchBar`).
+    pub(super) fn pending_searchable(&self) -> bool {
+        match self {
+            Self::Lists {
+                incoming,
+                outgoing,
+                requests_allowed: true,
+                ..
+            } => incoming.len() + outgoing.len() >= SEARCH_THRESHOLD,
+            _ => false,
+        }
+    }
 }
 
-/// The first presence of `dto`'s profile.
+/// `PresenceStatusWidget.applyPresenceForProfile`: the first presence of `dto`'s profile.
 fn presence_of(presence: &PresenceResponse, dto: &FriendDto) -> Option<PresenceStatus> {
     presence
         .presence
@@ -108,7 +132,7 @@ fn presence_of(presence: &PresenceResponse, dto: &FriendDto) -> Option<PresenceS
         .and_then(|status| status.status)
 }
 
-/// One element of a tab's content.
+/// One element of a tab's list.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Item {
     /// `LoadingDotsWidget` with its message.
@@ -127,7 +151,7 @@ pub(super) enum Item {
     Outgoing(usize),
 }
 
-/// An element and where it is: `x` and `y` from the content's top left.
+/// An element and where it is: `x` and `y` from the list's top left.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Placed {
     pub(super) x: f32,
@@ -137,7 +161,7 @@ pub(super) struct Placed {
     pub(super) item: Item,
 }
 
-/// A tab's content and its height.
+/// A tab's list and its height.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Content {
     pub(super) items: Vec<Placed>,
@@ -145,20 +169,20 @@ pub(super) struct Content {
 }
 
 impl Content {
-    fn push(&mut self, x: f32, w: f32, h: f32, item: Item) {
+    fn push(&mut self, h: f32, item: Item) {
         self.items.push(Placed {
-            x,
+            x: 0.0,
             y: self.height,
-            w,
+            w: LIST_W,
             h,
             item,
         });
         self.height += h;
     }
 
-    /// `createCenteredFrame(child, CONTENT_W, frame_h)`: the items `child_h`
-    /// high centred in a frame at least `frame_h` high.
-    fn framed(frame_h: f32, child_h: f32, items: impl FnOnce(&mut Self, f32)) -> Self {
+    /// `showCenteredContent`: the items `child_h` high centred in a list at
+    /// least `frame_h` high (`alignVerticallyMiddle`).
+    fn centered(frame_h: f32, child_h: f32, items: impl FnOnce(&mut Self, f32)) -> Self {
         let mut content = Self::default();
         let height = frame_h.max(child_h);
         items(&mut content, ((height - child_h) / 2.0).trunc());
@@ -169,7 +193,7 @@ impl Content {
 
 /// `createCenteredText`: `text` wrapped inside the padding.
 fn text_lines(font: &Font, text: &StyledText) -> Vec<StyledText> {
-    text::wrap(font, text, CONTENT_W - TEXT_PADDING * 2.0)
+    text::wrap(font, text, LIST_W - TEXT_PADDING * 2.0)
 }
 
 /// The height of a text element of `lines`.
@@ -177,14 +201,17 @@ fn text_height(lines: &[StyledText]) -> f32 {
     lines_height(lines.len()) + TEXT_PADDING * 2.0
 }
 
-/// The tabs' texts, wrapped for the content's width in the current language.
+/// The tabs' texts, wrapped for the list's width in the current language.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Texts {
     /// Each error state's message, gray.
     errors: Vec<(&'static str, Vec<StyledText>)>,
     empty_state: Vec<StyledText>,
     manage_account: Vec<StyledText>,
+    no_results: Vec<StyledText>,
     pending_empty: Vec<StyledText>,
+    pending_disabled: Vec<StyledText>,
+    pending_no_results: Vec<StyledText>,
     received: Vec<StyledText>,
     sent: Vec<StyledText>,
 }
@@ -220,7 +247,10 @@ impl Texts {
             errors,
             empty_state: link("gui.friends.empty_state"),
             manage_account: link("gui.friends.manage_account_footer"),
+            no_results: gray("gui.friends.search.no_results"),
             pending_empty: gray("gui.friends.pending.empty"),
+            pending_disabled: gray("gui.friends.pending.disabled"),
+            pending_no_results: gray("gui.friends.pending.search.no_results"),
             received: header("gui.friends.pending.received"),
             sent: header("gui.friends.pending.sent"),
         }
@@ -234,14 +264,14 @@ impl Texts {
     }
 }
 
-/// A text element alone in a frame.
-fn framed_text(frame_h: f32, lines: Vec<StyledText>) -> Content {
+/// A text element alone, centred.
+fn centered_text(frame_h: f32, lines: Vec<StyledText>) -> Content {
     let h = text_height(&lines);
-    Content::framed(frame_h, h, |content, top| {
+    Content::centered(frame_h, h, |content, top| {
         content.items.push(Placed {
             x: 0.0,
             y: top,
-            w: CONTENT_W,
+            w: LIST_W,
             h,
             item: Item::Text {
                 lines,
@@ -251,32 +281,51 @@ fn framed_text(frame_h: f32, lines: Vec<StyledText>) -> Content {
     })
 }
 
-/// `LoadingDotsWidget` alone in a frame.
-fn framed_loading(frame_h: f32, key: &'static str) -> Content {
-    Content::framed(frame_h, LOADING_H, |content, top| {
+/// `LoadingDotsWidget` alone, centred.
+fn centered_loading(frame_h: f32, key: &'static str) -> Content {
+    Content::centered(frame_h, LOADING_H, |content, top| {
         content.items.push(Placed {
             x: 0.0,
             y: top,
-            w: CONTENT_W,
+            w: LIST_W,
             h: LOADING_H,
             item: Item::Loading(key),
         });
     })
 }
 
-/// The Friends tab's content in a scrolled area `frame_h` high.
-pub(super) fn friends_tab(view: &View, texts: &Texts, frame_h: f32) -> Content {
+/// The friends `updateEntries` shows: those matching `filter`, in `sort`'s order;
+/// indices into `friends`.
+pub(super) fn shown_friends(friends: &[FriendRow], filter: &str, sort: SortBy) -> Vec<usize> {
+    let mut shown: Vec<usize> = (0..friends.len())
+        .filter(|&i| matches_filter(&friends[i].dto.name, filter))
+        .collect();
+    shown.sort_by(|&a, &b| {
+        let row = |i: usize| (friends[i].dto.name.as_str(), friends[i].status.presence);
+        sort.compare(row(a), row(b))
+    });
+    shown
+}
+
+/// The Friends tab's list in a scrolled area `frame_h` high; `filter` is the
+/// box's text, trimmed.
+pub(super) fn friends_tab(
+    view: &View,
+    texts: &Texts,
+    frame_h: f32,
+    (filter, sort): (&str, SortBy),
+) -> Content {
     match view {
-        View::Loading => framed_loading(frame_h, "gui.friends.loading_friends"),
-        View::Error(key) => framed_text(frame_h, texts.error(key)),
+        View::Loading => centered_loading(frame_h, "gui.friends.loading_friends"),
+        View::Error(key) => centered_text(frame_h, texts.error(key)),
         View::Lists { friends, .. } if friends.is_empty() => {
             // `showEmpty`: the picture over the text, 8 apart.
             let lines = texts.empty_state.clone();
             let text_h = text_height(&lines);
             let child_h = ILLUSTRATION_H + EMPTY_SPACING + text_h;
-            Content::framed(frame_h, child_h, |content, top| {
+            Content::centered(frame_h, child_h, |content, top| {
                 content.items.push(Placed {
-                    x: ((CONTENT_W - ILLUSTRATION_W) / 2.0).trunc(),
+                    x: ((LIST_W - ILLUSTRATION_W) / 2.0).trunc(),
                     y: top,
                     w: ILLUSTRATION_W,
                     h: ILLUSTRATION_H,
@@ -285,7 +334,7 @@ pub(super) fn friends_tab(view: &View, texts: &Texts, frame_h: f32) -> Content {
                 content.items.push(Placed {
                     x: 0.0,
                     y: top + ILLUSTRATION_H + EMPTY_SPACING,
-                    w: CONTENT_W,
+                    w: LIST_W,
                     h: text_h,
                     item: Item::Text {
                         lines,
@@ -295,71 +344,77 @@ pub(super) fn friends_tab(view: &View, texts: &Texts, frame_h: f32) -> Content {
             })
         }
         View::Lists { friends, .. } => {
-            let mut content = Content::default();
-            for index in 0..friends.len() {
-                content.push(0.0, CONTENT_W, ENTRY_H, Item::Friend(index));
+            let shown = shown_friends(friends, filter, sort);
+            if shown.is_empty() {
+                return centered_text(frame_h, texts.no_results.clone());
             }
-            let lines = texts.manage_account.clone();
-            let h = text_height(&lines);
-            content.push(
-                0.0,
-                CONTENT_W,
-                h,
-                Item::Text {
-                    lines,
-                    footer: true,
-                },
-            );
+            let mut content = Content::default();
+            for index in shown {
+                content.push(ENTRY_H, Item::Friend(index));
+            }
+            if filter.is_empty() {
+                let lines = texts.manage_account.clone();
+                content.height += FOOTER_MARGIN;
+                content.push(
+                    text_height(&lines),
+                    Item::Text {
+                        lines,
+                        footer: true,
+                    },
+                );
+            }
             content
         }
     }
 }
 
-/// The Pending tab's content in a scrolled area `frame_h` high.
-pub(super) fn pending_tab(view: &View, texts: &Texts, frame_h: f32) -> Content {
-    match view {
-        View::Loading => framed_loading(frame_h, "gui.friends.loading_requests"),
-        View::Error(key) => framed_text(frame_h, texts.error(key)),
+/// The Pending tab's list in a scrolled area `frame_h` high; `filter` is its
+/// search bar's text, trimmed (empty without the bar).
+pub(super) fn pending_tab(view: &View, texts: &Texts, frame_h: f32, filter: &str) -> Content {
+    let (incoming, outgoing) = match view {
+        View::Loading => return centered_loading(frame_h, "gui.friends.loading_requests"),
+        View::Error(key) => return centered_text(frame_h, texts.error(key)),
+        View::Lists {
+            requests_allowed: false,
+            ..
+        } => return centered_text(frame_h, texts.pending_disabled.clone()),
         View::Lists {
             incoming, outgoing, ..
         } if incoming.is_empty() && outgoing.is_empty() => {
-            framed_text(frame_h, texts.pending_empty.clone())
+            return centered_text(frame_h, texts.pending_empty.clone());
         }
         View::Lists {
             incoming, outgoing, ..
-        } => {
-            let mut content = Content::default();
-            let section = |content: &mut Content,
-                           header: &[StyledText],
-                           rows: usize,
-                           item: fn(usize) -> Item| {
-                if rows == 0 {
-                    return;
-                }
-                let h = text_height(header);
-                content.push(
-                    0.0,
-                    CONTENT_W,
-                    h,
-                    Item::Text {
-                        lines: header.to_vec(),
-                        footer: false,
-                    },
-                );
-                for index in 0..rows {
-                    content.push(0.0, CONTENT_W, ENTRY_H, item(index));
-                }
-            };
-            section(
-                &mut content,
-                &texts.received,
-                incoming.len(),
-                Item::Incoming,
-            );
-            section(&mut content, &texts.sent, outgoing.len(), Item::Outgoing);
-            content
-        }
+        } => (incoming, outgoing),
+    };
+    let shown = |list: &[FriendDto]| -> Vec<usize> {
+        (0..list.len())
+            .filter(|&i| matches_filter(&list[i].name, filter))
+            .collect()
+    };
+    let (incoming, outgoing) = (shown(incoming), shown(outgoing));
+    if incoming.is_empty() && outgoing.is_empty() {
+        return centered_text(frame_h, texts.pending_no_results.clone());
     }
+    let mut content = Content::default();
+    let mut section = |header: &[StyledText], rows: Vec<usize>, item: fn(usize) -> Item| {
+        if rows.is_empty() {
+            return;
+        }
+        content.push(
+            text_height(header),
+            Item::Text {
+                lines: header.to_vec(),
+                footer: false,
+            },
+        );
+        for index in rows {
+            content.push(ENTRY_H, item(index));
+        }
+    };
+    section(&texts.received, incoming, Item::Incoming);
+    section(&texts.sent, outgoing, Item::Outgoing);
+    content
 }
 
 /// `LoadingDotsText.get`: the dots for `millis`.

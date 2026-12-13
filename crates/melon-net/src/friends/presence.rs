@@ -5,10 +5,10 @@ use std::time::Duration;
 use melon_services::PresenceStatus;
 use melon_settings::options::PresenceSharing;
 
-/// `PRESENCE_UPDATE_INTERVAL`: one minute.
-const PRESENCE_UPDATE_INTERVAL: Duration = Duration::from_secs(60);
-/// `MAX_PRESENCE_INTERVAL_MULTIPLIER`.
-const MAX_PRESENCE_INTERVAL_MULTIPLIER: u32 = 5;
+/// `BACKUP_POLL_INTERVAL`: five minutes, without the service's interval.
+const BACKUP_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// `MIN_PRESENCE_POST_INTERVAL`.
+const MIN_PRESENCE_POST_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Where the player is, as `PresenceHandler.getPresenceStatus` tells it apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,15 +41,21 @@ pub fn public_status(sharing: PresenceSharing, at: Whereabouts) -> PresenceStatu
     }
 }
 
-/// `shouldRefreshPresence` once sharing is on: asked for (`updatePresence`) and an
-/// interval past, or five intervals past. The service's interval counts when positive.
+/// `PresenceHandler.tick` once sharing is on: at least five seconds since the last
+/// post (`None`: never posted), then posted when this player's status changed or the
+/// service's interval (five minutes without one) has passed: friends' presence comes
+/// by signaling in between.
 #[must_use]
-pub(super) fn presence_due(wanted: bool, since_post: Duration, service: Option<Duration>) -> bool {
-    let interval = service
-        .filter(|interval| !interval.is_zero())
-        .unwrap_or(PRESENCE_UPDATE_INTERVAL);
-    let max = interval.saturating_mul(MAX_PRESENCE_INTERVAL_MULTIPLIER);
-    (wanted && since_post >= interval) || since_post >= max
+pub(super) fn presence_due(
+    since_post: Option<Duration>,
+    changed: bool,
+    service: Option<Duration>,
+) -> bool {
+    let Some(since) = since_post else {
+        return true;
+    };
+    since >= MIN_PRESENCE_POST_INTERVAL
+        && (changed || since >= service.unwrap_or(BACKUP_POLL_INTERVAL))
 }
 
 /// `FriendEntry.presenceStatusSortOrder`: hosting first, offline last.

@@ -1,8 +1,9 @@
 //! Mojang's Minecraft services as authlib 10.0.77 (Minecraft 26.3) calls them: discovery,
 //! the profile key pair, the services' public keys, user attributes, the block list, abuse
-//! reports, friends and presence.
+//! reports, friends and presence; and authlib 13.0.85's (Minecraft 26.4) signaling push channel.
 //!
 //! Every call blocks (5 s connect and read timeouts); callers run them on their own threads.
+//! [`SignalingService`] runs on a thread of its own.
 
 mod client;
 mod discovery;
@@ -11,6 +12,7 @@ mod friends;
 mod json;
 mod keys;
 mod report;
+mod signaling;
 mod time;
 mod user;
 
@@ -23,8 +25,8 @@ pub use discovery::{
 };
 pub use error::{AuthenticationError, ClientError, ErrorResponse, ErrorType, HttpError};
 pub use friends::{
-    FriendActionRequest, FriendData, FriendDto, FriendsService, PresenceResponse, PresenceStatus,
-    PresenceStatusDto, ResultCode, UpdateType,
+    FriendActionRequest, FriendData, FriendDto, FriendUpdate, FriendUpdateType, FriendsService,
+    PresenceResponse, PresenceStatus, PresenceStatusDto, ResultCode, UpdateType,
 };
 pub use keys::{
     KeyPairBody, KeyPairError, KeyPairResponse, PEM_RSA_PRIVATE_KEY_FOOTER,
@@ -37,6 +39,7 @@ pub use report::{
     ReportEnvironment, ReportEvidence, ReportSendError, ReportServer, ReportType, ReportedEntity,
     ThirdPartyServerInfo,
 };
+pub use signaling::{FriendsListener, PresenceListener, SignalingListeners, SignalingService};
 pub use time::{format_instant, parse_instant};
 pub use user::{
     BanDetails, BanStatus, BlockList, ChatPreferences, ChatToggleValue, FriendsPreferences,

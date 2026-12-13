@@ -1,17 +1,18 @@
 //! Vanilla `OnlineOptionsScreen`: the Friends List settings.
 //!
 //! Only its Friends List section: Melon has no server listing or Realms
-//! notification options for the Servers and Realms sections under it.
+//! notification options for the Servers and Realms sections under it. Since
+//! 26.4 the visibility (`sharePresence`) is set on the friends overlay; Xbox
+//! Settings took its place beside In-Game Notification.
 
-use melon_core::cycle::Cycle;
 use melon_net::friends::{ActionPoll, Friends, PendingAction};
 use melon_services::ResultCode;
-use melon_settings::options::{Config, Toggle};
+use melon_settings::options::Toggle;
 use std::sync::Arc;
 
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
 use crate::screens::friends::{FriendsListConfirmScreen, privacy_link_screen};
-use crate::screens::options::{on_off_label, value_label};
+use crate::screens::options::on_off_label;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, HeaderFooter, WIDE_BUTTON_W};
 use crate::widgets::set::{KeyResult, WidgetSet};
@@ -24,26 +25,23 @@ const ROW_H: f32 = 25.0;
 const ENTRY_PAD: f32 = 2.0;
 const HEADER_H: f32 = 18.0;
 const HEADER_TEXT_PAD: f32 = 4.0;
-/// `OptionsList.Entry`'s gap between the columns; `addBig`'s width.
+/// `OptionsList.Entry`'s gap between the columns.
 const COLUMN_GAP: f32 = 10.0;
-const BIG_W: f32 = BUTTON_W * 2.0 + COLUMN_GAP;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Id {
     FriendsList,
     AllowRequests,
     InGameNotification,
-    Presence,
     XboxSettings,
     Done,
 }
 
 /// The list's options, in vanilla's order.
-const OPTIONS: [Id; 5] = [
+const OPTIONS: [Id; 4] = [
     Id::FriendsList,
     Id::AllowRequests,
     Id::InGameNotification,
-    Id::Presence,
     Id::XboxSettings,
 ];
 
@@ -76,8 +74,7 @@ impl OnlineOptionsScreen {
                 .with_button(Id::FriendsList, button(BUTTON_W))
                 .with_button(Id::AllowRequests, button(BUTTON_W))
                 .with_button(Id::InGameNotification, button(BUTTON_W))
-                .with_button(Id::Presence, button(BUTTON_W))
-                .with_button(Id::XboxSettings, button(BIG_W))
+                .with_button(Id::XboxSettings, button(BUTTON_W))
                 .with_button(Id::Done, Button::sized("gui.done", WIDE_BUTTON_W, BUTTON_H)),
             changes: Vec::new(),
             header_y: 0.0,
@@ -90,7 +87,7 @@ impl OnlineOptionsScreen {
         let friends = melon_net::friends::get();
         let enabled = friends.as_ref().is_some_and(|f| f.friend_list_enabled());
         self.widgets.set_enabled(Id::FriendsList, friends.is_some());
-        for id in [Id::AllowRequests, Id::InGameNotification, Id::Presence] {
+        for id in [Id::AllowRequests, Id::InGameNotification] {
             self.widgets.set_enabled(id, enabled);
         }
     }
@@ -125,21 +122,15 @@ impl OnlineOptionsScreen {
                 "options.inGameNotification",
                 ctx.config.toggles.on(Toggle::InGameNotification),
             ),
-            Id::Presence => value_label(
-                lang,
-                "options.sharePresence",
-                lang.get(ctx.config.share_presence.key()),
-            ),
             Id::XboxSettings => lang.get("options.online.xboxSettings").to_owned(),
             Id::Done => return None,
         })
     }
 
-    fn tooltip(id: Id, config: &Config) -> Option<&'static str> {
+    fn tooltip(id: Id) -> Option<&'static str> {
         match id {
             Id::AllowRequests => Some("options.allowFriendRequests.tooltip"),
             Id::InGameNotification => Some("options.inGameNotification.tooltip"),
-            Id::Presence => Some(config.share_presence.tooltip()),
             _ => None,
         }
     }
@@ -151,9 +142,6 @@ impl OnlineOptionsScreen {
             (Id::XboxSettings, _) => ScreenAction::open(privacy_link_screen()),
             (Id::InGameNotification, _) => ScreenAction::ChangeConfig(Box::new(|config| {
                 config.toggles.flip(Toggle::InGameNotification);
-            })),
-            (Id::Presence, _) => ScreenAction::ChangeConfig(Box::new(|config| {
-                config.share_presence = config.share_presence.next();
             })),
             (Id::FriendsList, Some(friends)) => self.toggle_list(&friends),
             (Id::AllowRequests, Some(friends)) => {
@@ -225,8 +213,7 @@ impl Screen for OnlineOptionsScreen {
         w.set_position(Id::FriendsList, left, row(0.0));
         w.set_position(Id::AllowRequests, right, row(0.0));
         w.set_position(Id::InGameNotification, left, row(1.0));
-        w.set_position(Id::Presence, right, row(1.0));
-        w.set_position(Id::XboxSettings, left, row(2.0));
+        w.set_position(Id::XboxSettings, right, row(1.0));
         w.set_position(
             Id::Done,
             (width / 2.0 - WIDE_BUTTON_W / 2.0).floor(),
@@ -287,7 +274,7 @@ impl Screen for OnlineOptionsScreen {
         let hovered = OPTIONS.into_iter().find_map(|id| {
             let rect = self.widgets.button(id).rect();
             rect.contains(x, y)
-                .then(|| Self::tooltip(id, ctx.config).map(|key| (key, rect)))
+                .then(|| Self::tooltip(id).map(|key| (key, rect)))
                 .flatten()
         });
         if let Some((key, rect)) = hovered {

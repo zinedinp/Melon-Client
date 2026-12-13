@@ -11,10 +11,13 @@ license.workspace = true
 [dependencies]
 melon-base = { path = "../melon-base", default-features = false }
 miraculix.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tungstenite.workspace = true
 ureq.workspace = true
 uuid.workspace = true
+webpki-roots.workspace = true
 
 # The workspace's lints plus pedantic (`[lints]` can't extend `workspace = true`).
 [lints.rust]

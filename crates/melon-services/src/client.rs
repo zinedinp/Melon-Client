@@ -14,7 +14,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// `MinecraftClient.READ_TIMEOUT_MS`: per read, as `HttpURLConnection.setReadTimeout`.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
-const USER_AGENT: &str = concat!(
+pub(crate) const USER_AGENT: &str = concat!(
     "Melon/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/zinedinp/Melon-Client)"

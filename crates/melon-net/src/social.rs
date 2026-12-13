@@ -37,6 +37,17 @@ impl std::ops::DerefMut for SocialGuard {
     }
 }
 
+/// `PlayerSocialManager.Visibility`: how a player's chat is kept from this one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Visibility {
+    #[default]
+    Normal,
+    /// Hidden for this game (`hidePlayer`).
+    Muted,
+    /// On the account's block list.
+    Blocked,
+}
+
 /// `PlayerSocialManager`.
 #[derive(Default)]
 pub struct PlayerSocial {
@@ -114,6 +125,18 @@ impl PlayerSocial {
                 .blocked
                 .try_lock()
                 .is_ok_and(|list| list.cached().is_some_and(|blocked| blocked.contains(&id)))
+    }
+
+    /// `getVisibility`: blocked before muted.
+    #[must_use]
+    pub fn visibility(&self, id: Uuid) -> Visibility {
+        if self.is_blocked(id) {
+            Visibility::Blocked
+        } else if self.is_hidden(id) {
+            Visibility::Muted
+        } else {
+            Visibility::Normal
+        }
     }
 
     /// `shouldHideMessageFrom`.

@@ -25,6 +25,8 @@ pub enum Service {
     Profiles,
     /// `TELEMETRY`.
     Telemetry,
+    /// `SIGNALING`: the push channel's configuration and WebSocket.
+    Signaling,
 }
 
 /// `discovery.Endpoint`.
@@ -68,6 +70,9 @@ pub struct Services {
     /// `telemetry`.
     #[serde(default)]
     pub telemetry: Option<Endpoints>,
+    /// `signaling`.
+    #[serde(default)]
+    pub signaling: Option<Endpoints>,
 }
 
 impl Services {
@@ -80,6 +85,7 @@ impl Services {
             Service::Player => self.player.as_ref(),
             Service::Profiles => self.profiles.as_ref(),
             Service::Telemetry => self.telemetry.as_ref(),
+            Service::Signaling => self.signaling.as_ref(),
         }
     }
 }
@@ -276,6 +282,16 @@ pub(crate) mod tests {
         assert_eq!(
             discovery
                 .url(Service::Profiles, "getTexture")
+                .map_err(|error| error.kind()),
+            Err(ErrorType::ServiceUnavailable)
+        );
+        assert_eq!(
+            discovery.url(Service::Signaling, "connect").unwrap(),
+            "{signalingUri}/ws/v1.0/messaging/connect/java"
+        );
+        assert_eq!(
+            discovery
+                .url(Service::Signaling, "getConfiguration")
                 .map_err(|error| error.kind()),
             Err(ErrorType::ServiceUnavailable)
         );

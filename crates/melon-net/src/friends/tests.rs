@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use melon_services::{
-    FriendData, FriendDto, PresenceResponse, PresenceStatus, ResultCode, UserFlags, UserProperties,
+    FriendData, FriendDto, FriendUpdateType, PresenceResponse, PresenceStatus, PresenceStatusDto,
+    ResultCode, UserFlags, UserProperties,
 };
 use melon_settings::options::PresenceSharing;
 use uuid::Uuid;
@@ -68,6 +69,10 @@ impl FriendsApi for FakeApi {
     }
 
     fn send_friend_request(&self, _name: &str) -> ResultCode {
+        self.action_result()
+    }
+
+    fn send_friend_request_to(&self, _id: Uuid) -> ResultCode {
         self.action_result()
     }
 
@@ -301,21 +306,112 @@ fn presence_status_follows_sharing() {
 }
 
 #[test]
-fn presence_posts_when_asked_or_overdue() {
-    let minute = Duration::from_secs(60);
-    assert!(!presence_due(true, Duration::from_secs(59), None));
-    assert!(presence_due(true, minute, None));
-    assert!(!presence_due(false, minute * 4, None));
-    assert!(presence_due(false, minute * 5, None));
-    let service = Some(Duration::from_secs(10));
-    assert!(presence_due(true, Duration::from_secs(10), service));
-    assert!(presence_due(false, Duration::from_secs(50), service));
-    // A zero interval from the service counts as none.
-    assert!(!presence_due(
-        true,
-        Duration::from_secs(10),
-        Some(Duration::ZERO)
-    ));
+fn presence_posts_on_a_change_or_when_the_poll_is_due() {
+    let second = Duration::from_secs(1);
+    // Never posted: at once.
+    assert!(presence_due(None, false, None));
+    // Five seconds at least between posts, even when it changed.
+    assert!(!presence_due(Some(second * 4), true, None));
+    assert!(presence_due(Some(second * 5), true, None));
+    // Unchanged: the service's interval, five minutes without one.
+    assert!(!presence_due(Some(second * 299), false, None));
+    assert!(presence_due(Some(second * 300), false, None));
+    let service = Some(second * 30);
+    assert!(!presence_due(Some(second * 29), false, service));
+    assert!(presence_due(Some(second * 30), false, service));
+}
+
+#[test]
+fn presence_ticks_post_only_what_changed() {
+    let api = FakeApi::with_lists([(ResultCode::Success, data(&[&dto(2, "A")], &[], &[]))]);
+    let friends = friends(Arc::clone(&api), UserFlags::FRIENDS_ENABLED);
+    // Sharing is off without friends; the status is still what the overlay shows.
+    friends.tick_presence(PresenceStatus::Online);
+    assert_eq!(friends.public_presence(), PresenceStatus::Online);
+    friends.run_update();
+    friends.tick_presence(PresenceStatus::Online);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while api.presence_posts.lock().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "not posted");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Too soon for another, changed or not.
+    friends.tick_presence(PresenceStatus::PlayingServer);
+    friends.tick_presence(PresenceStatus::Online);
+    assert_eq!(
+        *api.presence_posts.lock().unwrap(),
+        [PresenceStatus::Online]
+    );
+}
+
+#[test]
+fn signaled_presence_replaces_only_older_news() {
+    let api = FakeApi::with_lists([]);
+    let friends = friends(api, UserFlags::FRIENDS_ENABLED);
+    let at = |secs| Some(std::time::UNIX_EPOCH + Duration::from_secs(secs));
+    let status = |status, last_updated| PresenceStatusDto {
+        profile_id: Uuid::from_u128(2),
+        pmid: None,
+        status: Some(status),
+        last_updated,
+    };
+    friends.update_presence_with(status(PresenceStatus::Online, at(10)));
+    assert_eq!(friends.presence_updates(), 1);
+    friends.update_presence_with(status(PresenceStatus::PlayingServer, at(5)));
+    assert_eq!(friends.presence_updates(), 1);
+    friends.update_presence_with(status(PresenceStatus::PlayingServer, at(20)));
+    assert_eq!(friends.presence_updates(), 2);
+    assert_eq!(
+        friends.latest_presence().presence,
+        [status(PresenceStatus::PlayingServer, at(20))]
+    );
+}
+
+#[test]
+fn signaled_friend_updates_change_the_lists() {
+    let (a, b) = (dto(2, "A"), dto(3, "B"));
+    let start = data(&[&a], &[], &[&b]);
+    let add = updated_data(&start, FriendUpdateType::Add, b.clone());
+    assert_eq!(add, data(&[&a], &[&b], &[&b]));
+    assert_eq!(updated_data(&start, FriendUpdateType::Add, a.clone()), start);
+    assert_eq!(
+        updated_data(&start, FriendUpdateType::Accept, b.clone()),
+        data(&[&a, &b], &[], &[])
+    );
+    assert_eq!(
+        updated_data(&start, FriendUpdateType::Reject, b.clone()),
+        data(&[&a], &[], &[])
+    );
+    assert_eq!(
+        updated_data(&add, FriendUpdateType::Remove, b.clone()),
+        data(&[&a], &[], &[])
+    );
+}
+
+#[test]
+fn signaled_friend_updates_wait_for_a_loaded_list() {
+    let (a, b) = (dto(2, "A"), dto(3, "B"));
+    let api = FakeApi::with_lists([(ResultCode::Success, data(&[&a], &[], &[&b]))]);
+    let friends = friends(Arc::clone(&api), UserFlags::FRIENDS_ENABLED);
+    friends.apply_friend_update(FriendUpdateType::Accept, b.clone());
+    assert!(friends.friends().is_empty());
+    friends.start();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while friends.list_state() != ListState::Success {
+        assert!(std::time::Instant::now() < deadline, "no first update");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(friends.friend_state(b.profile_id), FriendState::RequestSent);
+    let updates = friends.updates();
+    friends.apply_friend_update(FriendUpdateType::Accept, b.clone());
+    assert_eq!(friends.friends(), [a.clone(), b.clone()]);
+    assert_eq!(friends.friend_state(b.profile_id), FriendState::Friends);
+    assert!(friends.updates() > updates);
+    assert_eq!(
+        friends.take_notices(),
+        [toast(FriendToastKind::RequestAccepted, &b, true)]
+    );
+    friends.close();
 }
 
 #[test]

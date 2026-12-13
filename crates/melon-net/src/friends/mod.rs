@@ -4,13 +4,16 @@
 //!
 //! Vanilla's listeners and `minecraft.execute` callbacks are counters and a queue here:
 //! screens compare [`Friends::updates`] / [`Friends::presence_updates`] each tick, and
-//! the game shows [`Friends::take_notices`] as toasts.
+//! the game shows [`Friends::take_notices`] as toasts. 26.4's signaling pushes friend
+//! and presence updates between polls ([`Friends::apply_friend_update`],
+//! [`Friends::update_presence_with`]).
 
 mod list;
 mod presence;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -19,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use melon_core::bits::Bits;
 use melon_services::{
-    FriendData, FriendDto, FriendsService, PresenceResponse, PresenceStatus, ResultCode, UserApi,
-    UserFlags, UserProperties,
+    FriendData, FriendDto, FriendUpdateType, FriendsService, PresenceResponse, PresenceStatus,
+    PresenceStatusDto, ResultCode, UserApi, UserFlags, UserProperties,
 };
 use uuid::Uuid;
 
@@ -46,6 +49,8 @@ pub trait FriendsApi: Send + Sync {
     fn presence(&self, status: PresenceStatus) -> PresenceResponse;
     /// `sendFriendRequest(String)`.
     fn send_friend_request(&self, name: &str) -> ResultCode;
+    /// `sendFriendRequest(UUID)`.
+    fn send_friend_request_to(&self, id: Uuid) -> ResultCode;
     /// `removeFriend`.
     fn remove_friend(&self, id: Uuid) -> ResultCode;
     /// `acceptIncomingFriendRequest`.
@@ -77,6 +82,10 @@ impl FriendsApi for FriendsService {
 
     fn send_friend_request(&self, name: &str) -> ResultCode {
         self.send_friend_request_by_name(name)
+    }
+
+    fn send_friend_request_to(&self, id: Uuid) -> ResultCode {
+        FriendsService::send_friend_request(self, id)
     }
 
     fn remove_friend(&self, id: Uuid) -> ResultCode {
@@ -119,8 +128,6 @@ melon_core::bits! {
         Foreground,
         /// `isInGameAndToastsDisabled`: in a world with In-Game Notification off.
         ToastsBlocked,
-        /// `PresenceHandler.updatePresence`.
-        PresenceWanted,
     }
 }
 
@@ -135,8 +142,23 @@ struct State {
     last_update: Option<Instant>,
     /// `PresenceHandler.latestPresence`.
     presence: PresenceResponse,
-    /// `lastPresencePost`.
-    last_presence_post: Instant,
+    /// `lastPresencePost`; `None` before the first (vanilla's `Instant.EPOCH`).
+    last_presence_post: Option<Instant>,
+    /// `lastPostedStatus`.
+    last_posted: Option<PresenceStatus>,
+    /// `getPublicPresenceStatus` as the game last ticked it.
+    public_presence: PresenceStatus,
+}
+
+/// `PlayerSocialManager.FriendState`: where this account stands with a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FriendState {
+    Friends,
+    NotFriends,
+    /// This account asked them.
+    RequestSent,
+    /// They asked this account.
+    RequestReceived,
 }
 
 /// The account's own profile (`Minecraft.getUser`).
@@ -176,6 +198,16 @@ impl PendingAction {
     }
 }
 
+/// `FriendsListActions.Action`: what is being done with a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FriendAction {
+    AddFriend,
+    RemoveFriend,
+    AcceptIncoming,
+    DeclineIncoming,
+    RevokeOutgoing,
+}
+
 /// A message to the "Friends List" thread.
 enum Command {
     /// `forceUpdate`: update now, then answer.
@@ -197,6 +229,8 @@ pub struct Friends {
     presence_updates: AtomicU64,
     /// The "Friends List" thread, once started.
     worker: Mutex<Option<Sender<Command>>>,
+    /// `FriendsListActions.pendingFriendActions`, shared by every screen.
+    pending: Mutex<HashMap<Uuid, FriendAction>>,
 }
 
 impl Friends {
@@ -216,8 +250,7 @@ impl Friends {
             .with(
                 Flag::ChatFriendsOnly,
                 properties.flag(UserFlags::CHAT_FRIENDS_ONLY),
-            )
-            .with(Flag::PresenceWanted, true);
+            );
         Self {
             api,
             profile,
@@ -228,12 +261,15 @@ impl Friends {
                 known: Known::default(),
                 last_update: None,
                 presence: PresenceResponse::default(),
-                last_presence_post: Instant::now(),
+                last_presence_post: None,
+                last_posted: None,
+                public_presence: PresenceStatus::Offline,
             }),
             notices: Mutex::new(Vec::new()),
             updates: AtomicU64::new(0),
             presence_updates: AtomicU64::new(0),
             worker: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
         }
     }
 
@@ -418,6 +454,31 @@ impl Friends {
         self.run_action_then(action, |_, _| {})
     }
 
+    /// `FriendsListActions.performFriendAction`: `action` with `id` while it runs
+    /// ([`Self::pending_action`]), the listeners told when it is done.
+    fn perform(
+        self: &Arc<Self>,
+        id: Uuid,
+        kind: FriendAction,
+        action: impl FnOnce(&dyn FriendsApi) -> ResultCode + Send + 'static,
+    ) -> PendingAction {
+        self.pending_actions().insert(id, kind);
+        self.run_action_then(action, move |friends, _| {
+            friends.pending_actions().remove(&id);
+            friends.updates.fetch_add(1, Ordering::Relaxed);
+        })
+    }
+
+    fn pending_actions(&self) -> MutexGuard<'_, HashMap<Uuid, FriendAction>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `FriendsListActions.getPendingAction`: what is being done with `id`.
+    #[must_use]
+    pub fn pending_action(&self, id: Uuid) -> Option<FriendAction> {
+        self.pending_actions().get(&id).copied()
+    }
+
     /// [`Self::run_action`] with `after` run on the result before it is handed on
     /// (vanilla's `whenCompleteAsync` on the game thread).
     fn run_action_then(
@@ -445,29 +506,44 @@ impl Friends {
         PendingAction(receive)
     }
 
-    /// `sendFriendRequest`.
+    /// `sendFriendRequest(String)`.
     pub fn send_friend_request(self: &Arc<Self>, name: String) -> PendingAction {
         self.run_action(move |api| api.send_friend_request(&name))
     }
 
-    /// `removeFriend`.
+    /// `FriendsListActions.sendFriendRequest(UUID)`: from a player's options.
+    pub fn send_friend_request_to(self: &Arc<Self>, id: Uuid) -> PendingAction {
+        self.perform(id, FriendAction::AddFriend, move |api| {
+            api.send_friend_request_to(id)
+        })
+    }
+
+    /// `FriendsListActions.removeFriend`.
     pub fn remove_friend(self: &Arc<Self>, id: Uuid) -> PendingAction {
-        self.run_action(move |api| api.remove_friend(id))
+        self.perform(id, FriendAction::RemoveFriend, move |api| {
+            api.remove_friend(id)
+        })
     }
 
-    /// `acceptIncomingFriendRequest`.
+    /// `FriendsListActions.acceptIncomingFriendRequest`.
     pub fn accept_incoming_friend_request(self: &Arc<Self>, id: Uuid) -> PendingAction {
-        self.run_action(move |api| api.accept_incoming_friend_request(id))
+        self.perform(id, FriendAction::AcceptIncoming, move |api| {
+            api.accept_incoming_friend_request(id)
+        })
     }
 
-    /// `declineIncomingFriendRequest`.
+    /// `FriendsListActions.declineIncomingFriendRequest`.
     pub fn decline_incoming_friend_request(self: &Arc<Self>, id: Uuid) -> PendingAction {
-        self.run_action(move |api| api.decline_incoming_friend_request(id))
+        self.perform(id, FriendAction::DeclineIncoming, move |api| {
+            api.decline_incoming_friend_request(id)
+        })
     }
 
-    /// `revokeOutgoingFriendRequest`.
+    /// `FriendsListActions.revokeOutgoingFriendRequest`.
     pub fn revoke_outgoing_friend_request(self: &Arc<Self>, id: Uuid) -> PendingAction {
-        self.run_action(move |api| api.revoke_outgoing_friend_request(id))
+        self.perform(id, FriendAction::RevokeOutgoing, move |api| {
+            api.revoke_outgoing_friend_request(id)
+        })
     }
 
     /// `OnlineOptionsScreen.applyFriendSettings`: `updateFriendSettings`, the
@@ -515,11 +591,60 @@ impl Friends {
     /// `isFriend`.
     #[must_use]
     pub fn is_friend(&self, id: Uuid) -> bool {
-        self.state()
-            .data
-            .friends
-            .iter()
-            .any(|friend| friend.profile_id == id)
+        contains(&self.state().data.friends, id)
+    }
+
+    /// `getFriendState`.
+    #[must_use]
+    pub fn friend_state(&self, id: Uuid) -> FriendState {
+        let state = self.state();
+        let data = &state.data;
+        if contains(&data.friends, id) {
+            FriendState::Friends
+        } else if contains(&data.outgoing_requests, id) {
+            FriendState::RequestSent
+        } else if contains(&data.incoming_requests, id) {
+            FriendState::RequestReceived
+        } else {
+            FriendState::NotFriends
+        }
+    }
+
+    /// `RemoteFriendListUpdateHandler.applyFriendUpdate`: signaling's change to one
+    /// player, taken over while the list is loaded; the listeners hear of it as of a
+    /// polled list (with its toasts).
+    pub fn apply_friend_update(&self, update_type: FriendUpdateType, friend: FriendDto) {
+        let mut notices = Vec::new();
+        let notify = {
+            let mut state = self.state();
+            let state = &mut *state;
+            if !state.flags.on(Flag::Enabled)
+                || state.flags.on(Flag::Closed)
+                || state.list != ListState::Success
+            {
+                return;
+            }
+            let updated = updated_data(&state.data, update_type, friend);
+            if updated == state.data {
+                return;
+            }
+            let toasts = !state.flags.on(Flag::ToastsBlocked);
+            let changed = detect_changes(
+                &mut state.known,
+                &updated,
+                ListState::Success,
+                toasts,
+                &mut notices,
+            );
+            state.data = updated;
+            changed
+        };
+        if !notices.is_empty() {
+            self.push_notices(notices);
+        }
+        if notify {
+            self.updates.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// `isFriendListEnabled`.
@@ -581,11 +706,6 @@ impl Friends {
         self.set_flag(Flag::ToastsBlocked, blocked);
     }
 
-    /// `PresenceHandler.tryUpdatePresence`.
-    pub fn try_update_presence(&self) {
-        self.set_flag(Flag::PresenceWanted, true);
-    }
-
     /// `PresenceHandler.getLatestPresence`.
     #[must_use]
     pub fn latest_presence(&self) -> PresenceResponse {
@@ -598,25 +718,66 @@ impl Friends {
         self.presence_updates.load(Ordering::Relaxed)
     }
 
+    /// `PresenceHandler.updatePresenceWith`: signaling's presence of one friend,
+    /// taken over when newer than the one known.
+    pub fn update_presence_with(&self, dto: PresenceStatusDto) {
+        let mut state = self.state();
+        let mut presence = state.presence.clone();
+        match presence
+            .presence
+            .iter_mut()
+            .find(|known| known.profile_id == dto.profile_id)
+        {
+            Some(known) => {
+                let newer = match (dto.last_updated, known.last_updated) {
+                    (Some(new), Some(old)) => new > old,
+                    (new, old) => new.is_some() && old.is_none(),
+                };
+                if !newer {
+                    return;
+                }
+                *known = dto;
+            }
+            None => presence.presence.push(dto),
+        }
+        self.set_latest_presence(&mut state, presence);
+    }
+
+    /// `setLatestPresence`: counted as new when it differs.
+    fn set_latest_presence(&self, state: &mut State, presence: PresenceResponse) {
+        if state.presence != presence {
+            state.presence = presence;
+            self.presence_updates.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// `getPublicPresenceStatus` as the game last ticked it (offline before).
+    #[must_use]
+    pub fn public_presence(&self) -> PresenceStatus {
+        self.state().public_presence
+    }
+
     /// `isPresenceSharingDisabled`.
     fn presence_sharing_disabled(state: &State) -> bool {
         !state.flags.on(Flag::ListEnabled) || state.data.friends.is_empty()
     }
 
-    /// `PresenceHandler.tick`, once a frame: posts `status` when due.
+    /// `PresenceHandler.tick`, once a frame with `getPublicPresenceStatus`: posts it
+    /// when it changed or the poll is due, at most every five seconds.
     pub fn tick_presence(self: &Arc<Self>, status: PresenceStatus) {
         {
             let mut state = self.state();
+            state.public_presence = status;
             if Self::presence_sharing_disabled(&state) {
                 return;
             }
-            let since = state.last_presence_post.elapsed();
-            let wanted = state.flags.on(Flag::PresenceWanted);
-            if !presence_due(wanted, since, self.api.presence_poll_interval()) {
+            let since = state.last_presence_post.map(|at| at.elapsed());
+            let changed = state.last_posted != Some(status);
+            if !presence_due(since, changed, self.api.presence_poll_interval()) {
                 return;
             }
-            state.flags.set(Flag::PresenceWanted, false);
-            state.last_presence_post = Instant::now();
+            state.last_presence_post = Some(Instant::now());
+            state.last_posted = Some(status);
         }
         let friends = Arc::clone(self);
         let spawned = std::thread::Builder::new()
@@ -624,10 +785,7 @@ impl Friends {
             .spawn(move || {
                 let presence = friends.api.presence(status);
                 let mut state = friends.state();
-                if state.presence != presence {
-                    state.presence = presence;
-                    friends.presence_updates.fetch_add(1, Ordering::Relaxed);
-                }
+                friends.set_latest_presence(&mut state, presence);
             });
         if let Err(error) = spawned {
             melon_base::warn!("Failed to post presence {status:?}: {error}");
@@ -646,6 +804,60 @@ impl Friends {
                 friends.api.presence(PresenceStatus::Offline);
             })
             .ok()
+    }
+}
+
+/// Whether `id` is in `list`.
+fn contains(list: &[FriendDto], id: Uuid) -> bool {
+    list.iter().any(|friend| friend.profile_id == id)
+}
+
+/// `list` without `id`'s entry (`friendsWithout`).
+fn without(list: &[FriendDto], id: Uuid) -> Vec<FriendDto> {
+    list.iter()
+        .filter(|friend| friend.profile_id != id)
+        .cloned()
+        .collect()
+}
+
+/// `list` with `friend` last, any earlier entry of theirs gone (`friendsWith`).
+fn with(list: &[FriendDto], friend: FriendDto) -> Vec<FriendDto> {
+    let mut list = without(list, friend.profile_id);
+    list.push(friend);
+    list
+}
+
+/// `applyFriendUpdateInternal`'s new data: an `ADD` is a request from them (unless
+/// already friends), `ACCEPT` makes friends, `REJECT` ends this account's request,
+/// `REMOVE` ends everything.
+pub(crate) fn updated_data(
+    data: &FriendData,
+    update_type: FriendUpdateType,
+    friend: FriendDto,
+) -> FriendData {
+    let id = friend.profile_id;
+    match update_type {
+        FriendUpdateType::Add if contains(&data.friends, id) => data.clone(),
+        FriendUpdateType::Add => FriendData {
+            friends: data.friends.clone(),
+            incoming_requests: with(&data.incoming_requests, friend),
+            outgoing_requests: data.outgoing_requests.clone(),
+        },
+        FriendUpdateType::Accept => FriendData {
+            friends: with(&data.friends, friend),
+            incoming_requests: without(&data.incoming_requests, id),
+            outgoing_requests: without(&data.outgoing_requests, id),
+        },
+        FriendUpdateType::Reject => FriendData {
+            friends: data.friends.clone(),
+            incoming_requests: data.incoming_requests.clone(),
+            outgoing_requests: without(&data.outgoing_requests, id),
+        },
+        FriendUpdateType::Remove => FriendData {
+            friends: without(&data.friends, id),
+            incoming_requests: without(&data.incoming_requests, id),
+            outgoing_requests: without(&data.outgoing_requests, id),
+        },
     }
 }
 
