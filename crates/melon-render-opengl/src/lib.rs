@@ -3,9 +3,12 @@
 //! then 3.3 core) and majestix-gl's device in it.
 //!
 //! The renderer draws the GL floor's paths: Melon's shaders as GLSL 330
-//! (`build.rs`), the terrain read from buffer textures, one draw per
-//! section, no compute. The fast path (storage buffers, multi-draws,
-//! compute from GL 4.3), GLES and the packs' shaders come later.
+//! (`build.rs`), the terrain read from buffer textures, its draws gathered
+//! as on Vulkan (`cull::indirect`), no compute. They are multi-draws where
+//! the context has them with `gl_BaseInstance` (GL 4.6, or 4.3 with
+//! `GL_ARB_shader_draw_parameters`), one draw each otherwise. The rest of
+//! the fast path (storage buffers, compute from GL 4.3), GLES and the
+//! packs' shaders come later.
 
 mod glsl;
 mod timer;
@@ -70,13 +73,13 @@ const FLOOR: Limits = Limits {
     independent_blend: false,
 };
 
-/// What the fast path draws with: storage buffers, compute, multi-draws.
-const FAST: [Capability; 6] = [
+/// What the rest of the fast path draws with: storage buffers, compute,
+/// the culling's GPU draw counts. Multi-draws are taken where offered.
+const FAST: [Capability; 5] = [
     Capability::StorageBuffer,
     Capability::StorageInVertex,
     Capability::ComputeShader,
     Capability::ImageLoadStore,
-    Capability::MultiDrawIndirect,
     Capability::IndirectCount,
 ];
 
@@ -142,7 +145,6 @@ impl Platform for GlPlatform {
             presenter,
             info,
             window,
-            raw,
             ..
         } = made;
         let gl_limits = device.limits();
@@ -157,6 +159,7 @@ impl Platform for GlPlatform {
             max_texture_side: gl_limits.texture_size.max(FLOOR.max_texture_side),
             ..FLOOR
         };
+        let timer = timer::GlTimer::new(&device, MAX_FRAMES_IN_FLIGHT);
         Ok(Started {
             // Float depth (core since GL 3.0), for the reversed depth's
             // precision as on Vulkan.
@@ -168,7 +171,7 @@ impl Platform for GlPlatform {
             frames,
             presenter,
             mesh_memory: Memory::Device,
-            timer: timer::GlTimer::new(raw, MAX_FRAMES_IN_FLIGHT),
+            timer,
             kept: window,
         })
     }

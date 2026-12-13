@@ -163,7 +163,11 @@ impl<B: UiShaders> Parts<B> {
         use majestix_core::backend::Features;
         let features = layer.features();
         let multi_draw = features.contains(Features::MULTI_DRAW_INDIRECT);
-        let draw_count = multi_draw && features.contains(Features::INDIRECT_COUNT);
+        // The culling and the expansion are compute; OpenGL may multi-draw
+        // without it (`melon-render-opengl`).
+        let compute = multi_draw && features.contains(Features::COMPUTE);
+        let draw_count = compute && features.contains(Features::INDIRECT_COUNT);
+        let compact = multi_draw && features.contains(Features::STORAGE_IN_VERTEX);
         let post = crate::post::gpu::Post::new(layer, scene.color)?;
         let pictures = crate::pass::picture::Pictures::default();
         let globals = crate::memory::globals::GlobalBuffers::new(layer, ring)?;
@@ -172,8 +176,13 @@ impl<B: UiShaders> Parts<B> {
             depth: None,
             ..scene
         };
-        let cull = create_cull::<B>((layer, ring), (multi_draw, draw_count), depth_format, code)?;
-        let pipelines = pipelines::create::<B>(layer, (scene, color), multi_draw, code)?;
+        let cull = create_cull::<B>(
+            (layer, ring),
+            (multi_draw, compute, draw_count),
+            depth_format,
+            code,
+        )?;
+        let pipelines = pipelines::create::<B>(layer, (scene, color), compact, code)?;
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
             layer,
@@ -250,11 +259,11 @@ fn scene_format<B: Backend>(
 }
 
 /// The terrain's multi-draw buffers, their occlusion culling and their
-/// expansion, as far as the device (`multi_draw`, `draw_count`) and the
+/// expansion, as far as the device (`multi_draw`, `compute`, `draw_count`) and the
 /// depth format allow.
 fn create_cull<B: Backend>(
     (layer, ring): (&B::Device, &B::Frames),
-    (multi_draw, draw_count): (bool, bool),
+    (multi_draw, compute, draw_count): (bool, bool, bool),
     depth_format: Format,
     code: Code<B>,
 ) -> anyhow::Result<crate::cull::Cull<B>> {
@@ -267,18 +276,17 @@ fn create_cull<B: Backend>(
     // Level 0 of its pyramid is read from the depth buffer.
     let depth_readable = layer.supports(depth_format, TextureUsage::SAMPLED);
     // The culled draws are counted on the GPU.
-    let occlusion =
-        if draw_count && multi_draw && depth_readable && crate::cull::occlusion::wanted() {
-            Some(crate::cull::occlusion::Occlusion::new(
-                layer,
-                MAX_FRAMES_IN_FLIGHT,
-                &crate::cull::occlusion::Shaders::of(layer, code),
-            )?)
-        } else {
-            None
-        };
-    // Expanded by compute, which comes with multi-draws.
-    let expand = if multi_draw && crate::cull::expand::wanted() {
+    let occlusion = if draw_count && depth_readable && crate::cull::occlusion::wanted() {
+        Some(crate::cull::occlusion::Occlusion::new(
+            layer,
+            MAX_FRAMES_IN_FLIGHT,
+            &crate::cull::occlusion::Shaders::of(layer, code),
+        )?)
+    } else {
+        None
+    };
+    // Expanded by compute, where the device has it with multi-draws.
+    let expand = if compute && crate::cull::expand::wanted() {
         Some(crate::cull::expand::Expand::new(
             layer,
             ring,

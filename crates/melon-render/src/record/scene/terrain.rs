@@ -6,13 +6,13 @@
 //! |---|---|---|
 //! | [`TerrainPath::PerDraw`] | Vulkan 1.0 | one `vkCmdDrawIndexed` per run of a chunk's quads, its offset pushed |
 //! | [`TerrainPath::Gathered`] | `first_instance` (OpenGL 4.2 base instance; emulated by a uniform below) | the quad meshes' commands gathered before the frame (`indirect.rs`), one draw each, its offset read by the instance index instead of pushed |
-//! | [`TerrainPath::MultiDraw`] | `multiDrawIndirect`, `drawIndirectFirstInstance` (1.0 features) | the quad meshes' commands gathered before the frame (`indirect.rs`), one `vkCmdDrawIndexedIndirect` per buffer run |
+//! | [`TerrainPath::MultiDraw`] | `multiDrawIndirect`, `drawIndirectFirstInstance` (1.0 features); OpenGL 4.3 with `gl_BaseInstance` | the quad meshes' commands gathered before the frame (`indirect.rs`), one `vkCmdDrawIndexedIndirect` per buffer run |
 //! | [`TerrainPath::Counted`] | multi-draw, `drawIndirectCount` (core 1.2 or `VK_KHR_draw_indirect_count`), `MELON_OCCLUSION=1` | two-phase GPU occlusion culling (`occlusion.rs`) packs the commands, `vkCmdDrawIndexedIndirectCount` draws what it kept |
 //!
 //! The translucent sections are gathered too, one multi-draw (or run of
 //! draws) per stretch that shares its vertex and index buffers. With
-//! multi-draws, the solid and cutout quads are expanded per section on the
-//! GPU (`expand.rs`) unless `MELON_NO_EXPAND=1`. Each translucent section draws through its own index
+//! multi-draws and compute, the solid and cutout quads are expanded per
+//! section on the GPU (`expand.rs`) unless `MELON_NO_EXPAND=1`. Each translucent section draws through its own index
 //! list, sorted far to near (vanilla's sorted index buffers), so a sort
 //! uploads only that. Vertex meshes (lava) always take the per-draw path.
 

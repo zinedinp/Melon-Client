@@ -1,18 +1,12 @@
 //! GPU time per pass for F3 and the benchmark, from GL's timestamp queries
 //! (`glQueryCounter`, core since 3.3), and the shading per pass from its
-//! pipeline statistics queries (core since 4.6): what Vulkan's timer
-//! measures, folded by the same [`Times`] and [`sum_by_pass`].
-//!
-//! majestix-gl runs each command as it is recorded, so a query issued
-//! between two commands through the context's own functions lands between
-//! them on the GPU. Queries bind nothing, so the device's view of GL's
-//! state stays right.
+//! pipeline statistics queries (core since 4.6), both through majestix-gl's
+//! queries: what Vulkan's timer measures, folded by the same [`Times`] and
+//! [`sum_by_pass`].
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 
-use majestix_gl::glow::{self, HasContext as _};
-use majestix_gl::{InPass, OpenGl, Recording};
+use majestix_gl::{Commands, Counter, Device, InPass, OpenGl, Query, Recording};
 use melon_render::query::{PassStats, Timer, Times, sum_by_pass};
 
 /// Timestamps one frame may write.
@@ -20,24 +14,24 @@ const MAX_MARKS: usize = 32;
 /// Passes one frame may count.
 const MAX_COUNTED: usize = 24;
 /// What each counted pass records, in [`PassStats`]' order.
-const COUNTED: [u32; 3] = [
-    glow::VERTEX_SHADER_INVOCATIONS,
-    glow::CLIPPING_OUTPUT_PRIMITIVES,
-    glow::FRAGMENT_SHADER_INVOCATIONS,
+const COUNTED: [Counter; 3] = [
+    Counter::VertexShaderInvocations,
+    Counter::ClippingOutputPrimitives,
+    Counter::FragmentShaderInvocations,
 ];
 
 /// One frame slot's queries and what they held when it was last recorded.
 struct Slot {
-    marks: Vec<glow::NativeQuery>,
+    marks: Vec<Query>,
     written: Vec<&'static str>,
     /// Three per counted pass, in [`COUNTED`]'s order.
-    counts: Vec<glow::NativeQuery>,
+    counts: Vec<Query>,
     counted: Vec<&'static str>,
 }
 
 /// GL's [`Timer`]: one set of queries per frame in flight.
 pub struct GlTimer {
-    gl: Rc<glow::Context>,
+    device: Device,
     slots: Vec<Slot>,
     /// The slot being recorded, and its labels so far.
     current: Cell<Option<usize>>,
@@ -56,19 +50,15 @@ pub struct GlTimer {
 }
 
 impl GlTimer {
-    /// Queries for `frames` frames in flight on `gl`'s context; none when
-    /// the context can't make them.
-    pub(crate) fn new(gl: Rc<glow::Context>, frames: usize) -> Self {
-        let version = gl.version();
-        let statistics = (version.major, version.minor) >= (4, 6)
-            || gl
-                .supported_extensions()
-                .contains("GL_ARB_pipeline_statistics_query");
-        let make = |n: usize| -> Option<Vec<glow::NativeQuery>> {
-            // SAFETY: the context is current on this thread (the renderer's).
-            (0..n).map(|_| unsafe { gl.create_query() }.ok()).collect()
+    /// Queries for `frames` frames in flight on `device`; none when its
+    /// context can't write timestamps.
+    pub(crate) fn new(device: &Device, frames: usize) -> Self {
+        let statistics = COUNTED.iter().all(|&c| device.counts(c));
+        let make = |n: usize| -> Option<Vec<Query>> {
+            (0..n).map(|_| device.create_query().ok()).collect()
         };
         let slots = (0..frames)
+            .filter(|_| device.timestamps())
             .map_while(|_| {
                 Some(Slot {
                     marks: make(MAX_MARKS)?,
@@ -83,7 +73,7 @@ impl GlTimer {
             })
             .collect();
         Self {
-            gl,
+            device: device.clone(),
             slots,
             current: Cell::new(None),
             labels: RefCell::default(),
@@ -102,29 +92,13 @@ impl GlTimer {
 
     /// `queries`' results, unless the last isn't in yet (the frame they
     /// belong to finished, so that only happens on a driver that lags).
-    fn results(&self, queries: &[glow::NativeQuery]) -> Option<Vec<u64>> {
-        let &last = queries.last()?;
-        // SAFETY: the context is current; the queries are this timer's.
-        unsafe {
-            if self
-                .gl
-                .get_query_parameter_u32(last, glow::QUERY_RESULT_AVAILABLE)
-                == 0
-            {
-                return None;
-            }
-            Some(
-                queries
-                    .iter()
-                    .map(|&q| self.gl.get_query_parameter_u64(q, glow::QUERY_RESULT))
-                    .collect(),
-            )
-        }
+    fn results(&self, queries: &[Query]) -> Option<Vec<u64>> {
+        self.device.query_results(queries)
     }
 
     /// Reads back what slot `slot` measured the last time and starts it
     /// again.
-    fn begin_slot(&mut self, slot: usize) {
+    fn begin_slot(&mut self, cmd: &mut Commands<'_>, slot: usize) {
         self.count_open.set(false);
         self.labels.borrow_mut().clear();
         self.counted.borrow_mut().clear();
@@ -156,11 +130,11 @@ impl GlTimer {
                     .is_multiple_of(u64::from(self.count_every)),
         );
         self.current.set(Some(slot));
-        self.write("start");
+        self.write(cmd, "start");
     }
 
     /// A timestamp after what was issued so far, named `label`.
-    fn write(&self, label: &'static str) {
+    fn write(&self, cmd: &mut Commands<'_>, label: &'static str) {
         let Some(slot) = self.current.get() else {
             return;
         };
@@ -168,14 +142,13 @@ impl GlTimer {
         let Some(&query) = self.slots[slot].marks.get(labels.len()) else {
             return;
         };
-        // SAFETY: the context is current; the query is this timer's.
-        unsafe { self.gl.query_counter(query, glow::TIMESTAMP) };
+        cmd.write_timestamp(query);
         labels.push(label);
     }
 
     /// Starts counting the shading of the pass `label`.
-    fn count(&self, label: &'static str) {
-        self.close();
+    fn count(&self, cmd: &mut Commands<'_>, label: &'static str) {
+        self.close(cmd);
         let Some(slot) = self.current.get().filter(|_| self.counting.get()) else {
             return;
         };
@@ -184,27 +157,25 @@ impl GlTimer {
             return;
         }
         let first = counted.len() * COUNTED.len();
-        for (&target, &query) in COUNTED.iter().zip(&self.slots[slot].counts[first..]) {
-            // SAFETY: the context is current; no query of `target` is open.
-            unsafe { self.gl.begin_query(target, query) };
+        for (&counter, &query) in COUNTED.iter().zip(&self.slots[slot].counts[first..]) {
+            cmd.begin_query(counter, query);
         }
         counted.push(label);
         self.count_open.set(true);
     }
 
     /// Ends the open count, if any.
-    fn close(&self) {
+    fn close(&self, cmd: &mut Commands<'_>) {
         if self.count_open.replace(false) {
-            for target in COUNTED {
-                // SAFETY: the context is current; `count` began it.
-                unsafe { self.gl.end_query(target) };
+            for counter in COUNTED {
+                cmd.end_query(counter);
             }
         }
     }
 
     /// Ends the frame: slot `slot` holds what was written.
-    fn end_slot(&mut self, slot: usize) {
-        self.close();
+    fn end_slot(&mut self, cmd: &mut Commands<'_>, slot: usize) {
+        self.close(cmd);
         if let Some(s) = self.slots.get_mut(slot) {
             s.written = std::mem::take(&mut *self.labels.borrow_mut());
             s.counted = std::mem::take(&mut *self.counted.borrow_mut());
@@ -214,34 +185,34 @@ impl GlTimer {
 }
 
 impl Timer<OpenGl> for GlTimer {
-    fn begin(&mut self, _: &mut Recording<'_>, slot: usize) {
-        self.begin_slot(slot);
+    fn begin(&mut self, rec: &mut Recording<'_>, slot: usize) {
+        self.begin_slot(rec, slot);
     }
 
-    fn mark(&self, _: &mut Recording<'_>, label: &'static str) {
-        self.close();
-        self.write(label);
+    fn mark(&self, rec: &mut Recording<'_>, label: &'static str) {
+        self.close(rec);
+        self.write(rec, label);
     }
 
-    fn mark_in(&self, _: &mut InPass<'_, '_>, label: &'static str) {
-        self.close();
-        self.write(label);
+    fn mark_in(&self, ip: &mut InPass<'_, '_>, label: &'static str) {
+        self.close(ip);
+        self.write(ip, label);
     }
 
-    fn counted_pass(&self, _: &mut InPass<'_, '_>, label: &'static str) {
-        self.count(label);
+    fn counted_pass(&self, ip: &mut InPass<'_, '_>, label: &'static str) {
+        self.count(ip, label);
     }
 
-    fn close_pass(&self, _: &mut Recording<'_>) {
-        self.close();
+    fn close_pass(&self, rec: &mut Recording<'_>) {
+        self.close(rec);
     }
 
-    fn close_pass_in(&self, _: &mut InPass<'_, '_>) {
-        self.close();
+    fn close_pass_in(&self, ip: &mut InPass<'_, '_>) {
+        self.close(ip);
     }
 
-    fn end(&mut self, _: &mut Recording<'_>, slot: usize) {
-        self.end_slot(slot);
+    fn end(&mut self, rec: &mut Recording<'_>, slot: usize) {
+        self.end_slot(rec, slot);
     }
 
     fn last_frame(&self) -> (f32, &[(&'static str, f32)]) {
@@ -270,8 +241,7 @@ impl Timer<OpenGl> for GlTimer {
     fn destroy(&mut self) {
         for slot in self.slots.drain(..) {
             for query in slot.marks.into_iter().chain(slot.counts) {
-                // SAFETY: the context is current; the device was waited idle.
-                unsafe { self.gl.delete_query(query) };
+                self.device.retire(query);
             }
         }
     }

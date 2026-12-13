@@ -8,14 +8,16 @@ use crate::{Pipelines, pipeline};
 use melon_base::gfx::ui::UiShaders;
 
 /// Every built-in pipeline, for `scene`'s targets; the outline for
-/// `outline`'s; Melon's shaders from `code`.
+/// `outline`'s; Melon's shaders from `code`; the compact translucent
+/// quads' where the device draws them (`compact`: multi-draws and storage
+/// buffers in vertex shaders).
 pub(super) fn create<B: UiShaders>(
     device: &B::Device,
     (scene, outline): (Formats, Formats),
-    multi_draw: bool,
+    compact: bool,
     code: Code<B>,
 ) -> anyhow::Result<Pipelines<B>> {
-    let mut pipelines = create_vanilla::<B>(device, (scene, outline), multi_draw, code)?;
+    let mut pipelines = create_vanilla::<B>(device, (scene, outline), compact, code)?;
     if pipeline::oit::supported::<B>(device) {
         pipelines.oit = match oit_pipelines::<B>(device, scene, &pipelines, code) {
             Ok(oit) => Some(oit),
@@ -65,7 +67,7 @@ fn oit_pipelines<B: UiShaders>(
 fn create_vanilla<B: UiShaders>(
     device: &B::Device,
     (scene, outline): (Formats, Formats),
-    multi_draw: bool,
+    compact: bool,
     code: Code<B>,
 ) -> anyhow::Result<Pipelines<B>> {
     let in_pass = |formats, mode, geometry| {
@@ -92,7 +94,7 @@ fn create_vanilla<B: UiShaders>(
             Mode::TranslucentTerrain,
             Geometry::IndirectVertices,
         )?),
-        translucent_compact: if multi_draw && crate::memory::compact::wanted() {
+        translucent_compact: if compact && crate::memory::compact::wanted() {
             Some(in_pass(scene, Mode::TranslucentTerrain, Geometry::Compact)?)
         } else {
             None
