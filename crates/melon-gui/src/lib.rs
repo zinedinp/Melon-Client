@@ -9,6 +9,7 @@ pub mod hud;
 pub mod ime;
 pub mod input_state;
 pub mod item_index;
+pub mod nav;
 pub mod overlay;
 pub mod pad_glyphs;
 pub mod panorama;
