@@ -8,6 +8,7 @@
 //! compute from GL 4.3), GLES and the packs' shaders come later.
 
 mod glsl;
+mod timer;
 
 use std::cell::Cell;
 
@@ -19,7 +20,6 @@ use melon_base::gfx::texture_update::PendingInit;
 use melon_render::output::{Pacing, PresentMode};
 use melon_render::platform::{Limits, Started};
 use melon_render::post::shader::{PackShader, PackSource};
-use melon_render::query::Untimed;
 use melon_render::{MAX_FRAMES_IN_FLIGHT, MESH_BLOCK_BYTES, Platform};
 use miraculix::cast::Cast;
 
@@ -110,7 +110,7 @@ fn wanted() -> (&'static [GlVersion], Vec<Capability>) {
 impl Platform for GlPlatform {
     type B = majestix_gl::OpenGl;
     type Output = SdrOutput;
-    type Timer = Untimed;
+    type Timer = timer::GlTimer;
     /// The context's window surface, dropped after the device.
     type Kept = GlWindow;
 
@@ -142,6 +142,7 @@ impl Platform for GlPlatform {
             presenter,
             info,
             window,
+            raw,
             ..
         } = made;
         let gl_limits = device.limits();
@@ -167,7 +168,7 @@ impl Platform for GlPlatform {
             frames,
             presenter,
             mesh_memory: Memory::Device,
-            timer: Untimed,
+            timer: timer::GlTimer::new(raw, MAX_FRAMES_IN_FLIGHT),
             kept: window,
         })
     }

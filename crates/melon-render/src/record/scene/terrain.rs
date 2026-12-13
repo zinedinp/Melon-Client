@@ -428,7 +428,12 @@ impl<P: crate::Platform> Renderer<P> {
         };
         let (buffer, base) = self.memory.quad_meshes.location(slot);
         self.bind_quads(ip, buffer);
-        self.push_world(ip, mvp, offset, light);
+        thread_local!(static PUSHED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+        let skip = std::env::var_os("MELON_X_PUSH_ONCE").is_some()
+            && PUSHED.with(|p| { let n = p.get(); p.set(n.wrapping_add(1)); n % 64 != 0 });
+        if !skip {
+            self.push_world(ip, mvp, offset, light);
+        }
         for (first, n) in quad_draws(quads, slot.count) {
             ip.draw_indexed(n * 6, 1, 0, corner_offset(base + first), 0);
         }

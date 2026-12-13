@@ -72,6 +72,9 @@ pub struct Context {
     pub version: String,
     /// Dropped after the device and the presenter.
     pub window: GlWindow,
+    /// The same context's functions, for what majestix-gl doesn't wrap:
+    /// timer queries, which leave every binding as it was.
+    pub raw: Rc<majestix_gl::glow::Context>,
 }
 
 /// The contexts tried, best first: the GL floor is 3.3 core, GLES 3.0.
@@ -230,9 +233,13 @@ pub fn create_with(
                 crate::warn!("opengl: {text}");
             }
             Severity::Low => crate::info!("opengl: {text}"),
-            Severity::Notification => {}
+            Severity::Notification => crate::info!("opengl-note: {text}"),
         });
     }
+    // SAFETY: as for the device: the context is current on this thread.
+    let raw = Rc::new(unsafe {
+        majestix_gl::glow::Context::from_loader_function_cstr(|name| display.get_proc_address(name))
+    });
     let info = device_info(&device);
     let version = device.plan().offer.info.version.to_string();
     let surfaces = Rc::new(Surfaces { surface, context });
@@ -250,6 +257,7 @@ pub fn create_with(
         info,
         version,
         window: GlWindow(surfaces),
+        raw,
     })
 }
 
