@@ -7,5 +7,6 @@ pub mod menu;
 pub mod mods;
 pub mod options;
 pub mod packs;
+pub mod realms;
 pub mod reporting;
 pub mod social;

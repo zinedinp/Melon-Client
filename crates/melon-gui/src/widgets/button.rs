@@ -53,6 +53,8 @@ pub struct Button {
     pub focused: bool,
     /// A label with styles (a server's text) drawn in place of `label`.
     pub styled: Option<StyledText>,
+    /// Sprites in place of `widget/button*` (`RealmsButton`'s `widget/realms_button*`).
+    pub textures: Option<ButtonTextures>,
 }
 
 impl Button {
@@ -69,6 +71,7 @@ impl Button {
             enabled: true,
             focused: false,
             styled: None,
+            textures: None,
         }
     }
 
@@ -162,7 +165,7 @@ impl Button {
 
     /// The button's sprite, and its icon if it has one; whether it had.
     fn draw_frame(&self, ui: &mut Ui) -> bool {
-        let textures = &ui.assets.button_textures;
+        let textures = self.textures.as_ref().unwrap_or(&ui.assets.button_textures);
         let texture = if !self.enabled {
             textures.disabled
         } else if self.hovered || self.focused {

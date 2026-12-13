@@ -82,6 +82,12 @@ impl ReportSender for ServicesSender {
 /// they come from `address` (`None`: this computer's world), from `server_name`.
 pub fn connecting(address: Option<&str>, server_name: String, game_language: &str) {
     let server = address.map(|ip| ReportServer::ThirdParty { ip: ip.to_owned() });
+    connecting_to(server, server_name, game_language);
+}
+
+/// [`connecting`] for any place: `RealmsConnect`'s `ReportEnvironment.realm(server)` passes a
+/// [`ReportServer::Realm`].
+pub fn connecting_to(server: Option<ReportServer>, server_name: String, game_language: &str) {
     let mut reporting = context();
     reporting.update_environment(environment(server, Some(game_language)));
     reporting.set_server_name(server_name);

@@ -323,6 +323,29 @@ pub fn poll() -> Option<Action> {
     None
 }
 
+/// Where a pushed pack is (`DownloadedPackSource.waitForPackFeedback`'s answer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Waiting for permission, downloading, downloaded, or loading.
+    Waiting,
+    /// In the resource stack, its reload done.
+    Loaded,
+    /// The download or the load failed.
+    Failed,
+}
+
+/// The pack `id` pushed since [`begin`], if it still is.
+#[must_use]
+pub fn progress(id: Uuid) -> Option<Progress> {
+    let guard = manager();
+    let entry = guard.as_ref()?.packs.iter().find(|p| p.id == id)?;
+    Some(match entry.state {
+        State::Loaded(_) if !entry.reporting => Progress::Loaded,
+        State::Failed => Progress::Failed,
+        _ => Progress::Waiting,
+    })
+}
+
 /// The packs to stack on top of the player's, lowest first, opened from the download cache.
 pub fn active_packs() -> Vec<Arc<Pack>> {
     let mut guard = manager();

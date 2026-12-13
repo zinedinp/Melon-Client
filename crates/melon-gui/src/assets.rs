@@ -57,8 +57,6 @@ pub struct GuiAssets {
     pub bug_icon: GuiSprite,
     pub feedback_icon: GuiSprite,
     pub other_players_icon: GuiSprite,
-    /// `RealmsNotificationsScreen.TRIAL_AVAILABLE_SPRITE`.
-    pub realms_trial_icon: GuiSprite,
     /// `LockIconButton`'s sprites: locked, unlocked; each plain, highlighted, disabled.
     pub lock_icons: [[GuiSprite; 3]; 2],
     pub white: TextureId,
@@ -86,6 +84,8 @@ pub struct GuiAssets {
     pub social: crate::screens::reporting::ui::SocialSprites,
     /// The friends screens' sprites.
     pub friends: crate::screens::friends::FriendsSprites,
+    /// The Realms screens' sprites (`RealmsNotificationsScreen`'s icons among them).
+    pub realms: crate::screens::realms::common::sprites::RealmsSprites,
     pub server_list: ServerListSprites,
     /// The arrows over a hovered world (`world_list/join`).
     pub world_row: RowIconSprites,
@@ -197,7 +197,6 @@ impl GuiAssets {
             bug_icon: sprite(renderer, "pause_menu/bug")?,
             feedback_icon: sprite(renderer, "pause_menu/feedback")?,
             other_players_icon: sprite(renderer, "pause_menu/other_players")?,
-            realms_trial_icon: sprite(renderer, "icon/trial_available")?,
             white: renderer.white_texture(),
             text_field: sprite(renderer, "widget/text_field")?,
             text_field_highlighted: sprite(renderer, "widget/text_field_highlighted")?,
@@ -214,6 +213,7 @@ impl GuiAssets {
             toasts: crate::toast::ToastSprites::load(renderer, assets)?,
             social: crate::screens::reporting::ui::SocialSprites::load(renderer, assets)?,
             friends: crate::screens::friends::FriendsSprites::load(renderer, assets)?,
+            realms: crate::screens::realms::common::sprites::RealmsSprites::load(renderer, assets)?,
             server_list: load_server_list(renderer, assets)?,
             world_row: load_row_icons(renderer, assets, "world_list", "join", false)?,
             pack_selected_row: RowIconSprites {

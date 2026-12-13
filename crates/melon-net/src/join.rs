@@ -27,6 +27,18 @@ pub enum Target {
     Server(String),
     /// A world opened to LAN, by address: a failed account check only warns.
     Lan(String),
+    /// A Realm at the address the Realms service gave (`RealmsConnect.connect`): joined as a
+    /// server is, but never remembered as the last server nor looked up in the server list.
+    Realm {
+        /// `RealmsJoinInformation.address`: `host:port`.
+        address: String,
+        /// `RealmsServer.id`, for the report environment (`ReportEnvironment.realm`).
+        realm_id: i64,
+        /// `RealmsServer.activeSlot`.
+        slot_id: i32,
+        /// `RealmsServer.name` (`toServerData`'s name), for the social screen.
+        name: String,
+    },
     /// A singleplayer world, run on the integrated server.
     World {
         save_path: PathBuf,
@@ -42,7 +54,7 @@ impl Target {
     #[must_use]
     pub fn status_key(&self) -> &'static str {
         match self {
-            Target::Server(_) | Target::Lan(_) => "connect.connecting",
+            Target::Server(_) | Target::Lan(_) | Target::Realm { .. } => "connect.connecting",
             Target::World { .. } => "connect.joining",
         }
     }
@@ -60,10 +72,12 @@ pub fn join(
     simulation_distance: u8,
 ) -> Result<Joined> {
     match target {
-        Target::Server(_) | Target::Lan(_) => {
+        Target::Server(_) | Target::Lan(_) | Target::Realm { .. } => {
             let (address, join): (_, fn(&str, &Identity, &ClientInfo) -> Result<_>) = match target {
                 Target::Lan(address) => (address, crate::join_lan_server),
-                Target::Server(address) => (address, crate::join_server),
+                Target::Server(address) | Target::Realm { address, .. } => {
+                    (address, crate::join_server)
+                }
                 Target::World { .. } => unreachable!(),
             };
             let session = join(&address, identity, client)?;

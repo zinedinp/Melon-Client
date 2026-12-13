@@ -115,10 +115,13 @@ pub struct Meta {
 /// The UUID an offline profile gets.
 #[must_use]
 pub fn offline_uuid(name: &str) -> uuid::Uuid {
-    uuid::Builder::from_md5_bytes(super::md5::digest(
-        format!("OfflinePlayer:{name}").as_bytes(),
-    ))
-    .into_uuid()
+    name_uuid(format!("OfflinePlayer:{name}").as_bytes())
+}
+
+/// `UUID.nameUUIDFromBytes`: the version 3 UUID of `data`'s MD5, without a namespace.
+#[must_use]
+pub fn name_uuid(data: &[u8]) -> uuid::Uuid {
+    uuid::Builder::from_md5_bytes(super::md5::digest(data)).into_uuid()
 }
 
 /// Counts a game that ran `secs` with the account `key` in `accounts.json`.

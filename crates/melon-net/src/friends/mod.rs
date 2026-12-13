@@ -895,6 +895,19 @@ enum Slot {
 
 static SLOT: Mutex<Slot> = Mutex::new(Slot::Offline);
 
+/// `Minecraft.userProperties`: the account's attributes once fetched; `None` before, and for
+/// accounts that have none to fetch (offline, other sign-in services).
+static PROPERTIES: Mutex<Option<UserProperties>> = Mutex::new(None);
+
+/// `Minecraft.userProperties()`: the account's flags and bans, once [`start`] fetched them.
+#[must_use]
+pub fn user_properties() -> Option<UserProperties> {
+    PROPERTIES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
 /// `Minecraft.signalingClient`: the services' pushes of presence and list changes.
 static SIGNALING: Mutex<Option<SignalingService>> = Mutex::new(None);
 
@@ -945,6 +958,7 @@ pub fn start(account_dir: &Path) {
                     melon_base::warn!("Failed to fetch user properties: {error}");
                     UserProperties::offline()
                 });
+            *PROPERTIES.lock().unwrap_or_else(PoisonError::into_inner) = Some(properties.clone());
             let profile = Profile {
                 id: identity.uuid(),
                 name: identity.username().to_owned(),
