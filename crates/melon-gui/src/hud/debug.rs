@@ -128,17 +128,30 @@ fn collect(context: &DebugContext<'_>) -> Displayer {
     for entry in context.entries.enabled() {
         add_entry(&mut displayer, entry, context);
     }
-    finish(&mut displayer, context.entries.overlay_visible());
+    let entries = context.entries;
+    finish(
+        &mut displayer,
+        entries
+            .overlay_visible()
+            .then(|| entries.is_enabled(Entry::LightmapTexture)),
+    );
     displayer
 }
 
-/// The miscellaneous group last, then, with F3 open, the help.
-fn finish(displayer: &mut Displayer, overlay: bool) {
+/// The miscellaneous group last, then, with F3 open, the help: whether
+/// the lightmap shows, and how to choose the entries. Melon has no
+/// debug charts (F3 + 1 to 3) and its debug keys are not rebound.
+fn finish(displayer: &mut Displayer, lightmap_with_overlay: Option<bool>) {
     displayer.misc_last();
-    if overlay {
-        // Vanilla's chart toggles come first here; Melon has no charts.
-        // Its debug keys are F3 and F6, not rebound.
-        displayer.line(groups::HELP, "To edit: press [F3+F6]");
+    if let Some(lightmap) = lightmap_with_overlay {
+        let shown = if lightmap { "visible" } else { "hidden" };
+        displayer.lines(
+            groups::HELP,
+            [
+                format!("[F3+4] Lightmap {shown}"),
+                "To edit: press [F3+F6]".to_owned(),
+            ],
+        );
     }
 }
 
@@ -716,10 +729,10 @@ mod tests {
         let mut displayer = Displayer::default();
         displayer.fact(groups::MISC, "Day", Fact::of(1));
         displayer.line(groups::FRAME, "frame");
-        finish(&mut displayer, true);
+        finish(&mut displayer, Some(false));
         assert_eq!(displayer.group_ids(), ["melon:frame", "misc", "help"]);
         let mut shut = Displayer::default();
-        finish(&mut shut, false);
+        finish(&mut shut, None);
         assert_eq!(shut.group_ids(), [] as [&str; 0]);
     }
 }

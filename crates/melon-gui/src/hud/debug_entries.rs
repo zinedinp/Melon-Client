@@ -404,6 +404,21 @@ impl DebugEntries {
         next != Status::Never
     }
 
+    /// `DebugScreenOverlay.toggleLightmapTexture` (F3 + 4): the lightmap in
+    /// the overlay, which opens, or off.
+    pub fn toggle_lightmap_texture(&mut self) {
+        let enable = !self.is_enabled(Entry::LightmapTexture);
+        let status = if enable {
+            Status::InOverlay
+        } else {
+            Status::Never
+        };
+        self.set_status(Entry::LightmapTexture, status);
+        if enable {
+            self.set_overlay_visible(true);
+        }
+    }
+
     /// `isOverlayVisible`: F3 is open.
     pub(crate) fn overlay_visible(&self) -> bool {
         self.overlay
@@ -524,6 +539,17 @@ mod tests {
         let custom = entries.version();
         entries.load_profile(Profile::Performance);
         assert!(entries.version() > custom);
+    }
+
+    #[test]
+    fn f3_4_shows_the_lightmap_in_an_open_overlay() {
+        let mut entries = DebugEntries::default();
+        entries.toggle_lightmap_texture();
+        assert!(entries.overlay_visible());
+        assert_eq!(entries.status(Entry::LightmapTexture), Status::InOverlay);
+        entries.toggle_lightmap_texture();
+        assert_eq!(entries.status(Entry::LightmapTexture), Status::Never);
+        assert!(entries.overlay_visible(), "the overlay stays open");
     }
 
     #[test]

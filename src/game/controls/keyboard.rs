@@ -229,7 +229,8 @@ impl InWorld {
         Some((command, "debug.inspect.client.entity"))
     }
 
-    /// F3 with letter key `letter`; `None` for a letter without a combination.
+    /// F3 with the letter or digit key `letter`; `None` for one without a
+    /// combination.
     fn debug_letter(&mut self, letter: &str, ui: &WorldContext) -> Option<ScreenAction> {
         let feedback =
             |this: &mut Self, key: &'static str| this.debug_feedback(ui.lang, ui.font, key);
@@ -255,6 +256,8 @@ impl InWorld {
                 feedback(self, "debug.copy_location.message");
             }
             "d" => self.chat.clear_messages(),
+            // `keyDebugLightmapTexture`.
+            "4" => self.debug.entries_mut().toggle_lightmap_texture(),
             "g" => {
                 let on = self.debug.entries_mut().toggle_status(Entry::ChunkBorders);
                 let key = on_off(
