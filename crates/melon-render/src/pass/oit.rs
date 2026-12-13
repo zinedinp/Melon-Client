@@ -107,6 +107,9 @@ pub(crate) struct Oit<B: Backend> {
     set: Option<B::BindSet>,
     /// This frame draws the stages.
     pub(crate) active: bool,
+    /// The option is on in a world: the stages read the scene's depth, so
+    /// it is made sampled ([`SwapchainFlag::DepthSampled`]).
+    pub(crate) wants_depth: bool,
 }
 
 impl<B: Backend> Oit<B> {
@@ -117,6 +120,7 @@ impl<B: Backend> Oit<B> {
             images: None,
             set: None,
             active: false,
+            wants_depth: false,
         }
     }
 
@@ -293,6 +297,30 @@ impl<P: crate::Platform> Renderer<P> {
             && self.frozen().is_none()
             && self.swapchain.depth.is_some()
             && self.swapchain.flags.on(SwapchainFlag::DepthSampled)
+    }
+
+    /// Before `frame` begins: the depth buffer made sampled again, or no
+    /// longer, as the option is turned on or off in a world (a frame
+    /// without one leaves it as it is). Where culling or a post chain
+    /// samples it anyway, only the mark changes.
+    pub(crate) fn sample_depth_for_oit(&mut self, frame: &crate::Frame<'_>) {
+        let Some(scene) = frame.scene.filter(|s| s.world.is_some()) else {
+            return;
+        };
+        let wants = scene.oit && self.pipelines.oit.is_some();
+        if wants == self.oit.wants_depth {
+            return;
+        }
+        self.oit.wants_depth = wants;
+        let sampled = wants || self.post.is_active() || self.cull.occlusion.is_some();
+        if sampled != self.swapchain.flags.on(SwapchainFlag::DepthSampled) {
+            self.swapchain
+                .flags
+                .set(SwapchainFlag::DepthSampled, sampled);
+            if let Err(e) = self.rebuild_targets_now() {
+                melon_base::warn!("renderer: Improved Transparency's depth: {e:#}");
+            }
+        }
     }
 
     /// The targets made for `frame` if it draws the stages, given back if

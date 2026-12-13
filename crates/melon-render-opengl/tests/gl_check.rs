@@ -2,13 +2,17 @@
 //! then GL 3.3 alone (the floor switch). Every pipeline links, the driver's
 //! debug output warns of nothing, and a frame of UI quads over a terrain
 //! face (read from buffer textures, its depth mapped where there is no
-//! clip control) reads back as Vulkan's does. Without a driver for an API:
-//! that part is skipped.
+//! clip control) reads back as Vulkan's does. So does the frame with a
+//! translucent face in front, drawn order-independently (`pass::oit`),
+//! which for one layer is also the picture drawn without: on each API.
+//! Without a driver for an API: that part is skipped.
 
 use glam::{IVec3, Mat4};
 use image::{Rgba, RgbaImage};
 use melon_base::gfx::quad::{BlendMode, DrawList};
-use melon_render::{ChunkDraw, Frame, Platform, Renderer, SceneFrame, TerrainMesh, WorldDraw};
+use melon_render::{
+    ChunkDraw, Frame, MeshId, Platform, Renderer, SceneFrame, TerrainMesh, WorldDraw,
+};
 use melon_render_opengl::GlPlatform;
 use melon_render_vulkan::VulkanPlatform;
 use melon_world::fog::FogData;
@@ -75,39 +79,44 @@ impl Check {
                 )
                 .expect("a hidden window")
         };
-        let vulkan = match draw::<VulkanPlatform>(&window(), false) {
-            Ok(image) => Some(image),
+        let vulkan = match draw_both::<VulkanPlatform>(&window(), false) {
+            Ok(images) => Some(images),
             Err(e) => {
                 println!("Vulkan: {e:#}; GL compared against nothing");
                 None
             }
         };
-        if let Some(image) = &vulkan
-            && image.get_pixel(WIDTH / 2, HEIGHT / 2).0[..3] == to_bytes(CLEAR)[..3]
-        {
-            self.failed
-                .push("Vulkan drew no terrain face at the centre".into());
+        if let Some((image, oit)) = &vulkan {
+            if image.get_pixel(WIDTH / 2, HEIGHT / 2).0[..3] == to_bytes(CLEAR)[..3] {
+                self.failed
+                    .push("Vulkan drew no terrain face at the centre".into());
+            }
+            self.expect_same("Vulkan's order-independent frame", (oit, image), true);
         }
         for (name, gl_floor) in [("GL 4.6", false), ("GL 3.3 alone", true)] {
             melon_base::gfx::switches::set(melon_base::gfx::switches::Switches {
                 gl_floor,
                 ..melon_base::gfx::switches::Switches::from_env()
             });
-            let image = match draw::<GlPlatform>(&window(), true) {
-                Ok(image) => image,
+            let (image, oit) = match draw_both::<GlPlatform>(&window(), true) {
+                Ok(images) => images,
                 Err(e) => {
                     println!("{name}: {e:#}, skipped");
                     continue;
                 }
             };
-            if let Some(reference) = &vulkan {
-                let (past, max) = compare(reference, &image);
-                println!("{name}: {past} pixels past {TOLERANCE}, at most {max} off Vulkan's");
-                if past > 0 {
-                    self.failed.push(format!(
-                        "{name}: {past} pixels differ from Vulkan's, by up to {max}"
-                    ));
-                }
+            self.expect_same(
+                &format!("{name}'s order-independent frame"),
+                (&oit, &image),
+                true,
+            );
+            if let Some((reference, reference_oit)) = &vulkan {
+                self.expect_same(name, (&image, reference), false);
+                self.expect_same(
+                    &format!("{name}, order-independent"),
+                    (&oit, reference_oit),
+                    false,
+                );
             } else {
                 println!("{name}: every pipeline linked, a frame captured");
             }
@@ -116,6 +125,26 @@ impl Check {
         if warnings > 0 {
             self.failed.push(format!(
                 "the GL driver's debug output warned {warnings} times"
+            ));
+        }
+    }
+}
+
+impl Check {
+    /// `image` read back as `reference` does: as drawn without
+    /// order-independent transparency (`classic`), or Vulkan's.
+    fn expect_same(
+        &mut self,
+        name: &str,
+        (image, reference): (&RgbaImage, &RgbaImage),
+        classic: bool,
+    ) {
+        let what = if classic { "drawn without" } else { "Vulkan's" };
+        let (past, max) = compare(reference, image);
+        println!("{name}: {past} pixels past {TOLERANCE}, at most {max} off {what}");
+        if past > 0 {
+            self.failed.push(format!(
+                "{name}: {past} pixels differ from {what}, by up to {max}"
             ));
         }
     }
@@ -160,15 +189,35 @@ fn south_face() -> [WorldVertex; 4] {
         .map(|(x, y)| WorldVertex::new([x, y, 1.0], [x, 1.0 - y], [0.9, 0.8, 1.0]))
 }
 
+/// A translucent quad half a block in front of [`south_face`], over its
+/// left side and what lies beside it.
+fn translucent_face() -> [WorldVertex; 4] {
+    [(-0.3, 0.9), (-0.3, 0.2), (0.6, 0.2), (0.6, 0.9)]
+        .map(|(x, y)| WorldVertex::rgba([x, y, 1.5], [x.abs(), 1.0 - y], [0.4, 1.0, 0.6, 0.5]))
+}
+
+/// [`draw`]'s frame on `P`, then with order-independent transparency.
+fn draw_both<P: Platform>(
+    window: &Window,
+    validation: bool,
+) -> anyhow::Result<(RgbaImage, RgbaImage)> {
+    Ok((
+        draw::<P>(window, validation, false)?,
+        draw::<P>(window, validation, true)?,
+    ))
+}
+
 /// One frame on `P` in `window`: UI quads in every blend mode over a
-/// terrain face seen from three blocks south; its capture.
-fn draw<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<RgbaImage> {
+/// terrain face seen from three blocks south, a translucent one in front
+/// of it, drawn order-independently with `oit`; its capture.
+fn draw<P: Platform>(window: &Window, validation: bool, oit: bool) -> anyhow::Result<RgbaImage> {
     let mut renderer = Renderer::<P>::new(window, validation, false)?;
     let atlas = renderer.load_texture(&checker())?;
     let white = renderer.white_texture();
     renderer.set_quad_table(&south_face())?;
     let light = [CornerLight::flat(15, 15); 4];
     let quads = renderer.upload_quads(&[TerrainQuad::new(0, [4, 64, 4], light, 0)])?;
+    let glass: MeshId = renderer.upload_mesh(&translucent_face())?;
     let eye = glam::DVec3::new(4.5, 64.5, 8.0);
     let world = WorldDraw {
         chunks: vec![ChunkDraw {
@@ -178,7 +227,12 @@ fn draw<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<RgbaIm
             cull: None,
         }],
         cutout: Vec::new(),
-        translucent: Vec::new(),
+        translucent: vec![ChunkDraw {
+            mesh: TerrainMesh::Vertices(glass),
+            origin: IVec3::new(4, 64, 4),
+            range: (0..4).into(),
+            cull: None,
+        }],
         sections: Vec::new(),
         atlas,
         // Looking north (-Z), as a right-handed view does unturned.
@@ -212,7 +266,7 @@ fn draw<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<RgbaIm
         shadow: None,
         // The sky's own target made and bound, though no sky draws.
         improved_fog: melon_render::ImprovedFog::Sky,
-        oit: false,
+        oit,
     };
     let mut ui = DrawList::new();
     ui.push_sprite(atlas, 8.0, 8.0, 48.0, 48.0);

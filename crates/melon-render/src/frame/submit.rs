@@ -136,6 +136,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// When called while a frame is recording (the ring and presenter are out).
     pub fn render(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
         self.trim_if_short();
+        self.sample_depth_for_oit(frame);
         let mut ring = self
             .ring
             .take()

@@ -25,8 +25,8 @@ macro_rules! fragment {
 }
 
 /// `shader`'s GLSL, `zero_to_one`: the device has clip control. Empty for
-/// the multi-draws', Improved Transparency's and the compute shaders: the
-/// floor makes none of their pipelines.
+/// the multi-draws' and the compute shaders: the floor makes none of their
+/// pipelines.
 pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
     let vertex = |(own, fixup): Vertex| if zero_to_one { own } else { fixup };
     match shader {
@@ -60,18 +60,26 @@ pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
         Shader::WorldScrollFrag => fragment!("world_scroll.frag"),
         Shader::WorldOutlineFrag => fragment!("world_outline.frag"),
         Shader::TerrainVert => vertex(vertex!("terrain.vert")),
+        Shader::WorldTranslucentTerrainOitBoundsFrag => {
+            fragment!("world_translucent_terrain_oit_bounds.frag")
+        }
+        Shader::WorldTranslucentTerrainOitTransmittanceFrag => {
+            fragment!("world_translucent_terrain_oit_transmittance.frag")
+        }
+        Shader::WorldTranslucentTerrainOitAccumulateFrag => {
+            fragment!("world_translucent_terrain_oit_accumulate.frag")
+        }
+        Shader::WorldOitBoundsFrag => fragment!("world_oit_bounds.frag"),
+        Shader::WorldOitTransmittanceFrag => fragment!("world_oit_transmittance.frag"),
+        Shader::WorldOitAccumulateFrag => fragment!("world_oit_accumulate.frag"),
+        Shader::WorldWeatherOitBoundsFrag => fragment!("world_weather_oit_bounds.frag"),
+        Shader::WorldWeatherOitTransmittanceFrag => {
+            fragment!("world_weather_oit_transmittance.frag")
+        }
+        Shader::WorldWeatherOitAccumulateFrag => fragment!("world_weather_oit_accumulate.frag"),
+        Shader::OitCullFrag => fragment!("oit_cull.frag"),
+        Shader::OitCompositeFrag => fragment!("oit_composite.frag"),
         Shader::WorldIndirectVert
-        | Shader::WorldTranslucentTerrainOitBoundsFrag
-        | Shader::WorldTranslucentTerrainOitTransmittanceFrag
-        | Shader::WorldTranslucentTerrainOitAccumulateFrag
-        | Shader::WorldOitBoundsFrag
-        | Shader::WorldOitTransmittanceFrag
-        | Shader::WorldOitAccumulateFrag
-        | Shader::WorldWeatherOitBoundsFrag
-        | Shader::WorldWeatherOitTransmittanceFrag
-        | Shader::WorldWeatherOitAccumulateFrag
-        | Shader::OitCullFrag
-        | Shader::OitCompositeFrag
         | Shader::TerrainIndirectVert
         | Shader::TranslucentVert
         | Shader::ExpandComp

@@ -45,8 +45,8 @@ impl<P: crate::Platform> Renderer<P> {
         if let Err(e) = self.post.set_blit(self.swapchain.formats(), blit) {
             melon_base::warn!("Outline blit: {e:#}");
         }
-        // Occlusion culling reads the depth buffer too.
-        let wanted = self.post.is_active() || self.cull.occlusion.is_some();
+        // Occlusion culling and Improved Transparency read the depth buffer too.
+        let wanted = self.post.is_active() || self.cull.occlusion.is_some() || self.oit.wants_depth;
         let result = if wanted == self.swapchain.flags.on(SwapchainFlag::DepthSampled) {
             self.resize_post()
         } else {

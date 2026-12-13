@@ -173,53 +173,53 @@ const SHADERS: [Build; 50] = [
     // transparency, `pass::oit`): the translucent terrain, the blended
     // models and particles, and the weather, each as the depth bounds,
     // the transmittance and the accumulated colour; then the full-screen
-    // passes, the cull and the composite. Vulkan only.
-    fast(variant(
+    // passes, the cull and the composite.
+    variant(
         "world.frag",
         "fragment",
         "world_translucent_terrain_oit_bounds.frag",
         &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_DEPTH_BOUNDS"],
-    )),
-    fast(variant(
+    ),
+    variant(
         "world.frag",
         "fragment",
         "world_translucent_terrain_oit_transmittance.frag",
         &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_TRANSMITTANCE"],
-    )),
-    fast(variant(
+    ),
+    variant(
         "world.frag",
         "fragment",
         "world_translucent_terrain_oit_accumulate.frag",
         &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_ACCUMULATE"],
-    )),
-    fast(variant("world.frag", "fragment", "world_oit_bounds.frag", &["OIT", "OIT_DEPTH_BOUNDS"])),
-    fast(variant(
+    ),
+    variant("world.frag", "fragment", "world_oit_bounds.frag", &["OIT", "OIT_DEPTH_BOUNDS"]),
+    variant(
         "world.frag",
         "fragment",
         "world_oit_transmittance.frag",
         &["OIT", "OIT_TRANSMITTANCE"],
-    )),
-    fast(variant("world.frag", "fragment", "world_oit_accumulate.frag", &["OIT", "OIT_ACCUMULATE"])),
-    fast(variant(
+    ),
+    variant("world.frag", "fragment", "world_oit_accumulate.frag", &["OIT", "OIT_ACCUMULATE"]),
+    variant(
         "world.frag",
         "fragment",
         "world_weather_oit_bounds.frag",
         &["WEATHER", "OIT", "OIT_DEPTH_BOUNDS"],
-    )),
-    fast(variant(
+    ),
+    variant(
         "world.frag",
         "fragment",
         "world_weather_oit_transmittance.frag",
         &["WEATHER", "OIT", "OIT_TRANSMITTANCE"],
-    )),
-    fast(variant(
+    ),
+    variant(
         "world.frag",
         "fragment",
         "world_weather_oit_accumulate.frag",
         &["WEATHER", "OIT", "OIT_ACCUMULATE"],
-    )),
-    fast(variant("oit_pass.frag", "fragment", "oit_cull.frag", &["CULL"])),
-    fast(variant("oit_pass.frag", "fragment", "oit_composite.frag", &["COMPOSITE"])),
+    ),
+    variant("oit_pass.frag", "fragment", "oit_cull.frag", &["CULL"]),
+    variant("oit_pass.frag", "fragment", "oit_composite.frag", &["COMPOSITE"]),
     // Terrain faces from `TerrainQuad`s and the quad table.
     plain("terrain.vert", "vertex"),
     // The same, its section offsets read per `gl_DrawIndex` for multi-draws.

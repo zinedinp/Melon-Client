@@ -12,11 +12,11 @@ use melon_base::gfx::ui::UiShaders;
 pub(super) fn create<B: UiShaders>(
     device: &B::Device,
     (scene, outline): (Formats, Formats),
-    (multi_draw, oit): (bool, bool),
+    multi_draw: bool,
     code: Code<B>,
 ) -> anyhow::Result<Pipelines<B>> {
     let mut pipelines = create_vanilla::<B>(device, (scene, outline), multi_draw, code)?;
-    if oit && pipeline::oit::supported::<B>(device) {
+    if pipeline::oit::supported::<B>(device) {
         pipelines.oit = match oit_pipelines::<B>(device, scene, &pipelines, code) {
             Ok(oit) => Some(oit),
             Err(e) => {
@@ -24,7 +24,7 @@ pub(super) fn create<B: UiShaders>(
                 None
             }
         };
-    } else if oit {
+    } else {
         melon_base::info!("renderer: the device can't blend RGBA32F, no Improved Transparency");
     }
     Ok(pipelines)

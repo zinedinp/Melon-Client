@@ -62,8 +62,7 @@ impl OitStage {
         }
     }
 
-    /// Its blending: the bounds kept by `MAX` (the nearest negated), the
-    /// rest added.
+    /// Its blending: the bounds kept by `MAX`, the rest added.
     pub(crate) const fn blend(self) -> Blend {
         match self {
             Self::DepthBounds => {

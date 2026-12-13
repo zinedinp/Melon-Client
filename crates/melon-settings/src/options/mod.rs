@@ -52,8 +52,8 @@ flags! {
         ImprovedTransparency = "improvedTransparency", off;
         /// The translucent terrain, the blended particles and the weather
         /// drawn order-independently (vanilla 26.4's depth bins under
-        /// `improvedTransparency`, `melon_render`'s `pass::oit`), on Vulkan
-        /// only (Melon's own). Off in every preset: it costs GPU time.
+        /// `improvedTransparency`, `melon_render`'s `pass::oit`; Melon's own
+        /// option). Off in every preset: it costs GPU time.
         Oit = "melon.oit", off;
         /// `Options.vignette`: the darkened screen edges.
         Vignette = "vignette", on;
