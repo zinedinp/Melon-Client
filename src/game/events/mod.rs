@@ -91,6 +91,7 @@ impl InWorld {
                 }
                 WorldEvent::Game(GameEvent::Login {
                     entity_id,
+                    show_death_screen,
                     dimension_id,
                     dimension_name,
                     game_mode,
@@ -98,6 +99,7 @@ impl InWorld {
                 }) => {
                     // `handleLogin`: always a new level and a new player.
                     self.joined.session.info.entity_id = entity_id;
+                    self.show_death_screen = show_death_screen;
                     self.level_info.dimension.clear();
                     self.respawn_in(renderer, dimension_id, dimension_name);
                     self.new_local_player(false, false);
@@ -190,6 +192,7 @@ impl InWorld {
             GameEvent::Chat(event) => self.receive_chat(event, lang, font),
             GameEvent::Commands(tree) => self.commands = tree,
             GameEvent::NoRespawnBlock => self.no_respawn_block(lang, font),
+            GameEvent::ShowDeathScreen(show) => self.show_death_screen = show,
 
             // Scoreboard and player list.
             GameEvent::PlayerInfo(updates) => self.update_player_info(updates),

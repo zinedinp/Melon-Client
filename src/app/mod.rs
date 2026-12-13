@@ -263,7 +263,10 @@ impl RunningState {
         let scale = self.scale();
         let ui = self.env.world_context(scale);
         let Some(world) = &mut self.world else { return };
-        if received.died {
+        if received.died && !world.shows_death_screen() {
+            // `handlePlayerCombatKill` with `immediate_respawn`: no screen, straight back.
+            world.respawn();
+        } else if received.died {
             world.close_overlay(&ui);
             let hardcore = world.hardcore();
             let death = DeathScreen::new(hardcore).with_social(world.social_feed(&self.env.config));
