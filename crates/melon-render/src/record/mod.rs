@@ -38,6 +38,19 @@ pub(crate) struct Recording<B: majestix_core::backend::Backend> {
     pub block_entities: Cell<bool>,
     /// What a pack's `renderStage` reads for the draws bound now.
     pub stage: Cell<i32>,
+    /// How the layers Improved Transparency takes are drawn.
+    pub oit: Cell<OitDraw>,
+}
+
+/// How draws go around Improved Transparency's stages (`pass::oit`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OitDraw {
+    /// Every draw as vanilla's sorted blending.
+    Off,
+    /// In the scene's pass before the stages: what they don't draw.
+    Around,
+    /// In one of them: what it draws, through its pipelines.
+    Stage(crate::pipeline::oit::OitStage),
 }
 
 impl<B: majestix_core::backend::Backend> Recording<B> {
@@ -54,6 +67,7 @@ impl<B: majestix_core::backend::Backend> Recording<B> {
             base: Cell::new(0),
             block_entities: Cell::new(false),
             stage: Cell::new(0),
+            oit: Cell::new(OitDraw::Off),
         }
     }
 

@@ -2,6 +2,7 @@
 
 use super::{Attribute, Formats, added};
 use crate::memory::compact;
+use crate::pipeline::oit::OitStage;
 use crate::shaders::{Code, Shader};
 use majestix_core::backend::Backend;
 use majestix_core::desc::{
@@ -230,7 +231,7 @@ pub(crate) const fn reads_inputs(frag: Shader) -> bool {
 const TRANSLUCENT: Blend = Blend::ALPHA;
 
 /// Tested (reversed: nearer is greater), and written when `write`.
-const fn tested(write: bool) -> DepthTest {
+pub(crate) const fn tested(write: bool) -> DepthTest {
     DepthTest {
         compare: Compare::GreaterOrEqual,
         write,
@@ -515,11 +516,63 @@ pub(crate) fn create<B: Backend>(
     (mode, geometry): (Mode, Geometry),
     code: Code<B>,
 ) -> anyhow::Result<B::Pipeline> {
-    let (cull, depth, blend, mask) = if mode == Mode::WaterMask {
+    build::<B>(device, formats, (mode, geometry), code, None)
+}
+
+/// The world pipeline drawing `mode` and `geometry` in Improved
+/// Transparency's `stage` (`pass::oit`), over a depth buffer of
+/// `depth_format`.
+///
+/// # Errors
+///
+/// Out of memory, shaders the driver refuses, or a draw `stage` has no
+/// shader for.
+pub(crate) fn create_stage<B: Backend>(
+    device: &B::Device,
+    depth_format: Format,
+    (mode, geometry): (Mode, Geometry),
+    stage: OitStage,
+    code: Code<B>,
+) -> anyhow::Result<B::Pipeline> {
+    let formats = Formats {
+        color: stage.format(),
+        depth: Some(depth_format),
+    };
+    build::<B>(device, formats, (mode, geometry), code, Some(stage))
+}
+
+/// `sets` with Improved Transparency's targets at set 6 after them (or
+/// their layouts, `table`'s and the inputs', unbound).
+fn oit_sets<'a>(sets: &[&'a [LayoutEntry]], table: &'a [LayoutEntry]) -> Vec<&'a [LayoutEntry]> {
+    let mut all = sets.to_vec();
+    if all.len() < 5 {
+        all.push(table);
+    }
+    if all.len() < 6 {
+        all.push(INPUTS);
+    }
+    all.push(&crate::pipeline::oit::LAYOUT);
+    all
+}
+
+/// [`create`], or [`create_stage`] with `oit`.
+fn build<B: Backend>(
+    device: &B::Device,
+    formats: Formats,
+    (mode, geometry): (Mode, Geometry),
+    code: Code<B>,
+    oit: Option<OitStage>,
+) -> anyhow::Result<B::Pipeline> {
+    let (cull, mut depth, mut blend, mask) = if mode == Mode::WaterMask {
         water_mask_parts()
     } else {
         mode_parts(mode)
     };
+    if let Some(stage) = oit {
+        // Every stage tests the scene's depth and leaves it.
+        depth = Some(tested(false));
+        blend = Some(stage.blend());
+    }
     let vertex = vertex_attributes();
     let weather = weather_pieces(&vertex);
     let particles = particle_quads();
@@ -554,8 +607,12 @@ pub(crate) fn create<B: Backend>(
     // world pipeline so the sets bound stay compatible.
     let pull = crate::memory::quad_table::Pull::of::<B>(device);
     let (table, draws) = (pull.layout(), pull.draws_layout());
-    let frag = fragment_shader(mode, geometry);
+    let mut frag = fragment_shader(mode, geometry);
     let inputs = reads_inputs(frag);
+    if let Some(stage) = oit {
+        frag = crate::pipeline::oit::fragment(frag, stage)
+            .ok_or_else(|| anyhow::anyhow!("no {stage:?} shader for {mode:?}"))?;
+    }
     let sets: &[&[LayoutEntry]] = match (mode, geometry) {
         // The glint's texture in the table's place.
         (Mode::Glint, Geometry::Vertices) => &[texture, texture, draws, GLOBALS],
@@ -585,6 +642,8 @@ pub(crate) fn create<B: Backend>(
             &compact::MESHES_LAYOUT,
         ],
     };
+    let with_oit = oit.map(|_| oit_sets(sets, table));
+    let sets = with_oit.as_deref().unwrap_or(sets);
     let frag = code(device, frag);
     let desc = PipelineDesc::<B> {
         push: PUSH_CONSTANT_SIZE,
@@ -598,6 +657,7 @@ pub(crate) fn create<B: Backend>(
         depth_bias: mode_bias(mode),
         blend,
         mask,
+        targets: oit.map_or(1, OitStage::targets),
         ..PipelineDesc::new(vert, frag, sets)
     };
     desc.create(device, formats)

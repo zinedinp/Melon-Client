@@ -176,6 +176,8 @@ pub struct Renderer<P: Platform> {
     cull: cull::Cull<P::B>,
     /// The sky, clouds and water mask targets the terrain reads.
     inputs: pass::inputs::Inputs<P::B>,
+    /// Improved Transparency's targets.
+    oit: pass::oit::Oit<P::B>,
     /// The way to the window: the HDR output.
     output: P::Output,
     /// The platform's own, dropped after the device.
@@ -296,6 +298,9 @@ struct Pipelines<B: majestix_core::backend::Backend> {
     terrain: [B::Pipeline; 2],
     /// [`ParticleQuad`](melon_world::particle::mesh::ParticleQuad)s: cut out, then blended.
     particles: [B::Pipeline; 2],
+    /// Improved Transparency's (`pass::oit`); `None` where the platform or
+    /// the device doesn't draw it.
+    oit: Option<pipeline::oit::OitPipelines<B>>,
 }
 
 /// The frames in flight.
@@ -438,6 +443,7 @@ impl<P: Platform> Drop for Renderer<P> {
         drop(self.capture.pending.take());
         self.blur.destroy();
         self.inputs.release(&self.device);
+        self.oit.release(&self.device);
         self.thaw();
         if let Some(mut pack) = self.pack.take() {
             pack.destroy();

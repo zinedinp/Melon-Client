@@ -44,6 +44,9 @@ pub(crate) enum VideoOption {
     /// `Options.improvedTransparency`: in Melon only the clouds Improved Fog
     /// blends in with it (`CLOUDS_IN_FOG`).
     ImprovedTransparency,
+    /// Vanilla's order-independent transparency under its own button
+    /// (Melon's own): no preset turns it on.
+    Oit,
     EntityDistance,
     FrustumCulling,
     CaveCulling,
@@ -84,6 +87,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::WeatherRadius,
             VideoOption::ImprovedFog,
             VideoOption::ImprovedTransparency,
+            VideoOption::Oit,
             VideoOption::EntityDistance,
             VideoOption::FrustumCulling,
             VideoOption::CaveCulling,
@@ -251,6 +255,7 @@ impl VideoOption {
             Self::CutoutLeaves => config.toggles.flip(Toggle::CutoutLeaves),
             Self::ImprovedFog => config.toggles.flip(Toggle::ImprovedFog),
             Self::ImprovedTransparency => config.toggles.flip(Toggle::ImprovedTransparency),
+            Self::Oit => config.toggles.flip(Toggle::Oit),
             Self::Vignette => config.toggles.flip(Toggle::Vignette),
             Self::AttackIndicator => config.attack_indicator = config.attack_indicator.next(),
             Self::Fullscreen => config.toggles.flip(Toggle::Fullscreen),
@@ -305,6 +310,7 @@ impl VideoOption {
             Self::ImprovedTransparency => {
                 ("options.improvedTransparency", Toggle::ImprovedTransparency)
             }
+            Self::Oit => ("melon.options.oit", Toggle::Oit),
             Self::EntityShadows => ("options.entityShadows", Toggle::EntityShadows),
             Self::Vignette => ("options.vignette", Toggle::Vignette),
             _ => return None,
@@ -320,6 +326,7 @@ impl VideoOption {
             | Self::CutoutLeaves
             | Self::ImprovedFog
             | Self::ImprovedTransparency
+            | Self::Oit
             | Self::EntityShadows
             | Self::Vignette => self.toggle().map_or_else(String::new, |(key, toggle)| {
                 on_off_label(lang, key, config.toggles.on(toggle))
@@ -449,6 +456,7 @@ impl OptionEntry for VideoOption {
             Self::WeatherRadius => Some("options.weatherRadius.tooltip"),
             Self::ImprovedFog => Some("options.improvedFog.tooltip"),
             Self::ImprovedTransparency => Some("melon.options.improvedTransparency.tooltip"),
+            Self::Oit => Some("melon.options.oit.tooltip"),
             Self::GraphicsApi => Some("melon.options.graphicsApi.tooltip"),
             Self::InactivityFpsLimit => Some(match config.inactivity_fps_limit {
                 InactivityFpsLimit::Minimized => "options.inactivityFpsLimit.minimized.tooltip",

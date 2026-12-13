@@ -82,7 +82,7 @@ const fn fast(build: Build) -> Build {
 }
 
 /// The includes the shaders share.
-const INCLUDES: [&str; 9] = [
+const INCLUDES: [&str; 10] = [
     "lightmap.glsl",
     "globals.glsl",
     "fog.glsl",
@@ -92,11 +92,12 @@ const INCLUDES: [&str; 9] = [
     "translucent_quad.glsl",
     "occlusion.glsl",
     "sky_occluder.glsl",
+    "oit.glsl",
 ];
 
 /// Every one of Melon's shaders the renderer names
 /// (`melon_render::shaders::Shader`).
-const SHADERS: [Build; 39] = [
+const SHADERS: [Build; 50] = [
     // The sky (a cubemap).
     plain("sky.vert", "vertex"),
     plain("sky.frag", "fragment"),
@@ -168,6 +169,57 @@ const SHADERS: [Build; 39] = [
     variant("world.frag", "fragment", "world_scroll.frag", &["SCROLL"]),
     // A glowing entity's flat outline colour (`core/rendertype_outline`).
     variant("world.frag", "fragment", "world_outline.frag", &["OUTLINE"]),
+    // Improved Transparency's stages (vanilla 26.4's order-independent
+    // transparency, `pass::oit`): the translucent terrain, the blended
+    // models and particles, and the weather, each as the depth bounds,
+    // the transmittance and the accumulated colour; then the full-screen
+    // passes, the cull and the composite. Vulkan only.
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_translucent_terrain_oit_bounds.frag",
+        &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_DEPTH_BOUNDS"],
+    )),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_translucent_terrain_oit_transmittance.frag",
+        &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_TRANSMITTANCE"],
+    )),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_translucent_terrain_oit_accumulate.frag",
+        &["TERRAIN", "TRANSLUCENT_TERRAIN", "OIT", "OIT_ACCUMULATE"],
+    )),
+    fast(variant("world.frag", "fragment", "world_oit_bounds.frag", &["OIT", "OIT_DEPTH_BOUNDS"])),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_oit_transmittance.frag",
+        &["OIT", "OIT_TRANSMITTANCE"],
+    )),
+    fast(variant("world.frag", "fragment", "world_oit_accumulate.frag", &["OIT", "OIT_ACCUMULATE"])),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_weather_oit_bounds.frag",
+        &["WEATHER", "OIT", "OIT_DEPTH_BOUNDS"],
+    )),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_weather_oit_transmittance.frag",
+        &["WEATHER", "OIT", "OIT_TRANSMITTANCE"],
+    )),
+    fast(variant(
+        "world.frag",
+        "fragment",
+        "world_weather_oit_accumulate.frag",
+        &["WEATHER", "OIT", "OIT_ACCUMULATE"],
+    )),
+    fast(variant("oit_pass.frag", "fragment", "oit_cull.frag", &["CULL"])),
+    fast(variant("oit_pass.frag", "fragment", "oit_composite.frag", &["COMPOSITE"])),
     // Terrain faces from `TerrainQuad`s and the quad table.
     plain("terrain.vert", "vertex"),
     // The same, its section offsets read per `gl_DrawIndex` for multi-draws.

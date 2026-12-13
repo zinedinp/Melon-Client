@@ -213,6 +213,12 @@ fn bench_options(args: &[String]) -> Result<Option<crate::game::bench::BenchOpti
                 },
             }),
         },
+        oit: match value_of("--oit")?.map(String::as_str) {
+            None => None,
+            Some("on") => Some(true),
+            Some("off") => Some(false),
+            Some(other) => return Err(format!("--oit needs on or off, not {other}")),
+        },
         hold: match value_of("--hold")? {
             None => None,
             Some(name) => Some(crate::game::bench::Phase::parse_holdable(name).ok_or_else(
@@ -351,6 +357,11 @@ mod tests {
             Some(crate::game::bench::Phase::Turn)
         );
         assert!(parse(&args(&["melon", "--bench", "--hold", "load"])).is_err());
+        let Ok(Command::Play(off)) = parse(&args(&["melon", "--bench", "--oit", "off"])) else {
+            panic!("expected Play");
+        };
+        assert_eq!(off.bench.and_then(|b| b.oit), Some(false));
+        assert!(parse(&args(&["melon", "--bench", "--oit", "maybe"])).is_err());
         let Ok(Command::Play(plain)) = parse(&args(&["melon", "--game"])) else {
             panic!("expected Play");
         };

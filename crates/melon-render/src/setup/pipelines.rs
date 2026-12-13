@@ -12,6 +12,59 @@ use melon_base::gfx::ui::UiShaders;
 pub(super) fn create<B: UiShaders>(
     device: &B::Device,
     (scene, outline): (Formats, Formats),
+    (multi_draw, oit): (bool, bool),
+    code: Code<B>,
+) -> anyhow::Result<Pipelines<B>> {
+    let mut pipelines = create_vanilla::<B>(device, (scene, outline), multi_draw, code)?;
+    if oit && pipeline::oit::supported::<B>(device) {
+        pipelines.oit = match oit_pipelines::<B>(device, scene, &pipelines, code) {
+            Ok(oit) => Some(oit),
+            Err(e) => {
+                melon_base::warn!("renderer: no Improved Transparency: {e:#}");
+                None
+            }
+        };
+    } else if oit {
+        melon_base::info!("renderer: the device can't blend RGBA32F, no Improved Transparency");
+    }
+    Ok(pipelines)
+}
+
+/// Improved Transparency's pipelines, for the blended ones of `vanilla`
+/// in the layers it draws.
+fn oit_pipelines<B: UiShaders>(
+    device: &B::Device,
+    scene: Formats,
+    vanilla: &Pipelines<B>,
+    code: Code<B>,
+) -> anyhow::Result<pipeline::oit::OitPipelines<B>> {
+    let mut blended = vec![
+        (
+            vanilla.translucent_terrain,
+            Mode::TranslucentTerrain,
+            Geometry::Vertices,
+        ),
+        (vanilla.translucent, Mode::Translucent, Geometry::Vertices),
+        (vanilla.particles[1], Mode::Translucent, Geometry::Particles),
+        (vanilla.weather, Mode::Weather, Geometry::Vertices),
+    ];
+    if let Some(indirect) = vanilla.translucent_terrain_indirect {
+        blended.push((
+            indirect,
+            Mode::TranslucentTerrain,
+            Geometry::IndirectVertices,
+        ));
+    }
+    if let Some(compact) = vanilla.translucent_compact {
+        blended.push((compact, Mode::TranslucentTerrain, Geometry::Compact));
+    }
+    pipeline::oit::create::<B>(device, scene, &blended, code)
+}
+
+/// Every pipeline but Improved Transparency's.
+fn create_vanilla<B: UiShaders>(
+    device: &B::Device,
+    (scene, outline): (Formats, Formats),
     multi_draw: bool,
     code: Code<B>,
 ) -> anyhow::Result<Pipelines<B>> {
@@ -79,6 +132,7 @@ pub(super) fn create<B: UiShaders>(
             in_pass(scene, Mode::Opaque, Geometry::Particles)?,
             in_pass(scene, Mode::Translucent, Geometry::Particles)?,
         ],
+        oit: None,
     })
 }
 

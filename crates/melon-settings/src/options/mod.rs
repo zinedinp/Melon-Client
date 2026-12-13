@@ -45,11 +45,16 @@ flags! {
         /// `Options.improvedFog` (26.4): the terrain's fog fades into the
         /// sky behind it, not into the fog's colour.
         ImprovedFog = "improvedFog", on;
-        /// `Options.improvedTransparency`: Melon draws no order-independent
-        /// transparency; kept and set by the presets as vanilla's is, for
-        /// the clouds Improved Fog fades into with it (`CLOUDS_IN_FOG`).
-        /// Its button says so in Melon's own tooltip.
+        /// `Options.improvedTransparency`: kept and set by the presets as
+        /// vanilla's is, for the clouds Improved Fog fades into with it
+        /// (`CLOUDS_IN_FOG`). Vanilla's order-independent transparency is
+        /// [`Self::Oit`], which no preset turns on.
         ImprovedTransparency = "improvedTransparency", off;
+        /// The translucent terrain, the blended particles and the weather
+        /// drawn order-independently (vanilla 26.4's depth bins under
+        /// `improvedTransparency`, `melon_render`'s `pass::oit`), on Vulkan
+        /// only (Melon's own). Off in every preset: it costs GPU time.
+        Oit = "melon.oit", off;
         /// `Options.vignette`: the darkened screen edges.
         Vignette = "vignette", on;
         /// `Options.hideLightningFlash` ("Hide Sky Flashes").

@@ -91,6 +91,20 @@ impl<P: crate::Platform> Renderer<P> {
         }
     }
 
+    /// The translucent terrain into `ip`, in one of Improved Transparency's
+    /// stages (`pass::oit`).
+    pub(crate) fn record_translucent_terrain(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        world: &WorldDraw,
+        view_proj: Mat4,
+    ) {
+        let light = world.light([1.0; 4]);
+        let multi = self.cull.indirect.is_some().then_some(Phase::First);
+        let draws = (Mode::TranslucentTerrain, &world.translucent[..]);
+        self.draw_terrain_layer(ip, world, draws, (view_proj, &light), multi, true);
+    }
+
     /// One terrain layer's draws: `phase`'s multi-draws, when there are
     /// any, and with `rest` the draws they leave out. In a pack's shadow
     /// pass, its lists one draw per run, untimed (the pass is timed whole).
@@ -111,7 +125,9 @@ impl<P: crate::Platform> Renderer<P> {
             _ => "terrain",
         };
         let shadow = self.pack_shadow();
-        if !shadow {
+        // Improved Transparency's stages are timed whole.
+        let timed = !shadow && self.recording.oit.get() == crate::record::OitDraw::Off;
+        if timed {
             self.gpu_timer.counted_pass(ip, label);
         }
         if let Some(phase) = phase
@@ -173,7 +189,7 @@ impl<P: crate::Platform> Renderer<P> {
             // What follows draws through the shared quad indices again.
             InPassOf::bind_index_buffer(ip, self.memory.meshes.index_buffer(), 0, IndexType::U16);
         }
-        if !shadow {
+        if timed {
             self.gpu_timer.mark_in(ip, label);
         }
     }

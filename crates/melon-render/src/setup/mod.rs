@@ -67,7 +67,7 @@ impl<P: Platform> Renderer<P> {
         let parts = Parts::<P::B>::new(
             (&layer, &ring),
             (formats, depth_format),
-            (mesh_memory, P::shader),
+            (mesh_memory, P::shader, P::OIT),
             &white,
         )?;
         let swapchain = window_swapchain::<P::B, _>(
@@ -82,6 +82,7 @@ impl<P: Platform> Renderer<P> {
             post: parts.post,
             blur: parts.blur,
             inputs: crate::pass::inputs::Inputs::new(),
+            oit: crate::pass::oit::Oit::new(),
             device_info: info,
             swapchain,
             pipelines: parts.pipelines,
@@ -156,7 +157,7 @@ impl<B: UiShaders> Parts<B> {
     fn new(
         (layer, ring): (&B::Device, &B::Frames),
         (scene, depth_format): (Formats, Format),
-        (mesh_memory, code): (majestix_core::desc::Memory, Code<B>),
+        (mesh_memory, code, oit): (majestix_core::desc::Memory, Code<B>, bool),
         white: &RgbaImage,
     ) -> anyhow::Result<Self> {
         use majestix_core::backend::Features;
@@ -172,7 +173,7 @@ impl<B: UiShaders> Parts<B> {
             ..scene
         };
         let cull = create_cull::<B>((layer, ring), (multi_draw, draw_count), depth_format, code)?;
-        let pipelines = pipelines::create::<B>(layer, (scene, color), multi_draw, code)?;
+        let pipelines = pipelines::create::<B>(layer, (scene, color), (multi_draw, oit), code)?;
         let samplers = resources::create_samplers(layer)?;
         let blur = blur::Blur::new(
             layer,

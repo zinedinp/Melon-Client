@@ -25,6 +25,9 @@ layout(std140, set = 3, binding = 0) uniform Globals {
     // Full HDR's light groups, factors on the encoded colour: the sky, the
     // sun, moon and stars, lightning and glowing parts, particles. 1 in SDR.
     vec4 light_gain;
+    // xy: the world projection's [2][2] and [3][2] (vanilla `ProjMat`),
+    // which turn a fragment's depth back into its distance (`oit.glsl`).
+    vec4 depth;
     // The lightmap texture: RGBA8 at block level + 16 * sky level, four to
     // an element (see `lightmap.glsl`).
     uvec4 lightmap[64];

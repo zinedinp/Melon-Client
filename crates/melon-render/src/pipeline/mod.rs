@@ -4,6 +4,7 @@
 pub(crate) mod blit;
 pub(crate) mod blur;
 pub(crate) mod compose;
+pub(crate) mod oit;
 pub(crate) mod sky;
 pub(crate) mod world;
 

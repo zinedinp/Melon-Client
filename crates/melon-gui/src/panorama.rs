@@ -88,6 +88,7 @@ impl Panorama {
             post_effects: Vec::new(),
             shadow: None,
             improved_fog: melon_render::ImprovedFog::Off,
+            oit: false,
         }
     }
 }

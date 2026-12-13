@@ -194,6 +194,7 @@ impl<P: crate::Platform> Renderer<P> {
         // The frame's own targets, at the size `acquire` settled on: the
         // uniforms say which the terrain reads.
         self.prepare_inputs(frame);
+        self.prepare_oit(frame);
 
         self.ui_vertices.write(&gpu_frame, &frame.ui.vertices);
         let features = self.world_features();

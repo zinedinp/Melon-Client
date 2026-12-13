@@ -9,7 +9,7 @@ use melon_world::fog::FogData;
 use melon_world::lightmap::{self, LightmapParams};
 use numerobis::elem::Pod;
 
-/// `Globals` in `globals.glsl`, std140: nine `vec4`s, the lightmap and full
+/// `Globals` in `globals.glsl`, std140: ten `vec4`s, the lightmap and full
 /// HDR's block light gain.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,13 +32,17 @@ pub(crate) struct Globals {
     pub screen: [f32; 4],
     /// Full HDR's light groups on the encoded colour ([`LightGains`]).
     pub light_gain: [f32; 4],
+    /// xy: the world projection's `[2][2]` and `[3][2]`, which turn a
+    /// fragment's depth back into its distance (vanilla `ProjMat` in
+    /// `oit_common.glsl`'s `deviceToLinearDepth`, [`depth_terms`]).
+    pub depth: [f32; 4],
     /// [`lightmap_table`].
     pub lightmap: [[u32; 4]; 64],
     /// [`block_gain_table`].
     pub block_gain: [[u32; 4]; 32],
 }
 
-const _: () = assert!(std::mem::size_of::<Globals>() == 9 * 16 + 1024 + 512);
+const _: () = assert!(std::mem::size_of::<Globals>() == 10 * 16 + 1024 + 512);
 
 /// Full HDR's light groups, each a factor on its SDR light (1: as SDR).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,13 +94,18 @@ impl Globals {
 
     /// The globals of a world frame.
     pub(crate) fn for_world(world: &WorldDraw, aspect: f32) -> Self {
-        Self::of(
+        let mut globals = Self::of(
             &world.fog,
             &world.lightmap,
             world.cardinal,
             aspect,
             world.view,
-        )
+        );
+        // The field of view leaves the depth's terms as they are.
+        let projection = melon_world::projection::world_projection(70.0, aspect, world.far);
+        let [a, b] = depth_terms(&projection);
+        globals.depth = [a, b, 0.0, 0.0];
+        globals
     }
 
     fn of(
@@ -124,6 +133,7 @@ impl Globals {
             glint: [melon_world::glint::millis(), 1.0, 0.0, 0.0],
             screen: [1.0, 1.0, 0.0, 0.0],
             light_gain: [1.0; 4],
+            depth: [0.0, 1.0, 0.0, 0.0],
             lightmap: lightmap_table(light),
             block_gain: NO_BLOCK_GAIN,
         }
@@ -173,6 +183,13 @@ pub(crate) fn lightmap_table(light: &LightmapParams) -> [[u32; 4]; 64] {
         }
     }
     table
+}
+
+/// `projection`'s `[2][2]` and `[3][2]`: a fragment `depth` lies
+/// `terms[1] / (depth + terms[0])` from the camera (vanilla
+/// `deviceToLinearDepth`, zero to one).
+pub(crate) fn depth_terms(projection: &Mat4) -> [f32; 2] {
+    [projection.z_axis.z, projection.w_axis.z]
 }
 
 /// The projection's `1 / m00` and `1 / m11`, which `world.vert` uses for its view rays.
@@ -257,8 +274,8 @@ mod tests {
     use miraculix::cast::Cast;
 
     #[test]
-    fn the_blocks_size_is_nine_vec4s_the_lightmap_and_the_block_gain() {
-        assert_eq!(std::mem::size_of::<Globals>(), 9 * 16 + 64 * 16 + 32 * 16);
+    fn the_blocks_size_is_ten_vec4s_the_lightmap_and_the_block_gain() {
+        assert_eq!(std::mem::size_of::<Globals>(), 10 * 16 + 64 * 16 + 32 * 16);
     }
 
     #[test]
@@ -322,5 +339,22 @@ mod tests {
         let [x, y] = inverse_scale(&projection);
         assert!((x - 2.0).abs() < 1e-5, "{x}");
         assert!((y.abs() - 1.0).abs() < 1e-5, "{y}");
+    }
+
+    /// The terms give back a fragment's distance from its reversed depth:
+    /// the near plane at 1, the far one at 0.
+    #[test]
+    fn the_depth_terms_turn_depth_back_into_distance() {
+        let projection = melon_world::projection::world_projection(70.0, 1.5, 256.0);
+        let [a, b] = depth_terms(&projection);
+        for distance in [0.05_f32, 1.0, 10.0, 100.0, 256.0] {
+            let clip = projection * glam::Vec4::new(0.0, 0.0, -distance, 1.0);
+            let depth = clip.z / clip.w;
+            let back = b / (depth + a);
+            assert!(
+                (back - distance).abs() < distance * 1e-3,
+                "{distance}: {back}"
+            );
+        }
     }
 }

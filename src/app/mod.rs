@@ -57,7 +57,7 @@ use screen_stack::ScreenStack;
 /// When the window, the renderer or the first resources can't be made.
 pub fn run(options: LaunchOptions, assets: Assets, mut config: Config) -> anyhow::Result<()> {
     if let Some(bench) = &options.bench {
-        bench::override_config(&mut config, bench.render_distance, bench.hdr);
+        bench::override_config(&mut config, bench);
     } else {
         melon_net::friends::start(assets.launcher_dir());
     }

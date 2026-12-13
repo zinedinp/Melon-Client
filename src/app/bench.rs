@@ -224,11 +224,13 @@ impl BenchRun {
 }
 
 /// What the benchmark holds still for the run, in memory only.
-pub(super) fn override_config(
-    config: &mut Config,
-    render_distance: Option<u8>,
-    hdr: Option<crate::game::bench::HdrRun>,
-) {
+pub(super) fn override_config(config: &mut Config, bench: &crate::game::bench::BenchOptions) {
+    let crate::game::bench::BenchOptions {
+        render_distance,
+        hdr,
+        oit,
+        ..
+    } = *bench;
     // The heaviest preset, whatever the player chose: render distance 32,
     // fancy clouds out to 128, every particle.
     config.graphics_preset = options::GraphicsPreset::Fabulous;
@@ -245,6 +247,11 @@ pub(super) fn override_config(
     if let Some(run) = hdr {
         config.hdr.output = run.output;
         config.hdr.mode = run.mode;
+    }
+    // No preset turns the order-independent transparency on: `--oit on`
+    // measures it.
+    if let Some(on) = oit {
+        config.toggles.set(Toggle::Oit, on);
     }
 }
 

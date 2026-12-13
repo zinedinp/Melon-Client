@@ -73,6 +73,11 @@ pub struct SceneFrame {
     /// `Options.improvedFog`, and whether `improvedTransparency` brings the
     /// clouds into it.
     pub improved_fog: ImprovedFog,
+    /// The translucent terrain, the blended particles and the weather drawn
+    /// order-independently (`pass::oit`, vanilla's under
+    /// `Options.improvedTransparency`), where the platform and the device
+    /// can.
+    pub oit: bool,
 }
 
 /// What the terrain's fog fades into (vanilla 26.4 `terrain.fsh`): the

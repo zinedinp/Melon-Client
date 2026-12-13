@@ -286,6 +286,22 @@ fn presets_set_vanillas_values() {
     assert_eq!(config.cloud_range, 128);
     assert_eq!(config.weather_radius, 10);
     assert!(config.toggles.on(Toggle::EntityShadows));
+    // No preset turns the order-independent transparency on, or off again.
+    for preset in [
+        GraphicsPreset::Fast,
+        GraphicsPreset::Fancy,
+        GraphicsPreset::Fabulous,
+    ] {
+        preset.apply(&mut config);
+        assert!(!config.toggles.on(Toggle::Oit), "{preset:?}");
+    }
+    config.toggles.set(Toggle::Oit, true);
+    GraphicsPreset::Fabulous.apply(&mut config);
+    assert!(
+        config.toggles.on(Toggle::Oit),
+        "a preset leaves it as it was"
+    );
+    config.toggles.set(Toggle::Oit, false);
     let before = config.clone();
     GraphicsPreset::Custom.apply(&mut config);
     assert_eq!(config, before);
@@ -305,6 +321,16 @@ fn the_improved_options_read_and_write() {
     assert!(text.contains("improvedFog:false\n"));
     assert!(text.contains("improvedTransparency:true\n"));
     assert_eq!(Config::parse(&text), config);
+}
+
+/// Melon's own order-independent transparency: off by default, kept
+/// under its own key.
+#[test]
+fn the_oit_option_reads_and_writes() {
+    assert!(!Config::parse("").toggles.on(Toggle::Oit));
+    let config = Config::parse("melon.oit:true");
+    assert!(config.toggles.on(Toggle::Oit));
+    assert!(config.serialize().contains("melon.oit:true\n"));
 }
 
 #[test]

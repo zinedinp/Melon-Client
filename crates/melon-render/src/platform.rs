@@ -23,6 +23,10 @@ pub trait Platform: Sized + 'static {
     /// pass; without one the scene is drawn in the window's format.
     const HDR_SCENE: bool = false;
 
+    /// Improved Transparency's order-independent transparency
+    /// (`pass::oit`) is drawn: Vulkan's.
+    const OIT: bool = false;
+
     /// The device and presenter for `window`, with the API's validation
     /// or debug output if asked for.
     ///

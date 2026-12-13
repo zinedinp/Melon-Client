@@ -122,6 +122,9 @@ pub struct BenchOptions {
     /// `--hdr <output>` (`--hdr-mode light|full`): the run with that HDR
     /// output, the output pass's cost among the passes.
     pub hdr: Option<HdrRun>,
+    /// `--oit on|off`: the order-independent transparency on or off
+    /// instead of as the options have it (no preset turns it on).
+    pub oit: Option<bool>,
 }
 
 /// The HDR output a bench run draws with.

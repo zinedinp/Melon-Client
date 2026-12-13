@@ -97,6 +97,35 @@ pub enum Shader {
     WorldScrollFrag,
     /// `world_outline.frag`.
     WorldOutlineFrag,
+    /// Improved Transparency's stages (`pass::oit`) of the translucent
+    /// terrain, of [`Self::WorldFrag`] and of [`Self::WorldWeatherFrag`].
+    ///
+    /// `world_translucent_terrain_oit_bounds.frag`.
+    WorldTranslucentTerrainOitBoundsFrag,
+    /// `world_translucent_terrain_oit_transmittance.frag`.
+    WorldTranslucentTerrainOitTransmittanceFrag,
+    /// `world_translucent_terrain_oit_accumulate.frag`.
+    WorldTranslucentTerrainOitAccumulateFrag,
+    /// `world_oit_bounds.frag`.
+    WorldOitBoundsFrag,
+    /// `world_oit_transmittance.frag`.
+    WorldOitTransmittanceFrag,
+    /// `world_oit_accumulate.frag`.
+    WorldOitAccumulateFrag,
+    /// `world_weather_oit_bounds.frag`.
+    WorldWeatherOitBoundsFrag,
+    /// `world_weather_oit_transmittance.frag`.
+    WorldWeatherOitTransmittanceFrag,
+    /// `world_weather_oit_accumulate.frag`.
+    WorldWeatherOitAccumulateFrag,
+    /// Improved Transparency's full-screen passes: the opaque fragments'
+    /// depth (vanilla `core/oit_depth_bounds_cull`) and the composite
+    /// (`core/oit_composite`).
+    ///
+    /// `oit_cull.frag`.
+    OitCullFrag,
+    /// `oit_composite.frag`.
+    OitCompositeFrag,
     /// Terrain quads.
     ///
     /// `terrain.vert`.

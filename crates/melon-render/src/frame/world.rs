@@ -247,8 +247,9 @@ impl<P: crate::Platform> Renderer<P> {
         }
         let split =
             !chains.names.is_empty() && self.swapchain.flags.on(SwapchainFlag::DepthSampled);
-        // Culling reads the depth phase 1 leaves, as a post chain does.
-        let start = if split || occluding {
+        // Culling reads the depth phase 1 leaves, as a post chain does;
+        // Improved Transparency's stages test it in passes of their own.
+        let start = if split || occluding || self.oit.active {
             PassStart::SceneSplit
         } else {
             PassStart::Clear

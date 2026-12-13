@@ -103,7 +103,18 @@ impl<P: crate::Platform> Renderer<P> {
     ) {
         self.recording.forget_all();
         let features = self.recording.features.get();
+        let oit = self.oit.active && part.has(RenderLayer::Translucent) && !self.pack_drawing();
         for layer in RenderLayer::ORDER {
+            // Improved Transparency draws these layers in its stages
+            // (`pass::oit`), at the translucent terrain's place.
+            if oit && layer.in_oit() {
+                if layer == RenderLayer::Translucent
+                    && let Some(world) = &scene.world
+                {
+                    self.record_oit(scene, world, pass);
+                }
+                continue;
+            }
             if !part.has(layer)
                 || (layer == RenderLayer::Shadows
                     && !features.on(crate::frame::world::WorldFeature::BlobShadows))
@@ -122,59 +133,7 @@ impl<P: crate::Platform> Renderer<P> {
             if layer.clears_depth() && !self.pack_drawing() {
                 pass.in_pass().clear_depth(crate::frame::DEPTH_CLEAR);
             }
-            match layer {
-                RenderLayer::Sky => {
-                    if self.inputs.drawn.on(Input::Sky) {
-                        self.blit_sky(pass.in_pass());
-                    } else if let Some(sky) = &scene.sky {
-                        self.record_sky(pass.in_pass(), sky, scene.world.as_ref());
-                    }
-                }
-                RenderLayer::Terrain | RenderLayer::Translucent => {
-                    let Some(world) = &scene.world else { continue };
-                    let view_proj = self.world_view_projection(world, layer);
-                    self.record_terrain(world, layer, view_proj, pass);
-                    if layer == RenderLayer::Translucent {
-                        let fog = self.model_fog(world, layer);
-                        self.draw_lines(
-                            pass.in_pass(),
-                            scene,
-                            world,
-                            (view_proj, fog),
-                            LineStyle::TranslucentAfterTerrain,
-                        );
-                    }
-                }
-                RenderLayer::Atmosphere => {
-                    let Some(world) = &scene.world else { continue };
-                    let ip = pass.in_pass();
-                    let view_proj = self.world_view_projection(world, layer);
-                    let fog = FogInput::Chunk;
-                    if self.inputs.drawn.on(Input::Clouds) {
-                        self.blit_clouds(ip);
-                    } else if let Some(clouds) = &scene.clouds {
-                        self.draw_clouds(ip, clouds, world, view_proj);
-                    }
-                    for weather in &scene.weather {
-                        if self.bind_world_pass(ip, weather.atlas, Mode::Weather) {
-                            self.draw_weather(
-                                ip,
-                                weather,
-                                view_proj * world.relative_to(weather.model, weather.origin),
-                                &world.light([1.0, 1.0, 1.0, 1.0]).fogged(fog),
-                            );
-                        }
-                    }
-                }
-                RenderLayer::Entities | RenderLayer::Particles | RenderLayer::Hand => {
-                    let Some(world) = &scene.world else { continue };
-                    self.record_models(pass.in_pass(), scene, world, layer);
-                }
-                RenderLayer::WaterMask | RenderLayer::Crumbling | RenderLayer::Shadows => {
-                    let Some(world) = &scene.world else { continue };
-                    self.record_overlays(pass.in_pass(), scene, world, layer);
-                }
-            }
+            self.record_layer(scene, layer, pass);
             if let Some(label) = layer_label(layer) {
                 self.gpu_timer.mark_in(pass.in_pass(), label);
             }
@@ -182,6 +141,68 @@ impl<P: crate::Platform> Renderer<P> {
         // A layer that had nothing to draw left its counted pass open: it
         // has to end in this render pass.
         self.gpu_timer.close_pass_in(pass.in_pass());
+    }
+
+    /// `layer`'s draws into the open pass of `pass`.
+    pub(crate) fn record_layer(
+        &self,
+        scene: &SceneFrame,
+        layer: RenderLayer,
+        pass: &mut ScenePass<'_, '_, P::B>,
+    ) {
+        match layer {
+            RenderLayer::Sky => {
+                if self.inputs.drawn.on(Input::Sky) {
+                    self.blit_sky(pass.in_pass());
+                } else if let Some(sky) = &scene.sky {
+                    self.record_sky(pass.in_pass(), sky, scene.world.as_ref());
+                }
+            }
+            RenderLayer::Terrain | RenderLayer::Translucent => {
+                let Some(world) = &scene.world else { return };
+                let view_proj = self.world_view_projection(world, layer);
+                self.record_terrain(world, layer, view_proj, pass);
+                if layer == RenderLayer::Translucent {
+                    let fog = self.model_fog(world, layer);
+                    self.draw_lines(
+                        pass.in_pass(),
+                        scene,
+                        world,
+                        (view_proj, fog),
+                        LineStyle::TranslucentAfterTerrain,
+                    );
+                }
+            }
+            RenderLayer::Atmosphere => {
+                let Some(world) = &scene.world else { return };
+                let ip = pass.in_pass();
+                let view_proj = self.world_view_projection(world, layer);
+                let fog = FogInput::Chunk;
+                if self.inputs.drawn.on(Input::Clouds) {
+                    self.blit_clouds(ip);
+                } else if let Some(clouds) = &scene.clouds {
+                    self.draw_clouds(ip, clouds, world, view_proj);
+                }
+                for weather in &scene.weather {
+                    if self.bind_world_pass(ip, weather.atlas, Mode::Weather) {
+                        self.draw_weather(
+                            ip,
+                            weather,
+                            view_proj * world.relative_to(weather.model, weather.origin),
+                            &world.light([1.0, 1.0, 1.0, 1.0]).fogged(fog),
+                        );
+                    }
+                }
+            }
+            RenderLayer::Entities | RenderLayer::Particles | RenderLayer::Hand => {
+                let Some(world) = &scene.world else { return };
+                self.record_models(pass.in_pass(), scene, world, layer);
+            }
+            RenderLayer::WaterMask | RenderLayer::Crumbling | RenderLayer::Shadows => {
+                let Some(world) = &scene.world else { return };
+                self.record_overlays(pass.in_pass(), scene, world, layer);
+            }
+        }
     }
 
     /// The clouds' mesh, seen through `view_proj`.
@@ -208,7 +229,7 @@ impl<P: crate::Platform> Renderer<P> {
     }
 
     /// The entities, particles or hand of `layer`, with their lines.
-    fn record_models(
+    pub(crate) fn record_models(
         &self,
         ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
@@ -437,7 +458,7 @@ impl<P: crate::Platform> Renderer<P> {
     }
 
     /// How the fog finds the distance of a model drawn in `layer`.
-    fn model_fog(&self, world: &WorldDraw, layer: RenderLayer) -> FogInput {
+    pub(crate) fn model_fog(&self, world: &WorldDraw, layer: RenderLayer) -> FogInput {
         if layer == RenderLayer::Hand {
             return FogInput::None;
         }
@@ -566,7 +587,7 @@ impl<P: crate::Platform> Renderer<P> {
     /// The [`LineDraw`](crate::LineDraw)s of `style`, through
     /// `shaders/lines.vert`. Each one's offset is the eye in its mesh's
     /// space: the point the shader pulls its lines toward.
-    fn draw_lines(
+    pub(crate) fn draw_lines(
         &self,
         ip: &mut crate::PassOf<'_, '_, P>,
         scene: &SceneFrame,
@@ -721,7 +742,25 @@ impl<P: crate::Platform> Renderer<P> {
                 let block_entities = self.recording.block_entities.get();
                 pack.pipeline_for((self.recording.layer.get(), mode, kind, block_entities))
             }
-            None => vanilla,
+            None => self.oit_pipeline(vanilla),
+        }
+    }
+
+    /// `vanilla`, or what Improved Transparency draws instead (`pass::oit`):
+    /// around its stages only what they don't draw, in one only what it
+    /// does, through its pipelines.
+    fn oit_pipeline(&self, vanilla: Option<crate::PipeOf<P>>) -> Option<crate::PipeOf<P>> {
+        let draw = self.recording.oit.get();
+        if draw == crate::record::OitDraw::Off {
+            return vanilla;
+        }
+        let staged = vanilla.and_then(|v| self.pipelines.oit.as_ref()?.of(v));
+        match (draw, staged) {
+            (crate::record::OitDraw::Around, None) => vanilla,
+            (crate::record::OitDraw::Stage(stage), Some(staged)) => {
+                Some(staged.stages[stage.index()])
+            }
+            _ => None,
         }
     }
 
@@ -813,7 +852,8 @@ impl<P: crate::Platform> Renderer<P> {
         item: TextureId,
         glint: TextureId,
     ) -> bool {
-        if self.pack_drawing() {
+        // Improved Transparency's stages draw no glint.
+        if self.pack_drawing() || self.recording.oit.get() != crate::record::OitDraw::Off {
             return false;
         }
         let (Some(item), Some(glint)) = (
@@ -844,6 +884,13 @@ impl<P: crate::Platform> Renderer<P> {
             && let Some(inputs) = self.inputs.set()
         {
             ip.bind_set(5, inputs, &[]);
+        }
+        // Improved Transparency's stages after the bounds read its targets.
+        if let crate::record::OitDraw::Stage(stage) = self.recording.oit.get()
+            && stage != crate::pipeline::oit::OitStage::DepthBounds
+            && let Some(oit) = self.oit.set()
+        {
+            ip.bind_set(6, oit, &[]);
         }
         // A pack's pipeline: its program's samplers and the pack's uniforms.
         if let Some([samplers, uniforms]) = self.pack.as_ref().and_then(|p| p.sets_for(pipeline)) {
@@ -973,7 +1020,7 @@ impl<P: crate::Platform> Renderer<P> {
 
     /// Rain or snow: the template's streaks once per piece, the pieces read
     /// per instance from binding 1 (see `weather.vert`).
-    fn draw_weather(
+    pub(crate) fn draw_weather(
         &self,
         ip: &mut crate::PassOf<'_, '_, P>,
         weather: &WeatherDraw,

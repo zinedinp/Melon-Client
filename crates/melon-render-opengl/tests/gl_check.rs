@@ -212,6 +212,7 @@ fn draw<P: Platform>(window: &Window, validation: bool) -> anyhow::Result<RgbaIm
         shadow: None,
         // The sky's own target made and bound, though no sky draws.
         improved_fog: melon_render::ImprovedFog::Sky,
+        oit: false,
     };
     let mut ui = DrawList::new();
     ui.push_sprite(atlas, 8.0, 8.0, 48.0, 48.0);

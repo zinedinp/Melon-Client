@@ -45,7 +45,8 @@ pub fn push_constant_bytes(data: &[f32], size: u32) -> &[u8] {
     bytes
 }
 
-/// A pipeline of one colour attachment; triangles, counter-clockwise in front.
+/// A pipeline of one colour attachment, or a few alike; triangles,
+/// counter-clockwise in front.
 pub struct PipelineDesc<'a, B: Backend> {
     pub vert: &'a B::ShaderCode,
     pub frag: &'a B::ShaderCode,
@@ -66,9 +67,15 @@ pub struct PipelineDesc<'a, B: Backend> {
     pub depth_bias: Option<(f32, f32)>,
     pub blend: Option<Blend>,
     pub mask: ColorMask,
+    /// How many colour attachments of [`Formats::color`] it draws into,
+    /// each blended and masked alike (at most [`MAX_TARGETS`]).
+    pub targets: usize,
     /// The set layouts, in set order.
     pub sets: &'a [&'a [LayoutEntry]],
 }
+
+/// The most colour attachments a [`PipelineDesc`] draws into.
+pub const MAX_TARGETS: usize = 4;
 
 impl<'a, B: Backend> PipelineDesc<'a, B> {
     /// `vert` and `frag` with `sets`: no vertex input, push constants,
@@ -92,6 +99,7 @@ impl<'a, B: Backend> PipelineDesc<'a, B> {
             depth_bias: None,
             blend: None,
             mask: ColorMask::ALL,
+            targets: 1,
             sets,
         }
     }
@@ -149,7 +157,7 @@ impl<'a, B: Backend> PipelineDesc<'a, B> {
                 format: formats.color,
                 blend: self.blend,
                 mask: self.mask,
-            }],
+            }; MAX_TARGETS][..self.targets.clamp(1, MAX_TARGETS)],
             depth_format: formats.depth,
             ..Graphics::new(Shader::new(self.vert), Some(Shader::new(self.frag)))
         })?)

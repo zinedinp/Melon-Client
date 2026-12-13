@@ -25,8 +25,8 @@ macro_rules! fragment {
 }
 
 /// `shader`'s GLSL, `zero_to_one`: the device has clip control. Empty for
-/// the multi-draws' and the compute shaders: the floor makes none of their
-/// pipelines.
+/// the multi-draws', Improved Transparency's and the compute shaders: the
+/// floor makes none of their pipelines.
 pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
     let vertex = |(own, fixup): Vertex| if zero_to_one { own } else { fixup };
     match shader {
@@ -61,6 +61,17 @@ pub(crate) fn code(shader: Shader, zero_to_one: bool) -> &'static str {
         Shader::WorldOutlineFrag => fragment!("world_outline.frag"),
         Shader::TerrainVert => vertex(vertex!("terrain.vert")),
         Shader::WorldIndirectVert
+        | Shader::WorldTranslucentTerrainOitBoundsFrag
+        | Shader::WorldTranslucentTerrainOitTransmittanceFrag
+        | Shader::WorldTranslucentTerrainOitAccumulateFrag
+        | Shader::WorldOitBoundsFrag
+        | Shader::WorldOitTransmittanceFrag
+        | Shader::WorldOitAccumulateFrag
+        | Shader::WorldWeatherOitBoundsFrag
+        | Shader::WorldWeatherOitTransmittanceFrag
+        | Shader::WorldWeatherOitAccumulateFrag
+        | Shader::OitCullFrag
+        | Shader::OitCompositeFrag
         | Shader::TerrainIndirectVert
         | Shader::TranslucentVert
         | Shader::ExpandComp

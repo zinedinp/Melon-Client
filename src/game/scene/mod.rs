@@ -200,6 +200,7 @@ impl InWorld {
                 config.toggles.on(Toggle::ImprovedFog),
                 config.toggles.on(Toggle::ImprovedTransparency),
             ),
+            oit: config.toggles.on(Toggle::Oit),
         };
         (scene, stats)
     }

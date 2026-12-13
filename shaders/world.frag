@@ -24,7 +24,16 @@ layout(location = 2) in vec2 frag_light;
 #endif
 layout(location = 3) in vec2 frag_fog;
 
+#ifdef OIT
+// Vanilla 26.4's order-independent transparency (`Options.improvedTransparency`):
+// one of its stages (`-DOIT_DEPTH_BOUNDS`, `-DOIT_TRANSMITTANCE`,
+// `-DOIT_ACCUMULATE`) turns the colour into its own outputs (`oit.glsl`).
+#define OIT_STAGE_OUTPUTS
+#include "oit.glsl"
+vec4 out_color;
+#else
 layout(location = 0) out vec4 out_color;
+#endif
 
 layout(set = 0, binding = 0) uniform sampler2D atlas_sampler;
 
@@ -85,7 +94,8 @@ vec4 terrain_fog(vec4 color) {
 }
 #endif
 
-void main() {
+// The fragment's colour into `out_color`, unless it is dropped.
+void shade() {
 #ifdef GLINT
     // Overlay pass: the item atlas at set 0 masks holes (`ALPHA_CUTOUT`
     // 0.1, as `item.fsh` / `entity.fsh` do), then `core/glint.fsh` samples
@@ -214,5 +224,12 @@ void main() {
 #ifdef HDR_GAIN
     // Full HDR: the light group's gain (`g.light_gain`, 1 in SDR).
     out_color.rgb *= HDR_GAIN;
+#endif
+}
+
+void main() {
+    shade();
+#ifdef OIT
+    oit_write(out_color, g.depth.xy);
 #endif
 }

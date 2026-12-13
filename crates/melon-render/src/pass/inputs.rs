@@ -643,6 +643,7 @@ impl<P: crate::Platform> Renderer<P> {
         [p.solid, p.terrain[0], p.terrain[1], p.translucent_terrain].contains(&pipeline)
             || p.translucent_terrain_indirect == Some(pipeline)
             || p.translucent_compact == Some(pipeline)
+            || p.oit.as_ref().is_some_and(|oit| oit.reads_inputs(pipeline))
     }
 }
 

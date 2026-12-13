@@ -54,6 +54,7 @@ impl Platform for VulkanPlatform {
     type Kept = VulkanKept;
     /// The HDR output pass codes it for the window.
     const HDR_SCENE: bool = true;
+    const OIT: bool = true;
 
     unsafe fn bring_up(
         window: &winit::window::Window,

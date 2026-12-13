@@ -400,9 +400,7 @@ impl InWorld {
             (
                 "OIT".to_owned(),
                 Fact::of(on_off(
-                    config
-                        .toggles
-                        .on(melon_settings::options::Toggle::ImprovedTransparency),
+                    config.toggles.on(melon_settings::options::Toggle::Oit),
                 )),
             ),
             (
