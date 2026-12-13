@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(InviteCodeExpiration::Never.duration(), None);
         assert_eq!(
             InviteCodeExpiration::SevenDays.duration(),
-            Some(Duration::from_secs(604_800))
+            Some(Duration::from_hours(168))
         );
     }
 

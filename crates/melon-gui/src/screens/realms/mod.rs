@@ -22,9 +22,11 @@
 //!   `RealmCreationTask`), [`pdp`] (`RealmsPdpScreen`), [`server_tasks`] (`OpenServerTask`,
 //!   `CloseServerTask`) and [`connect`] (`GetServerDetailsTask`, `ConnectTask`,
 //!   `RealmsLongRunningMcoConnectTaskScreen`, the Realm's resource pack).
-//! - Reserved for later parts, not here yet: `configure/` (`RealmsConfigureWorldScreen`, its
-//!   tabs, players, invites and invite codes) and `world/` (backups, reset world, templates,
-//!   upload, download, broken world). They plug in through [`hooks`].
+//! - [`configure`]: `RealmsConfigureWorldScreen`, its tabs (worlds, players, subscription,
+//!   settings), slot options, invites, invite codes and the region selection, opened through
+//!   [`hooks`].
+//! - [`world`]: a slot's worlds (backups, reset world, templates, upload, download, broken
+//!   world), opened through [`hooks`].
 //!
 //! How screens talk here: Melon's screens form a stack, and only the top one is ticked and
 //! polled. Network calls run on worker threads ([`common::util::supply_async`],
@@ -35,6 +37,7 @@
 
 pub mod availability;
 pub mod common;
+pub mod configure;
 pub mod connect;
 pub mod create_realm;
 pub mod hooks;
@@ -45,3 +48,4 @@ pub mod pdp;
 pub mod pending_invites;
 pub mod server_tasks;
 pub mod terms;
+pub mod world;

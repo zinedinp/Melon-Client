@@ -149,8 +149,8 @@ mod tests {
             ..WorldSettings::default()
         };
         write_new_level(&dir, &settings).unwrap();
-        let root = read_gzip_compound_tag(std::fs::File::open(dir.join("level.dat")).unwrap())
-            .unwrap();
+        let root =
+            read_gzip_compound_tag(std::fs::File::open(dir.join("level.dat")).unwrap()).unwrap();
         let data = root.get_compound("Data").unwrap();
         assert_eq!(data.get_int("GameType"), Some(0));
         assert_eq!(data.get_bool("hardcore"), Some(true));
@@ -158,7 +158,10 @@ mod tests {
         let difficulty = data.get_compound("difficulty_settings").unwrap();
         assert_eq!(difficulty.get_bool("hardcore"), Some(true));
         assert_eq!(data.get_byte("Difficulty"), Some(3));
-        assert_eq!(data.get_string("LevelName").map(|s| s.to_string()), Some("Realm World".into()));
+        assert_eq!(
+            data.get_string("LevelName").map(ToString::to_string),
+            Some("Realm World".into())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -586,10 +589,8 @@ pub fn write_new_level(world_dir: &Path, settings: &WorldSettings) -> io::Result
 
     let hardcore = settings.game_mode == WorldCreationMode::Hardcore;
     let seed = parse_seed(&settings.seed).unwrap_or_else(rand::random);
-    let mut level = LevelData::default_with_preset(
-        Seed(seed.wrapping_as::<u64>()),
-        settings.world_type.id(),
-    );
+    let mut level =
+        LevelData::default_with_preset(Seed(seed.wrapping_as::<u64>()), settings.world_type.id());
     level.level_name.clone_from(&settings.name);
     level.allow_commands = settings.allow_cheats;
     level.difficulty = match (hardcore, settings.difficulty) {

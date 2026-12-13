@@ -159,6 +159,12 @@ impl<Id: Copy + PartialEq + std::fmt::Debug> WidgetSet<Id> {
         }
     }
 
+    /// Whether a widget is shown.
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self, id: Id) -> bool {
+        !self.hidden[self.index(id)]
+    }
+
     /// The items that are shown, with their index.
     fn shown(&self) -> impl Iterator<Item = (usize, &(Id, Control))> {
         self.items

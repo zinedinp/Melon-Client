@@ -113,17 +113,15 @@ fn until_true(
             Ok(true) => return Ok(()),
             Ok(false) => {}
             Err(_) if ctx.aborted() => return Err(TaskFailure::Cancelled),
-            Err(error) => match error.retry_delay_seconds {
-                Some(delay) => {
-                    if !ctx.pause(delay) {
-                        return Err(TaskFailure::Cancelled);
-                    }
-                }
-                None => {
+            Err(error) => {
+                let Some(delay) = error.retry_delay_seconds else {
                     melon_base::warn!("{what}: {error}");
                     return Err(error.into());
+                };
+                if !ctx.pause(delay) {
+                    return Err(TaskFailure::Cancelled);
                 }
-            },
+            }
         }
     }
     Err(TaskFailure::Message(RealmsMessage::translatable(
@@ -178,10 +176,7 @@ mod tests {
     #[test]
     fn service_errors_end_the_run_with_their_own_screen() {
         let busy = RealmsServiceError::new(RealmsError::service_busy());
-        assert_eq!(
-            service_ending(Ok(5), "test"),
-            Ok(Step::Done(Ok(5)))
-        );
+        assert_eq!(service_ending(Ok(5), "test"), Ok(Step::Done(Ok(5))));
         assert_eq!(
             service_ending::<()>(Err(TaskError::Service(busy.clone())), "test"),
             Ok(Step::Done(Err(busy)))
@@ -211,7 +206,7 @@ mod tests {
                 .unwrap_or(Ok(false))),
             Ok(())
         );
-        assert!(answers.is_empty());
+        assert_eq!(answers.len(), 0, "every answer used");
         let busy = RealmsServiceError::new(RealmsError::service_busy());
         assert_eq!(
             until_true(&ctx(&cancel), "switch", || Err(busy.clone())),
@@ -243,7 +238,12 @@ mod tests {
             "mco.download.preparing"
         );
         assert_eq!(
-            title(&switch_slot_task::<()>(Arc::clone(&client), 1, 2, Step::Next)),
+            title(&switch_slot_task::<()>(
+                Arc::clone(&client),
+                1,
+                2,
+                Step::Next
+            )),
             "mco.minigame.world.slot.screen.title"
         );
         assert_eq!(

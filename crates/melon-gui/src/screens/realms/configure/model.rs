@@ -19,7 +19,7 @@ pub enum Message {
     Players(Vec<PlayerInfo>),
     /// `RealmsSlotOptionsScreen.saveSettings`: `saveSlotSettings(slot)`.
     SaveSlot(RealmsSlot),
-    /// `RealmsPlayersTab.PlayerEntry.uninvite`'s confirm: player `index`, who is `name`.
+    /// `RealmsPlayersTab.PlayerEntry.uninvite`'s confirm: player `index`, whose UUID is `player`.
     Uninvite { index: usize, player: uuid::Uuid },
     /// `RealmsSubscriptionTab.deleteRealm`.
     DeleteRealm,
@@ -65,7 +65,9 @@ impl RegionSelection {
 /// `regionServiceQuality`: each valid region of `regions` with its quality, in order; a
 /// region listed again keeps its place and takes the later quality (`LinkedHashMap.put`).
 #[must_use]
-pub fn region_service_quality(regions: &PreferredRegionsDto) -> Vec<(RealmsRegion, ServiceQuality)> {
+pub fn region_service_quality(
+    regions: &PreferredRegionsDto,
+) -> Vec<(RealmsRegion, ServiceQuality)> {
     let mut map: Vec<(RealmsRegion, ServiceQuality)> = Vec::new();
     for data in &regions.region_data {
         if data.region == RealmsRegion::InvalidRegion {
@@ -98,7 +100,10 @@ pub fn quality_of(
 /// # Errors
 ///
 /// When `slot` isn't the realm's active slot.
-pub fn prepare_slot(server: &RealmsServer, mut slot: RealmsSlot) -> Result<RealmsSlot, RealmsServiceError> {
+pub fn prepare_slot(
+    server: &RealmsServer,
+    mut slot: RealmsSlot,
+) -> Result<RealmsSlot, RealmsServiceError> {
     let old = server.slot(server.active_slot);
     slot.options.template_id = old.options.template_id;
     slot.options.template_image = old.options.template_image;
@@ -214,7 +219,7 @@ impl SettingsSave {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use melon_services::realms::dto::{RealmsSetting, RegionDataDto};
 
@@ -312,12 +317,13 @@ mod tests {
     #[test]
     fn settings_save_only_what_changed() {
         let mut server = server();
-        server.region_selection_preference = RegionSelectionPreferenceDto::new(
-            RegionSelectionPreference::AutomaticOwner,
-            None,
-        );
+        server.region_selection_preference =
+            RegionSelectionPreferenceDto::new(RegionSelectionPreference::AutomaticOwner, None);
         let owner = RegionSelection::new(RegionSelectionPreference::AutomaticOwner, None);
-        assert_eq!(settings_save(&server, "Realm", "Hi", owner, None, None), None);
+        assert_eq!(
+            settings_save(&server, "Realm", "Hi", owner, None, None),
+            None
+        );
         let distance = settings_save(&server, "Realm", "Hi", owner, Some(12), None)
             .expect("a distance changed");
         assert!(!distance.configuration_changed);
@@ -342,11 +348,18 @@ mod tests {
 
         // Blank texts are sent empty.
         let renamed = settings_save(&server, "  ", " ", owner, None, None).expect("changed");
-        assert_eq!((renamed.name.as_str(), renamed.description.as_str()), ("", ""));
+        assert_eq!(
+            (renamed.name.as_str(), renamed.description.as_str()),
+            ("", "")
+        );
         renamed.apply(&mut server);
         assert_eq!(server.name.as_deref(), Some(""));
         assert_eq!(server.motd, "");
         distance.apply(&mut server);
-        assert_eq!(server.name.as_deref(), Some(""), "only the distance was sent");
+        assert_eq!(
+            server.name.as_deref(),
+            Some(""),
+            "only the distance was sent"
+        );
     }
 }
