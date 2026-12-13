@@ -94,6 +94,7 @@ impl MinecraftClient {
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_per_read(Some(READ_TIMEOUT))
             .user_agent(USER_AGENT)
+            .tls_config(melon_base::util::crypto::tls::ureq_config())
             .build();
         Self {
             agent: ureq::Agent::new_with_config(config),

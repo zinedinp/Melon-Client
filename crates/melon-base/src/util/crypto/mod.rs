@@ -6,7 +6,7 @@
 //! - [`hash`]: the SHA-1 every download, asset object and server resource pack is checked
 //!   against, lowercase hex, and Java's `Arrays.hashCode` over bytes.
 //! - [`pem`]: `Crypt`'s PEM reading, up to the DER bytes of the services' RSA keys.
-//! - [`tls`]: the rustls client setup of the connections Melon opens itself, as ureq's.
+//! - [`tls`]: the one TLS setup (aws-lc-rs, the webpki roots), for rustls and for ureq agents.
 //!
 //! With the `crypto` feature (the crates that speak the protocol):
 //! - [`cipher`]: the connection's AES-128-CFB8 (`CipherEncoder`, `CipherDecoder`).

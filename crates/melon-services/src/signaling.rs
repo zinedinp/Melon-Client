@@ -752,6 +752,7 @@ impl Worker {
             .timeout_connect(Some(TIMEOUT))
             .timeout_global(Some(TIMEOUT))
             .user_agent(USER_AGENT)
+            .tls_config(melon_base::util::crypto::tls::ureq_config())
             .build();
         let mut response = ureq::Agent::new_with_config(config)
             .get(url)
