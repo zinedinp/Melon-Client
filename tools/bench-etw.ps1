@@ -94,15 +94,20 @@ try {
     if (Test-Path $merged) { Remove-Item $kernel -ErrorAction SilentlyContinue }
 }
 
-Write-Host "Decoding the trace (symbols from target\fast) ..."
+Write-Host "Decoding the trace (symbols from target\fast); with stacks this takes a few minutes ..."
 $env:_NT_SYMBOL_PATH = (Resolve-Path "target\fast").Path
 if ($Waits) {
     $cache = Join-Path (Get-Location).Path "target\symbols"
     $env:_NT_SYMBOL_PATH += ";srv*$cache*https://msdl.microsoft.com/download/symbols"
 }
 $dump = Join-Path $dir "dump.csv"
-Invoke-Xperf -i $merged -symbols -quiet -tle -o $dump -a dumper | Out-Null
+# xperf warns once per event it can't read (thousands of "Invalid Event"); they go to a file.
+$decodeLog = Join-Path $dir "xperf-decode.txt"
 $ErrorActionPreference = "Continue"
+& cmd /c "xperf -i `"$merged`" -symbols -quiet -tle -o `"$dump`" -a dumper > `"$decodeLog`" 2>&1"
+$decodeCode = $LASTEXITCODE
+$warnings = @(Select-String -Path $decodeLog -Pattern "^Warning:").Count
+Write-Host "xperf decoded with exit code $decodeCode, $warnings warnings (in $decodeLog)"
 $extra = @()
 if ($Waits) { $extra = @("--stacks", $WaitReasons) }
 & python tools\etw_report.py $dump $threads --samples $samples @extra --out (Join-Path $dir "report.json")
