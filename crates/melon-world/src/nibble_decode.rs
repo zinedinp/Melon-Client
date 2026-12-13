@@ -64,7 +64,7 @@ pub(super) fn unpack_with<B: Bytes>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
     use miraculix::cast::Cast;
 
     #[test]

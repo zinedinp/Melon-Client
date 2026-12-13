@@ -64,7 +64,7 @@ pub(super) fn pack_with(levels: &[u8; BLOCKS_PER_SECTION], out: &mut [u8; LIGHT_
 mod tests {
     use super::*;
     use crate::nibble_decode::unpack_on;
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
     use miraculix::cast::Cast;
 
     #[test]

@@ -5,8 +5,8 @@ use glam::{DVec3, IVec3};
 use super::super::{Kind, Spawn, World};
 use super::{block_name, lit};
 use crate::fluid::{self, FluidKind};
-use crate::java_random::JavaRandom;
 use crate::particle::ParticleStatus;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// The rain's splashes this tick, up to `radius` blocks around `camera`.

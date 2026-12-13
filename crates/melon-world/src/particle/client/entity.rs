@@ -3,7 +3,7 @@
 use glam::DVec3;
 
 use super::super::{Kind, ParticleSpec, Spawn};
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `spawnSprintParticle`: one crumb of the block underfoot, kicked back.

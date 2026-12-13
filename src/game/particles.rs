@@ -261,6 +261,8 @@ impl InWorld {
         .contains(&held.id)
         .then_some(held.registry_key)
         .filter(|_| creative);
+        let night_ambience = melon_world::atmosphere::has_day(&self.level_info.dimension_type)
+            && self.clocks.environment(0.0).night_ambience();
         let world = World {
             nearest_player: &nearest,
             raining_at: &raining_at,
@@ -269,6 +271,8 @@ impl InWorld {
             scoping_eye: self.scoping_eye(),
             thundering: self.weather.thunder > 0.9,
             game_time: self.clocks.game_time(),
+            creaking_active: night_ambience,
+            firefly_bush_sounds: night_ambience,
             ..World::plain(level, &lookup)
         };
         let engine = &mut self.particles.engine;
@@ -298,8 +302,9 @@ impl InWorld {
             client::mobs::tick(&world, &ticking, engine.rng(), &mut out);
         }
         engine.request_all(out);
-        client::animate_tick(engine, &world, center, &ambient);
+        let sounds = client::animate_tick(engine, &mut self.level_random, &world, center, &ambient);
         engine.tick(&world);
+        self.play_local_sounds(sounds);
     }
 
     /// The player's own.

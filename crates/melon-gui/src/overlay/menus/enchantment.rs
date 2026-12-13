@@ -7,8 +7,8 @@ use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
 use crate::text::{StyledText, colors};
+use melon_core::util::random::JavaRandom;
 use melon_world::inventory::OpenContainer;
-use melon_world::java_random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `EnchantmentMenu`'s `ContainerData`: costs, seed, clues.

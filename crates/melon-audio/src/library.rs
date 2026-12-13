@@ -1,5 +1,6 @@
 //! `sounds.json`.
 
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -166,37 +167,61 @@ impl SoundEvents {
         self.subtitles.get(plain(event))
     }
 
-    /// The sound `event` plays this time.
-    pub(crate) fn pick(&self, event: &str, roll: f32) -> Option<Sound> {
+    /// The sound `event` plays this time, drawn from the instance's random
+    /// (`WeighedSoundEvents.getSound`).
+    pub(crate) fn pick(&self, event: &str, random: &mut JavaRandom) -> Option<Sound> {
         if melon_core::probe::enabled() && !self.events.contains_key(plain(event)) {
             melon_core::probe::count("sound.unknown", event);
         }
-        self.pick_at(plain(event), roll, 0)
+        self.pick_at(plain(event), random, 0)
     }
 
-    fn pick_at(&self, event: &str, roll: f32, depth: usize) -> Option<Sound> {
+    /// `WeighedSoundEvents.getWeight`: an entry naming another event weighs
+    /// all of that event, whatever weight it was given.
+    fn weight_of(&self, event: &str, depth: usize) -> u32 {
+        if depth > MAX_DEPTH {
+            return 0;
+        }
+        self.events.get(event).map_or(0, |entries| {
+            entries
+                .iter()
+                .map(|entry| self.entry_weight(entry, depth))
+                .fold(0, u32::saturating_add)
+        })
+    }
+
+    fn entry_weight(&self, entry: &Entry, depth: usize) -> u32 {
+        match &entry.kind {
+            Kind::Sound(_) => entry.weight,
+            Kind::Event(inner) => self.weight_of(inner, depth + 1),
+        }
+    }
+
+    /// `WeighedSoundEvents.getSound`: `nextInt` of the whole weight, then
+    /// the entry it lands in; an event entry draws again from its own.
+    fn pick_at(&self, event: &str, random: &mut JavaRandom, depth: usize) -> Option<Sound> {
         if depth > MAX_DEPTH {
             return None;
         }
         let entries = self.events.get(event)?;
-        let total: u32 = entries.iter().map(|e| e.weight).sum();
-        let mut target =
-            (roll.clamp(0.0, 0.999_999) * total.nearest_as::<f32>()).saturating_as::<u32>();
-        let entry = entries.iter().find(|e| {
-            if target < e.weight {
-                true
-            } else {
-                target -= e.weight;
-                false
+        let total = self.weight_of(event, depth);
+        if entries.is_empty() || total == 0 {
+            return None;
+        }
+        let mut index = random.next_int(total.saturating_as::<i32>());
+        for entry in entries {
+            index -= self.entry_weight(entry, depth).saturating_as::<i32>();
+            if index < 0 {
+                let mut sound = match &entry.kind {
+                    Kind::Sound(sound) => sound.clone(),
+                    Kind::Event(inner) => self.pick_at(inner, random, depth + 1)?,
+                };
+                sound.volume *= entry.volume;
+                sound.pitch *= entry.pitch;
+                return Some(sound);
             }
-        })?;
-        let mut sound = match &entry.kind {
-            Kind::Sound(sound) => sound.clone(),
-            Kind::Event(inner) => self.pick_at(inner, (roll * 7.31).fract(), depth + 1)?,
-        };
-        sound.volume *= entry.volume;
-        sound.pitch *= entry.pitch;
-        Some(sound)
+        }
+        None
     }
 }
 
@@ -272,6 +297,18 @@ fn sound_entry(
 mod tests {
     use super::*;
 
+    /// A random whose first `nextInt` draw is `pick`, for a bound of `bound`.
+    fn drawing(pick: i32, bound: i32) -> JavaRandom {
+        (0..i64::MAX)
+            .map(JavaRandom::new)
+            .find(|r| r.clone().next_int(bound) == pick)
+            .unwrap()
+    }
+
+    fn any() -> JavaRandom {
+        JavaRandom::new(0)
+    }
+
     const JSON: &str = r#"{
         "ui.button.click": {"sounds": ["random/click_stereo"]},
         "minecraft:block.stone.break": {"sounds": [
@@ -306,33 +343,63 @@ mod tests {
     fn events_and_entries_are_read_in_every_form() {
         let events = SoundEvents::parse(JSON).unwrap();
         assert_eq!(events.len(), 6);
-        let click = events.pick("ui.button.click", 0.3).unwrap();
+        let click = events.pick("ui.button.click", &mut any()).unwrap();
         assert_eq!(&*click.name, "random/click_stereo");
         assert_eq!((click.volume, click.pitch, click.stream), (1.0, 1.0, false));
-        let music = events.pick("minecraft:music.menu", 0.0).unwrap();
+        let music = events.pick("minecraft:music.menu", &mut any()).unwrap();
         assert!(music.stream);
         assert_eq!(music.attenuation_distance, 16.0);
         assert_eq!(
             events
-                .pick("block.bell.use", 0.0)
+                .pick("block.bell.use", &mut any())
                 .unwrap()
                 .attenuation_distance,
             48.0
         );
-        assert!(events.pick("nothing", 0.0).is_none());
+        assert!(events.pick("nothing", &mut any()).is_none());
         let preloads: Vec<&str> = events.preloads().map(|s| &*s.name).collect();
         assert_eq!(preloads, ["bell"]);
         assert!(SoundEvents::parse("not json").is_none());
     }
 
+    /// Weights 3 and 1: `nextInt(4)` of 0 to 2 is the first, 3 the second.
     #[test]
     fn a_pick_follows_the_weights() {
         let events = SoundEvents::parse(JSON).unwrap();
-        let first = events.pick("block.stone.break", 0.5).unwrap();
-        assert_eq!(&*first.name, "dig/stone1");
-        let second = events.pick("block.stone.break", 0.9).unwrap();
+        for draw in 0..3 {
+            let first = events.pick("block.stone.break", &mut drawing(draw, 4));
+            assert_eq!(&*first.unwrap().name, "dig/stone1");
+        }
+        let second = events
+            .pick("block.stone.break", &mut drawing(3, 4))
+            .unwrap();
         assert_eq!(&*second.name, "dig/stone2");
         assert_eq!((second.volume, second.pitch), (0.5, 1.5));
+    }
+
+    /// An event entry weighs its whole event and draws again inside it,
+    /// as vanilla's `SoundManager.Preparations` wraps it.
+    #[test]
+    fn an_event_entry_weighs_its_event_and_draws_again() {
+        let events = SoundEvents::parse(
+            r#"{
+                "inner": {"sounds": [{"name": "a", "weight": 2}, "b"]},
+                "outer": {"sounds": ["own", {"name": "inner", "type": "event", "weight": 9}]}
+            }"#,
+        )
+        .unwrap();
+        // 1 + 3: the event's own weight of 9 counts for nothing.
+        assert_eq!(events.weight_of("outer", 0), 4);
+        let mut random = JavaRandom::new(7);
+        let expected = {
+            let mut copy = random.clone();
+            match copy.next_int(4) {
+                0 => "own",
+                _ if copy.next_int(3) < 2 => "a",
+                _ => "b",
+            }
+        };
+        assert_eq!(&*events.pick("outer", &mut random).unwrap().name, expected);
     }
 
     #[test]
@@ -343,17 +410,25 @@ mod tests {
             Some("subtitles.block.generic.break")
         );
         assert!(events.subtitle("ui.button.click").is_none());
-        let alias = events.pick("alias", 0.0).unwrap();
-        assert_eq!(&*alias.name, "dig/stone1");
-        assert_eq!(alias.volume, 0.5);
-        assert!(events.pick("loop", 0.0).is_none());
+        // One draw for `alias`'s one entry, one inside `block.stone.break`.
+        let mut copy = any();
+        copy.next_int(4);
+        let stone1 = copy.next_int(4) < 3;
+        let alias = events.pick("alias", &mut any()).unwrap();
+        let (name, volume) = if stone1 {
+            ("dig/stone1", 0.5)
+        } else {
+            ("dig/stone2", 0.25)
+        };
+        assert_eq!((&*alias.name, alias.volume), (name, volume));
+        assert!(events.pick("loop", &mut any()).is_none());
     }
 
     #[test]
     fn the_builtin_events_have_the_click() {
         let events = SoundEvents::builtin();
         assert_eq!(
-            &*events.pick("ui.button.click", 0.9).unwrap().name,
+            &*events.pick("ui.button.click", &mut any()).unwrap().name,
             "random/click_stereo"
         );
     }

@@ -4,9 +4,9 @@ use super::{ClientEntity, EntityKind, LayerSpec, ModelId as M};
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::living::LivingRenderState;
 use crate::entity::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
-use crate::java_random::JavaRandom;
 use crate::model_part::{Cube, Pose};
 use melon_core::math::angle;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `MeshTransformer.scaling(4.5)`.

@@ -5,8 +5,8 @@ use glam::DVec3;
 use super::super::base::Particle;
 use super::super::motion::emitter::Emitter;
 use super::super::{EntityBox, Kind, ParticleEngine, ParticleSpec, Spawn, World};
-use crate::java_random::JavaRandom;
 use crate::particle::client::entity as own;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `EntityEvent` ids that spawn particles.

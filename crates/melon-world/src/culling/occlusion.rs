@@ -765,7 +765,7 @@ impl OcclusionCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
 
     const HEIGHT: i32 = 8;
 

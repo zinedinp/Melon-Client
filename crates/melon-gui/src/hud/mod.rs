@@ -23,12 +23,12 @@ use melon_assets::assets::Assets;
 use melon_base::gfx::quad::{BlendMode, DrawList};
 use melon_core::bits::Bits;
 use melon_core::math::argb;
+pub use melon_core::util::random::JavaRandom;
 use melon_render::Resources;
 use melon_settings::options::AttackIndicator;
 use melon_world::entity::player::Arm;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::{Inventory, OFFHAND_SLOT};
-pub use melon_world::java_random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `Hud.setOverlayMessage`: 3 seconds.

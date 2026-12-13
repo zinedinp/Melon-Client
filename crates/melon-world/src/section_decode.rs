@@ -292,7 +292,7 @@ fn flag_steps<B: Bytes, const BITS: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
 
     /// Random indices below `len`, packed at `bits`.
     fn packed(bits: u8, len: usize, noise: &mut XorShift) -> Vec<u64> {

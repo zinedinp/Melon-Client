@@ -1,7 +1,7 @@
 //! Vanilla `EndFlashState`: the End sky's flashes and the light they add.
 
-use crate::java_random::JavaRandom;
 use melon_core::math::angle;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `FLASH_INTERVAL_IN_TICKS`.

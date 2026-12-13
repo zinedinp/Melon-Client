@@ -5,8 +5,8 @@ use glam::DVec3;
 use super::super::base::Particle;
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{Kind, Spawn, TickCtx};
-use crate::java_random::JavaRandom;
 use crate::particle::base::ParticleFlag;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

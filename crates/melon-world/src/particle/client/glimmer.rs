@@ -4,15 +4,22 @@ use glam::{DVec3, IVec3};
 
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{Kind, Spawn, World};
-use super::{block_name, lit, prop};
+use super::sounds::{self, middle};
+use super::{Animation, SoundChannel, block_name, lit, prop};
 use crate::block::direction::Direction;
 use crate::block::state_flags;
 use crate::block_tint::TintKind;
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// The block's animation, if it has one here.
-pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+pub fn animate(
+    world: &World,
+    state: u16,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
     let base = pos.as_dvec3();
     let name = block_name(state);
     match name {
@@ -62,16 +69,17 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
         "bubble_column" => bubble_column(state, base, rng, out),
         "end_gateway" => end_gateway(world, base, pos, rng, out),
         "firefly_bush" => firefly_bush(world, base, pos, rng, out),
-        "dried_ghast" => dried_ghast(state, base, rng, out),
+        "dried_ghast" => dried_ghast(world, state, pos, rng, out),
         "lightning_rod" => lightning_rod(world, state, (base, pos), rng, out),
-        _ if name.ends_with("_leaves") => leaves(world, name, pos, rng, out),
+        "potent_sulfur" => potent_sulfur(world, state, pos, rng, out),
+        _ if name.ends_with("_leaves") => leaves(world, state, pos, rng, out),
         _ if falls(name) => falling_dust(world, state, pos, rng, out),
         _ => {}
     }
 }
 
 /// `EnderChestBlock.animateTick`: portal motes out of two sides.
-fn ender_chest(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn ender_chest(base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     for _ in 0..3 {
         let flip_x = f64::from(rng.next_int(2) * 2 - 1);
         let flip_z = f64::from(rng.next_int(2) * 2 - 1);
@@ -96,7 +104,7 @@ fn crying_obsidian(
     base: DVec3,
     pos: IVec3,
     rng: &mut JavaRandom,
-    out: &mut Vec<Spawn>,
+    out: &mut Animation<'_>,
 ) {
     if rng.next_int(5) == 0 {
         let dir = random_direction(rng);
@@ -116,7 +124,7 @@ fn crying_obsidian(
 }
 
 /// `WitherRoseBlock.animateTick`: smoke around the stem.
-fn wither_rose(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn wither_rose(base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let (x, z) = (base.x + 0.5, base.z + 0.5);
     for _ in 0..3 {
         if rng.next_boolean() {
@@ -131,8 +139,17 @@ fn wither_rose(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
 }
 
 /// `RespawnAnchorBlock.animateTick`: reverse portal motes over a charged one.
-fn respawn_anchor(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
-    let _sound = rng.next_int(100);
+fn respawn_anchor(base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
+    if rng.next_int(100) == 0 {
+        let at = base + DVec3::splat(0.5);
+        out.sound(
+            "block.respawn_anchor.ambient",
+            SoundChannel::Blocks,
+            at,
+            1.0,
+            1.0,
+        );
+    }
     let at = base
         + DVec3::new(
             0.5 + (0.5 - rng.next_double()),
@@ -144,11 +161,11 @@ fn respawn_anchor(base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
 }
 
 /// `BubbleColumnBlock.animateTick`: a whirlpool's current, or rising bubbles.
-fn bubble_column(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn bubble_column(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     if prop(state, "drag").as_deref() == Some("true") {
         let at = base + DVec3::new(0.5, 0.8, 0.0);
         out.push(Spawn::new(ParticleSpec::CURRENT_DOWN, at, DVec3::ZERO).always_show(true));
-        sound_roll(rng, 200, 2);
+        bubble_sound("block.bubble_column.whirlpool_ambient", base, rng, out);
     } else {
         let up = DVec3::new(0.0, 0.04, 0.0);
         let middle = base + DVec3::new(0.5, 0.0, 0.5);
@@ -156,7 +173,16 @@ fn bubble_column(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Sp
         let mut r = || f64::from(rng.next_float());
         let at = base + DVec3::new(r(), r(), r());
         out.push(Spawn::new(ParticleSpec::BUBBLE_COLUMN_UP, at, up).always_show(true));
-        sound_roll(rng, 200, 2);
+        bubble_sound("block.bubble_column.upwards_ambient", base, rng, out);
+    }
+}
+
+/// A bubble column's sound, now and then, at the block's corner.
+fn bubble_sound(event: &'static str, base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
+    if rng.next_int(200) == 0 {
+        let volume = 0.2 + rng.next_float() * 0.2;
+        let pitch = 0.9 + rng.next_float() * 0.15;
+        out.sound(event, SoundChannel::Blocks, base, volume, pitch);
     }
 }
 
@@ -166,9 +192,20 @@ fn firefly_bush(
     base: DVec3,
     pos: IVec3,
     rng: &mut JavaRandom,
-    out: &mut Vec<Spawn>,
+    out: &mut Animation<'_>,
 ) {
-    let _sound = rng.next_int(30);
+    if rng.next_int(30) == 0
+        && world.firefly_bush_sounds
+        && world.level.motion_blocking_no_leaves_height(pos.x, pos.z) <= pos.y
+    {
+        out.sound(
+            "block.firefly_bush.idle",
+            SoundChannel::Ambient,
+            middle(pos),
+            1.0,
+            1.0,
+        );
+    }
     if world.raw_brightness(pos) <= 13 && rng.next_double() <= 0.7 {
         let at = base
             + DVec3::new(
@@ -181,20 +218,42 @@ fn firefly_bush(
 }
 
 /// `DriedGhastBlock.animateTick`: dry smoke, or a soaking one's sparkles.
-fn dried_ghast(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
-    let middle = base + DVec3::splat(0.5);
-    let _sound = rng.next_int(40);
-    if prop(state, "waterlogged").as_deref() != Some("true") {
-        if rng.next_int(6) == 0 {
-            let aux = DVec3::new(0.0, 0.02, 0.0);
-            out.push(Spawn::simple(Kind::WhiteSmoke, middle, aux));
+fn dried_ghast(
+    world: &World,
+    state: u16,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
+    let middle = middle(pos);
+    if prop(state, "waterlogged").as_deref() == Some("true") {
+        if rng.next_int(40) == 0 {
+            let event = "block.dried_ghast.ambient_water";
+            out.sound(event, SoundChannel::Blocks, middle, 1.0, 1.0);
         }
-    } else if rng.next_int(6) == 0 {
-        let x = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
-        let z = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
-        let aux = DVec3::new(0.0, f64::from(rng.next_float()), 0.0);
-        let at = middle + DVec3::new(x, 0.4, z);
-        out.push(Spawn::simple(Kind::HappyVillager, at, aux));
+        if rng.next_int(6) == 0 {
+            let x = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
+            let z = f64::from((rng.next_float() * 2.0 - 1.0) / 3.0);
+            let aux = DVec3::new(0.0, f64::from(rng.next_float()), 0.0);
+            let at = middle + DVec3::new(x, 0.4, z);
+            out.push(Spawn::simple(Kind::HappyVillager, at, aux));
+        }
+        return;
+    }
+    if rng.next_int(40) == 0 {
+        let below = world
+            .level
+            .block_state(pos.x, pos.y - 1, pos.z)
+            .unwrap_or(0);
+        let tag = &pumpkin_data::tag::Block::MINECRAFT_TRIGGERS_AMBIENT_DRIED_GHAST_BLOCK_SOUNDS;
+        if sounds::tagged(below, tag) {
+            let event = "block.dried_ghast.ambient";
+            out.sound(event, SoundChannel::Blocks, middle, 1.0, 1.0);
+        }
+    }
+    if rng.next_int(6) == 0 {
+        let aux = DVec3::new(0.0, 0.02, 0.0);
+        out.push(Spawn::simple(Kind::WhiteSmoke, middle, aux));
     }
 }
 
@@ -204,7 +263,7 @@ fn lightning_rod(
     state: u16,
     (base, pos): (DVec3, IVec3),
     rng: &mut JavaRandom,
-    out: &mut Vec<Spawn>,
+    out: &mut Animation<'_>,
 ) {
     if world.thundering
         && i64::from(rng.next_int(200)) <= world.game_time.rem_euclid(200)
@@ -216,7 +275,7 @@ fn lightning_rod(
             .map_or(1, Direction::axis);
         let count = 1 + rng.next_int(2);
         let kind = Kind::ElectricSpark;
-        super::faces::along_axis(base, axis, 0.125, kind, count, rng, out);
+        super::faces::along_axis(base, axis, 0.125, kind, count, rng, &mut out.spawns);
     }
 }
 
@@ -234,7 +293,7 @@ fn sturdy_toward(world: &World, pos: IVec3, dir: Direction) -> bool {
 }
 
 /// `EndRodBlock.animateTick`.
-fn end_rod(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn end_rod(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let dir = prop(state, "facing")
         .as_deref()
         .and_then(Direction::from_name)
@@ -260,10 +319,17 @@ fn nether_portal(
     base: DVec3,
     pos: IVec3,
     rng: &mut JavaRandom,
-    out: &mut Vec<Spawn>,
+    out: &mut Animation<'_>,
 ) {
     if rng.next_int(100) == 0 {
-        let _pitch = rng.next_float();
+        let pitch = rng.next_float() * 0.4 + 0.8;
+        out.sound(
+            "block.portal.ambient",
+            SoundChannel::Blocks,
+            middle(pos),
+            0.5,
+            pitch,
+        );
     }
     let portal_at =
         |x: i32| world.level.block_state(x, pos.y, pos.z).map(block_name) == Some("nether_portal");
@@ -288,7 +354,7 @@ fn nether_portal(
 }
 
 /// `WetSpongeBlock.animateTick`: a drop from a side that's open.
-fn wet_sponge(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn wet_sponge(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let dir = random_direction(rng);
     if dir == Direction::Up || sturdy_toward(world, pos, dir) {
         return;
@@ -312,7 +378,7 @@ fn wet_sponge(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spa
 }
 
 /// `SporeBlossomBlock.animateTick`.
-fn spore_blossom(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn spore_blossom(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let falling = pos.as_dvec3() + DVec3::new(rng.next_double(), 0.7, rng.next_double());
     out.push(Spawn::simple(
         Kind::FallingSporeBlossom,
@@ -333,7 +399,7 @@ fn spore_blossom(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<
 }
 
 /// `RedStoneOreBlock.spawnParticles`: dust on every side that shows.
-fn redstone_ore(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn redstone_ore(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     const OFFSET: f64 = 0.5625;
     for dir in Direction::ALL {
         if sturdy_toward(world, pos, dir) {
@@ -357,7 +423,7 @@ fn redstone_ore(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<S
 }
 
 /// `EnchantingTableBlock.animateTick`.
-fn enchanting_table(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn enchanting_table(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let block_at = |at: IVec3| block_name(world.level.block_state(at.x, at.y, at.z).unwrap_or(0));
     for z in -2..=2 {
         for y in 0..=1 {
@@ -386,7 +452,7 @@ fn enchanting_table(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut V
 }
 
 /// `RepeaterBlock.animateTick`: dust over one of its two torches.
-fn repeater(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn repeater(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let dir = prop(state, "facing")
         .as_deref()
         .and_then(Direction::from_name)
@@ -409,17 +475,10 @@ fn repeater(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>)
     ));
 }
 
-/// The rolls of an ambient sound Melon's block sounds don't play.
-fn sound_roll(rng: &mut JavaRandom, one_in: i32, extra: u32) {
-    if rng.next_int(one_in) == 0 {
-        for _ in 0..extra {
-            rng.next_float();
-        }
-    }
-}
-
-/// `LeavesBlock.animateTick`: rain drips through, then a falling leaf.
-fn leaves(world: &World, name: &str, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+/// `LeavesBlock.animateTick`: rain drips through, a poplar's rustle, then
+/// a falling leaf.
+fn leaves(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
+    let name = block_name(state);
     if (world.raining_at)(pos + IVec3::Y) && rng.next_int(15) == 1 {
         let below = pos - IVec3::Y;
         let below_state = world
@@ -434,7 +493,49 @@ fn leaves(world: &World, name: &str, pos: IVec3, rng: &mut JavaRandom, out: &mut
             ));
         }
     }
+    if name.ends_with("_poplar_leaves") {
+        sounds::poplar_leaves(world, state, pos, rng, out);
+    }
     falling_leaves(world, name, pos, rng, out);
+}
+
+/// `PotentSulfurBlock.animateTick`: under still water, two bubbles and now
+/// and then the gas.
+fn potent_sulfur(
+    world: &World,
+    state: u16,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
+    if prop(state, "potent_sulfur_state").as_deref() == Some("dry") {
+        return;
+    }
+    let above = world
+        .level
+        .block_state(pos.x, pos.y + 1, pos.z)
+        .unwrap_or(0);
+    let still_water = crate::fluid::fluid_of(above)
+        .is_some_and(|f| f.kind == crate::fluid::FluidKind::Water && f.amount == 8 && !f.falling);
+    if !still_water {
+        return;
+    }
+    let top = pos.as_dvec3() + DVec3::Y;
+    for _ in 0..2 {
+        let mut r = || f64::from(rng.next_float());
+        let at = top + DVec3::new(r(), r(), r());
+        out.push(Spawn::simple(Kind::SulfurBubbles, at, DVec3::ZERO).always_show(true));
+    }
+    if rng.next_int(10) == 0 {
+        let at = pos.as_dvec3();
+        out.sound(
+            "block.potent_sulfur.noxious_gas",
+            SoundChannel::Ambient,
+            at,
+            1.0,
+            1.0,
+        );
+    }
 }
 
 /// `ParticleUtils.spawnParticleBelow`: somewhere just under the block.
@@ -452,7 +553,7 @@ fn falling_leaves(
     name: &str,
     pos: IVec3,
     rng: &mut JavaRandom,
-    out: &mut Vec<Spawn>,
+    out: &mut Animation<'_>,
 ) {
     enum Leaf {
         Own(Kind),
@@ -505,7 +606,7 @@ fn wire_color(power: u8) -> u32 {
 }
 
 /// `RedstoneWireBlock.animateTick`: dust along each powered line.
-fn redstone_wire(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn redstone_wire(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let power: u8 = prop(state, "power")
         .and_then(|p| p.parse().ok())
         .unwrap_or(0);
@@ -553,7 +654,7 @@ fn redstone_wire(state: u16, base: DVec3, rng: &mut JavaRandom, out: &mut Vec<Sp
 }
 
 /// `PointedDripstoneBlock.animateTick`.
-fn dripstone(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn dripstone(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let tip = prop(state, "thickness").as_deref() == Some("tip");
     let wet = prop(state, "waterlogged").as_deref() == Some("true");
     if !tip || wet || !hangs(state) {
@@ -628,7 +729,7 @@ fn drip_of(state: u16, pos: IVec3, fluid: Option<crate::fluid::FluidKind>) -> Sp
 }
 
 /// `BeehiveBlock.trySpawnDripParticles`.
-fn honey_drip(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn honey_drip(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     if rng.next_float() < 0.3 {
         return;
     }
@@ -665,7 +766,13 @@ fn falls(name: &str) -> bool {
 }
 
 /// `FallingBlock.animateTick`.
-fn falling_dust(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn falling_dust(
+    world: &World,
+    state: u16,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
     if rng.next_int(16) != 0 {
         return;
     }
@@ -691,7 +798,13 @@ fn falling_dust(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out
 }
 
 /// `EndGatewayBlock.animateTick`: a mote for each face that shows.
-fn end_gateway(world: &World, base: DVec3, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+fn end_gateway(
+    world: &World,
+    base: DVec3,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
     let faces = Direction::ALL
         .into_iter()
         .filter(|&d| {

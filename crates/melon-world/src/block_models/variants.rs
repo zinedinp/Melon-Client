@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::java_random::JavaRandom;
+use melon_core::util::random::{JavaRandom, block_seed};
 use miraculix::cast::Cast;
 
 /// A state's models.
@@ -83,7 +83,7 @@ impl<Q> StateModel<Q> {
 
 impl<Q> RandomModel<Q> {
     fn pick(&self, [x, y, z]: [i32; 3], out: &mut impl FnMut(&[Q])) {
-        let mut random = JavaRandom::new(seed(x, y, z));
+        let mut random = JavaRandom::new(block_seed(x, y, z));
         if self.multipart {
             let shared = random.next_long();
             for part in &self.parts {
@@ -114,19 +114,6 @@ impl<Q> Part<Q> {
             }
         }
     }
-}
-
-/// `Mth.getSeed`: a block position's seed.
-#[must_use]
-pub fn seed(x: i32, y: i32, z: i32) -> i64 {
-    let mut seed = i64::from(x.wrapping_mul(3_129_871))
-        ^ i64::from(z).wrapping_mul(116_129_781)
-        ^ i64::from(y);
-    seed = seed
-        .wrapping_mul(seed)
-        .wrapping_mul(42_317_861)
-        .wrapping_add(seed.wrapping_mul(11));
-    seed >> 16
 }
 
 #[cfg(test)]
@@ -167,7 +154,7 @@ mod tests {
             ),
         ];
         for ([x, y, z], want, four, three, long) in expected {
-            let s = seed(x, y, z);
+            let s = block_seed(x, y, z);
             assert_eq!(s, want, "seed at {x} {y} {z}");
             assert_eq!(JavaRandom::new(s).next_int(4), four);
             assert_eq!(JavaRandom::new(s).next_int(3), three);

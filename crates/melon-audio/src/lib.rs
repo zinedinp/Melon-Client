@@ -14,6 +14,7 @@ pub mod stats;
 
 use library::{Sound, SoundEvents};
 use melon_assets::assets::Assets;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 use pcm::PcmBuffer;
 use rodio::mixer::Mixer;
@@ -45,6 +46,9 @@ pub struct SoundInstance<'a> {
     pub pitch: f32,
     /// Where it is heard from, in the world.
     pub position: Option<[f64; 3]>,
+    /// The seed of the instance's random, which picks the variant; `None`
+    /// for `SoundInstance.createUnseededRandom`.
+    pub seed: Option<i64>,
 }
 
 impl<'a> SoundInstance<'a> {
@@ -57,6 +61,7 @@ impl<'a> SoundInstance<'a> {
             volume: 1.0,
             pitch: 1.0,
             position: None,
+            seed: None,
         }
     }
 
@@ -82,6 +87,13 @@ impl<'a> SoundInstance<'a> {
     #[must_use]
     pub fn at(mut self, position: [f64; 3]) -> Self {
         self.position = Some(position);
+        self
+    }
+
+    /// Picks its variant with `RandomSource.create(seed)`.
+    #[must_use]
+    pub fn seeded(mut self, seed: i64) -> Self {
+        self.seed = Some(seed);
         self
     }
 }
@@ -461,7 +473,10 @@ impl AudioEngine {
         let Some(mixer) = &self.mixer else {
             return false;
         };
-        let Some(sound) = self.events.pick(&instance.event, rand::random::<f32>()) else {
+        let mut random = instance
+            .seed
+            .map_or_else(JavaRandom::create, JavaRandom::new);
+        let Some(sound) = self.events.pick(&instance.event, &mut random) else {
             return false;
         };
         let range = instance.volume.max(1.0) * sound.attenuation_distance;

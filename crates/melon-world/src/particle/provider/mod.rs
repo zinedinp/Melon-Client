@@ -21,8 +21,8 @@ use super::motion::{self, emitter::Emitter};
 use super::options::{ParticleData, ParticleSpec};
 use super::{Kind, TickCtx};
 use crate::fluid::FluidKind;
-use crate::java_random::JavaRandom;
 use glam::DVec3;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// What `ParticleProvider.createParticle` is handed: the options, where,

@@ -4,7 +4,7 @@ use glam::DVec3;
 
 use super::Spawn;
 use super::options::ParticleSpec;
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 pub mod entity_event;

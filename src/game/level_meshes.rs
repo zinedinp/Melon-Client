@@ -1649,7 +1649,7 @@ impl BlockEntityMeshes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
     use std::ops::Range;
 
     #[test]

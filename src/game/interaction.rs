@@ -599,10 +599,10 @@ impl InWorld {
 
     fn destroy_block(&mut self, pos: [i32; 3]) {
         let state = self.block_at(pos);
-        if !sounds::breaks_silently(state) {
-            self.queue_block_sound(state, BlockSound::Break, sounds::block_center(pos));
-            self.own_break_particles(pos, state);
-        }
+        // `Block.playerWillDestroy`: level event 2001 for every block, fire
+        // included since 26.4.
+        self.queue_block_sound(state, BlockSound::Break, sounds::block_center(pos));
+        self.own_break_particles(pos, state);
         self.predict_block(pos, 0);
     }
 

@@ -6,9 +6,9 @@ use super::animation::Rect;
 use super::animation::fade::{Glow, LifetimeAlpha, SizeCurve};
 use super::behavior::Behavior;
 use super::{Kind, TickCtx};
-use crate::java_random::JavaRandom;
 use crate::physics::{self, Aabb};
 use melon_core::bits::Bits;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `Particle.MAXIMUM_COLLISION_VELOCITY_SQUARED`.

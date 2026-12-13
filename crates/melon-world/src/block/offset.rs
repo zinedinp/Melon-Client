@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use pumpkin_data::{Block, BlockStateId};
 
-use crate::block_models::variants::seed;
+use melon_core::util::random::block_seed;
 use miraculix::cast::Cast;
 
 /// How a block is moved.
@@ -167,7 +167,7 @@ pub fn packed(state: u16, x: i32, z: i32) -> u16 {
     if kind == 0 {
         return 0;
     }
-    u16::from(kind) << 12 | (seed(x, 0, z) & 0xFFF).wrapping_as::<u16>()
+    u16::from(kind) << 12 | (block_seed(x, 0, z) & 0xFFF).wrapping_as::<u16>()
 }
 
 /// The offset [`packed`] stands for, as the vertex shader works it out.
@@ -181,7 +181,7 @@ pub fn unpack(packed: u16) -> [f32; 3] {
 }
 
 fn column_offset(kind: Offset, x: i32, z: i32) -> [f32; 3] {
-    nibble_offset(kind, seed(x, 0, z))
+    nibble_offset(kind, block_seed(x, 0, z))
 }
 
 fn nibble_offset(kind: Offset, seed: i64) -> [f32; 3] {

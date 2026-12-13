@@ -264,7 +264,7 @@ mod tests {
         #[cfg(target_arch = "x86_64")]
         use miraculix::x86::reduce::{lerp_u8_with, sliding_dot_f32_with};
 
-        use crate::util::xorshift::XorShift;
+        use crate::util::random::xorshift::XorShift;
         let mut rng = XorShift(0x2545_F491_4F6C_DD1D);
         for len in [0, 1, 7, 15, 16, 17, 31, 33, 63, 65, 130] {
             let a: Vec<u8> = (0..len)

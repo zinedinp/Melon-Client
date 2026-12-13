@@ -36,7 +36,6 @@ pub mod hotbars;
 pub mod inventory;
 pub mod item_atlas;
 pub mod item_model;
-pub mod java_random;
 pub mod json_model;
 pub mod level;
 pub mod level_settings;

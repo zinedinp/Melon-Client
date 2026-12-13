@@ -27,6 +27,8 @@ pub struct ServerSound {
     pub at: SoundAt,
     pub volume: f32,
     pub pitch: f32,
+    /// Picks the variant, so that everyone hears the same one.
+    pub seed: i64,
 }
 
 /// `ClientboundLevelEventPacket`: a numbered happening at a block.
@@ -132,13 +134,14 @@ pub(super) fn read_sound(r: &mut Reader) -> Result<ServerSound> {
     }
     let volume = r.f32_be()?;
     let pitch = r.f32_be()?;
-    r.i64_be()?;
+    let seed = r.i64_be()?;
     Ok(ServerSound {
         event,
         source,
         at: SoundAt::Position(position),
         volume,
         pitch,
+        seed,
     })
 }
 
@@ -149,13 +152,14 @@ pub(super) fn read_entity_sound(r: &mut Reader) -> Result<ServerSound> {
     let entity = r.var_int()?;
     let volume = r.f32_be()?;
     let pitch = r.f32_be()?;
-    r.i64_be()?;
+    let seed = r.i64_be()?;
     Ok(ServerSound {
         event,
         source,
         at: SoundAt::Entity(entity),
         volume,
         pitch,
+        seed,
     })
 }
 

@@ -2,8 +2,8 @@
 
 use std::sync::OnceLock;
 
-use crate::java_random::JavaRandom;
 use crate::mesh::WorldVertex;
+use melon_core::util::random::{JavaRandom, column_seed};
 use miraculix::cast::Cast;
 
 const TABLE: usize = 32;
@@ -206,19 +206,6 @@ pub fn columns(query: WeatherQuery<'_>) -> Vec<Column> {
         .collect()
 }
 
-/// `x * x * 3121 + x * 45238971 ^ z * z * 418711 + z * 13761` as Java ints.
-pub(crate) fn column_seed(x: i32, z: i32) -> i64 {
-    let left = x
-        .wrapping_mul(x)
-        .wrapping_mul(3121)
-        .wrapping_add(x.wrapping_mul(45_238_971));
-    let right = z
-        .wrapping_mul(z)
-        .wrapping_mul(418_711)
-        .wrapping_add(z.wrapping_mul(13_761));
-    i64::from(left ^ right)
-}
-
 fn rain_tick_offset(x: i32, z: i32) -> i32 {
     x.wrapping_mul(x)
         .wrapping_mul(3121)
@@ -394,13 +381,6 @@ fn column_sizes() -> &'static [(f32, f32); TABLE * TABLE] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_column_keeps_its_vanilla_seed() {
-        let left = 3 * 3 * 3121 + 3 * 45_238_971;
-        let right = 5 * 5 * 418_711 + 5 * 13_761;
-        assert_eq!(column_seed(3, 5), i64::from(left ^ right));
-    }
 
     #[test]
     fn the_same_query_rebuilds_the_same_columns() {

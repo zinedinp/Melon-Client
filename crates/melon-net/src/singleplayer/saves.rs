@@ -128,7 +128,7 @@ pub fn parse_seed(seed: &str) -> Option<i64> {
     }
     Some(
         seed.parse::<i64>()
-            .unwrap_or_else(|_| i64::from(melon_world::java_random::java_string_hash(seed))),
+            .unwrap_or_else(|_| i64::from(melon_core::util::random::java_string_hash(seed))),
     )
 }
 

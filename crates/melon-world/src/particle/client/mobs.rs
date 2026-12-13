@@ -4,7 +4,7 @@ use glam::DVec3;
 
 use super::super::options::{ParticleData, ParticleSpec};
 use super::super::{EntityBox, Kind, Spawn, World};
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// An entity as its tick sees it.

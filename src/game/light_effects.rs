@@ -8,11 +8,11 @@ use rustc_hash::FxHashMap;
 use super::InWorld;
 use super::environment::FrameEnvironment;
 use melon_core::math::angle;
+use melon_core::util::random::JavaRandom;
 use melon_settings::options::Config;
 use melon_settings::options::Toggle;
 use melon_world::end_flash::EndFlash;
 use melon_world::entity::kind::EntityKind;
-use melon_world::java_random::JavaRandom;
 use melon_world::lightmap::{BLOCK_FACTOR, LightmapParams};
 use melon_world::player::status_effects::{CONDUIT_POWER_ID, DARKNESS_ID, NIGHT_VISION_ID};
 use miraculix::cast::Cast;
@@ -43,7 +43,7 @@ impl Default for LightEffects {
     fn default() -> Self {
         Self {
             flicker: 0.0,
-            random: JavaRandom::new(rand::random()),
+            random: JavaRandom::create(),
             boss: 0.0,
             old_boss: 0.0,
             darkness: None,
@@ -88,7 +88,7 @@ struct Bolt {
 
 impl Bolt {
     fn new() -> Self {
-        let mut random = JavaRandom::new(rand::random());
+        let mut random = JavaRandom::create();
         random.next_long();
         let flashes = random.next_int(3) + 1;
         Self {

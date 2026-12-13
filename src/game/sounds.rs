@@ -7,8 +7,10 @@ use melon_audio::SoundInstance;
 use melon_audio::block_sounds::{BlockSound, SoundType};
 use melon_audio::level_sounds::LevelSound;
 use melon_audio::source::SoundSource;
+use melon_core::util::random::JavaRandom;
 use melon_net::play::game::sound::{BREAK_BLOCK, Explosion, LevelEvent, ServerSound, SoundAt};
 use melon_world::game_mode::Ability;
+use melon_world::particle::client::{LocalSound, SoundChannel, prop};
 use melon_world::{block_motion, physics};
 use miraculix::cast::Cast;
 use pumpkin_data::tag::{self, Taggable};
@@ -138,80 +140,76 @@ pub(super) fn block_center(pos: [i32; 3]) -> [f64; 3] {
     pos.map(|c| f64::from(c) + 0.5)
 }
 
-/// The level events whose sound depends on their data, not only the event.
-fn special_level_sound(event: LevelEvent, at: [f64; 3]) -> Option<SoundInstance<'static>> {
+/// The level events whose sound depends on their data, not only the event,
+/// rolled from the level's random like `LevelEventHandler.levelEvent`; each
+/// one played is `playLocalSound`, seeded by the next long after.
+fn special_level_sound(
+    event: LevelEvent,
+    at: [f64; 3],
+    state: u16,
+    random: &mut JavaRandom,
+) -> Option<SoundInstance<'static>> {
     let data = event.data;
-    let r = rand::random::<f32>;
-    let sound = |name, source, volume: f32, pitch: f32| {
-        SoundInstance::of(name)
-            .on(source)
-            .volume(volume)
-            .pitch(pitch)
-            .at(at)
-    };
-    Some(match event.event {
-        1009 => match data {
-            0 => sound(
-                "block.fire.extinguish",
-                SoundSource::Blocks,
-                0.5,
-                2.6 + (r() - r()) * 0.8,
-            ),
-            1 => sound(
-                "entity.generic.extinguish_fire",
-                SoundSource::Blocks,
-                0.7,
-                1.6 + (r() - r()) * 0.4,
-            ),
-            _ => return None,
-        },
-        1500 => sound(
-            if data > 0 {
-                "block.composter.fill_success"
-            } else {
-                "block.composter.fill"
-            },
-            SoundSource::Blocks,
-            1.0,
-            1.0,
-        ),
+    let sound = match event.event {
+        1500 => SoundInstance::of(if data > 0 {
+            "block.composter.fill_success"
+        } else {
+            "block.composter.fill"
+        })
+        .on(SoundSource::Blocks),
+        2006 if data == 1 => {
+            let pitch = random.next_float() * 0.1 + 0.9;
+            SoundInstance::of("entity.dragon_fireball.explode")
+                .on(SoundSource::Hostile)
+                .pitch(pitch)
+        }
         3006 => {
             let count = (data >> 6).nearest_as::<f32>();
             if count <= 0.0 {
-                sound("block.sculk.charge", SoundSource::Blocks, 1.0, 1.0)
-            } else if r() < 0.3 + count * 0.1 {
-                let volume = 0.15 + 0.02 * count * count * r();
-                sound(
-                    "block.sculk.charge",
-                    SoundSource::Blocks,
-                    volume,
-                    0.4 + 0.3 * count * r(),
-                )
+                SoundInstance::of("block.sculk.charge").on(SoundSource::Blocks)
+            } else if random.next_float() < 0.3 + count * 0.1 {
+                let volume = 0.15 + 0.02 * count * count * random.next_float();
+                let pitch = 0.4 + 0.3 * count * random.next_float();
+                SoundInstance::of("block.sculk.charge")
+                    .on(SoundSource::Blocks)
+                    .volume(volume)
+                    .pitch(pitch)
             } else {
                 return None;
             }
         }
-        3008 => {
-            let name = match block_name(u16::try_from(data).unwrap_or(0)) {
-                "suspicious_sand" => "item.brush.brushing.sand.complete",
-                "suspicious_gravel" => "item.brush.brushing.gravel.complete",
-                _ => return None,
-            };
-            sound(name, SoundSource::Players, 1.0, 1.0)
+        // A shrieker under water shrieks silently; `TOP_Y` is its middle.
+        3007 if prop(state, "waterlogged").as_deref() == Some("true") => return None,
+        3007 => {
+            let pitch = 0.6 + random.next_float() * 0.4;
+            SoundInstance::of("block.sculk_shrieker.shriek")
+                .on(SoundSource::Blocks)
+                .volume(2.0)
+                .pitch(pitch)
         }
-        3020 => sound(
-            "block.trial_spawner.ominous_activate",
-            SoundSource::Blocks,
-            if data == 0 { 0.3 } else { 1.0 },
-            1.0 + (r() - r()) * 0.2,
-        ),
+        3008 => SoundInstance::of(match block_name(u16::try_from(data).unwrap_or(0)) {
+            "suspicious_sand" => "item.brush.brushing.sand.complete",
+            "suspicious_gravel" => "item.brush.brushing.gravel.complete",
+            _ => return None,
+        })
+        .on(SoundSource::Players),
+        // Only with a vault's block entity there.
+        3015 if block_name(state) == "vault" => {
+            let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.2;
+            SoundInstance::of("block.vault.activate")
+                .on(SoundSource::Blocks)
+                .pitch(pitch)
+        }
+        3020 => {
+            let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.2;
+            SoundInstance::of("block.trial_spawner.ominous_activate")
+                .on(SoundSource::Blocks)
+                .volume(if data == 0 { 0.3 } else { 1.0 })
+                .pitch(pitch)
+        }
         _ => return None,
-    })
-}
-
-/// Blocks that spawn no destroy event when a player breaks them.
-pub(super) fn breaks_silently(state: u16) -> bool {
-    matches!(block_name(state), "fire" | "soul_fire")
+    };
+    Some(sound.at(at).seeded(random.next_long()))
 }
 
 /// The `block_sound_set` of a state, mod blocks' included; a state
@@ -277,9 +275,35 @@ impl InWorld {
     /// Queues what block `state` sounds like for `kind`, heard from `at`.
     pub(super) fn queue_block_sound(&mut self, state: u16, kind: BlockSound, at: [f64; 3]) {
         if let Some(sound) = sound_type(state).sound(kind) {
-            let sound = sound.at(at);
+            let mut sound = sound.at(at);
+            // A break is level event 2001's `playLocalSound`, seeded from the
+            // level's random; the rest are `Level.playSound(player, ...)`,
+            // seeded from its `threadSafeRandom`, which nothing else draws.
+            if kind == BlockSound::Break {
+                sound = sound.seeded(self.level_random.next_long());
+            }
             self.audio.echoes.remember(&sound, at);
             self.audio.sounds.push(sound);
+        }
+    }
+
+    /// `ClientLevel.playLocalSound` of what `animateTick` played; one with no
+    /// place is `playPlayerSound`, bound to the player.
+    pub(super) fn play_local_sounds(&mut self, sounds: Vec<LocalSound>) {
+        for sound in sounds {
+            let source = match sound.channel {
+                SoundChannel::Blocks => SoundSource::Blocks,
+                SoundChannel::Ambient => SoundSource::Ambient,
+            };
+            let at = sound.at.unwrap_or_else(|| self.player.feet());
+            self.audio.sounds.push(
+                SoundInstance::of(sound.event)
+                    .on(source)
+                    .volume(sound.volume)
+                    .pitch(sound.pitch)
+                    .at(at.to_array())
+                    .seeded(sound.seed),
+            );
         }
     }
 
@@ -335,7 +359,8 @@ impl InWorld {
                 .on(sound.source)
                 .volume(sound.volume)
                 .pitch(sound.pitch)
-                .at(at),
+                .at(at)
+                .seeded(sound.seed),
         );
     }
 
@@ -344,13 +369,15 @@ impl InWorld {
         let Some(sound) = &explosion.sound else {
             return;
         };
-        let jitter = rand::random::<f32>() - rand::random::<f32>();
+        let random = &mut self.level_random;
+        let jitter = random.next_float() - random.next_float();
         self.audio.sounds.push(
             SoundInstance::of(sound.clone())
                 .on(SoundSource::Blocks)
                 .volume(4.0)
                 .pitch((1.0 + jitter * 0.2) * 0.7)
-                .at(explosion.center),
+                .at(explosion.center)
+                .seeded(random.next_long()),
         );
     }
 
@@ -365,14 +392,21 @@ impl InWorld {
             if self.audio.echoes.heard(&sound.event, at) {
                 return;
             }
+            let sound = sound.seeded(self.level_random.next_long());
             if event.global { sound } else { sound.at(at) }
         } else if let Some(sound) = LevelSound::of(event.event) {
-            if event.global {
-                sound.instance(self.toward(at, GLOBAL_DISTANCE))
+            let at = if event.global {
+                self.toward(at, GLOBAL_DISTANCE)
             } else {
-                sound.instance(at)
-            }
-        } else if let Some(sound) = special_level_sound(event, at) {
+                at
+            };
+            sound.instance(at, &mut self.level_random)
+        } else if let Some(sound) = special_level_sound(
+            event,
+            at,
+            self.state_at(event.pos.into()),
+            &mut self.level_random,
+        ) {
             sound
         } else {
             return;
@@ -607,11 +641,16 @@ mod tests {
         assert!(!echoes.heard("block.stone.place", [10.5, 64.5, 3.5]));
     }
 
+    /// 26.4: fire's `BlockSoundSet` breaks with the extinguish sound, and
+    /// fire no longer skips `spawnDestroyByEntityParticles`.
     #[test]
-    fn fire_breaks_without_a_sound() {
-        assert!(breaks_silently(Block::FIRE.default_state.id.as_u16()));
-        assert!(breaks_silently(Block::SOUL_FIRE.default_state.id.as_u16()));
-        assert!(!breaks_silently(Block::STONE.default_state.id.as_u16()));
+    fn fire_breaks_with_the_extinguish_sound() {
+        for fire in [&Block::FIRE, &Block::SOUL_FIRE] {
+            let broken = sound_type(fire.default_state.id.as_u16())
+                .sound(BlockSound::Break)
+                .unwrap();
+            assert_eq!(broken.event, "block.fire.extinguish");
+        }
     }
 
     #[test]
@@ -627,6 +666,49 @@ mod tests {
         assert!(Block::AMETHYST_BLOCK.has_tag(&tag::Block::MINECRAFT_CRYSTAL_SOUND_BLOCKS));
         assert!(climbable(Block::LADDER.default_state.id.as_u16()));
         assert!(is_air(0));
+    }
+
+    fn event(event: i32, data: i32) -> LevelEvent {
+        LevelEvent {
+            event,
+            pos: [0, 0, 0],
+            data,
+            global: false,
+        }
+    }
+
+    /// The data- and block-dependent level events, each seeded by the level
+    /// random's next long after its pitch, like `playLocalSound`.
+    #[test]
+    fn special_level_events_follow_their_data_and_block() {
+        let mut random = JavaRandom::new(7);
+        let mut expected = random.clone();
+        let shrieker = Block::SCULK_SHRIEKER.default_state.id.as_u16();
+        let shriek = special_level_sound(event(3007, 0), [0.5; 3], shrieker, &mut random).unwrap();
+        assert_eq!(shriek.event, "block.sculk_shrieker.shriek");
+        assert_eq!(shriek.pitch, 0.6 + expected.next_float() * 0.4);
+        assert_eq!(shriek.seed, Some(expected.next_long()));
+        let drowned = (0..=u16::MAX)
+            .find(|&s| {
+                block_name(s) == "sculk_shrieker"
+                    && prop(s, "waterlogged").as_deref() == Some("true")
+            })
+            .unwrap();
+        assert!(special_level_sound(event(3007, 0), [0.5; 3], drowned, &mut random).is_none());
+        assert!(special_level_sound(event(2006, 0), [0.5; 3], 0, &mut random).is_none());
+        assert!(special_level_sound(event(2006, 1), [0.5; 3], 0, &mut random).is_some());
+        assert!(special_level_sound(event(3015, 0), [0.5; 3], 0, &mut random).is_none());
+        let vault = Block::VAULT.default_state.id.as_u16();
+        assert!(special_level_sound(event(3015, 0), [0.5; 3], vault, &mut random).is_some());
+    }
+
+    /// 26.4's 1009 is only the fire going out, whatever the data.
+    #[test]
+    fn a_fire_goes_out_with_the_table() {
+        let sound = LevelSound::of(1009).unwrap();
+        assert_eq!(sound.sound, "block.fire.extinguish");
+        assert!(LevelSound::of(1002).is_none());
+        assert!(LevelSound::of(1051).is_none());
     }
 
     #[test]

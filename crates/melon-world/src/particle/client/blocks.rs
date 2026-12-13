@@ -3,12 +3,18 @@
 use glam::{DVec3, IVec3};
 
 use super::super::{Kind, ParticleSpec, Spawn, World};
-use super::{block_name, lit, prop};
+use super::{Animation, SoundChannel, block_name, lit, prop, sounds};
 use crate::block::direction::Direction;
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 
 /// The block's animation, if it has one here.
-pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+pub fn animate(
+    world: &World,
+    state: u16,
+    pos: IVec3,
+    rng: &mut JavaRandom,
+    out: &mut Animation<'_>,
+) {
     let base = pos.as_dvec3();
     let name = block_name(state);
     let smoke = |at: DVec3| Spawn::simple(Kind::Smoke, at, DVec3::ZERO);
@@ -41,18 +47,31 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
             out.push(Spawn::new(ParticleSpec::REDSTONE, at, DVec3::ZERO));
         }
         "campfire" if lit(state) => {
-            let _crackle = rng.next_int(10);
+            sounds::campfire_crackle(pos, rng, out);
             if rng.next_int(5) == 0 {
+                // `for (i = 0; i < random.nextInt(1) + 1; i++)`: one, after
+                // a roll each way round.
+                rng.next_int(1);
                 let aux = DVec3::new(
                     f64::from(rng.next_float() / 2.0),
                     5.0e-5,
                     f64::from(rng.next_float() / 2.0),
                 );
                 out.push(Spawn::simple(Kind::Lava, base + DVec3::splat(0.5), aux));
+                rng.next_int(1);
             }
         }
-        "fire" => fire(world, pos, rng, out),
+        "fire" | "soul_fire" => fire(world, state, pos, rng, out),
         "furnace" | "blast_furnace" if lit(state) => {
+            if rng.next_double() < 0.1 {
+                let event = if name == "furnace" {
+                    "block.furnace.fire_crackle"
+                } else {
+                    "block.blastfurnace.fire_crackle"
+                };
+                let at = base + DVec3::new(0.5, 0.0, 0.5);
+                out.sound(event, SoundChannel::Blocks, at, 1.0, 1.0);
+            }
             let dir = facing(state);
             let ss = rng.next_double() * 0.6 - 0.3;
             let [sx, _, sz] = dir.step().map(f64::from);
@@ -66,7 +85,13 @@ pub fn animate(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out:
                 out.push(Spawn::simple(Kind::Flame, at, DVec3::ZERO));
             }
         }
-        "smoker" if lit(state) => out.push(smoke(base + DVec3::new(0.5, 1.1, 0.5))),
+        "smoker" if lit(state) => {
+            if rng.next_double() < 0.1 {
+                let at = base + DVec3::new(0.5, 0.0, 0.5);
+                out.sound("block.smoker.smoke", SoundChannel::Blocks, at, 1.0, 1.0);
+            }
+            out.push(smoke(base + DVec3::new(0.5, 1.1, 0.5)));
+        }
         _ if (name.ends_with("candle") || name.ends_with("candle_cake")) && lit(state) => {
             for offset in candle_offsets(state, name) {
                 candle_flame(base + offset, rng, out);
@@ -96,9 +121,23 @@ fn facing(state: u16) -> Direction {
 }
 
 /// `AbstractCandleBlock.addParticlesAndSound`.
-fn candle_flame(at: DVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
-    if rng.next_float() < 0.3 {
+fn candle_flame(at: DVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
+    let chance = rng.next_float();
+    if chance < 0.3 {
         out.push(Spawn::simple(Kind::Smoke, at, DVec3::ZERO));
+        if chance < 0.17 {
+            let volume = 1.0 + rng.next_float();
+            let pitch = rng.next_float() * 0.7 + 0.3;
+            // Vanilla adds the half block to the flame's own spot.
+            let heard = at + DVec3::splat(0.5);
+            out.sound(
+                "block.candle.ambient",
+                SoundChannel::Blocks,
+                heard,
+                volume,
+                pitch,
+            );
+        }
     }
     out.push(Spawn::simple(Kind::SmallFlame, at, DVec3::ZERO));
 }
@@ -125,13 +164,28 @@ fn candle_offsets(state: u16, name: &str) -> Vec<DVec3> {
     }
 }
 
-/// `FireBlock.animateTick`.
-fn fire(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+/// `BaseFireBlock.animateTick`: soul fire burns anything (`canBurn`), so
+/// it always smokes from the top.
+fn fire(world: &World, state: u16, pos: IVec3, rng: &mut JavaRandom, out: &mut Animation<'_>) {
     let state_at = |p: IVec3| world.level.block_state(p.x, p.y, p.z).unwrap_or(0);
-    let below = state_at(pos - IVec3::Y);
     let base = pos.as_dvec3();
+    if rng.next_int(24) == 0 {
+        let volume = 1.0 + rng.next_float();
+        let pitch = rng.next_float() * 0.7 + 0.3;
+        let at = base + DVec3::splat(0.5);
+        out.sound(
+            "block.fire.ambient",
+            SoundChannel::Blocks,
+            at,
+            volume,
+            pitch,
+        );
+    }
+    let soul = block_name(state) == "soul_fire";
+    let can_burn = |state: u16| soul || burns(state);
+    let below = state_at(pos - IVec3::Y);
     let smoke = |at: DVec3| Spawn::simple(Kind::LargeSmoke, at, DVec3::ZERO);
-    if burns(below) || crate::block::state_flags::is_solid(below) {
+    if can_burn(below) || crate::block::state_flags::is_solid(below) {
         for _ in 0..3 {
             let at = base
                 + DVec3::new(
@@ -162,7 +216,7 @@ fn fire(world: &World, pos: IVec3, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
         }),
     ];
     for (side, at) in sides {
-        if burns(state_at(pos + side)) {
+        if can_burn(state_at(pos + side)) {
             for _ in 0..2 {
                 let e = edge(rng);
                 out.push(smoke(base + at(rng, e)));

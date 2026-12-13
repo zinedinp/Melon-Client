@@ -7,9 +7,9 @@ use super::motion::{self, emitter::Emitter};
 use super::options::{ParticleSpec, PositionSource};
 use super::{Kind, Spawn, TickCtx};
 use crate::fluid::FluidKind;
-use crate::java_random::JavaRandom;
 use crate::particle::base::ParticleFlag;
 use crate::physics;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// Where a drip is in its fall (`DripParticle`'s inner classes).

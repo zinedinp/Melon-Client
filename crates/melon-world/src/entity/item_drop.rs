@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// A model flatter than this is stacked along Z (`submitMultipleFromCount`).

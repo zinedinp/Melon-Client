@@ -5,7 +5,7 @@ use glam::DVec3;
 use super::super::client::{faces, terrain};
 use super::super::{Kind, ParticleEngine, ParticleSpec, Spawn, World};
 use crate::block::direction::Direction;
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
 
 /// `LevelEvent` ids that spawn particles.

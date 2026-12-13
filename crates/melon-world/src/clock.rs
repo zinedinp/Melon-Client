@@ -185,6 +185,13 @@ impl Environment {
         }
     }
 
+    /// The day timeline's `gameplay/creaking_active` and
+    /// `audio/firefly_bush_sounds` tracks: on from tick 12600 to 23400.
+    #[must_use]
+    pub fn night_ambience(&self) -> bool {
+        (12_600..23_401).contains(&self.day_time)
+    }
+
     /// The timeline with no effect: the sun at noon, full light.
     #[must_use]
     pub fn still() -> Self {

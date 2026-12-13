@@ -81,6 +81,37 @@ impl Level {
     /// Approximate `Heightmap.Types.MOTION_BLOCKING`.
     #[must_use]
     pub fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
+        self.height_where(x, z, crate::block::state_flags::is_drawn)
+    }
+
+    /// `Heightmap.Types.WORLD_SURFACE`: over the highest block that isn't air.
+    #[must_use]
+    pub fn world_surface_height(&self, x: i32, z: i32) -> i32 {
+        self.height_where(x, z, |id| {
+            pumpkin_data::BlockStateId::new(id).is_some_and(|s| !s.is_air())
+        })
+    }
+
+    /// `Heightmap.Types.MOTION_BLOCKING_NO_LEAVES`: over the highest block
+    /// that `blocksMotion` or holds a fluid, leaves left out.
+    #[must_use]
+    pub fn motion_blocking_no_leaves_height(&self, x: i32, z: i32) -> i32 {
+        self.height_where(x, z, |id| {
+            let Some(state) = pumpkin_data::BlockStateId::new(id) else {
+                return false;
+            };
+            let block = state.to_block();
+            let blocks_motion = state.to_state().is_solid()
+                && block.id != pumpkin_data::Block::COBWEB.id
+                && block.id != pumpkin_data::Block::BAMBOO_SAPLING.id;
+            (blocks_motion || crate::fluid::fluid_of(id).is_some())
+                && !crate::block::state_flags::is_leaves(id)
+        })
+    }
+
+    /// One over the highest block of the column at `(x, z)` that `counts`,
+    /// the bottom of the world for none or where nothing is loaded.
+    fn height_where(&self, x: i32, z: i32, counts: impl Fn(u16) -> bool) -> i32 {
         let (min_y, sections) = self.height();
         let Some(loaded) = self.chunks.get(&(section_coord(x), section_coord(z))) else {
             return min_y;
@@ -96,7 +127,7 @@ impl Level {
             let base = min_y + s.wrapping_as::<i32>() * 16;
             for y in (base..base + 16).rev() {
                 let id = section.get(Section::index_of_block(x, y, z));
-                if crate::block::state_flags::is_drawn(id) {
+                if counts(id) {
                     return y + 1;
                 }
             }

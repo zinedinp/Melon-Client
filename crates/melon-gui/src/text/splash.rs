@@ -3,7 +3,7 @@
 use melon_assets::assets::Assets;
 use melon_base::gfx::quad::Transform2D;
 use melon_core::math::angle::{self, PI, TAU};
-use melon_world::java_random::java_string_hash;
+use melon_core::util::random::java_string_hash;
 use miraculix::cast::Cast;
 use rand::RngExt;
 

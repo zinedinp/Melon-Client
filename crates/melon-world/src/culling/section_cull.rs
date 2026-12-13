@@ -139,7 +139,7 @@ mod tests {
     use super::*;
     use crate::culling::frustum::Frustum;
     use crate::culling::{CullSettings, Culler};
-    use melon_core::util::xorshift::XorShift;
+    use melon_core::util::random::xorshift::XorShift;
 
     /// Every column of a view, by section, gives what the box test of
     /// each section gives; on every tier.

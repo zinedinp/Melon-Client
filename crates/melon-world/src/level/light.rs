@@ -752,7 +752,7 @@ mod tests {
 
     #[test]
     fn the_window_lights_as_the_reference_engine() {
-        use melon_core::util::xorshift::XorShift;
+        use melon_core::util::random::xorshift::XorShift;
         let palette = palette();
         let (mut fast, mut slow) = (flat_world(), flat_world());
         let mut noise = XorShift(0x2545_F491_4F6C_DD1D);

@@ -1,4 +1,5 @@
-//! The one `java.util.Random` / vanilla `LegacyRandomSource`.
+//! `java.util.Random`: vanilla's `LegacyRandomSource` and
+//! `SingleThreadedRandomSource`, which draw the same numbers.
 
 use miraculix::cast::Cast;
 
@@ -24,7 +25,7 @@ impl JavaRandom {
         rng
     }
 
-    pub(crate) fn set_seed(&mut self, seed: i64) {
+    pub fn set_seed(&mut self, seed: i64) {
         self.seed = (seed.wrapping_as::<u64>() ^ MULTIPLIER) & MASK;
         self.next_gaussian = None;
     }
@@ -33,6 +34,13 @@ impl JavaRandom {
     #[must_use]
     pub fn new(seed: i64) -> Self {
         Self::with_seed(seed)
+    }
+
+    /// `RandomSource.create()` and `createThreadLocalInstance()`: seeded
+    /// differently every time.
+    #[must_use]
+    pub fn create() -> Self {
+        Self::with_seed(super::unique_seed())
     }
 
     /// `Random.next(bits)`: the top `bits` bits of the next state, signed.
@@ -57,8 +65,7 @@ impl JavaRandom {
     }
 
     /// `Random.nextInt()`: all 32 bits.
-    #[cfg(test)]
-    pub(crate) fn next_i32(&mut self) -> i32 {
+    pub fn next_i32(&mut self) -> i32 {
         self.next(32)
     }
 
@@ -69,7 +76,7 @@ impl JavaRandom {
         (upper << 32).wrapping_add(lower)
     }
 
-    pub(crate) fn next_boolean(&mut self) -> bool {
+    pub fn next_boolean(&mut self) -> bool {
         self.next(1) != 0
     }
 
@@ -77,14 +84,14 @@ impl JavaRandom {
         self.next(24).nearest_as::<f32>() / ((1 << 24).nearest_as::<f32>())
     }
 
-    pub(crate) fn next_double(&mut self) -> f64 {
+    pub fn next_double(&mut self) -> f64 {
         let high = i64::from(self.next(26)) << 27;
         let low = i64::from(self.next(27));
         (high + low).nearest_as::<f64>() * (1.0 / ((1i64 << 53).nearest_as::<f64>()))
     }
 
     /// `Random.nextGaussian`: polar rejection, one spare sample kept.
-    pub(crate) fn next_gaussian(&mut self) -> f64 {
+    pub fn next_gaussian(&mut self) -> f64 {
         if let Some(spare) = self.next_gaussian.take() {
             return spare;
         }
@@ -132,6 +139,7 @@ mod tests {
     #[test]
     fn ints_and_longs_match_java() {
         assert_eq!(JavaRandom::new(0).next_i32(), -1_155_484_576);
+        assert_eq!(JavaRandom::new(42).next_i32(), -1_170_105_035);
         assert_eq!(JavaRandom::new(0).next_long(), -4_962_768_465_676_381_896);
     }
 

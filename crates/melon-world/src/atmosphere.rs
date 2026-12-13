@@ -206,12 +206,18 @@ pub struct Atmosphere {
     pub has_sky_occluder: bool,
 }
 
+/// Whether `dimension` runs the overworld day timeline.
+#[must_use]
+pub fn has_day(dimension: &DimensionType) -> bool {
+    dimension.skybox == Skybox::Overworld && !dimension.fixed_time
+}
+
 impl Atmosphere {
     /// The attributes in `dimension`, with the `mix` of biomes around and the time of `day`.
     #[must_use]
     pub fn resolve(dimension: &DimensionType, biomes: &Biomes, mix: &BiomeMix, day: &Day) -> Self {
         let a = &dimension.attributes;
-        let has_day = dimension.skybox == Skybox::Overworld && !dimension.fixed_time;
+        let has_day = has_day(dimension);
         let day = if has_day { *day } else { Day::still() };
         let mul3 = |c: Rgb, m: [f32; 3]| [c[0] * m[0], c[1] * m[1], c[2] * m[2]];
 

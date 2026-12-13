@@ -263,6 +263,9 @@ pub struct InWorld {
     hud_hidden: bool,
     /// The sounds made this frame, the footsteps and the ears.
     audio: sounds::SoundState,
+    /// `Level.random`: `animateTick`'s positions, the level events and
+    /// every `playLocalSound`'s seed.
+    level_random: melon_core::util::random::JavaRandom,
     /// The plugin channels the server registered (`melon:swap`).
     server_channels: Vec<String>,
     /// `Minecraft.hitResult`.
@@ -402,6 +405,7 @@ impl Entered {
 impl InWorld {
     /// `game_dir` holds `hotbar.nbt` and `command_history.txt`.
     /// `lasting` is what the last world left.
+    #[allow(clippy::too_many_lines, reason = "one line per field")]
     pub fn enter(mut joined: Joined, game_dir: &Path, lasting: Lasting) -> Self {
         let (debug, debug_view) = load_debug(game_dir);
         let Entered {
@@ -437,6 +441,7 @@ impl InWorld {
             fov: lasting.fov,
             interaction: interaction::Interaction::default(),
             audio: sounds::SoundState::default(),
+            level_random: melon_core::util::random::JavaRandom::create(),
             loading: Some(loading::LevelLoad::new()),
             level_became_ready: false,
             effects: effects::EffectState::with_vignette(lasting.vignette),
@@ -778,6 +783,7 @@ impl InWorld {
         // A new `ClientLevel`, with its own prediction handler and rain timer.
         self.predictions = prediction::Predictions::default();
         self.ambient.new_level();
+        self.level_random = melon_core::util::random::JavaRandom::create();
     }
 
     /// Frees what the world uploaded. Call when leaving it.

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use glam::DVec3;
 
 use crate::block_models::BlockModels;
-use crate::java_random::JavaRandom;
 use crate::level::Level;
 use melon_core::cycle::Cycle;
+use melon_core::util::random::JavaRandom;
 
 pub mod animation;
 pub mod base;
@@ -119,6 +119,10 @@ pub struct World<'a> {
     pub thundering: bool,
     /// `getGameTime`.
     pub game_time: i64,
+    /// `EnvironmentAttributes.CREAKING_ACTIVE`.
+    pub creaking_active: bool,
+    /// `EnvironmentAttributes.FIREFLY_BUSH_SOUNDS`.
+    pub firefly_bush_sounds: bool,
 }
 
 impl<'a> World<'a> {
@@ -135,6 +139,8 @@ impl<'a> World<'a> {
             scoping_eye: None,
             thundering: false,
             game_time: 0,
+            creaking_active: false,
+            firefly_bush_sounds: false,
         }
     }
 
@@ -244,20 +250,13 @@ impl Default for ParticleEngine {
             pending: Vec::new(),
             requests: Vec::new(),
             spore_blossoms: 0,
-            rng: JavaRandom::new(seed()),
+            rng: JavaRandom::create(),
             status: ParticleStatus::All,
             camera: DVec3::ZERO,
             looks: None,
             explosions: server::explosion::ExplosionTracker::default(),
         }
     }
-}
-
-/// A seed that differs from run to run.
-fn seed() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos().wrapping_as::<i64>())
 }
 
 impl ParticleEngine {

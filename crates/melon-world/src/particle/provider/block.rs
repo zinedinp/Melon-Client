@@ -127,7 +127,7 @@ fn terrain(
     ctx: &TickCtx,
     rng: &mut JavaRandom,
 ) -> Option<Particle> {
-    if state == 0 || is_moving_piston(state) {
+    if state == 0 || is_moving_piston(state) || !spawns_terrain_particles(state) {
         return None;
     }
     let models = ctx.blocks?;
@@ -167,6 +167,15 @@ fn is_moving_piston(state: u16) -> bool {
     crate::particle::client::block_name(state) == "moving_piston"
 }
 
+/// `BlockState.shouldSpawnTerrainParticles`: false for the vanilla blocks
+/// built with `noTerrainParticles()`.
+fn spawns_terrain_particles(state: u16) -> bool {
+    !matches!(
+        crate::particle::client::block_name(state),
+        "fire" | "soul_fire" | "barrier" | "structure_void"
+    )
+}
+
 /// `FallingDustParticle`'s colour.
 fn dust_color(ctx: &TickCtx, state: u16, at: [i32; 3]) -> [f32; 3] {
     let name = crate::particle::client::block_name(state);
@@ -192,4 +201,25 @@ fn dust_color(ctx: &TickCtx, state: u16, at: [i32; 3]) -> [f32; 3] {
     let map = pumpkin_data::BlockStateId::new(state)
         .map_or(0, |id| pumpkin_data::Block::from_state_id(id).map_color);
     rgb_of(crate::map_color::rgb(map))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spawns_terrain_particles;
+    use pumpkin_data::Block;
+
+    #[test]
+    fn fire_and_markers_leave_no_terrain_particles() {
+        for block in [
+            &Block::FIRE,
+            &Block::SOUL_FIRE,
+            &Block::BARRIER,
+            &Block::STRUCTURE_VOID,
+        ] {
+            assert!(!spawns_terrain_particles(block.default_state.id.as_u16()));
+        }
+        assert!(spawns_terrain_particles(
+            Block::STONE.default_state.id.as_u16()
+        ));
+    }
 }

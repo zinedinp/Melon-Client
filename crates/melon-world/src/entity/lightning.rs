@@ -4,38 +4,8 @@
 
 use crate::geometry;
 use crate::mesh::WorldVertex;
+use melon_core::util::random::JavaRandom;
 use miraculix::cast::Cast;
-
-/// `java.util.Random`, as `RandomSource.createThreadLocalInstance` makes it
-/// (`SingleThreadedRandomSource`).
-struct JavaRandom(i64);
-
-impl JavaRandom {
-    const MULTIPLIER: i64 = 0x5_DEEC_E66D;
-
-    fn new(seed: i64) -> Self {
-        Self((seed ^ Self::MULTIPLIER) & ((1 << 48) - 1))
-    }
-
-    fn next(&mut self, bits: u32) -> i32 {
-        self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & ((1 << 48) - 1);
-        (self.0 >> (48 - bits)).wrapping_as::<i32>()
-    }
-
-    /// `nextInt(bound)`.
-    fn next_int(&mut self, bound: i32) -> i32 {
-        if bound.isolate_lowest_one() == bound {
-            return ((i64::from(bound) * i64::from(self.next(31))) >> 31).wrapping_as::<i32>();
-        }
-        loop {
-            let bits = self.next(31);
-            let value = bits % bound;
-            if bits - value + (bound - 1) >= 0 {
-                return value;
-            }
-        }
-    }
-}
 
 /// `BOLT_RED`, `BOLT_GREEN`, `BOLT_BLUE` and the alpha of every vertex.
 const COLOR: [f32; 3] = [0.45, 0.45, 0.5];
@@ -147,13 +117,6 @@ impl Segment {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn java_random_matches_the_jdk() {
-        // `new Random(42).nextInt()`.
-        let mut random = JavaRandom::new(42);
-        assert_eq!(random.next(32), -1_170_105_035);
-    }
 
     #[test]
     fn a_bolt_has_four_layers_of_a_trunk_and_two_branches() {

@@ -4,7 +4,7 @@ use glam::DVec3;
 
 use super::super::{Kind, ParticleSpec, Spawn};
 use crate::block::direction::Direction;
-use crate::java_random::JavaRandom;
+use melon_core::util::random::JavaRandom;
 
 /// `spawnParticlesOnBlockFaces`.
 pub(crate) fn on_faces(

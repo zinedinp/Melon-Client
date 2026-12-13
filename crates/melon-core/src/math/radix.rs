@@ -51,7 +51,7 @@ pub fn sort(keys: &mut Vec<u64>, scratch: &mut Vec<u64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::xorshift::XorShift;
+    use crate::util::random::xorshift::XorShift;
 
     /// The radix sort gives what a comparison sort does: few keys and
     /// many, all alike and all different.
