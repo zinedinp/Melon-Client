@@ -6,6 +6,7 @@ pub mod container_input;
 pub mod creative;
 pub mod game_mode_switcher;
 pub mod inventory;
+pub(crate) mod key_nav;
 pub mod menu_layout;
 pub mod menus;
 pub mod recipe_book;
@@ -217,6 +218,12 @@ pub trait Overlay {
         _text: &[TextEvent],
         _ctx: &mut OverlayContext,
     ) -> Vec<OverlayAction> {
+        Vec::new()
+    }
+
+    /// A key went up (only what the overlay may hold: Enter or Space as a mouse
+    /// button for [`key_nav`]).
+    fn key_released(&mut self, _bind: &InputBind, _ctx: &mut OverlayContext) -> Vec<OverlayAction> {
         Vec::new()
     }
 

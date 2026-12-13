@@ -5,7 +5,8 @@ use pumpkin_data::dye_color::DyeColor;
 use pumpkin_data::item_stack::ItemStack;
 
 use super::scroll::Scroller;
-use super::{Frame, Loader, MenuDraw, MenuScreen, MenuSprites};
+use super::{Frame, Loader, MenuDraw, MenuScreen, MenuSprites, nav_button, scroll_edge};
+use crate::nav::{Direction, Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
@@ -260,6 +261,30 @@ impl MenuScreen for LoomScreen {
 
     fn release(&mut self) {
         self.scroll.release();
+    }
+
+    /// The patterns shown, `BETWEEN_INPUT_OUTPUT_TAB_GROUP`.
+    fn nav_nodes(&self, _menu: &OpenContainer) -> Vec<Node<()>> {
+        self.buttons()
+            .map(|(_, x, y)| nav_button((x, y, BUTTON, BUTTON), Role::BetweenInputOutput, 0))
+            .collect()
+    }
+
+    fn nav_scroll(&mut self, index: usize, dir: Direction, _menu: &OpenContainer) -> bool {
+        let Some(lines) = scroll_edge(index, COLUMNS, ROWS, dir) else {
+            return false;
+        };
+        let more = self.display
+            && if lines > 0.0 {
+                self.start_row > 0
+            } else {
+                self.start_row < self.offscreen_rows()
+            };
+        if more {
+            self.scroll.wheel(lines, self.offscreen_rows());
+            self.set_row_from_bar();
+        }
+        more
     }
 
     fn wheel(&mut self, _frame: Frame, lines: f32, _ctx: &mut OverlayContext) -> bool {

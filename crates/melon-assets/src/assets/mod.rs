@@ -199,7 +199,7 @@ pub fn namespaces(assets_root: &Path) -> std::collections::BTreeSet<String> {
 pub(crate) fn launcher_root() -> Option<PathBuf> {
     let home = melon_base::home::dir();
     let settings = melon_core::instances::LauncherSettings::load(&home);
-    // An older version's tree stands in until this version's is prepared.
+    // Only this version's tree: another version's sprites, sounds and models never stand in.
     [
         settings.melon_play_assets(&home),
         melon_base::home::prepared_assets(&settings.assets_dir(&home)),
@@ -289,16 +289,29 @@ impl Assets {
             .ok()
             .and_then(|p| p.parent().map(|p| p.join("assets")))
             .unwrap_or_else(|| PathBuf::from("assets"));
-        let candidates = [
-            PathBuf::from("assets"),
-            exe_assets,
-            melon_base::home::prepared_assets(&melon_base::home::default_assets_dir()),
+        let version = melon_base::home::VERSION;
+        // A tree beside the game (a development one) may be unmarked, but not another
+        // version's; Melon's own flat folders count only when prepared for this version.
+        let beside = [PathBuf::from("assets"), exe_assets]
+            .into_iter()
+            .filter(|dir| {
+                melon_base::prepare::prepared_version(dir).is_none_or(|found| found == version)
+            });
+        let flat = [
             melon_base::home::default_assets_dir(),
-            melon_base::home::prepared_assets(&melon_base::home::assets_root(
-                &melon_base::home::dir(),
-            )),
             melon_base::home::assets_root(&melon_base::home::dir()),
         ];
+        let candidates = beside
+            .chain(
+                flat.iter()
+                    .map(|dir| melon_base::home::prepared_assets(dir)),
+            )
+            .chain(
+                flat.iter()
+                    .filter(|dir| melon_base::prepare::is_prepared_for(dir, version))
+                    .cloned(),
+            )
+            .collect::<Vec<_>>();
         for candidate in candidates {
             if candidate.join("minecraft").is_dir() {
                 return Ok(Self::from_root(candidate));

@@ -1,7 +1,8 @@
 //! `EnchantmentScreen`.
 
-use super::{Frame, Galactic, Loader, MenuDraw, MenuScreen, MenuSprites};
+use super::{Frame, Galactic, Loader, MenuDraw, MenuScreen, MenuSprites, nav_button};
 use crate::hud::item_slot;
+use crate::nav::{Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
@@ -263,6 +264,18 @@ impl MenuScreen for EnchantmentScreen {
             draw.tooltip_styled(&lines);
             return;
         }
+    }
+
+    /// The three options, `BETWEEN_INPUT_OUTPUT_TAB_GROUP`; off without an item or a cost.
+    fn nav_nodes(&self, menu: &OpenContainer) -> Vec<Node<()>> {
+        (0..3)
+            .map(|row| {
+                let y = ROW_Y + PITCH * row.nearest_as::<f32>();
+                let mut node = nav_button((ROW_X, y, ROW.0, ROW.1), Role::BetweenInputOutput, 0);
+                node.enabled = !menu.slots[0].is_empty() && menu.data(COSTS + row) > 0;
+                node
+            })
+            .collect()
     }
 
     fn press(

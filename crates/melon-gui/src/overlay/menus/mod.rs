@@ -18,9 +18,11 @@ use pumpkin_data::item_stack::ItemStack;
 
 use super::container_input::MouseButtonKind;
 use super::{OverlayAction, OverlayContext, OverlayDraw};
+use crate::nav::{Direction, GroupHint, Node, Role};
 use crate::screen::TextEvent;
 use crate::sprite::GuiSprite;
 use crate::text::font::Font;
+use crate::widgets::Rect;
 use melon_assets::assets::Assets;
 use melon_base::gfx::TextureId;
 use melon_core::math::argb;
@@ -280,6 +282,46 @@ pub(crate) trait MenuScreen {
     fn shown_stacks(&self) -> &[ItemStack] {
         &[]
     }
+
+    /// What the keys can focus besides the slots (a recipe, a pattern, a trade,
+    /// an option), relative to the panel, with its group: Enter presses it where it
+    /// is, as the mouse would. Listed in the same order each time, for
+    /// [`Self::nav_scroll`]'s index.
+    fn nav_nodes(&self, _menu: &OpenContainer) -> Vec<Node<()>> {
+        Vec::new()
+    }
+
+    /// An arrow `dir` from node `index` of [`Self::nav_nodes`]: `true` when the
+    /// screen scrolled its list instead, the focus staying where it is.
+    fn nav_scroll(&mut self, _index: usize, _dir: Direction, _menu: &OpenContainer) -> bool {
+        false
+    }
+}
+
+/// A button of a menu's screen for the keys, `(x, y)` of the panel, `w` x `h`.
+pub(crate) fn nav_button(rect: (f32, f32, f32, f32), role: Role, part: u16) -> Node<()> {
+    Node::new(
+        (),
+        Rect::new(rect.0, rect.1, rect.2, rect.3),
+        GroupHint::Role { role, part },
+    )
+}
+
+/// Which row of a list `rows` tall `index` is in, `columns` to a row: whether an arrow
+/// `dir` from it leaves the list over its top or bottom edge, and which way
+/// (`1.0` up, as the wheel goes).
+pub(crate) fn scroll_edge(
+    index: usize,
+    columns: usize,
+    rows: usize,
+    dir: Direction,
+) -> Option<f32> {
+    let row = index / columns;
+    match dir {
+        Direction::Up if row == 0 => Some(1.0),
+        Direction::Down if row + 1 >= rows => Some(-1.0),
+        _ => None,
+    }
 }
 
 /// The screen of a menu, if it has more than slots.
@@ -407,5 +449,30 @@ impl Loader<'_> {
             self.assets,
             &format!("minecraft:gui/sprites/container/{name}.png"),
         )
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn arrows_scroll_a_list_only_past_its_first_or_last_row() {
+        // A 4 x 3 grid: the top row goes up, the bottom row down.
+        assert_eq!(scroll_edge(2, 4, 3, Direction::Up), Some(1.0));
+        assert_eq!(scroll_edge(6, 4, 3, Direction::Up), None);
+        assert_eq!(scroll_edge(9, 4, 3, Direction::Down), Some(-1.0));
+        assert_eq!(scroll_edge(5, 4, 3, Direction::Down), None);
+        assert_eq!(scroll_edge(0, 4, 3, Direction::Left), None);
+        // A column of trades.
+        assert_eq!(scroll_edge(6, 1, 7, Direction::Down), Some(-1.0));
+    }
+
+    #[test]
+    fn a_menu_button_is_a_node_of_its_role() {
+        let node = nav_button((60.0, 14.0, 108.0, 19.0), Role::BetweenInputOutput, 0);
+        assert_eq!(node.rect, Rect::new(60.0, 14.0, 108.0, 19.0));
+        assert_eq!(node.group, GroupHint::role(Role::BetweenInputOutput));
+        assert!(node.enabled);
     }
 }

@@ -19,6 +19,7 @@
 mod focus;
 mod group;
 mod step;
+mod stick;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,7 @@ use std::hash::Hash;
 use crate::widgets::Rect;
 
 pub use focus::Focus;
+pub use stick::StickArrows;
 
 /// An arrow, a stick or a d-pad direction (`ScreenDirection`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +37,22 @@ pub enum Direction {
     Down,
     Left,
     Right,
+}
+
+impl Direction {
+    pub const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+
+    /// The arrow key's name (`InputConstants`), which a controller's d-pad and stick
+    /// stand for in menus.
+    #[must_use]
+    pub const fn key_name(self) -> &'static str {
+        match self {
+            Self::Up => "key.keyboard.up",
+            Self::Down => "key.keyboard.down",
+            Self::Left => "key.keyboard.left",
+            Self::Right => "key.keyboard.right",
+        }
+    }
 }
 
 /// What a node is in a menu (`Slot.Section`, and the places vanilla gives the

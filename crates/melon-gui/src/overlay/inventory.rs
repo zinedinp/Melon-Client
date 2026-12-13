@@ -5,10 +5,12 @@ use pumpkin_data::item_stack::ItemStack;
 
 use crate::entity_preview::EntityPreview;
 use crate::hud::item_slot::{self, ItemPainter};
+use crate::nav::Role;
 use crate::overlay::container::draw_panel;
 use crate::overlay::container_input::{
     self, ContainerMouse, ContainerView, MouseButtonKind, QuickCraft, SlotClick,
 };
+use crate::overlay::key_nav::{self, KeyNav, NavKey, Target};
 use crate::overlay::menu_layout::MenuLayout;
 use crate::overlay::recipe_book::{self, Mode, RecipeBookPanel};
 use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
@@ -165,6 +167,8 @@ pub struct InventoryOverlay {
     /// The recipe book of the 2x2 grid.
     book: RecipeBookPanel,
     size: (f32, f32),
+    /// The keys' focus; the cursor follows it while they lead.
+    nav: KeyNav,
 }
 
 impl InventoryOverlay {
@@ -179,6 +183,7 @@ impl InventoryOverlay {
             cursor: (0.0, 0.0),
             book: RecipeBookPanel::new(Mode::inventory(), true),
             size: (width, height),
+            nav: KeyNav::default(),
         };
         screen.resize(width, height);
         screen
@@ -190,6 +195,60 @@ impl InventoryOverlay {
             return None;
         }
         self.layout.hovered_slot(self.cursor)
+    }
+
+    /// The cursor (the mouse's or the keys') moved to `(x, y)`.
+    fn move_cursor(&mut self, (x, y): (f32, f32), dragging: bool, ctx: &mut OverlayContext) {
+        self.cursor = (x, y);
+        self.book.mouse_moved(x, y);
+        if dragging {
+            let view = SurvivalView {
+                layout: &self.layout,
+                inventory: ctx.inventory,
+            };
+            self.mouse.drag(&view, (x, y));
+        }
+    }
+
+    /// A button at the cursor, the mouse's or Enter's.
+    fn button(
+        &mut self,
+        button: MouseButtonKind,
+        pressed: bool,
+        ctx: &mut OverlayContext,
+    ) -> OverlayAction {
+        if pressed
+            && let Some(actions) =
+                self.book
+                    .press(button, ctx.recipes, &self.layout.menu, 0, ctx.shift)
+        {
+            self.resize(self.size.0, self.size.1);
+            return OverlayAction::Sequence(actions);
+        }
+        if pressed && self.book.covers_menu(self.size.0) {
+            return OverlayAction::None;
+        }
+        let view = SurvivalView {
+            layout: &self.layout,
+            inventory: ctx.inventory,
+        };
+        let creative = ctx.game_mode.has_infinite_materials();
+        let clicks = if pressed {
+            self.mouse
+                .press(&view, button, self.cursor, ctx.shift, creative)
+        } else {
+            self.mouse.release(&view, button, self.cursor, ctx.shift)
+        };
+        let action = Self::clicks(clicks, ctx.inventory);
+        self.book_saw(action)
+    }
+
+    /// While the keys lead, the cursor sits on the focus.
+    fn follow_focus(&mut self) {
+        if let Some((x, y)) = self.nav.cursor() {
+            let menu = &self.layout.menu;
+            self.cursor = (menu.left() + x, menu.top() + y);
+        }
     }
 
     /// The clicks to send: a throw from an empty slot does nothing.
@@ -324,6 +383,7 @@ impl Overlay for InventoryOverlay {
         self.size = (width, height);
         let left = self.book.menu_left(width, IMAGE_WIDTH);
         self.layout.menu.place_at(left, height);
+        self.follow_focus();
     }
 
     fn escape(&mut self) -> OverlayAction {
@@ -340,14 +400,8 @@ impl Overlay for InventoryOverlay {
     }
 
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
-        self.cursor = (x, y);
-        self.book.mouse_moved(x, y);
-        if dragging {
-            let view = SurvivalView {
-                layout: &self.layout,
-                inventory: ctx.inventory,
-            };
-            self.mouse.drag(&view, (x, y));
+        if self.nav.mouse_moved((x, y)) {
+            self.move_cursor((x, y), dragging, ctx);
         }
     }
 
@@ -357,30 +411,13 @@ impl Overlay for InventoryOverlay {
         pressed: bool,
         ctx: &mut OverlayContext,
     ) -> OverlayAction {
-        if pressed
-            && let Some(actions) =
-                self.book
-                    .press(button, ctx.recipes, &self.layout.menu, 0, ctx.shift)
-        {
-            self.resize(self.size.0, self.size.1);
-            return OverlayAction::Sequence(actions);
+        if let Some(at) = self.nav.mouse_button() {
+            self.move_cursor(at, false, ctx);
         }
-        if pressed && self.book.covers_menu(self.size.0) {
-            return OverlayAction::None;
+        if pressed && let Some(slot) = self.hovered_slot() {
+            self.nav.clicked(Target::Slot(slot));
         }
-        let view = SurvivalView {
-            layout: &self.layout,
-            inventory: ctx.inventory,
-        };
-        let creative = ctx.game_mode.has_infinite_materials();
-        let clicks = if pressed {
-            self.mouse
-                .press(&view, button, self.cursor, ctx.shift, creative)
-        } else {
-            self.mouse.release(&view, button, self.cursor, ctx.shift)
-        };
-        let action = Self::clicks(clicks, ctx.inventory);
-        self.book_saw(action)
+        self.button(button, pressed, ctx)
     }
 
     fn key(
@@ -402,6 +439,25 @@ impl Overlay for InventoryOverlay {
         if container_input::is_close_bind(bind, ctx.config) {
             return vec![OverlayAction::Close(ChatExit::Interrupted)];
         }
+        let slots = if self.book.covers_menu(self.size.0) {
+            0
+        } else {
+            self.layout.menu.len()
+        };
+        self.nav
+            .rebuild(key_nav::nodes(&self.layout.menu, slots, Vec::new()));
+        if let Some(step) = self.nav.key(bind, ctx.shift, ctx.control) {
+            return match step {
+                NavKey::Moved { at, dragging } => {
+                    let menu = &self.layout.menu;
+                    let at = (menu.left() + at.0, menu.top() + at.1);
+                    self.move_cursor(at, dragging, ctx);
+                    Vec::new()
+                }
+                NavKey::Press(button) => vec![self.button(button, true, ctx)],
+                NavKey::Taken => Vec::new(),
+            };
+        }
         let carried_empty = ctx.inventory.carried().is_empty();
         self.hovered_slot()
             .and_then(|slot| {
@@ -409,6 +465,15 @@ impl Overlay for InventoryOverlay {
             })
             .map(|click| Self::clicks(vec![click], ctx.inventory))
             .map(|action| self.book_saw(action))
+            .into_iter()
+            .collect()
+    }
+
+    /// Enter or Space let go: the button it stood for goes up.
+    fn key_released(&mut self, bind: &InputBind, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+        self.nav
+            .released(bind)
+            .map(|button| self.button(button, false, ctx))
             .into_iter()
             .collect()
     }

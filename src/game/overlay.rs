@@ -12,6 +12,7 @@ use melon_gui::overlay::recipe_book::RecipeAction;
 use melon_gui::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayKind};
 use melon_gui::screen::ScreenAction;
 use melon_net::play::chat::command_suggestions::Known;
+use melon_settings::input::InputBind;
 use melon_settings::options::ChatToggle;
 use melon_world::pick::Hit;
 
@@ -89,6 +90,30 @@ impl InWorld {
             control: melon_gui::input_state::control_down(),
         };
         Some(f(overlay, &mut ctx))
+    }
+
+    /// A controller's button to the open overlay as the key it stands for (an arrow,
+    /// Tab, Enter): `down` or let go, with Shift and Control as the button means them,
+    /// not as held on the keyboard.
+    pub fn overlay_pad_key(
+        &mut self,
+        bind: &InputBind,
+        down: bool,
+        (shift, control): (bool, bool),
+        ui: &WorldContext,
+    ) -> ScreenAction {
+        let actions = self.with_overlay(ui, |overlay, ctx| {
+            ctx.shift = shift;
+            ctx.control = control;
+            if down {
+                overlay.key(Some(bind), &[], ctx)
+            } else {
+                overlay.key_released(bind, ctx)
+            }
+        });
+        actions.map_or(ScreenAction::None, |actions| {
+            self.apply_overlay_actions(actions, ui)
+        })
     }
 
     /// Opens `overlay`.

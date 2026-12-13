@@ -288,6 +288,14 @@ fn a_tree_of_another_version_than_its_folder_is_stale() {
     assert!(!is_stale_for(&v263, Some(&sha)), "26.3 in its own folder");
     assert_eq!(prepared_version(&v263).as_deref(), Some("26.3"));
     assert_eq!(prepared_version(&dir.join("none")), None);
+    // Another version's tree never counts as this version's.
+    assert!(!is_prepared_for(&v263, VERSION));
+    assert!(!is_prepared_for(&dir.join("none"), "26.3"));
+    assert_eq!(
+        is_prepared_for(&v263, "26.3"),
+        home::is_prepared_at(&v263),
+        "its own version, once complete"
+    );
     // A folder named for no release is the one this client reads: its version only.
     let flat = dir.join("flat");
     finish(&jar, &sha, VERSION, None, &Located::new(), &flat, &|_| {}).unwrap();

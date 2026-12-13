@@ -2,7 +2,8 @@
 
 use pumpkin_data::item_stack::ItemStack;
 
-use super::{Frame, Loader, MenuDraw, MenuScreen};
+use super::{Frame, Loader, MenuDraw, MenuScreen, nav_button, scroll_edge};
+use crate::nav::{Direction, Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
@@ -320,6 +321,32 @@ impl MenuScreen for MerchantScreen {
 
     fn shown_stacks(&self) -> &[ItemStack] {
         &[]
+    }
+
+    /// The trades shown, `BEFORE_INPUT_TAB_GROUP`.
+    fn nav_nodes(&self, menu: &OpenContainer) -> Vec<Node<()>> {
+        (0..ROWS.min(offers(menu).len()))
+            .map(|row| {
+                let rect = (BUTTON_X, Self::button_y(row), BUTTON.0, BUTTON.1);
+                nav_button(rect, Role::BeforeInput, 0)
+            })
+            .collect()
+    }
+
+    fn nav_scroll(&mut self, index: usize, dir: Direction, menu: &OpenContainer) -> bool {
+        let count = offers(menu).len();
+        let Some(lines) = scroll_edge(index, 1, ROWS.min(count), dir) else {
+            return false;
+        };
+        if lines > 0.0 && self.scroll_off > 0 {
+            self.scroll_off -= 1;
+            true
+        } else if lines < 0.0 && self.scroll_off + ROWS < count {
+            self.scroll_off += 1;
+            true
+        } else {
+            false
+        }
     }
 }
 

@@ -3,7 +3,8 @@
 use pumpkin_data::item_stack::ItemStack;
 
 use super::scroll::Scroller;
-use super::{Frame, Loader, MenuDraw, MenuScreen};
+use super::{Frame, Loader, MenuDraw, MenuScreen, nav_button, scroll_edge};
+use crate::nav::{Direction, Node, Role};
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{OverlayAction, OverlayContext};
 use crate::sprite::GuiSprite;
@@ -183,6 +184,28 @@ impl MenuScreen for StonecutterScreen {
             self.scroll.wheel(lines, self.offscreen_rows());
         }
         true
+    }
+
+    /// The recipes shown, `BETWEEN_INPUT_OUTPUT_TAB_GROUP`.
+    fn nav_nodes(&self, _menu: &OpenContainer) -> Vec<Node<()>> {
+        self.visible()
+            .map(|(_, x, y)| nav_button((x, y, BUTTON.0, BUTTON.1), Role::BetweenInputOutput, 0))
+            .collect()
+    }
+
+    fn nav_scroll(&mut self, index: usize, dir: Direction, _menu: &OpenContainer) -> bool {
+        let Some(lines) = scroll_edge(index, COLUMNS, ROWS, dir) else {
+            return false;
+        };
+        let more = if lines > 0.0 {
+            self.start() > 0
+        } else {
+            self.start() + PER_PAGE < self.options.len()
+        };
+        if more {
+            self.scroll.wheel(lines, self.offscreen_rows());
+        }
+        more
     }
 
     fn shown_stacks(&self) -> &[ItemStack] {

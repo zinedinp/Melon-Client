@@ -125,13 +125,14 @@ impl LauncherSettings {
         }
     }
 
-    /// Folder the game reads: the newest prepared `assets/<version>/`, or the flat `assets/` of
-    /// old.
+    /// Folder the game reads: this version's `assets/<version>/`, or the flat `assets/` of
+    /// old when that was prepared for this version. Never another version's tree.
     #[must_use]
     pub fn melon_play_assets(&self, home: &Path) -> PathBuf {
         let versioned = melon_base::home::prepared_assets(&self.assets_dir(home));
         let base = self.assets_dir(home);
-        if !melon_base::home::is_prepared_at(&versioned) && melon_base::home::is_prepared_at(&base)
+        if !melon_base::home::is_prepared_at(&versioned)
+            && melon_base::prepare::is_prepared_for(&base, melon_base::home::VERSION)
         {
             base
         } else {

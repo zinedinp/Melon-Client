@@ -4,7 +4,8 @@ use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item::Item;
 use pumpkin_data::item_stack::ItemStack;
 
-use super::{Frame, Loader, MenuDraw, MenuScreen};
+use super::{Frame, Loader, MenuDraw, MenuScreen, nav_button};
+use crate::nav::{Node, Role};
 use crate::overlay::CLICK;
 use crate::overlay::container_input::MouseButtonKind;
 use crate::overlay::{ChatExit, OverlayAction, OverlayContext};
@@ -267,6 +268,23 @@ impl MenuScreen for BeaconScreen {
             Action::Cancel => lang.get("gui.cancel").to_owned(),
         };
         draw.tooltip(&[text]);
+    }
+
+    /// The powers, a stop per pyramid level (`BEFORE_INPUT_TAB_GROUP`), then confirm
+    /// and cancel (`BETWEEN_INPUT_OUTPUT_TAB_GROUP`).
+    fn nav_nodes(&self, menu: &OpenContainer) -> Vec<Node<()>> {
+        self.buttons()
+            .iter()
+            .map(|button| {
+                let (role, part) = match button.action {
+                    Action::Confirm | Action::Cancel => (Role::BetweenInputOutput, 0),
+                    _ => (Role::BeforeInput, button.tier.wrapping_as::<u16>()),
+                };
+                let mut node = nav_button((button.x, button.y, BUTTON, BUTTON), role, part);
+                node.enabled = self.is_active(button, menu);
+                node
+            })
+            .collect()
     }
 
     fn press(

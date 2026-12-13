@@ -17,7 +17,7 @@
 use melon_settings::input::InputBind;
 
 use super::container_input::MouseButtonKind;
-use crate::nav::{Direction, Focus, GroupHint, NavMap, Node};
+use crate::nav::{Direction, Focus, NavMap, Node};
 use crate::widgets::Rect;
 
 /// How far the mouse must move from where the keys took over to lead again
@@ -85,13 +85,13 @@ impl KeyNav {
     pub(crate) fn mouse_moved(&mut self, at: (f32, f32)) -> bool {
         self.mouse = at;
         match self.anchor {
+            // A held Enter keeps the keys' drag going.
             Some(anchor)
-                if (at.0 - anchor.0).hypot(at.1 - anchor.1) < MOUSE_ANCHOR
-                    && self.held.is_none() =>
+                if self.held.is_some()
+                    || (at.0 - anchor.0).hypot(at.1 - anchor.1) < MOUSE_ANCHOR =>
             {
                 false
             }
-            Some(_) if self.held.is_some() => false,
             Some(_) => {
                 self.anchor = None;
                 true
@@ -109,14 +109,10 @@ impl KeyNav {
     pub(crate) fn key(&mut self, bind: &InputBind, shift: bool, control: bool) -> Option<NavKey> {
         let moved = match bind.name() {
             "key.keyboard.tab" => self.focus.tab(&self.map, shift),
-            "key.keyboard.up" => self.arrow(Direction::Up),
-            "key.keyboard.down" => self.arrow(Direction::Down),
-            "key.keyboard.left" => self.arrow(Direction::Left),
-            "key.keyboard.right" => self.arrow(Direction::Right),
             "key.keyboard.enter" | "key.keyboard.keypad.enter" | "key.keyboard.space" => {
                 return Some(self.press(bind, control));
             }
-            _ => return None,
+            _ => self.arrow(direction(bind)?),
         };
         if self.map.is_empty() {
             return None;
@@ -178,7 +174,7 @@ impl KeyNav {
 pub(crate) fn nodes(
     layout: &super::menu_layout::MenuLayout,
     slots: usize,
-    widgets: Vec<(Rect, GroupHint)>,
+    widgets: Vec<Node<()>>,
 ) -> Vec<Node<Target>> {
     layout
         .nav_nodes(slots)
@@ -188,13 +184,20 @@ pub(crate) fn nodes(
             group: node.group,
             enabled: node.enabled,
         })
-        .chain(
-            widgets
-                .into_iter()
-                .enumerate()
-                .map(|(index, (rect, group))| Node::new(Target::Widget(index), rect, group)),
-        )
+        .chain(widgets.into_iter().enumerate().map(|(index, node)| Node {
+            id: Target::Widget(index),
+            rect: node.rect,
+            group: node.group,
+            enabled: node.enabled,
+        }))
         .collect()
+}
+
+/// The arrow a bind is, if it is one.
+pub(crate) fn direction(bind: &InputBind) -> Option<Direction> {
+    Direction::ALL
+        .into_iter()
+        .find(|dir| dir.key_name() == bind.name())
 }
 
 fn center(rect: Rect) -> (f32, f32) {

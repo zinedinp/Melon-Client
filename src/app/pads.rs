@@ -10,9 +10,11 @@ use automatix::{
     Automatix, Button, ButtonLayout, Claim, Delivery, Device, DeviceId, Event, Family, Kind, Mode,
     Requirement, SeatId, Side, VirtualPolicy,
 };
+use melon_gui::nav::{Direction, StickArrows};
 use melon_gui::screen::{ScreenAction, TextEvent};
 use melon_gui::screens::menu::device_join::DeviceJoinScreen;
-use melon_settings::input::pad::{PAUSE, PadBind, PadContext, PadSettings, PadToggle};
+use melon_settings::input::pad::{PAUSE, PadAction, PadBind, PadContext, PadSettings, PadToggle};
+use melon_settings::input::{Action, InputBind};
 use winit::event::{DeviceEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 
@@ -42,6 +44,8 @@ pub(super) struct Pads {
     health: Option<f32>,
     /// When pad input last told the OS the player is there.
     told_active: Option<Instant>,
+    /// The left stick as arrows in an open inventory.
+    stick: StickArrows,
 }
 
 impl Pads {
@@ -74,6 +78,7 @@ impl Pads {
             played: HashSet::new(),
             health: None,
             told_active: None,
+            stick: StickArrows::default(),
         };
         pads.apply(settings);
         pads
@@ -184,6 +189,56 @@ enum Nav {
     Back,
 }
 
+/// A key a pad action stands for in an inventory.
+#[derive(Debug, PartialEq, Eq)]
+struct PadKey {
+    bind: InputBind,
+    /// Shift and Control, as the action means them.
+    modifiers: (bool, bool),
+    /// Whether letting go counts too (Enter held as a mouse button).
+    held: bool,
+}
+
+/// `action`'s key in an inventory: Enter as the left button, with Control the right
+/// one, with Shift a quick move; Tab between groups; the drop and offhand keys on the
+/// focused slot.
+fn overlay_key(action: PadAction, binds: &melon_settings::input::KeyBinds) -> Option<PadKey> {
+    let key = |name: &str, modifiers, held| PadKey {
+        bind: InputBind::new(name),
+        modifiers,
+        held,
+    };
+    Some(match action {
+        PadAction::Pickup => key("key.keyboard.enter", (false, false), true),
+        PadAction::PickupHalf => key("key.keyboard.enter", (false, true), true),
+        PadAction::QuickMove => key("key.keyboard.enter", (true, false), true),
+        PadAction::TabPrev => key("key.keyboard.tab", (true, false), false),
+        PadAction::TabNext => key("key.keyboard.tab", (false, false), false),
+        PadAction::DropItem => PadKey {
+            bind: binds.get(Action::Drop).clone(),
+            modifiers: (false, false),
+            held: false,
+        },
+        PadAction::SwapSlotOffhand => PadKey {
+            bind: binds.get(Action::SwapOffhand).clone(),
+            modifiers: (false, false),
+            held: false,
+        },
+        _ => return None,
+    })
+}
+
+/// The d-pad as the arrow keys.
+fn dpad_arrow(button: Button) -> Option<Direction> {
+    Some(match button {
+        Button::DpadUp => Direction::Up,
+        Button::DpadDown => Direction::Down,
+        Button::DpadLeft => Direction::Left,
+        Button::DpadRight => Direction::Right,
+        _ => return None,
+    })
+}
+
 /// With buttons by label, A confirms on every pad as `South`; by position,
 /// Nintendo's A sits `East`.
 fn nav(button: Button, family: Option<Family>, layout: ButtonLayout) -> Option<Nav> {
@@ -264,6 +319,12 @@ impl RunningState {
         {
             pad_input(&mut self.input.last_input, &mut self.pads.told_active, now);
         }
+        if self.overlay_open() && self.screens.top().is_none() {
+            self.overlay_stick(state.stick(Side::Left), now);
+        } else {
+            self.pads.stick.reset();
+        }
+        let Some(hub) = &self.pads.hub else { return };
         let settings = &self.env.config.input.pad;
         let Some(world) = &mut self.world else {
             self.pads.health = None;
@@ -385,18 +446,7 @@ impl RunningState {
             return;
         }
         if self.overlay_open() {
-            // Inventories steer by pad later; until then a pad closes them.
-            let closes = self
-                .env
-                .config
-                .input
-                .pad
-                .binds
-                .actions_for(bind, PadContext::Inventory)
-                .any(|a| a == melon_settings::input::pad::PadAction::Close);
-            if down && closes {
-                self.world_escape(event_loop);
-            }
+            self.overlay_button(bind, down, event_loop);
             return;
         }
         let now = Instant::now();
@@ -418,6 +468,59 @@ impl RunningState {
                 self.apply(result, event_loop);
             }
         }
+    }
+
+    /// A pad control in an open inventory: the keys of 26.4's slot navigation it
+    /// stands for (`melon_gui::overlay` steers by them), the d-pad as arrows.
+    fn overlay_button(&mut self, bind: PadBind, down: bool, event_loop: &ActiveEventLoop) {
+        let config = &self.env.config;
+        let actions: Vec<_> = config
+            .input
+            .pad
+            .binds
+            .actions_for(bind, PadContext::Inventory)
+            .collect();
+        if down && actions.contains(&PadAction::Close) {
+            self.world_escape(event_loop);
+            return;
+        }
+        let mut keys: Vec<_> = actions
+            .into_iter()
+            .filter_map(|action| overlay_key(action, &config.input.binds))
+            .collect();
+        if keys.is_empty()
+            && let PadBind::Button(button) = bind
+            && let Some(dir) = dpad_arrow(button)
+        {
+            keys.push(PadKey {
+                bind: InputBind::new(dir.key_name()),
+                modifiers: (false, false),
+                held: false,
+            });
+        }
+        let ui = self.env.world_context(self.scale());
+        let Some(world) = &mut self.world else { return };
+        let mut results = Vec::new();
+        for key in keys.into_iter().filter(|key| down || key.held) {
+            results.push(world.overlay_pad_key(&key.bind, down, key.modifiers, &ui));
+        }
+        for result in results {
+            if !matches!(result, ScreenAction::None) {
+                self.apply(result, event_loop);
+            }
+        }
+    }
+
+    /// The left stick in an open inventory: arrows, repeating while held.
+    fn overlay_stick(&mut self, stick: [f32; 2], now: Instant) {
+        let Some(dir) = self.pads.stick.update(stick, now) else {
+            return;
+        };
+        let ui = self.env.world_context(self.scale());
+        let Some(world) = &mut self.world else { return };
+        let bind = InputBind::new(dir.key_name());
+        // Moving only; nothing for the app to do.
+        let _ = world.overlay_pad_key(&bind, true, (false, false), &ui);
     }
 
     /// A pad's menu key to the top screen.
@@ -460,6 +563,32 @@ impl RunningState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_buttons_are_the_slot_keys() {
+        let binds = melon_settings::input::KeyBinds::default();
+        let key = |action| overlay_key(action, &binds).unwrap();
+        let pickup = key(PadAction::Pickup);
+        assert_eq!(pickup.bind.name(), "key.keyboard.enter");
+        assert_eq!(pickup.modifiers, (false, false));
+        assert!(pickup.held, "let go, the button goes up");
+        assert_eq!(key(PadAction::PickupHalf).modifiers, (false, true));
+        assert_eq!(key(PadAction::QuickMove).modifiers, (true, false));
+        let back = key(PadAction::TabPrev);
+        assert_eq!(
+            (back.bind.name(), back.modifiers),
+            ("key.keyboard.tab", (true, false))
+        );
+        assert_eq!(&key(PadAction::DropItem).bind, binds.get(Action::Drop));
+        assert_eq!(
+            &key(PadAction::SwapSlotOffhand).bind,
+            binds.get(Action::SwapOffhand)
+        );
+        assert_eq!(overlay_key(PadAction::Close, &binds), None);
+        assert_eq!(overlay_key(PadAction::Jump, &binds), None);
+        assert_eq!(dpad_arrow(Button::DpadLeft), Some(Direction::Left));
+        assert_eq!(dpad_arrow(Button::South), None);
+    }
 
     #[test]
     fn the_confirm_button_follows_the_layout() {

@@ -5,11 +5,12 @@ use pumpkin_data::item_stack::ItemStack;
 
 use crate::entity_preview::EntityPreview;
 use crate::hud::item_slot::{self};
+use crate::nav::Role;
 use crate::overlay::container_input::{
     self, ContainerMouse, ContainerView, MouseButtonKind, SlotClick,
 };
 use crate::overlay::inventory::{SlotDrag, draw_carried, draw_slots, push_entity_preview};
-use crate::nav::Role;
+use crate::overlay::key_nav::{self, KeyNav, NavKey};
 use crate::overlay::menu_layout::{MenuLayout, SLOT_PITCH, Strip};
 use crate::overlay::menus::{self, Frame, MenuDraw, MenuScreen, MenuSprites};
 use crate::overlay::recipe_book::{self, Mode, RecipeBookPanel, RecipeBookSprites};
@@ -100,6 +101,8 @@ pub struct ContainerOverlay {
     cursor: (f32, f32),
     /// The recipe book of the crafting table and the furnaces.
     book: Option<RecipeBookPanel>,
+    /// The keys' focus; the cursor follows it while they lead.
+    nav: KeyNav,
 }
 
 impl ContainerOverlay {
@@ -112,6 +115,7 @@ impl ContainerOverlay {
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
             book: Mode::for_kind(kind).map(|mode| RecipeBookPanel::new(mode, false)),
+            nav: KeyNav::default(),
         };
         overlay.place(width, height);
         overlay
@@ -133,6 +137,124 @@ impl ContainerOverlay {
             }
             None => self.layout.place(width, height),
         }
+        self.follow_focus();
+    }
+
+    /// While the keys lead, the cursor sits on the focus.
+    fn follow_focus(&mut self) {
+        if let Some((x, y)) = self.nav.cursor() {
+            self.cursor = (self.layout.left() + x, self.layout.top() + y);
+        }
+    }
+
+    /// The keys' nodes: the slots (unless a recipe book covers them) and what the
+    /// screen adds.
+    fn rebuild_nav(&mut self, menu: &OpenContainer, width: f32) {
+        let slots = if self.book_covers(width) {
+            0
+        } else {
+            menu.slots.len().min(self.layout.len())
+        };
+        let widgets = self
+            .screen
+            .as_ref()
+            .map_or_else(Vec::new, |screen| screen.nav_nodes(menu));
+        self.nav
+            .rebuild(key_nav::nodes(&self.layout, slots, widgets));
+    }
+
+    /// An arrow off the edge of a focused list scrolls it (`ScrollableList`).
+    fn nav_scrolled(&mut self, bind: &InputBind, ctx: &OverlayContext) -> bool {
+        let (Some(key_nav::Target::Widget(index)), Some(dir), Some(screen), Some(menu)) = (
+            self.nav.focused().filter(|_| self.nav.leads()),
+            key_nav::direction(bind),
+            self.screen.as_mut(),
+            ctx.container.as_deref(),
+        ) else {
+            return false;
+        };
+        screen.nav_scroll(index, dir, menu)
+    }
+
+    /// What a key of [`KeyNav`] does here.
+    fn nav_step(&mut self, step: NavKey, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+        match step {
+            NavKey::Moved { at, dragging } => {
+                let at = (self.layout.left() + at.0, self.layout.top() + at.1);
+                self.move_cursor(at, dragging, ctx);
+                Vec::new()
+            }
+            NavKey::Press(button) => vec![self.button(button, true, ctx)],
+            NavKey::Taken => Vec::new(),
+        }
+    }
+
+    /// The cursor (the mouse's or the keys') moved to `(x, y)`.
+    fn move_cursor(&mut self, (x, y): (f32, f32), dragging: bool, ctx: &mut OverlayContext) {
+        self.cursor = (x, y);
+        if let Some(book) = &mut self.book {
+            book.mouse_moved(x, y);
+        }
+        if dragging && let Some(menu) = ctx.container.as_deref() {
+            let view = LiveView {
+                layout: &self.layout,
+                menu,
+                carried: ctx.inventory.carried(),
+            };
+            self.mouse.drag(&view, (x, y));
+        }
+        if dragging {
+            let frame = self.frame();
+            if let Some(screen) = self.screen.as_mut() {
+                screen.drag(frame, ctx);
+            }
+        }
+    }
+
+    /// A button at the cursor, the mouse's or Enter's.
+    fn button(
+        &mut self,
+        button: MouseButtonKind,
+        pressed: bool,
+        ctx: &mut OverlayContext,
+    ) -> OverlayAction {
+        if pressed
+            && let Some(book) = &mut self.book
+            && let Some(menu) = ctx.container.as_deref()
+            && let Some(actions) = book.press(button, ctx.recipes, &self.layout, menu.id, ctx.shift)
+        {
+            self.place(ctx.size.0, ctx.size.1);
+            return OverlayAction::Sequence(actions);
+        }
+        // `AbstractRecipeBookScreen.mouseClicked`: the covered menu takes no click.
+        if pressed && self.book_covers(ctx.size.0) {
+            return OverlayAction::None;
+        }
+        let frame = self.frame();
+        if let Some(screen) = self.screen.as_mut() {
+            if !pressed {
+                screen.release();
+            } else if let Some(action) = screen.press(frame, button, ctx) {
+                return action;
+            }
+        }
+        let Some(menu) = ctx.container.as_deref() else {
+            return OverlayAction::None;
+        };
+        let view = LiveView {
+            layout: &self.layout,
+            menu,
+            carried: ctx.inventory.carried(),
+        };
+        let creative = ctx.game_mode.has_infinite_materials();
+        let clicks = if pressed {
+            self.mouse
+                .press(&view, button, self.cursor, ctx.shift, creative)
+        } else {
+            self.mouse.release(&view, button, self.cursor, ctx.shift)
+        };
+        let action = Self::clicks(menu.id, clicks, menu);
+        self.book_saw(action)
     }
 
     /// Where the panel and the mouse are, for the menu's screen.
@@ -218,39 +340,43 @@ pub(crate) fn menu_layout(kind: ContainerKind) -> MenuLayout {
             .grid(30.0, 17.0, 3, 3)
             .player_inventory(8.0, 84.0)
             .inventory_label(),
-        ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
-            usual(&[(56.0, 17.0, Input), (56.0, 53.0, Fuel), (116.0, 35.0, Result)])
-                .centered_title()
-        }
-        ContainerKind::Anvil => {
-            usual(&[(27.0, 47.0, Input), (76.0, 47.0, SecondInput), (134.0, 47.0, Result)])
-                .title_at(60.0, 6.0)
-        }
-        ContainerKind::Grindstone => {
-            usual(&[(49.0, 19.0, Input), (49.0, 40.0, SecondInput), (129.0, 34.0, Result)])
-        }
-        ContainerKind::Smithing => {
-            usual(&[
-                (8.0, 48.0, BeforeInput),
-                (26.0, 48.0, Input),
-                (44.0, 48.0, SecondInput),
-                (98.0, 48.0, Result),
-            ])
-            .title_at(44.0, 15.0)
-        }
-        ContainerKind::Cartography => {
-            usual(&[(15.0, 15.0, Input), (15.0, 52.0, SecondInput), (145.0, 39.0, Result)])
-                .title_at(8.0, 4.0)
-        }
-        ContainerKind::Loom => {
-            usual(&[
-                (13.0, 26.0, Input),
-                (33.0, 26.0, SecondInput),
-                (23.0, 45.0, SecondInput),
-                (143.0, 57.0, Result),
-            ])
-            .title_at(8.0, 4.0)
-        }
+        ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => usual(&[
+            (56.0, 17.0, Input),
+            (56.0, 53.0, Fuel),
+            (116.0, 35.0, Result),
+        ])
+        .centered_title(),
+        ContainerKind::Anvil => usual(&[
+            (27.0, 47.0, Input),
+            (76.0, 47.0, SecondInput),
+            (134.0, 47.0, Result),
+        ])
+        .title_at(60.0, 6.0),
+        ContainerKind::Grindstone => usual(&[
+            (49.0, 19.0, Input),
+            (49.0, 40.0, SecondInput),
+            (129.0, 34.0, Result),
+        ]),
+        ContainerKind::Smithing => usual(&[
+            (8.0, 48.0, BeforeInput),
+            (26.0, 48.0, Input),
+            (44.0, 48.0, SecondInput),
+            (98.0, 48.0, Result),
+        ])
+        .title_at(44.0, 15.0),
+        ContainerKind::Cartography => usual(&[
+            (15.0, 15.0, Input),
+            (15.0, 52.0, SecondInput),
+            (145.0, 39.0, Result),
+        ])
+        .title_at(8.0, 4.0),
+        ContainerKind::Loom => usual(&[
+            (13.0, 26.0, Input),
+            (33.0, 26.0, SecondInput),
+            (23.0, 45.0, SecondInput),
+            (143.0, 57.0, Result),
+        ])
+        .title_at(8.0, 4.0),
         ContainerKind::Stonecutter => {
             usual(&[(20.0, 33.0, Input), (143.0, 33.0, Result)]).title_at(8.0, 5.0)
         }
@@ -384,6 +510,7 @@ impl ContainerOverlay {
             self.layout = menu_layout(kind);
             self.screen = menus::screen_for(kind);
             self.book = Mode::for_kind(kind).map(|mode| RecipeBookPanel::new(mode, false));
+            self.nav = KeyNav::default();
         }
         self.place(size.0, size.1);
     }
@@ -408,23 +535,8 @@ impl Overlay for ContainerOverlay {
     }
 
     fn mouse_moved(&mut self, x: f32, y: f32, dragging: bool, ctx: &mut OverlayContext) {
-        self.cursor = (x, y);
-        if let Some(book) = &mut self.book {
-            book.mouse_moved(x, y);
-        }
-        if dragging && let Some(menu) = ctx.container.as_deref() {
-            let view = LiveView {
-                layout: &self.layout,
-                menu,
-                carried: ctx.inventory.carried(),
-            };
-            self.mouse.drag(&view, (x, y));
-        }
-        if dragging {
-            let frame = self.frame();
-            if let Some(screen) = self.screen.as_mut() {
-                screen.drag(frame, ctx);
-            }
+        if self.nav.mouse_moved((x, y)) {
+            self.move_cursor((x, y), dragging, ctx);
         }
     }
 
@@ -454,43 +566,14 @@ impl Overlay for ContainerOverlay {
         pressed: bool,
         ctx: &mut OverlayContext,
     ) -> OverlayAction {
-        if pressed
-            && let Some(book) = &mut self.book
-            && let Some(menu) = ctx.container.as_deref()
-            && let Some(actions) = book.press(button, ctx.recipes, &self.layout, menu.id, ctx.shift)
-        {
-            self.place(ctx.size.0, ctx.size.1);
-            return OverlayAction::Sequence(actions);
+        if let Some(at) = self.nav.mouse_button() {
+            self.move_cursor(at, false, ctx);
         }
-        // `AbstractRecipeBookScreen.mouseClicked`: the covered menu takes no click.
-        if pressed && self.book_covers(ctx.size.0) {
-            return OverlayAction::None;
+        // The keys go on from what was clicked.
+        if pressed && let Some(slot) = self.layout.slot_at(self.cursor) {
+            self.nav.clicked(key_nav::Target::Slot(slot));
         }
-        let frame = self.frame();
-        if let Some(screen) = self.screen.as_mut() {
-            if !pressed {
-                screen.release();
-            } else if let Some(action) = screen.press(frame, button, ctx) {
-                return action;
-            }
-        }
-        let Some(menu) = ctx.container.as_deref() else {
-            return OverlayAction::None;
-        };
-        let view = LiveView {
-            layout: &self.layout,
-            menu,
-            carried: ctx.inventory.carried(),
-        };
-        let creative = ctx.game_mode.has_infinite_materials();
-        let clicks = if pressed {
-            self.mouse
-                .press(&view, button, self.cursor, ctx.shift, creative)
-        } else {
-            self.mouse.release(&view, button, self.cursor, ctx.shift)
-        };
-        let action = Self::clicks(menu.id, clicks, menu);
-        self.book_saw(action)
+        self.button(button, pressed, ctx)
     }
 
     fn key(
@@ -527,6 +610,15 @@ impl Overlay for ContainerOverlay {
         if container_input::is_close_bind(bind, ctx.config) {
             return vec![OverlayAction::Close(ChatExit::Interrupted)];
         }
+        if let Some(menu) = ctx.container.as_deref() {
+            self.rebuild_nav(menu, ctx.size.0);
+        }
+        if self.nav_scrolled(bind, ctx) {
+            return Vec::new();
+        }
+        if let Some(step) = self.nav.key(bind, ctx.shift, ctx.control) {
+            return self.nav_step(step, ctx);
+        }
         let Some(menu) = ctx.container.as_deref() else {
             return Vec::new();
         };
@@ -545,6 +637,15 @@ impl Overlay for ContainerOverlay {
             })
             .map(|click| Self::clicks(menu.id, vec![click], menu))
             .map(|action| self.book_saw(action))
+            .into_iter()
+            .collect()
+    }
+
+    /// Enter or Space let go: the button it stood for goes up.
+    fn key_released(&mut self, bind: &InputBind, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+        self.nav
+            .released(bind)
+            .map(|button| self.button(button, false, ctx))
             .into_iter()
             .collect()
     }
@@ -844,6 +945,40 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    #[test]
+    fn every_slot_has_its_vanilla_section() {
+        for kind in KINDS {
+            let layout = menu_layout(kind);
+            for slot in 0..layout.len() {
+                assert_ne!(
+                    layout.group(slot),
+                    Some(&crate::nav::GroupHint::Auto),
+                    "{kind:?} {slot}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tab_walks_a_furnace_in_vanilla_order() {
+        use crate::overlay::key_nav::{self, KeyNav, Target};
+        let layout = menu_layout(ContainerKind::Furnace);
+        let mut nav = KeyNav::default();
+        nav.rebuild(key_nav::nodes(&layout, layout.len(), Vec::new()));
+        let tab = InputBind::new("key.keyboard.tab");
+        let order: Vec<_> = (0..6)
+            .map(|_| {
+                nav.key(&tab, false, false);
+                nav.focused()
+            })
+            .collect();
+        // Input, fuel, result, the inventory, the hotbar, and round again.
+        assert_eq!(
+            order,
+            [0, 1, 2, 3, 30, 0].map(|slot| Some(Target::Slot(slot)))
+        );
     }
 
     #[test]

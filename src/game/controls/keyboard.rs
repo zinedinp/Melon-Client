@@ -89,6 +89,13 @@ impl InWorld {
             return ScreenAction::None;
         }
         if !pressed {
+            // Enter or Space held as a mouse button by an overlay's keys (`key_nav`).
+            if let Some(bind) = bind
+                && let Some(actions) =
+                    self.with_overlay(ui, |overlay, ctx| overlay.key_released(bind, ctx))
+            {
+                return self.apply_overlay_actions(actions, ui);
+            }
             return ScreenAction::None;
         }
         if self.keys.flags.on(KeyFlag::F3Held)

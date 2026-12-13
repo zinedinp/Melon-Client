@@ -493,6 +493,13 @@ pub fn prepared_version(assets_dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether `assets_dir` holds a prepared tree of Minecraft `version`: an unmarked or
+/// another version's tree is not one.
+#[must_use]
+pub fn is_prepared_for(assets_dir: &Path, version: &str) -> bool {
+    home::is_prepared_at(assets_dir) && prepared_version(assets_dir).as_deref() == Some(version)
+}
+
 /// The jar the tree in `assets_dir` was prepared from, when it is still there.
 #[must_use]
 pub fn prepared_jar(assets_dir: &Path) -> Option<PathBuf> {
