@@ -89,6 +89,13 @@ pub enum Behavior {
     Animated {
         fade: Option<[f32; 3]>,
     },
+    /// `FireworkParticles.SparkParticle`: animated, leaving a `trail` of
+    /// still sparks, blinking out its last two thirds if it `twinkle`s.
+    Spark {
+        fade: Option<[f32; 3]>,
+        trail: bool,
+        twinkle: bool,
+    },
     /// `SquidInkParticle`.
     SquidInk,
     /// `PortalParticle`.
@@ -195,9 +202,18 @@ impl Behavior {
 }
 
 /// One tick of `p`, spawning into `out` what it gives off.
-pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec<Spawn>) {
+///
+/// `born` takes what is made whole at once rather than asked for
+/// (`engine.add`: a spark's trail).
+pub fn tick(
+    p: &mut Particle,
+    ctx: &TickCtx,
+    rng: &mut JavaRandom,
+    out: &mut Vec<Spawn>,
+    born: &mut Vec<Particle>,
+) {
     match p.behavior {
-        Behavior::Default | Behavior::Lava | Behavior::Animated { .. } => {
+        Behavior::Default | Behavior::Lava | Behavior::Animated { .. } | Behavior::Spark { .. } => {
             p.base_tick(ctx);
         }
         _ => {}
@@ -226,6 +242,20 @@ pub fn tick(p: &mut Particle, ctx: &TickCtx, rng: &mut JavaRandom, out: &mut Vec
         Behavior::Lava => lava_smoke(p, rng, out),
         Behavior::Campfire => campfire(p, ctx, rng),
         Behavior::Animated { fade } => animated_fade(p, fade),
+        Behavior::Spark {
+            fade,
+            trail,
+            twinkle,
+        } => {
+            animated_fade(p, fade);
+            if trail
+                && p.age < p.lifetime / 2
+                && (p.age + p.lifetime) % 2 == 0
+                && let Some(child) = super::firework::trail(p, fade, twinkle, ctx, rng)
+            {
+                born.push(child);
+            }
+        }
         Behavior::SquidInk => squid_ink(p, ctx),
         Behavior::Portal { start } => motion::portal(p, start),
         Behavior::ReversePortal => motion::reverse_portal(p),
@@ -800,7 +830,7 @@ mod tests {
                     continue;
                 };
                 for _ in 0..40 {
-                    tick(&mut p, ctx, &mut rng, &mut out);
+                    tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
                 }
             }
         });
@@ -814,12 +844,12 @@ mod tests {
             let mut p = provider::create(&geyser, DVec3::ZERO, DVec3::ZERO, ctx, &mut rng).unwrap();
             assert!(!p.behavior.drawn());
             let mut out = Vec::new();
-            tick(&mut p, ctx, &mut rng, &mut out);
+            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
             assert_eq!(out.len(), 5);
             assert!(out.iter().all(|s| s.spec.kind == Kind::GeyserPlume));
             out.clear();
             for _ in 0..9 {
-                tick(&mut p, ctx, &mut rng, &mut out);
+                tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
             }
             let count = |kind| out.iter().filter(|s| s.spec.kind == kind).count();
             assert_eq!(count(Kind::GeyserBase), 10);
@@ -836,11 +866,11 @@ mod tests {
             let mut p = provider::create(&shriek, DVec3::ZERO, DVec3::ZERO, ctx, &mut rng).unwrap();
             let mut out = Vec::new();
             assert!(!p.behavior.drawn());
-            tick(&mut p, ctx, &mut rng, &mut out);
-            tick(&mut p, ctx, &mut rng, &mut out);
+            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
+            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
             assert!(p.behavior.drawn());
             assert_eq!(p.pos(), DVec3::ZERO);
-            tick(&mut p, ctx, &mut rng, &mut out);
+            tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
             assert!(p.pos().y > 0.0);
         });
     }
@@ -854,7 +884,7 @@ mod tests {
             let mut p = provider::create(&leaf, at, DVec3::ZERO, ctx, &mut rng).unwrap();
             let mut out = Vec::new();
             for _ in 0..20 {
-                tick(&mut p, ctx, &mut rng, &mut out);
+                tick(&mut p, ctx, &mut rng, &mut out, &mut Vec::new());
             }
             assert!(!p.flags.on(ParticleFlag::Removed));
             assert!(p.pos().y < at.y);

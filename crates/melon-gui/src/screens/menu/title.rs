@@ -106,7 +106,13 @@ impl TitleScreen {
                     Button::sized("menu.quit", HALF_BUTTON_W, BUTTON_H),
                 ),
             mouse: (0.0, 0.0),
-            splash_text: splash::pick_splash(splashes, None),
+            splash_text: {
+                // `Minecraft.getUser()`: the account the game plays as.
+                let user = melon_net::Identity::stored(ctx.account_dir);
+                let today = melon_net::singleplayer::datetime::now();
+                splash::pick_splash(splashes, Some(user.username()), (today.month, today.day))
+                    .unwrap_or_default()
+            },
             splash_start: Instant::now(),
             version: version_text(ctx.lang.get("melon.version_suffix")),
             friends: FriendsButton::default(),

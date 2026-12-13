@@ -352,7 +352,11 @@ pub(super) fn firework(c: &Cx, rng: &mut JavaRandom) -> Particle {
     p.look.animated = true;
     p.look.translucent = true;
     p.look.glow = Glow::Full;
-    p.behavior = Behavior::Animated { fade: None };
+    p.behavior = Behavior::Spark {
+        fade: None,
+        trail: false,
+        twinkle: false,
+    };
     p
 }
 

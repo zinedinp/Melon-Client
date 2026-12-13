@@ -16,11 +16,13 @@ use melon_render::ParticleDraw;
 use melon_world::entity::tracker::Entities;
 use melon_world::inventory::Inventory;
 use melon_world::particle::client::{self, entity as own};
+use melon_world::particle::firework::Starter;
 use melon_world::particle::mesh::View;
 use melon_world::particle::server::{LevelParticles, entity_event, level_event};
 use melon_world::particle::{EntityBox, Kind, ParticleEngine, Spawn, World};
 use melon_world::player::PlayerState;
 use miraculix::cast::Cast;
+use pumpkin_data::data_component_impl::FireworksImpl;
 
 /// A level event 2001 for a block this client broke itself within this many ticks is its own.
 const OWN_BREAK_TICKS: u64 = 20;
@@ -111,6 +113,9 @@ fn entity_box(entities: &Entities, player: &PlayerState, own: i32, id: i32) -> O
     })
 }
 
+/// `EntityEvent.FIREWORKS_EXPLODE`.
+const FIREWORKS_EXPLODE: u8 = 17;
+
 impl InWorld {
     /// Runs `f` with the engine and the world it spawns into.
     fn with_particles<R>(&mut self, f: impl FnOnce(&mut ParticleEngine, &World) -> R) -> R {
@@ -152,7 +157,51 @@ impl InWorld {
 
     /// `ClientboundEntityEventPacket`'s particles.
     pub(super) fn on_entity_event_particles(&mut self, entity: i32, event: u8) {
+        if event == FIREWORKS_EXPLODE {
+            self.fireworks_explode(entity);
+            return;
+        }
         self.with_particles(|engine, world| entity_event::spawn(engine, world, entity, event));
+    }
+
+    /// `FireworkRocketEntity.handleEntityEvent(17)`: `ClientLevel.createFireworks`
+    /// where the rocket is, along its flight, with its item's explosions;
+    /// heard unless the rocket is silent. With none, a puff of smoke.
+    fn fireworks_explode(&mut self, id: i32) {
+        let Some(rocket) = self.entities.get(id) else {
+            return;
+        };
+        if rocket.kind != melon_world::entity::kind::EntityKind::FireworkRocket {
+            return;
+        }
+        let pos = rocket.tick_pos();
+        let explosions = rocket
+            .item
+            .get_data_component::<FireworksImpl>()
+            .map_or_else(Vec::new, |fireworks| fireworks.explosions.clone());
+        let audible = !rocket
+            .appearance
+            .flags
+            .on(melon_world::entity::appearance::AppearanceFlag::Silent);
+        let vel = rocket.velocity();
+        if let Some(starter) = Starter::new(pos, vel, explosions, audible) {
+            self.particles.engine.add_fireworks(starter);
+            return;
+        }
+        // The bound is rolled again before every puff.
+        let random = &mut self.randoms.level;
+        let mut puffs = Vec::new();
+        let mut i = 0;
+        while i < random.next_int(3) + 2 {
+            let aux = DVec3::new(
+                random.next_gaussian() * 0.05,
+                0.005,
+                random.next_gaussian() * 0.05,
+            );
+            puffs.push(Spawn::simple(Kind::Poof, pos, aux));
+            i += 1;
+        }
+        self.particles.engine.request_all(puffs);
     }
 
     /// The particles of a level event.
@@ -311,8 +360,20 @@ impl InWorld {
         let sounds =
             client::animate_tick(engine, &mut self.randoms.level, &world, center, &ambient);
         engine.tick(&world);
+        let fireworks = engine.take_firework_sounds();
         self.play_local_sounds(sounds);
         self.rain_sound(rain_spot, &mut weather_random);
+        for sound in fireworks {
+            // `playLocalSound(.., AMBIENT, 20, pitch, true)`.
+            let seed = self.randoms.level.next_long();
+            let instance = melon_audio::SoundInstance::of(sound.event)
+                .on(melon_audio::source::SoundSource::Ambient)
+                .volume(20.0)
+                .pitch(sound.pitch)
+                .at(sound.at.to_array())
+                .seeded(seed);
+            self.play_local(instance, true);
+        }
     }
 
     /// The player's own.
