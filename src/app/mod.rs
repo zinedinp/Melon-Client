@@ -266,7 +266,7 @@ impl RunningState {
         if received.died {
             world.close_overlay(&ui);
             let hardcore = world.hardcore();
-            let death = DeathScreen::new(hardcore);
+            let death = DeathScreen::new(hardcore).with_social(world.social_feed(&self.env.config));
             self.screens.clear();
             self.screens.push(Box::new(death), &self.env.ctx(scale));
         } else if received.revived {

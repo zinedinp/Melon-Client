@@ -463,7 +463,7 @@ impl PlayerOptionsScreen {
             &feed,
             false,
             ctx,
-            move |reported| reported == id,
+            move |report| report.is_reported_player(id),
             move |_| {
                 ScreenAction::open(ReportPlayerScreen::new(
                     report_feed,

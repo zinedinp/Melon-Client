@@ -358,9 +358,9 @@ fn the_draft_stays_for_the_same_place_only() {
     assert!(!context.has_draft(), "another server drops it");
 
     context.set_draft(Some(Report::chat(REPORTED)));
-    let draft = context.take_draft().expect("the draft");
+    let draft = context.draft().expect("the draft");
     assert!(matches!(draft.kind, ReportKind::Chat { .. }));
-    assert!(!context.has_draft(), "handling a draft clears it");
+    assert!(context.has_draft(), "only discarding the draft clears it");
 }
 
 #[test]
@@ -482,4 +482,16 @@ fn reported_messages_stay_sorted_and_unique() {
         unreachable!("a chat report");
     };
     assert_eq!(messages, &BTreeSet::from([2, 5]));
+}
+
+/// 26.4 `isUnreportableLater`: a chat report is always lost on leaving, another one
+/// only when whom it reports is no friend.
+#[test]
+fn a_chat_draft_is_never_reportable_later() {
+    use super::draft::unreportable_later;
+    assert!(unreportable_later(&Report::chat(REPORTED)));
+    assert!(
+        unreportable_later(&Report::name(REPORTED, "Name".to_owned())),
+        "no friend: lost too"
+    );
 }

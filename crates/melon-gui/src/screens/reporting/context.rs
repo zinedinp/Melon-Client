@@ -241,9 +241,10 @@ impl ReportingContext {
         self.draft = draft;
     }
 
-    /// The draft, taken out (`draftReportHandled` clears it whichever way it goes).
-    pub fn take_draft(&mut self) -> Option<Report> {
-        self.draft.take()
+    /// `getDraftReport`, copied (`draftReportHandled` keeps it until it is discarded).
+    #[must_use]
+    pub fn draft(&self) -> Option<Report> {
+        self.draft.clone()
     }
 
     /// `hasDraftReport`.

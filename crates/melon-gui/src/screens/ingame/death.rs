@@ -4,6 +4,10 @@ use std::time::{Duration, Instant};
 
 use crate::effects;
 use crate::screen::{CursorKind, Screen, ScreenAction, ScreenContext, TextEvent};
+use crate::screens::reporting::draft::{
+    draft_report_handled_if, draw_draft_icon, unreportable_later,
+};
+use crate::screens::social::feed::Feed;
 use crate::widgets::Ui;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter, wide_column_left};
@@ -26,6 +30,9 @@ pub struct DeathScreen {
     opened: Instant,
     /// Respawn was clicked; vanilla greys the button out until the server answers.
     respawning: bool,
+    /// The world's players, for a draft report on Title Screen.
+    social: Option<Feed>,
+    mouse: (f32, f32),
 }
 
 impl DeathScreen {
@@ -46,9 +53,18 @@ impl DeathScreen {
                 ),
             opened: Instant::now(),
             respawning: false,
+            social: None,
+            mouse: (0.0, 0.0),
         };
         screen.tick();
         screen
+    }
+
+    /// Title Screen asks about a draft report of `feed`'s world first.
+    #[must_use]
+    pub fn with_social(mut self, feed: Feed) -> Self {
+        self.social = Some(feed);
+        self
     }
 }
 
@@ -61,7 +77,13 @@ impl DeathScreen {
                 self.tick();
                 ScreenAction::Respawn
             }
-            Id::TitleScreen => ScreenAction::LeaveWorld,
+            // `DraftIconButton`'s `draftReportHandled(..., isUnreportableLater)`.
+            Id::TitleScreen => match &self.social {
+                Some(feed) => draft_report_handled_if(feed, true, ctx, unreportable_later, |_| {
+                    ScreenAction::LeaveWorld
+                }),
+                None => ScreenAction::LeaveWorld,
+            },
         }
     }
 }
@@ -87,6 +109,7 @@ impl Screen for DeathScreen {
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
+        self.mouse = (x, y);
         self.widgets.hover(x, y);
     }
 
@@ -153,5 +176,12 @@ impl Screen for DeathScreen {
         ui.text(after, x, 100.0, [1.0; 4]);
 
         self.widgets.draw(ui);
+        draw_draft_icon(
+            ui,
+            self.widgets.button(Id::TitleScreen),
+            self.mouse,
+            "menu.disconnect.draft_report.tooltip",
+            unreportable_later,
+        );
     }
 }
