@@ -1,11 +1,10 @@
 //! The sounds the client makes up itself, with no packet asking for them.
 
-use rand::RngExt;
-
 use super::InWorld;
-use super::controls::WorldContext;
+use glam::{DVec3, IVec3};
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
+use melon_core::util::random::JavaRandom;
 use melon_world::physics::eye_in_water;
 use miraculix::cast::Cast;
 
@@ -79,10 +78,12 @@ fn underwater_addition(chance: f32) -> Option<&'static str> {
 }
 
 impl InWorld {
-    pub(super) fn tick_ambient_sounds(&mut self, ui: &WorldContext) {
+    /// The sounds' tick: the ambient ones the client makes up, then
+    /// `SoundEngine.tick`'s late ones arriving.
+    pub(super) fn tick_sounds(&mut self) {
         self.tick_underwater_sounds();
-        self.tick_rain_sounds(i32::from(ui.config.weather_radius));
         self.tick_biome_ambient();
+        self.tick_delayed_sounds();
     }
 
     /// `LocalPlayer.getCurrentMood`, for F3.
@@ -90,31 +91,17 @@ impl InWorld {
         self.ambient.moodiness
     }
 
-    /// `minecraft:audio/ambient_sounds` where the player is: the biome's,
-    /// else the dimension's.
-    fn ambient_sounds_here(&self) -> Option<&melon_world::biome::AmbientSounds> {
-        let feet = self.player.feet().floor().as_ivec3();
-        self.level
-            .biome(feet.x, feet.y, feet.z)
-            .and_then(|id| self.level_info.biomes.biome(id))
-            .and_then(|biome| biome.ambient_sounds.as_ref())
-            .or(self
-                .level_info
-                .dimension_type
-                .attributes
-                .ambient_sounds
-                .as_ref())
-    }
-
     /// `BiomeAmbientSoundsHandler.tick`, but for the loop: the additions and
     /// the mood sound of dark places.
     fn tick_biome_ambient(&mut self) {
         let mut moodiness = self.ambient.moodiness;
         let mut played = Vec::new();
-        if let Some(ambient) = self.ambient_sounds_here() {
-            let mut random = rand::rng();
+        let mut drawn = Vec::new();
+        let feet = self.player.feet();
+        if let Some(ambient) = ambient_sounds_at(&self.level, &self.level_info, feet) {
+            let random = &mut self.randoms.level;
             for addition in &ambient.additions {
-                if random.random::<f64>() < addition.tick_chance {
+                if random.next_double() < addition.tick_chance {
                     // `SimpleSoundInstance.forAmbientAddition`: no place.
                     played.push(SoundInstance::of(addition.sound.clone()).on(SoundSource::Ambient));
                 }
@@ -122,9 +109,8 @@ impl InWorld {
             if let Some(mood) = &ambient.mood {
                 let extent = mood.block_search_extent;
                 let span = (extent * 2 + 1).max(1);
-                let feet = self.player.feet();
                 let eye_y = self.player.tick_eye().y;
-                let mut offset = || f64::from(random.random_range(0..span) - extent);
+                let mut offset = || f64::from(random.next_int(span) - extent);
                 let sample = [feet.x + offset(), eye_y + offset(), feet.z + offset()]
                     .map(|c| c.floor().saturating_as::<i32>());
                 let (block, sky) = self.level.light_at(sample[0], sample[1], sample[2]);
@@ -142,8 +128,9 @@ impl InWorld {
                         eye_y + to[1] * along,
                         feet.z + to[2] * along,
                     ];
-                    // `SimpleSoundInstance.forAmbientMood`.
-                    played.push(
+                    // `SimpleSoundInstance.forAmbientMood`: its variant drawn
+                    // from the level's random itself.
+                    drawn.push(
                         SoundInstance::of(mood.sound.clone())
                             .on(SoundSource::Ambient)
                             .at(at),
@@ -153,45 +140,32 @@ impl InWorld {
         }
         self.ambient.moodiness = moodiness;
         self.audio.extend(played);
+        self.audio.drawn_from_level.extend(drawn);
     }
 
-    fn ambient_sound(
-        &mut self,
-        event: &'static str,
-        at: [f64; 3],
-        source: SoundSource,
-        volume: f32,
-        pitch: f32,
-    ) {
-        let mut sound = SoundInstance::of(event).at(at);
-        sound.source = source;
-        sound.volume = volume;
-        sound.pitch = pitch;
-        self.audio.push(sound);
-    }
-
+    /// `LocalPlayer.updateIsUnderwater`'s sounds and
+    /// `UnderwaterAmbientSoundHandler`'s additions.
     fn tick_underwater_sounds(&mut self) {
         let eye = self.player.tick_eye();
-        let at = [eye.x, eye.y, eye.z];
         let now = eye_in_water(&self.level, eye);
         let spectator = self.game_mode.current.is_spectator();
         let was = self.ambient.under_water;
         if !spectator {
-            if now && !was {
-                self.ambient_sound(
-                    "ambient.underwater.enter",
-                    at,
-                    SoundSource::Ambient,
-                    1.0,
-                    1.0,
-                );
+            let crossed = if now && !was {
+                Some("ambient.underwater.enter")
             } else if was && !now {
-                self.ambient_sound(
-                    "ambient.underwater.exit",
-                    at,
-                    SoundSource::Ambient,
-                    1.0,
-                    1.0,
+                Some("ambient.underwater.exit")
+            } else {
+                None
+            };
+            if let Some(event) = crossed {
+                // `playLocalSound` at the feet, seeded from the level.
+                let seed = self.randoms.level.next_long();
+                self.audio.push(
+                    SoundInstance::of(event)
+                        .on(SoundSource::Ambient)
+                        .at(self.player.feet().to_array())
+                        .seeded(seed),
                 );
             }
             self.ambient.under_water = now;
@@ -199,62 +173,63 @@ impl InWorld {
         self.ambient.delay -= 1;
         if self.ambient.delay <= 0
             && self.ambient.under_water
-            && let Some(event) = underwater_addition(rand::random::<f32>())
+            && let Some(event) = underwater_addition(self.randoms.level.next_float())
         {
             self.ambient.delay = 0;
-            self.ambient_sound(event, at, SoundSource::Ambient, 1.0, 1.0);
+            // `UnderLiquidSubSound`: unseeded, with the player.
+            self.audio.push(
+                SoundInstance::of(event)
+                    .on(SoundSource::Ambient)
+                    .at(eye.to_array()),
+            );
         }
     }
 
-    /// `ClientLevel.tickRain`'s sound.
-    fn tick_rain_sounds(&mut self, radius: i32) {
-        let rain = self.weather.rain;
-        if rain <= 0.0 || radius <= 0 {
-            return;
-        }
-        let camera = self.player.tick_eye().floor().as_ivec3();
-        let diameter = 2 * radius + 1;
-        let drops = ((0.225 * (diameter * diameter).nearest_as::<f32>() * rain * rain)
-            .saturating_as::<i32>())
-        .max(0);
-        let mut random = rand::rng();
-        let mut spot = None;
-        for _ in 0..drops {
-            let x = camera.x + random.random_range(0..diameter) - radius;
-            let z = camera.z + random.random_range(0..diameter) - radius;
-            let y = self.level.motion_blocking_height(x, z);
-            let rains = self
-                .level
-                .biome(x, y, z)
-                .and_then(|id| self.level_info.biomes.biome(id))
-                .is_some_and(|biome| {
-                    biome.precipitation() == melon_world::weather::Precipitation::Rain
-                });
-            if y > self.level.height().0 && (y - camera.y).abs() <= 10 && rains {
-                spot = Some([x, y - 1, z]);
-            }
-        }
+    /// The end of `ClientLevel.tickWeatherEffects`: the rain heard where
+    /// the last splash fell, now and then, from the same random.
+    pub(super) fn rain_sound(&mut self, spot: Option<IVec3>, random: &mut JavaRandom) {
         let Some(spot) = spot else {
             return;
         };
         let wait = self.ambient.rain_time;
         self.ambient.rain_time += 1;
-        if random.random_range(0..3) >= wait {
+        if random.next_int(3) >= wait {
             return;
         }
         self.ambient.rain_time = 0;
+        let camera = self.player.tick_eye().floor().as_ivec3();
         let covered = self.level.motion_blocking_height(camera.x, camera.z) > camera.y;
-        let at = [
-            f64::from(spot[0]) + 0.5,
-            f64::from(spot[1]) + 0.5,
-            f64::from(spot[2]) + 0.5,
-        ];
-        if spot[1] > camera.y + 1 && covered {
-            self.ambient_sound("weather.rain.above", at, SoundSource::Weather, 0.1, 0.5);
+        let at = (spot.as_dvec3() + DVec3::splat(0.5)).to_array();
+        let (event, volume, pitch) = if spot.y > camera.y + 1 && covered {
+            ("weather.rain.above", 0.1, 0.5)
         } else {
-            self.ambient_sound("weather.rain", at, SoundSource::Weather, 0.2, 1.0);
-        }
+            ("weather.rain", 0.2, 1.0)
+        };
+        let seed = self.randoms.level.next_long();
+        self.audio.push(
+            SoundInstance::of(event)
+                .on(SoundSource::Weather)
+                .volume(volume)
+                .pitch(pitch)
+                .at(at)
+                .seeded(seed),
+        );
     }
+}
+
+/// `minecraft:audio/ambient_sounds` where the player stands: the biome's,
+/// else the dimension's.
+fn ambient_sounds_at<'a>(
+    level: &'a melon_world::level::Level,
+    info: &'a super::level_info::LevelInfo,
+    feet: DVec3,
+) -> Option<&'a melon_world::biome::AmbientSounds> {
+    let feet = feet.floor().as_ivec3();
+    level
+        .biome(feet.x, feet.y, feet.z)
+        .and_then(|id| info.biomes.biome(id))
+        .and_then(|biome| biome.ambient_sounds.as_ref())
+        .or(info.dimension_type.attributes.ambient_sounds.as_ref())
 }
 
 #[cfg(test)]

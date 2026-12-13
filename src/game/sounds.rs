@@ -57,6 +57,12 @@ pub(super) struct SoundState {
     /// The level changed: everything playing stops before what the new
     /// level queues plays ([`InWorld::take_stop_all`]).
     stop_all: bool,
+    /// Sounds on their way from far off, with the ticks they have left
+    /// ([`InWorld::play_local`]).
+    delayed: Vec<(u32, SoundInstance<'static>)>,
+    /// Sounds whose variant is drawn from the level's random itself rather
+    /// than a seed (`forAmbientMood`), for [`InWorld::play_sounds`].
+    pub(super) drawn_from_level: Vec<SoundInstance<'static>>,
 }
 
 impl SoundState {
@@ -64,6 +70,8 @@ impl SoundState {
     /// level still queued is dropped, and the app stops what plays.
     pub(super) fn stop_all(&mut self) {
         self.sounds.clear();
+        self.delayed.clear();
+        self.drawn_from_level.clear();
         self.stop_all = true;
     }
 
@@ -140,6 +148,17 @@ pub(super) fn block_center(pos: [i32; 3]) -> [f64; 3] {
     pos.map(|c| f64::from(c) + 0.5)
 }
 
+/// `ClientLevel.playSound`'s `distanceDelay`: the ticks a sound from `at`
+/// takes to the `ears`, at 40 blocks a second, past ten blocks.
+fn distance_delay(at: [f64; 3], ears: [f64; 3]) -> Option<u32> {
+    let squared: f64 = (0..3).map(|i| (at[i] - ears[i]).powi(2)).sum();
+    (squared > 100.0).then(|| {
+        (squared.sqrt() / 40.0 * 20.0)
+            .floor()
+            .saturating_as::<u32>()
+    })
+}
+
 /// The level events whose sound depends on their data, not only the event,
 /// rolled from the level's random like `LevelEventHandler.levelEvent`; each
 /// one played is `playLocalSound`, seeded by the next long after.
@@ -148,7 +167,7 @@ fn special_level_sound(
     at: [f64; 3],
     state: u16,
     random: &mut JavaRandom,
-) -> Option<SoundInstance<'static>> {
+) -> Option<(SoundInstance<'static>, bool)> {
     let data = event.data;
     let sound = match event.event {
         1500 => SoundInstance::of(if data > 0 {
@@ -209,7 +228,9 @@ fn special_level_sound(
         }
         _ => return None,
     };
-    Some(sound.at(at).seeded(random.next_long()))
+    // Only the vault and the trial spawner come late with distance.
+    let delayed = matches!(event.event, 3015 | 3020);
+    Some((sound.at(at).seeded(random.next_long()), delayed))
 }
 
 /// The `block_sound_set` of a state, mod blocks' included; a state
@@ -245,14 +266,20 @@ impl InWorld {
         }
     }
 
-    /// The sounds queued since the last call.
-    pub fn take_sounds(&mut self) -> Vec<SoundInstance<'static>> {
-        std::mem::take(&mut self.audio.sounds)
+    /// Plays the sounds queued since the last call: most with their own
+    /// random (seeded or not), the rest drawing from the level's.
+    pub fn play_sounds(&mut self, audio: &melon_audio::AudioEngine) {
+        for sound in std::mem::take(&mut self.audio.sounds) {
+            audio.play(&sound);
+        }
+        for sound in std::mem::take(&mut self.audio.drawn_from_level) {
+            audio.play_drawing(&sound, &mut self.randoms.level);
+        }
     }
 
     /// Whether the level changed since the last call, so that every sound
     /// playing stops ([`melon_audio::AudioEngine::stop_all`]) before
-    /// [`Self::take_sounds`]' are played.
+    /// [`Self::play_sounds`] plays the new level's.
     pub fn take_stop_all(&mut self) -> bool {
         std::mem::take(&mut self.audio.stop_all)
     }
@@ -276,11 +303,19 @@ impl InWorld {
     pub(super) fn queue_block_sound(&mut self, state: u16, kind: BlockSound, at: [f64; 3]) {
         if let Some(sound) = sound_type(state).sound(kind) {
             let mut sound = sound.at(at);
-            // A break is level event 2001's `playLocalSound`, seeded from the
-            // level's random; the rest are `Level.playSound(player, ...)`,
-            // seeded from its `threadSafeRandom`, which nothing else draws.
-            if kind == BlockSound::Break {
-                sound = sound.seeded(self.level_random.next_long());
+            // A break is level event 2001's `playLocalSound`, and a step or a
+            // landing `LocalPlayer.playSound`'s: seeded from the level's
+            // random. A placing is `Level.playSound(player, ..)`, seeded from
+            // its `threadSafeRandom`; mining's hits are unseeded.
+            match kind {
+                BlockSound::Break
+                | BlockSound::Step
+                | BlockSound::MuffledStep
+                | BlockSound::Fall => {
+                    sound = sound.seeded(self.randoms.level.next_long());
+                }
+                BlockSound::Place => sound = sound.seeded(self.randoms.thread_safe.next_long()),
+                BlockSound::Hit => {}
             }
             self.audio.echoes.remember(&sound, at);
             self.audio.sounds.push(sound);
@@ -308,7 +343,9 @@ impl InWorld {
     }
 
     /// Queues the sound of a block the player used, heard from where it is.
+    /// `Level.playSound(player, ..)`: seeded from `threadSafeRandom`.
     pub(super) fn queue_use_sound(&mut self, sound: SoundInstance<'static>) {
+        let sound = sound.seeded(self.randoms.thread_safe.next_long());
         if let Some(at) = sound.position {
             self.audio.echoes.remember(&sound, at);
         }
@@ -325,17 +362,28 @@ impl InWorld {
             let item = stack.item.id;
             self.eating_particles(item, 5);
         }
+        let stack = match hand {
+            melon_world::player::hands::Hand::Main => self.inventory.selected_stack(),
+            melon_world::player::hands::Hand::Off => {
+                &self.inventory.slots()[melon_world::inventory::OFFHAND_SLOT]
+            }
+        };
         let Some((event, volume, pitch)) =
-            melon_world::player::hands::consume_sound(self.hand_stack(hand), rand::random::<f32>)
+            melon_world::player::hands::consume_sound(stack, &mut self.randoms.player)
         else {
             return;
         };
-        let eye = self.player.tick_eye();
-        let mut sound = SoundInstance::of(event).at([eye.x, eye.y, eye.z]);
-        sound.source = SoundSource::Players;
-        sound.volume = volume;
-        sound.pitch = pitch;
-        self.audio.sounds.push(sound);
+        self.play_as_player(SoundInstance::of(event).volume(volume).pitch(pitch));
+    }
+
+    /// `LocalPlayer.playSound`: `playLocalSound` at its feet on the
+    /// players' source, seeded from the level's random.
+    pub(super) fn play_as_player(&mut self, sound: SoundInstance<'static>) {
+        let feet = self.player.feet().to_array();
+        let seed = self.randoms.level.next_long();
+        self.audio
+            .sounds
+            .push(sound.on(SoundSource::Players).at(feet).seeded(seed));
     }
 
     /// `ClientboundSoundPacket` and `ClientboundSoundEntityPacket`.
@@ -369,7 +417,7 @@ impl InWorld {
         let Some(sound) = &explosion.sound else {
             return;
         };
-        let random = &mut self.level_random;
+        let random = &mut self.randoms.level;
         let jitter = random.next_float() - random.next_float();
         self.audio.sounds.push(
             SoundInstance::of(sound.clone())
@@ -384,7 +432,7 @@ impl InWorld {
     /// `ClientboundLevelEventPacket`: `LevelEventHandler.levelEvent`'s sounds.
     pub(super) fn on_level_event(&mut self, event: LevelEvent) {
         let at = block_center(event.pos);
-        let sound = if event.event == BREAK_BLOCK {
+        let (sound, delayed) = if event.event == BREAK_BLOCK {
             let state = u16::try_from(event.data).unwrap_or(0);
             let Some(sound) = sound_type(state).sound(BlockSound::Break) else {
                 return;
@@ -392,26 +440,50 @@ impl InWorld {
             if self.audio.echoes.heard(&sound.event, at) {
                 return;
             }
-            let sound = sound.seeded(self.level_random.next_long());
-            if event.global { sound } else { sound.at(at) }
+            let sound = sound.seeded(self.randoms.level.next_long());
+            (if event.global { sound } else { sound.at(at) }, false)
         } else if let Some(sound) = LevelSound::of(event.event) {
             let at = if event.global {
                 self.toward(at, GLOBAL_DISTANCE)
             } else {
                 at
             };
-            sound.instance(at, &mut self.level_random)
-        } else if let Some(sound) = special_level_sound(
+            (sound.instance(at, &mut self.randoms.level), sound.delayed)
+        } else if let Some(played) = special_level_sound(
             event,
             at,
             self.state_at(event.pos.into()),
-            &mut self.level_random,
+            &mut self.randoms.level,
         ) {
-            sound
+            played
         } else {
             return;
         };
-        self.audio.sounds.push(sound);
+        self.play_local(sound, delayed);
+    }
+
+    /// `ClientLevel.playSound`'s `distanceDelay`: past ten blocks from the
+    /// camera a sound comes 40 blocks a second late
+    /// (`SoundManager.playDelayed`); otherwise, and without a place, at once.
+    pub(super) fn play_local(&mut self, sound: SoundInstance<'static>, delayed: bool) {
+        if delayed
+            && let Some(at) = sound.position
+            && let Some(ticks) = distance_delay(at, self.listener().position)
+        {
+            self.audio.delayed.push((ticks, sound));
+        } else {
+            self.audio.sounds.push(sound);
+        }
+    }
+
+    /// `SoundEngine.tick`'s `queuedSounds`: the late ones whose time came.
+    pub(super) fn tick_delayed_sounds(&mut self) {
+        let audio = &mut self.audio;
+        let arrived = audio.delayed.extract_if(.., |(ticks, _)| {
+            *ticks = ticks.saturating_sub(1);
+            *ticks == 0
+        });
+        audio.sounds.extend(arrived.map(|(_, sound)| sound));
     }
 
     /// The point `distance` blocks from the eye toward `target`.
@@ -522,7 +594,7 @@ impl InWorld {
             steps.crystal_intensity = (steps.crystal_intensity + 0.07).min(1.0);
             let intensity = steps.crystal_intensity;
             steps.last_crystal_tick = ticks;
-            let pitch = 0.5 + intensity * rand::random::<f32>() * 1.2;
+            let pitch = 0.5 + intensity * self.randoms.player.next_float() * 1.2;
             self.queue_player_sound("block.amethyst_block.chime", 0.1 + intensity * 1.2, pitch);
         }
     }
@@ -534,7 +606,8 @@ impl InWorld {
             .sqrt()
             .nearest_as::<f32>();
         let volume = (speed * 0.35).min(1.0);
-        let pitch = 1.0 + (rand::random::<f32>() - rand::random::<f32>()) * 0.4;
+        let random = &mut self.randoms.player;
+        let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.4;
         self.queue_player_sound("entity.player.swim", volume, pitch);
     }
 
@@ -595,16 +668,12 @@ impl InWorld {
         self.queue_block_sound(state, kind, [feet.x, feet.y, feet.z]);
     }
 
-    /// `Player.playSound`: on the player's source, from its feet.
+    /// `LocalPlayer.playSound` of what the server plays to the others as
+    /// well: heard once.
     fn queue_player_sound(&mut self, event: &'static str, volume: f32, pitch: f32) {
-        let feet = self.player.feet();
-        let sound = SoundInstance::of(event)
-            .on(SoundSource::Players)
-            .volume(volume)
-            .pitch(pitch)
-            .at([feet.x, feet.y, feet.z]);
-        self.audio.echoes.remember(&sound, [feet.x, feet.y, feet.z]);
-        self.audio.sounds.push(sound);
+        let feet = self.player.feet().to_array();
+        self.audio.echoes.remember(&SoundInstance::of(event), feet);
+        self.play_as_player(SoundInstance::of(event).volume(volume).pitch(pitch));
     }
 
     fn state_at(&self, (x, y, z): (i32, i32, i32)) -> u16 {
@@ -684,7 +753,9 @@ mod tests {
         let mut random = JavaRandom::new(7);
         let mut expected = random.clone();
         let shrieker = Block::SCULK_SHRIEKER.default_state.id.as_u16();
-        let shriek = special_level_sound(event(3007, 0), [0.5; 3], shrieker, &mut random).unwrap();
+        let (shriek, delayed) =
+            special_level_sound(event(3007, 0), [0.5; 3], shrieker, &mut random).unwrap();
+        assert!(!delayed);
         assert_eq!(shriek.event, "block.sculk_shrieker.shriek");
         assert_eq!(shriek.pitch, 0.6 + expected.next_float() * 0.4);
         assert_eq!(shriek.seed, Some(expected.next_long()));
@@ -699,7 +770,16 @@ mod tests {
         assert!(special_level_sound(event(2006, 1), [0.5; 3], 0, &mut random).is_some());
         assert!(special_level_sound(event(3015, 0), [0.5; 3], 0, &mut random).is_none());
         let vault = Block::VAULT.default_state.id.as_u16();
-        assert!(special_level_sound(event(3015, 0), [0.5; 3], vault, &mut random).is_some());
+        let (_, delayed) =
+            special_level_sound(event(3015, 0), [0.5; 3], vault, &mut random).unwrap();
+        assert!(delayed);
+    }
+
+    #[test]
+    fn far_sounds_come_late_at_forty_blocks_a_second() {
+        assert_eq!(distance_delay([10.0, 0.0, 0.0], [0.0; 3]), None);
+        assert_eq!(distance_delay([11.0, 0.0, 0.0], [0.0; 3]), Some(5));
+        assert_eq!(distance_delay([0.0, 0.0, -40.0], [0.0; 3]), Some(20));
     }
 
     /// 26.4's 1009 is only the fire going out, whatever the data.

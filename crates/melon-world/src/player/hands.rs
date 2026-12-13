@@ -1,5 +1,6 @@
 //! What the local player's hands are doing, tick by tick.
 
+use melon_core::util::random::JavaRandom;
 use pumpkin_data::AttributeModifierSlot;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::{
@@ -247,7 +248,7 @@ pub struct UsingItem {
 pub const OVERRUN_TICKS: u8 = 3;
 
 /// `Consumable.emitParticlesAndSounds`' sound.
-pub fn consume_sound(stack: &ItemStack, mut r: impl FnMut() -> f32) -> Option<(String, f32, f32)> {
+pub fn consume_sound(stack: &ItemStack, random: &mut JavaRandom) -> Option<(String, f32, f32)> {
     use pumpkin_data::data_component_impl::IdOr;
     let consumable = stack.get_data_component::<ConsumableImpl>()?;
     // `Consumable.sound` is optional; none means a silent use.
@@ -257,9 +258,15 @@ pub fn consume_sound(stack: &ItemStack, mut r: impl FnMut() -> f32) -> Option<(S
     };
     let name = name.strip_prefix("minecraft:").unwrap_or(&name).to_owned();
     let (volume, pitch) = if consumable.animation == ConsumeAnimation::Drink {
-        (0.5, 0.9 + r() * 0.1)
+        // `Mth.randomBetween(random, 0.9F, 1.0F)`.
+        (0.5, random.next_float() * 0.1 + 0.9)
     } else {
-        (if r() < 0.5 { 0.5 } else { 1.0 }, 1.0 + 0.2 * (r() - r()))
+        // `random.nextBoolean() ? 0.5F : 1.0F`, `random.triangle(1.0F, 0.2F)`.
+        let volume = if random.next_boolean() { 0.5 } else { 1.0 };
+        (
+            volume,
+            1.0 + 0.2 * (random.next_float() - random.next_float()),
+        )
     };
     Some((name, volume, pitch))
 }

@@ -144,6 +144,7 @@ impl InWorld {
         self.body.respawned(keep_entity_data);
         self.sent.respawned(keep_entity_data);
         self.audio.respawned();
+        self.randoms.new_player();
         self.ambient.respawned();
         let held = self.inventory.selected();
         self.inventory = melon_world::inventory::Inventory::default();

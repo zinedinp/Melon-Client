@@ -68,7 +68,7 @@ pub fn build<S: std::hash::BuildHasher>(
 ) {
     let partial = view.partial;
     for p in particles {
-        if !p.behavior.drawn() {
+        if !p.drawn() {
             continue;
         }
         let pos = p.lerp_pos(partial);

@@ -433,9 +433,7 @@ fn play_world_sounds(world: &mut InWorld, env: &super::Env) {
     if world.take_stop_all() {
         env.audio.stop_all();
     }
-    for sound in world.take_sounds() {
-        env.audio.play(&sound);
-    }
+    world.play_sounds(&env.audio);
     world.hear(env.audio.take_heard(), &env.lang);
 }
 

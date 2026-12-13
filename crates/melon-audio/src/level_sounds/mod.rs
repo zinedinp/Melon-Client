@@ -40,6 +40,9 @@ pub struct LevelSound {
     pub pitch: Pitch,
     /// Heard as it is, without a place (`forLocalAmbience`).
     pub local: bool,
+    /// `playLocalSound`'s `distanceDelay`: it reaches a listener more than
+    /// ten blocks away later, at 40 blocks a second.
+    pub delayed: bool,
 }
 
 impl LevelSound {

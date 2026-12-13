@@ -40,6 +40,8 @@ pub struct Entities {
 pub struct OwnSound {
     pub event: &'static str,
     pub at: DVec3,
+    /// Rolled from the entity's own random.
+    pub pitch: f32,
 }
 
 /// A rider's id, its new seat and the body turn it follows.
@@ -138,10 +140,11 @@ impl Entities {
                 );
             }
             entity.tick();
-            for event in entity.sounds.drain(..) {
+            for (event, pitch) in entity.sounds.drain(..) {
                 self.own_sounds.push(OwnSound {
                     event,
                     at: entity.pos,
+                    pitch,
                 });
             }
         }

@@ -277,6 +277,19 @@ impl Particle {
         self.prev().lerp(self.pos, f64::from(partial))
     }
 
+    /// Whether it is drawn this frame: not a `NoRenderParticle`, and a
+    /// twinkling spark only every other three ticks of its last two thirds
+    /// (`SparkParticle.extract`).
+    #[must_use]
+    pub fn drawn(&self) -> bool {
+        match self.behavior {
+            Behavior::Spark { twinkle: true, .. } => {
+                self.age < self.lifetime / 3 || (self.age + self.lifetime) / 3 % 2 == 0
+            }
+            behavior => behavior.drawn(),
+        }
+    }
+
     #[must_use]
     pub fn pos(&self) -> DVec3 {
         self.pos

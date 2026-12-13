@@ -13,6 +13,7 @@ pub mod animation;
 pub mod base;
 pub mod behavior;
 pub mod client;
+pub mod firework;
 pub mod kind;
 pub mod mesh;
 pub mod motion;
@@ -240,6 +241,10 @@ pub struct ParticleEngine {
     looks: Option<Looks>,
     /// `ClientExplosionTracker`.
     pub explosions: server::explosion::ExplosionTracker,
+    /// `FireworkParticles.Starter`s, with the other `NoRenderParticle`s.
+    fireworks: Vec<firework::Starter>,
+    /// What they played since [`Self::take_firework_sounds`].
+    firework_sounds: Vec<firework::FireworkSound>,
 }
 
 impl Default for ParticleEngine {
@@ -255,6 +260,8 @@ impl Default for ParticleEngine {
             camera: DVec3::ZERO,
             looks: None,
             explosions: server::explosion::ExplosionTracker::default(),
+            fireworks: Vec::new(),
+            firework_sounds: Vec::new(),
         }
     }
 }
@@ -290,7 +297,19 @@ impl ParticleEngine {
     /// How many are alive: drawn, and in all.
     #[must_use]
     pub fn counts(&self) -> (usize, usize) {
-        (self.quads.len(), self.quads.len() + self.hidden.len())
+        let hidden = self.hidden.len() + self.fireworks.len();
+        (self.quads.len(), self.quads.len() + hidden)
+    }
+
+    /// `ClientLevel.createFireworks` with explosions: the starter goes off
+    /// from the next tick.
+    pub fn add_fireworks(&mut self, starter: firework::Starter) {
+        self.fireworks.push(starter);
+    }
+
+    /// The sounds the fireworks played since the last call.
+    pub fn take_firework_sounds(&mut self) -> Vec<firework::FireworkSound> {
+        std::mem::take(&mut self.firework_sounds)
     }
 
     /// Everything gone, for a new level or dimension.
@@ -301,6 +320,8 @@ impl ParticleEngine {
         self.requests.clear();
         self.spore_blossoms = 0;
         self.explosions = server::explosion::ExplosionTracker::default();
+        self.fireworks.clear();
+        self.firework_sounds.clear();
     }
 
     /// `calculateParticleLevel`.
@@ -383,14 +404,25 @@ impl ParticleEngine {
         };
         let ctx = world.ctx(&looks);
         let mut spawned = Vec::new();
+        let mut born = Vec::new();
         for group in [&mut self.quads, &mut self.hidden] {
             for p in group.iter_mut() {
-                behavior::tick(p, &ctx, &mut self.rng, &mut spawned);
+                behavior::tick(p, &ctx, &mut self.rng, &mut spawned, &mut born);
                 if p.look.animated && !p.flags.on(ParticleFlag::Removed) {
                     p.look.uv = ctx.sprites.at_age(p.kind, p.age, p.lifetime);
                 }
             }
         }
+        let camera = self.camera;
+        self.fireworks.retain_mut(|starter| {
+            starter.tick(
+                &ctx,
+                camera,
+                &mut self.rng,
+                &mut born,
+                &mut self.firework_sounds,
+            )
+        });
         let mut gone_blossoms = 0;
         for group in [&mut self.quads, &mut self.hidden] {
             group.retain(|p| {
@@ -405,6 +437,10 @@ impl ParticleEngine {
         // `level.addParticle` does, and joins the groups below.
         for spawn in &spawned {
             self.make(spawn, &ctx);
+        }
+        // `engine.createParticle` and `engine.add`: past the limiter.
+        for p in born {
+            self.add(p);
         }
         let pending = std::mem::take(&mut self.pending);
         for p in pending {

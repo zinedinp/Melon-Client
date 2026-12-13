@@ -11,6 +11,12 @@ pub struct Local {
     pub second: u32,
 }
 
+/// Now, in the machine's time zone (`ZonedDateTime.now()`).
+#[must_use]
+pub fn now() -> Local {
+    local(chrono::Local::now().timestamp_millis())
+}
+
 /// `millis` since the epoch in the machine's time zone.
 pub fn local(millis: i64) -> Local {
     use chrono::{Datelike, TimeZone, Timelike};

@@ -176,12 +176,12 @@ impl InWorld {
         self.play_own_voice(event);
     }
 
-    /// A sound of the local player's own voice (`getVoicePitch`).
+    /// A sound of the local player's own voice (`LivingEntity.makeSound`:
+    /// `getVoicePitch` from the player's random).
     pub(super) fn play_own_voice(&mut self, event: &'static str) {
-        let at = self.player.tick_eye();
-        let mut sound = melon_audio::SoundInstance::of(event).at([at.x, at.y, at.z]);
-        sound.pitch = (rand::random::<f32>() - rand::random::<f32>()) * 0.2 + 1.0;
-        self.audio.push(sound);
+        let random = &mut self.randoms.player;
+        let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
+        self.play_as_player(melon_audio::SoundInstance::of(event).pitch(pitch));
     }
 
     /// The items flying into hands move on, and their pickup sounds play.
@@ -207,8 +207,10 @@ impl InWorld {
                 .on(melon_audio::source::SoundSource::Hostile)
                 .at([sound.at.x, sound.at.y, sound.at.z]);
             instance.volume = 5.0;
-            instance.pitch = (rand::random::<f32>() - rand::random::<f32>()) * 0.2 + 1.0;
-            self.audio.push(instance);
+            instance.pitch = sound.pitch;
+            // `playLocalSound`: seeded from the level's random.
+            self.audio
+                .push(instance.seeded(self.randoms.level.next_long()));
         }
         for sound in self.entities.take_pickup_sounds() {
             let mut instance = melon_audio::SoundInstance::of("entity.item.pickup")

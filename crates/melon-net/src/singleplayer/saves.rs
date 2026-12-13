@@ -119,6 +119,13 @@ impl melon_core::cycle::Cycle for Difficulty {
     const ALL: &'static [Self] = &Difficulty::ALL;
 }
 
+/// Vanilla `WorldOptions.randomSeed`: a fresh `RandomSource.create()`'s
+/// first long, so only the longs a 48-bit Java random can make.
+#[must_use]
+pub fn random_seed() -> i64 {
+    melon_core::util::random::JavaRandom::create().next_long()
+}
+
 /// Vanilla `WorldOptions.parseSeed`.
 #[must_use]
 pub fn parse_seed(seed: &str) -> Option<i64> {
@@ -588,7 +595,7 @@ pub fn write_new_level(world_dir: &Path, settings: &WorldSettings) -> io::Result
     use pumpkin_world::world_info::{DataPacks, LevelData, WorldInfoWriter};
 
     let hardcore = settings.game_mode == WorldCreationMode::Hardcore;
-    let seed = parse_seed(&settings.seed).unwrap_or_else(rand::random);
+    let seed = parse_seed(&settings.seed).unwrap_or_else(random_seed);
     let mut level =
         LevelData::default_with_preset(Seed(seed.wrapping_as::<u64>()), settings.world_type.id());
     level.level_name.clone_from(&settings.name);

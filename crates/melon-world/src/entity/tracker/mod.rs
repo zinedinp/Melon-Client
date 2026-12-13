@@ -1,5 +1,6 @@
 //! The entities the server tracks for this client (vanilla `ClientLevel`'s entities).
 
+use melon_core::util::random::JavaRandom;
 use std::collections::HashMap;
 
 use glam::{DVec3, Vec3};
@@ -209,8 +210,11 @@ pub struct ClientEntity {
     golem: (i32, i32),
     /// A warden's tendrils and heartbeat.
     pub warden: mobs::warden::WardenClock,
-    /// Sounds the entity makes itself this tick (a warden's heartbeat).
-    pub(super) sounds: Vec<&'static str>,
+    /// Sounds the entity makes itself this tick (a warden's heartbeat),
+    /// with their pitch.
+    pub(super) sounds: Vec<(&'static str, f32)>,
+    /// `Entity.random`: what the entity rolls on the client, its voice.
+    random: JavaRandom,
     swell: i32,
     prev_swell: i32,
     /// `Chicken.flap`, `flapSpeed` and `flapping`, with last tick's.
@@ -372,6 +376,7 @@ impl ClientEntity {
             golem: (0, 0),
             warden: mobs::warden::WardenClock::default(),
             sounds: Vec::new(),
+            random: JavaRandom::create(),
             swell: 0,
             prev_swell: 0,
             flap: 0.0,

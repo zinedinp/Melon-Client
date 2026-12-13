@@ -690,7 +690,7 @@ fn basic_config(options: &Options) -> BasicConfiguration {
     BasicConfiguration {
         seed: Seed(
             singleplayer::parse_seed(&options.settings.seed)
-                .unwrap_or_else(rand::random)
+                .unwrap_or_else(singleplayer::random_seed)
                 .wrapping_as::<u64>(),
         ),
         default_difficulty: if hardcore {
