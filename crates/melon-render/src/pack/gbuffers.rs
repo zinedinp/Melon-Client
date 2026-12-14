@@ -65,11 +65,12 @@ pub(crate) const TRANSLUCENT: usize = 1;
 pub(crate) const SHADOW: usize = 2;
 
 /// The kinds of draw the shadow pass makes: terrain one draw per run
-/// (the shadow's own lists), block vertices and models.
+/// (the shadow's own lists), block vertices, compact translucent quads (as
+/// runs gathered for it) and models.
 fn shadow_kind(kind: DrawKind) -> bool {
     matches!(
         kind,
-        DrawKind::Terrain | DrawKind::Blocks | DrawKind::Models
+        DrawKind::Terrain | DrawKind::Blocks | DrawKind::Compact | DrawKind::Models
     )
 }
 

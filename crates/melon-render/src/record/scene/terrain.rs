@@ -139,12 +139,16 @@ impl<P: crate::Platform> Renderer<P> {
         {
             self.draw_terrain_multi(ip, world, mode, view_proj, light, phase);
         }
-        // The gathered translucent multi-draws are the camera's.
+        // The gathered translucent multi-draws are the camera's; the shadow
+        // pass has compact runs of its own, and draws the rest one by one.
         let rest = rest
             && !(mode == Mode::TranslucentTerrain
                 && !shadow
                 && (self.draw_compact_multi(ip, world, view_proj, light)
                     || self.draw_sorted_multi(ip, world, view_proj, light)));
+        if mode == Mode::TranslucentTerrain && shadow {
+            self.draw_shadow_compact(ip, world, view_proj, light);
+        }
         let mut bound: Option<bool> = None;
         let mut own_indices = false;
         // The sorted meshes' index buffer last bound: most share an arena block.
@@ -207,6 +211,39 @@ impl<P: crate::Platform> Renderer<P> {
         view_proj: Mat4,
         light: &DrawLight,
     ) -> bool {
+        let Some(indirect) = &self.cull.indirect else {
+            return false;
+        };
+        if !indirect.sorted_ready() || !indirect.sorted_compact() {
+            return false;
+        }
+        self.draw_compact_runs(ip, world, (view_proj, light), indirect.sorted_runs())
+    }
+
+    /// A shader pack's shadow camera's compact translucent sections, as the
+    /// multi-draws gathered for it (see [`crate::cull::indirect`]).
+    fn draw_shadow_compact(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        world: &WorldDraw,
+        view_proj: Mat4,
+        light: &DrawLight,
+    ) {
+        if let Some(indirect) = &self.cull.indirect
+            && !indirect.shadow_runs().is_empty()
+        {
+            self.draw_compact_runs(ip, world, (view_proj, light), indirect.shadow_runs());
+        }
+    }
+
+    /// `runs` of the gathered compact translucent draws; whether it could.
+    fn draw_compact_runs(
+        &self,
+        ip: &mut crate::PassOf<'_, '_, P>,
+        world: &WorldDraw,
+        (view_proj, light): (Mat4, &DrawLight),
+        runs: &[crate::cull::indirect::SortedRun],
+    ) -> bool {
         use crate::pack::prelude::DrawKind;
         let pass = self.pack_pipeline(
             Mode::TranslucentTerrain,
@@ -218,10 +255,6 @@ impl<P: crate::Platform> Renderer<P> {
         else {
             return false;
         };
-        if !indirect.sorted_ready() || !indirect.sorted_compact() {
-            return false;
-        }
-        let runs = indirect.sorted_runs();
         let (Some((commands, draws)), Some(tables)) =
             (indirect.sorted(self.frames.current), compact.set.as_ref())
         else {

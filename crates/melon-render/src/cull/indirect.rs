@@ -12,7 +12,7 @@ use numerobis::elem::Pod;
 
 use crate::memory::mesh_arena::{self, MeshArena};
 use crate::memory::quad_table::Pull;
-use crate::{ChunkDraw, SectionDraw, TerrainMesh, WorldDraw};
+use crate::{ChunkDraw, SectionDraw, ShadowDraw, TerrainMesh, WorldDraw};
 use melon_world::mesh::{TerrainQuad, WorldVertex, wide_indices};
 use melon_world::translucent_quad::TranslucentQuad;
 use miraculix::cast::Cast;
@@ -256,6 +256,10 @@ struct Gathered {
     /// The translucent draws are compact quads: two offsets per draw, the
     /// second its first quad and order entry.
     sorted_compact: bool,
+    /// A shader pack's shadow camera's compact translucent sections, as runs
+    /// over `sorted` after the camera's own: the camera's runs hold only its
+    /// sections.
+    shadow_runs: Vec<SortedRun>,
 }
 
 impl Gathered {
@@ -271,6 +275,7 @@ impl Gathered {
         self.sorted_runs.clear();
         self.sorted_ready = false;
         self.sorted_compact = false;
+        self.shadow_runs.clear();
         for runs in &mut self.runs {
             runs.clear();
         }
@@ -496,6 +501,12 @@ impl<B: Backend> DrawBuffers<B> {
         &self.gathered.sorted_runs
     }
 
+    /// The shadow pass's compact translucent multi-draws, through the same
+    /// buffers as [`Self::sorted_runs`].
+    pub(crate) fn shadow_runs(&self) -> &[SortedRun] {
+        &self.gathered.shadow_runs
+    }
+
     /// Frame `frame`'s translucent commands, and the set binding their
     /// offsets; `None` before [`Self::prepare`] made them.
     pub(crate) fn sorted(&self, frame: usize) -> Option<(B::Buffer, B::BindSet)> {
@@ -560,11 +571,11 @@ impl<B: Backend> DrawBuffers<B> {
     }
 
     /// Gathers the quad meshes of `world`'s solid and cutout passes and its
-    /// translucent sections, before the frame's slot is free: it reads only
-    /// the CPU's own state.
+    /// translucent sections, and the compact ones of `shadow`'s, before the
+    /// frame's slot is free: it reads only the CPU's own state.
     pub(crate) fn gather(
         &mut self,
-        world: &WorldDraw,
+        (world, shadow): (&WorldDraw, Option<&ShadowDraw>),
         (meshes, vertices, indices, compact): Arenas<'_, B>,
     ) {
         let gathered = &mut self.gathered;
@@ -578,6 +589,9 @@ impl<B: Backend> DrawBuffers<B> {
         gather_sections(gathered, &world.sections);
         gather_sorted(gathered, world, vertices, indices);
         gather_compact(gathered, world, compact, indices);
+        if let Some(shadow) = shadow {
+            gather_shadow_compact(gathered, (world, &shadow.translucent), compact, indices);
+        }
     }
 
     /// Forgets what was gathered, for a frame without a world.
@@ -809,48 +823,77 @@ fn gather_compact<B: Backend>(
         return;
     }
     for chunk in &world.translucent {
-        let TerrainMesh::Compact { quads: id, order } = chunk.mesh else {
-            continue;
-        };
-        let (Some(mesh), Some(list)) = (quads.slot(id.0), orders.slot(order.0)) else {
-            continue;
-        };
-        let (quad_block, base) = mesh.place();
-        let (order_block, words) = list.place();
-        let origin = world.offset(chunk.origin).extend(0.0).to_array();
-        for (first, count) in quad_draws(&(0..mesh.count), mesh.count) {
-            let index = gathered.sorted.len().wrapping_as::<u32>();
-            gathered.sorted.push(DrawCommand {
-                index_count: count * 6,
-                instance_count: 1,
-                first_index: 0,
-                vertex_offset: corner_offset(first),
-                // `translucent.vert` finds the draw's data by it.
-                first_instance: index,
-            });
-            gathered.sorted_offsets.push(origin);
-            gathered.sorted_offsets.push([
-                f32::from_bits(base),
-                f32::from_bits(words * 2),
-                0.0,
-                0.0,
-            ]);
-            match gathered.sorted_runs.last_mut() {
-                Some(run) if (run.vertices, run.indices) == (quad_block, order_block) => {
-                    run.count += 1;
-                }
-                _ => gathered.sorted_runs.push(SortedRun {
-                    vertices: quad_block,
-                    indices: order_block,
-                    kind: majestix_core::desc::IndexType::U16,
-                    first: index,
-                    count: 1,
-                }),
-            }
-        }
+        push_compact(gathered, false, (world, chunk), quads, orders);
     }
     gathered.sorted_ready = true;
     gathered.sorted_compact = true;
+}
+
+/// The compact sections among `chunks` (a shader pack's shadow camera's) as
+/// multi-draws in their order, after the camera's: [`Gathered::shadow_runs`].
+/// The others draw one by one there.
+fn gather_shadow_compact<B: Backend>(
+    gathered: &mut Gathered,
+    (world, chunks): (&WorldDraw, &[ChunkDraw]),
+    quads: &MeshArena<TranslucentQuad, B>,
+    orders: &MeshArena<u32, B>,
+) {
+    for chunk in chunks {
+        push_compact(gathered, true, (world, chunk), quads, orders);
+    }
+}
+
+/// `chunk`'s compact quads, if it has them, as draws of
+/// [`mesh_arena::QUADS_PER_DRAW`] quads at most, into the camera's runs or
+/// (`shadow`) the shadow pass's.
+fn push_compact<B: Backend>(
+    gathered: &mut Gathered,
+    shadow: bool,
+    (world, chunk): (&WorldDraw, &ChunkDraw),
+    quads: &MeshArena<TranslucentQuad, B>,
+    orders: &MeshArena<u32, B>,
+) {
+    let TerrainMesh::Compact { quads: id, order } = chunk.mesh else {
+        return;
+    };
+    let (Some(mesh), Some(list)) = (quads.slot(id.0), orders.slot(order.0)) else {
+        return;
+    };
+    let (quad_block, base) = mesh.place();
+    let (order_block, words) = list.place();
+    let origin = world.offset(chunk.origin).extend(0.0).to_array();
+    let runs = if shadow {
+        &mut gathered.shadow_runs
+    } else {
+        &mut gathered.sorted_runs
+    };
+    for (first, count) in quad_draws(&(0..mesh.count), mesh.count) {
+        let index = gathered.sorted.len().wrapping_as::<u32>();
+        gathered.sorted.push(DrawCommand {
+            index_count: count * 6,
+            instance_count: 1,
+            first_index: 0,
+            vertex_offset: corner_offset(first),
+            // `translucent.vert` finds the draw's data by it.
+            first_instance: index,
+        });
+        gathered.sorted_offsets.push(origin);
+        gathered
+            .sorted_offsets
+            .push([f32::from_bits(base), f32::from_bits(words * 2), 0.0, 0.0]);
+        match runs.last_mut() {
+            Some(run) if (run.vertices, run.indices) == (quad_block, order_block) => {
+                run.count += 1;
+            }
+            _ => runs.push(SortedRun {
+                vertices: quad_block,
+                indices: order_block,
+                kind: majestix_core::desc::IndexType::U16,
+                first: index,
+                count: 1,
+            }),
+        }
+    }
 }
 
 /// One pass's draws, in the order of `chunks`.

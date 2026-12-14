@@ -28,10 +28,6 @@ pack doesn't see yet.
   - `shadowPlayer` keeps every player in the shadow pass, Iris only the
     local one.
 - **The shadow pass** (`pack/shadow.rs`) leaves out:
-  - the translucent terrain on the compact multi-draw path (water casts
-    no shadow there). A compact mesh draws only as the GPU culling's
-    indirect runs, which hold the camera's sections: the shadow pass needs
-    runs of its own;
   - block entities the camera culled (their merged mesh is the camera's);
   - the own body in first person (Iris draws it with `shadowPlayer`);
   - `shadowcomp` (compute in the test packs) and shadowcolor flips.

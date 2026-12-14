@@ -250,7 +250,8 @@ impl<P: crate::Platform> Renderer<P> {
     /// The terrain's draws for this frame, gathered from the meshes.
     fn gather_terrain(&mut self, frame: &Frame<'_>) {
         if let Some(indirect) = &mut self.cull.indirect {
-            match frame.scene.and_then(|s| s.world.as_ref()) {
+            let scene = frame.scene;
+            match scene.and_then(|s| s.world.as_ref()) {
                 Some(world) => {
                     let arenas = (
                         &self.memory.quad_meshes,
@@ -258,7 +259,8 @@ impl<P: crate::Platform> Renderer<P> {
                         &self.memory.index_lists,
                         &self.memory.translucent_quads,
                     );
-                    indirect.gather(world, arenas);
+                    let shadow = scene.and_then(|s| s.shadow.as_ref());
+                    indirect.gather((world, shadow), arenas);
                 }
                 None => indirect.clear(),
             }

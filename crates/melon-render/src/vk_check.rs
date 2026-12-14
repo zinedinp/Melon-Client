@@ -1758,6 +1758,64 @@ fn test_pack(name: &str, files: &[(&str, &str)]) -> melon_shaderpack::ir::Compil
     compiled
 }
 
+/// A pack with shadow programs builds a shadow pipeline for every kind the
+/// shadow pass draws, the compact translucent quads (water) among them,
+/// with no validation message; vertex kinds it never draws get none.
+#[test]
+fn a_packs_shadow_pass_has_a_pipeline_for_compact_water() {
+    use crate::RenderLayer as L;
+    use crate::pack::prelude::DrawKind as K;
+    use crate::pipeline::world::Mode as M;
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-shadow-compact",
+        &[
+            (
+                "shaders/shadow.vsh",
+                "#version 120\nattribute vec4 mc_Entity;\nvarying float water;\nvoid main() { gl_Position = ftransform(); water = float(mc_Entity.x == 8.0); }\n",
+            ),
+            (
+                "shaders/shadow.fsh",
+                "#version 120\nvarying float water;\nvoid main() { gl_FragData[0] = vec4(water); }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+            ),
+        ],
+    );
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("majestix-vk device");
+    let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let extent = vk::Extent2D {
+        width: 64,
+        height: 48,
+    };
+    let pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+    let water = (L::Translucent, M::TranslucentTerrain, K::Compact, false);
+    assert!(pack.shadow_pipeline_for(water).is_some(), "compact water");
+    let blocks = (L::Translucent, M::TranslucentTerrain, K::Blocks, false);
+    assert!(
+        pack.shadow_pipeline_for(blocks).is_some(),
+        "translucent blocks"
+    );
+    let multi = (L::Translucent, M::TranslucentTerrain, K::BlocksMulti, false);
+    assert!(
+        pack.shadow_pipeline_for(multi).is_none(),
+        "the camera's multi-draws"
+    );
+
+    layer.wait_idle().expect("idle");
+    drop(pack);
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
 /// `extent` as majestix-core names it.
 fn neutral(extent: vk::Extent2D) -> majestix_core::desc::Extent {
     majestix_core::desc::Extent::new(extent.width, extent.height)

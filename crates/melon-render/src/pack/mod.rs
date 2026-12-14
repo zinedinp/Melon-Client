@@ -627,6 +627,22 @@ impl<B: Backend> PackGpu<B> {
         self.own.as_ref()?.gbuffers.as_ref()
     }
 
+    /// The shadow pass's pipeline for `slot` in the pack's dimension, as
+    /// [`Self::pipeline_for`] finds it while the pass is open.
+    #[cfg(test)]
+    pub(crate) fn shadow_pipeline_for(
+        &self,
+        slot: (
+            crate::RenderLayer,
+            crate::pipeline::world::Mode,
+            prelude::DrawKind,
+            bool,
+        ),
+    ) -> Option<B::Pipeline> {
+        self.gbuffers()?
+            .drawing(self.dimension.1, slot, gbuffers::SHADOW)
+    }
+
     /// The images and sets for the screen's `extent`, made anew.
     pub(crate) fn resize(&mut self, extent: Extent) -> anyhow::Result<()> {
         self.release_sized();
