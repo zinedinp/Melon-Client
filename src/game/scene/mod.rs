@@ -113,7 +113,7 @@ impl InWorld {
             chunks,
             block_entities,
             entities: visible,
-            shadow_entities,
+            shadow_only,
             leads,
             heads,
             own_visible,
@@ -126,7 +126,7 @@ impl InWorld {
             entities::EntityInput {
                 view: &view,
                 visible: &visible,
-                shadow_only: &shadow_entities,
+                shadow_only: &shadow_only,
                 leads,
                 heads,
                 block_entities,

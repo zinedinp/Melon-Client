@@ -48,6 +48,13 @@ fn identify(vertices: &mut [Vertex], pack: Option<&PackBlocks>, state: u16) {
     }
 }
 
+/// Whether `culler` lets the block entity with its middle at `center`
+/// through: its frustum (a block's reach around it) and its cave mask.
+fn lets_through(culler: &Culler, center: DVec3) -> bool {
+    culler.sees_box(center - DVec3::ONE, center + DVec3::ONE)
+        && culler.reaches(culler.section_of(center))
+}
+
 /// The middle of the block at `pos`.
 fn block_center(pos: [i32; 3]) -> DVec3 {
     DVec3::from_array(pos.map(f64::from)) + DVec3::splat(0.5)
@@ -99,6 +106,39 @@ impl BlockEntities {
         partial: f32,
         out: &mut Vec<Vertex>,
     ) -> usize {
+        self.build_moving_where(level, models, (eye, pack), partial, out, |center| {
+            lets_through(culler, center)
+        })
+    }
+
+    /// Builds the moving block entities a shader pack's `shadow` camera
+    /// lets through and `camera` doesn't into `out`: what its shadow pass
+    /// draws beside the camera's (see [`Self::build_moving`]).
+    pub fn build_moving_shadow(
+        &self,
+        level: &Level,
+        models: &BlockModels,
+        (shadow, camera): (&Culler, &Culler),
+        (eye, pack): (DVec3, Option<&PackBlocks>),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+    ) -> usize {
+        self.build_moving_where(level, models, (eye, pack), partial, out, |center| {
+            lets_through(shadow, center) && !lets_through(camera, center)
+        })
+    }
+
+    /// The moving block entities within [`VIEW_DISTANCE`] of `eye` whose
+    /// middle `keep` takes, built into `out`; how many.
+    fn build_moving_where(
+        &self,
+        level: &Level,
+        models: &BlockModels,
+        (eye, pack): (DVec3, Option<&PackBlocks>),
+        partial: f32,
+        out: &mut Vec<Vertex>,
+        keep: impl Fn(DVec3) -> bool,
+    ) -> usize {
         let mut drawn = 0;
         for pos in level.block_entities() {
             let Some(state) = level.block_state(pos[0], pos[1], pos[2]) else {
@@ -111,8 +151,7 @@ impl BlockEntities {
             if !self.is_moving(pos, kind)
                 || drawn_with_skin(level, pos, kind)
                 || center.distance_squared(eye).nearest_as::<f32>() > VIEW_DISTANCE * VIEW_DISTANCE
-                || !culler.sees_box(center - DVec3::ONE, center + DVec3::ONE)
-                || !culler.reaches(culler.section_of(center))
+                || !keep(center)
             {
                 continue;
             }
@@ -582,5 +621,77 @@ pub(super) fn end_cube(min: Vec3, gateway: bool, rect: [f32; 4], out: &mut Vec<V
             v(1.0, 0.0, 0.0),
             v(1.0, 1.0, 0.0),
         ]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chunk::{Chunk, Section};
+    use crate::culling::frustum::Frustum;
+    use crate::culling::{CullSettings, Culler};
+
+    /// A culler at `eye` looking down -z, seeing `half` blocks each way
+    /// across, and no cave mask.
+    fn culler(eye: DVec3, half: f32) -> Culler<'static> {
+        let projection =
+            glam::camera::rh::proj::vulkan::orthographic(-half, half, -half, half, -100.0, 100.0);
+        Culler::new(
+            Frustum::from_view_projection(projection),
+            None,
+            eye,
+            (-64, 24),
+            CullSettings {
+                occlusion: false,
+                ..CullSettings::default()
+            },
+        )
+    }
+
+    /// The shadow pass builds the moving block entities its camera sees and
+    /// the camera culled; what both see is the camera's mesh alone.
+    #[test]
+    fn the_shadow_pass_builds_the_moving_block_entities_the_camera_culled() {
+        let Some((models, _)) = crate::terrain::test_models() else {
+            return;
+        };
+        let mut level = Level::default();
+        level.insert(Chunk::new(
+            0,
+            0,
+            (0..24).map(|_| Section::empty()).collect(),
+        ));
+        level.insert(Chunk::new(
+            1,
+            0,
+            (0..24).map(|_| Section::empty()).collect(),
+        ));
+        let table = pumpkin_data::Block::ENCHANTING_TABLE
+            .default_state
+            .id
+            .as_u16();
+        // One in the camera's view, one beside it.
+        level.set_block([1, 64, 0], table, false);
+        level.set_block([20, 64, 0], table, false);
+        let eye = DVec3::new(0.5, 64.5, 0.5);
+        let (camera, shadow) = (culler(eye, 4.0), culler(eye, 50.0));
+        let entities = BlockEntities::default();
+        let mut seen = Vec::new();
+        let built = entities.build_moving(&level, models, &camera, (eye, None), 0.0, &mut seen);
+        assert_eq!(built, 1);
+        let mut only_shadow = Vec::new();
+        let built = entities.build_moving_shadow(
+            &level,
+            models,
+            (&shadow, &camera),
+            (eye, None),
+            0.0,
+            &mut only_shadow,
+        );
+        assert_eq!(built, 1);
+        assert!(!only_shadow.is_empty());
+        // The table beside the camera's view, not the one in it.
+        assert!(only_shadow.iter().all(|v| v.pos[0] >= 19.0));
+        assert!(seen.iter().all(|v| v.pos[0] < 3.0));
     }
 }

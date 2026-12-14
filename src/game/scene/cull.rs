@@ -23,13 +23,19 @@ fn smart_cull() -> bool {
     *ON.get_or_init(|| std::env::var_os("MELON_NO_SMART_CULL").is_none())
 }
 
+/// What only a shader pack's shadow camera sees, for its shadow pass alone.
+pub(super) struct ShadowOnly {
+    pub entities: Vec<i32>,
+    /// The moving block entities' mesh, relative to its block.
+    pub block_entities: Option<(MeshId, IVec3)>,
+}
+
 /// What survived culling this frame.
 pub(super) struct Culled {
     pub chunks: VisibleChunks,
     pub block_entities: [Option<(MeshId, IVec3)>; 2],
     pub entities: Vec<i32>,
-    /// The entities only a shader pack's shadow camera sees.
-    pub shadow_entities: Vec<i32>,
+    pub shadow_only: ShadowOnly,
     pub leads: Vec<(i32, Lead)>,
     pub heads: Vec<[i32; 3]>,
     /// The own body is in the frustum (it is only drawn in third person).
@@ -77,20 +83,17 @@ impl InWorld {
     fn shadow_entities(
         &self,
         renderer: &ActiveRenderer,
-        view: &FrameView,
+        (view, culler): (&FrameView, Option<&Culler<'_>>),
         seen: &[i32],
     ) -> Vec<i32> {
-        let Some(switches) = renderer.pack_switches() else {
+        let (Some(switches), Some(culler)) = (renderer.pack_switches(), culler) else {
             return Vec::new();
         };
         if !switches.on(Switch::ShadowEntities) && !switches.on(Switch::ShadowPlayer) {
             return Vec::new();
         }
-        let Some(culler) = self.shadow_culler(renderer, view) else {
-            return Vec::new();
-        };
         let mut ids =
-            crate::game::entities::visible_entities(&self.entities, &culler, view.partial, |pos| {
+            crate::game::entities::visible_entities(&self.entities, culler, view.partial, |pos| {
                 self.meshes.section_compiled(pos)
             });
         let mut seen = seen.to_vec();
@@ -106,6 +109,14 @@ impl InWorld {
         ids
     }
 
+    /// Whether `eye` is inside a block that is drawn.
+    fn in_drawn_block(&self, eye: glam::DVec3) -> bool {
+        let p = eye.floor().as_ivec3();
+        self.level
+            .block_state(p.x, p.y, p.z)
+            .is_some_and(melon_world::block::state_flags::is_drawn)
+    }
+
     /// Culls the level against the camera, fog and cave occlusion.
     pub(super) fn cull(
         &mut self,
@@ -117,17 +128,12 @@ impl InWorld {
     ) -> Culled {
         // Awake by the time the sections are culled, after the caves and the resort.
         self.meshes.wake_cull_helpers();
+        let shadow_culler = self.shadow_culler(renderer, view);
         let camera = &view.camera;
         let (min_y, height) = self.level.height();
         let mut cull = config.cull;
-        if view.spectator {
-            let p = camera.position.floor().as_ivec3();
-            let inside = self
-                .level
-                .block_state(p.x, p.y, p.z)
-                .is_some_and(melon_world::block::state_flags::is_drawn);
-            cull.occlusion &= !inside;
-        }
+        // A spectator inside a block sees past the caves.
+        cull.occlusion &= !(view.spectator && self.in_drawn_block(camera.position));
         let culler = Culler::new(
             camera.frustum_with_fov(aspect, camera.fov.max(f32::from(config.fov))),
             None,
@@ -181,12 +187,10 @@ impl InWorld {
             .visible_sections(&culler, renderer.expands_terrain());
         self.profiler.mark("cull sections");
 
-        let block_entities = self.block_entity_meshes.update(
+        let (block_entities, shadow_block_entities) = self.block_entity_meshes.update(
             renderer,
-            &self.block_entities,
-            &self.level,
-            &assets.models,
-            &culler,
+            (&self.block_entities, &self.level, &assets.models),
+            (&culler, shadow_culler.as_ref()),
             view.level_partial,
         );
         self.profiler.mark("cull block entities");
@@ -203,17 +207,19 @@ impl InWorld {
             view.partial,
         );
         let heads = crate::game::heads::visible_heads(&self.level, &culler);
-        let own_visible = {
-            let (min, max) = self.player.render_bounds();
-            culler.sees_entity(min, max)
-        };
+        let (min, max) = self.player.render_bounds();
+        let own_visible = culler.sees_entity(min, max);
         // After the camera's culler, which holds the cave mask.
-        let shadow_entities = self.shadow_entities(renderer, view, &entities);
+        let shadow_entities =
+            self.shadow_entities(renderer, (view, shadow_culler.as_ref()), &entities);
         Culled {
             chunks,
             block_entities,
+            shadow_only: ShadowOnly {
+                entities: shadow_entities,
+                block_entities: shadow_block_entities,
+            },
             entities,
-            shadow_entities,
             leads,
             heads,
             own_visible,

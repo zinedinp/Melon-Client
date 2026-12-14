@@ -1636,6 +1636,9 @@ impl ChangingMesh {
     }
 }
 
+/// A block entity mesh and the block its vertices are relative to, if there is one.
+pub type BlockEntityMesh = Option<(MeshId, IVec3)>;
+
 /// How far the camera moves before the still block entities are gathered again.
 const STILL_STEP: f32 = 8.0;
 
@@ -1651,6 +1654,8 @@ pub struct BlockEntityMeshes {
     /// What a shader pack asks of block states (their ids, in the vertices).
     pack_blocks: Option<std::sync::Arc<PackBlocks>>,
     moving: ChangingMesh,
+    /// The moving ones only a shader pack's shadow camera sees.
+    shadow: ChangingMesh,
 }
 
 /// Makes `vertices` relative to the block `origin`, so they are drawn without float error far
@@ -1664,16 +1669,15 @@ fn shift(vertices: &mut [WorldVertex], origin: IVec3) {
 
 impl BlockEntityMeshes {
     /// This frame's meshes, rebuilt as needed, each with the block its vertices are relative
-    /// to.
+    /// to: the camera's two, and with a shader pack's `shadow` culler the
+    /// shadow pass's own ([`Self::update_shadow`]).
     pub fn update(
         &mut self,
         renderer: &mut ActiveRenderer,
-        block_entities: &BlockEntities,
-        level: &Level,
-        models: &BlockModels,
-        culler: &Culler,
+        (block_entities, level, models): (&BlockEntities, &Level, &BlockModels),
+        (culler, shadow): (&Culler, Option<&Culler>),
         partial: f32,
-    ) -> [Option<(MeshId, IVec3)>; 2] {
+    ) -> ([BlockEntityMesh; 2], BlockEntityMesh) {
         let eye = culler.eye();
         let origin = eye.floor().as_ivec3();
         let revisions = (level.revision(), block_entities.still_revision());
@@ -1694,10 +1698,49 @@ impl BlockEntityMeshes {
             block_entities.build_moving(level, models, culler, (eye, pack), partial, out);
             shift(out, origin);
         });
-        [
+        let camera = [
             self.still.mesh.map(|mesh| (mesh, self.still_origin)),
             moving.map(|mesh| (mesh, origin)),
-        ]
+        ];
+        let cullers = shadow.map(|shadow| (shadow, culler));
+        let shadow =
+            self.update_shadow(renderer, (block_entities, level, models), cullers, partial);
+        (camera, shadow)
+    }
+
+    /// The moving block entities a shader pack's `shadow` camera sees and
+    /// `camera` culled (the still mesh holds them all), relative to the
+    /// eye's block; `None` without a shadow pass that draws block entities
+    /// (`shadowBlockEntities`), or without any.
+    fn update_shadow(
+        &mut self,
+        renderer: &mut ActiveRenderer,
+        (block_entities, level, models): (&BlockEntities, &Level, &BlockModels),
+        cullers: Option<(&Culler, &Culler)>,
+        partial: f32,
+    ) -> BlockEntityMesh {
+        let drawn = renderer
+            .pack_switches()
+            .is_some_and(|s| s.on(melon_shaderpack::ir::Switch::ShadowBlockEntities));
+        let Some((shadow, camera)) = cullers.filter(|_| drawn) else {
+            self.shadow.clear(renderer);
+            return None;
+        };
+        let pack = self.pack_blocks.as_deref();
+        let eye = camera.eye();
+        let origin = eye.floor().as_ivec3();
+        let mesh = self.shadow.update(renderer, |out| {
+            block_entities.build_moving_shadow(
+                level,
+                models,
+                (shadow, camera),
+                (eye, pack),
+                partial,
+                out,
+            );
+            shift(out, origin);
+        });
+        mesh.map(|mesh| (mesh, origin))
     }
 
     /// What a shader pack asks of block states (`None`: no pack); a new
@@ -1719,6 +1762,7 @@ impl BlockEntityMeshes {
         self.still.clear(renderer);
         self.still_for = None;
         self.moving.clear(renderer);
+        self.shadow.clear(renderer);
     }
 }
 

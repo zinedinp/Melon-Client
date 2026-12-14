@@ -28,7 +28,6 @@ pack doesn't see yet.
   - `shadowPlayer` keeps every player in the shadow pass, Iris only the
     local one.
 - **The shadow pass** (`pack/shadow.rs`) leaves out:
-  - block entities the camera culled (their merged mesh is the camera's);
   - the own body in first person (Iris draws it with `shadowPlayer`);
   - `shadowcomp` (compute in the test packs) and shadowcolor flips.
   Also: measure the CPU time of its culling on the frame's thread and its

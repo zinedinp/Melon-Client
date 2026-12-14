@@ -21,8 +21,8 @@ use miraculix::cast::Cast;
 pub(super) struct EntityInput<'a> {
     pub view: &'a FrameView,
     pub visible: &'a [i32],
-    /// Entities for the shader pack's shadow pass alone.
-    pub shadow_only: &'a [i32],
+    /// What the shader pack's shadow pass alone draws.
+    pub shadow_only: &'a super::cull::ShadowOnly,
     pub leads: Vec<(i32, Lead)>,
     pub heads: Vec<[i32; 3]>,
     pub block_entities: [Option<(MeshId, IVec3)>; 2],
@@ -119,12 +119,12 @@ impl InWorld {
         let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
         let mut shadow_draws = Vec::new();
-        if !shadow_only.is_empty() {
+        if !shadow_only.entities.is_empty() {
             let mut unseen = Vec::new();
             self.entity_draws(
                 renderer,
                 assets,
-                shadow_only,
+                &shadow_only.entities,
                 frame,
                 &mut shadow_draws,
                 &mut unseen,
@@ -161,6 +161,11 @@ impl InWorld {
             &mut draws,
         );
         self.entity_meshes.end_frame(renderer);
+        shadow_draws.extend(
+            shadow_only
+                .block_entities
+                .map(|(mesh, origin)| block_entity_draw(mesh, origin, assets.atlas)),
+        );
         draws.extend(
             block_entities
                 .into_iter()
