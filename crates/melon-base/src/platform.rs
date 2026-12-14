@@ -797,7 +797,9 @@ pub fn current_thread_cpu() -> Option<(u64, u64)> {
 mod win_threads {
     use std::sync::OnceLock;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, FARPROC, FILETIME, HANDLE, LocalFree, NTSTATUS};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FARPROC, FILETIME, HANDLE, LocalFree, NTSTATUS,
+    };
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentThread, GetThreadDescription, GetThreadId, GetThreadTimes,

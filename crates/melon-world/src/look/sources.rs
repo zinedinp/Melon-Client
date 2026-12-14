@@ -824,7 +824,10 @@ mod tests {
         use pumpkin_data::entity::EntityType;
         let mut zombie = entity(&EntityType::ZOMBIE);
         assert!(of(&zombie).get("entity.converting").is_none());
-        zombie.appearance.flags.set(AppearanceFlag::FreezeConverting, true);
+        zombie
+            .appearance
+            .flags
+            .set(AppearanceFlag::FreezeConverting, true);
         let sources = of(&zombie);
         assert_eq!(
             text(&sources, "entity.converting").as_deref(),
