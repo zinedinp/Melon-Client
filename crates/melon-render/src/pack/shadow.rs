@@ -104,6 +104,21 @@ pub(crate) fn reach(settings: &Settings) -> Option<f32> {
     (settings.shadow_distance_render_mul >= 0.0 && reach > 0.0).then_some(reach)
 }
 
+/// The shadow pass's culling with `shadow.culling=reversed` (Iris's
+/// `ReversedAdvancedShadowCullingFrustum`): the reach and the cube kept
+/// whole (`voxelDistance`). The reach is `shadowDistance` at least once
+/// (an unset multiplier counts as 1) and not capped by the render
+/// distance.
+pub(crate) fn reversed(settings: &Settings) -> (Option<f32>, Option<f32>) {
+    let mul = if settings.shadow_distance_render_mul < 0.0 {
+        1.0
+    } else {
+        settings.shadow_distance_render_mul
+    };
+    let keep = (settings.voxel_distance > 0.0).then_some(settings.voxel_distance * mul);
+    (Some((settings.shadow_distance * mul).max(0.0)), keep)
+}
+
 /// The shadow camera of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ShadowCamera {
@@ -236,6 +251,19 @@ mod tests {
         assert_eq!(reach(&s), Some(60.0));
         s.shadow_distance_render_mul = 0.0;
         assert_eq!(reach(&s), None);
+    }
+
+    /// `shadow.culling=reversed`: the reach is `shadowDistance` times the
+    /// multiplier (1 when unset), the kept cube `voxelDistance` times it.
+    #[test]
+    fn reversed_culling_keeps_the_voxel_cube() {
+        let mut s = settings(0.0);
+        s.shadow_distance = 120.0;
+        assert_eq!(reversed(&s), (Some(120.0), None));
+        s.voxel_distance = 32.0;
+        assert_eq!(reversed(&s), (Some(120.0), Some(32.0)));
+        s.shadow_distance_render_mul = 0.5;
+        assert_eq!(reversed(&s), (Some(60.0), Some(16.0)));
     }
 
     /// The culling matrix keeps what the camera draws.

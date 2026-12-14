@@ -37,6 +37,9 @@ pub struct SectionCull {
     /// The section heights within the reach (bit per height), and the
     /// reach: a column farther across has none.
     reach: Option<(u32, f32)>,
+    /// The same for the cube the frustum doesn't cull
+    /// ([`super::Culler::with_keep`]).
+    keep: Option<(u32, f32)>,
     eye_block: IVec3,
     eye_fraction: Vec3,
     #[cfg(target_arch = "x86_64")]
@@ -45,12 +48,13 @@ pub struct SectionCull {
 
 impl SectionCull {
     /// `planes` relative to the eye (none: no frustum culling), the fog's
-    /// end and the reach (see [`super::Culler::with_reach`]), and the eye
+    /// end, the reach and the kept cube (see [`super::Culler::with_reach`],
+    /// [`super::Culler::with_keep`]), and the eye
     /// split as [`super::Culler`] keeps it.
     #[must_use]
     pub fn new(
         planes: Option<[(Vec3, Vec3, f32); 6]>,
-        (fog_end, reach): (Option<f32>, Option<f32>),
+        (fog_end, reach, keep): (Option<f32>, Option<f32>, Option<f32>),
         eye_block: IVec3,
         eye_fraction: Vec3,
         min_y: i32,
@@ -73,17 +77,20 @@ impl SectionCull {
             let near = Row(std::array::from_fn(|y| nearest(center_y(y)).powi(2)));
             (near, end * end)
         });
-        let reach = reach.map(|reach| {
+        let within = |cube: f32| {
             let heights = (0..LANES)
-                .filter(|&y| nearest(center_y(y)) <= reach)
+                .filter(|&y| nearest(center_y(y)) <= cube)
                 .fold(0, |mask, y| mask | 1 << y);
-            (heights, reach)
-        });
+            (heights, cube)
+        };
+        let reach = reach.map(within);
+        let keep = keep.filter(|_| planes.is_some()).map(within);
         Self {
             planes,
             across,
             fog,
             reach,
+            keep,
             eye_block,
             eye_fraction,
             #[cfg(target_arch = "x86_64")]
@@ -111,11 +118,30 @@ impl SectionCull {
             .fog
             .as_ref()
             .map(|(_, end)| end - nearest(cx).powi(2) - nearest(cz).powi(2));
+        // The kept cube's sections: past the frustum, still fogged.
+        let kept = match self.keep {
+            Some((heights, keep)) if nearest(cx).max(nearest(cz)) <= keep => {
+                heights & self.fogged(fog_room)
+            }
+            _ => 0,
+        };
         #[cfg(target_arch = "x86_64")]
         if let Some(avx) = self.avx {
-            return super::x86::section_cull::column(avx, self, &least, fog_room) & reached;
+            return (super::x86::section_cull::column(avx, self, &least, fog_room) | kept)
+                & reached;
         }
-        self.column_scalar(&least, fog_room) & reached
+        (self.column_scalar(&least, fog_room) | kept) & reached
+    }
+
+    /// The sections nearer than the fog's end (bit per height).
+    fn fogged(&self, fog_room: Option<f32>) -> u32 {
+        let (Some((near, _)), Some(room)) = (&self.fog, fog_room) else {
+            return u32::MAX;
+        };
+        near.0
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (y, &near)| mask | u32::from(near < room) << y)
     }
 
     /// [`Self::column`] without AVX: one all-ones or zero word per section, `ANDed` plane by
@@ -190,6 +216,9 @@ mod tests {
             if round % 4 == 1 {
                 culler = culler.with_reach(40.0 + state.next_f64().nearest_as::<f32>() * 200.0);
             }
+            if round % 5 == 2 {
+                culler = culler.with_keep(20.0 + state.next_f64().nearest_as::<f32>() * 100.0);
+            }
             let cull = culler.section_cull();
             let (ex, ez) = (
                 (eye.x / 16.0).floor().saturating_as::<i32>(),
@@ -239,9 +268,9 @@ mod tests {
             let near = Vec3::ZERO.clamp(min, max).length();
             closest = closest.min((near - end).abs());
         }
-        if let Some(reach) = culler.reach {
-            let near = Vec3::ZERO.clamp(min, max).abs().max_element();
-            closest = closest.min((near - reach).abs());
+        let near = Vec3::ZERO.clamp(min, max).abs().max_element();
+        for cube in [culler.reach, culler.keep].into_iter().flatten() {
+            closest = closest.min((near - cube).abs());
         }
         closest
     }

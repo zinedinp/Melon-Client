@@ -70,8 +70,8 @@ pub(crate) const IMPLICIT: [Implicit; 16] = [
     uniform("modelOffset", "vec3", "vec3(0.0)"),
     uniform("chunkOffset", "vec3", "vec3(0.0)"),
     uniform("colorModulator", "vec4", "vec4(1.0)"),
-    // The format's default alpha test (`alphaTest.<program>`'s absent).
-    uniform("alphaTestRef", "float", "0.1"),
+    // The pipeline's alpha test reference (0.1 outside the gbuffers).
+    uniform("alphaTestRef", "float", "_m_alpha_test_ref"),
 ];
 
 /// The implicit name `name`, if it is one.

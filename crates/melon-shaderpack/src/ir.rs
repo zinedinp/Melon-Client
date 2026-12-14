@@ -82,9 +82,18 @@ pub struct Dimension {
     pub geometry: Vec<(String, usize)>,
     /// The full-screen passes, in order.
     pub passes: Vec<(Phase, usize)>,
+    /// What of the particles and entities draws after the deferred passes.
+    #[serde(default)]
+    pub order: crate::optifine::programs::DrawOrder,
 }
 
 impl Dimension {
+    /// Whether gbuffers `name` draws after the deferred passes.
+    #[must_use]
+    pub fn after_deferred(&self, name: &str) -> bool {
+        self.order.after_deferred(name)
+    }
+
     /// The program drawing gbuffers or shadow name `name`.
     #[must_use]
     pub fn drawing(&self, name: &str) -> Option<usize> {
@@ -267,20 +276,72 @@ fn property<'a>(properties: &'a [(String, String)], key: &str) -> Option<&'a str
         .map(|(_, v)| v.trim())
 }
 
-/// An `alphaTest.*` value: `false`/`off` (-1), or `GREATER`/`GEQUAL` and
-/// the reference, as the `>` test Melon's pipelines take.
-fn alpha_test(value: &str) -> Option<f32> {
+/// An alpha test: a fragment whose alpha fails `alpha <func> reference`
+/// is dropped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AlphaTest {
+    /// GL's order: [`AlphaTest::FUNCTIONS`]' place.
+    pub func: u32,
+    pub reference: f32,
+}
+
+impl AlphaTest {
+    /// Iris's `AlphaTestFunction`, in GL's order (`GL_NEVER` + n).
+    pub const FUNCTIONS: [&str; 8] = [
+        "NEVER", "LESS", "EQUAL", "LEQUAL", "GREATER", "NOTEQUAL", "GEQUAL", "ALWAYS",
+    ];
+    pub const GREATER: u32 = 4;
+    pub const ALWAYS: u32 = 7;
+    /// None: every fragment stays.
+    pub const OFF: Self = Self {
+        func: Self::ALWAYS,
+        reference: 0.0,
+    };
+
+    /// `alpha > reference`.
+    #[must_use]
+    pub const fn greater(reference: f32) -> Self {
+        Self {
+            func: Self::GREATER,
+            reference,
+        }
+    }
+}
+
+/// An `alphaTest.*` value as Iris reads it: `false`/`off`, or a function
+/// (by its name, as written) and the reference.
+fn alpha_test(value: &str) -> Option<AlphaTest> {
     if matches!(value, "false" | "off") {
-        return Some(-1.0);
+        return Some(AlphaTest::OFF);
     }
-    let (func, reference) = value.split_once(char::is_whitespace)?;
-    let reference: f32 = reference.trim().parse().ok()?;
-    match func {
-        "GREATER" => Some(reference),
-        // `>=` as `>` the next float down.
-        "GEQUAL" => Some(reference.next_down()),
-        _ => None,
-    }
+    let mut parts = value.split_whitespace();
+    let (func, reference) = (parts.next()?, parts.next()?);
+    let func = if func == "GL_ALWAYS" { "ALWAYS" } else { func };
+    let func = AlphaTest::FUNCTIONS.iter().position(|f| *f == func)?;
+    Some(AlphaTest {
+        func: u32::try_from(func).ok()?,
+        reference: reference.parse().ok()?,
+    })
+}
+
+/// A `size.buffer.*` value as Iris's `TextureScaleOverride` reads it: two
+/// numbers, each a share of the screen (with a `.`, truncated) or pixels;
+/// at least a pixel.
+fn buffer_size(value: &str, (width, height): (u32, u32)) -> Option<(u32, u32)> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    let [x, y] = parts.as_slice() else {
+        return None;
+    };
+    let axis = |text: &str, screen: u32| -> Option<u32> {
+        let size = if text.contains('.') {
+            let share: f64 = text.parse().ok()?;
+            miraculix::cast::Cast::saturating_as::<u32>((f64::from(screen) * share).trunc())
+        } else {
+            text.parse().ok()?
+        };
+        Some(size.max(1))
+    };
+    Some((axis(x, width)?, axis(y, height)?))
 }
 
 /// shaders.properties' `clouds=`: vanilla's clouds as the pack wants them,
@@ -360,10 +421,9 @@ impl CompiledPack {
         Switches::of(&self.properties)
     }
 
-    /// `alphaTest.<program>`: the reference a fragment's alpha has to
-    /// pass, -1 for none; `None`: unset, or a test Melon can't take.
+    /// `alphaTest.<program>`; `None`: unset, or not a test.
     #[must_use]
-    pub fn alpha_test(&self, program: &str) -> Option<f32> {
+    pub fn alpha_test(&self, program: &str) -> Option<AlphaTest> {
         alpha_test(self.property(&format!("alphaTest.{program}"))?)
     }
 
@@ -377,20 +437,83 @@ impl CompiledPack {
     }
 
     /// The flips of `dimension`'s full-screen passes: `shadowcomp` writes
-    /// the shadow colour buffers, `final` the screen.
+    /// the shadow colour buffers, `final` the screen. `flip.<pass>.<buffer>`
+    /// as Iris takes it: `false` keeps a written buffer unflipped, `true`
+    /// flips one more time (a written one twice, so not at all), and
+    /// `flip.<stage>_pre.<buffer>=true` before the stage's first pass.
     #[must_use]
     pub fn flip_plan(&self, dimension: &Dimension) -> Plan {
-        Plan::new(dimension.passes.iter().map(|&(phase, at)| {
+        let writes = dimension.passes.iter().map(|&(phase, at)| {
             let shadow = match phase {
                 Phase::Final => return 0,
                 Phase::ShadowComp => true,
                 _ => false,
             };
-            self.programs[at]
+            let written = self.programs[at]
                 .targets
                 .iter()
-                .fold(0, |mask, &t| mask | 1 << flip::key(shadow, t))
-        }))
+                .fold(0, |mask, &t| mask | 1 << flip::key(shadow, t));
+            let (on, off) = self.explicit_flips(&self.programs[at].name, shadow);
+            (written & !off) ^ on
+        });
+        let pre = dimension.passes.iter().enumerate().map(|(i, &(phase, _))| {
+            let first = i == 0 || dimension.passes[i - 1].0 != phase;
+            if !first || phase == Phase::Final {
+                return 0;
+            }
+            let shadow = phase == Phase::ShadowComp;
+            self.explicit_flips(&format!("{}_pre", phase.base()), shadow)
+                .0
+        });
+        Plan::new(writes.collect::<Vec<_>>()).with_pre(pre.collect::<Vec<_>>())
+    }
+
+    /// Colour buffer `index`'s size for a screen of `screen` pixels
+    /// (`size.buffer.<name>=<w> <h>`, the legacy name first): per axis, a
+    /// number with a `.` is a share of the screen, one without pixels.
+    #[must_use]
+    pub fn buffer_size(&self, index: u32, screen: (u32, u32)) -> (u32, u32) {
+        let legacy = usize::try_from(index)
+            .ok()
+            .and_then(|i| crate::optifine::directives::ALIASES.get(i));
+        let value = legacy
+            .and_then(|name| self.property(&format!("size.buffer.{name}")))
+            .or_else(|| self.property(&format!("size.buffer.colortex{index}")));
+        value.and_then(|v| buffer_size(v, screen)).unwrap_or(screen)
+    }
+
+    /// `flip.<pass>.<buffer>`'s buffers set `true` and set `false`
+    /// ([`flip::key`] bits; the last line of a buffer wins).
+    fn explicit_flips(&self, pass: &str, shadow: bool) -> (u32, u32) {
+        let prefix = format!("flip.{pass}.");
+        let (mut on, mut off) = (0u32, 0u32);
+        for (key, value) in &self.properties {
+            let Some(buffer) = key.strip_prefix(&prefix) else {
+                continue;
+            };
+            let index = if shadow {
+                buffer
+                    .strip_prefix("shadowcolor")
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .filter(|&n| n < 8)
+            } else {
+                crate::optifine::directives::ALIASES
+                    .iter()
+                    .position(|a| *a == buffer)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .or_else(|| buffer.strip_prefix("colortex")?.parse::<u32>().ok())
+                    .filter(|&n| n < 16)
+            };
+            let Some(bit) = index.map(|n| 1u32 << flip::key(shadow, n)) else {
+                continue;
+            };
+            match value.trim() {
+                "true" => (on, off) = (on | bit, off & !bit),
+                "false" => (on, off) = (on & !bit, off | bit),
+                _ => {}
+            }
+        }
+        (on, off)
     }
 }
 
@@ -442,13 +565,33 @@ mod tests {
         assert!(!off.on(Switch::FrustumCulling));
     }
 
+    /// `size.buffer.*`: shares with a `.`, pixels without.
     #[test]
-    fn alpha_tests_as_a_greater_reference() {
-        assert_eq!(alpha_test("GREATER 0.1"), Some(0.1));
-        assert_eq!(alpha_test("false"), Some(-1.0));
-        assert_eq!(alpha_test("off"), Some(-1.0));
-        assert!(alpha_test("GEQUAL 0.5").is_some_and(|r| r < 0.5 && r > 0.499));
-        assert_eq!(alpha_test("LESS 0.5"), None);
+    fn buffer_sizes_read_shares_and_pixels() {
+        assert_eq!(buffer_size("0.5 0.5", (1920, 1080)), Some((960, 540)));
+        assert_eq!(buffer_size("512 256", (1920, 1080)), Some((512, 256)));
+        assert_eq!(buffer_size("1.0 1", (1920, 1080)), Some((1920, 1)));
+        assert_eq!(buffer_size("0.333 0.5", (1001, 3)), Some((333, 1)));
+        assert_eq!(buffer_size("0.5", (1920, 1080)), None);
+        assert_eq!(buffer_size("a b", (1920, 1080)), None);
+    }
+
+    /// Every GL function by its name, as Iris's `valueOf` (case kept).
+    #[test]
+    fn alpha_tests_take_every_function() {
+        assert_eq!(alpha_test("GREATER 0.1"), Some(AlphaTest::greater(0.1)));
+        assert_eq!(alpha_test("false"), Some(AlphaTest::OFF));
+        assert_eq!(alpha_test("off"), Some(AlphaTest::OFF));
+        let less = AlphaTest {
+            func: 1,
+            reference: 0.5,
+        };
+        assert_eq!(alpha_test("LESS 0.5"), Some(less));
+        assert_eq!(alpha_test("GEQUAL 0.5").map(|t| t.func), Some(6));
+        assert_eq!(alpha_test("NOTEQUAL 1.0").map(|t| t.func), Some(5));
+        assert_eq!(alpha_test("GL_ALWAYS 0").map(|t| t.func), Some(7));
+        assert_eq!(alpha_test("greater 0.1"), None);
         assert_eq!(alpha_test("GREATER x"), None);
+        assert_eq!(alpha_test("GREATER"), None);
     }
 }

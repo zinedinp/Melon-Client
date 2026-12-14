@@ -127,6 +127,7 @@ pub(crate) fn standard(
     camera(&mut v, world, history);
     sky(&mut v, pack, model_view, sun_path_rotation);
     v.insert("far", Value::Float(world.far / 4.0));
+    distant_horizons(&mut v, world.far, (projection, history.projection));
     v.insert("wetness", Value::Float(history.wetness));
     v.insert(
         "eyeBrightness",
@@ -222,6 +223,24 @@ fn matrices(
     );
     v.insert("gbufferPreviousModelView", Value::Mat4(history.model_view));
     v.insert("gbufferPreviousProjection", Value::Mat4(history.projection));
+}
+
+/// Iris's `dh*` without Distant Horizons (`DHCompat`): its planes at
+/// 0.01, its distance the render distance in chunks, its projection the
+/// world's.
+fn distant_horizons(
+    v: &mut FxHashMap<&'static str, Value>,
+    far: f32,
+    (projection, previous): (Mat4, Mat4),
+) {
+    v.insert("dhNearPlane", Value::Float(0.01));
+    v.insert("dhFarPlane", Value::Float(0.01));
+    // `depthFar` is four times the render distance in blocks.
+    let chunks = (far / 64.0).round().saturating_as::<i32>();
+    v.insert("dhRenderDistance", Value::Int(chunks));
+    v.insert("dhProjection", Value::Mat4(projection));
+    v.insert("dhProjectionInverse", Value::Mat4(projection.inverse()));
+    v.insert("dhPreviousProjection", Value::Mat4(previous));
 }
 
 /// Where the camera and the eye are, and were last frame.
@@ -522,6 +541,22 @@ mod tests {
         };
         assert!(health(&gone));
     }
+    /// Without Distant Horizons a pack's `dh*` read as Iris gives them:
+    /// a 12 chunk world's distance, the world's projection.
+    #[test]
+    fn distant_horizons_reads_as_iris_without_it() {
+        let mut v = FxHashMap::default();
+        let projection = Mat4::from_scale(Vec3::splat(2.0));
+        distant_horizons(&mut v, 12.0 * 64.0, (projection, Mat4::IDENTITY));
+        assert_eq!(v.get("dhRenderDistance"), Some(&Value::Int(12)));
+        assert_eq!(v.get("dhFarPlane"), Some(&Value::Float(0.01)));
+        assert_eq!(v.get("dhProjection"), Some(&Value::Mat4(projection)));
+        assert_eq!(
+            v.get("dhPreviousProjection"),
+            Some(&Value::Mat4(Mat4::IDENTITY))
+        );
+    }
+
     #[test]
     fn the_sun_is_up_at_noon_and_sets_in_the_west() {
         let sky = |angle: f32| {

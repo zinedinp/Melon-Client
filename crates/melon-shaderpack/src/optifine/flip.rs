@@ -33,22 +33,50 @@ pub fn key(shadow: bool, index: u32) -> u32 {
 /// The flips of one frame's full-screen passes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
-    /// Per pass, the buffers it writes ([`key`] bits).
+    /// Per pass, the buffers flipped after it ([`key`] bits): those it
+    /// writes, unless `flip.*` says otherwise.
     writes: Vec<u32>,
+    /// Per pass, the buffers flipped before it (`flip.<stage>_pre.*`, on a
+    /// stage's first pass).
+    pre: Vec<u32>,
 }
 
 impl Plan {
-    /// The plan of passes writing these buffers, in order.
+    /// The plan of passes flipping these buffers, in order.
     pub fn new(writes: impl IntoIterator<Item = u32>) -> Self {
+        let writes: Vec<u32> = writes.into_iter().collect();
         Self {
-            writes: writes.into_iter().collect(),
+            pre: vec![0; writes.len()],
+            writes,
         }
     }
 
-    /// The parity before pass `at` of a frame starting at `start`.
+    /// The same, flipping `pre[i]` before pass `i` too.
+    #[must_use]
+    pub fn with_pre(mut self, pre: impl IntoIterator<Item = u32>) -> Self {
+        for (at, flips) in self.pre.iter_mut().zip(pre) {
+            *at = flips;
+        }
+        self
+    }
+
+    /// The parity after the passes before `at` of a frame starting at
+    /// `start` (what the gbuffers drawn there see).
     #[must_use]
     pub fn before(&self, start: Parity, at: usize) -> Parity {
-        Parity(self.writes[..at].iter().fold(start.0, |p, w| p ^ w))
+        Parity(
+            self.writes[..at]
+                .iter()
+                .zip(&self.pre)
+                .fold(start.0, |p, (w, pre)| p ^ pre ^ w),
+        )
+    }
+
+    /// The parity pass `at` runs with: [`Self::before`] and its own
+    /// `_pre` flips.
+    #[must_use]
+    pub fn entering(&self, start: Parity, at: usize) -> Parity {
+        Parity(self.before(start, at).0 ^ self.pre[at])
     }
 
     /// Where a frame starting at `start` ends: the next one's start.
@@ -74,6 +102,17 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `_pre` flip turns its pass and every later one, not what drew
+    /// before it.
+    #[test]
+    fn pre_flips_turn_the_pass_they_precede() {
+        let plan = Plan::new([0b1, 0]).with_pre([0, 0b10]);
+        let start = Parity::default();
+        assert_eq!(plan.before(start, 1).newer(1), 0, "the gbuffers before");
+        assert_eq!(plan.entering(start, 1).newer(1), 1);
+        assert_eq!(plan.end(start), Parity(0b11));
+    }
 
     #[test]
     fn a_pass_reads_the_newer_image_and_the_next_reads_what_it_wrote() {

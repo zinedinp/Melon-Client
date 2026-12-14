@@ -359,10 +359,15 @@ fn jobs_of(
             .iter()
             .map(|(phase, program)| Ok((*phase, job_of(program, Kind::Fullscreen)?)))
             .collect::<anyhow::Result<_>>()?;
+        let has_deferred = set
+            .passes
+            .iter()
+            .any(|(phase, _)| *phase == programs::Phase::Deferred);
         sets.push(Dimension {
             folder: set.folder.clone(),
             geometry,
             passes,
+            order: programs::DrawOrder::read(props, has_deferred),
         });
     }
     Ok((jobs, sets))
@@ -392,7 +397,7 @@ fn pass_targets(
             if name.starts_with("shadow") {
                 continue;
             }
-            if programs::translucent(name) {
+            if dimension.after_deferred(name) {
                 phases[*at].1 = true;
             } else {
                 phases[*at].0 = true;
@@ -706,6 +711,46 @@ pub(crate) mod tests {
                 .map(|u| format!("{} {} = {}", u.ty, u.name, u.expression))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// `flip.<pass>.<buffer>` as Iris takes it: `false` keeps a written
+    /// buffer, `true` flips an unwritten one (and a written one back), a
+    /// `_pre` flip turns the stage's first pass.
+    #[test]
+    fn explicit_flips_change_the_plan() {
+        const VERTEX: &str = "#version 120\nvoid main() { gl_Position = ftransform(); }\n";
+        const WRITES_0_1: &str = "#version 120\n/* DRAWBUFFERS:01 */\nvoid main() { gl_FragData[0] = vec4(1.0); gl_FragData[1] = vec4(1.0); }\n";
+        let dir = crate::source::tests::temp_dir("explicit-flips");
+        let path = dir.join("p.zip");
+        crate::source::tests::write_zip(
+            &path,
+            &[
+                (
+                    "shaders/shaders.properties",
+                    "flip.composite.colortex1=false\nflip.composite.gaux1=true\nflip.composite1.colortex0=true\nflip.composite_pre.colortex2=true\n",
+                ),
+                ("shaders/composite.vsh", VERTEX),
+                ("shaders/composite.fsh", WRITES_0_1),
+                ("shaders/composite1.vsh", VERTEX),
+                ("shaders/composite1.fsh", WRITES_0_1),
+                ("shaders/final.vsh", VERTEX),
+                (
+                    "shaders/final.fsh",
+                    "#version 120\nuniform sampler2D colortex0;\nvoid main() { gl_FragColor = texture2D(colortex0, vec2(0.5)); }\n",
+                ),
+            ],
+        );
+        let pack = ShaderPack::open(&path).unwrap();
+        let compiled =
+            compile(&pack, &Values::default(), &generic(), &Progress::default()).unwrap();
+        let plan = compiled.flip_plan(&compiled.dimensions[0]);
+        let start = crate::optifine::flip::Parity::default();
+        // composite: its pre flip of 2; then 0 flips, 1 stays, gaux1 (4) flips.
+        assert_eq!(plan.before(start, 0).0, 0, "the gbuffers before");
+        assert_eq!(plan.entering(start, 0).0, 0b100);
+        assert_eq!(plan.before(start, 1).0, 0b1_0101);
+        // composite1: 1 flips, 0 is written and `true`: twice, so not.
+        assert_eq!(plan.before(start, 2).0, 0b1_0111);
     }
 
     /// `texture.*` lines name the textures the pack brings, by stage.

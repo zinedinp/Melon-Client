@@ -625,8 +625,35 @@ fn prefixed(text: &str, names: &[&str]) -> String {
     out
 }
 
-/// The fragment stage: the fog only.
-const FRAGMENT: &str = "void _m_init() {\n    _m_fog();\n    _m_draw();\n}\n";
+/// The fragment stage: the fog, the draw's ids and the 1.17+ matrices
+/// (Iris's `modelViewMatrix` in every stage): the pushed model-view
+/// without a multi-draw's section offset, the hand's (stages 16 and 23)
+/// or the shadow camera's projection.
+const FRAGMENT: &str = "\
+layout(constant_id = 1) const bool _m_shadow = false;
+void _m_init() {
+    _m_fog();
+    _m_draw();
+    vec3 by = _m_pc.offset.xyz;
+    mat4 model_view = _m_pc.view_proj * mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, by, 1.0);
+    if (_m_shadow) {
+        _m_ModelViewMatrix = model_view;
+        _m_ProjectionMatrix = _m_frame.shadow_projection;
+    } else if (_m_d_renderStage == 16 || _m_d_renderStage == 23) {
+        _m_ModelViewMatrix = _m_frame.hand_inverse_projection * model_view;
+        _m_ProjectionMatrix = _m_frame.hand_projection;
+    } else {
+        _m_ModelViewMatrix = _m_frame.inverse_projection * model_view;
+        _m_ProjectionMatrix = _m_frame.projection;
+    }
+    _m_TextureMatrix[1] = mat4(
+        1.0 / 256.0, 0.0, 0.0, 0.0,
+        0.0, 1.0 / 256.0, 0.0, 0.0,
+        0.0, 0.0, 1.0 / 256.0, 0.0,
+        1.0 / 32.0, 1.0 / 32.0, 1.0 / 32.0, 1.0);
+    _m_TextureMatrix[2] = _m_TextureMatrix[1];
+}
+";
 
 /// Each kind's vertex prelude, for [`Geometry`].
 fn vertex_prelude(kind: DrawKind) -> String {

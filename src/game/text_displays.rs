@@ -406,15 +406,21 @@ impl InWorld {
                 * state.transform(tick, partial).matrix()
                 * Mat4::from_rotation_y(std::f32::consts::PI)
                 * Mat4::from_scale(Vec3::splat(-PIXEL));
-            let light = match state.light_override() {
-                Some((block, sky)) => melon_world::lightmap::sample_lit(block, sky, params),
-                None => self.light_at_eye(feet + Vec3::Y * state.height * 0.5, 0, params),
+            let levels = match state.light_override() {
+                Some((block, sky)) => [block, sky],
+                None => self.levels_at_eye(feet + Vec3::Y * state.height * 0.5, 0),
+            };
+            let light = melon_world::lightmap::sample_lit(levels[0], levels[1], params);
+            let pack = melon_render::PackId::Entity {
+                kind: entity.ty.resource_name,
+                light: levels,
+                own: false,
             };
             let distance =
                 (origin.as_vec3() + model.transform_point3(kept.centre)).distance_squared(camera);
             for part in &kept.parts {
                 let draw = EntityDraw {
-                    pack: melon_render::PackId::None,
+                    pack,
                     scroll: None,
                     alpha: 1.0,
                     mesh: part.mesh,

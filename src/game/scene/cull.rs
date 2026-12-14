@@ -69,8 +69,12 @@ impl InWorld {
                 ..Default::default()
             },
         );
-        Some(match culling.reach {
+        let culler = match culling.reach {
             Some(reach) => culler.with_reach(reach),
+            None => culler,
+        };
+        Some(match culling.keep {
+            Some(keep) => culler.with_keep(keep),
             None => culler,
         })
     }

@@ -116,14 +116,23 @@ impl InWorld {
             .filter_map(|&id| self.entities.get(id))
             .filter(|e| e.kind == EntityKind::LeashKnot)
         {
-            let light = self.light_at_eye(knot.eye(partial), 0, params);
+            let levels = self.levels_at_eye(knot.eye(partial), 0);
+            let light = melon_world::lightmap::sample_lit(levels[0], levels[1], params);
+            let first = out.len();
             submit_knot(assets, knot, partial, light, out);
+            super::entities::identify(&mut out[first..], knot, levels);
         }
         let white = renderer.white_texture();
         for (entity, lead) in leads {
+            let first = out.len();
+            let levels = [lead.start_light.0, lead.start_light.1];
             self.entity_meshes
                 .leads
                 .draw(renderer, entity, lead, white, out);
+            // `EntityRenderer.submitLeash`: drawn with the leashed entity.
+            if let Some(leashed) = self.entities.get(entity) {
+                super::entities::identify(&mut out[first..], leashed, levels);
+            }
         }
     }
 }

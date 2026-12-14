@@ -62,6 +62,9 @@ pub struct Culler<'a> {
     /// Outside the cube this far from the eye each way nothing is seen
     /// (Iris's `BoxCuller` for a shader pack's shadow camera).
     reach: Option<f32>,
+    /// Inside the cube this far from the eye each way the frustum doesn't
+    /// cull (`shadow.culling=reversed`'s `voxelDistance`).
+    keep: Option<f32>,
 }
 
 impl<'a> Culler<'a> {
@@ -86,6 +89,7 @@ impl<'a> Culler<'a> {
             settings,
             fog_end: None,
             reach: None,
+            keep: None,
         }
     }
 
@@ -104,6 +108,16 @@ impl<'a> Culler<'a> {
     pub fn with_reach(self, reach: f32) -> Self {
         Self {
             reach: Some(reach.max(0.0)),
+            ..self
+        }
+    }
+
+    /// The same culler, now letting what lies in the cube `keep` from the
+    /// eye each way past the frustum (Iris's reversed shadow culling).
+    #[must_use]
+    pub fn with_keep(self, keep: f32) -> Self {
+        Self {
+            keep: Some(keep.max(0.0)),
             ..self
         }
     }
@@ -140,7 +154,15 @@ impl<'a> Culler<'a> {
     /// [`Self::sees_box`] for a box already relative to the eye.
     #[inline]
     pub(crate) fn sees_relative_box(&self, min: Vec3, max: Vec3) -> bool {
-        self.in_fog_range(min, max) && (!self.settings.frustum || self.frustum.sees_box(min, max))
+        self.in_fog_range(min, max)
+            && (!self.settings.frustum || self.in_keep(min, max) || self.frustum.sees_box(min, max))
+    }
+
+    /// Whether the box (relative to the eye) reaches into the kept cube.
+    #[inline]
+    fn in_keep(&self, min: Vec3, max: Vec3) -> bool {
+        self.keep
+            .is_some_and(|keep| Vec3::ZERO.clamp(min, max).abs().max_element() <= keep)
     }
 
     /// Whether the box's (relative to the eye) nearest point is closer
@@ -180,7 +202,7 @@ impl<'a> Culler<'a> {
             );
             let min = (corner - self.eye_block).as_vec3() - self.eye_fraction;
             let max = min + Vec3::splat(SECTION_SIZE.nearest_as::<f32>());
-            if framed {
+            if framed || self.in_keep(min, max) {
                 self.in_fog_range(min, max)
             } else {
                 self.sees_relative_box(min, max)
@@ -193,7 +215,7 @@ impl<'a> Culler<'a> {
     pub fn section_cull(&self) -> section_cull::SectionCull {
         section_cull::SectionCull::new(
             self.settings.frustum.then(|| self.frustum.planes()),
-            (self.fog_end, self.reach),
+            (self.fog_end, self.reach, self.keep),
             self.eye_block,
             self.eye_fraction,
             self.min_y,

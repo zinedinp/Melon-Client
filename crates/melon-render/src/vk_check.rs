@@ -1816,6 +1816,176 @@ fn a_packs_shadow_pass_has_a_pipeline_for_compact_water() {
     assert_clean();
 }
 
+/// A pack reading the 1.17+ matrices in its fragment stages (the camera's
+/// and the shadow pass's) and `alphaTestRef` under an `alphaTest` other
+/// than `GREATER` gets its pipelines, its fragment specialized, under
+/// validation.
+#[test]
+fn a_packs_fragment_stages_read_the_matrices() {
+    use crate::RenderLayer as L;
+    use crate::pack::prelude::DrawKind as K;
+    use crate::pipeline::world::Mode as M;
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    const MATRICES: &str = "#version 150\nuniform mat4 modelViewMatrix;\nuniform mat4 projectionMatrix;\nuniform float alphaTestRef;\nout vec4 color;\nvoid main() { color = projectionMatrix * modelViewMatrix * vec4(gl_FragCoord.xy, alphaTestRef, 1.0); }\n";
+    let compiled = test_pack(
+        "pack-fragment-matrices",
+        &[
+            (
+                "shaders/shaders.properties",
+                "alphaTest.gbuffers_terrain=LESS 0.5\nalphaTest.shadow=off\n",
+            ),
+            ("shaders/gbuffers_terrain.vsh", VERTEX),
+            ("shaders/gbuffers_terrain.fsh", MATRICES),
+            ("shaders/shadow.vsh", VERTEX),
+            ("shaders/shadow.fsh", MATRICES),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+            ),
+        ],
+    );
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("majestix-vk device");
+    let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let extent = vk::Extent2D {
+        width: 64,
+        height: 48,
+    };
+    let pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+    let solid = (L::Terrain, M::Solid, K::Terrain, false);
+    assert!(pack.shadow_pipeline_for(solid).is_some(), "the shadow pass");
+
+    layer.wait_idle().expect("idle");
+    drop(pack);
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
+/// `size.buffer.colortex4=0.5 0.5`: the composite writing it draws half
+/// the screen's pixels, and `final` reads it stretched over the screen.
+#[test]
+fn a_packs_sized_buffer_draws_at_its_size() {
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-sized-buffer",
+        &[
+            (
+                "shaders/shaders.properties",
+                "size.buffer.colortex4=0.5 0.5\n",
+            ),
+            ("shaders/composite.vsh", VERTEX),
+            (
+                "shaders/composite.fsh",
+                "#version 120\n/* DRAWBUFFERS:4 */\nvoid main() { gl_FragData[0] = vec4(gl_FragCoord.x / 32.0, 0.0, 0.0, 1.0); }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nuniform sampler2D colortex4;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = vec4(texture2D(colortex4, texcoord).r, 0.0, 0.0, 1.0); }\n",
+            ),
+        ],
+    );
+    let (width, height) = (64u32, 48u32);
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("majestix-vk device");
+    let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let extent = vk::Extent2D { width, height };
+    let mut pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+    let out = ComposeTarget::new(&layer, extent);
+    let frame = frames.begin().expect("frame");
+    pack.prepare(&frame, None, (1.0, &[[0; 4]; 64]));
+    let mut rec = frame.record().expect("record");
+    let set = pack
+        .record(&mut rec, frame.slot().index() as usize, [0.0; 4])
+        .expect("the compose's set");
+    out.record(&mut rec, set);
+    let recorded = rec.finish().expect("finish");
+    frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+    let pixels = read_back(
+        &layer,
+        (&mut frames, &queue),
+        out.image,
+        (0, 0),
+        (width, height),
+    );
+    // The screen's middle reads the half-size buffer's texel 16: 16.5 / 32.
+    let red = f32::from(pixels.get_pixel(width / 2, height / 2).0[0]);
+    assert!(
+        (red - 0.516 * 255.0).abs() <= 6.0,
+        "{red}: not drawn at half the size"
+    );
+
+    pack.destroy();
+    let main_pass = out.retire(&layer);
+    layer.wait_idle().expect("idle");
+    drop(main_pass);
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
+/// `shadowcolor0Mipmap`: the map gets its mips after the shadow pass and
+/// reads through the mipmapped sampler, under validation.
+#[test]
+fn a_packs_shadow_colour_gets_its_mips() {
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    let compiled = test_pack(
+        "pack-shadow-mips",
+        &[
+            ("shaders/shadow.vsh", VERTEX),
+            (
+                "shaders/shadow.fsh",
+                "#version 120\nconst bool shadowcolor0Mipmap = true;\nvoid main() { gl_FragData[0] = vec4(1.0); }\n",
+            ),
+            ("shaders/final.vsh", VERTEX),
+            (
+                "shaders/final.fsh",
+                "#version 120\nconst bool shadowcolor0Mipmap = true;\nuniform sampler2D shadowcolor0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2DLod(shadowcolor0, texcoord, 20.0); }\n",
+            ),
+        ],
+    );
+    assert!(compiled.settings.shadowcolor_mipmap[0]);
+    let (width, height) = (64u32, 48u32);
+    let _serial = serial();
+    messages().clear();
+    let gpu = Gpu::new().expect("Vulkan instance with validation");
+    let (layer, queue) = gpu.device().expect("majestix-vk device");
+    let mut frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+    let extent = vk::Extent2D { width, height };
+    let mut pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+    let out = ComposeTarget::new(&layer, extent);
+    for _ in 0..2 {
+        let frame = frames.begin().expect("frame");
+        pack.prepare(&frame, None, (1.0, &[[0; 4]; 64]));
+        let mut rec = frame.record().expect("record");
+        let set = pack
+            .record(&mut rec, frame.slot().index() as usize, [0.0; 4])
+            .expect("the compose's set");
+        out.record(&mut rec, set);
+        let recorded = rec.finish().expect("finish");
+        frame.submit(&queue, [recorded], &[], &[]).expect("submit");
+    }
+    let maps = pack.shadow_colour_mipmapped(0);
+    assert_eq!(maps, Some(true), "shadowcolor0 made with mips");
+
+    pack.destroy();
+    let main_pass = out.retire(&layer);
+    layer.wait_idle().expect("idle");
+    drop(main_pass);
+    drop(frames);
+    drop(queue);
+    drop(layer);
+    assert_clean();
+}
+
 /// A pack reading its shadow maps every way the format has (`sampler2D`
 /// linear and nearest, a filtering `sampler2DShadow`, shadowcolor nearest)
 /// gets its sets made, under validation.

@@ -92,6 +92,10 @@ pub struct Settings {
     pub shadow_map_resolution: u32,
     pub shadow_distance: f32,
     pub shadow_distance_render_mul: f32,
+    /// `voxelDistance` (Iris): with `shadow.culling=reversed`, the cube
+    /// this far around the eye the shadow pass draws whole.
+    #[serde(default)]
+    pub voxel_distance: f32,
     pub shadow_interval_size: f32,
     /// A perspective shadow camera's field of view; `None` is orthographic.
     pub shadow_map_fov: Option<f32>,
@@ -105,6 +109,14 @@ pub struct Settings {
     /// `shadowcolor<n>Nearest` (`shadowColor<n>Nearest`,
     /// `shadowColor<n>MinMagNearest`): shadowcolor0..7 read unfiltered.
     pub shadowcolor_nearest: [bool; 8],
+    /// `shadowcolor<n>Mipmap` (`shadowColor<n>Mipmap`, all by
+    /// `generateShadowColorMipmap`): mips made after the shadow pass.
+    #[serde(default)]
+    pub shadowcolor_mipmap: [bool; 8],
+    /// `shadowtex<n>Mipmap` (`shadowtexMipmap`, all by
+    /// `generateShadowMipmap`).
+    #[serde(default)]
+    pub shadowtex_mipmap: [bool; 2],
     pub sun_path_rotation: f32,
     pub ambient_occlusion_level: f32,
     pub noise_texture_resolution: u32,
@@ -190,30 +202,16 @@ impl Settings {
                 .map_or(1024, miraculix::cast::Cast::saturating_as::<u32>),
             shadow_distance: consts.number("shadowDistance").unwrap_or(160.0),
             shadow_distance_render_mul: consts.number("shadowDistanceRenderMul").unwrap_or(-1.0),
+            voxel_distance: consts.number("voxelDistance").unwrap_or(0.0),
             shadow_interval_size: consts.number("shadowIntervalSize").unwrap_or(2.0),
             shadow_map_fov: consts.number("shadowMapFov"),
             shadow_near_plane: consts.number("shadowNearPlane").unwrap_or(0.05),
             shadow_far_plane: consts.number("shadowFarPlane").unwrap_or(256.0),
             shadow_hardware_filtering: [filtering(0), filtering(1)],
-            shadowtex_nearest: std::array::from_fn(|i| {
-                let mut names = vec![
-                    format!("shadowtex{i}Nearest"),
-                    format!("shadow{i}MinMagNearest"),
-                ];
-                if i == 0 {
-                    names.push("shadowtexNearest".to_owned());
-                }
-                names.iter().any(|n| consts.flag(n) == Some(true))
-            }),
-            shadowcolor_nearest: std::array::from_fn(|i| {
-                [
-                    format!("shadowcolor{i}Nearest"),
-                    format!("shadowColor{i}Nearest"),
-                    format!("shadowColor{i}MinMagNearest"),
-                ]
-                .iter()
-                .any(|n| consts.flag(n) == Some(true))
-            }),
+            shadowtex_nearest: shadowtex_nearest(consts),
+            shadowcolor_nearest: shadowcolor_nearest(consts),
+            shadowcolor_mipmap: shadowcolor_mipmap(consts),
+            shadowtex_mipmap: shadowtex_mipmap(consts),
             sun_path_rotation: consts.number("sunPathRotation").unwrap_or(0.0),
             ambient_occlusion_level: consts.number("ambientOcclusionLevel").unwrap_or(1.0),
             noise_texture_resolution: consts
@@ -250,6 +248,62 @@ pub fn mipmapped(code: &str) -> Vec<u32> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// `shadowtex<n>Nearest` by any of its names.
+fn shadowtex_nearest(consts: &Consts) -> [bool; 2] {
+    std::array::from_fn(|i| {
+        let mut names = vec![
+            format!("shadowtex{i}Nearest"),
+            format!("shadow{i}MinMagNearest"),
+        ];
+        if i == 0 {
+            names.push("shadowtexNearest".to_owned());
+        }
+        names.iter().any(|n| consts.flag(n) == Some(true))
+    })
+}
+
+/// `shadowcolor<n>Nearest` by any of its names.
+fn shadowcolor_nearest(consts: &Consts) -> [bool; 8] {
+    std::array::from_fn(|i| {
+        [
+            format!("shadowcolor{i}Nearest"),
+            format!("shadowColor{i}Nearest"),
+            format!("shadowColor{i}MinMagNearest"),
+        ]
+        .iter()
+        .any(|n| consts.flag(n) == Some(true))
+    })
+}
+
+/// `shadowcolor<n>Mipmap` by its names, else `generateShadowColorMipmap`.
+fn shadowcolor_mipmap(consts: &Consts) -> [bool; 8] {
+    std::array::from_fn(|i| {
+        [
+            format!("shadowcolor{i}Mipmap"),
+            format!("shadowColor{i}Mipmap"),
+        ]
+        .iter()
+        .find_map(|n| consts.flag(n))
+        .or_else(|| consts.flag("generateShadowColorMipmap"))
+        .unwrap_or(false)
+    })
+}
+
+/// `shadowtex<n>Mipmap` by its names, else `generateShadowMipmap`.
+fn shadowtex_mipmap(consts: &Consts) -> [bool; 2] {
+    std::array::from_fn(|i| {
+        let mut names = vec![format!("shadowtex{i}Mipmap")];
+        if i == 0 {
+            names.push("shadowtexMipmap".to_owned());
+        }
+        names
+            .iter()
+            .find_map(|n| consts.flag(n))
+            .or_else(|| consts.flag("generateShadowMipmap"))
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
@@ -290,6 +344,24 @@ mod tests {
         assert_eq!(s.shadowtex_nearest, [true, true]);
         let nearest: Vec<usize> = (0..8).filter(|&i| s.shadowcolor_nearest[i]).collect();
         assert_eq!(nearest, [0, 3]);
+    }
+
+    /// Mips by a map's own constant over the general one.
+    #[test]
+    fn shadow_maps_mipmap_by_their_constants() {
+        let s = Settings::read(&Consts::default(), false);
+        assert_eq!(
+            (s.shadowtex_mipmap, s.shadowcolor_mipmap),
+            ([false; 2], [false; 8])
+        );
+        let mut consts = Consts::default();
+        consts.scan(
+            "const bool generateShadowColorMipmap = true;\nconst bool shadowColor2Mipmap = false;\nconst bool shadowtexMipmap = true;\n",
+        );
+        let s = Settings::read(&consts, false);
+        assert_eq!(s.shadowtex_mipmap, [true, false]);
+        let mipped: Vec<usize> = (0..8).filter(|&i| s.shadowcolor_mipmap[i]).collect();
+        assert_eq!(mipped, [0, 1, 3, 4, 5, 6, 7]);
     }
 
     #[test]

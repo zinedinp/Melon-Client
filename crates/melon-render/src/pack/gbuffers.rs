@@ -13,7 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use majestix_core::backend::{Backend, Device as _, View};
 use majestix_core::desc::{Format, LayoutEntry, Load, PassDesc, Store};
 use melon_shaderpack::ir::CompiledPack;
-use melon_shaderpack::optifine::programs::{self, translucent};
+use melon_shaderpack::optifine::programs;
 
 use super::ShaderCode;
 use super::geometry::{self, Attachment, Build, Key, SLOTS};
@@ -165,7 +165,7 @@ impl<B: Backend> Gbuffers<B> {
             let mut shadow_slots = Vec::with_capacity(SLOTS.len());
             for &(layer, mode, kind, block) in &SLOTS {
                 let gbuffers = geometry::gbuffers(layer, mode, block)
-                    .map(|name| (name, usize::from(translucent(name))));
+                    .map(|name| (name, usize::from(dimension.after_deferred(name))));
                 let shadow = geometry::shadow(layer, mode, block)
                     .filter(|_| shadow_kind(kind))
                     .map(|name| (name, SHADOW));

@@ -634,6 +634,13 @@ impl<B: Backend> PackGpu<B> {
         self.own.as_ref()?.gbuffers.as_ref()
     }
 
+    /// Whether `shadowcolor<n>` was made, with mips.
+    #[cfg(test)]
+    pub(crate) fn shadow_colour_mipmapped(&self, n: u32) -> Option<bool> {
+        let maps = self.own.as_ref()?.shadow_maps.as_ref()?;
+        maps.color(n).map(|(format, _)| format.mipmapped)
+    }
+
     /// The shadow pass's pipeline for `slot` in the pack's dimension, as
     /// [`Self::pipeline_for`] finds it while the pass is open.
     #[cfg(test)]
@@ -648,6 +655,18 @@ impl<B: Backend> PackGpu<B> {
     ) -> Option<B::Pipeline> {
         self.gbuffers()?
             .drawing(self.dimension.1, slot, gbuffers::SHADOW)
+    }
+
+    /// Colour buffer `index`'s size on a screen of `extent`
+    /// (`size.buffer.*`): the screen's for one the gbuffers draw into,
+    /// whose passes attach it beside the screen-sized depth.
+    fn buffer_extent(&self, index: u32, extent: Extent) -> Extent {
+        let pack = &self.pack;
+        if pack.opaque_targets.contains(&index) || pack.translucent_targets.contains(&index) {
+            return extent;
+        }
+        let (width, height) = pack.buffer_size(index, (extent.width, extent.height));
+        Extent::new(width, height)
     }
 
     /// The images and sets for the screen's `extent`, made anew.
@@ -676,9 +695,10 @@ impl<B: Backend> PackGpu<B> {
             gbuffers: gbuffers::GbuffersSized::default(),
         };
         let made = (|| -> anyhow::Result<()> {
-            for format in &own.formats {
+            for (i, format) in own.formats.iter().enumerate() {
+                let at = self.buffer_extent(u32::try_from(i).unwrap_or(u32::MAX), extent);
                 sized.buffers.push(match format {
-                    Some(format) => Some(Buffer::new(device, *format, extent)?),
+                    Some(format) => Some(Buffer::new(device, *format, at)?),
                     None => None,
                 });
             }
@@ -695,7 +715,7 @@ impl<B: Backend> PackGpu<B> {
                 for (i, &(phase, program)) in dimension.passes.iter().enumerate() {
                     let mut per_start = Vec::new();
                     for &start in starts {
-                        let before = plan.before(start, i);
+                        let before = plan.entering(start, i);
                         per_start.push(self.pass_set(
                             own,
                             &sized,
@@ -1062,6 +1082,8 @@ fn resolve<B: Backend>(
                 let nearest = own.shadow_nearest.1.get(n as usize) == Some(&true);
                 let sampler = if format.numeric.integer() || !format.linear || nearest {
                     s.nearest
+                } else if format.mipmapped {
+                    s.mipmapped
                 } else {
                     s.linear
                 };
@@ -1217,7 +1239,18 @@ fn pick_shadow_formats<B: Backend>(
             }
             let name = format!("shadowcolor{i}");
             let settings = &pack.settings.shadowcolor[i];
-            buffer_format::<B>(device, &name, settings, (false, Some([1.0; 4]))).map(Some)
+            // Mips (`shadowcolor<n>Mipmap`) where the format blits
+            // linearly: not an integer one, which Iris mips nearest.
+            let mips = pack.settings.shadowcolor_mipmap[i];
+            buffer_format::<B>(device, &name, settings, (mips, Some([1.0; 4])))
+                .or_else(|e| {
+                    if !mips {
+                        return Err(e);
+                    }
+                    melon_base::info!("Shader pack: {name} without mips: {e:#}");
+                    buffer_format::<B>(device, &name, settings, (false, Some([1.0; 4])))
+                })
+                .map(Some)
         })
         .collect()
 }
@@ -1405,12 +1438,18 @@ impl<P: crate::Platform> crate::Renderer<P> {
         }
         let settings = &pack.pack.settings;
         let camera = shadow::ShadowCamera::new(settings, eye, sun_angle);
+        let (reach, keep) = if pack.pack.property("shadow.culling") == Some("reversed") {
+            shadow::reversed(settings)
+        } else {
+            (shadow::reach(settings), None)
+        };
         Some(crate::ShadowCulling {
             view_proj: camera.culling(),
-            reach: shadow::reach(settings),
+            reach,
             frustum: pack
                 .switches()
                 .is_none_or(|s| s.on(melon_shaderpack::ir::Switch::ShadowCulling)),
+            keep,
         })
     }
 

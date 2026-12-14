@@ -6,51 +6,42 @@ they are about; this file holds the plans that span modules or crates.
 How the shader packs work is in the module docs of `melon-shaderpack` and
 `melon-render/src/pack`.
 
-**Next:** the shader packs' shadow pass gaps (below), then the draws a
-pack doesn't see yet.
+**Next:** the draws a shader pack doesn't see yet (below).
 
 ## melon (the client)
 
 ### Shader packs
 
 - **Uniforms that read zero** (logged once per pack, "uniforms read
-  zero"): the `dh*` ones, Iris's `currentRenderedItemId` (items, armour
-  and block items as they draw).
-- **shaders.properties switches** not read: `beacon.beam.depth`,
-  `separateEntityDraws` (Bliss),
-  `particles.ordering`, `dynamicHandLight`. Taken in part:
-  - `alphaTest.*` only as `GREATER`/`GEQUAL` or off (the pipelines' alpha
-    test is a `>` against a specialization constant);
-  - `shadow.culling=reversed` (Iris) reads as on: the order stays.
+  zero"): Iris's `currentRenderedItemId` (items, armour, capes, elytras
+  and block items as they draw): the push constants have no room left.
 - **The shadow pass** (`pack/shadow.rs`) leaves out:
   - `shadowcomp` (compute in the test packs) and shadowcolor flips;
-  - the shadow maps' mips (`shadowtex<n>Mipmap`, `shadowcolor<n>Mipmap`);
+  - the depth maps' mips (`shadowtex<n>Mipmap`, read into
+    `Settings::shadowtex_mipmap`): majestix makes mips of colour images
+    only;
   - Iris's `r` in all of `rgb` for a `shadowtex` read without hardware
-    filtering (old packs, Chocapic v4, read the depth from `z`);
-  - player heads count as entities (`shadowEntities`) where Iris draws
-    skulls as block entities (`shadowBlockEntities`).
+    filtering (old packs, Chocapic v4, read the depth from `z`): needs a
+    swizzled image view in majestix.
   Also: measure the CPU time of its culling on the frame's thread and its
   one draw per run; write a GPU test of a known quad's map.
-- **Draws a pack doesn't see yet**: lines, the glint, crumbling, the water
-  mask and the outline aren't drawn while a pack draws the world.
+- **Draws a pack doesn't see yet**: lines (`gbuffers_line`), the glint
+  (`gbuffers_armor_glint`), the water mask and the outline aren't drawn
+  while a pack draws the world.
 - **Ids and light**:
   - block ids past 239 distinct ones are left out (Complementary has
     about 400): the meshes carry a byte;
-  - the sentinel-lit draws other than entities and the hand (heads,
-    leads, text displays, the fishing line, crystal beams) push the
-    lightmap's colour, which the prelude reads as levels;
   - block models drawn as entities (falling blocks, an enderman's block)
     keep their cardinal shade: their vertices' `face` is a direction,
     which a model draw can't tell from no shade.
-- **Pack features not read yet**: `flip.*`, `size.buffer.*`, raw custom
-  textures (`.dat` with a format) and resource-location ones, `.mcmeta`
-  filtering (the pack's textures read linear and repeating),
-  `sampler3D`/cube samplers, image load/store, compute and geometry
-  shaders.
+- **Pack features not read yet**: raw custom textures (`.dat` with a
+  format) and resource-location ones, `.mcmeta` filtering (the pack's
+  textures read linear and repeating), `sampler3D`/cube samplers, image
+  load/store, compute and geometry shaders. `size.buffer.*` leaves the
+  buffers a gbuffers program draws into at the screen's size (their pass
+  attaches them beside the depth).
 - **Fallbacks**: packs without gbuffers programs (composite only) draw as
   vanilla; built-in programs for the missing ones.
-- **The 1.17+ matrices** (`modelViewMatrix`, ...) in a fragment stage are
-  the prelude's identity: the fragment prelude sets no matrices.
 - **Aperture packs** (experimental): their loader and backend.
 - **The matrices per frame** (`pack/standard.rs`, `pack/shadow.rs`): the
   uniforms' matrices and inverses are built with glam on the CPU each

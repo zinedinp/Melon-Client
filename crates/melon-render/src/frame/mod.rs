@@ -117,6 +117,9 @@ pub struct ShadowCulling {
     pub reach: Option<f32>,
     /// Whether its frustum culls (`shadow.culling`); off, only the reach.
     pub frustum: bool,
+    /// `shadow.culling=reversed`: the cube this far around the eye
+    /// (`voxelDistance`) is drawn whole, past the frustum.
+    pub keep: Option<f32>,
 }
 
 /// The terrain in the shadow camera's view: every face of its sections,
@@ -239,6 +242,21 @@ pub enum PackId {
     /// lit at these block and sky levels.
     Lit([u8; 2]),
     BlockEntities,
+    /// One block entity drawn as a model (a placed player head): through
+    /// `gbuffers_block` and the shadow pass's `shadowBlockEntities`, its
+    /// block state's id `blockEntityId`, lit at these block and sky levels.
+    Block {
+        state: u16,
+        light: [u8; 2],
+    },
+}
+
+impl PackId {
+    /// Whether it draws through `gbuffers_block`.
+    #[must_use]
+    pub const fn block_entity(self) -> bool {
+        matches!(self, Self::BlockEntities | Self::Block { .. })
+    }
 }
 
 /// How an [`EntityDraw`] meets what is drawn already. In the order they are

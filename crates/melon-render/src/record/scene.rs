@@ -287,7 +287,7 @@ impl<P: crate::Platform> Renderer<P> {
             );
             let light = self.model_light(world, entity, fog);
             // Block entities through `gbuffers_block`: another pipeline.
-            let block_entities = entity.pack == crate::PackId::BlockEntities;
+            let block_entities = entity.pack.block_entity();
             if self.recording.block_entities.replace(block_entities) != block_entities {
                 bound = None;
             }
@@ -352,7 +352,9 @@ impl<P: crate::Platform> Renderer<P> {
         };
         // A pack reads light levels, not vanilla's colour.
         match entity.pack {
-            crate::PackId::Entity { light: levels, .. } | crate::PackId::Lit(levels)
+            crate::PackId::Entity { light: levels, .. }
+            | crate::PackId::Lit(levels)
+            | crate::PackId::Block { light: levels, .. }
                 if self.pack_drawing() =>
             {
                 light.leveled(levels)
@@ -410,7 +412,7 @@ impl<P: crate::Platform> Renderer<P> {
                 && (e.blend != Blending::Opaque) == translucent
                 && casts_shadow(e.pack, switches)
         }) {
-            let block_entities = entity.pack == crate::PackId::BlockEntities;
+            let block_entities = entity.pack.block_entity();
             if self.recording.block_entities.replace(block_entities) != block_entities {
                 bound = None;
             }
@@ -1108,7 +1110,9 @@ impl<P: crate::Platform> Renderer<P> {
 /// players among them, by `shadowEntities`.
 fn casts_shadow(pack: crate::PackId, switches: melon_shaderpack::ir::Switches) -> bool {
     match pack {
-        crate::PackId::BlockEntities => switches.on(Switch::ShadowBlockEntities),
+        crate::PackId::BlockEntities | crate::PackId::Block { .. } => {
+            switches.on(Switch::ShadowBlockEntities)
+        }
         crate::PackId::Entity { own: true, .. } => {
             switches.on(Switch::ShadowEntities) || switches.on(Switch::ShadowPlayer)
         }
@@ -1145,7 +1149,17 @@ mod tests {
             own: false,
         };
         let defaults = switches(&[]);
-        for pack in [player(true), player(false), zombie, PackId::BlockEntities] {
+        let head = PackId::Block {
+            state: 1,
+            light: [0; 2],
+        };
+        for pack in [
+            player(true),
+            player(false),
+            zombie,
+            PackId::BlockEntities,
+            head,
+        ] {
             assert!(casts_shadow(pack, defaults), "{pack:?}");
         }
         let only_player = switches(&[("shadowEntities", "false"), ("shadowPlayer", "true")]);
@@ -1158,5 +1172,9 @@ mod tests {
         ]);
         assert!(!casts_shadow(player(true), none));
         assert!(!casts_shadow(PackId::BlockEntities, none));
+        // A placed head is a block entity, as Iris draws skulls.
+        let blocks_only = switches(&[("shadowEntities", "false")]);
+        assert!(casts_shadow(head, blocks_only));
+        assert!(!casts_shadow(zombie, blocks_only));
     }
 }

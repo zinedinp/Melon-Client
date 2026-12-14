@@ -288,9 +288,24 @@ impl<B: Backend> PackGpu<B> {
         Some(frame)
     }
 
-    /// After the shadow pass: shadowcomp and prepare.
+    /// After the shadow pass: the shadow colours' mips, then shadowcomp
+    /// and prepare.
     pub(crate) fn after_shadow(&self, rec: &mut B::Recording<'_>, frame: &PackFrame) {
+        self.shadow_mips(rec);
         self.run(rec, frame, frame.at[0]..frame.at[1]);
+    }
+
+    /// Iris's `ShadowRenderer.generateMipmaps`: the mipmapped shadow
+    /// colours' mips, from what the shadow pass drew.
+    fn shadow_mips(&self, rec: &mut B::Recording<'_>) {
+        let Some(maps) = self.own.as_ref().and_then(|o| o.shadow_maps.as_ref()) else {
+            return;
+        };
+        for (format, half) in maps.colors.iter().flatten() {
+            if format.mipmapped {
+                rec.generate_mips(half.texture, Access::SAMPLED_READ, Access::SAMPLED_READ);
+            }
+        }
     }
 
     /// After the gbuffers drawn before them: the depth without the
@@ -440,11 +455,16 @@ impl<B: Backend> PackGpu<B> {
         let ids = &self.pack.ids;
         let entity = match id {
             crate::PackId::Entity { kind, .. } => ids.entity(kind),
-            crate::PackId::None | crate::PackId::Lit(_) | crate::PackId::BlockEntities => {
-                ids.entity("")
-            }
+            crate::PackId::None
+            | crate::PackId::Lit(_)
+            | crate::PackId::BlockEntities
+            | crate::PackId::Block { .. } => ids.entity(""),
         };
-        [entity, ids.unnamed_block_entity()]
+        let block_entity = match id {
+            crate::PackId::Block { state, .. } => ids.block_entity(state),
+            _ => ids.unnamed_block_entity(),
+        };
+        [entity, block_entity]
     }
 
     /// What the pack asks of block states, for the meshes.
@@ -549,7 +569,7 @@ impl<B: Backend> PackGpu<B> {
             let (Some(set), Some(gpu)) = (&sized.passes[d][i][v], &own.programs[program]) else {
                 continue;
             };
-            let before = plan.before(frame.start, i);
+            let before = plan.entering(frame.start, i);
             let info = &self.pack.programs[program];
             for &m in &info.mipmaps {
                 if let Some(Some(b)) = sized.buffers.get(m as usize)

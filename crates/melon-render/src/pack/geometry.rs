@@ -22,15 +22,15 @@ use super::gbuffers::PhasePass;
 use super::prelude::DrawKind;
 use crate::RenderLayer;
 use crate::pipeline::world::{Mode, PUSH_CONSTANT_SIZE, mode_bias, mode_parts};
-use melon_shaderpack::ir::Switch;
+use melon_shaderpack::ir::{AlphaTest, Switch};
 use miraculix::cast::Cast;
 
 /// The alpha test's reference where a category cuts out (vanilla's 0.1).
 const CUTOUT: f32 = 0.1;
 
 /// The gbuffers name drawing `mode` in `layer` (of block entities with
-/// `block`); `None`: not drawn while a pack runs (particles, lines, weather, the glint and the overlays come
-/// later).
+/// `block`); `None`: not drawn while a pack runs (lines, the glint, the
+/// water mask and the outline come later).
 pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'static str> {
     if block && layer == RenderLayer::Entities {
         return Some(match mode {
@@ -60,6 +60,8 @@ pub(crate) fn gbuffers(layer: RenderLayer, mode: Mode, block: bool) -> Option<&'
         }
         (RenderLayer::Particles, Mode::Opaque) => "gbuffers_particles",
         (RenderLayer::Particles, Mode::Translucent) => "gbuffers_particles_translucent",
+        // The block breaking overlay (`ModelBakery.DESTROY_TYPES`).
+        (RenderLayer::Crumbling, Mode::Crumbling) => "gbuffers_damagedblock",
         _ => return None,
     })
 }
@@ -189,6 +191,26 @@ mod tests {
             stage(RenderLayer::Translucent, Mode::TranslucentTerrain, false),
             "TERRAIN_TRANSLUCENT"
         );
+        assert_eq!(
+            stage(RenderLayer::Crumbling, Mode::Crumbling, false),
+            "DESTROY"
+        );
+    }
+
+    /// The block breaking overlay through `gbuffers_damagedblock`, before
+    /// the deferred passes; it casts no shadow.
+    #[test]
+    fn crumbling_takes_gbuffers_damagedblock() {
+        let crumbling = RenderLayer::Crumbling;
+        assert_eq!(
+            gbuffers(crumbling, Mode::Crumbling, false),
+            Some("gbuffers_damagedblock")
+        );
+        assert!(!melon_shaderpack::optifine::programs::translucent(
+            "gbuffers_damagedblock"
+        ));
+        assert_eq!(shadow(crumbling, Mode::Crumbling, false), None);
+        assert!(SLOTS.contains(&(crumbling, Mode::Crumbling, DrawKind::Models, false)));
     }
 
     /// Block entities draw through `gbuffers_block` (its translucent one
@@ -213,7 +235,7 @@ mod tests {
 }
 
 /// Every draw Melon makes in a pack's world: its layer, category and kind.
-pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 33] = {
+pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 34] = {
     use DrawKind as K;
     use Mode as M;
     use RenderLayer as L;
@@ -251,6 +273,7 @@ pub(crate) const SLOTS: [(RenderLayer, Mode, DrawKind, bool); 33] = {
         (L::Entities, M::Text, K::Models, true),
         (L::Entities, M::Translucent, K::Models, true),
         (L::Entities, M::EntityTranslucent, K::Models, true),
+        (L::Crumbling, M::Crumbling, K::Models, false),
     ]
 };
 
@@ -264,15 +287,15 @@ pub(crate) struct Key {
     pub phase: usize,
 }
 
-/// The alpha test a category's pipeline sets (`-1`: none).
-fn alpha_reference(mode: Mode) -> f32 {
+/// The alpha test a category's pipeline sets.
+fn alpha_reference(mode: Mode) -> AlphaTest {
     match mode {
         Mode::Opaque
         | Mode::Text
         | Mode::EntityTranslucent
         | Mode::Translucent
-        | Mode::Scrolled => CUTOUT,
-        _ => -1.0,
+        | Mode::Scrolled => AlphaTest::greater(CUTOUT),
+        _ => AlphaTest::OFF,
     }
 }
 
@@ -614,7 +637,12 @@ pub(crate) fn pipeline<B: Backend>(build: &Build<'_, B>, key: Key) -> anyhow::Re
         .pack
         .alpha_test(&program.name)
         .unwrap_or_else(|| alpha_reference(key.mode));
-    let constants = [(0, Constant::Float(alpha))];
+    // The fragment prelude's `_m_shadow` too: its matrices.
+    let constants = [
+        (0, Constant::Float(alpha.reference)),
+        (1, Constant::Uint(u32::from(shadow))),
+        (2, Constant::Uint(alpha.func)),
+    ];
     // The prelude's `_m_shadow`: the shadow camera's matrices.
     let vertex_constants: &[(u32, Constant)] = if shadow {
         &[(1, Constant::Uint(1))]

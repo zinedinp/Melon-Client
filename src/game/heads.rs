@@ -74,17 +74,18 @@ impl InWorld {
             let Some(profile) = self.level.head_profile(pos) else {
                 continue;
             };
-            let Some(Kind::Skull { placement, .. }) = self
-                .level
-                .block_state(pos[0], pos[1], pos[2])
-                .and_then(kind_of)
-            else {
+            let Some(state) = self.level.block_state(pos[0], pos[1], pos[2]) else {
+                continue;
+            };
+            let Some(Kind::Skull { placement, .. }) = kind_of(state) else {
                 continue;
             };
             let origin = IVec3::from(pos);
             let center = origin.as_vec3() + Vec3::splat(0.5);
             let light = self.light_at_eye(center, 0, params);
+            let levels = self.levels_at_eye(center, 0);
             let look = assets.players.for_head(Some(profile));
+            let first = out.len();
             assets.players.head.draws(
                 SkullType::Player,
                 0.0,
@@ -99,6 +100,13 @@ impl InWorld {
                 },
                 out,
             );
+            // Iris draws skulls as block entities.
+            for draw in &mut out[first..] {
+                draw.pack = melon_render::PackId::Block {
+                    state,
+                    light: levels,
+                };
+            }
         }
     }
 }

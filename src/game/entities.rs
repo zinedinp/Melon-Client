@@ -1266,7 +1266,7 @@ fn block_at(entity: &ClientEntity) -> [i32; 3] {
 
 /// The draws an entity added: a shader pack knows them by its type
 /// (`entityId`) and reads the light `levels` (block, sky) at it.
-fn identify(draws: &mut [EntityDraw], entity: &ClientEntity, levels: [u8; 2]) {
+pub(super) fn identify(draws: &mut [EntityDraw], entity: &ClientEntity, levels: [u8; 2]) {
     for draw in draws {
         draw.pack = melon_render::PackId::Entity {
             kind: entity.ty.resource_name,

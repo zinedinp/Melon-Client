@@ -194,7 +194,9 @@ impl InWorld {
             };
             let hook = bobber.pos(partial).as_vec3();
             let origin = hook.floor().as_ivec3();
-            let light = self.light_at_eye(hook, 0, params);
+            let levels = self.levels_at_eye(hook, 0);
+            let light = melon_world::lightmap::sample_lit(levels[0], levels[1], params);
+            let first = out.len();
             let hand = if owner == own {
                 let rod_in_main = self.hands.shown(Hand::Main).item.registry_key == "fishing_rod";
                 let right = fishing::holds_right(main_arm == Arm::Right, rod_in_main);
@@ -245,8 +247,7 @@ impl InWorld {
                     glint: Glint::None,
                 });
             }
-            let at = hook.floor().as_ivec3();
-            let (block, sky) = self.level.light_at(at.x, at.y, at.z);
+            let [block, sky] = levels;
             self.entity_meshes.fishing.line(
                 renderer,
                 bobber.id,
@@ -254,6 +255,8 @@ impl InWorld {
                 white,
                 out,
             );
+            // `FishingHookRenderer`: the line with the bobber.
+            super::entities::identify(&mut out[first..], bobber, levels);
         }
     }
 }

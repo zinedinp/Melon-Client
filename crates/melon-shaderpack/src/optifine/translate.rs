@@ -766,6 +766,28 @@ impl Link {
     }
 }
 
+/// The pipeline's alpha test (`alphaTest.*`): its reference and GL's
+/// function (`GL_NEVER` + n), as specialization constants.
+const ALPHA_CONSTANTS: &str = "\
+layout(constant_id = 0) const float _m_alpha_ref = -1.0;
+layout(constant_id = 2) const uint _m_alpha_func = 4u;
+bool _m_alpha_passes(float a) {
+    switch (_m_alpha_func) {
+        case 0u: return false;
+        case 1u: return a < _m_alpha_ref;
+        case 2u: return a == _m_alpha_ref;
+        case 3u: return a <= _m_alpha_ref;
+        case 4u: return a > _m_alpha_ref;
+        case 5u: return a != _m_alpha_ref;
+        case 6u: return a >= _m_alpha_ref;
+        default: return true;
+    }
+}
+// `alphaTestRef` (Iris's `iris_currentAlphaTest`): the test's reference,
+// 0 without one.
+#define _m_alpha_test_ref (_m_alpha_func == 7u ? 0.0 : _m_alpha_ref)
+";
+
 /// How a stage is put together.
 pub struct Emit<'a> {
     /// The category's prelude: declares Melon's inputs and `void _m_init()`.
@@ -982,8 +1004,11 @@ impl Shader {
                 }
             }
             if emit.alpha_constant {
-                out.push_str("layout(constant_id = 0) const float _m_alpha_ref = -1.0;\n");
+                out.push_str(ALPHA_CONSTANTS);
             }
+        }
+        if !(fragment && emit.alpha_constant) {
+            out.push_str("#define _m_alpha_test_ref 0.1\n");
         }
         // The pack's attributes and draw uniforms, filled from the prelude's.
         for (ty, name) in self.attributes.iter().chain(&self.draw_uniforms) {
@@ -1185,7 +1210,7 @@ impl Shader {
                         Some((_, _, name)) => format!("{name}.a"),
                         None => "_m_FragData[0].a".to_owned(),
                     };
-                    let _ = writeln!(finish, "    if (!({alpha} > _m_alpha_ref)) discard;");
+                    let _ = writeln!(finish, "    if (!_m_alpha_passes({alpha})) discard;");
                 }
                 if self.outputs.is_empty() {
                     for location in 0..self.targets().len() {

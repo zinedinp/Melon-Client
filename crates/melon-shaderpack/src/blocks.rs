@@ -123,6 +123,15 @@ impl Ids {
         if self.files[0] { UNNAMED } else { 0 }
     }
 
+    /// `blockEntityId` of a block entity on block state `state`.
+    #[must_use]
+    pub fn block_entity(&self, state: u16) -> i32 {
+        self.blocks
+            .get(&state)
+            .copied()
+            .unwrap_or_else(|| self.unnamed_block_entity())
+    }
+
     /// `heldItemId` of item `name` (empty for none): 0 without
     /// `item.properties`, -1 for what it doesn't name (nothing among it).
     #[must_use]
@@ -302,6 +311,9 @@ layer.translucent=glass
         assert_eq!(ids.entity("minecraft:lightning_bolt"), 11000);
         assert_eq!(ids.entity("zombie"), UNNAMED, "the file names it not");
         assert_eq!(ids.unnamed_block_entity(), UNNAMED);
+        assert_eq!(ids.block_entity(birch), 10011, "a block's id names it");
+        let stone = Block::STONE.default_state.id.as_u16();
+        assert_eq!(ids.block_entity(stone), UNNAMED);
         assert_eq!(ids.item("stone"), 0, "no item.properties");
         assert_eq!(Ids::default().entity("zombie"), 0, "no entity.properties");
         let items = Ids::read(None, None, Some(&props("item.5=stone\n")));

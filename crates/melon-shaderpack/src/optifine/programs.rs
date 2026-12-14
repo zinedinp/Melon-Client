@@ -54,10 +54,83 @@ pub const TRANSLUCENT: [&str; 7] = [
     "gbuffers_clouds",
 ];
 
-/// Whether gbuffers `name` is drawn after the deferred passes.
+/// Whether gbuffers `name` is drawn after the deferred passes, the
+/// particles and translucent entities aside ([`DrawOrder`]).
 #[must_use]
 pub fn translucent(name: &str) -> bool {
     TRANSLUCENT.contains(&name)
+}
+
+/// Where the particles draw (`particles.ordering`): all before the
+/// deferred passes, the opaque before and the translucent after, or all
+/// after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Particles {
+    Before,
+    #[default]
+    Mixed,
+    After,
+}
+
+/// Which of the particles and entities a pack draws after its deferred
+/// passes (Iris's `ParticleRenderingSettings` and `separateEntityDraws`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DrawOrder {
+    pub particles: Particles,
+    /// `separateEntityDraws=true`: the translucent entities after the
+    /// deferred passes; otherwise every entity before them.
+    pub separate_entities: bool,
+}
+
+impl DrawOrder {
+    /// As Iris reads shaders.properties, line by line: `particles.ordering`
+    /// sets it, `separateEntityDraws` (either value) sets mixed, a legacy
+    /// `particles.before.deferred=true` before only if nothing did. Unset:
+    /// after with deferred passes and without separate entity draws, else
+    /// mixed.
+    #[must_use]
+    pub fn read(props: Option<&Properties>, has_deferred: bool) -> Self {
+        let mut particles = None;
+        let mut separate_entities = false;
+        for (key, value) in props.into_iter().flat_map(Properties::iter) {
+            let value = value.trim();
+            if key.starts_with("particles.ordering") {
+                particles = match value.to_uppercase().as_str() {
+                    "BEFORE" => Some(Particles::Before),
+                    "MIXED" => Some(Particles::Mixed),
+                    "AFTER" => Some(Particles::After),
+                    _ => None,
+                };
+            } else if key == "separateEntityDraws" {
+                separate_entities = value == "true";
+                particles = Some(Particles::Mixed);
+            } else if key == "particles.before.deferred" && value == "true" && particles.is_none() {
+                particles = Some(Particles::Before);
+            }
+        }
+        let particles = particles.unwrap_or(if has_deferred && !separate_entities {
+            Particles::After
+        } else {
+            Particles::Mixed
+        });
+        Self {
+            particles,
+            separate_entities,
+        }
+    }
+
+    /// Whether gbuffers `name` is drawn after the deferred passes.
+    #[must_use]
+    pub fn after_deferred(self, name: &str) -> bool {
+        match name {
+            "gbuffers_particles" => self.particles == Particles::After,
+            "gbuffers_particles_translucent" => self.particles != Particles::Before,
+            "gbuffers_entities_translucent" | "gbuffers_block_translucent" => {
+                self.separate_entities
+            }
+            _ => translucent(name),
+        }
+    }
 }
 
 /// The shadow programs and their fallback.
@@ -250,6 +323,61 @@ impl ProgramSet {
 mod tests {
     use super::*;
     use crate::source::tests::{temp_dir, write_zip};
+
+    fn order(text: &str, has_deferred: bool) -> DrawOrder {
+        let props = Properties::parse(
+            "shaders/shaders.properties",
+            text,
+            &crate::glsl::preprocess::Defines::default(),
+        )
+        .expect("properties");
+        DrawOrder::read(Some(&props), has_deferred)
+    }
+
+    /// Iris's defaults and the directives in file order.
+    #[test]
+    fn particles_and_entities_order_as_iris_reads_them() {
+        let after = order("", true);
+        assert_eq!(after.particles, Particles::After);
+        assert!(after.after_deferred("gbuffers_particles"));
+        assert!(!after.after_deferred("gbuffers_entities_translucent"));
+        assert!(!after.after_deferred("gbuffers_block_translucent"));
+        assert!(after.after_deferred("gbuffers_water"));
+        assert_eq!(order("", false).particles, Particles::Mixed);
+        let mixed = order("", false);
+        assert!(!mixed.after_deferred("gbuffers_particles"));
+        assert!(mixed.after_deferred("gbuffers_particles_translucent"));
+        let separate = order("separateEntityDraws=true\n", true);
+        assert_eq!(separate.particles, Particles::Mixed);
+        assert!(separate.after_deferred("gbuffers_entities_translucent"));
+        assert!(!separate.after_deferred("gbuffers_entities"));
+        let before = order("particles.ordering=before\n", true);
+        assert!(!before.after_deferred("gbuffers_particles_translucent"));
+        assert_eq!(
+            order("particles.before.deferred=true\n", true).particles,
+            Particles::Before
+        );
+        assert_eq!(
+            order(
+                "particles.ordering=after\nparticles.before.deferred=true\n",
+                false
+            )
+            .particles,
+            Particles::After
+        );
+        assert_eq!(
+            order(
+                "particles.ordering=before\nseparateEntityDraws=false\n",
+                true
+            )
+            .particles,
+            Particles::Mixed
+        );
+        assert_eq!(
+            order("particles.ordering=sideways\n", true).particles,
+            Particles::After
+        );
+    }
 
     #[test]
     fn fallbacks_folders_and_switches() {
