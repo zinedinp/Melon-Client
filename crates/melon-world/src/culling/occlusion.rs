@@ -344,8 +344,78 @@ fn band_top(grid: &SectionGrid, area: i32, start_y: i32) -> i32 {
     highest.map_or(0, |y| y + 1).max(start_y).min(height - 1)
 }
 
+/// [`walk_grid_in`]'s buffers, kept from walk to walk: fresh ones each walk cost page faults.
+#[derive(Default)]
+struct WalkScratch {
+    /// The view distance `in_view` was filled for.
+    in_view_for: Option<i32>,
+    in_view: Vec<bool>,
+    entered: Vec<u8>,
+    travelled: Vec<u8>,
+    queue: Vec<Queued>,
+}
+
+impl WalkScratch {
+    /// Ready for a walk of `view_distance` over `height` layers: nothing entered, empty queue.
+    /// The columns in view, the faces entered, the paths travelled and the queue.
+    fn prepare(&mut self, view_distance: i32, height: i32) -> Buffers<'_> {
+        let radius = view_distance + 1;
+        let side = 2 * radius + 1;
+        let area = side * side;
+        if self.in_view_for != Some(view_distance) {
+            self.in_view.clear();
+            self.in_view.extend((0..area).map(|i| {
+                within_view_distance(i % side - radius, i / side - radius, view_distance)
+            }));
+            self.in_view_for = Some(view_distance);
+        }
+        let cells = (area * height).wrapping_as::<usize>();
+        for buffer in [&mut self.entered, &mut self.travelled] {
+            buffer.clear();
+            buffer.resize(cells, 0);
+        }
+        self.queue.clear();
+        (
+            &self.in_view,
+            &mut self.entered,
+            &mut self.travelled,
+            &mut self.queue,
+        )
+    }
+}
+
+/// [`WalkScratch::prepare`]'s buffers.
+type Buffers<'a> = (
+    &'a [bool],
+    &'a mut Vec<u8>,
+    &'a mut [u8],
+    &'a mut Vec<Queued>,
+);
+
 /// [`walk`] over a grid centred on the camera's chunk.
 fn walk_grid(
+    camera: SectionPos,
+    view_distance: i32,
+    eye: Option<Eye>,
+    grid: &SectionGrid,
+    sky_band: bool,
+    traced: bool,
+) -> OcclusionMask {
+    let mut scratch = WalkScratch::default();
+    walk_grid_in(
+        &mut scratch,
+        camera,
+        view_distance,
+        eye,
+        grid,
+        sky_band,
+        traced,
+    )
+}
+
+/// [`walk_grid`] in `scratch`'s buffers.
+fn walk_grid_in(
+    scratch: &mut WalkScratch,
     camera: SectionPos,
     view_distance: i32,
     eye: Option<Eye>,
@@ -361,13 +431,8 @@ fn walk_grid(
     }
     let side = 2 * radius + 1;
     let area = side * side;
-    let in_view: Vec<bool> = (0..area)
-        .map(|i| within_view_distance(i % side - radius, i / side - radius, view_distance))
-        .collect();
-    let mut entered = vec![0u8; (area * height).wrapping_as::<usize>()];
-    let mut travelled = vec![0u8; (area * height).wrapping_as::<usize>()];
+    let (in_view, entered, travelled, queue) = scratch.prepare(view_distance, height);
     let mut rays = eye.map(|eye| Rays::new(eye, camera, radius, height));
-    let mut queue = Vec::new();
     let start = Queued {
         x: radius.wrapping_as::<u16>(),
         y: camera.1.clamp(0, height - 1).wrapping_as::<u16>(),
@@ -442,7 +507,7 @@ fn walk_grid(
     if traced {
         mask.trace = Some(Box::new(Trace {
             step: steps,
-            entered,
+            entered: std::mem::take(entered),
         }));
     }
     mask.sky_from = top + 1;
@@ -639,6 +704,11 @@ impl WalkJob {
 
     #[must_use]
     pub fn run(self) -> OcclusionMask {
+        self.run_in(&mut WalkScratch::default())
+    }
+
+    /// [`Self::run`] in `scratch`'s buffers.
+    fn run_in(self, scratch: &mut WalkScratch) -> OcclusionMask {
         if self.grid.height != self.height {
             return OcclusionMask::new(
                 (self.camera.0, self.camera.2),
@@ -646,7 +716,8 @@ impl WalkJob {
                 self.height,
             );
         }
-        walk_grid(
+        walk_grid_in(
+            scratch,
             self.camera,
             self.view_distance,
             self.eye,
@@ -676,8 +747,9 @@ impl Worker {
         std::thread::Builder::new()
             .name("occlusion".into())
             .spawn(move || {
+                let mut scratch = WalkScratch::default();
                 for (key, job) in job_rx {
-                    if done_tx.send((key, job.run())).is_err() {
+                    if done_tx.send((key, job.run_in(&mut scratch))).is_err() {
                         break;
                     }
                 }
@@ -840,6 +912,56 @@ mod tests {
         });
         assert!(mask.contains((1, 0, 0)));
         assert!(!mask.contains((2, 0, 0)));
+    }
+
+    #[test]
+    fn a_reused_scratch_walks_like_a_fresh_one() {
+        const H: i32 = 10;
+        let mut rng = XorShift(0x9e37_79b9_7f4a_7c15);
+        let mut sets = std::collections::HashMap::new();
+        for x in -12..=12 {
+            for z in -12..=12 {
+                for y in 0..H {
+                    let set = if rng.next_u64().is_multiple_of(3) {
+                        VisibilitySet::from_bits(rng.next_u64())
+                    } else {
+                        VisibilitySet::ALL
+                    };
+                    sets.insert((x, y, z), set);
+                }
+            }
+        }
+        let section =
+            |pos| SectionState::Loaded(sets.get(&pos).copied().unwrap_or(VisibilitySet::ALL));
+        let mut scratch = WalkScratch::default();
+        let walks = [
+            ((0, 3, 0), 8, true, false),
+            ((2, 7, -1), 8, false, true),
+            ((-1, 2, 3), 5, true, false),
+            ((0, 9, 0), 10, true, false),
+            ((0, 3, 0), 8, true, false),
+        ];
+        for (camera, view_distance, sky_band, traced) in walks {
+            let grid = SectionGrid::from_fn((camera.0, camera.2), view_distance, H, section);
+            let eye = Some(eye_at(
+                f64::from(camera.0 * 16) + 5.5,
+                f64::from(camera.1 * 16) + 7.5,
+                2.0,
+            ));
+            let fresh = walk_grid(camera, view_distance, eye, &grid, sky_band, traced);
+            let reused = walk_grid_in(
+                &mut scratch,
+                camera,
+                view_distance,
+                eye,
+                &grid,
+                sky_band,
+                traced,
+            );
+            assert!(fresh.bits == reused.bits, "{camera:?} at {view_distance}");
+            assert_eq!((fresh.sky_from, fresh.sky), (reused.sky_from, reused.sky));
+            assert_eq!(fresh.trace.is_some(), reused.trace.is_some());
+        }
     }
 
     fn eye_at(x: f64, y: f64, z: f64) -> Eye {
