@@ -145,6 +145,9 @@ pub struct OcclusionMask {
     radius: i32,
     height: i32,
     bits: Vec<u64>,
+    /// Per grid column, the sections [`Self::contains`] has, bit per height below 32: what
+    /// [`Self::column`] reads, one word where `bits` has one per layer.
+    columns: Vec<u32>,
     /// The lowest layer of the open sky the walk left out, `height` when none.
     sky_from: i32,
     sky: Sky,
@@ -158,6 +161,16 @@ pub struct OcclusionMask {
 struct Trace {
     step: Vec<u16>,
     entered: Vec<u8>,
+}
+
+/// Bits `from..to` of a column word, those past 31 left out.
+fn layers(from: i32, to: i32) -> u32 {
+    let bits_below = |y: i32| match y {
+        ..=0 => 0,
+        32.. => u32::MAX,
+        y => (1u32 << y) - 1,
+    };
+    bits_below(to) & !bits_below(from)
 }
 
 /// How the open sky above a walk counts (see [`walk_grid`]).
@@ -178,6 +191,7 @@ impl OcclusionMask {
             radius,
             height,
             bits: vec![0; cells.div_ceil(64)],
+            columns: vec![0; side * side],
             sky_from: height,
             sky: Sky::All(false),
             trace: None,
@@ -208,10 +222,6 @@ impl OcclusionMask {
 
     /// Whether the walk reached the section, i.e. it may be visible.
     #[inline]
-    /// TODO(perf): asked once per section by `Culler::reached_of`. With the
-    /// bits laid out column by column (y fastest) a column's sections would
-    /// be one shift; the walk (`walk_grid`) and the trace index the same
-    /// slots, so all three change together. Small win (~3% of culling).
     #[must_use]
     pub fn contains(&self, (x, y, z): SectionPos) -> bool {
         if y < self.sky_from {
@@ -226,6 +236,64 @@ impl OcclusionMask {
                 .is_some_and(|slot| self.has(slot)),
             Sky::All(seen) => {
                 seen && within_view_distance(x - self.center.0, z - self.center.1, self.radius - 1)
+            }
+        }
+    }
+
+    /// [`Self::contains`] for every section of chunk `(x, z)` below height 32, bit per height.
+    #[inline]
+    #[must_use]
+    pub fn column(&self, (x, z): (i32, i32)) -> u32 {
+        let dx = x - self.center.0 + self.radius;
+        let dz = z - self.center.1 + self.radius;
+        let side = 2 * self.radius + 1;
+        if !(0..side).contains(&dx) || !(0..side).contains(&dz) {
+            return 0;
+        }
+        self.columns[(dz * side + dx).wrapping_as::<usize>()]
+    }
+
+    /// Fills [`Self::columns`] from the walk's bits and the open sky, once the walk is done.
+    fn fill_columns(&mut self) {
+        let side = 2 * self.radius + 1;
+        let area = (side * side).wrapping_as::<usize>();
+        self.columns.clear();
+        self.columns.resize(area, 0);
+        for (word_at, &word) in self.bits.iter().enumerate() {
+            let mut rest = word;
+            while rest != 0 {
+                let slot = word_at * 64 + rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                let y = slot / area;
+                if y < 32 {
+                    self.columns[slot % area] |= 1 << y;
+                }
+            }
+        }
+        let sky = layers(self.sky_from, self.height);
+        if sky == 0 {
+            return;
+        }
+        match self.sky {
+            Sky::OverReached => {
+                let top = layers(self.sky_from - 1, self.sky_from);
+                for column in &mut self.columns {
+                    if *column & top != 0 {
+                        *column |= sky;
+                    }
+                }
+            }
+            Sky::All(false) => {}
+            Sky::All(true) => {
+                for (i, column) in (0..).zip(self.columns.iter_mut()) {
+                    if within_view_distance(
+                        i % side - self.radius,
+                        i / side - self.radius,
+                        self.radius - 1,
+                    ) {
+                        *column |= sky;
+                    }
+                }
             }
         }
     }
@@ -517,6 +585,7 @@ fn walk_grid_in(
         let layer = (top * area).wrapping_as::<usize>()..((top + 1) * area).wrapping_as::<usize>();
         Sky::All(layer.into_iter().any(|slot| mask.has(slot)))
     };
+    mask.fill_columns();
     mask
 }
 
@@ -912,6 +981,44 @@ mod tests {
         });
         assert!(mask.contains((1, 0, 0)));
         assert!(!mask.contains((2, 0, 0)));
+    }
+
+    #[test]
+    fn a_column_word_holds_what_contains_says() {
+        const H: i32 = 12;
+        let mut rng = XorShift(0x5851_f42d_4c95_7f2d);
+        let mut sets = std::collections::HashMap::new();
+        for x in -10..=10 {
+            for z in -10..=10 {
+                for y in 0..H {
+                    let set = if rng.next_u64().is_multiple_of(3) {
+                        VisibilitySet::from_bits(rng.next_u64())
+                    } else {
+                        VisibilitySet::ALL
+                    };
+                    sets.insert((x, y, z), set);
+                }
+            }
+        }
+        let section =
+            |pos| SectionState::Loaded(sets.get(&pos).copied().unwrap_or(VisibilitySet::ALL));
+        for (camera, sky_band) in [((0, 3, 0), true), ((1, 11, -2), true), ((0, 5, 1), false)] {
+            let grid = SectionGrid::from_fn((camera.0, camera.2), 7, H, section);
+            for eye in [
+                None,
+                Some(eye_at(4.5, f64::from(camera.1 * 16) + 3.0, 20.5)),
+            ] {
+                let mask = walk_grid(camera, 7, eye, &grid, sky_band, false);
+                for x in -10..=10 {
+                    for z in -10..=10 {
+                        let expected = (0..H)
+                            .filter(|&y| mask.contains((x, y, z)))
+                            .fold(0u32, |bits, y| bits | 1 << y);
+                        assert_eq!(mask.column((x, z)), expected, "({x}, {z}) from {camera:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

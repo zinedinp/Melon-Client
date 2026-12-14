@@ -13,6 +13,7 @@ use frustum::Frustum;
 #[cfg(test)]
 use melon_core::math::SECTION_SIZE;
 use melon_core::math::section_coord;
+#[cfg(test)]
 use miraculix::cast::Cast;
 use occlusion::{OcclusionMask, SectionPos};
 
@@ -189,17 +190,13 @@ impl<'a> Culler<'a> {
         let Some(occlusion) = self.occlusion else {
             return mask;
         };
-        let mut rest = mask;
-        let mut reached = 0;
-        while rest != 0 {
-            let y = rest.trailing_zeros();
-            rest &= rest - 1;
-            let y = y.wrapping_as::<i32>();
-            if !(0..self.height).contains(&y) || occlusion.contains((x, y, z)) {
-                reached |= 1 << y;
-            }
-        }
-        reached
+        // Heights outside the level count as reached, as in `reaches`.
+        let level = match self.height {
+            ..=0 => 0,
+            32.. => u32::MAX,
+            height => (1u32 << height) - 1,
+        };
+        mask & (occlusion.column((x, z)) | !level)
     }
 
     /// `EntityRenderer.shouldRender`.

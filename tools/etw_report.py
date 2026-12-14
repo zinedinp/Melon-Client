@@ -3,6 +3,8 @@
 running, context switches, hard faults, the hardware counters' IPC, LLC miss rate and misses
 per 1000 instructions, and the functions the samples (LLC misses or timer) fall in. With page
 fault and virtual allocation events (bench-etw.ps1 -Faults), where those come from, by stack.
+With --addresses, the samples in the functions it matches by instruction address in melon.exe,
+for tools/etw_lines.py to put source lines to.
 
 python tools/etw_report.py dump.csv threads.txt [--out report.json]
 """
@@ -39,6 +41,8 @@ FAULT_EVENT = re.compile(r".*fault$|copyonwrite$|virtual(alloc|free)$|virt(alloc
 # A fault's stack frames arrive soon after it; older pending faults are summed up then.
 FAULT_FLUSH_US = 50_000
 TOP_FAULT_STACKS = 15
+# Instruction addresses kept for --addresses.
+TOP_ADDRESSES = 400
 
 
 def group_of(name):
@@ -113,6 +117,10 @@ class Trace:
         self.pending_faults = {}
         self.fault_stacks = collections.defaultdict(collections.Counter)
         self.fault_bytes = collections.defaultdict(collections.Counter)
+        # Functions whose samples are kept by address, and melon.exe's load address.
+        self.address_pattern = None
+        self.melon_base = None
+        self.addresses = collections.Counter()
 
     def phase_at(self, t):
         name = "before"
@@ -302,7 +310,21 @@ class Trace:
         start = c.find("cpu") + 1
         middle = ", ".join(f[start:-2])
         parts = re.split(r", (?=[\w.\-]+!|Unknown\b)", middle)
-        self.samples[self.phase_at(t)][parts[-1] if parts else "?"] += 1
+        function = parts[-1] if parts else "?"
+        self.samples[self.phase_at(t)][function] += 1
+        if self.address_pattern and self.melon_base is not None and self.address_pattern.search(function):
+            pc = c.find("prgrm") or c.find("programcounter") or c.find("pc")
+            if pc is not None:
+                self.addresses[(function, int(f[pc], 16) - self.melon_base)] += 1
+
+    def image(self, c, f):
+        """melon.exe's load address, which sample addresses count from."""
+        name = c.find("filename")
+        base = c.find("imagebase") or c.find("base")
+        if name is None or base is None or not self.is_melon(f[c.find("process")]):
+            return
+        if f[name].strip('"').lower().endswith(MELON):
+            self.melon_base = int(f[base], 16)
 
     def mark(self, f):
         m = re.search(r"phase (\w+)", ",".join(f[2:]))
@@ -319,6 +341,8 @@ def read(path, trace):
         "hardfault": trace.hard_fault,
         "sampledprofile": trace.sampled,
         "threadname": trace.thread_name,
+        "i-dcstart": trace.image,
+        "i-start": trace.image,
         "stack": trace.stack,
     }
     with open(path, encoding="utf-8", errors="replace") as file:
@@ -565,9 +589,12 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--samples", default="LLC misses", help="what triggered the samples: LLC misses, or timer when that was refused")
     parser.add_argument("--stacks", default="", help="wait reasons whose stacks to sum up, comma-separated (WrPushLock)")
+    parser.add_argument("--addresses", help="regex of melon.exe functions whose samples to keep by address (cull_columns)")
     args = parser.parse_args()
     trace = Trace(thread_names(args.threads))
     trace.stack_reasons = {r for r in args.stacks.split(",") if r}
+    if args.addresses:
+        trace.address_pattern = re.compile(args.addresses)
     read(args.dump, trace)
     if not trace.phases:
         print("no phase marks in the trace: everything counts as one phase", file=sys.stderr)
@@ -576,6 +603,14 @@ def main():
     if unmatched:
         print(f"note: fault or allocation events not read: {', '.join(unmatched)}", file=sys.stderr)
     out["sample_source"] = args.samples
+    if trace.address_pattern:
+        if trace.melon_base is None:
+            print("note: melon.exe's load address is not in the trace: no addresses", file=sys.stderr)
+        total = sum(trace.addresses.values())
+        out["addresses"] = [
+            {"function": fn, "rva": f"0x{rva:x}", "samples": n, "share": round(n / total, 4)}
+            for (fn, rva), n in trace.addresses.most_common(TOP_ADDRESSES)
+        ]
     print(table(out))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as file:
