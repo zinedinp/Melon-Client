@@ -309,7 +309,8 @@ impl SectionMeshes {
 #[derive(Clone, Copy)]
 struct QuadRuns {
     mesh: u32,
-    ends: [u32; terrain::FACINGS],
+    /// As [`QuadLayer::ends`] keeps them: half the bytes of `u32`s.
+    ends: [u16; terrain::FACINGS],
     /// The quad block the mesh lies in.
     block: u16,
 }
@@ -329,46 +330,68 @@ impl QuadRuns {
     fn of(layer: Option<&QuadLayer>) -> Self {
         layer.map_or(Self::NONE, |layer| Self {
             mesh: mesh_index(layer.mesh.0),
-            ends: layer.ends(),
+            ends: layer.ends,
             block: layer.block,
         })
     }
+
+    fn ends(&self) -> [u32; terrain::FACINGS] {
+        self.ends.map(u32::from)
+    }
 }
 
-/// What drawing a section reads of its [`SectionMeshes`], packed in 96
-/// bytes beside its neighbours: the culling pass touches a line or two
-/// per section instead of the whole struct and its translucent faces.
+/// What drawing a section's solid and cutout quads reads of its
+/// [`SectionMeshes`], in one cache line beside its neighbours: the culling
+/// pass reads one line per section it draws. The rarer lava and translucent
+/// faces are in [`ExtraDraws`].
 #[derive(Clone, Copy)]
+#[repr(align(64))]
 struct SectionDraws {
     solid: QuadRuns,
     cutout: QuadRuns,
-    /// Mesh and vertex count, [`NO_MESH`] for none.
-    lava: (u32, u32),
-    /// Mesh, index list and vertex count, [`NO_MESH`] for none; the count
-    /// with [`COMPACT`] set for compact quads.
-    translucent: (u32, u32, u32),
     /// Its occlusion culling slot ([`SectionCull::slot`]) while it has solid
     /// or cutout quads, [`NO_MESH`] otherwise.
     slot: u32,
+    /// Whether its [`ExtraDraws`] has lava or translucent faces.
+    extra: bool,
 }
+
+const _: () = assert!(size_of::<SectionDraws>() == 64);
 
 impl Default for SectionDraws {
     fn default() -> Self {
         Self {
             solid: QuadRuns::NONE,
             cutout: QuadRuns::NONE,
+            slot: NO_MESH,
+            extra: false,
+        }
+    }
+}
+
+/// A section's lava and translucent faces, beside [`SectionDraws`] in a
+/// block of their own: read only where [`SectionDraws::extra`] says so.
+#[derive(Clone, Copy)]
+struct ExtraDraws {
+    /// Mesh and vertex count, [`NO_MESH`] for none.
+    lava: (u32, u32),
+    /// Mesh, index list and vertex count, [`NO_MESH`] for none; the count
+    /// with [`COMPACT`] set for compact quads.
+    translucent: (u32, u32, u32),
+}
+
+impl Default for ExtraDraws {
+    fn default() -> Self {
+        Self {
             lava: (NO_MESH, 0),
             translucent: (NO_MESH, NO_MESH, 0),
-            slot: NO_MESH,
         }
     }
 }
 
 impl SectionDraws {
-    fn of(meshes: &SectionMeshes) -> Self {
-        Self {
-            solid: QuadRuns::of(meshes.solid.as_ref()),
-            cutout: QuadRuns::of(meshes.cutout.as_ref()),
+    fn of(meshes: &SectionMeshes) -> (Self, ExtraDraws) {
+        let extra = ExtraDraws {
             lava: meshes
                 .lava
                 .map_or((NO_MESH, 0), |(mesh, count)| (mesh_index(mesh.0), count)),
@@ -383,8 +406,14 @@ impl SectionDraws {
                     };
                     (mesh_index(mesh), mesh_index(t.indices.0), count)
                 }),
+        };
+        let draws = Self {
+            solid: QuadRuns::of(meshes.solid.as_ref()),
+            cutout: QuadRuns::of(meshes.cutout.as_ref()),
             slot: NO_MESH,
-        }
+            extra: extra.lava.0 != NO_MESH || extra.translucent.0 != NO_MESH,
+        };
+        (draws, extra)
     }
 
     fn has_quads(&self) -> bool {
@@ -426,12 +455,14 @@ fn mesh_index(id: usize) -> u32 {
 /// The columns in one dense list, found by position through `index`: the
 /// culling pass walks the list instead of a hash map's buckets. Their
 /// [`SectionDraws`] lie in one block in the list's order, `stride` per
-/// column, so that walk reads them front to back.
+/// column, so that walk reads them front to back; their [`ExtraDraws`]
+/// likewise, in a block of their own.
 struct Columns {
     index: ChunkMap<u32>,
     keys: Vec<(i32, i32)>,
     list: Vec<Column>,
     draws: Vec<SectionDraws>,
+    extras: Vec<ExtraDraws>,
     /// Sections per column: the level's, at most [`MASK_SECTIONS`].
     stride: usize,
 }
@@ -443,6 +474,7 @@ impl Default for Columns {
             keys: Vec::new(),
             list: Vec::new(),
             draws: Vec::new(),
+            extras: Vec::new(),
             stride: sections_of(Height::OVERWORLD),
         }
     }
@@ -457,10 +489,33 @@ fn sections_of(height: Height) -> usize {
         .clamp(1, MASK_SECTIONS)
 }
 
+/// `old`, `old_stride` per column, with `stride` per column: cut off or
+/// filled up with `T::default()`.
+fn restride<T: Copy + Default>(
+    old: &[T],
+    old_stride: usize,
+    stride: usize,
+    columns: usize,
+) -> Vec<T> {
+    let mut out = Vec::with_capacity(columns * stride);
+    for column in old.chunks(old_stride) {
+        let kept = &column[..stride.min(column.len())];
+        out.extend_from_slice(kept);
+        out.resize(out.len() + stride - kept.len(), T::default());
+    }
+    out
+}
+
 impl Columns {
+    #[cfg(test)]
     fn draws_mut(&mut self, key: (i32, i32)) -> Option<&mut [SectionDraws]> {
         let i = *self.index.get(&key)? as usize;
         Some(&mut self.draws[i * self.stride..(i + 1) * self.stride])
+    }
+
+    fn extras_mut(&mut self, key: (i32, i32)) -> Option<&mut [ExtraDraws]> {
+        let i = *self.index.get(&key)? as usize;
+        Some(&mut self.extras[i * self.stride..(i + 1) * self.stride])
     }
 
     /// The draws' room per column. Shrunk, the sections above lose their draws; only a
@@ -469,24 +524,38 @@ impl Columns {
         if stride == self.stride {
             return;
         }
-        let old = std::mem::replace(
-            &mut self.draws,
-            Vec::with_capacity(self.list.len() * stride),
-        );
-        for column in old.chunks(self.stride) {
-            let kept = &column[..stride.min(column.len())];
-            self.draws.extend_from_slice(kept);
-            self.draws.resize(
-                self.draws.len() + stride - kept.len(),
-                SectionDraws::default(),
-            );
-        }
+        let columns = self.list.len();
+        self.draws = restride(&self.draws, self.stride, stride, columns);
+        self.extras = restride(&self.extras, self.stride, stride, columns);
         self.stride = stride;
     }
 
     /// Each column's position, filled sections and draws, in the list's order.
-    fn culled(&self) -> impl Iterator<Item = ((i32, i32), u32, &[SectionDraws])> {
-        culled(&self.keys, &self.list, &self.draws, self.stride)
+    fn culled(&self) -> impl Iterator<Item = Culled<'_>> {
+        culled(
+            &self.keys,
+            &self.list,
+            (&self.draws, &self.extras),
+            self.stride,
+        )
+    }
+
+    /// [`Self::culled`] in runs of `per_run` columns, each with its first column's place.
+    fn runs(
+        &self,
+        per_run: usize,
+    ) -> impl Iterator<Item = (usize, impl Iterator<Item = Culled<'_>>)> {
+        let stride = self.stride;
+        let draws = self.draws.chunks(per_run * stride);
+        let extras = self.extras.chunks(per_run * stride);
+        self.keys
+            .chunks(per_run)
+            .zip(self.list.chunks(per_run))
+            .zip(draws.zip(extras))
+            .enumerate()
+            .map(move |(run, ((keys, list), draws))| {
+                (run * per_run, culled(keys, list, draws, stride))
+            })
     }
 
     fn get(&self, key: (i32, i32)) -> Option<&Column> {
@@ -497,18 +566,22 @@ impl Columns {
         self.index.get(&key).map(|&i| &mut self.list[i as usize])
     }
 
-    fn entry(&mut self, key: (i32, i32)) -> (&mut Column, &mut [SectionDraws]) {
+    fn entry(&mut self, key: (i32, i32)) -> (&mut Column, &mut [SectionDraws], &mut [ExtraDraws]) {
         let stride = self.stride;
         let i = *self.index.entry(key).or_insert_with(|| {
             self.keys.push(key);
             self.list.push(Column::default());
             self.draws
                 .resize(self.draws.len() + stride, SectionDraws::default());
+            self.extras
+                .resize(self.extras.len() + stride, ExtraDraws::default());
             (self.list.len() - 1).wrapping_as::<u32>()
         }) as usize;
+        let sections = i * stride..(i + 1) * stride;
         (
             &mut self.list[i],
-            &mut self.draws[i * stride..(i + 1) * stride],
+            &mut self.draws[sections.clone()],
+            &mut self.extras[sections],
         )
     }
 
@@ -524,8 +597,11 @@ impl Columns {
         if i != last {
             self.draws
                 .copy_within(last * stride..(last + 1) * stride, i * stride);
+            self.extras
+                .copy_within(last * stride..(last + 1) * stride, i * stride);
         }
         self.draws.truncate(last * stride);
+        self.extras.truncate(last * stride);
         let column = self.list.swap_remove(i);
         self.keys.swap_remove(i);
         if let Some(&moved) = self.keys.get(i) {
@@ -538,6 +614,7 @@ impl Columns {
         self.index.clear();
         self.keys.clear();
         self.draws.clear();
+        self.extras.clear();
         self.list.drain(..)
     }
 
@@ -564,18 +641,22 @@ impl std::ops::Index<&(i32, i32)> for Columns {
     }
 }
 
+/// A column as the culling pass reads it: position, filled sections, draws
+/// and extra draws.
+type Culled<'a> = ((i32, i32), u32, &'a [SectionDraws], &'a [ExtraDraws]);
+
 /// Columns' positions, filled sections and draws, `stride` draws per column.
 fn culled<'a>(
     keys: &'a [(i32, i32)],
     list: &'a [Column],
-    draws: &'a [SectionDraws],
+    (draws, extras): (&'a [SectionDraws], &'a [ExtraDraws]),
     stride: usize,
-) -> impl Iterator<Item = ((i32, i32), u32, &'a [SectionDraws])> {
+) -> impl Iterator<Item = Culled<'a>> {
     keys.iter()
         .copied()
         .zip(list)
-        .zip(draws.chunks(stride))
-        .map(|((key, column), draws)| (key, column.filled, draws))
+        .zip(draws.chunks(stride).zip(extras.chunks(stride)))
+        .map(|((key, column), (draws, extras))| (key, column.filled, draws, extras))
 }
 
 /// A chunk column's sections; their [`SectionDraws::of`] are in [`Columns::draws`].
@@ -767,7 +848,7 @@ impl LevelMeshes {
                 SectionMeshes::default()
             }
         };
-        let (column, column_draws) = self.columns.entry((pos.0, pos.2));
+        let (column, column_draws, column_extras) = self.columns.entry((pos.0, pos.2));
         if column.sections.len() <= y {
             // Exactly as many as the column has so far: it grows a section
             // at a time while it meshes, then stays.
@@ -775,7 +856,7 @@ impl LevelMeshes {
             column.sections.resize_with(y + 1, SectionMeshes::default);
         }
         let old_slot = column_draws[y].slot;
-        let mut draws = SectionDraws::of(&meshes);
+        let (mut draws, extra) = SectionDraws::of(&meshes);
         if draws.has_quads() {
             draws.slot = if old_slot == NO_MESH {
                 self.slots.take()
@@ -795,6 +876,7 @@ impl LevelMeshes {
             self.slots.give_back(old_slot);
         }
         column_draws[y] = draws;
+        column_extras[y] = extra;
         column.compiled |= 1 << y;
         if meshes.is_empty() {
             column.filled &= !(1 << y);
@@ -955,12 +1037,12 @@ impl LevelMeshes {
             translucent.order.quad_count(),
             mesh_index(translucent.indices.0),
         );
-        if let Some(draws) = self
+        if let Some(extra) = self
             .columns
-            .draws_mut((pos.0, pos.2))
-            .and_then(|draws| draws.get_mut(pos.1.wrapping_as::<usize>()))
+            .extras_mut((pos.0, pos.2))
+            .and_then(|extras| extras.get_mut(pos.1.wrapping_as::<usize>()))
         {
-            draws.translucent.1 = indices;
+            extra.translucent.1 = indices;
         }
         quads
     }
@@ -1026,29 +1108,19 @@ impl LevelMeshes {
         // order, so the lists come out as the loop above makes them.
         let runs = (helpers + 1) * CULL_RUNS_PER_THREAD;
         let per_run = columns.list.len().div_ceil(runs);
-        let stride = columns.stride;
         self.parts.resize_with(runs, CulledColumns::default);
         {
-            let work = std::sync::Mutex::new(
-                columns
-                    .keys
-                    .chunks(per_run)
-                    .zip(columns.list.chunks(per_run))
-                    .zip(columns.draws.chunks(per_run * stride))
-                    .enumerate()
-                    .zip(self.parts.iter_mut()),
-            );
+            let work = std::sync::Mutex::new(columns.runs(per_run).zip(self.parts.iter_mut()));
             let take = || {
                 loop {
                     let next = work
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .next();
-                    let Some(((run, ((keys, list), draws)), part)) = next else {
+                    let Some(((first, run), part)) = next else {
                         break;
                     };
-                    let first = run * per_run;
-                    cull_columns(culled(keys, list, draws, stride), first, &frame, part);
+                    cull_columns(run, first, &frame, part);
                 }
             };
             self.cull_pool.run(&take);
@@ -1194,13 +1266,13 @@ impl CulledColumns {
 
 /// The draws of `columns` that `frame` lets through, into `out`.
 fn cull_columns<'c>(
-    columns: impl Iterator<Item = ((i32, i32), u32, &'c [SectionDraws])>,
+    columns: impl Iterator<Item = Culled<'c>>,
     first: usize,
     frame: &CullFrame<'_>,
     out: &mut CulledColumns,
 ) {
     let min_y = frame.min_y;
-    for (place, ((cx, cz), filled, draws)) in (first..).zip(columns) {
+    for (place, ((cx, cz), filled, draws, extras)) in (first..).zip(columns) {
         if filled == 0 {
             continue;
         }
@@ -1228,7 +1300,8 @@ fn cull_columns<'c>(
             let Some(section) = draws.get(y as usize) else {
                 continue;
             };
-            push_section(out, frame, section, ((cx, cz), y, place), sides);
+            let extra = section.extra.then(|| &extras[y as usize]);
+            push_section(out, frame, (section, extra), ((cx, cz), y, place), sides);
         }
     }
 }
@@ -1240,7 +1313,7 @@ fn cull_columns<'c>(
 fn push_section(
     out: &mut CulledColumns,
     frame: &CullFrame<'_>,
-    section: &SectionDraws,
+    (section, extra): (&SectionDraws, Option<&ExtraDraws>),
     ((cx, cz), y, place): ((i32, i32), u32, usize),
     sides: u32,
 ) {
@@ -1270,7 +1343,7 @@ fn push_section(
             continue;
         }
         if frame.expand {
-            let (draws, quads) = melon_render::cull::expand::layer_draws(&layer.ends, shown);
+            let (draws, quads) = melon_render::cull::expand::layer_draws(&layer.ends(), shown);
             if draws > 0 {
                 let draw = SectionDraw::new(
                     section.slot,
@@ -1289,7 +1362,7 @@ fn push_section(
             slot: section.slot,
             bottom: y.wrapping_as::<i32>() * SECTION_SIZE,
         });
-        melon_render::cull::expand::layer_runs(&layer.ends, shown, |first, end| {
+        melon_render::cull::expand::layer_runs(&layer.ends(), shown, |first, end| {
             let draw = ChunkDraw {
                 mesh,
                 origin: quads_origin,
@@ -1299,7 +1372,10 @@ fn push_section(
             list.push(distance, draw, (draw.vertex_count(), 1));
         });
     }
-    let (lava, count) = section.lava;
+    let Some(extra) = extra else {
+        return;
+    };
+    let (lava, count) = extra.lava;
     if lava != NO_MESH {
         let draw = ChunkDraw {
             mesh: TerrainMesh::Vertices(MeshId(lava as usize)),
@@ -1309,7 +1385,7 @@ fn push_section(
         };
         out.solid.push(distance, draw, (draw.vertex_count(), 1));
     }
-    let (mesh, indices, count) = section.translucent;
+    let (mesh, indices, count) = extra.translucent;
     if mesh != NO_MESH {
         out.seen_translucent
             .push(((cx, y.wrapping_as::<i32>(), cz), place.wrapping_as::<u32>()));
@@ -1795,7 +1871,9 @@ mod tests {
     fn columns_keep_each_draws_with_its_column() {
         let mut columns = Columns::default();
         for (i, key) in [(0, 0), (1, 0), (2, 0)].into_iter().enumerate() {
-            columns.entry(key).1[3].slot = i.wrapping_as::<u32>();
+            let (_, draws, extras) = columns.entry(key);
+            draws[3].slot = i.wrapping_as::<u32>();
+            extras[3].lava.0 = i.wrapping_as::<u32>();
         }
         let mut given = Vec::new();
         columns.remove((0, 0), |draws| given.push(draws.slot));
@@ -1803,14 +1881,16 @@ mod tests {
         assert_eq!(columns.draws.len(), 2 * columns.stride);
         assert_eq!(columns.draws_mut((1, 0)).map(|d| d[3].slot), Some(1));
         assert_eq!(columns.draws_mut((2, 0)).map(|d| d[3].slot), Some(2));
+        assert_eq!(columns.extras_mut((2, 0)).map(|d| d[3].lava.0), Some(2));
         let culled: Vec<_> = columns
             .culled()
-            .map(|(key, _, draws)| (key, draws[3].slot))
+            .map(|(key, _, draws, extras)| (key, draws[3].slot, extras[3].lava.0))
             .collect();
-        assert_eq!(culled, [((2, 0), 2), ((1, 0), 1)]);
+        assert_eq!(culled, [((2, 0), 2, 2), ((1, 0), 1, 1)]);
         columns.set_stride(4);
         assert_eq!(columns.draws.len(), 8);
         assert_eq!(columns.draws_mut((1, 0)).map(|d| d[3].slot), Some(1));
+        assert_eq!(columns.extras_mut((1, 0)).map(|d| d[3].lava.0), Some(1));
         columns.set_stride(2);
         assert_eq!(columns.draws_mut((2, 0)).map(|d| d.len()), Some(2));
     }
@@ -1929,7 +2009,7 @@ mod tests {
                 };
                 assert_eq!(section.block, layer.block);
                 let mut ranges = Vec::new();
-                melon_render::cull::expand::layer_runs(&layer.ends, section.shown(), |a, b| {
+                melon_render::cull::expand::layer_runs(&layer.ends(), section.shown(), |a, b| {
                     ranges.push((a, b));
                 });
                 assert_eq!(usize::from(section.draws), ranges.len());
