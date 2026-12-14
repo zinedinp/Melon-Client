@@ -260,7 +260,7 @@ rumble/LED tests.
 - **Opus proximity voice chat** (`audio`): each speaker a `Binaural` /
   `Placed` source at their position.
 - **Chat gaps against vanilla** (found 2026-12-05):
-  - `ChatAbilities` restrictions: the restricted prompt, the red
+  - `ChatAbilities` restrictions (`overlay/chat/abilities.rs`): the red
     `chat_screen.commands_not_allowed` / `messages_not_allowed` lines and
     `hasAllowedInput` (messages through `/say`, `/msg`).
   - Arguments vanilla completes on the client but Melon asks the server for:
@@ -281,14 +281,15 @@ rumble/LED tests.
   - Keyboard focus: the row buttons, the attestation checkbox, the chat
     selection list and the friends overlay's rows can't be reached.
   - The friends overlay clips long status text where vanilla scrolls it.
-  - The account's user properties aren't fetched, so whether player messages
-    arrive depends only on the chat visibility setting.
+  - The account's user properties are fetched (`friends::user_properties`),
+    but the chat lines (`overlay/chat/lines.rs`) still filter player messages
+    by the chat visibility setting alone, not by `ChatAbilities`.
 - **Mod recipe books** can only open beside a vanilla menu: `ContainerKind` is
   a closed enum.
 - **High Contrast option:** the pack is on the pack screen, but vanilla's
   `Options.highContrast` (Accessibility toggle that adds/removes the pack, and
   is flipped when the pack is picked) doesn't exist yet. Also missing there:
-  the incompatible-pack confirm dialog and Shift+Up/Down to move packs.
+  Shift+Up/Down to move packs.
 - **World icon while paused:** vanilla copies the level before the GUI and
   blur, so it takes `icon.png` under any screen; Melon can only copy the
   finished frame and waits until no screen covers the world. Needs a
