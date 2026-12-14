@@ -2,6 +2,7 @@
 //! health and how it is mined, and about the player looking.
 
 use super::condition::Condition;
+use crate::entity::appearance::AppearanceFlag;
 use crate::entity::kind::EntityKind;
 use crate::entity::tracker::ClientEntity;
 use crate::fluid::{FluidKind, FluidState};
@@ -387,6 +388,35 @@ impl Sources {
                 self.set("entity.painting.author", json!({ "translate": author }));
             }
         }
+        if let Some(into) = converting_into(entity) {
+            self.set("entity.converting", format!("minecraft:{into}"));
+            self.set(
+                "entity.converting.name",
+                json!({ "translate": format!("entity.minecraft.{into}") }),
+            );
+        }
+    }
+}
+
+/// What a shaking mob turns into: `Zombie.convertsToWhenDrowning` and
+/// `convertsToWhenFreezing` (26.4, overridden by `Husk`, `Drowned` and
+/// `Frostbite`), `ZombieVillager`'s cure, `Skeleton`'s stray and
+/// `AbstractPiglin`'s zombification.
+fn converting_into(entity: &ClientEntity) -> Option<&'static str> {
+    let flags = entity.appearance.flags;
+    let drowning = flags.on(AppearanceFlag::Converting);
+    let freezing = flags.on(AppearanceFlag::FreezeConverting);
+    match entity.ty.resource_name {
+        "zombie_villager" if drowning => Some("villager"),
+        "zombie" if freezing => Some("frostbite"),
+        "zombie" if drowning => Some("drowned"),
+        "husk" | "drowned" if freezing => Some("zombie"),
+        "husk" | "frostbite" if drowning => Some("zombie"),
+        "skeleton" if drowning => Some("stray"),
+        "piglin" | "piglin_brute" if flags.on(AppearanceFlag::Zombifying) => {
+            Some("zombified_piglin")
+        }
+        _ => None,
     }
 }
 
@@ -786,6 +816,32 @@ mod tests {
 
         let stand = of(&entity(&EntityType::ARMOR_STAND));
         assert!(stand.get("entity.health").is_none() && stand.get("entity.max_health").is_none());
+    }
+
+    #[test]
+    fn a_converting_mob_names_what_it_turns_into() {
+        use crate::entity::appearance::AppearanceFlag;
+        use pumpkin_data::entity::EntityType;
+        let mut zombie = entity(&EntityType::ZOMBIE);
+        assert!(of(&zombie).get("entity.converting").is_none());
+        zombie.appearance.flags.set(AppearanceFlag::FreezeConverting, true);
+        let sources = of(&zombie);
+        assert_eq!(
+            text(&sources, "entity.converting").as_deref(),
+            Some("minecraft:frostbite")
+        );
+        assert_eq!(
+            sources.get("entity.converting.name"),
+            Some(&SourceValue::Json(
+                json!({"translate": "entity.minecraft.frostbite"})
+            ))
+        );
+        let mut husk = entity(&EntityType::HUSK);
+        husk.appearance.flags.set(AppearanceFlag::Converting, true);
+        assert!(of(&husk).check("entity.converting == 'minecraft:zombie'"));
+        let mut cured = entity(&EntityType::ZOMBIE_VILLAGER);
+        cured.appearance.flags.set(AppearanceFlag::Converting, true);
+        assert!(of(&cured).check("entity.converting == 'minecraft:villager'"));
     }
 
     #[test]
