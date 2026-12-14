@@ -346,6 +346,10 @@ impl<P: crate::Platform> Renderer<P> {
             .overlaid(entity.overlay)
             .scrolled(entity.scroll)
             .identified(self.pack_ids_of(entity.pack));
+        let light = DrawLight {
+            from_atlas: entity.atlas == world.atlas,
+            ..light
+        };
         // A pack reads light levels, not vanilla's colour.
         match entity.pack {
             crate::PackId::Entity { light: levels, .. } | crate::PackId::Lit(levels)
@@ -1082,7 +1086,12 @@ impl<P: crate::Platform> Renderer<P> {
             view[0] = self.recording.base.get().nearest_as::<f32>();
             view[1] = light.pack_ids[0];
             view[2] = light.pack_ids[1];
-            view[3] = self.recording.stage.get().nearest_as::<f32>();
+            let atlas = if light.from_atlas {
+                pipeline::world::ATLAS_STAGE_FLAG
+            } else {
+                0
+            };
+            view[3] = (self.recording.stage.get() + atlas).nearest_as::<f32>();
         }
         let view = pipeline::world::PushBlock(view);
         if self.recording.view.get() != Some(view) {

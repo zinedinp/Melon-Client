@@ -15,12 +15,9 @@ pack doesn't see yet.
 
 - **Uniforms that read zero** (logged once per pack, "uniforms read
   zero"): the `dh*` ones, Iris's `currentRenderedItemId` (items, armour
-  and block items as they draw), `biome_category` with `CAT_*` (vanilla
-  has no categories since 1.19: a table from the biome tags).
-  `atlasSize` reads 0 on an entity or the hand drawing from the block
-  atlas (item entities, held blocks), where Iris gives the atlas.
+  and block items as they draw).
 - **shaders.properties switches** not read: `beacon.beam.depth`,
-  `separateEntityDraws` (Bliss), `frustum.culling` (BSL turns it off),
+  `separateEntityDraws` (Bliss),
   `particles.ordering`, `dynamicHandLight`. Taken in part:
   - `alphaTest.*` only as `GREATER`/`GEQUAL` or off (the pipelines' alpha
     test is a `>` against a specialization constant);
@@ -30,8 +27,7 @@ pack doesn't see yet.
   - the shadow maps' mips (`shadowtex<n>Mipmap`, `shadowcolor<n>Mipmap`);
   - Iris's `r` in all of `rgb` for a `shadowtex` read without hardware
     filtering (old packs, Chocapic v4, read the depth from `z`);
-  - player heads the camera culled (`heads.rs` culls by the camera
-    alone); they count as entities (`shadowEntities`) where Iris draws
+  - player heads count as entities (`shadowEntities`) where Iris draws
     skulls as block entities (`shadowBlockEntities`).
   Also: measure the CPU time of its culling on the frame's thread and its
   one draw per run; write a GPU test of a known quad's map.

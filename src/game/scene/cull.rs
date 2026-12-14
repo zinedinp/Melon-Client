@@ -30,6 +30,8 @@ pub(super) struct ShadowOnly {
     /// Whether the own body casts a shadow (`shadowEntities` or
     /// `shadowPlayer`, not as a spectator), wherever the camera is.
     pub own_body: bool,
+    /// The placed player heads only the shadow camera sees.
+    pub heads: Vec<[i32; 3]>,
 }
 
 /// What survived culling this frame.
@@ -100,6 +102,17 @@ impl InWorld {
                 .is_some_and(|s| s.on(Switch::ShadowEntities) || s.on(Switch::ShadowPlayer))
     }
 
+    /// The placed player heads the shadow camera (`culler`) sees and the
+    /// camera's `seen` lacks.
+    fn shadow_heads(&self, culler: Option<&Culler<'_>>, seen: &[[i32; 3]]) -> Vec<[i32; 3]> {
+        let Some(culler) = culler else {
+            return Vec::new();
+        };
+        let mut heads = crate::game::heads::visible_heads(&self.level, culler);
+        heads.retain(|pos| !seen.contains(pos));
+        heads
+    }
+
     /// The entities the shadow camera sees and the camera's `seen` lacks,
     /// while the shadow pass draws entities (`shadowEntities`; with only
     /// `shadowPlayer` it draws the own body alone, as Iris does).
@@ -148,6 +161,10 @@ impl InWorld {
         let camera = &view.camera;
         let (min_y, height) = self.level.height();
         let mut cull = config.cull;
+        // `frustum.culling=false`: the pack draws past the frustum (waving).
+        cull.frustum &= renderer
+            .pack_switches()
+            .is_none_or(|s| s.on(Switch::FrustumCulling));
         // A spectator inside a block sees past the caves.
         cull.occlusion &= !(view.spectator && self.in_drawn_block(camera.position));
         let culler = Culler::new(
@@ -235,6 +252,7 @@ impl InWorld {
                 entities: shadow_entities,
                 block_entities: shadow_block_entities,
                 own_body: shadow_culler.is_some() && Self::own_shadow(renderer, view),
+                heads: self.shadow_heads(shadow_culler.as_ref(), &heads),
             },
             entities,
             leads,

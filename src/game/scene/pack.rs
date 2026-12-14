@@ -99,6 +99,7 @@ impl InWorld {
             },
             temperature: biome.temperature,
             rainfall: biome.downfall,
+            category: biomes::category(|tag| in_biome_tag(name, tag)),
         }
     }
 
@@ -144,5 +145,51 @@ impl InWorld {
                 ),
             mood: self.mood(),
         }
+    }
+}
+
+/// Whether biome `name` (`minecraft:swamp`) is in vanilla's biome tag `tag`.
+/// Two tags Iris asks for are gone since 26.1 (attributes took their
+/// place); their 1.21 members stand in.
+fn in_biome_tag(name: &str, tag: &str) -> bool {
+    use pumpkin_data::tag::{RegistryKey, get_tag_values};
+    let id = name.strip_prefix("minecraft:").unwrap_or(name);
+    let has = |tag| {
+        get_tag_values(RegistryKey::WorldgenBiome, tag).is_some_and(|names| names.contains(&id))
+    };
+    match tag {
+        "minecraft:has_closer_water_fog" => matches!(id, "swamp" | "mangrove_swamp"),
+        "minecraft:plays_underwater_music" => {
+            has("minecraft:is_ocean") || has("minecraft:is_river")
+        }
+        _ => has(tag),
+    }
+}
+
+#[cfg(test)]
+mod biome_tests {
+    use super::in_biome_tag;
+    use melon_shaderpack::biomes::category;
+
+    /// Vanilla biomes by vanilla's tags, as Iris sorts them.
+    #[test]
+    fn vanilla_biomes_get_iris_categories() {
+        let of = |name: &str| category(|tag| in_biome_tag(name, tag));
+        assert_eq!(of("minecraft:the_void"), 0);
+        assert_eq!(of("minecraft:taiga"), 1);
+        assert_eq!(of("minecraft:snowy_plains"), 7);
+        assert_eq!(of("minecraft:jungle"), 3);
+        assert_eq!(of("minecraft:badlands"), 4);
+        assert_eq!(of("minecraft:plains"), 5);
+        assert_eq!(of("minecraft:the_end"), 8);
+        assert_eq!(of("minecraft:beach"), 9);
+        assert_eq!(of("minecraft:dark_forest"), 10);
+        assert_eq!(of("minecraft:deep_ocean"), 11);
+        assert_eq!(of("minecraft:desert"), 12);
+        assert_eq!(of("minecraft:river"), 13);
+        assert_eq!(of("minecraft:swamp"), 14);
+        assert_eq!(of("minecraft:mushroom_fields"), 15);
+        assert_eq!(of("minecraft:nether_wastes"), 16);
+        assert_eq!(of("minecraft:jagged_peaks"), 17);
     }
 }

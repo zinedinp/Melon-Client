@@ -107,7 +107,6 @@ impl InWorld {
         draws.clear();
         let mut count = visible.len();
 
-        let mut shadow_draws = Vec::new();
         if self.camera_mode == CameraMode::FirstPerson {
             // `GameRenderer.renderItemInHand`: not while the HUD is hidden.
             if !view.spectator && !self.hud_hidden {
@@ -117,25 +116,11 @@ impl InWorld {
             count += 1;
             self.own_body_draws(renderer, assets, view, config, &mut draws);
         }
-        // A shadow pass draws the body the camera doesn't: in first person,
-        // or out of its view.
         let body_drawn = self.camera_mode != CameraMode::FirstPerson && own_visible;
-        if shadow_only.own_body && !body_drawn {
-            self.own_body_draws(renderer, assets, view, config, &mut shadow_draws);
-        }
+        let shadow_draws =
+            self.shadow_only_draws(renderer, assets, (view, config), shadow_only, body_drawn);
         let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
-        if !shadow_only.entities.is_empty() {
-            let mut unseen = Vec::new();
-            self.entity_draws(
-                renderer,
-                assets,
-                &shadow_only.entities,
-                frame,
-                &mut shadow_draws,
-                &mut unseen,
-            );
-        }
         self.pickup_draws(assets, partial, params, &mut draws);
         self.head_draws(assets, &heads, params, &mut draws);
         self.lead_draws(renderer, assets, visible, leads, frame, &mut draws);
@@ -167,11 +152,6 @@ impl InWorld {
             &mut draws,
         );
         self.entity_meshes.end_frame(renderer);
-        shadow_draws.extend(
-            shadow_only
-                .block_entities
-                .map(|(mesh, origin)| block_entity_draw(mesh, origin, assets.atlas)),
-        );
         draws.extend(
             block_entities
                 .into_iter()
@@ -191,6 +171,43 @@ impl InWorld {
             drawn: count,
             shadow_draws,
         }
+    }
+
+    /// What a shader pack's shadow pass draws beside the camera's draws:
+    /// the own body where the camera doesn't draw it (`body_drawn`: in
+    /// first person, or out of its view), and the entities, heads and
+    /// moving block entities only the shadow camera sees.
+    fn shadow_only_draws(
+        &mut self,
+        renderer: &mut ActiveRenderer,
+        assets: &WorldResources,
+        (view, config): (&FrameView, &Config),
+        shadow_only: &super::cull::ShadowOnly,
+        body_drawn: bool,
+    ) -> Vec<EntityDraw> {
+        let mut out = Vec::new();
+        if shadow_only.own_body && !body_drawn {
+            self.own_body_draws(renderer, assets, view, config, &mut out);
+        }
+        if !shadow_only.entities.is_empty() {
+            let mut unseen = Vec::new();
+            let frame = view.entity_frame();
+            self.entity_draws(
+                renderer,
+                assets,
+                &shadow_only.entities,
+                frame,
+                &mut out,
+                &mut unseen,
+            );
+        }
+        self.head_draws(assets, &shadow_only.heads, &view.lightmap, &mut out);
+        out.extend(
+            shadow_only
+                .block_entities
+                .map(|(mesh, origin)| block_entity_draw(mesh, origin, assets.atlas)),
+        );
+        out
     }
 
     /// First person: the arms and the items they hold.

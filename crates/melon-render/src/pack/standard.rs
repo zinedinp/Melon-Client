@@ -308,6 +308,7 @@ fn surroundings(v: &mut FxHashMap<&'static str, Value>, world: &WorldDraw, model
     v.insert("logicalHeightLimit", Value::Int(pack.height_limit));
     v.insert("biome", Value::Int(pack.biome.id));
     v.insert("biome_precipitation", Value::Int(pack.biome.precipitation));
+    v.insert("biome_category", Value::Int(pack.biome.category));
     v.insert("temperature", Value::Float(pack.biome.temperature));
     v.insert("rainfall", Value::Float(pack.biome.rainfall));
 }

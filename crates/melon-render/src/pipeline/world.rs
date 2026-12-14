@@ -62,7 +62,14 @@ pub struct DrawLight {
     /// A shader pack's `entityId` and `blockEntityId` of the draw (-1:
     /// none), pushed in `view.yz` while a pack draws.
     pub pack_ids: [f32; 2],
+    /// A model drawn from the block atlas (an item entity, a held block):
+    /// its `atlasSize` is the atlas's, as Iris gives it.
+    pub from_atlas: bool,
 }
+
+/// Added to the `renderStage` pushed in `view.w` for a draw from the block
+/// atlas whatever its stage (the prelude takes it off again).
+pub(crate) const ATLAS_STAGE_FLAG: i32 = 64;
 
 impl DrawLight {
     /// Only a tint: for meshes without vertex light (celestials, shadows).
@@ -74,6 +81,7 @@ impl DrawLight {
             glint_scale: 0.0,
             scroll: None,
             pack_ids: [-1.0; 2],
+            from_atlas: false,
         }
     }
 

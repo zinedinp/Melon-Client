@@ -177,10 +177,13 @@ pub enum Switch {
     /// `shadow.culling`: the shadow camera's frustum culls; off, only the
     /// distance does (Iris's `DISTANCE`).
     ShadowCulling,
+    /// `frustum.culling`: the camera's frustum culls the terrain and the
+    /// entities; off, everything in the render distance draws.
+    FrustumCulling,
 }
 
 impl Switch {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Sun,
         Self::Moon,
         Self::Stars,
@@ -193,6 +196,7 @@ impl Switch {
         Self::ShadowBlockEntities,
         Self::ShadowPlayer,
         Self::ShadowCulling,
+        Self::FrustumCulling,
     ];
 
     /// Its key in shaders.properties.
@@ -211,6 +215,7 @@ impl Switch {
             Self::ShadowBlockEntities => "shadowBlockEntities",
             Self::ShadowPlayer => "shadowPlayer",
             Self::ShadowCulling => "shadow.culling",
+            Self::FrustumCulling => "frustum.culling",
         }
     }
 
@@ -432,6 +437,9 @@ mod tests {
         assert!(!off.on(Switch::ShadowCulling));
         let reversed = Switches::of(&entries(&[("shadow.culling", "reversed")]));
         assert!(reversed.on(Switch::ShadowCulling));
+        assert!(Switches::of(&[]).on(Switch::FrustumCulling));
+        let off = Switches::of(&entries(&[("frustum.culling", "false")]));
+        assert!(!off.on(Switch::FrustumCulling));
     }
 
     #[test]

@@ -532,6 +532,7 @@ impl WorldDraw {
             glint_scale: 0.0,
             scroll: None,
             pack_ids: [-1.0; 2],
+            from_atlas: false,
         }
     }
 }
@@ -591,6 +592,8 @@ pub struct PackBiome {
     pub id: i32,
     /// `PPT_NONE`, `PPT_RAIN` or `PPT_SNOW`.
     pub precipitation: i32,
+    /// `biome_category`: `melon_shaderpack::biomes::category`.
+    pub category: i32,
     /// The biome's temperature and downfall.
     pub temperature: f32,
     pub rainfall: f32,
@@ -602,6 +605,8 @@ impl Default for PackBiome {
         Self {
             id: 1,
             precipitation: 1,
+            // `CAT_PLAINS`.
+            category: 5,
             temperature: 0.8,
             rainfall: 0.4,
         }

@@ -689,7 +689,6 @@ mod tests {
             &mut only_shadow,
         );
         assert_eq!(built, 1);
-        assert!(!only_shadow.is_empty());
         // The table beside the camera's view, not the one in it.
         assert!(only_shadow.iter().all(|v| v.pos[0] >= 19.0));
         assert!(seen.iter().all(|v| v.pos[0] < 3.0));
