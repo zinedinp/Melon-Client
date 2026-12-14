@@ -11,7 +11,10 @@
 # instead, to find what melon waits for (`-WaitReasons`), with Windows' symbols from Microsoft's
 # symbol server (cached in target\symbols). -Faults records every page fault (demand zero,
 # transition, copy on write) and virtual allocation with its call stack instead, to find what
-# commits fresh memory each frame. The decoded dump (gigabytes) is deleted after the
+# commits fresh memory each frame. With -Misses, the samples in the functions `-Addresses`
+# matches are kept by instruction address and tools/etw_lines.py puts source lines and
+# instructions to them (lines.txt), from a copy of melon.exe and melon.pdb in the run's folder.
+# The decoded dump (gigabytes) is deleted after the
 # report unless -KeepDump; trace.etl stays for decoding again.
 param(
     [string]$Label = "etw",
@@ -24,6 +27,8 @@ param(
     [switch]$Waits,
     [switch]$Faults,
     [string]$WaitReasons = "WrPushLock",
+    # Regex of the functions whose miss samples -Misses keeps by address.
+    [string]$Addresses = "cull_columns",
     [switch]$KeepDump
 )
 $ErrorActionPreference = "Stop"
@@ -50,6 +55,13 @@ $kernel = Join-Path $dir "kernel.etl"
 $merged = Join-Path $dir "trace.etl"
 $threads = Join-Path $dir "threads.txt"
 $log = Join-Path $dir "melon.txt"
+# The binary the addresses belong to, kept from later builds.
+$image = Join-Path $dir "image"
+if ($Misses) {
+    New-Item -ItemType Directory -Force $image | Out-Null
+    $pdb = [System.IO.Path]::ChangeExtension($Melon, "pdb")
+    Copy-Item $Melon, $pdb -Destination $image
+}
 
 # A trace from an earlier run that broke off would block the logger.
 $ErrorActionPreference = "Continue"
@@ -104,6 +116,7 @@ try {
 
 Write-Host "Decoding the trace (symbols from target\fast); with stacks this takes a few minutes ..."
 $env:_NT_SYMBOL_PATH = (Resolve-Path "target\fast").Path
+if ($Misses) { $env:_NT_SYMBOL_PATH = $image }
 if ($Waits -or $Faults) {
     $cache = Join-Path (Get-Location).Path "target\symbols"
     $env:_NT_SYMBOL_PATH += ";srv*$cache*https://msdl.microsoft.com/download/symbols"
@@ -118,9 +131,15 @@ $warnings = @(Select-String -Path $decodeLog -Pattern "^Warning:").Count
 Write-Host "xperf decoded with exit code $decodeCode, $warnings warnings (in $decodeLog)"
 $extra = @()
 if ($Waits) { $extra = @("--stacks", $WaitReasons) }
+if ($Misses) { $extra = @("--addresses", $Addresses) }
 # Tee-Object would write UTF-16 under Windows PowerShell 5.1.
 $report = & python tools\etw_report.py $dump $threads --samples $samples @extra --out (Join-Path $dir "report.json")
 $report | Write-Host
 $report | Set-Content -Encoding UTF8 (Join-Path $dir "report.txt")
+if ($Misses -and (Test-Path (Join-Path $dir "report.json"))) {
+    $lines = & python tools\etw_lines.py (Join-Path $dir "report.json") (Join-Path $image "melon.exe")
+    $lines | Write-Host
+    $lines | Set-Content -Encoding UTF8 (Join-Path $dir "lines.txt")
+}
 if ((-not $KeepDump) -and (Test-Path (Join-Path $dir "report.json"))) { Remove-Item $dump }
 Write-Host "Trace and report in $dir"

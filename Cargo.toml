@@ -197,6 +197,8 @@ inherits = "release"
 lto = false
 incremental = true
 codegen-units = 64
+# Line tables in melon.pdb, for profilers and tools/etw_lines.py; the code stays the same.
+debug = "line-tables-only"
 
 # `cargo build --profile dist-quick`: a dist build to try out, not to ship.
 [profile.dist-quick]
