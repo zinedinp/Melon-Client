@@ -12,7 +12,6 @@ use melon_settings::options::Config;
 use melon_shaderpack::ir::Switch;
 use melon_world::culling::{Culler, occlusion};
 use melon_world::dimension::Skybox;
-use melon_world::entity::kind::EntityKind;
 use melon_world::entity::leash::Lead;
 use melon_world::fog::FogType;
 
@@ -28,6 +27,9 @@ pub(super) struct ShadowOnly {
     pub entities: Vec<i32>,
     /// The moving block entities' mesh, relative to its block.
     pub block_entities: Option<(MeshId, IVec3)>,
+    /// Whether the own body casts a shadow (`shadowEntities` or
+    /// `shadowPlayer`, not as a spectator), wherever the camera is.
+    pub own_body: bool,
 }
 
 /// What survived culling this frame.
@@ -44,8 +46,8 @@ pub(super) struct Culled {
 
 impl InWorld {
     /// A shader pack's shadow camera as a culler: no fog, no cave culling
-    /// (a shadow falls from what the eye can't see). `None` without a
-    /// shadow pass.
+    /// (a shadow falls from what the eye can't see); its frustum unless
+    /// `shadow.culling` is off, and its reach. `None` without a shadow pass.
     fn shadow_culler(
         &self,
         renderer: &ActiveRenderer,
@@ -54,16 +56,21 @@ impl InWorld {
         let eye = view.camera.position;
         let sun_angle = view.look.atmosphere.day.sun_angle;
         let culling = renderer.pack_shadow_culling(eye, sun_angle)?;
-        Some(Culler::new(
-            melon_world::culling::frustum::Frustum::from_view_projection(culling),
+        let culler = Culler::new(
+            melon_world::culling::frustum::Frustum::from_view_projection(culling.view_proj),
             None,
             eye,
             self.level.height(),
             melon_world::culling::CullSettings {
+                frustum: culling.frustum,
                 occlusion: false,
                 ..Default::default()
             },
-        ))
+        );
+        Some(match culling.reach {
+            Some(reach) => culler.with_reach(reach),
+            None => culler,
+        })
     }
 
     /// What a shader pack's shadow pass draws of the terrain: the sections
@@ -74,12 +81,28 @@ impl InWorld {
         view: &FrameView,
     ) -> Option<melon_render::ShadowDraw> {
         let culler = self.shadow_culler(renderer, view)?;
+        // Nothing to cull when the pass draws no terrain.
+        let terrain = renderer
+            .pack_switches()
+            .is_some_and(|s| s.on(Switch::ShadowTerrain) || s.on(Switch::ShadowTranslucent));
+        if !terrain {
+            return Some(melon_render::ShadowDraw::default());
+        }
         Some(self.meshes.shadow_sections(&culler))
     }
 
+    /// Whether a shadow pass draws the own body: Iris's local player, with
+    /// the entities or `shadowPlayer`, unless a spectator.
+    fn own_shadow(renderer: &ActiveRenderer, view: &FrameView) -> bool {
+        !view.spectator
+            && renderer
+                .pack_switches()
+                .is_some_and(|s| s.on(Switch::ShadowEntities) || s.on(Switch::ShadowPlayer))
+    }
+
     /// The entities the shadow camera sees and the camera's `seen` lacks,
-    /// while the shadow pass draws entities (`shadowEntities`, or players
-    /// for `shadowPlayer`).
+    /// while the shadow pass draws entities (`shadowEntities`; with only
+    /// `shadowPlayer` it draws the own body alone, as Iris does).
     fn shadow_entities(
         &self,
         renderer: &ActiveRenderer,
@@ -89,7 +112,7 @@ impl InWorld {
         let (Some(switches), Some(culler)) = (renderer.pack_switches(), culler) else {
             return Vec::new();
         };
-        if !switches.on(Switch::ShadowEntities) && !switches.on(Switch::ShadowPlayer) {
+        if !switches.on(Switch::ShadowEntities) {
             return Vec::new();
         }
         let mut ids =
@@ -98,14 +121,7 @@ impl InWorld {
             });
         let mut seen = seen.to_vec();
         seen.sort_unstable();
-        ids.retain(|id| {
-            seen.binary_search(id).is_err()
-                && (switches.on(Switch::ShadowEntities)
-                    || self
-                        .entities
-                        .get(*id)
-                        .is_some_and(|e| e.kind == EntityKind::Player))
-        });
+        ids.retain(|id| seen.binary_search(id).is_err());
         ids
     }
 
@@ -218,6 +234,7 @@ impl InWorld {
             shadow_only: ShadowOnly {
                 entities: shadow_entities,
                 block_entities: shadow_block_entities,
+                own_body: shadow_culler.is_some() && Self::own_shadow(renderer, view),
             },
             entities,
             leads,

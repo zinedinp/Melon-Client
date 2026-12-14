@@ -404,13 +404,7 @@ impl<P: crate::Platform> Renderer<P> {
         for entity in scene.entities.iter().chain(&shadow.entities).filter(|e| {
             e.layer == RenderLayer::Entities
                 && (e.blend != Blending::Opaque) == translucent
-                && match e.pack {
-                    crate::PackId::BlockEntities => switches.on(Switch::ShadowBlockEntities),
-                    crate::PackId::Entity { kind: "player", .. } => {
-                        switches.on(Switch::ShadowEntities) || switches.on(Switch::ShadowPlayer)
-                    }
-                    _ => switches.on(Switch::ShadowEntities),
-                }
+                && casts_shadow(e.pack, switches)
         }) {
             let block_entities = entity.pack == crate::PackId::BlockEntities;
             if self.recording.block_entities.replace(block_entities) != block_entities {
@@ -1096,5 +1090,64 @@ impl<P: crate::Platform> Renderer<P> {
             let bytes = pipeline::push_constant_bytes(&view.0, OFFSET_SIZE);
             ip.push_bytes(VIEW_AT, bytes);
         }
+    }
+}
+
+/// Whether a pack's shadow pass draws an entity draw known as `pack`, by
+/// its switches, as Iris: block entities by `shadowBlockEntities`; the own
+/// body by `shadowEntities` or `shadowPlayer`; every other entity, other
+/// players among them, by `shadowEntities`.
+fn casts_shadow(pack: crate::PackId, switches: melon_shaderpack::ir::Switches) -> bool {
+    match pack {
+        crate::PackId::BlockEntities => switches.on(Switch::ShadowBlockEntities),
+        crate::PackId::Entity { own: true, .. } => {
+            switches.on(Switch::ShadowEntities) || switches.on(Switch::ShadowPlayer)
+        }
+        _ => switches.on(Switch::ShadowEntities),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PackId;
+    use melon_shaderpack::ir::Switches;
+
+    fn switches(entries: &[(&str, &str)]) -> Switches {
+        let entries: Vec<(String, String)> = entries
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        Switches::of(&entries)
+    }
+
+    /// Only `shadowPlayer` on: the own body alone; other players, as all
+    /// other entities, need `shadowEntities`.
+    #[test]
+    fn the_shadow_pass_draws_entities_by_the_packs_switches() {
+        let player = |own| PackId::Entity {
+            kind: "player",
+            light: [0; 2],
+            own,
+        };
+        let zombie = PackId::Entity {
+            kind: "zombie",
+            light: [0; 2],
+            own: false,
+        };
+        let defaults = switches(&[]);
+        for pack in [player(true), player(false), zombie, PackId::BlockEntities] {
+            assert!(casts_shadow(pack, defaults), "{pack:?}");
+        }
+        let only_player = switches(&[("shadowEntities", "false"), ("shadowPlayer", "true")]);
+        assert!(casts_shadow(player(true), only_player));
+        assert!(!casts_shadow(player(false), only_player));
+        assert!(!casts_shadow(zombie, only_player));
+        let none = switches(&[
+            ("shadowEntities", "false"),
+            ("shadowBlockEntities", "false"),
+        ]);
+        assert!(!casts_shadow(player(true), none));
+        assert!(!casts_shadow(PackId::BlockEntities, none));
     }
 }

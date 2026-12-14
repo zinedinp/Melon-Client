@@ -1008,6 +1008,7 @@ impl InWorld {
             draw.pack = melon_render::PackId::Entity {
                 kind: "player",
                 light: levels,
+                own: true,
             };
         }
         // Its fire, at block light 15.
@@ -1031,6 +1032,7 @@ impl InWorld {
                 draw.pack = melon_render::PackId::Entity {
                     kind: "player",
                     light: [15, levels[1]],
+                    own: true,
                 };
             }
         }
@@ -1269,6 +1271,7 @@ fn identify(draws: &mut [EntityDraw], entity: &ClientEntity, levels: [u8; 2]) {
         draw.pack = melon_render::PackId::Entity {
             kind: entity.ty.resource_name,
             light: levels,
+            own: false,
         };
     }
 }

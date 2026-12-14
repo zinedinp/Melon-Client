@@ -21,15 +21,18 @@ pack doesn't see yet.
   atlas (item entities, held blocks), where Iris gives the atlas.
 - **shaders.properties switches** not read: `beacon.beam.depth`,
   `separateEntityDraws` (Bliss), `frustum.culling` (BSL turns it off),
-  `shadow.culling`, `particles.ordering`, `dynamicHandLight`. Taken in
-  part:
+  `particles.ordering`, `dynamicHandLight`. Taken in part:
   - `alphaTest.*` only as `GREATER`/`GEQUAL` or off (the pipelines' alpha
     test is a `>` against a specialization constant);
-  - `shadowPlayer` keeps every player in the shadow pass, Iris only the
-    local one.
+  - `shadow.culling=reversed` (Iris) reads as on: the order stays.
 - **The shadow pass** (`pack/shadow.rs`) leaves out:
-  - the own body in first person (Iris draws it with `shadowPlayer`);
-  - `shadowcomp` (compute in the test packs) and shadowcolor flips.
+  - `shadowcomp` (compute in the test packs) and shadowcolor flips;
+  - the shadow maps' mips (`shadowtex<n>Mipmap`, `shadowcolor<n>Mipmap`);
+  - Iris's `r` in all of `rgb` for a `shadowtex` read without hardware
+    filtering (old packs, Chocapic v4, read the depth from `z`);
+  - player heads the camera culled (`heads.rs` culls by the camera
+    alone); they count as entities (`shadowEntities`) where Iris draws
+    skulls as block entities (`shadowBlockEntities`).
   Also: measure the CPU time of its culling on the frame's thread and its
   one draw per run; write a GPU test of a known quad's map.
 - **Draws a pack doesn't see yet**: lines, the glint, crumbling, the water
@@ -109,7 +112,7 @@ pack doesn't see yet.
 
 - **The End flash's sky quad and its sound** (`SkyRenderer`'s
   `endFlashBuffer`, the delayed `weather.end_flash` from the flash's
-  angles): only its light is in.
+  angles).
 - **Portal cooldown**: the overlay rises in any portal block; vanilla's
   `Entity.setAsInsidePortal` skips it while the portal cools down.
 
@@ -210,13 +213,8 @@ From the code audit of 2026-11-24, not rechecked since:
 
 ### Controllers & split screen
 
-Devices come from `automatix` (sibling repo, SDL3 built in). The client
-starts it once (`src/app/pads.rs`, Single mode, own thread, drained each
-frame). Done: pads are found and logged; a new pad's first press asks whose
-it is (`DeviceJoinScreen`, remembered in `melon-controllers.txt`); the
-player's pads steer the menus (d-pad = Tab, confirm = Enter, back = Escape).
-The launcher's Settings → Controllers shows every pad, its input live, and
-rumble/LED tests.
+Devices come from `automatix` (sibling repo, SDL3 built in), started in
+`src/app/pads.rs`.
 
 - **Playing with a pad:** `key.gamepad.*` binds in `melon-input`, analogue
   movement in `MoveInput`, stick look with curve and dead zone (read from
@@ -276,9 +274,8 @@ rumble/LED tests.
   - Keyboard focus: the row buttons, the attestation checkbox, the chat
     selection list and the friends overlay's rows can't be reached.
   - The friends overlay clips long status text where vanilla scrolls it.
-  - The account's user properties are fetched (`friends::user_properties`),
-    but the chat lines (`overlay/chat/lines.rs`) still filter player messages
-    by the chat visibility setting alone, not by `ChatAbilities`.
+  - The chat lines (`overlay/chat/lines.rs`) filter player messages by the
+    chat visibility setting alone, not by `ChatAbilities` (friends only).
 - **Mod recipe books** can only open beside a vanilla menu: `ContainerKind` is
   a closed enum.
 - **High Contrast option:** the pack is on the pack screen, but vanilla's

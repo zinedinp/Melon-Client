@@ -99,6 +99,12 @@ pub struct Settings {
     pub shadow_far_plane: f32,
     /// `shadowHardwareFiltering[0|1]`: comparison samplers for shadowtex0/1.
     pub shadow_hardware_filtering: [bool; 2],
+    /// `shadowtex<n>Nearest` (`shadowtexNearest`, `shadow<n>MinMagNearest`):
+    /// shadowtex0/1 read unfiltered; linear else.
+    pub shadowtex_nearest: [bool; 2],
+    /// `shadowcolor<n>Nearest` (`shadowColor<n>Nearest`,
+    /// `shadowColor<n>MinMagNearest`): shadowcolor0..7 read unfiltered.
+    pub shadowcolor_nearest: [bool; 8],
     pub sun_path_rotation: f32,
     pub ambient_occlusion_level: f32,
     pub noise_texture_resolution: u32,
@@ -189,6 +195,25 @@ impl Settings {
             shadow_near_plane: consts.number("shadowNearPlane").unwrap_or(0.05),
             shadow_far_plane: consts.number("shadowFarPlane").unwrap_or(256.0),
             shadow_hardware_filtering: [filtering(0), filtering(1)],
+            shadowtex_nearest: std::array::from_fn(|i| {
+                let mut names = vec![
+                    format!("shadowtex{i}Nearest"),
+                    format!("shadow{i}MinMagNearest"),
+                ];
+                if i == 0 {
+                    names.push("shadowtexNearest".to_owned());
+                }
+                names.iter().any(|n| consts.flag(n) == Some(true))
+            }),
+            shadowcolor_nearest: std::array::from_fn(|i| {
+                [
+                    format!("shadowcolor{i}Nearest"),
+                    format!("shadowColor{i}Nearest"),
+                    format!("shadowColor{i}MinMagNearest"),
+                ]
+                .iter()
+                .any(|n| consts.flag(n) == Some(true))
+            }),
             sun_path_rotation: consts.number("sunPathRotation").unwrap_or(0.0),
             ambient_occlusion_level: consts.number("ambientOcclusionLevel").unwrap_or(1.0),
             noise_texture_resolution: consts
@@ -248,6 +273,23 @@ mod tests {
         assert_eq!(s.shadow_map_resolution, 3072);
         assert_eq!(s.shadow_hardware_filtering, [true, false]);
         assert_eq!(s.shadow_distance, 160.0);
+    }
+
+    /// The shadow maps read linear unless a `*Nearest` constant (by any of
+    /// its names) says otherwise.
+    #[test]
+    fn shadow_maps_read_nearest_by_their_constants() {
+        let s = Settings::read(&Consts::default(), false);
+        assert_eq!(s.shadowtex_nearest, [false; 2]);
+        assert_eq!(s.shadowcolor_nearest, [false; 8]);
+        let mut consts = Consts::default();
+        consts.scan(
+            "const bool shadowtexNearest = true;\nconst bool shadow1MinMagNearest = true;\nconst bool shadowcolor0Nearest = true;\nconst bool shadowColor3MinMagNearest = true;\nconst bool shadowColor5Nearest = false;\n",
+        );
+        let s = Settings::read(&consts, false);
+        assert_eq!(s.shadowtex_nearest, [true, true]);
+        let nearest: Vec<usize> = (0..8).filter(|&i| s.shadowcolor_nearest[i]).collect();
+        assert_eq!(nearest, [0, 3]);
     }
 
     #[test]

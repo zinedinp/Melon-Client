@@ -59,6 +59,9 @@ pub struct Culler<'a> {
     settings: CullSettings,
     /// Beyond this distance from the eye everything is fog.
     fog_end: Option<f32>,
+    /// Outside the cube this far from the eye each way nothing is seen
+    /// (Iris's `BoxCuller` for a shader pack's shadow camera).
+    reach: Option<f32>,
 }
 
 impl<'a> Culler<'a> {
@@ -82,6 +85,7 @@ impl<'a> Culler<'a> {
             height,
             settings,
             fog_end: None,
+            reach: None,
         }
     }
 
@@ -90,6 +94,16 @@ impl<'a> Culler<'a> {
     pub fn with_fog(self, end: f32) -> Self {
         Self {
             fog_end: Some(end.max(0.0)),
+            ..self
+        }
+    }
+
+    /// The same culler, now also hiding what lies wholly outside the cube
+    /// `reach` from the eye each way.
+    #[must_use]
+    pub fn with_reach(self, reach: f32) -> Self {
+        Self {
+            reach: Some(reach.max(0.0)),
             ..self
         }
     }
@@ -130,11 +144,15 @@ impl<'a> Culler<'a> {
     }
 
     /// Whether the box's (relative to the eye) nearest point is closer
-    /// than the fog's end.
+    /// than the fog's end, and within the reach.
     #[inline]
     fn in_fog_range(&self, min: Vec3, max: Vec3) -> bool {
+        let nearest = Vec3::ZERO.clamp(min, max);
         self.fog_end
-            .is_none_or(|end| Vec3::ZERO.clamp(min, max).length_squared() < end * end)
+            .is_none_or(|end| nearest.length_squared() < end * end)
+            && self
+                .reach
+                .is_none_or(|reach| nearest.abs().max_element() <= reach)
     }
 
     /// Whether the occlusion walk reached the section.
@@ -175,7 +193,7 @@ impl<'a> Culler<'a> {
     pub fn section_cull(&self) -> section_cull::SectionCull {
         section_cull::SectionCull::new(
             self.settings.frustum.then(|| self.frustum.planes()),
-            self.fog_end,
+            (self.fog_end, self.reach),
             self.eye_block,
             self.eye_fraction,
             self.min_y,

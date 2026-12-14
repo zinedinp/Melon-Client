@@ -105,6 +105,20 @@ impl ImprovedFog {
     }
 }
 
+/// How a shader pack's shadow camera culls
+/// ([`crate::Renderer::pack_shadow_culling`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowCulling {
+    /// Player space to Vulkan's clip space (depth `0..1`), as
+    /// `melon_world::culling::frustum::Frustum` takes it.
+    pub view_proj: Mat4,
+    /// How far from the eye it draws each way (`shadowDistanceRenderMul`);
+    /// `None`: as far as the render distance.
+    pub reach: Option<f32>,
+    /// Whether its frustum culls (`shadow.culling`); off, only the reach.
+    pub frustum: bool,
+}
+
 /// The terrain in the shadow camera's view: every face of its sections,
 /// one draw per run (the GPU's expansion is the camera's), as
 /// [`WorldDraw`]'s lists.
@@ -217,6 +231,9 @@ pub enum PackId {
     Entity {
         kind: &'static str,
         light: [u8; 2],
+        /// The player's own body: alone in a shadow pass with only
+        /// `shadowPlayer` on, as Iris draws it.
+        own: bool,
     },
     /// No entity the pack names (the first-person hand and what it holds),
     /// lit at these block and sky levels.

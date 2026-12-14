@@ -200,6 +200,9 @@ struct Own<B: Backend> {
     /// `shadowHardwareFiltering0` and `1`: the shadow maps' comparing
     /// samplers filter.
     hardware_filtering: [bool; 2],
+    /// `shadowtex<n>Nearest` and `shadowcolor<n>Nearest`: the shadow maps
+    /// read unfiltered (linear else, as Iris reads them).
+    shadow_nearest: ([bool; 2], [bool; 8]),
     /// The gbuffers' passes and pipelines; `None` for a pack without
     /// gbuffers programs, whose world draws as vanilla.
     gbuffers: Option<gbuffers::Gbuffers<B>>,
@@ -513,6 +516,10 @@ impl<B: Backend> PackGpu<B> {
             plans: flip_plans(&pack),
             options: pack_options(setup, &pack),
             hardware_filtering: pack.settings.shadow_hardware_filtering,
+            shadow_nearest: (
+                pack.settings.shadowtex_nearest,
+                pack.settings.shadowcolor_nearest,
+            ),
             gbuffers: geometry,
             shadow_maps,
             lightmap: basics.lightmap,
@@ -1032,13 +1039,17 @@ fn resolve<B: Backend>(
             Ok((buffer.halves[before.newer(n)].texture, sampler))
         }
         Source::DepthTex(n) => depth(sized.depths[n as usize].texture, true),
-        // Filtered where the pack asks (`shadowHardwareFiltering`).
+        // Iris's: linear unless `shadowtex<n>Nearest`, comparing where the
+        // pack asks (`shadowHardwareFiltering`).
         Source::ShadowTex(n) => {
-            let filtered = self_filtering(own, n);
-            match maps {
-                Some(maps) => depth(maps.depths[n as usize].texture, filtered),
-                None => depth(own.placeholders.depth.texture, filtered),
+            let nearest = own.shadow_nearest.0.get(n as usize) == Some(&true);
+            let texture = maps.map_or(own.placeholders.depth.texture, |maps| {
+                maps.depths[n as usize].texture
+            });
+            if !compares && !integer && !nearest && own.options.on(PackOption::DepthLinear) {
+                return Ok((texture, s.linear));
             }
+            depth(texture, self_filtering(own, n) && !nearest)
         }
         Source::ShadowColor(n) => match maps.and_then(|m| m.color(n)) {
             Some((format, half)) => {
@@ -1048,7 +1059,8 @@ fn resolve<B: Backend>(
                     "shadowcolor{n} is {:?}, read as {ty}",
                     format.numeric
                 );
-                let sampler = if format.numeric.integer() || !format.linear {
+                let nearest = own.shadow_nearest.1.get(n as usize) == Some(&true);
+                let sampler = if format.numeric.integer() || !format.linear || nearest {
                     s.nearest
                 } else {
                     s.linear
@@ -1376,10 +1388,14 @@ impl<P: crate::Platform> crate::Renderer<P> {
     }
 
     /// What the shadow pass of the pack drawing the world sees, for an eye
-    /// at `eye` and the sun at `sun_angle` (radians, 0 at noon): player
-    /// space to Vulkan's clip space, to cull its sections with
-    /// ([`crate::ShadowDraw`]). `None`: no shadow pass this frame.
-    pub fn pack_shadow_culling(&self, eye: glam::DVec3, sun_angle: f32) -> Option<glam::Mat4> {
+    /// at `eye` and the sun at `sun_angle` (radians, 0 at noon), to cull
+    /// what it draws with ([`crate::ShadowDraw`]). `None`: no shadow pass
+    /// this frame.
+    pub fn pack_shadow_culling(
+        &self,
+        eye: glam::DVec3,
+        sun_angle: f32,
+    ) -> Option<crate::ShadowCulling> {
         let pack = self.pack_world()?;
         let own = pack.own.as_ref()?;
         own.shadow_maps.as_ref()?;
@@ -1387,8 +1403,15 @@ impl<P: crate::Platform> crate::Renderer<P> {
         if g.programs_in(pack.dimension.1, gbuffers::SHADOW).is_empty() {
             return None;
         }
-        let camera = shadow::ShadowCamera::new(&pack.pack.settings, eye, sun_angle);
-        Some(camera.culling())
+        let settings = &pack.pack.settings;
+        let camera = shadow::ShadowCamera::new(settings, eye, sun_angle);
+        Some(crate::ShadowCulling {
+            view_proj: camera.culling(),
+            reach: shadow::reach(settings),
+            frustum: pack
+                .switches()
+                .is_none_or(|s| s.on(melon_shaderpack::ir::Switch::ShadowCulling)),
+        })
     }
 
     /// The dimension the pack draws ([`melon_shaderpack::dimension`]

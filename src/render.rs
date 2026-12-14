@@ -240,7 +240,7 @@ forward! {
     fn pack_blocks(&self) -> Option<Arc<melon_world::terrain::PackBlocks>>;
     fn pack_clouds(&self) -> Option<melon_shaderpack::ir::Clouds>;
     fn pack_draws_world(&self) -> bool;
-    fn pack_shadow_culling(&self, eye: glam::DVec3, sun_angle: f32) -> Option<glam::Mat4>;
+    fn pack_shadow_culling(&self, eye: glam::DVec3, sun_angle: f32) -> Option<melon_render::ShadowCulling>;
     fn pack_switches(&self) -> Option<melon_shaderpack::ir::Switches>;
     fn picture_size(&self, id: TextureId) -> Option<(u32, u32)>;
     fn present_mode_name(&self) -> &'static str;

@@ -1816,6 +1816,58 @@ fn a_packs_shadow_pass_has_a_pipeline_for_compact_water() {
     assert_clean();
 }
 
+/// A pack reading its shadow maps every way the format has (`sampler2D`
+/// linear and nearest, a filtering `sampler2DShadow`, shadowcolor nearest)
+/// gets its sets made, under validation.
+#[test]
+fn a_pack_reads_its_shadow_maps_linear_or_nearest() {
+    const VERTEX: &str = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
+    for nearest in [false, true] {
+        let constants = if nearest {
+            "const bool shadowtex0Nearest = true;\nconst bool shadowcolor0Nearest = true;\n"
+        } else {
+            ""
+        };
+        let composite = format!(
+            "#version 120\n{constants}const bool shadowHardwareFiltering1 = true;\nuniform sampler2D shadowtex0;\nuniform sampler2DShadow shadowtex1;\nuniform sampler2D shadowcolor0;\nvarying vec2 texcoord;\nvoid main() {{ gl_FragData[0] = vec4(texture2D(shadowtex0, texcoord).r, shadow2D(shadowtex1, vec3(texcoord, 0.5)).r, texture2D(shadowcolor0, texcoord).r, 1.0); }}\n"
+        );
+        let compiled = test_pack(
+            "pack-shadow-reads",
+            &[
+                ("shaders/shadow.vsh", VERTEX),
+                (
+                    "shaders/shadow.fsh",
+                    "#version 120\nvoid main() { gl_FragData[0] = vec4(1.0); }\n",
+                ),
+                ("shaders/composite.vsh", VERTEX),
+                ("shaders/composite.fsh", &composite),
+                ("shaders/final.vsh", VERTEX),
+                (
+                    "shaders/final.fsh",
+                    "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n",
+                ),
+            ],
+        );
+        assert_eq!(compiled.settings.shadowtex_nearest[0], nearest);
+        let _serial = serial();
+        messages().clear();
+        let gpu = Gpu::new().expect("Vulkan instance with validation");
+        let (layer, queue) = gpu.device().expect("majestix-vk device");
+        let frames = majestix_vk::Frames::new(&layer, &queue, 2).expect("frames");
+        let extent = vk::Extent2D {
+            width: 64,
+            height: 48,
+        };
+        let pack = built_pack((&pack_setup(&layer, &frames), &queue), compiled, extent);
+        layer.wait_idle().expect("idle");
+        drop(pack);
+        drop(frames);
+        drop(queue);
+        drop(layer);
+        assert_clean();
+    }
+}
+
 /// `extent` as majestix-core names it.
 fn neutral(extent: vk::Extent2D) -> majestix_core::desc::Extent {
     majestix_core::desc::Extent::new(extent.width, extent.height)

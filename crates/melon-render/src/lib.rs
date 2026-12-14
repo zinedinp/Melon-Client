@@ -61,8 +61,8 @@ pub use resources::Resources;
 pub use frame::{
     Blending, Blur, CelestialDraw, ChunkDraw, CloudDraw, EntityDraw, Frame, Glint, ImprovedFog,
     LineDraw, LineStyle, ParticleDraw, QuadCorner, RenderLayer, SceneFrame, SectionCull,
-    SectionDraw, SectionRecord, ShadowDraw, Sky, SkyKind, SkyOccluder, SkyPart, TerrainMesh,
-    WeatherDraw, WorldDraw,
+    SectionDraw, SectionRecord, ShadowCulling, ShadowDraw, Sky, SkyKind, SkyOccluder, SkyPart,
+    TerrainMesh, WeatherDraw, WorldDraw,
 };
 
 use majestix_core::backend::Backend;

@@ -19,7 +19,7 @@ use crate::options::Values;
 use crate::source::PackSource;
 
 /// Bumped whenever the translation's output changes.
-pub(crate) const TRANSLATOR_VERSION: u32 = 1;
+pub(crate) const TRANSLATOR_VERSION: u32 = 2;
 
 /// The cached variants kept per pack.
 pub(crate) const KEEP: usize = 8;

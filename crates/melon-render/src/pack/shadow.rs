@@ -96,6 +96,14 @@ pub(crate) fn sky(angle: f32, sun_path_rotation: f32) -> Mat4 {
         * Mat4::from_rotation_x(angle)
 }
 
+/// How far from the eye the shadow pass draws, each way: Iris's box,
+/// `shadowDistance` times `shadowDistanceRenderMul`; `None` (a negative or
+/// zero product) leaves it to the render distance.
+pub(crate) fn reach(settings: &Settings) -> Option<f32> {
+    let reach = settings.shadow_distance * settings.shadow_distance_render_mul;
+    (settings.shadow_distance_render_mul >= 0.0 && reach > 0.0).then_some(reach)
+}
+
 /// The shadow camera of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ShadowCamera {
@@ -213,6 +221,21 @@ mod tests {
         let a = at(DVec3::new(0.2, 70.1, 0.3));
         let b = at(DVec3::new(1.7, 71.9, 1.1));
         assert!((a - b).length() < 1e-3, "{a} {b}");
+    }
+
+    /// `shadowDistanceRenderMul` limits the pass when the pack sets it
+    /// (`-1`, the default, doesn't).
+    #[test]
+    fn the_render_mul_sets_the_reach() {
+        let mut s = settings(0.0);
+        assert_eq!(reach(&s), None);
+        s.shadow_distance = 120.0;
+        s.shadow_distance_render_mul = 1.0;
+        assert_eq!(reach(&s), Some(120.0));
+        s.shadow_distance_render_mul = 0.5;
+        assert_eq!(reach(&s), Some(60.0));
+        s.shadow_distance_render_mul = 0.0;
+        assert_eq!(reach(&s), None);
     }
 
     /// The culling matrix keeps what the camera draws.

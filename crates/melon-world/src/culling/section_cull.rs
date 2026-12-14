@@ -34,6 +34,9 @@ pub struct SectionCull {
     /// For each section height: the squared y distance of its nearest
     /// point, and the fog's end squared.
     pub fog: Option<(Row, f32)>,
+    /// The section heights within the reach (bit per height), and the
+    /// reach: a column farther across has none.
+    reach: Option<(u32, f32)>,
     eye_block: IVec3,
     eye_fraction: Vec3,
     #[cfg(target_arch = "x86_64")]
@@ -42,11 +45,12 @@ pub struct SectionCull {
 
 impl SectionCull {
     /// `planes` relative to the eye (none: no frustum culling), the fog's
-    /// end, and the eye split as [`super::Culler`] keeps it.
+    /// end and the reach (see [`super::Culler::with_reach`]), and the eye
+    /// split as [`super::Culler`] keeps it.
     #[must_use]
     pub fn new(
         planes: Option<[(Vec3, Vec3, f32); 6]>,
-        fog_end: Option<f32>,
+        (fog_end, reach): (Option<f32>, Option<f32>),
         eye_block: IVec3,
         eye_fraction: Vec3,
         min_y: i32,
@@ -69,10 +73,17 @@ impl SectionCull {
             let near = Row(std::array::from_fn(|y| nearest(center_y(y)).powi(2)));
             (near, end * end)
         });
+        let reach = reach.map(|reach| {
+            let heights = (0..LANES)
+                .filter(|&y| nearest(center_y(y)) <= reach)
+                .fold(0, |mask, y| mask | 1 << y);
+            (heights, reach)
+        });
         Self {
             planes,
             across,
             fog,
+            reach,
             eye_block,
             eye_fraction,
             #[cfg(target_arch = "x86_64")]
@@ -89,6 +100,11 @@ impl SectionCull {
         };
         let cx = center(x, self.eye_block.x, self.eye_fraction.x);
         let cz = center(z, self.eye_block.z, self.eye_fraction.z);
+        let reached = match self.reach {
+            Some((heights, reach)) if nearest(cx).max(nearest(cz)) <= reach => heights,
+            Some(_) => return 0,
+            None => u32::MAX,
+        };
         // A section is in front of plane `p` when its row is at least this.
         let least = self.across.map(|(nx, nz)| -(nx * cx + nz * cz));
         let fog_room = self
@@ -97,9 +113,9 @@ impl SectionCull {
             .map(|(_, end)| end - nearest(cx).powi(2) - nearest(cz).powi(2));
         #[cfg(target_arch = "x86_64")]
         if let Some(avx) = self.avx {
-            return super::x86::section_cull::column(avx, self, &least, fog_room);
+            return super::x86::section_cull::column(avx, self, &least, fog_room) & reached;
         }
-        self.column_scalar(&least, fog_room)
+        self.column_scalar(&least, fog_room) & reached
     }
 
     /// [`Self::column`] without AVX: one all-ones or zero word per section, `ANDed` plane by
@@ -171,6 +187,9 @@ mod tests {
             if round % 3 != 0 {
                 culler = culler.with_fog(96.0 + state.next_f64().nearest_as::<f32>() * 300.0);
             }
+            if round % 4 == 1 {
+                culler = culler.with_reach(40.0 + state.next_f64().nearest_as::<f32>() * 200.0);
+            }
             let cull = culler.section_cull();
             let (ex, ez) = (
                 (eye.x / 16.0).floor().saturating_as::<i32>(),
@@ -219,6 +238,10 @@ mod tests {
         if let Some(end) = culler.fog_end {
             let near = Vec3::ZERO.clamp(min, max).length();
             closest = closest.min((near - end).abs());
+        }
+        if let Some(reach) = culler.reach {
+            let near = Vec3::ZERO.clamp(min, max).abs().max_element();
+            closest = closest.min((near - reach).abs());
         }
         closest
     }

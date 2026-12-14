@@ -174,10 +174,13 @@ pub enum Switch {
     ShadowEntities,
     ShadowBlockEntities,
     ShadowPlayer,
+    /// `shadow.culling`: the shadow camera's frustum culls; off, only the
+    /// distance does (Iris's `DISTANCE`).
+    ShadowCulling,
 }
 
 impl Switch {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Sun,
         Self::Moon,
         Self::Stars,
@@ -189,6 +192,7 @@ impl Switch {
         Self::ShadowEntities,
         Self::ShadowBlockEntities,
         Self::ShadowPlayer,
+        Self::ShadowCulling,
     ];
 
     /// Its key in shaders.properties.
@@ -206,6 +210,7 @@ impl Switch {
             Self::ShadowEntities => "shadowEntities",
             Self::ShadowBlockEntities => "shadowBlockEntities",
             Self::ShadowPlayer => "shadowPlayer",
+            Self::ShadowCulling => "shadow.culling",
         }
     }
 
@@ -416,6 +421,17 @@ mod tests {
                 && set.on(Switch::ShadowPlayer)
                 && set.on(Switch::RainDepth)
         );
+    }
+
+    /// `shadow.culling` is on unless `false`; Iris's other values
+    /// (`reversed`) keep the frustum.
+    #[test]
+    fn shadow_culling_goes_off_only_when_false() {
+        assert!(Switches::of(&[]).on(Switch::ShadowCulling));
+        let off = Switches::of(&entries(&[("shadow.culling", "false")]));
+        assert!(!off.on(Switch::ShadowCulling));
+        let reversed = Switches::of(&entries(&[("shadow.culling", "reversed")]));
+        assert!(reversed.on(Switch::ShadowCulling));
     }
 
     #[test]

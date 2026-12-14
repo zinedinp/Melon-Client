@@ -107,6 +107,7 @@ impl InWorld {
         draws.clear();
         let mut count = visible.len();
 
+        let mut shadow_draws = Vec::new();
         if self.camera_mode == CameraMode::FirstPerson {
             // `GameRenderer.renderItemInHand`: not while the HUD is hidden.
             if !view.spectator && !self.hud_hidden {
@@ -116,9 +117,14 @@ impl InWorld {
             count += 1;
             self.own_body_draws(renderer, assets, view, config, &mut draws);
         }
+        // A shadow pass draws the body the camera doesn't: in first person,
+        // or out of its view.
+        let body_drawn = self.camera_mode != CameraMode::FirstPerson && own_visible;
+        if shadow_only.own_body && !body_drawn {
+            self.own_body_draws(renderer, assets, view, config, &mut shadow_draws);
+        }
         let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
-        let mut shadow_draws = Vec::new();
         if !shadow_only.entities.is_empty() {
             let mut unseen = Vec::new();
             self.entity_draws(
