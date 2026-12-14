@@ -1283,7 +1283,6 @@ fn cull_columns<'c>(
         if in_view == 0 {
             continue;
         }
-        prefetch_sections(draws, in_view);
         let (x, z) = (f64::from(cx * SECTION_SIZE), f64::from(cz * SECTION_SIZE));
         let origin = DVec3::new(x, 0.0, z);
         // Bit per facing group: whether some face of it can face the eye.
@@ -1303,20 +1302,6 @@ fn cull_columns<'c>(
             };
             let extra = section.extra.then(|| &extras[y as usize]);
             push_section(out, frame, (section, extra), ((cx, cz), y, place), sides);
-        }
-    }
-}
-
-/// Asks for the lines of the sections `in_view` (bit per height) all at once: their misses
-/// overlap instead of waiting one after another behind [`push_section`]'s work.
-#[inline]
-fn prefetch_sections(draws: &[SectionDraws], in_view: u32) {
-    let mut rest = in_view;
-    while rest != 0 {
-        let y = rest.trailing_zeros() as usize;
-        rest &= rest - 1;
-        if let Some(section) = draws.get(y) {
-            miraculix::prefetch::read(section, miraculix::prefetch::Locality::L1);
         }
     }
 }
