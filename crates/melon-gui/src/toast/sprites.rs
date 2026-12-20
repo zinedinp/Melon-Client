@@ -11,6 +11,8 @@ pub struct ToastSprites {
     pub recipe: GuiSprite,
     pub tutorial: GuiSprite,
     pub advancement: GuiSprite,
+    pub now_playing: GuiSprite,
+    pub music_notes: GuiSprite,
     /// [`TutorialIcon`]'s, in its order.
     pub icons: [GuiSprite; TutorialIcon::ALL.len()],
 }
@@ -38,6 +40,8 @@ impl ToastSprites {
             recipe: load("toast/recipe")?,
             tutorial: load("toast/tutorial")?,
             advancement: load("toast/advancement")?,
+            now_playing: load("toast/now_playing")?,
+            music_notes: load("icon/music_notes")?,
             icons: icons
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("tutorial icons missing"))?,

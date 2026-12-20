@@ -33,6 +33,8 @@ pub struct Situation<'a> {
 struct Current {
     event: Cow<'static, str>,
     playing: Arc<Playing>,
+    /// `toastShown`.
+    announced: bool,
 }
 
 /// `MusicManager`.
@@ -72,6 +74,22 @@ impl MusicManager {
             });
         }
         audio.set_music_gain(self.gain);
+    }
+
+    /// The file of the song that is heard: `music/game/ebb`.
+    #[must_use]
+    pub fn song(&self) -> Option<&str> {
+        self.current.as_ref()?.playing.file.get().map(AsRef::as_ref)
+    }
+
+    /// Whether the "now playing" toast is due: once a song, when it is heard and not muted.
+    pub fn announce(&mut self, audible: bool) -> bool {
+        if !audible || self.song().is_none() {
+            return false;
+        }
+        self.current
+            .as_mut()
+            .is_some_and(|current| !std::mem::replace(&mut current.announced, true))
     }
 
     /// `MusicManager.tick`; `play` starts an event.
@@ -119,6 +137,7 @@ impl MusicManager {
                 self.current = play(&music.sound).map(|playing| Current {
                     event: music.sound.clone(),
                     playing,
+                    announced: false,
                 });
                 self.next_song_delay = i32::MAX;
             }
@@ -319,6 +338,18 @@ mod tests {
         drop(song);
         let (ticks, ..) = wait(&mut manager, &at(Some(&MENU)));
         assert!((20..=600).contains(&ticks), "{ticks}");
+    }
+
+    #[test]
+    fn a_song_is_announced_once_when_it_is_heard() {
+        let mut manager = MusicManager::new(MusicFrequency::Default);
+        let (.., song) = wait(&mut manager, &at(Some(&MENU)));
+        assert!(!manager.announce(true), "still loading");
+        song.0.file.set("music/menu/mutation".into()).unwrap();
+        assert!(!manager.announce(false), "muted");
+        assert!(manager.announce(true));
+        assert!(!manager.announce(true));
+        assert_eq!(manager.song(), Some("music/menu/mutation"));
     }
 
     #[test]

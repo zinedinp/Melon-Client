@@ -377,17 +377,26 @@ fn completing_checks_the_folders_release() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// A song is left out of the tree until it is asked for by name, then taken from a store.
+/// Every version's songs go to one folder beside the trees, from a store when it has them.
 #[test]
-fn a_song_is_found_by_name_and_obtained_from_a_store() {
-    let dir = scratch("song");
-    let song = "sounds/music/game/ebb.ogg";
-    let (stores, index) = store_with(&dir, &[(song, b"ogg")], "sounds/random/lacking.ogg");
-    assert!(index.objects.iter().all(|o| o.rel != Path::new(song)));
+fn songs_go_to_the_folder_all_versions_share() {
+    let dir = scratch("songs");
+    let (song, record) = ("sounds/music/game/ebb.ogg", "sounds/records/cat.ogg");
+    let (stores, index) = store_with(&dir, &[(song, b"ogg")], record);
+    assert!(index.objects.is_empty(), "no prepare takes them");
     let path = dir.join("indexes/34.json");
-    let object = Index::find(&path, song).unwrap().unwrap();
-    assert_eq!(fs::read(stores.obtain(&object).unwrap()).unwrap(), b"ogg");
-    assert!(Index::find(&path, "sounds/music/no.ogg").unwrap().is_none());
+    assert!(Index::find(&path, song).unwrap().is_some());
+    let songs = Index::music(&path).unwrap();
+    let trees = ["26.3", "26.4.1"].map(|v| dir.join("assets").join(v));
+    let files = trees.map(|tree| music_file(&tree, song).unwrap());
+    assert_eq!(files[0], dir.join("assets/music").join(song));
+    assert_eq!(files[0], files[1]);
+    assert_eq!(music_file(&dir, "sounds/random/click.ogg"), None);
+    let copy = || music::copy_music(&stores, &songs, &dir.join("assets/music")).unwrap();
+    let (copied, left) = copy();
+    assert_eq!((copied, left.len()), (1, 1));
+    assert_eq!(fs::read(&files[0]).unwrap(), b"ogg");
+    assert_eq!(copy().0, 0, "it is there");
     let _ = fs::remove_dir_all(dir);
 }
 

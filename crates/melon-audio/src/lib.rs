@@ -543,6 +543,7 @@ impl AudioEngine {
         };
         let volume = instance.volume.clamp(0.0, 1.0) * sound.volume;
         let voice = Voice {
+            name: Arc::clone(&sound.name),
             mixer: mixer.clone(),
             layout: self.layout,
             hrtf: self.hrtf,
@@ -593,6 +594,8 @@ impl AudioEngine {
 
 /// A sound about to start.
 struct Voice {
+    /// Its file, for [`Playing::file`].
+    name: Arc<str>,
     mixer: Mixer,
     layout: Layout,
     /// The HRTF a sound with a place is heard through, if it is on.
@@ -636,6 +639,9 @@ impl Voice {
                 .periodic_access(VOLUME_POLL, move |s| {
                     s.set_factor(volume * gains.get(source));
                 });
+        if let Some(Watch(playing)) = &self.playing {
+            let _ = playing.file.set(self.name);
+        }
         self.mixer.add(Counted::new(
             input,
             self.stats,
@@ -705,14 +711,14 @@ fn decode(assets_root: &Path, name: &str) -> Option<PcmBuffer> {
     Some(PcmBuffer::from_samples(channels, sample_rate, decoder))
 }
 
-/// Music and records are not in a prepared tree: the first time one plays it is fetched.
+/// A song the shared music folder still lacks is fetched when it plays.
 fn fetch_stream(assets_root: &Path, name: &str) {
     if name.contains(':') || melon_assets::assets::sound_exists(assets_root, name) {
         return;
     }
     let home = melon_base::home::data_home();
     let rel = format!("sounds/{name}.ogg");
-    if let Err(e) = melon_base::prepare::fetch_object(&home, assets_root, &rel) {
+    if let Err(e) = melon_base::prepare::fetch_song(&home, assets_root, &rel) {
         melon_base::warn!("{rel} not fetched: {e}");
     }
 }

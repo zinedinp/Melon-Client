@@ -268,6 +268,18 @@ impl RunningState {
                 .is_some_and(melon_gui::screen::Screen::is_level_loading),
         };
         self.music.update(&self.env.audio, dt, &now);
+        let song = self
+            .music
+            .song()
+            // `Identifier.toShortLanguageKey`.
+            .map(|file| file.replace([':', '/'], "."));
+        let audible = toasts::music_audible(&self.env.config);
+        let mut shown = melon_gui::toast::manager();
+        shown.set_song(song.as_deref().map(|key| self.env.lang.get_dynamic(key)));
+        shown.set_music_toast(self.env.config.music_toast, audible);
+        if self.music.announce(audible) {
+            shown.show_now_playing();
+        }
     }
 
     /// Pops one screen.

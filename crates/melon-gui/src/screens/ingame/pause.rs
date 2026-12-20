@@ -251,6 +251,10 @@ impl Screen for PauseScreen {
         self.widgets.set_enabled(FRIENDS, available);
     }
 
+    fn is_pause_menu(&self) -> bool {
+        true
+    }
+
     fn friends_role(&self) -> FriendsRole {
         FriendsRole::Host
     }

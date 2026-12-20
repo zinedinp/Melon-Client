@@ -5,6 +5,7 @@
 
 use super::extract::contained;
 use super::meta::Artifact;
+use super::music::is_music;
 use super::{Progress, download, sha1_file};
 use crate::util::crypto::hash::is_sha1_hex;
 use std::collections::HashMap;
@@ -13,9 +14,6 @@ use std::path::{Path, PathBuf};
 
 /// Whole copies of an index's objects, by SHA-1.
 pub(super) type Located = HashMap<String, PathBuf>;
-
-/// What the client streams or plays rarely and long: 290 of the index's 490 MB.
-const SKIPPED: [&str; 2] = ["sounds/music/", "sounds/records/"];
 
 /// A file of the index, as Melon's tree wants it.
 #[derive(Clone, Debug)]
@@ -55,7 +53,12 @@ pub(super) struct Index {
 
 impl Index {
     pub(super) fn read(path: &Path) -> Result<Self, String> {
-        Ok(Self::parse(&read_json(path)?))
+        Ok(Self::parse(&read_json(path)?, |rel| !is_music(rel)))
+    }
+
+    /// Only the songs a prepare leaves out.
+    pub(super) fn music(path: &Path) -> Result<Self, String> {
+        Ok(Self::parse(&read_json(path)?, is_music))
     }
 
     /// The file `rel` of the index at `path`, also one a prepare leaves out.
@@ -66,16 +69,13 @@ impl Index {
             .and_then(|meta| object(&name, meta)))
     }
 
-    fn parse(value: &serde_json::Value) -> Self {
+    fn parse(value: &serde_json::Value, wanted: fn(&str) -> bool) -> Self {
         let Some(map) = value.get("objects").and_then(|v| v.as_object()) else {
             return Self::default();
         };
         let objects = map
             .iter()
-            .filter(|(name, _)| {
-                name.strip_prefix(MINECRAFT)
-                    .is_some_and(|rel| !SKIPPED.iter().any(|s| rel.starts_with(s)))
-            })
+            .filter(|(name, _)| name.strip_prefix(MINECRAFT).is_some_and(wanted))
             .filter_map(|(name, meta)| object(name, meta))
             .collect();
         Self { objects }
@@ -110,7 +110,7 @@ impl Stores {
     }
 
     /// A copy of `object` that is whole: its size and SHA-1 match.
-    fn find(&self, object: &Object) -> Option<PathBuf> {
+    pub(super) fn find(&self, object: &Object) -> Option<PathBuf> {
         self.dirs
             .iter()
             .map(|dir| Self::object_in(dir, &object.hash))
@@ -142,16 +142,6 @@ impl Stores {
                 None
             }
         }
-    }
-
-    /// A whole copy of `object`: a store's, else Mojang's, fetched into the cache.
-    pub(super) fn obtain(&self, object: &Object) -> Result<PathBuf, String> {
-        if let Some(path) = self.find(object) {
-            return Ok(path);
-        }
-        let path = Self::object_in(self.cache(), &object.hash);
-        download::fetch_object(&object.hash, &path)?;
-        Ok(path)
     }
 
     /// The whole copies of `index`'s objects the stores hold.
@@ -198,7 +188,7 @@ impl Stores {
             "{} assets are not on this computer: downloading them from Mojang.",
             jobs.len()
         ));
-        let fetched = download::fetch_objects(&jobs, &say);
+        let fetched = download::fetch_objects(&jobs, download::WORKERS, &say);
         // A failed job may have left a broken copy from before.
         for job in jobs {
             if sha1_file(&job.path).is_some_and(|sha| sha == job.hash) {
@@ -220,7 +210,7 @@ mod tests {
 
     #[test]
     fn music_foreign_namespaces_and_bad_entries_are_left_out() {
-        let index = Index::parse(&serde_json::json!({"objects": {
+        let objects = serde_json::json!({"objects": {
             "minecraft/sounds.json": {"hash": "a".repeat(40), "size": 1},
             "minecraft/sounds/music/menu1.ogg": {"hash": "b".repeat(40), "size": 1},
             "minecraft/sounds/records/cat.ogg": {"hash": "c".repeat(40), "size": 1},
@@ -229,7 +219,9 @@ mod tests {
             "minecraft/bad": {"hash": "zz", "size": 1},
             "minecraft/../escape": {"hash": "f".repeat(40), "size": 1},
             "minecraft/nosize": {"hash": "f".repeat(40)},
-        }}));
+        }});
+        let index = Index::parse(&objects, |rel| !is_music(rel));
+        assert_eq!(Index::parse(&objects, is_music).objects.len(), 2);
         let mut names: Vec<_> = index.objects.iter().map(|o| o.rel.clone()).collect();
         names.sort();
         assert_eq!(

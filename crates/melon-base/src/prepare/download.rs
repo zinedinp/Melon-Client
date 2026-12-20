@@ -23,7 +23,7 @@ const CDN: &str = "https://resources.download.minecraft.net";
 /// The longest the server may send nothing.
 pub(super) const SILENCE: Duration = Duration::from_secs(60);
 /// Parallel object downloads.
-const WORKERS: usize = 6;
+pub(super) const WORKERS: usize = 6;
 /// Tries per file that bring nothing new: one reset connection must not cost a file.
 const ATTEMPTS: u32 = 3;
 /// Failed files after which the rest are not tried: the network is gone.
@@ -129,12 +129,16 @@ fn receive(
     Ok(())
 }
 
+/// Counts the temporary files, so each has its own name: a song may be fetched twice at once.
+static PARTS: AtomicUsize = AtomicUsize::new(0);
+
 /// Writes through a temporary name, so an interrupted download never leaves a broken file.
 pub(super) fn store(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    let part = path.with_extension("part");
+    let n = PARTS.fetch_add(1, Ordering::Relaxed);
+    let part = path.with_extension(format!("{}-{n}.part", std::process::id()));
     fs::write(&part, bytes).map_err(|e| format!("{}: {e}", part.display()))?;
     fs::rename(&part, path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -201,9 +205,9 @@ pub(super) struct Fetched {
     pub failed: Option<(String, usize)>,
 }
 
-/// Fetches `jobs` from the object server, a few at once. A file that fails
+/// Fetches `jobs` from the object server, `workers` at once. A file that fails
 /// does not stop the others; [`GIVE_UP_AFTER`] of them do.
-pub(super) fn fetch_objects(jobs: &[Job], say: &dyn Fn(String)) -> Fetched {
+pub(super) fn fetch_objects(jobs: &[Job], workers: usize, say: &dyn Fn(String)) -> Fetched {
     let total = jobs.len();
     if total == 0 {
         return Fetched::default();
@@ -214,7 +218,7 @@ pub(super) fn fetch_objects(jobs: &[Job], say: &dyn Fn(String)) -> Fetched {
     let given_up = || failures.lock().map_or(true, |f| f.len() >= GIVE_UP_AFTER);
     let (tx, rx) = std::sync::mpsc::channel::<(usize, String)>();
     std::thread::scope(|scope| {
-        for _ in 0..WORKERS.min(total) {
+        for _ in 0..workers.min(total) {
             let tx = tx.clone();
             let (next, done, failures, given_up) = (&next, &done, &failures, &given_up);
             scope.spawn(move || {

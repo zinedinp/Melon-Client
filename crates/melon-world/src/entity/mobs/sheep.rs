@@ -3,6 +3,7 @@
 use pumpkin_data::dye_color::DyeColor;
 
 use super::{ClientEntity, LayerSpec, ModelId as M};
+use crate::color_lerper;
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::magic_name::Magic;
 use crate::entity::model::{LayerDefinition, PartDefinition};
@@ -81,42 +82,14 @@ pub(crate) fn fur() -> LayerDefinition {
 
 /// `ColorLerper.Type.SHEEP.getColor`.
 pub(crate) fn wool_tint(color: DyeColor) -> [f32; 3] {
-    let rgb = if color == DyeColor::White {
-        0x00E6_E6E6
-    } else {
-        let src = color.texture_diffuse_color();
-        let channel = |shift: u32| {
-            (((src >> shift) & 0xFF).nearest_as::<f32>() * 0.75)
-                .floor()
-                .saturating_as::<u32>()
-        };
-        (channel(16) << 16) | (channel(8) << 8) | channel(0)
-    };
-    [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF).nearest_as::<f32>() / 255.0)
+    color_lerper::modified(color, 0.75)
 }
 
 /// `ColorLerper.getLerpedColor(SHEEP, ageInTicks)` for a sheep named jeb_.
 pub(crate) fn jeb_tint(age_in_ticks: f32) -> [f32; 3] {
-    const DURATION: i32 = 25;
-    const DYES: i32 = 16;
-    let whole = age_in_ticks.floor().saturating_as::<i32>();
-    let step = whole / DURATION;
     let dye =
-        |i: i32| DyeColor::by_id(i.rem_euclid(DYES).wrapping_as::<u8>()).unwrap_or(DyeColor::White);
-    let sub_step = ((whole % DURATION).nearest_as::<f32>() + (age_in_ticks - age_in_ticks.floor()))
-        / DURATION.nearest_as::<f32>();
-    let (from, to) = (wool_tint(dye(step)), wool_tint(dye(step + 1)));
-    std::array::from_fn(|i| {
-        let (a, b) = (
-            (from[i] * 255.0).round().saturating_as::<i32>(),
-            (to[i] * 255.0).round().saturating_as::<i32>(),
-        );
-        (a + (sub_step * (b - a).nearest_as::<f32>())
-            .floor()
-            .saturating_as::<i32>())
-        .nearest_as::<f32>()
-            / 255.0
-    })
+        |i: i32| DyeColor::by_id(i.rem_euclid(16).wrapping_as::<u8>()).unwrap_or(DyeColor::White);
+    color_lerper::lerped(age_in_ticks, 25, |i| wool_tint(dye(i)))
 }
 
 /// `SheepRenderer` with its wool layers.

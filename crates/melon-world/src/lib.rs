@@ -19,6 +19,7 @@ pub mod border;
 pub mod chunk;
 pub mod clock;
 pub mod clouds;
+pub mod color_lerper;
 pub mod colormap;
 pub mod creative_tabs;
 pub mod culling;

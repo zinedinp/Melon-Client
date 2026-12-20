@@ -7,6 +7,7 @@
 mod draw;
 pub mod friend;
 mod manager;
+mod now_playing;
 pub mod recipe;
 mod sprites;
 pub mod system;

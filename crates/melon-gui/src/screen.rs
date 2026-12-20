@@ -257,6 +257,10 @@ pub trait Screen {
     fn is_level_loading(&self) -> bool {
         false
     }
+    /// Whether this is the Escape menu, which shows the song that plays.
+    fn is_pause_menu(&self) -> bool {
+        false
+    }
     /// `Screen.isPauseScreen`: a singleplayer world stands still behind it.
     fn is_pause_screen(&self) -> bool {
         !self.is_level_loading()

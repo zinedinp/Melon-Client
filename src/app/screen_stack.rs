@@ -21,6 +21,11 @@ impl ScreenStack {
         self.screens.last().map(Box::as_ref)
     }
 
+    /// Whether the Escape menu is on top.
+    pub fn in_pause_menu(&self) -> bool {
+        self.top().is_some_and(Screen::is_pause_menu)
+    }
+
     pub fn top_mut(&mut self) -> Option<&mut (dyn Screen + 'static)> {
         self.screens.last_mut().map(Box::as_mut)
     }

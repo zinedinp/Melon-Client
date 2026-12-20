@@ -1,6 +1,8 @@
 //! `ToastManager`: the queue, the slots and the slide.
 
+use super::now_playing::NowPlayingToast;
 use super::{Toast, ToastContext, ToastDraw, Visibility};
+use melon_audio::music::MusicToast;
 use melon_settings::options::ToastSetting;
 use melon_world::item_model::StackKey;
 use miraculix::cast::Cast;
@@ -19,9 +21,9 @@ const SLIDE_MS: i64 = 600;
 pub struct ToastId(u64);
 
 /// `ToastManager.ToastInstance`: a toast in its slots, sliding.
-pub(super) struct Instance {
+pub(super) struct Instance<T: Toast + ?Sized = dyn Toast> {
     pub(super) id: ToastId,
-    pub(super) toast: Box<dyn Toast>,
+    pub(super) toast: Box<T>,
     pub(super) first_slot: usize,
     pub(super) slot_count: usize,
     /// `animationStartTime`; `None` before the first update.
@@ -33,13 +35,8 @@ pub(super) struct Instance {
     pub(super) finished: bool,
 }
 
-impl Instance {
-    pub(super) fn new(
-        id: ToastId,
-        toast: Box<dyn Toast>,
-        first_slot: usize,
-        slot_count: usize,
-    ) -> Self {
+impl<T: Toast + ?Sized> Instance<T> {
+    pub(super) fn new(id: ToastId, toast: Box<T>, first_slot: usize, slot_count: usize) -> Self {
         Self {
             id,
             toast,
@@ -51,6 +48,25 @@ impl Instance {
             fully_visible_for: 0,
             visible_portion: 0.0,
             finished: false,
+        }
+    }
+
+    /// `resetToast`.
+    fn reset(&mut self) {
+        self.animation_start = None;
+        self.became_fully_visible_at = -1;
+        self.visibility = Visibility::Hide;
+        self.fully_visible_for = 0;
+        self.visible_portion = 0.0;
+        self.finished = false;
+    }
+
+    /// `ToastInstance.extractRenderState`.
+    fn draw(&self, out: &mut ToastDraw, screen_width: f32) {
+        if !self.finished {
+            let x = self.toast.x(screen_width, self.visible_portion);
+            let y = self.toast.y(self.first_slot);
+            self.toast.draw(out, x, y, self.fully_visible_for);
         }
     }
 
@@ -107,6 +123,9 @@ pub struct ToastManager {
     /// What [`Self::update`]'s times count from.
     pub(super) epoch: Option<Instant>,
     pub(super) setting: ToastSetting,
+    /// Outside the slots, at the top left.
+    pub(super) now_playing: Option<Instance<NowPlayingToast>>,
+    music_toast: MusicToast,
 }
 
 impl Default for ToastManager {
@@ -133,6 +152,8 @@ impl ToastManager {
             next_id: 0,
             epoch: None,
             setting: ToastSetting::Restricted,
+            now_playing: None,
+            music_toast: MusicToast::Never,
         }
     }
 
@@ -183,6 +204,46 @@ impl ToastManager {
             .retain(|(_, toast)| toast.kind().allowed(setting));
     }
 
+    fn now_playing(&mut self) -> &mut Instance<NowPlayingToast> {
+        self.now_playing.get_or_insert_with(|| {
+            Instance::new(ToastId(u64::MAX), Box::new(NowPlayingToast::new()), 0, 0)
+        })
+    }
+
+    /// The name of the song that plays, for the toast and the pause menu.
+    pub fn set_song(&mut self, song: Option<&str>) {
+        self.now_playing().toast.set_song(song);
+    }
+
+    /// `showNowPlayingToast`.
+    pub fn show_now_playing(&mut self) {
+        let now_playing = self.now_playing();
+        now_playing.reset();
+        now_playing.toast.show();
+    }
+
+    /// `setMusicToastDisplayState`; `audible` when the music is not muted.
+    pub fn set_music_toast(&mut self, state: MusicToast, audible: bool) {
+        if self.music_toast == state {
+            return;
+        }
+        self.music_toast = state;
+        if state == MusicToast::PauseAndToast && audible {
+            self.show_now_playing();
+        } else {
+            self.now_playing().toast.hide();
+        }
+    }
+
+    /// `NowPlayingToast.extractToast`, in the pause menu.
+    pub fn draw_pause_song(&self, out: &mut ToastDraw) {
+        if self.music_toast != MusicToast::Never
+            && let Some(now_playing) = &self.now_playing
+        {
+            now_playing.toast.draw(out, 0.0, 0.0, 0);
+        }
+    }
+
     /// `freeSlotCount`.
     pub(super) fn free_slot_count(&self) -> usize {
         self.occupied.iter().filter(|&&taken| !taken).count()
@@ -223,6 +284,12 @@ impl ToastManager {
             .as_millis()
             .saturating_as::<i64>();
         let setting = self.setting;
+        if let Some(now_playing) = &mut self.now_playing {
+            now_playing.toast.tick_notes(now);
+            now_playing.toast.layout(ctx.font);
+            let allowed = now_playing.toast.kind().allowed(setting);
+            now_playing.update(now, ctx, allowed);
+        }
         let mut sound_played = false;
         let mut freed = Vec::new();
         self.visible.retain_mut(|instance| {
@@ -265,13 +332,17 @@ impl ToastManager {
         self.queued = waiting;
     }
 
-    /// `extractRenderState` on a `screen_width` GUI.
-    pub fn draw(&self, out: &mut ToastDraw, screen_width: f32) {
-        for instance in self.visible.iter().filter(|i| !i.finished) {
-            let toast = &instance.toast;
-            let x = toast.x(screen_width, instance.visible_portion);
-            let y = toast.y(instance.first_slot);
-            toast.draw(out, x, y, instance.fully_visible_for);
+    /// `extractRenderState` on a `screen_width` GUI; the song only outside the `pause_menu`,
+    /// which shows it itself.
+    pub fn draw(&self, out: &mut ToastDraw, screen_width: f32, pause_menu: bool) {
+        for instance in &self.visible {
+            instance.draw(out, screen_width);
+        }
+        if self.music_toast == MusicToast::PauseAndToast
+            && !pause_menu
+            && let Some(now_playing) = &self.now_playing
+        {
+            now_playing.draw(out, screen_width);
         }
     }
 

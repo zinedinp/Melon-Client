@@ -129,7 +129,8 @@ impl Volumes {
     }
 
     /// `Options.getFinalSoundSourceVolume`.
-    pub(crate) fn final_volume(&self, source: SoundSource) -> f32 {
+    #[must_use]
+    pub fn final_volume(&self, source: SoundSource) -> f32 {
         let own = self.get(source);
         if source == SoundSource::Master {
             own.nearest_as::<f32>()

@@ -93,6 +93,15 @@ fn join(base: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// Where vanilla's `namespace:path` is for the tree `root`: in it, or a song in the folder all
+/// versions share.
+fn vanilla_file(root: &Path, namespace: &str, path: &str) -> PathBuf {
+    (namespace == "minecraft")
+        .then(|| melon_base::prepare::music_file(root, path))
+        .flatten()
+        .unwrap_or_else(|| join(&root.join(namespace), path))
+}
+
 /// Vanilla `PackSource`: where a pack came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackSource {
@@ -281,7 +290,7 @@ impl ResourceStack {
                     }
                 }
                 None => {
-                    if let Ok(bytes) = std::fs::read(join(&root.join(namespace), path)) {
+                    if let Ok(bytes) = std::fs::read(vanilla_file(root, namespace, path)) {
                         return Some((bytes, layer));
                     }
                 }
@@ -313,7 +322,7 @@ impl ResourceStack {
                     }
                 }
                 None => {
-                    if join(&root.join(namespace), path).is_file() {
+                    if vanilla_file(root, namespace, path).is_file() {
                         return true;
                     }
                 }

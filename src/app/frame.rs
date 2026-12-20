@@ -155,7 +155,13 @@ impl RunningState {
         }
         let (shown, list) = (self.screens.shown(), &mut self.draw_list);
         let blur = draw_screens(shown, list, (&self.env, scale), scene.is_some(), None);
-        super::toasts::update_and_draw(&mut self.draw_list, &self.env, None, size.0, false);
+        super::toasts::update_and_draw(
+            &mut self.draw_list,
+            &self.env,
+            None,
+            size.0,
+            (false, false),
+        );
 
         let capture_free = self.capture_for.is_none() && !self.renderer.capture_pending();
         if self.screenshots.begin_frame(capture_free) {
@@ -306,7 +312,7 @@ impl RunningState {
                 ui_split,
             },
         ));
-        let hidden = world.toasts_hidden();
+        let hidden = (world.toasts_hidden(), self.screens.in_pause_menu());
         super::toasts::update_and_draw(&mut self.draw_list, env, Some(painter), size.0, hidden);
         world.profiler.mark("ui");
         let probe_shot = request_captures(

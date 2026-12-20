@@ -1,8 +1,8 @@
 //! What the sound engine did, for F3 and the benchmark.
 
 use rodio::{ChannelCount, SampleRate, Source};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[derive(Default)]
@@ -127,6 +127,8 @@ impl Drop for Slot {
 pub(crate) struct Playing {
     ended: AtomicBool,
     stop: AtomicBool,
+    /// The file it plays, once it is heard.
+    pub(super) file: OnceLock<Arc<str>>,
 }
 
 impl Playing {

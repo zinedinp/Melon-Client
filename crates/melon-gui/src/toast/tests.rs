@@ -1,6 +1,7 @@
 use super::manager::SLOT_COUNT;
 use super::*;
 use crate::text::font::Font;
+use melon_audio::music::MusicToast;
 use melon_settings::options::ToastSetting;
 use std::time::Duration;
 use std::time::Instant;
@@ -211,4 +212,27 @@ fn the_setting_filters_kinds() {
     assert!(toasts.visible.is_empty());
     toasts.add(Plain::new(32));
     assert!(toasts.queued.is_empty());
+}
+
+#[test]
+fn the_song_slides_in_from_the_left_for_five_seconds_without_a_sound() {
+    let mut toasts = ToastManager::new();
+    let mut clock = Clock::new();
+    let finished = |toasts: &ToastManager| toasts.now_playing.as_ref().unwrap().finished;
+    toasts.set_song(Some("C418 - Mutation"));
+    toasts.set_music_toast(MusicToast::PauseAndToast, true);
+    for ms in (0..5500).step_by(50) {
+        clock.at(&mut toasts, ms);
+        assert!(!finished(&toasts), "{ms}");
+    }
+    let song = toasts.now_playing.as_ref().unwrap();
+    assert!(song.toast.x(400.0, song.visible_portion).abs() < 1e-6);
+    for ms in (5500..6500).step_by(50) {
+        clock.at(&mut toasts, ms);
+    }
+    assert!(finished(&toasts));
+    toasts.show_now_playing();
+    clock.at(&mut toasts, 7000);
+    assert!(!finished(&toasts));
+    assert_eq!(clock.sounds, [""; 0]);
 }

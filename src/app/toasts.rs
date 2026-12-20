@@ -5,18 +5,20 @@ use std::time::Instant;
 
 use super::{Env, RunningState};
 use melon_audio::SoundInstance;
+use melon_audio::source::SoundSource;
 use melon_base::gfx::quad::DrawList;
 use melon_gui::hud::item_slot::ItemPainter;
 use melon_gui::toast::{self, ToastContext, ToastDraw};
+use melon_settings::options::Config;
 
 /// `ToastManager.update` then its drawing over a `width` wide GUI, unless
-/// `hidden` (F1). `items` draws the recipe toasts' items, in a world.
+/// `hidden` (F1). The `pause_menu` shows the song that plays either way. `items` draws the recipe toasts' items, in a world.
 pub(super) fn update_and_draw(
     draw_list: &mut DrawList,
     env: &Env,
     items: Option<ItemPainter>,
     width: f32,
-    hidden: bool,
+    (hidden, pause_menu): (bool, bool),
 ) {
     let mut toasts = toast::manager();
     toasts.set_setting(env.config.toasts);
@@ -27,16 +29,23 @@ pub(super) fn update_and_draw(
     toasts.update(Instant::now(), &ctx, &mut |sound| {
         env.audio.play(&SoundInstance::of(sound));
     });
-    if hidden {
-        return;
-    }
     let mut out = ToastDraw {
         list: draw_list,
         gui: &env.gui_assets,
         lang: &env.lang,
         items,
     };
-    toasts.draw(&mut out, width);
+    if pause_menu && music_audible(&env.config) {
+        toasts.draw_pause_song(&mut out);
+    }
+    if !hidden {
+        toasts.draw(&mut out, width, pause_menu);
+    }
+}
+
+/// `getFinalSoundSourceVolume(MUSIC) > 0`.
+pub(super) fn music_audible(config: &Config) -> bool {
+    config.sound_volumes.final_volume(SoundSource::Music) > 0.0
 }
 
 impl RunningState {

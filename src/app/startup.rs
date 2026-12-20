@@ -114,6 +114,9 @@ impl RunningState {
             self.screens.push(Box::new(connecting), &ctx);
             self.bench = Some(bench::BenchRun::new(bench_options));
         }
+        if self.bench.is_none() {
+            asset_repair::download_music(self.env.assets.root());
+        }
         Ok(())
     }
 }

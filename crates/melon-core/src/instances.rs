@@ -90,12 +90,16 @@ pub fn save_last_server(game_dir: &Path, address: &str) {
     }
 }
 
-/// What the game reads of the launcher's `launcher.json`: where the assets are.
+/// What the game reads of the launcher's `launcher.json`: where the assets are and whether
+/// to download the music.
 #[derive(Deserialize, Default)]
 pub struct LauncherSettings {
     /// Folder extracted assets live in. None: [`melon_base::home::default_assets_dir`].
     #[serde(default)]
     pub assets_dir: Option<String>,
+    /// Songs only come when they first play, not all at the start.
+    #[serde(default)]
+    pub music_on_demand: bool,
 }
 
 impl LauncherSettings {
