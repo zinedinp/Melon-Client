@@ -39,7 +39,7 @@ impl InWorld {
             inventory: &self.inventory,
             status: &self.status,
             attack: melon_gui::hud::AttackCooldown {
-                strength: self.hands.attack_strength(self.inventory.selected_stack()),
+                strength: self.hands.strength.scale(self.attack_delay(), 0.0),
                 indicator: config.attack_indicator,
                 main_arm: config.main_hand,
                 target_ready: self.attack_target_ready(),
@@ -126,6 +126,11 @@ impl InWorld {
         config: &Config,
         size: (f32, f32),
     ) -> Option<usize> {
+        let cooldowns = self.item_cooldowns.clone();
+        let painter = ItemPainter {
+            cooldowns: Some((&cooldowns, self.partial_tick())),
+            ..painter
+        };
         // `Hud.isHidden` (F1) leaves the hand pass's overlays, not the camera's.
         let shown = !self.hud_hidden;
         self.effects_frame

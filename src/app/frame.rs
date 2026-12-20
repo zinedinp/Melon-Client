@@ -398,6 +398,7 @@ fn item_painter<'a>(
         white: gui.white,
         tooltip: gui.tooltip,
         deferred: None,
+        cooldowns: None,
     }
 }
 

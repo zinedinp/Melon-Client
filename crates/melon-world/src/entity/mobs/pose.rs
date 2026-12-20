@@ -8,11 +8,15 @@ use super::{
     vex, villager, wither, wolf,
 };
 use crate::entity::appearance::AppearanceFlag;
-use crate::entity::humanoid::HumanoidFlag;
+use crate::entity::humanoid::{HumanoidFlag, SpearPose};
 use crate::entity::mobs::PoseFlag;
 use crate::entity::mobs::bee::BeeFlag;
 use crate::entity::mobs::fox::FoxFlag;
+use crate::entity::spear::{HandUse, SpearTimes};
+use crate::player::hands::Hand;
 use melon_core::bits::Bits;
+use pumpkin_data::data_component_impl::SwingAnimationType;
+use pumpkin_data::item_stack::ItemStack;
 
 /// Everything the pose of `entity` reads this frame.
 pub fn pose_input(entity: &ClientEntity, partial: f32) -> PoseInput {
@@ -77,9 +81,72 @@ fn humanoid_state(
     humanoid.swing = entity.swing.current().map(|(hand, swing)| SwingPose {
         arm: hand.arm(main_arm),
         animation: entity.swing.animation(partial),
-        whack: swing.whack(),
+        kind: swing.animation,
     });
+    humanoid.spear = spear_pose(entity, partial, main_arm, living.swim.amount);
+    if uses_humanoid_mob_arms(entity.kind) {
+        for (arm, hand) in [(main_arm, Hand::Main), (main_arm.opposite(), Hand::Off)] {
+            if uses_spear_pose(entity.equipment.hand(hand), arm, humanoid.swing) {
+                match arm {
+                    Arm::Right => humanoid.right_arm_pose = ArmPose::Spear,
+                    Arm::Left => humanoid.left_arm_pose = ArmPose::Spear,
+                }
+            }
+        }
+    }
     humanoid
+}
+
+/// The kinds `HumanoidMobRenderer.getArmPose` poses (the zombies, skeletons and piglins).
+fn uses_humanoid_mob_arms(kind: EntityKind) -> bool {
+    matches!(
+        kind,
+        EntityKind::Zombie
+            | EntityKind::Husk
+            | EntityKind::Drowned
+            | EntityKind::ZombieVillager
+            | EntityKind::ZombifiedPiglin
+            | EntityKind::Giant
+            | EntityKind::Skeleton
+            | EntityKind::Stray
+            | EntityKind::WitherSkeleton
+            | EntityKind::Bogged
+            | EntityKind::Parched
+            | EntityKind::Piglin
+            | EntityKind::PiglinBrute
+    )
+}
+
+/// `HumanoidMobRenderer.usesSpearPose`: a spear in `arm`'s hand, or a `STAB` swing of it.
+#[must_use]
+pub fn uses_spear_pose(stack: &ItemStack, arm: Arm, swing: Option<SwingPose>) -> bool {
+    swing.is_some_and(|s| s.arm == arm && s.kind == SwingAnimationType::Stab)
+        || stack
+            .item
+            .has_tag(&pumpkin_data::tag::Item::MINECRAFT_SPEARS)
+}
+
+/// What `SpearAnimations` reads of a living entity: its use, its weapons, its last kinetic hit.
+#[must_use]
+pub fn spear_pose(entity: &ClientEntity, partial: f32, main_arm: Arm, swim: f32) -> SpearPose {
+    let a = &entity.appearance;
+    let stack = |arm: Arm| {
+        let hand = if arm == main_arm {
+            Hand::Main
+        } else {
+            Hand::Off
+        };
+        SpearTimes::of(entity.equipment.hand(hand))
+    };
+    SpearPose {
+        hand_use: HandUse {
+            ticks_using: entity.ticks_using_item(partial),
+            using_arm: a.using_hand().map(|hand| hand.arm(main_arm)),
+            flat: a.fall_flying() || swim > 0.0,
+        },
+        times: [stack(Arm::Right), stack(Arm::Left)],
+        feedback: entity.kinetic_feedback(partial),
+    }
 }
 
 /// The poses only some kinds fill; the others keep their defaults.

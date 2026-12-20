@@ -83,6 +83,10 @@ impl ClientEntity {
             pitch,
         };
         let far = end.pos.distance_squared(self.pos) > SNAP_DISTANCE * SNAP_DISTANCE;
+        if !far && self.gear.hook.is_some() {
+            self.hook_interpolate_to(end);
+            return;
+        }
         if far || self.simulates() {
             if far {
                 self.prev_pos = end.pos;
@@ -91,6 +95,9 @@ impl ClientEntity {
             self.yaw = yaw;
             self.pitch = pitch;
             self.lerp.cancel();
+            if let Some(hook) = &mut self.gear.hook {
+                hook.lerp.cancel();
+            }
             return;
         }
         let now = self.placement();
@@ -109,7 +116,7 @@ impl ClientEntity {
         self.lerp.follow(now, (path, end), interval, ticks);
     }
 
-    fn placement(&self) -> Placement {
+    pub(super) fn placement(&self) -> Placement {
         Placement {
             pos: self.pos,
             yaw: self.yaw,
@@ -119,6 +126,9 @@ impl ClientEntity {
 
     /// Where the interpolation ends, or the entity is.
     pub(super) fn target(&self) -> Placement {
+        if let Some(target) = self.hook_target() {
+            return target;
+        }
         self.lerp.target().unwrap_or_else(|| self.placement())
     }
 
@@ -274,14 +284,16 @@ impl ClientEntity {
         }
     }
 
-    /// `Entity.move(MoverType.SELF, deltaMovement)` for a box that doesn't step up.
-    pub(super) fn move_by_velocity(&mut self, level: &Level) {
+    /// `Entity.move(MoverType.SELF, deltaMovement)` for a box that doesn't step up: the
+    /// movement made (`recordMovement`), if any, and whether it hit sideways.
+    pub(super) fn move_by_velocity(&mut self, level: &Level) -> (Option<DVec3>, bool) {
         let delta = self.velocity;
         let (w, h) = self.size();
         let aabb = Aabb::at_feet(self.pos, f64::from(w), f64::from(h));
         let moved = physics::collide(level, &[], aabb, delta, 0.0, self.on_ground);
         let length = moved.length_squared();
-        if length > 1.0e-7 || delta.length_squared() - length < 1.0e-7 {
+        let made = (length > 1.0e-7 || delta.length_squared() - length < 1.0e-7).then_some(moved);
+        if made.is_some() {
             self.pos += moved;
         }
         let differs = |a: f64, b: f64| (b - a).abs() >= 1.0e-5;
@@ -300,6 +312,7 @@ impl ClientEntity {
         let factor = f64::from(self.block_speed_factor(level));
         self.velocity.x *= factor;
         self.velocity.z *= factor;
+        (made, x_hit || z_hit)
     }
 
     pub(super) fn block_speed_factor(&self, level: &Level) -> f32 {
@@ -427,7 +440,7 @@ impl ClientEntity {
 
     /// `Projectile.updateRotation`: a fifth of the way to facing its
     /// movement, from last tick's angles.
-    fn update_rotation(&mut self) {
+    pub(super) fn update_rotation(&mut self) {
         let movement = self.velocity;
         let pitch = (movement.y.atan2(horizontal(movement)).nearest_as::<f32>()).to_degrees();
         let yaw = (movement.x.atan2(movement.z).nearest_as::<f32>()).to_degrees();

@@ -105,6 +105,11 @@ pub enum GameEvent {
     },
     /// `ClientboundSetHeldSlotPacket`.
     HeldSlot(i32),
+    /// `ClientboundCooldownPacket`: an item cooldown group starts, or ends at 0 ticks.
+    Cooldown {
+        group: String,
+        ticks: i32,
+    },
     /// `ClientboundMoveVehiclePacket`: the server puts the vehicle the
     /// player steers back where it has it.
     MoveVehicle {
@@ -466,6 +471,10 @@ fn player_state(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
             item: r.item_stack()?,
         },
         id::CB_SET_HELD_SLOT => GameEvent::HeldSlot(r.var_int()?),
+        id::CB_COOLDOWN => GameEvent::Cooldown {
+            group: r.string()?,
+            ticks: r.var_int()?,
+        },
         id::CB_PLAYER_ROTATION => GameEvent::PlayerRotation {
             yaw: r.f32_be()?,
             relative_yaw: r.bool()?,

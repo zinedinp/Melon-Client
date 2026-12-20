@@ -6,14 +6,8 @@ use pumpkin_data::block_properties::COLLISION_SHAPES;
 
 use crate::level::Level;
 use crate::physics::Aabb;
+use crate::player::attack::AttackRange;
 use miraculix::cast::Cast;
-
-/// `Attributes.BLOCK_INTERACTION_RANGE`.
-pub const SURVIVAL_RANGE: f64 = 4.5;
-pub const CREATIVE_RANGE: f64 = 5.0;
-/// `Attributes.ENTITY_INTERACTION_RANGE`, creative adding 2.
-pub const SURVIVAL_ENTITY_RANGE: f64 = 3.0;
-pub const CREATIVE_ENTITY_RANGE: f64 = 5.0;
 
 /// `Direction` on the wire: down, up, north, south, west, east.
 pub const FACE_DOWN: u8 = 0;
@@ -48,20 +42,39 @@ pub enum Hit {
     Entity(EntityHit),
 }
 
-/// `LocalPlayer.pick`.
+/// An entity the crosshair may pick (`EntitySelector.CAN_BE_PICKED`).
+#[derive(Clone, Copy, Debug)]
+pub struct Pickable {
+    pub id: i32,
+    /// `getBoundingBox`.
+    pub bounds: Aabb,
+    /// `getPickRadius`: how much bigger the box is to the crosshair.
+    pub radius: f64,
+    /// `canBePickedFromInside`.
+    pub from_inside: bool,
+    /// Its `getRootVehicle` is the picker's own.
+    pub same_root: bool,
+}
+
+/// `LocalPlayer.pick`; `picker` is the picker's own bounding box.
 pub fn pick(
     level: &Level,
     eye: DVec3,
     dir: DVec3,
-    block_range: f64,
-    entity_range: f64,
-    boxes: impl IntoIterator<Item = (i32, Aabb)>,
+    (block_range, entity_range): (f64, f64),
+    picker: Aabb,
+    candidates: impl IntoIterator<Item = Pickable>,
 ) -> Option<Hit> {
     let reach = block_range.max(entity_range);
     let block = clip_blocks(level, eye, eye + dir * reach);
     let block_distance_sq = block.map_or(reach * reach, |hit| hit.location.distance_squared(eye));
-    let end = eye + dir * block_distance_sq.sqrt();
-    match clip_entities(eye, end, boxes, block_distance_sq) {
+    let distance = block_distance_sq.sqrt();
+    let end = eye + dir * distance;
+    let area = picker.expand_towards(dir * distance).deflate(-1.0);
+    let near = candidates
+        .into_iter()
+        .filter(|c| c.bounds.intersects(&area));
+    match clip_entities(eye, end, near, block_distance_sq) {
         Some(entity) if entity.location.distance_squared(eye) < block_distance_sq => {
             (entity.location.distance_squared(eye) < entity_range * entity_range)
                 .then_some(Hit::Entity(entity))
@@ -72,45 +85,124 @@ pub fn pick(
     }
 }
 
-/// `ProjectileUtil.getEntityHitResult`.
+/// `ProjectileUtil.getEntityHitResult`: the nearest box the segment
+/// enters, one around `start` winning outright; the picker's own vehicle
+/// and its passengers only once `start` is inside a box. Later ties win.
 pub(crate) fn clip_entities(
     start: DVec3,
     end: DVec3,
-    boxes: impl IntoIterator<Item = (i32, Aabb)>,
+    candidates: impl IntoIterator<Item = Pickable>,
     max_distance_sq: f64,
 ) -> Option<EntityHit> {
+    let mut nearest = max_distance_sq;
+    let mut hovered = None;
+    for candidate in candidates {
+        let bounds = candidate.bounds.deflate(-candidate.radius);
+        let clip = clip_point(&bounds, start, end);
+        if bounds.contains(start) {
+            if nearest >= 0.0 && candidate.from_inside {
+                hovered = Some(EntityHit {
+                    id: candidate.id,
+                    location: clip.unwrap_or(start),
+                });
+                nearest = 0.0;
+            }
+        } else if let Some(location) = clip {
+            let distance_sq = start.distance_squared(location);
+            let inside_hit = crate::same(nearest, 0.0);
+            if distance_sq < nearest || inside_hit {
+                let hit = EntityHit {
+                    id: candidate.id,
+                    location,
+                };
+                if !candidate.same_root {
+                    hovered = Some(hit);
+                    nearest = distance_sq;
+                } else if inside_hit {
+                    hovered = Some(hit);
+                }
+            }
+        }
+    }
+    hovered
+}
+
+/// `AABB.clip`: where the segment enters the box, none from inside it.
+fn clip_point(aabb: &Aabb, start: DVec3, end: DVec3) -> Option<DVec3> {
     let delta = end - start;
     let length = delta.length();
     if length < 1.0e-7 {
         return None;
     }
     let dir = delta / length;
-    let mut nearest = max_distance_sq;
-    let mut hovered = None;
-    for (id, aabb) in boxes {
-        let closest = start.clamp(aabb.min, aabb.max);
-        if closest.distance_squared(start) >= nearest {
-            continue;
-        }
-        let Some((t, _, inside)) = clip_aabb(&aabb, start, dir, length) else {
-            continue;
-        };
-        if inside {
-            nearest = 0.0;
-            hovered = Some(EntityHit {
-                id,
-                location: start,
-            });
-            continue;
-        }
-        let location = start + dir * t;
-        let distance_sq = start.distance_squared(location);
-        if distance_sq < nearest {
-            nearest = distance_sq;
-            hovered = Some(EntityHit { id, location });
+    clip_aabb(aabb, start, dir, length)
+        .filter(|&(_, _, inside)| !inside)
+        .map(|(t, _, _)| start + dir * t)
+}
+
+/// `AttackRange.getClosesetHit` (`ProjectileUtil.getHitEntitiesAlong`):
+/// along the look from the item's least to its most reach, stretched by
+/// the player's motion that way, the nearest entity it passes, the
+/// `hitbox_margin` around each box counting while nothing hides it;
+/// else the block in the way. `None` is a miss.
+pub fn attack_range_hit(
+    level: &Level,
+    eye: DVec3,
+    look: DVec3,
+    range: AttackRange,
+    movement: DVec3,
+    candidates: impl IntoIterator<Item = Pickable>,
+) -> Option<Hit> {
+    let from = eye + look * f64::from(range.min);
+    let mut to = eye + look * (f64::from(range.max) + movement.dot(look).max(0.0));
+    let block = clip_blocks(level, eye, to);
+    if let Some(hit) = block {
+        to = hit.location;
+        if eye.distance_squared(to) < eye.distance_squared(from) {
+            return Some(Hit::Block(hit));
         }
     }
-    hovered
+    let margin = f64::from(range.hitbox_margin);
+    let area = Aabb {
+        min: from - DVec3::splat(margin / 2.0),
+        max: from + DVec3::splat(margin / 2.0),
+    }
+    .expand_towards(to - from)
+    .deflate(-1.0);
+    let nearest = candidates
+        .into_iter()
+        .filter(|c| c.bounds.intersects(&area))
+        .filter_map(|c| {
+            let location = hit_along(level, &c.bounds, from, to, margin)?;
+            Some(EntityHit { id: c.id, location })
+        })
+        .min_by(|a, b| {
+            eye.distance_squared(a.location)
+                .total_cmp(&eye.distance_squared(b.location))
+        });
+    match nearest {
+        Some(entity) => Some(Hit::Entity(entity)),
+        None => block.map(Hit::Block),
+    }
+}
+
+/// `getManyEntityHitResult` for one box: `from` inside it, the segment
+/// entering it, or entering its margin with a clear line to its centre,
+/// the box's surface on that line then.
+fn hit_along(level: &Level, bounds: &Aabb, from: DVec3, to: DVec3, margin: f64) -> Option<DVec3> {
+    if bounds.contains(from) {
+        return Some(from);
+    }
+    if let Some(exact) = clip_point(bounds, from, to) {
+        return Some(exact);
+    }
+    if margin <= 0.0 {
+        return None;
+    }
+    let outside = clip_point(&bounds.deflate(-margin), from, to)?;
+    let center = (bounds.min + bounds.max) / 2.0;
+    let towards = clip_blocks(level, outside, center).map_or(center, |hit| hit.location);
+    clip_point(bounds, outside, towards)
 }
 
 impl BlockHit {
@@ -407,15 +499,44 @@ mod tests {
         level
     }
 
+    /// The default `BLOCK_INTERACTION_RANGE` and `ENTITY_INTERACTION_RANGE`,
+    /// and the latter with creative's modifier.
+    const SURVIVAL_RANGE: f64 = 4.5;
+    const SURVIVAL_ENTITY_RANGE: f64 = 3.0;
+    const CREATIVE_ENTITY_RANGE: f64 = 5.0;
+
+    /// Any entity with `bounds`.
+    fn plain(id: i32, bounds: Aabb) -> Pickable {
+        Pickable {
+            id,
+            bounds,
+            radius: 0.0,
+            from_inside: true,
+            same_root: false,
+        }
+    }
+
     /// A pig-sized box standing at `x, 64, z`.
-    fn pig_at(id: i32, x: f64, z: f64) -> (i32, Aabb) {
-        (id, Aabb::at_feet(DVec3::new(x, 64.0, z), 0.9, 0.9))
+    fn pig_at(id: i32, x: f64, z: f64) -> Pickable {
+        plain(id, Aabb::at_feet(DVec3::new(x, 64.0, z), 0.9, 0.9))
     }
 
     const EYE: DVec3 = DVec3::new(0.5, 64.5, 0.5);
 
-    fn look_east(level: &Level, boxes: Vec<(i32, Aabb)>, entity_range: f64) -> Option<Hit> {
-        pick(level, EYE, DVec3::X, SURVIVAL_RANGE, entity_range, boxes)
+    /// The picker's own box, its eye at `eye`.
+    fn picker(eye: DVec3) -> Aabb {
+        Aabb::at_feet(eye - DVec3::Y * 1.62, 0.6, 1.8)
+    }
+
+    fn look_east(level: &Level, boxes: Vec<Pickable>, entity_range: f64) -> Option<Hit> {
+        pick(
+            level,
+            EYE,
+            DVec3::X,
+            (SURVIVAL_RANGE, entity_range),
+            picker(EYE),
+            boxes,
+        )
     }
 
     #[test]
@@ -482,7 +603,12 @@ mod tests {
     #[test]
     fn a_mob_out_of_reach_hides_the_block_behind_it() {
         let level = level_with(&[[4, 64, 0]]);
-        let chicken = || vec![(7, Aabb::at_feet(DVec3::new(3.75, 64.0, 0.5), 0.4, 0.7))];
+        let chicken = || {
+            vec![plain(
+                7,
+                Aabb::at_feet(DVec3::new(3.75, 64.0, 0.5), 0.4, 0.7),
+            )]
+        };
         let survival = look_east(&level, chicken(), SURVIVAL_ENTITY_RANGE);
         assert!(survival.is_none(), "{survival:?}");
         let creative = look_east(&level, chicken(), CREATIVE_ENTITY_RANGE);
@@ -547,7 +673,7 @@ mod tests {
                 level.set_block([x, 64, z], top, false);
             }
         }
-        let boxes: Vec<(i32, Aabb)> = (0..300)
+        let boxes: Vec<Pickable> = (0..300)
             .map(|i| {
                 pig_at(
                     i,
@@ -573,8 +699,8 @@ mod tests {
                     &level,
                     eye,
                     dir,
-                    SURVIVAL_RANGE,
-                    SURVIVAL_ENTITY_RANGE,
+                    (SURVIVAL_RANGE, SURVIVAL_ENTITY_RANGE),
+                    picker(eye),
                     boxes.iter().copied(),
                 )
                 .is_some(),
@@ -593,12 +719,38 @@ mod tests {
         let hit = clip_entities(
             DVec3::new(0.0, 1.0, 0.0),
             DVec3::new(0.0, 1.0, 4.0),
-            [(7, box_)],
+            [plain(7, box_)],
             16.0,
         )
         .unwrap();
         assert_eq!(hit.id, 7);
         assert_eq!(hit.location, DVec3::new(0.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn a_fireball_is_picked_a_block_wide_and_the_own_boat_only_from_inside() {
+        let level = level_with(&[]);
+        let fireball = Pickable {
+            radius: 1.0,
+            ..plain(3, Aabb::at_feet(DVec3::new(2.5, 64.25, 1.6), 0.5, 0.5))
+        };
+        let hit = look_east(&level, vec![fireball], SURVIVAL_ENTITY_RANGE);
+        assert!(
+            matches!(hit, Some(Hit::Entity(EntityHit { id: 3, .. }))),
+            "{hit:?}"
+        );
+        let boat = Pickable {
+            same_root: true,
+            ..pig_at(4, 2.0, 0.5)
+        };
+        let hit = look_east(&level, vec![boat], SURVIVAL_ENTITY_RANGE);
+        assert!(hit.is_none(), "{hit:?}");
+        let around = plain(5, Aabb::at_feet(DVec3::new(0.5, 64.0, 0.5), 2.0, 2.0));
+        let hit = look_east(&level, vec![around, boat], SURVIVAL_ENTITY_RANGE);
+        assert!(
+            matches!(hit, Some(Hit::Entity(EntityHit { id: 4, .. }))),
+            "{hit:?}"
+        );
     }
 
     #[test]

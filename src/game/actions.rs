@@ -11,10 +11,20 @@ use melon_world::inventory::ClickType;
 use miraculix::cast::Cast;
 
 impl InWorld {
-    /// Selects hotbar slot `slot` (`Inventory.setSelectedSlot`) and tells the server.
+    /// Selects hotbar slot `slot` (`Inventory.setSelectedSlot`); the server
+    /// hears of it at the next [`Self::ensure_has_sent_carried_item`].
     pub fn select_hotbar(&mut self, slot: u8) {
         if slot < 9 && slot != self.inventory.selected() {
             self.inventory.select(slot);
+        }
+    }
+
+    /// `MultiPlayerGameMode.ensureHasSentCarriedItem`: the selected slot,
+    /// once it differs from the one last sent.
+    pub(super) fn ensure_has_sent_carried_item(&mut self) {
+        let slot = self.inventory.selected();
+        if slot != self.interaction.carried_index {
+            self.interaction.carried_index = slot;
             self.joined.session.send_carried_item(slot);
         }
     }
@@ -56,6 +66,7 @@ impl InWorld {
     /// `Q` (with Control the whole stack): predicted, then sent.
     pub fn drop_selected(&mut self, whole_stack: bool) {
         if self.inventory.drop_selected(whole_stack) {
+            self.ensure_has_sent_carried_item();
             self.joined.session.send_drop(whole_stack);
         }
     }

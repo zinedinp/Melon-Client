@@ -277,7 +277,10 @@ impl ClientEntity {
 
     /// A step of the server's position and head interpolation.
     fn tick_lerp(&mut self, speed: f32) {
-        if let Some(at) = self.lerp.advance(speed) {
+        // A bobber glides in its own tick (`tick_hook`).
+        if self.gear.hook.is_none()
+            && let Some(at) = self.lerp.advance(speed)
+        {
             self.pos = at.pos;
             self.yaw = at.yaw;
             self.pitch = at.pitch;

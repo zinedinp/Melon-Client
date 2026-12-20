@@ -122,6 +122,7 @@ pub(super) struct Placed {
 impl InWorld {
     /// One entity packet.
     pub(super) fn receive_entity(&mut self, packet: EntityPacket) {
+        self.on_kinetic_events(&packet);
         let own = self.joined.session.info.entity_id;
         if let EntityPacket::Data { id, values } = &packet
             && *id == own
@@ -1015,6 +1016,8 @@ impl InWorld {
         let levels = self.levels_at_eye(self.player.tick_eye().as_vec3(), 0);
         let light = lightmap::sample_lit(levels[0], levels[1], frame.lightmap);
         let mut state = state;
+        let swim = state.humanoid.swim_amount;
+        state.humanoid.spear = self.own_spear_pose(main_arm, self.partial_tick(), swim);
         let at = self.player.pos();
         let origin = at.floor().as_ivec3();
         let feet = at.as_vec3();
@@ -1151,6 +1154,9 @@ fn remote_avatar<'a>(
         {
             return item_use.animation.arm_pose();
         }
+        if mobs::uses_spear_pose(stack, hand.arm(main_arm), humanoid.swing) {
+            return ArmPose::Spear;
+        }
         ArmPose::Item
     };
     let arms = ArmPoses::new(main_arm, pose(Hand::Main), pose(Hand::Off));
@@ -1253,7 +1259,11 @@ pub(super) fn submit_avatar(
             continue;
         }
         let arm = hand.arm(avatar.main_arm);
-        let at = player_model::item_in_hand(player.hand_transform(&pose, arm, root), arm);
+        let at = player_model::item_in_hand(player.hand_transform(&pose, arm, root), arm)
+            * avatar
+                .state
+                .humanoid
+                .spear_item_motion(arm, avatar.main_arm);
         submit_item(
             assets,
             stack,
@@ -1767,7 +1777,7 @@ fn submit_carried(
         let at = player_model::item_in_hand(
             humanoid::hand_transform(&mob.model, parts, pose, arm, outward, root),
             arm,
-        );
+        ) * input.humanoid.spear_item_motion(arm, main_arm);
         submit_item(
             assets,
             stack,

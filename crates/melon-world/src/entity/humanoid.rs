@@ -5,9 +5,11 @@ use glam::{Mat4, Vec3};
 use super::animation::{animate_zombie_arms, bob_model_part, out_quart, rot_lerp_rad};
 use super::model::{LayerDefinition, Model, ModelPose, PartDefinition, PartId};
 use super::player::Arm;
+use super::spear::{self, HandUse, SpearTimes};
 use crate::model_part::{Cube, Pose};
 use melon_core::bits::Bits;
-use melon_core::math::angle::{self, PI};
+use melon_core::math::angle::{self, DEG_TO_RAD, PI};
+use pumpkin_data::data_component_impl::SwingAnimationType;
 
 /// `HumanoidModel.OVERLAY_SCALE`: how far the outer layer stands off.
 pub(crate) const OVERLAY_SCALE: f32 = 0.25;
@@ -106,6 +108,8 @@ pub enum ArmPose {
     BowAndArrow,
     /// Holding a trident back to throw it: the arm straight up.
     ThrowTrident,
+    /// A spear held out along the look (`SpearAnimations.thirdPersonHandUse`).
+    Spear,
 }
 
 impl ArmPose {
@@ -141,7 +145,8 @@ pub enum AttackStyle {
 pub struct SwingPose {
     pub arm: Arm,
     pub animation: f32,
-    pub whack: bool,
+    /// `SwingAnimation.type`.
+    pub kind: SwingAnimationType,
 }
 
 melon_core::bits! {
@@ -179,6 +184,39 @@ pub struct HumanoidRenderState {
     pub left_arm_pose: ArmPose,
     pub swing: Option<SwingPose>,
     pub attack: AttackStyle,
+    /// What a [`ArmPose::Spear`] arm reads.
+    pub spear: SpearPose,
+}
+
+/// What `SpearAnimations` reads of `HumanoidRenderState`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SpearPose {
+    pub hand_use: HandUse,
+    /// The kinetic weapon in the right and the left hand (`getUseItemStackForArm`).
+    pub times: [Option<SpearTimes>; 2],
+    /// `ticksSinceKineticHitFeedback`.
+    pub feedback: f32,
+}
+
+impl SpearPose {
+    /// The kinetic weapon `arm` holds.
+    #[must_use]
+    pub fn times(&self, arm: Arm) -> Option<SpearTimes> {
+        match arm {
+            Arm::Right => self.times[0],
+            Arm::Left => self.times[1],
+        }
+    }
+
+    /// `HumanoidRenderState.ticksUsingItem(arm)`.
+    #[must_use]
+    pub fn ticks_using(&self, arm: Arm) -> f32 {
+        if self.hand_use.using_arm == Some(arm) {
+            self.hand_use.ticks_using
+        } else {
+            0.0
+        }
+    }
 }
 
 impl Default for HumanoidRenderState {
@@ -197,11 +235,39 @@ impl Default for HumanoidRenderState {
             left_arm_pose: ArmPose::Empty,
             swing: None,
             attack: AttackStyle::Swing,
+            spear: SpearPose::default(),
         }
     }
 }
 
 impl HumanoidRenderState {
+    /// `ItemInHandLayer.submitArmWithItem`'s spear motion of the item in `arm`: a `STAB`
+    /// swing's thrust, then a held kinetic weapon's use (`ArmPose.SPEAR.animateUseItem`).
+    #[must_use]
+    pub fn spear_item_motion(&self, arm: Arm, main_arm: Arm) -> Mat4 {
+        let swing = self.swing.map_or(0.0, |s| s.animation);
+        let mut motion = Mat4::IDENTITY;
+        if self
+            .swing
+            .is_some_and(|s| s.arm == arm && s.kind == SwingAnimationType::Stab)
+        {
+            let forward = self.spear.times(main_arm).map_or(0.0, |t| t.forward);
+            motion *= spear::third_person_attack_item(swing, forward);
+        }
+        let ticks = self.spear.ticks_using(arm);
+        let pose = match arm {
+            Arm::Right => self.right_arm_pose,
+            Arm::Left => self.left_arm_pose,
+        };
+        if ticks != 0.0
+            && pose == ArmPose::Spear
+            && let Some(times) = self.spear.times(arm)
+        {
+            motion *= spear::third_person_use_item(times, (swing, self.spear.feedback), ticks, arm);
+        }
+        motion
+    }
+
     /// The living state's look, walk and age; the arms at rest.
     #[must_use]
     pub fn from_living(living: &super::living::LivingRenderState) -> Self {
@@ -253,8 +319,8 @@ pub(crate) fn copy_pose(
 /// `HumanoidModel.setupAnim`, on a pose fresh from the definition.
 pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &HumanoidRenderState) {
     let head = &mut pose[parts.head].pose;
-    head.rotation.x = state.x_rot.to_radians();
-    head.rotation.y = state.y_rot.to_radians();
+    head.rotation.x = state.x_rot * DEG_TO_RAD;
+    head.rotation.y = state.y_rot * DEG_TO_RAD;
 
     let phase = state.walk_position * 0.6662;
     let speed = state.walk_speed / state.speed_value;
@@ -270,30 +336,7 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     }
 
     let head_rotation = pose[parts.head].pose.rotation;
-    for (arm, arm_pose, right) in [
-        (parts.right_arm, state.right_arm_pose, true),
-        (parts.left_arm, state.left_arm_pose, false),
-    ] {
-        let rotation = &mut pose[arm].pose.rotation;
-        match arm_pose {
-            ArmPose::Empty => rotation.y = 0.0,
-            ArmPose::Item => {
-                rotation.x = rotation.x * 0.5 - PI / 10.0;
-                rotation.y = 0.0;
-            }
-            ArmPose::Block => {
-                rotation.x = rotation.x * 0.5 - 0.942_477_9
-                    + head_rotation.x.clamp(-PI * 4.0 / 9.0, 0.436_332_32);
-                let side = if right { -30f32 } else { 30.0 };
-                rotation.y = side.to_radians() + head_rotation.y.clamp(-PI / 6.0, PI / 6.0);
-            }
-            ArmPose::BowAndArrow => {}
-            ArmPose::ThrowTrident => {
-                rotation.x = rotation.x * 0.5 - PI;
-                rotation.y = 0.0;
-            }
-        }
-    }
+    pose_arms(parts, pose, state, head_rotation);
     if let Some(right) = [(state.right_arm_pose, true), (state.left_arm_pose, false)]
         .into_iter()
         .find_map(|(arm_pose, right)| (arm_pose == ArmPose::BowAndArrow).then_some(right))
@@ -311,10 +354,13 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     if let Some(swing) = state.swing {
         setup_attack_animation(parts, pose, swing);
     }
+    let holds_spear =
+        state.right_arm_pose == ArmPose::Spear || state.left_arm_pose == ArmPose::Spear;
     if let AttackStyle::Zombie {
         aggressive,
         baby_holding,
     } = state.attack
+        && !holds_spear
     {
         let swing = state.swing.map_or(0.0, |s| s.animation);
         let [left, right] = pose.get_two_mut(parts.left_arm, parts.right_arm);
@@ -351,6 +397,49 @@ pub(crate) fn setup_anim(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hu
     }
 }
 
+/// `poseRightArm` and `poseLeftArm`, but for the bow's two arms.
+fn pose_arms(
+    parts: &HumanoidParts,
+    pose: &mut ModelPose,
+    state: &HumanoidRenderState,
+    head_rotation: Vec3,
+) {
+    for (arm, arm_pose, right) in [
+        (parts.right_arm, state.right_arm_pose, true),
+        (parts.left_arm, state.left_arm_pose, false),
+    ] {
+        let rotation = &mut pose[arm].pose.rotation;
+        match arm_pose {
+            ArmPose::Empty => rotation.y = 0.0,
+            ArmPose::Item => {
+                rotation.x = rotation.x * 0.5 - PI / 10.0;
+                rotation.y = 0.0;
+            }
+            ArmPose::Block => {
+                rotation.x = rotation.x * 0.5 - 0.942_477_9
+                    + head_rotation.x.clamp(-PI * 4.0 / 9.0, 0.436_332_32);
+                let side = if right { -30f32 } else { 30.0 };
+                rotation.y = side * DEG_TO_RAD + head_rotation.y.clamp(-PI / 6.0, PI / 6.0);
+            }
+            ArmPose::BowAndArrow => {}
+            ArmPose::ThrowTrident => {
+                rotation.x = rotation.x * 0.5 - PI;
+                rotation.y = 0.0;
+            }
+            ArmPose::Spear => {
+                let holding = if right { Arm::Right } else { Arm::Left };
+                spear::third_person_hand_use(
+                    &mut pose[arm].pose,
+                    head_rotation,
+                    holding,
+                    state.spear.times(holding),
+                    state.spear.hand_use,
+                );
+            }
+        }
+    }
+}
+
 /// The legs of a passenger: straight out ahead, a little apart.
 pub fn sit(parts: &HumanoidParts, pose: &mut ModelPose) {
     pose[parts.right_leg].pose.rotation = Vec3::new(-1.413_716_7, PI / 10.0, 0.078_539_82);
@@ -365,8 +454,16 @@ fn setup_swim_animation(parts: &HumanoidParts, pose: &mut ModelPose, state: &Hum
 
     let swim_pos = state.walk_position % 26.0;
     let swinging = |arm: Arm| state.swing.is_some_and(|s| s.arm == arm);
-    let right_amount = if swinging(Arm::Right) { 0.0 } else { swim };
-    let left_amount = if swinging(Arm::Left) { 0.0 } else { swim };
+    let right_amount = if swinging(Arm::Right) || state.right_arm_pose == ArmPose::Spear {
+        0.0
+    } else {
+        swim
+    };
+    let left_amount = if swinging(Arm::Left) || state.left_arm_pose == ArmPose::Spear {
+        0.0
+    } else {
+        swim
+    };
     if !state.flags.on(HumanoidFlag::UsingItem) {
         let quadratic = |x: f32| -65.0 * x + x * x;
         let (x, z_left, z_right) = if swim_pos < 14.0 {
@@ -436,7 +533,16 @@ fn setup_attack_animation(parts: &HumanoidParts, pose: &mut ModelPose, swing: Sw
     left.offset.x = cos * 5.0;
     left.rotation.y += body_y;
     left.rotation.x += body_y;
-    if swing.whack {
+    if swing.kind == SwingAnimationType::Stab {
+        let body_y = pose[parts.body].pose.rotation.y;
+        pose[parts.right_arm].pose.rotation.y -= body_y;
+        let left = &mut pose[parts.left_arm].pose.rotation;
+        left.y -= body_y;
+        left.x -= body_y;
+        let arm = parts.arm(swing.arm);
+        spear::third_person_attack_arm(&mut pose[arm].pose, animation);
+    }
+    if swing.kind == SwingAnimationType::Whack {
         let head_x = pose[parts.head].pose.rotation.x;
         let arc = angle::sin(out_quart(animation) * PI);
         let raise = angle::sin(animation * PI) * -(head_x - 0.7) * 0.75;
@@ -758,7 +864,7 @@ mod tests {
                 swing: Some(SwingPose {
                     arm: Arm::Right,
                     animation: 0.3,
-                    whack: true,
+                    kind: SwingAnimationType::Whack,
                 }),
                 ..Default::default()
             },
@@ -772,7 +878,7 @@ mod tests {
                 swing: Some(SwingPose {
                     arm: Arm::Right,
                     animation: 0.1,
-                    whack: true,
+                    kind: SwingAnimationType::Whack,
                 }),
                 ..Default::default()
             },

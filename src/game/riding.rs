@@ -58,6 +58,16 @@ impl InWorld {
         ui: &controls::WorldContext,
     ) {
         let steering = self.steering();
+        // `LocalPlayer.rideTick`; `removeVehicle` clears it off a vehicle.
+        self.hands.busy = steering == Some(Steering::Paddles)
+            && [
+                InputKey::Left,
+                InputKey::Right,
+                InputKey::Forward,
+                InputKey::Backward,
+            ]
+            .into_iter()
+            .any(|key| presses.on(key));
         self.drive_vehicle(presses, steering);
         let riding = self.seat_on_vehicle(steering);
         self.send_ride_packets(input, riding, ui.config.input.sprint_window);

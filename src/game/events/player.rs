@@ -107,7 +107,8 @@ impl InWorld {
         }
     }
 
-    /// The local player's own entity data: asleep, its pose, on fire, gliding, using an item.
+    /// The local player's own entity data: asleep, its pose, on fire, gliding, sprinting,
+    /// using an item.
     pub(in crate::game) fn own_entity_data(&mut self, values: &[(u8, DataValue)]) {
         for (index, value) in values {
             if *index == POSE_INDEX
@@ -125,6 +126,8 @@ impl InWorld {
         if let Some(shared) = flags.shared {
             self.effects.set_on_fire(shared & (1 << FLAG_ON_FIRE) != 0);
             self.player.set_gliding(shared & (1 << 7) != 0);
+            // Shared flag 3: the flag only, `LivingEntity.setSprinting` isn't called.
+            self.player.set_synced_sprinting(shared & (1 << 3) != 0);
         }
         if let Some(living) = flags.living {
             self.sync_using_item(living);

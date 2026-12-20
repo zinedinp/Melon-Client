@@ -40,6 +40,8 @@ const SHARED_SWIMMING: u8 = 1 << 4;
 const SHARED_INVISIBLE: u8 = 1 << 5;
 /// `Entity.FLAG_GLOWING`.
 const SHARED_GLOWING: u8 = 1 << 6;
+/// `Entity.FLAG_FALL_FLYING`.
+const SHARED_FALL_FLYING: u8 = 1 << 7;
 /// `Mob.MOB_FLAG_LEFTHANDED` and `MOB_FLAG_AGGRESSIVE`.
 const MOB_LEFT_HANDED: u8 = 1 << 1;
 const MOB_AGGRESSIVE: u8 = 1 << 2;
@@ -1058,6 +1060,12 @@ impl Appearance {
         DyeColor::by_id(self.collar).unwrap_or(DyeColor::Red)
     }
 
+    /// `isFallFlying`: gliding on elytra.
+    #[must_use]
+    pub fn fall_flying(&self) -> bool {
+        self.shared_flags & SHARED_FALL_FLYING != 0
+    }
+
     #[must_use]
     pub fn invisible(&self) -> bool {
         self.shared_flags & SHARED_INVISIBLE != 0
@@ -1248,7 +1256,8 @@ impl Default for ThingLook {
             color: 0,
             max_fuse: -1,
             variant: 0,
-            direction: 2,
+            // `HangingEntity.DEFAULT_DIRECTION`: south, which the server never sends.
+            direction: 3,
             display_block: 0,
             display_offset: None,
             attached_to: None,

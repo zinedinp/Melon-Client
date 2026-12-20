@@ -1,16 +1,15 @@
 //! What the local player's hands are doing, tick by tick.
 
 use melon_core::util::random::JavaRandom;
-use pumpkin_data::AttributeModifierSlot;
-use pumpkin_data::attributes::Attributes;
 use pumpkin_data::data_component_impl::{
-    AttributeModifiersImpl, BlocksAttacksImpl, ConsumableImpl, ConsumeAnimation, FoodImpl,
-    Operation, SwingAnimationImpl, SwingAnimationType, UseEffectsImpl,
+    BlocksAttacksImpl, ConsumableImpl, ConsumeAnimation, FoodImpl, IdOr, KineticWeaponImpl,
+    SoundEvent, SwingAnimationImpl, SwingAnimationType, UseEffectsImpl,
 };
 use pumpkin_data::item_stack::ItemStack;
 
 use crate::entity::humanoid::ArmPose;
 use crate::entity::player::Arm;
+use crate::player::attack::AttackStrength;
 use miraculix::cast::Cast;
 
 /// `InteractionHand`.
@@ -148,6 +147,8 @@ pub enum UseAnimation {
     Block,
     Bow,
     Trident,
+    /// `SPEAR`: a kinetic weapon held out.
+    Spear,
 }
 
 impl UseAnimation {
@@ -158,6 +159,7 @@ impl UseAnimation {
             Self::Block => ArmPose::Block,
             Self::Bow => ArmPose::BowAndArrow,
             Self::Trident => ArmPose::ThrowTrident,
+            Self::Spear => ArmPose::Spear,
             Self::None | Self::Eat | Self::Drink => ArmPose::Item,
         }
     }
@@ -192,6 +194,8 @@ impl ItemUse {
                     ConsumeAnimation::Eat => UseAnimation::Eat,
                     ConsumeAnimation::Drink => UseAnimation::Drink,
                     ConsumeAnimation::Block => UseAnimation::Block,
+                    ConsumeAnimation::Bow => UseAnimation::Bow,
+                    ConsumeAnimation::Spear => UseAnimation::Spear,
                     _ => UseAnimation::None,
                 };
                 (
@@ -200,6 +204,8 @@ impl ItemUse {
                 )
             } else if stack.get_data_component::<BlocksAttacksImpl>().is_some() {
                 (UseAnimation::Block, 72_000)
+            } else if stack.get_data_component::<KineticWeaponImpl>().is_some() {
+                (UseAnimation::Spear, 72_000)
             } else {
                 let (animation, duration) = match stack.item.registry_key {
                     "bow" => (UseAnimation::Bow, 72_000),
@@ -247,16 +253,32 @@ pub struct UsingItem {
 /// Ticks the server gets, past the time being up, to say the item is done.
 pub const OVERRUN_TICKS: u8 = 3;
 
-/// `Consumable.emitParticlesAndSounds`' sound.
-pub fn consume_sound(stack: &ItemStack, random: &mut JavaRandom) -> Option<(String, f32, f32)> {
-    use pumpkin_data::data_component_impl::IdOr;
-    let consumable = stack.get_data_component::<ConsumableImpl>()?;
-    // `Consumable.sound` is optional; none means a silent use.
-    let name = match consumable.sound_event.as_ref()? {
+/// A sound event's name without its namespace.
+pub(crate) fn sound_name(sound: &IdOr<SoundEvent>) -> String {
+    let name = match sound {
         IdOr::Id(sound) => sound.to_name().to_owned(),
         IdOr::Value(event) => event.sound_name.clone(),
     };
-    let name = name.strip_prefix("minecraft:").unwrap_or(&name).to_owned();
+    name.strip_prefix("minecraft:").unwrap_or(&name).to_owned()
+}
+
+/// `KineticWeapon.makeSound` (`hit` false) or `makeLocalHitSound` (`hit` true) of `stack`.
+#[must_use]
+pub fn kinetic_sound(stack: &ItemStack, hit: bool) -> Option<String> {
+    let kinetic = stack.get_data_component::<KineticWeaponImpl>()?;
+    let sound = if hit {
+        kinetic.hit_sound.as_ref()
+    } else {
+        kinetic.sound.as_ref()
+    };
+    sound.map(sound_name)
+}
+
+/// `Consumable.emitParticlesAndSounds`' sound.
+pub fn consume_sound(stack: &ItemStack, random: &mut JavaRandom) -> Option<(String, f32, f32)> {
+    let consumable = stack.get_data_component::<ConsumableImpl>()?;
+    // `Consumable.sound` is optional; none means a silent use.
+    let name = sound_name(consumable.sound_event.as_ref()?);
     let (volume, pitch) = if consumable.animation == ConsumeAnimation::Drink {
         // `Mth.randomBetween(random, 0.9F, 1.0F)`.
         (0.5, random.next_float() * 0.1 + 0.9)
@@ -271,54 +293,20 @@ pub fn consume_sound(stack: &ItemStack, random: &mut JavaRandom) -> Option<(Stri
     Some((name, volume, pitch))
 }
 
-/// `Player.getCurrentItemAttackStrengthDelay`.
-#[must_use]
-pub fn attack_delay(stack: &ItemStack) -> f32 {
-    let mut speed = Attributes::ATTACK_SPEED.default_value;
-    if let Some(modifiers) = stack.get_data_component::<AttributeModifiersImpl>() {
-        let applies = |slot: &AttributeModifierSlot| {
-            matches!(
-                slot,
-                AttributeModifierSlot::MainHand
-                    | AttributeModifierSlot::Hand
-                    | AttributeModifierSlot::Any
-            )
-        };
-        let speeds = modifiers
-            .attribute_modifiers
-            .iter()
-            .filter(|m| m.r#type.name == Attributes::ATTACK_SPEED.name && applies(&m.slot));
-        let (mut add, mut base, mut total) = (0.0, 0.0, 1.0);
-        for modifier in speeds {
-            match modifier.operation {
-                Operation::AddValue => add += modifier.amount,
-                Operation::AddMultipliedBase => base += modifier.amount,
-                Operation::AddMultipliedTotal => total *= 1.0 + modifier.amount,
-            }
-        }
-        let value = speed + add;
-        speed = (value + value * base) * total;
-    }
-    (1.0 / speed.max(1.0e-3) * 20.0).nearest_as::<f32>()
-}
-
 /// The same item, so a change to it (fewer, damaged) doesn't restart the use.
 fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
     a.is_empty() && b.is_empty() || a.item.registry_key == b.item.registry_key
-}
-
-/// `ItemStack.matches`: same item, count and components.
-fn matches(a: &ItemStack, b: &ItemStack) -> bool {
-    a.item_count == b.item_count && a.are_items_and_components_equal(b)
 }
 
 /// Everything the hands do between ticks.
 #[derive(Clone)]
 pub struct Hands {
     pub swing: SwingState,
-    /// `itemSwapTicker`: ticks since the main hand last changed item.
-    swap_ticker: i32,
-    last_main: ItemStack,
+    /// `Player`'s attack strength and item swap tickers.
+    pub strength: AttackStrength,
+    /// `LocalPlayer.handsBusy`: paddling a boat, so no attack or use starts
+    /// and both hands go down.
+    pub busy: bool,
     pub using: Option<UsingItem>,
     /// Set by a tick that is due the bites' sounds (`Consumable.onUseTick`).
     pub consuming: Option<Hand>,
@@ -333,8 +321,8 @@ impl Default for Hands {
     fn default() -> Self {
         Self {
             swing: SwingState::default(),
-            swap_ticker: 0,
-            last_main: ItemStack::EMPTY.clone(),
+            strength: AttackStrength::default(),
+            busy: false,
             using: None,
             consuming: None,
             shown: [ItemStack::EMPTY.clone(), ItemStack::EMPTY.clone()],
@@ -345,16 +333,13 @@ impl Default for Hands {
 }
 
 impl Hands {
-    /// One tick with `main` and `off` held.
-    pub fn tick(&mut self, main: &ItemStack, off: &ItemStack) {
-        self.swap_ticker += 1;
-        if !matches(&self.last_main, main) {
-            if !same_item(&self.last_main, main) {
-                self.swap_ticker = 0;
-            }
-            self.last_main = main.clone();
-        }
-
+    /// One tick with `main` and `off` held; `delay` is
+    /// `getCurrentItemAttackStrengthDelay`. The hands follow the swap
+    /// ticker as it stood (`ItemInHandRenderer.tick` runs before
+    /// `Player.tick`), then the tickers count on.
+    pub fn tick(&mut self, main: &ItemStack, off: &ItemStack, delay: f32) {
+        self.tick_shown(main, off, delay);
+        self.strength.tick(main);
         if let Some(using) = &mut self.using {
             let held = match using.hand {
                 Hand::Main => main,
@@ -373,9 +358,12 @@ impl Hands {
         }
 
         self.swing.tick();
+    }
 
-        let swap = (self.swap_ticker.nearest_as::<f32>() + 1.0) / attack_delay(main);
-        let swap = swap.clamp(0.0, 1.0);
+    /// `ItemInHandRenderer.tick`: each hand lowers for a new item and rises
+    /// with `getItemSwapScale(1)`.
+    fn tick_shown(&mut self, main: &ItemStack, off: &ItemStack, delay: f32) {
+        let swap = self.strength.swap_scale(delay, 1.0);
         for (index, next) in [main, off].into_iter().enumerate() {
             self.old_height[index] = self.height[index];
             if same_item(&self.shown[index], next) {
@@ -388,22 +376,15 @@ impl Hands {
             } else {
                 1.0
             };
-            self.height[index] += (target - self.height[index]).clamp(-0.4, 0.4);
+            if self.busy {
+                self.height[index] = (self.height[index] - 0.4).clamp(0.0, 1.0);
+            } else {
+                self.height[index] += (target - self.height[index]).clamp(-0.4, 0.4);
+            }
             if self.height[index] < 0.1 {
                 self.shown[index] = next.clone();
             }
         }
-    }
-
-    /// `Player.getAttackStrengthScale(0)` with `main` held.
-    #[must_use]
-    pub fn attack_strength(&self, main: &ItemStack) -> f32 {
-        (self.swap_ticker.nearest_as::<f32>() / attack_delay(main)).clamp(0.0, 1.0)
-    }
-
-    /// `resetAttackStrengthTicker`.
-    pub fn reset_attack_strength(&mut self) {
-        self.swap_ticker = 0;
     }
 
     /// `itemUsed`.
@@ -448,6 +429,10 @@ mod tests {
     use super::*;
     use pumpkin_data::item::Item;
 
+    /// `getCurrentItemAttackStrengthDelay` at the default attack speed, and a diamond sword's.
+    const FIST: f32 = 5.0;
+    const SWORD: f32 = 12.5;
+
     fn stack(item: &'static Item) -> ItemStack {
         ItemStack::new(1, item)
     }
@@ -473,30 +458,23 @@ mod tests {
     }
 
     #[test]
-    fn a_sword_recharges_slower_than_a_fist() {
-        assert!((attack_delay(ItemStack::EMPTY) - 5.0).abs() < 1e-4);
-        let sword = attack_delay(&stack(&Item::DIAMOND_SWORD));
-        assert!((sword - 12.5).abs() < 1e-3, "{sword}");
-    }
-
-    #[test]
     fn a_new_item_lowers_the_hand_then_raises_it() {
         let mut hands = Hands::default();
         let empty = ItemStack::EMPTY.clone();
         for _ in 0..20 {
-            hands.tick(&empty, &empty);
+            hands.tick(&empty, &empty, FIST);
         }
         assert_eq!(hands.lowered(Hand::Main, 1.0), 0.0);
         let pickaxe = stack(&Item::DIAMOND_PICKAXE);
-        hands.tick(&pickaxe, &empty);
+        hands.tick(&pickaxe, &empty, FIST);
         assert!(hands.shown(Hand::Main).is_empty());
         assert!(hands.lowered(Hand::Main, 1.0) > 0.3);
         for _ in 0..3 {
-            hands.tick(&pickaxe, &empty);
+            hands.tick(&pickaxe, &empty, FIST);
         }
         assert_eq!(hands.shown(Hand::Main).item.registry_key, "diamond_pickaxe");
         for _ in 0..30 {
-            hands.tick(&pickaxe, &empty);
+            hands.tick(&pickaxe, &empty, FIST);
         }
         assert!(hands.lowered(Hand::Main, 1.0) < 1e-4);
     }
@@ -508,22 +486,22 @@ mod tests {
         let many = ItemStack::new(64, &Item::DIRT);
         let few = ItemStack::new(3, &Item::DIRT);
         for _ in 0..20 {
-            hands.tick(&many, &empty);
+            hands.tick(&many, &empty, FIST);
         }
-        assert_eq!(hands.attack_strength(&many), 1.0);
-        hands.tick(&few, &empty);
+        assert_eq!(hands.strength.scale(FIST, 0.0), 1.0);
+        hands.tick(&few, &empty, FIST);
         assert_eq!(hands.lowered(Hand::Main, 1.0), 0.0);
-        assert_eq!(hands.attack_strength(&few), 1.0);
+        assert_eq!(hands.strength.scale(FIST, 0.0), 1.0);
         let mut hands = Hands::default();
         for _ in 0..20 {
-            hands.tick(&empty, &empty);
+            hands.tick(&empty, &empty, FIST);
         }
-        hands.tick(&ItemStack::EMPTY.clone(), &empty);
+        hands.tick(&ItemStack::EMPTY.clone(), &empty, FIST);
         assert_eq!(hands.lowered(Hand::Main, 1.0), 0.0);
-        assert_eq!(hands.attack_strength(&empty), 1.0);
+        assert_eq!(hands.strength.scale(FIST, 0.0), 1.0);
         let sword = ItemStack::new(1, &Item::DIAMOND_SWORD);
-        hands.tick(&sword, &empty);
-        assert!(hands.attack_strength(&sword) < 0.2);
+        hands.tick(&sword, &empty, FIST);
+        assert!(hands.strength.scale(SWORD, 0.0) < 0.2);
     }
 
     #[test]
@@ -532,10 +510,10 @@ mod tests {
         let off = ItemStack::EMPTY.clone();
         let mut dirt = ItemStack::new(5, &Item::DIRT);
         for _ in 0..20 {
-            hands.tick(&dirt, &off);
+            hands.tick(&dirt, &off, FIST);
         }
         dirt.item_count = 4;
-        hands.tick(&dirt, &off);
+        hands.tick(&dirt, &off, FIST);
         assert_eq!(hands.lowered(Hand::Main, 1.0), 0.0);
         hands.item_used(Hand::Main);
         assert_eq!(hands.lowered(Hand::Main, 1.0), 1.0);
@@ -551,5 +529,21 @@ mod tests {
         assert!(!ItemUse::can_start(&stack(&Item::BREAD), 20));
         assert!(ItemUse::can_start(&stack(&Item::BREAD), 19));
         assert!(ItemUse::of(&stack(&Item::DIAMOND_PICKAXE)).is_none());
+    }
+
+    #[test]
+    fn a_spear_is_held_out_like_a_shield_but_lets_its_holder_sprint() {
+        let spear = stack(&Item::IRON_SPEAR);
+        let held = ItemUse::of(&spear).unwrap();
+        assert_eq!(
+            (held.animation, held.duration),
+            (UseAnimation::Spear, 72_000)
+        );
+        assert!(held.can_sprint);
+        assert!((held.speed - 1.0).abs() < f32::EPSILON);
+        assert_eq!(
+            kinetic_sound(&spear, false).as_deref(),
+            Some("item.spear.use")
+        );
     }
 }

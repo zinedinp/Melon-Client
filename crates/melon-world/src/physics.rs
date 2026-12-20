@@ -57,6 +57,21 @@ impl Aabb {
         }
     }
 
+    /// `AABB.distanceToSqr(Vec3)`: 0 inside.
+    #[must_use]
+    pub fn distance_squared(&self, point: DVec3) -> f64 {
+        (self.min - point)
+            .max(point - self.max)
+            .max(DVec3::ZERO)
+            .length_squared()
+    }
+
+    /// `AABB.contains(Vec3)`: the min sides in, the max sides out.
+    #[must_use]
+    pub fn contains(&self, point: DVec3) -> bool {
+        (0..3).all(|axis| point[axis] >= self.min[axis] && point[axis] < self.max[axis])
+    }
+
     #[must_use]
     pub fn intersects(&self, other: &Aabb) -> bool {
         (0..3).all(|axis| self.min[axis] < other.max[axis] && self.max[axis] > other.min[axis])

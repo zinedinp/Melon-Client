@@ -249,11 +249,17 @@ fn kernel_sin_cos(r: f64) -> (f64, f64) {
 #[inline]
 #[must_use]
 pub fn sin_cos_exact(x: f32) -> (f32, f32) {
-    if x.is_nan() || x.abs() > REDUCE_LIMIT {
-        let x = f64::from(x);
-        return (x.sin().nearest_as::<f32>(), x.cos().nearest_as::<f32>());
+    let (sin, cos) = sin_cos_double(f64::from(x));
+    (sin.nearest_as::<f32>(), cos.nearest_as::<f32>())
+}
+
+/// `Math.sin(x)` and `Math.cos(x)` of a `double`, as fdlibm gives them.
+#[inline]
+#[must_use]
+pub fn sin_cos_double(x: f64) -> (f64, f64) {
+    if x.is_nan() || x.abs() > f64::from(REDUCE_LIMIT) {
+        return (x.sin(), x.cos());
     }
-    let x = f64::from(x);
     let rounded = x * FRAC_2_PI + ROUND_MAGIC;
     // The quarter turns, rounded, sit in the low bits of `rounded`.
     let quadrant = rounded.to_bits();
@@ -266,9 +272,19 @@ pub fn sin_cos_exact(x: f32) -> (f32, f32) {
     let sin_sign = (quadrant & 2) << 62;
     let cos_sign = (quadrant.wrapping_add(1) & 2) << 62;
     (
-        f64::from_bits(sin.to_bits() ^ sin_sign).nearest_as::<f32>(),
-        f64::from_bits(cos.to_bits() ^ cos_sign).nearest_as::<f32>(),
+        f64::from_bits(sin.to_bits() ^ sin_sign),
+        f64::from_bits(cos.to_bits() ^ cos_sign),
     )
+}
+
+/// JOML's quaternion half angle (`setAngleAxis`, `rotationYXZ`):
+/// `Math.sin(radians * 0.5f)` and the cosine `Math.cosFromSin` makes of it.
+#[inline]
+#[must_use]
+pub fn half_angle(radians: f32) -> (f32, f32) {
+    let half = radians * 0.5;
+    let sin = sin_exact(half);
+    (sin, cos_from_sin(sin, half))
 }
 
 /// [`sin_cos_exact`]'s sine: JOML `Math.sin(float)`.

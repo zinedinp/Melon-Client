@@ -4,6 +4,7 @@ mod actions;
 mod airborne;
 mod ambient_sounds;
 mod atmosphere;
+mod attack;
 pub mod bench;
 mod block_cracks;
 mod block_meshes;
@@ -30,6 +31,7 @@ mod flames;
 pub mod held_items;
 mod interaction;
 pub mod keys;
+mod kinetic;
 mod leads;
 mod level_info;
 pub mod level_meshes;
@@ -327,6 +329,8 @@ pub struct InWorld {
     status_effects: melon_world::player::status_effects::ActiveEffects,
     /// The hands: swing, item in use, first-person heights.
     hands: melon_world::player::hands::Hands,
+    /// `Player.getCooldowns`: the item groups not usable for now.
+    item_cooldowns: melon_world::player::cooldowns::ItemCooldowns,
     /// F3's lines on the connection, sound, server and threads.
     subsystems: subsystems::SubsystemMeter,
     /// `--bench`: plays in the player's place.
@@ -557,6 +561,7 @@ impl InWorld {
             mining_effects: melon_world::player::mining::MiningEffects::default(),
             status_effects: melon_world::player::status_effects::ActiveEffects::default(),
             hands: melon_world::player::hands::Hands::default(),
+            item_cooldowns: melon_world::player::cooldowns::ItemCooldowns::default(),
             subsystems: subsystems::SubsystemMeter::default(),
             bench: None,
         }

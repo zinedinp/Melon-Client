@@ -20,6 +20,7 @@ use melon_base::gfx::TextureId;
 use melon_base::gfx::quad::{DrawList, Program};
 use melon_core::math::argb;
 use melon_world::item_model::StackKey;
+use melon_world::player::cooldowns::ItemCooldowns;
 use miraculix::cast::Cast;
 
 /// Everything drawing an item needs, bundled so the HUD and the screens pass one value.
@@ -32,6 +33,8 @@ pub struct ItemPainter<'a> {
     pub tooltip: Option<crate::assets::TooltipSprites>,
     /// Tooltips wait here to be drawn last (`setTooltipForNextFrame`).
     pub deferred: Option<&'a DeferredTooltips>,
+    /// The local player's item cooldowns and the partial tick, in a world.
+    pub cooldowns: Option<(&'a ItemCooldowns, f32)>,
 }
 
 /// Tooltips drawn at the end of the frame, over side panels.
@@ -103,7 +106,8 @@ impl<'a> ItemPainter<'a> {
         self.decorations(draw_list, keyed.stack(), x, y, count);
     }
 
-    /// `itemDecorations`: the durability bar and the count (or `count`).
+    /// `itemDecorations`: the durability bar, the count (or `count`) and
+    /// the cooldown.
     pub(crate) fn decorations(
         &self,
         draw_list: &mut DrawList,
@@ -145,6 +149,20 @@ impl<'a> ItemPainter<'a> {
                 x + 19.0 - 2.0 - width,
                 y + 6.0 + 3.0,
             );
+        }
+        self.cooldown(draw_list, stack, x, y);
+    }
+
+    /// `itemCooldown`: a white veil over the part of the cooldown still to go.
+    fn cooldown(&self, draw_list: &mut DrawList, stack: &ItemStack, x: f32, y: f32) {
+        let Some((cooldowns, partial)) = self.cooldowns else {
+            return;
+        };
+        let cooldown = cooldowns.percent(stack, partial);
+        if cooldown > 0.0 {
+            let top = y + (16.0 * (1.0 - cooldown)).floor();
+            let height = (16.0 * cooldown).ceil();
+            draw_list.push_fill(self.white, x, top, 16.0, height, argb(0x7FFF_FFFF));
         }
     }
 

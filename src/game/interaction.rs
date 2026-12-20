@@ -20,11 +20,11 @@ use melon_world::entity::kind::EntityKind;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::{ClickType, OFFHAND_SLOT, empty};
 use melon_world::pick::{self, BlockHit, EntityHit, Hit};
+use melon_world::player::cooldowns::use_cooldown_ticks;
 use melon_world::player::hands::{Hand, ItemUse, Swing, UseAnimation, UsingItem};
 use melon_world::player::mining::{Miner, breaks_blocks_in_creative, enchantment_level};
 use melon_world::{block_placement, block_use, use_on};
 use miraculix::cast::Cast;
-use pumpkin_data::data_component_impl::PiercingWeaponImpl;
 
 /// `TridentItem.releaseUsing`: the least ticks held for a throw or a spin.
 const TRIDENT_MIN_HOLD: i32 = 10;
@@ -33,11 +33,11 @@ const TRIDENT_MIN_HOLD: i32 = 10;
 const HEAD_SLOT: usize = 5;
 
 /// `MultiPlayerGameMode.destroyDelay` after a creative break or a finished one.
-const DESTROY_DELAY: i32 = 5;
+pub(super) const DESTROY_DELAY: i32 = 5;
 /// `Minecraft.rightClickDelay` after each use.
 const RIGHT_CLICK_DELAY: i32 = 4;
 /// `Minecraft.missTime` after punching at nothing.
-const MISS_TIME: i32 = 10;
+pub(super) const MISS_TIME: i32 = 10;
 /// `Minecraft.missTime` while a screen is open: no attack starts until the
 /// key is let go (`continueAttack(false)` clears it).
 pub(super) const SCREEN_MISS_TIME: i32 = 10_000;
@@ -54,6 +54,8 @@ pub(super) struct Interaction {
     pub(super) miss_time: i32,
     /// `Minecraft.rightClickDelay`.
     pub(super) right_click_delay: i32,
+    /// `MultiPlayerGameMode.carriedIndex`: the hotbar slot the server last heard of.
+    pub(super) carried_index: u8,
 }
 
 /// What a hand's try at a right click came to (`InteractionResult`).
@@ -177,6 +179,7 @@ impl InWorld {
     pub(super) fn release_using_item(&mut self) {
         if let Some(using) = self.hands.using.take() {
             self.predict_riptide(&using);
+            self.ensure_has_sent_carried_item();
             self.joined
                 .session
                 .send_player_action(PlayerAction::ReleaseUseItem);
@@ -244,7 +247,7 @@ impl InWorld {
     }
 
     /// Swings `hand` as its item does, faster with Haste and slower with Mining Fatigue.
-    fn swing(&mut self, hand: Hand) {
+    pub(super) fn swing(&mut self, hand: Hand) {
         let mut swing = Swing::of(self.hand_stack(hand));
         swing.duration = self.mining_effects.swing_duration(swing.duration);
         self.hands.swing.start_if_able(hand, swing);
@@ -291,92 +294,6 @@ impl InWorld {
         }
     }
 
-    /// `Hud.extractCrosshair`'s `renderMaxAttackIndicator`.
-    pub(super) fn attack_target_ready(&self) -> bool {
-        let Some(hit) = self.hit_entity() else {
-            return false;
-        };
-        let living = self
-            .entities
-            .get(hit.id)
-            .is_some_and(|entity| entity.is_living() && !entity.appearance.dying());
-        living && melon_world::player::hands::attack_delay(self.inventory.selected_stack()) > 5.0
-    }
-
-    /// `Player.blockInteractionRange`.
-    pub(super) fn block_interaction_range(&self) -> f64 {
-        if self.game_mode.current.has_infinite_materials() {
-            pick::CREATIVE_RANGE
-        } else {
-            pick::SURVIVAL_RANGE
-        }
-    }
-
-    /// What the crosshair ray from `eye` meets first: a block or an entity.
-    pub(super) fn pick_hit(&self, eye: glam::DVec3) -> Option<Hit> {
-        let block_range = self.block_interaction_range();
-        let entity_range = if self.game_mode.current.has_infinite_materials() {
-            pick::CREATIVE_ENTITY_RANGE
-        } else {
-            pick::SURVIVAL_ENTITY_RANGE
-        };
-        let dir = self.player.forward_vector().as_dvec3();
-        let boxes = self.entities.iter().filter_map(|entity| {
-            let spectating = entity.kind == EntityKind::Player
-                && self
-                    .players
-                    .get(&entity.uuid)
-                    .is_some_and(|p| p.game_mode.is_spectator());
-            if spectating {
-                return None;
-            }
-            Some((entity.id, entity.pick_box()?))
-        });
-        pick::pick(&self.level, eye, dir, block_range, entity_range, boxes)
-    }
-
-    /// `Minecraft.startAttack`.
-    fn start_attack(&mut self) -> bool {
-        if self.interaction.miss_time > 0 {
-            return false;
-        }
-        if self.game_mode.current.is_spectator() {
-            let target = self.hit_entity().map(|hit| hit.id);
-            self.joined.session.send_spectate(target);
-            return true;
-        }
-        if self
-            .inventory
-            .selected_stack()
-            .get_data_component::<PiercingWeaponImpl>()
-            .is_some()
-        {
-            self.joined.session.send_player_action(PlayerAction::Stab);
-            self.hands.reset_attack_strength();
-            self.swing(Hand::Main);
-            return false;
-        }
-        let mut broke = false;
-        if let Some(hit) = self.hit_entity() {
-            self.attack(hit.id);
-            self.swing(Hand::Main);
-            self.joined.session.send_punch();
-            return false;
-        }
-        if let Some(hit) = self.hit_block().filter(|hit| !self.is_air(hit.pos)) {
-            self.start_destroy(hit.pos, hit.face);
-            broke = self.is_air(hit.pos);
-        } else {
-            if !self.game_mode.current.has_infinite_materials() {
-                self.interaction.miss_time = MISS_TIME;
-            }
-            self.hands.reset_attack_strength();
-        }
-        self.swing(Hand::Main);
-        self.joined.session.send_punch();
-        broke
-    }
-
     /// `Minecraft.continueAttack`.
     fn continue_attack(&mut self, down: bool) {
         if !down {
@@ -398,15 +315,6 @@ impl InWorld {
         }
     }
 
-    /// `MultiPlayerGameMode.attack`.
-    fn attack(&mut self, entity: i32) {
-        self.joined.session.send_attack(entity);
-        self.hands.reset_attack_strength();
-        if self.game_mode.current.has_infinite_materials() {
-            self.interaction.destroy_delay = DESTROY_DELAY;
-        }
-    }
-
     /// `MultiPlayerGameMode.destroyBlock` in creative.
     fn destroy_block_in_creative(&mut self, pos: [i32; 3]) {
         if breaks_blocks_in_creative(self.inventory.selected_stack()) {
@@ -414,7 +322,7 @@ impl InWorld {
         }
     }
 
-    fn start_destroy(&mut self, pos: [i32; 3], face: u8) {
+    pub(super) fn start_destroy(&mut self, pos: [i32; 3], face: u8) {
         if self.game_mode.current.has_infinite_materials() {
             self.tutorial_destroy(pos, 1.0);
             let sequence = self.next_sequence();
@@ -462,6 +370,7 @@ impl InWorld {
     }
 
     fn continue_destroy(&mut self, pos: [i32; 3], face: u8) {
+        self.ensure_has_sent_carried_item();
         if self.interaction.destroy_delay > 0 {
             self.interaction.destroy_delay -= 1;
             return;
@@ -575,6 +484,7 @@ impl InWorld {
         }
         while self.keys.consume_attack() {}
         while self.keys.consume_use() {}
+        self.ensure_has_sent_carried_item();
         let sequence = self.next_sequence();
         self.destroy_block(hit.pos);
         let placed = self.predict_place(hand, &hit);
@@ -622,6 +532,9 @@ impl InWorld {
             return;
         }
         self.interaction.right_click_delay = RIGHT_CLICK_DELAY;
+        if self.hands.busy {
+            return;
+        }
         let hit = self.hit_block();
         let entity = self.hit_entity();
         if self.game_mode.current.is_spectator() {
@@ -630,6 +543,7 @@ impl InWorld {
                 return;
             }
             if let Some(hit) = hit {
+                self.ensure_has_sent_carried_item();
                 let sequence = self.next_sequence();
                 self.joined.session.send_use_item_on(
                     Hand::Main,
@@ -660,6 +574,7 @@ impl InWorld {
                 }
             }
             if let Some(hit) = &hit {
+                self.ensure_has_sent_carried_item();
                 let sequence = self.next_sequence();
                 self.joined.session.send_use_item_on(
                     hand,
@@ -682,6 +597,7 @@ impl InWorld {
             if self.hand_stack(hand).is_empty() {
                 continue;
             }
+            self.ensure_has_sent_carried_item();
             let sequence = self.next_sequence();
             let yaw = self.player.y_rot();
             let pitch = self.player.pitch();
@@ -700,6 +616,7 @@ impl InWorld {
 
     /// `MultiPlayerGameMode.interact`.
     fn interact(&mut self, hit: EntityHit, hand: Hand) -> EntityUse {
+        self.ensure_has_sent_carried_item();
         let Some(entity) = self.entities.get(hit.id) else {
             return EntityUse::Pass;
         };
@@ -738,7 +655,9 @@ impl InWorld {
         self.joined
             .session
             .send_interact(hit.id, hand, location, sneaking);
-        if self.game_mode.current.is_spectator() {
+        if self.game_mode.current.is_spectator()
+            || self.item_cooldowns.is_on_cooldown(self.hand_stack(hand))
+        {
             return EntityUse::Pass;
         }
         entity_interact::predict(target, self.hand_stack(hand), sneaking)
@@ -776,7 +695,7 @@ impl InWorld {
             return UseOutcome::Done { swing, used: false };
         }
         let stack = self.hand_stack(hand);
-        if stack.is_empty() {
+        if stack.is_empty() || self.item_cooldowns.is_on_cooldown(stack) {
             return UseOutcome::Pass;
         }
         if Block::from_registry_key(stack.item.registry_key).is_some() {
@@ -844,6 +763,9 @@ impl InWorld {
     /// `Item.use`.
     fn use_item(&mut self, hand: Hand, at_block: bool) -> UseOutcome {
         let stack = self.hand_stack(hand).clone();
+        if self.item_cooldowns.is_on_cooldown(&stack) {
+            return UseOutcome::Pass;
+        }
         let key = stack.item.registry_key;
         if let Some(item_use) = ItemUse::of(&stack) {
             let creative = self.game_mode.current.has_infinite_materials();
@@ -858,12 +780,25 @@ impl InWorld {
                 remaining: item_use.duration,
                 overrun: 0,
             });
+            if key == "goat_horn" {
+                // `InstrumentItem.use`: as long as the horn sounds.
+                self.item_cooldowns.add_for(&stack, item_use.duration);
+            }
+            // `KineticWeapon.makeSound`, heard by the user alone.
+            if let Some(sound) = melon_world::player::hands::kinetic_sound(&stack, false) {
+                let feet = self.player.feet().to_array();
+                self.queue_use_sound(SoundInstance::of(sound).on(SoundSource::Players).at(feet));
+            }
             return UseOutcome::Done {
                 swing: false,
                 used: true,
             };
         }
         if is_thrown(key) || at_block && is_placed_from_bucket(key) {
+            // `ItemStack.use` of an instant use: `applyAfterUseComponentSideEffects`.
+            if let Some(ticks) = use_cooldown_ticks(&stack) {
+                self.item_cooldowns.add_for(&stack, ticks);
+            }
             UseOutcome::Done {
                 swing: true,
                 used: true,
@@ -970,7 +905,7 @@ impl InWorld {
             .send_pick_item_from_block(hit.pos, self.keys.flags.on(KeyFlag::Sprint));
     }
 
-    fn is_air(&self, pos: [i32; 3]) -> bool {
+    pub(super) fn is_air(&self, pos: [i32; 3]) -> bool {
         is_air_state(self.block_at(pos))
     }
 

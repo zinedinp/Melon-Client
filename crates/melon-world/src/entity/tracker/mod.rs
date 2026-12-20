@@ -42,6 +42,7 @@ use miraculix::cast::Cast;
 
 mod drive;
 mod entities;
+mod hook;
 mod interpolation;
 mod movement;
 mod pickup;
@@ -54,6 +55,7 @@ mod tick;
 
 pub use drive::{DriveInput, DriveWorld, DrivenVehicle};
 pub use entities::Entities;
+pub use hook::{KineticHit, OwnBody};
 use interpolation::{Interpolation, Placement};
 
 /// `LivingEntity`'s interpolation and head lerp.
@@ -269,8 +271,6 @@ pub struct ClientEntity {
     pub bob_offs: f32,
     /// `Leashable.getLeashHolder`: the entity holding its lead, by id.
     pub leash_holder: Option<i32>,
-    /// A fishing bobber's player (`Projectile.getOwner`, the spawn data).
-    pub owner: Option<i32>,
     /// `TamableAnimal.getOwnerReference`: who tamed it. Boxed, as few
     /// entities have one: 8 bytes each rather than 17.
     pub(crate) tame_owner: Option<Box<uuid::Uuid>>,
@@ -305,6 +305,8 @@ pub struct ClientEntity {
     /// What vanilla keeps on a rideable entity between rides; made when
     /// first needed.
     mount: Option<Box<Mount>>,
+    /// A bobber's simulation and a kinetic hit's feedback.
+    gear: hook::Gear,
 }
 
 /// `Mannequin`'s synced look.
@@ -416,7 +418,6 @@ impl ClientEntity {
             frame_turn: 0,
             bob_offs: bob_offset(add.uuid),
             leash_holder: None,
-            owner: (kind == EntityKind::FishingBobber).then_some(add.data),
             tame_owner: None,
             vehicle: None,
             passengers: Vec::new(),
@@ -434,6 +435,7 @@ impl ClientEntity {
             mannequin: (kind == EntityKind::Mannequin).then(Default::default),
             nearest_crystal: None,
             mount: None,
+            gear: hook::Gear::new(kind, add.data),
         })
     }
 
@@ -531,6 +533,9 @@ impl ClientEntity {
             self.display
                 .get_or_insert_with(Default::default)
                 .apply(self.kind, index, value);
+            return;
+        }
+        if self.apply_hook_value(index, value) {
             return;
         }
         if self.kind == EntityKind::Other && melon_core::probe::enabled() {
@@ -771,10 +776,25 @@ fn spawn_marks(ty: &EntityType) -> Bits<EntityMark> {
 
 /// `Entity.isPickable`.
 fn pickable(ty: &EntityType) -> bool {
-    !ty.attributes.is_empty()
+    // `EnderDragon.isPickable`: only its parts are.
+    !ty.attributes.is_empty() && ty.id != EntityType::ENDER_DRAGON.id
         || ty.boat.is_some()
         || ty.resource_name.ends_with("minecart")
-        || ty.resource_name == "end_crystal"
+        || matches!(
+            ty.resource_name,
+            "end_crystal"
+                | "tnt"
+                | "falling_block"
+                | "shulker_bullet"
+                | "fireball"
+                | "wind_charge"
+                | "breeze_wind_charge"
+                // `BlockAttachedEntity.isPickable`.
+                | "painting"
+                | "item_frame"
+                | "glow_item_frame"
+                | "cushion"
+        )
         || ty.id == EntityType::LEASH_KNOT.id
         || ty.id == EntityType::INTERACTION.id
 }

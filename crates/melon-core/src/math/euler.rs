@@ -8,7 +8,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 
-use super::angle::{self, DEG_TO_RAD, PI, cos_from_sin, sin_exact};
+use super::angle::{self, DEG_TO_RAD, PI};
 
 /// A yaw and pitch in vanilla's convention, degrees: `yRot` 0 looks
 /// south (`+Z`), 90 west (`-X`); `xRot` above 0 looks down.
@@ -91,10 +91,7 @@ impl Orientation {
 /// JOML `Quaternionf.rotationYXZ(y, x, z)`: about Y, then X, then Z.
 #[inline]
 pub(crate) fn rotation_yxz(angle_y: f32, angle_x: f32, angle_z: f32) -> Quat {
-    let half = |a: f32| {
-        let s = sin_exact(a * 0.5);
-        (s, cos_from_sin(s, a * 0.5))
-    };
+    let half = angle::half_angle;
     let (sx, cx) = half(angle_x);
     let (sy, cy) = half(angle_y);
     let (sz, cz) = half(angle_z);

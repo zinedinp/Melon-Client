@@ -47,6 +47,15 @@ pub(crate) fn above(velocity: &mut DVec3, drag_down: bool) {
     };
 }
 
+/// `Projectile.onInsideBubbleColumn` and, at the top, `onAboveBubbleColumn`.
+pub(crate) fn projectile(velocity: &mut DVec3, drag_down: bool, top: bool) {
+    velocity.y += match (drag_down, top) {
+        (true, _) => -0.03,
+        (false, true) => 0.1,
+        (false, false) => 0.06,
+    };
+}
+
 /// `AbstractBoat.handleBubbleColumnEffect`.
 #[must_use]
 pub fn surface_effect(velocity: DVec3, drag_down: bool) -> DVec3 {

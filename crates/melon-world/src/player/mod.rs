@@ -6,9 +6,11 @@ use crate::physics::Aabb;
 use glam::DVec3;
 use melon_core::bits::Bits;
 
+pub mod attack;
 mod attributes;
 mod block_effects;
 mod climb;
+pub mod cooldowns;
 pub mod first_person;
 pub mod hands;
 pub mod mining;
@@ -539,14 +541,11 @@ impl PlayerState {
 
     /// `Attributes.MOVEMENT_SPEED` as the player's own movement reads it.
     pub(crate) fn movement_speed(&self) -> f32 {
-        if let Some(speed) = self
-            .attributes
-            .movement_speed(self.flags.on(PlayerFlag::Sprinting))
-        {
+        if let Some(speed) = self.attributes.movement_speed() {
             return speed;
         }
         let base = MOVEMENT_SPEED * self.speed_effects;
-        if self.flags.on(PlayerFlag::Sprinting) {
+        if self.attributes.sprint_modifier() {
             base * (1.0 + SPRINT_SPEED_MODIFIER)
         } else {
             base
@@ -731,6 +730,39 @@ impl PlayerState {
         self.flags.on(PlayerFlag::Sprinting)
     }
 
+    /// `LivingEntity.setSprinting`: the flag and the speed modifier.
+    pub fn set_sprinting(&mut self, on: bool) {
+        self.flags.set(PlayerFlag::Sprinting, on);
+        self.attributes.set_sprint_modifier(on);
+    }
+
+    /// The server's shared flag 3 (`SynchedEntityData.assignValues`): the
+    /// flag alone, the speed modifier stays as it was.
+    pub fn set_synced_sprinting(&mut self, on: bool) {
+        self.flags.set(PlayerFlag::Sprinting, on);
+    }
+
+    /// `Player.canCriticalAttack` short of the target being living: falling,
+    /// off the ground and ladders, out of water, not blind, not riding, not
+    /// sprinting.
+    #[must_use]
+    pub fn can_critical_attack(&self) -> bool {
+        self.fall_distance > 0.0
+            && !self.flags.on(PlayerFlag::OnGround)
+            && !self.flags.on(PlayerFlag::OnClimbable)
+            && !self.flags.on(PlayerFlag::InWater)
+            && !self.flags.on(PlayerFlag::Blind)
+            && !self.flags.on(PlayerFlag::Riding)
+            && !self.flags.on(PlayerFlag::Sprinting)
+    }
+
+    /// `Player.causeExtraKnockback`'s own half, for a hit that knocks back:
+    /// the motion slowed and the sprint stopped.
+    pub fn knockback_attack_slowdown(&mut self) {
+        self.velocity *= DVec3::new(0.6, 1.0, 0.6);
+        self.set_sprinting(false);
+    }
+
     /// `LocalPlayer.isSprintingPossible`: not blind, `able` (fed or able to
     /// fly; a passenger's `vehicleCanSprint`), and out of shallow water
     /// unless that is allowed.
@@ -773,13 +805,13 @@ impl PlayerState {
         if can_start {
             if !self.flags.on(PlayerFlag::HadForwardImpulse) {
                 if self.sprint_trigger_ticks > 0 {
-                    self.flags.set(PlayerFlag::Sprinting, true);
+                    self.set_sprinting(true);
                 } else {
                     self.sprint_trigger_ticks = sprint_window;
                 }
             }
             if input.sprint {
-                self.flags.set(PlayerFlag::Sprinting, true);
+                self.set_sprinting(true);
             }
         }
 
@@ -795,7 +827,7 @@ impl PlayerState {
             !self.sprinting_possible(fed, flying) || !forward_impulse || bumped
         };
         if self.flags.on(PlayerFlag::Sprinting) && stop {
-            self.flags.set(PlayerFlag::Sprinting, false);
+            self.set_sprinting(false);
         }
 
         self.flags
@@ -877,14 +909,38 @@ mod tests {
         player.set_speed_effects(1.4);
         assert!((player.fov_modifier() - 1.2).abs() < 1e-6);
         player.set_speed_effects(1.0);
-        player.flags.set(PlayerFlag::Sprinting, true);
+        player.set_sprinting(true);
         assert!((player.fov_modifier() - 1.15).abs() < 1e-6);
-        player.flags.set(PlayerFlag::Sprinting, false);
+        player.set_sprinting(false);
         player.abilities.flags.set(Ability::Flying, true);
         assert!((player.fov_modifier() - 1.1).abs() < 1e-6);
         player.abilities.flags.set(Ability::Flying, false);
         player.set_speed_effects(0.7);
         assert!(player.fov_modifier() < 1.0);
+    }
+
+    #[test]
+    fn the_servers_sprint_flag_leaves_the_speed_modifier() {
+        let mut player = PlayerState::new(DVec3::ZERO);
+        player.set_sprinting(true);
+        player.set_synced_sprinting(false);
+        assert!(!player.sprinting());
+        assert!((player.movement_speed() - 0.13).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_knockback_hit_slows_and_stops_the_sprint() {
+        let mut player = PlayerState::new(DVec3::ZERO);
+        player.set_sprinting(true);
+        player.set_velocity(DVec3::new(0.5, -0.1, 0.25));
+        player.knockback_attack_slowdown();
+        assert!(!player.sprinting());
+        assert!((player.movement_speed() - 0.1).abs() < 1e-7);
+        assert!(
+            player
+                .velocity()
+                .abs_diff_eq(DVec3::new(0.3, -0.1, 0.15), 1e-12)
+        );
     }
 
     #[test]

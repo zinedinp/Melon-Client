@@ -104,6 +104,8 @@ impl InWorld {
                     self.body.hide_death_screen = !show_death_screen;
                     self.level_info.dimension.clear();
                     self.respawn_in(renderer, dimension_id, dimension_name);
+                    // A new `MultiPlayerGameMode`: slot 0 counts as sent.
+                    self.interaction.carried_index = 0;
                     self.new_local_player(false, false);
                     self.set_game_modes(game_mode, previous_game_mode);
                     loading = Some(LoadingReason::Other);
@@ -143,16 +145,13 @@ impl InWorld {
         self.player.respawned(keep_entity_data, keep_attributes);
         self.post_effects.clear();
         self.hands.using = None;
+        self.item_cooldowns = melon_world::player::cooldowns::ItemCooldowns::default();
         self.body.respawned(keep_entity_data);
         self.sent.respawned(keep_entity_data);
         self.audio.respawned();
         self.randoms.new_player();
         self.ambient.respawned();
-        let held = self.inventory.selected();
         self.inventory = melon_world::inventory::Inventory::default();
-        if held != 0 {
-            self.joined.session.send_carried_item(0);
-        }
         self.respawn_status(keep_entity_data);
     }
 
@@ -276,6 +275,7 @@ impl InWorld {
             | GameEvent::Health { .. }
             | GameEvent::Experience { .. }
             | GameEvent::GameMode(_)
+            | GameEvent::Cooldown { .. }
             | GameEvent::Abilities { .. }
             | GameEvent::PermissionLevel { .. }
             | GameEvent::MobEffect { .. }
@@ -352,6 +352,7 @@ impl InWorld {
                 progress, level, ..
             } => self.set_experience(progress, level),
             GameEvent::GameMode(mode) => self.set_game_mode(mode),
+            GameEvent::Cooldown { group, ticks } => self.item_cooldowns.apply_packet(group, ticks),
             GameEvent::Abilities {
                 flags,
                 flying_speed,

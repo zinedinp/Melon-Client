@@ -189,7 +189,7 @@ impl InWorld {
             .filter_map(|&id| self.entities.get(id))
             .filter(|e| e.kind == EntityKind::FishingBobber)
         {
-            let Some(owner) = bobber.owner else {
+            let Some(owner) = bobber.owner() else {
                 continue;
             };
             let hook = bobber.pos(partial).as_vec3();

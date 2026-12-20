@@ -18,13 +18,15 @@ const COBWEB: DVec3 = DVec3::new(0.25, 0.050_000_000_745_058_06, 0.25);
 const BERRY_BUSH: DVec3 = DVec3::new(0.800_000_011_920_929, 0.75, 0.800_000_011_920_929);
 const POWDER_SNOW: DVec3 = DVec3::new(0.899_999_976_158_142_1, 1.5, 0.899_999_976_158_142_1);
 
-/// Who feels the blocks: a boat or a living mob.
+/// Who feels the blocks: a boat, a living mob or a projectile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Feeler {
     /// `AbstractBoat`: a bubble column's top moves nothing on the client.
     Boat,
     /// A `LivingEntity`.
     Living,
+    /// A `Projectile`: bubble columns push it by fixed steps.
+    Projectile,
 }
 
 /// `stepOn` of the block underfoot, then `entityInside` of each block the
@@ -67,7 +69,7 @@ pub(crate) fn apply(
                 *stuck = BERRY_BUSH;
             } else if block == &Block::POWDER_SNOW {
                 // A living one only by the snow its feet are in (`getInBlockState`).
-                if feeler == Feeler::Boat || block_of(level, feet) == &Block::POWDER_SNOW {
+                if feeler != Feeler::Living || block_of(level, feet) == &Block::POWDER_SNOW {
                     *stuck = POWDER_SNOW;
                 }
             } else if block == &Block::HONEY_BLOCK {
@@ -75,12 +77,13 @@ pub(crate) fn apply(
             } else if precise
                 && let Some((drag_down, nothing_above)) = bubble_column::column_at(level, cell)
             {
-                if !nothing_above {
-                    bubble_column::inside(&mut body.velocity, drag_down);
-                } else if feeler == Feeler::Boat {
-                    above += 1;
-                } else {
-                    bubble_column::above(&mut body.velocity, drag_down);
+                match (feeler, nothing_above) {
+                    (Feeler::Projectile, _) => {
+                        bubble_column::projectile(&mut body.velocity, drag_down, nothing_above);
+                    }
+                    (_, false) => bubble_column::inside(&mut body.velocity, drag_down),
+                    (Feeler::Boat, true) => above += 1,
+                    (Feeler::Living, true) => bubble_column::above(&mut body.velocity, drag_down),
                 }
             }
             true

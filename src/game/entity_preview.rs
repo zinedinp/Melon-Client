@@ -240,6 +240,8 @@ impl InWorld {
         let mut state = self
             .player
             .avatar_state(arms, swing, false, config.model_parts);
+        let swim = state.humanoid.swim_amount;
+        state.humanoid.spear = self.own_spear_pose(config.main_hand, partial, swim);
         let (x_angle, y_angle) = preview.angles();
         state.position = Vec3::ZERO;
         // `InventoryScreen.renderEntityInInventory` divides the scale

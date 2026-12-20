@@ -216,8 +216,6 @@ impl InWorld {
         // `Minecraft.tick`: the level's tick rate first.
         self.level_settings.tick_rate_tick();
         let runs = self.level_settings.runs_normally();
-        self.player
-            .set_item_use(self.hands.using.map(|using| using.item_use));
         self.status_effects.tick();
         // `ClientLevel.tick`: border, time and cracks stand while frozen.
         if runs {
@@ -225,32 +223,29 @@ impl InWorld {
         }
         self.apply_movement_effects();
         self.tick_sleep(interact, ui);
-        if self.loading.is_none() && self.steering().is_none() {
-            self.tick_own_movement(input, ui);
+        if self.interaction.right_click_delay > 0 {
+            self.interaction.right_click_delay -= 1;
         }
-
+        // `MultiPlayerGameMode.tick`.
+        self.ensure_has_sent_carried_item();
         self.apply_pending_container_overlay(ui);
         self.tick_mods(ui);
         if let Some(actions) = self.with_overlay(ui, |overlay, ctx| overlay.tick(ctx)) {
             self.apply_overlay_actions(actions, ui);
         }
         self.nav_follow(ui);
-        if self.interaction.right_click_delay > 0 {
-            self.interaction.right_click_delay -= 1;
-        }
-        if interact && self.overlay.is_none() {
-            // `Minecraft.tick`: the keys first, then the rest of the miss.
-            self.handle_keybinds(ui);
-            if self.interaction.miss_time > 0 {
-                self.interaction.miss_time -= 1;
-            }
-        } else {
-            self.interaction.miss_time = super::interaction::SCREEN_MISS_TIME;
-            self.abort_destroy();
-            self.release_using_item();
+        self.tick_keybinds(interact, ui);
+        // `level.tickEntities` after the keys: an attack's slowdown or an
+        // item taken into use moves the player this very tick.
+        self.player
+            .set_item_use(self.hands.using.map(|using| using.item_use));
+        if self.loading.is_none() && self.steering().is_none() {
+            self.tick_own_movement(input, ui);
         }
         let off = &self.inventory.slots()[melon_world::inventory::OFFHAND_SLOT];
-        self.hands.tick(self.inventory.selected_stack(), off);
+        self.hands
+            .tick(self.inventory.selected_stack(), off, self.attack_delay());
+        self.item_cooldowns.tick();
         if self
             .hands
             .using
@@ -287,6 +282,7 @@ impl InWorld {
         self.tick_pickups();
         self.push_player();
         self.entities.simulate(&self.level);
+        self.tick_gear();
         let presses = if interact {
             self.keys.presses()
         } else {
@@ -316,6 +312,22 @@ impl InWorld {
         self.tick_tutorial(input, ui);
         self.tick_look(ui);
         self.joined.session.send_client_tick_end();
+    }
+
+    /// `Minecraft.tick`'s keys while no screen is open; with one, the
+    /// attack waits for the key to be let go and the use ends.
+    fn tick_keybinds(&mut self, interact: bool, ui: &controls::WorldContext) {
+        if interact && self.overlay.is_none() {
+            // `Minecraft.tick`: the keys first, then the rest of the miss.
+            self.handle_keybinds(ui);
+            if self.interaction.miss_time > 0 {
+                self.interaction.miss_time -= 1;
+            }
+        } else {
+            self.interaction.miss_time = super::interaction::SCREEN_MISS_TIME;
+            self.abort_destroy();
+            self.release_using_item();
+        }
     }
 
     /// Secure chat: whether to sign, the keys and the lock in the chat.

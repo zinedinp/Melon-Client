@@ -9,6 +9,7 @@ pub mod bubble_column;
 pub(crate) mod camel;
 pub(crate) mod collision;
 pub(crate) mod currents;
+pub mod fishing_hook;
 pub(crate) mod happy_ghast;
 pub(crate) mod horse;
 pub mod item_steering;

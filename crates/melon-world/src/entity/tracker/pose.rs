@@ -8,9 +8,21 @@ use crate::entity::appearance::AppearanceFlag;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
+use pumpkin_data::data_component_impl::MapIdImpl;
 
 /// `LivingEntity.SLEEPING_DIMENSIONS`: its width, height and eye height, whatever the scale.
 const SLEEPING_SIZE: f32 = 0.2;
+
+/// `Avatar.POSES` past standing: fall flying, swimming and the spin attack
+/// 0.6 high, crouching 1.5, dying a fixed 0.2.
+fn avatar_pose_size(pose: i32, scale: f32) -> Option<(f32, f32)> {
+    match pose {
+        1 | 3 | 4 => Some((0.6 * scale, 0.6 * scale)),
+        5 => Some((0.6 * scale, 1.5 * scale)),
+        7 => Some((0.2, 0.2)),
+        _ => None,
+    }
+}
 
 impl ClientEntity {
     pub fn pos(&self, partial: f32) -> DVec3 {
@@ -33,6 +45,11 @@ impl ClientEntity {
             return (SLEEPING_SIZE, SLEEPING_SIZE);
         }
         let scale = self.scale() * self.entity_scale();
+        if matches!(self.kind, EntityKind::Player | EntityKind::Mannequin)
+            && let Some(size) = avatar_pose_size(self.appearance.pose, scale)
+        {
+            return size;
+        }
         let [w, h] = self.ty.dimension;
         (w * scale, h * scale)
     }
@@ -142,8 +159,69 @@ impl ClientEntity {
         {
             return None;
         }
+        if matches!(
+            self.kind,
+            EntityKind::Painting
+                | EntityKind::ItemFrame
+                | EntityKind::GlowItemFrame
+                | EntityKind::LeashKnot
+        ) {
+            return self.attached_box();
+        }
         let (w, h) = self.size();
         Some(Aabb::at_feet(self.pos, f64::from(w), f64::from(h)))
+    }
+
+    /// `BlockAttachedEntity.recalculateBoundingBox` for what hangs on a
+    /// block, from that block (`BlockPos.containing` of the synced position,
+    /// its lower corner) and the spawn data's facing; `None` without a
+    /// usable facing or variant.
+    fn attached_box(&self) -> Option<Aabb> {
+        let block = self.pos.floor();
+        let center = block + DVec3::splat(0.5);
+        let facing = attached::step(self.hang);
+        match self.kind {
+            EntityKind::Painting => {
+                let variant = crate::entity::painting::variant(self.appearance.thing.variant)?;
+                let step = facing.filter(|step| step.y == 0.0)?;
+                Some(attached::painting(
+                    center,
+                    step,
+                    variant.width(),
+                    variant.height(),
+                ))
+            }
+            EntityKind::ItemFrame | EntityKind::GlowItemFrame => {
+                let map = self.item.get_data_component::<MapIdImpl>().is_some();
+                Some(attached::item_frame(center, facing?, map))
+            }
+            EntityKind::LeashKnot => {
+                // `LeashFenceKnotEntity.recalculateBoundingBox`.
+                let [w, h] = self.ty.dimension;
+                let feet = block + DVec3::new(0.5, 0.375, 0.5);
+                Some(Aabb::at_feet(feet, f64::from(w), f64::from(h)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `Entity.getPickRadius`: a pickable projectile's box is a block bigger.
+    pub fn pick_radius(&self) -> f64 {
+        let projectile = self.kind == EntityKind::ShulkerBullet
+            || matches!(
+                self.ty.resource_name,
+                "fireball" | "wind_charge" | "breeze_wind_charge"
+            );
+        if projectile { 1.0 } else { 0.0 }
+    }
+
+    /// `Entity.canBePickedFromInside`: not a sulfur cube holding a block.
+    pub fn picked_from_inside(&self) -> bool {
+        self.kind != EntityKind::SulfurCube
+            || self
+                .equipment
+                .get(crate::entity::wire::EquipmentSlot::Body)
+                .is_empty()
     }
 
     /// This entity as something to ride: what its seats depend on.
@@ -361,5 +439,91 @@ impl ClientEntity {
             self.prev_flap + (self.flap - self.prev_flap) * partial,
             self.prev_flap_speed + (self.flap_speed - self.prev_flap_speed) * partial,
         )
+    }
+}
+
+/// `HangingEntity`'s boxes: a sixteenth deep against the wall.
+mod attached {
+    use super::{Aabb, DVec3};
+
+    /// How far the box sits from the block's centre towards the wall.
+    const SHIFT_TO_WALL: f64 = 0.46875;
+    /// `ItemFrame.DEPTH`, and a painting's depth.
+    const DEPTH: f64 = 0.0625;
+
+    /// `Direction.from3DDataValue(data).step()`: down, up, north, south, west, east.
+    pub(super) fn step(data: i32) -> Option<DVec3> {
+        Some(match data {
+            0 => DVec3::NEG_Y,
+            1 => DVec3::Y,
+            2 => DVec3::NEG_Z,
+            3 => DVec3::Z,
+            4 => DVec3::NEG_X,
+            5 => DVec3::X,
+            _ => return None,
+        })
+    }
+
+    /// `AABB.ofSize`.
+    fn of_size(center: DVec3, size: DVec3) -> Aabb {
+        Aabb {
+            min: center - size / 2.0,
+            max: center + size / 2.0,
+        }
+    }
+
+    /// The size along the facing's axis `DEPTH`, the others as given.
+    fn flat(step: DVec3, size: DVec3) -> DVec3 {
+        DVec3::select(step.abs().cmpgt(DVec3::ZERO), DVec3::splat(DEPTH), size)
+    }
+
+    /// `Painting.calculateBoundingBox`: an even side shifts half a block
+    /// left (`getCounterClockWise`) or up.
+    pub(super) fn painting(center: DVec3, step: DVec3, width: u32, height: u32) -> Aabb {
+        let offset = |size: u32| if size.is_multiple_of(2) { 0.5 } else { 0.0 };
+        let left = DVec3::new(step.z, 0.0, -step.x);
+        let at = center - step * SHIFT_TO_WALL + left * offset(width) + DVec3::Y * offset(height);
+        let (w, h) = (f64::from(width), f64::from(height));
+        of_size(at, flat(step, DVec3::new(w, h, w)))
+    }
+
+    /// `ItemFrame.createBoundingBox`: three quarters square, a whole block
+    /// with a map in it.
+    pub(super) fn item_frame(center: DVec3, step: DVec3, map: bool) -> Aabb {
+        let side = if map { 1.0 } else { 0.75 };
+        of_size(
+            center - step * SHIFT_TO_WALL,
+            flat(step, DVec3::splat(side)),
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn hanging_boxes_sit_against_the_wall_as_vanilla_computes_them() {
+            let center = DVec3::new(0.5, 64.5, 0.5);
+            // A 2x1 painting facing north: shifted west half a block.
+            let wide = painting(center, DVec3::NEG_Z, 2, 1);
+            assert!(
+                wide.min.abs_diff_eq(DVec3::new(-1.0, 64.0, 0.9375), 1e-9),
+                "{wide:?}"
+            );
+            assert!(
+                wide.max.abs_diff_eq(DVec3::new(1.0, 65.0, 1.0), 1e-9),
+                "{wide:?}"
+            );
+            // A frame on the floor, facing up, with a map.
+            let frame = item_frame(center, DVec3::Y, true);
+            assert!(
+                frame.min.abs_diff_eq(DVec3::new(0.0, 64.0, 0.0), 1e-9),
+                "{frame:?}"
+            );
+            assert!(
+                frame.max.abs_diff_eq(DVec3::new(1.0, 64.0625, 1.0), 1e-9),
+                "{frame:?}"
+            );
+        }
     }
 }

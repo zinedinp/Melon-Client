@@ -3,6 +3,7 @@
 use glam::{Mat4, Vec3};
 
 use crate::entity::player::Arm;
+use crate::entity::spear::{in_out_expo, in_out_sine, out_back, progress};
 use melon_core::math::angle::{self, PI, Rotation};
 use miraculix::cast::Cast;
 use pumpkin_data::data_component_impl::SwingAnimationType;
@@ -72,37 +73,6 @@ pub(crate) fn player_arm(
 #[must_use]
 pub fn item_arm(arm: Arm, lowered: f32) -> Mat4 {
     Mat4::from_translation(Vec3::new(invert(arm) * 0.56, -0.52 + lowered * -0.6, -0.72))
-}
-
-/// `SpearAnimations.progress`.
-fn progress(time: f32, start: f32, end: f32) -> f32 {
-    ((time - start) / (end - start)).clamp(0.0, 1.0)
-}
-
-/// `Ease.inOutSine`.
-fn in_out_sine(x: f32) -> f32 {
-    -(angle::cos(PI * x) - 1.0) / 2.0
-}
-
-/// `Ease.outBack`.
-fn out_back(x: f32) -> f32 {
-    let x = x - 1.0;
-    1.0 + 2.701_58 * x * x * x + 1.701_58 * x * x
-}
-
-/// `Ease.inOutExpo`.
-fn in_out_expo(x: f32) -> f32 {
-    if x < 0.5 {
-        if x <= 0.0 {
-            0.0
-        } else {
-            (2.0_f64.powf(20.0 * f64::from(x) - 10.0) / 2.0).nearest_as::<f32>()
-        }
-    } else if x >= 1.0 {
-        1.0
-    } else {
-        ((2.0 - 2.0_f64.powf(-20.0 * f64::from(x) + 10.0)) / 2.0).nearest_as::<f32>()
-    }
 }
 
 /// `SpearAnimations.firstPersonAttack`: a spear's `STAB`, thrust forward and pulled back.

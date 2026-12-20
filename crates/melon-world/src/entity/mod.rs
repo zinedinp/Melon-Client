@@ -27,6 +27,7 @@ pub mod pose_cache;
 pub mod quadruped;
 pub mod ride;
 pub mod skull;
+pub mod spear;
 pub mod tracker;
 pub mod walk;
 pub mod wire;

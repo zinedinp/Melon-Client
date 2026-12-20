@@ -789,7 +789,7 @@ impl Entities {
     pub fn is_fishing(&self, owner: i32) -> bool {
         self.by_id
             .values()
-            .any(|e| e.kind == EntityKind::FishingBobber && e.owner == Some(owner))
+            .any(|e| e.kind == EntityKind::FishingBobber && e.owner() == Some(owner))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ClientEntity> {

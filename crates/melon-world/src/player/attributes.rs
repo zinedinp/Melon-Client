@@ -33,6 +33,10 @@ impl Instance {
 #[derive(Clone, Debug, Default)]
 pub struct PlayerAttributes {
     instances: Vec<(u8, Instance)>,
+    /// `MOVEMENT_SPEED` holds `SPEED_MODIFIER_SPRINTING`: added and removed
+    /// by `LivingEntity.setSprinting`, or as the server's snapshot says,
+    /// apart from the synced sprint flag.
+    sprint_modifier: bool,
 }
 
 /// `Attribute.sanitizeValue`'s range for the attributes movement reads.
@@ -48,6 +52,9 @@ fn range(id: u8) -> (f64, f64) {
         x if x == A::FLYING_SPEED.id => (0.0, 1024.0),
         x if x == A::MAX_HEALTH.id => (1.0, 1024.0),
         x if x == A::ARMOR.id => (0.0, 30.0),
+        x if x == A::BLOCK_INTERACTION_RANGE.id || x == A::ENTITY_INTERACTION_RANGE.id => {
+            (0.0, 64.0)
+        }
         _ => (0.0, 1024.0),
     }
 }
@@ -69,11 +76,18 @@ impl PlayerAttributes {
                     )
                 })
                 .collect(),
+            sprint_modifier: false,
         }
     }
 
-    /// A snapshot from the server replaces the attribute whole.
-    pub fn set(&mut self, attribute: u8, base: f64, modifiers: Vec<Modifier>) {
+    /// A snapshot from the server replaces the attribute whole
+    /// (`handleUpdateAttributes`), the sprint modifier included.
+    pub fn set(&mut self, attribute: u8, base: f64, mut modifiers: Vec<Modifier>) {
+        if attribute == A::MOVEMENT_SPEED.id {
+            let before = modifiers.len();
+            modifiers.retain(|m| m.0 != SPRINTING_MODIFIER);
+            self.sprint_modifier = modifiers.len() != before;
+        }
         let instance = Instance { base, modifiers };
         match self.instances.iter_mut().find(|(id, _)| *id == attribute) {
             Some((_, old)) => *old = instance,
@@ -110,23 +124,49 @@ impl PlayerAttributes {
         }
     }
 
-    /// `Attributes.MOVEMENT_SPEED` with the sprint modifier added when sprinting.
-    pub(crate) fn movement_speed(&self, sprinting: bool) -> Option<f32> {
+    /// `LivingEntity.setSprinting`'s half on the attribute: the sprint
+    /// modifier added or removed.
+    pub(crate) fn set_sprint_modifier(&mut self, on: bool) {
+        self.sprint_modifier = on;
+    }
+
+    /// Whether `MOVEMENT_SPEED` holds the sprint modifier.
+    pub(crate) fn sprint_modifier(&self) -> bool {
+        self.sprint_modifier
+    }
+
+    /// `Attributes.MOVEMENT_SPEED`, the sprint modifier counted when it is held.
+    pub(crate) fn movement_speed(&self) -> Option<f32> {
         let id = A::MOVEMENT_SPEED.id;
         let (_, instance) = self.instances.iter().find(|(i, _)| *i == id)?;
-        let kept = Instance {
-            base: instance.base,
-            modifiers: instance
-                .modifiers
-                .iter()
-                .filter(|m| m.0 != SPRINTING_MODIFIER)
-                .cloned()
-                .collect(),
-        };
         let sprint = (SPRINTING_MODIFIER.to_owned(), f64::from(0.3_f32), 2);
-        let value = kept.value(sprinting.then_some(&sprint));
+        let value = instance.value(self.sprint_modifier.then_some(&sprint));
         let (min, max) = range(id);
         Some(value.clamp(min, max).nearest_as::<f32>())
+    }
+
+    /// `Player.blockInteractionRange`.
+    #[must_use]
+    pub fn block_interaction_range(&self) -> f64 {
+        self.value(
+            A::BLOCK_INTERACTION_RANGE.id,
+            A::BLOCK_INTERACTION_RANGE.default_value,
+        )
+    }
+
+    /// `Player.entityInteractionRange`.
+    #[must_use]
+    pub fn entity_interaction_range(&self) -> f64 {
+        self.value(
+            A::ENTITY_INTERACTION_RANGE.id,
+            A::ENTITY_INTERACTION_RANGE.default_value,
+        )
+    }
+
+    /// `Attributes.ATTACK_SPEED`.
+    #[must_use]
+    pub fn attack_speed(&self) -> f64 {
+        self.value(A::ATTACK_SPEED.id, A::ATTACK_SPEED.default_value)
     }
 
     /// `MINING_EFFICIENCY` once the server sent it (Efficiency and tool
@@ -249,16 +289,34 @@ mod tests {
         assert_eq!(a.step_height(), 0.6);
         assert_eq!(a.gravity(), 0.08);
         assert_eq!(a.scale(), 1.0);
-        assert!(a.movement_speed(false).is_none());
+        assert!(a.movement_speed().is_none());
+        assert_eq!(a.block_interaction_range(), 4.5);
+        assert_eq!(a.entity_interaction_range(), 3.0);
     }
 
     #[test]
-    fn the_servers_sprint_modifier_is_not_counted_twice() {
+    fn the_sprint_modifier_follows_the_last_to_set_it() {
         let mut a = PlayerAttributes::default();
         let id = A::MOVEMENT_SPEED.id;
         a.set(id, 0.1, vec![(SPRINTING_MODIFIER.to_owned(), 0.3, 2)]);
-        assert!((a.movement_speed(false).unwrap() - 0.1).abs() < 1e-6);
-        assert!((a.movement_speed(true).unwrap() - 0.13).abs() < 1e-6);
+        assert!((a.movement_speed().unwrap() - 0.13).abs() < 1e-6);
+        a.set_sprint_modifier(false);
+        assert!((a.movement_speed().unwrap() - 0.1).abs() < 1e-6);
+        a.set_sprint_modifier(true);
+        a.set(id, 0.1, vec![]);
+        assert!((a.movement_speed().unwrap() - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn reach_reads_the_servers_attributes() {
+        let mut a = PlayerAttributes::default();
+        a.set(
+            A::ENTITY_INTERACTION_RANGE.id,
+            3.0,
+            vec![("minecraft:creative_mode_entity_range".into(), 2.0, 0)],
+        );
+        assert_eq!(a.entity_interaction_range(), 5.0);
+        assert_eq!(a.block_interaction_range(), 4.5);
     }
 
     #[test]

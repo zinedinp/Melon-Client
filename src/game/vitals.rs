@@ -42,6 +42,8 @@ pub(super) struct OwnBody {
     pub(super) sleep: i32,
     /// `!LocalPlayer.showDeathScreen`: `immediate_respawn` is on, dying respawns at once.
     pub(super) hide_death_screen: bool,
+    /// `LivingEntity.lastKineticHitFeedbackTime`, in game time.
+    pub(super) kinetic_hit: Option<i64>,
 }
 
 impl OwnBody {

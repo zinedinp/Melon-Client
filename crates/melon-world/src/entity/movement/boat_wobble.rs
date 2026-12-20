@@ -8,7 +8,7 @@ use super::bubble_column;
 use crate::inside_blocks::{self, Movement};
 use crate::level::Level;
 use crate::physics::Aabb;
-use melon_core::math::angle::DEG_TO_RAD;
+use melon_core::math::angle::{self, DEG_TO_RAD};
 use miraculix::cast::Cast;
 
 /// `bubbleMultiplier`, `bubbleAngle` and `bubbleAngleO`.
@@ -26,7 +26,9 @@ impl Wobble {
         self.multiplier += if bubble_time > 0 { 0.05 } else { -0.1 };
         self.multiplier = self.multiplier.clamp(0.0, 1.0);
         self.prev_angle = self.angle;
-        let wave = (0.5 * f64::from(age)).sin().nearest_as::<f32>();
+        let wave = angle::sin_cos_double(0.5 * f64::from(age))
+            .0
+            .nearest_as::<f32>();
         self.angle = 10.0 * wave * self.multiplier;
     }
 
@@ -41,10 +43,8 @@ impl Wobble {
 /// not normalised, so JOML's matrix of it tilts and stretches the boat a little.
 #[must_use]
 pub fn tilt(degrees: f32) -> Mat4 {
-    let half = f64::from(degrees * DEG_TO_RAD) * 0.5;
-    let s = half.sin();
-    let (x, z) = (s.nearest_as::<f32>(), s.nearest_as::<f32>());
-    let w = half.cos().nearest_as::<f32>();
+    let (s, w) = angle::half_angle(degrees * DEG_TO_RAD);
+    let (x, z) = (s, s);
     let (w2, x2, z2) = (w * w, x * x, z * z);
     let (dzw, dxz, dxw) = (2.0 * z * w, 2.0 * x * z, 2.0 * x * w);
     Mat4::from_cols(
@@ -116,7 +116,7 @@ mod tests {
     fn the_tilt_turns_about_the_diagonal_and_grows_a_little() {
         let m = tilt(10.0);
         let axis = m.transform_vector3(glam::Vec3::new(1.0, 0.0, 1.0));
-        let s2 = (5.0_f32 * DEG_TO_RAD).sin().powi(2);
+        let s2 = angle::sin_cos_exact(5.0 * DEG_TO_RAD).0.powi(2);
         assert!((axis.x - (1.0 + s2)).abs() < 1e-5, "{axis}");
         assert!(axis.y.abs() < 1e-5);
         assert_eq!(tilt(0.0), Mat4::IDENTITY);

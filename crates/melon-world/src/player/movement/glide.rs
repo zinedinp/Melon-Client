@@ -12,7 +12,7 @@ use melon_core::math::angle;
 fn fall_flying_step(movement: DVec3, look: DVec3, lean: f32, gravity: f64) -> DVec3 {
     let look_horizontal = (look.x * look.x + look.z * look.z).sqrt();
     let move_horizontal = (movement.x * movement.x + movement.z * movement.z).sqrt();
-    let lift = f64::from(lean).cos().powi(2);
+    let lift = angle::sin_cos_double(f64::from(lean)).1.powi(2);
     let mut v = movement;
     v.y += gravity * (-1.0 + lift * glide::LIFT_FACTOR);
     if v.y < 0.0 && look_horizontal > 0.0 {

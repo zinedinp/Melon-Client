@@ -38,7 +38,7 @@ impl ItemSteering {
     pub(crate) fn boost_factor(self, total: i32) -> f32 {
         if self.boosting {
             let progress = self.boost_time.nearest_as::<f32>() / total.nearest_as::<f32>();
-            1.0 + 1.15 * angle::sin(progress * std::f32::consts::PI)
+            1.0 + 1.15 * angle::sin(progress * angle::PI)
         } else {
             1.0
         }
