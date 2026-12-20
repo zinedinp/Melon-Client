@@ -14,6 +14,7 @@ melon-base = { path = "../melon-base", default-features = false }
 melon-core = { path = "../melon-core" }
 melon-protocol = { path = "../melon-protocol" }
 anyhow.workspace = true
+chrono.workspace = true
 crossbeam-channel.workspace = true
 glam.workspace = true
 image.workspace = true

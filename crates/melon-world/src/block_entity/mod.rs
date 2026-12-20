@@ -58,9 +58,9 @@ mod tests {
 
     #[test]
     fn classifies_block_entity_states() {
-        let chest = Block::CHEST.default_state.id.as_u16();
+        let chest = Block::CHEST.default_state.id;
         assert!(matches!(
-            kind_of(chest),
+            kind::classify(chest, false),
             Some(Kind::Chest {
                 texture: "normal",
                 half: ChestHalf::Single,
@@ -118,13 +118,12 @@ mod tests {
                 ..
             })
         ));
-        assert!(matches!(
-            kind_of(state(&Block::CHEST)),
-            Some(Kind::Chest {
-                texture: "normal",
-                ..
-            })
-        ));
+        for (christmas, texture) in [(false, "trapped"), (true, "christmas")] {
+            assert!(matches!(
+                kind::classify(Block::TRAPPED_CHEST.default_state.id, christmas),
+                Some(Kind::Chest { texture: t, .. }) if t == texture
+            ));
+        }
     }
 
     /// A statue's vertices in its block, facing `facing`.

@@ -64,6 +64,7 @@ pub mod sign;
 pub mod sky;
 pub mod smooth_light;
 pub mod sort_state;
+pub mod special_dates;
 pub mod terrain;
 pub mod texture_animation;
 pub mod translucent_quad;

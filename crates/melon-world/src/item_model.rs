@@ -19,6 +19,7 @@ use melon_core::math::angle::{self, DEG_TO_RAD, HALF_PI, PI, Rotation};
 use miraculix::cast::Cast;
 
 mod key;
+mod local_time;
 
 pub use key::{ItemKey, KeyedStack, StackKey, Variant};
 
@@ -885,6 +886,20 @@ fn collect_select(
                 when_has(&case["when"], value) || when_has(&case["when"], trim_namespace(value))
             })
         });
+        let chosen = case
+            .map(|case| &case["model"])
+            .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));
+        if let Some(chosen) = chosen {
+            collect_layers(chosen, transform, state, out)?;
+        }
+        return Some(());
+    }
+    if property == Some("local_time") {
+        let value = model["pattern"]
+            .as_str()
+            .and_then(|pattern| local_time::now(pattern, model["time_zone"].as_str()));
+        let case =
+            value.and_then(|value| cases?.iter().find(|case| when_has(&case["when"], &value)));
         let chosen = case
             .map(|case| &case["model"])
             .or_else(|| model["fallback"].is_object().then(|| &model["fallback"]));

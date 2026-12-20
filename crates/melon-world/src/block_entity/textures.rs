@@ -63,6 +63,7 @@ pub fn atlas_textures(assets_root: &Path) -> Vec<ExtraTexture> {
     for texture in [
         "normal",
         "trapped",
+        "christmas",
         "copper",
         "copper_exposed",
         "copper_weathered",

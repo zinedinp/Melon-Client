@@ -88,8 +88,9 @@ fn copper_weathering(name: &str, base: &str) -> Option<usize> {
         .position(|&prefix| prefix == state)
 }
 
-/// Reads the kind of one state from its block's name and properties.
-pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
+/// Reads the kind of one state from its block's name and properties, with
+/// `ChestRenderer.xmasTextures` on chests and trapped chests at `christmas`.
+pub(super) fn classify(state: BlockStateId, christmas: bool) -> Option<Kind> {
     let block = Block::from_state_id(state);
     let name = block.name;
     let props: Vec<(&str, &str)> = block.properties(state).map_or_default(|p| {
@@ -106,6 +107,7 @@ pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
     };
 
     let chest_texture = match name {
+        "chest" | "trapped_chest" if christmas => Some("christmas"),
         "chest" => Some("normal"),
         "trapped_chest" => Some("trapped"),
         "ender_chest" => Some("ender"),
@@ -187,8 +189,9 @@ pub(super) fn classify(state: BlockStateId) -> Option<Kind> {
 }
 
 pub(super) static KINDS: LazyLock<Vec<Option<Kind>>> = LazyLock::new(|| {
+    let christmas = crate::special_dates::is_extended_christmas();
     (0..BlockStateId::COUNT)
-        .map(|id| BlockStateId::new(id).and_then(classify))
+        .map(|id| BlockStateId::new(id).and_then(|state| classify(state, christmas)))
         .collect()
 });
 

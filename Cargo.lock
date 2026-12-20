@@ -3206,6 +3206,7 @@ name = "melon-world"
 version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
+ "chrono",
  "crossbeam-channel",
  "glam",
  "image",
