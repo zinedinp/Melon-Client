@@ -893,13 +893,27 @@ fn collect_select(
         }
         return Some(());
     }
-    let chosen = if model["fallback"].is_object() {
+    let case = (property == Some("block_state"))
+        .then(|| block_state_case(model, state.variant?))
+        .flatten();
+    let chosen = if let Some(case) = case {
+        case
+    } else if model["fallback"].is_object() {
         &model["fallback"]
     } else {
         &cases?.first()?["model"]
     };
     collect_layers(chosen, transform, state, out)?;
     Some(())
+}
+
+/// `ItemBlockState`: the case of the stack's value for `block_state_property`.
+fn block_state_case<'a>(model: &'a Value, variant: &Variant) -> Option<&'a Value> {
+    let name = model["block_state_property"].as_str()?;
+    let (_, value) = variant.block_state.iter().find(|(n, _)| n == name)?;
+    let cases = model["cases"].as_array()?;
+    let case = cases.iter().find(|case| when_has(&case["when"], value))?;
+    Some(&case["model"])
 }
 
 /// A `range_dispatch` model: the highest entry the value reaches, else the fallback.
@@ -1656,6 +1670,26 @@ mod tests {
         assert_eq!(shown(&definition, Some(&gold)), ["gold"]);
         assert_eq!(shown(&definition, Some(&Variant::default())), ["plain"]);
         assert_eq!(shown(&definition, None), ["plain"]);
+    }
+
+    #[test]
+    fn a_block_state_property_selects_the_matching_case() {
+        let definition = json!({
+            "type": "minecraft:select",
+            "property": "minecraft:block_state",
+            "block_state_property": "level",
+            "cases": [
+                {"when": "0", "model": {"type": "minecraft:model", "model": "dark"}},
+                {"when": "7", "model": {"type": "minecraft:model", "model": "dim"}}
+            ],
+            "fallback": {"type": "minecraft:model", "model": "bright"}
+        });
+        let dim = Variant {
+            block_state: vec![("level".into(), "7".into())],
+            ..Variant::default()
+        };
+        assert_eq!(shown(&definition, Some(&dim)), ["dim"]);
+        assert_eq!(shown(&definition, None), ["bright"]);
     }
 
     #[test]

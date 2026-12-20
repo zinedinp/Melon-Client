@@ -15,6 +15,7 @@ use melon_base::gfx::TextureId;
 use melon_core::bits::Bits;
 use melon_render::Resources;
 use melon_settings::input::InputBind;
+use melon_settings::options::{Config, Toggle};
 use melon_world::creative_tabs::{CreativeTab, TabType, tabs};
 use melon_world::hotbars::{HOTBARS, Hotbars};
 use melon_world::inventory::{Inventory, SLOT_COUNT, empty};
@@ -31,6 +32,8 @@ const ROWS: usize = 5;
 const COLUMNS: usize = 9;
 /// The inventory tab's destroy-item slot, after the player's 46.
 const DESTROY_SLOT: usize = SLOT_COUNT;
+/// `Permissions.COMMANDS_GAMEMASTER`.
+const GAMEMASTER_LEVEL: u8 = 2;
 /// `searchBox.setMaxLength(50)`.
 const SEARCH_MAX_LEN: usize = 50;
 mod draw;
@@ -117,13 +120,15 @@ melon_core::bits! {
         HasClickedOutside,
         /// The chat key switched to the search tab; its character is not typed.
         IgnoreTextInput,
+        /// `hasPermissions`: the operator tab and its items are shown.
+        Operator,
     }
 }
 
 pub struct CreativeOverlay {
     left: f32,
     top: f32,
-    /// Indices into [`tabs`] of the tabs shown (the operator tab hidden).
+    /// Indices into [`tabs`] of the tabs shown.
     tabs: Vec<usize>,
     /// Index into `tabs`.
     selected: usize,
@@ -141,16 +146,32 @@ pub struct CreativeOverlay {
     empty: KeyedStack,
 }
 
+/// `hasPermissions`: whether a creative player of this level gets the operator tab.
+#[must_use]
+pub fn has_permissions(config: &Config, permission_level: u8) -> bool {
+    permission_level >= GAMEMASTER_LEVEL && config.toggles.on(Toggle::OperatorItemsTab)
+}
+
+/// Indices into [`tabs`] of those shown, the operator tab only to an `operator`.
+fn shown_tabs(operator: bool) -> Vec<usize> {
+    tabs()
+        .iter()
+        .enumerate()
+        .filter(|(_, tab)| operator || !tab.operator_only)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 impl CreativeOverlay {
-    /// Opens on `remembered_tab` (an index into [`tabs`]).
+    /// Opens on `remembered_tab` (an index into [`tabs`]), with the `operator` tab or without.
     #[must_use]
-    pub fn new(width: f32, height: f32, hotbars: &Hotbars, remembered_tab: usize) -> Self {
-        let shown: Vec<usize> = tabs()
-            .iter()
-            .enumerate()
-            .filter(|(_, tab)| !tab.operator_only)
-            .map(|(i, _)| i)
-            .collect();
+    pub fn new(
+        (width, height): (f32, f32),
+        hotbars: &Hotbars,
+        remembered_tab: usize,
+        operator: bool,
+    ) -> Self {
+        let shown = shown_tabs(operator);
         let selected = shown.iter().position(|&i| i == remembered_tab).unwrap_or(0);
         let mut screen = Self {
             left: 0.0,
@@ -160,7 +181,7 @@ impl CreativeOverlay {
             items: Vec::new(),
             locked: Vec::new(),
             scroll: 0.0,
-            flags: Bits::NONE,
+            flags: Bits::NONE.with(CreativeFlag::Operator, operator),
             search: TextInput::new(SEARCH_MAX_LEN),
             mouse: ContainerMouse::default(),
             cursor: (0.0, 0.0),
@@ -169,6 +190,26 @@ impl CreativeOverlay {
         screen.resize(width, height);
         screen.select_tab(selected, hotbars);
         screen
+    }
+
+    /// `tryRefreshInvalidatedTabs`.
+    fn set_operator(&mut self, operator: bool, hotbars: &Hotbars) {
+        if operator == self.flags.on(CreativeFlag::Operator) {
+            return;
+        }
+        let current = self.tab_index();
+        self.flags.set(CreativeFlag::Operator, operator);
+        self.tabs = shown_tabs(operator);
+        let kept = self.tabs.iter().position(|&tab| tab == current);
+        self.selected = kept.unwrap_or(0);
+        if kept.is_none() {
+            self.select_tab(0, hotbars);
+        } else if self.tab_type() == TabType::Search {
+            let row = self.first_row().nearest_as::<f32>();
+            self.refresh_search();
+            let rows = self.extra_rows().max(1).nearest_as::<f32>();
+            self.scroll = (row / rows).clamp(0.0, 1.0);
+        }
     }
 
     /// Runs the shared container mouse logic over this screen.
@@ -259,18 +300,19 @@ impl CreativeOverlay {
     fn refresh_search(&mut self) {
         self.items.clear();
         let term = self.search.value();
+        let operator = self.flags.on(CreativeFlag::Operator);
         if term.is_empty() {
-            let shown = self.tab().items.iter().cloned().map(KeyedStack::from);
-            self.items.extend(shown);
+            let shown = self.tab().shown_items(operator).iter().cloned();
+            self.items.extend(shown.map(KeyedStack::from));
         } else {
             let index = crate::item_index::current();
             let found: Vec<KeyedStack> = match term.strip_prefix('#') {
                 Some(tag) => index
-                    .vanilla_tags(tag)
+                    .vanilla_tags(tag, operator)
                     .map(|entry| entry.stack.clone())
                     .collect(),
                 None => index
-                    .vanilla_names(&term)
+                    .vanilla_names(&term, operator)
                     .map(|entry| entry.stack.clone())
                     .collect(),
             };
@@ -560,6 +602,13 @@ impl Overlay for CreativeOverlay {
             return Vec::new();
         };
         vec![self.apply(vec![click], ctx.inventory)]
+    }
+
+    /// `containerTick`: the operator tab comes and goes with the permission.
+    fn tick(&mut self, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+        let operator = has_permissions(ctx.config, ctx.permission_level);
+        self.set_operator(operator, ctx.hotbars);
+        Vec::new()
     }
 
     /// The tab is remembered for the next opening, and the creative cursor is emptied.

@@ -8,7 +8,7 @@ use crate::widgets::options_list::{OptionEntry, OptionsSubScreen, Section};
 use melon_assets::i18n::Lang;
 use melon_settings::input;
 use melon_settings::input::InputToggle;
-use melon_settings::options::Config;
+use melon_settings::options::{Config, Toggle};
 use miraculix::cast::Cast;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,7 @@ pub(crate) enum ControlOption {
     ToggleSprint,
     AutoJump,
     SprintWindow,
+    OperatorItemsTab,
 }
 
 static SECTIONS: [Section<ControlOption>; 1] = [Section {
@@ -30,6 +31,7 @@ static SECTIONS: [Section<ControlOption>; 1] = [Section {
         ControlOption::ToggleSprint,
         ControlOption::AutoJump,
         ControlOption::SprintWindow,
+        ControlOption::OperatorItemsTab,
     ],
 }];
 
@@ -55,6 +57,7 @@ impl ControlOption {
             Self::ToggleCrouch => config.input.toggles.flip(InputToggle::ToggleCrouch),
             Self::ToggleSprint => config.input.toggles.flip(InputToggle::ToggleSprint),
             Self::AutoJump => config.input.toggles.flip(InputToggle::AutoJump),
+            Self::OperatorItemsTab => config.toggles.flip(Toggle::OperatorItemsTab),
             _ => {}
         }
     }
@@ -77,6 +80,11 @@ impl ControlOption {
                 lang,
                 "options.autoJump",
                 config.input.toggles.on(InputToggle::AutoJump),
+            ),
+            Self::OperatorItemsTab => on_off_label(
+                lang,
+                "options.operatorItemsTab",
+                config.toggles.on(Toggle::OperatorItemsTab),
             ),
             Self::SprintWindow => {
                 let value = if config.input.sprint_window == 0 {

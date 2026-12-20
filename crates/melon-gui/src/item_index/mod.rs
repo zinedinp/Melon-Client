@@ -23,6 +23,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 #[derive(Default)]
 pub struct ItemIndex {
     entries: Vec<Entry>,
+    /// How many of the first entries are shown to everyone, not only to operators.
+    for_all: usize,
     /// Each item's entries.
     by_item: FxHashMap<u16, Vec<usize>>,
 }
@@ -91,7 +93,12 @@ impl ItemIndex {
         for (i, entry) in entries.iter().enumerate() {
             by_item.entry(entry.stack.item.id).or_default().push(i);
         }
-        Self { entries, by_item }
+        let for_all = search_tab(tabs).map_or(0, |tab| tab.operator_from);
+        Self {
+            entries,
+            for_all,
+            by_item,
+        }
     }
 
     /// The entry of exactly `stack`, if listed.
@@ -127,23 +134,29 @@ impl ItemIndex {
         &self.entries
     }
 
+    /// What the search tab has, with the items only for operators or without.
+    fn creative(&self, operator: bool) -> impl Iterator<Item = &Entry> + '_ {
+        let shown = if operator {
+            &self.entries
+        } else {
+            &self.entries[..self.for_all]
+        };
+        shown.iter().filter(|entry| entry.creative)
+    }
+
     /// `creativeNameSearch().search(term)`: the search tab's items whose
     /// tooltip holds `term`; `namespace:path` also matches ids.
-    pub fn vanilla_names(&self, term: &str) -> impl Iterator<Item = &Entry> + '_ {
+    pub fn vanilla_names(&self, term: &str, operator: bool) -> impl Iterator<Item = &Entry> + '_ {
         let term = term.to_lowercase();
-        self.entries
-            .iter()
-            .filter(|entry| entry.creative)
+        self.creative(operator)
             .filter(move |entry| entry.vanilla_name_match(&term))
     }
 
     /// `creativeTagSearch().search(term)`: the search tab's items with a
     /// tag that matches `term` (`#` already cut off).
-    pub fn vanilla_tags(&self, term: &str) -> impl Iterator<Item = &Entry> + '_ {
+    pub fn vanilla_tags(&self, term: &str, operator: bool) -> impl Iterator<Item = &Entry> + '_ {
         let term = term.to_lowercase();
-        self.entries
-            .iter()
-            .filter(|entry| entry.creative)
+        self.creative(operator)
             .filter(move |entry| entry.vanilla_tag_match(&term))
     }
 }
@@ -157,13 +170,15 @@ fn tooltip_texts(lang: &Lang, stack: &ItemStack) -> Vec<String> {
         .collect()
 }
 
+/// `CreativeModeTabs.searchTab`.
+fn search_tab(tabs: &[CreativeTab]) -> Option<&CreativeTab> {
+    tabs.iter().find(|tab| tab.kind == TabType::Search)
+}
+
 /// The search tab's stacks (`true`), then each registered item missing
 /// from it (`false`).
 fn all_stacks(tabs: &[CreativeTab]) -> Vec<(ItemStack, bool)> {
-    let search: &[ItemStack] = tabs
-        .iter()
-        .find(|tab| tab.kind == TabType::Search)
-        .map_or(&[], |tab| tab.items.as_slice());
+    let search: &[ItemStack] = search_tab(tabs).map_or(&[], |tab| tab.items.as_slice());
     let shown: FxHashSet<u16> = search.iter().map(|s| s.item.id).collect();
     let mut stacks: Vec<(ItemStack, bool)> = search.iter().map(|s| (s.clone(), true)).collect();
     stacks.extend(

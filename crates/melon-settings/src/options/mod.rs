@@ -90,6 +90,8 @@ flags! {
         ChatSigning = "melon.chatSigning", off;
         /// `Options.inGameNotification`: friend toasts while in a world.
         InGameNotification = "inGameNotification", off;
+        /// `Options.operatorItemsTab`.
+        OperatorItemsTab = "operatorItemsTab", off;
     }
 }
 

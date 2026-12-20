@@ -79,7 +79,7 @@ mod tests {
     fn the_picker_its_hotbar_and_the_tab_rows_are_stops() {
         let none = std::env::temp_dir().join("melon-creative-nav-no-hotbars");
         let hotbars = melon_world::hotbars::Hotbars::load(&none);
-        let overlay = CreativeOverlay::new(427.0, 240.0, &hotbars, 0);
+        let overlay = CreativeOverlay::new((427.0, 240.0), &hotbars, 0, false);
         let nodes = overlay.nav_nodes();
         let count = |group: &GroupHint| nodes.iter().filter(|n| &n.group == group).count();
         assert_eq!(count(&GroupHint::role(Role::Container)), ROWS * COLUMNS);
@@ -89,5 +89,18 @@ mod tests {
             .filter(|n| matches!(n.id, OverlayNode::Widget(_)))
             .count();
         assert_eq!(tabs, overlay.tabs.len());
+    }
+
+    #[test]
+    fn losing_the_permission_leaves_the_operator_tab() {
+        let none = std::env::temp_dir().join("melon-creative-operator-no-hotbars");
+        let hotbars = melon_world::hotbars::Hotbars::load(&none);
+        let tab = tabs().iter().position(|t| t.operator_only).unwrap();
+        let mut overlay = CreativeOverlay::new((427.0, 240.0), &hotbars, tab, true);
+        assert_eq!(overlay.tab_index(), tab);
+        assert!(!overlay.items.is_empty());
+        overlay.set_operator(false, &hotbars);
+        assert_eq!(overlay.tab_index(), 0);
+        assert!(!overlay.tabs.contains(&tab));
     }
 }

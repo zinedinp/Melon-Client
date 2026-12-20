@@ -2,6 +2,7 @@
 //! components change about the model ([`Variant`]). Looked up for every
 //! drawn stack, every frame.
 
+use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
@@ -226,6 +227,8 @@ pub struct Variant {
     pub patched: u128,
     /// `minecraft:trim` material (`SelectItemModel` `trim_material`).
     pub trim_material: Option<String>,
+    /// `minecraft:block_state`'s properties (`ItemBlockState`).
+    pub block_state: Vec<(String, String)>,
     /// The fields' hash, taken once in [`Self::of`]: a lookup hashes this
     /// instead of the strings and lists.
     pub(super) hash: u64,
@@ -242,7 +245,7 @@ impl Variant {
     #[must_use]
     pub fn of(stack: &ItemStack) -> Option<Self> {
         use pumpkin_data::data_component_impl::{
-            CustomModelDataImpl, DyedColorImpl, ItemModelImpl, TrimImpl,
+            BlockStateImpl, CustomModelDataImpl, DyedColorImpl, ItemModelImpl, TrimImpl,
         };
         let own = stack.item.registry_key;
         // Every item has an `item_model`, mostly its own: compared before
@@ -283,6 +286,12 @@ impl Variant {
             trim_material,
             ..Self::default()
         };
+        if let Some(state) = stack.get_data_component::<BlockStateImpl>() {
+            let owned = |(name, value): &(Cow<'static, str>, Cow<'static, str>)| {
+                (name.to_string(), value.to_string())
+            };
+            variant.block_state = state.properties.iter().map(owned).collect();
+        }
         if let Some(data) = data {
             variant.floats = data.floats.iter().map(|f| f.to_bits()).collect();
             variant.flags.clone_from(&data.flags);
@@ -307,6 +316,7 @@ impl Variant {
             self.present,
             self.patched,
             &self.trim_material,
+            &self.block_state,
         )
             .hash(&mut hasher);
         hasher.finish()

@@ -5,7 +5,7 @@ use crate::game::ModHooks;
 use crate::game::controls::WorldContext;
 use melon_assets::i18n::Lang;
 use melon_gui::overlay::chat::input::ChatInput;
-use melon_gui::overlay::creative::CreativeOverlay;
+use melon_gui::overlay::creative::{CreativeOverlay, has_permissions};
 use melon_gui::overlay::game_mode_switcher::GameModeSwitcher;
 use melon_gui::overlay::inventory::InventoryOverlay;
 use melon_gui::overlay::recipe_book::RecipeAction;
@@ -243,8 +243,12 @@ impl InWorld {
     }
 
     pub(super) fn creative_overlay(&self, ui: &WorldContext) -> CreativeOverlay {
-        let (width, height) = ui.size;
-        CreativeOverlay::new(width, height, &self.hotbars, self.menus.creative_tab)
+        CreativeOverlay::new(
+            ui.size,
+            &self.hotbars,
+            self.menus.creative_tab,
+            has_permissions(ui.config, self.permission_level),
+        )
     }
 
     /// `Gui.openChatScreen`: a restorable draft, or the prefix.

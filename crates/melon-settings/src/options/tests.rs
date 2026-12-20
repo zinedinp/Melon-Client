@@ -33,6 +33,7 @@ fn reads_back_what_it_writes() {
             (Toggle::EntityShadows, false),
             (Toggle::ChatSigning, true),
             (Toggle::InGameNotification, true),
+            (Toggle::OperatorItemsTab, true),
         ]),
         lang: Language::from_code("de_de").unwrap_or(Language::EnUs),
         fov: 95,

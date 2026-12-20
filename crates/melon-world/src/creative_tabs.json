@@ -1970,7 +1970,7 @@
      "generator": "light_blocks"
     },
     {
-     "generator": "paintings"
+     "generator": "operator_paintings"
     }
    ],
    "background": "tab_items",

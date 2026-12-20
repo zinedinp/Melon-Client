@@ -98,11 +98,23 @@ pub struct CreativeTab {
     pub operator_only: bool,
     /// `getDisplayItems`: what the tab itself shows.
     pub items: Vec<ItemStack>,
+    /// Where in [`Self::items`] those only operators see begin.
+    pub operator_from: usize,
     /// `getSearchTabDisplayItems`: what it adds to the search tab.
     pub search_items: Vec<ItemStack>,
 }
 
 impl CreativeTab {
+    /// `getDisplayItems`, built with `hasPermissions` or without.
+    #[must_use]
+    pub fn shown_items(&self, operator: bool) -> &[ItemStack] {
+        if operator {
+            &self.items
+        } else {
+            &self.items[..self.operator_from]
+        }
+    }
+
     /// `CreativeModeTab.contains`: for the tooltip's list of tabs.
     #[must_use]
     pub fn contains(&self, stack: &ItemStack) -> bool {
@@ -198,6 +210,7 @@ fn tab_from_entry(entry: TabEntry) -> CreativeTab {
         look: entry.look,
         background: entry.background,
         operator_only: entry.operator_only,
+        operator_from: if entry.operator_only { 0 } else { items.len() },
         items,
         search_items,
     }
@@ -207,7 +220,12 @@ fn fill_search(tabs: &mut [CreativeTab]) {
     let mut all: Vec<ItemStack> = Vec::new();
     // Stacks so far by item: only those can be equal.
     let mut by_item: rustc_hash::FxHashMap<u16, Vec<usize>> = rustc_hash::FxHashMap::default();
-    for tab in tabs.iter().filter(|t| t.kind != TabType::Search) {
+    let mut operator_from = 0;
+    let (operators, others): (Vec<_>, Vec<_>) = tabs
+        .iter()
+        .filter(|t| t.kind != TabType::Search)
+        .partition(|t| t.operator_only);
+    for tab in others.into_iter().chain(operators) {
         for stack in &tab.search_items {
             let same = by_item.entry(stack.item.id).or_default();
             if !same
@@ -218,9 +236,13 @@ fn fill_search(tabs: &mut [CreativeTab]) {
                 all.push(stack.clone());
             }
         }
+        if !tab.operator_only {
+            operator_from = all.len();
+        }
     }
     if let Some(search) = tabs.iter_mut().find(|t| t.kind == TabType::Search) {
         search.items = all;
+        search.operator_from = operator_from;
     }
 }
 
@@ -367,10 +389,14 @@ fn enchanted_books(all_levels: bool) -> Vec<ItemStack> {
         .collect()
 }
 
-/// Every placeable painting, the smallest first.
-fn paintings() -> Vec<ItemStack> {
-    let mut paintings: Vec<_> =
-        pumpkin_data::painting_variant::PaintingVariant::all_placeable().to_vec();
+/// `generatePresetPaintings`: the `placeable` paintings or the others, the smallest first.
+fn paintings(placeable: bool) -> Vec<ItemStack> {
+    use pumpkin_data::painting_variant::PaintingVariant;
+    let mut paintings: Vec<_> = PaintingVariant::all()
+        .iter()
+        .copied()
+        .filter(|p| PaintingVariant::all_placeable().contains(p) == placeable)
+        .collect();
     paintings.sort_by_key(|p| (p.width() * p.height(), p.width()));
     paintings
         .into_iter()
@@ -424,8 +450,10 @@ fn generate(generator: &str, item: Option<&str>) -> Vec<ItemStack> {
                 })
             })
             .collect(),
-        "paintings" => paintings(),
+        "paintings" => paintings(true),
+        "operator_paintings" => paintings(false),
         "light_blocks" => (0..=15)
+            .rev()
             .filter_map(|level: u8| {
                 stack_with("light", &|s| {
                     s.set_data_component(BlockStateImpl {
@@ -482,6 +510,11 @@ mod tests {
                 .count()
         };
         assert!(books(&ingredients.search_items) > books(&ingredients.items));
+        let has_jigsaw = |operator| {
+            let mut items = search.shown_items(operator).iter();
+            items.any(|s| s.item.registry_key == "jigsaw")
+        };
+        assert!(has_jigsaw(true) && !has_jigsaw(false));
     }
 
     /// A zip-mod's `data/<ns>/creative_tab.json` orders a tab, and Melon
