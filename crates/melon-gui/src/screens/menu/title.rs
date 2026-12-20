@@ -28,13 +28,15 @@ const HALF_BUTTON_W: f32 = 98.0;
 const SPACING: f32 = 24.0;
 const ICON_SIZE: f32 = 20.0;
 const ICON_GAP: f32 = 4.0;
+/// The version and the credit, with a gap above.
+const BOTTOM_LINE: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
     Singleplayer,
     Multiplayer,
     Realms,
-    /// Beside Realms while zip mods are on (Mod Menu's shrunk Realms button).
+    /// In a row of its own under Realms while zip mods are on.
     Mods,
     Options,
     Quit,
@@ -84,7 +86,7 @@ impl TitleScreen {
                 )
                 .with_button(
                     Id::Mods,
-                    Button::sized("melon.mods.title", HALF_BUTTON_W, BUTTON_H),
+                    Button::sized("melon.mods.title", WIDE_BUTTON_W, BUTTON_H),
                 )
                 .with_button(
                     Id::Friends,
@@ -139,21 +141,18 @@ impl Screen for TitleScreen {
         let center = width / 2.0;
         let left = center - WIDE_BUTTON_W / 2.0;
         let mut top = quarter(height) + 48.0;
+        if self.mods {
+            // The extra row must not push Options and Quit into the bottom line.
+            top = top.min(height - BOTTOM_LINE - SPACING * 5.0 - BUTTON_H);
+        }
         self.widgets.column(
-            &[Id::Singleplayer, Id::Multiplayer, Id::Realms],
+            &[Id::Singleplayer, Id::Multiplayer, Id::Realms, Id::Mods],
             left,
             top,
             SPACING,
         );
         self.widgets.set_visible(Id::Mods, self.mods);
-        if self.mods {
-            let realms_y = top + SPACING * 2.0;
-            self.widgets.button_mut(Id::Realms).w = HALF_BUTTON_W;
-            self.widgets.set_position(Id::Mods, center + 2.0, realms_y);
-        } else {
-            self.widgets.button_mut(Id::Realms).w = WIDE_BUTTON_W;
-        }
-        top += SPACING * 3.0;
+        top += SPACING * if self.mods { 4.0 } else { 3.0 };
 
         let icons_w = ICON_SIZE * 3.0 + ICON_GAP * 2.0;
         self.widgets.row(
