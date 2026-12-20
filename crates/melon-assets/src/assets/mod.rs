@@ -174,6 +174,12 @@ pub fn sound(assets_root: &Path, identifier: &str) -> Option<Vec<u8>> {
     resource(assets_root, "sounds", identifier, "ogg")
 }
 
+/// Whether [`sound`] would find the file.
+#[must_use]
+pub fn sound_exists(assets_root: &Path, identifier: &str) -> bool {
+    resource_exists(assets_root, "sounds", identifier, "ogg")
+}
+
 /// Every copy of `namespace:path` (vanilla's first, then each pack's), for files the packs
 /// merge.
 #[must_use]

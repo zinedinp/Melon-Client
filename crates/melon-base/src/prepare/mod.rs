@@ -241,6 +241,33 @@ pub fn complete(home: &Path, assets_dir: &Path, log: &dyn Fn(Progress)) -> Resul
     })
 }
 
+/// Adds the one file `rel` (`sounds/music/game/ebb.ogg`) to the tree in `assets_dir`, also
+/// one a prepare leaves out, from a launcher here, else Mojang.
+///
+/// # Errors
+///
+/// When Mojang is needed and can't be reached, the index has no such file, or it can't be
+/// written.
+pub fn fetch_object(home: &Path, assets_dir: &Path, rel: &str) -> Result<(), String> {
+    let log = |line: String| crate::info!("assets: {line}");
+    let id = expected_version(assets_dir);
+    let jar = prepared_jar(assets_dir);
+    let version = meta::local(home, id, jar.as_deref(), &log)
+        .or_else(|| meta::online(home, id, &log).ok().flatten())
+        .ok_or_else(|| format!("no version file for {id}"))?;
+    let stores = Stores::new(
+        home::minecraft_cache(home).join("assets"),
+        sources::asset_dirs(None),
+    );
+    let index = stores
+        .index(&version.asset_index, &log)
+        .ok_or("no asset index")?;
+    let object = Index::find(&index, rel)?.ok_or("not in the asset index")?;
+    let path = stores.obtain(&object)?;
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    download::store(&assets_dir.join("minecraft").join(&object.rel), &bytes)
+}
+
 /// Steps 3 and 4: the asset index (Mojang's by SHA-1, else `fallback`, the
 /// one beside the jar, unchecked) and whole copies of its objects, the missing
 /// ones fetched.

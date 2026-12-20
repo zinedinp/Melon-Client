@@ -171,6 +171,7 @@ impl App {
         let pads = pads::Pads::start(assets.game_dir(), &config.input.pad);
         let asset_repair = asset_repair::AssetRepair::start(assets.root());
         let mut state = RunningState {
+            music: melon_audio::music::MusicManager::new(config.music_frequency),
             renderer,
             window,
             env: Env {

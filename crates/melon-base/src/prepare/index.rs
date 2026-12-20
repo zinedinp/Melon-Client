@@ -26,6 +26,27 @@ pub(super) struct Object {
     pub size: u64,
 }
 
+/// The namespace of the files a tree takes.
+const MINECRAFT: &str = "minecraft/";
+
+fn read_json(path: &Path) -> Result<serde_json::Value, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The index's entry `name`; `None` for a foreign namespace or a broken entry.
+fn object(name: &str, meta: &serde_json::Value) -> Option<Object> {
+    let rel = name.strip_prefix(MINECRAFT)?;
+    // A SHA-1 names the object's file: nothing else may pick a path.
+    let hash = meta.get("hash")?.as_str()?.to_ascii_lowercase();
+    is_sha1_hex(&hash).then_some(())?;
+    Some(Object {
+        rel: contained(rel)?.to_path_buf(),
+        hash,
+        size: meta.get("size").and_then(serde_json::Value::as_u64)?,
+    })
+}
+
 /// The index's objects in the `minecraft` namespace, music and records left out.
 #[derive(Debug, Default)]
 pub(super) struct Index {
@@ -34,10 +55,15 @@ pub(super) struct Index {
 
 impl Index {
     pub(super) fn read(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let value: serde_json::Value =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(Self::parse(&value))
+        Ok(Self::parse(&read_json(path)?))
+    }
+
+    /// The file `rel` of the index at `path`, also one a prepare leaves out.
+    pub(super) fn find(path: &Path, rel: &str) -> Result<Option<Object>, String> {
+        let name = format!("{MINECRAFT}{rel}");
+        Ok(read_json(path)?["objects"]
+            .get(&name)
+            .and_then(|meta| object(&name, meta)))
     }
 
     fn parse(value: &serde_json::Value) -> Self {
@@ -46,20 +72,11 @@ impl Index {
         };
         let objects = map
             .iter()
-            .filter_map(|(name, meta)| {
-                let rel = name.strip_prefix("minecraft/")?;
-                if SKIPPED.iter().any(|s| rel.starts_with(s)) {
-                    return None;
-                }
-                // A SHA-1 names the object's file: nothing else may pick a path.
-                let hash = meta.get("hash")?.as_str()?.to_ascii_lowercase();
-                is_sha1_hex(&hash).then_some(())?;
-                Some(Object {
-                    rel: contained(rel)?.to_path_buf(),
-                    hash,
-                    size: meta.get("size").and_then(serde_json::Value::as_u64)?,
-                })
+            .filter(|(name, _)| {
+                name.strip_prefix(MINECRAFT)
+                    .is_some_and(|rel| !SKIPPED.iter().any(|s| rel.starts_with(s)))
             })
+            .filter_map(|(name, meta)| object(name, meta))
             .collect();
         Self { objects }
     }
@@ -125,6 +142,16 @@ impl Stores {
                 None
             }
         }
+    }
+
+    /// A whole copy of `object`: a store's, else Mojang's, fetched into the cache.
+    pub(super) fn obtain(&self, object: &Object) -> Result<PathBuf, String> {
+        if let Some(path) = self.find(object) {
+            return Ok(path);
+        }
+        let path = Self::object_in(self.cache(), &object.hash);
+        download::fetch_object(&object.hash, &path)?;
+        Ok(path)
     }
 
     /// The whole copies of `index`'s objects the stores hold.

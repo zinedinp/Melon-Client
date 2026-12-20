@@ -85,6 +85,7 @@ impl RunningState {
         } else {
             self.draw_menus(dt);
         }
+        self.update_music(dt);
         if self.device_lost {
             // Leaving saves a singleplayer world; a renderer on a lost
             // device would only fail again every frame.

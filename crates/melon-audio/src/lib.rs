@@ -99,18 +99,35 @@ impl<'a> SoundInstance<'a> {
 }
 
 /// What each source is worth right now (volume times master), shared with the playing sounds.
-#[derive(Default)]
-struct Gains([AtomicU32; 11]);
+struct Gains {
+    sources: [AtomicU32; 11],
+    /// What [`music::MusicManager`] fades the music to, on top of its slider.
+    music: AtomicU32,
+}
+
+impl Default for Gains {
+    fn default() -> Self {
+        Self {
+            sources: Default::default(),
+            music: AtomicU32::new(1.0_f32.to_bits()),
+        }
+    }
+}
 
 impl Gains {
     fn get(&self, source: SoundSource) -> f32 {
-        f32::from_bits(self.0[source.index()].load(Ordering::Relaxed))
+        let gain = f32::from_bits(self.sources[source.index()].load(Ordering::Relaxed));
+        if source == SoundSource::Music {
+            gain * f32::from_bits(self.music.load(Ordering::Relaxed))
+        } else {
+            gain
+        }
     }
 
     fn set(&self, volumes: &Volumes) {
         for source in SoundSource::ALL {
             let gain = volumes.final_volume(source);
-            self.0[source.index()].store(gain.to_bits(), Ordering::Relaxed);
+            self.sources[source.index()].store(gain.to_bits(), Ordering::Relaxed);
         }
     }
 }
@@ -423,6 +440,11 @@ impl AudioEngine {
         self.gains.set(volumes);
     }
 
+    /// `SoundManager.updateCategoryVolume(MUSIC, gain)`.
+    pub(crate) fn set_music_gain(&self, gain: f32) {
+        self.gains.music.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
     /// What the engine did so far, for F3 and the benchmark.
     pub fn stats(&self) -> &AudioStats {
         &self.stats
@@ -552,6 +574,11 @@ impl AudioEngine {
         let spawned = std::thread::Builder::new()
             .name("sound-stream".to_owned())
             .spawn(move || {
+                // Muted music is not worth a download.
+                let audible = voice.gains.get(voice.source) > 0.0;
+                if audible {
+                    fetch_stream(&root, &sound.name);
+                }
                 if let Some(input) = open_stream(&root, &sound) {
                     voice.add(Box::new(input));
                 }
@@ -676,6 +703,18 @@ fn decode(assets_root: &Path, name: &str) -> Option<PcmBuffer> {
         return None;
     }
     Some(PcmBuffer::from_samples(channels, sample_rate, decoder))
+}
+
+/// Music and records are not in a prepared tree: the first time one plays it is fetched.
+fn fetch_stream(assets_root: &Path, name: &str) {
+    if name.contains(':') || melon_assets::assets::sound_exists(assets_root, name) {
+        return;
+    }
+    let home = melon_base::home::data_home();
+    let rel = format!("sounds/{name}.ogg");
+    if let Err(e) = melon_base::prepare::fetch_object(&home, assets_root, &rel) {
+        melon_base::warn!("{rel} not fetched: {e}");
+    }
 }
 
 /// Music: decoded while it plays, from the file read whole.

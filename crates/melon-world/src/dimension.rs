@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use melon_core::math::argb;
+use melon_core::music::{self, BackgroundMusic};
 use miraculix::cast::Cast;
 use serde_json::Value;
 
@@ -101,6 +102,8 @@ pub type Rgb = [f32; 3];
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Attributes {
     pub ambient_sounds: Option<crate::biome::AmbientSounds>,
+    pub background_music: Option<BackgroundMusic>,
+    pub music_volume: Option<f32>,
     pub fog_color: Option<Rgb>,
     pub sky_color: Option<Rgb>,
     pub fog_start_distance: Option<f32>,
@@ -177,6 +180,11 @@ impl DimensionType {
                 cloud_height: Some(192.33),
                 has_sky_occluder: Some(true),
                 ambient_sounds: Some(crate::biome::AmbientSounds::cave()),
+                background_music: Some(BackgroundMusic {
+                    default: Some(music::GAME.clone()),
+                    creative: Some(music::CREATIVE.clone()),
+                    underwater: None,
+                }),
                 ..Attributes::default()
             },
         }
@@ -228,6 +236,10 @@ impl DimensionType {
                 sky_light_color: Some(rgb(0x00ac_60cd)),
                 sky_light_factor: Some(0.0),
                 ambient_sounds: Some(crate::biome::AmbientSounds::cave()),
+                background_music: Some(BackgroundMusic {
+                    default: Some(music::END.clone()),
+                    ..BackgroundMusic::default()
+                }),
                 ..Attributes::default()
             },
         }
@@ -306,6 +318,8 @@ impl Attributes {
             ambient_sounds: json
                 .get("minecraft:audio/ambient_sounds")
                 .and_then(crate::biome::AmbientSounds::from_json),
+            background_music: crate::biome::background_music(json),
+            music_volume: crate::biome::music_volume(json),
             fog_color: color("minecraft:visual/fog_color"),
             sky_color: color("minecraft:visual/sky_color"),
             fog_start_distance: float("minecraft:visual/fog_start_distance"),
@@ -378,7 +392,7 @@ impl DimensionTypes {
     }
 }
 
-fn as_bool(value: &Value) -> Option<bool> {
+pub(crate) fn as_bool(value: &Value) -> Option<bool> {
     value.as_bool().or_else(|| value.as_i64().map(|v| v != 0))
 }
 

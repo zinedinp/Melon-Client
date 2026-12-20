@@ -4,7 +4,9 @@ use super::InWorld;
 use glam::{DVec3, IVec3};
 use melon_audio::SoundInstance;
 use melon_audio::source::SoundSource;
+use melon_core::music::{self, Music};
 use melon_core::util::random::JavaRandom;
+use melon_world::game_mode::Ability;
 use melon_world::physics::eye_in_water;
 use miraculix::cast::Cast;
 
@@ -84,6 +86,26 @@ impl InWorld {
         self.tick_underwater_sounds();
         self.tick_biome_ambient();
         self.tick_delayed_sounds();
+    }
+
+    /// `Minecraft.getSituationalMusic` and `getMusicVolume` for the player.
+    pub fn situational_music(&self) -> (Option<&Music>, f32) {
+        let biome = biome_at(&self.level, &self.level_info, self.player.tick_eye());
+        let dimension = &self.level_info.dimension_type.attributes;
+        let volume = biome
+            .and_then(|biome| biome.music_volume)
+            .or(dimension.music_volume)
+            .unwrap_or(1.0);
+        if self.level_info.dimension == "minecraft:the_end" && self.hud.bosses.plays_music() {
+            return (Some(&music::END_BOSS), volume);
+        }
+        let flags = &self.player.abilities().flags;
+        let creative = flags.on(Ability::Instabuild) && flags.on(Ability::MayFly);
+        let music = biome
+            .and_then(|biome| biome.background_music.as_ref())
+            .or(dimension.background_music.as_ref())
+            .and_then(|music| music.select(creative, self.ambient.under_water));
+        (music, volume)
     }
 
     /// `LocalPlayer.getCurrentMood`, for F3.
@@ -217,17 +239,26 @@ impl InWorld {
     }
 }
 
+/// The biome of the block at `at`.
+fn biome_at<'a>(
+    level: &melon_world::level::Level,
+    info: &'a super::level_info::LevelInfo,
+    at: DVec3,
+) -> Option<&'a melon_world::biome::Biome> {
+    let at = at.floor().as_ivec3();
+    level
+        .biome(at.x, at.y, at.z)
+        .and_then(|id| info.biomes.biome(id))
+}
+
 /// `minecraft:audio/ambient_sounds` where the player stands: the biome's,
 /// else the dimension's.
 fn ambient_sounds_at<'a>(
-    level: &'a melon_world::level::Level,
+    level: &melon_world::level::Level,
     info: &'a super::level_info::LevelInfo,
     feet: DVec3,
 ) -> Option<&'a melon_world::biome::AmbientSounds> {
-    let feet = feet.floor().as_ivec3();
-    level
-        .biome(feet.x, feet.y, feet.z)
-        .and_then(|id| info.biomes.biome(id))
+    biome_at(level, info, feet)
         .and_then(|biome| biome.ambient_sounds.as_ref())
         .or(info.dimension_type.attributes.ambient_sounds.as_ref())
 }

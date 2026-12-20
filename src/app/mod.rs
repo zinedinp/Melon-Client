@@ -22,7 +22,7 @@ mod startup;
 mod toasts;
 mod world_icon;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
@@ -37,7 +37,9 @@ use input::InputState;
 use melon_assets::assets::Assets;
 use melon_assets::i18n::Lang;
 use melon_audio::AudioEngine;
+use melon_audio::music::{MusicManager, Situation};
 use melon_base::gfx::quad::DrawList;
+use melon_core::music::MENU;
 use melon_gui::assets::GuiAssets;
 use melon_gui::panorama::Panorama;
 use melon_gui::screen::{GuiScale, ScreenContext};
@@ -173,6 +175,7 @@ struct RunningState {
     capture_for: Option<frame::CaptureFor>,
     /// The volume sliders' sounds outside a world.
     sound_preview: melon_audio::preview::SoundPreview,
+    music: MusicManager,
     /// The shader pack running and the one loading.
     shader_packs: shaderpack::ShaderPacks,
     /// The log file's line every few seconds.
@@ -242,6 +245,29 @@ impl RunningState {
             old.release(&mut self.renderer);
         }
         self.background = startup::load_panorama(&mut self.renderer, &self.env.assets);
+    }
+
+    /// The menu's music, or what fits where the player is.
+    fn update_music(&mut self, dt: Duration) {
+        // A benchmark measures the game, not a song's decoding.
+        if self.bench.is_some() {
+            return;
+        }
+        let (music, volume) = self
+            .world
+            .as_ref()
+            .map_or((Some(&MENU), 1.0), InWorld::situational_music);
+        let now = Situation {
+            music,
+            volume,
+            frequency: self.env.config.music_frequency,
+            dimension: self.world.as_ref().map(InWorld::dimension),
+            loading: self
+                .screens
+                .top()
+                .is_some_and(melon_gui::screen::Screen::is_level_loading),
+        };
+        self.music.update(&self.env.audio, dt, &now);
     }
 
     /// Pops one screen.
@@ -320,6 +346,8 @@ impl RunningState {
             world.start_bench(self.env.config.render_distance, &run.options);
             run.start(&mut self.renderer, &self.env.config);
         }
+        // `Minecraft.setLevel` -> `updateLevelInEngines`: the menu's music ends.
+        self.env.audio.stop_all();
         self.screens.enter_world();
         self.world = Some(world);
         let ctx = self.env.ctx(self.scale());

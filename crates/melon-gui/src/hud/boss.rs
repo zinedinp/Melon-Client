@@ -59,6 +59,7 @@ impl BossSprites {
 
 /// `ClientboundBossEventPacket`'s property flags.
 const FLAG_DARKEN_SCREEN: u8 = 1;
+const FLAG_PLAY_MUSIC: u8 = 2;
 const FLAG_CREATE_WORLD_FOG: u8 = 4;
 
 /// `LerpingBossEvent`.
@@ -144,6 +145,12 @@ impl BossBars {
     #[must_use]
     pub fn darkens_screen(&self) -> bool {
         self.0.iter().any(|bar| bar.flags & FLAG_DARKEN_SCREEN != 0)
+    }
+
+    /// `BossHealthOverlay.shouldPlayMusic`.
+    #[must_use]
+    pub fn plays_music(&self) -> bool {
+        self.0.iter().any(|bar| bar.flags & FLAG_PLAY_MUSIC != 0)
     }
 
     /// `BossHealthOverlay.shouldCreateWorldFog`.

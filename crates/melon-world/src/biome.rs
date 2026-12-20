@@ -3,7 +3,8 @@
 use serde_json::Value;
 
 use crate::colormap::{self, ColorMaps};
-use crate::dimension::{Rgb, rgb};
+use crate::dimension::{Rgb, as_bool, rgb};
+use melon_core::music::{BackgroundMusic, Music};
 use miraculix::cast::Cast;
 
 /// `Biome.TemperatureModifier`.
@@ -110,6 +111,44 @@ impl AmbientSounds {
     }
 }
 
+/// The `minecraft:audio/background_music` among `attributes`.
+pub(crate) fn background_music(attributes: &Value) -> Option<BackgroundMusic> {
+    let value = attributes.get("minecraft:audio/background_music")?;
+    let music = |key: &str| value.get(key).and_then(music);
+    Some(BackgroundMusic {
+        default: music("default"),
+        creative: music("creative"),
+        underwater: music("underwater"),
+    })
+}
+
+/// `Music.CODEC`.
+fn music(value: &Value) -> Option<Music> {
+    let delay = |key: &str| i32::try_from(value.get(key)?.as_i64()?).ok();
+    let sound = sound_event(value.get("sound")?)?;
+    Some(Music {
+        sound: sound
+            .strip_prefix("minecraft:")
+            .unwrap_or(&sound)
+            .to_owned()
+            .into(),
+        min_delay: delay("min_delay")?,
+        max_delay: delay("max_delay")?,
+        replace_current: value
+            .get("replace_current_music")
+            .and_then(as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// The `minecraft:audio/music_volume` among `attributes`.
+pub(crate) fn music_volume(attributes: &Value) -> Option<f32> {
+    attributes
+        .get("minecraft:audio/music_volume")?
+        .as_f64()
+        .map(Cast::nearest_as::<f32>)
+}
+
 fn addition(value: &Value) -> Option<AmbientAddition> {
     Some(AmbientAddition {
         sound: sound_event(value.get("sound")?)?,
@@ -135,6 +174,10 @@ pub struct Biome {
     pub ambient_particles: Vec<(crate::particle::Kind, f32)>,
     /// `minecraft:audio/ambient_sounds`; `None` leaves the dimension's.
     pub ambient_sounds: Option<AmbientSounds>,
+    /// `minecraft:audio/background_music`; `None` leaves the dimension's.
+    pub background_music: Option<BackgroundMusic>,
+    /// `minecraft:audio/music_volume`; `None` leaves the dimension's.
+    pub music_volume: Option<f32>,
 }
 
 impl Default for Biome {
@@ -156,6 +199,8 @@ impl Default for Biome {
             },
             ambient_particles: Vec::new(),
             ambient_sounds: None,
+            background_music: None,
+            music_volume: None,
         }
     }
 }
@@ -210,6 +255,8 @@ impl Biome {
             ambient_sounds: attributes
                 .and_then(|a| a.get("minecraft:audio/ambient_sounds"))
                 .and_then(AmbientSounds::from_json),
+            background_music: attributes.and_then(background_music),
+            music_volume: attributes.and_then(music_volume),
         }
     }
 
@@ -458,6 +505,22 @@ mod tests {
         assert_eq!(swamp.visuals.water_fog_color, Some(rgb(0x0023_2317)));
         assert_eq!(swamp.visuals.water_fog_end_scale, Some(0.85));
         assert_eq!(swamp.visuals.fog_color, None);
+    }
+
+    #[test]
+    fn music_reads_its_delays_and_an_empty_one_is_silence() {
+        let biome = |attributes: Value| Biome::from_json(&json!({"attributes": attributes}));
+        let end = biome(json!({"minecraft:audio/background_music": {"default": {
+            "sound": "minecraft:music.end", "min_delay": 6000, "max_delay": 24000,
+            "replace_current_music": true}}}));
+        let music = end.background_music.unwrap();
+        assert_eq!(music.select(true, true), Some(&melon_core::music::END));
+        let pale = biome(
+            json!({"minecraft:audio/background_music": {}, "minecraft:audio/music_volume": 0.0}),
+        );
+        assert_eq!(pale.background_music, Some(BackgroundMusic::default()));
+        assert_eq!(pale.music_volume, Some(0.0));
+        assert_eq!(biome(json!({})).background_music, None);
     }
 
     #[test]

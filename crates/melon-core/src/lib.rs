@@ -6,6 +6,7 @@
 //! - [`bits`](mod@bits): on/off fields as a set of an enum's variants.
 //! - [`cycle`]: values an options button steps through.
 //! - [`instances`]: which instance folder the game plays in.
+//! - [`music`]: which music plays where.
 //! - [`probe`]: the tester's report.
 
 pub mod bits;
@@ -13,5 +14,6 @@ pub mod cycle;
 pub mod flags;
 pub mod instances;
 pub mod math;
+pub mod music;
 pub mod probe;
 pub mod util;

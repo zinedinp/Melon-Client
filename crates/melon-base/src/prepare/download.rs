@@ -130,7 +130,7 @@ fn receive(
 }
 
 /// Writes through a temporary name, so an interrupted download never leaves a broken file.
-fn store(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn store(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
@@ -179,6 +179,12 @@ pub(super) fn fetch_file(
     Ok(true)
 }
 
+/// The asset object `hash` into `path`, from the object server.
+pub(super) fn fetch_object(hash: &str, path: &Path) -> Result<bool, String> {
+    let url = format!("{CDN}/{}/{hash}", &hash[..2]);
+    fetch_file(&url, hash, path, 256 << 20, &|_, _| {})
+}
+
 /// One asset object to fetch.
 pub(super) struct Job {
     /// What the progress line names: `sounds/random/click_stereo.ogg`.
@@ -220,8 +226,7 @@ pub(super) fn fetch_objects(jobs: &[Job], say: &dyn Fn(String)) -> Fetched {
                     if given_up() {
                         return;
                     }
-                    let url = format!("{CDN}/{}/{}", &job.hash[..2], job.hash);
-                    if let Err(e) = fetch_file(&url, &job.hash, &job.path, 256 << 20, &|_, _| {}) {
+                    if let Err(e) = fetch_object(&job.hash, &job.path) {
                         if let Ok(mut f) = failures.lock() {
                             f.push(format!("{}: {e}", job.name));
                         }

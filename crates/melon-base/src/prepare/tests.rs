@@ -377,6 +377,20 @@ fn completing_checks_the_folders_release() {
     let _ = fs::remove_dir_all(dir);
 }
 
+/// A song is left out of the tree until it is asked for by name, then taken from a store.
+#[test]
+fn a_song_is_found_by_name_and_obtained_from_a_store() {
+    let dir = scratch("song");
+    let song = "sounds/music/game/ebb.ogg";
+    let (stores, index) = store_with(&dir, &[(song, b"ogg")], "sounds/random/lacking.ogg");
+    assert!(index.objects.iter().all(|o| o.rel != Path::new(song)));
+    let path = dir.join("indexes/34.json");
+    let object = Index::find(&path, song).unwrap().unwrap();
+    assert_eq!(fs::read(stores.obtain(&object).unwrap()).unwrap(), b"ogg");
+    assert!(Index::find(&path, "sounds/music/no.ogg").unwrap().is_none());
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// Downloads ~230 MB: `cargo test -- --ignored gathers_a_real_client`.
 #[test]
 #[ignore = "downloads ~230 MB from Mojang"]
