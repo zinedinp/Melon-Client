@@ -639,7 +639,7 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
     r.var_int()?;
     let tag = r
         .remaining()
-        .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_4)
+        .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
         .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
     Ok(GameEvent::BlockEntityData {
         pos,

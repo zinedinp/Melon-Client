@@ -2023,8 +2023,8 @@ mod tests {
     /// The variant tables assume the order the server syncs its registries in.
     #[test]
     fn the_variant_tables_follow_the_synced_registry_order() {
-        use pumpkin_util::version::JavaMinecraftVersion;
-        let all = pumpkin_data::registry::Registry::get_synced(JavaMinecraftVersion::V_26_4);
+        use pumpkin_data::packet::CURRENT_MC_VERSION;
+        let all = pumpkin_data::registry::Registry::get_synced(CURRENT_MC_VERSION);
         let ids = |registry: &str| -> Vec<String> {
             all.iter()
                 .find(|r| r.registry_id.trim_start_matches("minecraft:") == registry)

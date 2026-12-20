@@ -13,7 +13,7 @@ use pumpkin_protocol::codec::registry_ids;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use pumpkin_util::version::JavaMinecraftVersion;
 
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
+const VERSION: JavaMinecraftVersion = pumpkin_data::packet::CURRENT_MC_VERSION;
 
 /// `Permissions.COMMANDS_ENTITY_SELECTORS`.
 pub const SELECTOR_LEVEL: u8 = 2;

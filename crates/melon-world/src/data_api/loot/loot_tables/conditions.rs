@@ -193,6 +193,7 @@ impl Check {
             | LootCondition::EntityProperties { .. }
             | LootCondition::LocationCheck { .. }
             | LootCondition::WeatherCheck { .. }
+            | LootCondition::EnchantmentActiveCheck { .. }
             | LootCondition::DamageSourceTag { .. }
             | LootCondition::DamageSourceProperties(_)
             | LootCondition::TimeCheck { .. }

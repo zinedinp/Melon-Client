@@ -231,7 +231,7 @@ impl Sources {
         let needed = state.tool_required();
         self.set("harvest.needed", needed);
         self.set("harvest.ok", !needed || held.is_correct_for_drops(block));
-        self.set("harvest.unbreakable", state.hardness < 0.0);
+        self.set("harvest.unbreakable", block.hardness < 0.0);
         let tagged = |tag: &str| {
             get_tag_ids(RegistryKey::Block, tag).is_some_and(|ids| ids.contains(&block.id.as_u16()))
         };

@@ -9,7 +9,7 @@ use super::{Component, Style, decode};
 use crate::packet::Reader;
 
 /// The protocol version whose NBT reader the components go through.
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
+const VERSION: JavaMinecraftVersion = pumpkin_data::packet::CURRENT_MC_VERSION;
 
 impl Reader<'_> {
     /// A text component (NBT since 1.20.3), turned into JSON by Pumpkin's reader.

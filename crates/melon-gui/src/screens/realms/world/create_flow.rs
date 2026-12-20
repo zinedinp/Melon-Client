@@ -140,6 +140,7 @@ impl CreatingWorldScreen {
             realms_slot,
             server.id,
             Arc::new(UploadStatusTracker::new()),
+            false,
         ));
         let (sender, result) = channel();
         let worker = Arc::clone(&upload);

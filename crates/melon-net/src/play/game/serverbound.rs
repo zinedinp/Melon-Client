@@ -17,10 +17,7 @@ use miraculix::cast::Cast;
 pub fn write_creative_slot(buf: &mut Vec<u8>, slot: i16, stack: &ItemStack) -> Result<()> {
     buf.write_all(&slot.to_be_bytes())?;
     ItemStackSerializer::from(stack.clone())
-        .write_length_prefixed_with_version(
-            buf,
-            &pumpkin_util::version::JavaMinecraftVersion::V_26_4,
-        )
+        .write_length_prefixed_with_version(buf, &pumpkin_data::packet::CURRENT_MC_VERSION)
         .map_err(|e| anyhow::anyhow!("item stack: {e}"))
 }
 

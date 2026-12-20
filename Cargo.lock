@@ -178,7 +178,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -780,7 +780,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1440,7 +1440,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1607,7 +1607,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2835,7 +2835,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "melon"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "automatix",
@@ -2880,7 +2880,7 @@ dependencies = [
 
 [[package]]
 name = "melon-assets"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "melon-audio"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "crossbeam-channel",
  "melon-assets",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "melon-core"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "glam",
  "melon-base",
@@ -2968,7 +2968,7 @@ dependencies = [
 
 [[package]]
 name = "melon-gui"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "melon-input"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "automatix",
  "melon-assets",
@@ -3012,7 +3012,7 @@ dependencies = [
 
 [[package]]
 name = "melon-mods"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "melon-net"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "melon-protocol"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3095,7 +3095,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-opengl"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "glam",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "melon-render-vulkan"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "melon-services"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "flate2",
  "melon-base",
@@ -3170,7 +3170,7 @@ dependencies = [
 
 [[package]]
 name = "melon-settings"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "melon-assets",
  "melon-audio",
@@ -3186,7 +3186,7 @@ dependencies = [
 
 [[package]]
 name = "melon-shaderpack"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "melon-assets",
@@ -3203,7 +3203,7 @@ dependencies = [
 
 [[package]]
 name = "melon-world"
-version = "0.15.2+mc26.4"
+version = "0.15.3+mc26.4.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -3311,7 +3311,7 @@ checksum = "14dd5d6c2b80fb109c8210131bc4c71c9dfeca85364cea95dfed74dbd3d807f2"
 dependencies = [
  "libc",
  "raw-cpuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3490,7 +3490,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4028,7 +4028,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4404,8 +4404,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-auth"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "base64 0.23.1",
  "crypto-bigint",
@@ -4425,8 +4425,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-codecs"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "serde_json",
  "tracing",
@@ -4434,8 +4434,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-command"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "pumpkin-codecs",
  "pumpkin-data",
@@ -4450,8 +4450,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-config"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "pumpkin-util",
  "rand 0.10.5",
@@ -4464,8 +4464,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-core"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "aes 0.9.4",
  "arc-swap",
@@ -4504,6 +4504,7 @@ dependencies = [
  "rand 0.10.5",
  "rayon",
  "reqwest",
+ "ringmap",
  "rsa",
  "rustc-hash",
  "rustls",
@@ -4529,8 +4530,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-data"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "arc-swap",
  "crc32c",
@@ -4548,9 +4549,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pumpkin-datafix"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
+dependencies = [
+ "pumpkin-data",
+ "pumpkin-nbt",
+]
+
+[[package]]
 name = "pumpkin-gametest"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "async-trait",
  "pumpkin-data",
@@ -4565,8 +4575,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-inventory"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4580,8 +4590,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-macros"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "heck",
  "proc-macro-error2",
@@ -4593,7 +4603,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-mod"
 version = "0.4.0+26.3-26.70"
-source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#6a85f2d3974d06b130bb8c79302f1f227eae9f94"
+source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#8990c119ed1fca7f38c294993de6be315b879df5"
 dependencies = [
  "flate2",
  "hex",
@@ -4612,7 +4622,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-mod-native"
 version = "0.1.0"
-source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#6a85f2d3974d06b130bb8c79302f1f227eae9f94"
+source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#8990c119ed1fca7f38c294993de6be315b879df5"
 dependencies = [
  "object 0.40.0",
  "pumpkin-mod-native-macro",
@@ -4622,7 +4632,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-mod-native-macro"
 version = "0.1.0"
-source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#6a85f2d3974d06b130bb8c79302f1f227eae9f94"
+source = "git+https://github.com/zinedinp/pumpkin-mod?branch=main#8990c119ed1fca7f38c294993de6be315b879df5"
 dependencies = [
  "anyhow",
  "heck",
@@ -4636,8 +4646,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-native-wit"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "libloading 0.9.1",
  "object 0.41.1",
@@ -4651,8 +4661,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-native-wit-macro"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "anyhow",
  "heck",
@@ -4666,8 +4676,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-nbt"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "bytes",
  "flate2",
@@ -4679,8 +4689,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-plugin-runtime"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -4691,8 +4701,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-protocol"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
@@ -4713,8 +4723,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-util"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "bytes",
  "colored",
@@ -4731,11 +4741,13 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-wasm-host"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "bytes",
+ "crossbeam",
  "ed25519-dalek",
+ "flate2",
  "hex",
  "hyper",
  "postcard",
@@ -4754,6 +4766,7 @@ dependencies = [
  "pumpkin-util",
  "pumpkin-world",
  "rand 0.10.5",
+ "rustc-hash",
  "serde",
  "serde_json",
  "sysinfo",
@@ -4772,8 +4785,8 @@ dependencies = [
 
 [[package]]
 name = "pumpkin-world"
-version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#7cd8deeaf328e003d01b11f0551ea663b6f26f0f"
+version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#2417b83b0ccdcb9ba1aa325759e99276f71217a1"
 dependencies = [
  "arc-swap",
  "bitflags 2.13.2",
@@ -4784,8 +4797,10 @@ dependencies = [
  "futures",
  "lz4-java-wrc",
  "md5",
+ "once_cell",
  "pumpkin-config",
  "pumpkin-data",
+ "pumpkin-datafix",
  "pumpkin-nbt",
  "pumpkin-util",
  "rand 0.10.5",
@@ -4835,7 +4850,7 @@ dependencies = [
  "libc",
  "log",
  "socket2",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5134,6 +5149,16 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "ringmap"
+version = "0.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8623e099243a75cf7b55996821dacebc07c3ccf0133f78880e6b745f65c05484"
+dependencies = [
+ "equivalent",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -5526,7 +5551,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5594,7 +5619,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7428,7 +7453,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -263,6 +263,7 @@ impl RealmsUploadScreen {
             slot,
             self.realm_id,
             Arc::clone(&self.tracker),
+            true,
         ));
         let (sender, result) = channel();
         let worker = Arc::clone(&upload);

@@ -224,7 +224,7 @@ fn extracting_one_version_leaves_a_sibling_version() {
     let sha = small_jar(&jar);
     let base = scratch("assets-sib");
     let v263 = home::version_assets(&base, "26.3");
-    let v264 = home::version_assets(&base, "26.4");
+    let current = home::version_assets(&base, home::VERSION);
     let v119 = home::version_assets(&base, "1.19.1");
     let none = Located::new();
     finish(&jar, &sha, "26.3", None, &none, &v263, &|_| {}).unwrap();
@@ -234,23 +234,23 @@ fn extracting_one_version_leaves_a_sibling_version() {
     fs::create_dir_all(v119.join("minecraft/lang")).unwrap();
     fs::write(v119.join("minecraft/lang/en_us.json"), "{}").unwrap();
     fs::write(home::prepared_marker(&v119), "1.19.1").unwrap();
-    finish(&jar, &sha, "26.4", None, &none, &v264, &|_| {}).unwrap();
+    finish(&jar, &sha, home::VERSION, None, &none, &current, &|_| {}).unwrap();
     assert!(
         home::is_prepared_at(&v263),
-        "26.3 must stay after 26.4 extract"
+        "26.3 must stay after this version's extract"
     );
     assert_eq!(fs::read(&kept).unwrap(), b"26.3", "26.3's tree untouched");
-    assert!(home::is_prepared_at(&v264));
+    assert!(home::is_prepared_at(&current));
     assert!(
         home::is_prepared_at(&v119),
-        "1.19.1 must stay after 26.4 extract"
+        "1.19.1 must stay after this version's extract"
     );
-    assert_ne!(v263, v264);
+    assert_ne!(v263, current);
     // Each folder is checked against its own release, known to this client or not.
     assert!(!is_stale_for(&v263, Some(&sha)), "26.3 is still recognized");
-    assert!(!is_stale_for(&v264, Some(&sha)));
+    assert!(!is_stale_for(&current, Some(&sha)));
     // The client reads its own version's tree only.
-    assert_eq!(home::prepared_assets(&base), v264);
+    assert_eq!(home::prepared_assets(&base), current);
     let _ = fs::remove_dir_all(dir);
     let _ = fs::remove_dir_all(base);
 }

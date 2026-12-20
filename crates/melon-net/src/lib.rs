@@ -1,4 +1,4 @@
-//! Minimal client for Minecraft protocol 778 (MC 26.4), hand-rolled: the
+//! Minimal client for Minecraft protocol 779 (MC 26.4.1), hand-rolled: the
 //! login, the play session and what it hears, the server list ping and LAN
 //! worlds; the [`dialog`]s servers describe; the integrated server
 //! ([`singleplayer`]); and [`join`]ing either.

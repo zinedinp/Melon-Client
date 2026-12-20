@@ -10,7 +10,7 @@ pub type Format = (u32, u32);
 /// `OverlayMetadataSection.OverlayEntry`: a folder and the formats it applies to.
 pub type Overlay = (String, (Format, Format));
 
-/// The resource pack format of the version Melon plays (26.4: `resource_major` 104).
+/// The resource pack format of the version Melon plays (26.4.1: `resource_major` 104).
 pub(crate) const GAME_FORMAT: Format = (104, 0);
 
 /// `PackCompatibility`: how a pack's formats compare to `GAME_FORMAT`.

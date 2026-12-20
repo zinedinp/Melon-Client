@@ -6,13 +6,12 @@
 use std::path::Path;
 
 use pumpkin::plugin::mods::ModHost;
-use pumpkin_data::game_version::WORLD_VERSION;
-use pumpkin_world::chunk::format::legacy;
-use pumpkin_world::chunk::io::converter::{self, UpgradeProgress};
+use pumpkin_config::chunk::AnvilChunkConfig;
+use pumpkin_world::chunk::io::converter;
 
 use super::Upgrade;
 
-/// Backs the world up if asked, then rewrites every chunk older than [`WORLD_VERSION`].
+/// Backs the world up if asked, then rewrites the world in this version.
 ///
 /// The mods are prepared first: a mod block they did not register yet would be saved as air.
 ///
@@ -39,38 +38,16 @@ pub(super) fn run(
         mods.prepare()?;
     }
 
-    let files = converter::pump_region_files(save_path)
-        .map_err(|error| format!("failed to list the world's regions: {error}"))?;
-    if files.is_empty() {
-        return Ok(());
-    }
-    let progress = UpgradeProgress::default();
-    let versions = converter::pump_chunk_versions(&files, &progress)
-        .map_err(|error| format!("failed to read the world: {error}"))?;
-    if let Some(&unknown) = versions.keys().find(|&&v| !legacy::is_supported(v)) {
-        return Err(format!(
-            "a chunk was saved by {}, which can't be loaded",
-            name(unknown)
-        ));
-    }
-    if versions.keys().all(|&v| v == WORLD_VERSION) {
-        return Ok(());
-    }
     let started = std::time::Instant::now();
-    let stats = converter::upgrade_pump_files(&files, &progress)
+    let stats = converter::force_upgrade_world(save_path, &AnvilChunkConfig::default())
         .map_err(|error| format!("failed to upgrade the world: {error}"))?;
     melon_base::info!(
-        "Upgraded {} chunks in {} regions to {} in {:.1}s",
+        "Upgraded {} chunks in {} regions in {:.1}s",
         stats.chunks_converted,
         stats.regions_converted,
-        name(WORLD_VERSION),
         started.elapsed().as_secs_f32()
     );
     Ok(())
-}
-
-fn name(data_version: i32) -> String {
-    legacy::version_name(data_version).unwrap_or_else(|| format!("data version {data_version}"))
 }
 
 #[cfg(test)]
@@ -84,11 +61,5 @@ mod tests {
         let result = run(&dir, &dir, Upgrade::WithoutBackup, None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(result, Ok(()));
-    }
-
-    #[test]
-    fn versions_are_named_like_the_console_upgrade() {
-        assert_ne!(name(WORLD_VERSION), format!("data version {WORLD_VERSION}"));
-        assert_eq!(name(-1), "data version -1");
     }
 }

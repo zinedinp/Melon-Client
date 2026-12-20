@@ -213,6 +213,9 @@ pub fn max_zoom(
     distance
 }
 
+/// `Camera.MAX_FOV`: the widest view after the effects (26.4.1).
+const MAX_FOV: f32 = 135.0;
+
 /// `Camera.fovModifier`'s bounds.
 const FOV_MODIFIER_RANGE: (f32, f32) = (0.1, 1.5);
 
@@ -258,13 +261,13 @@ impl InWorld {
         1.0 + (modifier - 1.0) * effect_scale
     }
 
-    /// `Camera.calculateFov`'s `fov * lerp(partialTicks, old, new)`.
+    /// `Camera.calculateFov`'s `min(MAX_FOV, fov * lerp(partialTicks, old, new))`.
     ///
     /// Before the game's first tick both are 0, as in vanilla; the floor
     /// keeps that frame's projection finite (vanilla's would divide by 0).
     pub(super) fn fov_with_effects(&self, fov: f32, partial: f32) -> f32 {
         let modifier = self.fov.old + (self.fov.modifier - self.fov.old) * partial;
-        fov * modifier.max(FOV_MODIFIER_RANGE.0)
+        (fov * modifier.max(FOV_MODIFIER_RANGE.0)).min(MAX_FOV)
     }
 
     /// `GameRenderer.bobHurt`.

@@ -321,13 +321,13 @@ pub fn read_remove_effect(r: &mut Reader<'_>) -> Result<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pumpkin_data::packet::CURRENT_MC_VERSION;
     use pumpkin_protocol::ClientPacket;
-    use pumpkin_util::version::JavaMinecraftVersion;
 
     fn written(packet: &impl ClientPacket) -> Vec<u8> {
         let mut out = Vec::new();
         packet
-            .write_packet_data(&mut out, &JavaMinecraftVersion::V_26_4)
+            .write_packet_data(&mut out, &CURRENT_MC_VERSION)
             .unwrap();
         out
     }

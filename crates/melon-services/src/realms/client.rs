@@ -27,8 +27,8 @@ use uuid::Uuid;
 /// system property): `production`, `stage`/`staging` or `local`.
 pub const ENVIRONMENT_VARIABLE: &str = "MELON_REALMS_ENVIRONMENT";
 
-/// `SharedConstants.RELEASE_NETWORK_PROTOCOL_VERSION` for 26.4 (melon-net's `PROTOCOL_VERSION`).
-pub const NETWORK_PROTOCOL_VERSION: i32 = 778;
+/// `SharedConstants.RELEASE_NETWORK_PROTOCOL_VERSION` for 26.4.1 (melon-net's `PROTOCOL_VERSION`).
+pub const NETWORK_PROTOCOL_VERSION: i32 = 779;
 
 /// `Request.DEFAULT_CONNECT_TIMEOUT`.
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -203,7 +203,7 @@ pub struct ClientVersion {
 }
 
 impl Default for ClientVersion {
-    /// 26.4: [`melon_base::home::VERSION`], protocol 778, a release.
+    /// 26.4.1: [`melon_base::home::VERSION`], protocol 779, a release.
     fn default() -> Self {
         Self {
             id: melon_base::home::VERSION.to_owned(),

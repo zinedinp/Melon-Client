@@ -123,10 +123,10 @@ pub fn read_level_particles(r: &mut Reader) -> Result<LevelParticles> {
 mod tests {
     use super::*;
     use crate::particle::{Kind, ParticleData};
+    use pumpkin_data::packet::CURRENT_MC_VERSION;
     use pumpkin_protocol::ClientPacket;
     use pumpkin_protocol::java::client::play::CParticle;
     use pumpkin_util::math::vector3::Vector3;
-    use pumpkin_util::version::JavaMinecraftVersion;
 
     /// Pumpkin's packet, read back: what `/particle` sends.
     #[test]
@@ -145,7 +145,7 @@ mod tests {
         );
         let mut body = Vec::new();
         packet
-            .write_packet_data(&mut body, &JavaMinecraftVersion::V_26_4)
+            .write_packet_data(&mut body, &CURRENT_MC_VERSION)
             .unwrap();
         let mut r = Reader::new(&body);
         let read = read_level_particles(&mut r).unwrap();

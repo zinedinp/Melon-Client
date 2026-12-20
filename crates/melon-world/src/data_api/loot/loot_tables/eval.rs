@@ -60,7 +60,23 @@ impl Candidate {
                 }
             }
             LootFunctionKind::FurnaceSmelt => self.needs |= Needs::SMELTS_ON_FIRE,
-            LootFunctionKind::ExplosionDecay | LootFunctionKind::SetStewEffect(_) => {}
+            LootFunctionKind::EnchantRandomly { .. }
+            | LootFunctionKind::EnchantWithLevels { .. }
+            | LootFunctionKind::SetEnchantments { .. } => {
+                if self.item.id == Item::BOOK.id {
+                    self.item = &Item::ENCHANTED_BOOK;
+                }
+            }
+            LootFunctionKind::ExplosionDecay
+            | LootFunctionKind::SetStewEffect(_)
+            | LootFunctionKind::ExplorationMap { .. }
+            | LootFunctionKind::DiscardWithoutMapId
+            | LootFunctionKind::SetPotion(_)
+            | LootFunctionKind::SetDamage { .. }
+            | LootFunctionKind::SetOminousBottleAmplifier(_)
+            | LootFunctionKind::SetInstrument(_)
+            | LootFunctionKind::SetName { .. }
+            | LootFunctionKind::CopyState { .. } => {}
         }
         if check.case || check.chance < 1.0 {
             self.amount = (before.0.min(self.amount.0), before.1.max(self.amount.1));

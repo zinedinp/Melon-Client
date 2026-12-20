@@ -356,12 +356,14 @@ impl VersionStatus {
     /// `data_version` against [`WORLD_VERSION`](pumpkin_data::game_version::WORLD_VERSION).
     #[must_use]
     pub fn of(data_version: Option<i32>) -> Self {
-        use pumpkin_world::chunk::format::legacy;
+        use pumpkin_world::world_info::MINIMUM_SUPPORTED_WORLD_DATA_VERSION;
         let current = pumpkin_data::game_version::WORLD_VERSION;
         match data_version {
             None => Self::Current,
             Some(v) if v == current => Self::Current,
-            Some(v) if v < current && legacy::is_supported(v) => Self::Upgrade,
+            Some(v) if (MINIMUM_SUPPORTED_WORLD_DATA_VERSION..current).contains(&v) => {
+                Self::Upgrade
+            }
             Some(_) => Self::Incompatible,
         }
     }

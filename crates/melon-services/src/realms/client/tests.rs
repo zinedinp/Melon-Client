@@ -57,10 +57,10 @@ fn execute_sends_the_session_and_version() {
     assert_eq!(request.url, "https://pc.realms.minecraft.net/worlds");
     assert_eq!(
         request.header("Cookie"),
-        Some("sid=token:access-token:0123456789abcdef0123456789abcdef;user=Steve;version=26.4")
+        Some("sid=token:access-token:0123456789abcdef0123456789abcdef;user=Steve;version=26.4.1")
     );
-    assert_eq!(request.header("Client-Ref"), Some("26.4"));
-    assert_eq!(request.header("X-NetworkProtocolVersion"), Some("778"));
+    assert_eq!(request.header("Client-Ref"), Some("26.4.1"));
+    assert_eq!(request.header("X-NetworkProtocolVersion"), Some("779"));
     assert_eq!(request.header("Is-Prerelease"), Some("false"));
     assert_eq!(request.header("Content-Type"), None);
     assert_eq!(request.connect_timeout, Some(Duration::from_secs(5)));
@@ -286,7 +286,7 @@ fn content_v2_download() {
         request.url,
         "https://java.frontend.realms.minecraft-services.net/api/v1.0/realms/7/slots/2/download/latest?type=Vanilla"
     );
-    assert_eq!(request.header("Client-Version"), Some("26.4"));
+    assert_eq!(request.header("Client-Version"), Some("26.4.1"));
     assert_eq!(request.header("X-Realms-Platform"), Some("Java"));
     assert_eq!(request.header("x-mojangauth"), Some("access-token"));
     assert!(!request.follow_redirects);

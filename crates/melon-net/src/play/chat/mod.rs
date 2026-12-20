@@ -41,7 +41,7 @@ pub mod id {
 }
 
 /// The protocol version the components are read in.
-const VERSION: JavaMinecraftVersion = JavaMinecraftVersion::V_26_4;
+const VERSION: JavaMinecraftVersion = pumpkin_data::packet::CURRENT_MC_VERSION;
 
 /// `ChatType.chat()`: how a player message of this type is laid out, e.g.
 #[derive(Clone, Debug, Default, Deserialize)]

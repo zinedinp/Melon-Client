@@ -117,11 +117,7 @@ impl Miner<'_> {
         };
         let block_state = id.to_state();
         let block = Block::from_state_id(id);
-        let hardness = if block_state.hardness >= 0.0 {
-            block_state.hardness
-        } else {
-            block.hardness
-        };
+        let hardness = block.hardness;
         if hardness < 0.0 {
             return 0.0;
         }

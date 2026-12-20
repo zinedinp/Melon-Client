@@ -1,4 +1,4 @@
-//! `RealmsUploadWorldPacker`: the world folder as a `.tar.gz` of `world/…`, at most 5 GiB.
+//! `RealmsUploadWorldPacker`: the world folder as a `.tar.gz` of `world/…`, at most a size limit.
 
 use super::error::RealmsUploadError;
 use crate::realms::cancel::Cancellation;
@@ -11,25 +11,19 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// `SIZE_LIMIT`: 5 GiB, of the tar as it is written and of the compressed file.
-pub const SIZE_LIMIT: u64 = 5_368_709_120;
 /// `WORLD_FOLDER_NAME`.
 pub const WORLD_FOLDER_NAME: &str = "world";
 
-/// `pack(directoryToPack, isCanceled)`: a new temporary `realms-upload-file*.tar.gz`,
-/// deleted again on failure.
+/// `pack(directoryToPack, sizeLimit, isCanceled)`: a new temporary `realms-upload-file*.tar.gz`,
+/// deleted again on failure. `limit` holds for the tar as it is written and the compressed file.
 ///
 /// # Errors
 /// [`RealmsUploadError::TooLarge`], [`RealmsUploadError::Canceled`], or a failed read or write
 /// as [`RealmsUploadError::Failed`].
-pub fn pack(directory: &Path, cancel: &Cancellation) -> Result<PathBuf, RealmsUploadError> {
-    pack_with_limit(directory, cancel, SIZE_LIMIT)
-}
-
-pub(crate) fn pack_with_limit(
+pub fn pack(
     directory: &Path,
-    cancel: &Cancellation,
     limit: u64,
+    cancel: &Cancellation,
 ) -> Result<PathBuf, RealmsUploadError> {
     let file = temp_file("realms-upload-file", ".tar.gz").map_err(io_failure)?;
     let result = (|| {
@@ -135,7 +129,7 @@ mod tests {
         let long = "x".repeat(120);
         fs::write(world.join(&long), b"long").unwrap();
 
-        let archive = pack(&world, &Cancellation::new()).unwrap();
+        let archive = pack(&world, u64::MAX, &Cancellation::new()).unwrap();
         let mut tar = TarReader::new(GzDecoder::new(fs::File::open(&archive).unwrap()));
         let mut entries = Vec::new();
         while let Some(entry) = tar.next_entry().unwrap() {
@@ -165,14 +159,17 @@ mod tests {
         fs::write(world.join("b"), vec![1; 10]).unwrap();
         // The tar has passed the limit by the second file.
         assert_eq!(
-            pack_with_limit(&world, &Cancellation::new(), 2048),
+            pack(&world, 2048, &Cancellation::new()),
             Err(RealmsUploadError::TooLarge { size_limit: 2048 })
         );
         let cancel = Cancellation::new();
         cancel.cancel();
-        assert_eq!(pack(&world, &cancel), Err(RealmsUploadError::Canceled));
+        assert_eq!(
+            pack(&world, u64::MAX, &cancel),
+            Err(RealmsUploadError::Canceled)
+        );
         assert!(matches!(
-            pack(&dir.0.join("missing"), &Cancellation::new()),
+            pack(&dir.0.join("missing"), u64::MAX, &Cancellation::new()),
             Err(RealmsUploadError::Failed(_))
         ));
     }

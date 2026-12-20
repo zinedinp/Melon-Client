@@ -188,7 +188,7 @@ fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], H
         }
         let tag = r
             .remaining()
-            .get_nbt(&pumpkin_util::version::JavaMinecraftVersion::V_26_4)
+            .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
             .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
         if let Some(profile) = tag.as_ref().and_then(head_of_tag) {
             heads.push((pos, profile));

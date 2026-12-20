@@ -19,7 +19,7 @@ pub use azure::MAX_PARALLEL_PUTS;
 pub use content_v2::{ContentV2WorldUploader, UploadState};
 pub use error::{ContentV2Error, RealmsUploadError};
 pub use legacy::{FileUpload, UploadResult};
-pub use packer::{SIZE_LIMIT, WORLD_FOLDER_NAME, pack};
+pub use packer::{WORLD_FOLDER_NAME, pack};
 pub use retry::{SystemClock, UploadClock};
 pub use session::{UploadPlan, UploadSession};
 pub use status::{UploadPhase, UploadStatus, UploadStatusTracker};
@@ -38,6 +38,8 @@ use std::time::Duration;
 
 /// `UPLOAD_RETRIES`: how often `requestUploadInfo` is asked before giving up.
 pub const UPLOAD_RETRIES: u32 = 20;
+/// `LEGACY_SIZE_LIMIT`: 5 GiB, for the v1 endpoint; a v2 session names its own limit.
+pub const LEGACY_SIZE_LIMIT: u64 = 5_368_709_120;
 /// The archive format both paths send.
 pub const ARCHIVE_FORMAT: &str = "tar.gz";
 
@@ -51,6 +53,7 @@ pub struct RealmsWorldUpload {
     slot: RealmsSlot,
     realm_id: i64,
     tracker: Arc<UploadStatusTracker>,
+    allow_content_v2: bool,
     cancellation: Cancellation,
     content_v2: Mutex<Option<Arc<ContentV2WorldUploader>>>,
     retry: UploadRetry,
@@ -67,8 +70,8 @@ impl fmt::Debug for RealmsWorldUpload {
 }
 
 impl RealmsWorldUpload {
-    /// `new RealmsWorldUpload(worldFolder, realmsSlot, user, realmId, statusCallback)`; the
-    /// user is the client's session.
+    /// `new RealmsWorldUpload(worldFolder, realmsSlot, user, realmId, statusCallback,
+    /// allowContentV2Upload)`; the user is the client's session.
     #[must_use]
     pub fn new(
         client: Arc<RealmsClient>,
@@ -76,6 +79,7 @@ impl RealmsWorldUpload {
         slot: RealmsSlot,
         realm_id: i64,
         tracker: Arc<UploadStatusTracker>,
+        allow_content_v2: bool,
     ) -> Self {
         Self::with_clock(
             client,
@@ -83,6 +87,7 @@ impl RealmsWorldUpload {
             slot,
             realm_id,
             tracker,
+            allow_content_v2,
             Arc::new(SystemClock),
         )
     }
@@ -95,6 +100,7 @@ impl RealmsWorldUpload {
         slot: RealmsSlot,
         realm_id: i64,
         tracker: Arc<UploadStatusTracker>,
+        allow_content_v2: bool,
         clock: Arc<dyn UploadClock>,
     ) -> Self {
         Self {
@@ -103,6 +109,7 @@ impl RealmsWorldUpload {
             slot,
             realm_id,
             tracker,
+            allow_content_v2,
             cancellation: Cancellation::new(),
             content_v2: Mutex::new(None),
             retry: UploadRetry::new(clock),
@@ -121,7 +128,7 @@ impl RealmsWorldUpload {
         &self.cancellation
     }
 
-    /// `packAndUpload`: packs the world, uploads it (v2 when the `v2upload` flag is on), then
+    /// `packAndUpload`: packs the world, uploads it (v2 when it is allowed and the `v2upload` flag is on), then
     /// `updateSlot`s the slot's options and settings. The archive is always deleted. Blocks.
     ///
     /// # Errors
@@ -143,8 +150,13 @@ impl RealmsWorldUpload {
 
     fn pack_and_upload_into(&self, archive: &mut Option<PathBuf>) -> Result<(), RealmsUploadError> {
         self.check_cancelled()?;
-        let use_content_v2 = self.client.is_content_v2_upload_enabled();
-        let packed = archive.insert(pack(&self.world_folder, &self.cancellation)?);
+        let use_content_v2 = self.allow_content_v2 && self.client.is_content_v2_upload_enabled();
+        let limit = if use_content_v2 {
+            u64::MAX
+        } else {
+            LEGACY_SIZE_LIMIT
+        };
+        let packed = archive.insert(pack(&self.world_folder, limit, &self.cancellation)?);
         self.check_cancelled()?;
         if use_content_v2 {
             self.upload_content_v2(packed)?;
@@ -284,6 +296,7 @@ mod tests {
     fn upload(
         dir: &TempDir,
         flags: Vec<String>,
+        allow_content_v2: bool,
         handler: impl Fn(&Recorded) -> HttpResponse + Send + Sync + 'static,
     ) -> (Arc<FakeTransport>, RealmsWorldUpload) {
         let transport = Arc::new(FakeTransport::new(move |request| Ok(handler(request))));
@@ -301,6 +314,7 @@ mod tests {
             RealmsSlot::defaults(1),
             42,
             Arc::new(UploadStatusTracker::new()),
+            allow_content_v2,
             FakeClock::at(0),
         );
         (transport, upload)
@@ -310,7 +324,7 @@ mod tests {
     fn legacy_upload_waits_for_upload_info() {
         let dir = TempDir::new("world-upload-v1");
         let asks = AtomicUsize::new(0);
-        let (transport, upload) = upload(&dir, Vec::new(), move |request| {
+        let (transport, upload) = upload(&dir, Vec::new(), true, move |request| {
             if request.url.ends_with("/backups/upload") {
                 match asks.fetch_add(1, Ordering::SeqCst) {
                     0 => HttpResponse::new(503, ""),
@@ -348,7 +362,7 @@ mod tests {
     #[test]
     fn legacy_failures() {
         let dir = TempDir::new("world-upload-v1-fail");
-        let (_, open) = upload(&dir, Vec::new(), |_| {
+        let (_, open) = upload(&dir, Vec::new(), true, |_| {
             HttpResponse::new(200, r#"{"worldClosed":false,"uploadEndpoint":"u"}"#)
         });
         assert_eq!(
@@ -356,7 +370,7 @@ mod tests {
             Err(RealmsUploadError::WorldNotClosed)
         );
 
-        let (_, rejected) = upload(&dir, Vec::new(), |request| {
+        let (_, rejected) = upload(&dir, Vec::new(), true, |request| {
             if request.url.ends_with("/backups/upload") {
                 HttpResponse::new(200, r#"{"worldClosed":true,"uploadEndpoint":"u"}"#)
             } else {
@@ -368,7 +382,7 @@ mod tests {
             Err(RealmsUploadError::failed("500"))
         );
 
-        let (transport, cancelled) = upload(&dir, Vec::new(), |_| HttpResponse::new(200, ""));
+        let (transport, cancelled) = upload(&dir, Vec::new(), true, |_| HttpResponse::new(200, ""));
         cancelled.cancel();
         assert_eq!(
             cancelled.pack_and_upload(),
@@ -380,7 +394,7 @@ mod tests {
     #[test]
     fn content_v2_upload() {
         let dir = TempDir::new("world-upload-v2");
-        let (transport, upload) = upload(&dir, vec!["v2upload".to_owned()], |request| {
+        let (transport, upload) = upload(&dir, vec!["v2upload".to_owned()], true, |request| {
             if request.url.ends_with("/slots/1/upload") {
                 HttpResponse::new(
                     200,
@@ -407,6 +421,25 @@ mod tests {
             !requests
                 .iter()
                 .any(|request| request.url.ends_with("/backups/upload"))
+        );
+    }
+
+    #[test]
+    fn a_new_world_never_goes_through_content_v2() {
+        let dir = TempDir::new("world-upload-create");
+        let (transport, upload) = upload(&dir, vec!["v2upload".to_owned()], false, |request| {
+            if request.url.ends_with("/backups/upload") {
+                HttpResponse::new(200, r#"{"worldClosed":true,"uploadEndpoint":"u"}"#)
+            } else {
+                HttpResponse::new(200, "")
+            }
+        });
+        upload.pack_and_upload().unwrap();
+        assert!(
+            !transport
+                .requests()
+                .iter()
+                .any(|request| request.url.ends_with("/slots/1/upload"))
         );
     }
 }

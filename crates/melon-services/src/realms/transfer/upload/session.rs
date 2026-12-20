@@ -1,6 +1,6 @@
 //! `UploadSession` and `UploadPlan`: a `ContentV2` upload's session and how the archive is sent.
 
-use super::error::ContentV2Error;
+use super::error::{ContentV2Error, RealmsUploadError};
 use crate::realms::dto::{UploadSessionResponseDto, UploadSessionResult};
 use crate::realms::url::ParsedUrl;
 use miraculix::cast::Cast;
@@ -264,21 +264,23 @@ impl UploadPlan {
         archive: &Path,
         archive_format: &str,
         session: &UploadSession,
-    ) -> Result<Self, ContentV2Error> {
+    ) -> Result<Self, RealmsUploadError> {
         let metadata = fs::symlink_metadata(archive).map_err(|_| ContentV2Error::InvalidArchive)?;
         let file_size = metadata.len();
         if !metadata.is_file() || file_size == 0 {
-            return Err(ContentV2Error::InvalidArchive);
+            return Err(ContentV2Error::InvalidArchive.into());
         }
         if !session
             .accepted_archive_formats
             .contains(&format!(".{archive_format}"))
         {
-            return Err(ContentV2Error::UnsupportedArchiveFormat);
+            return Err(ContentV2Error::UnsupportedArchiveFormat.into());
         }
         let size = file_size.saturating_as::<i64>();
         if size > session.max_upload_size_bytes {
-            return Err(ContentV2Error::FileTooLarge);
+            return Err(RealmsUploadError::TooLarge {
+                size_limit: session.max_upload_size_bytes.saturating_as::<u64>(),
+            });
         }
         let max_parallel_puts = session.max_parallel_puts.saturating_as::<u64>();
         if size <= session.max_single_put_size_bytes {
@@ -290,16 +292,16 @@ impl UploadPlan {
             });
         }
         if !session.supports_block_upload {
-            return Err(ContentV2Error::BlockUploadUnsupported);
+            return Err(ContentV2Error::BlockUploadUnsupported.into());
         }
         let block_size = session.recommended_block_size_bytes;
         let max_block_count = session.max_block_count;
         if block_size <= 0 || max_block_count <= 0 {
-            return Err(ContentV2Error::InvalidSessionResponse);
+            return Err(ContentV2Error::InvalidSessionResponse.into());
         }
         let block_count = 1 + (size - 1) / block_size;
         if block_count > max_block_count {
-            return Err(ContentV2Error::FileTooLarge);
+            return Err(ContentV2Error::FileTooLarge.into());
         }
         Ok(Self {
             archive: archive.to_owned(),
@@ -439,17 +441,17 @@ pub(crate) mod tests {
         let session = UploadSession::parse_create_response(&session_json(""), false).unwrap();
         assert_eq!(
             UploadPlan::create(&archive, "tar.gz", &session),
-            Err(ContentV2Error::InvalidArchive)
+            Err(ContentV2Error::InvalidArchive.into())
         );
         fs::write(&archive, b"").unwrap();
         assert_eq!(
             UploadPlan::create(&archive, "tar.gz", &session),
-            Err(ContentV2Error::InvalidArchive)
+            Err(ContentV2Error::InvalidArchive.into())
         );
         fs::write(&archive, [0; 10]).unwrap();
         assert_eq!(
             UploadPlan::create(&archive, "zip", &session),
-            Err(ContentV2Error::UnsupportedArchiveFormat)
+            Err(ContentV2Error::UnsupportedArchiveFormat.into())
         );
         let single = UploadPlan::create(&archive, "tar.gz", &session).unwrap();
         assert!(!single.uses_blocks());
@@ -459,7 +461,7 @@ pub(crate) mod tests {
         fs::write(&archive, [0; 33]).unwrap();
         assert_eq!(
             UploadPlan::create(&archive, "tar.gz", &session),
-            Err(ContentV2Error::FileTooLarge)
+            Err(ContentV2Error::FileTooLarge.into())
         );
         let no_blocks = UploadSession {
             supports_block_upload: false,
@@ -467,7 +469,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             UploadPlan::create(&archive, "tar.gz", &no_blocks),
-            Err(ContentV2Error::BlockUploadUnsupported)
+            Err(ContentV2Error::BlockUploadUnsupported.into())
         );
         let small = UploadSession {
             max_upload_size_bytes: 20,
@@ -475,7 +477,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             UploadPlan::create(&archive, "tar.gz", &small),
-            Err(ContentV2Error::FileTooLarge)
+            Err(RealmsUploadError::TooLarge { size_limit: 20 })
         );
     }
 }
