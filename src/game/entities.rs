@@ -67,6 +67,8 @@ pub(super) struct EntityMeshes {
     pub(super) flames: super::flames::FlameMeshes,
     pub(super) paintings: super::paintings::PaintingMeshes,
     pub(super) text_displays: super::text_displays::TextDisplayMeshes,
+    /// What the signs say.
+    pub(super) signs: super::signs::SignMeshes,
     /// The mobs' part matrices from the frame before, for those standing
     /// still.
     pub(super) poses: PoseCache,
@@ -94,6 +96,7 @@ impl EntityMeshes {
         self.flames.clear(renderer);
         self.paintings.clear(renderer);
         self.text_displays.clear(renderer);
+        self.signs.clear(renderer);
         self.poses.clear();
     }
 }

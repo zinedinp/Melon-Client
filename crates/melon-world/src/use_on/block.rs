@@ -236,13 +236,13 @@ fn golem_statue(name: &str, held: &ItemStack) -> Reply {
 }
 
 /// `SignBlock.useItemOn` on the client: always taken, swinging for an
-/// applicator (a dye, an ink sac, honeycomb) the player may use. A waxed
-/// sign also swings; the client doesn't know which are.
+/// applicator (a dye, an ink sac, honeycomb) the player may use, and for a
+/// waxed sign.
 fn sign(click: &Click<'_>, held: &ItemStack) -> Reply {
     let key = held.item.registry_key;
     let applicator = !held.is_empty()
         && (key.ends_with("_dye") || matches!(key, "ink_sac" | "glow_ink_sac" | "honeycomb"));
-    if applicator && click.player.on(Ability::MayBuild) {
+    if click.waxed || applicator && click.player.on(Ability::MayBuild) {
         Reply::SUCCESS
     } else {
         Reply::CONSUME

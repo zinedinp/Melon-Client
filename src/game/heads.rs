@@ -26,20 +26,23 @@ use miraculix::cast::Cast;
 /// `CustomHeadLayer`'s skull scale over the wearer's head.
 const WORN_SCALE: f32 = 1.1875;
 
-/// The placed heads with a profile `culler` lets through, near `eye`.
+/// The placed heads with a profile `culler` lets through, near its eye.
 pub(super) fn visible_heads(level: &Level, culler: &Culler) -> Vec<[i32; 3]> {
-    let eye = culler.eye();
     level
         .heads()
         .map(|(pos, _)| pos)
-        .filter(|&pos| {
-            let min = IVec3::from(pos).as_dvec3();
-            let center = min + DVec3::splat(0.5);
-            center.distance_squared(eye).nearest_as::<f32>() <= VIEW_DISTANCE * VIEW_DISTANCE
-                && culler.sees_box(min, min + DVec3::ONE)
-                && culler.reaches(culler.section_of(center))
-        })
+        .filter(|&pos| sees_block_entity(culler, pos))
         .collect()
+}
+
+/// Whether `culler` lets the block entity at `pos` through, near its eye.
+pub(super) fn sees_block_entity(culler: &Culler, pos: [i32; 3]) -> bool {
+    let min = IVec3::from(pos).as_dvec3();
+    let center = min + DVec3::splat(0.5);
+    let distance = center.distance_squared(culler.eye()).nearest_as::<f32>();
+    distance <= VIEW_DISTANCE * VIEW_DISTANCE
+        && culler.sees_box(min, min + DVec3::ONE)
+        && culler.reaches(culler.section_of(center))
 }
 
 impl InWorld {

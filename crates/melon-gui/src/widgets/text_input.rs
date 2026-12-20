@@ -48,6 +48,7 @@ pub enum Edit {
     Ignored,
 }
 
+#[derive(Clone)]
 pub struct TextInput {
     chars: Vec<char>,
     /// Character index, `0..=chars.len()`.
@@ -72,6 +73,8 @@ pub struct TextInput {
     suggestion: Option<String>,
     /// The last click, for double clicks.
     last_click: Option<Instant>,
+    /// `EditBox.textShadow`.
+    shadow: bool,
 }
 
 impl TextInput {
@@ -93,6 +96,30 @@ impl TextInput {
             overwrite: false,
             suggestion: None,
             last_click: None,
+            shadow: true,
+        }
+    }
+
+    /// `EditBox.setTextShadow(false)`.
+    #[must_use]
+    pub(crate) fn without_shadow(mut self) -> Self {
+        self.shadow = false;
+        self
+    }
+
+    /// The text or the cursor's `_`, shadowed or not.
+    fn push_text(
+        &self,
+        draw_list: &mut DrawList,
+        Glyphs { font, pages, .. }: Glyphs<'_>,
+        text: &str,
+        (x, y): (f32, f32),
+        color: [f32; 4],
+    ) {
+        if self.shadow {
+            font.push_text(draw_list, pages, text, x, y, color);
+        } else {
+            font.push_text_flat(draw_list, pages, text, x, y, color);
         }
     }
 
@@ -265,7 +292,7 @@ impl TextInput {
         } else if self.inserting() {
             draw_list.push_fill(white, cursor_x, y - 1.0, 1.0, 11.0, color);
         } else {
-            font.push_text(draw_list, pages, "_", cursor_x, y, color);
+            self.push_text(draw_list, glyphs, "_", (cursor_x, y), color);
         }
     }
 
@@ -309,16 +336,9 @@ impl TextInput {
         color: [f32; 4],
         focused: bool,
     ) {
-        let Glyphs { font, pages, .. } = glyphs;
-        let window = self.window(font, width);
-        font.push_text(
-            draw_list,
-            pages,
-            &self.slice(window.0, window.1),
-            x,
-            y,
-            color,
-        );
+        let window = self.window(glyphs.font, width);
+        let shown = self.slice(window.0, window.1);
+        self.push_text(draw_list, glyphs, &shown, (x, y), color);
         self.draw_cursor(draw_list, glyphs, window, (x, y, width), color, focused);
     }
 

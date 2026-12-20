@@ -12,6 +12,7 @@ use melon_world::clock::ClockUpdate;
 use melon_world::game_mode::GameMode;
 use melon_world::inventory::merchant::{Offer, Offers};
 use melon_world::level_settings::{LevelSetting, SpawnPoint};
+use melon_world::sign::{Sign, SignSide};
 use melon_world::waypoint::WaypointUpdate;
 use miraculix::cast::Cast;
 
@@ -137,6 +138,13 @@ pub enum GameEvent {
     BlockEntityData {
         pos: [i32; 3],
         head: Option<melon_world::head_profile::HeadProfile>,
+        /// The tag read as a sign's, for when a sign is at `pos`.
+        sign: Sign,
+    },
+    /// `ClientboundOpenSignEditorPacket`.
+    OpenSignEditor {
+        pos: [i32; 3],
+        side: SignSide,
     },
     /// `ClientboundBlockDestructionPacket`.
     BlockDestruction {
@@ -546,6 +554,10 @@ fn world_change(pid: i32, r: &mut Reader<'_>) -> Result<Option<GameEvent>> {
             stage: i32::from((r.u8()?).wrapping_as::<i8>()),
         },
         id::CB_BLOCK_ENTITY_DATA => block_entity_data(r)?,
+        id::CB_OPEN_SIGN_EDITOR => GameEvent::OpenSignEditor {
+            pos: r.block_pos()?,
+            side: SignSide::from_id(r.var_int()?),
+        },
         id::CB_BLOCK_EVENT => GameEvent::BlockEvent {
             pos: r.block_pos()?,
             action: r.u8()?,
@@ -650,6 +662,7 @@ fn block_entity_data(r: &mut Reader<'_>) -> Result<GameEvent> {
         head: tag
             .as_ref()
             .and_then(crate::play::level::chunk::head_of_tag),
+        sign: tag.as_ref().map_or_default(Sign::from_nbt),
     })
 }
 

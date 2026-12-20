@@ -136,7 +136,7 @@ impl InWorld {
     }
 
     /// The eyes looking through a spyglass in first person (`isScoping`).
-    fn scoping_eye(&self) -> Option<DVec3> {
+    pub(super) fn scoping_eye(&self) -> Option<DVec3> {
         let using = self.hands.using?;
         let first_person = self.camera_mode == super::camera::CameraMode::FirstPerson;
         let spyglass = self.hand_stack(using.hand).item.registry_key == "spyglass";

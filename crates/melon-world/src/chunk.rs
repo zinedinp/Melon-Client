@@ -637,6 +637,8 @@ pub struct ChunkScan {
     pub block_entities: Vec<[i32; 3]>,
     /// The player heads among them that name whose head they are.
     pub heads: Vec<([i32; 3], crate::head_profile::HeadProfile)>,
+    /// The signs, with their text.
+    pub signs: Vec<([i32; 3], crate::sign::Sign)>,
 }
 
 impl ChunkScan {

@@ -22,10 +22,12 @@ pub use melon_world::entity::wire::{
 };
 pub use serverbound::{
     InputKey, PlayerAction, PlayerCommand, PlayerInput, write_container_click, write_creative_slot,
+    write_sign_update,
 };
 
 pub mod id {
     pub(crate) const CB_BLOCK_ENTITY_DATA: i32 = cb::BLOCK_ENTITY_DATA.0;
+    pub(crate) const CB_OPEN_SIGN_EDITOR: i32 = cb::OPEN_SIGN_EDITOR.0;
     pub(crate) const CB_BLOCK_EVENT: i32 = cb::BLOCK_EVENT.0;
     pub(crate) const CB_BLOCK_UPDATE: i32 = cb::BLOCK_UPDATE.0;
     pub(crate) const CB_CONTAINER_CLOSE: i32 = cb::CONTAINER_CLOSE.0;
@@ -58,6 +60,7 @@ pub mod id {
     pub(crate) const SB_RECIPE_BOOK_CHANGE_SETTINGS: i32 = sb::RECIPE_BOOK_CHANGE_SETTINGS.0;
     pub(crate) const SB_RECIPE_BOOK_SEEN_RECIPE: i32 = sb::RECIPE_BOOK_SEEN_RECIPE.0;
     pub(crate) const SB_SELECT_TRADE: i32 = sb::SELECT_TRADE.0;
+    pub(crate) const SB_SIGN_UPDATE: i32 = sb::SIGN_UPDATE.0;
     pub(crate) const SB_SET_BEACON: i32 = sb::SET_BEACON.0;
     pub(crate) const SB_PLAYER_ACTION: i32 = sb::PLAYER_ACTION.0;
     pub(crate) const SB_PLAYER_COMMAND: i32 = sb::PLAYER_COMMAND.0;

@@ -40,6 +40,11 @@ impl RunningState {
                 }
                 self.close_top_screen();
             }
+            ScreenAction::WriteSign(lines) => {
+                if let Some(world) = &mut self.world {
+                    world.write_sign(lines);
+                }
+            }
             ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
             ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
             ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
@@ -132,12 +137,48 @@ impl RunningState {
         }
     }
 
+    /// The screens the world opens by itself, beside death and loading. Under
+    /// any screen no button stays held: the one that opened it would act again
+    /// once it closes.
+    pub(super) fn open_world_screens(&mut self) {
+        self.ask_to_sign_chat();
+        self.sync_sign_editor();
+        if self.paused()
+            && let Some(world) = &mut self.world
+        {
+            world.release_buttons();
+        }
+    }
+
     /// The notice that the server takes only signed chat, once no other screen is open.
-    pub(super) fn ask_to_sign_chat(&mut self) {
+    fn ask_to_sign_chat(&mut self) {
         if self.screens.top().is_none()
             && let Some(question) = self.world.as_mut().and_then(InWorld::signing_question)
         {
             self.push_screen(Box::new(question));
+        }
+    }
+
+    /// Opens the sign edit screen the server asked for, closes it once the
+    /// sign is gone or too far, and sends the text however it was closed.
+    fn sync_sign_editor(&mut self) {
+        let scale = self.scale();
+        let (Some(world), Some(assets)) = (&mut self.world, &mut self.world_resources) else {
+            return;
+        };
+        if let Some(screen) = world.sign_screen(&mut self.renderer, assets) {
+            world.close_overlay(&self.env.world_context(scale));
+            self.screens.clear();
+            self.screens.push(Box::new(screen), &self.env.ctx(scale));
+        } else if world.editing_sign() {
+            let open = self.screens.edits_sign();
+            if open && world.can_edit_sign() {
+                return;
+            }
+            if open {
+                self.screens.clear();
+            }
+            world.finish_sign();
         }
     }
 

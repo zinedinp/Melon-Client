@@ -80,6 +80,8 @@ pub struct Click<'a> {
     pub main_hand: bool,
     /// The main hand's stack, then the off hand's.
     pub hands: [&'a ItemStack; 2],
+    /// The block is a waxed sign.
+    pub waxed: bool,
     pub player: Player,
 }
 

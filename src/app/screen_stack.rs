@@ -184,6 +184,12 @@ impl ScreenStack {
         self.top().is_none_or(Screen::closes_on_escape)
     }
 
+    /// Whether the sign edit screen is open.
+    #[must_use]
+    pub fn edits_sign(&self) -> bool {
+        self.screens.iter().any(|screen| screen.edits_sign())
+    }
+
     /// `KeyBindsScreen` is waiting for a physical key or mouse button.
     pub fn capturing_bind(&self) -> bool {
         self.top().is_some_and(Screen::capturing_bind)

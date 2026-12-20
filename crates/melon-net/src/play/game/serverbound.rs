@@ -7,6 +7,7 @@ use std::io::Write;
 
 use melon_protocol::packet;
 use melon_protocol::varint::write_var_int;
+use melon_world::sign::{LINES, SignSide};
 use miraculix::cast::Cast;
 
 /// `ServerboundSetCreativeModeSlotPacket`.
@@ -19,6 +20,24 @@ pub fn write_creative_slot(buf: &mut Vec<u8>, slot: i16, stack: &ItemStack) -> R
     ItemStackSerializer::from(stack.clone())
         .write_length_prefixed_with_version(buf, &pumpkin_data::packet::CURRENT_MC_VERSION)
         .map_err(|e| anyhow::anyhow!("item stack: {e}"))
+}
+
+/// `ServerboundSignUpdatePacket`: the lines, always four, go without a count.
+///
+/// # Errors
+///
+/// When `buf` can't take the fields (it can: it's memory).
+pub fn write_sign_update(
+    buf: &mut Vec<u8>,
+    pos: [i32; 3],
+    lines: &[String; LINES],
+    side: SignSide,
+) -> Result<()> {
+    buf.write_all(&packet::pack_block_pos(pos).to_be_bytes())?;
+    for line in lines {
+        packet::write_string(buf, line)?;
+    }
+    Ok(write_var_int(buf, side.id())?)
 }
 
 /// `ServerboundContainerClickPacket`: `click` with the stacks it `changed`.

@@ -26,7 +26,7 @@ pub(super) struct EntityInput<'a> {
     /// What the shader pack's shadow pass alone draws.
     pub shadow_only: &'a super::cull::ShadowOnly,
     pub leads: Vec<(i32, Lead)>,
-    pub heads: Vec<[i32; 3]>,
+    pub placed: super::cull::Placed,
     pub block_entities: [Option<(MeshId, IVec3)>; 2],
     pub own_visible: bool,
     pub aspect: f32,
@@ -94,7 +94,7 @@ impl InWorld {
             visible,
             shadow_only,
             leads,
-            heads,
+            placed,
             block_entities,
             own_visible,
             aspect,
@@ -125,7 +125,8 @@ impl InWorld {
         let mut glowing = Vec::new();
         self.entity_draws(renderer, assets, visible, frame, &mut draws, &mut glowing);
         self.pickup_draws(assets, partial, params, &mut draws);
-        self.head_draws(assets, &heads, params, &mut draws);
+        self.head_draws(assets, &placed.heads, params, &mut draws);
+        self.sign_draws(&placed.signs, params, &mut draws);
         self.lead_draws(renderer, assets, visible, leads, frame, &mut draws);
         self.fishing_draws(
             renderer,

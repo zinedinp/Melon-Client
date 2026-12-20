@@ -106,12 +106,7 @@ impl InWorld {
     /// the one the eye is in.
     fn looked_fluid(&self) -> Option<([i32; 3], u16)> {
         let eye = self.player.tick_eye();
-        let range = if self.game_mode.current.has_infinite_materials() {
-            pick::CREATIVE_RANGE
-        } else {
-            pick::SURVIVAL_RANGE
-        };
-        let end = eye + self.player.forward_vector().as_dvec3() * range;
+        let end = eye + self.player.forward_vector().as_dvec3() * self.block_interaction_range();
         let hit = pick::clip_blocks_and_fluids(&self.level, eye, end).filter(|hit| !hit.inside)?;
         let [x, y, z] = hit.pos;
         let state = self.level.block_state(x, y, z)?;

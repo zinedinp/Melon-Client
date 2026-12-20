@@ -54,7 +54,9 @@ pub mod profiler;
 mod riding;
 mod scene;
 mod shadows;
+mod sign_editing;
 mod signing;
+mod signs;
 mod social;
 mod sounds;
 pub mod subsystems;
@@ -302,6 +304,8 @@ pub struct InWorld {
     name_view: Option<nametags::NameView>,
     /// `ClientPacketListener.waypointManager`.
     waypoints: melon_world::waypoint::Waypoints,
+    /// The sign the player writes on.
+    sign_edit: Option<sign_editing::SignEdit>,
     /// `Hud.isHidden`: F1 hid the HUD and the hand.
     hud_hidden: bool,
     /// The sounds made this frame, the footsteps and the ears.
@@ -542,6 +546,7 @@ impl InWorld {
             predictions: prediction::Predictions::default(),
             name_view: None,
             waypoints: melon_world::waypoint::Waypoints::default(),
+            sign_edit: None,
             hud_hidden: false,
             server_channels: Vec::new(),
             hit_result: None,

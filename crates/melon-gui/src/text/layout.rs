@@ -59,6 +59,46 @@ pub fn draw(draw_list: &mut DrawList, paint: &TextPaint, text: &StyledText, x: f
     width
 }
 
+/// `Font.prepare8xTextOutline`: `text`'s glyphs in `paint`'s colour, shifted
+/// to each of the eight sides.
+pub fn draw_outline(
+    draw_list: &mut DrawList,
+    paint: &TextPaint,
+    text: &StyledText,
+    (x, y): (f32, f32),
+) {
+    let program = draw_list.set_program(melon_base::gfx::quad::Program::Text);
+    let [red, green, blue] = paint.color;
+    let colors = Colors {
+        color: [red, green, blue, paint.alpha],
+        shadow: None,
+    };
+    for (dx, dy) in [-1.0, 0.0, 1.0]
+        .into_iter()
+        .flat_map(|dx| [-1.0, 0.0, 1.0].map(|dy| (dx, dy)))
+        .filter(|&side| side != (0.0, 0.0))
+    {
+        let mut pen = x;
+        let mut seed = paint.obfuscation_seed;
+        for span in &text.spans {
+            let style = &span.style;
+            let face = style.font.as_deref();
+            let bold = style.formats.on(Format::Bold);
+            for mut ch in span.text.chars() {
+                if style.formats.on(Format::Obfuscated) {
+                    ch = paint.font.random_glyph_in(face, ch, &mut seed);
+                }
+                if let Some(glyph) = paint.font.glyph_in(face, ch) {
+                    let at = (pen + dx * glyph.shadow, y + dy * glyph.shadow);
+                    draw_bitmap(draw_list, (paint, style), &glyph, at, colors);
+                }
+                pen += paint.font.styled_advance_in(face, ch, bold);
+            }
+        }
+    }
+    draw_list.set_program(program);
+}
+
 fn draw_glyphs(
     draw_list: &mut DrawList,
     paint: &TextPaint,

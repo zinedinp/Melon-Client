@@ -7,5 +7,5 @@ pub mod objects;
 pub mod splash;
 pub mod widths;
 
-pub use layout::{TextPaint, draw, is_active, style_at, width, wrap, wrap_marked};
+pub use layout::{TextPaint, draw, draw_outline, is_active, style_at, width, wrap, wrap_marked};
 pub use melon_assets::text::*;

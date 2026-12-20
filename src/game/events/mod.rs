@@ -218,7 +218,11 @@ impl InWorld {
                 }
             }
             GameEvent::BlockChangedAck(sequence) => self.end_predictions_up_to(sequence),
-            GameEvent::BlockEntityData { pos, head } => self.level.set_head(pos, head),
+            GameEvent::BlockEntityData { pos, head, sign } => {
+                self.level.set_head(pos, head);
+                self.level.set_sign(pos, sign);
+            }
+            GameEvent::OpenSignEditor { pos, side } => self.open_sign_editor(pos, side, lang),
             GameEvent::BlockEvent { pos, action, param } => {
                 self.block_entities.event(&self.level, pos, action, param);
             }

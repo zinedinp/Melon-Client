@@ -1,4 +1,4 @@
-//! Changes to loaded chunks: blocks, light, biomes and player heads.
+//! Changes to loaded chunks: blocks, light, biomes, player heads and signs.
 
 use std::sync::Arc;
 
@@ -6,6 +6,7 @@ use super::{AROUND, Level};
 use crate::chunk::{LightUpdate, Section};
 use crate::head_profile::{HeadProfile, is_player_head};
 use crate::section::is_air;
+use crate::sign::{Sign, is_sign};
 use melon_core::math::{SectionSet, section_coord, section_relative};
 
 impl Level {
@@ -123,6 +124,35 @@ impl Level {
             .iter()
             .find(|(p, _)| *p == [x, y, z])
             .map(|(_, profile)| profile)
+    }
+
+    /// `ClientboundBlockEntityDataPacket` for a sign, or the text the player types on it.
+    pub fn set_sign(&mut self, [x, y, z]: [i32; 3], sign: Sign) {
+        if !self.block_state(x, y, z).is_some_and(is_sign) {
+            return;
+        }
+        let key = (section_coord(x), section_coord(z));
+        let Some(loaded) = self.chunks.get_mut(&key) else {
+            return;
+        };
+        match loaded.signs.iter_mut().find(|(p, _)| *p == [x, y, z]) {
+            Some((_, old)) => *old = sign,
+            None => loaded.signs.push(([x, y, z], sign)),
+        }
+        if !self.furnished.contains(&key) {
+            self.furnished.push(key);
+        }
+    }
+
+    /// The sign at `pos`, if the server told of it.
+    #[must_use]
+    pub fn sign(&self, [x, y, z]: [i32; 3]) -> Option<&Sign> {
+        let loaded = self.chunks.get(&(section_coord(x), section_coord(z)))?;
+        loaded
+            .signs
+            .iter()
+            .find(|(p, _)| *p == [x, y, z])
+            .map(|(_, sign)| sign)
     }
 }
 

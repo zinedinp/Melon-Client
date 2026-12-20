@@ -8,6 +8,8 @@ use crate::chunk::{Chunk, SlotMask};
 use crate::culling::visgraph::VisibilitySet;
 use crate::dimension::DimensionType;
 use crate::head_profile::{HeadProfile, is_player_head};
+use crate::particle::client::block_name;
+use crate::sign::Sign;
 use miraculix::cast::Cast;
 
 pub(super) struct LoadedChunk {
@@ -19,6 +21,8 @@ pub(super) struct LoadedChunk {
     pub(super) block_entities: Vec<[i32; 3]>,
     /// The player heads with a profile, by world position.
     pub(super) heads: Vec<([i32; 3], HeadProfile)>,
+    /// The signs the server told of, by world position.
+    pub(super) signs: Vec<([i32; 3], Sign)>,
 }
 
 impl LoadedChunk {
@@ -30,12 +34,13 @@ impl LoadedChunk {
             chunk: Arc::new(chunk),
             block_entities: scan.block_entities,
             heads: scan.heads,
+            signs: scan.signs,
         }
     }
 
-    /// Whether it has block entities or heads to draw.
+    /// Whether it has block entities, heads or signs to draw.
     pub(super) fn furnished(&self) -> bool {
-        !self.block_entities.is_empty() || !self.heads.is_empty()
+        !self.block_entities.is_empty() || !self.heads.is_empty() || !self.signs.is_empty()
     }
 
     /// Keeps the block entity positions up to date for one block that changed.
@@ -45,6 +50,10 @@ impl LoadedChunk {
         }
         if is_player_head(old) {
             self.heads.retain(|&(p, _)| p != pos);
+        }
+        // A turned sign keeps its text, another block doesn't.
+        if !self.signs.is_empty() && block_name(old) != block_name(new) {
+            self.signs.retain(|&(p, _)| p != pos);
         }
         if block_entity::kind_of(new).is_some() {
             self.block_entities.push(pos);
@@ -192,6 +201,28 @@ mod tests {
         level.insert(column(0, 0));
         assert_eq!(level.block_entities().count(), 0);
         assert_eq!(level.furnished, [] as [(i32, i32); 0]);
+    }
+
+    /// A sign keeps its text while it turns and loses it with its block.
+    #[test]
+    fn a_signs_text_goes_with_its_block() {
+        use pumpkin_data::Block;
+        let mut level = Level::default();
+        level.insert(Chunk::new(
+            0,
+            0,
+            (0..24).map(|_| Section::empty()).collect(),
+        ));
+        let pos = [1, 64, 2];
+        let sign = Block::OAK_SIGN.default_state.id.as_u16();
+        level.set_sign(pos, Sign::default());
+        assert_eq!(level.signs().count(), 0, "no sign there yet");
+        level.set_block(pos, sign, false);
+        level.set_sign(pos, Sign::default());
+        level.set_block(pos, sign + 2, false);
+        assert!(level.sign(pos).is_some());
+        level.set_block(pos, Block::BIRCH_SIGN.default_state.id.as_u16(), false);
+        assert!(level.sign(pos).is_none());
     }
 
     /// A section keeps its layer while a neighbouring column holds blocks

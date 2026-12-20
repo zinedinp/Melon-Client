@@ -303,12 +303,22 @@ impl InWorld {
         living && melon_world::player::hands::attack_delay(self.inventory.selected_stack()) > 5.0
     }
 
+    /// `Player.blockInteractionRange`.
+    pub(super) fn block_interaction_range(&self) -> f64 {
+        if self.game_mode.current.has_infinite_materials() {
+            pick::CREATIVE_RANGE
+        } else {
+            pick::SURVIVAL_RANGE
+        }
+    }
+
     /// What the crosshair ray from `eye` meets first: a block or an entity.
     pub(super) fn pick_hit(&self, eye: glam::DVec3) -> Option<Hit> {
-        let (block_range, entity_range) = if self.game_mode.current.has_infinite_materials() {
-            (pick::CREATIVE_RANGE, pick::CREATIVE_ENTITY_RANGE)
+        let block_range = self.block_interaction_range();
+        let entity_range = if self.game_mode.current.has_infinite_materials() {
+            pick::CREATIVE_ENTITY_RANGE
         } else {
-            (pick::SURVIVAL_RANGE, pick::SURVIVAL_ENTITY_RANGE)
+            pick::SURVIVAL_ENTITY_RANGE
         };
         let dir = self.player.forward_vector().as_dvec3();
         let boxes = self.entities.iter().filter_map(|entity| {
@@ -751,6 +761,7 @@ impl InWorld {
             above_air: self.is_air([hit.pos[0], hit.pos[1] + 1, hit.pos[2]]),
             main_hand: hand == Hand::Main,
             hands: [main, off],
+            waxed: self.level.sign(hit.pos).is_some_and(|sign| sign.waxed),
             player: self.clicker(),
         };
         if !suppress_block

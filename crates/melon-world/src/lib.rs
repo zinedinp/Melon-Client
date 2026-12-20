@@ -60,6 +60,7 @@ pub mod scoreboard;
 pub mod section;
 pub mod section_decode;
 pub mod shadow;
+pub mod sign;
 pub mod sky;
 pub mod smooth_light;
 pub mod sort_state;

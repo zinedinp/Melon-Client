@@ -9,6 +9,7 @@ use melon_world::chunk::{
 };
 use melon_world::dimension::Height;
 use melon_world::head_profile::{HeadProfile, is_player_head};
+use melon_world::sign::{Sign, is_sign};
 use miraculix::cast::Cast;
 use pumpkin_protocol::ser::NetworkReadSliceExt;
 use std::sync::Arc;
@@ -81,7 +82,7 @@ pub fn decode(body: &[u8], height: Height) -> Result<Chunk> {
     if r.remaining().is_empty() {
         return Ok(chunk);
     }
-    chunk.scan.heads = read_block_entities(&mut r, &chunk)?;
+    read_block_entities(&mut r, &mut chunk)?;
     let mut light = ChunkLight::new(height);
     light.apply(&decode_light(&mut r)?);
     chunk = chunk.with_light(light);
@@ -167,12 +168,11 @@ fn read_data_layers(r: &mut Reader) -> Result<Vec<LightSection>> {
 }
 
 /// `ClientboundLevelChunkPacketData.BlockEntityInfo` list.
-fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], HeadProfile)>> {
+fn read_block_entities(r: &mut Reader, chunk: &mut Chunk) -> Result<()> {
     let count = r.var_int()?;
     if count < 0 {
         bail!("negative block-entity count");
     }
-    let mut heads = Vec::new();
     for _ in 0..count {
         let xz = r.u8()?;
         let y = i32::from(r.i16_be()?);
@@ -182,7 +182,9 @@ fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], H
             y,
             chunk.z * 16 + i32::from(xz & 15),
         ];
-        if !chunk.block_state(pos).is_some_and(is_player_head) {
+        let state = chunk.block_state(pos);
+        let sign = state.is_some_and(is_sign);
+        if !sign && !state.is_some_and(is_player_head) {
             skip_optional_nbt(r)?;
             continue;
         }
@@ -190,11 +192,14 @@ fn read_block_entities(r: &mut Reader, chunk: &Chunk) -> Result<Vec<([i32; 3], H
             .remaining()
             .get_nbt(&pumpkin_data::packet::CURRENT_MC_VERSION)
             .map_err(|e| anyhow::anyhow!("block entity NBT: {e}"))?;
-        if let Some(profile) = tag.as_ref().and_then(head_of_tag) {
-            heads.push((pos, profile));
+        if sign {
+            let sign = tag.as_ref().map_or_default(Sign::from_nbt);
+            chunk.scan.signs.push((pos, sign));
+        } else if let Some(profile) = tag.as_ref().and_then(head_of_tag) {
+            chunk.scan.heads.push((pos, profile));
         }
     }
-    Ok(heads)
+    Ok(())
 }
 
 /// The profile in a skull block entity's tag.

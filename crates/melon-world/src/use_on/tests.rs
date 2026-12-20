@@ -33,6 +33,7 @@ fn click(state: u16, held: &ItemStack) -> Click<'_> {
         above_air: true,
         main_hand: true,
         hands: [held, ItemStack::EMPTY],
+        waxed: false,
         player: Player::NONE
             .with(Ability::MayBuild, true)
             .with(Ability::CanEat, true),
@@ -103,6 +104,11 @@ fn blocks_that_take_a_held_block_leave_no_ghost() {
     assert_eq!(block_steps(&click(pot, &dirt)), taken(true));
     let sign = state(&Block::OAK_SIGN, &[]);
     assert_eq!(block_steps(&click(sign, &dirt)), taken(false));
+    let waxed = Click {
+        waxed: true,
+        ..click(sign, &dirt)
+    };
+    assert_eq!(block_steps(&waxed), taken(true));
     let flower_pot = state(&Block::FLOWER_POT, &[]);
     let poppy = stack(&Item::POPPY);
     assert_eq!(block_steps(&click(flower_pot, &poppy)), taken(true));

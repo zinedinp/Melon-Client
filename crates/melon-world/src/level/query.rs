@@ -4,6 +4,7 @@ use super::{Level, LoadedChunk};
 use crate::chunk::Section;
 use crate::dimension::Height;
 use crate::head_profile::HeadProfile;
+use crate::sign::Sign;
 use melon_core::math::section_coord;
 use miraculix::cast::Cast;
 
@@ -37,6 +38,12 @@ impl Level {
     pub fn heads(&self) -> impl Iterator<Item = ([i32; 3], &HeadProfile)> + '_ {
         self.furnished_chunks()
             .flat_map(|loaded| loaded.heads.iter().map(|(pos, profile)| (*pos, profile)))
+    }
+
+    /// Every loaded sign the server told of.
+    pub fn signs(&self) -> impl Iterator<Item = ([i32; 3], &Sign)> + '_ {
+        self.furnished_chunks()
+            .flat_map(|loaded| loaded.signs.iter().map(|(pos, sign)| (*pos, sign)))
     }
 
     /// The block entity positions of every loaded chunk.

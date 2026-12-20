@@ -33,6 +33,8 @@ pub enum ScreenAction {
     RunCommand(String),
     /// The signed chat notice's answer: sign until leaving the server, then back.
     SignChat,
+    /// The sign edit screen's lines changed.
+    WriteSign([String; melon_world::sign::LINES]),
     /// An options screen changed a setting.
     ChangeConfig(ConfigChange),
     /// `Util.getPlatform().openUri`, then back.
@@ -324,6 +326,10 @@ pub trait Screen {
         _ctx: &ScreenContext,
     ) -> Option<ScreenAction> {
         None
+    }
+    /// Whether this is the sign edit screen: the sign is sent once none is open.
+    fn edits_sign(&self) -> bool {
+        false
     }
     /// What the friends key does over this screen.
     fn friends_role(&self) -> FriendsRole {

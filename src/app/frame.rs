@@ -256,7 +256,7 @@ impl RunningState {
         self.update_pause();
         self.save_tutorial_step();
         self.first_server_join();
-        self.ask_to_sign_chat();
+        self.open_world_screens();
         let blocked = self.paused() || self.overlay_open();
         let framerate_limit = self.framerate_limit();
         let Some((scene, render)) = self.update_world(now, dt, blocked) else {
@@ -481,7 +481,9 @@ fn prepare_world(
     world.profiler.mark("icons");
     {
         let gui = &env.gui_assets;
-        world.prepare_text_displays(renderer, item_painter(world_resources, gui), &env.lang);
+        let painter = item_painter(world_resources, gui);
+        world.prepare_text_displays(renderer, painter, &env.lang);
+        world.prepare_signs(renderer, painter, &env.lang);
     }
 }
 

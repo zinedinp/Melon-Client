@@ -115,7 +115,7 @@ impl InWorld {
             entities: visible,
             shadow_only,
             leads,
-            heads,
+            placed,
             own_visible,
         } = self.cull(renderer, assets, &view, aspect, config);
         self.profiler.mark("cull");
@@ -128,7 +128,7 @@ impl InWorld {
                 visible: &visible,
                 shadow_only: &shadow_only,
                 leads,
-                heads,
+                placed,
                 block_entities,
                 own_visible,
                 aspect,

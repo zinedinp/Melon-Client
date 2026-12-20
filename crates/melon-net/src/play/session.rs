@@ -12,6 +12,7 @@ use melon_protocol::packet::{self, Reader, write_packet};
 use melon_protocol::{id, varint};
 use melon_world::dimension::{DimensionTypes, Height};
 use melon_world::player::hands::Hand;
+use melon_world::sign::{self, SignSide};
 use miraculix::cast::Cast;
 use pumpkin_data::packet::clientbound::play as cb;
 use std::io::Write;
@@ -512,6 +513,13 @@ impl Session {
         self.send(game::id::SB_SPECTATOR_ACTION, |buf| {
             varint::write_var_int(buf, value)?;
             Ok(())
+        });
+    }
+
+    /// `ServerboundSignUpdatePacket`: what one side of a sign says now.
+    pub fn send_sign_update(&self, pos: [i32; 3], lines: &[String; sign::LINES], side: SignSide) {
+        self.send(game::id::SB_SIGN_UPDATE, |buf| {
+            game::write_sign_update(buf, pos, lines, side)
         });
     }
 
@@ -1304,12 +1312,7 @@ fn write_use_item_on(
 }
 
 /// Packets Melon knows and has no use for.
-const IGNORED: [i32; 4] = [
-    cb::BUNDLE_DELIMITER.0,
-    cb::STOP_SOUND.0,
-    cb::OPEN_SIGN_EDITOR.0,
-    cb::SERVER_DATA.0,
-];
+const IGNORED: [i32; 3] = [cb::BUNDLE_DELIMITER.0, cb::STOP_SOUND.0, cb::SERVER_DATA.0];
 
 #[cfg(test)]
 mod tests {

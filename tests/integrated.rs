@@ -536,6 +536,52 @@ fn a_player_sleeps_in_a_bed_and_gets_up() {
     });
 }
 
+/// Placing a sign opens its editor, what is written comes back as its text,
+/// and a click opens the editor again.
+#[test]
+#[ignore = "starts an integrated server"]
+fn a_sign_is_written_on() {
+    use melon_net::play::game::GameEvent;
+    use melon_protocol::component::Component;
+    use melon_world::player::hands::Hand;
+    use pumpkin_data::item::Item;
+
+    let mut w = MenuWorld::open("sign", "Writer");
+    let (x, y, z) = w.world.spawn.pos;
+    let [x, y, z] = [x + 2.0, y, z].map(|v| v.floor().saturating_as::<i32>());
+    let (stone, at) = ([x, y, z], [x, y + 1, z]);
+    let above = y + 1;
+    let session = &w.world.session;
+    session.send_command(&format!("setblock {x} {y} {z} stone"));
+    session.send_command(&format!("setblock {x} {above} {z} air"));
+    w.wait("the stone stands", |w| {
+        w.changed
+            .iter()
+            .any(|&(pos, id)| pos == stone && block_name(id) == "stone")
+    });
+    w.give(0, &Item::OAK_SIGN, 1);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    w.pump();
+
+    let mut events = Vec::new();
+    let session = &mut w.world.session;
+    session.send_use_item_on(Hand::Main, stone, 1, [0.5, 1.0, 0.5], false, 1);
+    let opened =
+        |event: &GameEvent| matches!(event, GameEvent::OpenSignEditor { pos, .. } if *pos == at);
+    let event = wait_for(session, &mut events, "sign editor", &opened);
+    let GameEvent::OpenSignEditor { side, .. } = event else {
+        unreachable!("the event waited for");
+    };
+    let lines = ["Hello", "", "w\u{f6}rld", "4"].map(str::to_owned);
+    session.send_sign_update(at, &lines, side);
+    wait_for(session, &mut events, "text", &|event| {
+        matches!(event, GameEvent::BlockEntityData { pos, sign, .. } if *pos == at
+            && sign.text(side).messages.each_ref().map(Component::plain_text) == lines)
+    });
+    session.send_use_item_on(Hand::Main, at, 1, [0.5, 0.5, 0.5], false, 2);
+    wait_for(session, &mut events, "sign editor again", &opened);
+}
+
 /// Cave culling on real terrain: deep in the stone the walk reaches only
 #[test]
 #[ignore = "starts an integrated server"]

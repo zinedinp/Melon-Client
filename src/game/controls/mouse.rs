@@ -26,6 +26,12 @@ impl InWorld {
         self.press_button(button, pressed, bind, ui)
     }
 
+    /// `KeyMapping.releaseAll` as a screen opens, for the mouse's actions.
+    pub fn release_buttons(&mut self) {
+        self.keys.clear_clicks();
+        self.keys.buttons = [false; 3];
+    }
+
     /// A button at the pointer, the mouse's or the keys' (Enter).
     pub(super) fn press_button(
         &mut self,
