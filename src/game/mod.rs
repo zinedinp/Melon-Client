@@ -581,7 +581,7 @@ impl InWorld {
     }
 
     /// Hands the distance options to the integrated server, in a singleplayer world.
-    pub fn set_server_distances(&self, config: &Config) {
+    pub fn set_server_distances(&self, config: &melon_settings::options::Config) {
         if let Some(server) = self.integrated_server() {
             server.set_distances(
                 config.render_distance,

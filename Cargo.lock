@@ -178,7 +178,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -780,7 +780,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1440,7 +1440,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1607,7 +1607,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3311,7 +3311,7 @@ checksum = "14dd5d6c2b80fb109c8210131bc4c71c9dfeca85364cea95dfed74dbd3d807f2"
 dependencies = [
  "libc",
  "raw-cpuid",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3490,7 +3490,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4028,7 +4028,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4405,6 +4405,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-auth"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "base64 0.23.1",
  "crypto-bigint",
@@ -4425,6 +4426,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-codecs"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "serde_json",
  "tracing",
@@ -4433,6 +4435,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-command"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "pumpkin-codecs",
  "pumpkin-data",
@@ -4448,6 +4451,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-config"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "pumpkin-util",
  "rand 0.10.5",
@@ -4461,6 +4465,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-core"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "aes 0.9.4",
  "arc-swap",
@@ -4526,6 +4531,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-data"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "arc-swap",
  "crc32c",
@@ -4545,6 +4551,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-datafix"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4553,6 +4560,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-gametest"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "async-trait",
  "pumpkin-data",
@@ -4568,6 +4576,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-inventory"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "pumpkin-data",
  "pumpkin-nbt",
@@ -4582,6 +4591,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-macros"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "heck",
  "proc-macro-error2",
@@ -4637,6 +4647,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-native-wit"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "libloading 0.9.1",
  "object 0.41.1",
@@ -4651,6 +4662,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-native-wit-macro"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "anyhow",
  "heck",
@@ -4665,6 +4677,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-nbt"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "bytes",
  "flate2",
@@ -4677,6 +4690,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-plugin-runtime"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -4688,6 +4702,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-protocol"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
@@ -4709,6 +4724,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-util"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "bytes",
  "colored",
@@ -4726,6 +4742,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-wasm-host"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "bytes",
  "crossbeam",
@@ -4769,6 +4786,7 @@ dependencies = [
 [[package]]
 name = "pumpkin-world"
 version = "0.3.0+26.4.1-26.70"
+source = "git+https://github.com/zinedinp/Pumpkin?branch=mod-zip#e3454478c545081c245a2143b3268235cec83f0a"
 dependencies = [
  "arc-swap",
  "bitflags 2.13.2",
@@ -4832,7 +4850,7 @@ dependencies = [
  "libc",
  "log",
  "socket2",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5533,7 +5551,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5601,7 +5619,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7435,7 +7453,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
