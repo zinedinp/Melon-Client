@@ -118,7 +118,7 @@ impl Stores {
         }
         let path = self.cache().join("indexes").join(&name);
         log(format!("Downloading asset index {}…", artifact.id));
-        match download::fetch_file(&artifact.url, &artifact.sha1, &path, 64 << 20) {
+        match download::fetch_file(&artifact.url, &artifact.sha1, &path, 64 << 20, &|_, _| {}) {
             Ok(_) => Some(path),
             Err(e) => {
                 log(format!("Asset index not downloaded ({e})."));

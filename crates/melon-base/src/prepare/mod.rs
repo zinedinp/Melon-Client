@@ -317,7 +317,17 @@ fn settle_jar(
         .join(id)
         .join(format!("{id}.jar"));
     say(format!("Downloading the {id} client jar…"));
-    download::fetch_file(&client.url, &client.sha1, &jar, JAR_LIMIT)?;
+    let told = std::cell::Cell::new(0);
+    let progress = |done: u64, total: Option<u64>| {
+        let Some(total) = total.filter(|total| *total > 0) else {
+            return;
+        };
+        let tenth = done * 10 / total;
+        if tenth > told.replace(tenth) {
+            say(format!("Downloading the {id} client jar… {}%", tenth * 10));
+        }
+    };
+    download::fetch_file(&client.url, &client.sha1, &jar, JAR_LIMIT, &progress)?;
     let found = Found {
         label: "Mojang download".into(),
         jar,

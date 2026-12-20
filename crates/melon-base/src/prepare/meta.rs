@@ -89,7 +89,7 @@ fn beside(jar: &Path, id: &str) -> Option<PathBuf> {
 /// Mojang's file for `id`, stored for next time. `Err` when Mojang is not reachable.
 pub(super) fn online(home: &Path, id: &str, log: &dyn Fn(String)) -> Result<Option<Version>, ()> {
     log(format!("Asking Mojang what Minecraft {id} is made of…"));
-    match fetch(id, download::TIMEOUT) {
+    match fetch(id, download::SILENCE) {
         Ok(Some((version, bytes))) => {
             let path = cached(home, id);
             if let Some(parent) = path.parent() {
