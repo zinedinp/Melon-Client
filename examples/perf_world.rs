@@ -95,6 +95,7 @@ fn bake_icons(assets: &melon_assets::assets::Assets) {
         std::hint::black_box(melon_gui::hud::item_icon::bake(
             assets.root(),
             stack.item.registry_key,
+            64,
         ));
         icon_times.push(clock.elapsed());
     }

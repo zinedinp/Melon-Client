@@ -416,12 +416,7 @@ impl WorldResources {
             look_icons: melon_gui::hud::look::LookIcons::default(),
             spectator: SpectatorTextures::load(renderer, assets)?,
             tab: melon_gui::hud::player_tab::TabTextures::load(renderer, assets)?,
-            icons: {
-                let mut icons =
-                    ItemIcons::new(assets.root(), item_sheet, renderer.max_texture_side());
-                icons.warm(creative_stacks);
-                icons
-            },
+            icons: ItemIcons::new(assets.root(), item_sheet, renderer.max_texture_side()),
             held: HeldItems::new(assets.root(), sheets),
             blocks: super::block_meshes::BlockMeshes::default(),
             sky: SkyResources::load(renderer, assets)?,
@@ -491,6 +486,13 @@ impl WorldResources {
                 (skin, own),
                 using == HeldUse::Using,
             );
+        }
+    }
+
+    /// Fits the icons to `gui_scale`, the ones menus show first made ahead.
+    pub fn scale_icons(&mut self, renderer: &mut ActiveRenderer, gui_scale: u32) {
+        if self.icons.set_gui_scale(renderer, gui_scale) {
+            self.icons.warm(creative_stacks);
         }
     }
 

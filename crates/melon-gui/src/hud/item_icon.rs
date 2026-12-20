@@ -25,8 +25,8 @@ use melon_world::json_model::{Display, TextureCache};
 use melon_world::texture_animation;
 use miraculix::cast::Cast;
 
-/// Edge length of a baked block icon.
-const BLOCK_ICON_SIZE: u32 = 64;
+/// An icon's edge in GUI pixels.
+const ICON_SIDE: u32 = 16;
 /// `ItemTransform`'s default for block models (`block/block.json`'s `gui`).
 const DEFAULT_BLOCK_GUI: Display = Display {
     rotation: Vec3::new(30.0, 225.0, 0.0),
@@ -84,6 +84,9 @@ pub struct ItemIcons {
     assets_root: PathBuf,
     sheet: ItemSheet,
     atlas: IconAtlas,
+    /// `GuiItemAtlas.slotTextureSize`: the edge of a baked block icon, in screen pixels.
+    /// 0 until [`Self::set_gui_scale`].
+    side: u32,
     icons: rustc_hash::FxHashMap<ItemKey, Option<Icon>>,
     /// Player heads with a profile, by [`HeadProfile::skin_key`]: whether
     /// the skin was the owner's own, and the icon.
@@ -108,10 +111,23 @@ impl ItemIcons {
             assets_root: assets_root.to_path_buf(),
             sheet,
             atlas: IconAtlas::new(max_texture_side),
+            side: 0,
             icons: HashMap::default(),
             heads: HashMap::new(),
             warming: Vec::new(),
         }
+    }
+
+    /// `GuiRenderer.getGuiScaleInvalidatingItemAtlasIfChanged`: bakes for `gui_scale`
+    /// from now on. Whether that dropped the icons made so far.
+    pub fn set_gui_scale(&mut self, renderer: &mut dyn Resources, gui_scale: u32) -> bool {
+        let side = ICON_SIDE * gui_scale.max(1);
+        if side == self.side {
+            return false;
+        }
+        self.release(renderer);
+        self.side = side;
+        true
     }
 
     /// Makes the icons of `stacks` ahead, on low-priority threads; each
@@ -121,11 +137,12 @@ impl ItemIcons {
         let (send, made) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let (root, sheet, halt) = (self.assets_root.clone(), self.sheet.clone(), stop.clone());
+        let side = self.side;
         let started = std::thread::Builder::new()
             .name("icons".to_owned())
             .spawn(move || {
                 melon_base::platform::lower_thread_priority();
-                warm_all(&root, &sheet, &stacks(), &send, &halt);
+                warm_all((&root, &sheet, side), &stacks(), &send, &halt);
             });
         match started {
             Ok(_) => self.warming.push(Warming { made, stop }),
@@ -164,7 +181,13 @@ impl ItemIcons {
         let Some((key, name)) = self.missing(stack) else {
             return false;
         };
-        let made = make(&self.assets_root, name, Some(&key), None, &self.sheet);
+        let made = make(
+            &self.assets_root,
+            name,
+            Some(&key),
+            None,
+            (&self.sheet, self.side),
+        );
         let icon = made.and_then(|made| self.upload(renderer, name, made));
         self.icons.insert(key, icon);
         true
@@ -212,7 +235,7 @@ impl ItemIcons {
             return;
         }
         let root = &self.assets_root;
-        let sheet = &self.sheet;
+        let sheet = (&self.sheet, self.side);
         let made: Vec<_> = std::thread::scope(|scope| {
             let size = jobs.len().div_ceil(threads).max(1);
             let mut joins = Vec::new();
@@ -254,7 +277,13 @@ impl ItemIcons {
             return false;
         }
         let name = stack.item.registry_key;
-        let made = make(&self.assets_root, name, None, Some(skin), &self.sheet);
+        let made = make(
+            &self.assets_root,
+            name,
+            None,
+            Some(skin),
+            (&self.sheet, self.side),
+        );
         let icon = made.and_then(|made| self.upload(renderer, name, made));
         if let Some((_, Some(old))) = self.heads.insert(key, (own_skin, icon)) {
             self.free(renderer, &old);
@@ -341,8 +370,7 @@ impl ItemIcons {
 /// Makes the icons of `stacks` on every core but one and sends them,
 /// until `stop` or nobody listens.
 fn warm_all(
-    root: &Path,
-    sheet: &ItemSheet,
+    (root, sheet, side): (&Path, &ItemSheet, u32),
     stacks: &[ItemStack],
     send: &mpsc::Sender<(ItemKey, &'static str, Option<Made>)>,
     stop: &AtomicBool,
@@ -369,7 +397,7 @@ fn warm_all(
                     let Some((key, name)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         return;
                     };
-                    let made = make(root, name, Some(key), None, sheet);
+                    let made = make(root, name, Some(key), None, (sheet, side));
                     if send.send((key.clone(), name, made)).is_err() {
                         return;
                     }
@@ -386,13 +414,13 @@ enum Made {
 }
 
 /// The icon of item `name`: a flat item whose layers all are in the item
-/// atlas as its layers, anything else baked.
+/// atlas as its layers, anything else baked, models `side` pixels wide.
 fn make(
     assets_root: &Path,
     name: &str,
     key: Option<&ItemKey>,
     skin: Option<&RgbaImage>,
-    sheet: &ItemSheet,
+    (sheet, side): (&ItemSheet, u32),
 ) -> Option<Made> {
     let item = resolve(assets_root, name, key)?;
     if skin.is_none()
@@ -400,7 +428,7 @@ fn make(
     {
         return Some(Made::Layers(layers));
     }
-    bake_item(assets_root, &item, skin).map(Made::Baked)
+    bake_item(assets_root, &item, skin, side).map(Made::Baked)
 }
 
 /// A flat item's layers as item atlas sprites with their tints; `None`
@@ -425,11 +453,12 @@ fn atlas_layers(item: &ItemModel, sheet: &ItemSheet) -> Option<Vec<([f32; 4], [f
         .collect()
 }
 
-/// Bakes the icon for the item with registry key `key` (e.g. `oak_stairs`).
+/// Bakes the icon for the item with registry key `key` (e.g. `oak_stairs`), a model's
+/// `side` pixels wide.
 #[must_use]
-pub fn bake(assets_root: &Path, key: &str) -> Option<RgbaImage> {
+pub fn bake(assets_root: &Path, key: &str, side: u32) -> Option<RgbaImage> {
     let item = resolve(assets_root, key, None)?;
-    bake_item(assets_root, &item, None).map(|mut icon| icon.frames.swap_remove(0))
+    bake_item(assets_root, &item, None, side).map(|mut icon| icon.frames.swap_remove(0))
 }
 
 /// The tallest strip of frames an animated icon is uploaded as.
@@ -474,7 +503,12 @@ fn resolve(assets_root: &Path, name: &str, key: Option<&ItemKey>) -> Option<Item
 
 /// `item` drawn on the CPU (with `skin` for a player head), every frame
 /// of its animated textures.
-fn bake_item(assets_root: &Path, item: &ItemModel, skin: Option<&RgbaImage>) -> Option<BakedIcon> {
+fn bake_item(
+    assets_root: &Path,
+    item: &ItemModel,
+    skin: Option<&RgbaImage>,
+    side: u32,
+) -> Option<BakedIcon> {
     let mut textures = TextureCache::new(assets_root);
     if let Some(skin) = skin {
         textures.insert(SkullType::Player.texture(), skin.clone());
@@ -484,7 +518,7 @@ fn bake_item(assets_root: &Path, item: &ItemModel, skin: Option<&RgbaImage>) -> 
     } else {
         item.quads(assets_root, &mut textures)
     };
-    let first = bake_frame(item, &quads, &mut textures)?;
+    let first = bake_frame(item, &quads, &mut textures, side)?;
     let changes = texture_animation::frame_changes(textures.animations());
     let mut icon = BakedIcon {
         frames: vec![first],
@@ -499,7 +533,7 @@ fn bake_item(assets_root: &Path, item: &ItemModel, skin: Option<&RgbaImage>) -> 
         let time = (end - start).wrapping_as::<u32>();
         if i > 0 {
             textures.set_tick(start);
-            let Some(image) = bake_frame(item, &quads, &mut textures) else {
+            let Some(image) = bake_frame(item, &quads, &mut textures, side) else {
                 continue;
             };
             if *icon.frames.last().unwrap_or(&image) == image {
@@ -521,6 +555,7 @@ fn bake_frame(
     item: &ItemModel,
     quads: &[ItemQuad],
     textures: &mut TextureCache,
+    side: u32,
 ) -> Option<RgbaImage> {
     if item.is_flat() {
         let mut out: Option<RgbaImage> = None;
@@ -542,7 +577,13 @@ fn bake_frame(
         return textures.get(&texture).cloned();
     }
     let display = item.model.gui.unwrap_or(DEFAULT_BLOCK_GUI);
-    Some(rasterize(quads, display, item.model.front_light, textures))
+    Some(rasterize(
+        quads,
+        display,
+        item.model.front_light,
+        textures,
+        side,
+    ))
 }
 
 /// Draws the faces orthographically through the GUI display transform.
@@ -551,8 +592,8 @@ fn rasterize(
     display: Display,
     front_light: bool,
     textures: &mut TextureCache,
+    size: u32,
 ) -> RgbaImage {
-    let size = BLOCK_ICON_SIZE;
     let rotation = Mat3::rot_x_deg(display.rotation.x)
         * Mat3::rot_y_deg(display.rotation.y)
         * Mat3::rot_z_deg(display.rotation.z);
@@ -834,11 +875,11 @@ mod tests {
             eprintln!("no extracted assets, skipping");
             return;
         };
-        let stone = bake(&root, "stone").expect("stone icon");
-        assert_eq!(stone.width(), BLOCK_ICON_SIZE);
-        assert_eq!(stone.get_pixel(32, 32)[3], 255);
+        let stone = bake(&root, "stone", 48).expect("stone icon");
+        assert_eq!(stone.width(), 48);
+        assert_eq!(stone.get_pixel(24, 24)[3], 255);
         assert_eq!(stone.get_pixel(0, 0)[3], 0);
-        let diamond = bake(&root, "diamond").expect("diamond icon");
+        let diamond = bake(&root, "diamond", 48).expect("diamond icon");
         assert_eq!(diamond.width(), 16);
         for key in [
             "grass_block",
@@ -848,7 +889,7 @@ mod tests {
             "chest",
             "compass",
         ] {
-            assert!(bake(&root, key).is_some(), "{key} has no icon");
+            assert!(bake(&root, key, 48).is_some(), "{key} has no icon");
         }
     }
 
@@ -874,7 +915,13 @@ mod tests {
             count: 1,
             max_stack: 1,
         };
-        let potion = make(&root, "potion", Some(&key(Some([255, 0, 0]))), None, &sheet);
+        let potion = make(
+            &root,
+            "potion",
+            Some(&key(Some([255, 0, 0]))),
+            None,
+            (&sheet, 48),
+        );
         let Some(Made::Layers(layers)) = potion else {
             panic!("a potion is drawn from the atlas");
         };
@@ -886,11 +933,11 @@ mod tests {
             "{layers:?}"
         );
         assert!(matches!(
-            make(&root, "diamond", None, None, &sheet),
+            make(&root, "diamond", None, None, (&sheet, 48)),
             Some(Made::Layers(l)) if l.len() == 1
         ));
         assert!(matches!(
-            make(&root, "stone", None, None, &sheet),
+            make(&root, "stone", None, None, (&sheet, 48)),
             Some(Made::Baked(_))
         ));
     }
@@ -913,10 +960,10 @@ mod tests {
             "white_bed",
             "shield",
         ] {
-            let icon = bake(&root, key).unwrap_or_else(|| panic!("{key} has no icon"));
-            assert_eq!(icon.width(), BLOCK_ICON_SIZE, "{key}");
+            let icon = bake(&root, key, 48).unwrap_or_else(|| panic!("{key} has no icon"));
+            assert_eq!(icon.width(), 48, "{key}");
             assert!(icon.pixels().any(|p| p[3] == 255), "{key} is empty");
         }
-        assert_eq!(bake(&root, "trident").expect("trident").width(), 16);
+        assert_eq!(bake(&root, "trident", 48).expect("trident").width(), 16);
     }
 }

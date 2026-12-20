@@ -452,6 +452,7 @@ fn prepare_world(
 ) {
     world.mesh(renderer, world_resources);
     world.profiler.mark("mesh");
+    world_resources.scale_icons(renderer, scale.scale());
     world.prepare_mods(renderer, &env.assets, world_resources);
     world.prepare_look(renderer, &env.assets, world_resources);
     world_resources.prepare_icons(renderer, |visit| {

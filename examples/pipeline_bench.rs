@@ -339,6 +339,7 @@ fn icon_bake(report: &mut Report, root: &Path) {
         std::hint::black_box(melon_gui::hud::item_icon::bake(
             root,
             stack.item.registry_key,
+            64,
         ));
         samples.push(t.elapsed());
     }
