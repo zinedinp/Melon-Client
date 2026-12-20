@@ -59,6 +59,8 @@ fn vec_delta(r: &mut Reader<'_>, steps: usize) -> Result<Vec<[i16; 3]>> {
     if steps == 0 {
         return Ok(vec![short3(r)?]);
     }
+    // `Stepped.startImmediately`; the steps' ticks are not used either.
+    r.bool()?;
     if steps > r.remaining().len() / 7 {
         bail!("VecDelta of {steps} steps");
     }

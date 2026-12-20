@@ -481,7 +481,8 @@ mod tests {
 
     #[test]
     fn a_stepped_delta_keeps_every_step() {
-        let mut body = vec![1, 1 | 2 << 1];
+        // The entity, on ground with two steps, `startImmediately`.
+        let mut body = vec![1, 1 | 2 << 1, 1];
         for (ticks, x) in [(1u8, 100i16), (2, 50)] {
             body.push(ticks);
             body.extend_from_slice(&x.to_be_bytes());
@@ -491,6 +492,12 @@ mod tests {
             panic!()
         };
         assert_eq!(m.steps, vec![[100, 0, 0], [50, 0, 0]]);
+
+        body.extend_from_slice(&[64, 0]);
+        let EntityPacket::Move(m) = decoded(cb::MOVE_ENTITY_POS_ROT, &body) else {
+            panic!()
+        };
+        assert_eq!(m.rotation, Some([90.0, 0.0]));
     }
 
     #[test]
