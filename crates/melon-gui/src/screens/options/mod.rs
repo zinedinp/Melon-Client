@@ -140,6 +140,15 @@ pub(crate) fn percent_label(lang: &Lang, caption: &'static str, value: f64) -> S
     lang.format("options.percent_value", &[lang.get(caption), &percent])
 }
 
+/// `Options.percentValueOrOffLabel`: "Glint Speed: 50%", "OFF" at 0.
+pub(crate) fn percent_or_off_label(lang: &Lang, caption: &'static str, value: f64) -> String {
+    if value == 0.0 {
+        on_off_label(lang, caption, false)
+    } else {
+        percent_label(lang, caption, value)
+    }
+}
+
 /// `CycleButton.onOffBuilder`'s caption: `<caption>: ON/OFF`.
 pub(crate) fn on_off_label(lang: &Lang, caption: &'static str, on: bool) -> String {
     let state = lang.get(if on { "options.on" } else { "options.off" });

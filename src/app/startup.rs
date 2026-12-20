@@ -156,6 +156,7 @@ impl App {
             config.toggles.on(Toggle::DirectionalAudio),
         );
         audio.set_volumes(&config.sound_volumes);
+        melon_base::gfx::gui_blocks::set_glint(config.glint_speed, config.glint_strength);
         let background = load_panorama(&mut renderer, &assets);
         let pending_bake =
             PendingBake::start(assets.root().to_path_buf(), renderer.max_texture_side());

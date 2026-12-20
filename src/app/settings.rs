@@ -114,6 +114,7 @@ impl RunningState {
         if config.sound_volumes != old.sound_volumes {
             self.env.audio.set_volumes(&config.sound_volumes);
         }
+        melon_base::gfx::gui_blocks::set_glint(config.glint_speed, config.glint_strength);
         self.env.config = config;
         if display {
             self.apply_display_options();

@@ -75,6 +75,15 @@ flags! {
         /// `Options.highContrastBlockOutline`: the block outline in cyan over a
         /// wide black one.
         HighContrastBlockOutline = "highContrastBlockOutline", off;
+        /// `Options.hideSplashTexts`: the title screen without its yellow text.
+        HideSplashTexts = "hideSplashTexts", off;
+        /// `Options.darkMojangStudiosBackground`: only kept, Melon has no Mojang screen.
+        DarkMojangStudiosBackground = "darkMojangStudiosBackground", off;
+        /// `Options.narratorHotkey`: only kept, Melon has no narrator.
+        NarratorHotkey = "narratorHotkey", on;
+        /// `Options.rotateWithMinecart`: only kept, Melon lacks the Minecart
+        /// Improvements it belongs to.
+        RotateWithMinecart = "rotateWithMinecart", off;
         /// `Options.entityShadows`.
         EntityShadows = "entityShadows", on;
         /// Chat messages signed with the account's chat key (Melon's own).
@@ -110,6 +119,9 @@ pub(crate) const CLOUD_RANGE_DEFAULT: u8 = 128;
 /// `Options.weatherRadius` in blocks.
 pub const WEATHER_RADIUS_RANGE: (u8, u8) = (3, 10);
 pub(crate) const WEATHER_RADIUS_DEFAULT: u8 = 10;
+/// `Options.menuBackgroundBlurriness`: the box width in pixels, `0` is off.
+pub const MENU_BLUR_RANGE: (u8, u8) = (0, 10);
+pub(crate) const MENU_BLUR_DEFAULT: u8 = 5;
 /// Slider steps for `Options.gamma` (`UnitDouble` shown as 0..=100).
 pub const GAMMA_STEPS: u32 = 100;
 
@@ -146,6 +158,14 @@ pub struct Config {
     pub damage_tilt_strength: f64,
     /// `Options.darknessEffectScale` ("Darkness Pulsing").
     pub darkness_effect_scale: f64,
+    /// `Options.menuBackgroundBlurriness`.
+    pub menu_blur: u8,
+    /// `Options.panoramaSpeed` ("Panorama Scroll Speed").
+    pub panorama_speed: f64,
+    /// `Options.glintSpeed`.
+    pub glint_speed: f64,
+    /// `Options.glintStrength`.
+    pub glint_strength: f64,
     /// `Options.guiScale`: `0` is Auto, the largest scale that fits.
     pub gui_scale: u8,
     /// `Options.debugGuiScale`: the F3 overlay's own GUI scale, `-1` the
@@ -225,6 +245,10 @@ impl Default for Config {
             fov_effect_scale: 1.0,
             damage_tilt_strength: 1.0,
             darkness_effect_scale: 1.0,
+            menu_blur: MENU_BLUR_DEFAULT,
+            panorama_speed: 1.0,
+            glint_speed: 0.5,
+            glint_strength: 0.75,
             gui_scale: 0,
             debug_gui_scale: 0,
             present_mode: PresentMode::Auto,

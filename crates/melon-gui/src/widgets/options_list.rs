@@ -1,6 +1,7 @@
 //! Vanilla `OptionsList` inside an `OptionsSubScreen`.
 
 use crate::screen::{ConfigChange, CursorKind, Screen, ScreenAction, ScreenContext};
+use crate::screens::realms::common::screen::confirm_link;
 use crate::widgets::button::Button;
 use crate::widgets::layout::{BUTTON_H, BUTTON_W, HeaderFooter, WIDE_BUTTON_W};
 use crate::widgets::slider::Slider;
@@ -20,6 +21,8 @@ const HEADER_GAP: f32 = 18.0;
 const HEADER_TEXT_PAD: f32 = 4.0;
 /// `OptionsList.Entry`: the right widget starts 160 right of the left one.
 const COLUMN_GAP: f32 = 10.0;
+/// `LinearLayout.horizontal().spacing(8)`: between the footer's two buttons.
+const FOOTER_GAP: f32 = 8.0;
 /// Pixels per wheel notch.
 const SCROLL_RATE: f32 = 10.0;
 /// `OptionsList.BIG_BUTTON_WIDTH`: a wide option spans both columns.
@@ -56,6 +59,11 @@ pub trait OptionEntry: Copy + 'static {
         true
     }
 
+    /// [`Self::enabled`] with what the screen context knows, asked as the screen opens.
+    fn enabled_in(self, _ctx: &ScreenContext) -> bool {
+        self.enabled()
+    }
+
     /// Opens a sub-screen instead of changing a setting (Mouse Settings).
     fn open(self, _ctx: &ScreenContext) -> Option<ScreenAction> {
         None
@@ -68,6 +76,11 @@ pub trait OptionEntry: Copy + 'static {
 
     /// `OptionInstance`'s tooltip for the current value, a translation key.
     fn tooltip(self, _config: &Config) -> Option<&'static str> {
+        None
+    }
+
+    /// The tooltip while it can't be used, where vanilla has another one for that.
+    fn disabled_tooltip(self) -> Option<&'static str> {
         None
     }
 }
@@ -298,6 +311,15 @@ impl<O: OptionEntry> OptionsList<O> {
         ScreenAction::change_config(std::mem::take(&mut self.pending))
     }
 
+    /// Greys out what `ctx` says can't be used.
+    fn refresh_enabled(&mut self, ctx: &ScreenContext) {
+        for (option, control) in &mut self.options {
+            if let Control::Button(button) = control {
+                button.enabled = option.enabled_in(ctx);
+            }
+        }
+    }
+
     /// The options changed: sliders follow.
     pub(crate) fn refresh_config(&mut self, config: &Config) {
         for (option, control) in &mut self.options {
@@ -339,7 +361,12 @@ impl<O: OptionEntry> OptionsList<O> {
                             && b.rect().contains(self.mouse.0, self.mouse.1))
                 }
             };
-            if hovered && let Some(key) = option.tooltip(config) {
+            let off = matches!(control, Control::Button(b) if !b.enabled);
+            let key = off
+                .then(|| option.disabled_tooltip())
+                .flatten()
+                .or_else(|| option.tooltip(config));
+            if hovered && let Some(key) = key {
                 tooltip = Some((key, control.widget().rect()));
             }
         }
@@ -355,11 +382,14 @@ impl<O: OptionEntry> OptionsList<O> {
 pub(crate) struct OptionsSubScreen<O: OptionEntry> {
     title: &'static str,
     list: OptionsList<O>,
+    /// Left of Done: a button and the page it asks to open.
+    link: Option<(Button, &'static str)>,
     done: Button,
 }
 
 impl<O: OptionEntry> OptionsSubScreen<O> {
-    /// `OptionsSubScreen`'s header is just the title; its footer just Done.
+    /// `OptionsSubScreen`'s header is just the title; its footer Done, and
+    /// the link where a screen has one.
     const LAYOUT: HeaderFooter = HeaderFooter::DEFAULT;
 
     pub(crate) fn new(
@@ -367,11 +397,21 @@ impl<O: OptionEntry> OptionsSubScreen<O> {
         sections: &'static [Section<O>],
         ctx: &ScreenContext,
     ) -> Self {
+        let mut list = OptionsList::new(sections, ctx.config);
+        list.refresh_enabled(ctx);
         Self {
             title,
-            list: OptionsList::new(sections, ctx.config),
+            list,
+            link: None,
             done: Button::sized("gui.done", WIDE_BUTTON_W, BUTTON_H),
         }
+    }
+
+    /// `AccessibilityOptionsScreen.addFooter`: a button for the page `url` beside Done.
+    pub(crate) fn with_link(mut self, label: &'static str, url: &'static str) -> Self {
+        self.link = Some((Button::sized(label, BUTTON_W, BUTTON_H), url));
+        self.done = Button::sized("gui.done", BUTTON_W, BUTTON_H);
+        self
     }
 }
 
@@ -381,12 +421,22 @@ impl<O: OptionEntry> Screen for OptionsSubScreen<O> {
         let layout = Self::LAYOUT;
         self.list
             .set_bounds(layout.top(), layout.bottom(height), width);
-        self.done.x = (width / 2.0 - WIDE_BUTTON_W / 2.0).floor();
-        self.done.y = layout.footer_button_y(height);
+        let y = layout.footer_button_y(height);
+        if let Some((link, _)) = &mut self.link {
+            let left = (width / 2.0 - BUTTON_W - FOOTER_GAP / 2.0).floor();
+            link.set_position(left, y);
+            self.done.set_position(left + BUTTON_W + FOOTER_GAP, y);
+        } else {
+            self.done
+                .set_position((width / 2.0 - WIDE_BUTTON_W / 2.0).floor(), y);
+        }
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
         self.done.update_hover(x, y);
+        if let Some((link, _)) = &mut self.link {
+            link.update_hover(x, y);
+        }
         self.list.on_mouse_move(x, y);
     }
 
@@ -404,6 +454,7 @@ impl<O: OptionEntry> Screen for OptionsSubScreen<O> {
         self.list
             .cursor()
             .or(self.done.cursor())
+            .or_else(|| self.link.as_ref().and_then(|(link, _)| link.cursor()))
             .unwrap_or_default()
     }
 
@@ -411,6 +462,12 @@ impl<O: OptionEntry> Screen for OptionsSubScreen<O> {
         if self.done.clicked(x, y) {
             ctx.click();
             return ScreenAction::Back;
+        }
+        if let Some((link, url)) = &self.link
+            && link.clicked(x, y)
+        {
+            ctx.click();
+            return ScreenAction::open(confirm_link(*url));
         }
         let action = self.list.on_click(x, y, ctx);
         if !matches!(action, ScreenAction::None) {
@@ -428,6 +485,9 @@ impl<O: OptionEntry> Screen for OptionsSubScreen<O> {
         self.list.draw(ui, ctx);
         let title = ui.tr(self.title);
         ui.title(title, Self::LAYOUT.title_y());
+        if let Some((link, _)) = &self.link {
+            link.draw(ui);
+        }
         self.done.draw(ui);
     }
 

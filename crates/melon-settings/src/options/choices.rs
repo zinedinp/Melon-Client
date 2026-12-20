@@ -278,6 +278,7 @@ impl GraphicsPreset {
         config.clouds = clouds;
         config.cloud_range = cloud_range;
         config.weather_radius = weather;
+        config.menu_blur = if self == Self::Fast { 2 } else { 5 };
         config.particles = if self == Self::Fast {
             ParticleStatus::Decreased
         } else {

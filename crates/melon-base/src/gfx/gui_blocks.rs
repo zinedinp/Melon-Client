@@ -4,6 +4,7 @@
 
 use miraculix::cast::Cast;
 use numerobis::elem::Pod;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Each block's binding in set 1, by the name a shader declares it with.
 pub const BLOCKS: [&str; 3] = ["DynamicTransforms", "Projection", "Globals"];
@@ -49,7 +50,7 @@ impl Globals {
         let block = frame.camera.map(f64::floor);
         Self {
             camera_block_pos: block.map(Cast::saturating_as::<i32>),
-            glint_alpha: 1.0,
+            glint_alpha: glint_strength(),
             camera_offset: [0, 1, 2].map(|i| (block[i] - frame.camera[i]).nearest_as::<f32>()),
             game_time: frame.game_time,
             screen_size: [frame.screen_size.0, frame.screen_size.1],
@@ -89,7 +90,22 @@ impl GuiFrame {
     }
 }
 
-/// `Util.getMillis() * glintSpeed * 8` from process start, speed 1: what scrolls the glint.
+/// `Options.glintSpeed` and `glintStrength` as `f32` bits, vanilla's defaults until set.
+static GLINT_SPEED: AtomicU32 = AtomicU32::new(0.5f32.to_bits());
+static GLINT_STRENGTH: AtomicU32 = AtomicU32::new(0.75f32.to_bits());
+
+/// Takes over the glint's options.
+pub fn set_glint(speed: f64, strength: f64) {
+    GLINT_SPEED.store(speed.nearest_as::<f32>().to_bits(), Ordering::Relaxed);
+    GLINT_STRENGTH.store(strength.nearest_as::<f32>().to_bits(), Ordering::Relaxed);
+}
+
+/// `GlintAlpha`: `Options.glintStrength`.
+pub fn glint_strength() -> f32 {
+    f32::from_bits(GLINT_STRENGTH.load(Ordering::Relaxed))
+}
+
+/// `Util.getMillis() * glintSpeed * 8` from process start: what scrolls the glint.
 pub fn glint_millis() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     (START
@@ -97,6 +113,7 @@ pub fn glint_millis() -> f32 {
         .elapsed()
         .as_secs_f64()
         * 1000.0
+        * f64::from(f32::from_bits(GLINT_SPEED.load(Ordering::Relaxed)))
         * 8.0)
         .nearest_as::<f32>()
 }

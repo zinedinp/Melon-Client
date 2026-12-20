@@ -6,10 +6,10 @@ use super::{
     Arm, AttackIndicator, BIOME_BLEND_RANGE, CLOUD_RANGE_RANGE, ChatVisibility, ChunkBuilder,
     CloudStatus, Config, ENTITY_DISTANCE_RANGE, Expansion, FOV_RANGE, FromStr, GAIN_RANGE, Gamut,
     GraphicsPreset, HdrMode, HdrOutput, InactivityFpsLimit, Language, MAX_FPS_RANGE,
-    MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE, OutputDepth, PAPER_WHITE_RANGE,
-    ParticleStatus, PresenceSharing, PresentMode, RENDER_DISTANCE_RANGE, SIMULATION_DISTANCE_RANGE,
-    SpeakerLayout, ToastSetting, ToneMapping, TutorialStep, UI_BRIGHTNESS_RANGE,
-    WEATHER_RADIUS_RANGE, input,
+    MENU_BLUR_RANGE, MusicFrequency, MusicToast, NOTIFICATION_TIME_RANGE, OutputDepth,
+    PAPER_WHITE_RANGE, ParticleStatus, PresenceSharing, PresentMode, RENDER_DISTANCE_RANGE,
+    SIMULATION_DISTANCE_RANGE, SpeakerLayout, ToastSetting, ToneMapping, TutorialStep,
+    UI_BRIGHTNESS_RANGE, WEATHER_RADIUS_RANGE, input,
 };
 
 /// A JSON list of strings, as `options.txt` keeps the pack lists.
@@ -243,6 +243,29 @@ pub(super) const KEYS: &[OptionKey] = &[
         name: "darknessEffectScale",
         read: |c, v| c.darkness_effect_scale = unit(v).unwrap_or(c.darkness_effect_scale),
         write: |c| c.darkness_effect_scale.to_string(),
+    },
+    OptionKey {
+        name: "menuBackgroundBlurriness",
+        read: |c, v| {
+            let (min, max) = MENU_BLUR_RANGE;
+            c.menu_blur = clamped(v, min, max).unwrap_or(c.menu_blur);
+        },
+        write: |c| c.menu_blur.to_string(),
+    },
+    OptionKey {
+        name: "panoramaScrollSpeed",
+        read: |c, v| c.panorama_speed = unit(v).unwrap_or(c.panorama_speed),
+        write: |c| c.panorama_speed.to_string(),
+    },
+    OptionKey {
+        name: "glintSpeed",
+        read: |c, v| c.glint_speed = unit(v).unwrap_or(c.glint_speed),
+        write: |c| c.glint_speed.to_string(),
+    },
+    OptionKey {
+        name: "glintStrength",
+        read: |c, v| c.glint_strength = unit(v).unwrap_or(c.glint_strength),
+        write: |c| c.glint_strength.to_string(),
     },
     OptionKey {
         name: "guiScale",

@@ -9,12 +9,13 @@ use melon_assets::assets::Assets;
 use melon_core::math::angle::{PI, Rotation};
 use melon_render::Resources;
 use melon_render::{CubeMapId, SceneFrame, Sky};
+use miraculix::cast::Cast;
 
 /// `CubeMap.PROJECTION_FOV`.
 const FOV_Y_DEGREES: f32 = 85.0;
 /// Fixed pitch. Vanilla `GuiRenderer`: `cubeMap.render(10.0F, spin)`.
 const PITCH_DEGREES: f32 = 10.0;
-/// `Panorama.extractRenderState`: `spin += deltaTicks * panoramaSpeed * 0.1`.
+/// `Panorama.extractRenderState`: `spin += deltaTicks * panoramaSpeed * 0.1`, at full speed.
 const DEGREES_PER_SECOND: f32 = 20.0 * 0.1;
 
 /// Vanilla `CubeMapTexture.SUFFIXES`: files are not in cubemap face order.
@@ -58,9 +59,10 @@ impl Panorama {
         renderer.free_cubemap(self.cubemap);
     }
 
-    pub fn tick(&mut self, dt: Duration) {
-        self.spin_degrees =
-            (self.spin_degrees + dt.as_secs_f32() * DEGREES_PER_SECOND).rem_euclid(360.0);
+    /// Spins on by `dt` at `speed` (`Options.panoramaSpeed`, `0..=1`).
+    pub fn tick(&mut self, dt: Duration, speed: f64) {
+        let turned = dt.as_secs_f32() * DEGREES_PER_SECOND * speed.nearest_as::<f32>();
+        self.spin_degrees = (self.spin_degrees + turned).rem_euclid(360.0);
     }
 
     #[must_use]

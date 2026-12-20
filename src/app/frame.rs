@@ -15,9 +15,6 @@ use melon_render::{Blur, Frame};
 use melon_settings::options::Toggle;
 use miraculix::cast::Cast;
 
-/// `Options.menuBackgroundBlurriness`'s default.
-const MENU_BACKGROUND_BLURRINESS: f32 = 5.0;
-
 impl RunningState {
     pub(super) fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         melon_core::probe::flush_if_due();
@@ -132,7 +129,7 @@ impl RunningState {
     /// The top screen over the panorama, or over the gradient without one.
     fn draw_menus(&mut self, dt: Duration) {
         if let Some(background) = &mut self.background {
-            background.tick(dt);
+            background.tick(dt, self.env.config.panorama_speed);
         }
         let scene = self
             .background
@@ -304,7 +301,7 @@ impl RunningState {
         // A screen's blur covers more than a module panel's in place of the menu.
         let blur = draw_screens(shown, list, (env, scale), true, Some(painter)).or(world_blur.map(
             |ui_split| Blur {
-                radius: MENU_BACKGROUND_BLURRINESS,
+                radius: f32::from(env.config.menu_blur),
                 ui_split,
             },
         ));
@@ -563,7 +560,12 @@ fn draw_screens(
     let mut blur = None;
     for (index, screen) in shown.iter().enumerate() {
         if Some(index) == blurred {
-            blur = menu_blur(screen.as_ref(), draw_list, has_background);
+            blur = menu_blur(
+                screen.as_ref(),
+                draw_list,
+                has_background,
+                env.config.menu_blur,
+            );
         }
         let size = scale.virtual_size();
         let mut ui = Ui::new(draw_list, &env.gui_assets, &env.lang, size);
@@ -580,9 +582,10 @@ fn menu_blur(
     screen: &dyn melon_gui::screen::Screen,
     draw_list: &mut melon_base::gfx::quad::DrawList,
     has_background: bool,
+    radius: u8,
 ) -> Option<Blur> {
     (has_background && screen.blurs_background()).then(|| Blur {
-        radius: MENU_BACKGROUND_BLURRINESS,
+        radius: f32::from(radius),
         ui_split: draw_list.seal(),
     })
 }

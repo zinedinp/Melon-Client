@@ -4,10 +4,10 @@ use crate::screen::{CursorKind, FriendsRole, Screen, ScreenAction, ScreenContext
 use crate::screens::friends::{self, FriendsButton};
 use crate::screens::menu::create_world::CreateWorldScreen;
 use crate::screens::menu::multiplayer::MultiplayerScreen;
-use crate::screens::menu::placeholder::placeholder_screen;
 use crate::screens::menu::singleplayer::SingleplayerScreen;
 use crate::screens::mods::{self, ModsScreen};
 use crate::screens::options::OptionsScreen;
+use crate::screens::options::accessibility::accessibility_options_screen;
 use crate::screens::options::language::LanguageScreen;
 use crate::screens::realms::main_screen::RealmsMainScreen;
 use crate::screens::realms::notifications::{
@@ -21,6 +21,7 @@ use crate::widgets::layout::{BUTTON_H, WIDE_BUTTON_W, quarter};
 use crate::widgets::set::{KeyResult, WidgetSet};
 use crate::widgets::{Ui, Widget};
 use melon_net::singleplayer;
+use melon_settings::options::Toggle;
 use std::time::Instant;
 
 const HALF_BUTTON_W: f32 = 98.0;
@@ -221,7 +222,7 @@ impl Screen for TitleScreen {
     }
 
     /// Menu contents only.
-    fn draw(&self, ui: &mut Ui, _ctx: &ScreenContext) {
+    fn draw(&self, ui: &mut Ui, ctx: &ScreenContext) {
         let (width, height) = (ui.width, ui.height);
         let assets = ui.assets;
         let logo_x = (width / 2.0 - 128.0).round();
@@ -239,7 +240,7 @@ impl Screen for TitleScreen {
             [1.0; 4],
         );
 
-        if !self.splash_text.is_empty() {
+        if !self.splash_text.is_empty() && !ctx.config.toggles.on(Toggle::HideSplashTexts) {
             let text_width = ui.text_width(&self.splash_text);
             let elapsed_ms = self.splash_start.elapsed().as_millis();
             let transform = splash::transform(width, text_width, elapsed_ms);
@@ -324,6 +325,6 @@ fn press(id: Id, ctx: &ScreenContext) -> ScreenAction {
         Id::Quit => draft_report_handled(&Feed::default(), true, ctx, |_| ScreenAction::Quit),
         Id::Friends => friends::open(true).unwrap_or(ScreenAction::None),
         Id::Language => ScreenAction::open(LanguageScreen::new(ctx)),
-        Id::Accessibility => ScreenAction::open(placeholder_screen("options.accessibility.title")),
+        Id::Accessibility => ScreenAction::open(accessibility_options_screen(ctx)),
     }
 }

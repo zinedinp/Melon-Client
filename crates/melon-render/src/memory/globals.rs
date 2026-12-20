@@ -128,7 +128,12 @@ impl Globals {
             cardinal_a: [down, top, north, south],
             cardinal_b: [west, east, 1.0, 1.0],
             view_up: [up.x, up.y, up.z, 0.0],
-            glint: [melon_world::glint::millis(), 1.0, 0.0, 0.0],
+            glint: [
+                melon_world::glint::millis(),
+                melon_world::glint::strength(),
+                0.0,
+                0.0,
+            ],
             screen: [1.0, 1.0, 0.0, 0.0],
             light_gain: [1.0; 4],
             depth: [0.0, 1.0, 0.0, 0.0],

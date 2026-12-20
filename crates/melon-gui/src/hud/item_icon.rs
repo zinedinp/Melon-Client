@@ -668,7 +668,8 @@ pub(crate) fn draw_triangle(
     let (a1, b1, row_c1) = edge(2, 0);
     let glint = glint.map(|image| {
         let millis = melon_world::glint::millis();
-        (image, GlintUv::new(melon_world::glint::ARMOR_SCALE, millis))
+        let uv = GlintUv::new(melon_world::glint::ARMOR_SCALE, millis);
+        (image, uv, melon_world::glint::strength())
     });
     let lit = tint.map(|channel| f32::from(channel) / 255.0 * shade);
     let width = out.width() as usize;
@@ -708,8 +709,8 @@ pub(crate) fn draw_triangle(
                 depth[index] = near;
             }
             blend(pixel, color, texel[3]);
-            if let Some((glint, glint_uv)) = &glint {
-                add_glint(pixel, glint_uv.at(at), glint);
+            if let Some((glint, glint_uv, strength)) = &glint {
+                add_glint(pixel, glint_uv.at(at), glint, *strength);
             }
         }
     }
@@ -805,13 +806,13 @@ fn to_byte(v: f32) -> u8 {
 }
 
 /// `BlendFunction.GLINT`: `dst + src * src` of the scrolling armor glint.
-fn add_glint(pixel: &mut [u8], uv: Vec2, glint: &RgbaImage) {
+fn add_glint(pixel: &mut [u8], uv: Vec2, glint: &RgbaImage, strength: f32) {
     let sample = melon_world::glint::sample(glint, uv);
     if sample[3] < 26 {
         return;
     }
     for i in 0..3 {
-        let src = f32::from(sample[i]) / 255.0;
+        let src = f32::from(sample[i]) / 255.0 * strength;
         pixel[i] = to_byte(f32::from(pixel[i]) + src * src * 255.0);
     }
 }

@@ -48,6 +48,8 @@ pub(crate) enum VideoOption {
     /// (Melon's own): no preset turns it on.
     Oit,
     EntityDistance,
+    /// `Options.menuBackgroundBlurriness`.
+    MenuBlur,
     FrustumCulling,
     CaveCulling,
     GuiScale,
@@ -89,6 +91,7 @@ static SECTIONS: [Section<VideoOption>; 3] = [
             VideoOption::ImprovedTransparency,
             VideoOption::Oit,
             VideoOption::EntityDistance,
+            VideoOption::MenuBlur,
             VideoOption::FrustumCulling,
             VideoOption::CaveCulling,
         ],
@@ -184,6 +187,10 @@ impl VideoOption {
                     u32::from(config.cloud_range.clamp(min, max) - min),
                 )
             }
+            Self::MenuBlur => {
+                let (min, max) = options::MENU_BLUR_RANGE;
+                (u32::from(max - min), u32::from(config.menu_blur - min))
+            }
             Self::WeatherRadius => {
                 let (min, max) = options::WEATHER_RADIUS_RANGE;
                 (
@@ -241,6 +248,9 @@ impl VideoOption {
             Self::WeatherRadius => {
                 config.weather_radius = options::WEATHER_RADIUS_RANGE.0 + step.wrapping_as::<u8>();
             }
+            Self::MenuBlur => {
+                config.menu_blur = options::MENU_BLUR_RANGE.0 + step.wrapping_as::<u8>();
+            }
             _ => {}
         }
     }
@@ -296,6 +306,7 @@ impl VideoOption {
                 | Self::ImprovedFog
                 | Self::ImprovedTransparency
                 | Self::EntityDistance
+                | Self::MenuBlur
         )
     }
 
@@ -368,6 +379,13 @@ impl VideoOption {
             Self::WeatherRadius => {
                 let value = lang.format("options.blocks", &[&config.weather_radius.to_string()]);
                 value_label(lang, "options.weatherRadius", &value)
+            }
+            Self::MenuBlur => {
+                let caption = "options.accessibility.menu_background_blurriness";
+                match config.menu_blur {
+                    0 => on_off_label(lang, caption, false),
+                    n => value_label(lang, caption, &n.to_string()),
+                }
             }
             Self::BiomeBlend => biome_blend_label(lang, config.biome_blend),
             Self::AttackIndicator => value_label(
@@ -454,6 +472,7 @@ impl OptionEntry for VideoOption {
             Self::FovEffects => Some("options.fovEffectScale.tooltip"),
             Self::DamageTilt => Some("options.damageTiltStrength.tooltip"),
             Self::WeatherRadius => Some("options.weatherRadius.tooltip"),
+            Self::MenuBlur => Some("options.accessibility.menu_background_blurriness.tooltip"),
             Self::ImprovedFog => Some("options.improvedFog.tooltip"),
             Self::ImprovedTransparency => Some("melon.options.improvedTransparency.tooltip"),
             Self::Oit => Some("melon.options.oit.tooltip"),

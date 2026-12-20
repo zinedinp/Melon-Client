@@ -32,6 +32,13 @@ pub fn vanilla_icon(assets_root: &Path) -> Option<Vec<u8>> {
     std::fs::read(melon_base::home::vanilla_icon(assets_root)).ok()
 }
 
+/// Whether the built-in pack `id` is there, without reading it.
+#[must_use]
+pub fn has_builtin(assets_root: &Path, id: &str) -> bool {
+    let dir = assets_root.join("minecraft").join("resourcepacks");
+    dir.join(id).is_dir() || dir.join(format!("{id}.zip")).is_file()
+}
+
 /// `BuiltInPackSource.listBundledPacks`: the zips and folders in `minecraft/resourcepacks`
 /// (Programmer Art, High Contrast), by id: the name without `.zip`.
 #[must_use]

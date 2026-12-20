@@ -108,11 +108,16 @@ impl RunningState {
         self.push_screen(make(feed));
     }
 
-    /// An options screen's change, applied to a copy of the options and saved.
+    /// An options screen's change, applied to a copy of the options and saved; other packs
+    /// (High Contrast) are loaded.
     fn change_config(&mut self, change: Box<dyn FnOnce(&mut Config)>) {
         let mut config = self.env.config.clone();
         change(&mut config);
+        let packs_changed = config.resource_packs != self.env.config.resource_packs;
         self.set_config(config);
+        if packs_changed {
+            self.reload_resources();
+        }
     }
 
     /// The death screen's Respawn.

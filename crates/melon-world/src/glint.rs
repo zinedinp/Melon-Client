@@ -38,10 +38,16 @@ pub fn has_foil(stack: &ItemStack) -> bool {
         .is_some_and(|e| !e.enchantment.is_empty())
 }
 
-/// `Util.getMillis() * glintSpeed * 8` from process start, speed 1.
+/// `Util.getMillis() * glintSpeed * 8` from process start.
 #[must_use]
 pub fn millis() -> f32 {
     melon_base::gfx::gui_blocks::glint_millis()
+}
+
+/// `GlintAlpha`: `Options.glintStrength`.
+#[must_use]
+pub fn strength() -> f32 {
+    melon_base::gfx::gui_blocks::glint_strength()
 }
 
 /// `TextureTransform.setupGlintTexturing` on a model's UV.
