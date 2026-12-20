@@ -580,6 +580,17 @@ impl InWorld {
         self.joined.server.as_ref()
     }
 
+    /// Hands the distance options to the integrated server, in a singleplayer world.
+    pub fn set_server_distances(&self, config: &Config) {
+        if let Some(server) = self.integrated_server() {
+            server.set_distances(
+                config.render_distance,
+                config.simulation_distance,
+                config.cull.entity_distance,
+            );
+        }
+    }
+
     /// [`Self::integrated_server`], to change it.
     pub fn integrated_server_mut(
         &mut self,

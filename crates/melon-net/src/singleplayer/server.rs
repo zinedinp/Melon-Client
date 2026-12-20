@@ -266,6 +266,18 @@ impl IntegratedServer {
         true
     }
 
+    /// `IntegratedServer.tickServer` and `getScaledTrackingDistance`: the render and simulation
+    /// distance, and `Options.entityDistanceScaling`, as the options have them now.
+    pub fn set_distances(&self, view: u8, simulation: u8, entity_distance: f32) {
+        if let Some(server) = self.pumpkin.upgrade() {
+            server.set_view_distance(view.into());
+            server.set_simulation_distance(simulation.into());
+            server.set_entity_broadcast_range(
+                (entity_distance * 100.0).round().saturating_as::<u32>(),
+            );
+        }
+    }
+
     /// The world's "Allow Commands".
     #[must_use]
     pub fn allow_commands(&self) -> bool {

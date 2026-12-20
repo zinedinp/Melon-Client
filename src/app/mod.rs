@@ -346,6 +346,7 @@ impl RunningState {
         let mut world = InWorld::enter(joined, self.env.assets.game_dir(), self.lasting);
         melon_gui::item_index::rebuild(&self.env.lang);
         world.set_chat_settings(&self.env.config.chat, &self.env.gui_assets.font);
+        world.set_server_distances(&self.env.config);
         world.set_smooth_lighting(self.env.config.toggles.on(Toggle::SmoothLighting));
         world.set_cutout_leaves(self.env.config.toggles.on(Toggle::CutoutLeaves));
         world.set_entity_shadows(self.env.config.toggles.on(Toggle::EntityShadows));

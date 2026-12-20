@@ -2151,3 +2151,39 @@ fn a_mod_channel_packet_goes_to_the_server_module_and_back() {
         }
     );
 }
+
+/// `IntegratedServer.tickServer`: a changed render distance reaches the server and the client
+/// hears of it.
+#[test]
+#[ignore = "starts an integrated server"]
+fn a_changed_render_distance_reaches_the_running_server() {
+    use melon_net::play::game::GameEvent;
+    use melon_world::level_settings::LevelSetting;
+
+    let settings = WorldSettings {
+        name: "World".to_owned(),
+        seed: "42".to_owned(),
+        ..WorldSettings::default()
+    };
+    let world = TestWorld::open("distances", settings, 4, "Watcher");
+    assert_eq!(world.session.info.view_distance, 4);
+    world.server.as_ref().unwrap().set_distances(6, 5, 2.0);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let (mut view, mut simulation) = (None, None);
+    while (view, simulation) != (Some(6), Some(5)) {
+        assert!(
+            std::time::Instant::now() < until,
+            "{view:?}, {simulation:?}"
+        );
+        for event in world.session.poll() {
+            match event {
+                WorldEvent::Game(GameEvent::Level(LevelSetting::ChunkRadius(r))) => view = Some(r),
+                WorldEvent::Game(GameEvent::Level(LevelSetting::SimulationDistance(d))) => {
+                    simulation = Some(d);
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

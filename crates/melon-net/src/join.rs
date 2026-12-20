@@ -113,7 +113,7 @@ pub fn join(
                 game_dir,
                 settings,
                 upgrade,
-                view_distance: melon_settings::options::RENDER_DISTANCE_RANGE.1,
+                view_distance: client.view_distance,
                 simulation_distance,
                 host: server::Host {
                     uuid: identity.uuid(),
