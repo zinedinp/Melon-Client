@@ -104,7 +104,7 @@ impl InWorld {
             self.player.set_bed(None, &self.level);
             self.body.sleep = FULL_SLEEP;
         } else {
-            self.entities.wake_up(entity);
+            self.entities.wake_up(entity, &self.level, &self.border);
         }
     }
 

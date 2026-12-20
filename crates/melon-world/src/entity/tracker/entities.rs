@@ -5,6 +5,7 @@ use super::{
     HashMap, ItemStack, Level, appearance, ride,
 };
 use crate::bed;
+use crate::border::WorldBorder;
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
@@ -289,9 +290,16 @@ impl Entities {
         }
     }
 
-    /// `handleAnimate`'s `WAKE_UP`.
-    pub fn wake_up(&mut self, id: i32) {
+    /// `handleAnimate`'s `WAKE_UP`: the player gets up beside its bed.
+    pub fn wake_up(&mut self, id: i32, level: &Level, border: &WorldBorder) {
         if let Some(entity) = self.by_id.get_mut(&id) {
+            if let Some(head) = entity.appearance.sleeping_pos
+                && let Some((feet, yaw)) = bed::get_up(level, border, head, entity.yaw)
+            {
+                entity.pos = feet;
+                entity.yaw = yaw;
+                entity.pitch = 0.0;
+            }
             entity.appearance.stop_sleeping();
         }
     }
