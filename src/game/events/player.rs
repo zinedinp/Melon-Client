@@ -5,6 +5,7 @@ use glam::DVec3;
 
 use crate::game::{InWorld, Received};
 use melon_net::play::game::{DataValue, EntityFlags, EntityPacket, FLAG_ON_FIRE, NAUSEA_ID};
+use melon_world::entity::appearance::SLEEPING_POS_INDEX;
 
 impl InWorld {
     /// `handleSetHealth`; a death or a revival is reported.
@@ -103,8 +104,15 @@ impl InWorld {
         }
     }
 
-    /// The local player's own entity data: on fire, gliding, using an item.
+    /// The local player's own entity data: asleep, on fire, gliding, using an item.
     pub(in crate::game) fn own_entity_data(&mut self, values: &[(u8, DataValue)]) {
+        for (index, value) in values {
+            if *index == SLEEPING_POS_INDEX
+                && let Some(bed) = value.block_pos()
+            {
+                self.player.set_bed(bed, &self.level);
+            }
+        }
         let flags = EntityFlags::of(values);
         if let Some(shared) = flags.shared {
             self.effects.set_on_fire(shared & (1 << FLAG_ON_FIRE) != 0);

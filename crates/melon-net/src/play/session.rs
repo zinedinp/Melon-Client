@@ -135,6 +135,8 @@ pub struct Session {
     stats: Arc<NetStats>,
     /// `seenInsecureChatWarning`: kept over reconfigurations, like vanilla's cookie.
     pub seen_insecure_chat_warning: bool,
+    /// Melon only: whether to sign chat until this connection ends, once asked.
+    pub signing_answer: Option<bool>,
     /// The mod channels agreed on at login.
     mod_channels: Arc<[ModChannel]>,
 }
@@ -185,6 +187,7 @@ impl Session {
             send_failed: std::sync::OnceLock::new(),
             stats,
             seen_insecure_chat_warning: false,
+            signing_answer: None,
             mod_channels,
         })
     }

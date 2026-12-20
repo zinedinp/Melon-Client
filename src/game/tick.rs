@@ -198,6 +198,7 @@ impl InWorld {
             self.border.tick();
         }
         self.apply_movement_effects();
+        self.tick_sleep(interact, ui);
         if self.loading.is_none() && self.steering().is_none() {
             self.tick_own_movement(input, ui);
         }
@@ -266,6 +267,7 @@ impl InWorld {
         self.tick_vitals();
         self.tick_hurt_and_death();
         self.entities.update_water(&self.level);
+        self.entities.update_beds(&self.level);
         self.entities.update_anger(self.clocks.game_time());
         if self.loading.is_none() {
             self.send_input(input);
@@ -277,10 +279,20 @@ impl InWorld {
         });
         self.chat.tick(ui.font, false);
         self.flush_processed();
+        self.tick_signing(ui);
+        self.follow_game_mode(ui);
+        self.tick_tutorial(input, ui);
+        self.tick_look(ui);
+        self.joined.session.send_client_tick_end();
+    }
+
+    /// Secure chat: whether to sign, the keys and the lock in the chat.
+    fn tick_signing(&mut self, ui: &controls::WorldContext) {
         self.signing.set_enabled(
             ui.config
                 .toggles
-                .on(melon_settings::options::Toggle::ChatSigning),
+                .on(melon_settings::options::Toggle::ChatSigning)
+                || self.joined.session.signing_answer == Some(true),
         );
         if let Some(packet) = self.signing.tick() {
             self.joined.session.send_prepared(packet);
@@ -288,10 +300,6 @@ impl InWorld {
         self.chat.set_lock(self.signing.lock());
         self.signing
             .warn_insecure(&mut self.joined.session.seen_insecure_chat_warning, ui.lang);
-        self.follow_game_mode(ui);
-        self.tick_tutorial(input, ui);
-        self.tick_look(ui);
-        self.joined.session.send_client_tick_end();
     }
 
     /// What the entities around shove the player by (`pushEntities` of `LivingEntity`).

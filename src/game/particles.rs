@@ -150,8 +150,12 @@ impl InWorld {
         self.particles.engine.request_all(out);
     }
 
-    /// `ClientboundAnimatePacket`'s sparks.
+    /// `ClientboundAnimatePacket`: someone wakes up, or sparks.
     pub(super) fn on_animate(&mut self, entity: i32, action: u8) {
+        if action == entity_event::animate::WAKE_UP {
+            self.wake_up(entity);
+            return;
+        }
         entity_event::animate(&mut self.particles.engine, entity, action);
     }
 

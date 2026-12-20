@@ -12,6 +12,7 @@ use melon_gui::overlay::recipe_book::RecipeAction;
 use melon_gui::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayKind};
 use melon_gui::screen::ScreenAction;
 use melon_net::play::chat::command_suggestions::Known;
+use melon_net::play::game::PlayerCommand;
 use melon_settings::input::InputBind;
 use melon_settings::options::ChatToggle;
 use melon_world::pick::Hit;
@@ -93,6 +94,7 @@ impl InWorld {
             creative_tab: &mut self.menus.creative_tab,
             game_mode: self.game_mode.current,
             experience_level: self.status.experience_level,
+            asleep: self.player.bed().is_some(),
             lang: ui.lang,
             font: ui.font,
             chat_settings: &ui.config.chat,
@@ -247,6 +249,22 @@ impl InWorld {
 
     /// `Gui.openChatScreen`: a restorable draft, or the prefix.
     pub(super) fn open_chat(&mut self, command: bool, ui: &WorldContext) {
+        self.open_chat_screen(ChatInput::new, command, ui);
+    }
+
+    /// `Gui.tick`'s `InBedChatScreen`.
+    pub(super) fn open_in_bed_chat(&mut self, ui: &WorldContext) {
+        self.open_chat_screen(ChatInput::in_bed, false, ui);
+    }
+
+    /// `ChatComponent.createScreen`: `make` gets the text, whether it is a draft, and the
+    /// history's length.
+    fn open_chat_screen(
+        &mut self,
+        make: fn(&str, bool, usize) -> ChatInput,
+        command: bool,
+        ui: &WorldContext,
+    ) {
         let draft = self
             .chat
             .draft
@@ -254,8 +272,8 @@ impl InWorld {
             .filter(|draft| !command || draft.starts_with('/'));
         let history = self.chat.history.len();
         let screen = match draft {
-            Some(draft) => ChatInput::new(&draft, true, history),
-            None => ChatInput::new(if command { "/" } else { "" }, false, history),
+            Some(draft) => make(&draft, true, history),
+            None => make(if command { "/" } else { "" }, false, history),
         };
         self.open_overlay(Box::new(screen), ui);
     }
@@ -322,8 +340,15 @@ impl InWorld {
                     self.joined.session.send_creative_slot(slot, &stack);
                 }
             }
-            OverlayAction::Send(message) => {
-                self.close_overlay_with(ChatExit::Done, ui);
+            OverlayAction::LeaveBed => {
+                self.joined
+                    .session
+                    .send_player_command(PlayerCommand::StopSleeping);
+            }
+            OverlayAction::Send { message, close } => {
+                if close {
+                    self.close_overlay_with(ChatExit::Done, ui);
+                }
                 self.send_chat(&message, ui);
             }
             OverlayAction::RequestSuggestions { transaction, text } => {

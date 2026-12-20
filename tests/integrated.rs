@@ -392,6 +392,150 @@ fn game_mode_switching_and_chat_round_trip() {
     });
 }
 
+/// What a player going to bed keeps of the world.
+struct Sleeper {
+    world: TestWorld,
+    level: melon_world::level::Level,
+    player: melon_world::player::PlayerState,
+    /// The last position the server set.
+    teleport: Option<glam::DVec3>,
+    woken: bool,
+}
+
+impl Sleeper {
+    /// Polls until `done`, for at most 20 s.
+    fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !done(self) {
+            assert!(std::time::Instant::now() < until, "{what} didn't happen");
+            for event in self.world.session.poll() {
+                self.apply(event);
+            }
+            let ended = self.world.session.ended();
+            assert!(ended.is_none(), "{ended:?}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn apply(&mut self, event: WorldEvent) {
+        use melon_net::play::game::{EntityPacket, GameEvent};
+        use melon_world::entity::appearance::SLEEPING_POS_INDEX;
+
+        let own = self.world.session.info.entity_id;
+        match event {
+            WorldEvent::ChunkLoaded(chunk) => self.level.insert(chunk),
+            WorldEvent::Teleport(t) => self.teleport = Some(t.pos.into()),
+            WorldEvent::Game(GameEvent::BlocksChanged(changes)) => {
+                for (pos, state) in changes {
+                    self.level.set_block(pos, state, false);
+                }
+            }
+            WorldEvent::Game(GameEvent::Animate { entity, action: 0 }) => {
+                self.woken |= entity == own;
+            }
+            WorldEvent::Game(GameEvent::Entity(EntityPacket::Data { id, values })) if id == own => {
+                for (index, value) in &values {
+                    if *index == SLEEPING_POS_INDEX
+                        && let Some(bed) = value.block_pos()
+                    {
+                        self.player.set_bed(bed, &self.level);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A night in a bed: the client lies where the server puts it, and Leave Bed gets it up.
+#[test]
+#[ignore = "starts an integrated server"]
+fn a_player_sleeps_in_a_bed_and_gets_up() {
+    use glam::DVec3;
+    use melon_net::play::game::PlayerCommand;
+    use melon_world::bed;
+    use melon_world::block_placement::Dir;
+    use melon_world::player::hands::Hand;
+    use melon_world::player::{MoveInput, PlayerState, SPRINT_WINDOW_DEFAULT};
+
+    let settings = WorldSettings {
+        seed: "4831".to_owned(),
+        difficulty: singleplayer::Difficulty::Peaceful,
+        allow_cheats: true,
+        ..WorldSettings::default()
+    };
+    let mut world = TestWorld::open("bed", settings, 2, "Sleeper");
+    let joined = std::mem::take(&mut world.joined);
+    let (x, y, z) = world.spawn.pos;
+    let mut sleeper = Sleeper {
+        world,
+        level: melon_world::level::Level::default(),
+        player: PlayerState::new(DVec3::new(x, y, z)),
+        teleport: None,
+        woken: false,
+    };
+    for event in joined {
+        sleeper.apply(event);
+    }
+    let Sleeper {
+        world,
+        level,
+        player,
+        ..
+    } = &mut sleeper;
+    let feet = land(&mut world.session, level, player, y).floor();
+    let foot = Dir::East.offset([feet.x, feet.y, feet.z].map(Cast::saturating_as::<i32>));
+    let head = Dir::East.offset(foot);
+    world.session.send_command("time set midnight");
+    for ([x, y, z], part) in [(foot, "foot"), (head, "head")] {
+        let above = y + 1;
+        world
+            .session
+            .send_command(&format!("setblock {x} {above} {z} air"));
+        world.session.send_command(&format!(
+            "setblock {x} {y} {z} red_bed[facing=east,part={part}]"
+        ));
+    }
+    sleeper.wait("the bed was set", |s| {
+        bed::orientation(&s.level, head) == Some(Dir::East)
+    });
+    // The night reaches the server's sky a tick later.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+
+    sleeper.teleport = None;
+    let session = &sleeper.world.session;
+    session.send_use_item_on(Hand::Main, foot, 1, [0.5, 0.5, 0.5], false, 1);
+    sleeper.wait("sleeping", |s| {
+        s.player.bed() == Some(head) && s.teleport.is_some()
+    });
+    let lying = sleeper.player.feet();
+    assert_eq!(Some(lying), sleeper.teleport, "where the server lays it");
+    let eye = sleeper.player.tick_eye().y - lying.y;
+    assert!((eye - 0.2).abs() < 1e-6, "{eye}");
+    for _ in 0..20 {
+        let walk = MoveInput {
+            forward: 1.0,
+            jump: true,
+            ..MoveInput::default()
+        };
+        sleeper
+            .player
+            .tick(walk, &sleeper.level, 20, SPRINT_WINDOW_DEFAULT);
+    }
+    let moved = sleeper.player.feet() - lying;
+    assert!(
+        moved.x == 0.0 && moved.z == 0.0 && moved.y <= 0.0 && moved.y > -0.126,
+        "asleep it only settles onto the mattress, {moved}"
+    );
+
+    sleeper.teleport = None;
+    let session = &sleeper.world.session;
+    session.send_player_command(PlayerCommand::StopSleeping);
+    sleeper.wait("getting up", |s| {
+        s.woken && s.player.bed().is_none() && s.teleport.is_some()
+    });
+}
+
 /// Cave culling on real terrain: deep in the stone the walk reaches only
 #[test]
 #[ignore = "starts an integrated server"]

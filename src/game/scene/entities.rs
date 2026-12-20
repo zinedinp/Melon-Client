@@ -12,9 +12,11 @@ use crate::game::world_resources::WorldResources;
 use crate::render::ActiveRenderer;
 use melon_render::{Blending, EntityDraw, Glint, MeshId, RenderLayer};
 use melon_settings::options::Config;
+use melon_world::bed;
 use melon_world::entity::leash::Lead;
+use melon_world::entity::living::Lying;
 use melon_world::item_model::HandPose;
-use melon_world::player::ArmPoses;
+use melon_world::player::{ArmPoses, EYE_HEIGHT};
 use miraculix::cast::Cast;
 
 /// What the entity layer draws from: the view and what culling left.
@@ -107,7 +109,8 @@ impl InWorld {
         draws.clear();
         let mut count = visible.len();
 
-        if self.camera_mode == CameraMode::FirstPerson {
+        let own_body = self.shows_own_body();
+        if !own_body {
             // `GameRenderer.renderItemInHand`: not while the HUD is hidden.
             if !view.spectator && !self.hud_hidden {
                 self.hand_draws(assets, view, config, &mut draws);
@@ -116,7 +119,7 @@ impl InWorld {
             count += 1;
             self.own_body_draws(renderer, assets, view, config, &mut draws);
         }
-        let body_drawn = self.camera_mode != CameraMode::FirstPerson && own_visible;
+        let body_drawn = own_body && own_visible;
         let shadow_draws =
             self.shadow_only_draws(renderer, assets, (view, config), shadow_only, body_drawn);
         let mut glowing = Vec::new();
@@ -210,6 +213,11 @@ impl InWorld {
         out
     }
 
+    /// `LevelExtractor`: the camera's own entity is drawn when detached or asleep.
+    fn shows_own_body(&self) -> bool {
+        self.camera_mode != CameraMode::FirstPerson || self.player.bed().is_some()
+    }
+
     /// First person: the arms and the items they hold.
     fn hand_draws(
         &self,
@@ -279,7 +287,7 @@ impl InWorld {
         }
     }
 
-    /// Third person: the own body.
+    /// The own body, in third person or asleep.
     fn own_body_draws(
         &mut self,
         renderer: &mut ActiveRenderer,
@@ -298,6 +306,10 @@ impl InWorld {
             .player
             .avatar_state(arms, swing, view.spectator, config.model_parts);
         state.death_time = self.own_death_time(partial);
+        state.lying = self.player.bed().map(|bed| Lying {
+            bed: bed::orientation(&self.level, bed),
+            eye_height: EYE_HEIGHT * state.scale,
+        });
         if self.players.get(&self.uuid).is_some_and(|p| {
             melon_world::entity::player::AvatarRenderState::wants_upside_down(
                 &p.name,

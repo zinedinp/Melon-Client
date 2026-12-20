@@ -50,10 +50,14 @@ const TAMABLE_TAME: u8 = 4;
 
 /// `Entity.DATA_CUSTOM_NAME`'s index.
 pub(crate) const CUSTOM_NAME_INDEX: u8 = index(entity::DATA_CUSTOM_NAME);
+/// `LivingEntity.SLEEPING_POS_ID`'s index.
+pub const SLEEPING_POS_INDEX: u8 = index(living_entity::SLEEPING_POS_ID);
 
 const WOOL_COLOR: u8 = 0x0F;
 const WOOL_SHEARED: u8 = 0x10;
-/// `Pose.SWIMMING`'s and `Pose.CROUCHING`'s ids.
+/// `Pose.STANDING`'s, `SLEEPING`'s, `SWIMMING`'s and `CROUCHING`'s ids.
+const POSE_STANDING: i32 = 0;
+const POSE_SLEEPING: i32 = 2;
 const POSE_SWIMMING: i32 = 3;
 const POSE_CROUCHING: i32 = 5;
 
@@ -134,6 +138,8 @@ pub struct Appearance {
     /// `DATA_LIVING_ENTITY_FLAGS`: using an item, in which hand.
     pub living_flags: u8,
     pub pose: i32,
+    /// `LivingEntity.SLEEPING_POS_ID`: the head of the bed it sleeps in.
+    pub sleeping_pos: Option<[i32; 3]>,
     pub health: f32,
     /// The pig, cow or chicken variant's registry id.
     pub variant: i32,
@@ -266,7 +272,8 @@ impl Default for Appearance {
             ]),
             mob_flags: 0,
             living_flags: 0,
-            pose: 0,
+            pose: POSE_STANDING,
+            sleeping_pos: None,
             health: f32::MAX,
             variant: 1,
             wool: 0,
@@ -409,6 +416,9 @@ impl Appearance {
                 if let Some(b) = byte() {
                     self.living_flags = b;
                 }
+            }
+            _ if i == SLEEPING_POS_INDEX && value.block_pos().is_some() => {
+                self.sleeping_pos = value.block_pos().flatten();
             }
             _ if i == index(living_entity::DATA_HEALTH_ID) => {
                 if let Some(h) = value.float() {
@@ -934,6 +944,18 @@ impl Appearance {
     #[must_use]
     pub fn crouching(&self) -> bool {
         self.pose == POSE_CROUCHING || self.shared_flags & SHARED_CROUCHING != 0
+    }
+
+    /// `hasPose(Pose.SLEEPING)`.
+    #[must_use]
+    pub fn sleeping(&self) -> bool {
+        self.pose == POSE_SLEEPING
+    }
+
+    /// `LivingEntity.stopSleeping`'s pose and sleeping position.
+    pub(crate) fn stop_sleeping(&mut self) {
+        self.pose = POSE_STANDING;
+        self.sleeping_pos = None;
     }
 
     /// `Entity.isVisuallySwimming`.

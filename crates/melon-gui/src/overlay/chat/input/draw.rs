@@ -2,16 +2,47 @@
 
 use super::{
     Chat, ChatInput, ChatSettings, CursorKind, DrawList, Font, Hover, ItemPainter, Lang,
-    OverlayContext, SUGGESTION_COLOR, SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText,
+    OverlayContext, Place, SUGGESTION_COLOR, SUGGESTION_LINES, SUGGESTION_SELECTED, StyledText,
     TEXT_COLOR, TextStyle, USAGE_OFFSET, argb, colors, text,
 };
 use crate::overlay::chat::sprites::{ChatTextures, LOCK_SIZE};
+use crate::widgets::Rect;
 use miraculix::cast::Cast;
 
 /// Room right of the input for Melon's signing lock: the lock and 2 pixels on each side.
 const LOCK_ROOM: f32 = 2.0 + LOCK_SIZE[0];
 
+/// `InBedChatScreen.leaveBedButton`'s bounds.
+fn leave_bed_button((width, height): (f32, f32)) -> Rect {
+    Rect::new((width / 2.0).floor() - 100.0, height - 40.0, 200.0, 20.0)
+}
+
 impl ChatInput {
+    /// Whether the mouse is on the in-bed chat's Leave Bed.
+    pub(super) fn over_leave_bed(&self, size: (f32, f32)) -> bool {
+        self.place == Place::Bed && leave_bed_button(size).contains(self.mouse.0, self.mouse.1)
+    }
+
+    fn draw_leave_bed(
+        &self,
+        draw_list: &mut DrawList,
+        (painter, textures): (ItemPainter, &ChatTextures),
+        lang: &Lang,
+        size: (f32, f32),
+    ) {
+        let button = leave_bed_button(size);
+        let sprite = if self.over_leave_bed(size) {
+            textures.button_highlighted
+        } else {
+            textures.button
+        };
+        sprite.draw(draw_list, button.x, button.y, button.w, button.h);
+        let label = StyledText::plain(lang.get("multiplayer.stopSleeping"));
+        let x = button.x + ((button.w - text::width(painter.font, &label)) / 2.0).round();
+        let paint = painter.paint(colors::WHITE);
+        text::draw(draw_list, &paint, &label, x, button.y + 6.0);
+    }
+
     /// The input's text left of the box's edge and its x.
     pub(super) fn text_x() -> f32 {
         4.0
@@ -80,6 +111,9 @@ impl ChatInput {
         if self.over_suggestions(font, size) {
             return CursorKind::Pointer;
         }
+        if self.over_leave_bed(size) {
+            return CursorKind::Pointer;
+        }
         if mouse.0 >= 4.0 && (size.1 - 12.0..size.1).contains(&mouse.1) {
             return CursorKind::Text;
         }
@@ -123,6 +157,9 @@ impl ChatInput {
         let font = painter.font;
         // `Options.getBackgroundColor(Integer.MIN_VALUE)`.
         let alpha = settings.world_background_opacity(128.0 / 255.0);
+        if self.place == Place::Bed {
+            self.draw_leave_bed(draw_list, (painter, textures), lang, size);
+        }
         let input_width = Self::input_width(chat, width);
         draw_list.push_fill(
             painter.white,

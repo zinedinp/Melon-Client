@@ -31,6 +31,8 @@ pub enum ScreenAction {
     Respawn,
     /// The command confirmation's Run Command (no slash), then back.
     RunCommand(String),
+    /// The signed chat notice's answer: sign until leaving the server, then back.
+    SignChat,
     /// An options screen changed a setting.
     ChangeConfig(ConfigChange),
     /// `Util.getPlatform().openUri`, then back.

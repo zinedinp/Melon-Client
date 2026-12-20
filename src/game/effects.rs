@@ -214,7 +214,7 @@ impl InWorld {
         if effects.portal <= 0.0 && nausea > 0.0 && effect_scale < 1.0 {
             effects.nausea = nausea * (1.0 - effect_scale.nearest_as::<f32>());
         }
-        if first_person && !spectator {
+        if first_person && !spectator && self.player.bed().is_none() {
             effects.wall = self.view_blocking_sprite(assets);
             if underwater && look.fog_type == FogType::Water {
                 let eye = self.player.tick_eye().floor().as_ivec3();

@@ -44,6 +44,7 @@ pub mod id {
 
 /// `ClientboundAnimatePacket` actions with particles.
 pub mod animate {
+    pub const WAKE_UP: u8 = 0;
     pub(crate) const CRITICAL_HIT: u8 = 1;
     pub(crate) const MAGIC_CRITICAL_HIT: u8 = 2;
 }

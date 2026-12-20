@@ -140,6 +140,7 @@ impl PlayerState {
             spectator,
             shown,
             death_time: 0.0,
+            lying: None,
             upside_down: None,
             scale: self.scale().nearest_as::<f32>(),
             swim: Swim {

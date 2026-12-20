@@ -30,7 +30,12 @@ impl ClientEntity {
     fn pushes_player(&self) -> bool {
         match self.kind {
             EntityKind::Bat | EntityKind::Parrot | EntityKind::Boat => false,
-            _ => self.is_living() && self.ty != &EntityType::ARMOR_STAND,
+            // `LivingEntity.push(Entity)`: not while asleep.
+            _ => {
+                self.is_living()
+                    && self.ty != &EntityType::ARMOR_STAND
+                    && self.appearance.sleeping_pos.is_none()
+            }
         }
     }
 

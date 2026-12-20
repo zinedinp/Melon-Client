@@ -7,6 +7,7 @@
 #[cfg(target_arch = "aarch64")]
 pub mod aarch64;
 pub mod atmosphere;
+pub mod bed;
 pub mod biome;
 pub mod block;
 pub mod block_entity;

@@ -35,6 +35,8 @@ const WIDTH: f64 = 0.6_f32 as f64;
 const HEIGHT: f64 = 1.8_f32 as f64;
 const CROUCH_HEIGHT: f64 = 1.5;
 const SWIM_HEIGHT: f64 = 0.6_f32 as f64;
+/// `LivingEntity.SLEEPING_DIMENSIONS`: its width, height and eye height, whatever the scale.
+const SLEEPING_SIZE: f32 = 0.2;
 /// Seconds per tick.
 pub const TICK: f32 = 0.05;
 
@@ -197,6 +199,8 @@ pub struct PlayerState {
     /// What Speed and Slowness make of `MOVEMENT_SPEED`
     speed_effects: f32,
     ride_body: Option<(f32, f32)>,
+    /// `LivingEntity.getSleepingPos`: the head of the bed it sleeps in.
+    bed: Option<[i32; 3]>,
     /// The ways of moving, by priority, and the one the last tick used.
     move_states: movement::MoveStates,
     move_mode: MoveMode,
@@ -263,6 +267,7 @@ impl PlayerState {
             item_use: None,
             speed_effects: 1.0,
             ride_body: None,
+            bed: None,
             move_states: movement::MoveStates::vanilla(),
             move_mode: MoveMode::Walk,
             allowed_moves: Vec::new(),
@@ -320,6 +325,9 @@ impl PlayerState {
 
     /// The pose's eye height (`EntityDimensions.eyeHeight`).
     fn eye_height(&self) -> f32 {
+        if self.bed.is_some() {
+            return SLEEPING_SIZE;
+        }
         self.base_eye_height() * self.scale().nearest_as::<f32>()
     }
 
@@ -339,11 +347,17 @@ impl PlayerState {
     /// The pose's box height.
     #[must_use]
     pub fn box_height(&self) -> f64 {
+        if self.bed.is_some() {
+            return f64::from(SLEEPING_SIZE);
+        }
         self.base_box_height() * self.scale()
     }
 
     /// The box width (`0.6` scaled).
     pub(crate) fn box_width(&self) -> f64 {
+        if self.bed.is_some() {
+            return f64::from(SLEEPING_SIZE);
+        }
         WIDTH * self.scale()
     }
 
@@ -584,6 +598,20 @@ impl PlayerState {
     #[must_use]
     pub fn riding(&self) -> bool {
         self.flags.on(PlayerFlag::Riding)
+    }
+
+    /// `LivingEntity.getSleepingPos`: the head of the bed the player sleeps in.
+    #[must_use]
+    pub fn bed(&self) -> Option<[i32; 3]> {
+        self.bed
+    }
+
+    /// The server set the sleeping position (`onSyncedDataUpdated(SLEEPING_POS_ID)`).
+    pub fn set_bed(&mut self, bed: Option<[i32; 3]>, level: &crate::level::Level) {
+        self.bed = bed;
+        if let Some(feet) = bed.and_then(|head| crate::bed::lying_feet(level, head)) {
+            self.feet = feet;
+        }
     }
 
     /// `LocalPlayer.rideTick`.

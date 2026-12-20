@@ -11,7 +11,8 @@ use melon_net::services::{self, ProfileKeys};
 melon_core::bits! {
     /// What a connection's chat state keeps track of.
     enum SigningFlag {
-        /// Signing is on: the Melon setting was on at the join or turned on since.
+        /// Signing is on: the Melon setting was on at the join or turned on since, or the
+        /// player agreed for this connection.
         ///
         /// Melon only, off by default. Turning it off takes effect at the next join,
         /// since a server refuses unsigned messages once it knows a session.
@@ -21,6 +22,17 @@ melon_core::bits! {
         /// The services keys weren't there at the join.
         ServicesPending,
     }
+}
+
+/// Why this client can't sign where the server asks for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Obstacle {
+    /// Signing is off; the player can turn it on.
+    TurnedOff,
+    /// Signing is on, its key isn't there yet.
+    KeyPending,
+    /// This account gets no chat key.
+    NoKeys,
 }
 
 /// The chat state of one connection.
@@ -69,7 +81,7 @@ impl Signing {
         }
     }
 
-    /// The Melon setting changed; only turning it on acts now.
+    /// The Melon setting or this connection's answer changed; only turning it on acts now.
     pub(super) fn set_enabled(&mut self, enabled: bool) {
         if enabled && !self.flags.on(SigningFlag::Enabled) {
             self.flags.set(SigningFlag::Enabled, true);
@@ -105,6 +117,20 @@ impl Signing {
     /// The server refuses unsigned chat and this client can't sign it.
     pub(super) fn blocks_unsigned(&self) -> bool {
         self.secure.server_enforces() && !self.secure.signs()
+    }
+
+    /// What stands between the player and writing on a server that refuses unsigned chat;
+    /// `None` when nothing does.
+    pub(super) fn obstacle(&self) -> Option<Obstacle> {
+        if !self.flags.on(SigningFlag::Remote) || !self.blocks_unsigned() {
+            None
+        } else if self.keys.is_none() {
+            Some(Obstacle::NoKeys)
+        } else if self.flags.on(SigningFlag::Enabled) {
+            Some(Obstacle::KeyPending)
+        } else {
+            Some(Obstacle::TurnedOff)
+        }
     }
 
     /// The lock to show in the chat input: none on the integrated server.

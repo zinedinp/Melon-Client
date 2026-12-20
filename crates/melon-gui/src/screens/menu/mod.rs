@@ -15,5 +15,6 @@ pub mod mods_preparing;
 pub mod multiplayer;
 pub mod placeholder;
 pub mod shaderpack_loading;
+pub mod sign_chat;
 pub mod singleplayer;
 pub mod title;

@@ -15,6 +15,10 @@ const DEFAULT_MAX_HEALTH: f32 = 20.0;
 /// `Entity.getTicksRequiredToFreeze`: frozen hearts from here.
 const FROZEN_TICKS: i32 = 140;
 
+/// `Player.SLEEP_DURATION` and `WAKE_UP_DURATION`, in ticks.
+const FULL_SLEEP: i32 = 100;
+const WAKE_TICKS: i32 = 10;
+
 /// What `LocalPlayer` keeps of its own body beyond [`PlayerState`]'s
 /// movement. Vanilla makes a new `LocalPlayer` on every respawn, so these
 /// start over then (see [`Self::respawned`]).
@@ -33,6 +37,8 @@ pub(super) struct OwnBody {
     pub(super) frozen_ticks: i32,
     /// `LocalPlayer.waterVisionTime`: ticks the eyes have been under water.
     pub(super) water_vision_time: i32,
+    /// `Player.sleepCounter`: 0 to 100 asleep, on to 110 after waking.
+    pub(super) sleep: i32,
     /// `!LocalPlayer.showDeathScreen`: `immediate_respawn` is on, dying respawns at once.
     pub(super) hide_death_screen: bool,
 }
@@ -43,6 +49,25 @@ impl OwnBody {
         Self {
             hide_death_screen: !show_death_screen,
             ..Self::default()
+        }
+    }
+
+    /// `Player.tick`'s sleep counter.
+    fn tick_sleep(&mut self, asleep: bool) {
+        if asleep {
+            self.sleep = (self.sleep + 1).min(FULL_SLEEP);
+        } else if self.sleep > 0 {
+            self.sleep = (self.sleep + 1) % (FULL_SLEEP + WAKE_TICKS);
+        }
+    }
+
+    /// `Hud.extractSleepOverlay`'s strength, 0 to 1.
+    pub(super) fn sleep_overlay(&self) -> f32 {
+        let waking = (self.sleep - FULL_SLEEP).max(0).nearest_as::<f32>();
+        if waking > 0.0 {
+            1.0 - waking / WAKE_TICKS.nearest_as::<f32>()
+        } else {
+            self.sleep.nearest_as::<f32>() / FULL_SLEEP.nearest_as::<f32>()
         }
     }
 
@@ -64,6 +89,25 @@ impl OwnBody {
 }
 
 impl InWorld {
+    /// `Player.tick`'s sleep counter, and `Gui.tick`'s chat screen for someone asleep.
+    pub(super) fn tick_sleep(&mut self, no_screen: bool, ui: &super::controls::WorldContext) {
+        let asleep = self.player.bed().is_some();
+        self.body.tick_sleep(asleep);
+        if asleep && no_screen && self.overlay.is_none() && self.status.health > 0.0 {
+            self.open_in_bed_chat(ui);
+        }
+    }
+
+    /// `Player.stopSleepInBed(false, false)` of `entity`; the server moves it beside the bed.
+    pub(super) fn wake_up(&mut self, entity: i32) {
+        if entity == self.joined.session.info.entity_id {
+            self.player.set_bed(None, &self.level);
+            self.body.sleep = FULL_SLEEP;
+        } else {
+            self.entities.wake_up(entity);
+        }
+    }
+
     /// The attributes the server sets on the local player.
     pub(super) fn own_attributes(
         &mut self,
@@ -145,6 +189,28 @@ impl InWorld {
             .flags
             .set(StatusFlag::UnderWater, self.player.eye_in_water());
         self.status.mount = self.entities.own_mount_health();
+    }
+}
+
+#[cfg(test)]
+mod sleep_tests {
+    use super::OwnBody;
+
+    #[test]
+    fn the_view_darkens_asleep_and_clears_after_waking() {
+        let mut body = OwnBody::default();
+        for _ in 0..150 {
+            body.tick_sleep(true);
+        }
+        assert_eq!(body.sleep_overlay(), 1.0);
+        for _ in 0..5 {
+            body.tick_sleep(false);
+        }
+        assert_eq!(body.sleep_overlay(), 0.5);
+        for _ in 0..10 {
+            body.tick_sleep(false);
+        }
+        assert_eq!(body.sleep_overlay(), 0.0);
     }
 }
 

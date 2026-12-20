@@ -93,6 +93,17 @@ impl Dir {
         }
     }
 
+    /// `Direction.toYRot`; 0 for up and down.
+    #[must_use]
+    pub fn y_rot(self) -> f32 {
+        match self {
+            Dir::South | Dir::Down | Dir::Up => 0.0,
+            Dir::West => 90.0,
+            Dir::North => 180.0,
+            Dir::East => 270.0,
+        }
+    }
+
     #[must_use]
     pub fn offset(self, [x, y, z]: [i32; 3]) -> [i32; 3] {
         let [dx, dy, dz] = self.step();

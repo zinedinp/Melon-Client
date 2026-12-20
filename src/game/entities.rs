@@ -19,8 +19,8 @@ use melon_render::{EntityDraw, Glint, MeshId, RenderLayer};
 use melon_world::block_tint::TintKind;
 use melon_world::culling::Culler;
 use melon_world::culling::occlusion::SectionPos;
-use melon_world::entity::appearance::AppearanceFlag;
 use melon_world::entity::appearance::ThingFlag;
+use melon_world::entity::appearance::{AppearanceFlag, SLEEPING_POS_INDEX};
 use melon_world::entity::humanoid::{self, ArmPose, HumanoidParts};
 use melon_world::entity::item_drop;
 use melon_world::entity::kind::EntityKind;
@@ -157,7 +157,17 @@ impl InWorld {
             self.body.hurt = melon_world::entity::tracker::HURT_DURATION;
             return;
         }
+        let bed = match &packet {
+            EntityPacket::Data { id, values } => values
+                .iter()
+                .any(|(index, _)| *index == SLEEPING_POS_INDEX)
+                .then_some(*id),
+            _ => None,
+        };
         self.entities.apply(packet, own);
+        if let Some(id) = bed {
+            self.entities.lay_in_bed(id, &self.level);
+        }
     }
 
     /// The sound of a damage type's `DamageEffects`, at the player.
@@ -1142,6 +1152,7 @@ fn remote_avatar<'a>(
         shown: entity.appearance.shown,
         death_time: input.living.death_time,
         swim: input.living.swim,
+        lying: input.living.lying,
         upside_down: None,
         scale: input.living.scale,
     };

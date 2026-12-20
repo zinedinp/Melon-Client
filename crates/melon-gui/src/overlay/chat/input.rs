@@ -47,6 +47,15 @@ use melon_settings::options::ChatToggle;
 use miraculix::cast::Cast;
 use suggest::{Completer, Pending, SuggestionList};
 
+/// Which of vanilla's screens it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// `ChatScreen`.
+    World,
+    /// `InBedChatScreen`: stays open on Enter, has the Leave Bed button.
+    Bed,
+}
+
 /// What sending the input does.
 #[derive(Clone, Copy, Default)]
 struct Typed {
@@ -81,6 +90,7 @@ pub struct ChatInput {
     abilities: ChatAbilities,
     typed: Typed,
     cursor: CursorKind,
+    place: Place,
 }
 
 impl ChatInput {
@@ -106,6 +116,16 @@ impl ChatInput {
             abilities: ChatAbilities::new(ChatVisibility::Full, false),
             typed: Typed::default(),
             cursor: CursorKind::Default,
+            place: Place::World,
+        }
+    }
+
+    /// `InBedChatScreen(initial, isDraft)`.
+    #[must_use]
+    pub fn in_bed(initial: &str, is_draft: bool, history_len: usize) -> Self {
+        Self {
+            place: Place::Bed,
+            ..Self::new(initial, is_draft, history_len)
         }
     }
 
@@ -185,7 +205,14 @@ impl ChatInput {
                 if !message.is_empty() {
                     chat.add_recent(&message);
                 }
-                return OverlayAction::Send(message);
+                let close = self.place == Place::World;
+                let send = OverlayAction::Send { message, close };
+                if close {
+                    return send;
+                }
+                chat.reset_scroll();
+                self.set_value("");
+                return OverlayAction::Sequence(vec![send, self.edited(settings, completer)]);
             }
             _ => {}
         }

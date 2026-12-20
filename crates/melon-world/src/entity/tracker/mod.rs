@@ -15,7 +15,9 @@ use super::horse_sim;
 use super::interaction_box;
 use super::keyframe::AnimationState;
 use super::kind::EntityKind;
-use super::living::{BodyRotation, LivingRenderState, Swim, SwimTurn, rot_lerp, tick_head_turn};
+use super::living::{
+    BodyRotation, LivingRenderState, Lying, Swim, SwimTurn, rot_lerp, tick_head_turn,
+};
 use super::magic_name::Magic;
 use super::mobs::{
     self, armadillo, breeze, camel, copper_golem, creaking, feline, fox, golem, horse, sniffer,
@@ -23,6 +25,7 @@ use super::mobs::{
 };
 use super::ride;
 use super::walk::WalkAnimation;
+use crate::block_placement::Dir;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::wire::{
     AddEntity, EVENT_DEATH, EntityPacket, EquipmentSlot, MoveEntity, SetPosition, relative,
@@ -227,6 +230,8 @@ pub struct ClientEntity {
     swim_amount: f32,
     prev_swim_amount: f32,
     pub in_water: bool,
+    /// Which way the bed it sleeps in lies (`getBedOrientation`), as of the tick.
+    bed: Option<Dir>,
     /// Moved sideways this tick (`horizontalDistanceSqr > 1.0E-7`).
     pub moving: bool,
     /// `AbstractCubeMob.squish`, its last tick's and `targetSquish`.
@@ -386,6 +391,7 @@ impl ClientEntity {
             swim_amount: 0.0,
             prev_swim_amount: 0.0,
             in_water: false,
+            bed: None,
             moving: false,
             squish: 0.0,
             prev_squish: 0.0,

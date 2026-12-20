@@ -256,6 +256,7 @@ impl RunningState {
         self.update_pause();
         self.save_tutorial_step();
         self.first_server_join();
+        self.ask_to_sign_chat();
         let blocked = self.paused() || self.overlay_open();
         let framerate_limit = self.framerate_limit();
         let Some((scene, render)) = self.update_world(now, dt, blocked) else {

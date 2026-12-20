@@ -235,10 +235,28 @@ fn restricted_input_stays() {
             screen.abilities = ChatAbilities::new(ChatVisibility::System, false);
             screen.edited(&settings, completer);
             let action = screen.on_text(&TextEvent::Enter, &mut chat, &settings, completer);
-            matches!(action, OverlayAction::Send(_))
+            matches!(action, OverlayAction::Send { .. })
         };
         assert!(sends("/give 3"));
         assert!(sends(""));
         assert!(!sends("hello"));
+    });
+}
+
+#[test]
+fn the_chat_in_bed_stays_open_and_empty_after_sending() {
+    with_completer(|completer| {
+        let settings = ChatSettings::default();
+        let mut chat = Chat::new(melon_net::play::chat::ChatTypes::default(), None, None);
+        let mut screen = ChatInput::in_bed("good night", false, 0);
+        let action = screen.on_text(&TextEvent::Enter, &mut chat, &settings, completer);
+        let OverlayAction::Sequence(actions) = action else {
+            panic!("expected the message and the cleared input's update");
+        };
+        assert!(matches!(
+            &actions[0],
+            OverlayAction::Send { message, close: false } if message == "good night"
+        ));
+        assert_eq!(screen.value(), "");
     });
 }

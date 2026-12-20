@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3};
 
 use super::humanoid::{self, HumanoidParts, HumanoidRenderState, OVERLAY_SCALE};
-use super::living::{self, LivingRenderState, Placement, Swim};
+use super::living::{self, LivingRenderState, Lying, Placement, Swim};
 use super::magic_name::Magic;
 use super::model::{LayerDefinition, Model, ModelPose, PartId};
 use crate::entity::humanoid::HumanoidFlag;
@@ -253,6 +253,8 @@ pub struct AvatarRenderState {
     pub death_time: f32,
     /// Swimming: how far down, and how the body lies in the water.
     pub swim: Swim,
+    /// Asleep in a bed.
+    pub lying: Option<Lying>,
     /// Drawn upside down, with the body's height.
     pub upside_down: Option<f32>,
     /// `LivingEntity.getScale`.
@@ -395,6 +397,7 @@ impl PlayerModel {
             x_rot: state.humanoid.x_rot,
             death_time: state.death_time,
             swim: state.swim,
+            lying: state.lying,
             upside_down: state.upside_down,
             scale: state.scale,
             ..Default::default()

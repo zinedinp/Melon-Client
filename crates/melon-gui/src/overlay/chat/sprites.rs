@@ -45,6 +45,9 @@ pub struct ChatTextures {
     pub(crate) modified: GuiSprite,
     /// `container/cartography_table/locked`, the closed lock.
     lock: TextureId,
+    /// `widget/button` and `widget/button_highlighted`, for the in-bed chat.
+    pub(crate) button: GuiSprite,
+    pub(crate) button_highlighted: GuiSprite,
 }
 
 impl ChatTextures {
@@ -63,6 +66,12 @@ impl ChatTextures {
             lock: renderer.asset_texture(
                 assets,
                 "minecraft:gui/sprites/container/cartography_table/locked.png",
+            )?,
+            button: GuiSprite::load(renderer, assets, "minecraft:gui/sprites/widget/button.png")?,
+            button_highlighted: GuiSprite::load(
+                renderer,
+                assets,
+                "minecraft:gui/sprites/widget/button_highlighted.png",
             )?,
         })
     }

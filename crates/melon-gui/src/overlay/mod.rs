@@ -124,8 +124,13 @@ pub enum OverlayAction {
     },
     /// Creative inventory slots the client set (`ServerboundSetCreativeModeSlotPacket`).
     CreativeSlots(Vec<(i16, ItemStack)>),
-    /// Send this chat message or `/command`, and close.
-    Send(String),
+    /// Send this chat message or `/command`, and close unless the chat stays open.
+    Send {
+        message: String,
+        close: bool,
+    },
+    /// `InBedChatScreen.sendWakeUp`.
+    LeaveBed,
     /// Ask the server for completions of this text.
     RequestSuggestions {
         transaction: i32,
@@ -181,6 +186,8 @@ pub struct OverlayContext<'a> {
     pub game_mode: GameMode,
     /// The player's experience level, which the anvil and the enchanting table show.
     pub experience_level: i32,
+    /// The player sleeps in a bed.
+    pub asleep: bool,
     pub lang: &'a Lang,
     pub font: &'a Font,
     pub chat_settings: &'a ChatSettings,

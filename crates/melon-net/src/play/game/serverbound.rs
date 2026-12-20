@@ -97,6 +97,8 @@ pub enum PlayerAction {
 /// `ServerboundPlayerCommandPacket.Action`, 1.21.6+ numbering.
 #[derive(Clone, Copy)]
 pub enum PlayerCommand {
+    /// The in-bed chat's Leave Bed.
+    StopSleeping = 0,
     StartSprinting = 1,
     StopSprinting = 2,
     /// A jump on a ridden horse, its strength 0-100 in the packet's data.

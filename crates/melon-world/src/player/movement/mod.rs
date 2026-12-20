@@ -26,6 +26,12 @@ impl PlayerState {
     /// One game tick. Does nothing while the chunk under the player hasn't
     /// arrived.
     pub fn tick(&mut self, input: MoveInput, level: &Level, food: i32, sprint_window: u32) {
+        // `Player.isImmobile`.
+        let input = if self.bed.is_some() {
+            MoveInput::default()
+        } else {
+            input
+        };
         self.prev_feet = self.feet;
         self.walk_dist_old = self.walk_dist;
         self.camera_eye_old = self.camera_eye;
@@ -127,7 +133,8 @@ impl PlayerState {
             .set(PlayerFlag::OnClimbable, self.compute_on_climbable(level));
         self.flags.set(
             PlayerFlag::Crouching,
-            !self.abilities.flags.on(Ability::Flying)
+            self.bed.is_none()
+                && !self.abilities.flags.on(Ability::Flying)
                 && !self.flags.on(PlayerFlag::Spectator)
                 && !self.flags.on(PlayerFlag::Swimming)
                 && !self.flags.on(PlayerFlag::Gliding)
@@ -223,7 +230,7 @@ impl PlayerState {
             && !fits_crouched;
         self.flags.set(
             PlayerFlag::SwimPose,
-            self.flags.on(PlayerFlag::Swimming) || crawling,
+            self.bed.is_none() && (self.flags.on(PlayerFlag::Swimming) || crawling),
         );
         self.swim_amount_old = self.swim_amount;
         self.swim_amount = crate::entity::living::Swim::step(

@@ -4,6 +4,7 @@ use super::{
     Aabb, ClientEntity, Component, DVec3, EntityKind, EntityPacket, EntityType, EquipmentSlot,
     HashMap, ItemStack, Level, appearance, ride,
 };
+use crate::bed;
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
@@ -274,6 +275,35 @@ impl Entities {
         self.by_id.retain(|id, entity| {
             frozen.contains(id) || !(entity.simulates() && entity.simulate(level))
         });
+    }
+
+    /// `LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID)`: puts a sleeper into its bed.
+    pub fn lay_in_bed(&mut self, id: i32, level: &crate::level::Level) {
+        if let Some(entity) = self.by_id.get_mut(&id)
+            && let Some(head) = entity.appearance.sleeping_pos
+        {
+            entity.bed = bed::orientation(level, head);
+            if let Some(feet) = bed::lying_feet(level, head) {
+                entity.pos = feet;
+            }
+        }
+    }
+
+    /// `handleAnimate`'s `WAKE_UP`.
+    pub fn wake_up(&mut self, id: i32) {
+        if let Some(entity) = self.by_id.get_mut(&id) {
+            entity.appearance.stop_sleeping();
+        }
+    }
+
+    /// Which way the sleepers' beds lie.
+    pub fn update_beds(&mut self, level: &crate::level::Level) {
+        for entity in self.by_id.values_mut() {
+            entity.bed = entity
+                .appearance
+                .sleeping_pos
+                .and_then(|head| bed::orientation(level, head));
+        }
     }
 
     /// Which swimmers are in water.

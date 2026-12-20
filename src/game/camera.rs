@@ -6,6 +6,7 @@ use melon_core::math::euler::{self, Look, Orientation};
 
 use super::InWorld;
 use melon_core::math::angle::{self, Rotation};
+use melon_world::bed;
 use melon_world::culling::frustum::Frustum;
 use melon_world::level::Level;
 use melon_world::pick;
@@ -70,7 +71,7 @@ impl Camera {
     }
 
     /// `Camera.alignWithEntity`: at the eye, or pulled back along (or
-    /// against) the look by `getMaxZoom`, as far as the blocks allow.
+    /// against) the look by `getMaxZoom`, as far as the blocks allow. Asleep, along the bed.
     ///
     /// `view` is the window's aspect ratio and the FOV option, for the jitter of the collision
     /// rays (`getMaxZoom`'s `collisionFov`).
@@ -96,6 +97,11 @@ impl Camera {
             let jitter = jitter_scale(fov.max(option_fov), aspect);
             let zoom = max_zoom(eye, camera.forward(), THIRD_PERSON_DISTANCE, jitter, clip);
             camera.position = eye + camera.offset(-zoom, 0.0, 0.0);
+        } else if let Some(bed) = player.bed() {
+            // Looking toward the foot of the bed, a little above the pillow.
+            let y_rot = bed::orientation(level, bed).map_or(0.0, |bed| bed.y_rot() - 180.0);
+            camera = Self::new(eye, Look::new(y_rot, 0.0), fov, far);
+            camera.position += camera.offset(0.0, 0.15, 0.0);
         }
         camera
     }

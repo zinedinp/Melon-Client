@@ -34,6 +34,12 @@ impl RunningState {
                 }
                 self.close_top_screen();
             }
+            ScreenAction::SignChat => {
+                if let Some(world) = &mut self.world {
+                    world.sign_chat();
+                }
+                self.close_top_screen();
+            }
             ScreenAction::OpenUrl(url) => self.then_back(|| open_url(&url)),
             ScreenAction::Copy(text) => self.then_back(|| copy_to_clipboard(&text)),
             ScreenAction::Clipboard(text) => copy_to_clipboard(&text),
@@ -123,6 +129,15 @@ impl RunningState {
         self.set_config(config);
         if packs_changed {
             self.reload_resources();
+        }
+    }
+
+    /// The notice that the server takes only signed chat, once no other screen is open.
+    pub(super) fn ask_to_sign_chat(&mut self) {
+        if self.screens.top().is_none()
+            && let Some(question) = self.world.as_mut().and_then(InWorld::signing_question)
+        {
+            self.push_screen(Box::new(question));
         }
     }
 

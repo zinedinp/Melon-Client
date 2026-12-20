@@ -1,13 +1,16 @@
 //! What a tracked entity looks like this frame.
 
 use super::{
-    Aabb, ClientEntity, DVec3, EntityKind, LivingRenderState, MAX_SWELL, Vec3, feline, horse, mobs,
-    ride, rot_lerp, wrap_degrees,
+    Aabb, ClientEntity, DVec3, EntityKind, LivingRenderState, Lying, MAX_SWELL, Vec3, feline,
+    horse, mobs, ride, rot_lerp, wrap_degrees,
 };
 use crate::entity::appearance::AppearanceFlag;
 use crate::entity::appearance::ThingFlag;
 use crate::entity::tracker::EntityMark;
 use miraculix::cast::Cast;
+
+/// `LivingEntity.SLEEPING_DIMENSIONS`: its width, height and eye height, whatever the scale.
+const SLEEPING_SIZE: f32 = 0.2;
 
 impl ClientEntity {
     pub fn pos(&self, partial: f32) -> DVec3 {
@@ -25,6 +28,9 @@ impl ClientEntity {
         if self.kind == EntityKind::Interaction {
             let b = self.interaction.unwrap_or_default();
             return (b.width, b.height);
+        }
+        if self.appearance.sleeping() {
+            return (SLEEPING_SIZE, SLEEPING_SIZE);
         }
         let scale = self.scale() * self.entity_scale();
         let [w, h] = self.ty.dimension;
@@ -242,7 +248,12 @@ impl ClientEntity {
 
     /// `getEyePosition`: where its light is sampled.
     pub fn eye(&self, partial: f32) -> Vec3 {
-        self.pos(partial).as_vec3() + Vec3::Y * self.ty.eye_height * self.scale()
+        let height = if self.appearance.sleeping() {
+            SLEEPING_SIZE
+        } else {
+            self.ty.eye_height * self.scale()
+        };
+        self.pos(partial).as_vec3() + Vec3::Y * height
     }
 
     /// `Entity.getViewVector`.
@@ -302,6 +313,10 @@ impl ClientEntity {
             baby: self.appearance.flags.on(AppearanceFlag::Baby),
             riding,
             swim: self.swim(partial),
+            lying: self.appearance.sleeping().then(|| Lying {
+                bed: self.bed,
+                eye_height: self.ty.eye_height * self.scale() * scale,
+            }),
             upside_down,
             scale,
         }

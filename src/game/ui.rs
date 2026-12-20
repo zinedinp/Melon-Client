@@ -61,14 +61,25 @@ impl InWorld {
                 size,
             );
         }
-        self.draw_sidebar(draw_list, painter, lang, size);
-        self.hud
-            .draw_overlay_message(draw_list, painter, size, partial);
         self.hud
             .bosses
             .draw(draw_list, &assets.hud.boss, painter, size, self.hud.ticks());
+        self.draw_sleep_overlay(draw_list, painter, size);
+        self.draw_sidebar(draw_list, painter, lang, size);
+        self.hud
+            .draw_overlay_message(draw_list, painter, size, partial);
         self.draw_look(draw_list, assets, painter, size);
         self.hud.draw_title(draw_list, painter, size, partial);
+    }
+
+    /// `Hud.extractSleepOverlay`.
+    fn draw_sleep_overlay(&self, draw_list: &mut DrawList, painter: ItemPainter, size: (f32, f32)) {
+        let amount = self.body.sleep_overlay();
+        if amount > 0.0 {
+            let alpha = (220.0 * amount).floor() / 255.0;
+            let color = [16.0 / 255.0, 16.0 / 255.0, 32.0 / 255.0, alpha];
+            draw_list.push_fill(painter.white, 0.0, 0.0, size.0, size.1, color);
+        }
     }
 
     /// The subtitles; hidden, they still show over an open in-game screen.
@@ -134,6 +145,8 @@ impl InWorld {
                 size,
                 panel.is_none(),
             );
+        } else {
+            self.draw_sleep_overlay(draw_list, painter, size);
         }
         self.draw_subtitles(draw_list, painter, config, size, shown);
         let chat_open = self.overlay_kind() == Some(OverlayKind::Chat);

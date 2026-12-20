@@ -1,9 +1,11 @@
 //! The chat input as an [`Overlay`] over the world.
 
-use super::{ChatInput, Completer};
+use super::{ChatInput, Completer, Place};
 use crate::overlay::chat::abilities::ChatAbilities;
 use crate::overlay::container_input::MouseButtonKind;
-use crate::overlay::{ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind};
+use crate::overlay::{
+    CLICK, ChatExit, Overlay, OverlayAction, OverlayContext, OverlayDraw, OverlayKind,
+};
 use crate::screen::{CursorKind, TextEvent};
 use melon_assets::i18n::Lang;
 use melon_net::play::chat::Suggestions;
@@ -41,6 +43,9 @@ impl Overlay for ChatInput {
     ) -> OverlayAction {
         if !pressed || button != MouseButtonKind::Left {
             return OverlayAction::None;
+        }
+        if self.over_leave_bed(ctx.size) && !self.over_suggestions(ctx.font, ctx.size) {
+            return OverlayAction::LeaveBed.with_sound(CLICK);
         }
         let known = Completer::known(ctx);
         let completer = Completer::new(ctx, &known);
@@ -81,7 +86,7 @@ impl Overlay for ChatInput {
         for event in text {
             let completer = Completer::new(ctx, &known);
             let action = self.on_text(event, ctx.chat, ctx.chat_settings, &completer);
-            let sent = matches!(action, OverlayAction::Send(_));
+            let sent = matches!(action, OverlayAction::Send { .. });
             if !matches!(action, OverlayAction::None) {
                 actions.push(action);
             }
@@ -94,9 +99,24 @@ impl Overlay for ChatInput {
 
     fn escape(&mut self) -> OverlayAction {
         if self.close_suggestions() {
-            OverlayAction::None
+            return OverlayAction::None;
+        }
+        match self.place {
+            Place::World => OverlayAction::Close(ChatExit::Intentional),
+            Place::Bed => OverlayAction::LeaveBed,
+        }
+    }
+
+    /// `InBedChatScreen.onPlayerWokeUp`: typed text goes on in the usual chat.
+    fn tick(&mut self, ctx: &mut OverlayContext) -> Vec<OverlayAction> {
+        if self.place == Place::World || ctx.asleep {
+            return Vec::new();
+        }
+        self.place = Place::World;
+        if self.is_draft || self.value().is_empty() {
+            vec![OverlayAction::Close(ChatExit::Interrupted)]
         } else {
-            OverlayAction::Close(ChatExit::Intentional)
+            Vec::new()
         }
     }
 

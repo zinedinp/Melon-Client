@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 
+use crate::block_placement::Dir;
 use melon_core::math::angle::Rotation;
 use melon_core::math::wrap_degrees;
 use miraculix::cast::Cast;
@@ -39,6 +40,39 @@ impl Swim {
     }
 }
 
+/// `Pose.SLEEPING`: how a body lies in its bed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lying {
+    /// `bedOrientation`; `None` when the bed is gone.
+    pub bed: Option<Dir>,
+    /// The eye height standing, which says how far the feet are from the pillow.
+    pub eye_height: f32,
+}
+
+impl Lying {
+    /// `LivingEntityRenderer.submit`'s move toward the foot of the bed.
+    fn offset(self) -> Vec3 {
+        let Some(bed) = self.bed else {
+            return Vec3::ZERO;
+        };
+        let [x, _, z] = bed.step();
+        Vec3::new(x.nearest_as::<f32>(), 0.0, z.nearest_as::<f32>()) * -(self.eye_height - 0.1)
+    }
+
+    /// `setupRotations` in bed, for a body otherwise turned by `body_rot`.
+    fn turn(self, body_rot: f32, flip_degrees: f32) -> Mat4 {
+        // `sleepDirectionToRotation`.
+        let angle = match self.bed {
+            Some(Dir::South) => 90.0,
+            Some(Dir::North) => 270.0,
+            Some(Dir::East) => 180.0,
+            Some(Dir::West | Dir::Up | Dir::Down) => 0.0,
+            None => body_rot + 180.0,
+        };
+        Mat4::rot_y_deg(angle) * Mat4::rot_z_deg(flip_degrees) * Mat4::rot_y_deg(270.0)
+    }
+}
+
 /// `LivingEntityRenderState`, as far as Melon's models read it.
 #[derive(Clone, Copy, Debug)]
 pub struct LivingRenderState {
@@ -63,6 +97,8 @@ pub struct LivingRenderState {
     /// `isPassenger`: sitting on a vehicle, legs bent and no walking.
     pub riding: bool,
     pub swim: Swim,
+    /// Asleep in a bed.
+    pub lying: Option<Lying>,
     /// Drawn upside down (`isUpsideDown`), turned over about this height.
     pub upside_down: Option<f32>,
     /// `scale`: the `scale` attribute the whole model grows by, about its
@@ -85,6 +121,7 @@ impl Default for LivingRenderState {
             baby: false,
             riding: false,
             swim: Swim::default(),
+            lying: None,
             upside_down: None,
             scale: 1.0,
         }
@@ -134,9 +171,13 @@ pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
     // moves in the scaled space (`boundingBoxHeight / entityScale`).
     let scale = if state.scale > 0.0 { state.scale } else { 1.0 };
     let grow = Mat4::from_scale(Vec3::splat(scale));
-    let mut m = Mat4::from_translation(state.position + Vec3::new(0.0, bob, 0.0))
+    let (offset, body_turn) = match state.lying {
+        Some(lying) => (lying.offset(), Mat4::IDENTITY),
+        None => (Vec3::ZERO, Mat4::rot_y(-state.body_rot.to_radians())),
+    };
+    let mut m = Mat4::from_translation(state.position + offset + Vec3::new(0.0, bob, 0.0))
         * grow
-        * Mat4::rot_y(-state.body_rot.to_radians());
+        * body_turn;
     if let Some(tilt) = placement.squid {
         m = Mat4::from_translation(state.position + Vec3::new(0.0, tilt.lift(), 0.0))
             * grow
@@ -150,6 +191,8 @@ pub fn root_transform(state: &LivingRenderState, placement: Placement) -> Mat4 {
             .sqrt()
             .min(1.0);
         m *= Mat4::rot_z_deg(fall * placement.flip_degrees);
+    } else if let Some(lying) = state.lying {
+        m *= lying.turn(state.body_rot, placement.flip_degrees);
     } else if let Some(height) = state.upside_down {
         m *= Mat4::from_translation(Vec3::new(0.0, (height + 0.1) / scale, 0.0))
             * Mat4::rot_z_deg(180.0);
@@ -316,6 +359,30 @@ mod tests {
         let m = root_transform(&state, Placement::default());
         let up = m.transform_vector3(Vec3::NEG_Y);
         assert!(up.y.abs() < 1e-4, "{up}");
+    }
+
+    #[test]
+    fn a_sleeper_lies_on_its_back_with_the_head_on_the_pillow() {
+        for bed in [Dir::North, Dir::South, Dir::West, Dir::East] {
+            let state = LivingRenderState {
+                body_rot: 33.0,
+                lying: Some(Lying {
+                    bed: Some(bed),
+                    eye_height: 1.62,
+                }),
+                ..Default::default()
+            };
+            let m = root_transform(&state, Placement::default());
+            let [x, _, z] = bed.step();
+            let toward_pillow = Vec3::new(x.nearest_as::<f32>(), 0.0, z.nearest_as::<f32>());
+            let up = m.transform_vector3(Vec3::NEG_Y);
+            assert!((up - toward_pillow).length() < 1e-4, "{bed:?} {up}");
+            let face = m.transform_vector3(Vec3::NEG_Z);
+            assert!(face.y > 0.99, "{bed:?} {face}");
+            // The feet are toward the foot of the bed, the head over its own block.
+            let feet = m.transform_point3(Vec3::new(0.0, 1.501, 0.0));
+            assert!((feet + toward_pillow * 1.52).length() < 1e-3, "{feet}");
+        }
     }
 
     #[test]
